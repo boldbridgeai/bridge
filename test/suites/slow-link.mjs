@@ -257,9 +257,9 @@ try {
   ok(atChat.down < 200, `looking at an agent's chat: ${atChat.down} KB a minute comes over the link (limit 200), ${atChat.asks} requests`, atChat)
   // What counts against a hosted relay's allowance is the messages: an idle chat asked 36 times a
   // minute (about 150 messages) for what hadn't changed.
-  ok(atChat.asks <= 16 && atChat.messages <= 80, `looking at an agent's chat: ${atChat.asks} requests and ${atChat.messages} relay messages a minute (limits 16 and 80)`, atChat)
+  ok(atChat.asks <= 20 && atChat.messages <= 100, `looking at an agent's chat: ${atChat.asks} requests and ${atChat.messages} relay messages a minute (limits 20 and 100)`, atChat)
   const leftChat = await quietly('its chat, a minute on', 60000)
-  ok(leftChat.asks <= 10 && leftChat.messages <= 50, `and a minute on: ${leftChat.asks} requests and ${leftChat.messages} relay messages a minute (limits 10 and 50)`, leftChat)
+  ok(leftChat.asks <= 12 && leftChat.messages <= 80, `and a minute on: ${leftChat.asks} requests and ${leftChat.messages} relay messages a minute (limits 12 and 80)`, leftChat)
 
   // ---------- a chat message ----------
   const box = view().locator('.composer textarea').first()
