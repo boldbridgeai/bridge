@@ -129,17 +129,28 @@ try {
   const chip = p.locator('.mt-recbar .mt-video-chip')
   ok(!!(await until(() => chip.isVisible(), 15000)), 'the screen picked as it starts, and recorded: the recording bar says so', await p.locator('.mt-recbar').innerText().catch(() => ''))
   const vOf = async () => (await api(`/meetings/${R.id}`)).videos?.[0]
-  const first = await until(async () => { const v = await vOf(); return v?.bytes > 0 && v }, 12000)
+  // A piece each time the browser hands one over: here every 2 s; WebKit's MP4 at its encoder's
+  // keyframes, which on a busy CI machine came 7 to 8 s apart, its first one only once the screen's
+  // first picture had come (14 s after the pick, screen.js's line in the log said). So each piece is
+  // waited for as the one before it was, not three in a set time: a piece every few seconds, each
+  // saved as it comes (the file as big as the meeting says, the two read together: a piece written
+  // between the two reads made them differ).
+  const GAP = 12000
+  const first = await until(async () => { const v = await vOf(); return v?.bytes > 0 && v }, 2 * GAP)
   const file = first && path.join(dirOf(R.id), `video-${first.id}.${first.ext}`)
-  // Three pieces sent while it records, and then the file as big as the meeting says, the two read
-  // together. (Here a piece comes every 2 s; WebKit on CI handed over 2 in 7 s, as an MP4's piece
-  // comes at its encoder's keyframe, so 5 s after the first had 2. And a piece written between the
-  // two reads made them differ.)
-  const later = first && await until(async () => { const v = pieces.length >= 3 && await vOf(); return v?.state === 'recording' && v.bytes > first.bytes && fs.statSync(file).size === v.bytes && v }, 15000, 200)
-  ok(!!first && !!later, 'saved as it goes, a piece every few seconds, while it records', { first, now: await vOf(), file: file && fs.statSync(file).size, pieces: pieces.map((x) => x - pieces[0]) })
+  let later = null
+  for (let n = 2; first && n <= 3; n++) {
+    const was = pieces[n - 2] ?? Date.now()
+    if (pieces.length < n && !(await until(() => pieces.length >= n, Math.max(100, was + GAP - Date.now()), 100))) break
+    later = await until(async () => { const v = await vOf(); return v?.state === 'recording' && v.bytes > first.bytes && fs.statSync(file).size === v.bytes && v }, 5000, 200)
+    if (!later) break
+  }
+  const gaps = pieces.map((x, i) => (i ? x - pieces[i - 1] : 0)).slice(1)
+  ok(!!first && !!later && pieces.length >= 3, `saved as it goes, a piece every few seconds (these ${gaps.map((x) => (x / 1000).toFixed(1)).join(', ')} s apart, at most ${GAP / 1000}), while it records`, { first, now: await vOf(), file: file && fs.statSync(file).size, pieces: pieces.map((x) => x - pieces[0]) })
   ok(/\d+ MB/.test(await chip.innerText()) && /as a video on this computer/.test(await chip.getAttribute('title')), 'its size on the recording bar, and that it stays on this computer', { text: await chip.innerText(), title: await chip.getAttribute('title') })
   await shot(p, `${tag}video-recording`)
-  const v0 = later
+  // (Where it starts in the meeting, for the lines said: from the first piece if no later one came.)
+  const v0 = later || first || { t: 0 }
   said(R.id, [['you', v0.t + 1.5, 'Here is the first slide.'], ['them', v0.t + 4.5, 'And the second line, later on.']])
   await sleep(2500)
   await p.locator('.mt-recbar button.danger-soft', { hasText: 'Stop' }).click()

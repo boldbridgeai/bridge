@@ -22,6 +22,7 @@ import path from 'node:path'
 import QRCode from 'qrcode'
 import { startKit, startRelay, checks, until, browser, page, shot, noServiceWorker, changeAnswer, freePort, TEST } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
+import { K } from '../../relay/web/link.js'
 
 const { ok, skip, done } = checks('devices-ui')
 // A phone's browser with a stand-in camera (Scan QR code): Safari on an iPhone, its camera showing
@@ -379,11 +380,16 @@ try {
   // A phone with a long name, in the list at a phone's width: its icon beside the name's first line,
   // not on a line of its own above it.
   const LONG = 'Alex’s iPhone 16 Pro Max (personal, with the cracked screen)'
-  const long = await linkAs(ra.url, { code: (await a.api('/relay/pair', {})).pairing.code, name: LONG, about: { name: LONG } })
+  // Its first word a while after its hello, as a phone on a slow link says it: the code it used goes
+  // as it says hello, and it's listed only then, so Settings must still be looking (it stopped as the
+  // code went, and the phone never showed).
+  const long = await linkAs(ra.url, { code: (await a.api('/relay/pair', {})).pairing.code, name: LONG })
+  await new Promise((r) => setTimeout(r, 3500))
+  await long.send?.(K.ABOUT, 0, { name: LONG })
   await long.request?.('GET', '/api/version')
   long.close?.()
   const longRow = narrow.p.locator('.ph-devices li', { hasText: 'cracked screen' })
-  await longRow.waitFor({ timeout: 15000 }).catch(() => {})
+  ok(!!(await longRow.waitFor({ timeout: 15000 }).then(() => true, () => false)), 'a phone that says who it is a while after it paired with the code: in the list as soon as it has', await narrow.p.locator('.ph-devices').first().innerText().catch(() => ''))
   const lay = await longRow.evaluate((li) => {
     const r = (e) => e.getBoundingClientRect()
     const icon = r(li.querySelector('svg'))

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import Question, { parseScreen } from './Question.jsx'
-import { hostApi } from '../api.js'
+import { hostApi, machineId, feed } from '../api.js'
 import { ago } from './Machines.jsx'
 import { t, tx } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
@@ -49,21 +49,28 @@ export const waitingOn = (data, { here = 0, shown = null } = {}) => here + (data
 export const quietPanes = (data, shown = null) => new Set((data?.items || []).filter((i) => isAsk(i) && (i.machine || null) === shown && isQuiet(i)).map((i) => i.paneId))
 
 // The list, from the device this page comes from: every few seconds while it's open, less often
-// otherwise, and straight away when this window's agents change.
+// otherwise, and straight away when this window's agents change. Where that device's feed says when
+// your other devices or what else waits on you change (this page's own device, api.js feed), it's
+// asked then, and once a minute meanwhile while it's closed.
+const told = () => !machineId && feed.tells('machines') && feed.tells('needs')
 export function useNeedsYou({ fleet, open = false, on = true }) {
   const [data, setData] = useState(null)
   // While it's open, the other devices are asked for their news more often (live).
   const openRef = useRef(open)
   openRef.current = open
   const load = useCallback((q = '') => hostApi(`/needs-you${q || (openRef.current ? '?live=1' : '')}`).then(setData).catch(() => {}), [])
+  const [tells, setTells] = useState(told)
+  useEffect(() => feed.subscribe(() => setTells(told())), [])
   useEffect(() => {
     if (!on) return
     load()
-    const id = setInterval(() => { if (!document.hidden) load() }, open ? 3000 : 12000)
+    const id = setInterval(() => { if (!document.hidden) load() }, open ? 3000 : tells ? 60000 : 12000)
     const vis = () => { if (!document.hidden) load() }
+    const changed = (e) => { if (tells && (e.detail === 'machines' || e.detail === 'needs')) load() }
     document.addEventListener('visibilitychange', vis)
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', vis) }
-  }, [load, open, on])
+    window.addEventListener('bridge-changed', changed)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', vis); window.removeEventListener('bridge-changed', changed) }
+  }, [load, open, on, tells])
   const key = (fleet?.agents || []).map((a) => `${a.paneId}:${a.status}:${a.seq}`).join(',')
   useEffect(() => {
     if (!on || !fleet) return

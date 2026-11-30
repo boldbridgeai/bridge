@@ -90,8 +90,9 @@ export function written({ kind, sessionId, cwd }) {
   try { return !!locate(kind, String(sessionId || ''), String(cwd || '')) } catch { return null }
 }
 
-// The end of the file, as whole lines; `start` is where the first whole line begins.
-function readTail(file, bytes = TAIL_BYTES) {
+// The end of the file, as whole lines; `start` is where the first whole line begins. at: and where
+// each line begins (offs), for a cut in the middle of it (cutAt).
+function readTail(file, bytes = TAIL_BYTES, at = false) {
   const { size } = fs.statSync(file)
   let start = Math.max(0, size - bytes)
   const fd = fs.openSync(file, 'r')
@@ -99,7 +100,16 @@ function readTail(file, bytes = TAIL_BYTES) {
   fs.readSync(fd, buf, 0, buf.length, start)
   fs.closeSync(fd)
   if (start > 0) { const nl = buf.indexOf(10); buf = nl < 0 ? Buffer.alloc(0) : buf.subarray(nl + 1); start = nl < 0 ? size : start + nl + 1 } // the first line is likely partial
-  return { lines: buf.toString('utf8').split('\n').filter(Boolean), start }
+  if (!at) return { lines: buf.toString('utf8').split('\n').filter(Boolean), start }
+  const lines = []
+  const offs = []
+  for (let from = 0; from < buf.length;) {
+    let nl = buf.indexOf(10, from)
+    if (nl < 0) nl = buf.length
+    if (nl > from) { lines.push(buf.toString('utf8', from, nl)); offs.push(start + from) }
+    from = nl + 1
+  }
+  return { lines, start, offs }
 }
 const tailLines = (file, bytes) => readTail(file, bytes).lines
 
@@ -350,21 +360,43 @@ function codexLimit(entries) {
 }
 
 // Everything in the last 3 MB: no cap on the count, so nothing falls between this and the older pages.
-export function transcript({ kind, sessionId, cwd }, limit = 2000) {
+// tail: only the latest part of a Claude Code conversation, about that many messages, for a page
+// that asks for the rest as it's scrolled to (Chat on a phone's slow link: a long one came whole the
+// first time); from: the first message that was sent before, so what's sent next starts there too.
+export function transcript({ kind, sessionId, cwd }, limit = 2000, { tail = 0, from = null } = {}) {
   if (!sessionId) return { supported: false, messages: [] }
   const file = locate(kind, sessionId, cwd)
   if (!file) return { supported: false, messages: [] }
   if (OTHER[kind]) { try { return { supported: true, messages: OTHER[kind].read(file).slice(-limit), more: null } } catch { return { supported: false, messages: [] } } }
-  const { lines, start } = readTail(file)
+  const cut = tail > 0 && kind === 'claude'
+  const { lines, start, offs } = readTail(file, TAIL_BYTES, cut)
   if (kind !== 'claude') {
     const entries = parseLines(lines)
     return { supported: true, messages: codexMessages(entries).slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' ? codexLimit(entries) : null }
   }
-  const entries = parseLines(lines)
+  const at = cut ? new WeakMap() : null // each entry's place in the file
+  const entries = cut ? lines.flatMap((line, i) => { try { const e = JSON.parse(line); if (e && typeof e === 'object') at.set(e, offs[i]); return [e] } catch { return [] } }) : parseLines(lines)
   const { kept, frontier } = activeBranch(entries, leafOf(sessionId, entries))
   const messages = claudeMessages(kept)
   // More before this: the file goes back further, and the conversation does too.
-  return { supported: true, messages: messages.slice(-limit), more: start > 0 && frontier ? { before: start, after: frontier.join(',') } : null, limit: claudeLimit(kept, entries) }
+  const t = { supported: true, messages: messages.slice(-limit), more: start > 0 && frontier ? { before: start, after: frontier.join(',') } : null, limit: claudeLimit(kept, entries) }
+  return cut ? cutAt(t, kept, at, tail, from) : t
+}
+// The messages from the start of an entry on: `from` while it's still among them, else the entry
+// that leaves `tail` or a few more. more says where the rest is in the file, as it does for what's
+// before the part read (earlier() reads from there back), and from which message it starts.
+function cutAt(t, kept, at, tail, from) {
+  const m = t.messages
+  let i = from ? m.findIndex((x) => x.id === from) : -1
+  if (i < 0) i = m.length - tail
+  // (Back to its entry's first message, so what's before is whole entries.)
+  while (i > 0 && !/:0$/.test(m[i].id || '')) i--
+  if (i <= 0) return t
+  const uuid = m[i].id.slice(0, m[i].id.lastIndexOf(':'))
+  const e = kept.find((x) => x.uuid === uuid)
+  const back = e ? backTo(e) : []
+  if (!e || !at.has(e) || !back.length) return t
+  return { ...t, messages: m.slice(i), more: { before: at.get(e), after: back.join(',') }, from: m[i].id }
 }
 
 // Older messages, before what Chat has (`before`: a place in the file; `after`: for Claude, the

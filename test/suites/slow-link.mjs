@@ -10,10 +10,16 @@
 //   Needs You: an answer leaves the list, and the agent has it;
 //   during a big download: a request still answered about as quickly.
 // And how much goes over the link while you only look (at an agent's chat, at its terminal): the
-// requests a minute and the bytes.
+// requests a minute, the relay's messages and the bytes; what a long chat brings as it opens, its
+// earlier messages as it's scrolled up, and what the fleet's feed brings while agents change, by
+// what changed (and the whole fleet each time, as a page from before is sent it, beside it).
+// Between versions: a page from before (no d=1, no n) gets the fleet and the chat whole, as it did;
+// a computer from before (stood in for by taking those off what the page asks) still shows the chat
+// whole and keeps it up to date, and the page looks at your devices as often as it did there.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, sleep, shot, TEST, browserNotice } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page as openPage, sleep, shot, TEST, browserNotice } from '../lib/harness.mjs'
+import { applyObj } from '../../shared/listdelta.js'
 
 const { ok, done } = checks('slow-link')
 const NET = { ms: 250, host: 25, kbps: 2000, loss: 1 }
@@ -25,6 +31,40 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const took = {}
 const timed = (what, ms) => { took[what] = ms; say(`  ${what}: ${ms == null ? 'never' : `${ms} ms`}`); return ms }
 const s = (ms) => (ms == null ? 'never' : `${(ms / 1000).toFixed(2)} s`)
+
+// Server-sent events from the computer, read here as they come (straight to it, not over the link):
+// next(event) the next one of that name (any, without), or null after ms; got: those not taken.
+const events = (u) => {
+  const ac = new AbortController()
+  const got = []
+  let wake = null
+  ;(async () => {
+    const r = await fetch(u, { signal: ac.signal, headers: { accept: 'text/event-stream' } })
+    const dec = new TextDecoder()
+    let buf = ''
+    for await (const chunk of r.body) {
+      buf += dec.decode(chunk, { stream: true })
+      for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
+        const block = buf.slice(0, i)
+        buf = buf.slice(i + 2)
+        let event = 'message'
+        let data = ''
+        for (const line of block.split('\n')) { if (line.startsWith('event: ')) event = line.slice(7); else if (line.startsWith('data: ')) data += line.slice(6) }
+        if (data) { got.push({ event, data }); wake?.() }
+      }
+    }
+  })().catch(() => {})
+  const next = async (name, ms = 10000) => {
+    const end = Date.now() + ms
+    for (;;) {
+      const i = got.findIndex((e) => !name || e.event === name)
+      if (i >= 0) return got.splice(i, 1)[0]
+      if (Date.now() >= end) return null
+      await new Promise((r) => { const t = setTimeout(r, end - Date.now()); wake = () => { clearTimeout(t); r() } })
+    }
+  }
+  return { next, got, close: () => ac.abort() }
+}
 
 let kit = null
 let relay = null
@@ -46,8 +86,60 @@ try {
   const got = () => { try { return fs.readFileSync(path.join(kit.home, 'claude-got.log'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
   const turn = (n) => until(async () => new RegExp(`Done with turn ${n}\\.`).test((await kit.api(`/agents/${encodeURIComponent(pane)}/screen?lines=30`)).ansi || ''), 20000, 200)
   await turn(1)
-  const chatKB = Math.round(JSON.stringify(await kit.api(`/agents/${encodeURIComponent(pane)}/transcript`)).length / 1024)
-  say(`  its chat: ${chatKB} KB`)
+  const whole = await kit.api(`/agents/${encodeURIComponent(pane)}/transcript`)
+  const chatKB = Math.round(JSON.stringify(whole).length / 1024)
+  say(`  its chat: ${chatKB} KB, ${whole.messages.length} messages`)
+  // More agents, as a day's work has: what the fleet's feed carries is all of them.
+  for (const label of ['Docs', 'Search', 'Mobile', 'Payroll', 'Infra']) await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label, newSpace: 'Billing', prompt: 'busy 1' })
+
+  // ---------- between versions, at the computer ----------
+  {
+    // A page from before (no d=1): the fleet whole each time, nothing new; this one (d=1): what it
+    // does first, the fleet whole, then each change as what changed, which comes to the same fleet.
+    const old = events(`${kit.url}/api/events`)
+    const now = events(`${kit.url}/api/events?d=1`)
+    const said = await now.next(null, 10000)
+    const f0 = (await now.next('fleet', 10000))?.data
+    const o0 = (await old.next('fleet', 10000))?.data
+    await kit.api(`/agents/${encodeURIComponent(pane)}/prompt`, { text: 'Round 2: check the credit notes' })
+    await turn(2)
+    await sleep(3000)
+    const oldGot = old.got.map((e) => e.event)
+    const o1 = old.got.filter((e) => e.event === 'fleet').at(-1)?.data || o0
+    // (Every change, put together on the first: the fleet a page from before was sent last.)
+    let f = f0 && JSON.parse(f0)
+    const fd = []
+    for (let e = await now.next('fd', 1000); e; e = await now.next('fd', 300)) { fd.push(e.data.length); f = applyObj(f, JSON.parse(e.data)) }
+    const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v)
+    const same = !!o1 && !!f && JSON.stringify(canon(f)) === JSON.stringify(canon(JSON.parse(o1)))
+    const feedSaid = said?.event === 'feed' ? JSON.parse(said.data) : null
+    ok(!!o0 && oldGot.length > 0 && !oldGot.some((e) => e === 'feed' || e === 'fd'), 'a page from before: the fleet whole on each change, and nothing it doesn\'t know', oldGot)
+    ok(!!feedSaid?.fd && feedSaid.changed?.includes('machines') && !!f0, "this one: what its feed sends said first (the fleet's changes, a word when your devices change), then the fleet whole", said)
+    ok(fd.length > 0 && same, 'then each change as what changed, which comes to the fleet a page from before is sent', { changes: fd, same, whole: o1?.length })
+    old.close()
+    now.close()
+    // The chat: whole to a page from before; the latest part first to this one, with where the rest
+    // is, and the rest a page at a time from there: all of it, in order, once each.
+    const all = events(`${kit.url}/api/agents/${encodeURIComponent(pane)}/transcript/live`)
+    const full = JSON.parse((await all.next(null, 10000))?.data || '{}')
+    all.close()
+    const live = events(`${kit.url}/api/agents/${encodeURIComponent(pane)}/transcript/live?d=1&n=60`)
+    const first = JSON.parse((await live.next(null, 10000))?.data || '{}')
+    live.close()
+    let msgs = first.messages || []
+    let more = first.more
+    let pages = 0
+    while (more && pages < 40) {
+      const r = await kit.api(`/agents/${encodeURIComponent(pane)}/transcript/earlier?before=${more.before}${more.after ? `&after=${encodeURIComponent(more.after)}` : ''}`)
+      msgs = [...r.messages, ...msgs]
+      more = r.more
+      pages++
+    }
+    const ids = msgs.map((m) => m.id)
+    ok(full.messages?.length > 600 && !full.more, 'a page from before: the whole chat at once, as before', { n: full.messages?.length, more: full.more })
+    ok(first.messages?.length >= 60 && first.messages.length < 70 && !!first.more && !('from' in first), `this one: the latest ${first.messages?.length} of its ${full.messages?.length} messages first, and where the rest is`, { n: first.messages?.length, more: first.more })
+    ok(JSON.stringify(msgs) === JSON.stringify(full.messages) && new Set(ids).size === ids.length, `and the rest in ${pages} pages from there: the same messages, in order, each once`, { got: msgs.length, of: full.messages?.length, pages })
+  }
 
   const pairing = (await kit.api('/relay/pair', {})).pairing
   await test('net', `?ms=${NET.ms}&host=${NET.host}&kbps=${NET.kbps}&loss=${NET.loss}`)
@@ -61,8 +153,24 @@ try {
     const asks = window.__asks = []
     const f = window.fetch.bind(window)
     window.fetch = (input, init) => { asks.push({ t: performance.now(), u: String(typeof input === 'string' ? input : input?.url || input), m: init?.method || 'GET' }); return f(input, init) }
+    // ...and what the fleet's feed brings, by kind (the fleet whole, or what changed: each change's
+    // parts in log), and what a chat's stream does.
+    const feed = window.__feed = { fleet: 0, fd: 0, n: 0, log: [] }
+    const chat = window.__chat = { bytes: 0 }
     const ES = window.EventSource
-    if (ES) window.EventSource = class extends ES { constructor(u, o) { super(u, o); asks.push({ t: performance.now(), u: String(u), m: 'stream' }) } }
+    if (ES) {
+      window.EventSource = class extends ES {
+        constructor(u, o) {
+          super(u, o)
+          asks.push({ t: performance.now(), u: String(u), m: 'stream' })
+          if (/\/api\/events/.test(String(u))) {
+            for (const k of ['fleet', 'fd']) this.addEventListener(k, (e) => { feed[k] += e.data.length; feed.n++ })
+            this.addEventListener('fd', (e) => { try { const c = JSON.parse(e.data); feed.log.push([e.data.length, Object.keys(c.s || {}).join(' '), Object.entries(c.l || {}).map(([k, x]) => `${k}:${x.add.length}`).join(' ')]) } catch { /* not that */ } })
+          }
+          if (/\/transcript\/live/.test(String(u))) for (const k of ['message', 'd']) this.addEventListener(k, (e) => { chat.bytes += e.data.length })
+        }
+      }
+    }
   })
   const errors = []
   let p = null
@@ -106,11 +214,17 @@ try {
   // ---------- opening an agent, its tabs ----------
   const view = () => app()
   const chatShows = (text) => view().locator('.msg', { hasText: text }).first()
+  await test('count')
   let t0 = Date.now()
   await view().evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
   const opened = timed('open an agent: its chat', await chatShows('Done with turn').waitFor({ timeout: 30000 }).then(() => Date.now() - t0, () => null))
   ok(opened != null && opened < 6000, `opening an agent: its chat in ${s(opened)} (limit 6 s)`, opened)
   await sleep(1500)
+  const openKB = Math.round((await test('state')).sent.downBytes / 1024)
+  const openChatKB = Math.round((await view().evaluate(() => window.__chat.bytes)) / 1024)
+  took['open an agent: KB of its chat, and over the link'] = [openChatKB, openKB]
+  say(`  opening the agent: ${openChatKB} KB of its ${chatKB} KB chat, ${openKB} KB over the link (the chat's code with it)`)
+  ok(openChatKB <= chatKB / 4, `and its chat brings ${openChatKB} KB of its ${chatKB}: its latest part (limit a quarter)`, openChatKB)
   const tab = (name) => view().locator('[role="tab"]', { hasText: name }).first()
   const rows = () => view().locator('.term-wrap:not([hidden]) .xterm-rows').first()
   t0 = Date.now()
@@ -141,6 +255,11 @@ try {
   }
   const atChat = await quietly('its chat')
   ok(atChat.down < 200, `looking at an agent's chat: ${atChat.down} KB a minute comes over the link (limit 200), ${atChat.asks} requests`, atChat)
+  // What counts against a hosted relay's allowance is the messages: an idle chat asked 36 times a
+  // minute (about 150 messages) for what hadn't changed.
+  ok(atChat.asks <= 16 && atChat.messages <= 80, `looking at an agent's chat: ${atChat.asks} requests and ${atChat.messages} relay messages a minute (limits 16 and 80)`, atChat)
+  const leftChat = await quietly('its chat, a minute on', 60000)
+  ok(leftChat.asks <= 10 && leftChat.messages <= 50, `and a minute on: ${leftChat.asks} requests and ${leftChat.messages} relay messages a minute (limits 10 and 50)`, leftChat)
 
   // ---------- a chat message ----------
   const box = view().locator('.composer textarea').first()
@@ -158,22 +277,47 @@ try {
   ok(shown != null && shown < 300, `a chat message is on the screen ${shown} ms after Enter (limit 300 ms)`, shown)
   ok(withIt != null && withIt < 3000, `and with the agent in ${s(withIt)} (limit 3 s)`, withIt)
   ok(sent != null && sent < 5000, `and in its chat as sent in ${s(sent)} (limit 5 s)`, sent)
-  await chatShows('Done with turn 2').waitFor({ timeout: 20000 }).catch(() => {})
+  await chatShows('Done with turn 3').waitFor({ timeout: 20000 }).catch(() => {})
 
   // ---------- the agent at work, its chat open ----------
   // Three turns, each a few writes to its conversation: what comes over the link for them.
   await sleep(2000)
   await test('count')
-  for (let n = 3; n <= 5; n++) {
+  const feedFrom = await view().evaluate(() => ({ ...window.__feed }))
+  const before = events(`${kit.url}/api/events`) // the whole fleet each time, as a page from before is sent it
+  for (let n = 4; n <= 6; n++) {
     await kit.api(`/agents/${encodeURIComponent(pane)}/prompt`, { text: `Round ${n}: check the refunds too` })
     await turn(n)
   }
-  const shownAll = await chatShows('Done with turn 5').waitFor({ timeout: 20000 }).then(() => true, () => false)
+  const shownAll = await chatShows('Done with turn 6').waitFor({ timeout: 20000 }).then(() => true, () => false)
   const working = (await test('state')).sent
   const workKB = Math.round(working.downBytes / 1024)
   took['the agent at work, its chat open: KB for three turns'] = workKB
   say(`  the agent at work (three turns), its chat open: ${workKB} KB down, ${working.down} messages`)
   ok(shownAll && workKB < 150, `an agent at work with its chat open (${chatKB} KB of it): three turns bring ${workKB} KB over the link (limit 150), each on the phone`, { workKB, shownAll })
+  await sleep(1500)
+  before.close()
+  const feedNow = await view().evaluate(() => ({ ...window.__feed }))
+  const feedKB = Math.round(((feedNow.fleet - feedFrom.fleet) + (feedNow.fd - feedFrom.fd)) / 102.4) / 10
+  const wholeKB = Math.round(before.got.filter((e) => e.event === 'fleet').slice(1).reduce((n, e) => n + e.data.length, 0) / 102.4) / 10
+  took['the fleet feed for three turns: KB (the whole fleet each time)'] = [feedKB, wholeKB]
+  say(`  the fleet's feed for those three turns: ${feedKB} KB in ${feedNow.n - feedFrom.n} changes (the whole fleet each time: ${wholeKB} KB)`)
+  ok(feedNow.fd > feedFrom.fd && feedKB < wholeKB / 3, `the fleet's feed brings what changed: ${feedKB} KB for those turns, where the whole fleet each time is ${wholeKB} KB`, { feedKB, wholeKB, changes: feedNow.log.slice(feedFrom.log.length) })
+
+  // ---------- the rest of a long chat, as it's scrolled up to ----------
+  {
+    const chat = view().locator('.chat').first()
+    t0 = Date.now()
+    const top = await until(async () => {
+      await chat.evaluate((el) => { el.scrollTop = 0 })
+      return (await view().locator('.msg.user', { hasText: 'Earlier question 1:' }).count()) > 0
+    }, 60000, 250)
+    const upto = timed('scrolled up to its first message', top ? Date.now() - t0 : null)
+    const asked = await view().locator('.msg.user', { hasText: /^Earlier question \d+:/ }).allInnerTexts()
+    const nums = asked.map((x) => Number(/Earlier question (\d+):/.exec(x)?.[1]))
+    ok(!!top && nums.length === 300 && nums.every((x, i) => x === i + 1), `scrolled up, the rest of the chat comes as it's reached: its first message in ${s(upto)}, all 300 of its earlier questions, in order, each once`, { n: nums.length, first: nums.slice(0, 3), last: nums.slice(-3) })
+    await chat.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  }
 
   // ---------- typing in its terminal ----------
   await tab('Terminal').click()
@@ -247,6 +391,42 @@ try {
   ok(rate > 1.2, `and the download goes at ${rate} Mbit/s of the 2 there are (limit 1.2)`, rate)
 
   ok(!errors.length, 'no page errors', errors.slice(0, 3))
+
+  // ---------- a computer from before ----------
+  // This page on a computer that doesn't know d=1's fleet changes or a chat's n (stood in for by
+  // taking them off what it asks, as such a computer ignores them): the chat comes whole and keeps
+  // up, the fleet whole each time, and the page looks at your devices as often as it did.
+  {
+    await test('net')
+    // (In the page: WebKit's streams don't go past Playwright's routes.)
+    const asBefore = () => {
+      const ES = window.EventSource
+      window.EventSource = class extends ES {
+        constructor(u, o) {
+          const x = new URL(String(u), location.href)
+          x.searchParams.delete('n')
+          if (x.pathname.endsWith('/api/events')) x.searchParams.delete('d')
+          super(x.toString(), o)
+        }
+      }
+    }
+    const o = await openPage(b, kit.url, { phone: true, before: (c) => c.addInitScript(asBefore) })
+    const looks = []
+    o.p.on('request', (r) => { if (/\/api\/machines$/.test(r.url())) looks.push(Date.now()) })
+    await o.p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await o.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
+    const wholeChat = await until(async () => (await o.p.locator('.msg.user', { hasText: 'Earlier question 1:' }).count()) > 0 && (await o.p.locator('.msg', { hasText: 'Done with turn 6' }).count()) > 0, 20000)
+    ok(!!wholeChat, 'a computer from before: the chat comes whole, as it did', await o.p.locator('.msg').count())
+    await kit.api(`/agents/${encodeURIComponent(pane)}/prompt`, { text: 'Round 7: and the late fees' })
+    await turn(7)
+    ok(!!(await until(() => o.p.locator('.msg', { hasText: 'Done with turn 7' }).count(), 15000)), 'and keeps up as the agent works')
+    const from = Date.now()
+    await sleep(12000)
+    const n = looks.filter((x) => x >= from).length
+    ok(n >= 2, `and the page looks at your devices every few seconds there, as it did (${n} in 12 s)`, n)
+    ok(!o.errors.length, 'a computer from before: no page errors', o.errors.slice(0, 3))
+    await o.ctx.close()
+  }
   say('slow-link measured:', JSON.stringify(took))
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
