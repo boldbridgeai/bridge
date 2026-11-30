@@ -210,6 +210,7 @@ pointers.useCli(agentNote.CLI)
 // of its own, made from the key, which can only ask for what those tools do, for that pane. (Read
 // from the settings themselves: agents are reopened before the rest of this file has run.)
 screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => cfg.trials?.['remote-screen'] === true })
+screenTools.resetKeys()
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
 agentNote.writeFiles()
@@ -318,12 +319,14 @@ const screenUse = makeScreenUse({
   page: (req) => guard.viaTailnet(req) || (!req.headers.authorization && !!req.headers.cookie), builtin: () => rt.name === 'builtin',
 })
 // A person here asked what goes on to another of your computers (machines.js personOf): this app's
-// own window (its proof over the request), or a phone paired here through its relay.
+// own window (its proof over the request), never while an agent has this screen with nobody at it
+// lately (it could click there), or a phone paired here through its relay. And meanwhile, what this
+// computer's own windows and programs would do there waits for someone here (agentHold).
 machines.usePersonCheck((req) => {
-  if (windowkey.fromWindow(req, atThisComputer(req))) return 'window'
+  if (windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()) return 'window'
   const d = relay.deviceOf(provenDevice(req))
   return d && d.kind !== 'computer' ? 'phone' : null
-})
+}, (req) => agentHold(req))
 // Anything typed into an agent's terminal with Enter ends a grant it has (screenuse.js submitted).
 rt.onSubmit?.((pane) => screenUse.submitted(pane))
 // The nonce a device's ready gave it for that agent (remote.js agentTicket), as its message carries it.
@@ -334,6 +337,17 @@ const screenNonce = (req) => (typeof req.body?.screenNonce === 'string' ? req.bo
 // at it (remote.js widen: their own mouse or keyboard lately, since the agent last pressed
 // anything). A device's own requests (a phone, another computer) aren't the agent's clicks.
 const agentHold = (req) => { if (atThisComputer(req)) remote.widen() }
+// What's typed into an agent's terminal that does more than a message: answers what it waits on (a
+// permission, a question), or cycles its modes toward asking for nothing (shift+tab, as keys or as
+// the terminal sends it). The same, with someone at this computer (the keys route, live typing, the
+// terminal's socket: attach.js).
+const CYCLE = '\x1b[Z'
+async function inputHold(req, pane, { keys = [], text = '' } = {}) {
+  if (!atThisComputer(req) || !remote.heldForAgent()) return
+  if (keys.includes('shift+tab') || String(text).includes(CYCLE)) return remote.widen()
+  const a = await findAgent(pane).catch(() => null)
+  if ((a?.asking?.status || a?.status) === 'blocked') remote.widen()
+}
 // The device a request came through, proven (relayproof.js), as screenuse.js and remote.js agentReady
 // take it: the one paired here, and through another of your computers the device it's for there (as
 // letin.js reads it: a computer older than that says it's for one without which, unknown).
@@ -642,6 +656,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const want = req.body?.screen && typeof req.body.screen === 'object' ? req.body.screen : null
   const lines = Math.min(Number(want?.lines) || 300, 20000)
   const before = want ? (await screenOf(req.params.pane, lines, '').catch(() => null))?.tag : null
+  await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
   await rt.input(req.params.pane, steps)
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
@@ -1421,7 +1436,7 @@ app.post('/api/agents/:pane/keys', wrap(async (req) => {
   if (!keys.length || !keys.every((k) => ALLOWED_KEYS.test(k))) throw new Error('Unsupported key')
   // (Answering a permission prompt, or Claude Code's modes cycled toward asking for nothing: while an
   // agent has this screen, with someone at it.)
-  if (keys.includes('shift+tab') || (await findAgent(req.params.pane).catch(() => null))?.status === 'blocked') agentHold(req)
+  await inputHold(req, req.params.pane, { keys })
   await rt.keys(req.params.pane, keys)
   touched(req.params.pane)
   answeredFrom(req, req.params.pane)
@@ -3912,10 +3927,10 @@ app.post('/api/remote/stop', (req, res) => { try { remoteHere(req); remote.stopA
 app.post('/api/remote/seen', (req, res) => { try { remoteHere(req); res.json(remote.seen()) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/password', async (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(req.body?.remove === true ? remote.clearPassword() : await remote.setPassword(req.body?.password)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/ask-first', (req, res) => { try { remoteHere(req); if (req.body?.on !== true) remoteWindow(req); res.json(remote.setAskFirst(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); res.json({ ok: remote.answer(req.params.id, req.body?.allow === true) }) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); if (req.body?.allow === true) remoteWindow(req); res.json({ ok: remote.answer(req.params.id, req.body?.allow === true) }) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/devices', (req, res) => { try { remoteHere(req); if (req.body?.allowed !== false) remoteWindow(req); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/locks/:id/clear', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(remote.unlock(req.params.id)) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); res.json(remote.setNotify(req.body?.on !== false)) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); if (req.body?.on === false) remoteWindow(req); res.json(remote.setNotify(req.body?.on !== false)) } catch (e) { sayErr(res, e) } })
 // The desktop app here quitting because you quit it (desktop/main.js), not to reopen nor for an
 // update (one this server started, until the app reports in again after it): Open Bridge AI isn't
 // offered to a device until it's opened here again.
@@ -4083,6 +4098,8 @@ const outsideView = (x) => {
   return { text: String(c.text || '').slice(0, 4000), cut: String(c.text || '').length > 4000 }
 }
 app.post('/api/needs-you/answer', wrap(async (req) => {
+  // (An answer to an agent's permission or question: while an agent has this screen, someone here's.)
+  agentHold(req)
   const r = await waiting.answer(req.body || {})
   if (r.ok) { pushFleet(); touched(String(req.body?.paneId || '')); answeredFrom(req, String(req.body?.paneId || '')) }
   return r
@@ -6694,7 +6711,7 @@ const server = http.createServer(app)
 // (`bridge-ai attach`, built-in runtime). Each checked by the guard first.
 const upgrades = [
   ...(rt.name === 'herdr' ? [['/api/tty', ttyHandler()]] : []),
-  ...(rt.attach ? [['/api/panes/', attachHandler(rt)]] : []),
+  ...(rt.attach ? [['/api/panes/', attachHandler(rt, { hold: (req, pane, data) => inputHold(req, pane, { text: data }) })]] : []),
 ]
 const onUpgrade = async (req, socket, head) => {
   if (!(await guard.upgrade(req)) || !pages.upgrade(req)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy() }

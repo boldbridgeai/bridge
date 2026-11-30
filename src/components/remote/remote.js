@@ -68,7 +68,12 @@ export function connect({ base, source, control = false, slow = false, page = nu
   let timer = null
   let mode = 'connecting'
   let closed = false
-  const send = (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)) }
+  // Held: an agent has the screen of the computer this page is on, with nobody there lately (that
+  // computer says so: server/machines.js): nothing pressed, taken control of, pasted or opened there
+  // from here, by either way, until someone there uses it.
+  let held = false
+  const ACTS = new Set(['input', 'control', 'clip', 'go'])
+  const send = (m) => { if (ws.readyState === 1 && !(held && ACTS.has(m?.t))) ws.send(JSON.stringify(m)) }
   const setMode = (m) => { if (mode === m) return; mode = m; on.mode?.(m) }
   const fallback = () => {
     if (mode === 'relay' || closed) return
@@ -106,6 +111,7 @@ export function connect({ base, source, control = false, slow = false, page = nu
       return
     }
     if (m.t === 'ice' && pc) { pc.addIceCandidate(m.c).catch(() => {}); return }
+    if (m.t === 'held') held = m.on === true
     on.message?.(m)
   }
   ws.onclose = (e) => { closed = true; clearTimeout(timer); try { pc?.close() } catch { /* closed */ } on.closed?.(e.code, e.reason) }
@@ -123,6 +129,7 @@ export function connect({ base, source, control = false, slow = false, page = nu
     send({ t: 'input', evs })
   }
   const input = (evs) => {
+    if (held) return
     if (dc?.readyState === 'open') { dc.send(JSON.stringify(evs)); return }
     for (const ev of evs) {
       const last = queue[queue.length - 1]

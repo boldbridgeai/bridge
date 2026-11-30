@@ -1885,8 +1885,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     for (const x of steps) if (x.x != null && !(x.x >= 0 && x.y >= 0 && x.x < l.W && x.y < l.H)) throw coded('outside', `(${x.x}, ${x.y}) isn't in your latest screenshot, which is ${l.W} × ${l.H} pixels.`)
     startSink()
     if (sinkError === 'accessibility') throw coded('accessibility', axWhy(false))
-    // (Its watch not said yet, just started: a moment for it.)
-    for (let i = 0; watching == null && i < 20; i++) await sleep(50)
+    // (Its watch not said yet, just started: a moment for it, and nothing pressed until it's known.)
+    for (let i = 0; watching == null && i < 60; i++) await sleep(50)
+    if (watching == null) throw coded('noWatch', `Bridge AI is still checking that it can see when someone at ${thisName()} uses its mouse or keyboard, so nothing was pressed yet. Wait a moment (the wait tool), then try again.`)
     if (noWatchWhy()) throw coded('noWatch', noWatchWhy())
     const unit = (x) => ({ x: l.ux + (x.x / l.W) * l.uw, y: l.uy + (x.y / l.H) * l.uh })
     let n = 0

@@ -76,6 +76,19 @@ function write(pane) {
   writeFileAtomic(configFile(pane), `${JSON.stringify({ mcpServers: { [SERVER]: server(pane) } }, null, 2)}\n`, { mode: 0o600 })
 }
 const server = (pane) => ({ type: 'stdio', command: NODE.bin, args: [SCRIPT, keyFile(pane)], env: { ...NODE.env } })
+// As this server starts: no grant outlives the one before (its keys were in its memory), so each
+// pane's file has its key without one again, and its tools are told why they have no screen.
+export function resetKeys() {
+  let names = []
+  try { names = fs.readdirSync(DIR) } catch { return }
+  for (const f of names) {
+    if (!f.endsWith('.json') || f.endsWith('.mcp.json')) continue
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'))
+      if (typeof j?.pane === 'string' && keyFile(j.pane) === path.join(DIR, f) && !live.has(j.pane) && j.key !== idleKey(j.pane)) writeKey(j.pane, idleKey(j.pane))
+    } catch { /* not one of these */ }
+  }
+}
 
 // A TOML value from JSON's: a string or a list of strings (a path's backslashes escaped as TOML's
 // basic strings have them, the same as JSON's), or a table of strings.

@@ -3,7 +3,10 @@
 // size; when the last one leaves it goes back to the default. Built-in runtime only.
 import { WebSocketServer } from 'ws'
 
-export function attachHandler(rt) {
+// hold(req, pane, data): settles, or throws why what's typed waits (index.js inputHold: an answer to
+// what the agent waits on, or shift+tab, while an agent has this screen): it's dropped, and the
+// terminal told why (held).
+export function attachHandler(rt, { hold = async () => {} } = {}) {
   const wss = new WebSocketServer({ noServer: true })
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url, 'http://x')
@@ -21,16 +24,22 @@ export function attachHandler(rt) {
       ws.send(JSON.stringify({ type: 'error', message: e.message }))
       return ws.close()
     }
+    const pane = decodeURIComponent(m[1])
+    // (In order: each waits for the one before it to be checked.)
+    let chain = Promise.resolve()
+    const put = (d) => {
+      chain = chain.then(() => hold(req, pane, d)).then(() => link.write(d), (e) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'held', message: e.message })) }).catch(() => {})
+    }
     ws.on('message', (raw) => {
       const msg = raw.toString()
       if (msg.startsWith('{"type":')) {
         try {
           const j = JSON.parse(msg)
           if (j.type === 'resize') return link.resize(j.cols | 0, j.rows | 0)
-          if (j.type === 'input') return link.write(String(j.data))
+          if (j.type === 'input') return put(String(j.data))
         } catch { /* literal input */ }
       }
-      link.write(msg)
+      put(msg)
     })
     ws.on('close', () => link.detach())
   })

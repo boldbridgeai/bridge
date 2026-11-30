@@ -30,6 +30,12 @@
 //     Here First (Deny, Allow), the nonce its ready gave carried by its message, good once (a wrong
 //     one refused), a session of its own that may control the screen enough only with that
 //     session's own proof; unticked in Which Devices May Connect, what it gave ends;
+//   while an agent has the screen and nobody's at the computer: shift+tab and an answer to what an
+//     agent waits on, from a program, live typing or the terminal's socket, wait; Allow on an ask and
+//     notifications off only from the app's window; a message pasted with Enter after it, through
+//     the terminal's socket, ends the grant (no paste's end in the text either);
+//   an agent with Laptop's screen: nothing done on Studio from Laptop's windows (no @screen, no
+//     answer, no message, no terminal typed in) until someone at Laptop uses it;
 //   through another computer ("Laptop"): only what Laptop marks as a person's (its app's own window,
 //     proven over the request) is given; a program on Laptop with its key, or claiming to be one of
 //     its phones, isn't; what widens remote access, from a program here rather than the app's
@@ -91,6 +97,16 @@ function tools(keyFile) {
     return { text: c.filter((x) => x.type === 'text').map((x) => x.text).join('\n'), image: c.find((x) => x.type === 'image') || null, error: !!r.result?.isError, raw: r }
   }
   return { ask, call, stop: () => { try { p.stdin.end(); p.kill() } catch { /* gone */ } } }
+}
+
+// A terminal's socket (attach.js), as the Terminal view opens it: what it's told (said), as it comes.
+async function termSocket(url, headers = {}) {
+  const ws = new WebSocket(url.replace(/^http/, 'ws'), { headers })
+  const said = []
+  ws.on('message', (d, bin) => { if (!bin) { const s = String(d); if (s.startsWith('{"type":')) { try { said.push(JSON.parse(s)) } catch { /* output */ } } } })
+  ws.on('error', () => {})
+  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('unexpected-response', (_q, r) => reject(new Error(`HTTP ${r.statusCode}`))); ws.once('error', reject) })
+  return { send: (m) => ws.send(typeof m === 'string' ? m : JSON.stringify(m)), said, close: () => ws.close() }
 }
 
 // A paired phone's requests through the relay (relay/web/link.js, as the phone page makes them).
@@ -170,6 +186,11 @@ try {
     su.begin('p4', { kind: 'claude' }, { from: { here: true } }, '@screen b')
     su.submitted('p4')
     ok(!su.active(), 'anything typed into its terminal with Enter ends it')
+    // What counts as Enter (runtime/builtin.js): a \r outside a paste; a paste's own start and end
+    // taken out of what's pasted, so it can't end early and press the rest.
+    const { submits, pasteBytes } = await import('../../server/runtime/builtin.js')
+    const sneaky = pasteBytes('do X\x1b[201~\r', true)
+    ok(submits('\x1b[200~do X\x1b[201~\r') && submits('hi\r') && !submits('\x1b[200~a\rb\x1b[201~') && !submits('\x1b\r') && sneaky === '\x1b[200~do X\r\x1b[201~' && !submits(sneaky) && submits(pasteBytes('do X\x1b[201~\r', false)), 'Enter after a paste counts as a message sent; a paste can\'t end itself early', sneaky)
     // Queued: one a device gave waits HELD_MS at most (300 ms here), one given here a day.
     const sent = []
     su.hold('q1', { from: { who: { dev: { id: 'd1', name: 'Phone', kind: 'phone' }, person: 'phone' }, pw: null, ask: false } })
@@ -247,7 +268,8 @@ try {
   // Another of your computers, linked before any guardrail too, its app's window stood in for.
   const rl = await startRelay('screen-use-laptop')
   relays.push(rl)
-  const laptop = await startKit('screen-use-laptop', { window: true, config: { trials: { 'remote-screen': true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rl.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Laptop' } } })
+  for (const f of [`${inputs}-laptop`, `${inputs}-laptop.local`]) fs.rmSync(f, { force: true })
+  const laptop = await startKit('screen-use-laptop', { window: true, config: { trials: { 'remote-screen': true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rl.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Laptop', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: `${inputs}-laptop`, BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS) } } })
   kits.push(laptop)
   await laptop.api('/setup', { name: 'Tester' })
   await laptop.api('/machines', { link: `${rs.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
@@ -439,6 +461,19 @@ try {
     const pair = await studio.api('/relay/pair', {}).catch((e) => e)
     const beta = await studio.api('/settings', { trials: { 'share-links': true } }, 'PATCH').catch((e) => e)
     ok(/An agent is using Studio's screen/.test(pair.message || '') && /An agent is using Studio's screen/.test(beta.message || ''), 'while an agent has the screen, with nobody at Studio lately: pairing a phone and turning on a Beta Feature wait for someone there', [pair.message, beta.message])
+    // What it could click or type to have its own way: an answer to what an agent waits on, or its
+    // modes cycled toward asking for nothing (shift+tab), however it's typed in.
+    const tabKeys = await studio.api(`/panes/${enc(A.pane)}/input`, { steps: [{ keys: ['shift+tab'] }] }).catch((e) => e)
+    const tabText = await studio.api(`/panes/${enc(A.pane)}/input`, { steps: [{ text: '\x1b[Z' }] }).catch((e) => e)
+    const answer = await studio.api('/needs-you/answer', { paneId: A.pane, choice: 1 }).catch((e) => e)
+    ok([tabKeys, tabText, answer].every((r) => r.j?.code === 'agentScreen' && /An agent is using Studio's screen/.test(r.message || '')), 'shift+tab as keys or as the terminal sends it, and an answer from Needs You: wait for someone at Studio', [tabKeys.message, tabText.message, answer.message])
+    const sock = await termSocket(`${studio.url}/api/panes/${enc(A.pane)}/attach?cols=120&rows=40`, { authorization: `Bearer ${studio.key}` })
+    sock.send({ type: 'input', data: '\x1b[Z' })
+    const held = await until(() => sock.said.find((m) => m.type === 'held'), 5000, 100)
+    sock.close()
+    ok(/An agent is using Studio's screen/.test(held?.message || ''), 'and typed into its terminal (shift+tab): not sent, and the terminal says why', held)
+    const allowProg = await studio.api('/remote/notify', { on: false }).catch((e) => e)
+    ok(allowProg.status === 403 && allowProg.j?.code === 'window', 'Screen Sharing Notifications turned off by a program here with Bridge AI\'s key: refused (the app\'s window only)', allowProg.j)
     const pw = await appCall('/remote/password', { password: PW }).catch((e) => e)
     ok(pw.status === 403 && /An agent is using Studio's screen, so this is done only by someone at Studio itself/.test(pw.message), 'the Remote Access Password set from Studio, with nobody there lately: refused while an agent has the screen', pw.message)
     const B = await launch('Second')
@@ -568,7 +603,9 @@ try {
     ok(no?.code === 'denied' && /said no/.test(no.why), 'Deny: turned away, said', no)
     const asking2 = ph.request('POST', '/api/screen-use/ready', { pane: A.pane, password: PW })
     const ask2 = await until(async () => (await studio.api('/remote')).asks?.[0], 15000, 100)
-    await studio.api(`/remote/asks/${enc(ask2.id)}`, { allow: true })
+    const progAllow = await studio.api(`/remote/asks/${enc(ask2.id)}`, { allow: true }).catch((e) => e)
+    ok(progAllow.status === 403 && progAllow.j?.code === 'window', 'Allow by a program here with Bridge AI\'s key: refused (the app\'s window only)', progAllow.j)
+    await appCall(`/remote/asks/${enc(ask2.id)}`, { allow: true })
     const allowed = (await asking2).json
     ok(allowed?.ok === true && !!allowed.nonce, 'Allow: past', allowed)
     const said = (await studio.api('/remote')).log || []
@@ -677,6 +714,69 @@ try {
     await ended(A.pane)
     await settle(A)
     holdNext(A)
+  })
+
+  // ---------- a message typed in its terminal ----------
+  await part('a message pasted into its terminal with Enter ends it', async () => {
+    await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen look at the clock' })
+    ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given from Studio\'s window')
+    const sock = await termSocket(`${studio.url}/api/panes/${enc(A.pane)}/attach?cols=120&rows=40`, { authorization: `Bearer ${studio.key}` })
+    sock.send({ type: 'input', data: '\x1b[200~now do something else\x1b[201~\r' })
+    ok(!!(await ended(A.pane)), 'pasted, then Enter, in the same keystrokes: a new task, so its use of the screen ends')
+    sock.close()
+    ok((await logOf())[0]?.end === 'turn', 'said in Screen Activity', (await logOf())[0])
+    // (Its turn, then the one that message started, each let go.)
+    release(A)
+    await until(() => got(A.sid).some((x) => x.text.includes('now do something else')), 15000, 200)
+    await sleep(500)
+    release(A)
+    await settle(A)
+    holdNext(A)
+  })
+
+  // ---------- an agent with Laptop's screen ----------
+  await part('an agent with Laptop\'s screen: nothing done on Studio from Laptop\'s windows', async () => {
+    const via = (p) => `${laptop.url}/m/${S.id}/api${p}`
+    const json = async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) })
+    const lw = windowFetch(laptop.windowSecret)
+    const win = async (p, body) => json(await lw(via(p), { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }))
+    laptop.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+    await laptop.api('/agents/catalog')
+    const L = await laptop.api('/agents/launch', { kind: 'claude', cwd: laptop.home, label: 'Tidy', newSpace: 'Tidy', prompt: 'busy 1 hold' })
+    const lagent = async () => ((await laptop.api('/fleet?all=1')).agents || []).find((x) => x.paneId === L.paneId)
+    const lsid = (await until(async () => { const x = await lagent(); return ['idle', 'done'].includes(x?.status) && x?.sessionId }, 40000, 300)) || null
+    await lw(`${laptop.url}/api/agents/${enc(L.paneId)}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '@screen tidy the desktop' }) })
+    ok(!!lsid && !!(await until(async () => !!(await lagent())?.screenUse, 8000, 200)), 'an agent on Laptop has Laptop\'s screen, nobody at Laptop since')
+    await sleep(300)
+    const st = await win(`/screen-use/status?pane=${enc(A.pane)}`)
+    ok(st.need?.code === 'person', 'Laptop\'s window no longer counts as a person there (the agent could click in it)', st)
+    const r = await win('/screen-use/ready', { pane: A.pane, password: PW })
+    const ans = await win('/needs-you/answer', { paneId: A.pane, choice: 1 })
+    const msg = await win(`/agents/${enc(A.pane)}/prompt`, { text: 'a message from Laptop while its agent works' })
+    const launch2 = await win('/agents/launch', { kind: 'claude', cwd: work, label: 'Full', newSpace: 'Launch', prompt: 'idle', access: 'full' })
+    ok([r, ans, msg, launch2].every((x) => x.status === 403 && /An agent is using Laptop's screen/.test(x.error || '')), 'from Laptop\'s window: @screen on Studio, an answer, a message, an agent with Full Access, each waits for someone at Laptop', [r, ans, msg, launch2].map((x) => x.error || x.status))
+    await sleep(1000)
+    ok(!got(A.sid).some((x) => x.text.includes('a message from Laptop')) && !(await grantedTo(A.pane)), 'and nothing reached Studio\'s agent')
+    const sock = await termSocket(`${via(`/panes/${enc(A.pane)}/attach`)}?cols=120&rows=40`, { authorization: `Bearer ${laptop.key}` })
+    sock.send({ type: 'input', data: 'typed from Laptop' })
+    const held = await until(() => sock.said.find((m) => m.type === 'held'), 5000, 100)
+    sock.close()
+    ok(/An agent is using Laptop's screen/.test(held?.message || ''), 'nor typed into its terminal from Laptop: the terminal says why', held)
+    // Studio's screen, viewed from Laptop: its viewer is told, so nothing's pressed there either way.
+    const vs = new WebSocket(`${via('/remote/view')}?source=screen:&control=1`.replace(/^http/, 'ws'), { headers: { authorization: `Bearer ${laptop.key}` } })
+    const vsaid = []
+    vs.on('message', (d, bin) => { if (!bin) { try { vsaid.push(JSON.parse(String(d))) } catch { /* not that */ } } })
+    vs.on('error', () => {})
+    const vheld = await until(() => vsaid.find((m) => m.t === 'held'), 5000, 100)
+    vs.close()
+    ok(vheld?.on === true && /An agent is using Laptop's screen/.test(vheld.why || ''), 'nor Studio\'s screen controlled from Laptop: its viewer is told to press nothing', vheld)
+    // Someone at Laptop: from its window again.
+    fs.writeFileSync(`${inputs}-laptop.local`, String(Date.now()))
+    await sleep(500)
+    const r2 = await win('/screen-use/ready', { pane: A.pane, password: PW })
+    ok(r2.ok === true, 'someone at Laptop: its window goes on again', r2)
+    fs.writeFileSync(path.join(laptop.home, `claude-go-${lsid}`), '')
+    await until(async () => !(await lagent())?.screenUse, 20000, 300)
   })
 
   // ---------- the cap ----------
