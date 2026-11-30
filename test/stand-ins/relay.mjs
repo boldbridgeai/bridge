@@ -10,7 +10,8 @@
 //   POST /_test/thaw     as before
 //   POST /_test/drop     every connection closes at once (a network that changed)
 //                        ?who=phones (freeze, drop): only the phones' and linked devices' connections,
-//                        and those opened while it's frozen; the computer's as before
+//                        and those opened while it's frozen (the computer isn't told of them either);
+//                        the computer's own as before
 //   POST /_test/net?ms=60&host=15&kbps=8000   a phone on a mobile network: each message to or from
 //                        a phone (and each of the page's files) takes ms to get there, the computer's
 //                        host ms, and none goes faster than kbps; /_test/net alone: as fast as it goes.
@@ -67,6 +68,8 @@ class End {
   send(m) {
     if (this.readyState !== 1) throw new Error('closed')
     if (held(this) || this.dead) return
+    // (Phones frozen: the computer isn't told of one connecting either, its OPEN lost on the way too.)
+    if (phonesFrozen && typeof m !== 'string' && this.tags.includes('host') && (ArrayBuffer.isView(m) ? new Uint8Array(m.buffer, m.byteOffset, m.byteLength) : new Uint8Array(m))[0] === 2) return
     if (!this.real) return this.out.push(m)
     count(this, 'down', m)
     const real = this.real
