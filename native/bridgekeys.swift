@@ -400,7 +400,8 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //     {"t":"wheel","dx":…,"dy":…}             scrolled, in pixels
 //     {"t":"key","k":<virtual key code>,"down":true|false}
 //     {"t":"text","s":"…"}                    typed as it is (a phone's keyboard)
-//   It says {"ready":true} ({"ready":true,"watch":false} when its watch couldn't start), or
+//   It says {"ready":true} ({"ready":true,"watch":false} when its watch couldn't start; later,
+//   {"watch":false} when macOS turned it off and it wouldn't come back on), or
 //   {"error":"accessibility"} and exits, then {"local":<ms>} whenever someone at this Mac moves the
 //   mouse, clicks, scrolls or presses a key (a listen-only event tap, which Accessibility allows), so
 //   the server holds remote input back a moment. Only the hardware's own events count: one a program
@@ -408,6 +409,10 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //   process) isn't someone here. It exits when stdin closes or the process that started it goes.
 let MARK: Int64 = 0x4252_4944 // "BRID": an event posted here
 var lastLocalAt: Int64 = 0
+// The watch for someone here. macOS turns a tap off when it's slow, or by user input: turned on again
+// at once, and where that doesn't take, {"watch":false}, so the server presses nothing more for an
+// agent, as it can't see someone here.
+var controlTap: CFMachPort?
 func mayControl() -> Bool { AXIsProcessTrusted() || CGPreflightPostEventAccess() }
 if args.count >= 2 && args[1] == "control-access" { say("{\"allowed\":\(mayControl())}"); exit(0) }
 func control() -> Never {
@@ -474,13 +479,17 @@ func control() -> Never {
   let kinds: [CGEventType] = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged, .scrollWheel, .keyDown]
   let mask = kinds.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
   let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, event, _ in
-    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { return Unmanaged.passUnretained(event) }
+    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+      if let t = controlTap { CGEvent.tapEnable(tap: t, enable: true); if !CGEvent.tapIsEnabled(tap: t) { say("{\"watch\":false}") } }
+      return Unmanaged.passUnretained(event)
+    }
     if event.getIntegerValueField(.eventSourceUserData) != MARK && event.getIntegerValueField(.eventSourceUnixProcessID) == 0 {
       let t = now()
       if t - lastLocalAt > 250 { lastLocalAt = t; say("{\"local\":\(t)}") }
     }
     return Unmanaged.passUnretained(event)
   }, userInfo: nil)
+  controlTap = tap
   if let tap = tap {
     let loop = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
     CFRunLoopAddSource(CFRunLoopGetMain(), loop, .commonModes)

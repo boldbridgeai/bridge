@@ -349,6 +349,31 @@ export function useAsksIn(ms = 3000) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return inn
 }
+// A window showing another of your computers whose live feed from it has been down a few seconds
+// (live, from useFleet): a line under the top bar saying so, and why as this computer has it (its
+// link's error: offline, its relay out of reach, no answer), while it connects again by itself.
+// It went quiet before, the window looking as it was, with nothing to say it had stopped.
+const AWAY_MS = 4000
+export function AwayNote({ live }) {
+  const [long, setLong] = useState(false)
+  useEffect(() => {
+    if (live) { setLong(false); return undefined }
+    const tm = setTimeout(() => setLong(true), AWAY_MS)
+    return () => clearTimeout(tm)
+  }, [live])
+  const { data } = useMachines(5000, !!machineId && long)
+  if (!machineId || live || !long) return null
+  const m = data?.machines?.find((x) => x.id === machineId)
+  const name = m?.name || t('That computer')
+  // (Its link not known to be down yet: it's being asked whether it's still there, a few seconds.)
+  const why = m && !m.online && m.error ? m.error : t('Checking the connection to {name}.', { name })
+  return (
+    <div className="away-note" role="status">
+      <Icon name="refresh" size={13} className="spin" />
+      <span className="away-note-text"><b>{t("Can't reach {name} just now. Trying again…", { name })}</b> <span>{why}</span></span>
+    </div>
+  )
+}
 // A banner that comes (or changes) while you're using the page still moves what's under it, so its
 // buttons take no tap for a moment: one meant for what was there doesn't Keep, Remove or Allow.
 const ARRIVING_MS = 600

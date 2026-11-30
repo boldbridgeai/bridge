@@ -35,6 +35,8 @@ function Attached({ paneId }) {
   const hostRef = useRef(null)
   const [state, setState] = useState('connecting') // connecting | live | ended | lost
   const [error, setError] = useState(null)
+  // What was typed and held back, and why (server/attach.js: an agent has this computer's screen).
+  const [held, setHeld] = useState(null)
   const wrapRef = useRef(null)
   const [finder] = useState(termFinder) // Find (⌘F), in the whole buffer
 
@@ -61,6 +63,7 @@ function Attached({ paneId }) {
     let ws = null
     let stop = false
     let retry = null
+    let heldTimer = null
     const connect = () => {
       clearTimeout(retry)
       // Its history too, so you can scroll back to before you opened it.
@@ -74,6 +77,7 @@ function Attached({ paneId }) {
             const j = JSON.parse(d)
             if (j.type === 'exit') { setState('ended'); return }
             if (j.type === 'error') { setError(j.message); setState('ended'); return }
+            if (j.type === 'held') { setHeld(j.message); clearTimeout(heldTimer); heldTimer = setTimeout(() => setHeld(null), 8000); return }
           } catch { /* output that only looks like it */ }
         }
         term.write(d)
@@ -106,6 +110,7 @@ function Attached({ paneId }) {
     return () => {
       stop = true
       clearTimeout(retry)
+      clearTimeout(heldTimer)
       typed.dispose(); sized.dispose(); untouch(); ro.disconnect(); mo.disconnect()
       host.removeEventListener('bridge-type', onType)
       try { ws?.close() } catch { /* closed */ }
@@ -120,6 +125,7 @@ function Attached({ paneId }) {
       <div className="terminal-host" ref={hostRef} />
       <div className="term-hint">
         {error ? <span className="error-text">{error}</span>
+          : held ? <span className="error-text">{held}</span>
           : state === 'ended' ? <span>{t('This terminal has ended. Close its tab, or open a new one.')}</span>
           : state === 'lost' ? <span>{t('Reconnecting…')}</span>
           : state === 'connecting' ? <span>{t('Connecting…')}</span>

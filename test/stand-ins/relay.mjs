@@ -9,6 +9,9 @@
 //   POST /_test/freeze   connections stay open but nothing gets through (a Mac that slept)
 //   POST /_test/thaw     as before
 //   POST /_test/drop     every connection closes at once (a network that changed)
+//                        ?who=phones (freeze, drop): only the phones' and linked devices' connections,
+//                        and those opened while it's frozen (the computer isn't told of them either);
+//                        the computer's own as before
 //   POST /_test/net?ms=60&host=15&kbps=8000   a phone on a mobile network: each message to or from
 //                        a phone (and each of the page's files) takes ms to get there, the computer's
 //                        host ms, and none goes faster than kbps; /_test/net alone: as fast as it goes.
@@ -64,7 +67,9 @@ class End {
   constructor() { this.readyState = 1; this.out = []; this.real = null; this.att = null; this.tags = [] }
   send(m) {
     if (this.readyState !== 1) throw new Error('closed')
-    if (frozen || this.dead) return
+    if (held(this) || this.dead) return
+    // (Phones frozen: the computer isn't told of one connecting either, its OPEN lost on the way too.)
+    if (phonesFrozen && typeof m !== 'string' && this.tags.includes('host') && (ArrayBuffer.isView(m) ? new Uint8Array(m.buffer, m.byteOffset, m.byteLength) : new Uint8Array(m))[0] === 2) return
     if (!this.real) return this.out.push(m)
     count(this, 'down', m)
     const real = this.real
@@ -110,6 +115,9 @@ const env = { HOST_TOKEN: token, HUB: { idFromName: () => 'hub', get: () => hub 
 const shareEnv = { ...env, HOST_TOKEN: undefined, SHARE_HOST: '1' }
 
 let frozen = false
+let phonesFrozen = false // only the phones' and linked devices' (POST /_test/freeze?who=phones)
+// Nothing gets through this connection just now.
+const held = (end) => frozen || (phonesFrozen && !end.tags.includes('host'))
 let away = false // the computer has no network (POST /_test/away)
 let tamper = null // fields a hello is rewritten with (POST /_test/tamper)
 let forge = null // what the relay answers a hello with itself (POST /_test/forge)
@@ -169,7 +177,8 @@ const server = http.createServer(async (req, res) => {
   if (req.url.startsWith('/_test/')) {
     const what = req.url.slice(7)
     if (what === 'freeze') frozen = true
-    else if (what === 'thaw') frozen = false
+    else if (what === 'freeze?who=phones') phonesFrozen = true
+    else if (what === 'thaw') { frozen = false; phonesFrozen = false }
     else if (what.startsWith('net')) {
       const q = new URL(req.url, 'http://x').searchParams
       Object.assign(net, { ms: Number(q.get('ms')) || 0, host: Number(q.get('host')) || 0, kbps: Number(q.get('kbps')) || 0, loss: Number(q.get('loss')) || 0 })
@@ -195,7 +204,7 @@ const server = http.createServer(async (req, res) => {
     else if (what.startsWith('forge')) { const q = new URL(req.url, 'http://x').searchParams; forge = { as: q.get('as') || 'refuse', why: q.get('why') || 'not-paired' } }
     else if (what === 'honest') { tamper = null; forge = null }
     else if (what === 'count') Object.assign(sent, { up: 0, down: 0, upBytes: 0, downBytes: 0, page: 0, lost: 0 })
-    else if (what === 'drop') for (const w of sockets) try { w.real?.terminate() } catch { /* gone */ }
+    else if (what.startsWith('drop')) { const phones = what === 'drop?who=phones'; for (const w of sockets) if (!phones || !isHost(w)) try { w.real?.terminate() } catch { /* gone */ } }
     res.setHeader('content-type', 'application/json')
     return res.end(JSON.stringify({ frozen, net, sent, computers: ctx.getWebSockets('host').length, phones: ctx.getWebSockets('phone').length, asked }))
   }
@@ -233,7 +242,7 @@ async function upgrade(req, socket, head, e, at) {
     if (end.pendingClose) return real.close(...end.pendingClose)
     const wire = pipe(end)
     real.on('message', (data, isBinary) => {
-      if (frozen || end.dead) return
+      if (held(end) || end.dead) return
       // What a relay in between could do to a hello: answer it itself, or change it on the way.
       const hello = isBinary && !isHost(end) && (tamper || forge) ? helloIn(data) : null
       if (hello && forge) return real.send(forge.as === 'welcome' ? frame({ t: 'welcome', e: someKey(), h: someKey(), ping: 1 }) : frame({ t: 'refuse', why: forge.why }))
@@ -241,7 +250,7 @@ async function upgrade(req, socket, head, e, at) {
       const text = isBinary ? null : String(data)
       const msg = isBinary ? new Uint8Array(data).buffer : text
       wire(size(msg), () => {
-        if (frozen || end.dead || end.readyState !== 1) return
+        if (held(end) || end.dead || end.readyState !== 1) return
         if (text != null && ctx.auto && text === ctx.auto.req) { end.autoAt = Date.now(); return end.send(ctx.auto.res) } // a keepalive, answered here
         count(end, 'up', msg)
         hub.webSocketMessage(end, msg).catch((e) => console.error('relay stand-in:', e.message))

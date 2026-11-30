@@ -45,7 +45,7 @@ import { takeReturn } from './permissions.js'
 import { takeEarlyLink } from './earlyLink.js'
 import CloudHome from './components/CloudHome.jsx'
 import SessionSwitcher from './components/Sessions.jsx'
-import { MachineMenu, AskBanner, SwitchedHere, useMachines, goMachine, isRemote, remoteOf, openRemote, useAsksIn } from './components/Machines.jsx'
+import { MachineMenu, AskBanner, AwayNote, SwitchedHere, useMachines, goMachine, isRemote, remoteOf, openRemote, useAsksIn } from './components/Machines.jsx'
 import { useNeedsYou, NeedsYouChip, NeedsYouPanel, waitingOn, quietPanes } from './components/NeedsYou.jsx'
 import { isQuiet } from '../shared/focus.js'
 import AgentMap from './components/AgentMap.jsx'
@@ -1352,6 +1352,7 @@ function App() {
       <div className="app narrow">
         {topbar}
         <RuntimeNotice runtime={conf?.runtime?.name} fellBack={conf?.runtime?.fellBack} />
+        <Quiet name="Away"><AwayNote live={live} /></Quiet>
         <Quiet name="Link requests"><AskBanner /></Quiet>
         <Quiet name="Switched computer"><SwitchedHere /></Quiet>
       <Quiet name="Sign on Phone"><SignHere /></Quiet>
@@ -1528,6 +1529,7 @@ function App() {
         </button>
       ))}
       <RuntimeNotice runtime={conf?.runtime?.name} fellBack={conf?.runtime?.fellBack} />
+      <Quiet name="Away"><AwayNote live={live} /></Quiet>
       <Quiet name="Link requests"><AskBanner /></Quiet>
       <Quiet name="Switched computer"><SwitchedHere /></Quiet>
       <Quiet name="Sign on Phone"><SignHere /></Quiet>
