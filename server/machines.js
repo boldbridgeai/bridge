@@ -127,6 +127,7 @@ class Link {
   stop() {
     this.stopped = true
     clearTimeout(this.timer)
+    clearTimeout(this.saidTimer)
     clearInterval(this.pinger)
     const ws = this.ws
     this.ws = null
@@ -147,6 +148,17 @@ class Link {
     ws.on('open', () => {
       clearInterval(this.pinger)
       this.heard = Date.now()
+      // Its relay says first whether that device is connected, and nothing else brings that word. One
+      // that never comes (lost on the way: a relay that was out of reach as this connected) left the
+      // link connected to its relay, its pings answered, with nothing on it, until Bridge AI restarted
+      // (a window showing that device stale, each thing asked of it waiting, then refused). Not heard
+      // in a while: the connection starts over.
+      clearTimeout(this.saidTimer)
+      this.saidTimer = setTimeout(() => {
+        if (this.ws !== ws || this.session || this.waiting || this.offAt) return
+        this.fail('noAnswer', `${this.m.name}'s relay didn't say whether ${this.m.name} is connected. Connecting again…`)
+        ws.terminate()
+      }, HELLO_MS)
       // Gone quiet: start over, rather than wait on a dead connection until Bridge AI restarts. The
       // relay answers its pings, so the device itself is asked too (PING, once it says it answers):
       // one whose network went without a word can look connected to its relay for a while.
@@ -179,6 +191,7 @@ class Link {
       if (this.ws !== ws) return
       clearInterval(this.pinger)
       clearTimeout(this.helloTimer)
+      clearTimeout(this.saidTimer)
       this.ws = null
       this.hostOnline = false
       this.drop(`${this.m.name} is offline`)
@@ -196,6 +209,7 @@ class Link {
     if (s[0] !== '{') return // its answer to a ping
     const st = JSON.parse(s)
     if (st.t) return // about notes or limits: for phones
+    clearTimeout(this.saidTimer)
     this.hostOnline = !!st.host
     if (st.seen) this.m.lastSeen = new Date(st.seen).toISOString()
     if (!st.host) { this.fail('offline', `${this.m.name} is offline`); this.offAt = Date.now(); this.drop(this.error); return }

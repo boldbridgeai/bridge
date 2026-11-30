@@ -3730,6 +3730,11 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 @media (max-width: 359px) { .app.narrow .mc-name, .app.narrow .topbar .mark { display: none; } }
 .settings-btn { position: relative; }
 .top-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-fill); box-shadow: 0 0 0 2px var(--pane); }
+/* A window showing another computer that can't reach it just now (Machines.jsx AwayNote). */
+.away-note { display: flex; align-items: center; gap: 9px; flex: none; min-height: 34px; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--pane); color: var(--ink-2); font: 13px var(--font); }
+.away-note > .icon { flex: none; color: var(--accent); }
+.away-note-text { min-width: 0; line-height: 1.35; }
+.away-note-text b { color: var(--ink); font-weight: 600; }
 /* One line at a time, the first there is: setup, a restart to apply, then an update. */
 .top-notes { display: none; }
 .app.narrow .top-notes { display: block; position: relative; flex: none; border-bottom: 1px solid var(--line); background: var(--pane); }

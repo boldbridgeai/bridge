@@ -517,6 +517,17 @@ function saveDeviceBounds(key, w) {
 // (fromAny), and a page an agent made (/api/...) gets nothing.
 const fromApp = (e) => pages.own(e)
 const fromAny = (e) => !!pages.from(e)
+// A window of its own (an agent popped out, another of your computers) whose page went away (a crash,
+// out of memory, ended while the window was in the background): opened again, as the main window's
+// is, at most once a minute. It was left blank or frozen until it was closed.
+function comesBack(w) {
+  let at = 0
+  w.webContents.on('render-process-gone', (_e, d) => {
+    if (quitting || d?.reason === 'clean-exit' || Date.now() - at < 60000) return
+    at = Date.now()
+    setTimeout(() => { if (!w.isDestroyed()) w.webContents.reload() }, 1000)
+  })
+}
 ipc.handle('bridge:popout', (e, { paneId, title, machine } = {}) => {
   if (!fromAny(e) || typeof paneId !== 'string' || !paneId || paneId.length > 200) return false
   // An agent on another of your devices (machines.js) opens through it too, at its own port. A
@@ -542,6 +553,7 @@ ipc.handle('bridge:popout', (e, { paneId, title, machine } = {}) => {
   w.webContents.setWindowOpenHandler(openLink(w))
   w.webContents.on('will-navigate', (ev, url) => { if (!isLocal(url)) { ev.preventDefault(); openOutside(url) } else if (byFrame(ev)) ev.preventDefault() })
   w.webContents.on('will-redirect', redirects)
+  comesBack(w)
   w.loadURL(on ? pages.machineUrl(on, `/?window=${encodeURIComponent(paneId.slice(on.length + 1))}`) : `${URL_BASE}/?window=${encodeURIComponent(paneId)}`)
   pops.set(paneId, w)
   w.on('closed', () => { if (pops.get(paneId) === w) pops.delete(paneId) })
@@ -587,6 +599,7 @@ ipc.handle('bridge:open-machine', (e, { id = null, agent = null, pass = '' } = {
   // that didn't load at all, which is tried again in a moment, as the main window does.
   w.webContents.on('did-navigate', (_e, _url, code) => { w.bridgeFailed = code >= 400 })
   w.webContents.on('did-fail-load', (_e, code, _d, _u, main) => { if (!main || code === -3) return; w.bridgeFailed = true; setTimeout(() => { if (!w.isDestroyed()) w.loadURL(page) }, 2000) })
+  comesBack(w)
   w.loadURL(page)
   machineWins.set(key, w)
   w.on('closed', () => { if (machineWins.get(key) === w) machineWins.delete(key) })
