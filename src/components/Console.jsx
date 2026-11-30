@@ -10,6 +10,7 @@ import AskCard from './AskCard.jsx'
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
 import Composer, { carryDraft } from './Composer.jsx'
+import { useScreenGate, ScreenUseBar } from './ScreenUse.jsx'
 import ModelChip, { heldWhy } from './ModelChip.jsx'
 import Lightbox from './Lightbox.jsx'
 import { addAccount } from './AddAccount.jsx'
@@ -724,6 +725,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const others = movable ? accts.filter((x) => x.id !== curId) : []
   // The account it's on, in the header, when it isn't your usual login (as in the sidebar).
   const onAccount = agent?.account || null
+  // @screen in a message (ScreenUse.jsx): from a phone or another computer, what that computer asks
+  // first (its password, someone there to allow it), over the message box; turned away, not sent.
+  const screenGate = useScreenGate(agent?.paneId, setFlash)
   // The sidebar's "Browse folder" asks an open agent to switch views.
   useEffect(() => {
     const on = (e) => { if (e.detail?.paneId === agent?.paneId) { setView(e.detail.view); if (e.detail.path) setOpenPath(e.detail.path) } }
@@ -780,6 +784,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // review: a review from the Changes tab, always a new message (never the edit you have open).
   const send = async (text, { now = false, review = false } = {}) => {
     if (steer) return steer.send(text)
+    const screen = await screenGate.check(text)
+    if (!screen) return false
     // Whatever was mirrored is replaced by this send (the agent's box is cleared first).
     clearTimeout(mirrorTimer.current)
     const wasMirrored = mirrored.current
@@ -787,7 +793,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     draftNow.current = ''
     setUndone(null)
     if (editTarget && !review) {
-      const ok = await editSent({ ...editTarget, text })
+      const ok = await editSent({ ...editTarget, text, screenNonce: screen.nonce })
       if (ok) setEditTarget(null)
       return ok
     }
@@ -795,7 +801,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     if (agent.caps?.btw && /^\/btw\s/.test(text)) {
       setBtw({ q: text.replace(/^\/btw\s+/, ''), a: null })
       try {
-        const r = await api(`/agents/${pid}/prompt`, { method: 'POST', body: { text, typed: 'message' } })
+        const r = await api(`/agents/${pid}/prompt`, { method: 'POST', body: { text, typed: 'message', ...(screen.nonce ? { screenNonce: screen.nonce } : {}) } })
         if (r?.queued) { setBtw(null); setFlash(t('Held, not lost: {reason} in the agent.', { reason: heldWhy(r.reason) })); return true }
         setBtw({ q: text.replace(/^\/btw\s+/, ''), a: r?.btw || t('No answer came back. Check the Terminal tab.') })
         return true
@@ -808,7 +814,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     // prompt. Otherwise it's typed in now, unless the computer finds it busy after all and holds it.
     const behind = queued.length > 0 || going.some((x) => x.way !== 'prompt' || x.answer?.queued)
     const way = now && agent.status === 'working' ? 'steer' : isWorking(agent) || behind ? 'queue' : 'prompt'
-    const { sent } = sendMessage(agent.paneId, way, text, undefined, { typed: review ? null : 'message' })
+    const { sent } = sendMessage(agent.paneId, way, text, undefined, { typed: review ? null : 'message', screenNonce: screen.nonce })
     // Typed in the Terminal tab's input line as you wrote (mirrored), but held: cleared there.
     const unmirror = () => { if (wasMirrored) { mirrored.current = wasMirrored; syncMirror() } }
     if (way !== 'prompt') unmirror()
@@ -830,9 +836,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   }
 
   // Edit a message you sent: the agent rewinds to just before it and gets the new text instead.
-  const editSent = async ({ original, back, text, undoFiles }) => {
+  const editSent = async ({ original, back, text, undoFiles, screenNonce = null }) => {
     try {
-      await api(`/agents/${pid}/rewind`, { method: 'POST', body: { original, back, text, undoFiles } })
+      await api(`/agents/${pid}/rewind`, { method: 'POST', body: { original, back, text, undoFiles, ...(screenNonce ? { screenNonce } : {}) } })
       setFlash(undoFiles ? t('Rewound (files too) and sent your edit') : t('Rewound and sent your edit'))
       return true
     } catch (e) { setFlash(e.message); return false }
@@ -855,7 +861,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     remove: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }) } catch (e) { setFlash(e.message) } },
     hold: (qid, on) => api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { editing: on } }).catch(() => {}),
     edit: async (qid, text) => {
-      try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { text } }); return true } catch (e) {
+      // (@screen in it now: asked for as a new message's is.)
+      const screen = await screenGate.check(text)
+      if (!screen) return false
+      try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { text, ...(screen.nonce ? { screenNonce: screen.nonce } : {}) } }); return true } catch (e) {
         setFlash(e.code === 'gone' ? t('{error} Your change is in the message box.', { error: e.message }) : e.message)
         if (e.code === 'gone') setPrefill({ text, append: true, add: true, n: Date.now() })
         return e.code === 'gone'
@@ -1038,6 +1047,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             )}
             {/* The Chief of Staff: ask it out loud, and hear the answer (voice/AskOutLoud.jsx). */}
             {agent.chief && view === 'chat' && <AskOutLoud agent={agent} onSend={send} />}
+            {/* Using this computer's screen for its task (@screen), with Stop; and what's asked before a message gives it. */}
+            <ScreenUseBar agent={agent} note={setFlash} />
+            {screenGate.card}
             <Composer id={agent.paneId} placeholder={steer?.placeholder || (agent.chief ? t('Tell your chief of staff what you need…') : t('Message {name}…', { name: title }))}
               onSend={send} keysOpen={keysOpen} onToggleKeys={() => setKeysOpen(!keysOpen)}
               busy={isWorking(agent)}

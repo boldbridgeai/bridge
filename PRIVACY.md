@@ -391,6 +391,26 @@ your computers and since when (never what's on the screen), keep it in memory wh
 pass Stop or Block This Device back to that computer, which does it. Each notification, and how many
 of your devices it reached, is kept with that session's record.
 
+An agent you give a computer's screen to with `@screen` (part of Remote Screen and Preview) sees
+that screen only while it works on that one task, and only as the screenshots it asks for: a still
+of one screen, at most 1280 x 800, taken on that computer and handed to the agent there, never sent
+anywhere else by Bridge AI, never written to disk by Bridge AI, and not kept by it after it's handed
+over. The agent sends each screenshot to its model provider (Anthropic for Claude Code, OpenAI for
+Codex) as it does any picture you give it, and its own program keeps it in that conversation's
+history on your computer, as it keeps the rest of the conversation. What it presses and types there
+goes through the same input as control from one of your devices, on that computer only. Bridge AI
+keeps a line for it in Screen Activity (`~/.bridge-ai/remote.json`): which agent, what the task was
+(the first words of your message), who gave it the screen from which device, which screens it saw,
+how many screenshots it took and how much it pressed, when, for how long and how it ended; never
+what was on the screen nor what it typed. Your devices are told as for a session, with which agent
+and what for. The screen tools of each agent Bridge AI starts carry a key of that agent's own, in
+`~/.bridge-ai/screen-use/`, readable by you only: while it has the screen, a random one for that
+grant alone, no use once it ends; the file goes once that agent is gone. A program running as you
+can read that file while a grant lasts, as it can Bridge AI's own key. `@screen` gates Bridge AI's
+own screen tools only: a program an agent starts is a child of Bridge AI, and on a Mac runs with the
+permissions macOS gave Bridge AI (Accessibility, Screen Recording), as a program you start in
+Terminal runs with Terminal's.
+
 Studio, in the sidebar, also shows your home folder, your cloud drives and this computer's drives,
 read-only, to you and to your own linked computers and paired phones over that same encrypted link. Bridge AI's own folder and your keys' folders (`~/.ssh`,
 `~/.gnupg`, Keychains) are never shown, and on a Mac, Desktop, Documents, Downloads and iCloud Drive

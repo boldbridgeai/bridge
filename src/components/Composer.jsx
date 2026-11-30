@@ -12,6 +12,7 @@ import { useDictation, registerBox, noteBoxFocus, press, release, finish, cancel
 import { useBusy } from '../busy.js'
 import { useEnter, SendKeys } from './EnterHint.jsx'
 import { modKey } from '../enter.js'
+import { useScreenRow, screenItem, fixScreen } from './ScreenUse.jsx'
 
 // Drafts survive navigation and reloads: one per agent, kept in this browser.
 const draftKey = (id) => `cc-draft-${id}`
@@ -239,7 +240,7 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], em
         )}
         {title && <div className="slash-title">{title}</div>}
         {items.map((it, i) => (
-          <button key={it.key} role="option" aria-selected={i === sel} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}`} onMouseMove={() => onHover(i)} onClick={() => onPick(it)}>
+          <button key={it.key} role="option" aria-selected={i === sel} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}`} title={it.title || undefined} onMouseMove={() => onHover(i)} onClick={() => onPick(it)}>
             <b>{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
             <span className="slash-desc">{it.description}</span>
             {it.badge && <span className="slash-badge">{it.badge}</span>}
@@ -346,6 +347,12 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const fileRef = useRef(null)
 
   useEffect(() => { setDraft(loadDraft(id)); setNote(null); hist.current = null }, [id])
+  // Its draft changed from outside (Remote Screen's Hand to an agent put @screen in it): taken now.
+  useEffect(() => {
+    const on = (e) => { if (e.detail?.pane === id) setDraft(loadDraft(id)) }
+    window.addEventListener('bridge-draft', on)
+    return () => window.removeEventListener('bridge-draft', on)
+  }, [id])
   // Editing a sent message: its text comes into the box; what you had typed is put back after.
   const stash = useRef(null)
   useEffect(() => {
@@ -642,9 +649,19 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     description: [m.mine ? t('You') : m.from, mailWhen(m), m.device].filter(Boolean).join(' · '),
   }))
   const toMail = { key: 'mail', kind: 'jump', icon: 'mail', label: t('Mail'), description: t('Your email threads, from Mail on your Macs'), toMail: true }
+  // The screen (@screen, ScreenUse.jsx; server/screenuse.js): this agent may see and use the screen of
+  // the computer it runs on for the task in this message. The row after Mail, with @ and nothing after
+  // it, or first for a word after @ that starts "screen"; only where it can work on that computer
+  // (that computer says: an agent that can have the tools, a desktop it can control). When something
+  // is needed first (the Beta Feature, Accessibility, Screen Recording, the agent started again with
+  // the tools), the row says what, with what one click does as its badge; picked, it does that. Ready,
+  // picking it puts @screen in.
+  const screenRow = useScreenRow(id, mentionQ != null && !onlyList && !keyAt)
+  const screenAt = screenItem(screenRow.st)
+  const screenHit = !!screenAt && (mentionQ === '' || (mentionQ?.length >= 3 && 'screen'.startsWith(mentionQ.toLowerCase())))
   const atItems = meetsOnly ? meetItems : onlyMail ? mailItems
-    : mentionQ === '' ? [...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : []), ...mentionItems]
-      : [...meetItems, ...mailItems, ...mentionItems]
+    : mentionQ === '' ? [...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : []), ...(screenHit ? [screenAt] : []), ...mentionItems]
+      : [...(screenHit ? [screenAt] : []), ...meetItems, ...mailItems, ...mentionItems]
   const menuOpen = keyAt ? meetQ != null : mentionQ != null
   const menuStart = keyAt ? keyStart : atStart
   useEffect(() => { setMentionSel(0) }, [meetQ])
@@ -718,7 +735,23 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setCaret(pos)
     requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
   }
+  // The Screen row: @screen in, once it's ready; else its one fix (then the row is asked again), or
+  // what's needed and where, said under the box.
+  const pickScreen = async (it) => {
+    const st = it.screen
+    if (!st.ready) {
+      if (await fixScreen(st, id, { note: setNote, restarted: (pane) => { carryDraft(id, pane); setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: pane } })), 1200) } })) screenRow.refresh()
+      return
+    }
+    const from = atStart
+    const ins = '@screen '
+    setDraft((d) => ({ ...d, text: d.text.slice(0, from) + ins + d.text.slice(caret) }))
+    const pos = from + ins.length
+    setCaret(pos)
+    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
+  }
   const pickMention = (it) => {
+    if (it.screen) { pickScreen(it); return }
     if (it.toMeetings) { setMailAt(-1); setMeetAt(atStart); return }
     if (it.toMail) { setMeetAt(-1); setMailAt(atStart); return }
     if (it.back) { setMeetAt(-1); setMailAt(-1); return }

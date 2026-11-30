@@ -24,6 +24,7 @@ import { createHash, randomBytes, webcrypto } from 'node:crypto'
 import WebSocket, { WebSocketServer } from 'ws'
 import { cacheFile, dataFile, ensureDir, ROOT, writeFileAtomic } from './paths.js'
 import * as relay from './relay.js'
+import { provenDevice } from './relayproof.js'
 import { hostedBase } from './hosted.js'
 import { phoneHello, phoneFinish, splitCode, normCode, plainFrame, readPlain, b64u, K, pack, unpack, json, utf8, CHUNK, WINDOW, more, granter } from '../relay/web/link.js'
 
@@ -1051,6 +1052,23 @@ const mine = (ui, u) => {
   return fs.promises.stat(path.join(ui, 'assets', f[1])).then((s) => (s.isFile() ? f[1] : null), () => null)
 }
 
+// Whether a person here asked what goes on to another of your computers (@screen: that computer gives
+// an agent its screen only for a request so marked, x-bridge-person): one of this app's own windows
+// (windowkey.js, its proof made over this very request, its body too), or a phone paired here through
+// its relay (relayproof.js). A program here holding this computer's key can make neither. personOf(req):
+// 'window' | 'phone' | null (index.js). Only for the routes that give or ask about it.
+let personOf = () => null
+export const usePersonCheck = (fn) => { personOf = fn }
+const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+))$/
+const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
+// The body, whole, for the proof over it: null when it's bigger than that computer takes.
+const bodyOf = async (req) => {
+  const parts = []
+  let n = 0
+  for await (const c of req) { n += c.length; if (n > MAX_BODY) return null; parts.push(c) }
+  return Buffer.concat(parts, n)
+}
+
 // frames(req): what may show its pages in a frame, on this computer (machinepages.js): this
 // computer's page (its tabs), never another site. Through a phone, its relay page frames them.
 // ui: the folder of this computer's own page (dist), whose files stand in for that device's.
@@ -1071,8 +1089,21 @@ export async function proxy(req, res, { frames = null, ui = null } = {}) {
   try { await l.ready(page ? 20000 : 12000) } catch (e) { return away(e.message) }
   const u = hit[2] || '/'
   const h = Object.entries(req.headers).filter(([k]) => PASS.has(k)).map(([k, v]) => [k, String(v)])
+  // (A person here, for @screen on that computer: marked, its body read first for the window's proof.)
+  let body = null
+  if (PERSON_ROUTES.test(u.split('?')[0])) {
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      try { body = await bodyOf(req) } catch { return res.status(400).json({ error: 'The request didn\'t come whole' }) }
+      if (!body) return res.status(413).json({ error: 'That\'s more than one message takes.' })
+      if (req.headers['x-bridge-window']) req.bodySha256 = createHash('sha256').update(body).digest('hex')
+    }
+    const who = personOf(req)
+    if (who === 'window' || who === 'phone') h.push(['x-bridge-person', who])
+  }
   h.push(['x-bridge-machine', relay.thisName()])
-  h.push(...forHeaders(relay.deviceOf(req.headers['x-bridge-relay'])))
+  // (Which of this computer's devices it's for, as the relay proved it ran it for that device: a
+  // program here holding this computer's key can say x-bridge-relay, but can't prove it.)
+  h.push(...forHeaders(relay.deviceOf(provenDevice(req))))
   const hasBody = !['GET', 'HEAD'].includes(req.method)
   let done = false
   let r = null
@@ -1138,7 +1169,7 @@ export async function proxy(req, res, { frames = null, ui = null } = {}) {
   if (!hasBody) return
   try {
     await r.started
-    for await (const chunk of req) await r.write(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))
+    if (body) { if (body.length) await r.write(new Uint8Array(body.buffer, body.byteOffset, body.byteLength)) } else for await (const chunk of req) await r.write(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))
     await r.end()
   } catch (e) { failed(e.message) }
 }
@@ -1176,7 +1207,7 @@ export function upgrade(req, socket, head) {
   // name, kind and id here, which that computer counts a lockout by, and leaves out of what it tells
   // this one: screentell.js), as this one says.
   let u = hit[2] || '/'
-  const asker = relay.deviceOf(req.headers['x-bridge-relay'])
+  const asker = relay.deviceOf(provenDevice(req))
   const view = /^\/api\/remote\/view(\?|$)/.test(u)
   if (view) {
     const x = new URL(u, 'http://x')

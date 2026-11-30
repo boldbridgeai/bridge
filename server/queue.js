@@ -154,7 +154,8 @@ export async function deliver(agents, prompt, readScreen) {
     // changed or taken back while this one was being typed in stays as it is now.
     next.sending = true
     try {
-      await prompt(paneId, next.text, a)
+      // (The message itself too, for what it was held with: an @screen in it, screenuse.js.)
+      await prompt(paneId, next.text, a, next)
       q[k] = (q[k] || []).filter((x) => x.id !== next.id)
       if (!q[k].length) delete q[k]
       sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString() }])
