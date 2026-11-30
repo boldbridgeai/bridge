@@ -141,6 +141,13 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
   const colsRef = useRef(null)
   const fastUntil = useRef(0)
   const kick = useRef(null)
+  // The screen as last read in: { tag, live }, its tag sent with the next light read so one that
+  // hasn't changed doesn't come again (only while `live` is what's drawn or held); `at`, when the
+  // newest one taken was read, so an older one that comes in after it (a read that crossed a key's
+  // answer) is let go. take: what each read, and each key's answer, hands its screen to.
+  const tagRef = useRef(null)
+  const atRef = useRef(0)
+  const takeRef = useRef(null)
   const pendingRef = useRef(null)
   const growRef = useRef(null) // { want, ansi, live }: reading further back; ansi once it's in, not yet drawn
   const scrolledAt = useRef(0) // when you last scrolled
@@ -357,11 +364,16 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // What it typed comes back with the screen once the agent has drawn it (a trip sooner than reading
+  // it after, on a slow link); from a computer from before, it's read as soon as the keys are in.
+  const known = () => (tagRef.current && tagRef.current.live === lastRef.current ? tagRef.current.tag : '')
   const send = async (steps) => {
     if (!steps.length || !paneRef.current) return
     fastUntil.current = Date.now() + 2500
-    try { await api(`/panes/${encodeURIComponent(paneRef.current)}/input`, { method: 'POST', body: { steps } }); setError(null) } catch (e) { setError(e.message) }
-    kick.current?.()
+    const pane = paneRef.current
+    let screen = null
+    try { screen = (await api(`/panes/${encodeURIComponent(pane)}/input`, { method: 'POST', body: { steps, screen: { lines: LIVE_LINES, known: known() } } }))?.screen || null; setError(null) } catch (e) { setError(e.message) }
+    if (screen && pane === paneRef.current && takeRef.current) { takeRef.current(screen); kick.current?.(150) } else kick.current?.()
   }
 
   // history: what's read in goes further back, while you're reading: stay on the lines you're
@@ -426,6 +438,8 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
 
   useEffect(() => {
     lastRef.current = ''
+    tagRef.current = null
+    atRef.current = 0
     pendingRef.current = null
     growRef.current = null
     clearTimeout(pauseRef.current)
@@ -444,6 +458,34 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
     // it goes as soon as that one is in.
     let reading = false
     let again = false
+    // A screen read in (grow: the read further back it answers). Whether the view is at the bottom.
+    const take = (r, grow = null) => {
+      const term = termRef.current
+      const b = term?.buffer.active
+      const atBottom = !b || b.viewportY >= b.baseY - 1
+      if (stop || !term || (!grow && r.at && r.at < atRef.current)) return atBottom
+      if (r.at) atRef.current = Math.max(atRef.current, r.at)
+      const { ansi, cols } = r
+      modesRef.current = typeof r.alt === 'boolean' ? { alt: r.alt, mouse: !!r.mouse } : null
+      if (cols && cols !== colsRef.current) { colsRef.current = cols; layout(); lastRef.current = '' }
+      if (typeof ansi !== 'string') return atBottom // the same as before
+      // What the light read would have been: its last lines.
+      const live = grow ? ansi.split('\n').slice(-LIVE_LINES).join('\n') : ansi
+      if (grow && growRef.current === grow) {
+        // Further back, as asked: drawn now, or at the first pause while you're scrolling.
+        grow.ansi = ansi
+        grow.live = live
+        if (Date.now() - scrolledAt.current < PAUSE && b.viewportY > term.rows * 2) pauseRef.current = setTimeout(drawHistory, PAUSE)
+        else drawHistory()
+      } else if (live !== lastRef.current) {
+        // Reading back through history: hold still and offer a jump to the latest.
+        if (!atBottom && lastRef.current) { pendingRef.current = live; setHeld(true) } else paint(live)
+        lastRef.current = live
+      }
+      if (!grow && r.tag) tagRef.current = { tag: r.tag, live }
+      return atBottom
+    }
+    takeRef.current = take
     const tick = async () => {
       clearTimeout(t)
       if (reading) { again = true; return }
@@ -452,28 +494,8 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
       try {
         // The last lines (light, read often), or everything kept when you've scrolled near the top.
         const grow = growRef.current?.ansi == null ? growRef.current : null
-        const r = await api(`/agents/${encodeURIComponent(paneId)}/screen?lines=${grow ? grow.want : LIVE_LINES}`)
-        const { ansi, cols } = r
-        modesRef.current = typeof r.alt === 'boolean' ? { alt: r.alt, mouse: !!r.mouse } : null
-        if (cols && cols !== colsRef.current) { colsRef.current = cols; layout(); lastRef.current = '' }
-        const term = termRef.current
-        if (!stop && term) {
-          const b = term.buffer.active
-          atBottom = b.viewportY >= b.baseY - 1
-          // What the light read would have been: its last lines.
-          const live = grow ? ansi.split('\n').slice(-LIVE_LINES).join('\n') : ansi
-          if (grow && growRef.current === grow) {
-            // Further back, as asked: drawn now, or at the first pause while you're scrolling.
-            grow.ansi = ansi
-            grow.live = live
-            if (Date.now() - scrolledAt.current < PAUSE && b.viewportY > term.rows * 2) pauseRef.current = setTimeout(drawHistory, PAUSE)
-            else drawHistory()
-          } else if (live !== lastRef.current) {
-            // Reading back through history: hold still and offer a jump to the latest.
-            if (!atBottom && lastRef.current) { pendingRef.current = live; setHeld(true) } else paint(live)
-            lastRef.current = live
-          }
-        }
+        const same = !grow && known() ? `&known=${encodeURIComponent(known())}` : ''
+        atBottom = take(await api(`/agents/${encodeURIComponent(paneId)}/screen?lines=${grow ? grow.want : LIVE_LINES}${same}`), grow)
       } catch { /* pane gone; the fleet view will update */ }
       reading = false
       if (stop) return
@@ -481,9 +503,9 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
       // Reading back through history: less often (what's new waits for you below).
       t = setTimeout(tick, document.hidden ? 4000 : Date.now() < fastUntil.current ? 150 : heldRef.current || !atBottom ? 3000 : 1000)
     }
-    kick.current = () => { clearTimeout(t); t = setTimeout(tick, 60) }
+    kick.current = (ms = 60) => { clearTimeout(t); t = setTimeout(tick, ms) }
     tick()
-    return () => { stop = true; clearTimeout(t); kick.current = null }
+    return () => { stop = true; clearTimeout(t); kick.current = null; takeRef.current = null }
   }, [paneId, active]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Click a numbered menu option ("❯ 1. Yes") to choose it.

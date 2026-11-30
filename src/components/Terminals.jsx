@@ -41,14 +41,17 @@ function PaneScreen({ pane, onBack, onChat }) {
 
   useEffect(() => {
     let stop = false
+    let tag = '' // the screen drawn: one that hasn't changed comes as { same } (server/index.js screenOf)
     const tick = async () => {
       try {
-        const { ansi } = await api(`/agents/${enc(pane.paneId)}/screen?lines=${rows}`)
-        if (!stop && termRef.current && ansi !== last.current) {
+        const r = await api(`/agents/${enc(pane.paneId)}/screen?lines=${rows}${tag ? `&known=${encodeURIComponent(tag)}` : ''}`)
+        const { ansi } = r
+        if (!stop && termRef.current && typeof ansi === 'string' && ansi !== last.current) {
           last.current = ansi
           termRef.current.reset()
           termRef.current.write(ansi)
         }
+        if (typeof ansi === 'string') tag = termRef.current && ansi === last.current ? r.tag || '' : ''
       } catch { /* pane closed */ }
       if (!stop) setTimeout(tick, document.hidden ? 4000 : 1000)
     }

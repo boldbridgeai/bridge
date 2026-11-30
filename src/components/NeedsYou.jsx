@@ -219,6 +219,9 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   const [mode, setMode] = useState(focused && isAsk(it) && !it.answers?.length && !it.old ? 'live' : null) // 'reply' | 'live'
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  // The answer tapped, on its way: said so at once, in place of the question (over a slow link the
+  // answer takes a while), and the question back, with why, if its device turns it down.
+  const [sending, setSending] = useState(null)
   const ref = useRef(null)
   useEffect(() => { if (focused) ref.current?.scrollIntoView({ block: 'nearest' }) }, [focused])
   const off = !it.online
@@ -226,13 +229,14 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   const say = (r) => setNote({ id: it.id, text: why(r, it.device) })
   const answer = async (o) => {
     setBusy(true)
+    setSending(o.title)
     try {
       const r = o.n === 'approve'
         ? await onDevice(it.machine, `/cloud/agents/${encodeURIComponent(it.paneId)}/approve`, {}).then(() => ({ ok: true }))
         : await onDevice(it.machine, '/needs-you/answer', { paneId: it.paneId, seq: it.seq, qid: it.qid, n: o.n })
       if (r.ok) onGone(it, t('Answered {answer}', { answer: o.title }))
-      else say(r)
-    } catch (e) { say(e) } finally { setBusy(false) }
+      else { setSending(null); say(r) }
+    } catch (e) { setSending(null); say(e) } finally { setBusy(false) }
   }
   const reply = async (e) => {
     e.preventDefault()
@@ -258,6 +262,11 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   // The project, unless the agent is named as it is (a tab named after its folder): said once.
   const project = a.project && String(a.project).trim().toLowerCase() !== String(a.title || '').trim().toLowerCase() ? a.project : null
   const what = it.text || (it.type === 'review' ? null : it.type === 'failed' ? t('The run failed.') : t('Waiting on you. Open it to answer.'))
+  if (sending) return (
+    <article ref={ref} className={`ny-item t-${it.type} sending`} aria-label={`${t(ty.label)}: ${a.title}`} aria-busy="true">
+      <p className="ny-text said"><Icon name="check" size={12} /> {sending} · {t('Sending…')} <span className="muted">{a.title}</span></p>
+    </article>
+  )
   return (
     <article ref={ref} className={`ny-item t-${it.type} ${off ? 'off' : ''} ${focused ? 'focus' : ''} ${top ? 'top' : ''}`} aria-label={`${t(ty.label)}: ${a.title}`}>
       <div className="ny-top">
