@@ -680,27 +680,37 @@ try {
   })
 
   // ---------- the cap ----------
-  await part('the most one task gets', async () => {
-    // (Its input helper's watch didn't start, too: nothing is pressed.)
-    const cap = await startKit('screen-use-cap', { window: true, config: { trials: { 'remote-screen': true } }, env: { BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: `${inputs}-cap`, BRIDGE_TEST_INPUT_NOWATCH: '1', BRIDGE_SCREEN_USE_CAP_MS: '9000' } })
-    kits.push(cap)
-    await cap.api('/setup', { name: 'Tester' })
-    cap.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
-    await cap.api('/agents/catalog')
-    const a = await cap.api('/agents/launch', { kind: 'claude', cwd: cap.home, label: 'Long', newSpace: 'Long', prompt: 'busy 1 hold' })
-    const fleet = async () => ((await cap.api('/fleet?all=1')).agents || []).find((x) => x.paneId === a.paneId)
+  // A computer whose input helper's watch didn't start, and one task's most there (4 s here).
+  const longAgent = async (name, env) => {
+    const k = await startKit(`screen-use-${name}`, { window: true, config: { trials: { 'remote-screen': true } }, env: { BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_TEST_SCREEN: 'fake', ...env } })
+    kits.push(k)
+    await k.api('/setup', { name: 'Tester' })
+    k.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+    await k.api('/agents/catalog')
+    const a = await k.api('/agents/launch', { kind: 'claude', cwd: k.home, label: 'Long', newSpace: 'Long', prompt: 'busy 1 hold' })
+    const fleet = async () => ((await k.api('/fleet?all=1')).agents || []).find((x) => x.paneId === a.paneId)
     await until(async () => ['idle', 'done'].includes((await fleet())?.status) && (await fleet())?.sessionId, 40000, 300)
-    const cw = windowFetch(cap.windowSecret)
-    await cw(`${cap.url}/api/agents/${enc(a.paneId)}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '@screen a long one' }) })
-    ok(!!(await until(async () => !!(await fleet())?.screenUse, 8000, 200)), 'given, its turn going on')
-    const ct0 = tools(path.join(cap.data, 'screen-use', `${a.paneId.replace(/[^\w.-]+/g, '-')}.json`))
+    const cw = windowFetch(k.windowSecret)
+    await cw(`${k.url}/api/agents/${enc(a.paneId)}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '@screen a long one' }) })
+    const given = !!(await until(async () => !!(await fleet())?.screenUse, 8000, 200))
+    return { k, a, fleet, given, tools: () => tools(path.join(k.data, 'screen-use', `${a.paneId.replace(/[^\w.-]+/g, '-')}.json`)) }
+  }
+  await part('no watch for someone at the computer', async () => {
+    const { k, given, tools: toolsOf } = await longAgent('nowatch', { BRIDGE_TEST_INPUT: `${inputs}-nowatch`, BRIDGE_TEST_INPUT_NOWATCH: '1' })
+    ok(given, 'given, its turn going on')
+    const ct0 = toolsOf()
     const shot0 = await ct0.call('screenshot')
     const click0 = await ct0.call('click', { x: 5, y: 5 })
-    ok(!shot0.error && click0.error && /can't see when someone at Desk uses its mouse or keyboard/.test(click0.text) && !fs.existsSync(`${inputs}-cap`), 'its watch for someone at the computer not started: screenshots still, nothing pressed, and why', click0.text)
-    const card = ((await cap.api('/remote/live')).list || []).find((x) => x.agent)
+    ok(!shot0.error && click0.error && /can't see when someone at Desk uses its mouse or keyboard/.test(click0.text) && !fs.existsSync(`${inputs}-nowatch`), 'its watch for someone at the computer not started: screenshots still, nothing pressed, and why', click0.text)
+    const card = await until(async () => ((await k.api('/remote/live')).list || []).find((x) => x.agent?.noWatch), 5000, 200)
     ok(card?.agent?.noWatch === true, 'and the cards say so', card)
     ct0.stop()
-    ok(!!(await until(async () => !(await fleet())?.screenUse, 15000, 300)), 'past its time, it ends though the turn goes on')
+    k.stop()
+  })
+  await part('the most one task gets', async () => {
+    const { k: cap, a, fleet, given } = await longAgent('cap', { BRIDGE_TEST_INPUT: `${inputs}-cap`, BRIDGE_SCREEN_USE_CAP_MS: '4000' })
+    ok(given, 'given, its turn going on')
+    ok(!!(await until(async () => !(await fleet())?.screenUse, 12000, 300)), 'past its time, it ends though the turn goes on')
     const e = ((await cap.api('/remote')).log || []).find((x) => x.kind === 'agent')
     ok(e?.end === 'cap', 'in Screen Activity: the most one task gets', e)
     const ct = tools(path.join(cap.data, 'screen-use', `${a.paneId.replace(/[^\w.-]+/g, '-')}.json`))
