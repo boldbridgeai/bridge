@@ -119,6 +119,10 @@ try {
   const logged = fs.existsSync(uiLog) ? fs.readFileSync(uiLog, 'utf8').split('\n').filter((l) => l.includes('[Devices]')).length : 0
   ok(logged === 1, 'written down on the computer once, not on every try', logged)
   serve = { counts: { working: 1 }, agents: [] }
+  // (The page asks again when the computer's feed says your devices changed, and once a minute
+  // otherwise; this answer is the test's own, which the computer knows nothing of, so its word that
+  // they changed is said here, as the feed says it.)
+  await fp.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-changed', { detail: 'machines' })))
   ok(!!(await until(async () => /1 working/.test(await fp.locator('.rail-machines').innerText().catch(() => '')), 20000)), 'answered right again: they\'re back by themselves')
   await shot(fp, `${tag}devices-back`)
 

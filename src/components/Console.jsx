@@ -404,11 +404,12 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       setOlder((o) => ({ messages: [...r.messages, ...o.messages], more: r.more, busy: false, error: null }))
     } catch (e) { setOlder((o) => ({ ...o, busy: false, error: e.message })); return e.message }
   }
-  // What's above, once its end comes near (the chat scrolled up to it, or too short to fill the
-  // screen): the earlier messages, a page at a time, as Show earlier messages does.
+  // What's above, once you've scrolled up near it: the earlier messages, a page at a time, as Show
+  // earlier messages does (and again while it's still near once they're in). Not while Find is on a
+  // match, which reads them in itself as it needs them.
   const nearTop = () => {
     const el = scrollRef.current
-    if (el && el.scrollTop < 400 && more && !older.busy && !older.error) loadEarlier()
+    if (el && el.scrollTop < 400 && !stick.current && !finder.current?.holding() && more && !older.busy && !older.error) loadEarlier()
   }
   useEffect(nearTop, [more, older.busy, older.messages.length, data]) // eslint-disable-line react-hooks/exhaustive-deps
   // Find (⌘F) looks through the whole conversation: what's shown, and the earlier messages, read

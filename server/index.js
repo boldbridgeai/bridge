@@ -2082,7 +2082,7 @@ function nudge() {
   if (!to.length) return
   const keys = {}
   try {
-    keys.machines = JSON.stringify([machines.list().map((m) => [m.id, m.name, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name])]), relay.status().asks, newDevices()])
+    keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
   } catch { /* not ready yet */ }
   try { keys.needs = JSON.stringify([outside.waiting().map(nudgeId), desk.waiting().map(nudgeId), remote.waiting().map(nudgeId)]) } catch { /* not ready yet */ }
   for (const [what, k] of Object.entries(keys)) {
