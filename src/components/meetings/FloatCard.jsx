@@ -233,10 +233,12 @@ export default function FloatCard() {
         el.style.setProperty('--fc-more-max', `${Math.max(40, Math.floor(((window.screen?.availHeight || 900) - 16) / zoom - 24 - rest))}px`)
       }
       const b = el.getBoundingClientRect()
-      // Told only when it changed: the card is drawn again each second while it records.
+      // Told when it changed (its size, or the zoom it's drawn at), and every two seconds besides, not
+      // each time it's drawn: ten times a second while it recorded, as the mic's level came.
       const size = [Math.ceil(b.width) + 24, Math.ceil(b.height) + 24, !!upAt.current]
-      if (size.join() === sizeSent.current) return
-      sizeSent.current = size.join()
+      const key = `${size.join()}@${zoom}`
+      if (key === sizeSent.current.key && Date.now() - sizeSent.current.at < 2000) return
+      sizeSent.current = { key, at: Date.now() }
       app().floatSize?.(...size)
     }
     fit()
@@ -244,7 +246,7 @@ export default function FloatCard() {
     ro.observe(el)
     return () => ro.disconnect()
   })
-  const sizeSent = useRef('')
+  const sizeSent = useRef({ key: '', at: 0 })
   // What's been said: worked out again only when the transcript changes (meetingpoll.js keeps it the
   // same when it hasn't), not each time the card is drawn.
   const saidAll = useMemo(() => (m?.transcript || []).filter((l) => l.text), [m?.transcript])
