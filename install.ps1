@@ -46,6 +46,9 @@ try {
   $app = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Programs') -Filter 'Bridge AI.exe' -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
   if (-not $app) { throw "the installer finished but Bridge AI isn't in $env:LOCALAPPDATA\Programs" }
   Write-Host "Bridge AI is installed. Opening it now; next time, find it in the Start menu."
+  # Without this installer's own settings: Start-Process passes on what it's given, and the app doesn't
+  # start with BRIDGE_ settings it doesn't take (desktop/startgate.js), as an update's reopen in 3.22.0 found.
+  Remove-Item Env:BRIDGE_VERSION, Env:BRIDGE_APP_DIR -ErrorAction SilentlyContinue
   Start-Process -FilePath $app
 } catch {
   # Not `exit`: run through `irm | iex`, that would close your PowerShell window.
