@@ -17,6 +17,7 @@
 // each row a whole 40 px, with nothing past the screen's edge. Mail is a Mac's: elsewhere, @ has no
 // Mail row and the server says there's none.
 import fs from 'node:fs'
+// (The menu's Screen row, @screen, where this computer offers it, is screen-use's: left out of the rows here.)
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { startKit, startRelay, checks, until, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
@@ -73,7 +74,7 @@ try {
     await box.waitFor({ timeout: 20000 })
     await box.focus()
     await box.pressSequentially('@', { delay: 30 })
-    const labels = await until(async () => { const x = await p.locator('.mention-menu .slash-item b').allInnerTexts(); return x.some((l) => l.trim() === 'notes.md') && x }, 10000, 100) || []
+    const labels = await until(async () => { const x = await p.locator('.mention-menu .slash-item:not(.k-screen) b').allInnerTexts(); return x.some((l) => l.trim() === 'notes.md') && x }, 10000, 100) || []
     ok(labels[0]?.trim() === 'Meetings' && !labels.some((l) => l.trim() === 'Mail'), 'not a Mac: "@" has Meetings and the files, and no Mail', labels)
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
@@ -157,7 +158,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
     await box.waitFor({ timeout: 20000 })
     const menu = p.locator('.mention-menu')
     const kindOf = (e) => (e.classList.contains('k-meeting') ? 'meeting' : e.classList.contains('k-mail') ? 'mail' : e.classList.contains('k-jump') ? 'jump' : 'file')
-    const rows = () => p.evaluate(`[...document.querySelectorAll('.mention-menu .slash-item')].map((e) => ({ kind: (${kindOf})(e), label: e.querySelector('b').innerText.trim(), desc: e.querySelector('.slash-desc').innerText.trim(), badge: e.querySelector('.slash-badge')?.textContent.trim() || null, icon: !!e.querySelector('b svg'), on: e.classList.contains('on') }))`)
+    const rows = () => p.evaluate(`[...document.querySelectorAll('.mention-menu .slash-item:not(.k-screen)')].map((e) => ({ kind: (${kindOf})(e), label: e.querySelector('b').innerText.trim(), desc: e.querySelector('.slash-desc').innerText.trim(), badge: e.querySelector('.slash-badge')?.textContent.trim() || null, icon: !!e.querySelector('b svg'), on: e.classList.contains('on') }))`)
     const title = () => menu.locator('.slash-title').innerText().then((s) => s.replace(/\s+/g, ' ').trim(), () => '')
     const foot = () => menu.locator('.slash-foot').innerText().then((s) => s.replace(/\s+/g, ' ').trim(), () => '')
     const settle = async (fn, ms = 8000) => (await until(async () => { const r = await rows(); return fn(r) ? r : null }, ms, 100)) || rows()
@@ -212,7 +213,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
     await pbox.waitFor({ timeout: 20000 })
     await pbox.focus()
     await pbox.pressSequentially('@', { delay: 30 })
-    const prow = () => ph.p.evaluate(`[...document.querySelectorAll('.mention-menu .slash-item')].map((e) => ({ kind: (${kindOf})(e), label: e.querySelector('b').innerText.trim(), h: Math.round(e.getBoundingClientRect().height) }))`)
+    const prow = () => ph.p.evaluate(`[...document.querySelectorAll('.mention-menu .slash-item:not(.k-screen)')].map((e) => ({ kind: (${kindOf})(e), label: e.querySelector('b').innerText.trim(), h: Math.round(e.getBoundingClientRect().height) }))`)
     let pr = await until(async () => { const x = await prow(); return x.some((y) => y.label === 'notes.md') && x[1]?.label === 'Mail' && x }, 10000, 100) || await prow()
     ok(pr[1]?.label === 'Mail' && pr.every((x) => x.h >= 40), 'on a phone: Mail after Meetings, each row a whole 40 px', pr)
     await ph.p.locator('.mention-menu .slash-item.k-jump', { hasText: 'Mail' }).tap()
@@ -247,7 +248,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
       await kbox.waitFor({ timeout: 20000 })
       await kbox.focus()
       await kbox.pressSequentially('@', { delay: 30 })
-      const klabels = async () => (await k.p.locator('.mention-menu .slash-item b').allInnerTexts()).map((l) => l.trim())
+      const klabels = async () => (await k.p.locator('.mention-menu .slash-item:not(.k-screen) b').allInnerTexts()).map((l) => l.trim())
       const kl = await until(async () => { const x = await klabels(); return x.includes('notes.md') && x.includes('Mail') && x }, 10000, 100) || await klabels()
       ok(kl[1] === 'Mail', 'Mail is still offered', kl)
       await k.p.locator('.mention-menu .slash-item.k-jump', { hasText: 'Mail' }).click()
@@ -270,7 +271,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
       await kbox.waitFor({ timeout: 20000 })
       await kbox.focus()
       await kbox.pressSequentially('@', { delay: 30 })
-      const klabels = async () => (await k.p.locator('.mention-menu .slash-item b').allInnerTexts()).map((l) => l.trim())
+      const klabels = async () => (await k.p.locator('.mention-menu .slash-item:not(.k-screen) b').allInnerTexts()).map((l) => l.trim())
       await until(async () => (await klabels()).includes('notes.md'), 10000, 100)
       await k.p.waitForTimeout(MENTION_WAIT)
       const kl = await klabels()

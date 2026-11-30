@@ -11,6 +11,7 @@
 // Studio's own meetings are there in a couple of seconds; and on a phone, the same, each row a whole
 // 40 px, with nothing past the screen's edge.
 import fs from 'node:fs'
+// (The menu's Screen row, @screen, where this computer offers it, is screen-use's: left out of the rows here.)
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
@@ -86,7 +87,7 @@ try {
   const box = p.locator(`textarea[data-composer="${pane}"]`)
   await box.waitFor({ timeout: 20000 })
   const menu = p.locator('.mention-menu')
-  const rows = () => p.evaluate(() => [...document.querySelectorAll('.mention-menu .slash-item')].map((e) => ({ kind: e.classList.contains('k-meeting') ? 'meeting' : e.classList.contains('k-jump') ? 'jump' : 'file', label: e.querySelector('b').innerText.trim(), desc: e.querySelector('.slash-desc').innerText.trim(), badge: e.querySelector('.slash-badge')?.textContent.trim() || null, icon: !!e.querySelector('b svg'), on: e.classList.contains('on') })))
+  const rows = () => p.evaluate(() => [...document.querySelectorAll('.mention-menu .slash-item:not(.k-screen)')].map((e) => ({ kind: e.classList.contains('k-meeting') ? 'meeting' : e.classList.contains('k-jump') ? 'jump' : 'file', label: e.querySelector('b').innerText.trim(), desc: e.querySelector('.slash-desc').innerText.trim(), badge: e.querySelector('.slash-badge')?.textContent.trim() || null, icon: !!e.querySelector('b svg'), on: e.classList.contains('on') })))
   const title = () => menu.locator('.slash-title').innerText().then((s) => s.replace(/\s+/g, ' ').trim(), () => '')
   const foot = () => menu.locator('.slash-foot').innerText().then((s) => s.replace(/\s+/g, ' ').trim(), () => '')
   const settle = async (fn, ms = 8000) => (await until(async () => { const r = await rows(); return fn(r) ? r : null }, ms, 100)) || rows()
@@ -150,7 +151,7 @@ try {
     await k.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
     const kbox = k.p.locator(`textarea[data-composer="${pane}"]`)
     await kbox.waitFor({ timeout: 20000 })
-    const krows = () => k.p.evaluate(() => [...document.querySelectorAll('.mention-menu .slash-item')].map((e) => ({ kind: e.classList.contains('k-meeting') ? 'meeting' : e.classList.contains('k-jump') ? 'jump' : 'file', label: e.querySelector('b').innerText.trim() })))
+    const krows = () => k.p.evaluate(() => [...document.querySelectorAll('.mention-menu .slash-item:not(.k-screen)')].map((e) => ({ kind: e.classList.contains('k-meeting') ? 'meeting' : e.classList.contains('k-jump') ? 'jump' : 'file', label: e.querySelector('b').innerText.trim() })))
     await kbox.focus()
     await kbox.pressSequentially('#', { delay: 30 })
     let kr = await until(async () => { const x = await krows(); return x.length === 3 && x }, 8000, 100) || await krows()
@@ -200,7 +201,7 @@ try {
   await pbox.waitFor({ timeout: 20000 })
   await pbox.focus()
   await pbox.pressSequentially('@', { delay: 30 })
-  const prow = () => ph.p.evaluate(() => [...document.querySelectorAll('.mention-menu .slash-item')].map((e) => ({ kind: e.classList.contains('k-meeting') ? 'meeting' : e.classList.contains('k-jump') ? 'jump' : 'file', label: e.querySelector('b').innerText.trim(), h: Math.round(e.getBoundingClientRect().height) })))
+  const prow = () => ph.p.evaluate(() => [...document.querySelectorAll('.mention-menu .slash-item:not(.k-screen)')].map((e) => ({ kind: e.classList.contains('k-meeting') ? 'meeting' : e.classList.contains('k-jump') ? 'jump' : 'file', label: e.querySelector('b').innerText.trim(), h: Math.round(e.getBoundingClientRect().height) })))
   let pr = await until(async () => { const x = await prow(); return x.some((y) => y.label === 'notes.md') && x }, 10000, 100) || await prow()
   ok(pr[0]?.kind === 'jump' && pr[0].label === 'Meetings' && pr.every((x) => x.h >= 40), 'on a phone: Meetings first too, each row a whole 40 px', pr)
   await ph.p.locator('.mention-menu .slash-item.k-jump').tap()

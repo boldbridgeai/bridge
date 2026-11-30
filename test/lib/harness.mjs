@@ -213,7 +213,10 @@ export function stopTree(child, { itselfFirst = false } = {}) {
 // isn't taken to Home first. Home's own tests, and those about where the app opens, set home
 // themselves; home: undefined leaves it as Bridge AI starts (on). node: what runs it, when not this
 // Node.js (the app itself, as Node: electronBin()).
-export async function startKit(name, { env = {}, config = {}, node = process.execPath } = {}) {
+// window: the server takes the desktop app's window keys (appKeysFor), so kit.app(...) asks as the
+// app's own window does (what only it may: the Remote Access Password, control on, a device let in),
+// and kit.windowSecret lets a page in as that window (asWindow).
+export async function startKit(name, { env = {}, config = {}, node = process.execPath, window = false } = {}) {
   const port = await freePort()
   const dir = path.join(OUT, 'kits', `${name}-${port}`)
   fs.rmSync(dir, { recursive: true, force: true })
@@ -279,6 +282,8 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     BRIDGE_REG: path.join(bin, 'reg.cjs'),
   }
   program('reg', '')
+  const winKeys = window ? appKeysFor(bin) : null
+  if (winKeys) base.BRIDGE_TEST_WINDOW_FILE = winKeys.file
   // Nor the Mac's own call's-sound recorder (native/calltap, in a checkout that built it): a
   // stand-in instead (stand-ins/calltap.cjs, its loudness in bin/calltap.json). Only on a Mac, as
   // in the app: elsewhere a meeting records the mic only.
@@ -322,7 +327,15 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, j })
     return j
   }
-  return { port, url, dir, home, data, bin, api, program, restart, stop: () => stopTree(server), log: () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'), get key() { return keyOf(port) }, get cookie() { return kitCookie(port) } }
+  // app(path, body, method): as api, from the app's own window (window: true).
+  const app = async (p, body, method) => {
+    if (!winKeys) throw new Error(`${name} wasn't started with window: true`)
+    const r = await windowFetch(winKeys.window)(`${url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, j })
+    return j
+  }
+  return { port, url, dir, home, data, bin, api, app, windowSecret: winKeys?.window || null, program, restart, stop: () => stopTree(server), log: () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'), get key() { return keyOf(port) }, get cookie() { return kitCookie(port) } }
 }
 
 // A Mac with or without Apple's command line developer tools, whatever this one has: a stand-in

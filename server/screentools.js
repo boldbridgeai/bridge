@@ -1,0 +1,108 @@
+// The screen tools an agent Bridge AI starts is given, for @screen (screenuse.js): Bridge AI's own
+// MCP server for them (screenmcp.js), which does nothing at all until the person includes that agent
+// with @screen in a message, and then only for that task.
+//   Claude Code   the server added for that session only (--mcp-config=<file>, beside your own
+//                 servers, never written to your settings), and its tools allowed without asking
+//                 (--allowedTools=mcp__bridge_screen): a permission prompt would be Needs You, which
+//                 ends the task's use of the screen. Each as one argument (--flag=value), so nothing
+//                 reads either as the opening message.
+//   Codex         the same server in its config for that session only (-c mcp_servers.bridge_screen…),
+//                 on macOS and Linux: Windows' command line, through PowerShell, takes the quotes out
+//                 of the TOML those values are written in.
+// Only while Remote Screen and Preview is on here (it's that Beta Feature's; an agent started
+// before it was turned on is started again to have them: the @ menu offers it), never to a bot's
+// runs (access read, change or owner: they're given only what a bot may have), a plain shell, a
+// chat or any other agent.
+// Each pane's tools speak for that pane alone, with the key in a file readable by you only
+// (screen-use/<pane>.json in the data folder, with where Bridge AI is), never on a command line,
+// where any program on this computer could read it. Two kinds, for the screen tools' one route only
+// (apiauth.js): while the pane has a grant, a random key of that grant's own, kept in memory here and
+// written to the file as the grant begins, and gone (the file back to the other) as it ends, so a
+// key read during one grant is no use after it; else a key made from Bridge AI's own for that pane
+// (idleKey), which only ever gets the reason it has no screen. What's left: a program running as
+// you can read the file during a grant, as it can Bridge AI's own key at any time.
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { ROOT, NODE, IS_WIN, dataFile, writeFileAtomic } from './paths.js'
+
+export const SERVER = 'bridge_screen'
+export const DIR = dataFile('screen-use')
+export const SCRIPT = path.join(ROOT, 'server', 'screenmcp.js')
+const BOT_RUNS = new Set(['read', 'change', 'owner'])
+// The agents that take an MCP server for one session from Bridge AI.
+const KINDS = { claude: true, codex: !IS_WIN }
+
+let token = () => null // Bridge AI's key (apitoken.js)
+let reach = () => null // where Bridge AI is: http://127.0.0.1:<port>
+let on = () => false // Remote Screen and Preview, here
+export const configure = ({ key, url, trialOn } = {}) => { if (key) token = key; if (url) reach = url; if (trialOn) on = trialOn }
+
+// Whether an agent of this kind, started so, can have them at all.
+export const canHave = (kind, access = null) => !!KINDS[kind] && !BOT_RUNS.has(access)
+// The pane's key with no grant: the same each time for that pane (it's made, not kept), no other's.
+export const idleKey = (pane) => crypto.createHmac('sha256', String(token() || '')).update(`bridge-ai screen use\n${pane}`).digest('base64url')
+const live = new Map() // pane -> its grant's key
+// A key as the route takes it (apiauth.js): 'grant' (that pane's live grant's), 'idle' (no grant:
+// told why only), or null.
+export function keyLevel(pane, key) {
+  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && a.length > 0 && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  if (live.has(pane) && same(key, live.get(pane))) return 'grant'
+  return same(key, idleKey(pane)) ? 'idle' : null
+}
+// A grant begins (screenuse.js begin): a key of its own, in the pane's file. False when it has no file
+// (it was started without the tools).
+export function grant(pane) {
+  if (!fs.existsSync(keyFile(pane))) return false
+  const key = crypto.randomBytes(32).toString('base64url')
+  live.set(pane, key)
+  try { writeKey(pane, key) } catch (e) { live.delete(pane); console.log(`Screen tools for ${pane}: ${e.message}`); return false }
+  return true
+}
+// ...and ends: that key is no use from now, and the file has the other again.
+export function drop(pane) {
+  if (!live.delete(pane)) return
+  try { if (fs.existsSync(keyFile(pane))) writeKey(pane, idleKey(pane)) } catch { /* its key is gone from memory all the same */ }
+}
+const safe = (pane) => String(pane).replace(/[^\w.-]+/g, '-').slice(0, 80)
+const keyFile = (pane) => path.join(DIR, `${safe(pane)}.json`)
+const configFile = (pane) => path.join(DIR, `${safe(pane)}.mcp.json`)
+
+// The files for a pane, written (each time it starts: where Bridge AI is may have changed).
+const writeKey = (pane, key) => writeFileAtomic(keyFile(pane), `${JSON.stringify({ url: reach(), pane, key })}\n`, { mode: 0o600 })
+function write(pane) {
+  fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
+  writeKey(pane, live.get(pane) || idleKey(pane))
+  writeFileAtomic(configFile(pane), `${JSON.stringify({ mcpServers: { [SERVER]: server(pane) } }, null, 2)}\n`, { mode: 0o600 })
+}
+const server = (pane) => ({ type: 'stdio', command: NODE.bin, args: [SCRIPT, keyFile(pane)], env: { ...NODE.env } })
+
+// A TOML value from JSON's: a string or a list of strings (a path's backslashes escaped as TOML's
+// basic strings have them, the same as JSON's), or a table of strings.
+const toml = (v) => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(String(x))).join(', ')}]`
+  : v && typeof v === 'object' ? `{ ${Object.entries(v).map(([k, x]) => `${/^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k)} = ${JSON.stringify(String(x))}`).join(', ')} }`
+    : JSON.stringify(String(v)))
+
+// The arguments for one agent's start: [] when it isn't given them.
+export function flags({ kind, access = null, paneId } = {}) {
+  if (!paneId || !canHave(kind, access) || !on() || !token() || !reach()) return []
+  try { write(paneId) } catch (e) { console.log(`Screen tools for ${paneId}: ${e.message}`); return [] }
+  if (kind === 'claude') return [`--mcp-config=${configFile(paneId)}`, `--allowedTools=mcp__${SERVER}`]
+  const s = server(paneId)
+  return [
+    '-c', `mcp_servers.${SERVER}.command=${toml(s.command)}`,
+    '-c', `mcp_servers.${SERVER}.args=${toml(s.args)}`,
+    ...(Object.keys(s.env).length ? ['-c', `mcp_servers.${SERVER}.env=${toml(s.env)}`] : []),
+  ]
+}
+
+// The panes that are gone: their files go too (index.js, now and then). Their keys would be no use,
+// as there's no pane to give the screen to.
+export async function prune(live) {
+  const keep = new Set([...live].map(safe))
+  const names = await fs.promises.readdir(DIR).catch(() => [])
+  for (const n of names) {
+    const pane = n.replace(/\.mcp\.json$|\.json$/, '')
+    if (pane !== n && !keep.has(pane)) await fs.promises.rm(path.join(DIR, n), { force: true }).catch(() => {})
+  }
+}

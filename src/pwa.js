@@ -1,4 +1,6 @@
 import { api, viaRelay, embedded, machineId, signsLive } from './api.js'
+import { hasScreen } from '../shared/remote.js'
+import { handed } from './screenHanded.js'
 
 // Bridge AI as an app on your phone (or in your browser): the service worker, push notifications
 // for this device, and links from notifications. The desktop app has its own notifications, so
@@ -12,14 +14,32 @@ export function registerServiceWorker() {
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open') openLink(e.data.url) })
 }
 
+// "@screen " at the start of an agent's message box (as ScreenUse.jsx screenDraft does), before the
+// agent opens.
+function screenDraft(pane) {
+  try {
+    const key = `cc-draft-${pane}`
+    const d = JSON.parse(localStorage.getItem(key)) || { text: '', files: [] }
+    if (!hasScreen(d.text)) d.text = `@screen ${String(d.text || '').replace(/^\s+/, '')}`
+    localStorage.setItem(key, JSON.stringify(d))
+  } catch { /* no storage: it opens without it */ }
+  window.dispatchEvent(new CustomEvent('bridge-draft', { detail: { pane } }))
+}
+
 // ?agent=<pane> opens that agent (&ask=1: at its Chat, where its question card is; &inbox=1: the
 // needs-you inbox instead, at that agent's question; &file=<path>: its Files at that file, a video
 // it made, say, which plays there); ?card=<id> shows a Today card; ?settings=<section> opens Settings
 // there; ?meeting=<id> opens that meeting; ?sign=<id> the pad your computer asked this phone to sign
-// on (Sign on Phone). Used by notifications.
+// on (Sign on Phone). Used by notifications. &screen=1 with ?agent: that agent's message box with
+// @screen in it (Remote Screen's Hand to an agent, from another of your devices).
 export function openLink(href = location.href) {
   const url = new URL(href, location.origin)
   const agent = url.searchParams.get('agent')
+  if (agent && url.searchParams.get('screen') === '1') {
+    const n = url.searchParams.get('nonce')
+    if (n && /^[\w-]{10,100}$/.test(n)) handed.set(agent, n)
+    screenDraft(agent)
+  }
   const card = url.searchParams.get('card')
   const file = url.searchParams.get('file')
   if (agent && url.searchParams.get('inbox')) window.dispatchEvent(new CustomEvent('bridge-needs-you', { detail: { paneId: agent } }))

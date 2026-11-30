@@ -63,6 +63,11 @@ const SERVER_PORT = PORT - (DEV ? 1 : 0)
 // holding either.
 const apiKey = () => apiToken.read(DATA) || apiToken.ensure(DATA)
 const ownServer = (u) => { try { const x = new URL(String(u)); return x.protocol === 'http:' && x.hostname === '127.0.0.1' && [PORT, SERVER_PORT].includes(Number(x.port)) } catch { return false } }
+// Another of your computers' page, at its port here (served by this app's server: machinepages.js).
+const machinePage = (u) => { try { const x = new URL(String(u)); return x.protocol === 'http:' && x.hostname === '127.0.0.1' && Object.values(machinePorts()).includes(Number(x.port)) } catch { return false } }
+// This server's API, or another computer's through it (/m/<id>/api/: @screen takes the window's proof
+// from there, server/machines.js personOf).
+const API_PATH = /^(\/m\/[A-Za-z0-9_-]{1,20})?\/api\//
 const fetch = (u, o = {}) => globalThis.fetch(u, ownServer(u) && (!BUNDLED || gate.proven) ? { ...o, headers: { ...(o.headers || {}), authorization: `Bearer ${apiKey()}` } } : o)
 // What's at the app's address (servergate.js): its server's ports and each linked computer's
 // (machines.json, below), by any way a window reaches them, and another name for this computer at one.
@@ -153,7 +158,8 @@ const bodies = new Map() // request id -> its body's SHA-256
 // again once the server has proved itself. webContents -> the address it was opening.
 const held = new Map()
 function windowsSendSecret() {
-  const urls = [...new Set([PORT, SERVER_PORT])].map((p) => `http://127.0.0.1:${p}/api/*`)
+  // (And another computer's API through this one, at any of its ports here: no port named is any.)
+  const urls = [...[...new Set([PORT, SERVER_PORT])].map((p) => `http://127.0.0.1:${p}/api/*`), 'http://127.0.0.1/m/*']
   // Every request any window makes (any address, any port, a WebSocket too), decided by the gate.
   // A page held back (ERR_BLOCKED_BY_CLIENT): the main window says why (another program's answer),
   // or that Bridge AI is starting (no answer yet), and connect() goes on from there; any other
@@ -163,7 +169,7 @@ function windowsSendSecret() {
     session: session.defaultSession,
     app,
     after: (d, r) => {
-      if (r.cancel || !ownServer(d.url) || !/^\/api\//.test(new URL(d.url).pathname)) return
+      if (r.cancel || !(ownServer(d.url) || machinePage(d.url)) || !API_PATH.test(new URL(d.url).pathname)) return
       if (bodies.size > 500) bodies.clear()
       bodies.set(d.id, windowAuth.bodyHash(d.uploadData))
     },
@@ -183,7 +189,10 @@ function windowsSendSecret() {
     for (const k of Object.keys(h)) if (k.toLowerCase() === 'x-bridge-window') delete h[k]
     const body = bodies.has(d.id) ? bodies.get(d.id) : ''
     bodies.delete(d.id)
-    const mac = serverProven() && ownServer(d.url) && body != null ? windowAuth.windowHeader(appKeys().window, d.method, d.url, { at: `127.0.0.1:${SERVER_PORT}`, body }) : null
+    // (At another computer's port here, over that port: the server checks it as it came in.)
+    const own = ownServer(d.url)
+    const at = own ? `127.0.0.1:${SERVER_PORT}` : machinePage(d.url) ? new URL(d.url).host : null
+    const mac = serverProven() && at && API_PATH.test(new URL(d.url).pathname) && body != null ? windowAuth.windowHeader(appKeys().window, d.method, d.url, { at, body }) : null
     if (mac) h['X-Bridge-Window'] = mac
     cb({ requestHeaders: h })
   })
@@ -557,10 +566,11 @@ ipc.handle('bridge:focus-main', (e) => {
 // One of your other devices (server/machines.js) in a window of its own, beside this one's, at its
 // own port (asked of this computer's address, which sends it there). pass: what the page asking
 // passes to it, after the # (src/passed.js).
-ipc.handle('bridge:open-machine', (e, { id = null, agent = null, pass = '' } = {}) => {
+// screen: the agent opens with @screen in its message box (Remote Screen's Hand to an agent).
+ipc.handle('bridge:open-machine', (e, { id = null, agent = null, pass = '', screen = false, nonce = null } = {}) => {
   if (!fromAny(e) || (id != null && !/^[A-Za-z0-9_-]{1,20}$/.test(String(id))) || (agent != null && (typeof agent !== 'string' || agent.length > 200))) return false
   const key = id || ''
-  const rest = `/${agent ? `?agent=${encodeURIComponent(agent)}` : ''}${typeof pass === 'string' && /^[\w%.~*'()!=&+-]{1,8000}$/.test(pass) ? `#${pass}` : ''}`
+  const rest = `/${agent ? `?agent=${encodeURIComponent(agent)}${screen === true ? '&screen=1' : ''}${screen === true && typeof nonce === 'string' && /^[\w-]{10,100}$/.test(nonce) ? `&nonce=${nonce}` : ''}` : ''}${typeof pass === 'string' && /^[\w%.~*'()!=&+-]{1,8000}$/.test(pass) ? `#${pass}` : ''}`
   const page = id ? pages.machineUrl(id, rest) : `${URL_BASE}${rest}`
   const have = machineWins.get(key)
   // Open already: brought to the front, and opened again if what it shows is an error (its device

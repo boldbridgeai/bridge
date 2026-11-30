@@ -27,6 +27,7 @@ const relays = []
 const kits = []
 const kitWith = async (name, rel, env = {}) => {
   const k = await startKit(`reach-${name.toLowerCase()}`, {
+    window: true,
     config: { trials: { 'remote-screen': true } },
     env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500', ...env } },
   })
@@ -106,7 +107,7 @@ try {
   const asOld = (name) => ({ name, about: { name, kind: 'computer', os: 'mac', version: '3.21.0', relay: null }, hello: { kind: 'computer', os: 'mac', version: '3.21.0' } })
   const old = await linkAs(rm.url, { code: (await mac.api('/relay/pair', {})).pairing.code, ...asOld('OldBox') })
   ok((await old.request?.('GET', '/api/machines/summary'))?.status === 200, 'a computer on Bridge AI 3.21.0 links with Mac and is answered', old.refused)
-  await mac.api('/remote/password', { password: 'reach-test-password' })
+  await mac.app('/remote/password', { password: 'reach-test-password' })
   const kept = await old.request('GET', '/api/machines/summary')
   ok(kept.status === 200 && kept.json?.name === 'Mac', 'Mac sets a guardrail (a Remote Access Password): the computer from before, linked before it, is still answered', kept)
   const listed = (await mac.api('/remote')).access.devices.find((d) => d.name === 'OldBox')

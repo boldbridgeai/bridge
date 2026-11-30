@@ -9,6 +9,11 @@
 //   - the agents' key, made from the key (apitoken.js agentKeyOf), for three routes only: an agent
 //     you start adding a pointer to what you meant, finding pointers and searching Bridge AI's manual
 //     (agentcli.mjs);
+//   - an agent's screen tools' key, for that agent's pane alone (screentools.js keyLevel: its live
+//     grant's own random key, or with no grant one made from the key that only gets the reason it
+//     has no screen), for one route only, the one that does what those tools ask (POST
+//     /api/screen-use/act, screenuse.js, which does nothing without that grant's key), and that route
+//     takes no other key, not even this server's own;
 //   - the cookie made from the key: a window of the desktop app (its main process sets it before
 //     any window opens), or a browser tab let in by a one-time link (below), your phone's through
 //     Tailscale too (Use on your phone: the code Settings shows holds one).
@@ -43,6 +48,7 @@ const SITE = /^(\/m\/[A-Za-z0-9_-]{1,20})?\/api\/agents\/([^/]+)\/site\/~([A-Za-
 const CODE_MS = 2 * 60_000
 const COOKIE_DAYS = 400 // as long as browsers keep one
 const PUBLIC_API = new Set(['/api/health', '/api/window/proof'])
+const SCREEN_ACT = '/api/screen-use/act'
 
 // A file of the built UI in the folder ui (not its page, nor anything else here): public, and the
 // same for everyone with this version (letin.js lets a device not let in have these too). Only as
@@ -60,7 +66,8 @@ export function builtFile(ui, p) {
 
 // port: this server's own (the cookie is named for it); token(): the key; ui: the built UI's folder;
 // viaTailnet(req): it came through Tailscale (guard.js), for what the page saying how to get in says.
-export function makeAuth({ port, token, ui, viaTailnet = () => false }) {
+// screenKey(pane, key): that key's level for that pane's screen tools (screentools.js keyLevel).
+export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null }) {
   const NAME = cookieName(port)
   const codes = new Map() // code -> { until, to }
   const bearer = (req) => { const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '')); return m ? m[1] : null }
@@ -108,6 +115,14 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false }) {
   }
 
   const http = (req, res, next) => {
+    // An agent's screen tools (screenmcp.js): its pane's key, for that pane, and the request marked as
+    // that pane's (req.screenPane), whatever else it says. Nothing else asks this route.
+    if (req.path === SCREEN_ACT) {
+      const pane = req.headers['x-bridge-screen-pane']
+      const level = req.method === 'POST' && typeof pane === 'string' && pane.length > 0 && pane.length <= 200 && screenKey ? screenKey(pane, bearer(req)) : null
+      if (level) { req.screenPane = pane; req.screenGrant = level === 'grant'; return next() }
+      return res.status(403).json({ error: 'Only an agent\'s own screen tools ask this, with their own key.', code: 'screenTools' })
+    }
     if (req.method === 'GET' && req.path === '/' && typeof req.query.open === 'string') {
       const v = take(req.query.open)
       if (v) { setCookie(res); res.set('Cache-Control', 'no-store'); return res.redirect(303, v.to) }

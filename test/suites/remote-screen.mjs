@@ -83,7 +83,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import WebSocket, { WebSocketServer } from 'ws'
-import { startKit, startRelay, checks, until, browser, page, sleep, shot, changeAnswer, noServiceWorker, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, TEST, IS_WIN, freePort, stopTree } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, sleep, shot, asWindow, changeAnswer, noServiceWorker, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, TEST, IS_WIN, freePort, stopTree } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text } from '../../relay/web/link.js'
 import { unpackFrame, keyFor, fitIn, pointAt, captureSize, bitrateFor, sdpBitrate } from '../../shared/remote.js'
@@ -310,7 +310,7 @@ try {
   const pushL = path.join(TEST, '.out', `remote-screen-push-laptop-${process.pid}.jsonl`)
   for (const f of [inputs, clip, `${inputs}.local`, pushS, pushL]) fs.rmSync(f, { force: true })
   const kitWith = async (name, rel, env = {}) => {
-    const k = await startKit(`remote-screen-${name.toLowerCase()}`, { config: { trials: { 'remote-screen': true } }, env: (dirs) => { fs.writeFileSync(path.join(dirs.data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_REMOTE_ICE: 'none', ...env } } })
+    const k = await startKit(`remote-screen-${name.toLowerCase()}`, { window: true, config: { trials: { 'remote-screen': true } }, env: (dirs) => { fs.writeFileSync(path.join(dirs.data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_REMOTE_ICE: 'none', ...env } } })
     kits.push(k)
     await k.api('/setup', { name: 'Tester' })
     return k
@@ -379,16 +379,16 @@ try {
 
   // ---------- the Remote Access Password ----------
   await part('the Remote Access Password, set at Studio only', async () => {
-    const noPw = await studio.api('/remote/control', { on: true }).catch((e) => e)
+    const noPw = await studio.app('/remote/control', { on: true }).catch((e) => e)
     ok(noPw.status === 400 && noPw.j?.code === 'needsPassword' && !(await studio.api('/remote')).control.on, 'control can\'t be turned on before a password is set', noPw.j)
     const st0 = await studio.api('/remote')
     ok(st0.control.needs === 'password' && /Remote Access Password/.test(st0.control.why || '') && st0.access.password === false, 'Studio says control needs a password first', st0.control)
     const fromPhone = await ph.request('POST', '/api/remote/password', { password: PW })
     const fromLaptop = await fetch(`${laptop.url}/m/${S.id}/api/remote/password`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${laptop.key}` }, body: JSON.stringify({ password: PW }) })
     ok(fromPhone.status === 403 && /at Studio itself/.test(fromPhone.json?.error) && fromLaptop.status === 403 && !(await studio.api('/remote')).access.password, 'a phone or another computer can\'t set it: only Studio itself', [fromPhone.json, fromLaptop.status])
-    const short = await studio.api('/remote/password', { password: 'abc12' }).catch((e) => e)
+    const short = await studio.app('/remote/password', { password: 'abc12' }).catch((e) => e)
     ok(short.status === 400 && /at least 6 characters/.test(short.message), 'too short: refused, saying how long it has to be', short.message)
-    const set = await studio.api('/remote/password', { password: PW })
+    const set = await studio.app('/remote/password', { password: PW })
     ok(set.password === true && !!set.passwordAt, 'set at Studio', set)
     const file = path.join(studio.data, 'remote.json')
     const saved = fs.readFileSync(file, 'utf8')
@@ -400,10 +400,10 @@ try {
     const before = await ph.request('GET', '/api/remote?sources=1')
     const own = await studio.api('/remote?sources=1')
     ok(!before.json?.screen?.sources?.length && !before.text.includes('Test window') && !before.text.includes('Studio Display') && own.screen.sources.some((x) => x.kind === 'window'), 'behind the password, a device asking isn\'t told its screens nor its windows\' titles (Which screen? comes in the session); Studio itself is', before.json?.screen?.sources)
-    const again = await studio.api('/remote/password', { password: `${PW}!` })
+    const again = await studio.app('/remote/password', { password: `${PW}!` })
     const hash2 = JSON.parse(fs.readFileSync(file, 'utf8')).password.hash
     ok(again.password && hash2 !== pw.hash, 'changed at Studio: a new hash')
-    await studio.api('/remote/password', { password: PW })
+    await studio.app('/remote/password', { password: PW })
   })
 
   // ---------- control ----------
@@ -411,7 +411,7 @@ try {
     const fromPhone = await ph.request('POST', '/api/remote/control', { on: true })
     const fromLaptop = await fetch(`${laptop.url}/m/${S.id}/api/remote/control`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${laptop.key}` }, body: JSON.stringify({ on: true }) })
     ok(fromPhone.status === 403 && /at Studio itself/.test(fromPhone.json?.error) && fromLaptop.status === 403 && !(await studio.api('/remote')).control.on, 'a phone or another computer can\'t turn control on: only Studio itself', [fromPhone.json, fromLaptop.status])
-    const on = await studio.api('/remote/control', { on: true })
+    const on = await studio.app('/remote/control', { on: true })
     ok(on.on === true && on.can && on.via === 'test', 'turned on at Studio', on)
     const v = ph.socket('/api/remote/view?source=screen:fake-2&control=1')
     await through(v)
@@ -460,7 +460,7 @@ try {
 
   // ---------- control back to view-only ----------
   await part('control goes back to view-only without input, and is taken again', async () => {
-    await studio.api('/remote/control', { on: true })
+    await studio.app('/remote/control', { on: true })
     const v = ph.socket('/api/remote/view?source=screen:fake-1&control=1')
     ok((await through(v))?.control.allowed === true, 'a session that may control')
     await v.send({ t: 'input', evs: [{ t: 'move', x: 0.1, y: 0.1 }] })
@@ -521,7 +521,7 @@ try {
     await until(async () => !(await studio.api('/remote')).sessions.length, 5000, 100)
     const e = (await studio.api('/remote')).log[0]
     ok(e.source.name === 'Studio Display' && ['Portrait screen', 'MacBook Air', 'Test window', 'Test screen'].every((x) => e.also?.includes(x)), 'the record says each screen it showed', e)
-    await studio.api('/remote/control', { on: false })
+    await studio.app('/remote/control', { on: false })
   })
 
   // ---------- a lockout ----------
@@ -552,7 +552,7 @@ try {
     lv.close()
     const fromPhone = await ph.request('POST', `/api/remote/locks/${encodeURIComponent(phoneId)}/clear`)
     ok(fromPhone.status === 403, 'a device can\'t lift it')
-    await studio.api(`/remote/locks/${encodeURIComponent(phoneId)}/clear`, {})
+    await studio.app(`/remote/locks/${encodeURIComponent(phoneId)}/clear`, {})
     const back = ph.socket('/api/remote/view?source=screen:')
     const bh = await through(back)
     ok(!!bh && msg(back, 'password')?.left === 5, 'Unlock at Studio: the phone has its 5 tries again, and with the right password sees the screen')
@@ -564,8 +564,8 @@ try {
   await part('Ask Here First', async () => {
     const fromPhone = await ph.request('POST', '/api/remote/ask-first', { on: true })
     ok(fromPhone.status === 403 && !(await studio.api('/remote')).access.askFirst, 'turned on at Studio only')
-    await studio.api('/remote/control', { on: true })
-    await studio.api('/remote/ask-first', { on: true })
+    await studio.app('/remote/control', { on: true })
+    await studio.app('/remote/ask-first', { on: true })
     const asking = async () => {
       const v = ph.socket('/api/remote/view?source=screen:&control=1')
       await v.wait((s) => msg(s, 'password'))
@@ -594,8 +594,8 @@ try {
     ok(!(await studio.api('/remote')).asks.length, 'and the ask goes from Studio')
     const log = (await studio.api('/remote')).log
     ok(log.some((x) => x.end === 'denied' && x.by.name === 'Phone') && log.some((x) => x.end === 'unanswered' && x.by.name === 'Phone'), 'Studio\'s record keeps each no, and who asked')
-    await studio.api('/remote/ask-first', { on: false })
-    await studio.api('/remote/control', { on: false })
+    await studio.app('/remote/ask-first', { on: false })
+    await studio.app('/remote/control', { on: false })
   })
 
   // ---------- which devices ----------
@@ -608,19 +608,19 @@ try {
     const lv = local(laptop, `/m/${S.id}/api/remote/view?source=screen:`)
     await through(lv)
     await lv.wait((s) => s.frames.length)
-    await studio.api('/remote/devices', { id: L.id, allowed: false })
+    await studio.app('/remote/devices', { id: L.id, allowed: false })
     await lv.wait((s) => msg(s, 'error') && s.closed, 5000)
     ok(msg(lv, 'error')?.code === 'device' && /stopped letting this device connect/.test(msg(lv, 'error').why), 'Laptop unticked while it looks: its session ends, and it\'s told why', msg(lv, 'error'))
     const again = local(laptop, `/m/${S.id}/api/remote/view?source=screen:`)
     await again.wait((s) => msg(s, 'error'))
     ok(msg(again, 'error').code === 'device' && !msg(again, 'password') && /doesn't let Laptop connect/.test(msg(again, 'error').why), 'and it can\'t connect again, not even asked for the password', msg(again, 'error'))
-    await studio.api('/remote/devices', { id: P.id, allowed: false })
+    await studio.app('/remote/devices', { id: P.id, allowed: false })
     const pv = await ph.request('GET', '/_preview/5173/')
     ok(pv.status === 403 && pv.json?.code === 'notLetIn', 'nor see its apps', pv.json)
     const st = await studio.api('/remote')
     ok(!st.access.devices.find((d) => d.id === L.id).allowed && st.log.some((x) => x.end === 'device' && x.by.name === 'Laptop' && !x.source) && st.log.some((x) => x.end === 'device' && x.source), 'Studio\'s record: the session cut off, and the try after it', st.log.slice(0, 3).map((x) => [x.by.name, x.end]))
-    await studio.api('/remote/devices', { id: L.id, allowed: true })
-    await studio.api('/remote/devices', { id: P.id, allowed: true })
+    await studio.app('/remote/devices', { id: L.id, allowed: true })
+    await studio.app('/remote/devices', { id: P.id, allowed: true })
     const back = local(laptop, `/m/${S.id}/api/remote/view?source=screen:`)
     ok(!!(await through(back)), 'ticked again: it can')
     back.close()
@@ -640,7 +640,7 @@ try {
     await lph.request('GET', `/m/${S.id}/api/fleet`)
     const pkS = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Pocket' && d.through), 6000, 200)
     ok(pkS?.fresh === true, 'Pocket, first seen at Studio through Laptop: New there', pkS)
-    if (pkS && !pkS.allowed) await studio.api('/remote/devices', { id: pkS.id, allowed: true })
+    if (pkS && !pkS.allowed) await studio.app('/remote/devices', { id: pkS.id, allowed: true })
     const v2 = lph.socket(`/m/${S.id}/api/remote/view?source=screen:`)
     await through(v2)
     ok(!!msg(v2, 'password') && !!msg(v2, 'hello'), 'a phone paired with Laptop sees Studio through it, asked for the password too')
@@ -684,10 +684,10 @@ try {
     const tbh = over(tb)
     // Let in at Laptop, and at Studio, where it's first seen through Laptop with a password set (New).
     const tbL = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Tablet'), 8000, 200)
-    if (tbL && !tbL.allowed) await laptop.api('/remote/devices', { id: tbL.id, allowed: true })
+    if (tbL && !tbL.allowed) await laptop.app('/remote/devices', { id: tbL.id, allowed: true })
     await tbh.request('GET', `/m/${S.id}/api/fleet`)
     const tbS = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Tablet' && d.through), 6000, 200)
-    if (tbS && !tbS.allowed) await studio.api('/remote/devices', { id: tbS.id, allowed: true })
+    if (tbS && !tbS.allowed) await studio.app('/remote/devices', { id: tbS.id, allowed: true })
     await laptop.api(`/needs-you?fresh=${S.id}`) // (Laptop hears from Studio that it's let in there)
     const sees = (s) => s.sessions.find((x) => x.by.name === 'Phone')
     // Nothing set up anywhere: never silent all the same.
@@ -709,7 +709,7 @@ try {
     ok(nt?.on === true && nt.devices.map((d) => d.label).sort().join() === 'Phone,Studio browser' && nt.computers[0].name === 'Laptop' && nt.computers[0].devices === 2, 'Studio says where they go: its own 2 devices, and 2 through Laptop', nt)
     const toPhone = (await ph.request('GET', '/api/remote')).json?.notify
     ok(toPhone?.on === true && !toPhone.devices && !toPhone.computers, 'a device is told only whether they\'re on, not where they go', toPhone)
-    await studio.api('/remote/control', { on: true })
+    await studio.app('/remote/control', { on: true })
 
     // The Phone views Studio, and takes control.
     let n = { s: lines(pushS).length, l: lines(pushL).length }
@@ -754,7 +754,7 @@ try {
     ok(back.status === 403 && !(await studio.api('/remote')).access.devices.find((d) => d.id === P.id).allowed, 'letting it back in is done at Studio only', back.json)
     const e2 = (await studio.api('/remote')).log.find((x) => x.id === h2.session)
     ok(e2?.end === 'blocked' && e2.stoppedBy === 'Studio', 'Studio\'s record: blocked, and from where', e2)
-    await studio.api('/remote/devices', { id: P.id, allowed: true })
+    await studio.app('/remote/devices', { id: P.id, allowed: true })
 
     // The Tablet views Studio through Laptop: everyone but the Tablet is told, with how it came.
     n = { s: lines(pushS).length, l: lines(pushL).length }
@@ -781,7 +781,7 @@ try {
     const onStudio = (await studio.api('/remote')).access.devices.find((d) => d.name === 'Laptop')
     ok(onLaptop?.allowed === false && onStudio?.allowed === true, 'the Tablet is unticked on Laptop; Laptop itself still may connect to Studio', [onLaptop, onStudio])
     ok((await studio.api('/remote')).log.find((x) => x.id === h4.session)?.stoppedBy === 'Phone', 'Studio\'s record says the Phone blocked it')
-    await laptop.api('/remote/devices', { id: onLaptop.id, allowed: true })
+    await laptop.app('/remote/devices', { id: onLaptop.id, allowed: true })
 
     // Laptop itself views Studio: its own browser isn't told (it's the one viewing), the Tablet is.
     n = { s: lines(pushS).length, l: lines(pushL).length }
@@ -793,7 +793,7 @@ try {
     v5.close()
 
     // Ask Here First: told while it waits, with Deny and Block This Device; Deny from the Tablet.
-    await studio.api('/remote/ask-first', { on: true })
+    await studio.app('/remote/ask-first', { on: true })
     n = { s: lines(pushS).length, l: lines(pushL).length }
     const v6 = ph.socket('/api/remote/view?source=screen:&control=1')
     await v6.wait((s) => msg(s, 'password'))
@@ -806,7 +806,7 @@ try {
     ok(r6.json?.ok && msg(v6, 'error')?.code === 'stopped' && msg(v6, 'error').by === 'Tablet, through Laptop' && !msg(v6, 'hello'), 'Deny from the Tablet: the Phone is told no, and from where', [r6.json, msg(v6, 'error')])
     const e6 = (await studio.api('/remote')).log.find((x) => x.end === 'stopped' && !x.source)
     ok(!!e6 && e6.stoppedBy === 'Tablet, through Laptop' && e6.told?.[0]?.what === 'ask', 'Studio\'s record keeps it, with the notification', e6)
-    await studio.api('/remote/ask-first', { on: false })
+    await studio.app('/remote/ask-first', { on: false })
 
     // What's live, for the cards: Laptop knows, and stops it from there.
     const v7 = ph.socket('/api/remote/view?source=screen:')
@@ -838,7 +838,7 @@ try {
     ok(lines(pushS).length === n.s && lines(pushL).length === n.l && t8?.off === true, 'off: nobody told, and the record says they were off', t8)
     await v8.close()
     await studio.api('/remote/notify', { on: true })
-    await studio.api('/remote/control', { on: false })
+    await studio.app('/remote/control', { on: false })
     tbh.stop()
   })
 
@@ -918,7 +918,7 @@ try {
       const v00 = dp.socket(`${FX}&fix=open`)
       await v00.wait((s) => msg(s, 'error') || msg(s, 'wait'))
       ok(msg(v00, 'error')?.code === 'noApp' && !msg(v00, 'wait') && !/\[fix dry-run\] open Bridge AI/.test(desk.log()), 'nor opened when a device asks for it anyway', msg(v00, 'error'))
-      await desk.api('/remote/password', { password: PW })
+      await desk.app('/remote/password', { password: PW })
       const st = (await dp.request('GET', '/api/remote?sources=1')).json
       ok(st?.screen?.can === false && st.screen.code === 'noApp' && st.screen.fix === 'open' && !!st.version, 'the app closed on Desk: the phone is told so, with Open Bridge AI there (and Desk\'s version)', st?.screen)
       const v0 = dp.socket(FX)
@@ -1065,15 +1065,15 @@ try {
       await sleep(400)
       ok(msgs(w1, 'error').at(-1)?.code === 'stopped' && !!w1.closed && reopens() === r0 && !(await desk.api('/remote')).sessions.length, 'Stop at Desk: it ends, and its Reopen is never carried out', msgs(w1, 'error').at(-1))
       const w2 = await waitingOn()
-      await desk.api('/remote/password', { password: `${PW}!` })
+      await desk.app('/remote/password', { password: `${PW}!` })
       await w2.wait((s) => s.closed, 4000)
       ok(msgs(w2, 'error').at(-1)?.code === 'changed' && !!w2.closed, 'the password changed: it ends, to come in with the new one', msgs(w2, 'error').at(-1))
-      await desk.api('/remote/password', { password: PW })
+      await desk.app('/remote/password', { password: PW })
       const w3 = await waitingOn()
-      await desk.api('/remote/ask-first', { on: true })
+      await desk.app('/remote/ask-first', { on: true })
       await w3.wait((s) => s.closed, 4000)
       ok(msgs(w3, 'error').at(-1)?.code === 'changed' && !!w3.closed, 'Ask Here First turned on: it ends, to be asked there', msgs(w3, 'error').at(-1))
-      await desk.api('/remote/ask-first', { on: false })
+      await desk.app('/remote/ask-first', { on: false })
       const w4 = await waitingOn()
       await desk.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
       await w4.wait((s) => s.closed, 4000)
@@ -1090,7 +1090,7 @@ try {
       await w5.send({ t: 'fix', fix: 'reopen' })
       await w5.wait((s) => s.closed, 4000)
       ok(msg(g, 'error')?.code === 'locked' && msgs(w5, 'error').at(-1)?.code === 'locked' && reopens() === r0, 'locked out while waiting: its Reopen isn\'t carried out, it\'s told it\'s locked out', { other: msg(g, 'error')?.code, it: msgs(w5, 'error').at(-1)?.code })
-      await desk.api(`/remote/locks/${enc((await desk.api('/remote')).access.devices.find((x) => x.name === 'Pocket').id)}/clear`, {})
+      await desk.app(`/remote/locks/${enc((await desk.api('/remote')).access.devices.find((x) => x.name === 'Pocket').id)}/clear`, {})
 
       // One device with a session waiting on a fix and one at the password: a third waits for those
       // (busy). Two choosing Allow Screen Recording: System Settings opened there once.
@@ -1625,7 +1625,7 @@ try {
     await shot(p, `${tag}remote-screen-view`)
     const first = (await studio.api('/remote')).sessions[0]?.id
     // Studio turns control on meanwhile: Control, here, without connecting again.
-    await studio.api('/remote/control', { on: true })
+    await studio.app('/remote/control', { on: true })
     const control = p.locator('.rs-bar').getByRole('button', { name: 'Control', exact: true })
     await control.waitFor({ timeout: 10000 })
     await control.click()
@@ -1976,7 +1976,7 @@ try {
       ok(!!(await until(async () => (await boxes(p)).mode === 'fit', 3000)), 'Fit puts it back')
     }
     // A tap with control on: a click there.
-    await studio.api('/remote/control', { on: true })
+    await studio.app('/remote/control', { on: true })
     const control = p.locator('.rs-bar').getByRole('button', { name: 'Control', exact: true })
     await control.waitFor({ timeout: 10000 })
     await control.click()
@@ -1988,7 +1988,7 @@ try {
     ok(near(tap?.find((y) => y.t === 'down'), 640, 400), 'a tap in the middle of the picture: a click in the middle of Studio\'s screen', tap)
     ok(await p.locator('.rs-type input').isVisible(), 'with a field to type on Studio, and the clipboard beside it')
     await p.locator('.rs-bar').getByRole('button', { name: 'Stop viewing' }).click()
-    await studio.api('/remote/control', { on: false })
+    await studio.app('/remote/control', { on: false })
     // Locked out after 5 wrong passwords: said, with when it can try again.
     await viewOn(p)
     for (let i = 0; i < 5; i++) { await enterPw(p, `wrong ${i}`); if (i < 4) await p.locator('.rs-card-bad').waitFor({ timeout: 8000 }) }
@@ -1996,10 +1996,10 @@ try {
     await locked.waitFor({ timeout: 8000 })
     ok(/Too many wrong passwords\. Studio lets this device try again at/.test(await locked.innerText()) && await locked.getByRole('button', { name: 'Try again' }).isDisabled(), 'locked out: said, with when, and Try again only then', await locked.innerText())
     await shot(p, `${tag}remote-screen-phone-locked`)
-    await studio.api(`/remote/locks/${encodeURIComponent(L.id)}/clear`, {})
+    await studio.app(`/remote/locks/${encodeURIComponent(L.id)}/clear`, {})
     await p.locator('.rs-card.c-locked').getByRole('button', { name: 'Close' }).click()
     // Ask Here First, and a no.
-    await studio.api('/remote/ask-first', { on: true })
+    await studio.app('/remote/ask-first', { on: true })
     await viewOn(p)
     await enterPw(p)
     const asking = p.locator('.rs-card.c-asking')
@@ -2044,7 +2044,7 @@ try {
     await shot(badge.p, `${tag}remote-screen-badge-ask`)
     await allow.click()
     ok(!!(await picture(p)), 'Allow there: the screen comes')
-    await studio.api('/remote/ask-first', { on: false })
+    await studio.app('/remote/ask-first', { on: false })
     await p.locator('.rs-bar').getByRole('button', { name: 'Stop viewing' }).click()
     await badge.ctx.close()
     await p.context().close()
@@ -2068,7 +2068,8 @@ try {
   })
 
   await part('Remote Access in Studio\'s Settings, and shown from another computer\'s window', async () => {
-    const { p, errors: e1 } = await page(b, studio.url)
+    // (In the app's own window: what widens access is done only there.)
+    const { p, errors: e1 } = await page(b, studio.url, { before: (c) => asWindow(c, studio.windowSecret) })
     errors.push(...e1)
     await devices(p, 'remote')
     const sec = p.locator('[data-setting=remote-access]')
@@ -2192,7 +2193,7 @@ try {
       // (The card says so once Laptop has heard back from Studio, which can be after the phone was told.)
       const said = !!(await until(async () => /Phone can't connect to Studio any more/.test(await c2.innerText().catch(() => '')), 8000, 100))
       ok(msg(v2, 'error')?.code === 'blocked' && P.allowed === false && said, 'Block This Device on the card: the Phone is unticked at Studio, and the card says where it\'s let back in', [msg(v2, 'error'), await c2.innerText().catch(() => '')])
-      await studio.api('/remote/devices', { id: P.id, allowed: true })
+      await studio.app('/remote/devices', { id: P.id, allowed: true })
       await d.ctx.close()
     }
   })
@@ -2357,7 +2358,7 @@ try {
       if (l.length) return l
       return (await f.locator('.settings-btn').isVisible().catch(() => false)) ? [] : null
     }, 30000, 200)
-    for (const d of fresh || []) await studio.api('/remote/devices', { id: d.id, allowed: true })
+    for (const d of fresh || []) await studio.app('/remote/devices', { id: d.id, allowed: true })
     await f.locator('.settings-btn').waitFor({ timeout: 30000 })
     const at = await (await f.frameElement()).boundingBox()
     return { ctx, p, f, errs, at }
@@ -2410,7 +2411,7 @@ try {
     ok(!!x && x.canvas.h > x.canvas.w, 'Portrait screen: tall, fitted to the phone', x)
     ok((await studio.api('/remote')).sessions.length === 1, 'still the one session')
     // Control on at Studio, taken on the phone: a tap is a click; turned off again, nothing is.
-    await studio.api('/remote/control', { on: true })
+    await studio.app('/remote/control', { on: true })
     const control = f.locator('.rs-bar').getByRole('button', { name: 'Control', exact: true })
     await control.waitFor({ timeout: 10000 })
     await control.click()
@@ -2429,7 +2430,7 @@ try {
     ok(!lines(inputs).slice(n).some((y) => y.t === 'down'), 'control off again: a tap presses nothing')
     await f.locator('.rs-bar').getByRole('button', { name: 'Stop viewing' }).click()
     ok(!!(await until(async () => !(await studio.api('/remote')).sessions.length, 6000, 100)), 'Stop viewing: the session ends at Studio')
-    await studio.api('/remote/control', { on: false })
+    await studio.app('/remote/control', { on: false })
     ok(!r.errs.length, 'no page errors on the phone', r.errs.slice(0, 3))
     // Dark, the same question.
     const d = await relayPhone('dark')
@@ -2557,10 +2558,10 @@ try {
         await v.close()
         return
       }
-      await office.api('/remote/password', { password: PW })
+      await office.app('/remote/password', { password: PW })
       const newbie = await pair('Newbie')
-      await office.api('/remote/devices', { id: (await office.api('/remote')).access.devices.find((d) => d.name === 'Spare').id, allowed: false })
-      await office.api('/remote/control', { on: true })
+      await office.app('/remote/devices', { id: (await office.api('/remote')).access.devices.find((d) => d.name === 'Spare').id, allowed: false })
+      await office.app('/remote/control', { on: true })
 
       // Locked before the password: said, and waited for, nothing asked; only to a device that may.
       await lockSet(true)
@@ -2666,7 +2667,7 @@ try {
       ok(/Remote Screen: Pager: the screen couldn't be taken: Could not start video source/.test(office.log()), 'and Office\'s log what macOS said')
 
       // Ask Here First on: after the unlock, the password and then Allow at Office, as ever.
-      await office.api('/remote/ask-first', { on: true })
+      await office.app('/remote/ask-first', { on: true })
       await lockSet(true)
       const v5 = pg.socket(VIEW)
       await v5.wait((s) => msg(s, 'locked'))
@@ -2681,7 +2682,7 @@ try {
       if (ask) await office.api(`/remote/asks/${ask.id}`, { allow: false })
       await v5.wait((s) => msg(s, 'error'))
       ok(msg(v5, 'error')?.code === 'denied' && !msg(v5, 'hello'), 'and Deny there is a no', msg(v5, 'error'))
-      await office.api('/remote/ask-first', { on: false })
+      await office.app('/remote/ask-first', { on: false })
 
       // 15 minutes at most, by Office's clock: in a session, then before the password.
       const v6 = pg.socket(VIEW)
@@ -2835,10 +2836,10 @@ try {
     await shot(p, `${tag}remote-screen-german`)
     if (was.access.password) {
       // Turned on at Studio meanwhile: said so, in German, with Control there to take it.
-      await studio.api('/remote/control', { on: true })
+      await studio.app('/remote/control', { on: true })
       const now = await until(async () => { const x = await p.locator('.rs-note').innerText().catch(() => ''); return /jetzt/.test(x) ? x : null }, 8000)
       ok(!!now && /^Steuern ist jetzt an: Wähle Steuern, um es zu nutzen\./.test(now.trim()), 'control turned on at Studio meanwhile: said in German too', now || await p.locator('.rs-note').innerText().catch(() => ''))
-      await studio.api('/remote/control', { on: false })
+      await studio.app('/remote/control', { on: false })
     } else ok(false, 'Studio has its Remote Access Password by now')
     await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
     const ended = await until(async () => { const x = await p.locator('.rs-card').innerText().catch(() => ''); return x.trim() ? x : null }, 10000)
