@@ -327,7 +327,7 @@ export function fmtRelative(iso) {
 }
 
 // Like usePoll, but the server pushes updates as they happen (Server-Sent Events at `${path}/live`).
-// Falls back to polling every `fallbackMs` if the stream can't be opened.
+// Polls every `fallbackMs` only in a browser without EventSource.
 // After the first, the stream sends only what changed in its messages (event: d, shared/listdelta.js;
 // a server from before sends the whole of it each time, as it did). What came last for each of the
 // last few is kept here, so going back to it (Chat again, from its Terminal) shows it at once, and the
@@ -346,22 +346,44 @@ export function useLive(path, fallbackMs = 2000, { tail = 0 } = {}) {
     let data = kept.get(path) || null
     setState(data ? { data, error: null, loading: false } : { data: null, error: null, loading: true })
     const got = (d) => { data = d; keep(path, d); setState({ data: d, error: null, loading: false }) }
+    // (A browser with no EventSource: asked every fallbackMs, the next only once the last is in.)
     const startPoll = () => {
       if (poll || dead) return
-      const tick = () => api(path).then((d) => { if (!dead) got(d) }).catch((e) => { if (!dead) setState((s) => ({ ...s, error: e.message, loading: false })) })
-      tick()
-      poll = setInterval(() => { if (!document.hidden) tick() }, fallbackMs)
+      const tick = async () => {
+        if (!document.hidden) await api(path).then((d) => { if (!dead) got(d) }).catch((e) => { if (!dead) setState((s) => ({ ...s, error: e.message, loading: false })) })
+        if (!dead) poll = setTimeout(tick, fallbackMs)
+      }
+      poll = setTimeout(tick, 0)
+    }
+    // A stream refused or cut off for good (its computer out of reach for a while: a window showing
+    // another computer is answered 503 then) is opened again a little later, and later each time (3 s,
+    // up to 15 s; at once when the window is shown again), what came last staying shown meanwhile. It
+    // fell back to asking for the whole conversation every 2 s for as long as the page was open:
+    // through a relay, a long one asked again before the last had come, the requests taking every
+    // connection the window has to that computer (six), so all else it asked waited behind them,
+    // stale until it was reloaded.
+    let again = null
+    let wait = 3000
+    const shown = () => { if (!document.hidden && again) { clearTimeout(again); again = null; wait = 3000; open() } }
+    const open = () => {
+      again = null
+      if (dead) return
+      let whole = false // the stream's own first (the whole of it) has come: what changed is on that
+      const s = es = new EventSource(`${BASE}/api${path}/live?d=1${tail ? `&n=${tail}` : ''}`)
+      s.onmessage = (e) => { try { if (!dead) { whole = true; wait = 3000; got(JSON.parse(e.data)) } } catch { /* partial frame */ } }
+      s.addEventListener('d', (e) => { try { if (!dead && whole && data) { const c = JSON.parse(e.data); got({ ...c.r, messages: applyList(data.messages || [], c) }) } } catch { /* partial frame */ } })
+      s.addEventListener('problem', (e) => { try { if (!dead) setState((st) => ({ ...st, error: JSON.parse(e.data).error, loading: false })) } catch { /* ignore */ } })
+      s.onerror = () => {
+        if (s.readyState !== EventSource.CLOSED || dead) return // (otherwise it reconnects by itself)
+        s.close()
+        clearTimeout(again)
+        again = setTimeout(open, wait)
+        wait = Math.min(wait * 2, 15000)
+      }
     }
     if (typeof EventSource === 'undefined') startPoll()
-    else {
-      let whole = false // the stream's own first (the whole of it) has come: what changed is on that
-      es = new EventSource(`${BASE}/api${path}/live?d=1${tail ? `&n=${tail}` : ''}`)
-      es.onmessage = (e) => { try { if (!dead) { whole = true; got(JSON.parse(e.data)) } } catch { /* partial frame */ } }
-      es.addEventListener('d', (e) => { try { if (!dead && whole && data) { const c = JSON.parse(e.data); got({ ...c.r, messages: applyList(data.messages || [], c) }) } } catch { /* partial frame */ } })
-      es.addEventListener('problem', (e) => { try { if (!dead) setState((s) => ({ ...s, error: JSON.parse(e.data).error, loading: false })) } catch { /* ignore */ } })
-      es.onerror = () => { if (es.readyState === EventSource.CLOSED) { es.close(); startPoll() } } // otherwise it reconnects by itself
-    }
-    return () => { dead = true; es?.close(); clearInterval(poll) }
+    else { open(); document.addEventListener('visibilitychange', shown) }
+    return () => { dead = true; es?.close(); clearTimeout(poll); clearTimeout(again); document.removeEventListener('visibilitychange', shown) }
   }, [path, fallbackMs, tail])
   return state
 }
