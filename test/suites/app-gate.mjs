@@ -88,6 +88,20 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   const macProxy = startGate.envGiven({ HTTPS_PROXY: 'http://p', no_proxy: 'x' }, 'darwin')
   ok(bridge.join() === 'BRIDGE_CALLWATCH,BRIDGE_DEV,BRIDGE_FIX_DRYRUN,BRIDGE_KEYS,BRIDGE_ROOT,BRIDGE_SHERPA,BRIDGE_SIGNHELPER' && linuxProxy.length === 4 && !macProxy.length, 'every BRIDGE_ setting is refused but BRIDGE_HOME and BRIDGE_PORT (another copy, development mode, the tests\' stand-ins, other helpers); on Linux a proxy from the environment too, written any way', { bridge, linuxProxy, macProxy })
   ok(each.every(Boolean) && fine.every((a) => !startGate.given({ argv: a, platform: 'darwin' }).length) && winSlash.length === 1 && winPsn.length === 1 && env.join() === 'ELECTRON_ENABLE_LOGGING,ELECTRON_LOG_FILE,NODE_USE_ENV_PROXY' && !startGate.envGiven({ ELECTRON_ENABLE_LOGGING: '' }).length, 'a built app refuses every switch (a proxy, a net log, other name lookups, another profile, DevTools, the stand-in keychain, Node\'s inspector, one nobody has heard of) but what macOS adds, and Electron\'s logging or Node\'s proxy from the environment', { each, winSlash, winPsn, env })
+  // An update's reopen: the installer opens the new version with its own settings still set (macOS's
+  // open and Windows' Start-Process pass them on). In 3.22.0 they were refused and an updated app
+  // stayed closed. Now they're dropped from the environment, not refused, and a "no" to usage stats
+  // (BRIDGE_TELEMETRY) starts too. The installers open it without them as well.
+  const reopenEnv = { BRIDGE_VERSION: 'v3.22.1', BRIDGE_APP_DIR: '/Applications', BRIDGE_NO_OPEN: '', BRIDGE_TELEMETRY: '0', BRIDGE_HOME: '/tmp/x', PATH: '/usr/bin' }
+  const reopenRefused = startGate.envGiven(reopenEnv, 'darwin')
+  let exited = false
+  const reopened = startGate.check({ app: { isPackaged: true, exit: () => { exited = true } }, data: os.tmpdir(), argv: ['-psn_0_1'], env: reopenEnv, platform: 'darwin', id: null })
+  ok(!reopenRefused.length && Array.isArray(reopened) && !reopened.length && !exited && !('BRIDGE_VERSION' in reopenEnv) && !('BRIDGE_APP_DIR' in reopenEnv) && reopenEnv.BRIDGE_TELEMETRY === '0' && reopenEnv.BRIDGE_HOME === '/tmp/x',
+    'reopened by an update with the installer\'s settings (BRIDGE_VERSION, BRIDGE_APP_DIR) it starts, and they\'re taken out of its environment; BRIDGE_TELEMETRY=0 starts too', { reopenRefused, reopenEnv })
+  const sh = fs.readFileSync(path.join(ROOT, 'install.sh'), 'utf8')
+  const ps1 = fs.readFileSync(path.join(ROOT, 'install.ps1'), 'utf8')
+  ok(/env -u BRIDGE_VERSION -u BRIDGE_APP_DIR -u BRIDGE_NO_OPEN open "\$DEST\/\$APP"/.test(sh) && !/^\s*open "\$DEST\/\$APP"/m.test(sh) && /Remove-Item Env:BRIDGE_VERSION, Env:BRIDGE_APP_DIR[^\n]*\n\s*Start-Process -FilePath \$app/.test(ps1),
+    'install.sh and install.ps1 open the app without their own settings')
   // Only the smoke test's own Mac build (its bundle id, in its signed Info.plist) is let through.
   const res = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-gate-plist-'))
   fs.mkdirSync(path.join(res, 'Resources'))
