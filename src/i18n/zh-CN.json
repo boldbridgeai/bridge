@@ -9035,5 +9035,17 @@
   "⌘ here is Ctrl there, so copy, paste and undo work as you'd expect.": "这里的 ⌘ 在那边就是 Ctrl，复制、粘贴和撤销都会如你所想。",
   "⌘+ and ⌘− zoom everything.": "⌘+ 和 ⌘− 可缩放所有内容。",
   "⌘-click to pick several, right-click for more": "⌘-点击可多选，右键查看更多",
-  "⌘⏎ to start": "⌘⏎ 启动"
+  "⌘⏎ to start": "⌘⏎ 启动",
+  "Help improve Bridge AI? You can share anonymous usage counts with Bold Bridge: which features you use and this computer's kind, as ranges, once a week. Nothing you typed or said, and no ID. Bridge AI's relay works exactly the same whether you do or not.": "帮助改进 Bridge AI？你可以与 Bold Bridge 分享匿名的使用次数：你使用了哪些功能以及这台电脑的类型，均为区间，每周一次。不含你输入或说过的任何内容，也没有 ID。无论你是否分享，Bridge AI 的中继都完全一样地工作。",
+  "No thanks": "不用了，谢谢",
+  "Once a week: which features are on and how often you used them, how long Bridge AI was in use, and this computer's system, chip, memory and cores, as ranges; and each day, its version and whether it crashed. Sent to {host}. No names, paths, prompts or anything you typed or said, and no ID for you or this computer. Off unless you turn it on; turning it off stops it at once and forgets what wasn't sent.": "每周一次：哪些功能开启以及你用了多少、Bridge AI 的使用时长，以及这台电脑的系统、芯片、内存和核心数，均为区间；另外每天发送版本以及是否崩溃。发送到 {host}。不含姓名、路径、提示词或你输入或说过的任何内容，也没有能识别你或这台电脑的 ID。除非你开启，否则保持关闭；关闭后立即停止，并丢弃尚未发送的内容。",
+  "Share usage counts": "分享使用次数",
+  "The changes in your branch (the code diff and its commit messages), to write a pull request about them.": "你分支中的更改（代码差异及其提交信息），用于撰写关于它们的拉取请求。",
+  "The question you ask, with the text you add to it.": "你提出的问题，以及你附加的文字。",
+  "The text you picked or wrote, and what you ask AI Assist to do with it.": "你选中或写下的文字，以及你要 AI 助手对它做什么。",
+  "This is the demo: nothing is actually sent. Bridge AI on your own computer asks the same way.": "这是演示：实际上不会发送任何内容。你自己电脑上的 Bridge AI 也会这样询问。",
+  "To do this, Bridge AI sends what you give it to {who}, a third-party AI service outside Bridge AI.": "为此，Bridge AI 会把你提供的内容发送给 {who}，这是 Bridge AI 之外的第三方 AI 服务。",
+  "What Allow covers": "“允许”涵盖的范围",
+  "What you send to {name} from this phone, for this and Bridge AI's other features, until you take it back. Each other provider is asked about on its own.": "你从这部手机发送给 {name} 的内容，用于此功能和 Bridge AI 的其他功能，直到你撤回。其他每个提供商都会单独询问。",
+  "When something in Bridge AI crashes, its report goes to {host}: what crashed, the error and where in Bridge AI's code, the version, your system and the last lines of its log, the same text Report on GitHub shows. Names, folders, emails and keys are taken out first. Kept for 90 days, with no ID for you or this computer. Off unless you turn it on.": "当 Bridge AI 中有东西崩溃时，它的报告会发送到 {host}：什么崩溃了、错误及其在 Bridge AI 代码中的位置、版本、你的系统和日志的最后几行，与“在 GitHub 上报告”显示的文字相同。姓名、文件夹、邮箱和密钥会先被移除。保留 90 天，不含任何能识别你或这台电脑的 ID。除非你开启，否则保持关闭。"
 }

@@ -3958,7 +3958,7 @@ app.get('/api/diagnostics', wrap(async () => {
   }
 }))
 
-// Usage stats (counts.js): on unless you turn them off, and what would be sent, exactly. What a
+// Usage stats (counts.js): off unless you turn them on, and what would be sent, exactly. What a
 // report says about this computer and its setup, each as one of the public list's values.
 counts.configure(cfg, {
   about: async () => {
