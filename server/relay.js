@@ -476,9 +476,10 @@ const VIEW_HELD_BYTES = 16 * 1024 * 1024
 // ---------- one phone ----------
 const DROP = new Set(['host', 'connection', 'origin', 'referer', 'cookie', 'content-length', 'accept-encoding', 'upgrade', 'keep-alive', 'transfer-encoding'])
 const DROP_BACK = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive', 'set-cookie'])
-// Which of its own devices another of your computers says a request is for (machines.js): taken
-// from a computer only, dropped from anything else's.
-const FOR = /^x-bridge-for(-(id|name|kind|key))?$/i
+// Which of its own devices another of your computers says a request is for (machines.js), and that a
+// person there asked it (x-bridge-person: its app's own window, or a phone of its, as it proved:
+// @screen, screenuse.js): taken from a computer only, dropped from anything else's.
+const FOR = /^x-bridge-(for(-(id|name|kind|key))?|person)$/i
 const forOf = (h) => {
   const get = (k) => { const v = (Array.isArray(h) ? h : []).find(([x]) => String(x).toLowerCase() === k)?.[1]; return typeof v === 'string' && v ? v : null }
   const forId = get('x-bridge-for-id')

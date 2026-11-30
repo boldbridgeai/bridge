@@ -47,7 +47,7 @@ import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import WebSocket from 'ws'
-import { startKit, startRelay, checks, until, sleep, freePort, stopTree, browser, page, kitCookie, TEST, ROOT, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, freePort, stopTree, browser, page, asWindow, kitCookie, TEST, ROOT, IS_WIN } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text, newKey } from '../../relay/web/link.js'
 import { unpackFrame, packFrame, ACCESS } from '../../shared/remote.js'
@@ -175,7 +175,7 @@ try {
   const ra = await startRelay('sec-studio')
   relays.push(ra)
   const kitWith = async (name, rel, env = {}) => {
-    const k = await startKit(`sec-${name.toLowerCase()}`, { config: { trials: { 'remote-screen': true } }, env: (dirs) => { fs.writeFileSync(path.join(dirs.data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_REMOTE_ICE: 'none', ...env } } })
+    const k = await startKit(`sec-${name.toLowerCase()}`, { window: true, config: { trials: { 'remote-screen': true } }, env: (dirs) => { fs.writeFileSync(path.join(dirs.data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_REMOTE_ICE: 'none', ...env } } })
     kits.push(k)
     await k.api('/setup', { name: 'Tester' })
     return k
@@ -258,7 +258,7 @@ try {
   const LAPTOP = devs.find((d) => d.name === 'Laptop').id
   const POCKET = (await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Pocket'), 8000, 200)).id
   ok(devs.every((d) => d.allowed) && !devs.some((d) => d.fresh), 'paired before any guardrail: every device may connect')
-  await studio.api('/remote/password', { password: PW })
+  await studio.app('/remote/password', { password: PW })
   const idle = () => until(async () => !(await studio.api('/remote')).sessions.length, 6000, 100)
   const V = '/api/remote/view?source=screen:'
   // A device of Laptop's, seen at Studio through Laptop (once it asks something there), and let in
@@ -266,7 +266,7 @@ try {
   const letInVia = async (dev, name) => {
     await dev.request('GET', `/m/${S.id}/api/fleet`)
     const e = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === name && d.through === 'Laptop'), 6000, 200)
-    if (e && !e.allowed) await studio.api('/remote/devices', { id: e.id, allowed: true })
+    if (e && !e.allowed) await studio.app('/remote/devices', { id: e.id, allowed: true })
     return e
   }
 
@@ -301,7 +301,7 @@ try {
     // Nor can it have Bridge AI on Studio updated meanwhile (Update Bridge AI, ScreenView).
     const up = await ph.request('POST', '/api/updates/install', {})
     ok(up.status >= 400 && up.json?.code === 'remoteAccess', 'locked out: it can\'t have Studio updated either', up.json)
-    await studio.api(`/remote/locks/${encodeURIComponent(PHONE)}/clear`, {})
+    await studio.app(`/remote/locks/${encodeURIComponent(PHONE)}/clear`, {})
     const back = ph.socket(V)
     ok(!!(await through(back)) && msg(back, 'password')?.left === ACCESS.tries, 'Unlock at Studio: its tries again, and the right password gets in')
     await back.close()
@@ -315,7 +315,7 @@ try {
     const h = await through(v)
     await v.close()
     await idle()
-    await studio.api('/remote/devices', { id: PHONE2, allowed: false })
+    await studio.app('/remote/devices', { id: PHONE2, allowed: false })
     for (let i = 0; i < 25; i++) { const x = ph2.socket(V); await x.wait((s) => msg(s, 'error')) }
     const st = await studio.api('/remote')
     const lines = st.log.filter((e) => e.end === 'device' && e.by.name === 'Phone2')
@@ -323,17 +323,17 @@ try {
     ok(st.log.some((e) => e.id === h?.session), 'and the session before it is still in the record', st.log.length)
     const kept = JSON.parse(fs.readFileSync(path.join(studio.data, 'remote.json'), 'utf8'))
     ok(kept.log.some((e) => e.id === h?.session) && kept.refused.every((e) => !e.source), 'kept apart from those turned away', { log: kept.log.length, refused: kept.refused.length })
-    await studio.api('/remote/devices', { id: PHONE2, allowed: true })
+    await studio.app('/remote/devices', { id: PHONE2, allowed: true })
   })
 
   // ---------- Which Devices May Connect ----------
   await part('through a linked computer, its own list and lockout first', async () => {
-    await laptop.api('/remote/devices', { id: POCKET, allowed: false })
+    await laptop.app('/remote/devices', { id: POCKET, allowed: false })
     const v = pk.socket(`/m/${S.id}${V}`)
     await v.wait((s) => msg(s, 'error'))
     ok(msg(v, 'error')?.code === 'device' && msg(v, 'error').at === 'Laptop' && /Laptop doesn't let Pocket connect/.test(msg(v, 'error').why) && !msg(v, 'password'), 'Pocket, unticked at Laptop, can\'t reach Studio\'s screen through it, told so as Laptop\'s (at, for its viewer to name Laptop)', msg(v, 'error'))
     ok(!(await studio.api('/remote')).log.some((e) => e.for === 'Pocket'), 'it never reached Studio')
-    await laptop.api('/remote/devices', { id: POCKET, allowed: true })
+    await laptop.app('/remote/devices', { id: POCKET, allowed: true })
     // First seen at Studio through Laptop, with Studio's password set: New there, let in at Studio.
     const pkAt = await letInVia(pk, 'Pocket')
     ok(pkAt?.fresh === true && pkAt.through === 'Laptop', 'Pocket, first seen at Studio through Laptop with a password set: New there, until let in at Studio', pkAt)
@@ -353,9 +353,9 @@ try {
     ok(!!(await through(lv)), 'Laptop\'s own user still gets in')
     lv.close()
     await idle()
-    await studio.api(`/remote/locks/${encodeURIComponent(lk.id)}/clear`, {})
+    await studio.app(`/remote/locks/${encodeURIComponent(lk.id)}/clear`, {})
     // And locked out at Laptop: not on through it either.
-    await laptop.api('/remote/password', { password: PW })
+    await laptop.app('/remote/password', { password: PW })
     for (let i = 0; i < ACCESS.tries; i++) {
       const x = pk.socket(V)
       await x.wait((s) => msg(s, 'password'))
@@ -366,39 +366,39 @@ try {
     const on = pk.socket(`/m/${S.id}${V}`)
     await on.wait((s) => msg(s, 'error') || msg(s, 'password'))
     ok(msg(on, 'error')?.code === 'locked', 'Pocket locked out at Laptop: not on to Studio through it', msg(on, 'error'))
-    await laptop.api(`/remote/locks/${encodeURIComponent(POCKET)}/clear`, {})
-    await laptop.api('/remote/password', { remove: true })
+    await laptop.app(`/remote/locks/${encodeURIComponent(POCKET)}/clear`, {})
+    await laptop.app('/remote/password', { remove: true })
     // Looking at Studio through Laptop, unticked at Laptop: cut off.
     const w = pk.socket(`/m/${S.id}${V}`)
     await through(w)
     await w.wait((s) => s.frames.length, 5000)
     const seen = (await studio.api('/remote')).sessions.find((x) => x.for === 'Pocket')
     ok(!!seen && seen.by.name === 'Laptop', 'Studio\'s sessions say both: Laptop, for Pocket', seen && { by: seen.by.name, for: seen.for })
-    await laptop.api('/remote/devices', { id: POCKET, allowed: false })
+    await laptop.app('/remote/devices', { id: POCKET, allowed: false })
     await w.wait((s) => msg(s, 'error') && s.closed, 5000)
     ok(msg(w, 'error')?.code === 'device' && msg(w, 'error').at === 'Laptop' && !!(await idle()), 'unticked at Laptop while it looks: its session through Laptop ends, told so as Laptop\'s', msg(w, 'error'))
-    await laptop.api('/remote/devices', { id: POCKET, allowed: true })
+    await laptop.app('/remote/devices', { id: POCKET, allowed: true })
   })
 
   await part('unticked while at the password, or waiting for Allow', async () => {
     const v = ph.socket(V)
     await v.wait((s) => msg(s, 'password'))
-    await studio.api('/remote/devices', { id: PHONE, allowed: false })
+    await studio.app('/remote/devices', { id: PHONE, allowed: false })
     await v.wait((s) => msg(s, 'error'), 4000)
     await v.send({ t: 'password', p: PW })
     await sleep(600)
     ok(msg(v, 'error')?.code === 'device' && !msg(v, 'hello') && !v.frames.length, 'at the password: it ends there, and the password typed after gets nothing', msg(v, 'error'))
-    await studio.api('/remote/devices', { id: PHONE, allowed: true })
-    await studio.api('/remote/ask-first', { on: true })
+    await studio.app('/remote/devices', { id: PHONE, allowed: true })
+    await studio.app('/remote/ask-first', { on: true })
     const a = ph.socket(V)
     await a.wait((s) => msg(s, 'password'))
     await a.send({ t: 'password', p: PW })
     await a.wait((s) => msg(s, 'asking'))
-    await studio.api('/remote/devices', { id: PHONE, allowed: false })
+    await studio.app('/remote/devices', { id: PHONE, allowed: false })
     await a.wait((s) => msg(s, 'error'), 4000)
     ok(msg(a, 'error')?.code === 'device' && !(await studio.api('/remote')).asks.length && !msg(a, 'hello'), 'waiting for Allow: the ask goes, and it ends', msg(a, 'error'))
-    await studio.api('/remote/ask-first', { on: false })
-    await studio.api('/remote/devices', { id: PHONE, allowed: true })
+    await studio.app('/remote/ask-first', { on: false })
+    await studio.app('/remote/devices', { id: PHONE, allowed: true })
   })
 
   await part('a device paired once a guardrail is set starts unticked', async () => {
@@ -424,7 +424,7 @@ try {
     await ov.wait((s) => msg(s, 'error') || msg(s, 'password'), 10000)
     ok(msg(ov, 'error')?.code === 'device', 'and can\'t open Studio\'s screen', msg(ov, 'error'))
     ov.close()
-    await studio.api('/remote/devices', { id: d.id, allowed: true })
+    await studio.app('/remote/devices', { id: d.id, allowed: true })
     const t = p3.socket(V)
     ok(!!(await through(t)) && !(await studio.api('/remote')).access.devices.find((x) => x.id === d.id).fresh, 'ticked here: it may, and it isn\'t new any more')
     await t.close()
@@ -434,8 +434,8 @@ try {
 
   // ---------- Ask Here First: what was allowed ----------
   await part('Ask Here First: control is asked for, and asked again after it went idle', async () => {
-    await studio.api('/remote/control', { on: true })
-    await studio.api('/remote/ask-first', { on: true })
+    await studio.app('/remote/control', { on: true })
+    await studio.app('/remote/ask-first', { on: true })
     const v = ph.socket(V) // to view only
     await v.wait((s) => msg(s, 'password'))
     await v.send({ t: 'password', p: PW })
@@ -479,8 +479,8 @@ try {
     ok(msgs(v, 'control').at(-1)?.allowed === true, 'then it has control again')
     await v.close()
     await idle()
-    await studio.api('/remote/ask-first', { on: false })
-    await studio.api('/remote/control', { on: false })
+    await studio.app('/remote/ask-first', { on: false })
+    await studio.app('/remote/control', { on: false })
   })
 
   // ---------- what a device is told ----------
@@ -535,7 +535,7 @@ try {
     await v2.wait((x) => msg(x, 'error') || msg(x, 'password'), 8000)
     ok(d2 && !d2.allowed && d2.fresh && msg(v2, 'error')?.code === 'device', 'and a phone paired with Laptop after that starts unticked there, so it doesn\'t reach Studio through it either', [d2, msg(v2, 'error')])
     pk2.stop()
-    await laptop.api('/remote/devices', { id: POCKET, allowed: true })
+    await laptop.app('/remote/devices', { id: POCKET, allowed: true })
     await idle()
   })
 
@@ -589,15 +589,15 @@ try {
     const under = await fetch(`${laptop.url}/m/${S.id}/_preview/${P}/x`)
     ok(under.status === 404 && (await under.json()).code === 'preview', 'never under Laptop\'s own address, where it would run as Bridge AI', under.status)
     // Ask Here First names the app.
-    await studio.api('/remote/password', { remove: true })
-    await studio.api('/remote/ask-first', { on: true })
+    await studio.app('/remote/password', { remove: true })
+    await studio.app('/remote/ask-first', { on: true })
     const q = ph.socket(`/api/remote/view?source=page:${P}`)
     await q.wait((s) => msg(s, 'asking'))
     const qa = (await studio.api('/remote')).asks[0]
     ok(qa?.port === P, 'Ask Here First says which app', qa)
     await studio.api(`/remote/asks/${qa.id}`, { allow: false })
-    await studio.api('/remote/ask-first', { on: false })
-    await studio.api('/remote/password', { password: PW })
+    await studio.app('/remote/ask-first', { on: false })
+    await studio.app('/remote/password', { password: PW })
     await q.close()
   })
 
@@ -612,7 +612,7 @@ try {
   const shut = (r, computer = 'Studio') => r.status === 403 && r.json?.code === 'notLetIn' && r.json.computer === computer && /hasn't let/.test(r.json.error) && /Settings › Devices & Access › Remote Access › Which Devices May Connect/.test(r.json.error)
 
   await part('unticked, a device gets nothing of this computer\'s: agents, terminals, files, events, previews', async () => {
-    await studio.api('/remote/devices', { id: PHONE2, allowed: false })
+    await studio.app('/remote/devices', { id: PHONE2, allowed: false })
     const launch = await ph2.request('POST', '/api/agents/launch', { kind: 'shell', cwd: shellDir, label: 'Unticked try' })
     ok(shut(launch) && launch.json.error === "Studio hasn't let this device in. On Studio: Settings › Devices & Access › Remote Access › Which Devices May Connect.", 'launch: refused, saying Studio hasn\'t let it in and where that\'s changed', launch.json)
     ok(!JSON.stringify(await studio.api('/fleet')).includes('Unticked try'), 'and nothing was launched')
@@ -694,9 +694,9 @@ try {
     p5.stop()
     // None of Studio's notifications either.
     await ph.request('POST', '/api/push/subscribe', { subscription: { endpoint: 'https://push.example/phone', keys: { p256dh: 'p', auth: 'a' } }, label: 'Phone' })
-    await studio.api('/remote/devices', { id: PHONE2, allowed: true })
+    await studio.app('/remote/devices', { id: PHONE2, allowed: true })
     await ph2.request('POST', '/api/push/subscribe', { subscription: { endpoint: 'https://push.example/phone2', keys: { p256dh: 'p', auth: 'a' } }, label: 'Phone2' })
-    await studio.api('/remote/devices', { id: PHONE2, allowed: false })
+    await studio.app('/remote/devices', { id: PHONE2, allowed: false })
     const n0 = lines(pushed).length
     await studio.api('/push/test', {})
     const sent = lines(pushed).slice(n0).map((x) => x.device)
@@ -720,7 +720,7 @@ try {
     ok(begun.status === 200 && parts().length === 1, 'a copy from it is coming in', begun.json)
     await sleep(500)
     const t0 = Date.now()
-    await studio.api('/remote/devices', { id: PHONE, allowed: false })
+    await studio.app('/remote/devices', { id: PHONE, allowed: false })
     await t.wait((x) => x.closed, 5000)
     ok(!!t.closed && Date.now() - t0 < 5000, 'unticked: its terminal closes then', t.closed)
     await t.send({ type: 'input', data: 'echo letin-after\r' })
@@ -731,22 +731,22 @@ try {
     const again = ph.socket(ATTACH, { term: true })
     await again.wait((x) => x.closed, 6000)
     ok(again.msgs[0]?.code === 'notLetIn' && !again.text, 'opened again: refused', again.msgs)
-    await studio.api('/remote/devices', { id: PHONE, allowed: true })
+    await studio.app('/remote/devices', { id: PHONE, allowed: true })
     const back = await ph.request('GET', '/api/fleet')
     ok(back.status === 200, 'ticked again: it may', back.status)
   })
 
   await part('through a linked computer: its own list first, then this one checks that computer', async () => {
     // Pocket, unticked at Laptop: nothing of Laptop's, nor of Studio's through Laptop.
-    await laptop.api('/remote/devices', { id: POCKET, allowed: false })
+    await laptop.app('/remote/devices', { id: POCKET, allowed: false })
     const own = await pk.request('GET', '/api/fleet')
     const on = await pk.request('GET', `/m/${S.id}/api/fleet`)
     const term = pk.socket(`/m/${S.id}${ATTACH}`, { term: true })
     await term.wait((x) => x.closed, 6000)
     ok(shut(own, 'Laptop') && shut(on, 'Laptop') && term.msgs[0]?.code === 'notLetIn' && term.msgs[0].computer === 'Laptop' && !term.text, 'Pocket, unticked at Laptop: Laptop turns it away, from Laptop\'s things and from Studio\'s through it', [own.json, on.json, term.msgs])
-    await laptop.api('/remote/devices', { id: POCKET, allowed: true })
+    await laptop.app('/remote/devices', { id: POCKET, allowed: true })
     // Laptop unticked at Studio: Laptop gets nothing of Studio's, nor does Pocket through it.
-    await studio.api('/remote/devices', { id: LAPTOP, allowed: false })
+    await studio.app('/remote/devices', { id: LAPTOP, allowed: false })
     const via = await pk.request('GET', `/m/${S.id}/api/fleet`)
     ok(shut(via) && via.json.through === 'Laptop' && /Studio hasn't let Laptop in, which this device comes through/.test(via.json.error), 'Pocket through Laptop: Studio says it hasn\'t let Laptop in, which Pocket comes through', via.json)
     const mine = await fetch(`${laptop.url}/m/${S.id}/api/fleet`, { headers: { authorization: `Bearer ${laptop.key}` } }).then(async (r) => ({ status: r.status, json: await r.json() }))
@@ -759,7 +759,7 @@ try {
     ok(!!said, 'Laptop\'s list of its computers says Studio hasn\'t let it in', said && { name: said.name, notLetIn: said.notLetIn })
     const mapped = (await laptop.api('/agent-map')).devices.find((d) => d.id === S.id)
     ok(!said.agents?.length && !said.needs?.length && mapped?.notLetIn && !mapped.agents.length, 'and keeps nothing Studio told it before: no agents, nothing waiting, said as not let in', { agents: said.agents?.length, map: mapped && { notLetIn: mapped.notLetIn, agents: mapped.agents.length } })
-    await studio.api('/remote/devices', { id: LAPTOP, allowed: true })
+    await studio.app('/remote/devices', { id: LAPTOP, allowed: true })
     const back = await until(async () => { await laptop.api(`/needs-you?fresh=${S.id}`); return !(await laptop.api('/machines')).machines.find((m) => m.id === S.id)?.notLetIn }, 15000, 500)
     ok(!!back && (await pk.request('GET', `/m/${S.id}/api/fleet`)).status === 200, 'ticked again at Studio: Laptop, and Pocket through it, may again')
   })
@@ -768,7 +768,7 @@ try {
     // Pocket, seen at Studio through Laptop: listed there as coming through it, and kept out that way.
     const entry = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Pocket' && d.through === 'Laptop'), 6000, 200)
     ok(entry?.id === `${LAPTOP}/${POCKET}` && entry.allowed, 'Studio lists Pocket, through Laptop (Laptop and its id there, as the lockout keeps it)', entry)
-    await studio.api('/remote/devices', { id: entry.id, allowed: false })
+    await studio.app('/remote/devices', { id: entry.id, allowed: false })
     const via = await pk.request('GET', `/m/${S.id}/api/agents/${encodeURIComponent(SHELL)}/file?path=notes.txt`)
     const term = pk.socket(`/m/${S.id}${ATTACH}`, { term: true })
     await term.wait((x) => x.closed, 6000)
@@ -777,7 +777,7 @@ try {
     ok(shut(fake), 'saying it\'s for another device doesn\'t help: Laptop says which one it is', fake.status)
     const lv = await fetch(`${laptop.url}/m/${S.id}/api/fleet`, { headers: { authorization: `Bearer ${laptop.key}` } })
     ok((await pk.request('GET', '/api/fleet')).status === 200 && lv.status === 200, 'Pocket still uses Laptop, and Laptop still uses Studio')
-    await studio.api('/remote/devices', { id: entry.id, allowed: true })
+    await studio.app('/remote/devices', { id: entry.id, allowed: true })
     ok((await pk.request('GET', `/m/${S.id}/api/fleet`)).status === 200, 'ticked again: in again')
     // Paired with both with the same key: unticked at Studio, it's kept out through Laptop as well,
     // and what it has open through Laptop ends then.
@@ -786,10 +786,10 @@ try {
     const bothL = over(await linkAs(rb.url, { device: key, code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Both', about: { name: 'Both' } }))
     const atS = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Both' && !d.through), 8000, 200)
     const atL = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Both'), 8000, 200)
-    for (const [k, d] of [[studio, atS], [laptop, atL]]) if (d && !d.allowed) await k.api('/remote/devices', { id: d.id, allowed: true })
+    for (const [k, d] of [[studio, atS], [laptop, atL]]) if (d && !d.allowed) await k.app('/remote/devices', { id: d.id, allowed: true })
     const t = bothL.socket(`/m/${S.id}${ATTACH}`, { term: true })
     ok(!!(await t.wait((x) => x.opened, 8000)) && (await bothL.request('GET', `/m/${S.id}/api/fleet`)).status === 200, 'Both, let in at each: Studio through Laptop', t.msgs)
-    await studio.api('/remote/devices', { id: atS.id, allowed: false })
+    await studio.app('/remote/devices', { id: atS.id, allowed: false })
     await t.wait((x) => x.closed, 5000)
     const viaL = await bothL.request('GET', `/m/${S.id}/api/fleet`)
     ok(!!t.closed && shut(viaL) && shut(await bothS.request('GET', '/api/fleet')), 'unticked at Studio: refused there through Laptop too, as the same device, and its terminal through Laptop ends', [t.closed, viaL.json])
@@ -808,7 +808,7 @@ try {
     const seen = async (dev) => JSON.stringify((await dev.request('GET', '/api/agent-map?live=1')).json?.devices?.find((d) => d.id === S.id) || {}).includes('Studio-Agent')
     ok(!!(await until(() => seen(pk), 20000, 500)), 'Pocket, let in at Studio through Laptop: Laptop\'s agent map shows Studio\'s agent')
     const entry = (await studio.api('/remote')).access.devices.find((d) => d.id === `${LAPTOP}/${POCKET}`)
-    await studio.api('/remote/devices', { id: entry.id, allowed: false })
+    await studio.app('/remote/devices', { id: entry.id, allowed: false })
     await laptop.api(`/needs-you?fresh=${S.id}`)
     const map = (await pk.request('GET', '/api/agent-map?live=1')).json?.devices?.find((d) => d.id === S.id)
     const ms = (await pk.request('GET', '/api/machines')).json?.machines?.find((m) => m.id === S.id)
@@ -848,13 +848,13 @@ try {
     ok(!toPocket.length, 'nor is Pocket notified of it through Laptop', toPocket.map((x) => x.note?.title))
     await v.close()
     await idle()
-    await studio.api('/remote/devices', { id: entry.id, allowed: true })
+    await studio.app('/remote/devices', { id: entry.id, allowed: true })
     ok(!!(await until(async () => { await laptop.api(`/needs-you?fresh=${S.id}`); return seen(pk) }, 15000, 500)), 'let in again: shown again')
     // A device new at Laptop that hasn't asked Studio anything yet: with Studio's guardrails set,
     // Laptop shows it nothing of Studio until Studio lets it in.
     const nu = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Newcomer', about: { name: 'Newcomer' } }))
     const nd = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Newcomer'), 8000, 200)
-    if (nd && !nd.allowed) await laptop.api('/remote/devices', { id: nd.id, allowed: true })
+    if (nd && !nd.allowed) await laptop.app('/remote/devices', { id: nd.id, allowed: true })
     await laptop.api(`/needs-you?fresh=${S.id}`)
     const before = (await nu.request('GET', '/api/agent-map?live=1')).json?.devices?.find((d) => d.id === S.id)
     ok(before?.notLetIn && !before.agents.length, 'a device new at Laptop, never seen at Studio: Laptop shows it nothing of Studio while Studio has a guardrail', before && { notLetIn: before.notLetIn, agents: before.agents.length })
@@ -867,12 +867,12 @@ try {
     // Dual, paired with Laptop only (a key of its own): New at Studio the first time it comes through.
     const dual = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Dual', about: { name: 'Dual' } }))
     const dl = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Dual'), 8000, 200)
-    if (!dl.allowed) await laptop.api('/remote/devices', { id: dl.id, allowed: true })
+    if (!dl.allowed) await laptop.app('/remote/devices', { id: dl.id, allowed: true })
     const first = await dual.request('GET', `/m/${S.id}/api/fleet`)
     const e = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Dual' && d.through === 'Laptop'), 6000, 200)
     const waits = (await studio.api('/needs-you')).letIn.find((x) => x.id === e?.id)
     ok(shut(first) && e?.fresh && !e.allowed && waits?.through === 'Laptop', 'Dual, first seen at Studio through Laptop with a password set: New, refused, and waiting in Studio\'s Needs You', [first.status, e, waits])
-    await studio.api('/remote/devices', { id: e.id, allowed: true })
+    await studio.app('/remote/devices', { id: e.id, allowed: true })
     ok((await dual.request('GET', `/m/${S.id}/api/fleet`)).status === 200, 'allowed at Studio: in')
     // Paired with Studio directly too, with a key of its own: listed twice, each offered as the other.
     const dualS = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Dual', about: { name: 'Dual' } }))
@@ -886,7 +886,7 @@ try {
     // what it asks as itself goes on.
     const old = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'OldBox', about: { name: 'OldBox', kind: 'computer' }, hello: { kind: 'computer' } }))
     const od = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'OldBox'), 8000, 200)
-    if (!od.allowed) await studio.api('/remote/devices', { id: od.id, allowed: true })
+    if (!od.allowed) await studio.app('/remote/devices', { id: od.id, allowed: true })
     const itself = await old.request('GET', '/api/fleet')
     const forOne = await old.request('GET', '/api/fleet', null, [['x-bridge-for', '1']])
     ok(od.kind === 'computer' && itself.status === 200 && forOne.status === 403 && forOne.json?.code === 'notLetIn' && forOne.json.through === 'OldBox' && /Update Bridge AI on OldBox to use Studio from its devices/.test(forOne.json.error), 'a computer that says a request is for one of its devices but not which: refused, saying to update it; as itself, in', [itself.status, forOne.json])
@@ -898,7 +898,7 @@ try {
     const key = await newKey(true)
     const k1 = over(await linkAs(ra.url, { device: key, code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Again', about: { name: 'Again' } }))
     const a1 = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Again'), 8000, 200)
-    await studio.api('/remote/devices', { id: a1.id, allowed: false })
+    await studio.app('/remote/devices', { id: a1.id, allowed: false })
     await k1.request('DELETE', `/api/relay/devices/${encodeURIComponent(a1.id)}`)
     k1.stop()
     const k2 = over(await linkAs(ra.url, { device: key, code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Again', about: { name: 'Again' } }))
@@ -917,12 +917,12 @@ try {
     const x = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Xphone', about: { name: 'Xphone' } }))
     const xd = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Xphone'), 8000, 200)
     ok(xd?.allowed && !xd.fresh, 'Xphone, paired at Laptop with no guardrail: let in', xd)
-    await laptop.api('/remote/devices', { id: xd.id, allowed: false })
+    await laptop.app('/remote/devices', { id: xd.id, allowed: false })
     const gone = await x.request('DELETE', `/api/relay/devices/${encodeURIComponent(xd.id)}`)
     const z = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Zphone', about: { name: 'Zphone' } }))
     const zd = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Zphone'), 8000, 200)
     ok(gone.status === 200 && zd?.fresh && !zd.allowed && shut(await z.request('GET', '/api/fleet'), 'Laptop'), 'kept out, then unpairing itself: the next one paired at Laptop still starts New', [gone.status, zd])
-    await laptop.api('/remote/devices', { id: zd.id, allowed: true })
+    await laptop.app('/remote/devices', { id: zd.id, allowed: true })
     x.stop()
     z.stop()
   })
@@ -931,33 +931,33 @@ try {
   await part('the password changed or taken off: sessions end', async () => {
     const v = ph.socket(V)
     await through(v)
-    await studio.api('/remote/password', { password: `${PW}!` })
+    await studio.app('/remote/password', { password: `${PW}!` })
     await v.wait((s) => msg(s, 'error') && s.closed, 4000)
     ok(msg(v, 'error')?.code === 'changed', 'changed: the session ends, told why', msg(v, 'error'))
     const w = ph.socket(V)
     await through(w, `${PW}!`)
-    await studio.api('/remote/password', { remove: true })
+    await studio.app('/remote/password', { remove: true })
     await w.wait((s) => msg(s, 'error') && s.closed, 4000)
     ok(msg(w, 'error')?.code === 'changed', 'taken off: the same', msg(w, 'error'))
-    await studio.api('/remote/password', { password: PW })
+    await studio.app('/remote/password', { password: PW })
     await idle()
     // At the password, or past it and waiting for Allow (Ask Here First): changed meanwhile, it ends
     // too, its ask with it; Allow can't let it in on the password it typed.
     const at = ph.socket(V)
     await at.wait((s) => msg(s, 'password'))
-    await studio.api('/remote/password', { password: `${PW}!` })
+    await studio.app('/remote/password', { password: `${PW}!` })
     await at.wait((s) => msg(s, 'error') && s.closed, 4000)
     ok(msg(at, 'error')?.code === 'changed', 'at the password: changed meanwhile, it ends, told why', msg(at, 'error'))
-    await studio.api('/remote/ask-first', { on: true })
+    await studio.app('/remote/ask-first', { on: true })
     const asking = ph.socket(V)
     await asking.wait((s) => msg(s, 'password'))
     await asking.send({ t: 'password', p: `${PW}!` })
     await asking.wait((s) => msg(s, 'asking') || msg(s, 'error'), 4000)
-    await studio.api('/remote/password', { password: PW })
+    await studio.app('/remote/password', { password: PW })
     await asking.wait((s) => msg(s, 'error') && s.closed, 4000)
     const asks = (await studio.api('/remote')).asks
     ok(msg(asking, 'error')?.code === 'changed' && !asks.length && !msg(asking, 'hello'), 'waiting for Allow: changed meanwhile, it ends and its ask goes (nothing to Allow it in on the old password)', { said: msg(asking, 'error'), asks })
-    await studio.api('/remote/ask-first', { on: false })
+    await studio.app('/remote/ask-first', { on: false })
     await idle()
   })
 
@@ -1028,13 +1028,13 @@ try {
     const vs = Array.from({ length: 15 }, () => ph.socket('/api/remote/view?source=page:1'))
     await until(() => vs.every((x) => msg(x, 'error')), 10000, 100)
     ok(count() - n0 <= 10 && count() >= 1, `15 tries at once: ${count() - n0} more lines (10 a minute from one device at most)`, count() - n0)
-    await studio.api('/remote/devices', { id: PHONE, allowed: false })
+    await studio.app('/remote/devices', { id: PHONE, allowed: false })
     await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
     const n1 = studio.log().split('\n').length
     const out = Array.from({ length: 5 }, () => ph.socket('/api/remote/view?source=screen:'))
     await until(() => out.every((x) => msg(x, 'error') || x.closed), 8000, 100)
     ok(!studio.log().split('\n').slice(n1).some((l) => /Remote Screen: Phone/.test(l)), 'unticked, with Remote Screen off: its tries put nothing in the log', studio.log().split('\n').slice(n1).filter((l) => /Remote Screen/.test(l)))
-    await studio.api('/remote/devices', { id: PHONE, allowed: true })
+    await studio.app('/remote/devices', { id: PHONE, allowed: true })
     await studio.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
   })
 
@@ -1104,7 +1104,7 @@ try {
     // (A phone paired now: those from before the restart don't reconnect in the link client.)
     const p4 = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone4', about: { name: 'Phone4' } }))
     const d4 = await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.name === 'Phone4'), 8000, 200)
-    await studio.api('/remote/devices', { id: d4.id, allowed: true })
+    await studio.app('/remote/devices', { id: d4.id, allowed: true })
     const v = p4.socket(V)
     ok(!!(await through(v)), 'the older one still lets the right password in')
     const now = JSON.parse(fs.readFileSync(path.join(studio.data, 'remote.json'), 'utf8')).password
@@ -1156,7 +1156,7 @@ try {
       ok(/Studio hasn't let this device in/.test(said) && /On Studio: Settings › Devices & Access › Remote Access › Which Devices May Connect\./.test(said), `${which}: the phone's page is one card, saying Studio hasn't let it in and where that's changed`, said)
       ok(!(await f.locator('.settings-btn, .error-text').count()), 'and none of the app behind it, nor its panels failing')
       const d = (await studio.api('/remote')).access.devices.filter((x) => x.fresh && !x.allowed && x.kind === 'phone' && !x.through).at(-1)
-      const s = await page(b, studio.url)
+      const s = await page(b, studio.url, { before: (c) => asWindow(c, studio.windowSecret) })
       await s.p.locator('.top-right .needs-chip').click({ timeout: 20000 })
       const item = s.p.locator('.ny-panel .t-letin', { hasText: d?.name || 'none' })
       await item.waitFor({ timeout: 15000 })
@@ -1173,7 +1173,7 @@ try {
       // Unticked, then Remote Screen and Preview turned off at Studio: it stays out, and Studio's
       // Settings › Devices & Access › Remote Access still has Which Devices May Connect (it's never
       // behind the Beta Feature), with it unticked, to tick again.
-      await studio.api('/remote/devices', { id: d.id, allowed: false })
+      await studio.app('/remote/devices', { id: d.id, allowed: false })
       await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
       await s.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'remote-devices' } })))
       const kept = s.p.locator('[data-setting="remote-devices"] li', { hasText: d.name }).first()

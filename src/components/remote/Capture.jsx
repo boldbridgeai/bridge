@@ -15,6 +15,9 @@
 // let no app take a locked screen): that's said instead, the session kept, and the server has it
 // taken again once it's unlocked (resume). ?fake=1 stands in for both: window.bridgeTestLock (the
 // app's word, { locked }) and window.bridgeTestFails (starts that fail, as macOS's do).
+// A still of one screen for an agent given it (@screen, server/remote.js agentStill), by the id it
+// was asked with: the part asked for, at the size asked for, as a JPEG. The screen's stream is kept
+// a little while for the next one (an agent looks again soon after it does something), then let go.
 import { useEffect, useState } from 'react'
 import { openSocket } from '../../api.js'
 import { packFrame, MAX_FRAME, PICTURE, captureSize, bitrateFor, sdpBitrate } from '../../../shared/remote.js'
@@ -111,6 +114,15 @@ async function tune(pc, w, h) {
     await sender.setParameters(p)
   } catch { /* this browser keeps its own */ }
 }
+// An agent's stills: each screen's stream kept this long after the last one.
+const STILL_KEEP_MS = 20000
+const STILL_MAX = 1_800_000 // characters of a still's data, at most (the server takes 2 MB a message)
+// The video's first picture, or nothing after ms.
+const firstFrame = (v, ms = 3000) => new Promise((ok) => {
+  if (v.videoWidth) return ok()
+  const tm = setTimeout(ok, ms)
+  v.addEventListener('loadeddata', () => { clearTimeout(tm); ok() }, { once: true })
+})
 // WebP where this page can make it (sharper than JPEG at the same size), else JPEG.
 let webp = null
 const pictureType = () => (webp ??= (() => { try { const c = document.createElement('canvas'); c.width = c.height = 2; return c.toDataURL('image/webp').startsWith('data:image/webp') } catch { return false } })()) ? 'image/webp' : 'image/jpeg'
@@ -262,6 +274,52 @@ export default function Capture() {
       old?.stopDraw?.()
       send({ t: 'started', session: m.session, ...s.size })
     }
+    // An agent's stills (@screen): each screen's stream, kept a while for the next.
+    const kept = new Map() // source id -> { stream, video, timer }
+    const letGo = (id) => {
+      const k = kept.get(id)
+      if (!k) return
+      kept.delete(id)
+      clearTimeout(k.timer)
+      k.stream.getTracks().forEach((x) => x.stop())
+      k.stream.stopDraw?.()
+    }
+    const still = async (m) => {
+      const src = m.source || {}
+      let k = kept.get(src.id)
+      if (!k) {
+        const got = await take(src, () => closed)
+        if (!got.stream) return got.lock ? { lock: got.lock } : { error: String(got.error?.message || got.error || 'the screen wasn\'t taken').slice(0, 120) }
+        const video = document.createElement('video')
+        video.muted = true
+        video.playsInline = true
+        video.srcObject = got.stream
+        await video.play().catch(() => {})
+        k = { stream: got.stream, video, timer: null }
+        kept.set(src.id, k)
+        // (Gone, as a locked screen's is: taken again next time.)
+        got.stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (kept.get(src.id) === k) letGo(src.id) })
+        await firstFrame(video)
+      }
+      clearTimeout(k.timer)
+      k.timer = setTimeout(() => letGo(src.id), STILL_KEEP_MS)
+      const v = k.video
+      if (!v.videoWidth) await firstFrame(v)
+      if (!v.videoWidth) return { error: 'no picture of the screen came' }
+      const r = m.region && m.region.w > 0 && m.region.h > 0 ? m.region : { x: 0, y: 0, w: 1, h: 1 }
+      const w = Math.max(1, Math.min(4096, Math.round(m.max?.w || v.videoWidth)))
+      const h = Math.max(1, Math.min(4096, Math.round(m.max?.h || v.videoHeight)))
+      const c = document.createElement('canvas')
+      c.width = w
+      c.height = h
+      const g = c.getContext('2d')
+      g.imageSmoothingQuality = 'high'
+      g.drawImage(v, r.x * v.videoWidth, r.y * v.videoHeight, r.w * v.videoWidth, r.h * v.videoHeight, 0, 0, w, h)
+      let q = 0.88
+      let data = c.toDataURL('image/jpeg', q)
+      while (data.length > STILL_MAX && q > 0.5) { q -= 0.12; data = c.toDataURL('image/jpeg', q) }
+      return data.length > STILL_MAX ? { error: 'the picture came out too big to send' } : { data, w, h }
+    }
     const connect = () => {
       if (closed) return
       ws = openSocket(`/api/remote/capture?${new URLSearchParams({ token: TOKEN })}`)
@@ -274,6 +332,7 @@ export default function Capture() {
         const s = sessions.get(m.session)
         if (m.t === 'sources?') hello('sources').catch(() => {})
         else if (m.t === 'thumbs') thumbs().then((list) => send({ t: 'thumbs', session: m.session, list }), () => send({ t: 'thumbs', session: m.session, list: [] }))
+        else if (m.t === 'still' && typeof m.id === 'string') still(m).then((r) => send({ t: 'still', id: m.id, ...r }), (e) => send({ t: 'still', id: m.id, error: String(e?.message || e).slice(0, 120) }))
         else if (m.t === 'start') start(m).catch(() => {})
         else if (m.t === 'stop') stop(m.session)
         else if (m.t === 'switch' && s) switchTo(m).catch(() => {})
@@ -289,12 +348,13 @@ export default function Capture() {
       // running, its token used or too old: it stops, and the app opens a new window when asked.)
       ws.onclose = (e) => {
         for (const id of [...sessions.keys()]) stop(id)
+        for (const id of [...kept.keys()]) letGo(id)
         if (e?.reason === 'replaced' || (!opened && ++refused >= 3)) closed = true
         if (!closed) setTimeout(connect, 2000)
       }
     }
     connect()
-    return () => { closed = true; for (const id of [...sessions.keys()]) stop(id); try { ws?.close() } catch { /* closed */ } }
+    return () => { closed = true; for (const id of [...sessions.keys()]) stop(id); for (const id of [...kept.keys()]) letGo(id); try { ws?.close() } catch { /* closed */ } }
   }, [])
   return <main className="rs-capture" data-sessions={said}>Bridge AI screen sharing</main>
 }

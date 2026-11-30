@@ -28,6 +28,7 @@ import { hostApi, viaRelay } from '../../api.js'
 import { newer } from '../../../shared/version.js'
 import { SWAP, swapsKeys, RATE, ACCESS, LOCKED_WAIT_MINUTES, fitIn } from '../../../shared/remote.js'
 import { where } from '../settings/search.js'
+import { HandToAgent } from '../ScreenUse.jsx'
 import './remote.css'
 
 const HERE = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'mac' : /Win/.test(navigator.platform || '') ? 'windows' : 'linux'
@@ -730,6 +731,10 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
             <button type="button" className="win-btn" onClick={clipSend} title={t("Put this device's clipboard on {name}'s", { name })} aria-label={t('Send clipboard')}><Icon name="upload" size={14} /></button>
             <button type="button" className="win-btn" onClick={clipGet} title={t("Copy {name}'s clipboard here", { name })} aria-label={t('Get clipboard')}><Icon name="download" size={14} /></button>
           </>}
+          {/* Hand to an agent (@screen): an agent there, opened with @screen in its message box, while
+              this session may control that screen (that computer gives it as it would this). In a
+              window of its own (the desktop app), this stays open to watch it work. */}
+          {live && allowed && st?.agents && <HandToAgent base={base} machine={machine} name={name} phone={phone} hand={hello?.hand || null} onOpened={windowed ? undefined : onClose} />}
           <button type="button" className={phone ? 'win-btn rs-stop' : 'btn small rs-stop'} onClick={onClose} aria-label={t('Stop viewing')} title={t('Stop viewing')}><Icon name="x" size={phone ? 16 : 12} />{!phone && <span>{t('Stop viewing')}</span>}</button>
         </div>
       </header>

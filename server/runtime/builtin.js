@@ -25,6 +25,7 @@ import { firstRun, knows } from '../firstrun.js'
 import { lineAnsi, SCROLLBACK, watchModes, wheelBytes } from './screen.js'
 import * as host from './hostlink.js'
 import * as agentNote from '../agentnote.js'
+import * as screenTools from '../screentools.js'
 import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
 
@@ -74,7 +75,7 @@ function save() {
   // version and at: whether what ends up reopening them was an update or the computer restarting.
   const out = {
     nextId, spaces, tabs, version: VERSION, at: Date.now(),
-    panes: [...panes.values(), ...[...reopening.values()].filter((p) => !panes.has(p.paneId))].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}) })),
+    panes: [...panes.values(), ...[...reopening.values()].filter((p) => !panes.has(p.paneId))].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}) })),
   }
   // Whole or not at all: which agents to reopen, and which were mid-task, survive a crash mid-save.
   try { writeFileAtomic(STATE, JSON.stringify(out, null, 2)) } catch { /* read-only disk: keep going */ }
@@ -92,6 +93,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   let bin = null
   let args = []
   let reopened = false // its conversation, from its transcript
+  let screen = false // started with its screen tools (screentools.js)
   if (kind !== 'shell') {
     bin = (await installed()).find((x) => x.kind === kind)?.path || a.bin[0]
     // Resume only a session that has a transcript (one that never got a message can't be resumed).
@@ -120,6 +122,10 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     if (access && a.access) args = [...a.access(access, { dirs }), ...args]
     // (Told it runs in Bridge AI, where its manual is and what "that" means: agentnote.js. Not a bot's run.)
     args = [...agentNote.flags({ kind, access, cwd }), ...args]
+    // (Its screen tools, for @screen: screentools.js. Only while Remote Screen and Preview is on here,
+    // and never a bot's run. They do nothing until the person gives it the screen: screenuse.js.)
+    const tools = screenTools.flags({ kind, access, paneId })
+    if (tools.length) { args = [...tools, ...args]; screen = true }
   }
   // (A bot's run that changes files, on Windows: its terminal takes Windows' backup and restore
   // rights out of its own token before it starts the agent, so the agent never has them: winpriv.js.)
@@ -134,7 +140,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   // permission prompt, and the rest of Bridge AI shouldn't wait for that.
   const there = await fs.promises.access(cwd).then(() => true, () => false)
   // What a later server needs to show it, should it find the terminal before the saved layout does.
-  const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label }
+  const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label, ...(screen ? { screenTools: true } : {}) }
   const startEnv = kept
     ? { ...keptEnv(kind, { ...process.env, ...providerEnv(), ...accounts.envFor(kind, account) }, env || {}), PATH: PATH || process.env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'en_US.UTF-8' }
     : agentEnv(PATH, { ...providerEnv(), ...accounts.envFor(kind, account), ...env })
@@ -143,7 +149,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null,
     title: '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: !!setup && !IS_WIN,
     startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(),
-    reopened, continuedAt: continuedAt || null,
+    reopened, continuedAt: continuedAt || null, screenTools: screen,
   }
   await wire(p)
 
@@ -228,7 +234,7 @@ async function adopt(t, s) {
   proc.pid = t.pid
   const kind = s.kind || 'shell'
   const p = {
-    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: s.access === 'read' || s.access === 'change' ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null,
+    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true,
     title: t.title || '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: false,
     startedAt: t.startedAt || Date.now(), lastOutput: t.lastOutput || 0, lastInput: 0, clients: new Set(),
   }
@@ -404,6 +410,10 @@ function statusOf(p) {
 export const processes = () => [...panes.values()].filter((p) => p.proc?.pid).map((p) => ({ pid: p.proc.pid, cwd: p.cwd }))
 // A pane's process (a bot's session's agent, started as it is: its commands are below it).
 export const pidOf = (paneId) => panes.get(paneId)?.proc?.pid || null
+// What a pane was started with besides (a chief of staff thread's id), and how much it may do
+// without asking (edits, full), for starting it again so.
+export const envOf = (paneId) => panes.get(paneId)?.env || null
+export const accessOf = (paneId) => { const p = panes.get(paneId); return p?.access || (p?.startedFull ? 'full' : null) }
 
 export async function fleet() {
   const order = (wsId) => spaces.findIndex((w) => w.id === wsId)
@@ -420,6 +430,8 @@ export async function fleet() {
     // (Started with Full Access, so it asks before nothing: a meeting's action item waits for your OK
     // before it goes to it, meetitems.js. Picked up from the host still running so, it still is.)
     free: p.access === 'full' || p.startedFull === true,
+    // (Started with its screen tools, for @screen: screentools.js.)
+    ...(p.screenTools ? { screenTools: true } : {}),
     setup: p.setup?.step || null, setupUrl: p.setup?.url || null, setupKeys: p.setup?.keys || null, setupCode: p.setup?.code || null,
   }))
   const tabList = tabs.map((t) => ({
@@ -484,7 +496,17 @@ function keyBytes(k) {
   if (m) return ['', '\x1bOP', '\x1bOQ', '\x1bOR', '\x1bOS', `${CSI}15~`, `${CSI}17~`, `${CSI}18~`, `${CSI}19~`, `${CSI}20~`, `${CSI}21~`, `${CSI}23~`, `${CSI}24~`][Number(m[1])] || ''
   return k.length === 1 ? k : ''
 }
-const write = (p, data) => { p.lastInput = Date.now(); p.seen = true; p.proc.write(data) }
+// Something typed in with Enter (a message, an answer, a key in its terminal; not a paste, nor a new
+// line in the box): told to onSubmit's listener (a grant of the screen ends with it: screenuse.js).
+let submitted = () => {}
+export const onSubmit = (fn) => { submitted = fn }
+const write = (p, data) => {
+  p.lastInput = Date.now()
+  p.seen = true
+  p.proc.write(data)
+  const d = String(data)
+  if (d.includes('\r') && !d.startsWith('\x1b[200~') && d !== '\x1b\r') { try { submitted(p.paneId) } catch { /* only told */ } }
+}
 // bracketed: as one bracketed paste even when the app hasn't asked for that (yet); not on Windows,
 // where the console turns what's typed into key presses before the app reads it.
 const paste = (p, t, bracketed = false) => write(p, (bracketed && !IS_WIN) || p.term.modes.bracketedPasteMode ? `\x1b[200~${t}\x1b[201~` : t)

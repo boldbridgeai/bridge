@@ -113,6 +113,7 @@ const kits = []
 const procs = []
 // (Studio starts with Share Links off, as everyone does: its first part turns it on; Hosted has it on.)
 const kit = await startKit('share-links', {
+  window: true,
   config: { account: accounts.accountConfig },
   env: (d) => { fs.writeFileSync(path.join(d.data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_TEST_PUSH: push, BRIDGE_TEST_SHARE_HOUR_MS: String(HOUR), BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_VIEW_IDLE_MS: '3000', BRIDGE_VIEW_WAIT_MS: '4000' } },
 })
@@ -775,11 +776,11 @@ try {
     ok(!!theirs && theirs.link === null && theirs.qr === null && theirs.hidden === true && theirs.by === 'Phone', 'another of your devices sees it (what, who, when) but not its link: only the computer and the device that made it read that', theirs)
     ok((await kit.api('/shares')).shares.find((x) => x.id === id)?.link === made.json.share.link, 'the computer itself reads it')
     // A device kept out (Which Devices May Connect): no links, no stopping them.
-    await kit.api('/remote/devices', { id: other.deviceId, allowed: false })
+    await kit.app('/remote/devices', { id: other.deviceId, allowed: false })
     const shutList = await other.request('GET', '/api/shares')
     const shutStop = await other.request('POST', `/api/shares/${id}/stop`, {})
     ok(shutList.status === 403 && !shutList.json?.shares && shutStop.status === 403 && !(await kit.api('/shares')).shares.find((x) => x.id === id)?.ended, 'a device kept out of this computer sees no links and stops none', [shutList.status, shutStop.status])
-    await kit.api('/remote/devices', { id: other.deviceId, allowed: true })
+    await kit.app('/remote/devices', { id: other.deviceId, allowed: true })
     other.close()
     const w = await viewer(made.json.share.link, { phone: true })
     ok(!!(await frameOf(w.p, 'a[href="notes.txt"]')), 'a phone\'s browser opens it')

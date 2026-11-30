@@ -2080,6 +2080,25 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .app.narrow .mention-menu .slash-item b, .app.narrow .mention-menu .slash-desc { white-space: normal; overflow-wrap: anywhere; max-width: none; }
 .app.narrow .slash-go { display: none; }
 .app.narrow .mention-jump { min-height: 40px; padding: 0 12px; font-size: 13px; }
+/* The Screen row (@screen, ScreenUse.jsx): the app's own type with the screen's icon; when something's
+   needed first, its badge says what one click does. */
+.slash-item.k-screen b { font: 600 13px var(--font); }
+.slash-item.k-screen .slash-badge { color: var(--accent); background: var(--accent-soft); text-transform: none; letter-spacing: 0; }
+.slash-item.k-screen.on .slash-badge { background: var(--pane); }
+.app.narrow .slash-item.k-screen .slash-badge { display: inline-block; align-self: center; }
+/* An agent using this computer's screen for its task, over its message box, with Stop; and what a
+   computer asks before a message gives one its screen (its password, someone there to allow it). */
+.screen-use-bar, .screen-gate { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 10px 6px; padding: 6px 10px; border-radius: var(--r-sm); font-size: 12px; color: var(--ink-2); }
+.screen-use-bar { background: color-mix(in srgb, var(--critical) 8%, var(--pane)); border: 1px solid color-mix(in srgb, var(--critical) 30%, transparent); }
+.screen-use-bar > span { flex: 1; min-width: 180px; }
+.screen-use-bar b { font-weight: 600; color: var(--ink); }
+.screen-use-bar .btn.danger { color: #fff; background: var(--critical-fill, var(--critical)); border-color: transparent; }
+.screen-gate { background: var(--accent-soft); }
+.screen-gate > span:not(.screen-gate-btns) { flex: 1; min-width: 180px; }
+.screen-gate .st-input { flex: 1 1 180px; min-width: 0; max-width: 260px; }
+.screen-gate-btns { display: inline-flex; gap: 6px; margin-left: auto; }
+.app.narrow .screen-use-bar .btn, .app.narrow .screen-gate .btn, .app.narrow .screen-gate .st-input { min-height: 40px; }
+.app.narrow .screen-gate .st-input { max-width: none; flex-basis: 100%; font-size: 16px; }
 
 /* ============ Usage stats ============ */
 :root { --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #e87ba4; --series-6: #008300; --series-7: #4a3aa7; --series-8: #e34948; --series-other: #a3a7b0;

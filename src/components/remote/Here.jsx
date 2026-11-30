@@ -8,7 +8,8 @@
 // And on every other window, on a computer or a phone (ScreenLive): a card while one of your screens
 // is being viewed, or asked to be, with Stop and Block This Device (server/screentell.js). One still
 // connecting (past the guardrails, its screen not showing yet: waiting) is shown the same way, with
-// Stop.
+// Stop. So is an agent given a screen for a task (@screen, server/screenuse.js): which agent, for
+// what, and from which device, with Stop.
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { BASE, onThisComputer, screensLive } from '../../api.js'
@@ -17,6 +18,7 @@ import { t, locale } from '../../i18n/index.js'
 import { useRemote, remoteDo, viewing } from './remote.js'
 import { onFor } from '../Machines.jsx'
 import { plainName, LOCKED_WAIT_MINUTES } from '../../../shared/remote.js'
+import * as agentSay from '../screenWords.js'
 import './remote.css'
 
 // Who: a device, and the one it was for when it came through another of your computers. Names as
@@ -36,7 +38,10 @@ const since = (iso) => Math.max(1, Math.round((Date.now() - new Date(iso).getTim
 const sinceNow = (iso) => (since(iso) < 60 ? t('just now') : onFor(since(iso)))
 const timeOf = (iso) => new Date(iso).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const clockOf = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
-const watching = (list) => (list || []).filter((s) => s.kind === 'screen')
+const watching = (list) => (list || []).filter((s) => s.kind === 'screen' || s.kind === 'agent')
+// An agent given this screen for a task: which, what for, and from where (screenWords.js).
+const { agentName, usingHere: usingText } = agentSay
+const givenBy = (s) => agentSay.givenBy(s, whoOf(s))
 const left = (iso) => Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 1000))
 // Turned away: a lockout, a no here, nobody answering, a wrong password, a device not allowed, and
 // an ask stopped (or its device blocked) from another of your devices; and what a device did here
@@ -47,6 +52,7 @@ export const refused = (e) => REFUSED.has(e?.end) && !e.source
 function refusedText(e, when = timeOf(e.ended || e.started)) {
   const who = whoOf(e)
   if (e.end === 'locked') return t('{who} was locked out for {n} minutes after {tries} wrong passwords, at {when}.', { who, n: Math.max(1, Math.round((new Date(e.until).getTime() - new Date(e.ended).getTime()) / 60000)), tries: e.tries || 5, when })
+  if ((e.end === 'denied' || e.end === 'unanswered') && e.agent) return agentSay.refusedAsk(e, who, when)
   if (e.end === 'denied') return t('{who} asked to see this screen at {when}, and was told no here.', { who, when })
   if (e.end === 'unanswered') return t('{who} asked to see this screen at {when}. Nobody answered, so it wasn\'t allowed.', { who, when })
   if (e.end === 'password') return e.tries === 1 ? t('{who} typed a wrong password at {when}.', { who, when }) : t('{who} typed {n} wrong passwords at {when}.', { who, n: e.tries || 2, when })
@@ -57,7 +63,7 @@ function refusedText(e, when = timeOf(e.ended || e.started)) {
   if (e.end === 'blocked') return t('{who} asked to see this screen at {when}, and was blocked from {device}.', { who, when, device: e.stoppedBy || t('another of your devices') })
   return t('{who} tried to connect at {when}, but isn\'t allowed to.', { who, when })
 }
-const askText = (a) => (a.port ? t('{who} asks to see the app on port {port}', { who: askerOf(a), port: a.port }) : a.control ? t('{who} asks to see and control this screen', { who: askerOf(a) }) : t('{who} asks to see this screen', { who: askerOf(a) }))
+const askText = (a) => (a.agent ? agentSay.askHere(askerOf(a), a) : a.port ? t('{who} asks to see the app on port {port}', { who: askerOf(a), port: a.port }) : a.control ? t('{who} asks to see and control this screen', { who: askerOf(a) }) : t('{who} asks to see this screen', { who: askerOf(a) }))
 // The same turned away again soon after, counted on one line.
 const again = (e) => (e.count > 2 ? ` ${t('(and {n} times before)', { n: e.count - 1 })}` : e.count === 2 ? ` ${t('(and once before)')}` : '')
 
@@ -95,8 +101,8 @@ export function Badge() {
     <main className="rs-badge" role="status">
       <span className="rs-dot on" aria-hidden="true" />
       <span className="rs-badge-text">
-        <b>{list.length === 1 ? (s.waiting ? t('{who} is connecting to this screen', { who: whoOf(s) }) : s.controlled ? t('{who} is controlling this screen', { who: whoOf(s) }) : t('{who} is viewing this screen', { who: whoOf(s) })) : t('{n} of your devices are viewing this screen', { n: list.length })}</b>
-        <small>{err || sinceNow(s.started)}</small>
+        <b>{list.length === 1 ? (s.kind === 'agent' ? usingText(s) : s.waiting ? t('{who} is connecting to this screen', { who: whoOf(s) }) : s.controlled ? t('{who} is controlling this screen', { who: whoOf(s) }) : t('{who} is viewing this screen', { who: whoOf(s) })) : list.some((x) => x.kind === 'agent') ? agentSay.usingMany(list.length) : t('{n} of your devices are viewing this screen', { n: list.length })}</b>
+        <small>{err || (s.kind === 'agent' && list.length === 1 ? `${givenBy(s)} · ${sinceNow(s.started)}` : sinceNow(s.started))}</small>
       </span>
       <button type="button" className="btn small danger" onClick={() => act('/stop')}>{t('Stop')}</button>
     </main>
@@ -130,9 +136,9 @@ export function RemoteHere() {
         </div>
       ))}
       {list.map((s) => (
-        <div key={s.id} className="ask-row">
+        <div key={s.id} className={`ask-row${s.kind === 'agent' ? ' rs-agent' : ''}`}>
           <Icon name="screen" size={14} />
-          <span>{since(s.started) < 60
+          <span>{s.kind === 'agent' ? <><b>{usingText(s)}</b> <span className="muted">· {givenBy(s)} · {sinceNow(s.started)}</span>{s.agent?.noWatch && <span className="rs-untold"> {agentSay.noWatch()}</span>}</> : since(s.started) < 60
             ? (s.waiting ? t('{who} is connecting to this screen. It started just now.', { who: whoOf(s) }) : s.controlled ? t('{who} is controlling this screen ({source}). It started just now.', { who: whoOf(s), source: s.source?.name || t('a screen') }) : t('{who} is viewing this screen ({source}). It started just now.', { who: whoOf(s), source: s.source?.name || t('a screen') }))
             : s.waiting ? t('{who} is connecting to this screen, for {time} now.', { who: whoOf(s), time: onFor(since(s.started)) }) : s.controlled ? t('{who} is controlling this screen ({source}), for {time} now.', { who: whoOf(s), source: s.source?.name || t('a screen'), time: onFor(since(s.started)) }) : t('{who} is viewing this screen ({source}), for {time} now.', { who: whoOf(s), source: s.source?.name || t('a screen'), time: onFor(since(s.started)) })}
             {untold(s.told) && <span className="rs-untold"> {t('Your other devices weren\'t told: no notification channel is set up.')} <button type="button" className="link-btn" onClick={notifications}>{t('Set Up Notifications')}</button></span>}</span>
@@ -162,7 +168,7 @@ const reached = (x) => (Number(x?.sent) || 0) + (x?.computers || []).reduce((n, 
 const untold = (told) => Array.isArray(told) && told.length > 0 && told.every((x) => !x.off && ('sent' in x || x.error) && !reached(x))
 function Told({ told }) {
   if (!Array.isArray(told) || !told.length) return null
-  const what = { view: t('Viewing'), control: t('Control'), ask: t('The ask'), open: t('Bridge AI opened'), reopen: t('Bridge AI reopened'), allow: t('Allow Screen Recording') }
+  const what = { view: t('Viewing'), control: t('Control'), ask: t('The ask'), open: t('Bridge AI opened'), reopen: t('Bridge AI reopened'), allow: t('Allow Screen Recording'), agent: agentSay.toldAgent() }
   return told.map((x, i) => {
     const away = (x.computers || []).filter((c) => c.error)
     const text = x.off ? t('No notification: they\'re off for screen sharing on this computer.')
@@ -204,16 +210,21 @@ export function ScreenLive() {
         const k = `${x.machine}:${x.id}`
         const who = fromWho(x)
         const computer = plainName(x.computer)
-        const text = x.ask ? (x.control ? t('{who} asks to see and control {computer}\'s screen', { who, computer }) : t('{who} asks to see {computer}\'s screen', { who, computer }))
-          : x.waiting ? t('{who} is connecting to {computer}\'s screen', { who, computer })
-            : x.controlled ? t('{computer} is being controlled from {who}', { computer, who }) : t('{computer}\'s screen is being viewed from {who}', { computer, who })
+        // (An agent given that screen: which, for what, and from where; one given at that computer
+        // itself has no device to block.)
+        const text = x.ask && x.agent ? agentSay.askThere(who, x, computer)
+          : x.ask ? (x.control ? t('{who} asks to see and control {computer}\'s screen', { who, computer }) : t('{who} asks to see {computer}\'s screen', { who, computer }))
+            : x.agent ? agentSay.usingThere(x, computer)
+              : x.waiting ? t('{who} is connecting to {computer}\'s screen', { who, computer })
+                : x.controlled ? t('{computer} is being controlled from {who}', { computer, who }) : t('{computer}\'s screen is being viewed from {who}', { computer, who })
+        const blockable = !(x.agent && x.here)
         return (
-          <div key={k} className="ask-row">
+          <div key={k} className={`ask-row${x.agent ? ' rs-agent' : ''}`}>
             <i className="rs-dot on" aria-hidden="true" />
-            <span><b>{text}</b> <span className="muted">· {x.ask ? t('{n} seconds left', { n: left(x.until) }) : sinceNow(x.started)}</span></span>
+            <span><b>{text}</b> <span className="muted">· {x.ask ? t('{n} seconds left', { n: left(x.until) }) : x.agent ? `${agentSay.givenThere(x, computer, who)} · ${sinceNow(x.started)}` : sinceNow(x.started)}</span>{x.agent?.noWatch && <span className="muted"> {agentSay.noWatch()}</span>}</span>
             <span className="ask-btns">
               <button type="button" className="btn small danger" disabled={busy === k} onClick={() => act(x, false)}>{x.ask ? t('Deny') : t('Stop')}</button>
-              <button type="button" className="btn small" disabled={busy === k} onClick={() => act(x, true)} title={x.for ? t('{device} can\'t connect through {name} until it\'s let back in at {name} itself.', { device: plainName(x.for), name: nameOf(x) }) : t('{who} can\'t connect to {computer} until it\'s let back in at {computer} itself.', { who: nameOf(x), computer })}><Icon name="ban" size={12} /> {t('Block This Device')}</button>
+              {blockable && <button type="button" className="btn small" disabled={busy === k} onClick={() => act(x, true)} title={x.for ? t('{device} can\'t connect through {name} until it\'s let back in at {name} itself.', { device: plainName(x.for), name: nameOf(x) }) : t('{who} can\'t connect to {computer} until it\'s let back in at {computer} itself.', { who: nameOf(x), computer })}><Icon name="ban" size={12} /> {t('Block This Device')}</button>}
             </span>
           </div>
         )
@@ -230,7 +241,9 @@ export function Sessions({ log, here }) {
   const how = (e) => (e.end === 'here' ? t('stopped here') : e.end === 'device' ? t('stopped: not allowed any more')
     : e.end === 'stopped' ? t('stopped from {device}', { device: e.stoppedBy || t('another of your devices') }) : e.end === 'blocked' ? t('blocked from {device}', { device: e.stoppedBy || t('another of your devices') })
       : e.end === 'error' || e.end === 'lost' ? t('ended with an error')
-        : e.end === 'screenLocked' ? t('ended: this screen stayed locked for {n} minutes', { n: LOCKED_WAIT_MINUTES }) : null)
+        : e.end === 'screenLocked' ? t('ended: this screen stayed locked for {n} minutes', { n: LOCKED_WAIT_MINUTES })
+          // (An agent's use: how it ended.)
+          : e.kind === 'agent' ? agentSay.endedHow(e) : null)
   // The sessions, and apart from them a few of the latest turned away (each line counting repeats).
   const shown = [...log.filter((e) => !refused(e)).slice(0, 30), ...log.filter(refused).slice(0, 10)].sort((a, b) => log.indexOf(a) - log.indexOf(b))
   return (
@@ -241,6 +254,14 @@ export function Sessions({ log, here }) {
           <span className="rs-log-who"><b>{whoOf(e)}</b> <span className="muted">{e.by?.kind === 'computer' ? t('computer') : t('phone')}</span></span>
           <span className="rs-log-what">{refusedText(e, clockOf(e.ended || e.started))}{again(e)}</span>
           <span className="rs-log-when muted">{timeOf(e.started)}</span>
+          <Told told={e.told} />
+        </li>
+      ) : e.kind === 'agent' ? (
+        <li key={e.id} className="rs-log-agent">
+          <Icon name="screen" size={12} />
+          <span className="rs-log-who"><b>{agentName(e)}</b> <span className="muted">{agentSay.agentWord()}</span></span>
+          <span className="rs-log-what">{[e.source?.name || t('a screen'), ...(e.also || [])].join(', ')} · {agentSay.usedIt(e)}{e.agent?.task ? ` · ${plainName(e.agent.task, 160)}` : ''}</span>
+          <span className="rs-log-when muted">{timeOf(e.started)} · {e.ended ? onFor(e.seconds || 1) : t('now')} · {givenBy(e)}{how(e) ? ` · ${how(e)}` : ''}{e.error ? ` · ${e.error}` : ''}</span>
           <Told told={e.told} />
         </li>
       ) : (

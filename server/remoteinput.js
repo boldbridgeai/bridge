@@ -13,8 +13,12 @@
 //   Wayland        not available: it lets no app move the pointer or press keys for others.
 // Each helper gets one line of JSON per action: { t: 'move', x, y } (a point on the whole desktop),
 // { t: 'down'|'up', b, x, y }, { t: 'wheel', dx, dy }, { t: 'key', k, down } (that system's key code),
-// { t: 'text', s }; and says { ready: true } or { error }, then { local: <ms> } whenever someone at
-// the computer moves the mouse or presses a key.
+// { t: 'text', s }; and says { ready: true, watch } or { error }, then { local: <ms> } whenever someone
+// at the computer moves the mouse or presses a key. watch: false when it can't see them (its watch
+// didn't start), so nothing waits for them: an agent given the screen (@screen) is pressed nothing
+// for then (remote.js). Only what the person's own mouse and keyboard do counts as them: on a Mac
+// events from the hardware (no program posted them), on Windows input that isn't injected; X11 sees
+// only where the pointer is, so any program moving it counts too.
 //
 // Tests stand in for all of it: BRIDGE_TEST_INPUT=<file> writes each action there as a line of JSON
 // (touching <file>.local is someone at the computer), BRIDGE_TEST_CLIPBOARD=<file> is the clipboard.
@@ -54,17 +58,18 @@ const askHelper = (args) => new Promise((resolve, reject) => execFile(HELPER, ar
 }))
 
 // ---------- pressing ----------
-// start({ onLocal, onError }): a sink for one or more sessions. send(ev, bounds): ev as
+// start({ onLocal, onError, onWatch }): a sink for one or more sessions; onWatch(true | false |
+// 'pointer'): whether it sees someone at the computer (pointer: only the pointer's moves, X11). send(ev, bounds): ev as
 // shared/remote.js cleanInput gives it, bounds the screen it's on ({ x, y, width, height } in the
 // system's own points: on Windows its pixels, px). releaseAll(): every key and button let go.
-export function start({ onLocal = () => {}, onError = () => {} } = {}) {
+export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => {} } = {}) {
   const held = { keys: new Set(), buttons: new Set() }
   const at = (ev, b) => {
     const r = b?.px || b || { x: 0, y: 0, width: 1, height: 1 }
     return { x: Math.round(r.x + ev.x * Math.max(1, r.width - 1)), y: Math.round(r.y + ev.y * Math.max(1, r.height - 1)) }
   }
   const os = TEST_INPUT ? 'test' : IS_MAC ? 'mac' : IS_WIN ? 'windows' : 'linux'
-  const out = os === 'test' ? testWriter(onLocal) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError) : os === 'windows' ? powershellWriter(onLocal, onError) : xdotoolWriter(onLocal, onError)
+  const out = os === 'test' ? testWriter(onLocal, onWatch) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError, {}, onWatch) : os === 'windows' ? powershellWriter(onLocal, onError, onWatch) : xdotoolWriter(onLocal, onError, onWatch)
   // One action, in that system's own words.
   const word = (ev, b) => {
     if (ev.t === 'move') return { t: 'move', ...at(ev, b) }
@@ -84,18 +89,23 @@ export function start({ onLocal = () => {}, onError = () => {} } = {}) {
   }
   // Nothing left pressed: a session that ends, or pauses for someone at the computer, lets go of
   // every key and button it was holding (a ⌘ left down would turn their typing into shortcuts).
+  // (How many it let go of: none, when nothing was held.)
   const releaseAll = (b) => {
+    const n = held.keys.size + held.buttons.size
     for (const code of [...held.keys].sort((x, y) => MODIFIERS.has(x) - MODIFIERS.has(y))) out.write({ t: 'key', k: keyFor(code, os === 'test' ? 'mac' : os), code, down: false, ...(os === 'windows' && WIN_EXTENDED.has(code) ? { ext: 1 } : {}) })
     for (const btn of held.buttons) out.write({ t: 'up', b: btn, ...(out.last || at({ x: 0.5, y: 0.5 }, b)) })
     held.keys.clear()
     held.buttons.clear()
+    return n
   }
   return { send, releaseAll, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
 }
 
 // The tests' stand-in: each action a line in the file; <file>.local touched is someone here.
-function testWriter(onLocal) {
+// (BRIDGE_TEST_INPUT_NOWATCH: one whose watch didn't start.)
+function testWriter(onLocal, onWatch = () => {}) {
   let stopped = false
+  setTimeout(() => onWatch(process.env.BRIDGE_TEST_INPUT_NOWATCH !== '1'), 0)
   const local = `${TEST_INPUT}.local`
   let seen = (() => { try { return fs.statSync(local).mtimeMs } catch { return 0 } })()
   const timer = setInterval(() => {
@@ -112,7 +122,7 @@ function testWriter(onLocal) {
 
 // A helper that reads actions on stdin (bridgekeys control, or PowerShell's), started once and kept
 // while anything controls this computer.
-function helperWriter(bin, args, onLocal, onError, opts = {}) {
+function helperWriter(bin, args, onLocal, onError, opts = {}, onWatch = () => {}) {
   let p = null
   let buf = ''
   let dead = false
@@ -126,6 +136,8 @@ function helperWriter(bin, args, onLocal, onError, opts = {}) {
         let j
         try { j = JSON.parse(line) } catch { continue }
         if (j.local) onLocal()
+        // (A helper from before it said: taken as watching, as it did then.)
+        else if (j.ready) onWatch(j.watch !== false)
         else if (j.error) onError(j.error === 'accessibility' ? 'accessibility' : String(j.error))
       }
     })
@@ -157,7 +169,6 @@ public static class BridgeInput {
   [StructLayout(LayoutKind.Explicit)] struct UNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
   [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public UNION u; }
   [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr h; public uint m; public IntPtr w, l; public uint t; public int x, y; }
-  [StructLayout(LayoutKind.Sequential)] struct LL { public uint a, b, flags, time; public IntPtr extra; }
   delegate IntPtr Hook(int code, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] i, int size);
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
@@ -168,9 +179,9 @@ public static class BridgeInput {
   [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
   static Hook mouse, keys; static long said;
   static void Say(string s) { lock (Console.Out) { Console.Out.WriteLine(s); Console.Out.Flush(); } }
-  static void Local(IntPtr l, uint injected) {
-    LL e = (LL)Marshal.PtrToStructure(l, typeof(LL));
-    if ((e.flags & injected) != 0) return;
+  // (Its flags: KBDLLHOOKSTRUCT's after vkCode and scanCode, MSLLHOOKSTRUCT's after pt and mouseData.)
+  static void Local(IntPtr l, int at, uint injected) {
+    if (((uint)Marshal.ReadInt32(l, at) & injected) != 0) return;
     long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     if (now - said > 250) { said = now; Say("{\"local\":" + now + "}"); }
   }
@@ -208,11 +219,11 @@ public static class BridgeInput {
   public static void Run() {
     SetProcessDPIAware();
     new Thread(() => { string line; while ((line = Console.In.ReadLine()) != null) { try { Act(line); } catch { } } Environment.Exit(0); }) { IsBackground = true }.Start();
-    mouse = (c, w, l) => { if (c >= 0) Local(l, 1); return CallNextHookEx(IntPtr.Zero, c, w, l); };
-    keys = (c, w, l) => { if (c >= 0) Local(l, 0x10); return CallNextHookEx(IntPtr.Zero, c, w, l); };
+    mouse = (c, w, l) => { if (c >= 0) Local(l, 12, 1); return CallNextHookEx(IntPtr.Zero, c, w, l); };
+    keys = (c, w, l) => { if (c >= 0) Local(l, 8, 0x10); return CallNextHookEx(IntPtr.Zero, c, w, l); };
     IntPtr me = GetModuleHandle(null);
-    SetWindowsHookEx(14, mouse, me, 0); SetWindowsHookEx(13, keys, me, 0);
-    Say("{\"ready\":true}");
+    IntPtr hm = SetWindowsHookEx(14, mouse, me, 0), hk = SetWindowsHookEx(13, keys, me, 0);
+    Say("{\"ready\":true,\"watch\":" + (hm != IntPtr.Zero && hk != IntPtr.Zero ? "true" : "false") + "}");
     MSG m; while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
   }
 }
@@ -220,11 +231,12 @@ public static class BridgeInput {
 [BridgeInput]::Run()
 `
 // The script goes as PowerShell's command (encoded), so stdin carries the actions alone.
-const powershellWriter = (onLocal, onError) => helperWriter('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(PS, 'utf16le').toString('base64')], onLocal, onError)
+const powershellWriter = (onLocal, onError, onWatch) => helperWriter('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(PS, 'utf16le').toString('base64')], onLocal, onError, {}, onWatch)
 
 // X11: xdotool, the actions of one message in one run of it; someone moving the mouse is seen by
 // where the pointer is, between runs.
-function xdotoolWriter(onLocal, onError) {
+function xdotoolWriter(onLocal, onError, onWatch = () => {}) {
+  setTimeout(() => onWatch('pointer'), 0)
   let queue = []
   let running = false
   let last = null // where Bridge AI last put the pointer
