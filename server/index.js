@@ -21,6 +21,7 @@ import { makeRemote } from './remote.js'
 import { makeLetIn } from './letin.js'
 import { makeTell } from './screentell.js'
 import { plainName } from '../shared/remote.js'
+import { diff as listDiff } from '../shared/listdelta.js'
 import * as devPreview from './devpreview.js'
 import { usage } from './usage.js'
 import { usageStats } from './usagestats.js'
@@ -529,19 +530,34 @@ async function paneCols(paneId) {
   }
   return geo.cols[paneId] || null
 }
-app.get('/api/agents/:pane/screen', wrap(async (req) => {
-  // Up to 20,000 lines: a terminal reads more of its history as you scroll up (Terminal.jsx).
-  const lines = Math.min(Number(req.query.lines) || 300, 20000)
-  const [ansi, cols] = await Promise.all([
-    rt.read(req.params.pane, lines),
-    paneCols(req.params.pane).catch(() => null),
-  ])
-  // A full-screen app that takes the mouse keeps its history itself: the view passes it the wheel
-  // (the built-in runtime says; herdr doesn't).
+// A pane's screen: its last `lines` (up to 20,000: a terminal reads more of its history as you scroll
+// up, Terminal.jsx), its width, and for a full-screen app that takes the mouse (it keeps its history
+// itself: the view passes it the wheel; the built-in runtime says, herdr doesn't) that it does. tag:
+// what names this screen; asked with the tag the page has (known), one that hasn't changed comes as
+// { same: true } and not again, which on a slow link is most of what a terminal you're looking at
+// asks (1,500 lines a second). at: when it was read, so a page keeps the newest of two.
+// lines: (a page that takes them) one that has changed comes as the lines that changed from the one
+// the page has ({ from: its tag, d, k, add }, shared/listdelta.js), when that one is among the last
+// few read here: a key typed changes a line or two of the 1,500, which were all sent again for it.
+const screensRead = new Map() // tag -> its lines, the last few read for a page that takes lines
+async function screenOf(pane, lines, known, { delta = false } = {}) {
+  const at = Date.now()
+  const [ansi, cols] = await Promise.all([rt.read(pane, lines), paneCols(pane).catch(() => null)])
   let modes = null
-  try { modes = rt.modes?.(req.params.pane) || null } catch { /* gone meanwhile */ }
-  return { ansi, cols, ...(modes ? { alt: modes.alt, mouse: modes.mouse } : {}) }
-}))
+  try { modes = rt.modes?.(pane) || null } catch { /* gone meanwhile */ }
+  const tag = createHash('sha1').update(`${lines}\n${cols}\n${modes?.alt}\n${modes?.mouse}\n${ansi}`).digest('base64url').slice(0, 20)
+  const out = { cols, tag, at, ...(modes ? { alt: modes.alt, mouse: modes.mouse } : {}) }
+  if (known && known === tag) return { same: true, ...out }
+  if (!delta) return { ansi, ...out }
+  const was = known ? screensRead.get(known) : null
+  const now = ansi.split('\n')
+  screensRead.delete(tag)
+  screensRead.set(tag, now)
+  while (screensRead.size > 16) screensRead.delete(screensRead.keys().next().value)
+  const ch = was && listDiff(was, now)
+  return ch && ch.add.length < now.length / 2 ? { from: known, d: ch.d, k: ch.k, add: ch.add, ...out } : { ansi, ...out }
+}
+app.get('/api/agents/:pane/screen', wrap((req) => screenOf(req.params.pane, Math.min(Number(req.query.lines) || 300, 20000), String(req.query.known || ''), { delta: req.query.delta === '1' })))
 app.get('/api/agents/:pane/commands', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   return slash.list(a.kind, a.cwd)
@@ -566,11 +582,27 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
     if ((await findAgent(req.params.pane).catch(() => null))?.setup !== req.body.setup) return { ok: false, moved: true }
     answered.set(req.params.pane, { setup: req.body.setup, at: Date.now() })
   }
+  // screen: { lines, known, delta }: the screen comes back with it (as screenOf gives it), once the
+  // agent has drawn what was typed (it changed from what it was, or 250 ms went by), so the key is
+  // back on a phone's screen a trip sooner than reading it after (Terminal.jsx); a page from before
+  // asks again as it did.
+  const want = req.body?.screen && typeof req.body.screen === 'object' ? req.body.screen : null
+  const lines = Math.min(Number(want?.lines) || 300, 20000)
+  const before = want ? (await screenOf(req.params.pane, lines, '').catch(() => null))?.tag : null
   await rt.input(req.params.pane, steps)
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
   if (!req.body?.setup) touched(req.params.pane)
-  return { ok: true }
+  if (!want) return { ok: true }
+  const known = typeof want.known === 'string' ? want.known : ''
+  const until = Date.now() + 250
+  let s = null
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 15))
+    s = await screenOf(req.params.pane, lines, known, { delta: want.delta === true }).catch(() => null)
+    if (!s || s.tag !== before || Date.now() >= until) break
+  }
+  return { ok: true, ...(s ? { screen: s } : {}) }
 }))
 
 app.get('/api/agents/:pane/subagents', wrap(async (req) => {
@@ -589,11 +621,15 @@ app.get('/api/agents/:pane/transcript/diffs', wrap(async (req) => replyDiffs(awa
 // as soon as it lands instead of at the next poll. A slow sweep also catches a new session (/clear).
 // Its chat opened is you on it (engaged.js); the page reconnecting (after Bridge AI restarted, say)
 // isn't: the first message has an id, which the browser sends back when it connects again.
+// d=1 (a page that takes them, api.js useLive): after the first, only what changed (event: d, as
+// shared/listdelta.js says, with the rest of it in r), not the whole conversation on each write.
 app.get('/api/agents/:pane/transcript/live', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
   res.flushHeaders()
   const opened = !req.headers['last-event-id']
+  const deltas = req.query.d === '1'
   let file = null, watcher = null, timer = null, last = '', busy = false, again = false, closed = false
+  let sent = null // d=1: the messages last sent (as JSON), and the rest
   const push = async () => {
     if (closed) return
     if (busy) { again = true; return }
@@ -601,8 +637,17 @@ app.get('/api/agents/:pane/transcript/live', (req, res) => {
     try {
       const a = await findAgent(req.params.pane)
       if (!last && opened) touched(a.paneId, a)
-      const out = JSON.stringify(withTidy(transcript(a), a))
-      if (out !== last) { res.write(`${last ? '' : 'id: 1\n'}data: ${out}\n\n`); last = out }
+      const t = withTidy(transcript(a), a)
+      const out = JSON.stringify(t)
+      if (out !== last) {
+        const { messages = [], ...rest } = t
+        const now = deltas ? { m: messages.map((m) => JSON.stringify(m)), r: JSON.stringify(rest) } : null
+        const ch = sent && now ? listDiff(sent.m, now.m) : null
+        if (sent && now && (ch || now.r !== sent.r)) res.write(`event: d\ndata: {"d":${ch ? ch.d : 0},"k":${ch ? ch.k : sent.m.length},"add":[${ch ? ch.add.join(',') : ''}],"r":${now.r}}\n\n`)
+        else if (!sent) res.write(`${last ? '' : 'id: 1\n'}data: ${out}\n\n`)
+        last = out
+        sent = now
+      }
       const f = a.sessionId && caps(a.kind).chat ? locate(a.kind, a.sessionId, a.cwd) : null
       if (f !== file) {
         watcher?.close(); watcher = null; file = f

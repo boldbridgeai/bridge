@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { locale, t } from './i18n/index.js'
 import { consentAsked, settleConsent } from './aiconsent.js'
+import { apply as applyList } from '../shared/listdelta.js'
 
 // Opened on a phone through your own relay (relay/): the app runs inside the relay's page, which
 // carries its requests to your computer over an end-to-end encrypted link.
@@ -273,24 +274,34 @@ export function fmtRelative(iso) {
 
 // Like usePoll, but the server pushes updates as they happen (Server-Sent Events at `${path}/live`).
 // Falls back to polling every `fallbackMs` if the stream can't be opened.
+// After the first, the stream sends only what changed in its messages (event: d, shared/listdelta.js;
+// a server from before sends the whole of it each time, as it did). What came last for each of the
+// last few is kept here, so going back to it (Chat again, from its Terminal) shows it at once, and the
+// stream brings it up to date: on a slow link it took a trip and the whole conversation to show again.
+const kept = new Map() // path -> data
+const keep = (path, data) => { kept.delete(path); kept.set(path, data); while (kept.size > 8) kept.delete(kept.keys().next().value) }
 export function useLive(path, fallbackMs = 2000) {
-  const [state, setState] = useState({ data: null, error: null, loading: true })
+  const [state, setState] = useState(() => (path && kept.has(path) ? { data: kept.get(path), error: null, loading: false } : { data: null, error: null, loading: true }))
   useEffect(() => {
     if (!path) return
     let dead = false
     let es = null
     let poll = null
-    setState({ data: null, error: null, loading: true })
+    let data = kept.get(path) || null
+    setState(data ? { data, error: null, loading: false } : { data: null, error: null, loading: true })
+    const got = (d) => { data = d; keep(path, d); setState({ data: d, error: null, loading: false }) }
     const startPoll = () => {
       if (poll || dead) return
-      const tick = () => api(path).then((d) => { if (!dead) setState({ data: d, error: null, loading: false }) }).catch((e) => { if (!dead) setState((s) => ({ ...s, error: e.message, loading: false })) })
+      const tick = () => api(path).then((d) => { if (!dead) got(d) }).catch((e) => { if (!dead) setState((s) => ({ ...s, error: e.message, loading: false })) })
       tick()
       poll = setInterval(() => { if (!document.hidden) tick() }, fallbackMs)
     }
     if (typeof EventSource === 'undefined') startPoll()
     else {
-      es = new EventSource(`${BASE}/api${path}/live`)
-      es.onmessage = (e) => { try { if (!dead) setState({ data: JSON.parse(e.data), error: null, loading: false }) } catch { /* partial frame */ } }
+      let whole = false // the stream's own first (the whole of it) has come: what changed is on that
+      es = new EventSource(`${BASE}/api${path}/live?d=1`)
+      es.onmessage = (e) => { try { if (!dead) { whole = true; got(JSON.parse(e.data)) } } catch { /* partial frame */ } }
+      es.addEventListener('d', (e) => { try { if (!dead && whole && data) { const c = JSON.parse(e.data); got({ ...c.r, messages: applyList(data.messages || [], c) }) } } catch { /* partial frame */ } })
       es.addEventListener('problem', (e) => { try { if (!dead) setState((s) => ({ ...s, error: JSON.parse(e.data).error, loading: false })) } catch { /* ignore */ } })
       es.onerror = () => { if (es.readyState === EventSource.CLOSED) { es.close(); startPoll() } } // otherwise it reconnects by itself
     }
