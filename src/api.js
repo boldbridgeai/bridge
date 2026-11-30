@@ -302,6 +302,8 @@ export function useFleet() {
       es.addEventListener('changed', (e) => { try { window.dispatchEvent(new CustomEvent('bridge-changed', { detail: JSON.parse(e.data).what })) } catch { /* not that */ } })
       // The config changed on the server (a Beta Feature turned on or off, here or on another device).
       es.addEventListener('config', () => refetch('/config'))
+      // A choice about usage stats or crash reports, in this window or another (StatsNotice.jsx).
+      es.addEventListener('counts', () => window.dispatchEvent(new Event('bridge-counts')))
       es.addEventListener('screen', (e) => { try { screensHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('sign', (e) => { try { signsHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); timer = setTimeout(connect, 3000) }
