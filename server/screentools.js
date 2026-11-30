@@ -13,11 +13,14 @@
 // before it was turned on is started again to have them: the @ menu offers it), never to a bot's
 // runs (access read, change or owner: they're given only what a bot may have), a plain shell, a
 // chat or any other agent.
-// Each pane's tools speak for that pane alone: they carry a key made for it from Bridge AI's own
-// (keyFor), kept with where Bridge AI is in a file readable by you only (screen-use/<pane>.json in
-// the data folder), never on a command line, where any program on this computer could read it. The
-// key is good for the screen tools' one route, for that pane (apiauth.js), and that route does
-// nothing without a grant for that pane (screenuse.js).
+// Each pane's tools speak for that pane alone, with the key in a file readable by you only
+// (screen-use/<pane>.json in the data folder, with where Bridge AI is), never on a command line,
+// where any program on this computer could read it. Two kinds, for the screen tools' one route only
+// (apiauth.js): while the pane has a grant, a random key of that grant's own, kept in memory here and
+// written to the file as the grant begins, and gone (the file back to the other) as it ends, so a
+// key read during one grant is no use after it; else a key made from Bridge AI's own for that pane
+// (idleKey), which only ever gets the reason it has no screen. What's left: a program running as
+// you can read the file during a grant, as it can Bridge AI's own key at any time.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -37,16 +40,39 @@ export const configure = ({ key, url, trialOn } = {}) => { if (key) token = key;
 
 // Whether an agent of this kind, started so, can have them at all.
 export const canHave = (kind, access = null) => !!KINDS[kind] && !BOT_RUNS.has(access)
-// The pane's key: the same each time for that pane (it's made, not kept), and no other pane's.
-export const keyFor = (pane) => crypto.createHmac('sha256', String(token() || '')).update(`bridge-ai screen use\n${pane}`).digest('base64url')
+// The pane's key with no grant: the same each time for that pane (it's made, not kept), no other's.
+export const idleKey = (pane) => crypto.createHmac('sha256', String(token() || '')).update(`bridge-ai screen use\n${pane}`).digest('base64url')
+const live = new Map() // pane -> its grant's key
+// A key as the route takes it (apiauth.js): 'grant' (that pane's live grant's), 'idle' (no grant:
+// told why only), or null.
+export function keyLevel(pane, key) {
+  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && a.length > 0 && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  if (live.has(pane) && same(key, live.get(pane))) return 'grant'
+  return same(key, idleKey(pane)) ? 'idle' : null
+}
+// A grant begins (screenuse.js begin): a key of its own, in the pane's file. False when it has no file
+// (it was started without the tools).
+export function grant(pane) {
+  if (!fs.existsSync(keyFile(pane))) return false
+  const key = crypto.randomBytes(32).toString('base64url')
+  live.set(pane, key)
+  try { writeKey(pane, key) } catch (e) { live.delete(pane); console.log(`Screen tools for ${pane}: ${e.message}`); return false }
+  return true
+}
+// ...and ends: that key is no use from now, and the file has the other again.
+export function drop(pane) {
+  if (!live.delete(pane)) return
+  try { if (fs.existsSync(keyFile(pane))) writeKey(pane, idleKey(pane)) } catch { /* its key is gone from memory all the same */ }
+}
 const safe = (pane) => String(pane).replace(/[^\w.-]+/g, '-').slice(0, 80)
 const keyFile = (pane) => path.join(DIR, `${safe(pane)}.json`)
 const configFile = (pane) => path.join(DIR, `${safe(pane)}.mcp.json`)
 
 // The files for a pane, written (each time it starts: where Bridge AI is may have changed).
+const writeKey = (pane, key) => writeFileAtomic(keyFile(pane), `${JSON.stringify({ url: reach(), pane, key })}\n`, { mode: 0o600 })
 function write(pane) {
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
-  writeFileAtomic(keyFile(pane), `${JSON.stringify({ url: reach(), pane, key: keyFor(pane) })}\n`, { mode: 0o600 })
+  writeKey(pane, live.get(pane) || idleKey(pane))
   writeFileAtomic(configFile(pane), `${JSON.stringify({ mcpServers: { [SERVER]: server(pane) } }, null, 2)}\n`, { mode: 0o600 })
 }
 const server = (pane) => ({ type: 'stdio', command: NODE.bin, args: [SCRIPT, keyFile(pane)], env: { ...NODE.env } })

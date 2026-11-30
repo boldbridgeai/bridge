@@ -138,7 +138,7 @@ export function RemoteHere() {
       {list.map((s) => (
         <div key={s.id} className={`ask-row${s.kind === 'agent' ? ' rs-agent' : ''}`}>
           <Icon name="screen" size={14} />
-          <span>{s.kind === 'agent' ? <><b>{usingText(s)}</b> <span className="muted">· {givenBy(s)} · {sinceNow(s.started)}</span></> : since(s.started) < 60
+          <span>{s.kind === 'agent' ? <><b>{usingText(s)}</b> <span className="muted">· {givenBy(s)} · {sinceNow(s.started)}</span>{s.agent?.noWatch && <span className="rs-untold"> {agentSay.noWatch()}</span>}</> : since(s.started) < 60
             ? (s.waiting ? t('{who} is connecting to this screen. It started just now.', { who: whoOf(s) }) : s.controlled ? t('{who} is controlling this screen ({source}). It started just now.', { who: whoOf(s), source: s.source?.name || t('a screen') }) : t('{who} is viewing this screen ({source}). It started just now.', { who: whoOf(s), source: s.source?.name || t('a screen') }))
             : s.waiting ? t('{who} is connecting to this screen, for {time} now.', { who: whoOf(s), time: onFor(since(s.started)) }) : s.controlled ? t('{who} is controlling this screen ({source}), for {time} now.', { who: whoOf(s), source: s.source?.name || t('a screen'), time: onFor(since(s.started)) }) : t('{who} is viewing this screen ({source}), for {time} now.', { who: whoOf(s), source: s.source?.name || t('a screen'), time: onFor(since(s.started)) })}
             {untold(s.told) && <span className="rs-untold"> {t('Your other devices weren\'t told: no notification channel is set up.')} <button type="button" className="link-btn" onClick={notifications}>{t('Set Up Notifications')}</button></span>}</span>
@@ -221,7 +221,7 @@ export function ScreenLive() {
         return (
           <div key={k} className={`ask-row${x.agent ? ' rs-agent' : ''}`}>
             <i className="rs-dot on" aria-hidden="true" />
-            <span><b>{text}</b> <span className="muted">· {x.ask ? t('{n} seconds left', { n: left(x.until) }) : x.agent ? `${agentSay.givenThere(x, computer, who)} · ${sinceNow(x.started)}` : sinceNow(x.started)}</span></span>
+            <span><b>{text}</b> <span className="muted">· {x.ask ? t('{n} seconds left', { n: left(x.until) }) : x.agent ? `${agentSay.givenThere(x, computer, who)} · ${sinceNow(x.started)}` : sinceNow(x.started)}</span>{x.agent?.noWatch && <span className="muted"> {agentSay.noWatch()}</span>}</span>
             <span className="ask-btns">
               <button type="button" className="btn small danger" disabled={busy === k} onClick={() => act(x, false)}>{x.ask ? t('Deny') : t('Stop')}</button>
               {blockable && <button type="button" className="btn small" disabled={busy === k} onClick={() => act(x, true)} title={x.for ? t('{device} can\'t connect through {name} until it\'s let back in at {name} itself.', { device: plainName(x.for), name: nameOf(x) }) : t('{who} can\'t connect to {computer} until it\'s let back in at {computer} itself.', { who: nameOf(x), computer })}><Icon name="ban" size={12} /> {t('Block This Device')}</button>}

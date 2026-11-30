@@ -27,7 +27,8 @@ const WHATS = ['view', 'control', 'ask', 'open', 'reopen', 'allow', 'agent']
 const byOf = (b) => ({ name: clip(b?.name) || 'A device', kind: kindOf(b?.kind) })
 // A session or an ask as the cards show it, whoever said it: who, the device it's for and its kind;
 // for an agent's, which agent and what for (here: given at that computer itself).
-const agentOf = (a) => (a && typeof a === 'object' ? { agent: { name: clip(a.name, 80) || 'An agent', task: clip(a.task, 160) || null } } : {})
+// (noWatch: that computer can't see someone at it, so nothing is pressed for the agent: remote.js.)
+const agentOf = (a) => (a && typeof a === 'object' ? { agent: { name: clip(a.name, 80) || 'An agent', task: clip(a.task, 160) || null, ...(a.noWatch === true ? { noWatch: true } : {}) } } : {})
 const cleanOne = (x) => ({ id: clip(x.id, 40), by: byOf(x.by), for: clip(x.for) || null, forKind: x.for ? kindOf(x.forKind) : null, control: !!x.control, ...agentOf(x.agent), ...(x.agent && x.here === true ? { here: true } : {}) })
 // (waiting: past the guardrails there, its screen not showing yet.)
 const cleanLive = (b) => ({

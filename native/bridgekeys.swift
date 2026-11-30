@@ -400,10 +400,12 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //     {"t":"wheel","dx":…,"dy":…}             scrolled, in pixels
 //     {"t":"key","k":<virtual key code>,"down":true|false}
 //     {"t":"text","s":"…"}                    typed as it is (a phone's keyboard)
-//   It says {"ready":true}, or {"error":"accessibility"} and exits, then {"local":<ms>} whenever
-//   someone at this Mac moves the mouse, clicks, scrolls or presses a key (a listen-only event tap,
-//   which Accessibility allows; what this helper posts is marked, and isn't counted), so the server
-//   holds remote input back a moment. It exits when stdin closes or the process that started it goes.
+//   It says {"ready":true} ({"ready":true,"watch":false} when its watch couldn't start), or
+//   {"error":"accessibility"} and exits, then {"local":<ms>} whenever someone at this Mac moves the
+//   mouse, clicks, scrolls or presses a key (a listen-only event tap, which Accessibility allows), so
+//   the server holds remote input back a moment. Only the hardware's own events count: one a program
+//   posted (this helper's, marked; or another's, an agent's osascript, say: its source has a
+//   process) isn't someone here. It exits when stdin closes or the process that started it goes.
 let MARK: Int64 = 0x4252_4944 // "BRID": an event posted here
 var lastLocalAt: Int64 = 0
 func mayControl() -> Bool { AXIsProcessTrusted() || CGPreflightPostEventAccess() }
@@ -473,7 +475,7 @@ func control() -> Never {
   let mask = kinds.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
   let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, event, _ in
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { return Unmanaged.passUnretained(event) }
-    if event.getIntegerValueField(.eventSourceUserData) != MARK {
+    if event.getIntegerValueField(.eventSourceUserData) != MARK && event.getIntegerValueField(.eventSourceUnixProcessID) == 0 {
       let t = now()
       if t - lastLocalAt > 250 { lastLocalAt = t; say("{\"local\":\(t)}") }
     }

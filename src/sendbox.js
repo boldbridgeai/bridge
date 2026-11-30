@@ -38,7 +38,7 @@ const lines = new Map() // pane -> its last message's sending
 async function attempt(x) {
   for (let i = 0; ; i++) {
     try {
-      const r = await api(`/agents/${encodeURIComponent(x.pane)}/${x.way}`, { method: 'POST', body: { text: x.text, cid: x.cid, ...(x.typed ? { typed: x.typed } : {}) } })
+      const r = await api(`/agents/${encodeURIComponent(x.pane)}/${x.way}`, { method: 'POST', body: { text: x.text, cid: x.cid, ...(x.typed ? { typed: x.typed } : {}), ...(x.screenNonce ? { screenNonce: x.screenNonce } : {}) } })
       done(x.cid)
       // Kept by the phone for your computer while it's offline (the outbox shows it), or answered.
       if (r?.offline || landedIds.has(x.cid)) drop(x.cid)
@@ -66,8 +66,10 @@ export function sentTo(r, name) {
 // (interrupt it, and this goes first). typed: the box you typed it in, for History › Commands
 // (server/cmdhistory.js). { cid, sent }: sent settles with the computer's answer, or fails with its
 // refusal.
-export function send(pane, way, text, cid = newCid(), { typed = null } = {}) {
-  const x = { cid, pane, way, text, at: Date.now(), ...(typed ? { typed } : {}) }
+// screenNonce: what the agent's computer gave for @screen in it (ScreenUse.jsx), sent with it and
+// never kept (a message sent again after a reload is asked for again).
+export function send(pane, way, text, cid = newCid(), { typed = null, screenNonce = null } = {}) {
+  const x = { cid, pane, way, text, at: Date.now(), ...(typed ? { typed } : {}), ...(screenNonce ? { screenNonce } : {}) }
   keep(x)
   put(x)
   const sent = (lines.get(pane) || Promise.resolve()).catch(() => {}).then(() => attempt(x))

@@ -9,10 +9,11 @@
 //   - the agents' key, made from the key (apitoken.js agentKeyOf), for three routes only: an agent
 //     you start adding a pointer to what you meant, finding pointers and searching Bridge AI's manual
 //     (agentcli.mjs);
-//   - an agent's screen tools' key, made from the key for that agent's pane alone (screentools.js
-//     keyFor), for one route only, the one that does what those tools ask (POST /api/screen-use/act,
-//     screenuse.js, which does nothing without a grant for that pane), and that route takes no other
-//     key, not even this server's own;
+//   - an agent's screen tools' key, for that agent's pane alone (screentools.js keyLevel: its live
+//     grant's own random key, or with no grant one made from the key that only gets the reason it
+//     has no screen), for one route only, the one that does what those tools ask (POST
+//     /api/screen-use/act, screenuse.js, which does nothing without that grant's key), and that route
+//     takes no other key, not even this server's own;
 //   - the cookie made from the key: a window of the desktop app (its main process sets it before
 //     any window opens), or a browser tab let in by a one-time link (below), your phone's through
 //     Tailscale too (Use on your phone: the code Settings shows holds one).
@@ -65,7 +66,7 @@ export function builtFile(ui, p) {
 
 // port: this server's own (the cookie is named for it); token(): the key; ui: the built UI's folder;
 // viaTailnet(req): it came through Tailscale (guard.js), for what the page saying how to get in says.
-// screenKey(pane): the key of that pane's screen tools (screentools.js keyFor).
+// screenKey(pane, key): that key's level for that pane's screen tools (screentools.js keyLevel).
 export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null }) {
   const NAME = cookieName(port)
   const codes = new Map() // code -> { until, to }
@@ -118,7 +119,8 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
     // that pane's (req.screenPane), whatever else it says. Nothing else asks this route.
     if (req.path === SCREEN_ACT) {
       const pane = req.headers['x-bridge-screen-pane']
-      if (req.method === 'POST' && typeof pane === 'string' && pane.length > 0 && pane.length <= 200 && screenKey && same(bearer(req), screenKey(pane))) { req.screenPane = pane; return next() }
+      const level = req.method === 'POST' && typeof pane === 'string' && pane.length > 0 && pane.length <= 200 && screenKey ? screenKey(pane, bearer(req)) : null
+      if (level) { req.screenPane = pane; req.screenGrant = level === 'grant'; return next() }
       return res.status(403).json({ error: 'Only an agent\'s own screen tools ask this, with their own key.', code: 'screenTools' })
     }
     if (req.method === 'GET' && req.path === '/' && typeof req.query.open === 'string') {

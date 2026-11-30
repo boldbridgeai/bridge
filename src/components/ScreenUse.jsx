@@ -14,6 +14,7 @@ import { api, settingsChanged, viaRelay, machineId } from '../api.js'
 import { hasScreen, plainName } from '../../shared/remote.js'
 import { t, tx } from '../i18n/index.js'
 import { goMachine } from './Machines.jsx'
+import { handed } from '../screenHanded.js'
 
 // ---------- the @ menu's row ----------
 // What the computer the agent runs on says of it (show, ready, need, asks), asked as the menu opens
@@ -84,25 +85,28 @@ export function screenDraft(pane) {
 }
 
 // ---------- before a message with @screen goes ----------
-// From one of your devices, the computer asks first (server/remote.js agentReady): nothing when it
-// has a session of its own that may control that screen, else its Remote Access Password (a card
-// here, over the message box), and someone there to allow it when Ask Here First is on. check(text)
-// settles true to send, false not to (the box keeps what was written; why is said in note).
+// From one of your devices, the computer asks first (server/remote.js agentReady): its Remote Access
+// Password (a card here, over the message box), and someone there to allow it when Ask Here First is
+// on. check(text) settles { nonce } to send (the message carries it: null from this computer's own
+// window, or with no @screen in it), false not to (the box keeps what was written; why is said in
+// note). A nonce Hand to an agent was given for this agent goes first.
 export function useScreenGate(pane, note) {
   const [card, setCard] = useState(null) // { t: 'password', why, wrong, left } | { t: 'waiting', who }
   const answer = useRef(null)
   useEffect(() => () => answer.current?.(null), [])
   const ask = (c) => new Promise((resolve) => { answer.current = resolve; setCard(c) })
   async function check(text) {
-    if (!hasScreen(text)) return true
+    if (!hasScreen(text)) return { nonce: null }
     let st = null
     try { st = await api(`/screen-use/status?pane=${encodeURIComponent(pane)}`) } catch { /* the send says why */ }
     let password = null
+    const given = handed.get(pane) || null
+    handed.delete(pane)
     for (;;) {
       if (st?.asks?.here || password) setCard({ t: 'waiting', name: st?.computer || '', asking: !!st?.asks?.here })
       let r
-      try { r = await api('/screen-use/ready', { method: 'POST', body: { pane, ...(password ? { password } : {}) } }) } catch (e) { setCard(null); note(e.message); return false }
-      if (r.ok) { setCard(null); return true }
+      try { r = await api('/screen-use/ready', { method: 'POST', body: { pane, ...(password ? { password } : {}), ...(given && !password ? { screenNonce: given } : {}) } }) } catch (e) { setCard(null); note(e.message); return false }
+      if (r.ok) { setCard(null); return { nonce: r.nonce || null } }
       if (r.code !== 'password') { setCard(null); note(r.why || t('This agent can\'t be given the screen now.')); return false }
       password = await ask({ t: 'password', why: r.why, wrong: !!r.wrong, left: r.left, tries: r.tries, name: st?.computer || '' })
       if (password == null) { setCard(null); note(t('Not sent: the agent wasn\'t given the screen.')); return false }
@@ -158,7 +162,9 @@ export function ScreenUseBar({ agent, note }) {
 // agents that can be given the screen, or a new one, opened with @screen in the message box. As it's
 // picked, while this session may control that screen, the computer is asked first (ready), so the
 // message that gives it needs nothing more from here.
-export function HandToAgent({ base, machine, name, phone, onOpened }) {
+// hand: this Remote Screen session's own proof (its hello), which lets that computer give the agent its
+// screen with nothing asked again (server/remote.js ownControl).
+export function HandToAgent({ base, machine, name, phone, hand = null, onOpened }) {
   const [open, setOpen] = useState(false)
   const [list, setList] = useState(null)
   const [err, setErr] = useState(null)
@@ -185,15 +191,19 @@ export function HandToAgent({ base, machine, name, phone, onOpened }) {
   // computer's own page (?screen=1 puts it there: pwa.js), in a window of its own in the desktop app.
   const go = async (pane) => {
     setOpen(false)
-    await post('/screen-use/ready', { pane }).catch(() => null)
+    // (Its nonce, for the message that gives it, kept in this page's memory, or handed to that
+    // computer's page as it opens; not given, that page asks for the password when it's sent.)
+    const r = await post('/screen-use/ready', { pane, ...(hand ? { hand } : {}) }).catch(() => null)
+    const nonce = r?.ok && typeof r.nonce === 'string' ? r.nonce : null
     // (This page's own computer is only ever viewed from a phone: the desktop app can't view itself.)
     if (!machine || machine === machineId) {
+      if (nonce) handed.set(pane, nonce)
       screenDraft(pane)
       window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: pane } }))
       onOpened?.()
       return
     }
-    goMachine(machine, { agent: pane, screen: true, own: !!window.bridgeApp?.openMachine && !viaRelay })
+    goMachine(machine, { agent: pane, screen: true, nonce, own: !!window.bridgeApp?.openMachine && !viaRelay })
     onOpened?.()
   }
   const fresh = async () => {

@@ -261,7 +261,7 @@ const guard = makeGuard(cfg, { tailnetOwner: phone.tailnetOwner })
 // Tailscale too: your phone gets its cookie from the code in Settings (Use on your phone), as any
 // browser does; the tests stand Tailscale in with BRIDGE_TAILNET_OWNER.
 localKey()
-const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyFor })
+const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel })
 // Another of your computers' pages, each at a port of its own here, and what they may ask of this one.
 const pages = machinePages.make({
   port: cfg.port, host: cfg.host, thisName: () => relay.thisName(), linked: () => machines.list().filter((m) => m.state === 'linked'),
@@ -317,6 +317,23 @@ const screenUse = makeScreenUse({
   fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker,
   page: (req) => guard.viaTailnet(req) || (!req.headers.authorization && !!req.headers.cookie), builtin: () => rt.name === 'builtin',
 })
+// A person here asked what goes on to another of your computers (machines.js personOf): this app's
+// own window (its proof over the request), or a phone paired here through its relay.
+machines.usePersonCheck((req) => {
+  if (windowkey.fromWindow(req, atThisComputer(req))) return 'window'
+  const d = relay.deviceOf(provenDevice(req))
+  return d && d.kind !== 'computer' ? 'phone' : null
+})
+// Anything typed into an agent's terminal with Enter ends a grant it has (screenuse.js submitted).
+rt.onSubmit?.((pane) => screenUse.submitted(pane))
+// The nonce a device's ready gave it for that agent (remote.js agentTicket), as its message carries it.
+const screenNonce = (req) => (typeof req.body?.screenNonce === 'string' ? req.body.screenNonce.slice(0, 100) : null)
+// While an agent has this computer's screen (@screen), what it could click in this computer's own
+// windows to do more (a permission prompt answered, Full Access, a bot's held change approved, a
+// phone or computer paired, a Beta Feature or Bridge AI's MCP server turned on) waits for someone
+// at it (remote.js widen: their own mouse or keyboard lately, since the agent last pressed
+// anything). A device's own requests (a phone, another computer) aren't the agent's clicks.
+const agentHold = (req) => { if (atThisComputer(req)) remote.widen() }
 // The device a request came through, proven (relayproof.js), as screenuse.js and remote.js agentReady
 // take it: the one paired here, and through another of your computers the device it's for there (as
 // letin.js reads it: a computer older than that says it's for one without which, unknown).
@@ -329,7 +346,11 @@ function screenAsker(req) {
   let name = ''
   try { name = decodeURIComponent(String(req.headers['x-bridge-for-name'] || '')) } catch { /* as it came */ }
   const key = req.headers['x-bridge-for-key']
-  return { dev: { id: d.id, name: d.name, kind: d.kind }, forId, for: name, forKind: req.headers['x-bridge-for-kind'] === 'computer' ? 'computer' : 'phone', forKey: typeof key === 'string' && key.length <= 200 ? key : null, unknown: d.kind === 'computer' && !forId && req.headers['x-bridge-for'] != null }
+  // (A person there: a phone itself; through another of your computers, only as that computer marked
+  // it, its own app's window or a phone of its, which it proved: machines.js personOf.)
+  const said = req.headers['x-bridge-person']
+  const person = d.kind !== 'computer' ? 'phone' : said === 'window' || said === 'phone' ? said : null
+  return { person, dev: { id: d.id, name: d.name, kind: d.kind }, forId, for: name, forKind: req.headers['x-bridge-for-kind'] === 'computer' ? 'computer' : 'phone', forKey: typeof key === 'string' && key.length <= 200 ? key : null, unknown: d.kind === 'computer' && !forId && req.headers['x-bridge-for'] != null }
 }
 // ...and nothing else of this computer's for one not let in, from the first thing it asks (letin.js),
 // nor its notifications.
@@ -1367,7 +1388,7 @@ app.post('/api/agents/:pane/prompt', wrap(async (req) => {
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
     // (@screen in it, from a person: what that gives, checked now; refused, nothing is sent.)
-    const want = await screenUse.claim(req, pane, text)
+    const want = await screenUse.claim(req, pane, text, screenNonce(req))
     const { agent, r } = await onPane(pane, async () => {
       const agent = await findAgent(pane).catch(() => null)
       const why = holdFor(pane, agent, text)
@@ -1392,6 +1413,9 @@ const ALLOWED_KEYS = /^(enter|esc|tab|up|down|left|right|space|backspace|delete|
 app.post('/api/agents/:pane/keys', wrap(async (req) => {
   const keys = (req.body?.keys || []).map(String)
   if (!keys.length || !keys.every((k) => ALLOWED_KEYS.test(k))) throw new Error('Unsupported key')
+  // (Answering a permission prompt, or Claude Code's modes cycled toward asking for nothing: while an
+  // agent has this screen, with someone at it.)
+  if (keys.includes('shift+tab') || (await findAgent(req.params.pane).catch(() => null))?.status === 'blocked') agentHold(req)
   await rt.keys(req.params.pane, keys)
   touched(req.params.pane)
   answeredFrom(req, req.params.pane)
@@ -1522,7 +1546,7 @@ app.post('/api/agents/:pane/queue', wrap(async (req) => {
   if (!text) throw new Error('Empty message')
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
-    const want = await screenUse.claim(req, req.params.pane, text)
+    const want = await screenUse.claim(req, req.params.pane, text, screenNonce(req))
     const item = queue.add(req.params.pane, text, { cid })
     screenUse.hold(item.id, want)
     pushFleet()
@@ -1540,7 +1564,7 @@ app.post('/api/agents/:pane/rewind', wrap(async (req) => {
   const back = Number(req.body?.back) || 1
   if (!text || !original) throw new Error('Nothing to send')
   // (Sent again in its place: @screen in it gives the screen as a new message's does.)
-  const want = await screenUse.claim(req, agent.paneId, text)
+  const want = await screenUse.claim(req, agent.paneId, text, screenNonce(req))
   const typed = screenUse.before(agent.paneId, want, text)
   const r = agent.kind === 'codex'
     ? await codexRewindAndSend(rt, agent, { original, back, text: typed })
@@ -1568,7 +1592,7 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
   const text = String(req.body?.text || '').trim()
   if (!text) throw new Error('Empty message')
   return onlyOnce(cidOf(req), async () => {
-    const want = await screenUse.claim(req, req.params.pane, text)
+    const want = await screenUse.claim(req, req.params.pane, text, screenNonce(req))
     await rt.keys(req.params.pane, ['esc'])
     const item = queue.add(req.params.pane, text, { now: true, cid: cidOf(req) })
     screenUse.hold(item.id, want)
@@ -1579,12 +1603,13 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
 }))
 // A queued message, before it goes: changed ({ text }), held while you change it ({ editing }), or
 // taken back. Refused once it's being sent, or gone.
-// (Changed to have @screen in it: given as a new message's would be. Taken out: not.)
+// (Its words changed: what it held of @screen goes, and it's given only as a new message's would be,
+// checked again now, with this request's own nonce.)
 app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   const text = typeof req.body?.text === 'string' ? req.body.text : null
-  const want = text != null && hasScreen(text) && !screenUse.holds(req.params.id) ? await screenUse.claim(req, req.params.pane, text) : null
+  const want = text != null && hasScreen(text) ? await screenUse.claim(req, req.params.pane, text, screenNonce(req)) : null
   const it = queue.edit(req.params.pane, req.params.id, text != null ? { text } : { editing: !!req.body?.editing })
-  if (text != null && !hasScreen(text)) screenUse.forget(req.params.id)
+  if (text != null) screenUse.forget(req.params.id)
   screenUse.hold(req.params.id, want)
   pushFleet()
   return it
@@ -1616,6 +1641,8 @@ app.get('/api/repo', wrap(async (req) => {
 }))
 app.post('/api/agents/launch', wrap(async (req) => {
   const b = req.body || {}
+  // (Full Access, while an agent has this screen: with someone at it.)
+  if (b.access === 'full') agentHold(req)
   const out = await launchFrom(b)
   if (isPhone(req)) counts.add('phone.agentsStarted')
   if (b.typed && b.prompt) noteTyped({ typed: b.typed, text: b.prompt }, { kind: b.kind || cfg.defaultAgent || 'claude', title: b.label, cwd: await places.resolveDir(b.cwd).catch(() => String(b.cwd || '')), paneId: out?.paneId })
@@ -3515,6 +3542,7 @@ app.post('/api/phone', wrap((req) => { onComputer(req); return (req.body?.enable
 // code in Settings holds. Made here at the computer only; it works once, for two minutes.
 app.post('/api/phone/link', wrap(async (req) => {
   hereOnly(req, 'Show the code for your phone')
+  agentHold(req)
   const st = await phone.status(cfg.port)
   if (!st.enabled) throw Object.assign(new Error('Turn on phone access first'), { status: 409 })
   const l = auth.link({ base: st.url.replace(/\/$/, '') })
@@ -3599,6 +3627,7 @@ app.get('/api/machines/summary', wrap(async (req) => ({ ...(await machines.summa
 // Another computer introducing a third (intro) does so only once you've kept it here (Keep, where
 // the app said it paired): until then it reaches this computer, and no other through it.
 app.post('/api/machines', wrap((req) => {
+  agentHold(req)
   const via = ['back', 'intro'].includes(req.body?.via) && viaMachine(req) ? req.body.via : 'you'
   if (via === 'intro' && !relay.isKept(req.headers['x-bridge-relay'])) throw Object.assign(new Error(`Keep ${relay.deviceOf(req.headers['x-bridge-relay'])?.name || 'that device'} in Bridge AI on ${relay.thisName()} first`), { status: 403 })
   return machines.add({ link: req.body?.link, name: req.body?.name, via })
@@ -3818,17 +3847,21 @@ app.post('/api/ai-consent', wrap((req) => {
 }))
 app.delete('/api/ai-consent/:id', wrap((req) => ({ allowed: aiConsent.revoke(String(req.params.id)) })))
 const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new Error(`Do this at ${relay.thisName()} itself.`), { status: 403, code: 'here' }) }
+// What widens who may reach this screen (a password set or changed or taken off, control on, Ask Here
+// First off, a device let in, a lockout lifted): in the Bridge AI app's own window here (windowkey.js),
+// never a program that only holds the key, nor a browser tab, which can't be told from one.
+const remoteWindow = (req) => { if (!signWindow(req)) throw Object.assign(new Error(`Do this in the Bridge AI app on ${relay.thisName()} itself.`), { status: 403, code: 'window' }) }
 const sayErr = (res, e) => res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
 app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req) }) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/control', async (req, res) => { try { remoteHere(req); res.json(await remote.setControl(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/control', async (req, res) => { try { remoteHere(req); if (req.body?.on === true) remoteWindow(req); res.json(await remote.setControl(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/sessions/:id/stop', (req, res) => { try { remoteHere(req); res.json({ ok: remote.stop(req.params.id) }) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/stop', (req, res) => { try { remoteHere(req); remote.stopAll(); res.json({ ok: true }) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/seen', (req, res) => { try { remoteHere(req); res.json(remote.seen()) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/password', async (req, res) => { try { remoteHere(req); res.json(req.body?.remove === true ? remote.clearPassword() : await remote.setPassword(req.body?.password)) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/ask-first', (req, res) => { try { remoteHere(req); res.json(remote.setAskFirst(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/password', async (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(req.body?.remove === true ? remote.clearPassword() : await remote.setPassword(req.body?.password)) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/ask-first', (req, res) => { try { remoteHere(req); if (req.body?.on !== true) remoteWindow(req); res.json(remote.setAskFirst(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); res.json({ ok: remote.answer(req.params.id, req.body?.allow === true) }) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/devices', (req, res) => { try { remoteHere(req); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/locks/:id/clear', (req, res) => { try { remoteHere(req); res.json(remote.unlock(req.params.id)) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/devices', (req, res) => { try { remoteHere(req); if (req.body?.allowed !== false) remoteWindow(req); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/locks/:id/clear', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(remote.unlock(req.params.id)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); res.json(remote.setNotify(req.body?.on !== false)) } catch (e) { sayErr(res, e) } })
 // The desktop app here quitting because you quit it (desktop/main.js), not to reopen nor for an
 // update (one this server started, until the app reports in again after it): Open Bridge AI isn't
@@ -3868,12 +3901,12 @@ app.post('/api/remote/live/end', async (req, res) => {
 // what one click does about it; the steps before a device's message gives it (the password, Ask
 // Here First), which leave it a ticket that message takes.
 app.get('/api/screen-use/status', wrap((req) => screenUse.status(req, String(req.query.pane || ''))))
-app.post('/api/screen-use/ready', wrap((req) => screenUse.ready(req, String(req.body?.pane || ''), req.body?.password)))
+app.post('/api/screen-use/ready', wrap((req) => screenUse.ready(req, String(req.body?.pane || ''), req.body?.password, { hand: req.body?.hand, nonce: req.body?.screenNonce })))
 // What an agent's screen tools ask (screenmcp.js): with that pane's own key only (apiauth.js marks
 // the request as that pane's), and done only while it has a grant (screenuse.js act).
 app.post('/api/screen-use/act', wrap((req) => {
   if (!req.screenPane) throw Object.assign(new Error('Only an agent\'s own screen tools ask this, with their own key.'), { status: 403 })
-  return screenUse.act(req.screenPane, req.body || {})
+  return screenUse.act(req.screenPane, req.body || {}, req.screenGrant === true)
 }))
 // Stop, from the agent's own view, on any of your devices (it only narrows, as the cards' Stop does).
 app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.pane || ''), whoAsks(req))))
@@ -3892,13 +3925,16 @@ app.post('/api/agents/:pane/screen-tools', wrap(async (req) => {
   if (((await rt.fleet()).panes || []).some((p) => p.tabId === a.tabId && p.paneId !== a.paneId)) throw new Error('This tab has other panes. Close them first.')
   const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || label
   const env = rt.envOf?.(a.paneId) || null
+  // (How much it may do without asking, as it was started: Edit freely, Full Access. Never a bot's.)
+  const access = rt.accessOf?.(a.paneId) || (a.free ? 'full' : null)
+  if (!screenTools.canHave(a.kind, access)) throw new Error(`${label} can't be given the screen tools.`)
   // Kept in Closed agents until it's back, so a failed start loses nothing.
   await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
   await rt.closeTab(a.tabId)
   await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
   const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
   const model = forLaunch(a.kind, a.sessionId) || a.model || undefined
-  const out = await launchAgent({ kind: a.kind, cwd: a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, resume: a.sessionId, account: a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(env ? { env } : {}) })
+  const out = await launchAgent({ kind: a.kind, cwd: a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, resume: a.sessionId, account: a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
   archive.removeSession(a.sessionId)
   pushFleet()
   return { ...out, restarted: true }
@@ -4039,7 +4075,7 @@ app.post('/api/home-layout', featureOff('home'), wrap((req) => homeList.layout(r
 app.post('/api/relay/deploy', wrap((req) => { onComputer(req); return relay.deploy({ method: req.body?.method, token: req.body?.token, account: req.body?.account }) }))
 app.post('/api/relay/update', wrap((req) => { onComputer(req); return relay.update() }))
 // review: the code for a computer set up for others to try (bridge-ai pair --review; relay.js).
-app.post('/api/relay/pair', wrap((req) => { onComputer(req); const rv = req.body?.review; return rv ? (rv.stop ? relay.stopReview() : relay.reviewPair(rv)) : req.body?.stop ? relay.stopPairing() : relay.pair() }))
+app.post('/api/relay/pair', wrap((req) => { onComputer(req); if (!req.body?.stop && !req.body?.review?.stop) agentHold(req); const rv = req.body?.review; return rv ? (rv.stop ? relay.stopReview() : relay.reviewPair(rv)) : req.body?.stop ? relay.stopPairing() : relay.pair() }))
 app.post('/api/relay/awake', wrap((req) => { onComputer(req); return relay.setAwake(!!req.body?.on) }))
 app.post('/api/relay/forget', wrap((req) => { onComputer(req); return relay.forget() }))
 // A phone can also remove itself (when it forgets this computer).
@@ -4488,6 +4524,10 @@ app.patch('/api/settings', async (req, res) => {
       channelKept(req, next)
       remoteTrialKept(req, next)
       mcpKept(req, next)
+      // (A Beta Feature or Bridge AI's MCP server turned on, while an agent has this screen: with
+      // someone at it.)
+      const was = settings.readUser()
+      if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || (next?.mcpServer?.on === true && was.mcpServer?.on !== true)) agentHold(req)
     }
     const changed = settings.patch(req.body || {})
     res.json(afterChange(plus(changed, await moveNotesModel())))
@@ -6392,11 +6432,12 @@ app.get('/api/bots/:id/export', botsGuard, (req, res) => {
 // (A change to files waiting on you goes with it: write names the one you were shown, { id, hash }, and
 // one that isn't the change waiting now isn't made: 409.)
 app.post('/api/bots/questions/:id', botsGuard, wrapBot((req) => {
+  if (req.body?.send === true) agentHold(req)
   const w = req.body?.write && typeof req.body.write === 'object' ? { id: String(req.body.write.id || ''), hash: String(req.body.write.hash || '') } : null
   return desk.decide(req.params.id, { send: req.body?.send === true, text: req.body?.text, write: w && w.id && /^[0-9a-f]{64}$/.test(w.hash) ? w : null, ...changedBy(req) })
 }))
 // A request to a bot that changes files, held before it started: Allow Once, or Deny.
-app.post('/api/bots/questions/:id/screen', botsGuard, wrapBot((req) => desk.screenAct(req.params.id, req.body?.allow === true, { via: 'app', ...changedBy(req) })))
+app.post('/api/bots/questions/:id/screen', botsGuard, wrapBot((req) => { if (req.body?.allow === true) agentHold(req); return desk.screenAct(req.params.id, req.body?.allow === true, { via: 'app', ...changedBy(req) }) }))
 // A bot's changes to files, for Activity (the latest first), one with its whole diff, and Undo.
 app.get('/api/bots/:id/writes', botsGuard, wrapBot(async (req) => ({ writes: desk.writes(recordOr404(req.params.id).id) })))
 app.get('/api/bots/:id/writes/:cid', botsGuard, wrapBot(async (req) => {

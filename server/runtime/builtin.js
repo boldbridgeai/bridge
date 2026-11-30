@@ -234,7 +234,7 @@ async function adopt(t, s) {
   proc.pid = t.pid
   const kind = s.kind || 'shell'
   const p = {
-    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: s.access === 'read' || s.access === 'change' ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true,
+    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true,
     title: t.title || '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: false,
     startedAt: t.startedAt || Date.now(), lastOutput: t.lastOutput || 0, lastInput: 0, clients: new Set(),
   }
@@ -410,8 +410,10 @@ function statusOf(p) {
 export const processes = () => [...panes.values()].filter((p) => p.proc?.pid).map((p) => ({ pid: p.proc.pid, cwd: p.cwd }))
 // A pane's process (a bot's session's agent, started as it is: its commands are below it).
 export const pidOf = (paneId) => panes.get(paneId)?.proc?.pid || null
-// What a pane was started with besides (a chief of staff thread's id), for starting it again so.
+// What a pane was started with besides (a chief of staff thread's id), and how much it may do
+// without asking (edits, full), for starting it again so.
 export const envOf = (paneId) => panes.get(paneId)?.env || null
+export const accessOf = (paneId) => { const p = panes.get(paneId); return p?.access || (p?.startedFull ? 'full' : null) }
 
 export async function fleet() {
   const order = (wsId) => spaces.findIndex((w) => w.id === wsId)
@@ -494,7 +496,17 @@ function keyBytes(k) {
   if (m) return ['', '\x1bOP', '\x1bOQ', '\x1bOR', '\x1bOS', `${CSI}15~`, `${CSI}17~`, `${CSI}18~`, `${CSI}19~`, `${CSI}20~`, `${CSI}21~`, `${CSI}23~`, `${CSI}24~`][Number(m[1])] || ''
   return k.length === 1 ? k : ''
 }
-const write = (p, data) => { p.lastInput = Date.now(); p.seen = true; p.proc.write(data) }
+// Something typed in with Enter (a message, an answer, a key in its terminal; not a paste, nor a new
+// line in the box): told to onSubmit's listener (a grant of the screen ends with it: screenuse.js).
+let submitted = () => {}
+export const onSubmit = (fn) => { submitted = fn }
+const write = (p, data) => {
+  p.lastInput = Date.now()
+  p.seen = true
+  p.proc.write(data)
+  const d = String(data)
+  if (d.includes('\r') && !d.startsWith('\x1b[200~') && d !== '\x1b\r') { try { submitted(p.paneId) } catch { /* only told */ } }
+}
 // bracketed: as one bracketed paste even when the app hasn't asked for that (yet); not on Windows,
 // where the console turns what's typed into key presses before the app reads it.
 const paste = (p, t, bracketed = false) => write(p, (bracketed && !IS_WIN) || p.term.modes.bracketedPasteMode ? `\x1b[200~${t}\x1b[201~` : t)

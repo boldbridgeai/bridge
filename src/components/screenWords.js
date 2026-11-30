@@ -24,7 +24,10 @@ export const refusedAsk = (e, who, when) => (e.end === 'denied' ? t('{who} asked
   : t('{who} asked at {when} to give {agent} this screen. Nobody answered, so it wasn\'t allowed.', { who, when, agent: agentName(e) }))
 // Screen Activity: an agent's use, as it ended (null: as any session's does).
 export const endedHow = (e) => (e.end === 'turn' ? t('its task ended') : e.end === 'needs' ? t('ended as it waited on you') : e.end === 'cap' ? t('ended after {n} minutes, the most one task gets', { n: SCREEN_USE_MINUTES })
-  : e.end === 'again' ? t('given again') : e.end === 'gone' ? t('the agent closed') : e.end === 'control' ? t('ended: control was turned off') : e.end === 'changed' ? t('ended: Remote Access changed') : e.end === 'off' ? t('ended: Remote Screen and Preview was turned off') : null)
+  : e.end === 'again' ? t('given again') : e.end === 'gone' ? t('the agent closed') : e.end === 'control' ? t('ended: control was turned off') : e.end === 'changed' ? t('ended: Remote Access changed') : e.end === 'off' ? t('ended: Remote Screen and Preview was turned off')
+    : e.end === 'app' || e.end === 'lost' ? t('ended: the Bridge AI app here closed') : null)
 export const agentWord = () => t('agent')
 export const usedIt = (e) => (e.controlled ? t('used it') : t('only looked'))
 export const toldAgent = () => t('An agent using it')
+// The input helper can't see someone at the computer: an agent is pressed nothing (remote.js).
+export const noWatch = () => t('Nothing is pressed for it: Bridge AI can\'t see when someone here uses the mouse or keyboard.')

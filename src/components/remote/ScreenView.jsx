@@ -734,7 +734,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
           {/* Hand to an agent (@screen): an agent there, opened with @screen in its message box, while
               this session may control that screen (that computer gives it as it would this). In a
               window of its own (the desktop app), this stays open to watch it work. */}
-          {live && allowed && st?.agents && <HandToAgent base={base} machine={machine} name={name} phone={phone} onOpened={windowed ? undefined : onClose} />}
+          {live && allowed && st?.agents && <HandToAgent base={base} machine={machine} name={name} phone={phone} hand={hello?.hand || null} onOpened={windowed ? undefined : onClose} />}
           <button type="button" className={phone ? 'win-btn rs-stop' : 'btn small rs-stop'} onClick={onClose} aria-label={t('Stop viewing')} title={t('Stop viewing')}><Icon name="x" size={phone ? 16 : 12} />{!phone && <span>{t('Stop viewing')}</span>}</button>
         </div>
       </header>

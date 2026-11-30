@@ -7,8 +7,9 @@
 // (windowkey.js: a request only that window can make, where a program holding Bridge AI's key can't)
 // or one of your devices through the relay (relayproof.js: one the relay ran for that device), past
 // the same guardrails as taking control of this screen from that device (remote.js agentReady: let
-// in, not locked out, control on, then a session of its own that may control this screen now or the
-// Remote Access Password, then Ask Here First). Never a program with Bridge AI's key (the CLI, Chief
+// in, not locked out, control on, then the proof of a Remote Screen session of its own that may
+// control this screen now, or the Remote Access Password, then Ask Here First), the message carrying
+// the one-use nonce that page was given (agentTicket). Never a program with Bridge AI's key (the CLI, Chief
 // of Staff's `bridge send` to its helpers), a bot or its front desk, a routine, Bridge AI's MCP server
 // for other apps, nor an agent asking for it: what they send goes as it is, with no grant, and the
 // agent's tools refuse, saying only the person gives the screen. While an agent has this screen, a
@@ -17,14 +18,17 @@
 //
 // How long (begin to end): from when that message goes in to the agent (now, or when the queue sends
 // it) until the agent's turn is over (it's no longer working: idle, or Needs You, a question or a
-// permission waiting on you), the next message to it, Stop (in its own view, the cards in every
-// window, the notification, the badge), a guardrail changing (remote.js), or SCREEN_USE_MINUTES,
-// whichever is first. Another @screen message gives it again. Nothing of it is kept to begin again
-// after a restart: a message queued with @screen when Bridge AI stops goes in without it.
+// permission waiting on you), anything else typed into its terminal with Enter (submitted: the next
+// message, however it comes, a side question too), Stop (in its own view, the cards in every
+// window, the notification, the badge), a guardrail changing (remote.js), the desktop app going, or
+// SCREEN_USE_MINUTES, whichever is first. Another @screen message gives it again. Nothing of it is
+// kept to begin again after a restart: a message queued with @screen when Bridge AI stops goes in
+// without it; one a device gave, queued longer than HELD_MS, goes in without it too.
 //
-// What it may do (act, from the agent's screen tools only: screenmcp.js, with its pane's key,
-// apiauth.js): screenshot, click, move, drag, type, key, scroll, wait, each through remote.js on this
-// computer's screen, at the pixels of its latest screenshot. The agent is told, as it's given it,
+// What it may do (act, from the agent's screen tools only: screenmcp.js, with its grant's own key,
+// apiauth.js and screentools.js, made as the grant begins and no use once it ends): screenshot,
+// click, move, drag, type, key, scroll, wait, each through remote.js on this computer's screen, at
+// the pixels of its latest screenshot; nothing while it waits on you. The agent is told, as it's given it,
 // what it may do and what never to (note); the person sees it everywhere a screen session shows.
 import { SCREEN_USE_MINUTES, PAUSE_MS, KEYS, SCREEN_MENTION as MENTION, hasScreen, plainName } from '../shared/remote.js'
 
@@ -32,6 +36,7 @@ export { hasScreen }
 const CAP_MS = Number(process.env.BRIDGE_SCREEN_USE_CAP_MS) || SCREEN_USE_MINUTES * 60000
 const START_MS = 12000 // a message just gone in: this long to show it's working, before quiet is its end
 const QUIET_MS = 2500 // not working for this long: its turn is over
+const HELD_MS = Number(process.env.BRIDGE_SCREEN_USE_HELD_MS) || 10 * 60000 // a queued message a device gave the screen with: this long at most
 const plain = (s, n) => plainName(String(s || ''), n)
 
 // remote: remote.js's. tools: screentools.js. findAgent(pane): the fleet's agent. fromWindow(req):
@@ -70,6 +75,11 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // in its conversation, with the tools). asks: what a device will be asked when it sends (the
   // password, someone here). Not offered where it can never work (an agent that can't have the
   // tools, a computer whose desktop can't be controlled).
+  // A device's request through another of your computers that computer didn't mark as a person's
+  // (its app's window, or a phone of its: machines.js personOf), a program there holding its key, or
+  // one too old to say: told so, never given it.
+  const unmarked = (who) => !!who && !who.person
+  const unmarkedWhy = (who) => `${plain(who.dev?.name, 60) || 'That computer'} didn't say a person asked this (from its Bridge AI app's own window, or a phone paired with it). Use one of those, or update Bridge AI there.`
   async function status(req, pane) {
     const a = await findAgent(pane).catch(() => null)
     if (!may(a)) return { show: false }
@@ -79,6 +89,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     if (need?.never) return { show: false }
     if (need?.code !== 'trial' && !a.screenTools) need = { code: 'tools', why: toolsWhy(a), ...(a.sessionId ? { fix: 'restart' } : {}) }
     if (!need && !who && !here) need = { code: 'window', why: windowWhy() }
+    if (!need && unmarked(who)) need = { code: 'person', why: unmarkedWhy(who) }
     const g = grants.get(pane)
     return { show: true, ready: !need, computer: thisName(), here, need: need ? { code: need.code, why: need.why, ...(need.fix ? { fix: need.fix } : {}) } : null, asks: who ? remote.agentAsks(who, pane) : null, live: g ? { since: new Date(g.at).toISOString() } : null }
   }
@@ -86,12 +97,14 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // First (remote.js agentReady), which leave it a ticket for the send to take. From this computer's
   // own window, only what has to be so here. { ok } | { code, why, ... } (the password asked: code
   // 'password').
-  async function ready(req, pane, password = null) {
+  async function ready(req, pane, password = null, { hand = null, nonce = null } = {}) {
     const a = await findAgent(pane).catch(() => null)
     if (!a) return { code: 'gone', why: 'That agent isn\'t running.' }
     if (!may(a) || !a.screenTools) return { code: 'tools', why: toolsWhy(a), ...(may(a) && a.sessionId ? { fix: 'restart' } : {}) }
     const who = asker(req)
-    if (who) return remote.agentReady(who, { pane, agent: nameOf(a), password: typeof password === 'string' ? password.slice(0, 1024) : null })
+    const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null)
+    if (unmarked(who)) return { code: 'person', why: unmarkedWhy(who) }
+    if (who) return remote.agentReady(who, { pane, agent: nameOf(a), password: str(password, 1024), hand: str(hand, 100), nonce: str(nonce, 100) })
     if (!fromWindow(req)) return { code: 'window', why: windowWhy() }
     const need = await remote.agentNeeds(null)
     return need ? { code: need.code, why: need.why, ...(need.fix ? { fix: need.fix } : {}) } : { ok: true }
@@ -100,7 +113,8 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // agent the screen. null: it doesn't (no @screen, or it isn't a person's message: never a grant).
   // { from }: it does, once it goes in (begin). Throws why for a person's message that can't
   // (the box keeps what they wrote, and says so).
-  async function claim(req, pane, text) {
+  // nonce: the one ready gave that device for this agent, which its message carries.
+  async function claim(req, pane, text, nonce = null) {
     if (!hasScreen(text)) return null
     const who = asker(req)
     const here = !who && fromWindow(req)
@@ -108,24 +122,31 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     const a = await findAgent(pane).catch(() => null)
     if (!a) return null
     if (!may(a) || !a.screenTools) throw refuseErr('tools', toolsWhy(a), may(a) && a.sessionId ? { fix: 'restart' } : {})
+    if (unmarked(who)) throw refuseErr('person', unmarkedWhy(who))
     if (here) {
       const need = await remote.agentNeeds(null)
       if (need) throw refuseErr(need.code, need.why, need.fix ? { fix: need.fix } : {})
       return { from: { here: true } }
     }
-    const t = remote.agentTicket(who, pane)
+    const t = remote.agentTicket(who, pane, typeof nonce === 'string' ? nonce.slice(0, 100) : null)
     if (!t) throw refuseErr('ready', `${thisName()} checks again before this agent is given its screen. Send it again.`)
-    return { from: { who, pw: t.pw } }
+    return { from: { who, pw: t.pw, ask: t.ask } }
   }
 
   // ---------- its life ----------
   // A message about to go in: a grant the agent had for its last task is over (a new message is a
-  // new task; a side question, /btw, isn't), and one that gives it the screen carries what the agent
-  // is told (note). The text to type in. Once it has gone in, begin.
+  // new task: a side question, /btw, too, as anything typed in with Enter is: submitted), and one
+  // that gives it the screen carries what the agent is told (note). The text to type in. Once it has
+  // gone in, begin.
   function before(pane, want, text) {
-    if (grants.has(pane) && (want || !/^\/btw\s/.test(String(text)))) end(pane, want ? 'again' : 'turn')
+    void text
+    if (grants.has(pane)) end(pane, want ? 'again' : 'turn')
     return want ? `${text}\n\n${note()}` : text
   }
+  // Anything typed into the agent's terminal with Enter (runtime/builtin.js onSubmit: a message,
+  // however it came, an answer to it, a key pressed in its terminal): a grant it has is over. (The
+  // message that gives it goes in before the grant begins.)
+  function submitted(pane) { if (grants.has(pane)) end(pane, 'turn') }
   // It went in: the grant, from now. (Turned away here after all, as Remote Access changed in the
   // moment between: said in the log, and its tools say it has no screen. False then.)
   function begin(pane, a, want, text) {
@@ -134,6 +155,8 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     const task = taskOf(text)
     let sid
     try { sid = remote.agentBegin({ pane, name: nameOf(a), task, from: want.from }) } catch (e) { console.log(`@screen for ${pane}: ${e.message}`); ended.set(pane, { why: e.code === 'changed' ? 'changed' : 'off', at: Date.now() }); return false }
+    // (Its tools' key for this grant alone, from now: screentools.js.)
+    if (!tools.grant(pane)) { remote.agentEnd(sid, 'error'); ended.set(pane, { why: 'error', at: Date.now() }); return false }
     const g = { pane, sid, at: Date.now(), seen: false, quietAt: 0, task, chain: Promise.resolve() }
     g.cap = setTimeout(() => end(pane, 'cap'), CAP_MS)
     g.cap.unref?.()
@@ -148,6 +171,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     if (!g) return false
     grants.delete(pane)
     clearTimeout(g.cap)
+    tools.drop(pane)
     ended.set(pane, { why, at: Date.now() })
     remote.agentEnd(g.sid, why)
     return true
@@ -158,6 +182,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     if (!g || g.sid !== id) return
     grants.delete(pane)
     clearTimeout(g.cap)
+    tools.drop(pane)
     ended.set(pane, { why, by, at: Date.now() })
   }
   // Stop, from the agent's own view (or anywhere its id isn't at hand): as the card's Stop is.
@@ -167,15 +192,26 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     return remote.endFrom(g.sid, { by })
   }
   // Queued with @screen: what gave it, kept with that message until it goes (deliver), changed, or
-  // taken back (forget).
-  const hold = (id, want) => { if (want) held.set(id, { ...want, at: Date.now() }); for (const [k, v] of held) if (Date.now() - v.at > 86400000) held.delete(k) }
+  // taken back (forget). One a device gave lasts HELD_MS (its guardrails were checked then); one
+  // given here, a day.
+  const holdFor = (want) => (want?.from?.who ? HELD_MS : 86400000)
+  const hold = (id, want) => { if (want) held.set(id, { ...want, at: Date.now() }); for (const [k, v] of held) if (Date.now() - v.at > holdFor(v)) held.delete(k) }
   const forget = (id) => held.delete(id)
   const holds = (id) => held.has(id)
   // A queued message going in (queue.js deliver), with what it was held with: before, then begin.
   // (What gave it is let go of once it's in: a try that didn't take it is tried again with it.)
   async function deliver(pane, a, item, send) {
-    const want = item?.id && hasScreen(item.text) ? held.get(item.id) || null : null
-    const r = await send(before(pane, want, item.text))
+    const had = item?.id && hasScreen(item.text) ? held.get(item.id) || null : null
+    const old = !!had && Date.now() - had.at > holdFor(had)
+    // (Remote Access changed while it waited, Ask Here First turned on, say: not given either.)
+    const changed = !old && had ? remote.agentStillMay?.(had.from) || null : null
+    const want = old || changed ? null : had
+    // (Too long in the queue, or changed: it goes in without the screen, and the agent is told why,
+    // to say so; its tools say so too.)
+    const why = old ? 'it waited too long to go in after it was given from another device' : changed ? `Remote Access changed on ${thisName()} while it waited to go in` : null
+    if (changed) ended.set(pane, { why: 'changed', at: Date.now() })
+    const text = why ? `${item.text}\n\n(From Bridge AI: you weren't given ${thisName()}'s screen for this: ${why}. The person can give it again with @screen.)` : item.text
+    const r = await send(before(pane, want, text))
     if (item?.id) held.delete(item.id)
     begin(pane, a, want, item.text)
     return r
@@ -214,7 +250,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
         : e.why === 'needs' ? `Your use of ${name}'s screen ended when you waited on the person (a question, or a permission to give). ${again}`
           : e.why === 'cap' ? `Your use of ${name}'s screen ended after ${Math.round(CAP_MS / 60000)} minutes, the most one task gets. ${again}`
             : e.why === 'stopped' || e.why === 'here' || e.why === 'blocked' ? `${e.by || 'The person'} stopped your use of ${name}'s screen. Don't carry on with it unless the person gives it to you again with @screen.`
-              : `Your use of ${name}'s screen ended: ${e.why === 'changed' ? 'Remote Access changed there' : e.why === 'control' ? 'control was turned off there' : e.why === 'device' ? 'the device that gave it isn\'t let in any more' : e.why === 'off' ? 'Remote Screen and Preview was turned off there' : 'it was stopped'}. ${again}`
+              : `Your use of ${name}'s screen ended: ${e.why === 'changed' ? 'Remote Access changed there' : e.why === 'control' ? 'control was turned off there' : e.why === 'device' ? 'the device that gave it isn\'t let in any more' : e.why === 'off' ? 'Remote Screen and Preview was turned off there' : e.why === 'app' || e.why === 'lost' ? 'the Bridge AI app there closed, or stopped sharing the screen' : 'it was stopped'}. ${again}`
     return { text, error: true }
   }
   const paused = (ms, partial) => ({ text: `Paused: someone at ${thisName()} is using its mouse or keyboard, so nothing ${partial ? 'more ' : ''}was pressed. It goes on once they've stopped for ${Math.round(PAUSE_MS / 1000)} seconds: wait (the wait tool, about ${Math.max(1, Math.ceil(ms / 1000))} seconds), then take a screenshot before you carry on, as the screen may have changed.`, error: true })
@@ -243,15 +279,20 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
 
   // One call of the agent's tools. Its pane's own, and only while it has a grant: else refused,
   // saying why. Each pane's calls one after another (an agent may make several at once).
-  async function act(pane, b = {}) {
+  // granted: the call came with this grant's own key (apiauth.js); else it's only told why not.
+  async function act(pane, b = {}, granted = false) {
     const g = grants.get(pane)
-    if (!g) return refusal(pane)
+    if (!g || !granted) return refusal(pane)
     const run = g.chain.then(() => (grants.get(pane) === g ? doIt(g, b) : refusal(pane)))
     g.chain = run.catch(() => {})
     return run
   }
   async function doIt(g, b) {
     const name = thisName()
+    // (Waiting on the person, a question or a permission: nothing, and its use ends.)
+    const a = await findAgent(g.pane).catch(() => null)
+    if (!a) { end(g.pane, 'gone'); return refusal(g.pane) }
+    if ((a.asking?.status || a.status) === 'blocked') { end(g.pane, 'needs'); return refusal(g.pane) }
     try {
       if (b.do === 'screenshot') {
         const r0 = b.region && typeof b.region === 'object' ? { x: int(b.region.x), y: int(b.region.y), width: int(b.region.width), height: int(b.region.height) } : null
@@ -292,7 +333,8 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
       } else if (b.do === 'type') {
         const s = typeof b.text === 'string' ? b.text.slice(0, 2000) : ''
         if (!s) return { text: 'What to type? Give text.', error: true }
-        steps = [{ t: 'text', s }]
+        // (A few characters at a time, so Stop or someone at the computer stops it part way.)
+        steps = [...s.matchAll(/[\s\S]{1,24}/gu)].map((m) => ({ t: 'text', s: m[0], gap: 25 }))
         what = `typed ${s.length} character${s.length === 1 ? '' : 's'}`
       } else if (b.do === 'key') {
         const codes = codesOf(b.keys)
@@ -317,9 +359,9 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
       return done(what)
     } catch (e) {
       if (e.code === 'ended') return refusal(g.pane)
-      return { text: `${e.message}${e.code === 'locked' || e.code === 'key' || e.code === 'outside' || e.code === 'noShot' || e.code === 'region' || e.code === 'screen' ? '' : ' Nothing was pressed.'}`, error: true }
+      return { text: `${e.message}${['locked', 'key', 'outside', 'noShot', 'region', 'screen', 'noWatch'].includes(e.code) ? '' : ' Nothing was pressed.'}`, error: true }
     }
   }
 
-  return { status, ready, claim, before, begin, hold, forget, holds, deliver, observe, active, decorate, act, stop, end, onRemoteEnd, nameOf }
+  return { status, ready, claim, before, begin, submitted, hold, forget, holds, deliver, observe, active, decorate, act, stop, end, onRemoteEnd, nameOf }
 }

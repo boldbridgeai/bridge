@@ -12,7 +12,9 @@
 //     their route takes only that pane's key (not Bridge AI's own, nor another pane's);
 //   given by @screen only: a program with Bridge AI's key (the CLI, Chief of Staff's bridge send to
 //     its helpers) sending @screen gives nothing; the app's window does, the agent told what it may
-//     and mustn't do in its message; a bot's run can't be given it;
+//     and mustn't do in its message; a bot's run can't be given it; its tools' key is that grant's own,
+//     no use once it ends; anything typed in with Enter ends it, a side question too; a queued
+//     message changed is held anew only as a person's;
 //   while it has it: a screenshot of the main screen at most 1280 x 800, another screen by name, a
 //     region of the last one; click, double click, move, drag, type, keys together and scroll each
 //     at the screen's own point (a 5K display at twice its points, a portrait one left of and above
@@ -25,8 +27,14 @@
 //   while an agent has the screen, what widens access from Studio's windows (Allow, the password,
 //     another @screen) waits for someone at Studio;
 //   from the phone: control off at Studio, said; on, the password asked (a wrong one counted), Ask
-//     Here First (Deny, Allow), a ticket good once, a session of its own that may control the screen
-//     enough; unticked in Which Devices May Connect, what it gave ends;
+//     Here First (Deny, Allow), the nonce its ready gave carried by its message, good once (a wrong
+//     one refused), a session of its own that may control the screen enough only with that
+//     session's own proof; unticked in Which Devices May Connect, what it gave ends;
+//   through another computer ("Laptop"): only what Laptop marks as a person's (its app's own window,
+//     proven over the request) is given; a program on Laptop with its key, or claiming to be one of
+//     its phones, isn't; what widens remote access, from a program here rather than the app's
+//     window, refused; while an agent has the screen, pairing and Beta Features wait for someone
+//     here; the desktop app's feed going ends it; no watch for someone here: nothing pressed;
 //   the message box: "@" shows Screen after Meetings (its icon and what it does), picked it puts
 //     @screen in; with Remote Screen and Preview off it says so with Turn On, which turns it on; an
 //     agent started without the tools offers Start Again; sent, the agent's view says it's using the
@@ -135,10 +143,11 @@ function phoneOf(c) {
 try {
   // ---------- Needs You ends it (screenuse.js, on its own) ----------
   await part('waiting on you ends it', async () => {
+    process.env.BRIDGE_SCREEN_USE_HELD_MS = '300'
     const { makeScreenUse } = await import('../../server/screenuse.js')
     const said = []
     const remote = { agentBegin: () => 'sid-1', agentEnd: (id, why) => said.push(why), agentNeeds: async () => null }
-    const su = makeScreenUse({ remote, tools: { canHave: () => true }, thisName: () => 'Studio', findAgent: async () => null, fromWindow: () => false, asker: () => null })
+    const su = makeScreenUse({ remote, tools: { canHave: () => true, grant: () => true, drop: () => {} }, thisName: () => 'Studio', findAgent: async () => null, fromWindow: () => false, asker: () => null })
     ok(su.begin('p1', { kind: 'claude', kindLabel: 'Claude Code' }, { from: { here: true } }, '@screen do it') && su.active(), 'given: a grant')
     su.observe([{ paneId: 'p1', status: 'working' }])
     su.observe([{ paneId: 'p1', status: 'blocked' }])
@@ -154,12 +163,27 @@ try {
     await sleep(2700)
     su.observe([{ paneId: 'p2', status: 'working', asking: { status: 'blocked' } }])
     ok(!su.active(), 'a question Codex asks while working: it ends too')
-    // The next message to it, unless it's a side question.
+    // The next message to it, a side question too; and anything typed in with Enter.
     su.begin('p3', { kind: 'claude' }, { from: { here: true } }, '@screen a')
     su.before('p3', null, '/btw how far along?')
-    ok(su.active(), 'a side question (/btw) isn\'t a new task: it goes on')
-    su.before('p3', null, 'now do something else')
-    ok(!su.active(), 'the next message is a new task: it ends')
+    ok(!su.active(), 'a side question (/btw) typed in ends it, as any message does')
+    su.begin('p4', { kind: 'claude' }, { from: { here: true } }, '@screen b')
+    su.submitted('p4')
+    ok(!su.active(), 'anything typed into its terminal with Enter ends it')
+    // Queued: one a device gave waits HELD_MS at most (300 ms here), one given here a day.
+    const sent = []
+    su.hold('q1', { from: { who: { dev: { id: 'd1', name: 'Phone', kind: 'phone' }, person: 'phone' }, pw: null, ask: false } })
+    su.hold('q2', { from: { here: true } })
+    await sleep(500)
+    await su.deliver('p5', { kind: 'claude' }, { id: 'q1', text: '@screen later' }, (t) => sent.push(t))
+    ok(!su.active() && /waited too long to go in after it was given from another device/.test(sent[0] || ''), 'a device\'s, queued too long: it goes in without the screen, saying why', sent[0])
+    await su.deliver('p6', { kind: 'claude' }, { id: 'q2', text: '@screen now' }, (t) => sent.push(t))
+    ok(su.active() && /for this task only, you may see and use/.test(sent[1] || ''), 'one given here: still given', sent[1])
+    // Waiting on the person as it acts: nothing, and its use ends.
+    const su2 = makeScreenUse({ remote, tools: { canHave: () => true, grant: () => true, drop: () => {} }, thisName: () => 'Studio', findAgent: async () => ({ paneId: 'p7', status: 'blocked' }), fromWindow: () => false, asker: () => null })
+    su2.begin('p7', { kind: 'claude' }, { from: { here: true } }, '@screen c')
+    const blocked = await su2.act('p7', { do: 'screenshot' }, true)
+    ok(blocked.error && !su2.active() && /waited on the person/.test(blocked.text), 'its prompt waiting on the person: refused, and its use ends', blocked.text)
   })
 
   const rs = await startRelay('screen-use-studio')
@@ -180,11 +204,13 @@ try {
   await studio.api('/setup', { name: 'Tester' })
   const win = windowFetch(keys.window)
   // As the app's window on Studio: a request only it can make (windowkey.js).
-  const asApp = async (p, body) => {
-    const r = await win(`${studio.url}/api${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  const asApp = async (p, body, method) => {
+    const r = await win(`${studio.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
     const j = await r.json().catch(() => ({}))
     return { status: r.status, ...j }
   }
+  // The same, throwing as api does when refused.
+  const appCall = async (p, body, method) => { const j = await asApp(p, body, method); if (j.status >= 400) throw Object.assign(new Error(j.error || `HTTP ${j.status}`), { status: j.status, j }); return j }
   // The stand-in Claude Code, writing down what it's started with (claude-args.jsonl, a line each).
   const started = path.join(studio.home, 'claude-args.jsonl')
   studio.program('claude', `require('node:fs').appendFileSync(${JSON.stringify(started)}, JSON.stringify(process.argv.slice(2)) + '\\n')\n${fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8')}`)
@@ -218,6 +244,15 @@ try {
   const ph = phoneOf(await linkAs(rs.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone', about: { name: 'Phone' } }))
   const PHONE = (await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Phone'), 8000, 200))?.id
   ok(!!PHONE, 'a phone is paired with Studio')
+  // Another of your computers, linked before any guardrail too, its app's window stood in for.
+  const rl = await startRelay('screen-use-laptop')
+  relays.push(rl)
+  const laptop = await startKit('screen-use-laptop', { window: true, config: { trials: { 'remote-screen': true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rl.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Laptop' } } })
+  kits.push(laptop)
+  await laptop.api('/setup', { name: 'Tester' })
+  await laptop.api('/machines', { link: `${rs.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
+  const S = await until(async () => (await laptop.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
+  ok(!!S, 'Laptop is linked with Studio')
   const A = await launch('Launch')
   ok(!!A.sid, 'the stand-in Claude Code is at work in its folder', A)
   const T = tools(keyFile(A.pane))
@@ -355,6 +390,11 @@ try {
     const kb = lines(inputs).slice(n6)
     const keysPressed = kb.filter((x) => x.t === 'key').map((x) => `${x.code}${x.down ? '↓' : '↑'}`).join(' ')
     ok(kb[0]?.t === 'text' && kb[0].s === 'hello there', 'typed text, as written', kb[0])
+    const long = 'A longer line of text, typed in parts so someone at the computer can step in. ✓'
+    const n7 = lines(inputs).length
+    await T.call('type', { text: long })
+    const parts = lines(inputs).slice(n7).filter((x) => x.t === 'text')
+    ok(parts.length > 2 && parts.every((x) => [...x.s].length <= 24) && parts.map((x) => x.s).join('') === long, 'longer text: typed in short parts, together as written', parts.map((x) => x.s))
     ok(keysPressed === 'MetaLeft↓ ShiftLeft↓ KeyT↓ KeyT↑ ShiftLeft↑ MetaLeft↑', 'keys together: the modifiers, the key, let go in turn', keysPressed)
     ok(kb.filter((x) => x.t === 'wheel').length === 2 && kb.filter((x) => x.t === 'wheel').every((x) => x.dy === 120 && x.x === Math.round((100 / 1280) * 1279)), 'a scroll: two notches down, at that point', kb.filter((x) => x.t === 'wheel'))
     const out = await T.call('click', { x: 5000, y: 10 })
@@ -374,8 +414,11 @@ try {
     const w = await T.call('wait', { seconds: 0.5 })
     ok(/Still paused: someone at Studio is using its mouse or keyboard/.test(w.text), 'waiting meanwhile says it\'s still paused', w.text)
     await sleep(3200)
+    const stale = await T.call('click', { x: 10, y: 10 })
+    ok(stale.error && /Take a screenshot first/.test(stale.text), 'after someone at Studio used it, a click waits for a fresh screenshot', stale.text)
+    await T.call('screenshot')
     const c2 = await T.call('click', { x: 10, y: 10 })
-    ok(!c2.error && lines(inputs).slice(n).some((x) => x.t === 'down'), 'once they\'ve stopped a few seconds, it goes on', c2.text)
+    ok(!c2.error && lines(inputs).slice(n).some((x) => x.t === 'down'), 'once they\'ve stopped a few seconds, and it looked again, it goes on', c2.text)
   })
 
   await part('a locked screen', async () => {
@@ -391,7 +434,12 @@ try {
   // ---------- widening access while an agent has the screen ----------
   await part('what widens access waits for someone at Studio', async () => {
     await sleep(LOCAL_WAIT)
-    const pw = await studio.api('/remote/password', { password: PW }).catch((e) => e)
+    const prog = await studio.api('/remote/password', { password: PW }).catch((e) => e)
+    ok(prog.status === 403 && /Do this in the Bridge AI app on Studio itself/.test(prog.message), 'the Remote Access Password set by a program here with Bridge AI\'s key (not the app\'s window): refused', prog.message)
+    const pair = await studio.api('/relay/pair', {}).catch((e) => e)
+    const beta = await studio.api('/settings', { trials: { 'share-links': true } }, 'PATCH').catch((e) => e)
+    ok(/An agent is using Studio's screen/.test(pair.message || '') && /An agent is using Studio's screen/.test(beta.message || ''), 'while an agent has the screen, with nobody at Studio lately: pairing a phone and turning on a Beta Feature wait for someone there', [pair.message, beta.message])
+    const pw = await appCall('/remote/password', { password: PW }).catch((e) => e)
     ok(pw.status === 403 && /An agent is using Studio's screen, so this is done only by someone at Studio itself/.test(pw.message), 'the Remote Access Password set from Studio, with nobody there lately: refused while an agent has the screen', pw.message)
     const B = await launch('Second')
     const g2 = await asApp(`/agents/${enc(B.pane)}/prompt`, { text: '@screen look too' })
@@ -401,12 +449,13 @@ try {
     // Allow): not theirs, so still refused.
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
     await sleep(PAUSE_WAIT)
+    await T.call('screenshot')
     await T.call('click', { x: 20, y: 20 })
-    const pw1 = await studio.api('/remote/password', { password: PW }).catch((e) => e)
+    const pw1 = await appCall('/remote/password', { password: PW }).catch((e) => e)
     ok(pw1.status === 403, 'someone at Studio lately, but the agent pressed something since: still refused', pw1.message)
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
     await sleep(500)
-    const pw2 = await studio.api('/remote/password', { password: PW })
+    const pw2 = await appCall('/remote/password', { password: PW })
     ok(pw2.password === true, 'someone at Studio: the password is set', pw2)
     const tab = (await agentOf(B.pane))?.tabId
     if (tab) await studio.api(`/tabs/${enc(tab)}/close`, {}).catch(() => {})
@@ -447,6 +496,24 @@ try {
     holdNext(A)
   })
 
+  // ---------- the app here closing ----------
+  await part('the Bridge AI app at Studio closing ends it', async () => {
+    const ac = new AbortController()
+    const feed = fetch(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.23.0' }, signal: ac.signal }).then(async (r) => { for await (const _ of r.body) { /* read */ } }).catch(() => {})
+    await sleep(500)
+    await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen while the app is open' })
+    ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given, the app open at Studio')
+    ac.abort()
+    await feed
+    ok(!!(await ended(A.pane)), 'the app closed (its feed gone): its use ends, as nothing there shows it or its Stop')
+    ok((await logOf())[0]?.end === 'app', 'said in Screen Activity', (await logOf())[0])
+    const t = await T.call('screenshot')
+    ok(t.error && /the Bridge AI app there closed/.test(t.text), 'and its tools say why', t.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
+  })
+
   // ---------- from the phone ----------
   await part('from the phone: the guardrails', async () => {
     await ph.request('POST', '/api/push/subscribe', { subscription: { endpoint: 'https://push.example/phone', keys: { p256dh: 'p', auth: 'a' } }, label: 'Phone' })
@@ -456,7 +523,7 @@ try {
     let st = (await ph.request('GET', `/api/screen-use/status?pane=${enc(A.pane)}`)).json
     ok(st?.show && !st.ready && st.need?.code === 'control' && /Let my other devices control this computer/.test(st.need.why) && !st.need.fix, 'control off at Studio: the row says what\'s needed, and that it\'s done there', st)
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
-    await studio.api('/remote/control', { on: true })
+    await appCall('/remote/control', { on: true })
     st = (await ph.request('GET', `/api/screen-use/status?pane=${enc(A.pane)}`)).json
     ok(st?.ready && st.asks?.password === true && st.asks.here === false && st.here === false, 'on: ready, and it will ask for Studio\'s password', st)
     const early = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen from the phone' })
@@ -466,9 +533,11 @@ try {
     const r1 = (await ph.request('POST', '/api/screen-use/ready', { pane: A.pane, password: 'wrong one' })).json
     ok(r1?.code === 'password' && r1.wrong && r1.left === 4, 'a wrong one: counted toward the lockout', r1)
     const r2 = (await ph.request('POST', '/api/screen-use/ready', { pane: A.pane, password: PW })).json
-    ok(r2?.ok === true, 'the right one: past', r2)
+    ok(r2?.ok === true && /^[\w-]{20,}$/.test(r2.nonce || ''), 'the right one: past, with a nonce for the message that gives it', r2)
+    const wrong = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen with a made-up nonce', screenNonce: 'not-the-one-it-was-given' })
+    ok(wrong.status !== 200 && wrong.json?.code === 'screenUse' && !(await grantedTo(A.pane)), 'a message with another nonce: refused, nothing given', wrong.json)
     const n0 = lines(pushed).length
-    const sent = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen check the calendar' })
+    const sent = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen check the calendar', screenNonce: r2.nonce })
     ok(sent.status === 200 && sent.json?.ok, 'then the message: sent', sent.json)
     ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'and the agent has the screen')
     const ses = (await agentSessions())[0]
@@ -481,7 +550,7 @@ try {
     await settle(A)
     holdNext(A)
     // The ticket was good once.
-    const again = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen and again' })
+    const again = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen and again', screenNonce: r2.nonce })
     ok(again.status !== 200 && again.json?.code === 'screenUse', 'a second @screen on the same ticket: refused', again.json)
   })
 
@@ -500,31 +569,36 @@ try {
     const asking2 = ph.request('POST', '/api/screen-use/ready', { pane: A.pane, password: PW })
     const ask2 = await until(async () => (await studio.api('/remote')).asks?.[0], 15000, 100)
     await studio.api(`/remote/asks/${enc(ask2.id)}`, { allow: true })
-    ok((await asking2).json?.ok === true, 'Allow: past')
+    const allowed = (await asking2).json
+    ok(allowed?.ok === true && !!allowed.nonce, 'Allow: past', allowed)
     const said = (await studio.api('/remote')).log || []
     ok(said.some((e) => e.end === 'denied' && e.agent), 'the no is in Screen Activity, for that agent', said.slice(0, 3))
     // Its own session that may control the screen: no password, no ask.
-    await ph.request('POST', '/api/screen-use/ready', { pane: A.pane }).catch(() => null) // (the ticket above is still there)
-    await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen use the ticket' })
+    const still = (await ph.request('POST', '/api/screen-use/ready', { pane: A.pane, screenNonce: allowed.nonce })).json
+    ok(still?.ok === true && still.nonce === allowed.nonce, 'asked again with its nonce: still good, nothing asked again', still)
+    await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen use the ticket', screenNonce: allowed.nonce })
     ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'and its message gives the agent the screen')
     release(A)
     await ended(A.pane)
     await settle(A)
     holdNext(A)
-    await studio.api('/remote/ask-first', { on: false })
+    await appCall('/remote/ask-first', { on: false })
     const v = ph.socket('/api/remote/view?source=screen:&control=1')
     await v.wait((s) => s.msgs.some((m) => m.t === 'password' || m.t === 'hello' || m.t === 'error'))
     if (v.msgs.some((m) => m.t === 'password')) { await v.send({ t: 'password', p: PW }); await v.wait((s) => s.msgs.some((m) => m.t === 'hello' || m.t === 'error')) }
     const hello = v.msgs.find((m) => m.t === 'hello')
     ok(hello?.control?.allowed === true, 'a Remote Screen session of its own, with control', hello?.control)
-    const r = (await ph.request('POST', '/api/screen-use/ready', { pane: A.pane })).json
-    ok(r?.ok === true, 'then nothing more is asked', r)
+    const bare = (await ph.request('POST', '/api/screen-use/ready', { pane: A.pane })).json
+    ok(bare?.code === 'password', 'its session open, but without that session\'s own proof: the password is asked', bare)
+    const r = (await ph.request('POST', '/api/screen-use/ready', { pane: A.pane, hand: hello?.hand })).json
+    ok(typeof hello?.hand === 'string' && r?.ok === true && !!r.nonce, 'with the proof the session\'s page was given (Hand to an agent): nothing more is asked', r)
     v.close()
   })
 
   await part('from the phone: unticked in Which Devices May Connect', async () => {
-    ok((await ph.request('POST', '/api/screen-use/ready', { pane: A.pane, password: PW })).json?.ok === true, 'past the password again')
-    const sent = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen while it may' })
+    const pastAgain = (await ph.request('POST', '/api/screen-use/ready', { pane: A.pane, password: PW })).json
+    ok(pastAgain?.ok === true, 'past the password again')
+    const sent = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen while it may', screenNonce: pastAgain.nonce })
     ok(sent.status === 200 && !!(await until(() => grantedTo(A.pane), 8000, 200)), 'given from the phone')
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
     await studio.api('/remote/devices', { id: PHONE, allowed: false })
@@ -537,12 +611,78 @@ try {
     release(A)
     await settle(A)
     holdNext(A)
-    await studio.api('/remote/devices', { id: PHONE, allowed: true })
+    await appCall('/remote/devices', { id: PHONE, allowed: true })
+  })
+
+  // ---------- queued ----------
+  await part('queued: held as given, checked again as it goes in', async () => {
+    await asApp(`/agents/${enc(A.pane)}/prompt`, { text: 'a long job first' })
+    await until(async () => (await agentOf(A.pane))?.status === 'working', 10000, 200)
+    const q = await asApp(`/agents/${enc(A.pane)}/queue`, { text: '@screen look at the notes' })
+    ok(q.queued && !!q.id, 'queued from Studio\'s window, with @screen', q)
+    const ch = await studio.api(`/agents/${enc(A.pane)}/queue/${enc(q.id)}`, { text: '@screen open something else' }, 'PATCH')
+    ok(ch?.text === '@screen open something else', 'changed by a program here with Bridge AI\'s key', ch)
+    release(A)
+    const msg = await until(() => got(A.sid).find((x) => x.text.includes('open something else')), 15000, 200)
+    ok(!!msg && !/From Bridge AI/.test(msg.text) && !(await grantedTo(A.pane)), 'it goes in as words: the screen it was held with went when it changed', msg)
+    // (Each turn holds until it's let go: this one too.)
+    await sleep(500)
+    release(A)
+    await settle(A)
+    holdNext(A)
+    // A phone's, queued; then Ask Here First turned on before it goes in.
+    await asApp(`/agents/${enc(A.pane)}/prompt`, { text: 'another long job' })
+    await until(async () => (await agentOf(A.pane))?.status === 'working', 10000, 200)
+    const ready = (await ph.request('POST', '/api/screen-use/ready', { pane: A.pane, password: PW })).json
+    const q2 = (await ph.request('POST', `/api/agents/${enc(A.pane)}/queue`, { text: '@screen check the mail', screenNonce: ready?.nonce })).json
+    ok(ready?.ok && q2?.queued, 'the phone, past the password, queues @screen', { ready, q2 })
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await studio.api('/remote/ask-first', { on: true })
+    release(A)
+    const mail = await until(() => got(A.sid).find((x) => x.text.includes('check the mail')), 15000, 200)
+    await sleep(1000)
+    ok(!(await grantedTo(A.pane)) && !(await agentSessions()).length && /you weren't given Studio's screen for this: Remote Access changed on Studio while it waited to go in/.test(mail?.text || ''), 'Ask Here First turned on while it waited: it goes in, the screen not given, and the agent told so', mail)
+    const t = await T.call('screenshot')
+    ok(t.error && /Remote Access changed there/.test(t.text), 'and its tools say why', t.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
+    await appCall('/remote/ask-first', { on: false })
+  })
+
+  // ---------- through another computer ----------
+  await part('through Laptop: a person there only', async () => {
+    const via = (p) => `${laptop.url}/m/${S.id}/api${p}`
+    const json = async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) })
+    // A program on Laptop with Laptop's key; one saying it's for a phone of Laptop's, or a person.
+    const prog = async (p, body, headers = {}) => json(await fetch(via(p), { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) }))
+    const lw = windowFetch(laptop.windowSecret)
+    const win = async (p, body) => json(await lw(via(p), { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }))
+    const st = await prog(`/screen-use/status?pane=${enc(A.pane)}`)
+    ok(st.need?.code === 'person' && /Laptop didn't say a person asked this/.test(st.need.why), 'a program on Laptop: the row says only a person there can', st)
+    const r0 = await prog('/screen-use/ready', { pane: A.pane, password: PW })
+    ok(r0.code === 'person' && !r0.ok, 'its ready, with the right password: refused', r0)
+    const p0 = await prog(`/agents/${enc(A.pane)}/prompt`, { text: '@screen from a program on Laptop' })
+    const fake = (await laptop.api('/remote')).access?.devices?.[0]?.id || 'someone'
+    const p1 = await prog(`/agents/${enc(A.pane)}/prompt`, { text: '@screen as a phone of Laptop' }, { 'x-bridge-relay': fake, 'x-bridge-person': 'window' })
+    const r1 = await prog('/screen-use/ready', { pane: A.pane, password: PW }, { 'x-bridge-person': 'window' })
+    ok(p0.status !== 200 && p1.status !== 200 && r1.code === 'person' && !(await grantedTo(A.pane)), 'its @screen, or claiming a phone of Laptop\'s or a person: nothing given', { p0, p1, r1 })
+    const good = await win('/screen-use/ready', { pane: A.pane, password: PW })
+    ok(good.ok === true && !!good.nonce, 'from Laptop\'s own app window, its proof over the request: past', good)
+    const sent = await win(`/agents/${enc(A.pane)}/prompt`, { text: '@screen from the laptop', screenNonce: good.nonce })
+    ok(sent.status === 200 && !!(await until(() => grantedTo(A.pane), 8000, 200)), 'and its message gives the agent the screen', sent)
+    const ses = (await agentSessions())[0]
+    ok(ses?.by?.name === 'Laptop', 'given from Laptop, said so', ses?.by)
+    release(A)
+    await ended(A.pane)
+    await settle(A)
+    holdNext(A)
   })
 
   // ---------- the cap ----------
   await part('the most one task gets', async () => {
-    const cap = await startKit('screen-use-cap', { config: { trials: { 'remote-screen': true } }, env: ({ bin }) => { const k = appKeysFor(bin); globalThis.CAPKEYS = k; return { BRIDGE_TEST_WINDOW_FILE: k.file, BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: `${inputs}-cap`, BRIDGE_SCREEN_USE_CAP_MS: '4000' } } })
+    // (Its input helper's watch didn't start, too: nothing is pressed.)
+    const cap = await startKit('screen-use-cap', { window: true, config: { trials: { 'remote-screen': true } }, env: { BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: `${inputs}-cap`, BRIDGE_TEST_INPUT_NOWATCH: '1', BRIDGE_SCREEN_USE_CAP_MS: '9000' } })
     kits.push(cap)
     await cap.api('/setup', { name: 'Tester' })
     cap.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
@@ -550,10 +690,17 @@ try {
     const a = await cap.api('/agents/launch', { kind: 'claude', cwd: cap.home, label: 'Long', newSpace: 'Long', prompt: 'busy 1 hold' })
     const fleet = async () => ((await cap.api('/fleet?all=1')).agents || []).find((x) => x.paneId === a.paneId)
     await until(async () => ['idle', 'done'].includes((await fleet())?.status) && (await fleet())?.sessionId, 40000, 300)
-    const cw = windowFetch(globalThis.CAPKEYS.window)
+    const cw = windowFetch(cap.windowSecret)
     await cw(`${cap.url}/api/agents/${enc(a.paneId)}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '@screen a long one' }) })
     ok(!!(await until(async () => !!(await fleet())?.screenUse, 8000, 200)), 'given, its turn going on')
-    ok(!!(await until(async () => !(await fleet())?.screenUse, 12000, 300)), 'past its time, it ends though the turn goes on')
+    const ct0 = tools(path.join(cap.data, 'screen-use', `${a.paneId.replace(/[^\w.-]+/g, '-')}.json`))
+    const shot0 = await ct0.call('screenshot')
+    const click0 = await ct0.call('click', { x: 5, y: 5 })
+    ok(!shot0.error && click0.error && /can't see when someone at Desk uses its mouse or keyboard/.test(click0.text) && !fs.existsSync(`${inputs}-cap`), 'its watch for someone at the computer not started: screenshots still, nothing pressed, and why', click0.text)
+    const card = ((await cap.api('/remote/live')).list || []).find((x) => x.agent)
+    ok(card?.agent?.noWatch === true, 'and the cards say so', card)
+    ct0.stop()
+    ok(!!(await until(async () => !(await fleet())?.screenUse, 15000, 300)), 'past its time, it ends though the turn goes on')
     const e = ((await cap.api('/remote')).log || []).find((x) => x.kind === 'agent')
     ok(e?.end === 'cap', 'in Screen Activity: the most one task gets', e)
     const ct = tools(path.join(cap.data, 'screen-use', `${a.paneId.replace(/[^\w.-]+/g, '-')}.json`))
@@ -612,7 +759,7 @@ try {
     await p.keyboard.press('Escape')
     // An agent started while it was off: Start Again.
     await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
-    const C = await launch('Older')
+    const C = await launch('Older', { access: 'edits' })
     await studio.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
     ok((await agentOf(C.pane))?.screenTools !== true, 'an agent started while it was off has no screen tools')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), C.pane)
@@ -627,6 +774,8 @@ try {
     await p.locator('.mention-menu .slash-item.k-screen').click()
     const back = await until(async () => ((await studio.api('/fleet?all=1')).agents || []).find((a) => a.title !== undefined && a.paneId !== C.pane && a.tab === 'Older' && a.screenTools), 30000, 400)
     ok(!!back, 'picked: started again in its conversation, with the screen tools', back && { paneId: back.paneId, screenTools: back.screenTools })
+    const backArgs = lines(started).at(-1) || []
+    ok(backArgs.includes('--resume') && backArgs.includes('acceptEdits'), 'as it was started: Edit freely', backArgs)
     // Hand to an agent, from another of your devices, opens it here so: ?agent=<pane>&screen=1.
     await p.goto(`${studio.url}/?agent=${enc(A.pane)}&screen=1`)
     const handed = p.locator(`textarea[data-composer="${A.pane}"]`)
@@ -661,17 +810,17 @@ try {
 
   await part('where the screen can\'t be used at all', async () => {
     if (!IS_MAC) return skip('no row where there\'s no input helper', 'stood in for by a build without native/bin/bridgekeys, a Mac\'s')
-    const bare = await startKit('screen-use-bare', { config: { trials: { 'remote-screen': true } }, env: ({ bin }) => { const k = appKeysFor(bin); globalThis.BAREKEYS = k; return { BRIDGE_TEST_WINDOW_FILE: k.file, BRIDGE_KEYS: path.join(bin, 'no-bridgekeys'), BRIDGE_TEST_SCREEN: 'fake' } } })
+    const bare = await startKit('screen-use-bare', { window: true, config: { trials: { 'remote-screen': true } }, env: ({ bin }) => ({ BRIDGE_KEYS: path.join(bin, 'no-bridgekeys'), BRIDGE_TEST_SCREEN: 'fake' }) })
     kits.push(bare)
     await bare.api('/setup', { name: 'Tester' })
     bare.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
     await bare.api('/agents/catalog')
     const a = await bare.api('/agents/launch', { kind: 'claude', cwd: bare.home, label: 'Bare', newSpace: 'Bare', prompt: 'idle' })
     await until(async () => ((await bare.api('/fleet?all=1')).agents || []).some((x) => x.paneId === a.paneId), 20000, 300)
-    const bw = windowFetch(globalThis.BAREKEYS.window)
+    const bw = windowFetch(bare.windowSecret)
     const st = await (await bw(`${bare.url}/api/screen-use/status?pane=${enc(a.paneId)}`)).json()
     ok(st.show === false, 'a Mac whose build has no input helper: no Screen row', st)
-    const { ctx, p } = await page(b, bare.url, { mode: 'light', theme: 'sky', before: (c) => asWindow(c, globalThis.BAREKEYS.window) })
+    const { ctx, p } = await page(b, bare.url, { mode: 'light', theme: 'sky', before: (c) => asWindow(c, bare.windowSecret) })
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), a.paneId)
     const box = p.locator(`textarea[data-composer="${a.paneId}"]`)

@@ -1,5 +1,6 @@
 import { api, viaRelay, embedded, machineId, signsLive } from './api.js'
 import { hasScreen } from '../shared/remote.js'
+import { handed } from './screenHanded.js'
 
 // Bridge AI as an app on your phone (or in your browser): the service worker, push notifications
 // for this device, and links from notifications. The desktop app has its own notifications, so
@@ -34,7 +35,11 @@ function screenDraft(pane) {
 export function openLink(href = location.href) {
   const url = new URL(href, location.origin)
   const agent = url.searchParams.get('agent')
-  if (agent && url.searchParams.get('screen') === '1') screenDraft(agent)
+  if (agent && url.searchParams.get('screen') === '1') {
+    const n = url.searchParams.get('nonce')
+    if (n && /^[\w-]{10,100}$/.test(n)) handed.set(agent, n)
+    screenDraft(agent)
+  }
   const card = url.searchParams.get('card')
   const file = url.searchParams.get('file')
   if (agent && url.searchParams.get('inbox')) window.dispatchEvent(new CustomEvent('bridge-needs-you', { detail: { paneId: agent } }))

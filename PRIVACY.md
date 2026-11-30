@@ -403,7 +403,12 @@ keeps a line for it in Screen Activity (`~/.bridge-ai/remote.json`): which agent
 how many screenshots it took and how much it pressed, when, for how long and how it ended; never
 what was on the screen nor what it typed. Your devices are told as for a session, with which agent
 and what for. The screen tools of each agent Bridge AI starts carry a key of that agent's own, in
-`~/.bridge-ai/screen-use/`, readable by you only, removed once that agent is gone.
+`~/.bridge-ai/screen-use/`, readable by you only: while it has the screen, a random one for that
+grant alone, no use once it ends; the file goes once that agent is gone. A program running as you
+can read that file while a grant lasts, as it can Bridge AI's own key. `@screen` gates Bridge AI's
+own screen tools only: a program an agent starts is a child of Bridge AI, and on a Mac runs with the
+permissions macOS gave Bridge AI (Accessibility, Screen Recording), as a program you start in
+Terminal runs with Terminal's.
 
 Studio, in the sidebar, also shows your home folder, your cloud drives and this computer's drives,
 read-only, to you and to your own linked computers and paired phones over that same encrypted link. Bridge AI's own folder and your keys' folders (`~/.ssh`,
