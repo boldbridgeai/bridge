@@ -211,9 +211,13 @@ export function MeetingsProvider({ children }) {
   const { data: calls, refresh: refreshCalls } = usePoll(here() ? '/calls' : null, 2500)
   const callsAt = useRef(0)
   useEffect(() => { callsAt.current = Date.now() }, [calls])
+  // (As they are now, for what's started from the shared state, which isn't made again with each
+  // look at the calls: Resume recording asking whether another one records, the mic set for a call.)
+  const callsNow = useRef(calls)
+  callsNow.current = calls
   // A meeting in the room or on a call (one on this computer): how the mic is set (microphone()).
   // Not known here (a phone, or the computer not answering yet): the room.
-  const inRoom = () => !(calls?.calls?.length)
+  const inRoom = () => !(callsNow.current?.calls?.length)
   const room = useRef(true)
 
   // event: the calendar event it's for. Asks for the mic first: no meeting is made until you can
@@ -299,7 +303,8 @@ export function MeetingsProvider({ children }) {
   const recordAgain = (id, o) => once(() => recordOneAgain(id, o))
   const recordOneAgain = async (id, { picking } = {}) => {
     if (handle.current && rec.id === id) { letGo(picking); return id }
-    const other = handle.current ? rec : calls?.recording && calls.recording.id !== id ? calls.recording : null
+    const c = callsNow.current
+    const other = handle.current ? rec : c?.recording && c.recording.id !== id ? c.recording : null
     if (other) { letGo(picking); throw new Error(t('"{title}" is recording. Stop it first.', { title: other.title })) }
     if (picking === undefined) picking = pickFirst()
     let mic
