@@ -196,10 +196,13 @@ try {
 
   // ---------- The page, with a long transcript ----------
   const { b, which } = await browser()
-  // WebKit's mic is a tone (it has no fake one).
+  // WebKit's mic is a tone (it has no fake one): a faint one, coming and going, that moves the meter
+  // without being heard as speech, so the lines are the ones put in the transcript here, in order.
+  // (Heard, its lines would land a few minutes in, among an hour's put there, each a change before
+  // nearly all of them.)
   const tone = (c) => c.addInitScript(() => {
     const md = window.MediaDevices?.prototype
-    if (md && !navigator.userAgent.includes('Chrome')) md.getUserMedia = async () => { const ac = new AudioContext(); const o = ac.createOscillator(); const g = ac.createGain(); const d = ac.createMediaStreamDestination(); o.connect(g); g.connect(d); o.start(); setInterval(() => { g.gain.value = g.gain.value > 0.5 ? 0.1 : 1 }, 250); return d.stream }
+    if (md && !navigator.userAgent.includes('Chrome')) md.getUserMedia = async () => { const ac = new AudioContext(); const o = ac.createOscillator(); const g = ac.createGain(); const d = ac.createMediaStreamDestination(); o.connect(g); g.connect(d); o.start(); g.gain.value = 0; setInterval(() => { g.gain.value = g.gain.value ? 0 : 0.006 }, 250); return d.stream }
   })
   const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: tone })
   try {
@@ -300,6 +303,14 @@ try {
       await card.locator('.fc-head').hover()
       const opened = await until(() => text(card.locator('.fc-strain')), 5000, 200)
       ok(opened === hot, 'and in full once it opens', opened)
+      // Another window on the meeting (a phone, say), which doesn't record it: said there too.
+      const other = await ctx.newPage()
+      await other.goto(kit.url)
+      await other.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
+      await other.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), B.id)
+      const there = await until(() => text(other.locator('.mt-elsewhere .mt-strain')), 10000, 200)
+      ok(there === hot, 'and on the meeting in another window, which has its Pause and Stop', there)
+      await other.close()
       const n = posts.length
       pm.emit('thermal-state-change', 'nominal') // (as an older Electron says it)
       ok(!!(await until(async () => posts.length > n && posts.at(-1).thermal === 'nominal' && (await note.count()) === 0, 10000, 200)), 'cooled down (and a moment after): nothing said again')
