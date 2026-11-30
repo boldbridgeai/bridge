@@ -1,7 +1,9 @@
-// Usage counts, off unless you turn them on (server/counts.js, shared/telemetry-schema.json), with
+// Usage counts, on unless you turn them off (server/counts.js, shared/telemetry-schema.json), with
 // the project's endpoint stood in for on this computer. The list: every name the code counts is on
 // it, and so is every kind of agent; counts go in ranges; weeks are ISO weeks. Not offered with no
-// endpoint, nor with DO_NOT_TRACK=1. Off (as it starts): agents started, errors and tasks count for
+// endpoint, nor with DO_NOT_TRACK=1. On as it starts, but nothing goes before the card that says so
+// has been on screen; that card shows after setup, OK keeping both on and Turn off turning both off.
+// Turned off: agents started, errors and tasks count for
 // nothing, nothing is written down and nothing is sent, and what would be sent is a week with no
 // counts. On: they're counted, What would be sent shows the week so far, and once the week is over
 // the report that goes is exactly that, with nothing personal in it (no name, path, folder, user or
@@ -154,17 +156,16 @@ try {
   const d0 = await dnt.api('/counts')
   ok(d0.available === false && d0.refused === 'DO_NOT_TRACK' && await dnt.api('/counts', { share: true }).then(() => false, () => true), 'DO_NOT_TRACK=1: off, and it can\'t be turned on', d0)
 
-  // Off unless turned on: a new install shares nothing, sends no first report, and counts nothing
-  // until its person turns usage stats on (Settings › About & Updates, or beside Bridge AI's relay).
+  // On unless turned off: a new install counts from the start but sends nothing, its first report
+  // included, until the card that says so has been on screen (POST /api/counts/shown), and says so
+  // (notice) until you choose.
   {
     const fresh = await kitWith('default', { BRIDGE_COUNTS_URL: URL_ })
     const f0 = await fresh.api('/counts')
     await new Promise((r) => setTimeout(r, 2500))
-    ok(f0.available && f0.share === false && !('notice' in f0) && !got.some((g) => g.path === '/v1/first'), 'off unless turned on: a new install shares no usage stats and sends no first report', { f0, got: got.map((g) => g.path) })
-    await fresh.api('/counts/window', { language: 'fr' })
-    ok((await fresh.api('/counts/preview')).report.features.language !== 'fr', 'while it\'s off, nothing a window says is kept')
-    const on = await fresh.api('/counts', { share: true })
-    ok(on.share === true, 'turned on, it shares', on)
+    ok(f0.available && f0.share === true && f0.notice === true && f0.told === false && !got.some((g) => g.path === '/v1/first'), 'on unless turned off: a new install shares usage stats, says so until you choose, and sends nothing before that\'s been on screen, not even its first report', { f0, got: got.map((g) => g.path) })
+    const shown = await fresh.api('/counts/shown', {})
+    ok(shown.share === true && shown.told === true && shown.notice === true, 'once the card has been on screen, what\'s counted can go, and it still asks until you choose', shown)
     const pf = (await fresh.api('/counts/preview')).report
     const allowed = (k, v) => SCHEMA.values[k].includes(v)
     ok(/^macOS \d+\.\d+$|^Windows 1[01]|^[A-Z][a-z]+/.test(pf.osVersion) && typeof pf.chip === 'string' && pf.chip.length > 1 && allowed('memory', pf.memory) && allowed('cores', pf.cores) && allowed('phones', pf.phones) && allowed('computers', pf.computers), 'a report says the system\'s version, the chip\'s family, memory and cores (ranges), and the phones and other computers linked', { osVersion: pf.osVersion, chip: pf.chip, memory: pf.memory, cores: pf.cores, phones: pf.phones, computers: pf.computers })
@@ -274,20 +275,42 @@ try {
   await later.api('/counts', { share: false })
   ok(before === 1 && weekFiles(k.data).length === 0 && (await later.api('/counts/preview')).share === false, 'turned off: what was counted and not sent is forgotten', { before, after: weekFiles(k.data) })
 
-  // ---------- In the app: no card ----------
-  // After setup the app says nothing about usage stats: they're in Settings › About & Updates.
+  // ---------- In the app: the card ----------
+  // After setup a card says usage stats and crash reports are on, until you choose: Turn off turns
+  // both off, OK keeps both on, each kept as your choice (a reload shows no card).
   {
-    const kc = await kitWith('card', { BRIDGE_COUNTS_URL: URL_ }, { name: 'Priya Raman' })
+    const CRASH = { BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/report` }
+    const kc = await kitWith('card', { BRIDGE_COUNTS_URL: URL_, ...CRASH }, { name: 'Priya Raman' })
     await kc.api('/setup', { name: 'Priya Raman' })
     const { ctx, p } = await page(b, kc.url)
     await p.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
-    await p.waitForTimeout(1500)
-    ok(!/anonymous usage stats/i.test(await p.locator('body').innerText()) && (await kc.api('/counts')).share === false, 'after setup, nothing pops up about usage stats, and they\'re off')
+    const card = p.locator('.stats-notice')
+    await card.waitFor({ timeout: 15000 }).catch(() => {})
+    const said = await card.innerText().catch(() => '')
+    const toldNow = await until(async () => (await kc.api('/counts')).told, 5000)
+    ok(/Bridge AI sends anonymous usage stats and crash reports/.test(said) && /no ID for you or this computer/.test(said) && !!toldNow, 'after setup, a card says usage stats and crash reports are on, what goes and what never does, and from then on they can go', said)
+    await shot(p, `${tag}usage-counts-card`)
+    await card.locator('button', { hasText: 'Turn off' }).click()
+    const off = await until(async () => { const [s, c] = await Promise.all([kc.api('/counts'), kc.api('/crashes/sending')]); return s.share === false && c.send === false && !s.notice && { s, c } }, 5000)
+    await p.reload()
+    await p.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
+    await p.waitForTimeout(1200)
+    ok(!!off && await p.locator('.stats-notice').count() === 0, 'Turn off: usage stats and crash reports both off in one click, kept as a choice (no card again)', off)
     // What's on screen says which part of Bridge AI it is (time in each, src/activeTime.js).
     const parts = await p.evaluate(() => [...document.querySelectorAll('[data-area]')].map((e) => e.dataset.area))
     ok(parts.length > 0 && parts.every((a) => AREAS.includes(a)), 'what\'s on screen says which part of Bridge AI it is, each on the list', parts)
     await ctx.close()
     kc.stop()
+    // OK: both kept on, as a choice.
+    const ko = await kitWith('card-ok', { BRIDGE_COUNTS_URL: URL_, ...CRASH }, { name: 'Priya Raman' })
+    await ko.api('/setup', { name: 'Priya Raman' })
+    const { ctx: c2, p: p2 } = await page(b, ko.url)
+    await p2.locator('.stats-notice').waitFor({ timeout: 15000 }).catch(() => {})
+    await p2.locator('.stats-notice button', { hasText: 'OK' }).click()
+    const kept = await until(async () => { const [s, c] = await Promise.all([ko.api('/counts'), ko.api('/crashes/sending')]); return s.share === true && !s.notice && c.send === true && { s, c } }, 5000)
+    ok(!!kept, 'OK: usage stats and crash reports both kept on, as a choice (no card again)', kept)
+    await c2.close()
+    ko.stop()
   }
 
   // ---------- In the app: Settings › About & Updates ----------

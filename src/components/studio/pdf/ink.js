@@ -23,11 +23,20 @@ function oneEuro({ minCutoff = 1.6, beta = 0.02, dCutoff = 1 } = {}) {
   }
 }
 
+// How steady to keep each kind of hand: a pen's as drawn; a mouse or a finger (a trackpad held down,
+// a touch screen) steadier; a finger on the trackpad as the pad (native/bridgesign) steadiest, its
+// broad touch moving its place about. The width too follows the hand more slowly for those.
+const SMOOTH = {
+  pen: { minCutoff: 2.2, beta: 0.03, ease: 0.28 },
+  mouse: { minCutoff: 1.2, beta: 0.016, ease: 0.2 },
+  trackpad: { minCutoff: 0.75, beta: 0.009, ease: 0.15 },
+}
 // A stroke being drawn: add() each point as it comes ({ x, y, t (ms), p (pressure 0–1, or null) }),
-// the stroke so far in .points. smooth: how steady to keep it (the trackpad's more).
+// the stroke so far in .points. smooth: how steady to keep it (SMOOTH, or 'none').
 export function stroke({ smooth = 'pen' } = {}) {
-  const f = smooth === 'trackpad' ? { minCutoff: 1.1, beta: 0.012 } : smooth === 'none' ? null : { minCutoff: 2.2, beta: 0.03 }
+  const f = smooth === 'none' ? null : SMOOTH[smooth] || SMOOTH.pen
   const fx = f && oneEuro(f), fy = f && oneEuro(f)
+  const ease = f?.ease ?? 0.28
   const points = []
   return {
     points,
@@ -45,12 +54,23 @@ export function stroke({ smooth = 'pen' } = {}) {
         // Slower is thicker, eased, so the width doesn't jump.
         const v = Math.hypot(sx - last.x, sy - last.y) / Math.max(1, t - last.t)
         const target = Math.max(MIN_W, Math.min(MAX_W, MAX_W - v * 1.35))
-        w = last.w * 0.72 + target * 0.28
+        w = last.w * (1 - ease) + target * ease
       } else w = (MIN_W + MAX_W) / 2
       points.push({ x: sx, y: sy, t, w })
       return true
     },
   }
+}
+
+// A finished stroke drawn by a finger or a mouse, settled: each point eased toward its neighbours
+// (twice, a quarter each side), so what a broad fingertip wobbled comes out as one smooth line. The
+// ends stay where they are.
+export function settle(pts, passes = 2) {
+  let out = pts
+  for (let k = 0; k < passes && out.length > 2; k++) {
+    out = out.map((p, i) => (i === 0 || i === out.length - 1 ? p : { ...p, x: (out[i - 1].x + 2 * p.x + out[i + 1].x) / 4, y: (out[i - 1].y + 2 * p.y + out[i + 1].y) / 4, w: (out[i - 1].w + 2 * p.w + out[i + 1].w) / 4 }))
+  }
+  return out
 }
 
 // Where a stroke's curve is, between its points: the middle of each pair, with the point between as

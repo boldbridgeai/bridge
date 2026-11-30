@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../../Icon.jsx'
 import { api, signsLive } from '../../../api.js'
 import { t } from '../../../i18n/index.js'
-import { stroke, drawStroke, packStrokes } from './ink.js'
+import { stroke, drawStroke, packStrokes, settle } from './ink.js'
 import './phonesign.css'
 
 // Sign on Phone, on the phone (server/signphone.js): when the pad on your computer asks this phone
@@ -64,7 +64,7 @@ function Pad({ req, onDone }) {
     const dpr = window.devicePixelRatio || 1
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, size.current.w, size.current.h)
-    for (const s of [...strokes, ...(live.current ? [live.current.s.points] : [])]) drawStroke(ctx, s, '#15171c')
+    for (const s of [...strokes, ...(live.current ? [live.current.s.points] : [])]) drawStroke(ctx, s, '#1d3f9a')
   }, [strokes])
   const painter = useRef(paint)
   painter.current = paint
@@ -92,9 +92,10 @@ function Pad({ req, onDone }) {
     if (busy) return
     e.preventDefault()
     canvas.current.setPointerCapture?.(e.pointerId)
-    const s = stroke({ smooth: 'pen' })
+    // (A pen as drawn; a finger, broader, steadier: ink.js.)
+    const s = stroke({ smooth: e.pointerType === 'pen' ? 'pen' : 'mouse' })
     s.add(at(e))
-    live.current = { s, id: e.pointerId }
+    live.current = { s, id: e.pointerId, pen: e.pointerType === 'pen' }
     paint()
   }
   const move = (e) => {
@@ -103,7 +104,7 @@ function Pad({ req, onDone }) {
     for (const ev of e.nativeEvent.getCoalescedEvents?.() || [e.nativeEvent]) live.current.s.add(at(ev))
     paint()
   }
-  const up = () => { if (!live.current) return; const pts = live.current.s.points; live.current = null; if (pts.length) setStrokes((x) => [...x, pts]) }
+  const up = () => { if (!live.current) return; const pts = live.current.pen ? live.current.s.points : settle(live.current.s.points); live.current = null; if (pts.length) setStrokes((x) => [...x, pts]) }
   const use = async () => {
     setBusy(true); setErr(null)
     try {

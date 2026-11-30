@@ -256,8 +256,10 @@
 .sd-pad-done { margin-left: auto; }
 .sd-pad-acts .btn.small, .sd-pad-acts .ghost-btn { flex: none; white-space: nowrap; }
 .sd-pad-acts .btn.small { height: 30px; }
-@container (max-width: 300px) { .sd-pad-tools .ghost-btn { padding: 0 6px; } .sd-pad-inks { gap: 2px; } }
-.sd-pad-inks { display: inline-flex; gap: 4px; }
+@container (max-width: 300px) { .sd-pad-tools .ghost-btn { padding: 0 6px; } .sd-pad-inks { gap: 2px; } .sd-pad-ink-name { display: none; } }
+.sd-pad-inks { display: inline-flex; gap: 4px; align-items: center; }
+/* The ink's name, beside its dot (dark blue unless you pick black). */
+.sd-pad-ink-name { margin: 0 2px 0 4px; white-space: nowrap; }
 .sd-pad-inks button { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; }
 .sd-pad-inks button i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line-2, rgb(0 0 0 / .12)); }
 /* The ink picked: a ring round its own dot, the same size whatever the button's (40 px on a phone). */

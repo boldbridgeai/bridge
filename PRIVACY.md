@@ -3,7 +3,8 @@
 Bridge AI is an open-source app (https://github.com/sahil1/bridge) made of three parts: the app on
 your computer, a relay (on your own Cloudflare account, or Bridge AI's relay, run by the project),
 and the phone apps for iPhone and Android. The app on your computer can send the project anonymous
-usage stats and crash reports (below), both off unless you turn them on in Settings › About & Updates. If you
+usage stats and crash reports (below), both on unless you turn them off, which a card says the
+first time and Settings › About & Updates lets you change at any time. If you
 choose Bridge AI's relay, your phone and computer talk through it, end-to-end encrypted, and it
 keeps only what it needs to work (below). Nothing else goes to the project or its author. A relay of
 your own and the phone apps send the project nothing. There are no ads, and there's no account unless you want Bridge AI's relay, or Early Access from a Bold
@@ -473,17 +474,17 @@ in your notes.
 If you run Bridge AI on a server or in Docker, all of this applies to that machine instead of your
 computer.
 
-## Usage stats (off unless you turn them on)
+## Usage stats (on unless you turn them off)
 
-Bridge AI on your computer can send the project anonymous usage stats, to see what to build and fix
-and which versions are out there. They're off unless you turn them on: **Share anonymous usage
-counts** in Settings › About & Updates, beside **Send crash reports by themselves**, or the offer
-shown when you choose Bridge AI's relay, which you can skip: the relay works exactly the same
-either way. Nothing is counted, kept or sent before you turn them on, not even the first report
-below. A computer from before 3.22.1, when they were on unless turned off, has them off after it
-updates unless you had turned them on yourself. `DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0` in the
-environment keeps them off, and turning them off stops them at once and forgets what was counted
-and not yet sent. The phone apps and a relay of your own send nothing of the kind; Bridge AI's relay counts its own
+Bridge AI on your computer sends the project anonymous usage stats, to see what to build and fix
+and which versions are out there. They're on unless you turn them off. Until you choose, a card in
+the app says so, with what's sent and what never is: **Turn off** turns usage stats and crash
+reports off in one click, and **OK** keeps them on. Nothing is sent before that card has been on
+your screen (counted, yes, on your computer, and forgotten if you turn them off). After that, **Share
+anonymous usage counts** in Settings › About & Updates, beside **Send crash reports by themselves**,
+changes it at any time. A choice you've made is kept: a computer that turned them on or off, in
+3.22.1 or before, keeps that. `DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0` in the environment keeps them
+off, and turning them off stops them at once and forgets what was counted and not yet sent. The phone apps and a relay of your own send nothing of the kind; Bridge AI's relay counts its own
 use (below).
 
 Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflare; its code is
@@ -567,15 +568,16 @@ with it are under that provider's terms. If you give Claude a GitHub token, it g
 with each task so the agent can reach your repo. "Use my GitHub CLI sign-in" reads the GitHub CLI's
 token once, when you click it.
 
-## Crash reports (off unless you turn them on)
+## Crash reports (on unless you turn them off)
 
 When something in Bridge AI crashes, its report (the same text **Report on GitHub** shows you: what
 crashed, the error and where in Bridge AI's code, its version and update channel (with Early
 Access from your Bold Bridge account, that account's id), your system, the settings that change how it runs, and
 the last lines of its log, with your name, your projects' and computers' names,
 folders, emails, keys and network addresses taken out on your computer) can go to the project, to
-help fix it. That happens by itself only if you turn on **Send crash reports by themselves** in
-Settings › About & Updates, and otherwise only when you click **Send
+help fix it. That happens by itself unless you turn off **Send crash reports by themselves** in
+Settings › About & Updates (or **Turn off** on the card that says usage stats are on, which turns both
+off), and never before that card has been on your screen; with it off, only when you click **Send
 to Bold Bridge** on a crash's report after reading and changing it as you like. By themselves, at
 most five go in a day, and the same crash once. `DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0` keeps it off, and there's nothing to
 send to while the project has no crash server.

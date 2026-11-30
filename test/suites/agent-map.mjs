@@ -294,8 +294,15 @@ try {
     } else {
       // Studio hasn't kept Desk and Laptop yet, so a banner over the page asks to. It comes with the
       // page, not after it: where Map is, from the moment you can see it, noted each frame.
+      // And, frame or no frame between: whether the banner is there at the moment the page shows.
       await v.p.evaluate(() => {
         window.__mapAt = []
+        window.__withPage = null
+        const shows = () => { const b = document.querySelector('.m-body'); return !!b && getComputedStyle(b).visibility === 'visible' }
+        const note = () => { if (window.__withPage === null && shows()) { window.__withPage = !!document.querySelector('.ask-banner .new-device'); mo.disconnect() } }
+        const mo = new MutationObserver(note)
+        mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
+        note()
         const t0 = performance.now()
         const look = () => {
           const b = [...document.querySelectorAll('.m-acts button')].find((x) => /Map/.test(x.textContent))
@@ -312,7 +319,8 @@ try {
       await v.p.locator('.ask-banner .new-device').first().waitFor({ timeout: 15000 })
       await sleep(300)
       const mapAt = await v.p.evaluate(() => window.__mapAt)
-      ok(mapAt.length === 1, `${w} px phone: the banner asking to keep Desk and Laptop comes with the page, and Map stays where it was first seen (it moved down under your finger as the banner came)`, mapAt)
+      ok(await v.p.evaluate(() => window.__withPage) === true, `${w} px phone: the banner asking to keep Desk and Laptop is there the moment the page shows, not a draw after`)
+      ok(mapAt.length === 1,`${w} px phone: the banner asking to keep Desk and Laptop comes with the page, and Map stays where it was first seen (it moved down under your finger as the banner came)`, mapAt)
       const head = await v.p.evaluate(() => { const h = document.querySelector('.board .pane-head'); return { over: h.scrollWidth - h.clientWidth, right: Math.max(...[...h.querySelectorAll('button')].map((x) => x.getBoundingClientRect().right)), vw: window.innerWidth } })
       ok(head.over <= 1 && head.right <= head.vw, `${w} px phone: the Agents tab's Map and New fit its head`, head)
       await btn.click()
