@@ -203,7 +203,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   // A space's rows, less the chief's; a space that held only the chief's isn't listed.
   const rowsOf = (g) => g.rows.filter((r) => !isChiefRow(r))
   const listed = (g) => !g.rows.length || g.rows.some((r) => !isChiefRow(r))
-  const places = usePoll('/places', 15000)
+  const places = usePoll('/places', 15000, { quiet: 60000 })
   const previews = usePoll('/previews', 10000, { enabled: collapsed })
   const git = (cwd) => places.data?.[cwd] || null
   // An agent on its own branch shows it from the start, before the folder's git status is in.

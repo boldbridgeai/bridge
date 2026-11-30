@@ -111,7 +111,8 @@ export default function Subagents({ paneId, working, Rich = ({ text }) => <p>{te
   const [collapsed, setCollapsed] = usePersisted('cc-sa-collapsed', false)
   // A shell can keep running after the agent's turn ends: keep up with it while anything runs.
   const [busy, setBusy] = useState(false)
-  const { data } = usePoll(`/agents/${encodeURIComponent(paneId)}/subagents`, working || busy ? 3000 : 15000)
+  // (Idle with nothing running, less often while that stays so: quiet.)
+  const { data } = usePoll(`/agents/${encodeURIComponent(paneId)}/subagents`, working || busy ? 3000 : 15000, { quiet: working || busy ? 0 : 60000 })
   useEffect(() => setBusy(!!data?.running), [data?.running])
   const items = [...(data?.items || []).map((i) => ({ ...i, kind: 'agent' })), ...(data?.tasks || [])]
   // The tray grows upward into the chat; cap it so some of the conversation stays visible (on a

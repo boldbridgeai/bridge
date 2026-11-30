@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
-import { api, hostApi, machineId, machineUrl, apart, relayComputers, phoneApp, viaRelay } from '../api.js'
+import { api, hostApi, machineId, machineUrl, apart, relayComputers, phoneApp, viaRelay, feed } from '../api.js'
 import { passOn } from '../passed.js'
 import { t, tx, locale, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
@@ -29,17 +29,28 @@ export const openMap = () => window.dispatchEvent(new CustomEvent('bridge-open-a
 // Your devices, as the device this page comes from knows them. on: whether to look at all.
 // One look for the whole page, however many parts of it show them (the devices menu, the sidebar,
 // the window's title): each says how often (ms), and the page looks as often as the most eager
-// one asks, once, sharing what comes back. Not while the page is hidden.
+// one asks, once, sharing what comes back. Not while the page is hidden. Where that device's feed
+// says when they change (this page's own device, api.js feed), the page looks then, and only once a
+// minute meanwhile: every 5 s, through a relay, was a quarter of what an idle page asked for.
+const TOLD_MS = 60000
 const seen = { data: null, subs: new Set(), timer: null, busy: null }
 function lookNow() {
   if (!seen.busy) seen.busy = hostApi('/machines').then((d) => { seen.data = d; for (const s of seen.subs) s.set(d) }, () => {}).finally(() => { seen.busy = null })
   return seen.busy
 }
+const told = () => !machineId && feed.tells('machines')
 function lookEvery() {
   clearInterval(seen.timer)
-  seen.timer = seen.subs.size ? setInterval(() => { if (!document.hidden) lookNow() }, Math.min(...[...seen.subs].map((s) => s.ms))) : null
+  const ms = Math.min(...[...seen.subs].map((s) => s.ms))
+  seen.timer = seen.subs.size ? setInterval(() => { if (!document.hidden) lookNow() }, told() ? Math.max(ms, TOLD_MS) : ms) : null
 }
-if (typeof window !== 'undefined') window.addEventListener('bridge-machines', () => { if (seen.subs.size) lookNow() })
+if (typeof window !== 'undefined') {
+  window.addEventListener('bridge-machines', () => { if (seen.subs.size) lookNow() })
+  window.addEventListener('bridge-changed', (e) => { if (e.detail === 'machines' && told() && seen.subs.size) lookNow() })
+  // The feed came (or went): as often as it then needs, and a look at once when it went, in case
+  // something changed meanwhile that it can't say now.
+  feed.subscribe(() => { if (!seen.subs.size) return; lookEvery(); if (!told()) lookNow() })
+}
 export function useMachines(ms = 10000, on = true) {
   const [data, setData] = useState(seen.data)
   useEffect(() => {

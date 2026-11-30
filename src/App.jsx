@@ -380,8 +380,16 @@ function App() {
   // Meeting Insights and People, tabs of Meetings: ⌘K opens Meetings at either.
   const insightsOn = conf?.features?.['meeting-insights'] === true
   // Home, on unless you turn it off (Settings › You): what needs you opens there, and the app starts
-  // there when there's nowhere to go back to.
-  const homeOn = conf?.features?.home === true
+  // there when there's nowhere to go back to. Until the settings come, as this computer last said
+  // (homeSaid null: never yet, a first open): the phone's tabs are another set with Home, so they
+  // moved along as the settings came, and a tap on Agents landed on Chief, which took its place.
+  const homeSaid = conf ? conf.features?.home === true : store.get('cc-home-on', null)
+  const homeOn = homeSaid === true
+  useEffect(() => { if (conf) store.set('cc-home-on', homeOn) }, [conf, homeOn])
+  // (Never past a few seconds, nor once the settings can't be had: then its tabs as they are.)
+  const [tabsWaited, setTabsWaited] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setTabsWaited(true), 4000); return () => clearTimeout(t) }, [])
+  const tabsHeld = homeSaid == null && !confPoll.error && !tabsWaited
   const routinesOn = conf?.features?.routines === true // Scheduled Routines
   // Onboarding stays up from the first sign that setup is needed until you close it, so its last
   // screen (how Bridge AI works) isn't swept away the moment setup is saved.
@@ -1386,7 +1394,8 @@ function App() {
             </div>
           )}
         </main>
-        <nav className="tabbar" aria-label={t('Sections')}>
+        {/* (On a first open, held until the settings say which tabs it has: homeSaid.) */}
+        <nav className="tabbar" aria-label={t('Sections')} style={tabsHeld ? { visibility: 'hidden' } : undefined}>
           {tabs.map(([id, icon, label]) => (
             <button key={id} className={mtab === id ? 'on' : ''} data-tour={{ mate: 'chief', agents: 'agents', meetings: 'meetings' }[id]} onClick={() => { setMtab(id); if (id === 'agents' && mtab === 'agents') setMobileAgent(null); if (id === 'meetings' && mtab === 'meetings') { setMobileMeeting(null); if (store.get('cc-meet-kind', 'meetings') === 'dictations') meetingsAt('meetings') } if (id === 'more' && mtab === 'more') setMoreView(null); if (id === 'home') setHomeView('home') }} aria-current={mtab === id}>
               <span className="tab-icon">
