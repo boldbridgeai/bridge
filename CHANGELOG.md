@@ -4,7 +4,7 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 
 ## 3.23.0
 
-Ask an agent about an email: @ in its message box lists your mail threads, and the agent gets a copy it can read of the one you pick. Usage stats and crash reports are on unless you turn them off: a card says so first, with Turn off for both, and nothing is sent before you've seen it.
+Ask an agent about an email: @ in its message box lists your mail threads, and the agent gets a copy it can read of the one you pick. Signatures are dark blue and come out smoother from a trackpad or a finger, and the trackpad keeps working when you sign one document after another. Usage stats and crash reports are on unless you turn them off: a card says so first, with Turn off for both, and nothing is sent before you've seen it.
 
 <!-- rollout: 10 -->
 
@@ -12,10 +12,12 @@ Ask an agent about an email: @ in its message box lists your mail threads, and t
 
 - **Mail in the message box**: @ in any agent's message box (Chief of Staff's too, and on a phone) lists your latest inbox threads after Meetings, and a word after @ finds threads by subject or sender. The agent gets the thread as a file it can read: every message, oldest first, who wrote to whom and when, and the attachments Mail has downloaded (25 MB each, 100 MB in all). Threads on your other Macs are listed too. Mail in Trash, Junk or Drafts is left out.
 - **Mail's agent, Triage and Prepare for this meeting** give the agent that readable copy. Before, they pointed it at Mail's own files, which macOS keeps from apps without Full Disk Access, so the agent couldn't read them.
+- **Signatures in dark blue, drawn smoother**: the pad's ink is dark blue unless you pick black, and its name shows beside the dots. A stroke drawn on the trackpad, with a mouse or with a finger comes out smoother: a broad fingertip's wobble is steadied as you draw, and each stroke settles into one line as you lift. A pen's stays as you drew it.
 - **Usage stats and crash reports are on unless you turn them off**: until you choose, a card says so, with what's sent and what never is. **Turn off** turns both off in one click, **OK** keeps them on, and Settings › About & Updates changes it at any time. Nothing is sent before that card has been on your screen. A computer that turned them on or off keeps its choice, and `DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0` keeps them off.
 
 ### Fixes
 
+- Signing on the trackpad one document after another no longer stops with "The trackpad couldn't be used just now": it can start 30 times a minute (it was 6), and past that the pad says how long to wait.
 - On a phone, a long @ or / menu no longer puts its last row under the foot of the screen: the rows scroll above it.
 
 ## 3.22.1

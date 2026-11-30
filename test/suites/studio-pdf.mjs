@@ -438,7 +438,10 @@ try {
   }
 
   // ---------- The page ----------
-  const w = await page(b, kit.url, { width: 1440, height: 900, before: asWindow })
+  // (The trackpad turned down as too often, when refuseTrackpad says: a route in place before the page
+  // opens, as WebKit applies no other.)
+  let refuseTrackpad = false
+  const w = await page(b, kit.url, { width: 1440, height: 900, before: async (ctx) => { await asWindow(ctx); await ctx.route((u) => u.pathname === '/api/studio/sign/trackpad', (r) => (refuseTrackpad ? r.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'Started too often just now: try again in 12 seconds.', code: 'too-often', retryIn: 12 }) }) : r.continue())) } })
   pages.push(w)
   const p = w.p
   const logs = []
@@ -502,6 +505,9 @@ try {
   await p.mouse.down()
   for (let i = 0; i <= 30; i++) await p.mouse.move(pad.x + 30 + i * 8, pad.y + 90 - Math.sin(i / 4) * 30, { steps: 2 })
   await p.mouse.up()
+  // Dark blue ink unless you pick black, said beside its dot.
+  const inkRgb = await p.locator('.sd-pad-canvas').first().evaluate((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] === 255) return [d[i - 3], d[i - 2], d[i - 1]]; return null })
+  ok(!!inkRgb && inkRgb[2] > 120 && inkRgb[0] < 60 && /Dark blue/.test(await p.locator('.sd-pad-ink-name').first().innerText()), 'the pad\'s ink is dark blue unless you pick black, and says which', inkRgb)
   await shot(p, `${tag}studio-sign-pad`)
   await p.locator('.sd-pad button', { hasText: 'Keep it' }).click()
   const kept = await until(async () => { const s = await win('/studio/sign/setup'); return s.signature?.at !== setup.signature.at && s.signature?.width > 400 ? s.signature : null }, 8000)
@@ -612,6 +618,22 @@ try {
     sign({ trackpad: [{ d: [0.15, 0.55, 0] }, ...swirl, { u: 1 }, { d: [0.3, 0.75, 0] }, { m: [0.6, 0.72, 0] }, { m: [0.8, 0.74, 0] }, { u: 1 }, { done: true }], gap: 30 })
     await p.locator('.sd-place .sd-pad-modes [role="tab"]', { hasText: 'Trackpad' }).click()
     ok(/one finger draws/.test(await p.locator('.sd-place .sd-pad-how').innerText()), 'Trackpad: what it does, before it starts', await p.locator('.sd-place .sd-pad-how').innerText())
+    // Started too often (past 30 a minute: signing one document after another doesn't come near it):
+    // the server says how long to wait, and so does the pad, rather than that it couldn't be used.
+    const { limiter } = await import('../../server/signhelper.js')
+    const lim = limiter(2, 60_000)
+    const goes = [lim(), lim(), lim()]
+    ok(goes.join() === 'true,true,false' && lim.wait() > 59_000, 'a limit says how long until the next may go', { goes, wait: lim.wait() })
+    // (Chromium only: in WebKit the app's service worker sends the page's requests, which no test
+    // route sees. The pad's code is the same in both.)
+    if (which === 'webkit') skip('started too often: the pad says so', 'WebKit\'s requests go through the service worker, past the test\'s route')
+    else {
+      refuseTrackpad = true
+      await p.locator('.sd-place .sd-pad button', { hasText: 'Start on the trackpad' }).click()
+      const tooOften = await until(async () => /try again in 12 seconds/.test(await p.locator('.sd-place .sd-pad-how').innerText()), 5000, 50)
+      refuseTrackpad = false
+      ok(!!tooOften, 'started too often: the pad says so, and how long to wait', await p.locator('.sd-place .sd-pad-how').innerText())
+    }
     await p.locator('.sd-place .sd-pad button', { hasText: 'Start on the trackpad' }).click()
     const listening = await until(async () => (await p.locator('.sd-place .sd-pad-box.listening').count()) && (await inked(p, '.sd-place .sd-pad-canvas')) > 50, 8000, 50)
     ok(!!listening && /press any key when done/.test(await p.locator('.sd-place .sd-pad-how').innerText()), 'listening: the ink drawn live as the finger moves, and how to finish', await p.locator('.sd-place .sd-pad-how').innerText())

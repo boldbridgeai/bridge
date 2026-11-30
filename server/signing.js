@@ -302,7 +302,9 @@ const HINTS = {
   'pt-BR': 'Desenhe no trackpad com um dedo; pressione qualquer tecla quando terminar. Esc recomeça.',
   'zh-CN': '用一根手指在触控板上画，画完按任意键。按 Esc 重新开始。',
 }
-const trackpads = limiter(6, 60_000)
+// Started at most 30 times a minute: a pad that started it again and again by itself would stop,
+// and signing one document after another doesn't come near it.
+const trackpads = limiter(30, 60_000)
 export function routes(app, { wrap, rootOf, sq, window: fromWindow, phone: phoneOf, nameOf, record, tellApp = () => {} }) {
   // Who's asking: { here: the app's window, device: a phone of yours }, or refused.
   const asker = (req) => {
@@ -455,7 +457,7 @@ export function routes(app, { wrap, rootOf, sq, window: fromWindow, phone: phone
   app.get('/api/studio/sign/trackpad', async (req, res) => {
     if (!fromWindow(req)) return res.status(403).json({ error: 'The trackpad is this Mac\'s: sign on it in the Bridge AI app here', code: 'not-yours' })
     if (!(await probe()).trackpad) return res.status(409).json({ error: 'This Mac has no trackpad to sign on', code: 'no-trackpad' })
-    if (!trackpads()) return res.status(429).json({ error: 'Started too often just now. Wait a minute and try again.', code: 'too-often' })
+    if (!trackpads()) { const s = Math.max(1, Math.ceil(trackpads.wait() / 1000)); return res.status(429).json({ error: `Started too often just now: try again in ${s} seconds.`, code: 'too-often', retryIn: s }) }
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
     res.flushHeaders()
     // (Ended, it isn't started again by the browser reconnecting on its own.)
