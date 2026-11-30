@@ -11,7 +11,10 @@
 //   POST /_test/drop     every connection closes at once (a network that changed)
 //   POST /_test/net?ms=60&host=15&kbps=8000   a phone on a mobile network: each message to or from
 //                        a phone (and each of the page's files) takes ms to get there, the computer's
-//                        host ms, and none goes faster than kbps; /_test/net alone: as fast as it goes
+//                        host ms, and none goes faster than kbps; /_test/net alone: as fast as it goes.
+//                        &loss=1: and 1 in 100 of the phone's is lost on the way and sent again, as
+//                        TCP does once it notices (2 trips later, 200 ms at least), what follows it on
+//                        that connection waiting behind it (the same ones each time: a seeded draw)
 //   POST /_test/silence  the phones' connections go dead without a word (a phone that slept, a
 //                        network that dropped them): nothing more gets through them, new ones work.
 //                        ?who=host: the computer's
@@ -114,11 +117,20 @@ const frame = (obj) => Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringi
 const helloIn = (data) => { const b = Buffer.from(data); if (b[0] !== 0) return null; try { const m = JSON.parse(b.subarray(1).toString()); return m?.t === 'hello' ? m : null } catch { return null } }
 const someKey = () => createECDH('prime256v1').generateKeys().toString('base64url')
 // The network between the relay and each end (POST /_test/net), and what went over it.
-const net = { ms: 0, host: 0, kbps: 0 }
-const sent = { up: 0, down: 0, upBytes: 0, downBytes: 0, page: 0 }
+const net = { ms: 0, host: 0, kbps: 0, loss: 0 }
+const sent = { up: 0, down: 0, upBytes: 0, downBytes: 0, page: 0, lost: 0 }
 const size = (m) => (typeof m === 'string' ? Buffer.byteLength(m) : m.byteLength)
 const isHost = (end) => end.tags.includes('host')
 const legMs = (end) => (isHost(end) ? net.host : net.ms)
+// A phone's message lost and sent again: how much later it gets there (0: it wasn't).
+let draw = 1
+const resent = (host) => {
+  if (host || !net.loss) return 0
+  draw = (draw * 1103515245 + 12345) >>> 0
+  if ((draw / 2 ** 32) * 100 >= net.loss) return 0
+  sent.lost++
+  return Math.max(200, 4 * net.ms)
+}
 // Phones' messages only: to the phone (down) and from it (up).
 function count(end, way, m) { if (isHost(end)) return; sent[way]++; sent[`${way}Bytes`] += size(m) }
 // One way of one connection: each message arrives legMs later, no faster than kbps allows, in order.
@@ -136,10 +148,10 @@ function pipe(end) {
   return (bytes, fn) => {
     const ms = legMs(end)
     const kbps = isHost(end) ? 0 : net.kbps
-    if (!ms && !kbps && !q.length) return fn()
+    if (!ms && !kbps && !net.loss && !q.length) return fn()
     const now = Date.now()
     free = Math.max(now, free) + (kbps ? (bytes * 8) / kbps : 0)
-    last = Math.max(last, free + ms)
+    last = Math.max(last, free + ms + resent(isHost(end)))
     q.push({ at: last, fn })
     if (!timer) timer = setTimeout(run, Math.max(0, q[0].at - now))
   }
@@ -160,7 +172,8 @@ const server = http.createServer(async (req, res) => {
     else if (what === 'thaw') frozen = false
     else if (what.startsWith('net')) {
       const q = new URL(req.url, 'http://x').searchParams
-      Object.assign(net, { ms: Number(q.get('ms')) || 0, host: Number(q.get('host')) || 0, kbps: Number(q.get('kbps')) || 0 })
+      Object.assign(net, { ms: Number(q.get('ms')) || 0, host: Number(q.get('host')) || 0, kbps: Number(q.get('kbps')) || 0, loss: Number(q.get('loss')) || 0 })
+      draw = 1
     } else if (what.startsWith('silence')) {
       const host = new URL(req.url, 'http://x').searchParams.get('who') === 'host'
       for (const w of sockets) if (isHost(w) === host) w.dead = true
@@ -181,7 +194,7 @@ const server = http.createServer(async (req, res) => {
     else if (what.startsWith('tamper')) tamper = Object.fromEntries(new URL(req.url, 'http://x').searchParams)
     else if (what.startsWith('forge')) { const q = new URL(req.url, 'http://x').searchParams; forge = { as: q.get('as') || 'refuse', why: q.get('why') || 'not-paired' } }
     else if (what === 'honest') { tamper = null; forge = null }
-    else if (what === 'count') Object.assign(sent, { up: 0, down: 0, upBytes: 0, downBytes: 0, page: 0 })
+    else if (what === 'count') Object.assign(sent, { up: 0, down: 0, upBytes: 0, downBytes: 0, page: 0, lost: 0 })
     else if (what === 'drop') for (const w of sockets) try { w.real?.terminate() } catch { /* gone */ }
     res.setHeader('content-type', 'application/json')
     return res.end(JSON.stringify({ frozen, net, sent, computers: ctx.getWebSockets('host').length, phones: ctx.getWebSockets('phone').length, asked }))
@@ -200,7 +213,7 @@ async function serve(req, res, e, at) {
   const body = Buffer.from(await r.arrayBuffer())
   sent.page += body.byteLength
   // A file of the page, over the phone's network: there and back, and its bytes.
-  await later(net.ms * 2 + (net.kbps ? (body.byteLength * 8) / net.kbps : 0))
+  await later(net.ms * 2 + (net.kbps ? (body.byteLength * 8) / net.kbps : 0) + resent(false))
   res.writeHead(r.status, Object.fromEntries(r.headers))
   res.end(body)
 }

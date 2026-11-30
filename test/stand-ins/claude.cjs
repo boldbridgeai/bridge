@@ -34,7 +34,8 @@
 //                                           ({ session, text, how: 'turn' or 'mid' }), as it got it.
 //                                           With blink, each repaint clears the screen and draws it
 //                                           again 400 ms later, as a terminal on Windows (ConPTY) can
-//                                           hand one over in pieces
+//                                           hand one over in pieces. With history <n> (last), n
+//                                           turns of conversation come before it, as in a long one
 //   claude --resume <id> [...]              the same conversation again (on another account, say):
 //                                           its log as it was, done working, its message box at
 //                                           the bottom under the conversation; what's typed to it
@@ -348,8 +349,9 @@ fs.closeSync(log)
 // "busy": a conversation that takes messages, works on each a while with a subagent, and queues
 // what's typed meanwhile the way Claude Code does (see the top).
 function busy() {
-  const m = /^busy((?:\s+(?:\d+|hold))+)(?:\s+bg\s+(\d+))?(\s+blink)?/.exec(message) || []
+  const m = /^busy((?:\s+(?:\d+|hold))+)(?:\s+bg\s+(\d+))?(\s+blink)?(?:\s+history\s+(\d+))?/.exec(message) || []
   const BLINK = !!m[3]
+  const HISTORY = Number(m[4]) || 0
   const TURNS = (m[1] || '6').trim().split(/\s+/).map((x) => (x === 'hold' ? Infinity : Number(x) * 1000))
   const BG = m[2] ? Number(m[2]) * 1000 : 0
   const subDir = path.join(project, id, 'subagents')
@@ -364,6 +366,11 @@ function busy() {
     fs.writeSync(log, JSON.stringify(e) + '\n')
   }
   const got = (text, how) => fs.appendFileSync(path.join(os.homedir(), 'claude-got.log'), JSON.stringify({ session: id, text, how }) + '\n')
+  // "history <n>": a conversation that has gone on a while, n turns of it before this one.
+  for (let i = 1; i <= HISTORY; i++) {
+    w({ type: 'user', message: { role: 'user', content: `Earlier question ${i}: look at the invoices from batch ${i} and say which ones round the tax twice.` } })
+    w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `Batch ${i}: ${'Invoices 1042, 1057 and 1101 round the line tax and then the total, so the cents come out one high. '.repeat(3)}` }] } })
+  }
   const subs = new Map() // its subagents at work: id -> { description, file, bg, steps, began }
   let box = '' // what's typed in its input box
   let queued = [] // typed while it works
