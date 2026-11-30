@@ -304,12 +304,28 @@ try {
     // OK: both kept on, as a choice.
     const ko = await kitWith('card-ok', { BRIDGE_COUNTS_URL: URL_, ...CRASH }, { name: 'Priya Raman' })
     await ko.api('/setup', { name: 'Priya Raman' })
-    const { ctx: c2, p: p2 } = await page(b, ko.url)
+    // (Saving refused while failSave. Chromium only: Playwright's WebKit lets the app's POST past a route.)
+    let failSave = which !== 'webkit'
+    const refuse = (r) => (failSave && r.request().method() === 'POST' ? r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'The disk is full' }) }) : r.fallback())
+    const { ctx: c2, p: p2 } = await page(b, ko.url, { before: async (c) => { await c.route('**/api/counts', refuse); await c.route('**/api/crashes/sending', refuse) } })
+    // A second window of the same computer, with the card too: OK in the first takes it from both.
+    const { ctx: c3, p: p3 } = await page(b, ko.url)
     await p2.locator('.stats-notice').waitFor({ timeout: 15000 }).catch(() => {})
+    await p3.locator('.stats-notice').waitFor({ timeout: 15000 }).catch(() => {})
+    // A choice that can't be saved says why, and the card stays.
+    if (failSave) {
+      await p2.locator('.stats-notice button', { hasText: 'OK' }).click()
+      const why = await until(async () => (await p2.locator('.stats-notice [role="alert"]').innerText().catch(() => '')) || null, 5000, 100)
+      ok(/Couldn't save that: The disk is full/.test(why || '') && await p2.locator('.stats-notice').count() === 1, 'a choice that can\'t be saved says why, and the card stays', why)
+      failSave = false
+    }
     await p2.locator('.stats-notice button', { hasText: 'OK' }).click()
     const kept = await until(async () => { const [s, c] = await Promise.all([ko.api('/counts'), ko.api('/crashes/sending')]); return s.share === true && !s.notice && c.send === true && { s, c } }, 5000)
     ok(!!kept, 'OK: usage stats and crash reports both kept on, as a choice (no card again)', kept)
+    const gone = await until(async () => (await p2.locator('.stats-notice').count()) === 0 && (await p3.locator('.stats-notice').count()) === 0, 5000, 100)
+    ok(!!gone, 'OK: the card goes at once, from this window and from another window that had it, with no reload', { here: await p2.locator('.stats-notice').count(), other: await p3.locator('.stats-notice').count() })
     await c2.close()
+    await c3.close()
     ko.stop()
   }
 

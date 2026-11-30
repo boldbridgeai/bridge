@@ -4155,10 +4155,14 @@ counts.configure(cfg, {
   },
   save: (p) => afterChange(settings.patch(p)),
 })
-app.get('/api/counts', wrap(() => counts.status()))
+// A choice about usage stats or crash reports, made in one window: every window looks again (the
+// live feed's counts event), another computer's page of this one too, so its card goes there as
+// well (StatsNotice.jsx). computer: this computer's name, for the card on another computer's page.
+const countsChanged = () => { for (const c of clients) c.write('event: counts\ndata: {}\n\n') }
+app.get('/api/counts', wrap(async () => ({ ...(await counts.status()), computer: relay.thisName() })))
 // What a window says about itself as it opens (src/activeTime.js): its language and its look.
 app.post('/api/counts/window', wrap((req) => (fromHere(req) ? counts.windowSaid(req.body || {}) : { counted: false })))
-app.post('/api/counts', wrap(async (req) => { const was = counts.sharingNow(); const out = await counts.setShare(!!req.body?.share); if (counts.sharingNow() !== was) relay.statsChanged(); return out }))
+app.post('/api/counts', wrap(async (req) => { const was = counts.sharingNow(); const out = await counts.setShare(!!req.body?.share); if (counts.sharingNow() !== was) relay.statsChanged(); countsChanged(); return out }))
 // The card that says usage stats are on has been on screen (StatsNotice.jsx): what's counted goes from now.
 app.post('/api/counts/shown', wrap(() => { const was = counts.sharingNow(); const out = counts.shown(); if (counts.sharingNow() !== was) relay.statsChanged(); return out }))
 app.get('/api/counts/preview', wrap(() => counts.preview()))
@@ -4298,7 +4302,7 @@ crashes.configure(cfg, {
   save: (p) => afterChange(settings.patch(p)),
 })
 app.get('/api/crashes/sending', wrap(() => crashes.sending()))
-app.post('/api/crashes/sending', wrap((req) => crashes.setSending(!!req.body?.send)))
+app.post('/api/crashes/sending', wrap(async (req) => { const out = await crashes.setSending(!!req.body?.send); countsChanged(); return out }))
 app.get('/api/crashes/sent/:id', wrap((req) => crashes.sentReport(req.params.id)))
 app.post('/api/crashes/send', wrap((req) => {
   const b = req.body || {}
