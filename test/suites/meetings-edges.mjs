@@ -236,12 +236,28 @@ try {
     const at = await line.evaluate((el) => {
       const icon = el.querySelector('svg').getBoundingClientRect()
       const words = el.querySelector('span').getClientRects()[0]
-      const link = el.querySelector('button').getBoundingClientRect()
-      const rects = el.querySelector('span').getClientRects(), last = rects[rects.length - 1]
-      return { icon: { top: icon.top, bottom: icon.bottom, right: icon.right }, words: { top: words.top, bottom: words.bottom, left: words.left }, end: { right: last.right, mid: (last.top + last.bottom) / 2 }, link: { left: link.left, mid: (link.top + link.bottom) / 2 }, left: el.getBoundingClientRect().left }
+      const button = el.querySelector('button')
+      const link = button.getBoundingClientRect()
+      // The last letter of the words before Separate, wherever the line broke: in their own span, or
+      // with Separate in one that keeps the words' last one beside it (merge.jsx, as Linux's wider
+      // fonts break the line sooner).
+      let end = null
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (button.contains(n) || !(n.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)) continue
+        const i = n.data.trimEnd().length - 1
+        if (i < 0) continue
+        const r = document.createRange()
+        r.setStart(n, i)
+        r.setEnd(n, i + 1)
+        const b = r.getBoundingClientRect()
+        end = { right: b.right, mid: (b.top + b.bottom) / 2 }
+      }
+      return { icon: { top: icon.top, bottom: icon.bottom, right: icon.right }, words: { top: words.top, bottom: words.bottom, left: words.left }, end, link: { left: link.left, mid: (link.top + link.bottom) / 2 }, left: el.getBoundingClientRect().left }
     }).catch((e) => ({ error: e.message }))
     ok(!at.error && at.icon.top < at.words.bottom && at.icon.bottom > at.words.top && at.words.left >= at.icon.right, 'a phone: the merge\'s icon is beside the start of its words', at)
-    ok(!at.error && at.link.left > at.left + 40 && (Math.abs(at.link.mid - at.end.mid) > 8 || at.link.left >= at.end.right + 2), 'and Separate follows the words, with a space, not on a line of its own', at)
+    // On the line the words end on, a space after them: not on a line of its own.
+    ok(!at.error && !!at.end && Math.abs(at.link.mid - at.end.mid) <= 8 && at.link.left >= at.end.right + 2, 'and Separate follows the words, with a space, not on a line of its own', at)
     // Its header with five views (Suggestions among them): AI Assist beside the name and ⋯, not on
     // a row of its own under the views.
     const hd = await p.evaluate(() => {

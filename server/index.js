@@ -21,7 +21,7 @@ import { makeRemote } from './remote.js'
 import { makeLetIn } from './letin.js'
 import { makeTell } from './screentell.js'
 import { plainName } from '../shared/remote.js'
-import { diff as listDiff } from '../shared/listdelta.js'
+import { diff as listDiff, diffObj, seen as seenObj } from '../shared/listdelta.js'
 import * as devPreview from './devpreview.js'
 import { usage } from './usage.js'
 import { usageStats } from './usagestats.js'
@@ -624,11 +624,16 @@ app.get('/api/agents/:pane/transcript/diffs', wrap(async (req) => replyDiffs(awa
 // isn't: the first message has an id, which the browser sends back when it connects again.
 // d=1 (a page that takes them, api.js useLive): after the first, only what changed (event: d, as
 // shared/listdelta.js says, with the rest of it in r), not the whole conversation on each write.
+// n (with d=1): of a long conversation, about the last n messages, and more saying where the rest
+// is for the page to ask for as it's scrolled to (transcript/earlier); a page from before asks
+// without it and gets it all, as it did.
 app.get('/api/agents/:pane/transcript/live', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
   res.flushHeaders()
   const opened = !req.headers['last-event-id']
   const deltas = req.query.d === '1'
+  const tail = deltas ? Math.max(0, Math.min(1000, Math.floor(Number(req.query.n)) || 0)) : 0
+  let from = null // n: the first message sent, which what's sent after starts at too
   let file = null, watcher = null, timer = null, last = '', busy = false, again = false, closed = false
   let sent = null // d=1: the messages last sent (as JSON), and the rest
   const push = async () => {
@@ -638,7 +643,8 @@ app.get('/api/agents/:pane/transcript/live', (req, res) => {
     try {
       const a = await findAgent(req.params.pane)
       if (!last && opened) touched(a.paneId, a)
-      const t = withTidy(transcript(a), a)
+      const { from: start = null, ...t } = withTidy(transcript(a, 2000, { tail, from }), a)
+      from = start
       const out = JSON.stringify(t)
       if (out !== last) {
         const { messages = [], ...rest } = t
@@ -1962,18 +1968,44 @@ app.post('/api/chief/tasks/:id/reply', wrap(async (req) => {
 }))
 
 // Server-sent events: push the fleet whenever any agent changes state.
+// d=1 (a page that takes them, api.js useFleet): the fleet whole as it connects, then only what
+// changed of it (event: fd, as shared/listdelta.js diffObj says), not every agent on each change of
+// one; and a word when your devices or what else waits on you changes (event: changed, nudge
+// below), so the page looks at those then rather than every few seconds. The first thing it's sent
+// says so (event: feed): a computer from before sends neither, and its page goes on as it did.
 const clients = new Set()
 let lastFleetKey = ''
 let lastFleet = null
+// The fleet to each window: whole the first time (and always, to a page from before), then what
+// changed since what it was sent last.
+function sendFleet(to, f) {
+  const shown = shownFleet(f)
+  let whole = null
+  let at = null
+  for (const c of to) {
+    if (c.fleetDeltas && c.fleetSeen) {
+      at ||= seenObj(shown)
+      const ch = diffObj(c.fleetSeen, shown, at)
+      c.fleetSeen = at
+      if (ch) c.write(`event: fd\ndata: ${JSON.stringify(ch)}\n\n`)
+      continue
+    }
+    whole ||= JSON.stringify(shown)
+    c.write(`event: fleet\ndata: ${whole}\n\n`)
+    if (c.fleetDeltas) c.fleetSeen = at ||= seenObj(shown)
+  }
+}
 app.get('/api/events', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
   res.flushHeaders()
   // (Which device it's for: what another computer that keeps it out said is left out of its feed.)
   res.bridgeDevice = req.headers['x-bridge-relay'] || null
+  res.fleetDeltas = req.query.d === '1'
   clients.add(res)
   // Usage stats: a phone's visit over Tailscale (one through a relay is counted as its link opens).
   if (!req.headers['x-bridge-relay'] && guard.viaTailnet(req)) counts.phoneVisit('tailnet').catch(() => {})
-  if (lastFleet) res.write(`event: fleet\ndata: ${JSON.stringify(shownFleet(lastFleet))}\n\n`)
+  if (res.fleetDeltas) res.write(`event: feed\ndata: ${JSON.stringify({ fd: 1, changed: Object.keys(nudged) })}\n\n`)
+  if (lastFleet) sendFleet([res], lastFleet)
   // Who's viewing a screen of yours now, here or on another of your computers (screentell.js).
   res.write(`event: screen\ndata: ${JSON.stringify({ list: screensFor(res.bridgeDevice) })}\n\n`)
   // A phone: what's waiting for it to sign (Sign on Phone, signphone.js), to the phone the relay
@@ -2022,8 +2054,7 @@ async function pollFleet() {
         if (!f.down) notify.onFleet(f, cfg)
         if (key !== lastFleetKey) {
           lastFleetKey = key
-          const shown = JSON.stringify(shownFleet(f))
-          for (const c of clients) c.write(`event: fleet\ndata: ${shown}\n\n`)
+          sendFleet(clients, f)
         }
       }
     } catch { /* runtime briefly unavailable */ }
@@ -2036,11 +2067,33 @@ const pushFleet = async () => {
     const f = await fleetView()
     if (gen !== fleetGen) return // a newer push follows
     lastFleetKey = ''; lastFleet = f
-    const shown = JSON.stringify(shownFleet(f))
-    for (const c of clients) c.write(`event: fleet\ndata: ${shown}\n\n`)
+    sendFleet(clients, f)
   } catch { /* next poll */ }
 }
 pollFleet()
+// What a page that takes them (d=1) is told changed, so it looks then rather than every few seconds
+// (api.js feed): your devices (each one's state and what its agents are doing, one asking to link,
+// one that just paired) and what waits on you here besides your agents, which the fleet says (an
+// app's ask, a bot's answer to send, a device to let in). Looked at here every 1.5 s while one is
+// open: what it costs is a look at what this computer has in hand, not a request over the link.
+const nudged = { machines: '', needs: '' }
+const nudgeId = (x) => x?.id ?? JSON.stringify(x)?.slice(0, 200)
+function nudge() {
+  const to = [...clients].filter((c) => c.fleetDeltas)
+  if (!to.length) return
+  const keys = {}
+  try {
+    keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
+  } catch { /* not ready yet */ }
+  try { keys.needs = JSON.stringify([outside.waiting().map(nudgeId), desk.waiting().map(nudgeId), remote.waiting().map(nudgeId)]) } catch { /* not ready yet */ }
+  for (const [what, k] of Object.entries(keys)) {
+    if (k === nudged[what]) continue
+    const first = !nudged[what]
+    nudged[what] = k
+    if (!first) for (const c of to) c.write(`event: changed\ndata: ${JSON.stringify({ what })}\n\n`)
+  }
+}
+setInterval(nudge, 1500).unref?.()
 // An agent that was in the middle of something when its terminal ended (an update, a crash, the
 // computer restarting) is reopened in its conversation (runtime/builtin.js); unless Settings ›
 // General says not to, it's told to carry on as soon as it's back at its prompt.

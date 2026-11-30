@@ -366,19 +366,26 @@ try {
   await part('pages waiting at the relay', async () => {
     const s = await share({ kind: 'file', root: 'home', path: 'outside.txt', password: 'right-pass-77' })
     const v = await viewAs(s.link, { headers: { 'CF-Connecting-IP': '203.0.113.9' } })
+    const welcomed = Date.now()
     await v.request('GET', '/.share/about')
+    // All at once, and then as soon as the relay has taken each and made its room: the computer lets
+    // a page go that waits 4 s here without a try (BRIDGE_VIEW_WAIT_MS), and 60 connections 10 ms
+    // apart and a second and a half after them came near that on a busy computer (it was let go, said
+    // as its end, not the relay making room).
     const ws = []
     for (let i = 0; i < 60; i++) {
       const w = new WebSocket(`${relay.shareUrl.replace(/^http/, 'ws')}/_relay/view`, { headers: { 'CF-Connecting-IP': i % 2 ? '198.51.100.7' : `198.51.100.${10 + i}` } })
       w.on('error', () => {})
       ws.push(w)
-      await sleep(10)
     }
-    await sleep(1500)
+    const openNow = () => ws.filter((w) => w.readyState === 1).length
+    await until(() => ws.every((w) => w.readyState !== WebSocket.CONNECTING), 10000, 20)
+    for (let i = 0, was = -1; i < 20; i++) { await sleep(150); const n = openNow(); if (n === was) break; was = n }
     const fromOne = ws.filter((w, i) => i % 2 && w.readyState === 1).length
-    const open = ws.filter((w) => w.readyState === 1).length
+    const open = openNow()
+    const waited = Date.now() - welcomed
     const r = await v.request('POST', '/.share/password', { password: 'right-pass-77' })
-    ok(r.status === 200 && !v.closed && /OUTSIDE-SECRET/.test((await v.request('GET', '/c/outside.txt')).text || ''), 'a page at the password screen keeps its place while many connect to the share address without a word', { status: r.status, closed: v.closed })
+    ok(r.status === 200 && !v.closed && /OUTSIDE-SECRET/.test((await v.request('GET', '/c/outside.txt')).text || ''), 'a page at the password screen keeps its place while many connect to the share address without a word', { status: r.status, closed: v.closed, ended: r.ended, error: r.error, waited })
     ok(fromOne <= 4 && open <= 16, 'those that haven\'t proved a link wait in a small room of their own: 4 from one address, 16 in all, the oldest making room', { fromOne, open })
     for (const w of ws) w.terminate()
     v.close()
