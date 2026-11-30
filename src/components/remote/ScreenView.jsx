@@ -106,6 +106,8 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
   const [gate, setGate] = useState(null) // what that computer asks before it shows anything: { t: 'password', wrong, left, lockMinutes } | { t: 'asking', until }
   const [pw, setPw] = useState('') // the password as it's typed, never kept
   const [paused, setPaused] = useState(false)
+  // An agent has this computer's screen, nobody here lately: nothing pressed there from here (remote.js).
+  const [agentHere, setAgentHere] = useState(false)
   const [note, setNote] = useState(null) // { text, bad }
   const [controlling, setControlling] = useState(false)
   const [swap, setSwap] = useState(null) // null: as the two systems differ
@@ -173,6 +175,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
     // (again: in the session, to take control back: Cancel goes on view-only.)
     else if (m.t === 'password') { setGate({ t: 'password', wrong: !!m.wrong, left: Number(m.left) || 0, lockMinutes: Number(m.lockMinutes) || ACCESS.lockMinutes, again: !!m.again }); setSess((x) => ({ ...x, phase: 'password' })) }
     else if (m.t === 'asking') { setGate({ t: 'asking', until: m.until || new Date(Date.now() + (Number(m.ms) || 30000)).toISOString(), again: !!m.control }); setSess((x) => ({ ...x, phase: 'asking' })) }
+    else if (m.t === 'held') setAgentHere(m.on === true)
     else if (m.t === 'paused') { setPaused(true); clearTimeout(onMessage.pause); onMessage.pause = setTimeout(() => setPaused(false), Number(m.ms) || 3000) }
     else if (m.t === 'control') {
       // Control asked for in the session (the password again, Allow there): answered.
@@ -738,9 +741,10 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
           <button type="button" className={phone ? 'win-btn rs-stop' : 'btn small rs-stop'} onClick={onClose} aria-label={t('Stop viewing')} title={t('Stop viewing')}><Icon name="x" size={phone ? 16 : 12} />{!phone && <span>{t('Stop viewing')}</span>}</button>
         </div>
       </header>
-      {(note || paused || (live && ctl?.why && !allowed && !phone && !ctl?.idle)) && (
+      {(note || paused || agentHere || (live && ctl?.why && !allowed && !phone && !ctl?.idle)) && (
         <div className={`rs-note ${note?.bad ? 'bad' : ''}`} role="status">
-          {paused ? <><Icon name="pause" size={12} /> <span>{t('Paused: someone at {name} is using it. You can carry on in a moment.', { name })}</span></>
+          {agentHere ? <><Icon name="pause" size={12} /> <span>{t('An agent is using this computer\'s screen, so nothing is pressed on {name} from here until someone here uses this computer\'s mouse or keyboard.', { name })}</span></>
+            : paused ? <><Icon name="pause" size={12} /> <span>{t('Paused: someone at {name} is using it. You can carry on in a moment.', { name })}</span></>
             : note ? <><span>{note.text}</span><button type="button" className="win-btn" onClick={() => setNote(null)} aria-label={t('Dismiss')}><Icon name="x" size={12} /></button></>
               : <><Icon name="info" size={12} /> <span>{ctlWhy}</span></>}
         </div>

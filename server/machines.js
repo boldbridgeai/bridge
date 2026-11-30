@@ -1057,8 +1057,16 @@ const mine = (ui, u) => {
 // (windowkey.js, its proof made over this very request, its body too), or a phone paired here through
 // its relay (relayproof.js). A program here holding this computer's key can make neither. personOf(req):
 // 'window' | 'phone' | null (index.js). Only for the routes that give or ask about it.
+// hold(req): throws why while an agent has this computer's screen with nobody at it lately (remote.js
+// widen), for a request this computer's own windows or programs make: it could click or type in
+// them. What they'd do on another computer (anything but asking: an agent there given its screen, a
+// prompt answered, a message, a terminal typed in, that screen controlled) waits for someone here.
 let personOf = () => null
-export const usePersonCheck = (fn) => { personOf = fn }
+let hold = () => {}
+export const usePersonCheck = (fn, held = () => {}) => { personOf = fn; hold = held }
+const heldWhy = (req) => { try { hold(req); return null } catch (e) { return e.message || 'held' } }
+// (Stopping something there is never held.)
+const NOT_HELD = /^\/api\/(screen-use\/stop|remote\/live\/end)$/
 const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+))$/
 const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
 // The body, whole, for the proof over it: null when it's bigger than that computer takes.
@@ -1088,6 +1096,9 @@ export async function proxy(req, res, { frames = null, ui = null } = {}) {
   const away = (why) => (page ? res.status(503).type('html').send(offlinePage(esc(m.name), esc(why))) : res.status(503).json({ error: why, offline: true }))
   try { await l.ready(page ? 20000 : 12000) } catch (e) { return away(e.message) }
   const u = hit[2] || '/'
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !NOT_HELD.test(u.split('?')[0])) {
+    try { hold(req) } catch (e) { return res.status(e.status || 403).json({ error: e.message, code: e.code || 'agentScreen' }) }
+  }
   const h = Object.entries(req.headers).filter(([k]) => PASS.has(k)).map(([k, v]) => [k, String(v)])
   // (A person here, for @screen on that computer: marked, its body read first for the window's proof.)
   let body = null
@@ -1240,8 +1251,35 @@ export function upgrade(req, socket, head) {
       if (view && client.readyState === 1) client.send(JSON.stringify({ t: 'error', code: 'offline', why: e.message.includes(m.name) ? e.message : `${m.name} isn't reachable just now: ${e.message}` }))
       try { client.close(1011, String(e.message).slice(0, 120)) } catch { /* closed */ }
     })
-    client.on('message', (data, binary) => { const d = Buffer.isBuffer(data) ? data : Buffer.from(data); if (open) remote.send(d, binary); else pending.push([d, binary]) })
-    client.on('close', (c, r) => remote?.close(c, String(r || '')))
+    // (While an agent has this computer's screen with nobody here: a terminal there typed in, or that
+    // screen pressed, controlled, pasted to or sent elsewhere, from here, waits. The viewer's page is
+    // told, so what goes straight to that computer, peer to peer, waits too: remote.js held.)
+    const term = /^\/api\/panes\/[^/]+\/attach(\?|$)/.test(u)
+    const acts = (d, binary) => {
+      if (!term && !view) return false
+      if (binary) return true
+      let j = null
+      try { j = JSON.parse(d.toString()) } catch { return term }
+      return term ? j?.type !== 'resize' : ['input', 'control', 'clip', 'go'].includes(j?.t)
+    }
+    let said = null
+    const tellHeld = () => {
+      const why = heldWhy(req)
+      if (view && why !== said && client.readyState === 1) client.send(JSON.stringify({ t: 'held', on: !!why, ...(why ? { why } : {}) }))
+      said = why
+      return why
+    }
+    const watch = view ? setInterval(tellHeld, 1000) : null
+    if (view) tellHeld()
+    client.on('message', (data, binary) => {
+      const d = Buffer.isBuffer(data) ? data : Buffer.from(data)
+      if (acts(d, binary)) {
+        const why = tellHeld()
+        if (why) { if (term && client.readyState === 1) client.send(JSON.stringify({ type: 'held', message: why })); return }
+      }
+      if (open) remote.send(d, binary); else pending.push([d, binary])
+    })
+    client.on('close', (c, r) => { clearInterval(watch); remote?.close(c, String(r || '')) })
   })
 }
 export const isMachinePath = (u) => MPATH.test(String(u || ''))

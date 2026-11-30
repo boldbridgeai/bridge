@@ -138,6 +138,8 @@ function helperWriter(bin, args, onLocal, onError, opts = {}, onWatch = () => {}
         if (j.local) onLocal()
         // (A helper from before it said: taken as watching, as it did then.)
         else if (j.ready) onWatch(j.watch !== false)
+        // (Its watch gone later: macOS turned it off, and it wouldn't come back on.)
+        else if (j.watch === false) onWatch(false)
         else if (j.error) onError(j.error === 'accessibility' ? 'accessibility' : String(j.error))
       }
     })

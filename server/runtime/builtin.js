@@ -500,16 +500,22 @@ function keyBytes(k) {
 // line in the box): told to onSubmit's listener (a grant of the screen ends with it: screenuse.js).
 let submitted = () => {}
 export const onSubmit = (fn) => { submitted = fn }
+// (Enter is a \r outside a bracketed paste, and not Alt+Enter, a new line in the box. A paste left
+// open goes on to the next write, so a \r in what's pasted counts too: more often a submit than not.)
+const PASTED = /\x1b\[200~[\s\S]*?\x1b\[201~/g
+export const submits = (data) => String(data).replace(PASTED, '').replace(/\x1b\r/g, '').includes('\r')
 const write = (p, data) => {
   p.lastInput = Date.now()
   p.seen = true
   p.proc.write(data)
-  const d = String(data)
-  if (d.includes('\r') && !d.startsWith('\x1b[200~') && d !== '\x1b\r') { try { submitted(p.paneId) } catch { /* only told */ } }
+  if (submits(data)) { try { submitted(p.paneId) } catch { /* only told */ } }
 }
 // bracketed: as one bracketed paste even when the app hasn't asked for that (yet); not on Windows,
 // where the console turns what's typed into key presses before the app reads it.
-const paste = (p, t, bracketed = false) => write(p, (bracketed && !IS_WIN) || p.term.modes.bracketedPasteMode ? `\x1b[200~${t}\x1b[201~` : t)
+// (The paste's own start and end taken out of what's pasted, so it can't end the paste early and
+// type the rest as keys: Enter, say.)
+export const pasteBytes = (t, bracketed) => { const s = String(t).replace(/\x1b\[20[01]~/g, ''); return bracketed ? `\x1b[200~${s}\x1b[201~` : s }
+const paste = (p, t, bracketed = false) => write(p, pasteBytes(t, (bracketed && !IS_WIN) || p.term.modes.bracketedPasteMode))
 
 // In order per pane, so fast typing never arrives shuffled.
 export async function input(paneId, steps) {
