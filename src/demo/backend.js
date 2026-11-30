@@ -1117,6 +1117,19 @@ export function createDemo({ everything = true } = {}) {
   on('POST', '/calendar/prep', () => needs('Preparing for a meeting with your real calendar'))
   on('GET', '/mail', () => F.mail())
   on('GET', '/mail/message/:id', ({ p }) => F.mailMessage(p.id))
+  // Mail mentioned in a message (@, then Mail, or a word after @): the demo's inbox, as on a Mac with
+  // Mail, and a thread picked goes in as the file an agent would read.
+  on('GET', '/mail/mentions', ({ query }) => {
+    const words = (query.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean)
+    const messages = F.mail().messages.filter((m) => words.every((w) => `${m.subject} ${m.from} ${m.address}`.toLowerCase().includes(w)))
+      .slice(0, Math.min(30, Number(query.get('n')) || 8)).map((m) => ({ id: m.id, subject: m.subject, from: m.from, mine: false, received: m.received, machine: null, device: null }))
+    return { messages, available: true, reason: null, setup: null, here: null, from: [], unreachable: [] }
+  })
+  on('POST', '/mail/:id/for-agents', ({ p }) => {
+    const m = F.mail().messages.find((x) => x.id === p.id)
+    if (!m) fail('Message not found')
+    return { path: `${HOME}/.bridge-ai/mail/for-agents/thread-${m.conv}/${m.subject.replace(/[\\/:*?"<>|]/g, '_')}.md`, title: m.subject }
+  })
   on('POST', '/mail/rules', () => ok)
   on('POST', '/mail/triage', () => needs('Mail triage'))
   on('POST', '/mail/:id/agent', () => needs('Working on your mail'))

@@ -152,8 +152,12 @@ archives, flags, moves or deletes anything, never puts a draft in your mailbox, 
 server. What you mark Done or set aside with Remind me (including "remind me if nobody answers"),
 and the senders you mark Always important or mute, are kept in `~/.bridge-ai` (`mail/marks.json`,
 `cache/mail-rules.json`), and Mail is left as it is. An agent you start on an email (Summarize, Action
-items, Ticket, Triage) reads that message's file on your computer, works under its own provider's
-terms, and is told your mail is read-only.
+items, Ticket, Triage, Prepare for a meeting with the people on its invite), or an email thread you
+mention in a message to an agent (@), gets a copy of that thread as text, with the attachments Mail
+has downloaded beside it, in `~/.bridge-ai/mail/for-agents` (one from another of your computers, in
+`~/.bridge-ai/mail/copies`), written when you start or mention it and deleted after a month without
+being mentioned again. The agent reads it on your computer, works under its own provider's terms,
+and is told your mail is read-only.
 
 AI Assist drafts a reply only when you ask it to (Draft a reply). Then the open email (with the
 earlier messages it quotes), your How You Write profile with a few of your own replies as examples,

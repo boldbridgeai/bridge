@@ -168,6 +168,29 @@ function useMeetingMentions(query) {
   const words = wordsOf(query)
   return { ...got, meetings: got.meetings.filter((m) => words.every((w) => String(m.title || '').toLowerCase().includes(w))), waiting: true }
 }
+// Mail to mention, found as you type after @ (Mail, picked from the top of the menu, or a word after
+// @): Apple Mail's, on the computer the agent runs on and the Macs linked to it, which that computer
+// asks, as for meetings. available: there's mail to mention on one of them; setup: why there's none
+// on this one. The last answer's threads that match what's typed stay while the next is on its way.
+const MAIL_N = 20
+function useMailMentions(query) {
+  const [got, setGot] = useState(null) // { q, messages, available, reason, setup, here, from, unreachable, failed }
+  useEffect(() => {
+    if (query == null) return
+    let live = true
+    const t = setTimeout(() => {
+      api(`/mail/mentions?n=${MAIL_N}&q=${encodeURIComponent(query)}`)
+        .then((d) => { if (live) setGot({ q: query, messages: d.messages || [], available: !!d.available, reason: d.reason || null, setup: d.setup || null, here: d.here || null, from: d.from || [], unreachable: d.unreachable || [] }) })
+        .catch(() => { if (live) setGot({ q: query, messages: [], available: false, reason: null, setup: null, here: null, from: [], unreachable: [], failed: true }) })
+    }, query ? 120 : 0)
+    return () => { live = false; clearTimeout(t) }
+  }, [query])
+  if (query == null || !got) return null
+  if (got.q === query) return got
+  const words = wordsOf(query)
+  return { ...got, messages: got.messages.filter((m) => words.every((w) => `${m.subject} ${m.from}`.toLowerCase().includes(w))), waiting: true }
+}
+const mailWhen = (m) => new Date(m.received).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const listOf = (names) => { try { return new Intl.ListFormat(locale(), { type: 'conjunction' }).format(names) } catch { return names.join(', ') } }
 const meetingWhen = (m) => {
   const at = new Date(m.startedAt).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -195,9 +218,9 @@ async function mentionFiles(text, url) {
 
 const SOURCE_LABEL = { skill: tx('skill'), plugin: tx('plugin'), project: tx('project') }
 
-// A row can be a meeting (kind 'meeting': its icon and badge, so it doesn't look like a file) or a
-// jump to another list (kind 'jump', with an arrow). empty: said when there are no rows (the
-// meetings, still on their way or none). back: Esc goes back rather than closing. note: what the
+// A row can be a meeting or an email (kind 'meeting' or 'mail': its icon and badge, so it doesn't
+// look like a file) or a jump to another list (kind 'jump', with an arrow). empty: said when there
+// are no rows (the meetings or the mail, still on their way or none). back: Esc goes back rather than closing. note: what the
 // foot says about what's shown, on a phone too; warn: it's what's missing (a computer that didn't
 // answer).
 function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], empty = null, back = false, note = '', warn = false }) {
@@ -205,23 +228,26 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], em
   useEffect(() => { ref.current?.querySelector('.slash-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])
   if (!items.length && !jumps.length && !empty) return null
   return (
-    <div className={`slash-menu ${mention ? 'mention-menu' : ''}`} role="listbox" ref={ref} onMouseDown={(e) => e.preventDefault()}>
-      {jumps.length > 0 && (
-        <div className="mention-jumps">
-          <span>{t('Go to')}</span>
-          {jumps.map((j) => <button key={j.key} className="mention-jump" title={j.file?.path} onClick={() => onPick(j)}><Icon name={j.back || j.label === '..' ? 'chevron' : 'folder'} size={11} className={j.back ? 'rot-back' : j.label === '..' ? 'rot-up' : ''} />{j.label === '..' ? t('Up') : j.label}</button>)}
-        </div>
-      )}
-      {title && <div className="slash-title">{title}</div>}
-      {items.map((it, i) => (
-        <button key={it.key} role="option" aria-selected={i === sel} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}`} onMouseMove={() => onHover(i)} onClick={() => onPick(it)}>
-          <b>{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
-          <span className="slash-desc">{it.description}</span>
-          {it.badge && <span className="slash-badge">{it.badge}</span>}
-          {it.kind === 'jump' && <Icon name="chevron" size={12} className="slash-go" />}
-        </button>
-      ))}
-      {!items.length && empty && <div className="slash-empty" role="status">{empty}</div>}
+    <div className={`slash-menu ${mention ? 'mention-menu' : ''}`} role="listbox" onMouseDown={(e) => e.preventDefault()}>
+      {/* What's in it scrolls on its own, so the foot is never over a row (a tap there would be the foot's). */}
+      <div className="slash-list" ref={ref}>
+        {jumps.length > 0 && (
+          <div className="mention-jumps">
+            <span>{t('Go to')}</span>
+            {jumps.map((j) => <button key={j.key} className="mention-jump" title={j.file?.path} onClick={() => onPick(j)}><Icon name={j.back || j.label === '..' ? 'chevron' : 'folder'} size={11} className={j.back ? 'rot-back' : j.label === '..' ? 'rot-up' : ''} />{j.label === '..' ? t('Up') : j.label}</button>)}
+          </div>
+        )}
+        {title && <div className="slash-title">{title}</div>}
+        {items.map((it, i) => (
+          <button key={it.key} role="option" aria-selected={i === sel} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}`} onMouseMove={() => onHover(i)} onClick={() => onPick(it)}>
+            <b>{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
+            <span className="slash-desc">{it.description}</span>
+            {it.badge && <span className="slash-badge">{it.badge}</span>}
+            {it.kind === 'jump' && <Icon name="chevron" size={12} className="slash-go" />}
+          </button>
+        ))}
+        {!items.length && empty && <div className="slash-empty" role="status">{empty}</div>}
+      </div>
       <div className={`slash-foot ${note ? 'has-note' : ''}`}>
         <span className="slash-keys"><kbd>↑</kbd><kbd>↓</kbd> {t('choose')} · <kbd>⏎</kbd> {t('or')} <kbd>Tab</kbd> {t('pick')} · <kbd>Esc</kbd> {back ? t('back') : t('close')}{mention && items.some((it) => it.file) && <> · <kbd>Space</kbd> {t('after a folder to use it')}</>}</span>
         {note && <span className={`slash-note ${warn ? 'warn' : ''}`} role="status">{warn && <Icon name="alert" size={11} />}{note}</span>}
@@ -563,18 +589,23 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const [meetAt, setMeetAt] = useState(-1)
   useEffect(() => { if (meetAt !== atStart) setMeetAt(-1) }, [atStart]) // eslint-disable-line react-hooks/exhaustive-deps
   const onlyMeet = mentionQ != null && meetAt === atStart
+  // The same for mail (Mail, picked from the top of it).
+  const [mailAt, setMailAt] = useState(-1)
+  useEffect(() => { if (mailAt !== atStart) setMailAt(-1) }, [atStart]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onlyMail = mentionQ != null && mailAt === atStart && !onlyMeet
+  const onlyList = onlyMeet || onlyMail
   const { items: found, cwd: agentCwd } = useMentions(filesUrl, mentionQ)
   // The agent's folder by its name alone, on Windows too (C:\Users\me\launch is launch).
   const cwdName = agentCwd ? agentCwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || null : null
   const [mentionSel, setMentionSel] = useState(0)
-  useEffect(() => { setMentionSel(0) }, [mentionQ, onlyMeet])
+  useEffect(() => { setMentionSel(0) }, [mentionQ, onlyMeet, onlyMail])
   const baseName = (p) => p.replace(/\/$/, '').split('/').pop()
   const parentOf = (p) => (p.replace(/\/$/, '').includes('/') ? p.replace(/[^/]+\/?$/, '') : '')
   const toItem = (f) => ({ key: `${f.label || ''}:${f.path}`, label: f.label || baseName(f.path) + (f.dir ? '/' : ''), description: f.hint || (mentionQ?.endsWith('/') ? '' : parentOf(f.path)), badge: f.dir && !f.label ? t('folder') : null, file: f })
   // With just "@", the way up and the usual places sit in a row above this folder's list.
   const isJump = (f) => f.place || (f.label === '..' && mentionQ === '')
-  const mentionItems = mentionQ != null && found && !onlyMeet ? found.filter((f) => !isJump(f)).map(toItem) : []
-  const mentionJumps = mentionQ != null && found && !onlyMeet ? found.filter(isJump).map(toItem) : []
+  const mentionItems = mentionQ != null && found && !onlyList ? found.filter((f) => !isJump(f)).map(toItem) : []
+  const mentionJumps = mentionQ != null && found && !onlyList ? found.filter(isJump).map(toItem) : []
   // Meetings, mentioned with the meeting key (Settings › Voice & Meetings). With @ and nothing after it, the
   // first row is Meetings, which makes the menu your meetings, the latest first and then those that
   // match what you type (Esc, or Backspace with nothing typed, goes back to the files); with a word
@@ -582,10 +613,11 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   // meetings. Each from this computer or one linked to it, which this one asks (useMeetingMentions).
   // A meeting goes in as @ and the file the agent reads (forAgents on the server): its summary, your
   // notes, the transcript; one on another computer, as a copy of that file here.
-  const meetKey = usePoll('/config', 10 * 60 * 1000).data?.meetingKey || '@'
+  const conf = usePoll('/config', 10 * 60 * 1000).data
+  const meetKey = conf?.meetingKey || '@'
   const keyAt = meetKey !== '@' && filesUrl && !slashItems.length ? new RegExp(`(^|\\s)${meetKey.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}([^\\s]*)$`).exec(before) : null
   const keyStart = keyAt ? keyAt.index + keyAt[1].length : -1
-  const meetQ = meetKey !== '@' ? (keyAt && mentionOff !== keyStart ? keyAt[2] : null) : mentionQ == null ? null : onlyMeet || !/[/~."\\]/.test(mentionQ) ? mentionQ : null
+  const meetQ = meetKey !== '@' ? (keyAt && mentionOff !== keyStart ? keyAt[2] : null) : mentionQ == null || onlyMail ? null : onlyMeet || !/[/~."\\]/.test(mentionQ) ? mentionQ : null
   const meetFound = useMeetingMentions(meetQ)
   const meetsOnly = !!keyAt || onlyMeet
   const meetItems = (meetQ != null && meetFound ? meetFound.meetings : []).slice(0, meetsOnly ? MEETINGS_N : 3).map((m) => ({
@@ -593,16 +625,39 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     description: m.device ? `${meetingWhen(m)} · ${m.device}` : meetingWhen(m),
   }))
   const toMeetings = { key: 'meetings', kind: 'jump', icon: 'mic', label: t('Meetings'), description: t('Your recorded meetings, on every computer'), toMeetings: true }
-  const atItems = meetsOnly ? meetItems : meetKey === '@' && mentionQ === '' ? [toMeetings, ...mentionItems] : [...meetItems, ...mentionItems]
+  // Mail, mentioned with @ (Apple Mail, on this computer or a Mac linked to it): with @ and nothing
+  // after it, Mail is the row after Meetings, which makes the menu your latest mail and then the
+  // threads that match what you type (Esc, or Backspace with nothing typed, goes back); with a word
+  // after @, the threads whose subject or sender has it come after the meetings, above the files.
+  // The row is there when this computer has mail to mention, or would once Bridge AI may read it
+  // (Full Disk Access, which the list then says), or a linked Mac answered with some. A thread goes
+  // in as @ and the file the agent reads (forAgents on the server): each message in it as text, its
+  // attachments beside it; one on another computer, as a copy of that file here.
+  const mailHere = usePoll(filesUrl ? '/mail/mentions?here=1&n=1' : null, 10 * 60 * 1000).data
+  const mailQ = mentionQ == null || onlyMeet ? null : onlyMail || !/[/~."\\]/.test(mentionQ) ? mentionQ : null
+  const mailFound = useMailMentions(mailQ)
+  const hasMail = !!(mailHere?.available || mailHere?.reason === 'noAccess' || mailFound?.available)
+  const mailItems = (mailQ != null && mailFound ? mailFound.messages : []).slice(0, onlyMail ? MAIL_N : 3).map((m) => ({
+    key: `mail:${m.machine || ''}:${m.id}`, kind: 'mail', icon: 'mail', label: m.subject, badge: t('email'), mail: m,
+    description: [m.mine ? t('You') : m.from, mailWhen(m), m.device].filter(Boolean).join(' · '),
+  }))
+  const toMail = { key: 'mail', kind: 'jump', icon: 'mail', label: t('Mail'), description: t('Your email threads, from Mail on your Macs'), toMail: true }
+  const atItems = meetsOnly ? meetItems : onlyMail ? mailItems
+    : mentionQ === '' ? [...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : []), ...mentionItems]
+      : [...meetItems, ...mailItems, ...mentionItems]
   const menuOpen = keyAt ? meetQ != null : mentionQ != null
   const menuStart = keyAt ? keyStart : atStart
   useEffect(() => { setMentionSel(0) }, [meetQ])
   // What the menu says: what's in it (its title), and in its foot a computer whose meetings aren't
   // in it, and why (or, with only meetings, the computers they're from).
   const where = mentionQ == null ? '' : /^[~/]/.test(mentionQ) ? mentionQ.replace(/[^/]*$/, '') || '~/' : mentionQ.endsWith('/') ? mentionQ : mentionQ ? t('Matching "{query}"', { query: mentionQ }) : `${cwdName || t('This folder')}/`
+  const allTitle = hasMail ? (meetKey === '@' ? t('Files, meetings and mail') : t('Files and mail')) : t('Files and meetings')
   const menuTitle = meetsOnly ? (meetQ ? t('Meetings matching "{query}"', { query: meetQ }) : t('Meetings'))
-    : meetKey === '@' && mentionQ === '' ? <>{t('Files and meetings')}<span className="slash-where">{where}</span></>
-      : meetItems.length ? t('Files and meetings matching "{query}"', { query: mentionQ }) : where
+    : onlyMail ? (mailQ ? t('Mail matching "{query}"', { query: mailQ }) : t('Mail'))
+      : (meetKey === '@' || hasMail) && mentionQ === '' ? <>{allTitle}<span className="slash-where">{where}</span></>
+        : meetItems.length && mailItems.length ? t('Files, meetings and mail matching "{query}"', { query: mentionQ })
+          : meetItems.length ? t('Files and meetings matching "{query}"', { query: mentionQ })
+            : mailItems.length ? t('Files and mail matching "{query}"', { query: mentionQ }) : where
   const update = (name) => t('Update Bridge AI on {name} to mention its meetings here', { name })
   const meetWarn = meetQ != null && meetFound ? [
     ...meetFound.update.map(update),
@@ -610,9 +665,22 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     ...(meetFound.failed ? [t("Couldn't get your meetings just now")] : []),
   ].join(' · ') : ''
   const meetFrom = meetsOnly && meetFound?.from.length && meetFound.here ? t('Meetings on {names}', { names: listOf([meetFound.here, ...meetFound.from]) }) : ''
+  // Mail's: a Mac that didn't answer, said while there's mail in the menu (each name once, after the
+  // meetings'); with only mail, the computers it's from.
+  const unreached = new Set(meetQ != null && meetFound ? meetFound.unreachable : [])
+  const mailWarn = mailQ != null && mailFound && (onlyMail || mailItems.length || mentionQ === '') ? [
+    ...mailFound.unreachable.filter((name) => !unreached.has(name)).map((name) => t("{name} isn't reachable", { name })),
+    ...(mailFound.failed && onlyMail ? [t("Couldn't get your mail just now")] : []),
+  ].join(' · ') : ''
+  const mailFrom = onlyMail && mailFound?.from.length ? t('Mail on {names}', { names: listOf([...(mailFound.available && mailFound.reason == null && mailFound.here ? [mailFound.here] : []), ...mailFound.from]) }) : ''
+  const warn = [meetWarn, mailWarn].filter(Boolean).join(' · ')
   // With none to show, the meetings say so: after Meetings is picked, and after another key alone
   // (a word after that key with no meeting to match, "#123", leaves the menu closed, as it was).
   const meetEmpty = (onlyMeet || (keyAt && !meetQ)) && !meetItems.length ? (!meetFound || meetFound.waiting ? t('Looking for meetings…') : meetQ ? t('No meetings match "{query}"', { query: meetQ }) : t('No meetings yet')) : null
+  // With no mail to show, after Mail is picked: on its way, why there's none here (Full Disk Access),
+  // none matching, or none lately.
+  const mailEmpty = onlyMail && !mailItems.length ? (!mailFound || mailFound.waiting ? t('Looking for mail…') : !mailFound.available ? (mailFound.setup || t("Couldn't get your mail just now")) : mailQ ? t('No mail matches "{query}"', { query: mailQ }) : t('No mail in your inbox in the last 30 days')) : null
+  const listEmpty = meetEmpty || mailEmpty
   const pickMeeting = async (it) => {
     const m = it.meeting
     const from = menuStart
@@ -632,10 +700,30 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setCaret(pos)
     requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
   }
+  // An email the same way: the thread as a file, from this computer or a copy from the Mac it's on.
+  const pickMail = async (it) => {
+    const m = it.mail
+    const from = menuStart
+    const to = caret
+    setNote(m.machine ? t('Getting {title} from {name}…', { title: m.subject, name: m.device }) : t('Getting {title} from Mail…', { title: m.subject }))
+    let ref
+    try { ref = await api(`/mail/${encodeURIComponent(m.id)}/for-agents`, { method: 'POST', body: m.machine ? { machine: m.machine } : undefined }) } catch (e) {
+      setNote(e.code === 'offline' ? t("{name} isn't reachable", { name: m.device }) : e.message)
+      return
+    }
+    setNote(null)
+    const ins = `${mentionText(ref.path)} `
+    setDraft((d) => ({ ...d, text: d.text.slice(0, from) + ins + d.text.slice(to) }))
+    const pos = from + ins.length
+    setCaret(pos)
+    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
+  }
   const pickMention = (it) => {
-    if (it.toMeetings) { setMeetAt(atStart); return }
-    if (it.back) { setMeetAt(-1); return }
+    if (it.toMeetings) { setMailAt(-1); setMeetAt(atStart); return }
+    if (it.toMail) { setMeetAt(-1); setMailAt(atStart); return }
+    if (it.back) { setMeetAt(-1); setMailAt(-1); return }
     if (it.meeting) { pickMeeting(it); return }
+    if (it.mail) { pickMail(it); return }
     const p = it.file.path
     const end = caret
     const ins = it.file.dir ? `@${/\s/.test(p) ? `"${p}` : p}` : `${mentionText(p)} `
@@ -655,11 +743,11 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     // An input method's Enter ends the word it's putting together: it neither sends nor picks.
     if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) return
     if (editing && e.key === 'Escape') { e.preventDefault(); endEdit(true); return }
-    // In the meetings: Esc, or Backspace with nothing typed after the @, goes back to the files. With
-    // none to pick (still on their way, or none yet), Enter waits rather than sending the @ or the
-    // key, and Esc after another key closes the menu.
-    if (onlyMeet && (e.key === 'Escape' || (e.key === 'Backspace' && at[2] === '' && e.currentTarget.selectionStart === e.currentTarget.selectionEnd))) { e.preventDefault(); e.stopPropagation(); setMeetAt(-1); return }
-    if (menuOpen && meetEmpty && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); return }
+    // In the meetings or the mail: Esc, or Backspace with nothing typed after the @, goes back to the
+    // files. With none to pick (still on their way, or none yet), Enter waits rather than sending the
+    // @ or the key, and Esc after another key closes the menu.
+    if (onlyList && (e.key === 'Escape' || (e.key === 'Backspace' && at[2] === '' && e.currentTarget.selectionStart === e.currentTarget.selectionEnd))) { e.preventDefault(); e.stopPropagation(); setMeetAt(-1); setMailAt(-1); return }
+    if (menuOpen && listEmpty && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); return }
     if (keyAt && meetEmpty && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMentionOff(menuStart); return }
     if (menuOpen && (atItems.length || (!keyAt && mentionJumps.length))) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setMentionSel((i) => Math.min(i + 1, atItems.length - 1)); return }
@@ -709,8 +797,8 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         </div>
       )}
       <SlashMenu items={slashItems} sel={slashSel} onHover={setSlashSel} onPick={pickSlash} title={slashTitle} />
-      {menuOpen && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={menuTitle} note={meetWarn || meetFrom} warn={!!meetWarn} empty={meetEmpty} back={onlyMeet}
-        jumps={keyAt ? [] : onlyMeet ? [{ key: 'back', label: t('Files and meetings'), back: true }] : mentionJumps} mention />}
+      {menuOpen && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={menuTitle} note={warn || meetFrom || mailFrom} warn={!!warn} empty={listEmpty} back={onlyList}
+        jumps={keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps} mention />}
       {voiceSetup && (voiceSetup.mic ? <MicFix stale={voiceSetup.stale} onClose={closeVoiceSetup} /> : <VoiceSetup initial={voiceSetup} onReady={retry} onClose={closeVoiceSetup} />)}
       {note && <div className="comp-note" role="status">{note}</div>}
       {dictNote && <div className="comp-note" role="status">{dictNote} {dict.retry && <button className="link-btn" onClick={retry}>{t('Try again')}</button>} <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
