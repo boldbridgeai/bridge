@@ -7,6 +7,9 @@ import { plainName, SCREEN_USE_MINUTES } from '../../shared/remote.js'
 
 export const agentName = (s) => plainName(s?.agent?.name || (typeof s?.agent === 'string' ? s.agent : ''), 80) || t('An agent')
 const taskOf = (s) => plainName(s?.agent?.task, 160)
+// Another computer's screen viewed from this one, while an agent has this one's: nothing pressed
+// there from here (remote/ScreenView.jsx, server/machines.js).
+export const heldHere = (name) => t('An agent is using this computer\'s screen, so nothing is pressed on {name} from here until someone here uses this computer\'s mouse or keyboard.', { name })
 // This computer's own windows: which agent uses this screen, and for what.
 export const usingHere = (s) => (taskOf(s) ? t('{agent} is using this screen, for: {task}', { agent: agentName(s), task: taskOf(s) }) : t('{agent} is using this screen', { agent: agentName(s) }))
 // Another of your devices' cards: which agent uses which computer's screen, for what.

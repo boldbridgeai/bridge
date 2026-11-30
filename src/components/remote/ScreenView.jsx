@@ -29,6 +29,7 @@ import { newer } from '../../../shared/version.js'
 import { SWAP, swapsKeys, RATE, ACCESS, LOCKED_WAIT_MINUTES, fitIn } from '../../../shared/remote.js'
 import { where } from '../settings/search.js'
 import { HandToAgent } from '../ScreenUse.jsx'
+import { heldHere } from '../screenWords.js'
 import './remote.css'
 
 const HERE = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'mac' : /Win/.test(navigator.platform || '') ? 'windows' : 'linux'
@@ -743,7 +744,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
       </header>
       {(note || paused || agentHere || (live && ctl?.why && !allowed && !phone && !ctl?.idle)) && (
         <div className={`rs-note ${note?.bad ? 'bad' : ''}`} role="status">
-          {agentHere ? <><Icon name="pause" size={12} /> <span>{t('An agent is using this computer\'s screen, so nothing is pressed on {name} from here until someone here uses this computer\'s mouse or keyboard.', { name })}</span></>
+          {agentHere ? <><Icon name="pause" size={12} /> <span>{heldHere(name)}</span></>
             : paused ? <><Icon name="pause" size={12} /> <span>{t('Paused: someone at {name} is using it. You can carry on in a moment.', { name })}</span></>
             : note ? <><span>{note.text}</span><button type="button" className="win-btn" onClick={() => setNote(null)} aria-label={t('Dismiss')}><Icon name="x" size={12} /></button></>
               : <><Icon name="info" size={12} /> <span>{ctlWhy}</span></>}
