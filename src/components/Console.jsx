@@ -375,8 +375,11 @@ function QueuedMsg({ q, agent, actions }) {
 
 // going: this agent's messages on their way from here or just answered (sendbox.js); queued: what
 // your computer holds for it; delivered: what it sent it lately, until the chat shows each.
+// A long conversation comes as its latest messages first (TAIL), and the rest a page at a time as
+// it's scrolled up to (nearTop): on a phone's slow link, all of it came before the end showed.
+const TAIL = 60
 function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, editingText, onOpenTerminal, accounts, onLimit }) {
-  const { data, error } = useLive(`/agents/${encodeURIComponent(agent.paneId)}/transcript`)
+  const { data, error } = useLive(`/agents/${encodeURIComponent(agent.paneId)}/transcript`, 2000, { tail: TAIL })
   const routinesOn = useFeature('routines') // Make a routine of a message you sent (Scheduled Routines)
   const onOpenFile = useContext(PathCtx) // a picture under a reply, opened in Files
   // Stopped at its limit, for the account menu (its other accounts can pick it up now).
@@ -401,6 +404,14 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       setOlder((o) => ({ messages: [...r.messages, ...o.messages], more: r.more, busy: false, error: null }))
     } catch (e) { setOlder((o) => ({ ...o, busy: false, error: e.message })); return e.message }
   }
+  // What's above, once you've scrolled up near it: the earlier messages, a page at a time, as Show
+  // earlier messages does (and again while it's still near once they're in). Not while Find is on a
+  // match, which reads them in itself as it needs them.
+  const nearTop = () => {
+    const el = scrollRef.current
+    if (el && el.scrollTop < 400 && !stick.current && !finder.current?.holding() && more && !older.busy && !older.error) loadEarlier()
+  }
+  useEffect(nearTop, [more, older.busy, older.messages.length, data]) // eslint-disable-line react-hooks/exhaustive-deps
   // Find (⌘F) looks through the whole conversation: what's shown, and the earlier messages, read
   // in a page at a time while there's something to find.
   const history = useRef(null)
@@ -488,6 +499,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stick.current = true
       else if (el.scrollTop < scrolledTo.current) stick.current = false
       scrolledTo.current = el.scrollTop
+      nearTop()
     }}>
       {/* Find's bar, held at the top while the chat scrolls under it */}
       <div className="find-dock"><FindBar host={scrollRef} finder={finder.current} label={t('Find in this chat')} /></div>
@@ -696,7 +708,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const [renaming, setRenaming] = useState(false)
   const paneRef = useRef(null)
   const outbox = useOutbox(agent?.paneId)
-  const places = usePoll('/places', 15000)
+  const places = usePoll('/places', 15000, { quiet: 60000 })
   // Continue on another account: Claude Code and Codex, once there's a conversation to resume.
   const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId
   const quota = usePoll('/quota', 5 * 60 * 1000, { enabled: movable })

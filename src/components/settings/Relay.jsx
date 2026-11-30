@@ -84,13 +84,26 @@ export default function Relay({ way, setWay, onOffer }) {
   // While deploying, while the relay is still connecting (so Pair a device turns on by itself), and
   // while a code is shown (to see the phone arrive), keep the status fresh.
   const waiting = !!(st?.configured && !st?.online)
+  // ...and a while after the code goes: it goes as the phone says hello, and the phone is listed a
+  // moment later, once it has shown it holds its key (server/relay.js prove). A look in between
+  // stopped the watching there, and the phone that had just paired never showed in the list.
+  const [afterCode, setAfterCode] = useState(false)
+  const hadCode = useRef(false)
+  useEffect(() => {
+    const had = hadCode.current
+    hadCode.current = !!st?.pairing
+    if (!had || st?.pairing) return
+    setAfterCode(true)
+    const t = setTimeout(() => setAfterCode(false), 15000)
+    return () => clearTimeout(t)
+  }, [!!st?.pairing]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     clearInterval(timer.current)
-    if (working || st?.busy || st?.pairing || waiting) timer.current = setInterval(load, 1500)
+    if (working || st?.busy || st?.pairing || afterCode || waiting) timer.current = setInterval(load, 1500)
     // On Bridge AI's relay: its account's use, and a limit reached, as they change.
     else if (st?.hosted) timer.current = setInterval(load, 5000)
     return () => clearInterval(timer.current)
-  }, [working, st?.busy, !!st?.pairing, waiting, !!st?.hosted]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [working, st?.busy, !!st?.pairing, afterCode, waiting, !!st?.hosted]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // (Bridge AI's relay being full is said by its own box, from st.hostedFull, not an error line.)
   const run = async (path, body) => {

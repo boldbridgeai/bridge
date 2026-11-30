@@ -431,8 +431,14 @@ try {
     await p.locator('.mc-menu .mc-item', { hasText: 'Desk' }).click()
     ok(!!(await until(async () => p.url().includes('/m/') && (await p.locator('.mc-chip .mc-name').innerText().catch(() => '')) === 'Desk', 20000)), 'switched to Desk')
     await p.locator('.mc-chip').click()
-    await p.locator('.mc-menu .mc-item', { hasText: 'Studio' }).click()
-    const onBoard = async () => !p.url().includes('/m/') && /Auth flow v2/.test(await p.locator('.ws-tab.main').innerText().catch(() => '')) && !(await p.locator('.work.maxed .hm').count())
+    // (Three times in two weeks on CI, in WebKit, Studio wasn't in the menu here for 30 s, and nothing
+    // said why: the window as it was then, for the log.)
+    await p.locator('.mc-menu .mc-item', { hasText: 'Studio' }).click().catch(async (e) => {
+      await shot(p, `${tag}home-devices-menu-on-desk`).catch(() => {})
+      console.log('the devices menu on Desk:', JSON.stringify(await p.evaluate(() => ({ url: location.href, chip: document.querySelector('.mc-chip')?.outerHTML.slice(0, 400) ?? null, menu: document.querySelector('.mc-menu')?.innerText.slice(0, 400) ?? null })).catch((x) => x.message)))
+      throw e
+    })
+    const onBoard =async () => !p.url().includes('/m/') && /Auth flow v2/.test(await p.locator('.ws-tab.main').innerText().catch(() => '')) && !(await p.locator('.work.maxed .hm').count())
     ok(!!(await until(onBoard, 20000)), 'and back to Studio: the whiteboard is open again, not Home', p.url())
     // Reloaded with the settings slow to come: the chip, clicked as soon as it's there, still opens
     // Home (before it waited for them, it opened the inbox).
@@ -1425,19 +1431,42 @@ try {
     await ctx.close()
   }
   // A phone opened afresh, Agents tapped before its agents came (a slow start, here held back): it
-  // stays on Agents once they come, not taken to Home (it was, from wherever you'd gone).
+  // stays on Agents once they come, not taken to Home (it was, from wherever you'd gone). Its tabs,
+  // the settings held back a moment too: one set from when they're first seen, Home's among them
+  // (they were drawn without Home's, then moved along as the settings came, and the tap meant for
+  // Agents landed on Chief in its place).
   {
     let go = null
     let came = false
     const first = new Promise((r) => { go = r })
-    const { ctx, p, errors } = await pageAt(b, a.url, { phone: true, before: async (c2) => { await desk(c2); await c2.route(/\/api\/(fleet|events)(\?|$)/, async (r) => { await first; await r.continue().catch(() => {}); came = true }) } })
+    late.ms = 1500
+    const tabsSeen = (c2) => c2.addInitScript(() => {
+      window.__tabs = [] // each set of tabs seen, by their names (not the count on one)
+      const look = () => {
+        const bar = document.querySelector('.tabbar')
+        const tabs = bar && getComputedStyle(bar).visibility === 'visible' ? [...bar.querySelectorAll('button')].map((x) => x.lastElementChild?.textContent.trim()).join(',') : null
+        if (tabs && window.__tabs.at(-1) !== tabs) window.__tabs.push(tabs)
+        if (window.__tabs.length < 10 && performance.now() < 30000) requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+    })
+    const { ctx, p, errors } = await pageAt(b, a.url, { phone: true, before: async (c2) => { await desk(c2); await tabsSeen(c2); await c2.route(/\/api\/(fleet|events)(\?|$)/, async (r) => { await first; await r.continue().catch(() => {}); came = true }) } })
     await p.locator('.tabbar button', { hasText: 'Agents' }).click({ timeout: 20000 })
     go()
     // The page has its agents and its settings: what it does with them is done in a moment.
     await until(async () => came && (await p.locator('.tabbar button').allInnerTexts())[0]?.includes('Home'), 15000)
     await p.waitForTimeout(1500)
+    late.ms = 0
     const on = await p.locator('.tabbar button[aria-current="true"]').innerText().catch(() => '')
     ok(/Agents/.test(on) && !(await p.locator('.hm').isVisible()), 'a phone opened afresh, Agents tapped before its first answers came: it stays on Agents, not taken to Home', on)
+    const seenTabs = await p.evaluate(() => window.__tabs)
+    ok(seenTabs.length === 1 && /^Home/.test(seenTabs[0]), "and its tabs don't move under your finger as its settings come: one set, Home's among them, from when they're first seen", seenTabs)
+    // Opened again, the settings slow again: its tabs as this computer last said, at once.
+    late.ms = 1500
+    await p.reload()
+    const soon = await until(() => p.evaluate(() => { const bar = document.querySelector('.tabbar'); return bar && getComputedStyle(bar).visibility === 'visible' ? [...bar.querySelectorAll('button')].map((x) => x.lastElementChild?.textContent.trim()).join(',') : null }), 1200, 50)
+    late.ms = 0
+    ok(/^Home/.test(soon || ''), 'opened again with the settings slow to come: its tabs as before, at once', soon)
     ok(errors.length === 0, 'and no page errors', errors)
     await ctx.close()
   }
