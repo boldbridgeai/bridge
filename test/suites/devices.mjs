@@ -16,11 +16,62 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import WebSocket from 'ws'
-import { newKey, rawPublic, phoneHello, plainFrame, readPlain, K } from '../../relay/web/link.js'
+import { newKey, rawPublic, phoneHello, plainFrame, readPlain, K, granter, WINDOW, MAX_WINDOW } from '../../relay/web/link.js'
 import { ROOT, startKit, startRelay, checks, until, sleep } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('devices')
+
+// A big answer over a link stood in for here, on a clock of its own (relay/web/link.js granter): the
+// asker's grants take `ms` / 2 to get to the computer, which sends what they let go in 64 KB pieces,
+// each taking `ms` / 2 to come back and waiting its turn on the way at `mbit` (a phone's network).
+// How fast it goes once it got going (after 5 s of 30), the most that was ever on its way, and how long
+// a small answer sent meanwhile would wait behind it, after those 5 s.
+function bigAnswer({ ms, mbit, seconds = 30, start = WINDOW }) {
+  const at = []
+  let t = 0
+  const later = (when, fn) => { let i = at.length; while (i > 0 && at[i - 1].when > when) i--; at.splice(i, 0, { when, fn }) }
+  const perMs = (mbit * 1e6) / 8 / 1000
+  let credit = start
+  let sent = 0
+  let came = 0
+  let free = 0
+  let last = 0
+  let most = start
+  const waits = []
+  const give = granter((n) => later(t + ms / 2, () => { credit += n; send() }), { start, now: () => t })
+  const send = () => {
+    while (credit > 0) {
+      const n = Math.min(64 * 1024, credit)
+      credit -= n
+      sent += n
+      most = Math.max(most, sent - came)
+      free = Math.max(t, free) + n / perMs
+      last = Math.max(last, free + ms / 2)
+      later(last, () => { came += n; give(n) })
+    }
+  }
+  later(ms / 2, send)
+  let by5 = 0
+  later(5000, () => { by5 = came })
+  for (let s = 5250; s < seconds * 1000; s += 250) later(s, () => waits.push(Math.max(0, free - t)))
+  while (at.length && at[0].when <= seconds * 1000) { const e = at.shift(); t = e.when; e.fn() }
+  return { mbit: Math.round(((came - by5) * 8) / (seconds - 5) / 1e5) / 10, most, wait: Math.round(Math.max(...waits)) }
+}
+{
+  // A long link with room (a phone far away on a good network): WINDOW at a time would go 6.5 Mbit/s.
+  const far = bigAnswer({ ms: 630, mbit: 40 })
+  ok(far.mbit > 30 && far.most <= MAX_WINDOW, `a big answer on a long link (630 ms there and back, 40 Mbit/s) goes at ${far.mbit} Mbit/s once it's going (limit 30; ${WINDOW / 1024} KB at a time is 6.5), never more than ${MAX_WINDOW / 1024 / 1024} MB on its way`, far)
+  // A phone's network (remote-files): 4 MB on its way waited 4 s in front of anything else asked.
+  const phone = bigAnswer({ ms: 150, mbit: 8 })
+  ok(phone.mbit > 7 && phone.wait < 400, `on a phone's network (150 ms, 8 Mbit/s) it goes at ${phone.mbit} Mbit/s, and what's asked meanwhile waits behind it ${phone.wait} ms at most (limit 400; 4 s with no more than 4 MB on its way, 370 ms with ${WINDOW / 1024} KB)`, phone)
+  // A slow network (a hotel's): less on its way than the request's own WINDOW, which waits 1.8 s there.
+  const slow = bigAnswer({ ms: 300, mbit: 2 })
+  ok(slow.mbit > 1.8 && slow.wait < 1000, `on a slow network (300 ms, 2 Mbit/s) it goes at ${slow.mbit} Mbit/s, and what's asked meanwhile waits ${slow.wait} ms at most (limit 1 s; 1.8 s with ${WINDOW / 1024} KB on its way)`, slow)
+  // A copy between computers asks for 4 MB at a time (transfers.js); on a slow network, that's cut too.
+  const copy = bigAnswer({ ms: 150, mbit: 8, start: MAX_WINDOW })
+  ok(copy.mbit > 7 && copy.wait < 400, `a copy that starts with ${MAX_WINDOW / 1024 / 1024} MB on its way, on a phone's network: ${copy.mbit} Mbit/s, ${copy.wait} ms in front of what else is asked (limit 400)`, copy)
+}
 const QUIET = 1500 * 2.5 // BRIDGE_LINK_PING_MS below: a quiet link is started over after this
 const relays = []
 const kits = []

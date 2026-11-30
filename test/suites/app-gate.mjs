@@ -88,6 +88,20 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   const macProxy = startGate.envGiven({ HTTPS_PROXY: 'http://p', no_proxy: 'x' }, 'darwin')
   ok(bridge.join() === 'BRIDGE_CALLWATCH,BRIDGE_DEV,BRIDGE_FIX_DRYRUN,BRIDGE_KEYS,BRIDGE_ROOT,BRIDGE_SHERPA,BRIDGE_SIGNHELPER' && linuxProxy.length === 4 && !macProxy.length, 'every BRIDGE_ setting is refused but BRIDGE_HOME and BRIDGE_PORT (another copy, development mode, the tests\' stand-ins, other helpers); on Linux a proxy from the environment too, written any way', { bridge, linuxProxy, macProxy })
   ok(each.every(Boolean) && fine.every((a) => !startGate.given({ argv: a, platform: 'darwin' }).length) && winSlash.length === 1 && winPsn.length === 1 && env.join() === 'ELECTRON_ENABLE_LOGGING,ELECTRON_LOG_FILE,NODE_USE_ENV_PROXY' && !startGate.envGiven({ ELECTRON_ENABLE_LOGGING: '' }).length, 'a built app refuses every switch (a proxy, a net log, other name lookups, another profile, DevTools, the stand-in keychain, Node\'s inspector, one nobody has heard of) but what macOS adds, and Electron\'s logging or Node\'s proxy from the environment', { each, winSlash, winPsn, env })
+  // An update's reopen: the installer opens the new version with its own settings still set (macOS's
+  // open and Windows' Start-Process pass them on). In 3.22.0 they were refused and an updated app
+  // stayed closed. Now they're dropped from the environment, not refused, and a "no" to usage stats
+  // (BRIDGE_TELEMETRY) starts too. The installers open it without them as well.
+  const reopenEnv = { BRIDGE_VERSION: 'v3.22.1', BRIDGE_APP_DIR: '/Applications', BRIDGE_NO_OPEN: '', BRIDGE_TELEMETRY: '0', BRIDGE_HOME: '/tmp/x', PATH: '/usr/bin' }
+  const reopenRefused = startGate.envGiven(reopenEnv, 'darwin')
+  let exited = false
+  const reopened = startGate.check({ app: { isPackaged: true, exit: () => { exited = true } }, data: os.tmpdir(), argv: ['-psn_0_1'], env: reopenEnv, platform: 'darwin', id: null })
+  ok(!reopenRefused.length && Array.isArray(reopened) && !reopened.length && !exited && !('BRIDGE_VERSION' in reopenEnv) && !('BRIDGE_APP_DIR' in reopenEnv) && reopenEnv.BRIDGE_TELEMETRY === '0' && reopenEnv.BRIDGE_HOME === '/tmp/x',
+    'reopened by an update with the installer\'s settings (BRIDGE_VERSION, BRIDGE_APP_DIR) it starts, and they\'re taken out of its environment; BRIDGE_TELEMETRY=0 starts too', { reopenRefused, reopenEnv })
+  const sh = fs.readFileSync(path.join(ROOT, 'install.sh'), 'utf8')
+  const ps1 = fs.readFileSync(path.join(ROOT, 'install.ps1'), 'utf8')
+  ok(/env -u BRIDGE_VERSION -u BRIDGE_APP_DIR -u BRIDGE_NO_OPEN open "\$DEST\/\$APP"/.test(sh) && !/^\s*open "\$DEST\/\$APP"/m.test(sh) && /Remove-Item Env:BRIDGE_VERSION, Env:BRIDGE_APP_DIR[^\n]*\n\s*Start-Process -FilePath \$app/.test(ps1),
+    'install.sh and install.ps1 open the app without their own settings')
   // Only the smoke test's own Mac build (its bundle id, in its signed Info.plist) is let through.
   const res = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-gate-plist-'))
   fs.mkdirSync(path.join(res, 'Resources'))
@@ -147,7 +161,7 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
     keys: /const appKeys = \(\) => \{\n\s+if \(!rootOk\) throw/.test(mainJs) && /let rootOk = !BUNDLED/.test(mainJs),
     server: /async function startServer\(\) \{\n\s+if \(BUNDLED && \(!rootOk \|\| Date\.now\(\) - rootAt > 10000\) && !\(await checkRoot\(\)\)\) \{/.test(mainJs),
     atStart: /await checkRoot\(\)\n\s+windowsSendSecret\(\)\n\s+createWindow\(\)/.test(mainJs),
-    connect: /async function connect\(\) \{\n[^]*?if \(BUNDLED && !rootOk && !\(await checkRoot\(\)\)\) return win\.loadURL\(splash\(CHANGED\(\)\)\)\n[^]*?replaceStale/.test(mainJs),
+    connect: /async function connect\(\) \{\n[^]*?if \(BUNDLED && !rootOk && !\(await checkRoot\(\)\)\) \{ tryLater\([^\n]*\); return win\.loadURL\(splash\(CHANGED\(\)\)\) \}\n[^]*?replaceStale/.test(mainJs),
     fuses: pkg.build.electronFuses.enableEmbeddedAsarIntegrityValidation === true && pkg.build.electronFuses.onlyLoadAppFromAsar === true,
     packed: ['startgate.js', 'rootlist.js', 'app-root.list'].every((f) => pkg.build.files.includes(f)) && /require\('\.\/rootlist\.js'\)\.make\(OUT\)/.test(stage),
     devTools: /\.\.\.\(app\.isPackaged \? \[\] : \[\{ role: 'toggleDevTools' \}\]\)/.test(mainJs) && (mainJs.match(/toggleDevTools|openDevTools/g) || []).length === 1,
@@ -176,7 +190,23 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   // This computer's own addresses never through a proxy, with what NO_PROXY said kept.
   const noProxy = flags.serverEnv({ PATH: '/usr/bin', HTTPS_PROXY: 'http://p', NO_PROXY: 'corp.example, 10.0.0.0/8' }, { platform: 'darwin' })
   const noProxyWin = flags.serverEnv({ Path: 'C:\\x' }, { platform: 'win32' })
-  ok(noProxy.NO_PROXY === 'corp.example,10.0.0.0/8,localhost,127.0.0.1,::1' && noProxy.no_proxy === noProxy.NO_PROXY && noProxyWin.NO_PROXY === 'localhost,127.0.0.1,::1', 'the server\'s NO_PROXY always has this computer\'s own addresses, with what it said kept', { mac: noProxy.NO_PROXY, win: noProxyWin.NO_PROXY })
+  // codesign that's slow or killed (a Mac still looking a fresh update over) is asked again, never taken
+  // for a changed program; only its own "doesn't hold" (1) or "not signed to that" (3) is.
+  const codesig = require(path.join(ROOT, 'desktop', 'codesig.js'))
+  const runOf = (answers) => { let n = 0; return (_c, _a, _o, cb) => { const a = answers[Math.min(n++, answers.length - 1)]; setImmediate(() => cb(a)) } }
+  const killed = Object.assign(new Error('timed out'), { killed: true, signal: 'SIGTERM', code: null })
+  const slowThenOk = await codesig.holds('/x', 'r', { waits: [1, 1, 1], run: runOf([killed, killed, null]) })
+  const bad1 = await codesig.holds('/x', 'r', { waits: [1, 1, 1], run: runOf([Object.assign(new Error('no'), { code: 1 })]) })
+  const bad3 = await codesig.holds('/x', 'r', { waits: [1, 1, 1], run: runOf([Object.assign(new Error('no'), { code: 3 })]) })
+  const neverAnswers = await codesig.holds('/x', 'r', { waits: [1, 1], run: runOf([killed]) })
+  ok(slowThenOk === true && bad1 === false && bad3 === false && neverAnswers === false, 'a slow codesign is asked again with longer to answer; only its own no counts as a changed program', { slowThenOk, bad1, bad3, neverAnswers })
+  const mainNow = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+  ok(/restarts\.length >= 3\) \{ tryLater\(/.test(mainNow) && (mainNow.match(/tryLater\('wasn\\'t started: its own files didn\\'t check out'\)/g) || []).length === 2, 'a server that stopped 3 times, or a copy that didn\'t check out, is tried again later by itself, not left off until someone clicks Restart')
+
+  // A "no" to usage stats, your network's certificates and your agents' settings folders reach it too.
+  const said = flags.serverEnv({ PATH: '/usr/bin', DO_NOT_TRACK: '1', BRIDGE_TELEMETRY: '0', NODE_EXTRA_CA_CERTS: '/etc/corp.pem', CLAUDE_CONFIG_DIR: '/Users/me/.c', CODEX_HOME: '/Users/me/.x' }, { platform: 'darwin' })
+  ok(said.DO_NOT_TRACK === '1' && said.BRIDGE_TELEMETRY === '0' && said.NODE_EXTRA_CA_CERTS === '/etc/corp.pem' && said.CLAUDE_CONFIG_DIR === '/Users/me/.c' && said.CODEX_HOME === '/Users/me/.x', 'the server hears DO_NOT_TRACK and BRIDGE_TELEMETRY=0, the network\'s certificates and where agent CLIs keep their settings', Object.keys(said))
+  ok(noProxy.NO_PROXY ==='corp.example,10.0.0.0/8,localhost,127.0.0.1,::1' && noProxy.no_proxy === noProxy.NO_PROXY && noProxyWin.NO_PROXY === 'localhost,127.0.0.1,::1', 'the server\'s NO_PROXY always has this computer\'s own addresses, with what it said kept', { mac: noProxy.NO_PROXY, win: noProxyWin.NO_PROXY })
   const args = flags.serverArgs('/Applications/Bridge AI.app/Contents/Resources/app-root')
   ok(args[0] === '--disable-sigusr1' && args[1] === '--import' && /\/server\/lockdown\.js$/.test(args[2]) && /\/server\/index\.js$/.test(args[3]), 'the server is started with lockdown.js loaded before anything of its own', args)
 

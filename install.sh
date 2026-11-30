@@ -211,6 +211,8 @@ xattr -dr com.apple.quarantine "$DEST/$APP" 2>/dev/null || true
 VERSION="$(defaults read "$DEST/$APP/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || echo '')"
 say "Bridge AI ${VERSION:+$VERSION }is installed in $DEST."
 if [ -z "${BRIDGE_NO_OPEN:-}" ]; then
-  open "$DEST/$APP"
+  # Without this installer's own settings: open passes on what it's given, and the app doesn't start
+  # with BRIDGE_ settings it doesn't take (desktop/startgate.js), as an update's reopen in 3.22.0 found.
+  env -u BRIDGE_VERSION -u BRIDGE_APP_DIR -u BRIDGE_NO_OPEN open "$DEST/$APP"
   say "Opening it now. Next time, find it in Spotlight or Applications, or press Option+Command+A."
 fi

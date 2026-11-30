@@ -279,10 +279,55 @@ export const WINDOW = 512 * 1024
 export const GRANT = 128 * 1024
 export const more = (n) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n); return b }
 export const moreOf = (body) => (body.byteLength >= 4 ? new DataView(body.buffer, body.byteOffset, 4).getUint32(0) : 0)
-// The asker's side: counts what its reader took in and gives it back GRANT at a time.
-export function granter(give) {
-  let owed = 0
-  return (n) => { owed += n; if (owed >= GRANT) { give(owed); owed = 0 } }
+// The asker's side: counts what its reader took in and gives it back GRANT at a time. On a link that
+// takes long to answer (a phone far away, a slow mobile network), WINDOW in flight caps a big answer
+// at WINDOW per round trip (512 KB at 600 ms: under 1 MB/s), whatever the network could carry; and
+// on a slow one, more in flight than the link carries in a round trip only waits in a queue on the
+// way, where everything else asked meanwhile (a click, a key, a chat) waits behind it: 4 MB on a
+// phone's 8 Mbit/s is 4 s. So what may be on its way is what the link carries in its own round trip,
+// and a little more:
+//   the round trip is timed, from the request (and each grant) to the first byte it let go taken in,
+//   the quickest of them being the link with nothing queued on it;
+//   what the link carries is how fast the answer is being taken in, over the last round trip;
+//   the little more is QUEUE_MS of it (on a long link, half a round trip's), and half a grant (taken
+//   in, not given back yet), so it keeps growing while the link has room (by half again or more each
+//   round trip: a big download fills a long link), and stops once a queue of about that builds; what
+//   else is asked meanwhile waits behind no more than that.
+// Within MIN_WINDOW and `max`. A reader slower than the link (a paused video) takes in no faster than
+// it reads: it needs no more on its way. Grants still go GRANT taken in at a time, so an end from
+// before only gets its credit sooner or later, counted in the same messages.
+export const MAX_WINDOW = 4 * 1024 * 1024
+export const MIN_WINDOW = 2 * GRANT
+export const QUEUE_MS = 100
+const clock = () => (globalThis.performance?.now ? globalThis.performance.now() : Date.now())
+export function granter(give, { start = WINDOW, max = Math.max(start, MAX_WINDOW), min = Math.min(start, MIN_WINDOW), now = clock } = {}) {
+  let want = start // what may be on its way (with what was taken in and not given back yet)
+  let given = start // all the asker gave: the request's window, then each grant
+  let taken = 0 // all the reader took in
+  let since = 0 // taken in since the last grant
+  let base = Infinity // the link's own round trip
+  const marks = [{ at: 0, t: now() }] // the request, then each grant: it let go what's past `at`, at t
+  const seen = [] // { t, taken }, back to a round trip ago
+  return (n) => {
+    taken += n
+    since += n
+    const t = now()
+    while (marks.length && taken > marks[0].at) base = Math.min(base, t - marks.shift().t)
+    seen.push({ t, taken })
+    while (seen.length > 2 && t - seen[1].t >= base) seen.shift()
+    const span = t - seen[0].t
+    if (span > 0 && span >= base) {
+      const rate = (taken - seen[0].taken) / span
+      want = Math.round(Math.max(min, Math.min(max, rate * (base + Math.max(QUEUE_MS, base / 2)) + GRANT / 2)))
+    }
+    const x = want - (given - taken)
+    // (All that was let go taken in: given back now whatever it comes to, or nothing more would come.)
+    if ((since < GRANT || x < GRANT) && !(taken >= given && x > 0)) return
+    marks.push({ at: given, t })
+    given += x
+    since = 0
+    give(x)
+  }
 }
 export function pack(kind, id, body) {
   const b = body == null ? new Uint8Array(0) : body instanceof Uint8Array ? body : body instanceof ArrayBuffer ? new Uint8Array(body) : enc.encode(JSON.stringify(body))

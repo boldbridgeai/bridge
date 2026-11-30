@@ -72,7 +72,7 @@ export default function HerdrView({ active, onViewHotkey, session: want }) {
     term.loadAddon(new Unicode11Addon())
     term.unicode.activeVersion = '11'
     term.open(hostRef.current)
-    gpu(term)
+    gpu(term, { onSwap: () => { try { fit.fit() } catch { /* hidden */ } } })
     // Alt+1 / Alt+2 switch views even while the terminal has focus.
     term.attachCustomKeyEventHandler((e) => {
       if (e.type === 'keydown' && e.altKey && (e.code === 'Digit1' || e.code === 'Digit2')) { onViewHotkey?.(e.code === 'Digit1' ? 'command' : 'herdr'); return false }

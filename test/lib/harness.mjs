@@ -592,8 +592,9 @@ export const browserNotice = (message) => message === 'ResizeObserver loop compl
 // (cc-term-dom), so a test can read their rows as text; store { 'cc-term-dom': false } for the GPU.
 // waitUntil: how far the page has got when it's handed back ('load' unless said: a test that holds
 // one of the app's files back says 'domcontentloaded', as the app may fetch it before 'load').
-export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440, height = 900, phone = false, mic = true, store = {}, before, locale, waitUntil = 'load' } = {}) {
-  const ctx = await b.newContext({ viewport: phone ? { width: 390, height: 844 } : { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), colorScheme: mode, ...(locale ? { locale } : {}), ...(mic && b.browserType().name() === 'chromium' ? { permissions: ['microphone'] } : {}) })
+// scale: the screen's device pixel ratio (2, a Retina screen's; a phone's is 2 already).
+export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440, height = 900, phone = false, mic = true, store = {}, before, locale, waitUntil = 'load', scale } = {}) {
+  const ctx = await b.newContext({ viewport: phone ? { width: 390, height: 844 } : { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), ...(scale ? { deviceScaleFactor: scale } : {}), colorScheme: mode, ...(locale ? { locale } : {}), ...(mic && b.browserType().name() === 'chromium' ? { permissions: ['microphone'] } : {}) })
   await ctx.addInitScript(({ look, more }) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ ...look, text: 'm' })); for (const [k, v] of Object.entries(more)) localStorage.setItem(k, JSON.stringify(v)) } catch { /* no storage */ } }, { look: { mode, theme }, more: { 'cc-term-dom': true, ...store } })
   // Playwright's own WebKit build freezes the whole page on pushManager.getSubscription() (Settings ›
   // Devices asks it, for "Notifications on this device"), so there it answers "not

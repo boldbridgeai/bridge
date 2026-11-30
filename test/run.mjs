@@ -91,6 +91,7 @@ const SUITES = [
   { name: 'find-in-pane', build: 'dist', browser: true, covers: [/^src\/(find|termFind)\.js$/, /^src\/components\/(FindBar|Console|Terminal|LiveShell|ShellTab)\.jsx$/, /^src\/components\/studio\/keys\.js$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'terminal-app', build: 'dist', browser: true, covers: [/^server\/(terminal|attach)\.js$/, /^scripts\/cli\.js$/, /^src\/components\/(Console|settings\/General)\.jsx$/, /^test\/stand-ins\/long-output\.cjs$/] },
   { name: 'terminal-scroll', build: 'dist', browser: true, covers: [/^src\/components\/(Terminal|LiveShell)\.jsx$/, /^src\/termTouch\.js$/, /^server\/runtime\/(builtin|screen|ptyhost)\.js$/, /^test\/stand-ins\/long-output\.cjs$/] },
+  { name: 'terminal-gpu', build: 'dist', browser: true, covers: [/^src\/termGpu\.js$/, /^src\/components\/(Terminal|LiveShell|ShellTab|HerdrView)\.jsx$/, /^test\/stand-ins\/long-output\.cjs$/] },
   { name: 'ship', build: null, covers: [/^scripts\/(ship|nightly|release)\.js$/, /^\.github\/workflows\/release\.yml$/] },
   { name: 'test-scope', build: null, covers: [/^\.github\/workflows\/(test|release|nightly)\.yml$/, /^scripts\/nightly\.js$/, /^test\/run\.mjs$/] },
   // Releases started and moved on from GitHub itself (the admin view's buttons only start these).
@@ -111,6 +112,8 @@ const SUITES = [
   // How long the phone takes to open Bridge AI and get back to it: alone, as perf, so what it measures
   // is the phone page, the link and the computer, not a test beside it busy with a browser of its own.
   { name: 'phone-link', build: 'dist', browser: true, alone: true, covers: [/^relay\//, /^server\/relay\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
+  // What you do on a phone over a slow link (550 ms, 2 Mbit/s, a little loss), timed: alone, as phone-link.
+  { name: 'slow-link', build: 'dist', browser: true, alone: true, covers: [/^relay\/web\/(link|shell|sw)\.js$/, /^server\/(relay|index|attach)\.js$/, /^src\/(api|sendbox)\.js$/, /^src\/components\/(Terminal|Console|Composer|NeedsYou|Machines)\.jsx$/, /^test\/stand-ins\/(relay\.mjs|claude\.cjs)$/] },
   { name: 'mail', build: null, covers: [/^server\/(mail|mailparse|openin)\.js$/, /^test\/stand-ins\/mailbox\.mjs$/] },
   { name: 'mail-ui', build: 'dist', browser: true, covers: [/^src\/components\/(MailView|Inbox|Dock|Settings|Palette|Agenda)\.jsx$/, /^src\/components\/mail\//, /^src\/components\/settings\/Mail\.jsx$/, /^src\/components\/(today|openin)\.js$/, /^src\/App\.jsx$/, /^server\/(mail|mailparse|mailassist|freetimes|openin|index)\.js$/, /^test\/stand-ins\/(model|mailbox)\.mjs$/] },
   { name: 'mail-assist', build: null, covers: [/^server\/(mail|mailparse|mailassist|freetimes|calendar|usagelog|openin)\.js$/, /^test\/stand-ins\/(model|mailbox)\.mjs$/] },

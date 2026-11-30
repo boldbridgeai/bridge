@@ -322,7 +322,8 @@ export function RailMachines() {
 // pushed everything down under your finger, and a tap meant for what was there landed on it.
 let asksAtStart = null
 let asksTaken = false // the banner has had that first answer: later ones ask afresh
-const firstAsks = () => (asksAtStart ||= api('/machines').catch(() => null))
+// (On the device this page comes from, the page's one look at your devices, shared: useMachines.)
+const firstAsks = () => (asksAtStart ||= (machineId ? api('/machines') : lookNow().then(() => seen.data)).catch(() => null))
 // Whether the banner's first answer is in (or it's been a while): App.jsx shows the page then.
 export function useAsksIn(ms = 3000) {
   const [inn, setIn] = useState(false)
@@ -344,7 +345,13 @@ export function AskBanner() {
   const [err, setErr] = useState(null)
   const [seen, setSeen] = useState('')
   const own = !machineId && !viaRelay
+  // On the device this page comes from, the page's one look at your devices (every 5 s while this
+  // shows), shared with the sidebar's and the menu's: it was a look of its own, on a phone's slow
+  // link half again as many. On another computer's page, that computer's, as before.
+  const { data: shared } = useMachines(5000, !machineId)
+  useEffect(() => { if (!machineId && shared) { setAsks(shared.asks || []); setFresh(own ? shared.newDevices || [] : []) } }, [shared, own])
   useEffect(() => {
+    if (!machineId) { asksTaken = true; return }
     let on = true
     const got = (d) => { if (on && d) { setAsks(d.asks || []); setFresh(own ? d.newDevices || [] : []) } }
     const load = () => api('/machines').then(got).catch(() => {})
