@@ -160,7 +160,8 @@ function RecordingBar({ id, data }) {
 // A meeting recording in another window, or on the computer seen from a phone: Pause (or Resume) and
 // Stop here too, as the floating card and the menu bar have them. The window recording it follows
 // (recording.jsx: it stops or pauses its mic once the server says so).
-function Elsewhere({ id, paused, onDone, onMsg }) {
+// The computer under strain is said here too (from a phone, say): what it's doing less of.
+function Elsewhere({ id, paused, strain, onDone, onMsg }) {
   const [busy, setBusy] = useState(null)
   const go = (op) => async () => {
     setBusy(op)
@@ -173,6 +174,7 @@ function Elsewhere({ id, paused, onDone, onMsg }) {
         ? <button type="button" className="btn small" disabled={!!busy} onClick={go('resume')}><Icon name="mic" size={13} /> {t('Resume')}</button>
         : <button type="button" className="btn small" disabled={!!busy} onClick={go('pause')}><Icon name="pause" size={13} /> {t('Pause')}</button>}
       <button type="button" className="btn small danger-soft" disabled={!!busy} onClick={go('stop')}><Icon name="stop" size={13} /> {t('Stop')}</button>
+      {strain?.hot && <p className="mt-trouble small mt-strain" role="status"><Icon name="gauge" size={12} /> {strainWords(strain)}</p>}
     </div>
   )
 }
@@ -1373,7 +1375,7 @@ export function MeetingPage({ id, onBack }) {
         <RecordingBar id={id} data={data} />
         {!combined && (recording || Date.now() - Date.parse(data.startedAt) < 36 * 3600e3) && <SinceLastTime path={`/meetings/${encodeURIComponent(id)}/since`} onOpen={(mid) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: mid } }))} />}
         {(data.status === 'recording' || data.status === 'paused') && <SpeechSetup recording />}
-        {!live && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} onDone={refresh} onMsg={setMsg} />}
+        {!live && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} onDone={refresh} onMsg={setMsg} />}
         {canResume && recent && phone && <div className="mt-resume-row">{resumeBtn}</div>}
         {/* Bridge AI closed while it recorded (server meetings.js recover): said here until it carries on. */}
         {done && data.interrupted && <p className="mt-interrupted small" role="status"><Icon name="alert" size={12} /> <span>{t('Recording stopped when Bridge AI closed at {time}. What was recorded until then is kept.', { time: timeOf(data.interrupted.at) })}</span>{canResume && ' '}{canResume && <button type="button" className="link-btn" onClick={resumeRec} disabled={busy === 'resume'}>{t('Resume recording')}</button>}</p>}
