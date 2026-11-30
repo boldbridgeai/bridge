@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import Icon from './Icon.jsx'
 import { api } from '../api.js'
+import { apply as applyList } from '../../shared/listdelta.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
 import altArrows from '../altArrows.js'
@@ -142,9 +143,10 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
   const fastUntil = useRef(0)
   const kick = useRef(null)
   // The screen as last read in: { tag, live }, its tag sent with the next light read so one that
-  // hasn't changed doesn't come again (only while `live` is what's drawn or held); `at`, when the
-  // newest one taken was read, so an older one that comes in after it (a read that crossed a key's
-  // answer) is let go. take: what each read, and each key's answer, hands its screen to.
+  // hasn't changed doesn't come again, and one that has comes as the lines that changed (only while
+  // `live` is what's drawn or held); `at`, when the newest one taken was read, so an older one that
+  // comes in after it (a read that crossed a key's answer) is let go. take: what each read, and each
+  // key's answer, hands its screen to.
   const tagRef = useRef(null)
   const atRef = useRef(0)
   const takeRef = useRef(null)
@@ -372,7 +374,7 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
     fastUntil.current = Date.now() + 2500
     const pane = paneRef.current
     let screen = null
-    try { screen = (await api(`/panes/${encodeURIComponent(pane)}/input`, { method: 'POST', body: { steps, screen: { lines: LIVE_LINES, known: known() } } }))?.screen || null; setError(null) } catch (e) { setError(e.message) }
+    try { screen = (await api(`/panes/${encodeURIComponent(pane)}/input`, { method: 'POST', body: { steps, screen: { lines: LIVE_LINES, known: known(), delta: true } } }))?.screen || null; setError(null) } catch (e) { setError(e.message) }
     if (screen && pane === paneRef.current && takeRef.current) { takeRef.current(screen); kick.current?.(150) } else kick.current?.()
   }
 
@@ -464,8 +466,15 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
       const b = term?.buffer.active
       const atBottom = !b || b.viewportY >= b.baseY - 1
       if (stop || !term || (!grow && r.at && r.at < atRef.current)) return atBottom
+      // Only the lines that changed from the screen it has (from: its tag): put back together, if
+      // that's the one it has still (else the next read brings it).
+      let { ansi } = r
+      if (typeof ansi !== 'string' && r.from) {
+        if (!Array.isArray(r.add) || tagRef.current?.tag !== r.from) return atBottom
+        ansi = applyList(tagRef.current.live.split('\n'), r).join('\n')
+      }
       if (r.at) atRef.current = Math.max(atRef.current, r.at)
-      const { ansi, cols } = r
+      const { cols } = r
       modesRef.current = typeof r.alt === 'boolean' ? { alt: r.alt, mouse: !!r.mouse } : null
       if (cols && cols !== colsRef.current) { colsRef.current = cols; layout(); lastRef.current = '' }
       if (typeof ansi !== 'string') return atBottom // the same as before
@@ -494,7 +503,7 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
       try {
         // The last lines (light, read often), or everything kept when you've scrolled near the top.
         const grow = growRef.current?.ansi == null ? growRef.current : null
-        const same = !grow && known() ? `&known=${encodeURIComponent(known())}` : ''
+        const same = !grow && known() ? `&known=${encodeURIComponent(known())}&delta=1` : ''
         atBottom = take(await api(`/agents/${encodeURIComponent(paneId)}/screen?lines=${grow ? grow.want : LIVE_LINES}${same}`), grow)
       } catch { /* pane gone; the fleet view will update */ }
       reading = false

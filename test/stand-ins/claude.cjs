@@ -35,7 +35,8 @@
 //                                           With blink, each repaint clears the screen and draws it
 //                                           again 400 ms later, as a terminal on Windows (ConPTY) can
 //                                           hand one over in pieces. With history <n> (last), n
-//                                           turns of conversation come before it, as in a long one
+//                                           turns of conversation come before it, as in a long one,
+//                                           in its log and in its terminal
 //   claude --resume <id> [...]              the same conversation again (on another account, say):
 //                                           its log as it was, done working, its message box at
 //                                           the bottom under the conversation; what's typed to it
@@ -499,5 +500,7 @@ function busy() {
     }
     draw()
   })
+  // The conversation so far in its terminal too, as Claude Code shows it (a screen of 1,500 lines).
+  for (let i = 1; i <= HISTORY; i++) process.stdout.write(`\x1b[1m>\x1b[22m Earlier question ${i}: look at the invoices from batch ${i}\r\n\r\n\x1b[38;5;174m⏺\x1b[39m Batch ${i}: ${'Invoices 1042, 1057 and 1101 round the line tax and then the total. '.repeat(3)}\r\n\r\n`)
   begin(message, 'turn')
 }

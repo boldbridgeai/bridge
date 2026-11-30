@@ -536,15 +536,28 @@ async function paneCols(paneId) {
 // what names this screen; asked with the tag the page has (known), one that hasn't changed comes as
 // { same: true } and not again, which on a slow link is most of what a terminal you're looking at
 // asks (1,500 lines a second). at: when it was read, so a page keeps the newest of two.
-async function screenOf(pane, lines, known) {
+// lines: (a page that takes them) one that has changed comes as the lines that changed from the one
+// the page has ({ from: its tag, d, k, add }, shared/listdelta.js), when that one is among the last
+// few read here: a key typed changes a line or two of the 1,500, which were all sent again for it.
+const screensRead = new Map() // tag -> its lines, the last few read for a page that takes lines
+async function screenOf(pane, lines, known, { delta = false } = {}) {
   const at = Date.now()
   const [ansi, cols] = await Promise.all([rt.read(pane, lines), paneCols(pane).catch(() => null)])
   let modes = null
   try { modes = rt.modes?.(pane) || null } catch { /* gone meanwhile */ }
   const tag = createHash('sha1').update(`${lines}\n${cols}\n${modes?.alt}\n${modes?.mouse}\n${ansi}`).digest('base64url').slice(0, 20)
-  return { ...(known && known === tag ? { same: true } : { ansi }), cols, tag, at, ...(modes ? { alt: modes.alt, mouse: modes.mouse } : {}) }
+  const out = { cols, tag, at, ...(modes ? { alt: modes.alt, mouse: modes.mouse } : {}) }
+  if (known && known === tag) return { same: true, ...out }
+  if (!delta) return { ansi, ...out }
+  const was = known ? screensRead.get(known) : null
+  const now = ansi.split('\n')
+  screensRead.delete(tag)
+  screensRead.set(tag, now)
+  while (screensRead.size > 16) screensRead.delete(screensRead.keys().next().value)
+  const ch = was && listDiff(was, now)
+  return ch && ch.add.length < now.length / 2 ? { from: known, d: ch.d, k: ch.k, add: ch.add, ...out } : { ansi, ...out }
 }
-app.get('/api/agents/:pane/screen', wrap((req) => screenOf(req.params.pane, Math.min(Number(req.query.lines) || 300, 20000), String(req.query.known || ''))))
+app.get('/api/agents/:pane/screen', wrap((req) => screenOf(req.params.pane, Math.min(Number(req.query.lines) || 300, 20000), String(req.query.known || ''), { delta: req.query.delta === '1' })))
 app.get('/api/agents/:pane/commands', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   return slash.list(a.kind, a.cwd)
@@ -569,9 +582,10 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
     if ((await findAgent(req.params.pane).catch(() => null))?.setup !== req.body.setup) return { ok: false, moved: true }
     answered.set(req.params.pane, { setup: req.body.setup, at: Date.now() })
   }
-  // screen: { lines, known }: the screen comes back with it, once the agent has drawn what was typed
-  // (it changed from what it was, or 250 ms went by), so the key is back on a phone's screen a trip
-  // sooner than reading it after (Terminal.jsx); a page from before asks again as it did.
+  // screen: { lines, known, delta }: the screen comes back with it (as screenOf gives it), once the
+  // agent has drawn what was typed (it changed from what it was, or 250 ms went by), so the key is
+  // back on a phone's screen a trip sooner than reading it after (Terminal.jsx); a page from before
+  // asks again as it did.
   const want = req.body?.screen && typeof req.body.screen === 'object' ? req.body.screen : null
   const lines = Math.min(Number(want?.lines) || 300, 20000)
   const before = want ? (await screenOf(req.params.pane, lines, '').catch(() => null))?.tag : null
@@ -585,7 +599,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   let s = null
   for (;;) {
     await new Promise((r) => setTimeout(r, 15))
-    s = await screenOf(req.params.pane, lines, known).catch(() => null)
+    s = await screenOf(req.params.pane, lines, known, { delta: want.delta === true }).catch(() => null)
     if (!s || s.tag !== before || Date.now() >= until) break
   }
   return { ok: true, ...(s ? { screen: s } : {}) }

@@ -180,8 +180,10 @@ try {
   await until(async () => /auto mode on/.test(await rows().innerText().catch(() => '')), 20000, 50)
   await sleep(1500)
   await view().locator('.term-wrap:not([hidden]) .xterm-screen').first().click()
+  const screenKB = Math.round(((await kit.api(`/agents/${encodeURIComponent(pane)}/screen?lines=1500`)).ansi || '').length / 1024)
   const keys = []
   let typed = ''
+  await test('count')
   for (const ch of 'bridge') {
     typed += ch
     const t = Date.now()
@@ -189,10 +191,14 @@ try {
     keys.push(await until(async () => (await rows().innerText().catch(() => '')).includes(`❯ ${typed}`), 8000, 10) ? Date.now() - t : null)
     await sleep(150)
   }
+  await sleep(2500) // its quick reads after the last key
+  const perKey = Math.round((await test('state')).sent.downBytes / 1024 / keys.length)
   const slowest = keys.every((x) => x != null) ? Math.max(...keys) : null
   took['typing in its terminal (each key)'] = keys
-  say('  typing in its terminal, each key back on the screen (ms):', keys)
+  took['typing in its terminal: KB a key'] = perKey
+  say('  typing in its terminal, each key back on the screen (ms):', keys, `${perKey} KB a key over the link, its screen ${screenKB} KB`)
   ok(slowest != null && slowest < 2500, `typing in an agent's terminal: each key back on the screen in ${s(slowest)} at most (limit 2.5 s)`, keys)
+  ok(perKey < 12, `and each key brings ${perKey} KB over the link, of a screen of ${screenKB} KB (limit 12 KB)`, { perKey, screenKB })
   const atTerm = await quietly('its terminal')
   ok(atTerm.down < 400, `looking at an agent's terminal: ${atTerm.down} KB a minute comes over the link (limit 400), ${atTerm.asks} requests`, atTerm)
   for (let i = 0; i < 6; i++) await p.keyboard.press('Backspace')
