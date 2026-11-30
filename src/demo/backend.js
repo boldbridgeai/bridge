@@ -1130,6 +1130,9 @@ export function createDemo({ everything = true } = {}) {
     if (!m) fail('Message not found')
     return { path: `${HOME}/.bridge-ai/mail/for-agents/thread-${m.conv}/${m.subject.replace(/[\\/:*?"<>|]/g, '_')}.md`, title: m.subject }
   })
+  // @screen: the demo has no screen of yours to give an agent, so the @ menu has no Screen row.
+  on('GET', '/screen-use/status', () => ({ show: false }))
+  on('POST', '/screen-use/ready', () => needs('Giving an agent your screen'))
   on('POST', '/mail/rules', () => ok)
   on('POST', '/mail/triage', () => needs('Mail triage'))
   on('POST', '/mail/:id/agent', () => needs('Working on your mail'))

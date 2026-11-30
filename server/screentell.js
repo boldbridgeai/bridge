@@ -1,7 +1,8 @@
 // Remote Screen and Preview (a Beta Feature): your devices told when a screen is shared. remote.js
 // says when a session of this computer's screen starts, when control is taken, when an ask waits on
-// Ask Here First, and when a device that couldn't see it had Bridge AI opened or reopened there, or
-// Screen Recording asked for there (open, reopen, allow); this tells:
+// Ask Here First, when a device that couldn't see it had Bridge AI opened or reopened there, or
+// Screen Recording asked for there (open, reopen, allow), and when an agent is given it for a task
+// (agent: @screen, screenuse.js, which agent and for what); this tells:
 //   your phones          a notification (notify.js: each device that turned notifications on here),
 //                        with Stop and Block This Device, leaving out the device doing the viewing
 //   your other computers each linked one (machines.js), which passes the notification on to the
@@ -22,10 +23,12 @@ const AGAIN_MS = 30000 // while anything's live here, said to the others again t
 const clip = (v, n = 60) => plainName(v, n)
 const iso = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null)
 const kindOf = (k) => (k === 'computer' ? 'computer' : 'phone')
-const WHATS = ['view', 'control', 'ask', 'open', 'reopen', 'allow']
+const WHATS = ['view', 'control', 'ask', 'open', 'reopen', 'allow', 'agent']
 const byOf = (b) => ({ name: clip(b?.name) || 'A device', kind: kindOf(b?.kind) })
-// A session or an ask as the cards show it, whoever said it: who, the device it's for and its kind.
-const cleanOne = (x) => ({ id: clip(x.id, 40), by: byOf(x.by), for: clip(x.for) || null, forKind: x.for ? kindOf(x.forKind) : null, control: !!x.control })
+// A session or an ask as the cards show it, whoever said it: who, the device it's for and its kind;
+// for an agent's, which agent and what for (here: given at that computer itself).
+const agentOf = (a) => (a && typeof a === 'object' ? { agent: { name: clip(a.name, 80) || 'An agent', task: clip(a.task, 160) || null } } : {})
+const cleanOne = (x) => ({ id: clip(x.id, 40), by: byOf(x.by), for: clip(x.for) || null, forKind: x.for ? kindOf(x.forKind) : null, control: !!x.control, ...agentOf(x.agent), ...(x.agent && x.here === true ? { here: true } : {}) })
 // (waiting: past the guardrails there, its screen not showing yet.)
 const cleanLive = (b) => ({
   sessions: (Array.isArray(b?.sessions) ? b.sessions : []).filter((x) => typeof x?.id === 'string').slice(0, 20)
@@ -51,7 +54,13 @@ export function makeTell({ remote, notify, machines, relay, pushDevices = () => 
   function noteFor(ev, computer, kind, args) {
     const who = whoOf(ev)
     const not = 'Not you? Stop it, or block that device.'
-    const n = ev.what === 'ask'
+    const agent = ev.agent?.name ? clip(ev.agent.name, 80) : null
+    const task = ev.agent?.task ? clip(ev.agent.task, 120) : null
+    const n = ev.what === 'agent'
+      ? { title: `${agent || 'An agent'} is using ${computer}'s screen`, body: `${task ? `For: ${task}. ` : ''}${ev.here ? `Given at ${computer} itself` : `Given from ${who}`}, for that task only. ${ev.here ? 'Not you? Stop it.' : not}` }
+      : ev.what === 'ask' && agent
+        ? { title: `${who} asks to give ${agent} ${computer}'s screen`, body: `It's allowed or denied at ${computer} itself. ${not}` }
+        : ev.what === 'ask'
       ? { title: ev.control ? `${who} asks to see and control ${computer}'s screen` : `${who} asks to see ${computer}'s screen`, body: `It's allowed or denied at ${computer} itself. ${not}` }
       : ev.what === 'control'
         ? { title: `${computer} is being controlled`, body: `From ${who}, with its mouse and keyboard. ${not}` }
@@ -62,9 +71,10 @@ export function makeTell({ remote, notify, machines, relay, pushDevices = () => 
             : ev.what === 'allow'
               ? { title: `${computer} was asked to allow Screen Recording`, body: `From ${who}: System Settings opened there at it. ${not}` }
               : { title: `${computer}'s screen is being viewed`, body: `From ${who}${ev.control ? ', who may control it too' : ''}. ${not}` }
+    // (Given at that computer itself, there's no device to block.)
     const actions = [
       notify.button(kind, { ...args, k: 'stop' }, { action: 'stop', title: ev.what === 'ask' ? 'Deny' : 'Stop' }),
-      notify.button(kind, { ...args, k: 'block' }, { action: 'block', title: 'Block This Device' }),
+      ...(ev.what === 'agent' && ev.here ? [] : [notify.button(kind, { ...args, k: 'block' }, { action: 'block', title: 'Block This Device' })]),
     ]
     return { kind: 'screen', ...n, url: '/', tag: `screen-${ev.id}`, actions }
   }
@@ -73,13 +83,15 @@ export function makeTell({ remote, notify, machines, relay, pushDevices = () => 
   // This computer's own (remote.js announce): to the devices that get its notifications, not the
   // viewer's when it's paired here; and to each of your other computers, which says how many of its
   // own it reached. What became of it goes in the record: { sent, computers: [{ name, sent | error }] }.
+  // An agent given the screen goes to every one of them, the device that gave it too: it's the agent
+  // using the screen, which that device may not be watching.
   async function tell(ev) {
-    const viewer = relay.deviceOf(ev.by?.id)
-    const mine = notify.send({ ...noteFor(ev, name(), 'screen', { id: ev.id }), skip: { devices: ev.by?.id ? [ev.by.id] : [] } }).then(sentOf, () => 0)
+    const viewer = ev.what === 'agent' ? null : relay.deviceOf(ev.by?.id)
+    const mine = notify.send({ ...noteFor(ev, name(), 'screen', { id: ev.id }), skip: { devices: ev.by?.id && ev.what !== 'agent' ? [ev.by.id] : [] } }).then(sentOf, () => 0)
     const others = linked().filter((m) => !out(m)).map(async (m) => {
       // The viewer is that computer itself, or a device paired with it: it leaves that one out.
-      const byYou = machines.ofDevice(viewer)?.id === m.id
-      const told = { what: ev.what, id: ev.id, by: byOf(ev.by), for: ev.for || null, forKind: ev.forKind || null, forId: byYou ? ev.forId || null : null, byYou, control: !!ev.control }
+      const byYou = !!viewer && machines.ofDevice(viewer)?.id === m.id
+      const told = { what: ev.what, id: ev.id, by: byOf(ev.by), for: ev.for || null, forKind: ev.forKind || null, forId: byYou ? ev.forId || null : null, byYou, control: !!ev.control, ...(ev.agent ? { agent: ev.agent, ...(ev.here ? { here: true } : {}) } : {}) }
       try {
         const r = await machines.callOn(m.id, 'POST', '/api/remote/heard', { ...own(), tell: told }, 10000)
         return { name: m.name, sent: Number(r?.sent) || 0 }

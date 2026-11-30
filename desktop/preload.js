@@ -27,7 +27,7 @@ const windows = {
   focusPopout: (paneId) => ipcRenderer.invoke('bridge:focus-popout', paneId),
   // One of your devices (or this one, id null) in a window of its own. pass: what this page passes
   // to that one, for after the # of its address (src/passed.js).
-  openMachine: (id, agent, pass) => ipcRenderer.invoke('bridge:open-machine', { id: id || null, agent: agent || null, pass: typeof pass === 'string' ? pass : '' }),
+  openMachine: (id, agent, pass, more) => ipcRenderer.invoke('bridge:open-machine', { id: id || null, agent: agent || null, pass: typeof pass === 'string' ? pass : '', screen: more?.screen === true }),
   // How the page says what an update would lose in it (above).
   answerBusy: (fn) => { busyAnswer = typeof fn === 'function' ? fn : null },
 }

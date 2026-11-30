@@ -81,13 +81,14 @@ const demoUrl = (id, agent) => {
 // page is at an address of its own (api.js machineUrl), so what it needs of this one goes with it
 // (passed.js). True when this window goes there.
 const BACK = 'cc-switched'
-export function goMachine(id, { agent, own = false, back = null } = {}) {
+// screen: the agent opens with @screen in its message box (Remote Screen's Hand to an agent).
+export function goMachine(id, { agent, own = false, back = null, screen = false } = {}) {
   const demo = import.meta.env.MODE === 'demo'
-  const rest = `/${agent ? `?agent=${encodeURIComponent(agent)}` : ''}`
+  const rest = `/${agent ? `?agent=${encodeURIComponent(agent)}${screen ? '&screen=1' : ''}` : ''}`
   const prefs = !!id && apart
   const recording = document.documentElement.dataset.recording === '1'
   if (own || recording) {
-    if (window.bridgeApp?.openMachine) window.bridgeApp.openMachine(id, agent || null, passOn({ prefs }).slice(1))
+    if (window.bridgeApp?.openMachine) window.bridgeApp.openMachine(id, agent || null, passOn({ prefs }).slice(1), { screen: !!screen })
     else window.open(demo ? demoUrl(id, agent) : `${machineUrl(id, rest)}${passOn({ prefs })}`, '_blank')
     return false
   }

@@ -27,6 +27,15 @@ export const PAUSE_MS = 3000
 // The computer's screen locked (neither macOS nor Windows lets an app show a locked screen): a device
 // waits this long for it to be unlocked, before the password or in a session, then it stops.
 export const LOCKED_WAIT_MINUTES = 15
+// An agent given this computer's screen for a task (@screen, server/screenuse.js): for that task, and
+// this long at most. Each still it sees of a screen is at most AGENT_SHOT, its shape kept: what the
+// models agents run on see at its own pixels (a bigger one they'd scale down, and a click at what
+// they saw would land somewhere else).
+export const SCREEN_USE_MINUTES = 30
+export const AGENT_SHOT = { w: 1280, h: 800 }
+// @screen in a message, as a word of its own (not a file's @screen.png, nor an address's).
+export const SCREEN_MENTION = /(^|\s)@screen(?=$|\s|[,;:!?)](?:\s|$)|\.(?:\s|$))/
+export const hasScreen = (text) => SCREEN_MENTION.test(String(text || ''))
 
 // ---------- the guardrails (server/remote.js) ----------
 // The Remote Access Password: this many wrong tries lock a device out for lockMinutes; Ask Here

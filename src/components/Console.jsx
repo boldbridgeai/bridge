@@ -10,6 +10,7 @@ import AskCard from './AskCard.jsx'
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
 import Composer, { carryDraft } from './Composer.jsx'
+import { useScreenGate, ScreenUseBar } from './ScreenUse.jsx'
 import ModelChip, { heldWhy } from './ModelChip.jsx'
 import Lightbox from './Lightbox.jsx'
 import { addAccount } from './AddAccount.jsx'
@@ -712,6 +713,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const others = movable ? accts.filter((x) => x.id !== curId) : []
   // The account it's on, in the header, when it isn't your usual login (as in the sidebar).
   const onAccount = agent?.account || null
+  // @screen in a message (ScreenUse.jsx): from a phone or another computer, what that computer asks
+  // first (its password, someone there to allow it), over the message box; turned away, not sent.
+  const screenGate = useScreenGate(agent?.paneId, setFlash)
   // The sidebar's "Browse folder" asks an open agent to switch views.
   useEffect(() => {
     const on = (e) => { if (e.detail?.paneId === agent?.paneId) { setView(e.detail.view); if (e.detail.path) setOpenPath(e.detail.path) } }
@@ -768,6 +772,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // review: a review from the Changes tab, always a new message (never the edit you have open).
   const send = async (text, { now = false, review = false } = {}) => {
     if (steer) return steer.send(text)
+    if (!(await screenGate.check(text))) return false
     // Whatever was mirrored is replaced by this send (the agent's box is cleared first).
     clearTimeout(mirrorTimer.current)
     const wasMirrored = mirrored.current
@@ -1026,6 +1031,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             )}
             {/* The Chief of Staff: ask it out loud, and hear the answer (voice/AskOutLoud.jsx). */}
             {agent.chief && view === 'chat' && <AskOutLoud agent={agent} onSend={send} />}
+            {/* Using this computer's screen for its task (@screen), with Stop; and what's asked before a message gives it. */}
+            <ScreenUseBar agent={agent} note={setFlash} />
+            {screenGate.card}
             <Composer id={agent.paneId} placeholder={steer?.placeholder || (agent.chief ? t('Tell your chief of staff what you need…') : t('Message {name}…', { name: title }))}
               onSend={send} keysOpen={keysOpen} onToggleKeys={() => setKeysOpen(!keysOpen)}
               busy={isWorking(agent)}

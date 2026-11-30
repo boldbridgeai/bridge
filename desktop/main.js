@@ -556,10 +556,11 @@ ipc.handle('bridge:focus-main', (e) => {
 // One of your other devices (server/machines.js) in a window of its own, beside this one's, at its
 // own port (asked of this computer's address, which sends it there). pass: what the page asking
 // passes to it, after the # (src/passed.js).
-ipc.handle('bridge:open-machine', (e, { id = null, agent = null, pass = '' } = {}) => {
+// screen: the agent opens with @screen in its message box (Remote Screen's Hand to an agent).
+ipc.handle('bridge:open-machine', (e, { id = null, agent = null, pass = '', screen = false } = {}) => {
   if (!fromAny(e) || (id != null && !/^[A-Za-z0-9_-]{1,20}$/.test(String(id))) || (agent != null && (typeof agent !== 'string' || agent.length > 200))) return false
   const key = id || ''
-  const rest = `/${agent ? `?agent=${encodeURIComponent(agent)}` : ''}${typeof pass === 'string' && /^[\w%.~*'()!=&+-]{1,8000}$/.test(pass) ? `#${pass}` : ''}`
+  const rest = `/${agent ? `?agent=${encodeURIComponent(agent)}${screen === true ? '&screen=1' : ''}` : ''}${typeof pass === 'string' && /^[\w%.~*'()!=&+-]{1,8000}$/.test(pass) ? `#${pass}` : ''}`
   const page = id ? pages.machineUrl(id, rest) : `${URL_BASE}${rest}`
   const have = machineWins.get(key)
   // Open already: brought to the front, and opened again if what it shows is an error (its device
