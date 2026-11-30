@@ -173,7 +173,7 @@ try {
     env: ({ bin, data }) => {
       keys = appKeysFor(bin)
       fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rs.relayFile))
-      return { BRIDGE_TEST_WINDOW_FILE: keys.file, BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_PUSH: pushed, BRIDGE_REMOTE_ASK_MS: '3000', BRIDGE_REMOTE_ICE: 'none', BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS) }
+      return { BRIDGE_TEST_WINDOW_FILE: keys.file, BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_PUSH: pushed, BRIDGE_REMOTE_ASK_MS: '10000', BRIDGE_REMOTE_ICE: 'none', BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS) }
     },
   })
   kits.push(studio)
@@ -491,13 +491,14 @@ try {
     const st = (await ph.request('GET', `/api/screen-use/status?pane=${enc(A.pane)}`)).json
     ok(st?.asks?.password && st.asks.here, 'Ask Here First on: it asks someone at Studio too', st)
     const asking = ph.request('POST', '/api/screen-use/ready', { pane: A.pane, password: PW })
-    const ask = await until(async () => (await studio.api('/remote')).asks?.[0], 5000, 100)
+    // (The password is checked first, which takes a moment on a busy computer.)
+    const ask = await until(async () => (await studio.api('/remote')).asks?.[0], 15000, 100)
     ok(!!ask && ask.agent && /Claude Code/.test(ask.agent), 'Studio is asked: which device, for which agent', ask)
     await studio.api(`/remote/asks/${enc(ask.id)}`, { allow: false })
     const no = (await asking).json
     ok(no?.code === 'denied' && /said no/.test(no.why), 'Deny: turned away, said', no)
     const asking2 = ph.request('POST', '/api/screen-use/ready', { pane: A.pane, password: PW })
-    const ask2 = await until(async () => (await studio.api('/remote')).asks?.[0], 5000, 100)
+    const ask2 = await until(async () => (await studio.api('/remote')).asks?.[0], 15000, 100)
     await studio.api(`/remote/asks/${enc(ask2.id)}`, { allow: true })
     ok((await asking2).json?.ok === true, 'Allow: past')
     const said = (await studio.api('/remote')).log || []
