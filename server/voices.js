@@ -92,12 +92,29 @@ async function embed(pcm) {
   return r.v?.length ? norm(r.v) : null
 }
 const embFile = (id) => path.join(dirOf(id), 'voices.jsonl')
+// A meeting's embeddings, kept as read for the meeting recording (its lines are grouped again after
+// each one) and read on from where they'd got to as each is added, rather than read and decoded
+// whole each time. Written anew (removed, or told apart again), it's read from its start.
+const embs = { id: null, file: null, at: 0, map: null }
 const embeddings = (id) => {
-  const out = new Map()
-  for (const l of (() => { try { return fs.readFileSync(embFile(id), 'utf8').split('\n') } catch { return [] } })()) {
-    try { const x = JSON.parse(l); out.set(x.key, { key: x.key, v: x.v ? dec(x.v) : null, s: x.s }) } catch { /* a line cut short */ }
+  let st = null
+  try { st = fs.statSync(embFile(id)) } catch { /* none yet */ }
+  const file = st ? `${st.ino}:${st.birthtimeMs}` : null
+  if (embs.id !== id || embs.file !== file || !st || st.size < embs.at) Object.assign(embs, { id, file, at: 0, map: new Map() })
+  if (st && st.size > embs.at) {
+    const buf = Buffer.alloc(st.size - embs.at)
+    const fd = fs.openSync(embFile(id), 'r')
+    let n = 0
+    try { n = fs.readSync(fd, buf, 0, buf.length, embs.at) } finally { fs.closeSync(fd) }
+    const end = buf.subarray(0, n).lastIndexOf(10)
+    if (end >= 0) {
+      for (const l of buf.subarray(0, end).toString('utf8').split('\n')) {
+        try { const x = JSON.parse(l); embs.map.set(x.key, { key: x.key, v: x.v ? dec(x.v) : null, s: x.s }) } catch { /* a line cut short */ }
+      }
+      embs.at += end + 1
+    }
   }
-  return out
+  return new Map(embs.map)
 }
 const keep = (id, key, v, s) => fs.appendFileSync(embFile(id), `${JSON.stringify({ key, v: v ? enc(v) : null, s: Math.round(s * 100) / 100 })}\n`)
 
@@ -112,10 +129,19 @@ export function group(items, same = SAME) {
   const long = items.filter((x) => x.v && x.s >= LONG)
   let gs = []
   const centroid = (g) => norm(g.members.reduce((acc, x) => { for (let i = 0; i < acc.length; i++) acc[i] += x.v[i]; return acc }, new Float32Array(g.members[0].v.length)))
+  // A group's middle as lines join it one by one: the sum of its lines so far, added to, rather than
+  // added up again from all of them (the same numbers, in the same order), which for each line of
+  // an hour's call was most of the work.
   for (const x of [...long].sort((a, b) => b.s - a.s)) {
     let best = null
     for (const g of gs) { const c = cos(g.c, x.v); if (c >= same && (!best || c > best.c)) best = { g, c } }
-    if (best) { best.g.members.push(x); best.g.c = centroid(best.g) } else gs.push({ members: [x], c: x.v })
+    if (best) {
+      const g = best.g
+      g.members.push(x)
+      g.sum ||= Float32Array.from(g.members[0].v)
+      for (let i = 0; i < g.sum.length; i++) g.sum[i] += x.v[i]
+      g.c = norm(g.sum)
+    } else gs.push({ members: [x], c: x.v })
   }
   for (let pass = 0; pass < 2 && gs.length > 1; pass++) {
     const next = gs.map((g) => ({ members: [], c: g.c }))
@@ -237,9 +263,10 @@ function regroup(id, lines, { asked = false } = {}) {
   const was = of(id) || {}
   // A speaker keeps the name it had: the old speaker most of its lines were.
   const names = {}
+  const tally = {} // speaker -> { old speaker: lines }
+  for (const [k, m] of Object.entries(line)) if (was.line?.[k] != null) { const v = (tally[m] ||= {}); v[was.line[k]] = (v[was.line[k]] || 0) + 1 }
   for (const [n] of Object.entries(centroids)) {
-    const votes = {}
-    for (const [k, m] of Object.entries(line)) if (String(m) === n && was.line?.[k] != null) votes[was.line[k]] = (votes[was.line[k]] || 0) + 1
+    const votes = tally[n] || {}
     const old = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]?.[0]
     if (old && was.names?.[old] && !Object.values(names).includes(was.names[old])) names[n] = was.names[old]
   }
@@ -256,6 +283,11 @@ function regroup(id, lines, { asked = false } = {}) {
   save(id, out)
   return out
 }
+
+// Whether a meeting with these lines has its voices told apart as it records, here: the model here,
+// a computer with the cores for it, and a side whose voices are told apart (as heard does), for the
+// meeting to say it waits while the computer is under strain.
+export const liveFor = (lines) => !!(speech.have(speech.VOICE) && fitted?.ok && fitted.live && (isRoom(lines) ? roomsOn() : sidesOf(lines).length > 0))
 
 // ---------- While it records ----------
 // One line just transcribed, on a computer that can spare the cores, once the model is here: in a

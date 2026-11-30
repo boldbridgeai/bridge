@@ -15,6 +15,7 @@ const dictation = require('./dictation.js')
 const contextMenu = require('./contextmenu.js')
 const permissions = require('./permissions.js')
 const remoteDesk = require('./remote.js')
+const strainDesk = require('./strain.js')
 const senders = require('./senders.js')
 const screenpick = require('./screenpick.js')
 const { execFile } = require('node:child_process')
@@ -1643,6 +1644,9 @@ app.whenReady().then(async () => {
     // Whether the screen is locked (a device waits for it to be unlocked: no app may take it then).
     powerMonitor,
   })
+  // How hard the computer is pushed (strain.js: macOS's thermal state, the CPU speed limit), told to
+  // the server, so a meeting recording does less of its own work while it's hot, and says so.
+  strainDesk.create({ powerMonitor, app, fetch, URL_BASE })
   watchFleet()
   watchCalls()
   startUpdatingWhileAway()

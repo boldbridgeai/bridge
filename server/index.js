@@ -103,6 +103,7 @@ import * as projects from './projects.js'
 import * as calls from './calls.js'
 import * as callEvent from './callevent.js'
 import * as perf from './perf.js'
+import * as strain from './strain.js'
 import * as studio from './studio.js'
 import * as signing from './signing.js'
 import * as signPhone from './signphone.js'
@@ -2641,14 +2642,16 @@ const syncCalls = () => { if (cfg.meetings?.detect === false) { calls.stop(); pr
 calls.on((e) => {
   if (e.type === 'start') {
     meetings.callStarted(e.app)
-    if (!meetings.list().some((m) => m.status === 'recording' || m.status === 'paused')) prompt = { app: e.app, at: e.at, browser: calls.BROWSERS.has(e.app) }
+    if (!meetings.recording()) prompt = { app: e.app, at: e.at, browser: calls.BROWSERS.has(e.app) }
   } else {
     meetings.callEnded(e.app, calls.now().calls.map((c) => c.app))
     if (prompt?.app === e.app) prompt = null
   }
 })
 app.get('/api/calls', wrap(() => {
-  const rec = meetings.list().find((m) => m.status === 'recording' || m.status === 'paused') || null
+  // (The one recording, without reading every meeting: the card, the menu bar and each window ask
+  // every two seconds or so.)
+  const rec = meetings.recording()
   // A meeting about to start, with nothing recording or asked: the card shows its prep.
   const soon = rec || prompt ? null : meetPrep.soon()
   return {
@@ -2659,9 +2662,13 @@ app.get('/api/calls', wrap(() => {
     prompt: rec ? null : prompt,
     // A call's notes would carry on a meeting that stopped when Bridge AI closed: Resume recording first.
     carryOn: !rec && prompt ? meetings.carryOn() : null,
-    recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id) },
+    recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id) },
   }
 }))
+// How hard the computer is pushed, from the desktop app (desktop/strain.js: the system's thermal
+// state and CPU speed limit, and the app's own CPU), told when it changes and every minute. While
+// it's hot or slowed, a recording does less of Bridge AI's own work, and says so (strain.js).
+app.post('/api/system/strain', wrap((req) => { onComputer(req); const before = !!strain.now(); const now = strain.set(req.body || {}); if (!!now !== before) console.log(now ? `This computer is under strain (${now.why}: thermal ${now.thermal || 'not said'}, speed limit ${now.speedLimit ?? 'not said'}%); a recording does less of its own work until it eases.` : 'This computer is no longer under strain.'); return { strain: now } }))
 app.post('/api/calls/dismiss', wrap(() => { prompt = null; return { ok: true } }))
 // The floating card's reminder before a meeting, put off until it's about to start (meetprep.js).
 app.post('/api/calls/snooze', wrap((req) => meetPrep.snooze(String(req.body?.id || '').slice(0, 400))))
@@ -2749,8 +2756,11 @@ app.post('/api/meetings/:id/for-agents', wrap(async (req) => {
 }))
 // With the live board on (a beta feature): what's on the meeting's board, kept or still suggested,
 // and how it's getting on (liveBoard), for the meeting's Board, its summary and the floating card.
+// tx and cx: the transcript and the pictures the page has already (a page that takes what changed,
+// src/api.js), so it's sent only what changed of each (meetings.js get).
 app.get('/api/meetings/:id', wrap(async (req) => {
-  const m = { ...meetings.get(req.params.id), videos: meetVideo.list(req.params.id) }
+  const known = (k) => (typeof req.query[k] === 'string' ? req.query[k].slice(0, 40) : undefined)
+  const m = { ...meetings.get(req.params.id, { tx: known('tx'), cx: known('cx') }), videos: meetVideo.list(req.params.id) }
   return trialOn('meeting-board') ? { ...m, liveBoard: await liveBoard(m) } : m
 }))
 app.post('/api/meetings/:id/audio', express.raw({ type: () => true, limit: '4mb' }), wrap((req) => meetings.audio(req.params.id, String(req.query.src || ''), req.body, req.query.seq)))

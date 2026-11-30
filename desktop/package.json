@@ -43,6 +43,7 @@
       "senders.js",
       "screenpick.js",
       "remote.js",
+      "strain.js",
       "apitoken.js",
       "windowauth.js",
       "serverflags.js",
