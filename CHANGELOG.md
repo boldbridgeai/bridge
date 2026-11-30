@@ -2,6 +2,22 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.23.0
+
+Ask an agent about an email: @ in its message box lists your mail threads, and the agent gets a copy it can read of the one you pick. Usage stats and crash reports are on unless you turn them off: a card says so first, with Turn off for both, and nothing is sent before you've seen it.
+
+<!-- rollout: 10 -->
+
+### What's new
+
+- **Mail in the message box**: @ in any agent's message box (Chief of Staff's too, and on a phone) lists your latest inbox threads after Meetings, and a word after @ finds threads by subject or sender. The agent gets the thread as a file it can read: every message, oldest first, who wrote to whom and when, and the attachments Mail has downloaded (25 MB each, 100 MB in all). Threads on your other Macs are listed too. Mail in Trash, Junk or Drafts is left out.
+- **Mail's agent, Triage and Prepare for this meeting** give the agent that readable copy. Before, they pointed it at Mail's own files, which macOS keeps from apps without Full Disk Access, so the agent couldn't read them.
+- **Usage stats and crash reports are on unless you turn them off**: until you choose, a card says so, with what's sent and what never is. **Turn off** turns both off in one click, **OK** keeps them on, and Settings › About & Updates changes it at any time. Nothing is sent before that card has been on your screen. A computer that turned them on or off keeps its choice, and `DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0` keeps them off.
+
+### Fixes
+
+- On a phone, a long @ or / menu no longer puts its last row under the foot of the screen: the rows scroll above it.
+
 ## 3.22.1
 
 An app that updated itself to 3.22.0 opens again, and a computer no one is at finds its way back by itself. On a phone over a slow connection, a key typed in an agent's terminal is back on screen in one trip, and a big download no longer holds up everything else. Usage stats and crash reports are off unless you turn them on. A terminal no longer draws its letters spread apart after the Mac wakes or a screen changes.
