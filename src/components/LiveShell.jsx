@@ -52,7 +52,7 @@ function Attached({ paneId }) {
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(hostRef.current)
-    gpu(term)
+    gpu(term, { onSwap: () => { try { fit.fit() } catch { /* hidden */ } } })
     finder.attach(term)
     try { fit.fit() } catch { /* not laid out yet */ }
     // ⌘ shortcuts stay the app's (⌘K, ⌘C, ⌘V still copy and paste).

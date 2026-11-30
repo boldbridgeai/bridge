@@ -218,7 +218,7 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(hostRef.current)
-    gpu(term)
+    gpu(term, { onSwap: () => layout() })
     finder.attach(term)
     termRef.current = term
     fitRef.current = fit
