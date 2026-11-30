@@ -76,15 +76,18 @@ export function limiterBy(n, ms) {
 }
 // So many in so long, for what could otherwise be asked again and again (Touch ID asked, the
 // trackpad started): true while under.
+// .wait(): how long until another may go, in ms (0 now).
 export function limiter(n, ms) {
   const times = []
-  return () => {
+  const go = () => {
     const now = Date.now()
     while (times.length && now - times[0] > ms) times.shift()
     if (times.length >= n) return false
     times.push(now)
     return true
   }
+  go.wait = () => (times.length >= n ? Math.max(0, ms - (Date.now() - times[0])) : 0)
+  return go
 }
 
 // What this Mac has: { trackpad, touchID, auth }, asked again after a while (a Magic Trackpad comes

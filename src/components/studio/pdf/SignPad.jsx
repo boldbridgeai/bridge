@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../../Icon.jsx'
 import { api, BASE, onThisComputer } from '../../../api.js'
 import { t, tx, currentLang } from '../../../i18n/index.js'
-import { stroke, drawStroke, strokesToPng, unpackStrokes } from './ink.js'
+import { stroke, drawStroke, strokesToPng, unpackStrokes, settle } from './ink.js'
 import './pdf.css'
 
 // A pad to sign on, three ways, as Preview has them:
@@ -15,12 +15,14 @@ import './pdf.css'
 //   Phone      Sign on Phone: your phone shows a pad over its whole screen (PhoneSign.jsx), and what
 //              you draw there comes back here (server/signphone.js). Only when one of your phones can
 //              be asked now (setup.phones).
-// Whichever way, the ink is drawn here, Undo takes the last stroke back, Clear starts again, and
-// Keep it keeps a PNG of just the strokes, three times the size drawn, so it stays sharp on a page.
+// Whichever way, the ink is drawn here (dark blue unless you pick black), Undo takes the last stroke
+// back, Clear starts again, and Keep it keeps a PNG of just the strokes, three times the size drawn,
+// so it stays sharp on a page. A stroke a finger or a mouse drew is settled as it ends (ink.js).
 // Only the ways that work for the device in your hand: on a phone or a tablet (a touch screen first)
 // it's Draw alone, with your finger or a pen; the Trackpad only in the Mac's own window.
 const handheld = () => typeof matchMedia === 'function' && (matchMedia('(pointer: coarse)').matches || matchMedia('(hover: none)').matches || (navigator.maxTouchPoints > 0 && matchMedia('(max-width: 700px)').matches))
-const INKS = { black: '#15171c', blue: '#1d3f9a' }
+const INKS = { blue: '#1d3f9a', black: '#15171c' }
+const INK_NAMES = { blue: tx('Dark blue'), black: tx('Black') }
 const MODES = [['draw', tx('Draw')], ['trackpad', tx('Trackpad')], ['phone', tx('Phone')]]
 const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 
@@ -29,7 +31,7 @@ const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Ma
 export default function SignPad({ what = 'signature', busy = false, onSave, onCancel, setup = null, doc = '' }) {
   const canvas = useRef(null)
   const [strokes, setStrokes] = useState([])
-  const [ink, setInk] = useState('black')
+  const [ink, setInk] = useState('blue')
   const [mode, setMode] = useState('draw')
   const live = useRef(null) // the stroke being drawn: { s: stroke(), id }
   const [inking, setInking] = useState(false) // a stroke being drawn (what the pad says goes)
@@ -71,7 +73,7 @@ export default function SignPad({ what = 'signature', busy = false, onSave, onCa
   useEffect(paint, [paint])
   const end = () => {
     if (!live.current) return
-    const pts = live.current.s.points
+    const pts = live.current.pen ? live.current.s.points : settle(live.current.s.points)
     live.current = null
     setInking(false)
     if (pts.length) setStrokes((x) => [...x, pts])
@@ -88,9 +90,10 @@ export default function SignPad({ what = 'signature', busy = false, onSave, onCa
     if (busy || mode !== 'draw' || (e.pointerType === 'mouse' && e.button !== 0)) return
     e.preventDefault()
     canvas.current.setPointerCapture?.(e.pointerId)
-    const s = stroke({ smooth: 'pen' })
+    // (A pen as drawn; a mouse, a trackpad held down or a finger, steadier: ink.js.)
+    const s = stroke({ smooth: e.pointerType === 'pen' ? 'pen' : 'mouse' })
     s.add(at(e))
-    live.current = { s, id: e.pointerId }
+    live.current = { s, id: e.pointerId, pen: e.pointerType === 'pen' }
     setInking(true)
     paint()
   }
@@ -105,31 +108,60 @@ export default function SignPad({ what = 'signature', busy = false, onSave, onCa
   const [pad, setPad] = useState(null) // null | 'starting' | 'on' | { error } | { ended: why }
   const source = useRef(null)
   const before = useRef(0) // strokes kept before this session, for Esc
-  const stopPad = useCallback(() => { source.current?.close(); source.current = null }, [])
+  const stopPad = useCallback(() => { source.current?.abort(); source.current = null }, [])
   useEffect(() => stopPad, [stopPad])
-  const startPad = () => {
+  // Read as a stream (not EventSource), so a start turned down says why: started too often (and
+  // how long to wait), or no trackpad here.
+  const startPad = async () => {
     stopPad()
     before.current = strokes.length
     setPad('starting')
-    // (What macOS's card says is the server's own, in this page's language.)
-    const es = new EventSource(`${BASE}/api/studio/sign/trackpad?lang=${encodeURIComponent(currentLang())}`)
-    source.current = es
+    const ctl = new AbortController()
+    source.current = ctl
+    const mine = () => source.current === ctl
+    const lost = () => { if (!mine()) return; end(); source.current = null; setPad((p) => (p === 'starting' ? { error: t('The trackpad couldn\'t be used just now.') } : { ended: 'stop' })) }
     const place = ([x, y, p], ms) => ({ x: x * size.current.w, y: y * size.current.h, t: ms, p: p > 0 ? p : null })
-    es.onmessage = (e) => {
+    const said = (ev, data) => {
       let j
-      try { j = JSON.parse(e.data) } catch { return }
+      try { j = JSON.parse(data) } catch { j = {} }
+      if (ev === 'end') {
+        end()
+        source.current = null
+        if (j.cancel === 'escape') setStrokes((x) => x.slice(0, before.current))
+        setPad(j.done ? null : { ended: j.cancel || 'stop' })
+        return
+      }
       if (j.ready) { setPad('on'); if (j.w > 0 && j.h > 0) setShape(j.w / j.h); return }
       if (j.d) { end(); const s = stroke({ smooth: 'trackpad' }); s.add(place(j.d, j.ms)); live.current = { s, id: 'pad' }; setInking(true); painter.current() } else if (j.m && live.current) { live.current.s.add(place(j.m, j.ms)); painter.current() } else if (j.u) end()
     }
-    es.addEventListener('end', (e) => {
-      let j = {}
-      try { j = JSON.parse(e.data) } catch { /* ended */ }
-      end()
-      stopPad()
-      if (j.cancel === 'escape') setStrokes((x) => x.slice(0, before.current))
-      setPad(j.done ? null : { ended: j.cancel || 'stop' })
-    })
-    es.onerror = () => { if (source.current !== es) return; end(); stopPad(); setPad((p) => (p === 'starting' ? { error: t('The trackpad couldn\'t be used just now.') } : { ended: 'stop' })) }
+    let r
+    // (What macOS's card says is the server's own, in this page's language.)
+    try { r = await fetch(`${BASE}/api/studio/sign/trackpad?lang=${encodeURIComponent(currentLang())}`, { headers: { Accept: 'text/event-stream' }, signal: ctl.signal }) } catch { lost(); return }
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}))
+      if (!mine()) return
+      source.current = null
+      setPad({ error: j.code === 'too-often' ? t('Started too often just now: try again in {n} seconds.', { n: j.retryIn || 60 }) : j.code === 'no-trackpad' ? t('This Mac has no trackpad to sign on.') : j.error || t('The trackpad couldn\'t be used just now.') })
+      return
+    }
+    const reader = r.body.getReader()
+    const dec = new TextDecoder()
+    let buf = ''
+    for (;;) {
+      const { value, done } = await reader.read().catch(() => ({ done: true }))
+      if (done || !mine()) break
+      buf += dec.decode(value, { stream: true })
+      for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
+        const block = buf.slice(0, i)
+        buf = buf.slice(i + 2)
+        let ev = 'message'
+        const data = []
+        for (const line of block.split('\n')) { if (line.startsWith('event:')) ev = line.slice(6).trim(); else if (line.startsWith('data:')) data.push(line.slice(5).trim()) }
+        if (data.length) said(ev, data.join('\n'))
+        if (!mine()) break
+      }
+    }
+    lost()
   }
 
   // ---------- Phone: Sign on Phone ----------
@@ -238,7 +270,8 @@ export default function SignPad({ what = 'signature', busy = false, onSave, onCa
       <div className="sd-pad-acts">
         <span className="sd-pad-tools">
           <span className="sd-pad-inks" role="radiogroup" aria-label={t('Ink')}>
-            {Object.entries(INKS).map(([k, v]) => <button key={k} type="button" role="radio" aria-checked={ink === k} className={ink === k ? 'on' : ''} onClick={() => setInk(k)} title={k === 'black' ? t('Black ink') : t('Blue ink')} aria-label={k === 'black' ? t('Black ink') : t('Blue ink')}><i style={{ background: v }} /></button>)}
+            <span className="sd-pad-ink-name muted small">{t(INK_NAMES[ink])}</span>
+            {Object.entries(INKS).map(([k, v]) => <button key={k} type="button" role="radio" aria-checked={ink === k} className={ink === k ? 'on' : ''} onClick={() => setInk(k)} title={k === 'black' ? t('Black ink') : t('Dark blue ink')} aria-label={k === 'black' ? t('Black ink') : t('Dark blue ink')}><i style={{ background: v }} /></button>)}
           </span>
           <button type="button" className="ghost-btn" onClick={() => setStrokes((x) => x.slice(0, -1))} disabled={!strokes.length || busy || pad === 'on'} title={t('Undo the last stroke')}><Icon name="undo" size={12} /> {t('Undo')}</button>
           <button type="button" className="ghost-btn" onClick={() => setStrokes([])} disabled={!strokes.length || busy || pad === 'on'}>{t('Clear')}</button>

@@ -1,10 +1,11 @@
 // Usage stats: which of Bridge AI's features are on and get used, how long it's used, the computer
 // it runs on, and whether it crashed, as numbers in ranges, sent to the project to see what to build
-// and fix. Off unless you turn it on (Settings › About & Updates, Share anonymous usage counts, or
-// the offer beside Bridge AI's relay, which works the same either way): nothing is counted or sent
-// before then. DO_NOT_TRACK=1 or BRIDGE_TELEMETRY=0 keeps it off,
-// and with no endpoint set it isn't offered. Turning it off stops it at once and forgets what wasn't
-// sent yet.
+// and fix. On unless you turn it off (Settings › About & Updates, Share anonymous usage counts, or
+// the card a window shows the first time, StatsNotice.jsx, whose Turn off turns crash reports off
+// too). Nothing is sent before that card has been on screen (counts.shown), unless you turned it on
+// yourself. DO_NOT_TRACK=1 or BRIDGE_TELEMETRY=0 keeps it off, and with no endpoint set it isn't
+// offered. Turning it off stops it at once and forgets what wasn't sent yet. A choice made
+// (counts.share true or false) is kept, whatever the default.
 //
 // Two reports, each only the names and values on the public list (shared/telemetry-schema.json):
 // - a week's (<data>/telemetry/<week>.json), sent once the week is over: the install (version, its
@@ -119,16 +120,20 @@ export function weekOf(d = now()) {
   return `${t.getFullYear()}-W${String(n).padStart(2, '0')}`
 }
 
-let cfg = null // the server's settings: counts.share (off unless true), counts.stopped
+let cfg = null // the server's settings: counts.share (on unless false), counts.shown, counts.stopped
 let context = async () => ({}) // what the report says about this install (index.js)
 let saveSettings = () => {} // (patch) => saved
 export function configure(c, { about, save } = {}) { cfg = c; if (about) context = about; if (save) saveSettings = save }
-// Off unless you turned it on (counts.share true): nothing is counted or sent before that, not even
-// the first report. An install from before 3.22.1, when it was on unless turned off, is off now too
-// unless its person turned it on.
-const sharing = () => !!(cfg && cfg.counts?.share === true && endpoint() && !refused())
-// Whether it's on now, for Bridge AI's relay (relay.js): it counts a computer only then.
-export const sharingNow = () => sharing()
+// On unless you turned it off (counts.share false). 3.22.1 had it off unless turned on: an install
+// that never chose either way is on again, and says so (its card); one that chose keeps its choice.
+const sharing = () => !!(cfg && cfg.counts?.share !== false && endpoint() && !refused())
+// Told: you turned it on yourself, or the card that says it's on has been on screen. Nothing is
+// sent before then (counted, yes: kept here, and forgotten if you turn it off).
+const told = () => cfg?.counts?.share === true || !!cfg?.counts?.shown
+export const toldNow = () => told()
+// Whether it's on now and you've been told, for Bridge AI's relay (relay.js): it counts a computer
+// only then.
+export const sharingNow = () => sharing() && told()
 
 // This week's counts, in memory and written down a few seconds after they change.
 let week = null // { week, counts: { name: n }, amounts: { name: n }, days: [1..7], active, open (minutes), nonce, installAge, about }
@@ -364,6 +369,9 @@ export async function status() {
     refused: refused(),
     problem: refused() ? null : where().problem, // the address set for them isn't one
     share: sharing(),
+    // The card, until you choose: on by default, not chosen (StatsNotice.jsx).
+    notice: sharing() && cfg?.counts?.share !== true,
+    told: told(), // what's counted can go: the card has been on screen, or you turned it on
     to,
     stopped: cfg?.counts?.stopped || null,
     counters: SCHEMA.counters,
@@ -385,6 +393,13 @@ export async function sentReport(w) {
   return JSON.parse(await fs.promises.readFile(path.join(SENT, `${w}.json`), 'utf8'))
 }
 
+// The card that says it's on has been on screen (StatsNotice.jsx): from now on what's counted goes.
+export function shown() {
+  if (cfg?.counts?.shown) return status()
+  saveSettings({ counts: { shown: new Date().toISOString().slice(0, 10) } })
+  setTimeout(() => { send().catch(() => {}).then(() => sendFirst().catch(() => {})) }, Number(process.env.BRIDGE_COUNTS_FIRST_MS || 120000)).unref?.()
+  return status()
+}
 // Turned on, or off. Off forgets what was counted and not sent yet.
 export async function setShare(on) {
   if (on && (!endpoint() || refused())) throw new Error(refused() ? `Usage counts are off on this computer (${refused()})` : 'There\'s nowhere to send usage counts yet')
@@ -415,7 +430,7 @@ async function pending() {
 // stops collecting): sharing turns off and Settings says why. A week that can't go stays for the
 // next try, and is forgotten after eight weeks.
 export async function send() {
-  if (!sharing()) return { sent: [] }
+  if (!sharing() || !told()) return { sent: [] }
   if (week && week.week !== weekOf()) { await flush(); week = null }
   const out = []
   for (const w of await pending()) {
@@ -516,7 +531,7 @@ export function firstReport(born, c = {}) {
   return { schema: SCHEMA.schema, day: dayOf(new Date(born)), app: c.app || null, channel: channelOf(c).channel, os: c.os, arch: c.arch, install: c.install, nonce: crypto.randomBytes(12).toString('hex') }
 }
 export async function sendFirst() {
-  if (!sharing() || !firstEndpoint()) return { sent: false }
+  if (!sharing() || !told() || !firstEndpoint()) return { sent: false }
   if (await fs.promises.access(FIRST).then(() => true, () => false)) return { sent: false }
   const keep = (what) => fs.promises.mkdir(SENT, { recursive: true }).then(() => fs.promises.writeFile(FIRST, JSON.stringify(what, null, 2)))
   const st = await fs.promises.stat(DATA).catch(() => null)
