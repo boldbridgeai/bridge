@@ -148,8 +148,10 @@ try {
   t0 = Date.now()
   await box.press('Enter')
   const shown = await chatShows('Check the retry on the webhook').waitFor({ timeout: 10000 }).then(() => Date.now() - t0, () => null)
-  const withIt = await until(() => got().some((g) => g.text === 'Check the retry on the webhook'), 20000, 20) ? Date.now() - t0 : null
-  const sent = await until(async () => !(await view().locator('.msg.user.pending', { hasText: 'Check the retry on the webhook' }).count()), 20000, 20) ? Date.now() - t0 : null
+  const [withIt, sent] = await Promise.all([
+    until(() => got().some((g) => g.text === 'Check the retry on the webhook'), 20000, 10).then((y) => (y ? Date.now() - t0 : null)),
+    until(async () => !(await view().locator('.msg.user.pending', { hasText: 'Check the retry on the webhook' }).count()), 20000, 20).then((y) => (y ? Date.now() - t0 : null)),
+  ])
   timed('a chat message: on the screen', shown)
   timed('a chat message: with the agent', withIt)
   timed('a chat message: in the chat as sent', sent)
@@ -208,9 +210,12 @@ try {
   // The question off the screen (its answer said to be on its way, or it's gone), then the agent has
   // it, then it's off the list.
   const asked = () => view().locator('.ny-panel .ny-item.t-permission .ny-about', { hasText: 'npm run deploy' }).count()
-  const shownAnswered = await until(async () => !(await asked()), 20000, 10) ? Date.now() - t0 : null
-  const answered = await until(() => answers().some((x) => x.key === '1'), 20000, 20) ? Date.now() - t0 : null
-  const left = await until(async () => !(await view().locator('.ny-panel .ny-item.t-permission', { hasText: 'Deploy' }).count()), 20000, 20) ? Date.now() - t0 : null
+  const when = async (fn, step) => ((await until(fn, 20000, step)) ? Date.now() - t0 : null)
+  const [shownAnswered, answered, left] = await Promise.all([
+    when(async () => !(await asked()), 10),
+    when(() => answers().some((x) => x.key === '1'), 10),
+    when(async () => !(await view().locator('.ny-panel .ny-item.t-permission', { hasText: 'Deploy' }).count()), 20),
+  ])
   timed('Needs You: the answer on the screen', shownAnswered)
   timed('Needs You: the agent has it', answered)
   timed('Needs You: off the list', left)
