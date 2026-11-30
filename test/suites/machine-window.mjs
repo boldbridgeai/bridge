@@ -8,10 +8,11 @@
 // chat back on its live stream (it fell back to asking for the whole conversation every 2 s for good,
 // which through a relay took every connection the window has to that computer).
 //   hidden a while; frozen (as a page in the background can be, Chromium); its link's connection dead
-//   without a word (this Mac slept); Studio's relay out of reach 40 s (the link connected again while
-//   nothing got through, and the relay's word on Studio never came: it stayed connected with no link
-//   on it until Bridge AI restarted); every connection dropped; Studio off the network a while (the
-//   window says it can't reach Studio, and why, while it tries again); Studio restarted.
+//   without a word (this Mac slept); the link connected again while its relay passed nothing on to it,
+//   so the relay's word on Studio never came (it stayed connected to its relay with nothing on it
+//   until Bridge AI restarted); Studio's relay out of reach 40 s; every connection dropped; Studio off
+//   the network a while (the window says it can't reach Studio, and why, while it tries again);
+//   Studio restarted.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startRelay, checks, until, browser, sleep, browserNotice, TEST, shot } from '../lib/harness.mjs'
@@ -110,6 +111,11 @@ try {
   }
   await ctl(ra, 'silence'); await sleep(5000)
   await live('its link\'s connection dead without a word (this Mac slept)', 30000)
+  // The link connects again while its relay passes nothing on to it (Studio's own connection as it
+  // was), so the relay's first word, whether Studio is connected, never comes: it stayed connected
+  // to its relay with nothing on it, until Bridge AI restarted.
+  await ctl(ra, 'freeze?who=phones'); await ctl(ra, 'drop?who=phones'); await sleep(6000); await ctl(ra, 'thaw')
+  await live('its link connected again while its relay passed nothing on (its first word lost)', 30000)
   // Studio's relay out of reach: connections stay open, nothing gets through. A request made then
   // (the window's own) has the link start over meanwhile, and connect again while nothing gets through.
   await ctl(ra, 'freeze')
