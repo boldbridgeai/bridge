@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { locale, t } from './i18n/index.js'
 import { consentAsked, settleConsent } from './aiconsent.js'
-import { apply as applyList } from '../shared/listdelta.js'
+import { apply as applyList, applyObj } from '../shared/listdelta.js'
 
 // Opened on a phone through your own relay (relay/): the app runs inside the relay's page, which
 // carries its requests to your computer over an end-to-end encrypted link.
@@ -171,7 +171,19 @@ function sharedGet(path, force) {
 // where() reads to know whether Bold Bridge accounts exist.
 export const peek = (path) => lastData.get(path)?.data ?? null
 
-export function usePoll(path, intervalMs, { enabled = true } = {}) {
+// Something happened that what's polled may follow (an agent's state changed, you sent something
+// here with Enter: a message, a /model typed in its terminal): each poll that eased off while
+// nothing changed (quiet, below) asks at its usual pace again. (Not each key: on a slow link those
+// looks went beside the keys.)
+export const busy = () => window.dispatchEvent(new Event('bridge-busy'))
+let sentAt = 0
+if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Enter' && Date.now() - sentAt > 2000) { sentAt = Date.now(); busy() } }, true)
+
+// quiet (ms): while its answer stays the same, asked half as often each time, down to once in that
+// long, and at intervalMs again once it changes or something happens (busy): what an agent's chat
+// shows beside it (its model, what it has running, your places) asked about once a minute while
+// you only look, not every 10 or 15 seconds, which through a relay counts against its allowance.
+export function usePoll(path, intervalMs, { enabled = true, quiet = 0 } = {}) {
   const [state, setState] = useState(() => {
     const hit = path && lastData.get(path)
     return hit ? { data: hit.data, of: path, error: null, loading: false } : { data: null, of: null, error: null, loading: true }
@@ -188,6 +200,7 @@ export function usePoll(path, intervalMs, { enabled = true } = {}) {
     try {
       const data = suffix ? await api(asked + suffix) : await sharedGet(asked, !shared)
       if (asked === pathRef.current) setState({ data, of: asked, error: null, errorCode: null, loading: false })
+      return data
     } catch (error) {
       if (asked === pathRef.current) setState((s) => ({ ...s, error: error.message, errorCode: error.code || null, loading: false }))
     }
@@ -197,17 +210,36 @@ export function usePoll(path, intervalMs, { enabled = true } = {}) {
   useEffect(() => {
     if (!enabled || !path) return
     setState((s) => ({ ...s, loading: !s.data }))
-    load('', true)
-    const id = setInterval(() => { if (!document.hidden) load('', true) }, intervalMs)
-    const onVis = () => { if (!document.hidden) load('', true) }
+    let dead = false
+    let id = null
+    let wait = intervalMs // quiet: how long until the next look, longer while nothing changes
+    let at = Date.now()
+    let was
+    const look = async () => {
+      at = Date.now()
+      const data = await load('', true)
+      if (!quiet || dead) return
+      const now = data === undefined ? was : JSON.stringify(data)
+      wait = now === was ? Math.min(quiet, wait * 2) : intervalMs
+      was = now
+    }
+    // (Hidden, it looks again once it's shown: onVis.)
+    const next = (ms = Math.max(0, at + wait - Date.now())) => { clearTimeout(id); id = setTimeout(tick, ms) }
+    const tick = async () => { if (dead || document.hidden) return; await look(); if (!dead) next() }
+    const awake = () => { if (wait > intervalMs) { wait = intervalMs; next() } }
+    if (quiet) { tick(); window.addEventListener('bridge-busy', awake) } else {
+      load('', true)
+      id = setInterval(() => { if (!document.hidden) load('', true) }, intervalMs)
+    }
+    const onVis = () => { if (document.hidden) return; if (quiet) { wait = intervalMs; next(0) } else load('', true) }
     // Settings changed: drop the cached answer, then reload (once, shared by every view using it).
     const onSettings = () => { lastData.delete(path); load('', true) }
     const onRefetch = (e) => { if (e.detail === path) onSettings() }
     document.addEventListener('visibilitychange', onVis)
     window.addEventListener('bridge-settings', onSettings)
     window.addEventListener('bridge-refetch', onRefetch)
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('bridge-settings', onSettings); window.removeEventListener('bridge-refetch', onRefetch) }
-  }, [path, intervalMs, enabled, load])
+    return () => { dead = true; clearInterval(id); clearTimeout(id); window.removeEventListener('bridge-busy', awake); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('bridge-settings', onSettings); window.removeEventListener('bridge-refetch', onRefetch) }
+  }, [path, intervalMs, enabled, load, quiet])
 
   useEffect(() => {
     if (!state.error || !enabled || !path || intervalMs <= 60000) return
@@ -238,25 +270,47 @@ export const signsLive = {
 }
 const signsHeard = (list) => { signs = Array.isArray(list) ? list : []; signsTold() }
 
-// Live fleet over server-sent events, with a polling fallback.
+// What the fleet's feed from this window's computer says it also sends (event: feed, server/index.js):
+// a word when your devices or what else waits on you changes (changed: ['machines', 'needs']), so
+// what looks at those looks then, and seldom meanwhile (Machines.jsx useMachines, NeedsYou.jsx).
+// Nothing from a computer from before, or while the feed is down: they look as often as they did.
+let told = { changed: [] }
+const feedSubs = new Set()
+const feedIs = (f) => { told = f; for (const fn of feedSubs) fn(told) }
+export const feed = {
+  tells: (what) => told.changed.includes(what),
+  subscribe: (fn) => { feedSubs.add(fn); return () => feedSubs.delete(fn) },
+}
+
+// Live fleet over server-sent events, with a polling fallback. d=1: after the first, only what
+// changed of it (event: fd, shared/listdelta.js applyObj); a computer from before sends it whole
+// each time, as it did, and the page takes either.
 export function useFleet() {
   const [fleet, setFleet] = useState(null)
   const [live, setLive] = useState(false)
   useEffect(() => {
     let es
     let timer
+    let last = null // the fleet as the feed last had it: what its changes are on
+    const got = (f) => { last = f; setFleet(f); setLive(true); busy() }
     const connect = () => {
-      es = new EventSource(`${BASE}/api/events`)
-      es.addEventListener('fleet', (e) => { setFleet(JSON.parse(e.data)); setLive(true) })
+      last = null
+      es = new EventSource(`${BASE}/api/events?d=1`)
+      es.addEventListener('fleet', (e) => { try { got(JSON.parse(e.data)) } catch { /* partial frame */ } })
+      es.addEventListener('fd', (e) => { try { if (last) got(applyObj(last, JSON.parse(e.data))) } catch { /* partial frame */ } })
+      es.addEventListener('feed', (e) => { try { const f = JSON.parse(e.data); feedIs({ changed: Array.isArray(f.changed) ? f.changed : [] }) } catch { /* not that */ } })
+      es.addEventListener('changed', (e) => { try { window.dispatchEvent(new CustomEvent('bridge-changed', { detail: JSON.parse(e.data).what })) } catch { /* not that */ } })
       // The config changed on the server (a Beta Feature turned on or off, here or on another device).
       es.addEventListener('config', () => refetch('/config'))
+      // A choice about usage stats or crash reports, in this window or another (StatsNotice.jsx).
+      es.addEventListener('counts', () => window.dispatchEvent(new Event('bridge-counts')))
       es.addEventListener('screen', (e) => { try { screensHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('sign', (e) => { try { signsHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
-      es.onerror = () => { setLive(false); es.close(); timer = setTimeout(connect, 3000) }
+      es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); timer = setTimeout(connect, 3000) }
     }
     connect()
-    api('/fleet').then(setFleet).catch(() => {})
-    return () => { es?.close(); clearTimeout(timer) }
+    api('/fleet').then((f) => { if (!last) setFleet(f) }).catch(() => {})
+    return () => { es?.close(); clearTimeout(timer); feedIs({ changed: [] }) }
   }, [])
   return { fleet, live }
 }
@@ -280,7 +334,9 @@ export function fmtRelative(iso) {
 // stream brings it up to date: on a slow link it took a trip and the whole conversation to show again.
 const kept = new Map() // path -> data
 const keep = (path, data) => { kept.delete(path); kept.set(path, data); while (kept.size > 8) kept.delete(kept.keys().next().value) }
-export function useLive(path, fallbackMs = 2000) {
+// tail: of a long conversation, only about the last that many messages first (a computer from
+// before sends it all); its more says where the rest is, which Chat asks for as it's scrolled to.
+export function useLive(path, fallbackMs = 2000, { tail = 0 } = {}) {
   const [state, setState] = useState(() => (path && kept.has(path) ? { data: kept.get(path), error: null, loading: false } : { data: null, error: null, loading: true }))
   useEffect(() => {
     if (!path) return
@@ -299,14 +355,14 @@ export function useLive(path, fallbackMs = 2000) {
     if (typeof EventSource === 'undefined') startPoll()
     else {
       let whole = false // the stream's own first (the whole of it) has come: what changed is on that
-      es = new EventSource(`${BASE}/api${path}/live?d=1`)
+      es = new EventSource(`${BASE}/api${path}/live?d=1${tail ? `&n=${tail}` : ''}`)
       es.onmessage = (e) => { try { if (!dead) { whole = true; got(JSON.parse(e.data)) } } catch { /* partial frame */ } }
       es.addEventListener('d', (e) => { try { if (!dead && whole && data) { const c = JSON.parse(e.data); got({ ...c.r, messages: applyList(data.messages || [], c) }) } } catch { /* partial frame */ } })
       es.addEventListener('problem', (e) => { try { if (!dead) setState((s) => ({ ...s, error: JSON.parse(e.data).error, loading: false })) } catch { /* ignore */ } })
       es.onerror = () => { if (es.readyState === EventSource.CLOSED) { es.close(); startPoll() } } // otherwise it reconnects by itself
     }
     return () => { dead = true; es?.close(); clearInterval(poll) }
-  }, [path, fallbackMs])
+  }, [path, fallbackMs, tail])
   return state
 }
 

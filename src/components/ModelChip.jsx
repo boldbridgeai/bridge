@@ -57,8 +57,9 @@ const told = new Set() // restarts already reported on this page: `${paneId} ${a
 export default function ModelChip({ agent, onNote, onSent, account = null }) {
   const pid = encodeURIComponent(agent.paneId)
   const [fast, setFast] = useState(false)
-  // Quick while a switch is under way (just over usePoll's 1.5 s sharing, so each one asks).
-  const { data, refresh } = usePoll(`/agents/${pid}/model`, fast ? 1600 : 10000)
+  // Quick while a switch is under way (just over usePoll's 1.5 s sharing, so each one asks); else
+  // less often while it stays the same (quiet), as often again once the agent does something.
+  const { data, refresh } = usePoll(`/agents/${pid}/model`, fast ? 1600 : 10000, { quiet: fast ? 0 : 60000 })
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState(null) // the agent picked to hand off to: its confirm panel shows
   const [sending, setSending] = useState(null) // the model being sent, until the server answers
