@@ -442,7 +442,7 @@ try {
     await v.wait((s) => msg(s, 'asking'))
     const a = await until(async () => (await studio.api('/remote')).asks[0], 4000, 100)
     ok(a && a.control === false && a.by.kind === 'phone' && !a.for, 'Studio is asked to let Phone (a phone, straight to it) view', a)
-    await studio.api(`/remote/asks/${a.id}`, { allow: true })
+    await studio.app(`/remote/asks/${a.id}`, { allow: true })
     await v.wait((s) => msg(s, 'hello'))
     ok(msg(v, 'hello').control.allowed === false, 'allowed to view, not to control')
     const n = lines(inputs).length
@@ -450,7 +450,7 @@ try {
       const c = msgs(v, 'control').length
       await v.send({ t: 'control', on: true })
       const q = await until(async () => (await studio.api('/remote')).asks[0], 4000, 100)
-      if (q && answer != null) await studio.api(`/remote/asks/${q.id}`, { allow: answer })
+      if (q && answer != null) await studio.app(`/remote/asks/${q.id}`, { allow: answer })
       await v.wait((s) => msgs(s, 'control').length > c, 6000)
       return { q, said: msgs(v, 'control').at(-1) }
     }
@@ -474,7 +474,7 @@ try {
     const again = await until(async () => (await studio.api('/remote')).asks[0], 4000, 100)
     ok(again?.control === true, 'and Allow at Studio again', again)
     const c0 = msgs(v, 'control').length
-    await studio.api(`/remote/asks/${again.id}`, { allow: true })
+    await studio.app(`/remote/asks/${again.id}`, { allow: true })
     await v.wait((s) => msgs(s, 'control').length > c0)
     ok(msgs(v, 'control').at(-1)?.allowed === true, 'then it has control again')
     await v.close()
