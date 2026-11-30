@@ -9035,5 +9035,17 @@
   "⌘ here is Ctrl there, so copy, paste and undo work as you'd expect.": "ここの ⌘ を向こうでは Ctrl にするので、コピー・貼り付け・取り消しが思いどおりに動きます。",
   "⌘+ and ⌘− zoom everything.": "⌘+ と ⌘− で全体を拡大・縮小できます。",
   "⌘-click to pick several, right-click for more": "⌘-クリックで複数選択、右クリックでその他の操作",
-  "⌘⏎ to start": "⌘⏎ で開始"
+  "⌘⏎ to start": "⌘⏎ で開始",
+  "Help improve Bridge AI? You can share anonymous usage counts with Bold Bridge: which features you use and this computer's kind, as ranges, once a week. Nothing you typed or said, and no ID. Bridge AI's relay works exactly the same whether you do or not.": "Bridge AI の改善に協力しますか？匿名の利用回数を Bold Bridge と共有できます。使っている機能とこのコンピュータの種類を、範囲で、週に一度。入力したことや話したことは含まれず、ID もありません。共有してもしなくても、Bridge AI のリレーはまったく同じように動きます。",
+  "No thanks": "いいえ、結構です",
+  "Once a week: which features are on and how often you used them, how long Bridge AI was in use, and this computer's system, chip, memory and cores, as ranges; and each day, its version and whether it crashed. Sent to {host}. No names, paths, prompts or anything you typed or said, and no ID for you or this computer. Off unless you turn it on; turning it off stops it at once and forgets what wasn't sent.": "週に一度: どの機能がオンでどれくらい使ったか、Bridge AI を使っていた時間、このコンピュータのシステム、チップ、メモリ、コア数を範囲で。さらに毎日、バージョンとクラッシュしたかどうか。送信先は {host} です。名前、パス、プロンプト、入力したことや話したことは含まれず、あなたやこのコンピュータを識別する ID もありません。オンにしない限りオフです。オフにするとすぐに止まり、まだ送っていないものは破棄されます。",
+  "Share usage counts": "利用回数を共有",
+  "The changes in your branch (the code diff and its commit messages), to write a pull request about them.": "ブランチの変更（コードの差分とコミットメッセージ）。それについてのプルリクエストを書くために使います。",
+  "The question you ask, with the text you add to it.": "あなたの質問と、それに添えたテキスト。",
+  "The text you picked or wrote, and what you ask AI Assist to do with it.": "選んだか書いたテキストと、それを AI アシストにどうしてほしいか。",
+  "This is the demo: nothing is actually sent. Bridge AI on your own computer asks the same way.": "これはデモです。実際には何も送信されません。あなたのコンピュータ上の Bridge AI も同じように確認します。",
+  "To do this, Bridge AI sends what you give it to {who}, a third-party AI service outside Bridge AI.": "これを行うため、Bridge AI はあなたが渡した内容を {who} に送ります。Bridge AI の外部にあるサードパーティの AI サービスです。",
+  "What Allow covers": "「許可」の対象",
+  "What you send to {name} from this phone, for this and Bridge AI's other features, until you take it back. Each other provider is asked about on its own.": "このスマートフォンから {name} に送る内容。この機能と Bridge AI のほかの機能のために、取り消すまで有効です。ほかのプロバイダーにはそれぞれ別に確認します。",
+  "When something in Bridge AI crashes, its report goes to {host}: what crashed, the error and where in Bridge AI's code, the version, your system and the last lines of its log, the same text Report on GitHub shows. Names, folders, emails and keys are taken out first. Kept for 90 days, with no ID for you or this computer. Off unless you turn it on.": "Bridge AI で何かがクラッシュすると、そのレポートが {host} に送られます。何がクラッシュしたか、エラーと Bridge AI のコードのどこで起きたか、バージョン、システム、ログの最後の数行で、「GitHub で報告」が表示するのと同じ内容です。名前、フォルダ、メールアドレス、キーは先に取り除かれます。保存は 90 日間で、あなたやこのコンピュータを識別する ID はありません。オンにしない限りオフです。"
 }

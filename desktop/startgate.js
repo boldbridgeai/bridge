@@ -8,10 +8,16 @@
 // is let through (-psn_…, -NS…, -Apple…). The same for the environment: Chromium's and Electron's
 // logging (ELECTRON_ENABLE_LOGGING, ELECTRON_LOG_FILE), Node's proxy (NODE_USE_ENV_PROXY), on Linux a
 // proxy Chromium takes from it (http_proxy, https_proxy, all_proxy, no_proxy, either case), and every
-// BRIDGE_ setting but two: BRIDGE_HOME (a data folder of its own, so a second copy runs beside your
-// usual one, with a profile, keys and server of its own, nothing of yours) and BRIDGE_PORT (the port
-// that copy's server is at, which it proves itself at like any). The rest (another copy of the code,
+// BRIDGE_ setting but three: BRIDGE_HOME (a data folder of its own, so a second copy runs beside your
+// usual one, with a profile, keys and server of its own, nothing of yours), BRIDGE_PORT (the port
+// that copy's server is at, which it proves itself at like any) and BRIDGE_TELEMETRY (a "no" to usage
+// stats and crash reports, which can only turn them off). The rest (another copy of the code,
 // development mode, the tests' stand-ins and dry runs, other helpers) are for a copy run from source.
+// The installers' own settings (install.sh, install.ps1: which version, which folder, don't open it)
+// are neither: the installer that updates the app opens the new version with them still set, as
+// macOS's open and Windows' Start-Process pass on what they were given, and in 3.22.0 refusing them
+// left an updated app closed until someone opened it. Nothing in the app reads them; they're taken
+// out of its environment before anything else, so nothing it starts sees them either.
 // A Mac build made for the smoke test (scripts/smokewindows.js drives the app through DevTools, with
 // the stand-in keychain) is let start with switches: it's the one with its own bundle id
 // (dev.bridge-ai.smoke), which its signature covers and which no release has. From source nothing is
@@ -22,7 +28,9 @@ const path = require('node:path')
 const SMOKE_ID = 'dev.bridge-ai.smoke'
 const OS_ADDED = { darwin: [/^-psn_/, /^-NS[A-Za-z]/, /^-Apple[A-Za-z]/] }
 const ENV = ['ELECTRON_ENABLE_LOGGING', 'ELECTRON_LOG_FILE', 'NODE_USE_ENV_PROXY']
-const BRIDGE_OK = ['BRIDGE_HOME', 'BRIDGE_PORT']
+const BRIDGE_OK = ['BRIDGE_HOME', 'BRIDGE_PORT', 'BRIDGE_TELEMETRY']
+// The installers' own (install.sh, install.ps1), which an update's reopen carries: dropped, not refused.
+const INSTALLER = ['BRIDGE_VERSION', 'BRIDGE_APP_DIR', 'BRIDGE_NO_OPEN']
 const LINUX_PROXY = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']
 
 // The arguments a built app refuses: every switch but what the system adds.
@@ -33,7 +41,7 @@ function given({ argv = [], platform = process.platform } = {}) {
 }
 // What's set in the environment that it refuses.
 const envGiven = (env = process.env, platform = process.platform) => Object.keys(env).filter((k) => env[k] != null && env[k] !== '' && (
-  ENV.includes(k) || (k.startsWith('BRIDGE_') && !BRIDGE_OK.includes(k)) || (platform === 'linux' && LINUX_PROXY.includes(k.toLowerCase()))
+  ENV.includes(k) || (k.startsWith('BRIDGE_') && !BRIDGE_OK.includes(k) && !INSTALLER.includes(k)) || (platform === 'linux' && LINUX_PROXY.includes(k.toLowerCase()))
 )).sort()
 // This Mac app's bundle id, from its own Info.plist (in its signature); null elsewhere, or unread.
 function bundleId({ resources = process.resourcesPath, platform = process.platform } = {}) {
@@ -44,6 +52,7 @@ const smokeBuild = (id) => id === SMOKE_ID
 // main.js: quits at once when a built app is given any of them, unless it's the smoke test's build.
 function check({ app, data, argv = process.argv.slice(1), env = process.env, platform = process.platform, id = bundleId({ platform }) }) {
   if (!app.isPackaged || smokeBuild(id)) return []
+  for (const k of INSTALLER) delete env[k]
   const found = [...given({ argv, platform }).map((a) => a.replace(/=.*/s, '')), ...envGiven(env, platform)]
   if (!found.length) return []
   const line = `Bridge AI doesn't start with ${found.join(', ')}: started that way, another program could see or change what it does. Open it without ${found.length === 1 ? 'it' : 'them'}.`
@@ -53,4 +62,4 @@ function check({ app, data, argv = process.argv.slice(1), env = process.env, pla
   process.exit(1)
 }
 
-module.exports = { SMOKE_ID, ENV, BRIDGE_OK, given, envGiven, bundleId, smokeBuild, check }
+module.exports = { SMOKE_ID, ENV, BRIDGE_OK, INSTALLER, given, envGiven, bundleId, smokeBuild, check }
