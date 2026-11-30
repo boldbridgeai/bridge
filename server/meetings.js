@@ -34,6 +34,8 @@ import { isLimit, search as searchWeb, searchVia } from './consult.js'
 import * as modelList from './modellist.js'
 import { placeEn } from '../shared/places.js'
 import * as counts from './counts.js'
+import * as strain from './strain.js'
+import { diff as listDiff } from '../shared/listdelta.js'
 
 const DIR = path.join(DATA, 'meetings')
 const RATE = 16000
@@ -47,23 +49,78 @@ const dirOf = (id) => {
 }
 const readJSON = (f, d = null) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return d } }
 const readText = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
+// A file as it is on disk now, for knowing it hasn't changed: which file (written anew, it's another),
+// how big and when it was last written. null when it isn't there.
+const fileKey = (f) => { try { const s = fs.statSync(f); return `${s.ino}:${s.birthtimeMs}:${s.size}:${s.mtimeMs}` } catch { return null } }
+// meeting.json, kept as read until the file changes. A recording reads it for every piece of sound
+// (a call's comes a hundred times a second on a Mac) and every look at the meeting, and with a
+// screen watched it grows by each picture's words: read each time, that was most of what a long
+// meeting cost. What's kept is only read here (readMeta); meta() hands out a copy to change.
+const metas = new Map() // id -> { key, m }
+function readMeta(id) {
+  const f = path.join(dirOf(id), 'meeting.json')
+  const key = fileKey(f)
+  if (!key) { metas.delete(id); return null }
+  const c = metas.get(id)
+  if (c?.key === key) return c.m
+  const m = readJSON(f)
+  if (m) metas.set(id, { key, m }); else metas.delete(id)
+  return m
+}
 function meta(id) {
-  const m = readJSON(path.join(dirOf(id), 'meeting.json'))
+  const m = readMeta(id)
   // (code: for a page showing it, to say it's gone: deleted, or merged into another.)
   if (!m) throw Object.assign(new Error('No such meeting'), { code: 'no_meeting' })
-  return m
+  return { ...m }
 }
 function saveMeta(m) {
   fs.mkdirSync(dirOf(m.id), { recursive: true })
   const f = path.join(dirOf(m.id), 'meeting.json')
   writeFileAtomic(f, JSON.stringify(m, null, 2))
+  metas.delete(m.id)
+  if (active) { if (m.status === 'recording' || m.status === 'paused') active.add(m.id); else active.delete(m.id) }
   return m
 }
 const patchMeta = (id, p) => saveMeta({ ...meta(id), ...p })
 
 // ---------- The transcript ----------
+// transcript.jsonl, kept as read and read on from where it had got to as lines are added to it
+// (appended, a line at a time, as each stretch is heard), not read whole each time. Written anew
+// (Transcribe again, a meeting separated) it's another file, read from its start. The last few
+// meetings asked about are kept.
+const heardLines = new Map() // id -> { file, at, rows, echo }
+const KEEP_LINES = 12
+function linesOf(id) {
+  const f = path.join(dirOf(id), 'transcript.jsonl')
+  let st
+  try { st = fs.statSync(f) } catch { heardLines.delete(id); return null }
+  const file = `${st.ino}:${st.birthtimeMs}`
+  let c = heardLines.get(id)
+  if (!c || c.file !== file || st.size < c.at) c = { file, at: 0, rows: [], echo: new Map() }
+  heardLines.delete(id)
+  heardLines.set(id, c) // the newest last, so the oldest goes first
+  if (heardLines.size > KEEP_LINES) heardLines.delete(heardLines.keys().next().value)
+  if (st.size > c.at) {
+    const buf = Buffer.alloc(st.size - c.at)
+    const fd = fs.openSync(f, 'r')
+    let n = 0
+    try { n = fs.readSync(fd, buf, 0, buf.length, c.at) } finally { fs.closeSync(fd) }
+    // Up to its last whole line: one still being written is read with the next look.
+    const end = buf.subarray(0, n).lastIndexOf(10)
+    if (end >= 0) {
+      for (const l of buf.subarray(0, end).toString('utf8').split('\n')) { if (!l) continue; try { const x = JSON.parse(l); if (x) c.rows.push(x) } catch { /* a line cut short */ } }
+      c.at += end + 1
+    }
+    // (A last line with no line end after it, read as it is each time.)
+    c.tail = null
+    if (n > end + 1) { try { c.tail = JSON.parse(buf.subarray(end + 1, n).toString('utf8')) || null } catch { /* still being written */ } }
+  } else if (st.size === c.at) c.tail = null
+  c.key = `${file}:${st.size}`
+  return c
+}
 function lines(id) {
-  return readText(path.join(dirOf(id), 'transcript.jsonl')).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
+  const c = linesOf(id)
+  return !c ? [] : c.tail ? [...c.rows, c.tail] : c.rows.slice()
 }
 // Your mic hears the call too when you're not on headphones, so a line of yours that says what
 // Them said at the same moment is that echo, and left out (kept in the file).
@@ -128,20 +185,51 @@ const namesOf = (id) => readJSON(path.join(dirOf(id), 'speakers.json'), {})
 // The transcript cleaned up by a model once the meeting ended (cleanup): { fix: { key: text },
 // drop: [key], model, at }.
 const cleanedOf = (id) => readJSON(path.join(dirOf(id), 'cleaned.json'), null)
+// A line's words with meeting memory's names put right, kept by what was heard until memory changes.
+const fixed = { v: null, m: new Map() }
+function fixOf(text) {
+  if (!text) return memory.fix(text)
+  if (fixed.v !== memory.changed() || fixed.m.size > 50_000) { fixed.v = memory.changed(); fixed.m.clear() }
+  let t = fixed.m.get(text)
+  if (t === undefined) { t = memory.fix(text); fixed.m.set(text, t) }
+  return t
+}
 // clean: with that cleanup (false: as heard, for the next one). dropped: with the lines it left
 // out, marked, for the page to show on request.
 export function transcript(id, { raw = false, clean = true, dropped = false } = {}) {
   // Without lines of only an engine's notes ("[END]"), kept by versions before 3.0.9.
+  const c0 = linesOf(id)
   const all = lines(id).filter((l) => !l.text || speech.spoken(l.text)).sort((a, b) => a.t0 - b.t0)
   const them = all.filter((l) => l.src === 'them' && l.text)
+  // Theirs around one of yours: in time order, so found by halving rather than by looking at every
+  // one of theirs for every one of yours, which in an hour's call was half a million looks.
+  let span = 0
+  const ordered = them.every((t) => Number.isFinite(t.t0) && Number.isFinite(t.t1))
+  if (ordered) for (const t of them) span = Math.max(span, t.t1 - t.t0)
+  const around = (l) => {
+    if (!ordered || !Number.isFinite(l.t0) || !Number.isFinite(l.t1)) return them.filter((t) => t.t1 > l.t0 - 5 && t.t0 < l.t1 + 5)
+    let lo = 0, hi = them.length
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (them[mid].t0 < l.t0 - 5 - span) lo = mid + 1; else hi = mid }
+    const out = []
+    for (let i = lo; i < them.length && them[i].t0 < l.t1 + 5; i++) if (them[i].t1 > l.t0 - 5) out.push(them[i])
+    return out
+  }
+  // What a line of yours comes to beside theirs, kept for as long as those are the lines around it.
+  const memo = c0?.echo || new Map()
   const kept = []
   for (const l of all) {
-    const near = l.src === 'you' && l.text ? them.filter((t) => t.t1 > l.t0 - 5 && t.t0 < l.t1 + 5) : []
+    const near = l.src === 'you' && l.text ? around(l) : []
     if (!near.length) { kept.push(l); continue }
-    // Their words cut out first; then what's left that's still mostly theirs (heard a little
-    // differently) is left out whole.
-    const text = unecho(l.text, near)
-    if (!text || near.some((t) => t.t1 > l.t0 - 2 && t.t0 < l.t1 + 2 && echo({ text }, t))) continue
+    const sig = `${l.t0}|${l.t1}|${near.map((t) => t.t0).join(',')}`
+    let text = memo.get(sig)
+    if (text === undefined) {
+      // Their words cut out first; then what's left that's still mostly theirs (heard a little
+      // differently) is left out whole.
+      text = unecho(l.text, near)
+      if (!text || near.some((t) => t.t1 > l.t0 - 2 && t.t0 < l.t1 + 2 && echo({ text }, t))) text = null
+      memo.set(sig, text)
+    }
+    if (text == null) continue
     kept.push(text === l.text ? l : { ...l, text, heard: l.text, trimmed: true })
   }
   if (raw) return kept
@@ -172,7 +260,7 @@ export function transcript(id, { raw = false, clean = true, dropped = false } = 
     if (edits[k] != null) { out.push({ ...l, key: k, ...n, text: edits[k], edited: true, heard }); continue }
     if (drop.has(k)) { if (dropped) out.push({ ...l, key: k, ...n, dropped: true, heard }); continue }
     const fixed = c?.fix?.[k]
-    const t = memory.fix(fixed ?? l.text)
+    const t = fixOf(fixed ?? l.text)
     out.push(t === l.text ? { ...l, key: k, ...n } : { ...l, key: k, ...n, text: t, heard, ...(fixed != null ? { cleaned: true } : { fixed: true }) })
   }
   return out
@@ -417,7 +505,7 @@ function pump() {
   }
 }
 async function run(job) {
-  const m = readJSON(path.join(dirOf(job.id), 'meeting.json'))
+  const m = readMeta(job.id)
   if (!m) return
   try {
     // The meeting's title and people help the engine spell names right, and the last thing said
@@ -425,7 +513,10 @@ async function run(job) {
     // Meeting memory adds the names that come up in your meetings, yours first. The hint is kept
     // short so the last thing said still fits.
     // Words only: an engine's "[END]" there led it to write "[END]" for everything after.
-    const before = lines(job.id).filter((l) => l.src === job.src && speech.spoken(l.text)).slice(-2).map((l) => memory.fix(speech.spoken(l.text))).join(' ').slice(-200)
+    const last = []
+    const all = lines(job.id)
+    for (let i = all.length - 1; i >= 0 && last.length < 2; i--) if (all[i].src === job.src && speech.spoken(all[i].text)) last.unshift(all[i])
+    const before = last.map((l) => memory.fix(speech.spoken(l.text))).join(' ').slice(-200)
     // The names in the files that go with it (a resume, a deck) too: fileTerms.
     const hint = [m.title, ...(m.event?.attendees || []).slice(0, 12), cfg.meetings?.vocabulary, m.fileTerms, memory.hint(200)].filter(Boolean).join(', ').slice(0, 440)
     const r = await speech.transcribe(wav(job.pcm), { cfg: job.cfg || cfg, language: job.language || m.language || cfg.meetings?.language, prompt: [hint, before].filter(Boolean).join('. '), words: listenFor(m) })
@@ -435,7 +526,8 @@ async function run(job) {
       append(job.id, line)
       if (!job.retry) { assistSoon(job.id); boardSoon(job.id) }
       // In a room, whose voice it was, while it records (voices.js decides whether it can).
-      if (!job.retry) voices.heard(job.id, line, job.pcm, lines(job.id)).catch(() => {})
+      // Not while the computer is under strain: those lines' voices are told apart once it ends.
+      if (!job.retry && !strain.strained()) voices.heard(job.id, line, job.pcm, lines(job.id)).catch(() => {})
     }
     // Its line is in: the words heard so far for it go.
     const so = live.get(job.id)?.sources[job.src]
@@ -468,7 +560,8 @@ const waiting = (id) => [...queue, ...running].filter((j) => j.id === id).length
 // Recording stopped and every stretch is in: the meeting is done, its transcript cleaned up and
 // then summarized, each when you have it happen by itself (Settings › Voice & Meetings).
 function settle(id) {
-  const m = readJSON(path.join(DIR, id, 'meeting.json'))
+  let m = null
+  try { m = readMeta(id) } catch { /* not a meeting */ }
   if (!m || m.status !== 'transcribing' || waiting(id) || decoding.has(id)) return
   saveMeta({ ...m, status: 'done', ...(m.again ? { again: { ...m.again, done: new Date().toISOString() } } : {}), ...(m.file && !m.endedAt ? { endedAt: new Date().toISOString() } : {}) })
   // A file's: told it's in (meetfiles.js tells the voices apart next); nothing else by itself.
@@ -518,7 +611,8 @@ function settle(id) {
 export function list() {
   let ids = []
   try { ids = fs.readdirSync(DIR) } catch { return [] }
-  return ids.map((id) => readJSON(path.join(DIR, id, 'meeting.json'))).filter(Boolean)
+  // (Each as kept, read again only when it changed: readMeta.)
+  return ids.map((id) => { try { return readMeta(id) } catch { return null } }).filter(Boolean)
     .map((m) => ({ ...m, hasSummary: fs.existsSync(path.join(DIR, m.id, 'summary.md')) }))
     .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
 }
@@ -566,7 +660,8 @@ export function start({ title, event, language, kind, call = true, callApps = []
 // retry after a dropped connection) isn't counted twice.
 export async function audio(id, src, buf, seq) {
   if (!SOURCES.includes(src)) throw new Error('Unknown source')
-  const m = meta(id)
+  const m = readMeta(id)
+  if (!m) throw Object.assign(new Error('No such meeting'), { code: 'no_meeting' })
   if (m.status !== 'recording') return { status: m.status }
   let l = live.get(id)
   if (!l) live.set(id, (l = { sources: {} }))
@@ -608,6 +703,8 @@ function hearSoFar(m, s) {
   const f = s.finder.frames
   if (!f.length || s.finder.voiced < 10 || s.hearing || Date.now() - (s.heardAt || 0) < SO_FAR_MS || running.length || queue.length) return
   if (speech.engineOf(cfg) !== 'local') return
+  // The computer under strain: the line comes when the stretch ends, without its words before it.
+  if (strain.strained()) { s.partial = null; return }
   s.hearing = true
   s.heardAt = Date.now()
   const last = f.slice(-400)
@@ -652,7 +749,8 @@ export const talking = (id) => { const s = live.get(id)?.sources.them; return s 
 const onCall = (m) => (m.callApps || []).length > 0 && !m.callEnded
 export function callQuiet(id) {
   const l = live.get(id)
-  const m = readJSON(path.join(DIR, id, 'meeting.json'))
+  if (!l) return false
+  const m = readMeta(id)
   return !!l && !!m && m.call === 'on' && onCall(m) && Date.now() - Date.parse(m.resumedAt || m.startedAt) > QUIET_AFTER && !l.sources.them?.heard
 }
 
@@ -666,6 +764,7 @@ export async function stop(id) {
   clearTimeout(stopping.get(id)); stopping.delete(id)
   clearTimeout(assistLater.get(id)); assistLater.delete(id)
   clearTimeout(boardLater.get(id)); boardLater.delete(id)
+  ranOn.delete(id)
   const l = live.get(id)
   live.delete(id)
   const seconds = l ? Math.max(0, ...Object.values(l.sources).map((x) => x.samples)) / RATE : m.seconds
@@ -713,7 +812,19 @@ export function reopen(id, { call = true, callApps = [] } = {}) {
 // going (or the call comes back), it stops by itself two minutes later (Settings › Voice & Meetings).
 const AUTO_STOP_MS = Number(process.env.BRIDGE_AUTO_STOP_MS || 120_000)
 const stopping = new Map() // id -> timer
-const recordingNow = () => list().filter((m) => m.status === 'recording' || m.status === 'paused')
+// The meetings recording now, by id: noted as each one's meeting.json is written (saveMeta), so what
+// asks every second or two (the calls' card and menu bar, checkQuiet, lookAround) reads only those,
+// not every meeting there is. Worked out from them all the first time.
+let active = null
+const isLive = (m) => m.status === 'recording' || m.status === 'paused'
+const recordingNow = () => {
+  active ||= new Set(list().filter(isLive).map((m) => m.id))
+  const out = []
+  for (const id of active) { let m = null; try { m = readMeta(id) } catch { /* not a meeting */ } if (m && isLive(m)) out.push({ ...m }); else active.delete(id) }
+  return out.sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+}
+// The meeting recording (or paused) now, if there is one: the newest, as the list has them.
+export const recording = () => recordingNow()[0] || null
 // A meeting recording, being transcribed (again, too) or its notes being written: what an update
 // would cut short (updates.js waits for it).
 export const busy = () => queue.length > 0 || running.length > 0 || decoding.size > 0 || summarizing.size > 0 || list().some((m) => ['recording', 'paused', 'transcribing'].includes(m.status))
@@ -992,7 +1103,49 @@ export function stopFile(id) {
   for (let i = queue.length - 1; i >= 0; i--) if (queue[i].id === id) queue.splice(i, 1)
 }
 
-export function get(id) {
+// The transcript as a meeting's page shows it, kept until something it's made of changes: its lines,
+// your edits and names, the cleanup, the voices, meeting memory, who was invited. A page asks every
+// second and a half while it records, and a meeting's floating card every few seconds, while lines
+// come every few seconds.
+const shownNow = new Map() // id -> { key, out, strs, tag }
+function shown(id, m) {
+  const d = dirOf(id)
+  const key = [linesOf(id)?.key, ...['edits.json', 'speakers.json', 'cleaned.json', 'voices.json'].map((f) => fileKey(path.join(d, f))), memory.changed(), onlyGuest(m), !!m.file].join('|')
+  const had = shownNow.get(id)
+  if (had?.key === key) return had
+  const x = { key, out: transcript(id, { dropped: true }) }
+  shownNow.delete(id)
+  shownNow.set(id, x)
+  if (shownNow.size > KEEP_LINES) shownNow.delete(shownNow.keys().next().value)
+  return x
+}
+// A list a page asks for again and again (the transcript, the pictures): sent whole the first time,
+// then as what changed since the version the page says it has (shared/listdelta.js), so a page
+// polling an hour's meeting isn't sent the whole hour every second and a half. ver: the list's
+// version ({ out }), which keeps each item as JSON and the version's tag once worked out. The last
+// few versions sent are kept, by tag, for each meeting. { tag, whole } or { tag, delta }.
+const sentLists = new Map() // `${id}:${name}` -> [{ tag, strs }], the newest last
+function listFor(id, name, ver, known) {
+  ver.strs ||= ver.out.map((x) => JSON.stringify(x))
+  ver.tag ||= crypto.createHash('sha1').update(ver.strs.join('\n')).digest('base64url').slice(0, 16)
+  const k = `${id}:${name}`
+  const kept = sentLists.get(k) || []
+  if (!kept.some((x) => x.tag === ver.tag)) { kept.push({ tag: ver.tag, strs: ver.strs }); if (kept.length > 6) kept.shift() }
+  sentLists.delete(k)
+  sentLists.set(k, kept)
+  if (sentLists.size > KEEP_LINES * 2) sentLists.delete(sentLists.keys().next().value)
+  const was = known ? kept.find((x) => x.tag === known) : null
+  if (!was) return { tag: ver.tag, whole: ver.out }
+  const ch = listDiff(was.strs, ver.strs)
+  return { tag: ver.tag, delta: ch ? { from: known, d: ch.d, k: ch.k, add: ver.out.slice(ch.k) } : { from: known, d: 0, k: ver.out.length, add: [] } }
+}
+const capsVer = new WeakMap() // a meeting's captures (as read) -> their version, for listFor
+
+// tx, cx: the version of the transcript and of the pictures the page has (from txTag and capTag in
+// its last answer; '' for none yet), from a page that takes what changed (meetings/meetingpoll.js):
+// then each comes whole (transcript, captures) or as what changed (txDelta, capDelta), with its tag.
+// Without them, whole, as before.
+export function get(id, { tx, cx } = {}) {
   const m = meta(id)
   const d = dirOf(id)
   let pending = []
@@ -1018,7 +1171,19 @@ export function get(id) {
   // each with whether it can still be separated.
   const mergeHint = mergeable(m) ? restOf(m, list()) : null
   const merged = (m.merged || []).map((x) => ({ ...x, kept: fs.existsSync(path.join(keptOf(id, x.id), 'merge.json')) }))
-  return { ...m, ...whole, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, captures: m.captures || [], canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), transcript: transcript(id, { dropped: true }), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, saved: m.saved || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
+  const said = shown(id, m)
+  const caps = m.captures || []
+  let lists = { captures: caps, transcript: said.out }
+  if (tx != null || cx != null) {
+    if (!capsVer.has(caps)) capsVer.set(caps, { out: caps })
+    const t = listFor(id, 'transcript', said, tx == null ? null : String(tx))
+    const c = listFor(id, 'captures', capsVer.get(caps), cx == null ? null : String(cx))
+    lists = { ...(t.delta ? { txDelta: t.delta } : { transcript: t.whole }), txTag: t.tag, ...(c.delta ? { capDelta: c.delta } : { captures: c.whole }), capTag: c.tag }
+  }
+  // While it records on a computer under strain: what Bridge AI is doing less of, and why (strained).
+  const hot = isLive(m) ? strained(id, m) : null
+  const { captures: _all, ...rest } = m
+  return { ...rest, ...whole, strain: hot, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, saved: m.saved || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
 }
 
 export function setKind(id, kind) { return patchMeta(id, { kind: KINDS[kind] ? kind : 'general', kindPicked: true }) }
@@ -2781,6 +2946,39 @@ export async function ask(id, question, { model } = {}) {
   return { answer: String(r.text || '').trim(), model: r.model, note: r.fellBack ? `${r.fellBack} ${isLocal(r.fellBack) ? 'couldn\'t answer here' : 'couldn\'t be reached'}, so ${r.model} answered.` : null }
 }
 
+// ---------- On a computer under strain ----------
+// While the computer is hot or slowed down (strain.js, as the desktop app hears it from the system),
+// a recording does less of Bridge AI's own work, and the page says what: its live words wait for each
+// line (hearSoFar), who spoke is worked out once it ends rather than after each line (run), and AI
+// Assist's suggestions and live board look a third as often when their model runs on this computer
+// (a model elsewhere costs this computer next to nothing). The page lowers the screen's video itself
+// (recording.jsx). The sound is recorded as before, and every line still comes.
+const SLOW_LOOKS = 3
+const ranOn = new Map() // id -> { assist, board }: whether its model ran on this computer, at the last look
+const ranHere = (id, what, local) => ranOn.set(id, { ...ranOn.get(id), [what]: !!local })
+const slower = (id, what) => (ranOn.get(id)?.[what] && strain.strained() ? SLOW_LOOKS : 1)
+// Whether live words work here (livewords.js says, asked now and then): only then are they lowered.
+const liveWords = { can: false, at: 0 }
+function wordsHere() {
+  if (Date.now() - liveWords.at > 30_000) { liveWords.at = Date.now(); livewords.status(cfg).then((st) => { liveWords.can = !!st.can }, () => {}) }
+  return liveWords.can
+}
+// What's lowered for this meeting while the computer is strained: null when it isn't, else strain.js's
+// word with lowered (of 'words', 'voices', 'assist', 'board'), every (how many minutes apart AI
+// Assist looks now) and app (the call's app, which may be what's heating it).
+function strained(id, m) {
+  const s = strain.now()
+  if (!s) return null
+  const lowered = []
+  if (speech.engineOf(cfg) === 'local' && wordsHere()) lowered.push('words')
+  if (voices.liveFor(lines(id))) lowered.push('voices')
+  if (m.assist && ranOn.get(id)?.assist) lowered.push('assist')
+  if (boardOn() && m.board && ranOn.get(id)?.board) lowered.push('board')
+  return { ...s, lowered, every: ASSIST_LEVELS[assistLevel()].every * SLOW_LOOKS, app: (m.callApps || [])[0] || null }
+}
+// The same, for the meeting recording now (the floating card and the menu bar: /api/calls).
+export const strainOf = (id) => { try { const m = readMeta(id); return m && isLive(m) ? strained(id, m) : null } catch { return null } }
+
 // ---------- AI Assist ----------
 // While a meeting records with AI Assist on, a model reads along and now and then suggests what to
 // ask, raise or check next: from what's been said, the invite, the files that go with it (the
@@ -2879,7 +3077,7 @@ function assistSoon(id) {
   try { m = meta(id) } catch { return }
   if (!m.assist || m.status !== 'recording' || assisting.has(id) || assistLater.has(id)) return
   const a = assistOf(id)
-  const wait = Math.max(0, ASSIST_MS * ASSIST_LEVELS[assistLevel()].every - (Date.now() - Date.parse(a.at || 0)))
+  const wait = Math.max(0, ASSIST_MS * ASSIST_LEVELS[assistLevel()].every * slower(id, 'assist') - (Date.now() - Date.parse(a.at || 0)))
   assistLater.set(id, setTimeout(() => { assistLater.delete(id); assist(id).catch(() => {}) }, wait))
 }
 export function setAssist(id, on) {
@@ -2912,6 +3110,9 @@ export function assist(id, { now = false, model } = {}) {
     const pick = await choose(m, model || cfg.meetings?.assistModel, 'live', null)
     const use = pick.id
     if (!use) throw noModel()
+    // Its model on this computer while the computer is under strain: a look a third as often.
+    ranHere(id, 'assist', isLocal(use))
+    if (!now && slower(id, 'assist') > 1 && Date.now() - Date.parse(a.at || 0) < ASSIST_MS * lv.every * SLOW_LOOKS) return a
     const me = String(cfg.name || '').trim()
     const people = guests(m)
     const secs = nowIn(id, m) ?? m.seconds ?? 0
@@ -3091,7 +3292,7 @@ function boardSoon(id, { last = false } = {}) {
   if (!m.board || boarding.has(id) || boardLater.has(id)) return
   if (!last && m.status !== 'recording') return
   const b = boardOf(id)
-  const wait = Math.max(0, BOARD_MS * Math.max(1, ASSIST_LEVELS[assistLevel()].every) - (Date.now() - Date.parse(b.at || 0)))
+  const wait = Math.max(0, BOARD_MS * Math.max(1, ASSIST_LEVELS[assistLevel()].every) * slower(id, 'board') - (Date.now() - Date.parse(b.at || 0)))
   boardLater.set(id, setTimeout(() => { boardLater.delete(id); boardLook(id, { last }).catch(() => {}) }, wait))
 }
 export function setBoard(id, on) {
@@ -3117,6 +3318,8 @@ export function boardLook(id, { now = false, last = false, model } = {}) {
     if (!fresh.length || (!now && n < (last ? 8 : BOARD_WORDS))) return b
     const pick = model ? { id: model, job: 'diagrams' } : await boardPick(m)
     const use = pick.id || null
+    if (use) ranHere(id, 'board', isLocal(use))
+    if (!now && !last && slower(id, 'board') > 1 && Date.now() - Date.parse(b.at || 0) < BOARD_MS * Math.max(1, ASSIST_LEVELS[assistLevel()].every) * SLOW_LOOKS) return b
     const fail = (e) => { writeFileAtomic(boardFile(id), JSON.stringify({ ...b, at: new Date().toISOString(), error: e.message }, null, 1)); throw e }
     if (!use) fail(noModel())
     try { await roomy(use, 'a live board') } catch (e) { fail(e) }

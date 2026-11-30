@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Icon, { StatusDot } from '../Icon.jsx'
 import { api, usePoll, useFleet } from '../../api.js'
-import { MEETINGS_CHANNEL, clock, QuickNote, endedWords } from './recording.jsx'
+import { MEETINGS_CHANNEL, clock, QuickNote, endedWords, barsOf, strainWords } from './recording.jsx'
 import { Among, useCallEvents, MeetingName } from './cardparts.jsx'
 import { KIND, setAssist, markAssist, fromWords, webWords } from './assist.jsx'
 import { boardWords } from './board.jsx'
+import { useMeeting } from './meetingpoll.js'
 import { PrepGlance } from './prep.jsx'
 import { useScreenAccess, useAllowCall, allowSteps, noteOpened } from './allowcall.jsx'
 import { joined } from '../Agenda.jsx'
@@ -92,10 +93,17 @@ function FcMenu({ items, onClose }) {
     </div>
   )
 }
-const Level = ({ v = 0, label }) => {
-  const on = Math.min(5, Math.round(Math.sqrt(v) * 5 * 1.4))
+const Level = ({ v = 0, label, lit = null }) => {
+  const on = lit ?? barsOf(v)
   return <span className="fc-level" role="img" aria-label={t('{label} level', { label })}>{Array.from({ length: 5 }, (_, i) => <i key={i} className={i < on ? 'on' : ''} />)}</span>
 }
+// Your mic's level from the window recording (its 'level' messages, and with each 'state'), apart
+// from the card's state, so only the meter is drawn again as it moves.
+let micNow = 0
+const micSubs = new Set()
+const heardMic = (v) => { micNow = Number(v) || 0; for (const f of micSubs) f() }
+const onMic = (f) => { micSubs.add(f); return () => micSubs.delete(f) }
+const MicLevel = ({ label }) => <Level lit={useSyncExternalStore(onMic, () => barsOf(micNow))} label={label} />
 
 export default function FloatCard() {
   const { data: c, refresh } = usePoll('/calls', 2000)
@@ -120,7 +128,7 @@ export default function FloatCard() {
   // Low on the screen, the desktop app's window grows upward (desktop/floatfit.js), so the rest opens
   // above the bar. In a browser tab the page doesn't move. Set below, once it's known if it's open.
   const upAt = useRef(null)
-  const { data: m, refresh: refreshM } = usePoll(r ? `/meetings/${encodeURIComponent(r.id)}` : null, hover || pinned ? 1500 : 4000)
+  const { data: m, refresh: refreshM } = useMeeting(r ? r.id : null, hover || pinned ? 1500 : 4000)
   // Recording for a calendar event: the events that were on when it started, to say from here it's
   // one of the others instead (as Another meeting? on its page).
   const [near, setNear] = useState(null) // { id, events }
@@ -178,7 +186,8 @@ export default function FloatCard() {
     chan.current = ch
     ch.onmessage = (e) => {
       const d = e.data || {}
-      if (d.type === 'state') setLive(d)
+      if (d.type === 'state') { setLive(d); if (d.you != null) heardMic(d.you) }
+      if (d.type === 'level') heardMic(d.you)
       if (d.type === 'error') setErr(d.text)
       // Said, then over (a picker's wait, once a screen came after all).
       if (d.type === 'unsaid') setErr((x) => (x === d.text ? null : x))
@@ -224,13 +233,24 @@ export default function FloatCard() {
         el.style.setProperty('--fc-more-max', `${Math.max(40, Math.floor(((window.screen?.availHeight || 900) - 16) / zoom - 24 - rest))}px`)
       }
       const b = el.getBoundingClientRect()
-      app().floatSize?.(Math.ceil(b.width) + 24, Math.ceil(b.height) + 24, !!upAt.current)
+      // Told when it changed (its size, or the zoom it's drawn at), and every two seconds besides, not
+      // each time it's drawn: ten times a second while it recorded, as the mic's level came.
+      const size = [Math.ceil(b.width) + 24, Math.ceil(b.height) + 24, !!upAt.current]
+      const key = `${size.join()}@${zoom}`
+      if (key === sizeSent.current.key && Date.now() - sizeSent.current.at < 2000) return
+      sizeSent.current = { key, at: Date.now() }
+      app().floatSize?.(...size)
     }
     fit()
     const ro = new ResizeObserver(fit)
     ro.observe(el)
     return () => ro.disconnect()
   })
+  const sizeSent = useRef({ key: '', at: 0 })
+  // What's been said: worked out again only when the transcript changes (meetingpoll.js keeps it the
+  // same when it hasn't), not each time the card is drawn.
+  const saidAll = useMemo(() => (m?.transcript || []).filter((l) => l.text), [m?.transcript])
+  const shareAll = useMemo(() => talkShare(saidAll), [saidAll])
   // Made taller, what's been said shows more lines, the newest at the bottom, in view as they come.
   const saidBox = useRef(null)
   const saidCount = m?.transcript?.length || 0
@@ -304,10 +324,9 @@ export default function FloatCard() {
     const secs = live?.rec?.id === r.id ? live.elapsed : r.resumedAt ? r.resumedFrom + (Date.now() - new Date(r.resumedAt).getTime()) / 1000 : (Date.now() - new Date(r.startedAt).getTime()) / 1000
     open = hover || (onHover && pinned) || !!r.callEnded
     const tall = open && !!size.h
-    const said = (m?.transcript || []).filter((l) => l.text)
-    const recent = said.slice(tall ? -40 : -3)
+    const recent = saidAll.slice(tall ? -40 : -3)
     const left = r.stopsAt ? Math.max(0, Math.round((new Date(r.stopsAt).getTime() - Date.now()) / 1000)) : null
-    const share = talkShare(said)
+    const share = shareAll
     const here = live?.rec?.id === r.id
     const screen = here ? live.screen : null
     const end = m?.event?.end ? new Date(m.event.end) : null
@@ -330,6 +349,8 @@ export default function FloatCard() {
           <b className="fc-time">{clock(secs)}</b>
           <MeetingName id={r.id} title={r.title} className="fc-title" onRenamed={() => refresh()} onError={setErr} />
           {r.callQuiet && !paused && <button type="button" className="fc-x fc-warn" onClick={r.callAccess === 'allowed' ? () => setHover(true) : allowCall} aria-label={t('No sound from the call')} title={r.callAccess === 'allowed' ? t('No sound from the call') : t('No sound from the call. If people are talking, turn on Bridge AI in System Audio Recording Only, the second list on that page of System Settings: click to open it')}><Icon name="alert" size={13} /></button>}
+          {/* The computer under strain: said on the bar too, with the whole of it once the card opens. */}
+          {r.strain?.hot && !open && <button type="button" className="fc-x fc-warn fc-strain-x" onClick={() => setHover(true)} aria-label={t('This computer is under strain')} title={strainWords(r.strain, { video: !!screen?.video?.light })}><Icon name="gauge" size={13} /></button>}
           {!r.callEnded && (paused
             ? <button type="button" className="fc-x fc-play" onClick={() => op('resume')} aria-label={t('Resume')} title={t('Resume recording')}><Icon name="play" size={13} /></button>
             : <button type="button" className="fc-x" onClick={() => op('pause')} aria-label={t('Pause')} title={t('Pause recording')}><Icon name="pause" size={13} /></button>)}
@@ -361,6 +382,7 @@ export default function FloatCard() {
               </div>
             )}
             {r.callQuiet && !paused && <QuietBanner access={r.callAccess} />}
+            {r.strain?.hot && <div className="fc-banner fc-strain" role="status"><p>{strainWords(r.strain, { video: !!screen?.video?.light })}</p></div>}
             <div className="fc-live">
               {(info || (onAt >= 0 && on.length > 1)) && (
                 <div className="fc-info-row">
@@ -375,7 +397,7 @@ export default function FloatCard() {
               </div>
               {/* How loud you and the call are now, and who's talked how much of everything said. */}
               <div className="fc-talk" title={t("Who's talked, of everything said so far")}>
-                <span className="fc-who you"><Level v={here ? live.you : m?.levels?.you} label={t('You')} />{share != null && call ? t('You {n}%', { n: share }) : t('You')}</span>
+                <span className="fc-who you">{here ? <MicLevel label={t('You')} /> : <Level v={m?.levels?.you} label={t('You')} />}{share != null && call ? t('You {n}%', { n: share }) : t('You')}</span>
                 {call
                   ? <><i className={`fc-share${share == null ? ' none' : ''}`} style={{ '--you': `${share ?? 50}%` }} /><span className="fc-who them">{share != null ? t('Call {n}%', { n: 100 - share }) : t('Call')}<Level v={m?.levels?.them} label={t('Call')} /></span></>
                   : <small className="fc-mic-only">{t('Your mic only')}</small>}

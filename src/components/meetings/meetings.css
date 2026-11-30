@@ -1,8 +1,16 @@
 /* Meeting notes (Meetings.jsx): the list, a meeting, the recording bar and the top bar's pill. */
-.rec-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 3px color-mix(in srgb, #e5484d 22%, transparent); animation: rec-pulse 1.6s ease-in-out infinite; }
+/* Its pulse is a ring that grows and fades, moved and faded by the GPU: a shadow that grows had the
+   page's style worked out and drawn again sixty times a second for as long as a meeting recorded, in
+   the window and in the floating card. */
+.rec-dot { position: relative; display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #e5484d; }
+/* (Only the ring pulses: the dot itself fading too, as styles.css has it for dictation's, took the
+   ring's pulse off the GPU.) */
+span.rec-dot { animation: none; }
+.rec-dot::after { content: ""; position: absolute; inset: -3px; border: 3px solid color-mix(in srgb, #e5484d 22%, transparent); border-radius: 50%; animation: rec-pulse 1.6s ease-in-out infinite; pointer-events: none; }
 .paused .rec-dot { background: var(--ink-3); box-shadow: none; animation: none; }
-@keyframes rec-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, #e5484d 0%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+.paused .rec-dot::after { display: none; }
+@keyframes rec-pulse { 50% { transform: scale(1.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot::after { animation: none; } }
 
 /* The top bar's pill: the same shape as the chips beside it, with a menu on hover. */
 .rec-wrap { position: relative; display: inline-flex; }
@@ -54,6 +62,9 @@
    is short (a small window, a banner, the Agents panel under it), the page scrolls instead of
    squeezing them to a sliver. */
 .mt-page > .mt-cols { flex: 1 1 auto; min-height: 240px; }
+/* While it records, the room left under the recording bar, without first measuring how tall the whole
+   transcript would be, which each second's tick of its time had it do again. */
+.mt-page > .mt-cols.pinned { flex-basis: 0; }
 /* That short (flow, Meetings.jsx), the summary and the transcript flow down the page as on a phone,
    so it scrolls in one place, not the page and each column inside it too. Not while it records: then
    the transcript follows along in its own place, beside your notes. */
@@ -73,6 +84,8 @@
 .mt-recbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 9px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, #e5484d 30%, var(--line-2)); background: color-mix(in srgb, #e5484d 5%, var(--pane)); }
 .mt-recbar.paused { border-color: var(--line-2); background: var(--pane-2); }
 .mt-rectime { font: 600 15px var(--font); font-variant-numeric: tabular-nums; }
+/* A time ticking each second, laid out on its own (recording.jsx Tick). */
+.tick.sized { display: inline-block; contain: strict; height: 1lh; vertical-align: top; white-space: nowrap; }
 .mt-recstate { font-size: 12.5px; color: var(--ink-2); }
 .mt-grow { flex: 1; }
 .mt-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
@@ -115,7 +128,10 @@
 .mt-kind select { height: 28px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 12.5px var(--font); padding: 0 6px; }
 
 .mt-transcript { border-left: 1px solid var(--line); padding-left: 14px; }
-.mt-lines { overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; min-height: 0; max-height: 100%; padding-right: 4px; }
+/* A column, each at its own height: laid out as a grid, an hour's thousand lines were measured again
+   each time anything above them changed (the recording's time, each second). */
+.mt-lines { overflow: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; max-height: 100%; padding-right: 4px; }
+.mt-lines > * { flex: none; } /* as tall as what's in them: the list scrolls, nothing in it is squeezed */
 .mt-line { display: grid; grid-template-columns: auto auto 1fr; gap: 2px 8px; margin: 0; font-size: 13.5px; line-height: 1.5; }
 .mt-who { font-weight: 600; font-size: 12px; color: var(--accent); }
 .mt-line.src-them .mt-who { color: color-mix(in srgb, #8e4ec6 65%, var(--ink)); } /* toward the ink, to read in either mode */
@@ -273,9 +289,10 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 .fc-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; margin-right: -6px; }
 .fc-head.fc-click { cursor: pointer; }
 .fc-dot { flex: none; display: grid; place-items: center; width: 14px; height: 14px; }
-.float-card .rec-dot { width: 8px; height: 8px; background: var(--fc-rec); opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--fc-rec) 45%, transparent); animation: fc-rec 2s ease-out infinite; }
-@keyframes fc-rec { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fc-rec) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--fc-rec) 0%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .float-card .rec-dot { animation: none; } }
+.float-card .rec-dot { width: 8px; height: 8px; background: var(--fc-rec); opacity: 1; }
+.float-card .rec-dot::after { inset: 0; border: 0; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--fc-rec) 45%, transparent); animation: fc-rec 2s ease-out infinite; }
+@keyframes fc-rec { 0% { transform: scale(1); opacity: 1; } 70%, 100% { transform: scale(2.5); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .float-card .rec-dot::after { animation: none; opacity: 0; } }
 .fc-dot.paused .rec-dot { background: var(--ink-3); box-shadow: none; animation: none; }
 .fc-time { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .fc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink-2); }
@@ -419,10 +436,14 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 /* With who spoke how much under its header: a row of its own, the lines still the rest. */
 .mt-transcript:has(> .mt-talk) { grid-template-rows: auto auto minmax(0, 1fr); }
 .mt-thead { display: flex; align-items: center; gap: 4px; min-height: 26px; }
-.mt-line { position: relative; border-radius: 8px; padding: 2px 4px; margin: 0 -4px; }
+/* (Not positioned: each line was a layer of its own to draw and to look through for the pointer.) */
+.mt-line { border-radius: 8px; padding: 2px 4px; margin: 0 -4px; }
 .mt-line:hover { background: var(--pane-2); }
-.mt-line-acts { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 2px; opacity: 0; transition: opacity .12s; }
-.mt-line:hover .mt-line-acts, .mt-line:focus-within .mt-line-acts { opacity: 1; }
+/* Its buttons out of sight until the line is hovered or has the keyboard: in no colour, rather than
+   faded out, which made each line's buttons a layer of their own. */
+.mt-line-acts { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 2px; }
+.mt-line-acts > * { transition: color .12s, text-decoration-color .12s; }
+.mt-line:not(:hover, :focus-within, .app.narrow .open) .mt-line-acts > * { color: transparent; text-decoration-color: transparent; }
 .mt-line-acts .ghost-btn { height: 20px; padding: 0 5px; }
 .mt-fixed { margin-left: 6px; padding: 0 5px; border-radius: 5px; font-size: 10.5px; color: var(--ink-3); background: var(--pane-3); cursor: help; vertical-align: 1px; }
 .mt-line-edit { display: grid; gap: 6px; }
@@ -462,8 +483,6 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 /* What's on the screen: watched, and pictures of it in the transcript and the summary. */
 .mt-watching { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .btn.flash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-/* Rows as tall as what's in them: the list scrolls, nothing in it is squeezed. */
-.mt-lines { grid-auto-rows: max-content; }
 .mt-pic { margin: 4px 0; border: 1px solid var(--line); border-radius: 10px; overflow: clip; background: var(--pane-2); }
 .mt-pic-img { display: block; width: 100%; padding: 0; border: 0; background: color-mix(in srgb, var(--ink) 6%, transparent); cursor: zoom-in; }
 .mt-pic-img img { display: block; width: 100%; max-height: 200px; object-fit: contain; }
@@ -1012,7 +1031,6 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
    hit while they're hidden. */
 .app.narrow .mt-view .mt-line:not(.open, :focus-within) .mt-line-acts { visibility: hidden; }
 .app.narrow .mt-view .mt-line.open { background: var(--pane-2); }
-.app.narrow .mt-view .mt-line.open .mt-line-acts { opacity: 1; }
 /* AI Assist's suggestions: what kind, when and its two buttons over the words, which get the width. */
 .app.narrow .mt-view .mt-tip { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "kind time acts" "text text text"; align-items: center; row-gap: 0; padding: 2px 4px 10px 12px; }
 .app.narrow .mt-view .mt-tip-kind { grid-area: kind; padding-top: 0; }

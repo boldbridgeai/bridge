@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Icon from '../Icon.jsx'
 import { api, usePoll, BASE, onThisComputer, refetch, machineId } from '../../api.js'
 import { record, microphone } from './recorder.js'
@@ -26,6 +26,55 @@ const shortTitle = (s, n = 24) => { const x = String(s || '').trim(); return x.l
 
 const Ctx = createContext(null)
 export const useMeetings = () => useContext(Ctx)
+// The calls on this computer and the recording as the server sees it (/api/calls), every two and a
+// half seconds: apart from the rest, so only what shows them (CallPrompt) is drawn again each time.
+const CallsCtx = createContext({ calls: null, refreshCalls: () => {} })
+export const useCalls = () => useContext(CallsCtx)
+
+// The mic's level and the recording's time, apart from the rest too: the level comes ten times a
+// second and the time each second, and when they were part of the recording's state, everything
+// that knows a meeting is recording (the window itself, the meeting's page with every line of its
+// transcript) was drawn again each time, more of it the longer the meeting ran. Now only the meters
+// (useBars) and the clocks (useElapsed) follow them.
+const levelSubs = new Set()
+let levelsNow = {}
+const setLevelsNow = (v) => { levelsNow = v; for (const f of levelSubs) f() }
+const onLevels = (f) => { levelSubs.add(f); return () => levelSubs.delete(f) }
+// How many of a meter's five bars a level (0 to 1) lights.
+export const barsOf = (v = 0) => Math.min(5, Math.round(Math.sqrt(v || 0) * 5 * 1.4))
+// The bars lit for a source's level now ('you': your mic), drawn again only when that changes.
+export const useBars = (src) => useSyncExternalStore(onLevels, () => barsOf(levelsNow[src]))
+// How far into the recording it is, in seconds (paused: where it was paused).
+export const elapsedOf = (rec, now = Date.now()) => (rec ? Math.max(0, (rec.paused ? rec.pausedAt : now) - rec.startedAt - rec.pausedMs) / 1000 : 0)
+// The same, ticking each second while it records.
+export function useElapsed(rec) {
+  const [now, setNow] = useState(Date.now())
+  const going = !!rec && !rec.paused
+  useEffect(() => { if (!going) return; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [going, rec?.startedAt])
+  return elapsedOf(rec, going ? Date.now() : now)
+}
+// A time that changes each second (the recording's), in a box as wide as it is, measured again only
+// when it gets another digit: its change is then laid out inside that box alone (contain: strict),
+// not with the whole page, which with an hour's transcript beside it took a few milliseconds each
+// second. Its width is kept in ems, so a larger text size keeps it whole.
+export function Tick({ text }) {
+  const ref = useRef(null)
+  const [w, setW] = useState(null) // { shape, em }
+  const shape = String(text).replace(/\d/g, '0')
+  const sized = w?.shape === shape
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (sized || !el) return
+    const px = el.getBoundingClientRect().width
+    const fs = parseFloat(getComputedStyle(el).fontSize) || 0
+    if (px > 0 && fs > 0) setW({ shape, em: Math.ceil(((px + 1) / fs) * 1000) / 1000 })
+  })
+  return <span ref={ref} className={`tick${sized ? ' sized' : ''}`} style={sized ? { width: `${w.em}em` } : undefined}>{text}</span>
+}
+// The screen's video while the computer is under strain (server/strain.js), and as it was picked
+// (pick): a third of the frames and no wider than 1280, which is most of what making it costs.
+const LIGHT_VIDEO = { frameRate: { max: 5 }, width: { max: 1280 }, height: { max: 800 } }
+const FULL_VIDEO = { frameRate: { ideal: 15, max: 30 }, width: { max: 1920 }, height: { max: 1200 } }
 export const openMeeting = (id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } }))
 export const openMeetings = () => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 // A thought added to a meeting's notes while it records, at the meeting's time ("- [12:04] ...").
@@ -141,7 +190,6 @@ export function MeetingsProvider({ children }) {
   const [rec, setRec] = useState(null) // { id, title, startedAt, paused, call, trouble, pausedFor, section }
   // Switching machines would stop it: the device menu opens another window instead (Machines.jsx).
   useEffect(() => { document.documentElement.dataset.recording = rec ? '1' : '' }, [rec])
-  const [levels, setLevels] = useState({})
   const [screen, setScreen] = useState(null) // { label, kept, video } while a screen is watched (screen.js)
   const share = useRef(null)
   // Record the screen too (videorec.js), remembered on this device: the screen picked as recording
@@ -159,15 +207,17 @@ export function MeetingsProvider({ children }) {
   const [picking, setPicking] = useState(false)
   const pickNo = useRef(0)
   const handle = useRef(null)
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => { if (!rec) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [rec])
   // Calls on this computer and the recording as the server sees it (server calls.js).
   const { data: calls, refresh: refreshCalls } = usePoll(here() ? '/calls' : null, 2500)
   const callsAt = useRef(0)
   useEffect(() => { callsAt.current = Date.now() }, [calls])
+  // (As they are now, for what's started from the shared state, which isn't made again with each
+  // look at the calls: Resume recording asking whether another one records, the mic set for a call.)
+  const callsNow = useRef(calls)
+  callsNow.current = calls
   // A meeting in the room or on a call (one on this computer): how the mic is set (microphone()).
   // Not known here (a phone, or the computer not answering yet): the room.
-  const inRoom = () => !(calls?.calls?.length)
+  const inRoom = () => !(callsNow.current?.calls?.length)
   const room = useRef(true)
 
   // event: the calendar event it's for. Asks for the mic first: no meeting is made until you can
@@ -192,13 +242,12 @@ export function MeetingsProvider({ children }) {
   const recordIt = async (m, mic, from = 0) => {
     refetch('/meetings') // its name on its tab and in the sidebar now, not at the next look
     handle.current = await record(m.id, { you: mic }, {
-      onLevel: setLevels,
+      onLevel: heardLevel,
       onTrouble: (t) => setRec((r) => (r ? { ...r, trouble: t } : r)),
       reopen: { you: () => microphone(undefined, { room: room.current }) },
       onGap: (ms) => setRec((r) => (r ? { ...r, missed: (r.missed || 0) + ms, missedAt: Date.now() } : r)),
       onStream: (src, s) => { if (src === 'you') film.current?.mic(s) },
     })
-    setNow(Date.now()) // its time is right from the start, not at the clock's next second
     setRec({ id: m.id, title: m.title, startedAt: Date.now() - from * 1000, at: Date.now(), paused: false, pausedMs: 0, call: m.call === 'on' ? 'on' : m.callWhy || null })
     openMeeting(m.id)
     return m.id
@@ -254,7 +303,8 @@ export function MeetingsProvider({ children }) {
   const recordAgain = (id, o) => once(() => recordOneAgain(id, o))
   const recordOneAgain = async (id, { picking } = {}) => {
     if (handle.current && rec.id === id) { letGo(picking); return id }
-    const other = handle.current ? rec : calls?.recording && calls.recording.id !== id ? calls.recording : null
+    const c = callsNow.current
+    const other = handle.current ? rec : c?.recording && c.recording.id !== id ? c.recording : null
     if (other) { letGo(picking); throw new Error(t('"{title}" is recording. Stop it first.', { title: other.title })) }
     if (picking === undefined) picking = pickFirst()
     let mic
@@ -346,7 +396,7 @@ export function MeetingsProvider({ children }) {
       chan.current?.postMessage({ type: 'error', text: e.message })
       tell(a, { end: 'unanswered', ms: Date.now() - a.at, again: a.again })
     }, pickWait())
-    const ask = () => navigator.mediaDevices.getDisplayMedia({ video: filmIt ? { frameRate: { ideal: 15, max: 30 }, width: { max: 1920 }, height: { max: 1200 } } : { frameRate: { ideal: 2, max: 5 } }, audio: sound, ...(sound ? { systemAudio: 'include' } : {}), selfBrowserSurface: 'exclude', surfaceSwitching: 'include' })
+    const ask = () => navigator.mediaDevices.getDisplayMedia({ video: filmIt ? FULL_VIDEO : { frameRate: { ideal: 2, max: 5 } }, audio: sound, ...(sound ? { systemAudio: 'include' } : {}), selfBrowserSurface: 'exclude', surfaceSwitching: 'include' })
     try {
       let stream = null
       while (!stream) {
@@ -491,7 +541,7 @@ export function MeetingsProvider({ children }) {
     const h = handle.current
     handle.current = null
     setRec(null)
-    setLevels({})
+    setLevelsNow({})
     setScreenNote(null)
     await Promise.all([h.stop(), f?.stop()])
     await api(`/meetings/${id}/stop`, { method: 'POST' }).catch(() => {})
@@ -613,10 +663,73 @@ export function MeetingsProvider({ children }) {
     return () => window.removeEventListener('pagehide', bye)
   }, [rec])
 
-  const elapsed = rec ? Math.max(0, (rec.paused ? rec.pausedAt : now) - rec.startedAt - rec.pausedMs) / 1000 : 0
-  useEffect(() => { chan.current?.postMessage({ type: 'state', rec: rec && { id: rec.id, title: rec.title, paused: rec.paused, section: rec.section || null }, elapsed, you: levels.you || 0, screen, picking, canWatch: !!navigator.mediaDevices?.getDisplayMedia }) }, [rec, elapsed, levels, screen, picking])
-  const value = useMemo(() => ({ rec, levels, elapsed, start, recordAgain, startNow, pause, resume, stop, section, calls, refreshCalls, startForCall, retitle, screen, watchScreen, capture, unwatch, picking, cancelPick, video, recordScreen, screenNote, noteScreen: setScreenNote, clearScreenNote: () => setScreenNote(null), stopVideo: () => film.current?.stop(), carry }), [rec, levels, elapsed, calls, screen, picking, video, screenNote, carry]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  // The floating card hears the recording's state as it changes and its time each second, and your
+  // mic's level as a meter's bars change ('level'), not ten times a second with everything else.
+  useEffect(() => {
+    const say = () => chan.current?.postMessage({ type: 'state', rec: rec && { id: rec.id, title: rec.title, paused: rec.paused, section: rec.section || null }, elapsed: elapsedOf(rec), you: levelsNow.you || 0, screen, picking, canWatch: !!navigator.mediaDevices?.getDisplayMedia })
+    say()
+    if (!rec || rec.paused) return
+    const t = setInterval(say, 1000)
+    return () => clearInterval(t)
+  }, [rec, screen, picking])
+  // The mic's level, from the recorder ten times a second: the meters follow it, and the card's
+  // when its bars change.
+  const barsSent = useRef(-1)
+  function heardLevel(v) {
+    setLevelsNow(v)
+    const b = barsOf(v.you)
+    if (b !== barsSent.current) { barsSent.current = b; chan.current?.postMessage({ type: 'level', you: v.you || 0 }) }
+  }
+  // The computer under strain while the screen's video is made: fewer frames, smaller, until it
+  // eases (said on the meeting and the card: strainWords). The sound and the rest record as before.
+  // (What it was asked for before is put back after: a screen watched first, at a few frames a
+  // second, keeps that.)
+  const hot = !!calls?.recording?.strain?.hot && calls.recording.id === rec?.id
+  const filming = !!screen?.video
+  const lowered = useRef(null) // { track, was }
+  useEffect(() => {
+    const track = shown.current?.getVideoTracks?.()[0]
+    const l = lowered.current
+    const light = (v) => setScreen((x) => (x?.video ? { ...x, video: { ...x.video, light: v } } : x))
+    if (hot && filming && track?.applyConstraints && l?.track !== track) {
+      // (A browser that doesn't say what it was asked for: as a video is picked.)
+      const said = track.getConstraints?.() || {}
+      const was = Object.keys(said).length ? said : FULL_VIDEO
+      lowered.current = { track, was }
+      track.applyConstraints({ ...was, ...LIGHT_VIDEO }).then(() => { if (lowered.current?.track === track) light(true) }, () => { if (lowered.current?.track === track) lowered.current = null })
+    } else if ((!hot || !filming) && l) {
+      lowered.current = null
+      if (l.track.readyState === 'live') l.track.applyConstraints(l.was).catch(() => {})
+      light(false)
+    }
+  }, [hot, filming])
+  const value = useMemo(() => ({ rec, start, recordAgain, startNow, pause, resume, stop, section, refreshCalls, startForCall, retitle, screen, watchScreen, capture, unwatch, picking, cancelPick, video, recordScreen, screenNote, noteScreen: setScreenNote, clearScreenNote: () => setScreenNote(null), stopVideo: () => film.current?.stop(), carry }), [rec, screen, picking, video, screenNote, carry]) // eslint-disable-line react-hooks/exhaustive-deps
+  const callsValue = useMemo(() => ({ calls, refreshCalls }), [calls, refreshCalls])
+  return <Ctx.Provider value={value}><CallsCtx.Provider value={callsValue}>{children}</CallsCtx.Provider></Ctx.Provider>
+}
+
+// A computer under strain while a meeting records (server/strain.js; meetings.js strained says what
+// it lowered), in words for the meeting and the floating card: why, what Bridge AI is doing less of
+// (video: the screen's video was made lighter here), that the sound is recorded as before, and, when
+// Bridge AI is using little of the computer, that the heat is mostly from something else. null when
+// the computer isn't strained.
+const andList = (parts) => { try { return new Intl.ListFormat(locale(), { type: 'conjunction' }).format(parts) } catch { return parts.join(', ') } }
+export function strainWords(s, { video = false } = {}) {
+  if (!s?.hot) return null
+  const lowered = s.lowered || []
+  const what = [
+    lowered.includes('words') && t('live words wait until each line is in'),
+    lowered.includes('voices') && t('who spoke is worked out once it ends'),
+    lowered.includes('assist') && t('AI Assist suggests every {n} minutes', { n: s.every }),
+    lowered.includes('board') && t('the live board updates less often'),
+    video && t('the screen video is 5 frames a second'),
+  ].filter(Boolean)
+  return [
+    s.why === 'slowed' ? t('This computer is slowing itself down to stay cool.') : t('This computer is running hot.'),
+    what.length ? t('To ease it, Bridge AI is doing less while it records: {list}.', { list: andList(what) }) : t("Bridge AI's recording is already light, so there's nothing to turn down."),
+    t('Your sound is recorded as usual.'),
+    s.ours != null && s.ours < 30 && (s.app ? t('Bridge AI is using {n}% of one core, so most of the heat is from {app} or other apps.', { n: s.ours, app: s.app }) : t('Bridge AI is using {n}% of one core, so most of the heat is from other apps.', { n: s.ours })),
+  ].filter(Boolean).join(' ')
 }
 
 export const clock = (s) => { const t = Math.max(0, Math.round(s)); const h = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const ss = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
@@ -653,6 +766,7 @@ export function QuickNote({ id, className = '', autoFocus = false, onAdded }) {
 // until the mouse has left: the meeting page has the same buttons, and the menu would sit over them.
 export function RecordingPill() {
   const m = useMeetings()
+  const elapsed = useElapsed(m?.rec)
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState(null)
   const timer = useRef(null)
@@ -666,12 +780,12 @@ export function RecordingPill() {
     <div className="rec-wrap" ref={wrap} onMouseEnter={show} onMouseLeave={() => { shut.current = false; hide() }} onFocus={show} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !e.currentTarget.matches(':hover')) hide(0) }}>
       <button type="button" className={`rec-pill${m.rec.paused ? ' paused' : ''}`} onClick={() => { shut.current = true; clearTimeout(timer.current); setOpen(false); openMeeting(m.rec.id) }} aria-haspopup="true" aria-expanded={open} title={m.rec.paused ? t('{title}: paused. Click to open it.', { title: m.rec.title }) : t('{title}: recording. Click to open it.', { title: m.rec.title })}>
         <span className="rec-dot" aria-hidden="true" />
-        <span className="rec-time">{clock(m.elapsed)}</span>
+        <span className="rec-time"><Tick text={clock(elapsed)} /></span>
         <span className="rec-name">{m.rec.paused ? t('Paused') : shortTitle(m.rec.title)}</span>
       </button>
       {open && (
         <div className="rec-menu" role="dialog" aria-label={t('Recording')}>
-          <div className="rec-menu-head"><span className="rec-menu-name"><MeetingName id={m.rec.id} title={m.rec.title} className="rec-menu-title" onRenamed={(v) => { setErr(null); m.retitle(v) }} onError={setErr} /></span>{err && <span className="error-text small" role="alert">{err}</span>}<span className="muted small">{m.rec.paused ? t('Paused') : t('Recording')} · {clock(m.elapsed)}{m.rec.section ? ` · ${m.rec.section}` : ''}</span></div>
+          <div className="rec-menu-head"><span className="rec-menu-name"><MeetingName id={m.rec.id} title={m.rec.title} className="rec-menu-title" onRenamed={(v) => { setErr(null); m.retitle(v) }} onError={setErr} /></span>{err && <span className="error-text small" role="alert">{err}</span>}<span className="muted small">{m.rec.paused ? t('Paused') : t('Recording')} · {clock(elapsed)}{m.rec.section ? ` · ${m.rec.section}` : ''}</span></div>
           <div className="rec-menu-acts">
             {m.rec.paused
               ? <button type="button" className="btn small" onClick={m.resume}><Icon name="mic" size={12} /> {t('Resume')}</button>
@@ -817,18 +931,18 @@ export function CallPrompt() {
   const [err, setErr] = useState(null)
   const [gone, setGone] = useState(null) // the call (its start) Not now was pressed for
   const goneRef = useRef(null) // the same, for a Take notes still starting
-  const c = m?.calls
+  const { calls: c, refreshCalls } = useCalls()
   const evs = useCallEvents(c?.prompt && !m?.rec ? c.prompt.at : null, c?.prompt?.app)
   const ev = evs.ev
   if (m?.carry) return <CarryOn c={m.carry} />
   if (!c) return <Stopped m={m} />
   const r = c.recording
-  const act = async (fn) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(false); m.refreshCalls() } }
+  const act = async (fn) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(false); refreshCalls() } }
   const notNow = () => {
     const at = c.prompt?.at
     goneRef.current = at
     setGone(at); setErr(null)
-    api('/calls/dismiss', { method: 'POST' }).catch(() => {}).finally(() => m.refreshCalls())
+    api('/calls/dismiss', { method: 'POST' }).catch(() => {}).finally(() => refreshCalls())
   }
   const takeNotes = ({ fresh = false } = {}) => act(async () => {
     const at = c.prompt.at
