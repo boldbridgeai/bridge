@@ -16,7 +16,8 @@ import { startKit, startSpeechModels, checks, until, sleep, browser, page, shot,
 
 const { ok, done } = checks('live-words')
 const models = await startSpeechModels('live-words')
-const kit = await startKit('live-words', { env: models.env({ BRIDGE_SHERPA_SAYS: '@words' }) })
+// (BRIDGE_STRAIN_LINGER_MS: how long the computer counts as strained after it eases; a minute in the app.)
+const kit = await startKit('live-words', { env: models.env({ BRIDGE_SHERPA_SAYS: '@words', BRIDGE_STRAIN_LINGER_MS: '500' }) })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -165,6 +166,33 @@ try {
     const g = await until(async () => { const x = await kit.api(`/meetings/${id}`); return x.transcript.length && x }, 10000, 300)
     ok(!!g && !g.partial?.you, 'its line in: the words so far go', g && { lines: g.transcript.length, partial: g.partial })
     await ctx.close()
+    // The computer under strain (the desktop app says macOS is hot: server/strain.js): no words while
+    // someone talks, the meeting saying so, and the line still in when they stop; cooled down, the
+    // words again.
+    await kit.api('/system/strain', { thermal: 'critical' })
+    const said0 = g.transcript.length
+    let early = null
+    let told = null
+    for (let i = 0; i < speech.length; i += 8000) {
+      await send(speech.slice(i, i + 8000))
+      await sleep(400)
+      const x = await kit.api(`/meetings/${id}`)
+      if (x.partial?.you?.text) early = x.partial.you
+      if (x.strain) told = x.strain
+    }
+    ok(!early && told?.hot && told.lowered.includes('words'), 'a hot computer: no words while someone is still talking, and the meeting says they wait', { early, told })
+    await send(quiet(1.2))
+    ok(!!(await until(async () => (await kit.api(`/meetings/${id}`)).transcript.length > said0, 10000, 300)), 'and the line comes in when they stop, as ever')
+    await kit.api('/system/strain', { thermal: 'nominal' })
+    await sleep(800)
+    let back = null
+    for (let i = 0; i < speech.length && !back; i += 8000) {
+      await send(speech.slice(i, i + 8000))
+      await sleep(400)
+      const x = await kit.api(`/meetings/${id}`)
+      if (x.partial?.you?.text && !x.strain) back = x.partial.you
+    }
+    ok(!!back, 'cooled down: the words while someone talks again', back)
     await kit.api(`/meetings/${id}/stop`, {}).catch(() => {})
   }
 

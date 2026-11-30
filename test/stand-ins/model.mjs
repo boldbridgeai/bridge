@@ -3,10 +3,7 @@
 // Bridge AI asked. node model.mjs <port> <log>
 //   Speech to text: "Service transcript <n>." for the n-th piece. For a meeting called "Tags only"
 //   (in the hint it's sent), only notes about sound for its first two: "[END]", then
-//   "(keyboard clicking) [ Silence ]", as whisper writes for a stretch with no words. For one called
-//   "Long meeting", a sentence of twenty-odd words as people say them (a different one each piece,
-//   some of them questions), answered in 10 ms, so an hour's meeting is heard in a moment
-//   (meeting-long).
+//   "(keyboard clicking) [ Silence ]", as whisper writes for a stretch with no words.
 //   Meeting notes, a part of a long meeting, who said what (on a call, or the voices in a room: the
 //   first is the one recording, the second the first one invited), cleaning up a transcript, AI Assist and
 //   questions about meetings: fixed answers in the shape meetings.js asks for (a meeting's notes with
@@ -82,19 +79,6 @@ const call = (id, name, args) => ({ choices: [{ finish_reason: 'tool_calls', mes
 const say = (content) => ({ choices: [{ message: { role: 'assistant', content } }] })
 let pieces = 0
 let tagged = 0
-// A long meeting's n-th line: who, what and when, put together differently each time.
-const TALK = {
-  open: ['So', 'Okay, so', 'Right,', 'I think', 'Honestly,', 'From our side,', 'Just to check,', 'Yeah, and'],
-  who: ['the Northwind team', 'Priya', 'Dan', 'we', 'the vendor', 'finance', 'the pilot customers', 'legal'],
-  verb: ['moved', 'still need to sign off on', 'are worried about', 'want to revisit', 'agreed to cut', 'pushed back on', 'can take on', 'already shipped'],
-  what: ['the pricing tiers for the enterprise plan', 'the migration of the billing export', 'the onboarding emails', 'the fleet dashboard', 'the security review of the sign-in flow', 'the March launch date', 'the data retention policy', 'the API rate limits'],
-  tail: ['before the end of the quarter', 'once the numbers from last week are in', 'if the budget holds', 'so we should plan for that now', 'and nobody owns it yet', 'which is why the timeline slipped a little', 'but only for the pilot', 'by Friday at the latest'],
-}
-const longLine = (n) => {
-  const at = (k, i) => TALK[k][(n * (i + 3) + Math.floor(n / 7)) % TALK[k].length]
-  const said = `${at('who', 1)} ${at('verb', 2)} ${at('what', 3)} ${at('tail', 4)}`
-  return n % 5 === 0 ? `Do you know if ${said}?` : `${at('open', 0)} ${said}.`
-}
 
 // The words of a message (a message with a picture is a list of parts).
 const words = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p.text || '').join('\n') : '')
@@ -553,7 +537,6 @@ http.createServer((req, res) => {
       const prompt = /name="prompt"\r\n\r\n([\s\S]*?)\r\n--/.exec(body.toString('latin1'))?.[1] || ''
       log({ stt: n, bytes: body.length, prompt: Buffer.from(prompt, 'latin1').toString('utf8') })
       const tags = /Tags only/.test(prompt) ? ['[END]', '(keyboard clicking) [ Silence ]'][tagged++] : null
-      if (/Long meeting/.test(prompt)) return setTimeout(() => j(200, { text: longLine(n) }), 10)
       return setTimeout(() => j(200, { text: tags || `Service transcript ${n}.` }), 200)
     }
     if (req.method === 'POST' && req.url === '/v1/chat/completions') {

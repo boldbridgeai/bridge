@@ -162,34 +162,9 @@ function sharedGet(path, force) {
   const hit = lastData.get(path)
   if (!force && hit && Date.now() - hit.at < 1500) return Promise.resolve(hit.data)
   if (!force && inflight.has(path)) return inflight.get(path)
-  const p = (MEETING.test(path) ? meetingGet(path) : api(path)).then((data) => { lastData.set(path, { data, at: Date.now() }); return data }).finally(() => { if (inflight.get(path) === p) inflight.delete(path) })
+  const p = api(path).then((data) => { lastData.set(path, { data, at: Date.now() }); return data }).finally(() => { if (inflight.get(path) === p) inflight.delete(path) })
   inflight.set(path, p)
   return p
-}
-
-// A meeting (server/meetings.js get), asked for every second and a half while it records: its
-// transcript and pictures come whole the first time, then as what changed since the ones this page
-// has (shared/listdelta.js), so an hour's meeting isn't sent whole each time. The lines and pictures
-// that didn't change stay the same objects, so what shows them isn't drawn again (Meetings.jsx).
-const MEETING = /^\/meetings\/[\w-]+$/
-const meetingLists = new Map() // path -> { transcript: { tag, list }, captures: { tag, list } }
-async function meetingGet(path) {
-  const had = meetingLists.get(path) || {}
-  const data = await api(`${path}?tx=${encodeURIComponent(had.transcript?.tag || '')}&cx=${encodeURIComponent(had.captures?.tag || '')}`)
-  const now = {}
-  for (const [name, tag, delta] of [['transcript', 'txTag', 'txDelta'], ['captures', 'capTag', 'capDelta']]) {
-    const d = data[delta]
-    if (d) {
-      // (Against a version this page no longer has: asked again whole.)
-      if (had[name]?.tag !== d.from) { meetingLists.delete(path); return api(path) }
-      data[name] = d.d === 0 && d.k === had[name].list.length && !d.add.length ? had[name].list : applyList(had[name].list, d)
-      delete data[delta]
-    }
-    if (data[tag] && Array.isArray(data[name])) now[name] = { tag: data[tag], list: data[name] }
-    delete data[tag]
-  }
-  meetingLists.set(path, now)
-  return data
 }
 
 // The last answer any view had for a path, without asking (null if none yet): what Settings'
@@ -327,6 +302,8 @@ export function useFleet() {
       es.addEventListener('changed', (e) => { try { window.dispatchEvent(new CustomEvent('bridge-changed', { detail: JSON.parse(e.data).what })) } catch { /* not that */ } })
       // The config changed on the server (a Beta Feature turned on or off, here or on another device).
       es.addEventListener('config', () => refetch('/config'))
+      // A choice about usage stats or crash reports, in this window or another (StatsNotice.jsx).
+      es.addEventListener('counts', () => window.dispatchEvent(new Event('bridge-counts')))
       es.addEventListener('screen', (e) => { try { screensHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('sign', (e) => { try { signsHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); timer = setTimeout(connect, 3000) }

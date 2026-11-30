@@ -7,7 +7,9 @@
 // the choice beside Start recording, off, then on and kept; the recording saving a video in pieces
 // as it goes, its size on the recording bar; once it ends, the Video view beside the transcript
 // playing it, a line's time and a click on the line moving the video there; the disk nearly full
-// mid-recording said on the bar and on the meeting after. Where the screen can't be recorded (a
+// mid-recording said on the bar and on the meeting after; on a hot computer (the desktop app says so:
+// server/strain.js) the screen's video made lighter (5 frames a second, at most 1280 wide), said on
+// the bar, and as it was once it cools. Where the screen can't be recorded (a
 // phone, a browser without getDisplayMedia or MediaRecorder), no choice; in the desktop app on a Mac
 // that needs Screen Recording for it, what to turn on, and nothing to turn on with macOS's picker.
 import fs from 'node:fs'
@@ -16,7 +18,8 @@ import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, IS_
 
 const { ok, skip, done } = checks('meeting-video')
 // A disk with room enough whatever this computer has free; the tests set less room themselves.
-const kit = await startKit('meeting-video', { config: { meetings: { videoKeepFreeGB: 0 } } })
+// (BRIDGE_STRAIN_LINGER_MS: how long the computer counts as strained after it eases; a minute in the app.)
+const kit = await startKit('meeting-video', { config: { meetings: { videoKeepFreeGB: 0 } }, env: { BRIDGE_STRAIN_LINGER_MS: '500' } })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const api = kit.api
@@ -113,7 +116,9 @@ try {
   } else skip("the call's sound for the video", "Bridge AI records a call's sound on a Mac")
 
   // ---------- In the app ----------
-  const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: (c) => (which === 'webkit' ? c.addInitScript(toneMic) : null) })
+  // (What the screen's picture is asked for as it records, noted: window.__asked.)
+  const noteAsked = () => { const was = MediaStreamTrack.prototype.applyConstraints; window.__asked = []; MediaStreamTrack.prototype.applyConstraints = function (c) { const r = was.call(this, c); r.then(() => window.__asked.push({ c, ok: true }), (e) => window.__asked.push({ c, ok: false, e: e?.name })); return r } }
+  const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: async (c) => { await c.addInitScript(noteAsked); if (which === 'webkit') await c.addInitScript(toneMic) } })
   await p.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
   const toList = () => until(async () => { await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return p.locator('.mt-home').isVisible() }, 10000, 1000)
   await toList()
@@ -149,6 +154,26 @@ try {
   ok(!!first && !!later && pieces.length >= 3, `saved as it goes, a piece every few seconds (these ${gaps.map((x) => (x / 1000).toFixed(1)).join(', ')} s apart, at most ${GAP / 1000}), while it records`, { first, now: await vOf(), file: file && fs.statSync(file).size, pieces: pieces.map((x) => x - pieces[0]) })
   ok(/\d+ MB/.test(await chip.innerText()) && /as a video on this computer/.test(await chip.getAttribute('title')), 'its size on the recording bar, and that it stays on this computer', { text: await chip.innerText(), title: await chip.getAttribute('title') })
   await shot(p, `${tag}video-recording`)
+  // A hot computer: the screen's video lighter, said on the recording bar (with the meeting still
+  // recording, and the video too); cooled down, as it was asked for again. (A browser whose screen
+  // won't take it isn't said to have it.)
+  await api('/system/strain', { thermal: 'serious' })
+  const strainNote = p.locator('.mt-recbar .mt-strain')
+  const lighter = () => p.evaluate(() => window.__asked.find((x) => x.c?.frameRate?.max === 5 && x.c?.width?.max === 1280) || null)
+  await until(async () => (await strainNote.count()) > 0 && (await lighter()), 12000, 200)
+  await sleep(500)
+  const light = await lighter()
+  const hotSaid = await strainNote.innerText().catch(() => '')
+  if (light?.ok) ok(/^This computer is running hot\. To ease it, Bridge AI is doing less while it records: the screen video is 5 frames a second\. Your sound is recorded as usual\./.test(hotSaid), "a hot computer: the screen's video at 5 frames a second and at most 1280 wide, and the recording bar says so", { hotSaid, asked: await p.evaluate(() => window.__asked) })
+  else if (which === 'webkit' && light) ok(/^This computer is running hot\. Bridge AI's recording is already light/.test(hotSaid), "a hot computer, and WebKit's stand-in screen won't take lighter settings: the recording bar says it's hot, not that the video is lighter", { hotSaid, light })
+  else ok(false, "a hot computer: the screen's video at 5 frames a second and at most 1280 wide", { hotSaid, asked: await p.evaluate(() => window.__asked) })
+  ok((await api(`/meetings/${R.id}`)).status === 'recording' && (await vOf())?.state === 'recording', 'the meeting and its video record on')
+  await api('/system/strain', { thermal: 'nominal' })
+  ok(!!(await until(async () => (await strainNote.count()) === 0, 12000, 200)), 'cooled down: nothing said')
+  if (light?.ok) {
+    const asWas = await until(async () => (await p.evaluate(() => window.__asked)).find((x) => x.ok && x.c?.frameRate?.ideal === 15 && x.c?.width?.max === 1920), 5000, 200)
+    ok(!!asWas, 'and the video asked for as it was picked again (15 frames a second, 1920 wide)', await p.evaluate(() => window.__asked))
+  }
   // (Where it starts in the meeting, for the lines said: from the first piece if no later one came.)
   const v0 = later || first || { t: 0 }
   said(R.id, [['you', v0.t + 1.5, 'Here is the first slide.'], ['them', v0.t + 4.5, 'And the second line, later on.']])

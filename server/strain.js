@@ -35,6 +35,9 @@ function sample() {
   cpu.last = now
 }
 const own = () => (cpu.samples.length ? (cpu.samples.reduce((a, b) => a + b, 0) / cpu.samples.length) * 100 : null)
+sample()
+cpu.timer = setInterval(sample, 15_000)
+cpu.timer.unref?.()
 
 const fresh = () => !!said && Date.now() - said.at < FORGET_MS
 const hotNow = () => fresh() && (HOT.has(said.thermal) || (Number.isFinite(said.speedLimit) && said.speedLimit < SLOWED))
@@ -52,7 +55,6 @@ export function set(x = {}) {
   if (is && !was && !(clearedAt && Date.now() - clearedAt < LINGER_MS)) hotSince = Date.now()
   if (is) clearedAt = null
   else if (was) clearedAt = Date.now()
-  if (!cpu.timer) { sample(); cpu.timer = setInterval(sample, 15_000); cpu.timer.unref?.() }
   return now()
 }
 
@@ -72,7 +74,8 @@ export function now() {
   if (!strained()) return null
   const s = said || {}
   const mine = own()
-  const ours = s.appCpu != null || mine != null ? Math.round((s.appCpu || 0) + (mine || 0)) : null
+  // (Only with the app's own figure: in a browser, what the browser uses isn't known here.)
+  const ours = s.appCpu != null && mine != null ? Math.round(s.appCpu + mine) : null
   return { hot: true, why: why || 'hot', thermal: s.thermal || null, speedLimit: s.speedLimit ?? null, since: hotSince ? new Date(hotSince).toISOString() : null, ours }
 }
 

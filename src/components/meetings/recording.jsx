@@ -689,7 +689,9 @@ export function MeetingsProvider({ children }) {
     const l = lowered.current
     const light = (v) => setScreen((x) => (x?.video ? { ...x, video: { ...x.video, light: v } } : x))
     if (hot && filming && track?.applyConstraints && l?.track !== track) {
-      const was = track.getConstraints?.() || {}
+      // (A browser that doesn't say what it was asked for: as a video is picked.)
+      const said = track.getConstraints?.() || {}
+      const was = Object.keys(said).length ? said : FULL_VIDEO
       lowered.current = { track, was }
       track.applyConstraints({ ...was, ...LIGHT_VIDEO }).then(() => { if (lowered.current?.track === track) light(true) }, () => { if (lowered.current?.track === track) lowered.current = null })
     } else if ((!hot || !filming) && l) {

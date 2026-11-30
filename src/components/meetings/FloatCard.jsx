@@ -5,6 +5,7 @@ import { MEETINGS_CHANNEL, clock, QuickNote, endedWords, barsOf, strainWords } f
 import { Among, useCallEvents, MeetingName } from './cardparts.jsx'
 import { KIND, setAssist, markAssist, fromWords, webWords } from './assist.jsx'
 import { boardWords } from './board.jsx'
+import { useMeeting } from './meetingpoll.js'
 import { PrepGlance } from './prep.jsx'
 import { useScreenAccess, useAllowCall, allowSteps, noteOpened } from './allowcall.jsx'
 import { joined } from '../Agenda.jsx'
@@ -127,7 +128,7 @@ export default function FloatCard() {
   // Low on the screen, the desktop app's window grows upward (desktop/floatfit.js), so the rest opens
   // above the bar. In a browser tab the page doesn't move. Set below, once it's known if it's open.
   const upAt = useRef(null)
-  const { data: m, refresh: refreshM } = usePoll(r ? `/meetings/${encodeURIComponent(r.id)}` : null, hover || pinned ? 1500 : 4000)
+  const { data: m, refresh: refreshM } = useMeeting(r ? r.id : null, hover || pinned ? 1500 : 4000)
   // Recording for a calendar event: the events that were on when it started, to say from here it's
   // one of the others instead (as Another meeting? on its page).
   const [near, setNear] = useState(null) // { id, events }

@@ -10,6 +10,7 @@ import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, ope
 import { byDay, day, timeOf, useSelection, BulkBar } from './bulk.jsx'
 import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, chiefSaid } from './actions.jsx'
 import { exportAndSay, saveTranscript } from './exporting.js'
+import { useMeeting } from './meetingpoll.js'
 import { AskPanel, md } from './ask.jsx'
 import { FixWord, TranscribeAgain, useChatModels, NOTE_LANGS, Dialog, openMemory } from './tools.jsx'
 import { Menu as AtMenu } from '../FileExtras.jsx'
@@ -668,7 +669,8 @@ function MeetingGone({ id, list, onBack }) {
 export function MeetingPage({ id, onBack }) {
   const m = useMeetings()
   const live = m?.rec?.id === id
-  const { data, refresh, errorCode } = usePoll(`/meetings/${encodeURIComponent(id)}`, live ? 1500 : 4000)
+  // (Its transcript and pictures as what changed since the last look: meetingpoll.js.)
+  const { data, refresh, errorCode } = useMeeting(id, live ? 1500 : 4000)
   useCropping(id, data, refresh)
   const { data: list } = usePoll('/meetings', 60_000)
   const models = useChatModels()
