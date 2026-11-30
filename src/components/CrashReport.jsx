@@ -5,6 +5,7 @@ import { api } from '../api.js'
 import { t } from '../i18n/index.js'
 import { reportText, scrub, issueLink } from '../../shared/crashreport.js'
 import { where as placeIn } from './settings/search.js'
+import StatsNotice from './StatsNotice.jsx'
 import './crashReport.css'
 
 // Report a crash on GitHub: the issue Bridge AI would file, shown in full to read and change, then
@@ -87,9 +88,14 @@ const SAID = {
   window: () => t('This window stopped unexpectedly and was opened again'),
   gpu: () => t("The desktop app's graphics stopped unexpectedly"),
 }
+// The cards in the corner: after a crash, and the one saying usage stats and crash reports are on
+// (StatsNotice.jsx), above it when both show.
+export function CrashNotice() {
+  return <><StatsNotice /><CrashCard /></>
+}
 // After a crash Bridge AI came back from (its server, or the desktop app's window or graphics):
 // once, a card offering to report it, until it's reported or put away.
-export function CrashNotice() {
+function CrashCard() {
   const [c, setC] = useState(null)
   const [open, setOpen] = useState(false)
   useEffect(() => { api('/crashes').then((x) => setC(x?.crash || null), () => {}) }, [])

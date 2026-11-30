@@ -1,8 +1,9 @@
 # Bridge AI's usage counts and crash report server
 
 For whoever runs it. Everyone else can ignore this file. Bridge AI sends usage stats and crash
-reports here unless they're turned off (Settings › About & Updates, or `DO_NOT_TRACK=1`), and a
-crash's report when someone clicks **Send to Bold Bridge**.
+reports here unless they're turned off (Settings › About & Updates, Turn off on the notice that
+says they're on, or `DO_NOT_TRACK=1`), once that notice has been shown, and a crash's report when
+someone clicks **Send to Bold Bridge**.
 
 [worker.js](worker.js) is a Cloudflare Worker at `https://counts.boldbridge.ai`, run once by the
 project. Each Bridge AI with sharing on sends it one report per week, once the week is over

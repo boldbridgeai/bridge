@@ -338,8 +338,8 @@ async function takeCrash(req, env) {
 // Nothing is read from here: these addresses only take reports. Anyone who opens one in a browser
 // goes to what the privacy policy says about it (its headings' anchors, as GitHub makes them).
 const PRIVACY = {
-  counts: 'https://boldbridge.ai/privacy#usage-stats-off-unless-you-turn-them-on',
-  crashes: 'https://boldbridge.ai/privacy#crash-reports-off-unless-you-turn-them-on',
+  counts: 'https://boldbridge.ai/privacy#usage-stats-on-unless-you-turn-them-off',
+  crashes: 'https://boldbridge.ai/privacy#crash-reports-on-unless-you-turn-them-off',
 }
 const away = (to) => new Response(null, { status: 301, headers: { location: to, 'cache-control': 'public, max-age=3600' } })
 

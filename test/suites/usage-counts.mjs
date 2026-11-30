@@ -1,14 +1,21 @@
-// Usage counts, off unless you turn them on (server/counts.js, shared/telemetry-schema.json), with
-// the project's endpoint stood in for on this computer. The list: every name the code counts is on
-// it, and so is every kind of agent; counts go in ranges; weeks are ISO weeks. Not offered with no
-// endpoint, nor with DO_NOT_TRACK=1. Off (as it starts): agents started, errors and tasks count for
-// nothing, nothing is written down and nothing is sent, and what would be sent is a week with no
-// counts. On: they're counted, What would be sent shows the week so far, and once the week is over
-// the report that goes is exactly that, with nothing personal in it (no name, path, folder, user or
-// computer name, no ID: its nonce is new each week), kept in telemetry/sent. The endpoint saying
-// stop turns sharing off and says why; turning it off forgets what wasn't sent. In the app, Settings ›
-// About & Updates: nothing with no endpoint, a line with DO_NOT_TRACK, and the switch off with What
-// would be sent, then on.
+// Usage counts, on unless you turn them off (server/counts.js, shared/telemetry-schema.json), with
+// the project's endpoint stood in for on this computer (and its crash server, for the notice). The
+// list: every name the code counts is on it, and so is every kind of agent; counts go in ranges;
+// weeks are ISO weeks. Not offered with no endpoint, nor with DO_NOT_TRACK=1. On by default, said
+// before anything goes: a new install sends nothing, not its first report nor a crash's, until
+// setup's first step has said so (with what's sent and Turn off, which turns both off as a choice);
+// a computer from 3.22.1 that never chose (off then) is on, says so once in a card (OK, Turn off,
+// on a phone too) and sends nothing before; one that chose, on or off, keeps it with no notice; one
+// with only crash reports left to its default is told only of those; BRIDGE_TELEMETRY=0 and
+// DO_NOT_TRACK=1 keep both off whatever was chosen; a server no window has opened sends once a day
+// has passed, and its log says so. Turned off: agents started, errors and tasks count for nothing,
+// nothing is written down and nothing is sent, and what would be sent is a week with no counts. On:
+// they're counted, What would be sent shows the week so far, and once the week is over the report
+// that goes is exactly that, with nothing personal in it (no name, path, folder, user or computer
+// name, no ID: its nonce is new each week), kept in telemetry/sent. The endpoint saying stop turns
+// sharing off and says why; turning it off forgets what wasn't sent. In the app, Settings › About &
+// Updates: nothing with no endpoint, a line with DO_NOT_TRACK, and the switch saying its default,
+// off with What would be sent, then on; the phone's Settings the same.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -126,8 +133,18 @@ const srv = http.createServer((req, res) => {
 const port = await freePort()
 await new Promise((r) => srv.listen(port, '127.0.0.1', r))
 const URL_ = `http://127.0.0.1:${port}/v1/week`
+const CRASHES = `http://127.0.0.1:${port}/v1/report`
 const kits = []
 const kitWith = async (name, env, config = {}) => { const k = await startKit(`usage-counts-${name}`, { env: { BRIDGE_COUNTS_WRITE_MS: '100', BRIDGE_COUNTS_FIRST_MS: '300', ...env }, config }); kits.push(k); return k }
+// Both of them on a kit: usage stats and crash reports, to the stand-in.
+const BOTH = { BRIDGE_COUNTS_URL: URL_, BRIDGE_CRASHES_URL: CRASHES }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+// A window's crash (POST /api/ui-error), and whether a report of it reached the stand-in (by its
+// title: a report's details have the window's earlier errors too).
+const crash = (k, message) => k.api('/ui-error', { where: 'Board', message, stack: `TypeError: ${message}\n    at Board (/x.js:1:1)`, url: '/' })
+const reported = (message) => got.some((g) => { try { return g.path === '/v1/report' && JSON.parse(g.body).title.includes(message) } catch { return false } })
+// Usage stats and crash reports, and whether each is a choice or the default.
+const both = async (k) => { const [s, c] = await Promise.all([k.api('/counts'), k.api('/crashes/sending')]); return { share: s.share, chosen: s.chosen, send: c.send, sendChosen: c.chosen } }
 const weekFiles = (data) => { try { return fs.readdirSync(path.join(data, 'telemetry')).filter((f) => /^\d{4}-W\d\d\.json$/.test(f)) } catch { return [] } }
 // Features used: two Claude Code agents (a stand-in), three of the window's errors and a task for the chief.
 const use = async (k, n = 1) => {
@@ -154,17 +171,23 @@ try {
   const d0 = await dnt.api('/counts')
   ok(d0.available === false && d0.refused === 'DO_NOT_TRACK' && await dnt.api('/counts', { share: true }).then(() => false, () => true), 'DO_NOT_TRACK=1: off, and it can\'t be turned on', d0)
 
-  // Off unless turned on: a new install shares nothing, sends no first report, and counts nothing
-  // until its person turns usage stats on (Settings › About & Updates, or beside Bridge AI's relay).
+  ok(!(await dnt.api('/counts/notice')).show, 'and with DO_NOT_TRACK there\'s no notice: nothing is on to say so')
+
+  // On unless turned off: a new install has both on, as defaults rather than choices, and sends
+  // nothing (not its first report, not a crash's) until setup's first step has said so. Meanwhile
+  // what it counts stays on this computer.
   {
-    const fresh = await kitWith('default', { BRIDGE_COUNTS_URL: URL_ })
-    const f0 = await fresh.api('/counts')
-    await new Promise((r) => setTimeout(r, 2500))
-    ok(f0.available && f0.share === false && !('notice' in f0) && !got.some((g) => g.path === '/v1/first'), 'off unless turned on: a new install shares no usage stats and sends no first report', { f0, got: got.map((g) => g.path) })
+    const fresh = await kitWith('default', BOTH)
+    const f0 = await both(fresh)
+    const n0 = await fresh.api('/counts/notice')
+    await crash(fresh, 'crashed before the notice')
+    await wait(2500)
+    ok(f0.share === true && f0.chosen === false && f0.send === true && f0.sendChosen === false, 'on unless turned off: a new install has usage stats and crash reports on, as its defaults (not choices)', f0)
+    ok(n0.show && n0.stats && n0.crashes && !n0.shown && got.length === 0, 'and before the notice has been shown nothing is sent: no first report, no crash report, nothing', { n0, got: got.map((g) => g.path) })
+    const cfg0 = JSON.parse(fs.readFileSync(path.join(fresh.data, 'config.json'), 'utf8'))
+    ok(/Nothing is sent until a window of Bridge AI has said so, or a day has passed\. To turn them off: Settings › About & Updates, or BRIDGE_TELEMETRY=0/.test(fresh.log()) && Date.parse(cfg0.counts?.notice?.since) > 0 && cfg0.counts?.share === undefined, 'its log says so as it starts (for a server no window looks at), and when the wait began is kept, with no choice saved', { counts: cfg0.counts, log: fresh.log().slice(-600) })
     await fresh.api('/counts/window', { language: 'fr' })
-    ok((await fresh.api('/counts/preview')).report.features.language !== 'fr', 'while it\'s off, nothing a window says is kept')
-    const on = await fresh.api('/counts', { share: true })
-    ok(on.share === true, 'turned on, it shares', on)
+    ok((await fresh.api('/counts/preview')).report.features.language === 'fr', 'meanwhile it counts on this computer: what a window says is kept for the week')
     const pf = (await fresh.api('/counts/preview')).report
     const allowed = (k, v) => SCHEMA.values[k].includes(v)
     ok(/^macOS \d+\.\d+$|^Windows 1[01]|^[A-Z][a-z]+/.test(pf.osVersion) && typeof pf.chip === 'string' && pf.chip.length > 1 && allowed('memory', pf.memory) && allowed('cores', pf.cores) && allowed('phones', pf.phones) && allowed('computers', pf.computers), 'a report says the system\'s version, the chip\'s family, memory and cores (ranges), and the phones and other computers linked', { osVersion: pf.osVersion, chip: pf.chip, memory: pf.memory, cores: pf.cores, phones: pf.phones, computers: pf.computers })
@@ -172,17 +195,87 @@ try {
     await fresh.api('/counts/window', { language: 'de', appearance: 'dark', theme: 'ocean', secret: ['', 'Users', 'priya'].join('/') })
     const pw = (await fresh.api('/counts/preview')).report.features
     ok(pw.language === 'de' && pw.appearance === 'dark' && pw.theme === 'ocean' && !JSON.stringify(pw).includes('priya'), 'a window says its language and look, and nothing else it might send is kept', pw)
+    // Setup's first step says so, with what's sent and Turn off.
+    const { ctx, p } = await page(b, fresh.url)
+    const line = p.locator('.wiz [data-notice="stats"]')
+    const said = await until(async () => { const x = await line.innerText().catch(() => ''); return /Usage stats and crash reports are on/.test(x) && x }, 20000)
+    const href = await line.locator('a', { hasText: 'What\'s sent' }).getAttribute('href').catch(() => null)
+    ok(!!said && /Never what you type, say or open, and no ID/.test(said) && /^https:\/\/github\.com\/sahil1\/bridge\/blob\/main\/PRIVACY\.md#usage-stats-on-unless-you-turn-them-off$/.test(href || '') && await line.locator('button', { hasText: 'Turn off' }).count() === 1, 'setup\'s first step says usage stats and crash reports are on and what they are, with a link to what\'s sent and Turn off', { said, href })
+    const n1 = await until(async () => { const n = await fresh.api('/counts/notice'); return n.shown && n })
+    ok(!!n1 && n1.show === false, 'shown there, it\'s been said, and put away: no card after setup', n1)
+    await p.waitForTimeout(400) // (what just came fades in)
+    await shot(p, `${tag}usage-counts-setup`)
     // A new install says so once, the day it happens: a day's report only goes the day after.
     const firstGot = await until(() => got.find((g) => g.path === '/v1/first'), 5000)
     const fr = firstGot ? JSON.parse(firstGot.body) : null
     const kept = path.join(fresh.data, 'telemetry', 'sent', 'first.json')
-    ok(!!fr && Object.keys(fr).join() === Object.keys(SCHEMA.firstReport.report).join() && fr.day === new Date().toLocaleDateString('sv') && fr.app && ['arm64', 'x64'].includes(fr.arch) && /^[0-9a-f]{24}$/.test(fr.nonce), 'a new install sends a first report soon after it starts: the day, its version, system and chip, nothing else', fr)
+    ok(!!fr && Object.keys(fr).join() === Object.keys(SCHEMA.firstReport.report).join() && fr.day === new Date().toLocaleDateString('sv') && fr.app && ['arm64', 'x64'].includes(fr.arch) && /^[0-9a-f]{24}$/.test(fr.nonce), 'then, soon after, its first report goes: the day, its version, system and chip, nothing else', fr)
     ok(fs.existsSync(kept) && JSON.parse(fs.readFileSync(kept, 'utf8')).nonce === fr?.nonce, 'and keeps a copy with the reports sent', kept)
+    await crash(fresh, 'crashed after the notice')
+    ok(!!(await until(() => reported('crashed after the notice'), 5000)) && !reported('crashed before the notice'), 'a crash after that sends its report by itself; the one before the notice never went', got.map((g) => g.path))
+    await ctx.close()
     fresh.stop()
-    const again = await kitWith('default-again', { BRIDGE_COUNTS_URL: URL_, BRIDGE_HOME: fresh.data })
-    await new Promise((r) => setTimeout(r, 1500))
-    ok(got.filter((g) => g.path === '/v1/first').length === 1, 'started again: the first report isn\'t sent twice', got.map((g) => g.path))
+    const again = await kitWith('default-again', { ...BOTH, BRIDGE_HOME: fresh.data })
+    await wait(1500)
+    ok(got.filter((g) => g.path === '/v1/first').length === 1 && !(await again.api('/counts/notice')).show && !/Nothing is sent until/.test(again.log()), 'started again: the first report isn\'t sent twice, and there\'s nothing more to say', got.map((g) => g.path))
     again.stop()
+    got.length = 0
+  }
+
+  // Turn off in setup's first step: both off, as choices, and nothing sent. (Its first report
+  // would wait 20 s here, as a couple of minutes do: time to say no.)
+  {
+    const k0 = await kitWith('setup-off', { ...BOTH, BRIDGE_COUNTS_FIRST_MS: '20000' })
+    const { ctx, p } = await page(b, k0.url)
+    const line = p.locator('.wiz [data-notice="stats"]')
+    await until(() => line.locator('button', { hasText: 'Turn off' }).isVisible(), 20000)
+    await line.locator('button', { hasText: 'Turn off' }).click()
+    const off = await until(async () => { const x = await both(k0); return x.share === false && x.chosen && x.send === false && x.sendChosen && x }, 5000)
+    const words = await until(async () => { const x = await line.innerText(); return /are off/.test(x) && x }, 5000)
+    await crash(k0, 'crashed after Turn off in setup')
+    await wait(1500)
+    ok(!!off && /Usage stats and crash reports are off/.test(words || '') && /About & Updates/.test(words || '') && !reported('crashed after Turn off in setup') && !got.length, 'Turn off in setup turns both off, as choices, says so and where to turn them on again, and nothing is sent', { off, words, got: got.map((g) => g.path) })
+    await p.waitForTimeout(400) // (what just came fades in)
+    await shot(p, `${tag}usage-counts-setup-off`)
+    await ctx.close()
+    k0.stop()
+  }
+
+  // A choice made in any version is kept, with nothing to say: off stays off (nothing sent, a
+  // crash's report neither), on stays on (sent with no notice, as before).
+  {
+    const offK = await kitWith('kept-off', BOTH, { setupDone: true, counts: { share: false }, crashReports: { send: false } })
+    const onK = await kitWith('kept-on', BOTH, { setupDone: true, counts: { share: true }, crashReports: { send: true } })
+    const [o, n] = [await both(offK), await both(onK)]
+    const [no, nn] = [await offK.api('/counts/notice'), await onK.api('/counts/notice')]
+    await crash(offK, 'crashed with them turned off')
+    await crash(onK, 'crashed with them turned on')
+    const sentOn = await until(() => reported('crashed with them turned on') && got.some((g) => g.path === '/v1/first'), 5000)
+    ok(o.share === false && o.chosen && o.send === false && o.sendChosen && !no.show && !reported('crashed with them turned off'), 'turned off before: still off after the update, with no notice, and a crash sends nothing', { o, no })
+    ok(n.share && n.chosen && n.send && n.sendChosen && !nn.show && !!sentOn, 'turned on before: still on, with no notice to wait for, a crash\'s report and the first report sent', { n, nn, got: got.map((g) => g.path) })
+    offK.stop(); onK.stop()
+    got.length = 0
+  }
+
+  // BRIDGE_TELEMETRY=0 (and DO_NOT_TRACK=1, above) keeps both off whatever was chosen, and nothing goes.
+  {
+    const envK = await kitWith('env-off', { ...BOTH, BRIDGE_TELEMETRY: '0' }, { setupDone: true, counts: { share: true }, crashReports: { send: true } })
+    const e = await both(envK)
+    const es = await envK.api('/counts')
+    await crash(envK, 'crashed with BRIDGE_TELEMETRY=0')
+    await wait(1500)
+    ok(e.share === false && e.send === false && es.refused === 'BRIDGE_TELEMETRY=0' && !(await envK.api('/counts/notice')).show && !got.length && await envK.api('/counts', { share: true }).then(() => false, () => true) && await envK.api('/crashes/sending', { send: true }).then(() => false, () => true), 'BRIDGE_TELEMETRY=0: both off though they were turned on, no notice, nothing sent, and neither can be turned on', { e, got: got.map((g) => g.path) })
+    envK.stop()
+  }
+
+  // A server no window has opened yet (on its own, or in Docker): once a day has passed since it
+  // first had them on by default, it sends, with no notice shown.
+  {
+    const headless = await kitWith('headless', BOTH, { setupDone: true, counts: { notice: { since: new Date(Date.now() - 2 * 864e5).toISOString() } } })
+    await crash(headless, 'crashed on a server no window looks at')
+    const went = await until(() => reported('crashed on a server no window looks at') && got.some((g) => g.path === '/v1/first'), 6000)
+    ok(!!went && !(await headless.api('/counts/notice')).shown && !/Nothing is sent until/.test(headless.log()), 'a server no window has opened: a day after it first had them on, a crash\'s report and its first report go, and its log has nothing more to say', got.map((g) => g.path))
+    headless.stop()
     got.length = 0
     keepFirsts = false
   }
@@ -274,20 +367,94 @@ try {
   await later.api('/counts', { share: false })
   ok(before === 1 && weekFiles(k.data).length === 0 && (await later.api('/counts/preview')).share === false, 'turned off: what was counted and not sent is forgotten', { before, after: weekFiles(k.data) })
 
-  // ---------- In the app: no card ----------
-  // After setup the app says nothing about usage stats: they're in Settings › About & Updates.
+  // ---------- In the app: the card ----------
+  // A computer from 3.22.1 that never chose (off then): on now, sending nothing until a card has
+  // said so, once, with OK, Turn off and what's sent; then a crash sends itself.
   {
-    const kc = await kitWith('card', { BRIDGE_COUNTS_URL: URL_ }, { name: 'Priya Raman' })
-    await kc.api('/setup', { name: 'Priya Raman' })
+    got.length = 0
+    const kc = await kitWith('card', BOTH, { name: 'Priya Raman', setupDone: true })
+    const c0 = await both(kc)
+    const n0 = await kc.api('/counts/notice')
+    await crash(kc, 'crashed before the card')
+    await wait(1500)
+    ok(c0.share && !c0.chosen && c0.send && !c0.sendChosen && n0.show && !n0.shown && !got.length, 'from 3.22.1, never chosen: both on now, as defaults, and nothing sent before the notice', { c0, n0, got: got.map((g) => g.path) })
     const { ctx, p } = await page(b, kc.url)
+    const card = p.locator('.stats-notice')
+    const said = await until(async () => { const x = await card.innerText().catch(() => ''); return /Usage stats and crash reports are on/.test(x) && x }, 15000)
+    const href = await card.locator('a', { hasText: 'What\'s sent' }).getAttribute('href').catch(() => null)
+    ok(!!said && /counts and ranges of what's used/.test(said) && /PRIVACY\.md#usage-stats-on-unless-you-turn-them-off$/.test(href || '') && await card.locator('button', { hasText: 'Turn off' }).count() === 1 && await card.locator('button', { hasText: 'OK' }).count() === 1, 'a card says they\'re on and what they are, with OK, Turn off and what\'s sent', { said, href })
+    ok(!!(await until(async () => (await kc.api('/counts/notice')).shown, 5000)), 'on screen, it has been said')
+    await crash(kc, 'crashed after the card')
+    ok(!!(await until(() => reported('crashed after the card'), 5000)) && !reported('crashed before the card'), 'from then on a crash sends its report by itself; the one before never went', got.map((g) => g.path))
+    await p.waitForTimeout(400) // (what just came fades in)
+    await shot(p, `${tag}usage-counts-card`)
+    await card.locator('button', { hasText: 'OK' }).click()
+    ok(!!(await until(async () => !(await card.count()) && (await kc.api('/counts/notice')).show === false, 5000)), 'OK puts it away, on this computer and its phones')
+    await p.reload()
     await p.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
     await p.waitForTimeout(1500)
-    ok(!/anonymous usage stats/i.test(await p.locator('body').innerText()) && (await kc.api('/counts')).share === false, 'after setup, nothing pops up about usage stats, and they\'re off')
+    const c1 = await both(kc)
+    ok(!(await card.count()) && c1.share && !c1.chosen, 'and it isn\'t shown again; they stay on, still as the default', c1)
     // What's on screen says which part of Bridge AI it is (time in each, src/activeTime.js).
     const parts = await p.evaluate(() => [...document.querySelectorAll('[data-area]')].map((e) => e.dataset.area))
     ok(parts.length > 0 && parts.every((a) => AREAS.includes(a)), 'what\'s on screen says which part of Bridge AI it is, each on the list', parts)
     await ctx.close()
     kc.stop()
+    got.length = 0
+  }
+  // Usage stats turned on in 3.22.1 and crash reports never chosen: the card says crash reports
+  // only, and its Turn off (on a desktop) turns them off and leaves usage stats on.
+  {
+    const kp = await kitWith('card-crashes', { ...BOTH, BRIDGE_COUNTS_FIRST_MS: '20000' }, { name: 'Priya Raman', setupDone: true, counts: { share: true } })
+    const { ctx, p } = await page(b, kp.url)
+    const card = p.locator('.stats-notice')
+    const said = await until(async () => { const x = await card.innerText().catch(() => ''); return /Crash reports are on/.test(x) && x }, 15000)
+    const href = await card.locator('a', { hasText: 'What\'s sent' }).getAttribute('href').catch(() => null)
+    await card.locator('button', { hasText: 'Turn off' }).click()
+    const off = await until(async () => { const x = await both(kp); return x.send === false && x.sendChosen && x }, 5000)
+    const words = await until(async () => { const x = await card.innerText().catch(() => ''); return /Crash reports are off/.test(x) && x }, 5000)
+    await crash(kp, 'crashed after Turn off on the card')
+    await wait(1200)
+    ok(!!said && !/Usage stats/.test(said) && /crash-reports-on-unless-you-turn-them-off$/.test(href || '') && !!off && off.share && off.chosen && !!words && /turn them on again in Settings › About & Updates › Privacy/.test(words) && !reported('crashed after Turn off on the card'), 'crash reports left to their default: the card says crash reports only, and Turn off turns them off (usage stats stay on, as chosen), says so, and no crash report goes', { said, href, off, words })
+    ok(!!(await until(async () => !(await card.count()), 9000)), 'then the card goes by itself')
+    await ctx.close()
+    kp.stop()
+    got.length = 0
+  }
+  // 3.22.1's offer beside Bridge AI's relay, declined with No thanks (kept in that browser only): a
+  // no, saved as one when the window opens, so the card says crash reports only.
+  {
+    const kd = await kitWith('card-declined', { ...BOTH, BRIDGE_COUNTS_FIRST_MS: '20000' }, { name: 'Priya Raman', setupDone: true })
+    const { ctx, p } = await page(b, kd.url, { store: { 'cc-stats-offer-declined': 1 } })
+    const card = p.locator('.stats-notice')
+    const said = await until(async () => { const x = await card.innerText().catch(() => ''); return /Crash reports are on/.test(x) && x }, 15000)
+    const d = await both(kd)
+    ok(!!said && !/Usage stats/.test(said) && d.share === false && d.chosen && d.send && !d.sendChosen, '3.22.1\'s No thanks to usage counts is kept as a choice (off), and the card says crash reports only', { said, d })
+    await ctx.close()
+    kd.stop()
+  }
+  // On a phone: the card fits, and Turn off turns both off; the phone's Settings has both switches.
+  {
+    const kph = await kitWith('card-phone', { ...BOTH, BRIDGE_COUNTS_FIRST_MS: '20000' }, { name: 'Priya Raman', setupDone: true })
+    const { ctx, p } = await page(b, kph.url, { phone: true, mode: 'dark' })
+    const card = p.locator('.stats-notice')
+    await until(async () => /Usage stats and crash reports are on/.test(await card.innerText().catch(() => '')), 15000)
+    const fits = await p.evaluate(() => { const r = document.querySelector('.stats-notice')?.getBoundingClientRect(); return !!r && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth })
+    await p.waitForTimeout(400) // (what just came fades in)
+    await shot(p, `${tag}usage-counts-card-phone`)
+    await card.locator('button', { hasText: 'Turn off' }).click()
+    const off = await until(async () => { const x = await both(kph); return x.share === false && x.chosen && x.send === false && x.sendChosen && x }, 5000)
+    const words = await until(async () => { const x = await card.innerText().catch(() => ''); return /Usage stats and crash reports are off/.test(x) && x }, 5000)
+    await crash(kph, 'crashed after Turn off on a phone')
+    await wait(1200)
+    ok(fits && !!off && !!words && !reported('crashed after Turn off on a phone') && !got.length, 'phone: the card fits, and Turn off turns both off, as choices, says so, and nothing is sent', { fits, off, words, got: got.map((g) => g.path) })
+    await until(async () => !(await card.count()), 9000)
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } })))
+    const text = await until(async () => { const x = await p.locator('.settings').innerText().catch(() => ''); return /Send crash reports by themselves/.test(x) && /Share anonymous usage counts/.test(x) && x }, 10000)
+    const boxes = await Promise.all(['Share anonymous usage counts', 'Send crash reports by themselves'].map((l) => p.locator('label', { hasText: l }).locator('input').isChecked().catch(() => null)))
+    ok(!!text && (text.match(/On unless you turn it off\./g) || []).length === 2 && boxes.every((x) => x === false), 'the phone\'s Settings › About & Updates has both switches, off now, each saying its default', { boxes, text: String(text).slice(-700) })
+    await ctx.close()
+    kph.stop()
   }
 
   // ---------- In the app: Settings › About & Updates ----------
@@ -315,7 +482,7 @@ try {
   {
     const { ctx, p, text } = await about(later, /Share anonymous usage counts/)
     const box = p.locator('label', { hasText: 'Share anonymous usage counts' }).locator('input')
-    ok(/Usage Counts/.test(text) && await box.count() === 1 && !(await box.isChecked()), 'with an endpoint: the switch, off', text.slice(-600))
+    ok(/Usage Counts/.test(text) && await box.count() === 1 && !(await box.isChecked()) && /no ID\. On unless you turn it off\./.test(text), 'with an endpoint: the switch, off here, saying it\'s on unless turned off', text.slice(-600))
     // Where they go and what they carry, in a line; all of it under More.
     const line = p.locator('label', { hasText: 'Share anonymous usage counts' }).locator('xpath=following-sibling::p[1]')
     const before = /update channel and its rollout bucket/.test(await line.innerText().catch(() => ''))

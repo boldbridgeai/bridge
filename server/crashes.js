@@ -1,7 +1,7 @@
 // Crashes, so one can be reported on GitHub (shared/crashreport.js), by the person, from text they
 // read first; and sent to the project's crash server as that same text, by itself unless Send crash
-// reports is turned off, or when they click Send to Bold Bridge on one (shared/telemetry-schema.json,
-// crashReports).
+// reports is turned off (and once Bridge AI has said it's on: counts.js, Saying they're on), or when
+// they click Send to Bold Bridge on one (shared/telemetry-schema.json, crashReports).
 // Each crash is counted too, in the usage counts, when those are on.
 //   The server's own: an error nothing caught, written down as the server stops (watch).
 //   The desktop app's window or graphics process going away: the app says so (POST /api/crashes).
@@ -95,7 +95,7 @@ export async function report(b = {}, { version, settings = {}, names = [] } = {}
   return { kind: c.kind, title: scrub(text.title, opts), what: scrub(text.what, opts), details: scrub(text.details, opts) }
 }
 
-// ---------- Sending crash reports (off unless turned on) ----------
+// ---------- Sending crash reports (on unless turned off) ----------
 // The crash server: the usage counts server's, wherever that's set (counts.where: the public list's,
 // or a fork's or a company's own); BRIDGE_CRASHES_URL (tests) stands in for it.
 const endpoint = () => counts.where(cfg).crashes
@@ -103,13 +103,17 @@ const refused = () => (process.env.DO_NOT_TRACK === '1' ? 'DO_NOT_TRACK' : proce
 const SENT = path.join(DATA, 'telemetry', 'crashes')
 // Sent by themselves at most this many a day, and the same crash once a day.
 const PER_DAY = 5
-let cfg = null // the server's settings: crashReports.send, crashReports.stopped
+let cfg = null // the server's settings: crashReports.send (your choice, once made), crashReports.stopped
 let context = async () => ({}) // { version, settings, names } for report()
 let saveSettings = () => {}
 export function configure(c, { about, save } = {}) { cfg = c; if (about) context = about; if (save) saveSettings = save }
-// Off unless you turned it on (crashReports.send true); one report at a time with Send to Bold
-// Bridge needs nothing turned on.
-const on = () => !!(cfg && cfg.crashReports?.send === true && endpoint() && !refused())
+// On unless you turned it off: crashReports.send is saved only when it's turned on or off (or the
+// project's server says stop), so a computer that never chose goes by the default, as it does for
+// usage stats (counts.js). Sent by itself only once that's your choice, or Bridge AI has said it's
+// on (counts.told()). One report at a time with Send to Bold Bridge needs nothing turned on.
+const chose = () => typeof cfg?.crashReports?.send === 'boolean'
+const on = () => !!(cfg && (chose() ? cfg.crashReports.send === true : true) && endpoint() && !refused())
+const goes = () => on() && (chose() || counts.told())
 const hostOf = (u) => { try { return new URL(u).host } catch { return null } }
 
 async function sentList() {
@@ -125,8 +129,9 @@ export async function sending() {
     const r = await fs.promises.readFile(path.join(SENT, f), 'utf8').then(JSON.parse, () => null)
     if (r) sent.push({ id: f.slice(0, -5), at: r.at, kind: r.report?.kind, title: r.report?.title })
   }
-  return { available: !!to && !refused(), refused: refused(), send: on(), to, stopped: cfg?.crashReports?.stopped || null, sent }
+  return { available: !!to && !refused(), refused: refused(), send: on(), chosen: chose(), to, stopped: cfg?.crashReports?.stopped || null, sent }
 }
+// Turned on, or off: a choice, kept from then on.
 export async function setSending(v) {
   if (v && (!endpoint() || refused())) throw Object.assign(new Error(refused() ? `Crash reports are off on this computer (${refused()})` : 'There\'s nowhere to send crash reports yet'), { status: 400 })
   saveSettings({ crashReports: { send: !!v, stopped: null } })
@@ -174,9 +179,9 @@ export async function send(text, kind, { byItself = false } = {}) {
   return { sent: true, id }
 }
 
-// Sent by itself, when that's on: a crash just written down ({ kind: 'last' }) or a part of the
-// window that broke ({ kind: 'ui', where, message, stack }). Never more than PER_DAY a day, or the
-// same crash twice in a day; a failure to send is let go (Report on GitHub still has it).
+// Sent by itself, when that's on and said (goes()): a crash just written down ({ kind: 'last' }) or
+// a part of the window that broke ({ kind: 'ui', where, message, stack }). Never more than PER_DAY a
+// day, or the same crash twice in a day; a failure to send is let go (Report on GitHub still has it).
 const today = () => new Date().toISOString().slice(0, 10)
 // One at a time, so two crashes at once can't both pass the check for the same crash (the first
 // one's copy is written before the second looks).
@@ -187,7 +192,7 @@ export function auto(b) {
   return run
 }
 async function autoNow(b) {
-  if (!on()) return { sent: false }
+  if (!goes()) return { sent: false }
   try {
     const ctx = await context()
     const text = await report(b, { version: ctx.version, settings: ctx.settings || {}, names: ctx.names || [] })

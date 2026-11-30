@@ -4062,8 +4062,9 @@ app.get('/api/diagnostics', wrap(async () => {
   }
 }))
 
-// Usage stats (counts.js): off unless you turn them on, and what would be sent, exactly. What a
-// report says about this computer and its setup, each as one of the public list's values.
+// Usage stats (counts.js): on unless you turn them off, sent once Bridge AI has said so, and what
+// would be sent, exactly. What a report says about this computer and its setup, each as one of the
+// public list's values.
 counts.configure(cfg, {
   about: async () => {
     const m = await machine().catch(() => ({}))
@@ -4096,6 +4097,22 @@ app.get('/api/counts', wrap(() => counts.status()))
 // What a window says about itself as it opens (src/activeTime.js): its language and its look.
 app.post('/api/counts/window', wrap((req) => (fromHere(req) ? counts.windowSaid(req.body || {}) : { counted: false })))
 app.post('/api/counts', wrap(async (req) => { const was = counts.sharingNow(); const out = await counts.setShare(!!req.body?.share); if (counts.sharingNow() !== was) relay.statsChanged(); return out }))
+// The notice that says usage stats and crash reports are on (counts.js, Saying they're on): what it
+// says, a window showing it (seen), put away (closed), and Turn off (off), which turns off what it
+// said was on, as a choice kept from then on. From a phone too, as Settings' switches are.
+app.get('/api/counts/notice', wrap(() => counts.notice()))
+app.post('/api/counts/notice', wrap(async (req) => {
+  const b = req.body || {}
+  const was = counts.sharingNow()
+  if (b.off) {
+    const d = counts.byDefault()
+    if (d.stats) await counts.setShare(false)
+    if (d.crashes) await crashes.setSending(false)
+  }
+  const out = counts.noticed({ closed: !!(b.closed || b.off) })
+  if (counts.sharingNow() !== was) relay.statsChanged()
+  return out
+}))
 app.get('/api/counts/preview', wrap(() => counts.preview()))
 app.get('/api/counts/sent/:week', wrap((req) => counts.sentReport(req.params.week)))
 // A minute of Bridge AI in use, from a window of it (src/activeTime.js): counted only while sharing
@@ -4226,8 +4243,8 @@ async function personalNames() {
   for (const w of lastFleet?.workspaces || []) out.push([w.label, '<project>'])
   return out
 }
-// Crash reports to the project (crashes.js): off unless turned on, or one at a time with Send to
-// Bold Bridge, as the person left its text.
+// Crash reports to the project (crashes.js): on unless turned off (sent by themselves once Bridge AI
+// has said so), or one at a time with Send to Bold Bridge, as the person left its text.
 crashes.configure(cfg, {
   about: async () => ({ version: VERSION, ...updates.channelNow(), settings: crashSettings(), names: await personalNames() }),
   save: (p) => afterChange(settings.patch(p)),

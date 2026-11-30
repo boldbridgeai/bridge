@@ -5,6 +5,7 @@ import { api, settingsChanged, refetch, viaRelay } from '../api.js'
 import SignInButton, { InstallAgentButton, canSignIn } from './SignIn.jsx'
 import { SetupList, useSetupPlan, alreadyLine } from './SetupAll.jsx'
 import { usePhoneOffer, PhonePick } from './OnboardingPhone.jsx'
+import { useStatsNotice, StatsLine } from './StatsNotice.jsx'
 import { runProgress } from '../setupPlan.js'
 import { RecommendCard, useRecommended } from './Recommended.jsx'
 import { t, tn, tx } from '../i18n/index.js'
@@ -20,7 +21,9 @@ import { where } from './settings/search.js'
 // Recommended Settings, the model and effort that suit a signed-in Claude Code's plan), then your
 // projects (the folders your agents already worked in, the likely ones ticked). Nothing has to be
 // done to go on, and it can be closed at any step: name, weather and your phone keep their guessed
-// defaults and live in Settings. It ends on Home, in your first project.
+// defaults and live in Settings. It ends on Home, in your first project. The first step also says
+// usage stats and crash reports are on, with what's sent and Turn off (StatsNotice.jsx): nothing
+// goes before it has.
 const STARTERS = [
   ['claude', tx('With a Claude Pro, Max or Team plan.')],
   ['codex', tx('With a ChatGPT Plus, Pro or Business plan.')],
@@ -127,6 +130,7 @@ export default function Onboarding({ onDone }) {
   const [started, setStarted] = useState(null) // the level set going
   const [installing, setInstalling] = useState(() => new Set()) // agents installed from here: once in, their sign-in starts by itself
   const phone = usePhoneOffer() // where to set up your phone, when Bridge AI's relay is offered
+  const stats = useStatsNotice({ inSetup: true }) // usage stats and crash reports are on, with Turn off
   const setup = useSetupPlan()
   // Recommended Settings: once Claude Code is signed in, what suits its plan.
   const rec = useRecommended()
@@ -247,6 +251,7 @@ export default function Onboarding({ onDone }) {
                 <small>{t('Once your phone is connected, this computer doesn\'t go to sleep when you walk away, so your agents are still a tap away. The screen still turns off and locks.')}</small>
               </label>
             )}
+            <StatsLine s={stats} />
           </div>
         ) : !d ? <div className="wiz-body"><p className="muted">{err || t('Looking at what\'s on this computer…')}</p></div>
           : step === 1 ? (

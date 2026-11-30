@@ -1,10 +1,9 @@
 // Usage stats: which of Bridge AI's features are on and get used, how long it's used, the computer
 // it runs on, and whether it crashed, as numbers in ranges, sent to the project to see what to build
-// and fix. Off unless you turn it on (Settings › About & Updates, Share anonymous usage counts, or
-// the offer beside Bridge AI's relay, which works the same either way): nothing is counted or sent
-// before then. DO_NOT_TRACK=1 or BRIDGE_TELEMETRY=0 keeps it off,
-// and with no endpoint set it isn't offered. Turning it off stops it at once and forgets what wasn't
-// sent yet.
+// and fix. On unless you turn it off (Settings › About & Updates, Share anonymous usage counts, or
+// Turn off on the notice that says it's on), and nothing goes before that notice has been shown
+// (Saying they're on, below). DO_NOT_TRACK=1 or BRIDGE_TELEMETRY=0 keeps it off, and with no
+// endpoint set it isn't offered. Turning it off stops it at once and forgets what wasn't sent yet.
 //
 // Two reports, each only the names and values on the public list (shared/telemetry-schema.json):
 // - a week's (<data>/telemetry/<week>.json), sent once the week is over: the install (version, its
@@ -26,10 +25,10 @@
 //   OS and how it's installed, how many times it started, whether it crashed, and how long it was
 //   in use (a range: "15-30 minutes"), so each version's adoption and crash-free days, and the
 //   minutes a day it's used, can be seen, on each channel and at each step of a rollout.
-// - a first one (telemetry/sent/first.json), once: a couple of minutes after Bridge AI first runs on
-//   a computer, that there's a new install, the day it was installed, and its version, channel,
-//   system, chip and how it's installed, so a new install is counted the day it happens (a day's
-//   report only goes the day after, and only if Bridge AI runs again).
+// - a first one (telemetry/sent/first.json), once: a couple of minutes after setup on a new computer
+//   has said usage stats are on, that there's a new install, the day it was installed, and its
+//   version, channel, system, chip and how it's installed, so a new install is counted the day it
+//   happens (a day's report only goes the day after, and only if Bridge AI runs again).
 // A copy of each report sent stays in telemetry/sent. Neither ever has a name (Early Access from a
 // Bold Bridge account says the account's id), a path, a repo or branch, a prompt, a transcript,
 // what an agent wrote, an email, a host, an account, an exact time, or an ID for you or this
@@ -119,16 +118,22 @@ export function weekOf(d = now()) {
   return `${t.getFullYear()}-W${String(n).padStart(2, '0')}`
 }
 
-let cfg = null // the server's settings: counts.share (off unless true), counts.stopped
+let cfg = null // the server's settings: counts.share (your choice, once made), counts.stopped, counts.notice
 let context = async () => ({}) // what the report says about this install (index.js)
 let saveSettings = () => {} // (patch) => saved
 export function configure(c, { about, save } = {}) { cfg = c; if (about) context = about; if (save) saveSettings = save }
-// Off unless you turned it on (counts.share true): nothing is counted or sent before that, not even
-// the first report. An install from before 3.22.1, when it was on unless turned off, is off now too
-// unless its person turned it on.
-const sharing = () => !!(cfg && cfg.counts?.share === true && endpoint() && !refused())
-// Whether it's on now, for Bridge AI's relay (relay.js): it counts a computer only then.
-export const sharingNow = () => sharing()
+// A choice is one you made: counts.share is saved, true or false, only when it's turned on or off
+// (in Settings, on the notice, by 3.22.1's offer beside Bridge AI's relay, or by the project's
+// server saying stop), in any version. A computer that never chose has none, and goes by the
+// default: on. (3.22.1 had that default off, so one that never chose there is on again now.)
+const chose = () => typeof cfg?.counts?.share === 'boolean'
+const offered = () => !!(cfg && endpoint() && !refused())
+// On: counted and kept on this computer.
+const sharing = () => offered() && (chose() ? cfg.counts.share === true : true)
+// And sent: chosen, or on by default once the notice has said so (told()).
+const goes = () => sharing() && (chose() || told())
+// Whether reports go now, for Bridge AI's relay (relay.js): it counts a computer only then.
+export const sharingNow = () => goes()
 
 // This week's counts, in memory and written down a few seconds after they change.
 let week = null // { week, counts: { name: n }, amounts: { name: n }, days: [1..7], active, open (minutes), nonce, installAge, about }
@@ -353,8 +358,8 @@ export async function windowSaid(b = {}) {
   later()
   return { counted: true }
 }
-// What Settings shows: whether sharing is offered here and on, where reports go, what can be
-// counted, and the reports sent.
+// What Settings shows: whether sharing is offered here and on (and whether that was your choice or
+// the default), where reports go, what can be counted, and the reports sent.
 export async function status() {
   const sent = await fs.promises.readdir(SENT).then((f) => f.filter((x) => /^\d{4}-W\d\d\.json$/.test(x)).map((x) => x.slice(0, -5)).sort().reverse(), () => [])
   let to = null
@@ -364,6 +369,7 @@ export async function status() {
     refused: refused(),
     problem: refused() ? null : where().problem, // the address set for them isn't one
     share: sharing(),
+    chosen: chose(),
     to,
     stopped: cfg?.counts?.stopped || null,
     counters: SCHEMA.counters,
@@ -385,13 +391,15 @@ export async function sentReport(w) {
   return JSON.parse(await fs.promises.readFile(path.join(SENT, `${w}.json`), 'utf8'))
 }
 
-// Turned on, or off. Off forgets what was counted and not sent yet.
+// A couple of minutes, before an install's first report goes (BRIDGE_COUNTS_FIRST_MS: the tests').
+const FIRST_MS = Number(process.env.BRIDGE_COUNTS_FIRST_MS || 120000)
+// Turned on, or off: a choice, kept from then on. Off forgets what was counted and not sent yet.
 export async function setShare(on) {
   if (on && (!endpoint() || refused())) throw new Error(refused() ? `Usage counts are off on this computer (${refused()})` : 'There\'s nowhere to send usage counts yet')
   saveSettings({ counts: { share: !!on, stopped: null } })
   // Turned on in an install's first week: its first report goes a little later, as it would have
   // from the start (sendFirst sends it once, never before this).
-  if (on) setTimeout(() => { sendFirst().catch(() => {}) }, Number(process.env.BRIDGE_COUNTS_FIRST_MS || 120000)).unref?.()
+  if (on) setTimeout(() => { sendFirst().catch(() => {}) }, FIRST_MS).unref?.()
   if (!on) {
     clearTimeout(writing)
     week = null
@@ -406,16 +414,70 @@ export async function setShare(on) {
   return status()
 }
 
+// ---------- Saying they're on ----------
+// On by default, and said once before anything goes, with what they are, what's sent and Turn off
+// in one click: in setup's first step, or for a computer set up before (one that never chose under
+// 3.22.1, say) in a card in the app, a phone's too (src/components/StatsNotice.jsx). Until a window
+// has shown it (counts.notice.shown), what's on by default is counted on this computer but nothing
+// goes: no report, not even the first, no crash report by itself (crashes.js), and Bridge AI's relay
+// isn't told (sharingNow). A server no window has opened yet (on its own, or in Docker) says so in
+// its log as it starts, and sends once a day has passed since it first did (counts.notice.since),
+// with both switches in Settings › About & Updates meanwhile. A choice you made, on or off, isn't a
+// default, and needs no notice.
+const DAY_MS = 864e5
+const noticeOf = () => (cfg?.counts?.notice && typeof cfg.counts.notice === 'object' ? cfg.counts.notice : {})
+// What's on by default here: each one that can go and that was never turned on or off.
+export function byDefault() {
+  return {
+    stats: offered() && !chose(),
+    crashes: !!(cfg && where().crashes && !refused() && typeof cfg.crashReports?.send !== 'boolean'),
+  }
+}
+// Said: a window showed the notice, or none has for a day since this server first had them on by
+// default.
+export function told() {
+  const n = noticeOf()
+  if (n.shown) return true
+  const since = Date.parse(n.since || '')
+  return since > 0 && now() - since >= DAY_MS
+}
+// What the notice says (GET /api/counts/notice): what's on by default, whether it's still to be put
+// away, and whether a window has shown it yet.
+export function notice() {
+  const d = byDefault()
+  return { show: (d.stats || d.crashes) && !noticeOf().closed, stats: d.stats, crashes: d.crashes, shown: !!noticeOf().shown }
+}
+// A window showed it, or it was put away (closed: OK, Turn off, or setup's first step, which says it
+// in place). What's on by default goes from then on, and an install's first report a couple of
+// minutes later, as it would have from the start.
+export function noticed({ closed = false } = {}) {
+  const n = noticeOf()
+  const was = goes()
+  const at = now().toISOString()
+  if (!n.shown || (closed && !n.closed)) saveSettings({ counts: { notice: { ...n, shown: n.shown || at, ...(closed ? { closed: n.closed || at } : {}) } } })
+  if (!was && goes()) setTimeout(() => { sendFirst().catch(() => {}) }, FIRST_MS).unref?.()
+  return notice()
+}
+// As the server starts, on by default and not said yet: when that began here is kept (for the day a
+// server no window looks at waits), and its log says so.
+function waiting() {
+  const d = byDefault()
+  if (!(d.stats || d.crashes) || told()) return
+  if (!noticeOf().since) saveSettings({ counts: { notice: { ...noticeOf(), since: now().toISOString() } } })
+  const what = d.stats && d.crashes ? 'Usage stats and crash reports are' : d.stats ? 'Usage stats are' : 'Crash reports are'
+  console.log(`${what} on. Nothing is sent until a window of Bridge AI has said so, or a day has passed. To turn them off: Settings › About & Updates, or BRIDGE_TELEMETRY=0 (PRIVACY.md).`)
+}
+
 // Weeks that are over and not sent yet, oldest first.
 async function pending() {
   const w = weekOf()
   return (await fs.promises.readdir(DIR).catch(() => [])).filter((f) => /^\d{4}-W\d\d\.json$/.test(f)).map((f) => f.slice(0, -5)).filter((x) => x < w).sort()
 }
-// Each week that's over goes, once, while sharing is on. The endpoint can say stop (the project
-// stops collecting): sharing turns off and Settings says why. A week that can't go stays for the
-// next try, and is forgotten after eight weeks.
+// Each week that's over goes, once, while sharing is on (and said: goes()). The endpoint can say stop
+// (the project stops collecting): sharing turns off and Settings says why. A week that can't go stays
+// for the next try, and is forgotten after eight weeks.
 export async function send() {
-  if (!sharing()) return { sent: [] }
+  if (!goes()) return { sent: [] }
   if (week && week.week !== weekOf()) { await flush(); week = null }
   const out = []
   for (const w of await pending()) {
@@ -435,7 +497,7 @@ export async function send() {
     await fs.promises.rm(file, { force: true })
     out.push(w)
   }
-  return { sent: out, days: sharing() ? await sendDays() : [] }
+  return { sent: out, days: goes() ? await sendDays() : [] }
 }
 async function setShareOffQuietly() {
   week = null
@@ -515,8 +577,14 @@ const firstEndpoint = () => { const w = endpoint(); try { return /\/v1\/week$/.t
 export function firstReport(born, c = {}) {
   return { schema: SCHEMA.schema, day: dayOf(new Date(born)), app: c.app || null, channel: channelOf(c).channel, os: c.os, arch: c.arch, install: c.install, nonce: crypto.randomBytes(12).toString('hex') }
 }
-export async function sendFirst() {
-  if (!sharing() || !firstEndpoint()) return { sent: false }
+// (One at a time: the start's look and the notice's both ask for it, and it goes once.)
+let firstGoing = null
+export function sendFirst() {
+  firstGoing ||= sendFirstNow().finally(() => { firstGoing = null })
+  return firstGoing
+}
+async function sendFirstNow() {
+  if (!goes() || !firstEndpoint()) return { sent: false }
   if (await fs.promises.access(FIRST).then(() => true, () => false)) return { sent: false }
   const keep = (what) => fs.promises.mkdir(SENT, { recursive: true }).then(() => fs.promises.writeFile(FIRST, JSON.stringify(what, null, 2)))
   const st = await fs.promises.stat(DATA).catch(() => null)
@@ -569,11 +637,13 @@ async function running() {
 }
 
 // Looks for a week to send two minutes after the server starts (and sends an install's first
-// report then), then every six hours; and counts the minutes it runs.
+// report then), then every six hours; and counts the minutes it runs. On by default and not said
+// yet: the log says so, for a server no window looks at (waiting()).
 export function start() {
   launched().catch(() => {})
+  waiting()
   const tick = () => send().catch(() => {}).then(() => sendFirst().catch(() => {}))
-  setTimeout(tick, Number(process.env.BRIDGE_COUNTS_FIRST_MS || 120000)).unref?.()
+  setTimeout(tick, FIRST_MS).unref?.()
   setInterval(tick, 6 * 3600 * 1000).unref?.()
   setInterval(() => running().catch(() => {}), MINUTE_MS).unref?.()
 }

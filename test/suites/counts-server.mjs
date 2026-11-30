@@ -71,9 +71,9 @@ try {
   const privacy = read('PRIVACY.md')
   ok(/counts\.boldbridge\.ai/.test(privacy) && /keeps only totals/.test(privacy) && /counts\/worker\.js/.test(privacy), 'PRIVACY.md names the server, says only totals are kept, and where its code is')
   const page = await worker.fetch(new Request('https://counts.boldbridge.ai/'), {})
-  ok(page.status === 301 && page.headers.get('location') === 'https://boldbridge.ai/privacy#usage-stats-off-unless-you-turn-them-on' && !(await page.text()), 'its own address shows nothing: it sends a browser to the privacy policy\'s Usage stats', page.headers.get('location'))
+  ok(page.status === 301 && page.headers.get('location') === 'https://boldbridge.ai/privacy#usage-stats-on-unless-you-turn-them-off' && !(await page.text()), 'its own address shows nothing: it sends a browser to the privacy policy\'s Usage stats', page.headers.get('location'))
   const privacyHeads = [...privacy.matchAll(/^## (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\w\- ]/g, '').replace(/ /g, '-'))
-  ok(privacyHeads.includes('usage-stats-off-unless-you-turn-them-on') && privacyHeads.includes('crash-reports-off-unless-you-turn-them-on'), 'and both addresses\' anchors are headings in PRIVACY.md', privacyHeads)
+  ok(privacyHeads.includes('usage-stats-on-unless-you-turn-them-off') && privacyHeads.includes('crash-reports-on-unless-you-turn-them-off'), 'and both addresses\' anchors are headings in PRIVACY.md', privacyHeads)
   ok((await worker.fetch(new Request('https://counts.boldbridge.ai/v1/stats'), {})).status === 404 && (await worker.fetch(new Request('https://counts.boldbridge.ai/v1/week'), {})).status === 405, 'nothing can be read back: no other path, and a GET of /v1/week is refused')
 
   // ---------- A report, kept as totals ----------
@@ -297,7 +297,7 @@ try {
     const db = d1()
     const env = { DB: db }
     const page = await worker.fetch(new Request('https://crashes.boldbridge.ai/'), env)
-    ok(page.status === 301 && page.headers.get('location') === 'https://boldbridge.ai/privacy#crash-reports-off-unless-you-turn-them-on', 'crashes.boldbridge.ai shows nothing: it sends a browser to the privacy policy\'s Crash reports', page.headers.get('location'))
+    ok(page.status === 301 && page.headers.get('location') === 'https://boldbridge.ai/privacy#crash-reports-on-unless-you-turn-them-off', 'crashes.boldbridge.ai shows nothing: it sends a browser to the privacy policy\'s Crash reports', page.headers.get('location'))
     ok((await worker.fetch(new Request('https://crashes.boldbridge.ai/v1/reports'), env)).status === 404 && (await worker.fetch(new Request('https://crashes.boldbridge.ai/v1/report'), env)).status === 405, 'and no crash report can be read back from it')
     const a = await answer(await crashPost(env, crash()))
     ok(a.status === 200 && a.body?.ok === true, 'a crash report is taken', a)

@@ -15,11 +15,12 @@
 // the link is followed), the crash screen's Report on GitHub over it, too long for a link, and on a
 // phone. A view whose code is still coming as the page is left is no crash: nothing shows and nothing
 // is written down, unless the page stays after all. With no crash server (the tests' default)
-// nothing more shows. With one (stood in for): Send
+// nothing more shows. With one (stood in for): on unless turned off, as a default rather than a
+// choice (the notice that says so before any goes is usage-counts'); turned off, Send
 // to Bold Bridge on a crash's report sends that report as shown, with nothing personal, and offers
 // to send them by themselves from then on; on, a crash sends itself, once; Settings › About &
-// Updates has the switch and each report sent, as it went; DO_NOT_TRACK keeps it off. Each crash is
-// counted in the usage counts too.
+// Updates has the switch, saying its default, and each report sent, as it went; DO_NOT_TRACK keeps
+// it off. Each crash is counted in the usage counts too.
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
@@ -321,7 +322,8 @@ try {
     const byDefault = await startKit('crash-report-default', { env: { BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/report` } })
     kits.push(byDefault)
     const dd = await byDefault.api('/crashes/sending')
-    ok(dd.available && dd.send === false, 'off unless turned on: with a crash server, crash reports still don\'t go by themselves', dd)
+    const dn = await byDefault.api('/counts/notice')
+    ok(dd.available && dd.send === true && dd.chosen === false && dn.show && dn.crashes && !dn.stats, 'on unless turned off: with a crash server, crash reports go by themselves, as the default, once the notice has said so', { dd, dn })
     byDefault.stop()
     const send = await startKit('crash-report-send', { config: { name: 'Priya Raman', crashReports: { send: false } }, env: { BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/report` } })
     kits.push(send)
@@ -366,10 +368,10 @@ try {
     // Where they go and for how long, in a line; all of it under More.
     const part = p2.locator('[data-setting="privacy"] .ab-priv:has(h5:text("Crash Reports"))')
     const text = await p2.locator('.st-body').innerText().catch(() => '')
-    const before = /Off unless you turn it on/.test(await part.innerText().catch(() => ''))
+    const said = /Kept for 90 days\. On unless you turn it off\./.test(await part.innerText().catch(() => ''))
     await part.locator('.st-more').first().click()
     const all = await part.locator('.st-more-text').first().innerText().catch(() => '')
-    ok(await box.isChecked().catch(() => false) && /Kept for 90 days/.test(text) && new RegExp(`127\\.0\\.0\\.1:${port}`).test(text) && !before && /Off unless you turn it on/.test(all) && /update channel/.test(all), 'Settings › About & Updates › Privacy: Crash reports, on, saying where they go and for how long, and under More what they carry (the update channel too) and that they\'re off unless turned on', [text.slice(-700), all])
+    ok(await box.isChecked().catch(() => false) && /Kept for 90 days/.test(text) && new RegExp(`127\\.0\\.0\\.1:${port}`).test(text) && said && /update channel/.test(all), 'Settings › About & Updates › Privacy: Crash reports, on, saying where they go, for how long and that they\'re on unless turned off, and under More what they carry (the update channel too)', [text.slice(-700), all])
     await part.locator('.link-btn').first().click()
     const doc = await until(async () => { const x = await part.locator('.counts-doc').innerText().catch(() => ''); return /"kind": "ui"/.test(x) && x }, 5000)
     ok(!!doc && /y is null/.test(doc), 'each report sent can be read there, as it went', doc)
