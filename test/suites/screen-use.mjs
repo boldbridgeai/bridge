@@ -44,7 +44,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import WebSocket from 'ws'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, TEST, ROOT, IS_MAC, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text as textOf } from '../../relay/web/link.js'
 import { captureSize, AGENT_SHOT } from '../../shared/remote.js'
@@ -784,7 +784,8 @@ try {
     await p.locator('.mention-menu .slash-item.k-screen').click()
     const back = await until(async () => ((await studio.api('/fleet?all=1')).agents || []).find((a) => a.title !== undefined && a.paneId !== C.pane && a.tab === 'Older' && a.screenTools), 30000, 400)
     ok(!!back, 'picked: started again in its conversation, with the screen tools', back && { paneId: back.paneId, screenTools: back.screenTools })
-    const backArgs = lines(started).at(-1) || []
+    // (Its stand-in writes what it was started with once it runs, a moment after the fleet lists it.)
+    const backArgs = await until(() => { const l = lines(started).at(-1); return l?.includes('--resume') && l }, 10000, 200) || lines(started).at(-1) || []
     ok(backArgs.includes('--resume') && backArgs.includes('acceptEdits'), 'as it was started: Edit freely', backArgs)
     // Hand to an agent, from another of your devices, opens it here so: ?agent=<pane>&screen=1.
     await p.goto(`${studio.url}/?agent=${enc(A.pane)}&screen=1`)
@@ -792,7 +793,8 @@ try {
     await handed.waitFor({ timeout: 20000 })
     ok(!!(await until(async () => /^@screen /.test(await handed.inputValue()), 8000, 200)), 'Hand to an agent\'s link: that agent, with @screen in its box', await handed.inputValue())
     await handed.fill('')
-    ok(!errors.length, 'no page errors', errors)
+    // (Besides what WebKit says of the requests going as the link above opened the page again.)
+    ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await ctx.close()
   })
 
