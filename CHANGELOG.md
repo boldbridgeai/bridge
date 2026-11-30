@@ -2,6 +2,33 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.22.1
+
+An app that updated itself to 3.22.0 opens again, and a computer no one is at finds its way back by itself. On a phone over a slow connection, a key typed in an agent's terminal is back on screen in one trip, and a big download no longer holds up everything else. Usage stats and crash reports are off unless you turn them on. A terminal no longer draws its letters spread apart after the Mac wakes or a screen changes.
+
+<!-- rollout: 10 -->
+
+### What's new
+
+- **Usage stats and crash reports are off unless you turn them on** (Settings › About & Updates). Nothing is counted or sent before that, the first-install report included, and a computer that never chose has them off after this update. Once Bridge AI's relay is in use, Settings offers usage counts once, with No thanks; the relay works the same either way.
+- **A computer no one is at finds its way back**: as the Mac wakes, its screen unlocks or the network comes back, and every 5 minutes, the app checks its server and the server checks its relay and its links to your other computers, and starts again any that have gone. A server that stopped, or that didn't start, is tried again by itself after 5, 15 and 30 minutes, then every hour, instead of waiting for Restart; each try is written in logs/desktop.log.
+- **On a phone over a slow connection**:
+  - A key typed in an agent's terminal comes back with the lines it changed, in one trip instead of two, and an unchanged screen isn't sent again.
+  - A chat sends only what changed, and going back to Chat from Terminal shows it at once.
+  - An answer in Needs You shows as sent at once.
+- **AI providers on a phone**: every way of sending asks first, including lines typed into an agent's terminal, an agent's handover and Continue, and routines run now. When the computer can't tell which provider a phone's request would go to, it doesn't send it. The sheet says the service is a third party and what Allow covers.
+
+### Fixes
+
+- An app that updated itself to 3.22.0 stayed closed until someone opened it: the installer opened the new version with its own settings still set, and the new version refused to start with them. They're now ignored, and the installers open the app without them. On a Mac or Windows computer that updated to 3.22.0 and stayed closed, open Bridge AI once.
+- A Mac whose signature check was slow right after an update, which is common while macOS looks the new app over, no longer takes that for changed files and leaves its server off.
+- `BRIDGE_TELEMETRY=0` or `DO_NOT_TRACK=1` set for every program keeps usage stats and crash reports off again (3.22.0 left them out of the server's environment), and `BRIDGE_TELEMETRY` no longer keeps the app from starting.
+- The server again gets the certificates a company network needs (`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`) and where your agent CLIs keep their settings when you've moved them.
+- A terminal drawn by the GPU no longer shows its letters spread apart in rows twice as tall after the Mac wakes, a screen is plugged in or out, or the GPU resets. A terminal you're not looking at gives back its GPU context, so many open terminals no longer use them up, and one that lost it tries again instead of staying slower until a reload.
+- Over the relay, a big download no longer holds up everything else on a slow connection: what's let through at once follows what the link carries, so other answers come in about a second, not ten or more, and a download is still fast on a long link.
+- Your data folder can be read only by you (before, other people with an account on the same computer could read recordings and transcripts).
+- A crash report sent by itself carries no web addresses, hosts or git remotes but public ones.
+
 ## 3.22.0
 
 Bots now have Connections, Bots and Sessions: each conversation is a live Claude Code session in the bot's folder, your own asks get Full Access, and a bot can change files with your approval and Undo, attach files and post Share Links. Share Links gives people outside your devices a link to a file, a folder, a Studio document or an agent's app. Settings opens on Your Features, in nine sections. Also Models for Each Task, Back Up & Move, Which Devices May Connect for everything a device does, meetings merged and carried on, Scan QR code on the phone, a smart Enter key, and big Office files and PDFs opened in parts in Studio. Studio signs on a Mac's trackpad or your phone, with several signatures and Ask Before Signing. Transcribe a file or a folder, with Whisper built in. A meeting's action items can go to Chief of Staff by themselves. Help has Bridge AI's manual, and each provider's model list comes from the provider. A phone asks before anything you give it goes to an AI provider. Home, Tidy What I Say, Meeting Insights, Scheduled Routines and Bridge AI as an MCP Server are no longer Beta Features. Bots, Remote Screen and Preview, and Share Links are Beta Features.
