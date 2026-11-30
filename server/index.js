@@ -4062,7 +4062,7 @@ app.get('/api/diagnostics', wrap(async () => {
   }
 }))
 
-// Usage stats (counts.js): off unless you turn them on, and what would be sent, exactly. What a
+// Usage stats (counts.js): on unless you turn them off (sent once you've been told), and what would be sent, exactly. What a
 // report says about this computer and its setup, each as one of the public list's values.
 counts.configure(cfg, {
   about: async () => {
@@ -4096,6 +4096,8 @@ app.get('/api/counts', wrap(() => counts.status()))
 // What a window says about itself as it opens (src/activeTime.js): its language and its look.
 app.post('/api/counts/window', wrap((req) => (fromHere(req) ? counts.windowSaid(req.body || {}) : { counted: false })))
 app.post('/api/counts', wrap(async (req) => { const was = counts.sharingNow(); const out = await counts.setShare(!!req.body?.share); if (counts.sharingNow() !== was) relay.statsChanged(); return out }))
+// The card that says usage stats are on has been on screen (StatsNotice.jsx): what's counted goes from now.
+app.post('/api/counts/shown', wrap(() => { const was = counts.sharingNow(); const out = counts.shown(); if (counts.sharingNow() !== was) relay.statsChanged(); return out }))
 app.get('/api/counts/preview', wrap(() => counts.preview()))
 app.get('/api/counts/sent/:week', wrap((req) => counts.sentReport(req.params.week)))
 // A minute of Bridge AI in use, from a window of it (src/activeTime.js): counted only while sharing
@@ -4226,7 +4228,7 @@ async function personalNames() {
   for (const w of lastFleet?.workspaces || []) out.push([w.label, '<project>'])
   return out
 }
-// Crash reports to the project (crashes.js): off unless turned on, or one at a time with Send to
+// Crash reports to the project (crashes.js): on unless turned off (once you've been told), or one at a time with Send to
 // Bold Bridge, as the person left its text.
 crashes.configure(cfg, {
   about: async () => ({ version: VERSION, ...updates.channelNow(), settings: crashSettings(), names: await personalNames() }),

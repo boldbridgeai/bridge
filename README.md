@@ -2,7 +2,7 @@
 
 **One app for the AI you already use.** Bridge AI takes notes in your meetings with nothing joining the call, types what you say into any app, and passes work to the right assistant. If you write code, Claude Code, Codex, Gemini CLI and your other agents run side by side, each on its own branch, and you can answer them from your phone.
 
-It runs on your computer. Meetings and dictation are transcribed there, your agents sign in with their own accounts, and your notes are files in a folder you choose. It's free and open source (Apache-2.0), with no account. Anonymous usage stats and crash reports are off unless you turn them on ([PRIVACY.md](PRIVACY.md)).
+It runs on your computer. Meetings and dictation are transcribed there, your agents sign in with their own accounts, and your notes are files in a folder you choose. It's free and open source (Apache-2.0), with no account. Anonymous usage stats and crash reports are on unless you turn them off, and a card says so before anything is sent ([PRIVACY.md](PRIVACY.md)).
 
 [![Watch the video](site/poster.jpg)](https://boldbridge.ai/)
 
