@@ -245,8 +245,8 @@ export default function FloatCard() {
     return () => ro.disconnect()
   })
   const sizeSent = useRef('')
-  // What's been said: worked out again only when the transcript changes (api.js keeps it the same
-  // when it hasn't), not each time the card is drawn.
+  // What's been said: worked out again only when the transcript changes (meetingpoll.js keeps it the
+  // same when it hasn't), not each time the card is drawn.
   const saidAll = useMemo(() => (m?.transcript || []).filter((l) => l.text), [m?.transcript])
   const shareAll = useMemo(() => talkShare(saidAll), [saidAll])
   // Made taller, what's been said shows more lines, the newest at the bottom, in view as they come.

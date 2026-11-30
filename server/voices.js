@@ -287,7 +287,11 @@ function regroup(id, lines, { asked = false } = {}) {
 // Whether a meeting with these lines has its voices told apart as it records, here: the model here,
 // a computer with the cores for it, and a side whose voices are told apart (as heard does), for the
 // meeting to say it waits while the computer is under strain.
-export const liveFor = (lines) => !!(speech.have(speech.VOICE) && fitted?.ok && fitted.live && (isRoom(lines) ? roomsOn() : sidesOf(lines).length > 0))
+export function liveFor(lines) {
+  if (!speech.have(speech.VOICE)) return false
+  if (!fitted || Date.now() - fitted.at > 10_000) fit().catch(() => {}) // (known by the next look)
+  return !!(fitted?.ok && fitted.live && (isRoom(lines) ? roomsOn() : sidesOf(lines).length > 0))
+}
 
 // ---------- While it records ----------
 // One line just transcribed, on a computer that can spare the cores, once the model is here: in a

@@ -1142,8 +1142,9 @@ function listFor(id, name, ver, known) {
 const capsVer = new WeakMap() // a meeting's captures (as read) -> their version, for listFor
 
 // tx, cx: the version of the transcript and of the pictures the page has (from txTag and capTag in
-// its last answer; '' for none yet), for one that takes what changed (src/api.js): then each comes
-// whole (transcript, captures) or as what changed (txDelta, capDelta), with its tag. Without, whole.
+// its last answer; '' for none yet), from a page that takes what changed (meetings/meetingpoll.js):
+// then each comes whole (transcript, captures) or as what changed (txDelta, capDelta), with its tag.
+// Without them, whole, as before.
 export function get(id, { tx, cx } = {}) {
   const m = meta(id)
   const d = dirOf(id)
@@ -2945,30 +2946,6 @@ export async function ask(id, question, { model } = {}) {
   return { answer: String(r.text || '').trim(), model: r.model, note: r.fellBack ? `${r.fellBack} ${isLocal(r.fellBack) ? 'couldn\'t answer here' : 'couldn\'t be reached'}, so ${r.model} answered.` : null }
 }
 
-// ---------- AI Assist ----------
-// While a meeting records with AI Assist on, a model reads along and now and then suggests what to
-// ask, raise or check next: from what's been said, the invite, the files that go with it (the
-// candidate's resume, the deck) and your notes. Each says what it's based on, so you can tell a
-// good one at a glance. Meeting memory is only background, used when today's meeting touches it.
-// It's asked after a new line comes in, at most every ASSIST_MS and only once enough more has been
-// said (both by the level you pick: ASSIST_LEVELS); Suggest now asks straight away.
-// With Answers in AI Assist on too (a Beta Feature, src/trials.js), the same look answers questions
-// raised since the last one that have a general or factual answer ("what's the difference between
-// SOC 2 Type 1 and Type 2?", "what did we agree on pricing with them last time?"), not ones put to
-// someone about themselves or their plans ("how are you?"). The lines that ask something (ASKS) go
-// to the model numbered, with the past meetings they may be about (pastFor, picked the way askAll
-// picks them), and in that one call it answers at most two (ANSWERS_MOST, besides the level's
-// suggestions): from your past meetings, notes, files and meeting memory first, else from what it
-// knows itself, which may be out of date, and it says which. One it answers from what it knows alone
-// and says depends on facts that change is then looked up on the web, when a route that searches is
-// set up (consult.js search: Perplexity, with your key). Only the question goes there, never the
-// transcript; the web's answer and its links take the place of the model's, and a lookup that fails
-// says so on the card. A question answered before (or waved away) isn't answered again.
-// Kept in assist.json: { items: [{ id, t, kind, text, why, state: new | kept | dismissed }], at,
-// upTo, error }. An answer is an item of kind 'answer', t when it was asked, with q (the question),
-// asked ({ who, text }: the line it was in), sources ([{ kind: meeting | notes | files | memory |
-// general | web, ... }], yours first) and web (null, or { state: looking | done | failed | off, via,
-// error }).
 // ---------- On a computer under strain ----------
 // While the computer is hot or slowed down (strain.js, as the desktop app hears it from the system),
 // a recording does less of Bridge AI's own work, and the page says what: its live words wait for each
@@ -3002,6 +2979,30 @@ function strained(id, m) {
 // The same, for the meeting recording now (the floating card and the menu bar: /api/calls).
 export const strainOf = (id) => { try { const m = readMeta(id); return m && isLive(m) ? strained(id, m) : null } catch { return null } }
 
+// ---------- AI Assist ----------
+// While a meeting records with AI Assist on, a model reads along and now and then suggests what to
+// ask, raise or check next: from what's been said, the invite, the files that go with it (the
+// candidate's resume, the deck) and your notes. Each says what it's based on, so you can tell a
+// good one at a glance. Meeting memory is only background, used when today's meeting touches it.
+// It's asked after a new line comes in, at most every ASSIST_MS and only once enough more has been
+// said (both by the level you pick: ASSIST_LEVELS); Suggest now asks straight away.
+// With Answers in AI Assist on too (a Beta Feature, src/trials.js), the same look answers questions
+// raised since the last one that have a general or factual answer ("what's the difference between
+// SOC 2 Type 1 and Type 2?", "what did we agree on pricing with them last time?"), not ones put to
+// someone about themselves or their plans ("how are you?"). The lines that ask something (ASKS) go
+// to the model numbered, with the past meetings they may be about (pastFor, picked the way askAll
+// picks them), and in that one call it answers at most two (ANSWERS_MOST, besides the level's
+// suggestions): from your past meetings, notes, files and meeting memory first, else from what it
+// knows itself, which may be out of date, and it says which. One it answers from what it knows alone
+// and says depends on facts that change is then looked up on the web, when a route that searches is
+// set up (consult.js search: Perplexity, with your key). Only the question goes there, never the
+// transcript; the web's answer and its links take the place of the model's, and a lookup that fails
+// says so on the card. A question answered before (or waved away) isn't answered again.
+// Kept in assist.json: { items: [{ id, t, kind, text, why, state: new | kept | dismissed }], at,
+// upTo, error }. An answer is an item of kind 'answer', t when it was asked, with q (the question),
+// asked ({ who, text }: the line it was in), sources ([{ kind: meeting | notes | files | memory |
+// general | web, ... }], yours first) and web (null, or { state: looking | done | failed | off, via,
+// error }).
 const ASSIST_MS = Number(process.env.BRIDGE_ASSIST_MS || 60_000)
 // How often it looks and how much it says, by the level picked in Settings › Voice & Meetings or on Assist
 // while it records: every (times ASSIST_MS), once this many words were said since it last looked,

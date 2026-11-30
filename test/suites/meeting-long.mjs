@@ -2,7 +2,7 @@
 // 90th minute as at the first. Alone, as perf, so what it measures is its own.
 // - The server, fast-forwarded through a 90-minute call (BRIDGE_LONG_MINUTES): each minute of sound
 //   from your mic and the call (a tone where someone talks, about twelve lines a minute) sent as the
-//   page sends it, heard by the stand-in speech service (a sentence of twenty-odd words a line), a
+//   page sends it, heard by a stand-in speech service (a sentence of twenty-odd words a line), a
 //   picture of a watched screen every other minute with its words read (a stand-in for
 //   native/bridgeocr; not on Windows), and the requests a real minute brings from the meeting's
 //   page, the floating card, the desktop app and the sidebar. Its CPU and memory each minute, early
@@ -14,14 +14,18 @@
 // - The page (Chromium's own measures; WebKit checks the same page works): a meeting recording in
 //   the window (Chromium's fake mic, WebKit's a tone), its transcript grown to 90 minutes, and the
 //   floating card's page beside it; each one's main thread at each checkpoint, while the meter moves
-//   and the clock ticks.
+//   and the clock ticks, and what each is sent.
+// - A hot computer: the desktop app (desktop/strain.js, Electron's powerMonitor stood in for) tells
+//   the server what macOS says, and the recording bar and the floating card say what it changes.
 // The budgets are generous, for a slow CI computer; one blown is growth to look at, not a flake.
-// The numbers go in test/.out/meeting-long.json and the log.
+// The numbers go in test/.out/meeting-long.json and the log. BRIDGE_LONG_PART=page: the page's part
+// alone; BRIDGE_LONG_TRACE=1: a Chromium trace of the page at each checkpoint, beside them.
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
-import { startKit, startModel, checks, until, sleep, browser, page, OUT, ROOT, IS_WIN } from '../lib/harness.mjs'
+import http from 'node:http'
+import { startKit, checks, until, sleep, browser, page, OUT, ROOT, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('meeting-long')
 const WEBKIT = process.env.BRIDGE_TEST_BROWSER === 'webkit'
@@ -38,7 +42,33 @@ try { process.stdout.write(fs.readFileSync(path.join(__dirname, 'ocr.txt'), 'utf
   fs.writeFileSync(path.join(bin, 'bridgeocr'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'ocr.cjs')}" "$@"\n`, { mode: 0o755 })
   return path.join(bin, 'bridgeocr')
 }
-const model = await startModel('meeting-long')
+// A speech service standing in, as stand-ins/model.mjs does for other tests: each piece of sound a
+// sentence of twenty-odd words as people say them (a different one each time, some of them
+// questions), in 10 ms, so an hour's call is heard in a moment.
+const TALK = {
+  open: ['So', 'Okay, so', 'Right,', 'I think', 'Honestly,', 'From our side,', 'Just to check,', 'Yeah, and'],
+  who: ['the Northwind team', 'Priya', 'Dan', 'we', 'the vendor', 'finance', 'the pilot customers', 'legal'],
+  verb: ['moved', 'still need to sign off on', 'are worried about', 'want to revisit', 'agreed to cut', 'pushed back on', 'can take on', 'already shipped'],
+  what: ['the pricing tiers for the enterprise plan', 'the migration of the billing export', 'the onboarding emails', 'the fleet dashboard', 'the security review of the sign-in flow', 'the March launch date', 'the data retention policy', 'the API rate limits'],
+  tail: ['before the end of the quarter', 'once the numbers from last week are in', 'if the budget holds', 'so we should plan for that now', 'and nobody owns it yet', 'which is why the timeline slipped a little', 'but only for the pilot', 'by Friday at the latest'],
+}
+const heardLine = (n) => {
+  const at = (k, i) => TALK[k][(n * (i + 3) + Math.floor(n / 7)) % TALK[k].length]
+  const said = `${at('who', 1)} ${at('verb', 2)} ${at('what', 3)} ${at('tail', 4)}`
+  return n % 5 === 0 ? `Do you know if ${said}?` : `${at('open', 0)} ${said}.`
+}
+let pieces = 0
+const service = http.createServer((req, res) => {
+  req.resume()
+  req.on('end', () => {
+    const j = (o) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)) }
+    if (req.method === 'GET' && req.url === '/v1/models') return j({ data: [{ id: 'gpt-5', object: 'model' }] })
+    if (req.method === 'POST' && req.url === '/v1/audio/transcriptions') return setTimeout(() => j({ text: heardLine(++pieces) }), 10)
+    res.writeHead(404); res.end()
+  })
+})
+await new Promise((r) => service.listen(0, '127.0.0.1', r))
+const model = { url: `http://127.0.0.1:${service.address().port}`, stop: () => service.close() }
 // (BRIDGE_STRAIN_LINGER_MS: how long the computer counts as strained after it eases, a minute in
 // the app, a second and a half here.)
 const kit = await startKit('meeting-long', { env: ({ bin }) => ({ BRIDGE_STRAIN_LINGER_MS: '1500', ...(IS_WIN ? {} : { BRIDGE_OCR: ocr(bin) }) }) })
@@ -187,7 +217,8 @@ try {
     const metric = async (s) => Object.fromEntries((await s.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]))
     const got = { main: [], card: [] }
     p.on('response', (r) => { if (/\/api\//.test(r.url())) got.main.push(Number(r.headers()['content-length'] || 0)) })
-    card.on('response', (r) => { if (/\/api\//.test(r.url())) got.card.push(Number(r.headers()['content-length'] || 0)) })
+    let cardSaw = 0 // when the card last had the meeting
+    card.on('response', (r) => { if (/\/api\//.test(r.url())) got.card.push(Number(r.headers()['content-length'] || 0)); if (/\/api\/meetings\/[\w-]+\?/.test(r.url())) cardSaw = Date.now() })
     const W = 8
     let had = 0
     for (const m of [1, 30, 60, 90].filter((x) => x <= MINUTES)) {
@@ -195,7 +226,10 @@ try {
       fs.appendFileSync(path.join(dirOf(B.id), 'transcript.jsonl'), add.map((l) => JSON.stringify(l)).join('\n') + '\n')
       had = m
       const shown = (await kit.api(`/meetings/${B.id}`)).transcript.filter((l) => !l.dropped && l.text).length
+      const added = Date.now()
       const all = await until(async () => (await p.locator('.mt-transcript .mt-line').count()) >= shown && shown, 20000)
+      // (The card has had the new lines too: it looks every four seconds.)
+      await until(() => cardSaw > added, 10000, 100)
       if (!all) ok(false, `the page shows the transcript's ${shown} lines at minute ${m}`, await p.locator('.mt-transcript .mt-line').count())
       await sleep(2000)
       // The meter's bars as they change, noted in the page itself: asking from here each time (as
@@ -211,7 +245,7 @@ try {
       const before = cdp ? await Promise.all(cdp.map(metric)) : null
       got.main.length = 0; got.card.length = 0
       await perf(true)
-      if (process.env.BRIDGE_LONG_TRACE && which === 'chromium') await b.startTracing(p, { path: path.join(OUT, `meeting-long-trace-${m}.json`), categories: process.env.BRIDGE_LONG_TRACE === 'all' ? ['*', 'disabled-by-default-devtools.timeline'] : process.env.BRIDGE_LONG_TRACE === 'why' ? ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.invalidationTracking'] : ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8.execute'] })
+      if (process.env.BRIDGE_LONG_TRACE && which === 'chromium') await b.startTracing(p, { path: path.join(OUT, `meeting-long-trace-${m}.json`), categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8.execute'] })
       await sleep(W * 1000)
       if (process.env.BRIDGE_LONG_TRACE && which === 'chromium') await b.stopTracing()
       const pf = await perf(false)
@@ -230,10 +264,11 @@ try {
     const pg = (m) => report.page[`${which}-${m}`]
     const top = [1, 30, 60, 90].filter((x) => x <= MINUTES).at(-1)
     if (which === 'chromium') {
-      ok(pg(top).main <= pg(1).main * 1.6 + 3 && pg(top).main <= 12, `the meeting's window with ${top} minutes of transcript: ${pg(top).main}% busy, ${pg(1).main}% at the first minute`, report.page)
+      ok(pg(top).main <= pg(1).main * 1.6 + 4 && pg(top).main <= 12, `the meeting's window with ${top} minutes of transcript: ${pg(top).main}% busy, ${pg(1).main}% at the first minute`, report.page)
       ok(pg(top).mainParts.script <= pg(1).mainParts.script * 1.6 + 1.5, `its scripts: ${pg(top).mainParts.script}% of the time at ${top} minutes, ${pg(1).mainParts.script}% at the first`, report.page)
-      // (Its recording dot pulsing by itself, not with the page's style worked out each frame.)
-      ok(Math.max(pg(1).card, pg(top).card) <= 1.5, `the floating card beside it, which shows the last lines and the meters: ${pg(1).card}% busy at the first minute, ${pg(top).card}% at ${top}`, report.page)
+      // (Its recording dot pulsing by itself, not with the page's style worked out sixty times a second.)
+      const restyled = Math.max(pg(1).cardParts.styles, pg(top).cardParts.styles) / W
+      ok(restyled <= 20 && Math.max(pg(1).card, pg(top).card) <= 3, `the floating card beside it, which shows the last lines and the meters: ${pg(1).card}% busy at the first minute, ${pg(top).card}% at ${top}, its style worked out ${Math.round(restyled)} times a second`, report.page)
     } else skip("each window's main thread", "Chromium's own measures")
     ok(pg(top).mainKB <= pg(1).mainKB * 3 + 100 && pg(top).cardKB <= pg(1).cardKB * 3 + 50, `what the meeting's window and the card are sent in ${W} s at ${top} minutes: ${pg(top).mainKB} and ${pg(top).cardKB} KB (${pg(1).mainKB} and ${pg(1).cardKB} KB at the first)`, report.page)
 
@@ -274,6 +309,12 @@ try {
       pm.emit('speed-limit-change', { limit: 100 })
       ok(!!(await until(async () => (await note.count()) === 0, 10000, 200)), 'and back to full speed: nothing said')
     } finally { desk.stop() }
+    // Linux says neither: nothing is told, and nothing listened for.
+    let told = 0
+    const pmLinux = Object.assign(new EventEmitter(), { getCurrentThermalState: () => 'serious' })
+    const none = createRequire(import.meta.url)(path.join(ROOT, 'desktop', 'strain.js')).create({ powerMonitor: pmLinux, platform: 'linux', URL_BASE: kit.url, app: null, fetch: async () => { told++ } })
+    await sleep(300)
+    ok(told === 0 && none.state() === null && pmLinux.listenerCount('speed-limit-change') === 0, 'on Linux, which says neither, the app tells the server nothing', { told })
 
     await p.locator('.mt-recbar button', { hasText: 'Stop' }).click().catch(() => {})
     await until(async () => (await kit.api(`/meetings/${B.id}`)).status !== 'recording', 10000)

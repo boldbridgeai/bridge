@@ -163,7 +163,7 @@ try {
   await until(async () => (await strainNote.count()) > 0 && (await lighter()), 12000, 200)
   await sleep(500)
   const light = await lighter()
-  const hotSaid = await strainNote.innerText().catch(() => '')
+  const hotSaid = (await strainNote.innerText().catch(() => '')).trim()
   if (light?.ok) ok(/^This computer is running hot\. To ease it, Bridge AI is doing less while it records: the screen video is 5 frames a second\. Your sound is recorded as usual\./.test(hotSaid), "a hot computer: the screen's video at 5 frames a second and at most 1280 wide, and the recording bar says so", { hotSaid, asked: await p.evaluate(() => window.__asked) })
   else if (which === 'webkit' && light) ok(/^This computer is running hot\. Bridge AI's recording is already light/.test(hotSaid), "a hot computer, and WebKit's stand-in screen won't take lighter settings: the recording bar says it's hot, not that the video is lighter", { hotSaid, light })
   else ok(false, "a hot computer: the screen's video at 5 frames a second and at most 1280 wide", { hotSaid, asked: await p.evaluate(() => window.__asked) })

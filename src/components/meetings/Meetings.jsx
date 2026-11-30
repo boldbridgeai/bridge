@@ -447,8 +447,8 @@ const whoSaid = (l, me) => l.name || (l.me ? me || t('You') : l.voice ? t('Speak
 // With a video of the screen (player.jsx): its time plays the video from there (onPlay), and while
 // the video's beside it (playing) so does a click on the line; now: it's being said in the video.
 // Drawn again only when what it shows changes: an hour's transcript has a thousand of them, and the
-// page looks at the meeting every second and a half while it records (api.js keeps each line that
-// didn't change the same).
+// page looks at the meeting every second and a half while it records (meetingpoll.js keeps each line
+// that didn't change the same).
 const Line = memo(function Line({ l, id, me, onSaved, onError, onWho, onPlay, playing = false, now = false }) {
   const [edit, setEdit] = useState(null)
   const [note, setNote] = useState(null) // a note at this line's time, while it's written

@@ -660,8 +660,6 @@ export function MeetingsProvider({ children }) {
 
   // The floating card hears the recording's state as it changes and its time each second, and your
   // mic's level as a meter's bars change ('level'), not ten times a second with everything else.
-  const recNow = useRef(rec)
-  recNow.current = rec
   useEffect(() => {
     const say = () => chan.current?.postMessage({ type: 'state', rec: rec && { id: rec.id, title: rec.title, paused: rec.paused, section: rec.section || null }, elapsed: elapsedOf(rec), you: levelsNow.you || 0, screen, picking, canWatch: !!navigator.mediaDevices?.getDisplayMedia })
     say()
@@ -678,7 +676,7 @@ export function MeetingsProvider({ children }) {
     if (b !== barsSent.current) { barsSent.current = b; chan.current?.postMessage({ type: 'level', you: v.you || 0 }) }
   }
   // The computer under strain while the screen's video is made: fewer frames, smaller, until it
-  // eases (said on the meeting and the card: StrainNote). The sound and the rest record as before.
+  // eases (said on the meeting and the card: strainWords). The sound and the rest record as before.
   // (What it was asked for before is put back after: a screen watched first, at a few frames a
   // second, keeps that.)
   const hot = !!calls?.recording?.strain?.hot && calls.recording.id === rec?.id
