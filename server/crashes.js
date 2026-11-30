@@ -95,7 +95,7 @@ export async function report(b = {}, { version, settings = {}, names = [] } = {}
   return { kind: c.kind, title: scrub(text.title, opts), what: scrub(text.what, opts), details: scrub(text.details, opts) }
 }
 
-// ---------- Sending crash reports (off unless turned on) ----------
+// ---------- Sending crash reports (on unless turned off) ----------
 // The crash server: the usage counts server's, wherever that's set (counts.where: the public list's,
 // or a fork's or a company's own); BRIDGE_CRASHES_URL (tests) stands in for it.
 const endpoint = () => counts.where(cfg).crashes
@@ -107,9 +107,11 @@ let cfg = null // the server's settings: crashReports.send, crashReports.stopped
 let context = async () => ({}) // { version, settings, names } for report()
 let saveSettings = () => {}
 export function configure(c, { about, save } = {}) { cfg = c; if (about) context = about; if (save) saveSettings = save }
-// Off unless you turned it on (crashReports.send true); one report at a time with Send to Bold
-// Bridge needs nothing turned on.
-const on = () => !!(cfg && cfg.crashReports?.send === true && endpoint() && !refused())
+// On unless you turned it off (crashReports.send false), as usage stats are; sent by themselves only
+// once you've been told (counts.js toldNow: the card on screen, or you turned it on). One report at
+// a time with Send to Bold Bridge needs nothing turned on.
+const on = () => !!(cfg && cfg.crashReports?.send !== false && endpoint() && !refused())
+const told = () => cfg?.crashReports?.send === true || counts.toldNow()
 const hostOf = (u) => { try { return new URL(u).host } catch { return null } }
 
 async function sentList() {
@@ -187,7 +189,7 @@ export function auto(b) {
   return run
 }
 async function autoNow(b) {
-  if (!on()) return { sent: false }
+  if (!on() || !told()) return { sent: false }
   try {
     const ctx = await context()
     const text = await report(b, { version: ctx.version, settings: ctx.settings || {}, names: ctx.names || [] })

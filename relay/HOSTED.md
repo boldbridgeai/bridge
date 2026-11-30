@@ -30,9 +30,10 @@ this:
   last said of it.
 - Counts for the project (Workers Analytics Engine, bound as `STATS`): a computer registering
   (`register`, with its version), connecting (`computer`), its paired phones once a week (`phone`)
-  and its removal (`removed`), each by its random id only, and **only for a computer whose person
-  turned usage stats on in Bridge AI** (`stats: true` as it registers, `X-Bridge-Stats: 1` each time
-  it connects; Bridge AI connects again at once when they're turned on or off). Using the relay
+  and its removal (`removed`), each by its random id only, and **only for a computer with usage
+  stats on in Bridge AI** (on unless its person turned them off, and only once the card that says so
+  has been on screen: `stats: true` as it registers, `X-Bridge-Stats: 1` each time it connects;
+  Bridge AI connects again at once when that changes). Using the relay
   never needs them, and a computer without them is carried exactly the same. A refusal (`refused`,
   with why) is counted with no id at all.
 - Phones work exactly as with a relay of your own: they open the computer's address, pair, and

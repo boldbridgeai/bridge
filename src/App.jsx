@@ -6,6 +6,7 @@ import { useAppearance, fillFor } from './appearance.js'
 import { usePins } from './pins.js'
 import ErrorBoundary, { Quiet } from './components/ErrorBoundary.jsx'
 import { CrashNotice } from './components/CrashReport.jsx'
+import StatsNotice from './components/StatsNotice.jsx'
 import Rail, { agentName } from './components/Rail.jsx'
 import Board from './components/Board.jsx'
 import TabStrip from './components/TabStrip.jsx'
@@ -1091,6 +1092,7 @@ function App() {
       <Quiet name="AI provider consent"><AiConsent local={cloudOnly} demo={import.meta.env.MODE === 'demo'} /></Quiet>
       {!cloudOnly && <TranscribeHost />}
       {!cloudOnly && <Quiet name="Crash notice"><CrashNotice /></Quiet>}
+      {!cloudOnly && conf?.setupDone && !onboarding && <Quiet name="Stats notice"><StatsNotice /></Quiet>}
       {inbox && !cloudOnly && <NeedsYouPanel data={ny.data} refresh={ny.refresh} phone={!wide} focus={inbox.focus} onClose={() => setInbox(null)} onOpen={openItem} />}
       {onboarding && <Onboarding onDone={(pane) => { setOnboarding(false); confPoll.refresh(); if (pane) setTimeout(() => openAgent(pane), 800); else openAgent('view:new') }} />}
       {newAgent && <NewAgent fleet={fleet} initial={newAgent} onClose={() => setNewAgent(null)} onLaunched={onLaunched} onAddAccount={(kind) => setAddAcct({ kind })} onCloudSettings={() => { setNewAgent(null); setSettings('cloud') }} />}

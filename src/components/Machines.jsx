@@ -359,16 +359,11 @@ export function AskBanner() {
   // On the device this page comes from, the page's one look at your devices (every 5 s while this
   // shows), shared with the sidebar's and the menu's: it was a look of its own, on a phone's slow
   // link half again as many. On another computer's page, that computer's, as before.
+  // Taken in the same draw it comes in, as the page shows with that first answer (useAsksIn): taken
+  // after it, in an effect, the page showed a draw before the banner and moved down under it.
   const { data: shared } = useMachines(5000, !machineId)
-  // Taken in as it's drawn, not in an effect: an effect runs once the page is on the screen, so the
-  // banner came a frame after the page it sits above and moved it down (useAsksIn shows the page as
-  // this answer comes).
-  const [had, setHad] = useState(null)
-  if (!machineId && shared && shared !== had) {
-    setHad(shared)
-    setAsks(shared.asks || [])
-    setFresh(own ? shared.newDevices || [] : [])
-  }
+  const [took, setTook] = useState(null)
+  if (!machineId && shared && shared !== took) { setTook(shared); setAsks(shared.asks || []); setFresh(own ? shared.newDevices || [] : []) }
   useEffect(() => {
     if (!machineId) { asksTaken = true; return }
     let on = true
