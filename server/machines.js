@@ -942,7 +942,7 @@ export async function exchange(id, { method = 'GET', u, headers = [], body = nul
     let failed = null
     let wake = null
     const nudge = () => { const w = wake; wake = null; w?.() }
-    const grant = granter((n) => r.more(n))
+    const grant = granter((n) => r.more(n), { start: window })
     const t = setTimeout(() => { r.cancel(); reject(new Error(`${m.name} didn't answer`)) }, ms)
     const next = async () => {
       while (!parts.length && !ended && !failed) await new Promise((ok) => { wake = ok })
