@@ -1,4 +1,4 @@
-// A bot's Teams app (Bots, a beta feature): what you upload to Teams (Apps › Manage your apps ›
+// A bot's Teams app (Bots): what you upload to Teams (Apps › Manage your apps ›
 // Upload an app) to add the bot there. A zip of three files, made here with nothing downloaded:
 //   manifest.json   the app: its name (the bot's), what it says it does, the bot in it (the Azure
 //                   Bot's app ID), where it can be used (a chat with it, a team's channels, group

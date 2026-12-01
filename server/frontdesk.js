@@ -1,4 +1,4 @@
-// The front desk (Bots, a beta feature: Settings › Bots): questions from outside, put to one of your
+// The front desk (Bots: Settings › Bots): questions from outside, put to one of your
 // bots, each answered by an agent that can only read (or, for a change someone named may ask for,
 // edit only its own copy of a repository), the answer a draft you send, edit or discard, in Bridge
 // AI or from your Slack direct messages (or sent at once, where you said it may be and the limits
@@ -584,7 +584,7 @@ const TRY = {
 }
 
 // fleet(): the agents now. resolve(p): a folder, checked (places.resolveDir). installed(): the
-// agents installed. on(): the beta feature is on. you(): your name. changed(): Needs You has news.
+// agents installed. on(): Bots is on. you(): your name. changed(): Needs You has news.
 // close(paneId): an answering agent's tab closed, its question done. told(q): a question waits on
 // you now (a notification). toldFolder({ bot, folder, leadsTo }): a bot stopped reading one of its
 // folders, which leads somewhere else now (a notification, once for each change).
@@ -4617,7 +4617,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     has: (id) => bots.has(id),
     channel: (id) => bots.get(id)?.channel || null,
     carry,
-    // Each bot's channel started while the beta feature is on, stopped when it's off.
+    // Each bot's channel started while Bots is on, stopped when it's off.
     sync() {
       for (const [id, { channel }] of bots) {
         if (!channel) continue

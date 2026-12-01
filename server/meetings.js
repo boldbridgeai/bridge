@@ -648,7 +648,7 @@ export function start({ title, event, language, kind, call = true, callApps = []
     startedAt: new Date().toISOString(), endedAt: null, status: 'recording', language: language || null, kind: KINDS[kind] ? kind : kindOf(`${name} ${event?.title || ''}`), ...(KINDS[kind] ? { kindPicked: true } : {}), seconds: 0, call: 'off',
     callApps: [...new Set([].concat(callApps || []).map(String))].slice(0, 5),
     assist: cfg.meetings?.assist === true,
-    // Its live board, a beta feature (boardSoon): on when you have it on for every meeting.
+    // Its live board (boardSoon), with Live Meeting Board on: on when you have it on for every meeting.
     board: cfg.meetings?.board === true,
   })
   const why = call && cfg.meetings?.callAudio !== false ? listen(id) : `Recording the call's sound is off (${placeEn('call-audio')}).`
@@ -2295,7 +2295,7 @@ export async function lookAround(now = Date.now()) {
 setInterval(() => { lookAround().catch(() => {}) }, Number(process.env.BRIDGE_LOOK_EVERY_MS || 1000)).unref?.()
 
 // ---------- Who's seen talking, on the call's video (sights.js) ----------
-// With it on (a beta feature) and Screen Recording allowed, while a call records and someone talks,
+// With it on (meetings.callVideo, on a Mac unless turned off) and Screen Recording allowed, while a call records and someone talks,
 // on the call or on your mic (a room on the call), a burst of pictures of the call's window every
 // SIGHT_MS, read on this Mac for whose mouth moves. Three bursts in a row with no faces (cameras off,
 // a shared screen filling the window): once a minute until there are some. One burst at a time.
@@ -2986,7 +2986,7 @@ export const strainOf = (id) => { try { const m = readMeta(id); return m && isLi
 // good one at a glance. Meeting memory is only background, used when today's meeting touches it.
 // It's asked after a new line comes in, at most every ASSIST_MS and only once enough more has been
 // said (both by the level you pick: ASSIST_LEVELS); Suggest now asks straight away.
-// With Answers in AI Assist on too (a Beta Feature, src/trials.js), the same look answers questions
+// With Answers in AI Assist on too (meetings.answers, off until turned on), the same look answers questions
 // raised since the last one that have a general or factual answer ("what's the difference between
 // SOC 2 Type 1 and Type 2?", "what did we agree on pricing with them last time?"), not ones put to
 // someone about themselves or their plans ("how are you?"). The lines that ask something (ASKS) go
@@ -3022,8 +3022,8 @@ const assistFile = (id) => path.join(dirOf(id), 'assist.json')
 export const assistOf = (id) => readJSON(assistFile(id), null) || { items: [], at: null, upTo: 0, error: null }
 const assisting = new Map() // id -> promise
 const assistLater = new Map() // id -> timer
-// Answers in AI Assist (a Beta Feature): on in Settings › About & Updates › Beta Features.
-export const answersOn = () => cfg.trials?.['assist-answers'] === true
+// Answers in AI Assist: off until turned on in Settings › Meetings & Voice › Meetings (meetings.answers).
+export const answersOn = () => cfg.meetings?.answers === true
 const ANSWERS_MOST = 2
 // A line that may ask something: a question mark, the words a question starts with ("so what's …",
 // "when does …"), or "I wonder", "do you know". Only these are numbered for the model to answer.
@@ -3237,7 +3237,7 @@ export function markAssist(id, aid, state) {
 export const assisted = (id) => assisting.has(id)
 
 // ---------- AI Assist's live board ----------
-// A Beta Feature (Live Meeting Board, src/trials.js): while a meeting records with its board on,
+// Live Meeting Board (meetings.liveBoard, on unless turned off): while a meeting records with its board on,
 // AI Assist keeps a whiteboard of it from what's said: what was decided, a timeline with owners and
 // dates, who does what, and the questions still open. meetboard.js puts each on the board as a
 // suggestion to keep or discard (helpers.board, set by index.js). It works in batches: once about a
@@ -3256,7 +3256,7 @@ const BOARD_SAY = { decision: 'Decision', step: 'Timeline', action: 'Who does wh
 const boardItem = { type: 'object', properties: { text: { type: 'string' }, who: { type: 'string' }, when: { type: 'string' } }, required: ['text'] }
 const BOARD_SCHEMA = { type: 'object', properties: Object.fromEntries(Object.keys(BOARD_PARTS).map((k) => [k, { type: 'array', maxItems: 6, items: boardItem }])), required: Object.keys(BOARD_PARTS) }
 const boardOk = (v) => Object.keys(BOARD_PARTS).some((k) => Array.isArray(v[k])) && Object.keys(BOARD_PARTS).every((k) => v[k] == null || Array.isArray(v[k]))
-export const boardOn = () => cfg.trials?.['meeting-board'] === true
+export const boardOn = () => cfg.meetings?.liveBoard !== false
 const boardFile = (id) => path.join(dirOf(id), 'board.json')
 export const boardOf = (id) => readJSON(boardFile(id), null) || { at: null, upTo: 0, error: null, looks: 0, added: [] }
 const boarding = new Map() // id -> promise

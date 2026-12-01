@@ -1,4 +1,4 @@
-// A file already in a bot's folders, sent back with its answer as it is (Bots, a beta feature:
+// A file already in a bot's folders, sent back with its answer as it is (Bots:
 // frontdesk.js, botfiles.js): a PDF, a Word document, a picture. The agent that answers names it (its
 // attach_file tool: outboxmcp.js for Claude Code, botanswer.js for a model; or, where its brief offers
 // it, a line ATTACH: <path> after its answer), and Bridge AI copies it into the run's outbox once the

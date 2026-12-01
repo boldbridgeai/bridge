@@ -1,4 +1,4 @@
-// Files a bot makes (Bots, a beta feature: frontdesk.js). Each run gets an outbox of its own, an
+// Files a bot makes (Bots: frontdesk.js). Each run gets an outbox of its own, an
 // empty folder of the desk's (front-desk/outbox/<question>-<run>/), and the agent that answers can
 // put a file there and nowhere else, through a save_file tool that only writes there: Claude Code's
 // is an MCP server of Bridge AI's own (outboxmcp.js, given to its run by botmcp.js), so it's never

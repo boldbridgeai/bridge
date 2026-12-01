@@ -1,4 +1,4 @@
-// A bot's way in and out of Slack (Bots, a beta feature): your own Slack app, made from the
+// A bot's way in and out of Slack (Bots): your own Slack app, made from the
 // manifest in Settings with the bot's name, reached from this computer through Socket Mode, so
 // nothing reaches this computer from the internet and nothing goes through Bold Bridge or a relay.
 // It's a channel of the front desk (frontdesk.js), one per bot, and does what a channel does there:

@@ -1,4 +1,4 @@
-// A bot's way in and out of Microsoft Teams (Bots, a beta feature): your own Azure Bot, with the
+// A bot's way in and out of Microsoft Teams (Bots): your own Azure Bot, with the
 // name you give the bot, and the Teams app Settings makes for it (teamsapp.js) uploaded to Teams.
 // It's a connector (connector.js), one per bot, and does what one does: says whether it's
 // connected and why not, hands over each message put to the bot, gives the conversation a question

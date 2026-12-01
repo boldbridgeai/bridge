@@ -1,4 +1,4 @@
-// A bot's changes (Bots, a beta feature: frontdesk.js, with changes set to suggest or pr): what
+// A bot's changes (Bots: frontdesk.js, with changes set to suggest or pr): what
 // someone asks it to change is made by its agent in a git worktree of the repository, its own copy
 // on a branch of its own (bot/<bot>/<thread>), in the data folder, never in your checkout. The agent
 // can only edit there (agents.js access 'change': no shell, no network, edits outside it refused).

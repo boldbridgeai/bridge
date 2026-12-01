@@ -64,6 +64,11 @@ export const SETTINGS = {
   'meeting-insights': ['meetings', 'Meeting Insights'],
   tidy: ['dictation', 'Tidy what I say'],
   'enter-key': ['you', 'Enter Key'],
+  // Out of Beta Features in 3.23.0, each in its own place (Bots' is its section, bots).
+  'usage-everywhere': ['providers', 'Usage Across Every Provider'],
+  'live-board': ['meetings', 'Live Meeting Board'],
+  'assist-answers': ['meetings', 'Answers in AI Assist'],
+  'call-video': ['meetings', "Speakers From the Call's Video"],
   // The AI providers a phone may send to (aiconsent.js).
   'ai-providers': ['phone', 'AI Providers'],
 }

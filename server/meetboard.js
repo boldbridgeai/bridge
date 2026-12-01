@@ -1,4 +1,4 @@
-// AI Assist's live board of a meeting (a Beta Feature, Live Meeting Board, src/trials.js): a
+// AI Assist's live board of a meeting (Live Meeting Board, meetings.liveBoard): a
 // whiteboard of its own, an .excalidraw file in the boards folder like any other (boards.js), named
 // after the meeting and linked from it, that fills in while the meeting records. meetings.js asks
 // the model what's new, a batch at a time (boardLook); this puts it on the board, in four columns

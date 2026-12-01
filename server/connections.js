@@ -1,4 +1,4 @@
-// Connections (Bots, a beta feature): each one app on Slack, Discord or Microsoft Teams that bots are
+// Connections (Bots): each one app on Slack, Discord or Microsoft Teams that bots are
 // reached through, with the name you give it ("maya_bot"), its tokens and its workspace or server.
 // A bot is reached through one connection on each platform at most: that platform's shared
 // connection, used by every bot that has none of its own, or a connection of its own (a dedicated

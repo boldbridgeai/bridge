@@ -1,4 +1,4 @@
-// Test this connection (Bots, a beta feature): every check of a connection that can be made from
+// Test this connection (Bots): every check of a connection that can be made from
 // this computer, in order, each { id, label, state: ok | warn | fail | skip, detail, fix }, so
 // whatever stops it working end to end is said with what to do about it, never left to be found.
 //   here        it runs here: not paused, nor moved to another computer (connections.js paused)
