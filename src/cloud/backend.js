@@ -9,7 +9,7 @@ import { follow } from '../../shared/cloud/follow.js'
 import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
 import { call, appFetch, standIn } from './native.js'
 import { pageConsent, pageGate, NOT_CONSENT } from '../standalone/consent.js'
-import { ofAgent, ofModel, ofCloud } from '../../shared/aiproviders.js'
+import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.js'
 
 const fail = (msg, status = 400) => { throw Object.assign(new Error(msg), { status }) }
 const PLACE = { keys: 'on this phone', settings: 'Settings › Cloud Agents' }
@@ -106,6 +106,9 @@ export function createPhone({ check = false } = {}) {
   }
 
   // ---------- Keys ----------
+  // A provider's key added or removed: the providers this phone sends to changed, so the card that
+  // asks about them at setup looks again (components/AiConsent.jsx).
+  const usesChanged = () => window.dispatchEvent(new Event('bridge-ai-uses'))
   const keys = {
     async put(id, { key, github }) {
       if (github !== undefined && ADAPTERS[id].info.github) {
@@ -118,6 +121,7 @@ export function createPhone({ check = false } = {}) {
       }
       slots = (await call('setKey', { slot: id, key: tidy(key) })).keys
       cloud.reset(id)
+      usesChanged()
       clients.delete(id)
       const test = await cloud.check(id)
       save()
@@ -128,6 +132,7 @@ export function createPhone({ check = false } = {}) {
     async remove(id) {
       slots = (await call('removeKey', { slot: id })).keys
       cloud.forget(id)
+      usesChanged()
       clients.delete(id)
       for (const k of Object.keys(memo)) if (k.startsWith(`${id}:`)) delete memo[k]
       delete sent[id]
@@ -144,8 +149,9 @@ export function createPhone({ check = false } = {}) {
   const cloudReq = cloudApi(cloud, { keys, mute: (t, on) => { t.muted = on; save(); changed(); return { ok: true, muted: on } } })
 
   // Your OK before a task goes to a provider, straight from this phone (src/standalone/consent.js):
-  // asked once for each, and kept with what's kept for that provider here (its memo, in the app's
-  // own storage, out of backups), so removing its key forgets it too.
+  // asked once for each, as its key is added (uses: the providers with a key here), or at its first
+  // task if not then, and kept with what's kept for that provider here (its memo, in the app's own
+  // storage, out of backups), so removing its key forgets it too.
   const consentOf = (id) => (CLOUD_OF[id] ? `${CLOUD_OF[id]}:consent` : null)
   const consent = pageConsent({
     kept: {
@@ -155,6 +161,7 @@ export function createPhone({ check = false } = {}) {
       all: () => Object.keys(CLOUD_OF).map((id) => [id, memo[consentOf(id)]]).filter(([, v]) => v),
     },
     device: 'this phone',
+    uses: () => groupUses(PROVIDERS.filter((id) => slots[id]?.set).map((id) => ofCloud(id))),
   })
   const aiGoes = pageGate({ agentOf: () => null, assist: null, ofAgent, ofModel, ofCloud })
 
@@ -192,7 +199,7 @@ export function createPhone({ check = false } = {}) {
   async function request({ method, path, query, body }) {
     await ready
     const route = path.replace(/\/$/, '') || '/'
-    const said = consent.route(method, route, body)
+    const said = consent.route(method, route, body, query)
     if (said !== NOT_CONSENT) return said
     const goes = aiGoes(method, route, body)
     if (goes) consent.check(goes.provider, goes.feature)

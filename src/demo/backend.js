@@ -12,7 +12,7 @@ import { ADAPTERS } from '../../shared/cloud/index.js'
 import { follow } from '../../shared/cloud/follow.js'
 import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
 import { pageConsent, pageGate, NOT_CONSENT } from '../standalone/consent.js'
-import { ofAgent, ofModel, ofCloud } from '../../shared/aiproviders.js'
+import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -1376,18 +1376,25 @@ export function createDemo({ everything = true } = {}) {
   }, 1500)
 
   // Your OK before what you send goes to an AI provider, asked as Bridge AI on a computer asks it of
-  // a phone (src/standalone/consent.js): the first message to each of the demo's agents' providers
-  // (Anthropic for Claude Code, OpenAI for Codex, Google for Gemini CLI, OpenCode; the cloud agents'
-  // too), and AI Assist, which answers here as OpenAI's model would. Kept in memory only: the demo
-  // asks again each time it opens, and nothing is sent anywhere either way.
+  // a phone (src/standalone/consent.js): once at the start, for every provider the demo's agents
+  // and AI Assist send to (uses: Anthropic for Claude Code, OpenAI for Codex and AI Assist, which
+  // answers here as OpenAI's model would, Google for Gemini CLI, OpenCode; the cloud agents' too),
+  // and for one not allowed then, at its first use. Kept in memory only: the demo asks again each
+  // time it opens, and nothing is sent anywhere either way.
   const allowedAi = new Map()
-  const consent = pageConsent({ kept: { get: (id) => allowedAi.get(id) || null, set: (id, v) => allowedAi.set(id, v), del: (id) => allowedAi.delete(id), all: () => [...allowedAi] }, device: 'the demo' })
-  const aiGoes = pageGate({ agentOf: (pane) => S.agents.get(pane) || null, assist: 'openai:gpt-6.2-sol', ofAgent, ofModel, ofCloud })
+  const ASSIST = 'openai:gpt-6.2-sol'
+  const aiUses = () => groupUses([
+    ...[...S.agents.values()].map((a) => (a.kind === 'chat' ? ofModel(a.model || ASSIST) : ofAgent(a.kind))),
+    ofModel(ASSIST),
+    ...cloud.fleetAgents({ isMuted: () => false }).map((a) => ofCloud(/^cloud:([a-z]+):/.exec(a.paneId)?.[1])),
+  ])
+  const consent = pageConsent({ kept: { get: (id) => allowedAi.get(id) || null, set: (id, v) => allowedAi.set(id, v), del: (id) => allowedAi.delete(id), all: () => [...allowedAi] }, device: 'the demo', uses: aiUses })
+  const aiGoes = pageGate({ agentOf: (pane) => S.agents.get(pane) || null, assist: ASSIST, ofAgent, ofModel, ofCloud })
 
   return {
     async request({ method, path, query, body }) {
       const route = path.replace(/\/$/, '') || '/'
-      const said = consent.route(method, route, body)
+      const said = consent.route(method, route, body, query)
       if (said !== NOT_CONSENT) return said
       const goes = aiGoes(method, route, body)
       if (goes) consent.check(goes.provider, goes.feature)

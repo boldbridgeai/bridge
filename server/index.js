@@ -3933,14 +3933,33 @@ async function botGoes(id) {
 }
 
 // ---------- AI providers a phone may send to (aiconsent.js) ----------
-// The list (Settings › Devices & Access › Phone), the OK given on a phone's sheet (with the device
-// it came from and when), and one taken back, from anywhere you are: the phone asks again.
+// The list (Settings › About & Updates › AI Providers), the OK given on a phone (its card at setup,
+// for every provider it lists, or its line at a provider's first use; with the device it came from
+// and when), and one taken back, from anywhere you are: the phone asks again.
 const consentFrom = (req) => { let from = ''; try { from = decodeURIComponent(String(req.headers['x-bridge-for-name'] || '')) } catch { /* not a name */ } return whoAsks(req, from) }
-app.get('/api/ai-consent', wrap((req) => ({ allowed: aiConsent.list(), phone: isPhone(req) })))
+// The providers this computer sends to, for the card a phone shows once at setup: each agent
+// installed here, the model each task would use now (Settings › Agents & Models › Which Model Does
+// What) and the speech service picked for meetings. Models that take long to list are left to be
+// asked about at first use rather than hold the card up.
+// (Worked out once in a while: Settings and each phone opening ask, and the answer changes seldom.)
+let usesKept = null // { at, list }
+async function aiUses() {
+  if (usesKept && Date.now() - usesKept.at < 20_000) return usesKept.list
+  const agents = (await installed().catch(() => [])).map((a) => aiConsent.ofAgent(a.kind, a.label))
+  const jobs = modelJobs.JOBS.filter((j) => j.id !== 'mail' || IS_MAC).map((j) => pickFor(j.id).then((r) => aiConsent.ofModel(r?.id), () => null))
+  const models = await Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(() => r([]), 5000).unref?.())])
+  const list = aiConsent.groupUses([...agents, ...models, aiConsent.ofSpeech(speech.engineOf(cfg))])
+  usesKept = { at: Date.now(), list }
+  return list
+}
+app.get('/api/ai-consent', wrap(async (req) => ({ allowed: aiConsent.list(), phone: isPhone(req), computer: relay.thisName(), ...(req.query.uses ? { uses: await aiUses() } : {}) })))
+// One provider ({ provider }), or every one the card at setup listed ({ providers }).
 app.post('/api/ai-consent', wrap((req) => {
-  const p = req.body?.provider
-  if (!p || typeof p !== 'object') throw Object.assign(new Error('Which provider?'), { status: 400 })
-  return { allowed: aiConsent.allow({ id: String(p.id || ''), name: String(p.name || ''), via: p.via ? String(p.via) : null }, consentFrom(req)) }
+  const many = Array.isArray(req.body?.providers)
+  const list = many ? req.body.providers : [req.body?.provider]
+  if (!list.length || list.length > 40 || list.some((p) => !p || typeof p !== 'object')) throw Object.assign(new Error('Which provider?'), { status: 400 })
+  const via = (v) => [].concat(v || []).slice(0, 8).map((x) => String(x).slice(0, 80))
+  return { allowed: aiConsent.allowAll(list.map((p) => ({ id: String(p.id || ''), name: String(p.name || ''), via: via(p.via) })), consentFrom(req)) }
 }))
 app.delete('/api/ai-consent/:id', wrap((req) => ({ allowed: aiConsent.revoke(String(req.params.id)) })))
 const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new Error(`Do this at ${relay.thisName()} itself.`), { status: 403, code: 'here' }) }

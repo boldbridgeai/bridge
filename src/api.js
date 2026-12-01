@@ -117,7 +117,7 @@ async function call(url, { asked = [], ...opts } = {}) {
   // again, once, the server says how to get back in (server/apiauth.js).
   if (res.status === 401 && data.code === 'apiKey') signedOut()
   if (res.status === 403) shutOut(url, data)
-  // From a phone, what this sends would go on to an AI provider you haven't allowed yet: the sheet
+  // From a phone, what this sends would go on to an AI provider you haven't allowed yet: the line
   // asks (aiconsent.js). Allow tells the computer it showed and sends this again (once for each
   // provider it goes to); Not Now sends nothing and throws, saying so (code 'consentDeclined').
   if (consentAsked(res.status, data, asked)) {
