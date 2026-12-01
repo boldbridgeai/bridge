@@ -355,7 +355,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const kindOf = (k) => (k === 'computer' ? 'computer' : 'phone')
     // older: a computer on a Bridge AI from before its devices were told apart from it (relay.js
     // builtOf), whose devices this list can't keep out apart from it; with its version.
-    const own = list.map((d) => ({ id: d.id, name: clean(d.name) || 'A device', kind: kindOf(d.kind), allowed: !conf.blocked.includes(d.id) && !conf.fresh.includes(d.id), fresh: conf.fresh.includes(d.id), out: conf.blocked.includes(d.id), locked: lockOf_(d.id), ...(d.kind === 'computer' && !d.forDevices ? { older: true, version: d.version || null } : {}), k: deviceOf(d.id)?.key || null }))
+    // twin: a phone paired with the code another of your computers handed it, as that phone comes
+    // through that computer (hop/id): the same phone, for certain.
+    const own = list.map((d) => ({ id: d.id, name: clean(d.name) || 'A device', kind: kindOf(d.kind), allowed: !conf.blocked.includes(d.id) && !conf.fresh.includes(d.id), fresh: conf.fresh.includes(d.id), out: conf.blocked.includes(d.id), locked: lockOf_(d.id), ...(d.kind === 'computer' && !d.forDevices ? { older: true, version: d.version || null } : {}), ...(d.through ? { pairedThrough: clean(d.through.name) || 'Another computer' } : {}), k: deviceOf(d.id)?.key || null, twin: d.through ? `${d.through.id}/${d.through.for}` : null }))
     const via = Object.entries(conf.through).map(([key, v]) => {
       const hop = list.find((d) => d.id === key.split('/')[0])
       return hop && { id: key, name: clean(v.name) || 'A device', kind: kindOf(v.kind), through: clean(hop.name) || 'Another computer', allowed: !conf.blocked.includes(key) && !conf.fresh.includes(key), fresh: conf.fresh.includes(key), out: conf.blocked.includes(key), locked: lockOf_(key), k: v.key || null }
@@ -365,7 +367,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     // Settings to offer keeping them out too. (Never the key itself.)
     const all = [...own, ...via]
     const named = (x) => x.name.trim().toLowerCase()
-    const devicesShown = all.map(({ k, ...d }) => ({ ...d, same: all.filter((x) => x !== d && x.id !== d.id && ((k && x.k === k) || named(x) === named(d))).map((x) => x.id) }))
+    const devicesShown = all.map(({ k, twin, ...d }) => ({ ...d, same: all.filter((x) => x.id !== d.id && ((k && x.k === k) || named(x) === named(d) || (twin && x.id === twin) || (x.twin && x.twin === d.id))).map((x) => x.id) }))
     return {
       password: !!conf.password, passwordAt: conf.password?.at || null,
       askFirst: !!conf.askFirst,
@@ -603,10 +605,15 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (!fresh.length) return
     const block = guarded()
     conf.known = [...conf.known, ...fresh.map((d) => d.id)].slice(-500)
-    // Paired again with a key you kept out: kept out again. Else New, once a guardrail is set.
-    const out = fresh.filter((d) => conf.outKeys.includes(deviceOf(d.id)?.key))
+    // Paired again with a key you kept out: kept out again. Else New, once a guardrail is set; but a
+    // phone that paired with the code another of your computers handed it (relay.js handCode) is the
+    // phone you let in here as it comes through that computer (hop/id), so it's let in as that is, and
+    // kept out as that is.
+    const twin = (d) => (d.through ? `${d.through.id}/${d.through.for}` : null)
+    const out = fresh.filter((d) => conf.outKeys.includes(deviceOf(d.id)?.key) || (twin(d) && conf.blocked.includes(twin(d))))
     if (out.length) conf.blocked = [...new Set([...conf.blocked, ...out.map((d) => d.id)])].slice(-500)
-    if (block) conf.fresh = [...new Set([...conf.fresh, ...fresh.filter((d) => !out.includes(d)).map((d) => d.id)])].slice(-500)
+    const letIn = (d) => !!twin(d) && !!conf.through[twin(d)] && !throughOut(twin(d))
+    if (block) conf.fresh = [...new Set([...conf.fresh, ...fresh.filter((d) => !out.includes(d) && !letIn(d)).map((d) => d.id)])].slice(-500)
     save()
     onChange()
   }

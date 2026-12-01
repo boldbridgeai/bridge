@@ -115,6 +115,8 @@
     "phone.approvals": "Permission prompts answered from a phone",
     "phone.messages": "Messages sent to agents from a phone",
     "phone.agentsStarted": "Agents started from a phone",
+    "phone.handed": "Codes this computer handed one of its phones for another of your computers, so the phone reaches that one through its own relay",
+    "phone.handedHere": "Phones that paired with this computer through another of your computers, with the code it handed them",
     "firsts.agent": "On this computer, the first agent started (counted once, the week it happens)",
     "firsts.meeting": "On this computer, the first meeting recorded (counted once, the week it happens)",
     "firsts.dictation": "On this computer, the first dictation (counted once, the week it happens)",

@@ -76,6 +76,20 @@ Link a device has Scan QR code too: what the app scans goes back to that page, o
 as if pasted. Forget removes a computer from the phone, and removes
 the phone from that computer when it's the one showing.
 
+Pair with one computer and your other computers linked with it come to the app too, each through
+its own relay, so one being off doesn't stop the others; one you link later comes by itself, and one
+unlinked goes. The computer you paired with hands the page a one-time code from each, made for a key
+the page makes for that computer alone (`relay/web/shell.js` syncComputers), and each decides as it
+does for any phone (SECURITY.md). Until you keep the phone on the computer you paired with, or while
+one can't be reached that way, Your Computers says why, and the phone reaches it through the computer
+it's connected to meanwhile.
+
+- iPhone: each goes on the app's list with its own pairing, as one you added would (the page asks
+  the app with the messages it already takes: `relay`, `keep`, `name`), and the computer that handed
+  it says which in its own pairing.
+- Android and a phone's browser: each relay is a site of its own there, so the page keeps each one
+  beside its own pairing, and switching to one shows it in the same page, through its own relay.
+
 The app opens on the computer you used last. If that one isn't there, the start screen says so
 within a few seconds (offline since when, its relay not answering, or it not answering), never just
 "Connecting…", and lists your other computers with whether each is on (their relays say, before any
