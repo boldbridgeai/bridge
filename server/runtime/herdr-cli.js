@@ -274,7 +274,7 @@ export async function launchTask({ name, kind = 'claude', cwd, label, workspaceI
 // still starting takes in one line: 1024 bytes, with the agent's own arguments.
 const INLINE_MAX = 200
 // eslint-disable-next-line no-control-regex
-export const inlinePrompt = (p) => !!p && Buffer.byteLength(p) <= INLINE_MAX && !/[\x00-\x1f\x7f"'`$\\]/.test(p)
+export const inlinePrompt = (p) => !!p && Buffer.byteLength(p) <= INLINE_MAX && !/[\x00-\x1f\x7f"'`$\\!()]/.test(p) && !/^\s*-/.test(p)
 
 // The first `key` (pane_id, tab_id, workspace_id) in herdr's answer, however deep.
 export function findId(obj, key) {
