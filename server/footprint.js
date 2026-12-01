@@ -89,9 +89,12 @@ const secs = (t) => {
   const [d, rest] = String(t).includes('-') ? String(t).split('-') : [0, String(t)]
   return Number(d) * 86400 + rest.split(':').reduce((a, x) => a * 60 + Number(x), 0)
 }
-// The local model's program as it came with this copy (llm.js builds; a chat's runs it too).
-const ourLlama = (file) => { const f = String(file || ''); return f.startsWith(path.join(ROOT, 'native', 'llama')) || (!!process.env.BRIDGE_LLAMA_SERVER && f === process.env.BRIDGE_LLAMA_SERVER) }
-async function measure(pids) {
+// The local model's program as it came with this copy (llm.js builds; a chat runs it too), by its
+// command line (a test's stand-in, BRIDGE_LLAMA_SERVER, is a script Node runs): read only to find it.
+const ourLlama = (args) => { const a = String(args || ''); return (a.includes(path.join(ROOT, 'native', 'llama')) && /llama-server/.test(a)) || (!!process.env.BRIDGE_LLAMA_SERVER && a.includes(process.env.BRIDGE_LLAMA_SERVER)) }
+// pids: the processes to measure; host: the terminal host's, under which a chat's own local model
+// runs (another copy of Bridge AI's isn't counted).
+async function measure(pids, host = null) {
   const out = new Map()
   const chats = [] // llama-servers of ours that aren't this server's (a chat's)
   if (IS_WIN) {
@@ -102,25 +105,27 @@ async function measure(pids) {
       const pid = Number(c[1])
       const mb = Number(c[4].replace(/[^\d]/g, '')) / 1024
       if (pids.has(pid)) out.set(pid, { mb, s: null })
-      else if (/^llama-server\.exe$/i.test(c[0])) chats.push({ pid, mb, s: null })
     }
+    // (tasklist doesn't say whose a process is, so a chat's own local model isn't told from another
+    // copy's here: not counted.)
     return { out, chats }
   }
-  const text = await execOut('ps', ['-A', '-o', 'pid=,rss=,time=,comm='])
+  const text = await execOut('ps', ['-A', '-ww', '-o', 'pid=,ppid=,rss=,time=,args='])
   if (text != null) {
+    const parent = new Map()
+    const found = []
     for (const line of text.split('\n')) {
-      const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
+      const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
       if (!m) continue
       const pid = Number(m[1])
-      const row = { mb: Number(m[2]) / 1024, s: secs(m[3]) }
+      parent.set(pid, Number(m[2]))
+      const row = { mb: Number(m[3]) / 1024, s: secs(m[4]) }
       if (pids.has(pid)) out.set(pid, row)
-      else if (/llama-server$/.test(m[4].trim())) {
-        // (Linux says the program's name only: its file, from /proc, says whether it's ours.)
-        let file = m[4].trim()
-        if (!file.includes('/')) { try { file = fs.readlinkSync(`/proc/${pid}/exe`) } catch { continue } }
-        if (ourLlama(file)) chats.push({ pid, ...row })
-      }
+      else if (host && ourLlama(m[5])) found.push({ pid, ...row })
     }
+    // (Under this server's terminal host: a chat's agent, in a shell or not, and its model.)
+    const under = (pid) => { for (let p = parent.get(pid), n = 0; p && n < 6; p = parent.get(p), n++) if (p === host) return true; return false }
+    for (const c of found) if (under(c.pid)) chats.push(c)
     return { out, chats }
   }
   // No ps (a slim Linux): /proc, for the ones known.
@@ -195,7 +200,7 @@ export function sample() {
   sampling ||= (async () => {
     const at = Date.now()
     const kinds = known()
-    const { out, chats } = await measure(new Set(kinds.map(([, pid]) => pid)))
+    const { out, chats } = await measure(new Set(kinds.map(([, pid]) => pid)), kinds.find(([k]) => k === 'host')?.[1] || null)
     const parts = new Map()
     const add = (kind, mb, s, extra) => {
       const p = parts.get(kind) || { kind, mb: 0, cpuS: 0, n: 0, measured: true, ...extra }

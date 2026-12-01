@@ -48,7 +48,7 @@ const named = (p) => (p.model && p.kind !== 'llm-chat' ? `${nameOf(p.kind)}, ${p
 function sentence(p, r) {
   const mins = r.letGo?.on ? r.letGo.minutes : null
   if (p.state === 'loading') return t('{name} is loading…', { name: named(p) })
-  if (p.kind === 'llm-chat') return mins ? t('A chat with the local model holds {size} while it\'s loaded, and lets go after {n} idle minutes.', { size: size(p.mb), n: mins }) : t('A chat with the local model holds {size} while it\'s loaded.', { size: size(p.mb) })
+  if (p.kind === 'llm-chat') return !mins ? t('A chat with the local model holds {size} while it\'s loaded.', { size: size(p.mb) }) : mins === 1 ? t('A chat with the local model holds {size} while it\'s loaded, and lets go after a minute idle.', { size: size(p.mb) }) : t('A chat with the local model holds {size} while it\'s loaded, and lets go after {n} idle minutes.', { size: size(p.mb), n: mins })
   if (MODELS.has(p.kind)) return p.busy ? t('{name} holds {size}, and is working now.', { name: named(p), size: size(p.mb) }) : t('{name} holds {size} while it\'s loaded.', { name: named(p), size: size(p.mb) })
   if (p.kind === 'windows') return p.count === 1 ? t('One window') : t('{n} windows', { n: p.count })
   return nameOf(p.kind)

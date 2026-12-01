@@ -5,8 +5,9 @@
 //   can be closed from there: an agent's or another computer's, never the main window), the
 //   graphics process, the app's services, and the pages it keeps ready in the background (the
 //   dictation pill's, Remote Screen's);
-//   Electron's powerMonitor: on battery or plugged in (isOnBatteryPower, and on-battery and on-ac
-//   as it changes), so the server does less in the background on battery and says so.
+//   Electron's powerMonitor: on battery or plugged in (isOnBatteryPower; and as it changes, on-battery
+//   and on-ac on a Mac, on-ac on Windows: elsewhere at the next word, within 5 minutes), so the server
+//   does less in the background on battery and says so.
 // Told as the app starts, every 5 minutes, as the power changes, and when the server asks (the page
 // is looking: ask), at most every 2 seconds. Nothing else ticks here.
 //
