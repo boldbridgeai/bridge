@@ -810,7 +810,10 @@ try {
     await shot(pp, `${tag}studio-sign-on-phone-${mode}`)
     await fr.locator('.ps button', { hasText: 'Use' }).click()
     const got2 = await until(async () => { const s5 = await win(`/studio/sign/phone/${ask.id}/state?pad=${ask.pad}`); return s5.state === 'answered' ? s5 : null }, 15000)
-    ok(got2?.ink?.strokes?.length === 1 && got2.ink.strokes[0].length > 10 && !(await fr.locator('.ps').count()), `on the phone, ${mode}: Use sends the strokes back, and the pad goes`, { got: got2 && { ...got2, ink: got2.ink && { w: got2.ink.w, n: got2.ink.strokes.length } } })
+    // The computer has it as soon as it's sent; the pad goes once the phone hears back, over the relay.
+    const padGone = await fr.locator('.ps').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false)
+    const left = padGone ? null : await fr.locator('.ps').innerText().catch(() => null)
+    ok(got2?.ink?.strokes?.length === 1 && got2.ink.strokes[0].length > 10 && padGone, `on the phone, ${mode}: Use sends the strokes back, and the pad goes`, { got: got2 && { ...got2, ink: got2.ink && { w: got2.ink.w, n: got2.ink.strokes.length, points: got2.ink.strokes[0]?.length } }, left })
     ok(perr.length === 0, `on the phone, ${mode}: no page errors`, perr)
   }
   // A browser tab on this computer (the key's cookie, not the app's window): signing isn't there,

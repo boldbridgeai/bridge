@@ -214,7 +214,7 @@ try {
   for (const f of [inputs, `${inputs}.local`, pushed]) fs.rmSync(f, { force: true })
   let keys = null
   const studio = await startKit('screen-use-studio', {
-    config: { trials: { 'remote-screen': true } },
+    config: { remoteScreen: { on: true } },
     env: ({ bin, data }) => {
       keys = appKeysFor(bin)
       fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rs.relayFile))
@@ -269,7 +269,7 @@ try {
   const rl = await startRelay('screen-use-laptop')
   relays.push(rl)
   for (const f of [`${inputs}-laptop`, `${inputs}-laptop.local`]) fs.rmSync(f, { force: true })
-  const laptop = await startKit('screen-use-laptop', { window: true, config: { trials: { 'remote-screen': true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rl.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Laptop', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: `${inputs}-laptop`, BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS) } } })
+  const laptop = await startKit('screen-use-laptop', { window: true, config: { remoteScreen: { on: true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rl.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Laptop', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: `${inputs}-laptop`, BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS) } } })
   kits.push(laptop)
   await laptop.api('/setup', { name: 'Tester' })
   await laptop.api('/machines', { link: `${rs.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
@@ -459,7 +459,7 @@ try {
     const prog = await studio.api('/remote/password', { password: PW }).catch((e) => e)
     ok(prog.status === 403 && /Do this in the Bridge AI app on Studio itself/.test(prog.message), 'the Remote Access Password set by a program here with Bridge AI\'s key (not the app\'s window): refused', prog.message)
     const pair = await studio.api('/relay/pair', {}).catch((e) => e)
-    const beta = await studio.api('/settings', { trials: { 'share-links': true } }, 'PATCH').catch((e) => e)
+    const beta = await studio.api('/settings', { trials: { 'meeting-board': true } }, 'PATCH').catch((e) => e)
     ok(/An agent is using Studio's screen/.test(pair.message || '') && /An agent is using Studio's screen/.test(beta.message || ''), 'while an agent has the screen, with nobody at Studio lately: pairing a phone and turning on a Beta Feature wait for someone there', [pair.message, beta.message])
     // What it could click or type to have its own way: an answer to what an agent waits on, or its
     // modes cycled toward asking for nothing (shift+tab), however it's typed in.
@@ -782,7 +782,7 @@ try {
   // ---------- the cap ----------
   // A computer whose input helper's watch didn't start, and one task's most there (4 s here).
   const longAgent = async (name, env) => {
-    const k = await startKit(`screen-use-${name}`, { window: true, config: { trials: { 'remote-screen': true } }, env: { BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_TEST_SCREEN: 'fake', ...env } })
+    const k = await startKit(`screen-use-${name}`, { window: true, config: { remoteScreen: { on: true } }, env: { BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_TEST_SCREEN: 'fake', ...env } })
     kits.push(k)
     await k.api('/setup', { name: 'Tester' })
     k.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
@@ -857,20 +857,20 @@ try {
     await box.fill('')
     // Remote Screen and Preview off: the row says so, and Turn On turns it on.
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
-    await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     await box.focus()
     await box.pressSequentially('@', { delay: 30 })
     r = await until(async () => { const x = await rows(); const s = x.find((y) => y.screen); return s?.badge && x }, 10000, 100) || await rows()
     const off = r.find((x) => x.screen)
-    ok(off?.badge === 'Turn On' && /Remote Screen and Preview, a Beta Feature, is off here/.test(off.desc), 'Remote Screen and Preview off: the row says so, with Turn On', off)
+    ok(off?.badge === 'Turn On' && /Remote Screen and Preview is off here/.test(off.desc), 'Remote Screen and Preview off: the row says so, with Turn On', off)
     await p.locator('.mention-menu .slash-item.k-screen').click()
-    ok(!!(await until(async () => (await studio.api('/config')).trials?.['remote-screen'] === true, 8000, 200)), 'picked: it\'s turned on')
+    ok(!!(await until(async () => (await studio.api('/config')).features?.['remote-screen'] === true, 8000, 200)), 'picked: it\'s turned on')
     await box.fill('')
     await p.keyboard.press('Escape')
     // An agent started while it was off: Start Again.
-    await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const C = await launch('Older', { access: 'edits' })
-    await studio.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
     ok((await agentOf(C.pane))?.screenTools !== true, 'an agent started while it was off has no screen tools')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), C.pane)
     const cbox = p.locator(`textarea[data-composer="${C.pane}"]`)
@@ -922,7 +922,7 @@ try {
 
   await part('where the screen can\'t be used at all', async () => {
     if (!IS_MAC) return skip('no row where there\'s no input helper', 'stood in for by a build without native/bin/bridgekeys, a Mac\'s')
-    const bare = await startKit('screen-use-bare', { window: true, config: { trials: { 'remote-screen': true } }, env: ({ bin }) => ({ BRIDGE_KEYS: path.join(bin, 'no-bridgekeys'), BRIDGE_TEST_SCREEN: 'fake' }) })
+    const bare = await startKit('screen-use-bare', { window: true, config: { remoteScreen: { on: true } }, env: ({ bin }) => ({ BRIDGE_KEYS: path.join(bin, 'no-bridgekeys'), BRIDGE_TEST_SCREEN: 'fake' }) })
     kits.push(bare)
     await bare.api('/setup', { name: 'Tester' })
     bare.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))

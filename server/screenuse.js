@@ -1,4 +1,4 @@
-// @screen (part of Remote Screen and Preview, a Beta Feature): an agent the person includes with
+// @screen (part of Remote Screen and Preview, off until turned on at this computer): an agent the person includes with
 // @screen in a message to it may see and use the screen of the computer it runs on, for that task
 // only. Off for every agent otherwise, and never given any other way.
 //
@@ -71,7 +71,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // ---------- the @ menu's row, and the steps before a message gives it ----------
   // Whether the row is offered for this agent (show), and whether picking it is all it takes
   // (ready), else what's needed (need: { code, why, fix }): fix is what one click does about it
-  // ('beta', 'accessibility', 'screen': at this computer only; 'restart': the agent started again
+  // ('turn-on', 'accessibility', 'screen': at this computer only; 'restart': the agent started again
   // in its conversation, with the tools). asks: what a device will be asked when it sends (the
   // password, someone here). Not offered where it can never work (an agent that can't have the
   // tools, a computer whose desktop can't be controlled).
