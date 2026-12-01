@@ -359,7 +359,6 @@ export function RailMachines() {
 // It sits above the page, so it comes with the page's first draw (useAsksIn): coming after it, it
 // pushed everything down under your finger, and a tap meant for what was there landed on it.
 let asksAtStart = null
-let asksTaken = false // the banner has had that first answer: later ones ask afresh
 // (On the device this page comes from, the page's one look at your devices, shared: useMachines.)
 const firstAsks = () => (asksAtStart ||= (machineId ? api('/machines') : lookNow().then(() => seen.data)).catch(() => null))
 // Whether the banner's first answer is in (or it's been a while): App.jsx shows the page then.
@@ -410,23 +409,13 @@ export function AskBanner() {
   const own = !machineId && !viaRelay
   // On the device this page comes from, the page's one look at your devices (every 5 s while this
   // shows), shared with the sidebar's and the menu's: it was a look of its own, on a phone's slow
-  // link half again as many. On another computer's page, that computer's, as before.
+  // link half again as many. On another computer's page, none: its asks are answered on it, or on a
+  // phone paired with it, never through this one (server/index.js), and its new devices only there.
   // Taken in the same draw it comes in, as the page shows with that first answer (useAsksIn): taken
   // after it, in an effect, the page showed a draw before the banner and moved down under it.
   const { data: shared } = useMachines(5000, !machineId)
   const [took, setTook] = useState(null)
   if (!machineId && shared && shared !== took) { setTook(shared); setAsks(shared.asks || []); setFresh(own ? shared.newDevices || [] : []) }
-  useEffect(() => {
-    if (!machineId) { asksTaken = true; return }
-    let on = true
-    const got = (d) => { if (on && d) { setAsks(d.asks || []); setFresh(own ? d.newDevices || [] : []) } }
-    const load = () => api('/machines').then(got).catch(() => {})
-    if (asksTaken) load()
-    else { asksTaken = true; firstAsks().then(got) }
-    const t = setInterval(() => { if (!document.hidden) load() }, 5000)
-    window.addEventListener('bridge-machines', load)
-    return () => { on = false; clearInterval(t); window.removeEventListener('bridge-machines', load) }
-  }, [own])
   const rows = [...fresh.map((d) => d.id), ...asks.map((a) => a.id)].join()
   useEffect(() => {
     if (rows === seen) return

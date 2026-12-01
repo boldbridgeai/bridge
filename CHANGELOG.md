@@ -2,6 +2,15 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.23.2
+
+Two security fixes. Update every computer you've linked: until both are on 3.23.2, linking, Block This Device, moving a backup and signing in between a 3.23.2 computer and an older one are refused.
+
+### Fixes
+
+- Changes to which devices may connect to a computer or link with it are now taken only from that computer itself, never from a device speaking through another of your computers. Before, a phone paired with one of your computers, even one not yet kept, could through it link a computer to another of your computers, allow a computer's request to link, unlink or remove a device there, or untick a device. The same holds for backup moves and sign-in offers between your computers. Block This Device from another computer now unticks only that computer's own phones, never a computer.
+- An agent's first message never goes through your login shell. With some login shells, fish among them, the quoting Bridge AI used could let words in a first message (an email's subject, a meeting's words, a document's text) be read as a command. The command now reaches the agent through /bin/sh from the environment; the message is always one argument, never an option, and without control characters.
+
 ## 3.23.1
 
 An agent's terminal is readable again: its text follows your text size and ⌘+, and dim gray stands out. Usage Across Every Provider, Answers in AI Assist, Speakers From the Call's Video, Remote Screen and Preview, and Share Links are out of beta. An agent can use this computer's screen for one task when you include @screen in your message. An agent waiting on you no longer makes every window redraw 60 times a second, and a long meeting recording no longer takes more of the computer's power as it goes on. A window showing another of your computers finds its way back by itself after its connection drops. The usage stats card goes from every window once you choose.

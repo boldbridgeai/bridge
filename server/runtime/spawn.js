@@ -9,14 +9,23 @@ const shQuote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${String(s).replace(/
 // "don’t" ended it there; each is doubled like a straight one.
 const psQuote = (s) => `'${String(s).replace(/['‘’‚‛]/g, '$&$&')}'`
 
-// An agent's first message, which goes on its command line. On Windows that passes through
-// PowerShell, which hands a program an argument's straight double quotes unescaped, then through
-// cmd for an agent npm installed (claude.cmd), which ends it at a line break and reads % as the
-// start of a variable. So there it goes as one line, its quotes curly.
+// An agent's first message, which goes on its command line, and can hold anyone's words (an
+// issue's, an email's subject, a meeting's): never more than one argument, and never an option.
+// Control characters go (but line breaks and tabs), and so do the ones that turn text around on
+// screen; one that starts with "-" gets a space in front, so the agent takes it as its message and
+// not as a flag (--dangerously-skip-permissions). On Windows it passes through PowerShell, which
+// hands a program an argument's straight double quotes unescaped, then through cmd for an agent npm
+// installed (claude.cmd), which ends it at a line break, reads % as the start of a variable, and
+// & | < > ^ outside quotes as its own: so there it goes as one line, its quotes curly, with a space
+// in it, so PowerShell quotes it whole.
 export function forCommandLine(text, win = IS_WIN) {
-  if (!win || !text) return text
+  if (!text) return text
+  let t = String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g, '')
+  if (/^\s*-/.test(t)) t = ` ${t.replace(/^\s+/, '')}`
+  if (!win) return t
   let open = true
-  return String(text).replace(/"/g, () => ((open = !open) ? '”' : '“')).replace(/\s*[\r\n]+\s*/g, ' · ').replace(/%/g, ' percent')
+  t = t.replace(/"/g, () => ((open = !open) ? '”' : '“')).replace(/\s*\n+\s*/g, ' · ').replace(/%/g, ' percent')
+  return /\s/.test(t) ? t : `${t} `
 }
 
 // One line you could type into a shell to run `bin args...`.
@@ -34,13 +43,20 @@ export const userShell = () => (IS_WIN ? (process.env.BRIDGE_SHELL || (fs.exists
 // isn't typed into `npm install`.
 export const SETUP_DONE = '\x1b]7420\x07'
 
-// The program and arguments for a pane: the user's login shell running the agent, then staying
-// open as a plain shell when the agent exits (so you can read its last words or restart it).
+// The program, arguments and environment for a pane: the user's login shell running the agent, then
+// staying open as a plain shell when the agent exits (so you can read its last words or restart it).
 // setup: { command, cwd } to run first, in view (a new worktree's `npm install` at its top
 // folder), then back to `dir` for the agent. It goes through eval, so a typo in it can't stop
 // the agent from starting. before: a command of the shell's own run before all of it (on Windows, a
 // bot's run that changes files taking Windows' backup and restore rights out of its terminal first:
 // winpriv.js).
+// The login shell (zsh, bash, fish, tcsh, nu...) is given one fixed line it can't read any other
+// way: run /bin/sh on what's in BRIDGE_RUN. The command itself, quoted for /bin/sh, is in that
+// variable, so the login shell never parses an argument: an agent's first message can be an issue's
+// or an email's words, and fish (where \' inside single quotes is a quote, not the end of them) would
+// have run what followed. The login shell still sets up the environment (its profile's variables),
+// and comes back as itself when the agent ends. Windows: PowerShell, with its own quoting.
+export const LAUNCH = `exec /bin/sh -c 'eval "$BRIDGE_RUN"'`
 export function shellCommand(bin, args, setup, dir, { before = null } = {}) {
   const shell = userShell()
   const go = (to) => (IS_WIN ? `Set-Location -LiteralPath ${psQuote(to)}` : `cd ${shQuote(to)}`)
@@ -50,8 +66,8 @@ export function shellCommand(bin, args, setup, dir, { before = null } = {}) {
     move && go(setup.cwd), IS_WIN ? `Invoke-Expression ${psQuote(setup.command)}` : `eval ${shQuote(setup.command)}`, move && go(dir), !IS_WIN && `printf '\\033]7420\\007'`,
   ].filter(Boolean).join('; ')
   const run = [before, first, bin && quoteCommand(bin, args)].filter(Boolean).join('; ')
-  if (IS_WIN) return run ? [shell, ['-NoLogo', '-NoExit', '-Command', run]] : [shell, ['-NoLogo']]
-  return run ? [shell, ['-l', '-c', `${run}; exec ${shQuote(shell)} -l`]] : [shell, ['-l']]
+  if (IS_WIN) return run ? [shell, ['-NoLogo', '-NoExit', '-Command', run], {}] : [shell, ['-NoLogo'], {}]
+  return run ? [shell, ['-l', '-c', LAUNCH], { BRIDGE_RUN: `unset BRIDGE_RUN; ${run}; exec ${shQuote(shell)} -l` }] : [shell, ['-l'], {}]
 }
 
 // The same setup command where there's no terminal to show it in (herdr only starts an agent
