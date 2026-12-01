@@ -4018,7 +4018,8 @@ app.post('/api/remote/devices/block', (req, res) => {
     const id = String(req.body?.id || '')
     const d = relay.deviceOf(id)
     if (!d || d.kind === 'computer') throw Object.assign(new Error('Only a phone paired with this computer is blocked this way'), { status: 403 })
-    remote.setDevice(id, false)
+    // (Kept apart from what you kept out here: remote.js keepOut.)
+    remote.setDevice(id, false, { by: 'computer' })
     res.json({ ok: true })
   } catch (e) { sayErr(res, e) }
 })
@@ -4272,13 +4273,18 @@ app.post('/api/relay/handoff', wrap(async (req) => {
 // ...and on the computer it's for: another of your computers, paired here and kept, and linked from
 // here, asks for a code for one of its phones (said in x-bridge-for-*, which Which Devices May Connect
 // checked before this: letin.js). Only that computer itself, as its handoff says (x-bridge-handoff,
-// which its /m/ proxy never passes on: machines.js), never a page or phone of its through that proxy.
-// Proven by the relay (relayproof.js): a program here that holds this computer's key can't say it's
-// that computer. The code pairs only the key the phone made for this computer (relay.js handCode).
-const computerHere = (req) => {
-  const hop = relay.deviceOf(provenDevice(req))
-  if (!hop || hop.kind !== 'computer' || !machines.ofDevice(hop)) throw Object.assign(new Error('Only another of your computers, linked with this one, asks for this'), { status: 403, code: 'notComputer' })
-  return hop
+// which its /m/ proxy never passes on: machines.js), never a page or phone of its through that proxy;
+// and as that computer itself (computerItself: proven by the relay, so a program here that holds this
+// computer's key can't say it's that computer, and with ITSELF, which that proxy never passes on
+// either). The code pairs only the key the phone made for this computer (relay.js handCode).
+// forPhone: it says which of its phones it's for (x-bridge-for-*), as for a code.
+const computerHere = (req, { forPhone = false } = {}) => {
+  const hop = computerItself(req, { alone: !forPhone })
+  if (hop && machines.ofDevice(hop)) return hop
+  // (A linked computer, but not as itself: a page or device of its through its /m/ proxy.)
+  const d = relay.deviceOf(provenDevice(req))
+  if (d?.kind === 'computer' && machines.ofDevice(d)) throw Object.assign(new Error('Only another of your computers itself asks for this, for one of its phones'), { status: 403, code: 'notItself' })
+  throw Object.assign(new Error('Only another of your computers, linked with this one, asks for this'), { status: 403, code: 'notComputer' })
 }
 const handedFor = (req, forId) => {
   if (typeof forId !== 'string' || !/^[\w-]{1,40}$/.test(forId) || req.headers['x-bridge-handoff'] !== forId) throw Object.assign(new Error('Only another of your computers itself asks for this, for one of its phones'), { status: 403, code: 'notItself' })
@@ -4303,7 +4309,7 @@ relay.checkHanded((through, forId) => !handedRefusal(relay.deviceOf(through), fo
 relay.whenKeptOut((id) => remote.keptOut(id))
 app.post('/api/relay/handed', wrap((req) => {
   agentHold(req)
-  const hop = computerHere(req)
+  const hop = computerHere(req, { forPhone: true })
   const forId = handedFor(req, req.headers['x-bridge-for-id'])
   if (req.headers['x-bridge-for-kind'] === 'computer') throw Object.assign(new Error('Only for a phone'), { status: 400 })
   const no = handedRefusal(hop, forId)

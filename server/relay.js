@@ -490,7 +490,7 @@ const DROP_BACK = new Set(['content-encoding', 'content-length', 'transfer-encod
 // Which of its own devices another of your computers says a request is for (machines.js), and that a
 // person there asked it (x-bridge-person: its app's own window, or a phone of its, as it proved:
 // @screen, screenuse.js): taken from a computer only, dropped from anything else's (as ITSELF is:
-// relayproof.js).
+// relayproof.js; and x-bridge-handoff, which only another computer's own handoff says: machines.js).
 const FOR = /^x-bridge-(for(-(id|name|kind|key))?|person)$/i
 const forOf = (h) => {
   const get = (k) => { const v = (Array.isArray(h) ? h : []).find(([x]) => String(x).toLowerCase() === k)?.[1]; return typeof v === 'string' && v ? v : null }
@@ -935,7 +935,7 @@ class Conn {
         let res
         if (this.view) res = await shares.answer(this.view, { m, u, h: Array.isArray(h) ? h.filter((x) => Array.isArray(x) && x.length === 2) : [], body: s.body ? Buffer.concat(s.body) : null, content: c === 1 })
         else {
-          const headers = Object.fromEntries((h || []).filter(([k]) => !DROP.has(k.toLowerCase()) && !/^(sec-|x-bridge-relay$|x-bridge-relay-proof$|x-bridge-window$|authorization$)/i.test(k) && (computer || (!FOR.test(k) && k.toLowerCase() !== ITSELF))))
+          const headers = Object.fromEntries((h || []).filter(([k]) => !DROP.has(k.toLowerCase()) && !/^(sec-|x-bridge-relay$|x-bridge-relay-proof$|x-bridge-window$|authorization$)/i.test(k) && (computer || (!FOR.test(k) && k.toLowerCase() !== ITSELF && k.toLowerCase() !== 'x-bridge-handoff'))))
           headers['x-bridge-relay'] = this.device.id
           // (And that it's the relay saying so: relayproof.js.)
           headers[PROOF] = proofOf(this.device.id)
