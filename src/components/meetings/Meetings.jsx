@@ -631,7 +631,7 @@ function WrittenFrom({ from, onView }) {
 // ⋯), then the view: the summary, your notes, the transcript or its files, with the transcript
 // beside the first three on a wide screen. Each has its own Copy. While it records, your notes stay
 // in view whatever else you look at: beside it on a wide screen, above it on a phone.
-// Board: AI Assist's live board, a beta feature (board.jsx), there once the server says how it is.
+// Board: AI Assist's live board, with Live Meeting Board on (board.jsx), there once the server says how it is.
 // A combined meeting (several as one) has its summary, your notes on it and the meetings in it.
 const VIEWS = [['summary', 'sparkle', tx('Summary')], ['assist', 'bulb', tx('Suggestions')], ['board', 'shapes', tx('Board')], ['mine', 'edit', tx('My notes')], ['transcript', 'chat', tx('Transcript')], ['video', 'video', tx('Video')], ['parts', 'layers', tx('Meetings')], ['files', 'paperclip', tx('Files')]]
 // The kinds of meeting the summary's Template picks from (server meetings.js KINDS), by their names

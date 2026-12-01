@@ -40,10 +40,3 @@ export function BetaSwitch({ id, disabled = null, children = null }) {
     </div>
   )
 }
-
-// Several at the top of one place (Meetings' four), one under the other.
-export function Betas({ ids, mac = false }) {
-  const list = TRIALS.filter((x) => ids.includes(x.id) && (!x.mac || mac))
-  if (!list.length) return null
-  return <div className="st-betas">{list.map((x) => <BetaSwitch key={x.id} id={x.id} />)}</div>
-}

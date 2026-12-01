@@ -237,13 +237,7 @@ function ByItself({ u, checks }) {
 
 // Beta features (src/trials.js): each hidden until it's turned on, for this computer, here or at the
 // top of its own place in Settings (each says where, and goes there). Each says what it is in a
-// line, the rest under More.
-// Bots just turned on: Set up a bot, which opens Bots (Settings closes), at its Bots tab, where a
-// first bot is three questions away.
-function StartBots() {
-  const go = () => window.dispatchEvent(new CustomEvent('bridge-open-bots', { detail: { tab: 'bots' } }))
-  return <div className="st-row ab-trial-go" data-setting="beta-bots-start"><button type="button" className="btn small" onClick={go}><Icon name="chat" size={12} /> {t('Set up a bot')}</button></div>
-}
+// line, the rest under More. (Those out of beta are each in their own place: src/trials.js useFeature.)
 function Trials() {
   const { s, save } = useSettings()
   const [mine, setMine] = useState({}) // as you set it, at once; saved behind it
@@ -259,8 +253,6 @@ function Trials() {
           <label className="st-check"><input type="checkbox" checked={on(x.id)} disabled={!s || (x.id === 'remote-screen' && !onThisComputer())} onChange={(e) => set(x.id, e.target.checked)} />
             <span><b>{t(x.label)}</b> <span className="muted small">{t(x.short)}</span> <More>{t(x.hint)}</More></span></label>
           <button type="button" className="link-btn small ab-trial-at" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: x.setting } }))} aria-label={t('Open {name} in Settings', { name: t(x.label) })}>{placeOf(SETTINGS.find((y) => y.id === x.setting) || { section: 'about' })}<Icon name="chevron" size={11} /></button>
-          {/* (Bots on: where to start, right there.) */}
-          {x.id === 'slack-bot' && on(x.id) && <StartBots />}
           {/* Remote Screen and Preview guards which devices may connect: changed at the computer itself,
               and off, the devices unticked there still stay out (server/remote.js). */}
           {x.id === 'remote-screen' && !onThisComputer() && <p className="muted small ab-trial-go">{t('Turned on and off at the computer itself.')}</p>}

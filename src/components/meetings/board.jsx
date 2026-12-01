@@ -6,7 +6,7 @@ import { openBoard } from '../whiteboard/links.js'
 import { t, tx } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
 
-// AI Assist's live board of a meeting (a Beta Feature, Live Meeting Board, src/trials.js): its
+// AI Assist's live board of a meeting (Live Meeting Board, on unless turned off in Settings › Meetings & Voice › Meetings): its
 // Board view. While the meeting records with it on, the model that writes your notes reads along a
 // minute or so at a time and puts on a whiteboard of the meeting's own what was decided, a timeline
 // with owners and dates, who does what and the questions still open (server meetings.js boardLook,

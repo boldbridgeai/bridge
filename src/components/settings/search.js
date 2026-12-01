@@ -7,9 +7,10 @@ import { placePath } from '../../../shared/places.js'
 // Settings at it, Advanced too (Settings.jsx; bridge-open-settings with section: its id). Every
 // data-setting Settings shows is one of these (test/suites/settings-ui.mjs checks), so nothing in
 // Settings is out of ⌘K's reach. near: what to show instead when it isn't there just now. when:
-// only in the desktop app ('desktop'), with the desktop's top bar ('wide'), or with a beta feature
-// on (its id, src/trials.js), or a feature out of beta (Scheduled Routines: routines; /config
-// features). Where it is: a section, or the tab it's in (shared/places.js).
+// only in the desktop app ('desktop'), with the desktop's top bar ('wide'), on a Mac ('mac'), or with
+// a beta feature on (its id, src/trials.js), or a feature out of beta (Scheduled Routines: routines;
+// /config features). A setting that needs another on, shown greyed with Turn On (Advanced.jsx Needs),
+// is found either way. Where it is: a section, or the tab it's in (shared/places.js).
 const at = (section, list) => list.map(([id, label, keywords = '', o = {}]) => ({ section, id, label, keywords, ...o }))
 
 export const SETTINGS = [
@@ -51,7 +52,6 @@ export const SETTINGS = [
     ['keep-agents', tx('Keep agents running when Bridge AI quits'), 'quit stop agents running', { near: 'runtime' }],
   ]),
   ...at('providers', [
-    ['beta-usage-everywhere', tx('Usage Across Every Provider'), 'beta usage tokens cost every provider today'],
     ['providers-labs', tx('API keys'), 'api key anthropic openai gemini xai grok mistral cohere perplexity meta'],
     ['accounts', tx('Accounts'), 'account switch work personal sign in login auto default', { near: 'providers-labs' }],
     ['providers-local', tx('Models on this computer'), 'local model ollama lm studio gemma offline download'],
@@ -60,6 +60,7 @@ export const SETTINGS = [
     ['providers-hosted', tx('Hosted open models'), 'openrouter groq together fireworks cerebras hugging face'],
     ['more-models', tx('More Models'), 'show more models qwen code deepseek kimi glm'],
     ['providers-speech', tx('Speech to text services'), 'deepgram assemblyai elevenlabs speech transcription keys'],
+    ['usage-everywhere', tx('Usage Across Every Provider'), 'usage tokens cost every provider today api keys models'],
   ]),
   ...at('models', [
     ['models-agents', tx('Agents and the Chief of Staff'), 'which model default agent model chief of staff runs on'],
@@ -71,9 +72,6 @@ export const SETTINGS = [
     ['mcp-list', tx('MCP Servers'), 'mcp servers tools add install playwright github browser'],
   ]),
   ...at('meetings', [
-    ['beta-meeting-board', tx('Live Meeting Board'), 'beta live board whiteboard decisions timeline'],
-    ['beta-assist-answers', tx('Answers in AI Assist'), 'beta answers questions perplexity web'],
-    ['beta-call-video', tx("Speakers From the Call's Video"), 'beta video speakers faces mouth names', { when: 'mac' }],
     ['transcribe', tx('Transcribe with'), 'speech engine transcription service local apple'],
     ['meetings-speech-model', tx('Speech models'), 'parakeet whisper download speech model', { near: 'transcribe' }],
     ['speech-services', tx('Speech Services'), 'openai groq deepgram assemblyai elevenlabs gemini service', { near: 'transcribe' }],
@@ -82,9 +80,11 @@ export const SETTINGS = [
     ['notes-model', tx('Notes are written by'), 'model summary notes automatic write summary'],
     ['transcript-cleanup', tx('Clean up the transcript when a meeting ends'), 'clean up fix misheard words transcript'],
     ['name-speakers', tx('Name who spoke on the call'), 'speakers names them who said'],
+    ['call-video', tx("Speakers From the Call's Video"), 'video speakers faces mouth names who spoke camera', { when: 'mac', near: 'name-speakers' }],
     ['prep', tx('Prepare for each meeting'), 'prepare prep goals questions mail invite calendar', { near: 'notes-model' }],
-    ['meeting-board', tx('Keep a live board, in every meeting'), 'live board whiteboard every meeting', { when: 'meeting-board' }],
-    ['assist-answers', tx('Answers in AI Assist'), 'answers perplexity web questions', { when: 'assist-answers' }],
+    ['live-board', tx('Live Meeting Board'), 'live board whiteboard decisions timeline ai assist'],
+    ['meeting-board', tx('Keep a live board, in every meeting'), 'live board whiteboard every meeting', { near: 'live-board' }],
+    ['assist-answers', tx('Answers in AI Assist'), 'answers questions perplexity web ai assist'],
     ['calls', tx('Calls'), 'notice calls zoom meet teams record other side system audio stop'],
     ['meeting-remind', tx('Remind me before meetings'), 'remind reminder before meeting snooze later floating card join turn off', { when: 'desktop', near: 'calls' }],
     ['call-audio', tx('Record the other side of calls'), 'system audio zoom meet teams them', { near: 'calls' }],
@@ -126,9 +126,9 @@ export const SETTINGS = [
     ['ask-before-signing', tx('Ask Before Signing'), 'touch id password pin windows hello confirm sign signing signature security studio'],
   ]),
   ...at('bots', [
-    ['bots-beta', tx('Bots'), 'beta bots slack discord teams bot'],
+    ['bots-on', tx('Bots'), 'bots slack discord teams bot on off'],
     ['bots-open', tx('Open Bots'), 'bots connections who can ask instructions reads from answers limits channels scheduled posts export activity memory pause tokens socket mode manifest'],
-    ['beta-bots-start', tx('Set up a bot'), 'set up a bot first bot', { when: 'slack-bot' }],
+    ['bots-start', tx('Set up a bot'), 'set up a bot first bot new bot'],
   ]),
   ...at('phone', [
     ['relay', tx('From anywhere'), 'relay phone cloudflare pair a device remote away'],
@@ -176,7 +176,7 @@ export const SETTINGS = [
     ['version', tx('Check for new versions'), 'version update check'],
     ['auto-update', tx("Update by itself while you're away"), 'auto update automatic', { when: 'desktop', near: 'version' }],
     ['channel', tx('Update Channel'), 'channel stable early access beta pre-release nightly testers'],
-    ['beta', tx('Beta Features'), 'beta trials usage board answers slack bots remote screen video speakers share links'],
+    ['beta', tx('Beta Features'), 'beta trials remote screen share links'],
     ['usage-counts', tx('Usage Counts'), 'telemetry analytics anonymous share privacy', { near: 'privacy' }],
     ['crash-reports', tx('Crash Reports'), 'crash reports send privacy', { near: 'privacy' }],
     ['privacy', tx('Privacy'), 'privacy usage counts crash reports what is sent'],

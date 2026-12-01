@@ -137,7 +137,7 @@ function HoverCard({ row, rect, git, preview }) {
   )
 }
 
-// New (Home: start something) and Meetings sit above the spaces, and Bots (a beta feature) just over
+// New (Home: start something) and Meetings sit above the spaces, and Bots (on unless turned off) just over
 // them; a red dot while a meeting records.
 // With Home on (unless you turn it off), Home is the first row, with what needs you on every device (needs).
 // Dictations are a tab of Meetings (Meetings.jsx), so Meetings is marked while they show.
@@ -402,7 +402,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           )}
           <Quiet name="Devices"><RailMachines /></Quiet>
         </div>
-        {/* Bots (a beta feature): one row, opening its Connections, Bots and Sessions, and + for a new one. */}
+        {/* Bots (while it's on): one row, opening its Connections, Bots and Sessions, and + for a new one. */}
         <Quiet name="Bots"><RailBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-head rail-spaces-head">
           <button type="button" className="rail-sec" onClick={() => setSpacesOpen(!spacesOpen)} {...fold(spacesOpen, t('Spaces'))}>

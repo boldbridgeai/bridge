@@ -2164,7 +2164,7 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .us-cols-read { position: absolute; top: 0; right: 0; font-size: 11px; color: var(--ink-2); }
 .us-src { margin: 0; }
 .us-ell { overflow: hidden; text-overflow: ellipsis; }
-/* Every provider in one view (UsageEverywhere.jsx, a beta feature) */
+/* Every provider in one view (UsageEverywhere.jsx, Usage Across Every Provider) */
 .ue .us-tiles { margin-bottom: 10px; }
 .ue .us-tile-sub { white-space: normal; }
 .ue-grid { margin-top: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
@@ -2721,7 +2721,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .ab-cmd p { margin: 0; }
 .ab-cmd code { display: block; padding: 8px 10px; border-radius: 8px; background: var(--pane-2); border: 1px solid var(--line); font: 12.5px var(--font-mono); word-break: break-all; }
 .ab-diag { margin: 0; max-height: 220px; }
-/* Bots on, in Beta Features: Set up a bot, under it. */
+/* Under a beta in Beta Features: what more it says (Remote Screen and Preview, at the computer itself). */
 .ab-trial-go { margin: -2px 0 6px 26px; }
 .modal.settings.phone .ab-trial-go .btn { min-height: 40px; }
 /* Update Channel: each channel a row of its own with its line under its name, the one on marked;

@@ -13,11 +13,13 @@ import './features.css'
 // Settings › Your Features, where Settings opens: each feature as a card, with its switch where it
 // has one, how it's doing in a line ("Notes by Claude · 12 this week", "3 links open"), and Open,
 // to its place in Settings. Tidy What I Say only where dictation from other apps can work (the
-// desktop app, where this computer lets it hear the key). The beta features after the rest, each
-// marked Beta: none of them is hidden here, on or off. Then Set up, what Bridge AI uses besides
-// your agents (SetupAll). Each line is one line, cut short if it's longer (all of it on hover), and
-// only what this computer already knows, asked once as the page opens; a part that can't be asked
-// (Bots while it's off) just says Off.
+// desktop app, where this computer lets it hear the key), and Speakers From the Call's Video only
+// where the computer is a Mac. One that's off until you turn it on says in its line what turning it
+// on does (Answers in AI Assist). The beta features after the rest, each marked Beta: none of them
+// is hidden here, on or off. Then Set up, what Bridge AI uses besides your agents (SetupAll). Each
+// line is one line, cut short if it's longer (all of it on hover), and only what this computer
+// already knows, asked once as the page opens; a part that can't be asked (Bots while it's off)
+// says what it is instead.
 const open = (section) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section } }))
 
 // One answer, asked once while on (null until then, or if it fails).
@@ -60,12 +62,11 @@ function BetaCard({ x, icon, line = null, why = null }) {
   return <Card id={x.id} icon={icon} name={t(x.label)} beta on={on} onSwitch={set} why={why} status={on ? line || t('On') : t(x.card)} to={x.setting} />
 }
 
-const BETA_ICON = { 'usage-everywhere': 'bar-chart', 'meeting-board': 'shapes', 'assist-answers': 'sparkle', 'slack-bot': 'chat', 'remote-screen': 'screen', 'share-links': 'link', 'call-video': 'video' }
+const BETA_ICON = { 'remote-screen': 'screen', 'share-links': 'link' }
 
 export default function Features({ onOpenAgent }) {
   const { s, save } = useSettings()
   const { data: conf } = usePoll('/config', 10 * 60 * 1000)
-  const trials = conf?.trials || {}
   // The features out of beta, each with its switch here: as you set one, at once (saved behind it,
   // and put back if that fails), else as the server says.
   const [mine, setMine] = useState({})
@@ -79,8 +80,10 @@ export default function Features({ onOpenAgent }) {
   const pushes = useOnce('/push/devices')
   const remote = useOnce('/remote')
   const voice = useOnce(conf?.mail ? '/mail/voice' : null)
-  const bots = useOnce('/bots', trials['slack-bot'] === true)
-  const conns = useOnce('/connections', trials['slack-bot'] === true)
+  const bots = useOnce('/bots', features['slack-bot'] === true)
+  const conns = useOnce('/connections', features['slack-bot'] === true)
+  // Speakers From the Call's Video looks only once Screen Recording is on, which its line says.
+  const screen = useOnce('/calls/screen', mac && features['call-video'] === true)
   const mcp = useOnce('/mcp-server', features['mcp-server'] === true)
   const routines = useOnce('/routines', features.routines === true)
   // Dictation from other apps, where the desktop app can hear the key there: Tidy What I Say's card.
@@ -143,8 +146,10 @@ export default function Features({ onOpenAgent }) {
   const insightsLine = !features['meeting-insights'] && eff.meetings?.insights === undefined ? t('On by itself after 5 meetings') : t('Your meetings and people, added up')
   // Tidy What I Say: the model it tidies with, or that there's none yet.
   const tidyLine = !tidy ? null : tidy.model ? tidy.model.label : t("Not tidied: there's no model to tidy with yet.")
+  // Speakers From the Call's Video: waiting for Screen Recording, or what it is.
+  const videoLine = features['call-video'] && screen?.allowed === false ? t('Waits for Screen Recording') : t('Who spoke, from the call\'s video')
 
-  const betaLine = { 'slack-bot': botLine, 'remote-screen': remoteLine, 'share-links': shareLine }
+  const betaLine = { 'remote-screen': remoteLine, 'share-links': shareLine }
   const betas = TRIALS.filter((x) => !x.mac || mac)
 
   const setDictation = async (v) => { await save({ dictation: { on: v } }); settingsChanged(); window.bridgeApp?.dictateConfigure?.({ ...d, on: v }).catch(() => {}) }
@@ -160,13 +165,18 @@ export default function Features({ onOpenAgent }) {
         <Card id="home" icon="home" name={t('Home')} on={features.home === true} onSwitch={(v) => turn('home', { home: { on: v } }, v)} status={t('Your day at a glance')} to="home" />
         <Card id="meetings" icon="mic" name={t('Meetings')} status={meetingLine} to="meetings" />
         <Card id="meeting-insights" icon="trend" name={t('Meeting Insights')} on={features['meeting-insights'] === true} onSwitch={(v) => turn('meeting-insights', { meetings: { insights: v } }, v)} status={insightsLine} to="meeting-insights" />
+        <Card id="meeting-board" icon="shapes" name={t('Live Meeting Board')} on={features['meeting-board'] === true} onSwitch={(v) => turn('meeting-board', { meetings: { liveBoard: v } }, v)} status={t('A live whiteboard of each meeting')} to="live-board" />
+        <Card id="assist-answers" icon="wand" name={t('Answers in AI Assist')} on={features['assist-answers'] === true} onSwitch={(v) => turn('assist-answers', { meetings: { answers: v } }, v)} status={features['assist-answers'] ? t('Answers to questions raised in a meeting') : t('Turn on for answers in your meetings')} to="assist-answers" />
+        {mac && <Card id="call-video" icon="video" name={t("Speakers From the Call's Video")} on={features['call-video'] === true} onSwitch={(v) => turn('call-video', { meetings: { callVideo: v } }, v)} status={videoLine} to="call-video" />}
         <Card id="dictation" icon="keyboard" name={t('Dictation')} on={dictOn} onSwitch={setDictation} status={dictLine} to="dictation" />
         {fromApps && <Card id="tidy" icon="wand" name={t('Tidy What I Say')} on={features['dictation-cleanup'] === true} onSwitch={setTidy} status={features['dictation-cleanup'] ? tidyLine : t('Cleans up what you dictate in other apps')} to="tidy" />}
         <Card id="chief" icon="sparkle" name={t('Chief of Staff')} status={chiefLine} to="chief" />
         <Card id="routines" icon="repeat" name={t('Scheduled Routines')} on={features.routines === true} onSwitch={(v) => turn('routines', { routines: { on: v } }, v)} status={features.routines ? routineLine : t('Routines that run on a schedule')} to="scheduled-routines" />
+        <Card id="slack-bot" icon="chat" name={t('Bots')} on={features['slack-bot'] === true} onSwitch={(v) => turn('slack-bot', { bots: { on: v } }, v)} status={features['slack-bot'] && botLine ? botLine : t('Your own bots in Slack, Discord and Teams')} to="bots" />
         <Card id="phone" icon="phone" name={t('Phone')} status={phoneLine} to="phone" />
         {conf.mail && <Card id="mail" icon="mail" name={t('Mail & Calendar')} status={mailLine} to="mail" />}
         <Card id="notifications" icon="bell" name={t('Notifications')} status={noteLine} to="notifications" />
+        <Card id="usage-everywhere" icon="bar-chart" name={t('Usage Across Every Provider')} on={features['usage-everywhere'] === true} onSwitch={(v) => turn('usage-everywhere', { usage: { everywhere: v } }, v)} status={t('Tokens and costs from every provider')} to="usage-everywhere" />
         <Card id="mcp-server" icon="link" name={t('Bridge AI as an MCP Server')} on={features['mcp-server'] === true} onSwitch={(v) => turn('mcp-server', { mcpServer: { on: v } }, v)} why={!here ? t('Turned on and off at the computer itself.') : null} status={features['mcp-server'] ? mcpLine : t('Your boards and files in other AI apps')} to="mcp-server" />
       </ul>
       <h4 className="ft-head">{t('Beta')}<span className="muted small">{t('New parts of Bridge AI, each off until you turn it on.')}</span></h4>
