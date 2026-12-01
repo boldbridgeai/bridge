@@ -39,7 +39,7 @@ const { ok, done } = checks('bots-ui')
 const slack = await startSlack('bots-ui')
 const NOTES = 'Sam at 2, Lee at 4.\n'
 const kit = await startKit('bots-ui', {
-  config: { name: 'Tester', trials: { 'slack-bot': true } },
+  config: { name: 'Tester' },
   env: ({ home }) => {
     for (const d of ['Hiring', 'Launch', 'Desk']) fs.mkdirSync(path.join(home, d), { recursive: true })
     fs.writeFileSync(path.join(home, 'Hiring', 'notes.md'), NOTES)
@@ -467,8 +467,8 @@ try {
     ok(kept.join() === 'view:bots:bots,view:bots:connections', 'and the overview\'s tab is Bots at its Bots tab', kept)
     ok(x.errors.length === 0, 'no page errors there', x.errors)
     await x.ctx.close()
-    await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-beta"]')
-    ok(await p.locator('.modal.settings [data-setting="bots-beta"] input[type="checkbox"]').isChecked(), 'Settings › Bots: the switch, on')
+    await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-on"]')
+    ok(await p.locator('.modal.settings [data-setting="bots-on"] input[type="checkbox"]').isChecked(), 'Settings › Bots: the switch, on')
     ok(!(await p.locator('.modal.settings [data-setting="slack-askers"], .modal.settings .sb-bots').count()), 'and nothing else of the bots there')
     await p.locator('.modal.settings [data-setting="bots-open"]').click()
     ok(!!(await until(async () => !(await p.locator('.modal.settings').count()) && await p.locator('.bh[data-setting="bots-home"]').isVisible(), 8000)), 'Open Bots: Settings closes, Bots opens')

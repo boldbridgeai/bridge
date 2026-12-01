@@ -29,7 +29,7 @@ const { ok, done } = checks('teams-bot')
 const tm = await startTeams('teams-bot')
 const { appId, password, tenantId } = tm.app
 const kit = await startKit('teams-bot', {
-  config: { name: 'Tester', trials: { 'slack-bot': true } },
+  config: { name: 'Tester' },
   env: ({ home }) => {
     fs.mkdirSync(path.join(home, 'pricing'), { recursive: true })
     // (Each question its own conversation: the same person asking again soon after carries none on.

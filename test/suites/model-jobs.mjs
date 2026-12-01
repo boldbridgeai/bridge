@@ -137,7 +137,6 @@ try {
   // It's for the notes only: live AI Assist, the live board and the transcript's cleanup go by their
   // own rows, Automatic here (your first model, Anthropic's), as before; nor does a meeting's own pick
   // for its notes change them. Each row's last run names the model that answered.
-  await kit.api('/settings', { trials: { 'meeting-board': true } }, 'PATCH')
   const L = await meeting('Notes picked, the rest their own')
   await kit.api(`/meetings/${L}/summary`, { model: 'openai:gpt-5' })
   await until(async () => { const x = await kit.api(`/meetings/${L}`); return !x.summarizing && (x.summary || x.summaryError) }, 30000)
@@ -148,7 +147,6 @@ try {
   const rows = Object.fromEntries(await Promise.all(['notes', 'live', 'diagrams', 'tidy'].map(async (j) => [j, (await jobOf(j)).last])))
   ok(rows.notes?.model === 'openai:gpt-5' && (await kit.api(`/meetings/${L}`)).summaryModel === 'openai:gpt-5', 'the notes on the model picked for them, and their row says so', rows.notes)
   ok(['live', 'diagrams', 'tidy'].every((j) => rows[j]?.model === 'anthropic:claude-opus-5-5') && anth.asked >= before + 3, 'live AI Assist, the board and the cleanup on their own rows (Automatic: Anthropic), not the notes\' model, each row naming the model that answered', rows)
-  await kit.api('/settings', { trials: { 'meeting-board': false } }, 'PATCH')
   await own('notes', ['ollama:gemma3:4b'])
   // Saved before 3.22.0 (Meetings & Voice's own pick in the file): moved into Meeting notes' row as
   // Bridge AI starts, with what it fell back on then; the other rows as they were.

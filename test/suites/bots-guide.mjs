@@ -1,8 +1,9 @@
 // Setting up a bot, as someone does it the first time, in the browser named by BRIDGE_TEST_BROWSER,
 // with stand-ins for Slack, Discord and Microsoft Teams (stand-ins/slack.mjs, discord.mjs,
 // teams.mjs) and Claude Code answering (stand-ins/helper-claude.cjs).
-//   Beta Features: the Bots line says what it is (all of it under More) and goes to its own place,
-//   Settings › Bots, and turned on offers Set up a bot, which opens Bots. With no bot yet, Make Your
+//   Settings › Bots: Bots on to start with (out of Beta Features since 3.23.0), its line saying
+//   what it is (all of it under More, with nothing of it running until a bot is made and connected),
+//   and Set up a bot, which opens Bots. With no bot yet, Make Your
 //   First Bot says what one is in a line, and AI Assist with no model offers the form. A bot made,
 //   its page says it isn't reached anywhere yet, with Open in Connections; there, each app of its
 //   own (Slack, Discord, Teams) has its checklist on its card: seven steps from the bot made to its
@@ -44,17 +45,15 @@ try {
 
   // ---------- Where to start ----------
   await part('where to start', async () => {
-    await openSettings(p, 'about', '.modal.settings [data-setting="beta"]')
-    const row = p.locator('[data-setting="beta"] .ab-trial[data-beta="slack-bot"]')
-    const line = row.locator('label.st-check', { hasText: /^Bots/ })
+    const conf = await kit.api('/config')
+    ok(conf.features?.['slack-bot'] === true && !('slack-bot' in (conf.trials || {})), 'Bots is on to start with, and not a beta feature', { features: conf.features, trials: conf.trials })
+    await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-on"]')
+    const line = p.locator('.modal.settings [data-setting="bots-on"] label.st-check', { hasText: /^Bots/ })
     await line.locator('.st-more').click()
     const hint = await line.locator('.st-more-text').innerText().catch(() => '')
-    const way = (await row.locator('.ab-trial-at').innerText().catch(() => '')).trim()
-    ok(/Slack, Discord and Microsoft Teams/.test(hint) && /^Bots$/.test(way) && !(await line.locator('input[type="checkbox"]').isChecked()), 'the Bots beta feature says what it is (under More), and has the way to where it starts, Settings › Bots', { hint, way })
-    ok(!(await p.locator('[data-setting="beta-bots-start"]').count()), 'off: no Set up a bot')
-    await line.locator('input[type="checkbox"]').check()
-    const start = p.locator('[data-setting="beta-bots-start"] button', { hasText: 'Set up a bot' })
-    ok(!!(await start.waitFor({ timeout: 5000 }).then(() => true, () => false)), 'turned on: Set up a bot, right there')
+    ok(/Slack, Discord and Microsoft Teams/.test(hint) && /Nothing of it runs until you make a bot and connect it/.test(hint) && await line.locator('input[type="checkbox"]').isChecked() && !(await p.locator('.modal.settings .st-nav-item.on .st-chip.beta').count()), 'Settings › Bots: its switch on, saying what it is (under More) and that nothing of it runs until a bot is made and connected; not marked Beta', hint)
+    const start = p.locator('.modal.settings [data-setting="bots-start"] button', { hasText: 'Set up a bot' })
+    ok(!!(await start.waitFor({ timeout: 5000 }).then(() => true, () => false)), 'Set up a bot, right there')
     await start.click()
     const first = p.locator('.bh [data-setting="bots-quick"]')
     ok(!!(await first.waitFor({ timeout: 8000 }).then(() => true, () => false)) && !(await p.locator('.modal.settings').count()), 'which opens Bots, Settings closed')

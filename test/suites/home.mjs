@@ -352,7 +352,7 @@ try {
     ok(/2 things need you/.test(text) && /On Studio, this computer/.test(text) && (await hm.locator('select.hm-device').inputValue()) === 'this', 'this computer first: the two things that need you on Studio', text.slice(0, 300))
     const awayLine = hm.locator('.hm-away-row', { hasText: 'Desk' })
     ok(/1 more on another computer/.test(await hm.locator('.hm-away h3').innerText()) && /1 needs you/.test(await awayLine.innerText()) && !/Book the venue/.test(await hm.locator('.hm-sec[aria-label="Waiting on You"]').innerText()), "Desk's as one line under them, not among them", await hm.locator('.hm-away').innerText().catch(() => ''))
-    ok(await p.locator('.rail-nav-btn.rail-home').isVisible() && (await p.locator('.rail-home .mc-needs').innerText().catch(() => '')).trim() === '2', 'the sidebar has Home first, counting what needs you on this computer', await p.locator('.rail-nav').innerText())
+    ok(await p.locator('.rail-nav-btn.rail-home').isVisible() && (await p.locator('.rail-home .mc-needs').innerText().catch(() => '')).trim() === '2', 'the sidebar has Home first, counting what needs you on this computer', await p.locator('.rail-nav').first().innerText())
     const pill = p.locator('.topbar .needs-chip')
     ok(/^2\s*need you/.test((await pill.innerText()).trim()) && /1 more on another computer/.test(await pill.getAttribute('title')) && (await p.locator('.mc-chip .mc-needs').innerText().catch(() => '')).trim() === '1', "the top bar's chip counts this computer's two and says there's one more, the devices menu's chip Desk's one", [await pill.innerText(), await pill.getAttribute('title'), await p.locator('.mc-chip').innerText()])
     await awayLine.locator('.hm-away-line').click()

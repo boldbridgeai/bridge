@@ -18,12 +18,15 @@
 // You's Enter Key (src/enter.js): Smart, Always Sends or ⌘Enter Sends, Smart until another is picked,
 // each kept, and Smart again taken out of your settings. Nothing was lost: every setting there was (each control by its name) is still in its place,
 // Advanced opened. Each beta feature's switch is at the top of its own place, marked Beta; About &
-// Updates › Beta Features lists only what's still in beta, each with the way to its place. The ones
-// out of beta (Home, Scheduled Routines, Meeting Insights, Bridge AI as an MCP Server) are regular
-// cards in Your Features and ordinary switches in their own places, with no Beta mark; and a
-// settings file from before 3.22.0 with their Beta Features switches on, off or never set comes up
-// as it was left (on stays on, off stays off, never set takes each one's default), and so after a
-// restart. A setting
+// Updates › Beta Features lists only what's still in beta (Remote Screen and Preview, Share Links),
+// each with the way to its place. The ones out of beta (Home, Scheduled Routines, Meeting Insights,
+// Bridge AI as an MCP Server; and since 3.23.0 Usage Across Every Provider, Live Meeting Board,
+// Answers in AI Assist, Speakers From the Call's Video on a Mac, and Bots, whose section isn't
+// marked Beta now) are regular cards in Your Features and ordinary switches in their own places,
+// with no Beta mark, each on or off as it starts (Answers in AI Assist off, saying on its card what
+// turning it on does); and a settings file from before with their Beta Features switches on, off or
+// never set comes up as it was left (on stays on, off stays off, never set takes each one's
+// default), and so after a restart. A setting
 // that needs another one on shows greyed with Turn On (Dictation's extras), and Which Devices May
 // Connect shows with Remote Screen and Preview off. Meetings & Voice and Devices & Access have four
 // tabs each: a link to one of them lands on it, the section's own id and its row in the list on the
@@ -74,7 +77,7 @@ const TABBED = {
 }
 const SECTIONS = ['Your Features', 'You', 'Agents & Models', 'Meetings & Voice', ...(IS_MAC ? ['Mail & Calendar'] : []), 'Studio', 'Bots', 'Devices & Access', 'Notifications', 'Back Up & Move', 'About & Updates']
 const FIRST = {
-  'Your Features': ['Home', 'Meetings', 'Meeting Insights', 'Dictation', 'Chief of Staff', 'Scheduled Routines', 'Phone', 'Share Links', 'Notifications', 'Bridge AI as an MCP Server', 'Beta', 'Bots', 'Remote Screen and Preview', 'Set up'],
+  'Your Features': ['Home', 'Meetings', 'Meeting Insights', 'Live Meeting Board', 'Answers in AI Assist', 'Dictation', 'Chief of Staff', 'Scheduled Routines', 'Bots', 'Phone', 'Notifications', 'Usage Across Every Provider', 'Bridge AI as an MCP Server', 'Beta', 'Remote Screen and Preview', 'Share Links', 'Set up'],
   You: ['Home', 'Your name', 'Location', 'Layout', 'Enter Key', 'Color Mode', 'Theme', 'Text Size', 'Language'],
   Agents: ['Scheduled Routines', 'Default agent', 'Pick up unfinished work', 'Chief of Staff', 'Runs on', 'Helpers at once', 'Your Agents'],
   'Model Providers': ['Usage Across Every Provider', /model labs/i, /run locally/i],
@@ -82,9 +85,9 @@ const FIRST = {
   'Speech Models': ['Speech Model'],
   'Spoken Answers': ['Voice'],
   Dictation: ['Talk to your agents'],
-  Meetings: ['Live Meeting Board', 'Answers in AI Assist', 'Meeting Insights', 'Transcribe with', 'Language', 'Names and terms', 'Notes are written by', 'Write the summary when a meeting ends', 'Clean up the transcript when a meeting ends', 'Name who spoke on the call', ...(IS_MAC ? ['Prepare for each meeting'] : []), 'Record the other side of calls', 'Notice calls', 'Save every meeting as Markdown'],
+  Meetings: ['Transcribe with', 'Language', 'Names and terms', 'Notes are written by', 'Write the summary when a meeting ends', 'Clean up the transcript when a meeting ends', 'Name who spoke on the call', ...(IS_MAC ? ["Speakers From the Call's Video", 'Prepare for each meeting'] : []), 'Live Meeting Board', 'A Board on each meeting', 'Keep a live board, in every meeting', 'Answers in AI Assist', 'Answer questions raised in a meeting', 'Record the other side of calls', 'Notice calls', 'Meeting Insights', 'Save every meeting as Markdown'],
   'Mail & Calendar': ['How You Write', 'Learn it again now and then', 'Working days', 'Working hours', 'Read-Only'],
-  Bots: ['Bots', /beta/i, 'Open Bots'],
+  Bots: ['Bots', 'Your own bots in Slack, Discord and Microsoft Teams.', 'Open Bots', 'Set up a bot'],
   Studio: ['Your Signatures', /signatures/i, /initials/i, 'Add a signature', 'Add initials', 'Ask Before Signing', 'Ask that it\'s you before a document is signed', 'Signing PIN'],
   'MCP Servers': ['Bridge AI as an MCP Server', 'Add server'],
   Phone: [/relay|Cloudflare/i],
@@ -106,9 +109,9 @@ const ALL = {
   'Speech Models': ['button|Download'],
   'Spoken Answers': ['select|Voice', 'select|Speed', 'button|Test'],
   Dictation: ['input|Talk to your agents', 'button|Change', 'input|Light cleanup', 'input|Mention files by saying them', 'input|Show the words as you talk', 'input|Keep a history of what you dictate', 'input|30 days', 'input|1 year', 'input|Always', 'input|Keep the recordings too', 'button|Delete all dictations'],
-  Meetings: ['input|Live Meeting Board', 'input|Answers in AI Assist', 'input|Meeting Insights', 'input|On this computer', 'input|OpenAI', 'input|Groq', 'input|Deepgram', 'input|AssemblyAI', 'input|Another OpenAI-style service', 'button|Speech models', 'select|Meeting language', 'button|Open Memory', 'input|More words to listen for', 'input|Record the other side of calls', 'button|Change it', 'input|Write the summary when a meeting ends', 'input|Clean up the transcript when a meeting ends', 'input|Suggest what to ask, in every meeting', 'select|How often AI Assist suggests something', ...(IS_MAC ? ['input|Prepare for each meeting', "input|Speakers From the Call's Video"] : []), 'input|Name who spoke on the call', 'textarea|Your own instructions for every summary', 'input|Tell voices apart in a room', 'input|Tell voices apart on a call', 'input|Learn my voice', 'input|Remember voices you name', 'select|The key that mentions a meeting', 'input|Notice calls', 'input|Stop by itself when the call ends', 'select|What to save', 'input|Folder', 'input|Subfolders', 'input|File name', 'input|Front matter', 'input|Your mic, as', 'input|The call, as', 'input|Keep saved notes up to date', 'input|Save every meeting as Markdown'],
+  Meetings: ['input|A Board on each meeting', 'input|Keep a live board, in every meeting', 'input|Answer questions raised in a meeting', 'input|Meeting Insights', 'input|On this computer', 'input|OpenAI', 'input|Groq', 'input|Deepgram', 'input|AssemblyAI', 'input|Another OpenAI-style service', 'button|Speech models', 'select|Meeting language', 'button|Open Memory', 'input|More words to listen for', 'input|Record the other side of calls', 'button|Change it', 'input|Write the summary when a meeting ends', 'input|Clean up the transcript when a meeting ends', 'input|Suggest what to ask, in every meeting', 'select|How often AI Assist suggests something', ...(IS_MAC ? ['input|Prepare for each meeting', "input|Speakers From the Call's Video"] : []), 'input|Name who spoke on the call', 'textarea|Your own instructions for every summary', 'input|Tell voices apart in a room', 'input|Tell voices apart on a call', 'input|Learn my voice', 'input|Remember voices you name', 'select|The key that mentions a meeting', 'input|Notice calls', 'input|Stop by itself when the call ends', 'select|What to save', 'input|Folder', 'input|Subfolders', 'input|File name', 'input|Front matter', 'input|Your mic, as', 'input|The call, as', 'input|Keep saved notes up to date', 'input|Save every meeting as Markdown'],
   'Mail & Calendar': ['input|Learn it again now and then', 'button|Mon', 'button|Sun', 'input|From', 'input|To', 'select|Kept clear around meetings', 'select|Around a meeting somewhere else', 'select|How many times to offer'],
-  Bots: ['input|Bots', 'button|Open Bots'],
+  Bots: ['input|Bots', 'button|Open Bots', 'button|Set up a bot'],
   Studio: ['button|Add a signature', 'button|Add initials', 'input|Ask that it\'s you before a document is signed', 'button|Set a PIN'],
   'MCP Servers': ['input|Bridge AI as an MCP Server', 'button|Add server', 'button|Refresh'],
   Phone: ['button|Sign in with Cloudflare', 'button|Use an API token instead', 'button|Check again'],
@@ -117,21 +120,25 @@ const ALL = {
   'Share Links': ['input|Share Links'],
   Notifications: ['button|Turn on notifications', 'input|An agent needs you (a question, a permission)', 'input|An agent finished', 'select|Usage running low', 'input|Notification sounds', 'input|Answer buttons for simple questions (yes or no, or two short choices)', "input|Notify my phone even when I'm at the computer", 'input|Screen Sharing Notifications', 'button|Turn On'],
   'Back Up & Move': ['input|Passphrase', 'button|Back Up', 'button|Choose a Backup', 'input|With your signatures'],
-  'About & Updates': ['button|Check now', 'input|Check for new versions', 'button|Take the tour', 'a|Report a problem', 'a|Suggest an idea', 'button|Copy details', 'input|Usage Across Every Provider', 'input|Share Links', 'button|Copy path', 'textarea|config.json', 'button|Save', 'button|Effective settings', 'button|Defaults', ...(IS_MAC ? ["input|Speakers From the Call's Video"] : [])],
+  'About & Updates': ['button|Check now', 'input|Check for new versions', 'button|Take the tour', 'a|Report a problem', 'a|Suggest an idea', 'button|Copy details', 'input|Remote Screen and Preview', 'input|Share Links', 'button|Copy path', 'textarea|config.json', 'button|Save', 'button|Effective settings', 'button|Defaults'],
 }
 // Beta Features: only those still in beta, in order (Studio, Sign PDFs, Comments and @bridge, Make a
 // Sheet, Back and Forward, Tab Groups, Files and Recommended Settings are part of the app since
 // 3.19.0; Home, Tidy what I say, Meeting Insights, Scheduled Routines and Bridge AI as an MCP Server
-// since 3.22.0); Speakers From the Call's Video only where the server runs on a Mac. Each one's
-// switch is first in its own place too.
-// Your Features' cards in a browser: 15, and the Mac's Speakers From the Call's Video (Tidy What I
-// Say's only in the desktop app, where it can hear the key from other apps).
-const CARDS = IS_MAC ? 16 : 15
-const BETAS = ['Usage Across Every Provider', 'Live Meeting Board', 'Answers in AI Assist', 'Bots', 'Remote Screen and Preview', 'Share Links', ...(IS_MAC ? ["Speakers From the Call's Video"] : [])]
-const BETA_AT = { 'Share Links': 'Share Links', 'Usage Across Every Provider': 'Model Providers', 'Live Meeting Board': 'Meetings', 'Answers in AI Assist': 'Meetings', Bots: 'Bots', 'Remote Screen and Preview': 'Remote Access', "Speakers From the Call's Video": 'Meetings' }
+// since 3.22.0; Usage Across Every Provider, Live Meeting Board, Answers in AI Assist, Speakers From
+// the Call's Video and Bots since 3.23.0). Each one's switch is first in its own place too.
+// Your Features' cards in a browser: 15, and on a Mac Speakers From the Call's Video and Mail &
+// Calendar (Tidy What I Say's only in the desktop app, where it can hear the key from other apps).
+const CARDS = IS_MAC ? 17 : 15
+const BETAS = ['Remote Screen and Preview', 'Share Links']
+const BETA_AT = { 'Share Links': 'Share Links', 'Remote Screen and Preview': 'Remote Access' }
 // Out of beta: each an ordinary switch in its own place, by its data-setting, with no Beta mark (Tidy
-// what I say only in the desktop app, where the key works from other apps: dictation-cleanup has it).
-const OUT_AT = { home: 'You', 'scheduled-routines': 'Agents', 'meeting-insights': 'Meetings', 'mcp-server': 'MCP Servers' }
+// what I say only in the desktop app, where the key works from other apps: dictation-cleanup has it;
+// Speakers From the Call's Video only where the computer is a Mac).
+const OUT_AT = { home: 'You', 'scheduled-routines': 'Agents', 'meeting-insights': 'Meetings', 'mcp-server': 'MCP Servers', 'usage-everywhere': 'Model Providers', 'live-board': 'Meetings', 'assist-answers': 'Meetings', 'bots-on': 'Bots', ...(IS_MAC ? { 'call-video': 'Meetings' } : {}) }
+// Each out of beta's card in Your Features, and how it starts: on, or off (Meeting Insights until 5
+// meetings, the MCP server, Answers in AI Assist).
+const OUT_CARDS = { home: true, routines: true, 'meeting-insights': false, 'mcp-server': false, 'usage-everywhere': true, 'meeting-board': true, 'assist-answers': false, 'slack-bot': true, ...(IS_MAC ? { 'call-video': true } : {}) }
 // Every setting ⌘K knows (search.js), by id, and the ones known by the start of theirs (each agent's
 // row, each group of providers).
 const SEARCH = fs.readFileSync(path.join(ROOT, 'src', 'components', 'settings', 'search.js'), 'utf8')
@@ -203,7 +210,7 @@ try {
     const navs = (await p.locator('.st-nav-item > span:not(.st-chip)').allInnerTexts()).map((x) => x.trim())
     ok(JSON.stringify(navs) === JSON.stringify(SECTIONS), 'Settings\' sections, by what you\'re doing', navs)
     ok((await p.locator('.st-nav-item.on').innerText()).trim() === 'Your Features' && (await p.locator('.st-head h3').innerText()).trim() === 'Your Features', 'Settings opens on Your Features')
-    ok(await p.locator('.st-nav-item', { hasText: 'Bots' }).locator('.st-chip.beta').count() === 1, 'Bots is marked Beta in the list, not hidden while it\'s off')
+    ok(await p.locator('.st-nav-item', { hasText: 'Bots' }).count() === 1 && await p.locator('.st-nav-item .st-chip.beta').count() === 0, 'Bots is in the list, and no section is marked Beta (Bots is out of beta since 3.23.0)')
     // Your Features: a card for each feature, the betas too, each with its line and Open; a beta's
     // switch here is the one in its own place.
     await settled(p)
@@ -214,10 +221,15 @@ try {
     // The ones out of beta: regular cards, each with its switch, as each starts.
     const card = (id) => cards.find((c) => c.id === id) || {}
     const sw = (id) => p.locator(`.ft-card[data-feature="${id}"] input[role="switch"]`)
-    ok(['home', 'meeting-insights', 'routines', 'mcp-server'].every((id) => card(id).sw && !card(id).beta) && !card('tidy').name
-      && await sw('home').isChecked() && await sw('routines').isChecked() && !(await sw('meeting-insights').isChecked()) && !(await sw('mcp-server').isChecked())
+    const switches = Object.fromEntries(await Promise.all(Object.keys(OUT_CARDS).map(async (id) => [id, await sw(id).isChecked().catch(() => null)])))
+    ok(Object.keys(OUT_CARDS).every((id) => card(id).sw && !card(id).beta) && !card('tidy').name && (IS_MAC || !card('call-video').name) && JSON.stringify(switches) === JSON.stringify(OUT_CARDS)
       && card('home').status === 'Your day at a glance' && card('meeting-insights').status === 'On by itself after 5 meetings' && card('routines').status === 'None on a schedule yet' && card('mcp-server').status === 'Your boards and files in other AI apps',
     'Home, Meeting Insights, Scheduled Routines and Bridge AI as an MCP Server: regular cards with their switches, Home and Scheduled Routines on, Meeting Insights on by itself after 5 meetings, the MCP server off; Tidy What I Say only in the desktop app', ['home', 'meeting-insights', 'routines', 'mcp-server', 'tidy'].map((id) => [id, card(id)]))
+    // Out of beta in 3.23.0: regular cards with their switches, on as Bridge AI starts but Answers in
+    // AI Assist, whose line says what turning it on does; Speakers From the Call's Video only on a Mac.
+    ok(card('usage-everywhere').status === 'Tokens and costs from every provider' && card('meeting-board').status === 'A live whiteboard of each meeting' && card('assist-answers').status === 'Turn on for answers in your meetings'
+      && /^(0 bots · 0 connections|Your own bots in Slack, Discord and Teams)$/.test(card('slack-bot').status || '') && (!IS_MAC || /^(Who spoke, from the call's video|Waits for Screen Recording)$/.test(card('call-video').status || '')),
+    'Usage Across Every Provider, Live Meeting Board, Bots and, on a Mac, Speakers From the Call\'s Video on; Answers in AI Assist off, its line saying what turning it on does', { switches, cards: ['usage-everywhere', 'meeting-board', 'assist-answers', 'slack-bot', 'call-video'].map((id) => [id, card(id)]) })
     await sw('meeting-insights').check()
     ok(!!(await until(async () => (await kit.api('/config')).features?.['meeting-insights'] === true && (await kit.api('/settings')).user.meetings?.insights === true, 5000)), 'its card\'s switch turns Meeting Insights on, saved as its own setting')
     await p.locator('.ft-card[data-feature="meeting-insights"] .ft-open').click()
@@ -229,12 +241,23 @@ try {
     const lines = await p.locator('.ft-status').evaluateAll((l) => l.map((e) => ({ t: e.innerText, one: e.getBoundingClientRect().height < parseFloat(getComputedStyle(e).lineHeight) * 1.5 })))
     ok(lines.every((x) => x.one), 'each card\'s line is one line', lines.filter((x) => !x.one))
     await shot(p, `${tag}settings-ui-your-features`)
-    await p.locator('.ft-card[data-feature="meeting-board"] input[role="switch"]').check()
-    ok(!!(await until(async () => (await kit.api('/settings')).effective.trials?.['meeting-board'] === true, 5000)), 'a beta\'s switch on its card turns it on')
-    await p.locator('.ft-card[data-feature="meeting-board"] .ft-open').click()
-    ok(!!(await until(async () => (await p.locator('.st-tabs [role="tab"][aria-selected="true"]').innerText().catch(() => '')) === 'Meetings' && await p.locator('.modal.settings [data-setting="beta-meeting-board"] input[role="switch"]').isChecked().catch(() => false), 8000)), 'and Open goes to its own place, where its switch is first, on')
-    await p.locator('.modal.settings [data-setting="beta-meeting-board"] input[role="switch"]').uncheck()
-    ok(!!(await until(async () => (await kit.api('/settings')).effective.trials?.['meeting-board'] === false, 5000)), 'turned off there, it\'s off')
+    // One that's off to start with: its card's switch turns it on, saved as its own setting, and Open
+    // goes to its switch, on; turned off there, it's off.
+    await sw('assist-answers').check()
+    ok(!!(await until(async () => (await kit.api('/config')).features?.['assist-answers'] === true && (await kit.api('/settings')).user.meetings?.answers === true, 5000)), 'its card\'s switch turns Answers in AI Assist on, saved as its own setting')
+    await p.locator('.ft-card[data-feature="assist-answers"] .ft-open').click()
+    const answersAt = p.locator('.modal.settings [data-setting="assist-answers"] input[type="checkbox"]')
+    ok(!!(await until(async () => (await p.locator('.st-tabs [role="tab"][aria-selected="true"]').innerText().catch(() => '')) === 'Meetings' && await answersAt.isChecked().catch(() => false), 8000)), 'and Open goes to its switch in Settings › Meetings & Voice › Meetings, on')
+    await answersAt.uncheck()
+    ok(!!(await until(async () => (await kit.api('/config')).features?.['assist-answers'] === false && (await kit.api('/settings')).user.meetings?.answers === false, 5000)), 'turned off there, it\'s off')
+    await nav(p, 'Your Features')
+    // A beta's: its card's switch turns it on, and Open goes to its own place, its switch first, on.
+    await p.locator('.ft-card[data-feature="share-links"] input[role="switch"]').check()
+    ok(!!(await until(async () => (await kit.api('/settings')).effective.trials?.['share-links'] === true, 5000)), 'a beta\'s switch on its card turns it on')
+    await p.locator('.ft-card[data-feature="share-links"] .ft-open').click()
+    ok(!!(await until(async () => (await p.locator('.st-tabs [role="tab"][aria-selected="true"]').innerText().catch(() => '')) === 'Share Links' && await p.locator('.modal.settings [data-setting="beta-share-links"] input[role="switch"]').isChecked().catch(() => false), 8000)), 'and Open goes to its own place, where its switch is first, on')
+    await p.locator('.modal.settings [data-setting="beta-share-links"] input[role="switch"]').uncheck()
+    ok(!!(await until(async () => (await kit.api('/settings')).effective.trials?.['share-links'] === false, 5000)), 'turned off there, it\'s off')
     // Each section and tab.
     const places = navs.flatMap((x) => (TABBED[x] ? TABBED[x].map((tab) => [x, tab]) : [[x, null]]))
     const strays = new Set()
@@ -335,7 +358,9 @@ try {
     ok(await lands('general', 'You', null, '[data-setting="name"]') && await lands('appearance', 'You', null, '[data-setting="theme"]'), 'General and Appearance: You', await at())
     ok(await lands('providers', 'Agents & Models', 'Model Providers', '[data-setting="providers-labs"]') && await lands('agents', 'Agents & Models', 'Agents', '[data-setting="agent-list"]') && await lands('mcp', 'Agents & Models', 'MCP Servers', '[data-setting="mcp-server"]'), 'Model Providers, Agents and MCP Servers: Agents & Models\' tabs', await at())
     ok(await lands('model-jobs', 'Agents & Models', 'Which Model Does What', '[data-setting="model-jobs"]'), 'Models for Each Task: Which Model Does What', await at())
-    ok(await lands('slack-bot', 'Bots', null, '[data-setting="bots-beta"]'), 'the Bots beta\'s id: Bots', await at())
+    ok(await lands('slack-bot', 'Bots', null, '[data-setting="bots-on"]') && await lands('bots-beta', 'Bots', null, '[data-setting="bots-on"]'), 'the Bots beta\'s ids: Bots, at its switch', await at())
+    // A link to a Beta Features switch of one out of beta since 3.23.0 lands at its own switch.
+    ok(await lands('beta-usage-everywhere', 'Agents & Models', 'Model Providers', '[data-setting="usage-everywhere"]') && await lands('beta-meeting-board', 'Meetings & Voice', 'Meetings', '[data-setting="live-board"]') && await lands('beta-assist-answers', 'Meetings & Voice', 'Meetings', '[data-setting="assist-answers"]'), 'the old Beta switches\' places land at their own switches now', await at())
     ok(await lands('config', 'About & Updates', null, '[data-setting="config-file"]') && await isOpen(p) === true, 'the config file: About & Updates, under Advanced', await at())
     ok(await lands('backup', 'Back Up & Move', null, '[data-setting="backup"]'), 'Back Up & Move', await at())
     ok(await lands('ask-before-signing', 'Studio', null, '[data-setting="ask-before-signing"]') && await lands('signatures', 'Studio', null, '[data-setting="signatures"]') && await lands('studio', 'Studio', null, '[data-setting="signatures"]'), 'Ask Before Signing and Your Signatures: Studio', await at())
@@ -630,21 +655,26 @@ try {
     await ctx.close()
   }
 
-  // ---------- A settings file from before 3.22.0 ----------
-  // Its Beta Features switches for the five out of beta all on, all off (Tidy what I say's own switch
-  // on under it), or never set, beside one still in beta: as it starts, each is its own setting, as it
-  // was left; the one still in beta stays in Beta Features.
+  // ---------- A settings file from before 3.22.0, and 3.23.0 ----------
+  // Its Beta Features switches for the ten out of beta (five in 3.22.0, five in 3.23.0) all on, all
+  // off (Tidy what I say's own switch on under it), or never set, beside one still in beta: as it
+  // starts, each is its own setting, as it was left; the one still in beta stays in Beta Features.
+  // Never set, each takes its default: Home, Scheduled Routines, Usage Across Every Provider, Live
+  // Meeting Board, Bots and (on a Mac) Speakers From the Call's Video on; the rest off. (Speakers From
+  // the Call's Video is off wherever the computer isn't a Mac, whatever its setting.)
   {
-    const FIVE = ['home', 'routines', 'meeting-insights', 'mcp-server', 'dictation-cleanup']
+    const FIVE = ['home', 'routines', 'meeting-insights', 'mcp-server', 'dictation-cleanup', 'usage-everywhere', 'meeting-board', 'assist-answers', 'call-video', 'slack-bot']
     const was = {
-      on: { trials: { ...Object.fromEntries(FIVE.map((id) => [id, true])), 'meeting-board': true }, dictation: { tidy: true } },
+      on: { trials: { ...Object.fromEntries(FIVE.map((id) => [id, true])), 'share-links': true }, dictation: { tidy: true } },
       off: { trials: Object.fromEntries(FIVE.map((id) => [id, false])), dictation: { tidy: true } },
       never: { name: 'Tester', home: undefined },
     }
+    const all = (v) => ({ home: v, routines: v, 'meeting-insights': v, 'mcp-server': v, 'dictation-cleanup': v, 'usage-everywhere': v, 'meeting-board': v, 'assist-answers': v, 'call-video': v && IS_MAC, 'slack-bot': v })
+    const kept = (v) => ({ home: { on: v }, routines: { on: v }, insights: v, mcp: { on: v }, tidy: v, usage: { everywhere: v }, liveBoard: v, answers: v, callVideo: v, bots: { on: v } })
     const want = {
-      on: { features: { home: true, routines: true, 'meeting-insights': true, 'mcp-server': true, 'dictation-cleanup': true }, saved: { home: { on: true }, routines: { on: true }, insights: true, mcp: { on: true }, tidy: true, trials: { 'meeting-board': true } } },
-      off: { features: { home: false, routines: false, 'meeting-insights': false, 'mcp-server': false, 'dictation-cleanup': false }, saved: { home: { on: false }, routines: { on: false }, insights: false, mcp: { on: false }, tidy: false, trials: undefined } },
-      never: { features: { home: true, routines: true, 'meeting-insights': false, 'mcp-server': false, 'dictation-cleanup': false }, saved: { home: undefined, routines: undefined, insights: undefined, mcp: undefined, tidy: undefined, trials: undefined } },
+      on: { features: all(true), saved: { ...kept(true), trials: { 'share-links': true } } },
+      off: { features: all(false), saved: { ...kept(false), tidy: false, trials: undefined } },
+      never: { features: { ...all(false), home: true, routines: true, 'usage-everywhere': true, 'meeting-board': true, 'call-video': IS_MAC, 'slack-bot': true }, saved: { home: undefined, routines: undefined, insights: undefined, mcp: undefined, tidy: undefined, usage: undefined, liveBoard: undefined, answers: undefined, callVideo: undefined, bots: undefined, trials: undefined } },
     }
     const olds = {}
     try {
@@ -655,12 +685,12 @@ try {
       for (const [k, o] of Object.entries(olds)) {
         const conf = await o.api('/config')
         const f = JSON.parse(fs.readFileSync(path.join(o.data, 'config.json'), 'utf8'))
-        const saved = { home: f.home, routines: f.routines, insights: f.meetings?.insights, mcp: f.mcpServer, tidy: f.dictation?.tidy, trials: f.trials }
+        const saved = { home: f.home, routines: f.routines, insights: f.meetings?.insights, mcp: f.mcpServer, tidy: f.dictation?.tidy, usage: f.usage, liveBoard: f.meetings?.liveBoard, answers: f.meetings?.answers, callVideo: f.meetings?.callVideo, bots: f.bots, trials: f.trials }
         const features = Object.fromEntries(FIVE.map((id) => [id, conf.features?.[id]]))
         ok(JSON.stringify(features) === JSON.stringify(want[k].features) && JSON.stringify(saved) === JSON.stringify(want[k].saved) && !FIVE.some((id) => id in (conf.trials || {})),
           `the Beta Features switches ${k === 'never' ? 'never set: each takes its default' : `all ${k}: each its own setting, ${k}`}${k === 'on' ? ', and the one still in beta stays one' : ''}`, { features, saved })
       }
-      ok((await olds.on.api('/config')).trials?.['meeting-board'] === true, 'Live Meeting Board, still in beta, still on')
+      ok((await olds.on.api('/config')).trials?.['share-links'] === true, 'Share Links, still in beta, still on')
       // Restarted: each as it was saved (nothing read again from the old switches, which are gone).
       const savedOff = fs.readFileSync(path.join(olds.off.data, 'config.json'), 'utf8')
       await olds.off.restart()
@@ -673,8 +703,9 @@ try {
         await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'features' } })))
         await p.locator('.ft-card[data-feature="mcp-server"]').waitFor({ timeout: 10000 })
         await settled(p)
-        const states = await p.locator('.ft-card').evaluateAll((l) => Object.fromEntries(l.filter((c) => ['home', 'meeting-insights', 'routines', 'mcp-server'].includes(c.dataset.feature)).map((c) => [c.dataset.feature, c.querySelector('input[role="switch"]')?.checked])))
-        ok(Object.values(states).length === 4 && Object.values(states).every((v) => v === (k === 'on')), `${k}: Your Features' cards say so`, states)
+        const ids = Object.keys(OUT_CARDS)
+        const states = await p.locator('.ft-card').evaluateAll((l, x) => Object.fromEntries(l.filter((c) => x.includes(c.dataset.feature)).map((c) => [c.dataset.feature, c.querySelector('input[role="switch"]')?.checked])), ids)
+        ok(Object.values(states).length === ids.length && Object.values(states).every((v) => v === (k === 'on')), `${k}: Your Features' cards say so`, states)
         await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } })))
         await p.locator('.modal.settings [data-setting="beta"] .ab-trial').first().waitFor({ timeout: 10000 })
         const listed = (await p.locator('[data-setting="beta"] .ab-trial .st-check b').allInnerTexts()).map((x) => x.trim())

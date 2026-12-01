@@ -1,7 +1,7 @@
 // One usage view across every provider (server/usagelog.js, usageall.js, agenttokens.js, prices.js;
-// src/components/UsageEverywhere.jsx), the trial usage-everywhere, in the browser named by
-// BRIDGE_TEST_BROWSER.
-//   What each answer took, a line each in the data folder's usage/ (on whether the trial is or not):
+// src/components/UsageEverywhere.jsx), Usage Across Every Provider (usage.everywhere, on unless
+// turned off, out of Beta Features since 3.23.0), in the browser named by BRIDGE_TEST_BROWSER.
+//   What each answer took, a line each in the data folder's usage/ (whether it's on or not):
 //   tokens in and out as each kind of answer says them: an OpenAI-style API (usage, its cache, the
 //   model it says answered), Anthropic (input without the cache, so the cache is added), Ollama
 //   (prompt_eval_count, eval_count), LM Studio (its own chat's stats, and its OpenAI-style usage),
@@ -9,7 +9,8 @@
 //   json: its usage by model) and an answer that says nothing; the part of Bridge AI that asked
 //   (meeting notes, a question, edit by voice); and the seconds. Never in the usage counts sent.
 //   Old months taken out; a month that's full says so.
-//   The view: off until the trial is on (its route refused, nothing on the page); then every
+//   The view: on to start with; turned off, its route refused (saying where to turn it on) and
+//   nothing on the page; its switch in Settings › Agents & Models › Model Providers; on, every
 //   provider with tokens by model, day and feature, the cost of what an API key used at the pinned
 //   prices, the time on this computer, and the other agents' own logs (Gemini CLI's and Qwen Code's
 //   counts, Copilot CLI's at a session's end or out only, Cursor Agent's none) each saying when it
@@ -129,7 +130,7 @@ const usageCard = async (pg) => {
   await pg.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-card', { detail: { id: 'gauge' } })))
   const card = pg.locator('.usage-card').first()
   await card.waitFor({ timeout: 15000 })
-  const brief = (await kit.api('/config')).trials?.['usage-everywhere'] === true
+  const brief = (await kit.api('/config')).features?.['usage-everywhere'] === true
   await until(async () => !(await card.locator('.skeleton-rows').count()) && (await card.locator('.ue-brief').count() > 0) === brief, 15000)
 }
 const usageTab = async (pg) => {
@@ -150,12 +151,14 @@ try {
   await kit.api('/providers/ollama', { values: { OLLAMA_HOST: ollama.url } }, 'PUT')
   await kit.api('/providers/lmstudio', { values: { LM_STUDIO_BASE_URL: `${lms.url}/v1` } }, 'PUT')
 
-  // ---------- Off until it's turned on ----------
-  ok((await kit.api('/config')).trials?.['usage-everywhere'] === false, 'a beta feature, off to start with', (await kit.api('/config')).trials)
+  // ---------- On to start with; turned off, its route says where to turn it on ----------
+  const conf0 = await kit.api('/config')
+  ok(conf0.features?.['usage-everywhere'] === true && !('usage-everywhere' in (conf0.trials || {})), 'on to start with, and not a beta feature', { features: conf0.features, trials: conf0.trials })
+  await kit.api('/settings', { usage: { everywhere: false } }, 'PATCH')
   const off = await err('/usage-everywhere')
-  ok(off?.status === 404 && off.j?.trial === 'usage-everywhere' && /beta feature/.test(off.message), 'its route says how to turn it on', off?.message)
+  ok(off?.status === 404 && off.j?.off === 'usage-everywhere' && /turned off/.test(off.message) && off.message.includes('Settings › Agents & Models › Model Providers › Usage Across Every Provider'), 'turned off: its route says where to turn it on', off?.message)
 
-  // ---------- Each answer, a line (whether the trial is on or not) ----------
+  // ---------- Each answer, a line (whether it's on or not) ----------
   for (const model of ['openai:gpt-5', 'anthropic:claude-sonnet-5-5', 'openai:quiet', 'cli:claude', 'cli:gemini']) {
     const m = await notes(model)
     ok(!!m?.summary && !m.summaryError && m.summaryModel === model, `meeting notes written by ${model}`, m && { model: m.summaryModel, error: m.summaryError })
@@ -198,7 +201,7 @@ try {
   ok(!fs.existsSync(path.join(kit.data, 'usage', 'answers-2024-01.jsonl')) && fs.existsSync(path.join(kit.data, 'usage', `answers-${LAST}.jsonl`)), "the usage log keeps this month and the twelve before: older ones are taken out", fs.readdirSync(path.join(kit.data, 'usage')))
 
   // ---------- The view ----------
-  await kit.api('/settings', { trials: { 'usage-everywhere': true } }, 'PATCH')
+  await kit.api('/settings', { usage: { everywhere: true } }, 'PATCH')
   const v = await kit.api('/usage-everywhere?days=7')
   const src = (id) => v.sources.find((s) => s.id === id)
   const rows = (id, f) => v.rows.filter((r) => r[1] === id && (!f || r[3] === f))
@@ -221,13 +224,13 @@ try {
   pages.push(w)
   const p = w.p
   await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
-  await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } })))
-  const trial = p.locator('.st-check', { hasText: 'Usage Across Every Provider' }).locator('input')
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'usage-everywhere' } })))
+  const trial = p.locator('.modal.settings [data-setting="usage-everywhere"] input[type="checkbox"]')
   await trial.waitFor({ timeout: 15000 })
   await until(async () => !(await trial.isDisabled()), 10000)
-  ok(await trial.isChecked(), 'Settings › About & Updates › Beta Features: Usage Across Every Provider, on')
+  ok(await trial.isChecked() && (await p.locator('.st-tabs [role="tab"][aria-selected="true"]').innerText()) === 'Model Providers' && !(await p.locator('.modal.settings [data-setting="usage-everywhere"] .st-chip.beta').count()), 'Settings › Agents & Models › Model Providers: Usage Across Every Provider, on, an ordinary switch')
   await trial.uncheck()
-  await until(async () => (await kit.api('/config')).trials?.['usage-everywhere'] === false, 8000)
+  await until(async () => (await kit.api('/config')).features?.['usage-everywhere'] === false, 8000)
   await p.locator('button[aria-label="Close settings"]').click()
   await usageCard(p)
   await p.waitForTimeout(1500)
@@ -235,11 +238,11 @@ try {
   await usageTab(p)
   await p.waitForTimeout(1500)
   ok((await p.locator('.ue').count()) === 0, 'nor in Today › Usage')
-  await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } })))
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'usage-everywhere' } })))
   await trial.waitFor({ timeout: 15000 })
   await until(async () => !(await trial.isDisabled()), 10000)
   await trial.check()
-  await until(async () => (await kit.api('/config')).trials?.['usage-everywhere'] === true, 8000)
+  await until(async () => (await kit.api('/config')).features?.['usage-everywhere'] === true && (await kit.api('/settings')).user.usage?.everywhere === true, 8000)
   await p.locator('button[aria-label="Close settings"]').click()
   await usageCard(p)
   const brief = p.locator('.usage-card .ue-brief')
@@ -302,7 +305,7 @@ try {
 }
 
 // A month's record that fills up says so, and keeps what it had.
-const full = await startKit('usage-everywhere-full', { env: { BRIDGE_USAGE_LOG_MAX: '400', OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${FAKE}/v1` }, config: { trials: { 'usage-everywhere': true } } })
+const full = await startKit('usage-everywhere-full', { env: { BRIDGE_USAGE_LOG_MAX: '400', OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${FAKE}/v1` }, config: {} })
 try {
   await full.api('/setup', { name: 'Tester' })
   await full.api('/settings', { dictation: { editModel: 'openai:gpt-5' } }, 'PATCH')

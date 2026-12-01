@@ -18,7 +18,7 @@ export async function botKit(name, { config = {}, env = {}, slack = null, folder
   const s = slack || await startSlack(name)
   let home = null
   const kit = await startKit(name, {
-    config: { name: 'Tester', ...config, trials: { 'slack-bot': true, ...(config.trials || {}) } },
+    config: { name: 'Tester', ...config },
     env: (x) => {
       home = x.home
       for (const f of folders) fs.mkdirSync(path.join(x.home, f), { recursive: true })

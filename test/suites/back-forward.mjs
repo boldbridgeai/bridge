@@ -319,8 +319,8 @@ try {
   // ---------- a phone: the system's Back ----------
   // (No ‹ and › on a phone: its tabs and views are each a step in the browser's history, so Back,
   // the Android app's and an iPhone's swipe in the app, which go through it, shows the view before,
-  // and leaves Bridge AI only from the first. With Bots on: Agents, More, Bots, a bot, then Back.)
-  await kit.api('/settings', { trials: { 'slack-bot': true } }, 'PATCH')
+  // and leaves Bridge AI only from the first. With Bots on, as it starts: Agents, More, Bots, a bot,
+  // then Back.)
   const HI = (await kit.api('/bots', { name: 'Hiring', description: 'Answers hiring questions' })).id
   await part('phone', async () => {
     const { ctx, p, errors } = await open({ phone: true, store: { [`cc-bot-assist-${HI}`]: 'shut' } })

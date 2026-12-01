@@ -13,10 +13,10 @@
 // The meeting named after the calendar event on now is Mac-only (macOS Calendar). Watching a
 // screen (a canvas, as the picker's answer) and the looks at it while someone on the call talks.
 // Who said what in a room: Speaker 1 and 2, named once from who was invited or you; Who spoke and
-// Settings' Voices in a room, and neither where voices can't be told apart. AI Assist's live board (a
-// beta feature): the meeting's Board filling in, kept and discarded there and on the board itself,
+// Settings' Voices in a room, and neither where voices can't be told apart. AI Assist's live board (Live
+// Meeting Board, on unless turned off): the meeting's Board filling in, kept and discarded there and on the board itself,
 // the floating card's line, the summary's link, its action items onto the task list and Settings.
-// Answers in AI Assist (a beta feature): each answer's card in Suggestions and on the floating card,
+// Answers in AI Assist (off until turned on): each answer's card in Suggestions and on the floating card,
 // and what Settings › Meetings & Voice says goes where.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -542,14 +542,14 @@ process.exit(1)`)
   await api(`/meetings/${I.id}/assist`, { on: false })
   await api(`/meetings/${I.id}/stop`, {})
 
-  // ---------- Answers in AI Assist (a beta feature) ----------
+  // ---------- Answers in AI Assist (off until turned on) ----------
   // An answer to a question raised, in Suggestions on a card of its own: the question as asked, who
   // asked it and when, the answer, and where it's from: a past meeting (a click opens it), the
   // model's own knowledge (which may be out of date; for one that needs current facts, how to add a
   // web search), the web with its pages, or a lookup that failed, saying why. ✓ puts it in your
   // notes, × waves it away. The floating card shows the newest, with its question and source.
   // Settings › Meetings & Voice says what it answers from and what goes where.
-  await api('/settings', { trials: { 'assist-answers': true } }, 'PATCH')
+  await api('/settings', { meetings: { answers: true } }, 'PATCH')
   const PM = await api('/meetings', { title: 'Northwind pricing call', call: false })
   await api(`/meetings/${PM.id}/stop`, {})
   const VR = await api('/meetings', { title: 'Vendor review', call: false })
@@ -606,24 +606,23 @@ process.exit(1)`)
   await p.keyboard.press('Escape')
   await api(`/meetings/${VR.id}/assist`, { on: false })
   await api(`/meetings/${VR.id}/stop`, {})
-  await api('/settings', { trials: { 'assist-answers': false } }, 'PATCH')
+  await api('/settings', { meetings: { answers: false } }, 'PATCH')
 
-  // ---------- AI Assist's live board (a beta feature) ----------
-  // With it on in Beta Features, a recording meeting has a Board: off, it says what it does; its
+  // ---------- AI Assist's live board (Live Meeting Board, on unless turned off) ----------
+  // As Bridge AI starts, a recording meeting has a Board: off, it says what it does; its
   // switch turns it on and says plainly where what's said goes and who runs the model. Update now
   // fills it in, each part in its list, dashed as a suggestion; what's said after comes in by itself
   // (the board's minute is BRIDGE_BOARD_MS's 1.5 s here); Keep and Discard there, and on the board
   // itself, with the way back to its meeting; the floating card's one line, which opens it; after
   // the meeting, the summary's link and the action items onto the task list with a click; and
   // Settings › Meetings & Voice saying what it sends where. In light, dark and on a phone.
-  await api('/settings', { trials: { 'meeting-board': true } }, 'PATCH')
   const boardMarks = (name) => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'boards', `${name}.excalidraw`), 'utf8')).elements.filter((e) => e.type === 'rectangle' && e.customData?.bridge?.suggestion).length } catch { return -1 } }
   const boardText = (name) => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'boards', `${name}.excalidraw`), 'utf8')).elements.map((e) => e.text || '').join('\n') } catch { return '' } }
   const LB = await api('/meetings', { title: 'Launch sync', call: false, event: { title: 'Launch sync', attendees: ['Priya Shah', 'Dan Ruiz', 'Tester'] } })
   said(LB.id, [['them', 2, 'We decided to ship the beta to ten customers first. Priya will send the pricing deck by Friday.'], ['you', 9, "Priya's beta ships on 24 Nov. Who owns the migration?"]])
   await openMeeting('Launch sync')
   const boardTab = p.locator('.seg button[data-view="board"]')
-  ok(!!(await until(() => boardTab.isVisible(), 8000)), 'with the beta feature on, a recording meeting has a Board')
+  ok(!!(await until(() => boardTab.isVisible(), 8000)), 'Live Meeting Board on, as it starts: a recording meeting has a Board')
   await boardTab.click()
   const bp = p.locator('.mt-board')
   ok(!!(await until(async () => /AI Assist keeps a whiteboard of it from what's said/.test(await bp.innerText().catch(() => '')), 5000)) && !(await bp.locator('.mt-board-parts').count()), 'off, the Board says what it does, and there\'s no board', await bp.innerText().catch(() => ''))
@@ -721,7 +720,7 @@ process.exit(1)`)
   await ap.ctx.close()
   // Settings › Meetings & Voice: on for every meeting, and what it sends where.
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'meetings' } })))
-  const sb = p.locator('.st-meet [data-setting="meeting-board"]')
+  const sb = p.locator('.st-meet [data-setting="live-board"]')
   ok(!!(await until(async () => /Keep a live board, in every meeting/.test(await sb.innerText().catch(() => '')) && /what's been said since and what's on the board go to gpt-5 \(OpenAI\)/.test(await sb.innerText().catch(() => '')), 8000)), 'Settings › Meetings & Voice: Live Board, on for every meeting or not, and what it sends where', await sb.innerText().catch(() => ''))
   await sb.scrollIntoViewIfNeeded().catch(() => {})
   await shot(p, `${tag}meeting-board-settings`)
@@ -758,7 +757,7 @@ process.exit(1)`)
   ok(!!(await until(() => handDrawn() === 2 && /Leo: Order the launch swag/.test(boardText(lbId)), 10000)), 'and once it saves, the board has both: your edits and the meeting\'s notes', { handDrawn: handDrawn(), leo: /Leo/.test(boardText(lbId)) })
   ok(wx.errors.length === 0, 'the open board: no page errors', wx.errors)
   await wx.ctx.close()
-  await api('/settings', { trials: { 'meeting-board': false }, meetings: { board: false } }, 'PATCH')
+  await api('/settings', { meetings: { board: false } }, 'PATCH')
 
   // ---------- Who said what in a room ----------
   // A meeting with your mic only, its voices told apart (voices.json, as voices.js writes it): each
