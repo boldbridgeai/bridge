@@ -219,6 +219,7 @@ async function wire(p, from) {
   if (from?.screen) await new Promise((r) => p.term.write(from.screen, r))
   p.proc.onData((d) => { if (p.setupPending && d.includes(SETUP_DONE)) p.setupPending = false; p.term.write(d); p.lastOutput = Date.now(); for (const c of p.clients) c.onData(d); activity?.() })
   p.proc.onExit(() => {
+    activity?.()
     for (const c of p.clients) c.onExit?.()
     if (panes.get(p.paneId) !== p) return
     if (stopping) { p.ended = true; return } // the computer is shutting down: kept, to reopen
@@ -407,8 +408,8 @@ function statusOf(p) {
 
 // Each terminal's own process and the folder it started in: what a dev server must have been
 // started by to be shown on your other devices (servers.js ownedBy).
-// Heard as any terminal prints (index.js: the agents are looked at soon, when nobody's watching
-// and they're looked at seldom). Called for each piece of output: it must cost nothing.
+// Heard as any terminal prints or ends (index.js: the agents are looked at soon, when nobody's
+// watching and they're looked at seldom). Called for each piece of output: it must cost nothing.
 let activity = null
 export const onActivity = (fn) => { activity = fn }
 export const processes = () => [...panes.values()].filter((p) => p.proc?.pid).map((p) => ({ pid: p.proc.pid, cwd: p.cwd }))
