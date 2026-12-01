@@ -106,7 +106,8 @@ const fileOf = (id) => path.join(DIR, `${id}.bin`)
 const okId = (id) => /^[a-z0-9]{8,32}$/.test(String(id || ''))
 
 // ---------- The list ----------
-// { list: [{ id, kind, name, at, width, height }], defaults: { signature: id, initials: id } }
+// { list: [{ id, kind, name, at, width, height, typed }], defaults: { signature: id, initials: id } }
+// (typed: typed in a style rather than drawn; kept the same way.)
 let cache = null
 let chain = Promise.resolve()
 const one = (fn) => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p }
@@ -223,10 +224,10 @@ async function wipe(f) {
 
 const newId = () => crypto.randomBytes(8).toString('hex')
 const isPng = (buf) => buf && buf.length >= 33 && buf.readUInt32BE(0) === 0x89504e47 && buf.toString('latin1', 12, 16) === 'IHDR'
-const pub = (s) => s.list.map((x) => ({ id: x.id, kind: x.kind, name: x.name, at: x.at, width: x.width, height: x.height, default: s.defaults[x.kind] === x.id }))
+const pub = (s) => s.list.map((x) => ({ id: x.id, kind: x.kind, name: x.name, at: x.at, width: x.width, height: x.height, typed: !!x.typed, default: s.defaults[x.kind] === x.id }))
 const cleanName = (n, kind) => String(n ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || (kind === 'initials' ? 'Initials' : 'Signature')
 
-// What's saved, without the pictures: [{ id, kind, name, at, width, height, default }].
+// What's saved, without the pictures: [{ id, kind, name, at, width, height, typed, default }].
 export const list = () => one(async () => pub(await readStore()))
 // The one to use: by id, else the default of its kind. null when there's none.
 export async function pick(kind, id) {
@@ -241,7 +242,7 @@ export function pngOf(dataUrl) {
   if (buf.length > MAX_PNG) throw err('That drawing is too big to keep')
   return buf
 }
-export const add = ({ kind, name, png, makeDefault = false, replace = null }) => one(async () => {
+export const add = ({ kind, name, png, makeDefault = false, replace = null, typed = false }) => one(async () => {
   if (!KINDS.includes(kind)) throw err('Only a signature or initials')
   const buf = Buffer.isBuffer(png) ? png : pngOf(png)
   if (!isPng(buf) || buf.length > MAX_PNG) throw err('Expected a drawing, as a PNG')
@@ -251,7 +252,7 @@ export const add = ({ kind, name, png, makeDefault = false, replace = null }) =>
   const id = newId()
   await fsp.writeFile(fileOf(id), await seal(id, buf), { mode: 0o600 })
   const n = s.list.filter((x) => x.kind === kind).length
-  const entry = { id, kind, name: name ? cleanName(name, kind) : old?.name || cleanName(n ? `${kind === 'initials' ? 'Initials' : 'Signature'} ${n + 1}` : '', kind), at: new Date().toISOString(), width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
+  const entry = { id, kind, name: name ? cleanName(name, kind) : old?.name || cleanName(n ? `${kind === 'initials' ? 'Initials' : 'Signature'} ${n + 1}` : '', kind), at: new Date().toISOString(), width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), ...(typed ? { typed: true } : {}) }
   if (old) {
     s.list = s.list.map((x) => (x.id === old.id ? entry : x))
     if (s.defaults[kind] === old.id) s.defaults[kind] = id
@@ -260,7 +261,7 @@ export const add = ({ kind, name, png, makeDefault = false, replace = null }) =>
   delete s.setAside
   await writeStore(s)
   if (old) await wipe(fileOf(old.id))
-  return { id, list: pub(s) }
+  return { id, kind, list: pub(s) }
 })
 export const change = (id, { name, makeDefault }) => one(async () => {
   const s = await readStore()
@@ -293,7 +294,7 @@ export async function image(id) {
 export async function exportAll() {
   const s = await readStore()
   const out = []
-  for (const x of s.list) out.push({ kind: x.kind, name: x.name, at: x.at, default: s.defaults[x.kind] === x.id, png: (await image(x.id)).toString('base64') })
+  for (const x of s.list) out.push({ kind: x.kind, name: x.name, at: x.at, default: s.defaults[x.kind] === x.id, typed: !!x.typed, png: (await image(x.id)).toString('base64') })
   return out
 }
 export async function importAll(items) {
@@ -303,7 +304,7 @@ export async function importAll(items) {
       const buf = Buffer.from(String(x?.png || ''), 'base64')
       const have = await list()
       if (have.some((h) => h.kind === x.kind && h.name === cleanName(x.name, x.kind) && h.width === buf.readUInt32BE(16) && h.height === buf.readUInt32BE(20))) continue
-      await add({ kind: x.kind, name: x.name, png: buf, makeDefault: !!x.default })
+      await add({ kind: x.kind, name: x.name, png: buf, makeDefault: !!x.default, typed: x.typed === true })
       n++
     } catch { /* one that can't be read is left out */ }
   }

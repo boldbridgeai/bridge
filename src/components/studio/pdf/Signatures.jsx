@@ -9,9 +9,10 @@ import './pdf.css'
 
 // Your signatures and initials for AI Assist's Sign this, as Preview keeps them: as many as you like,
 // each named, one of each the default (the one a new place gets). Drawn on the pad, the trackpad or
-// your phone; kept only on this computer, sealed (server/signstore.js), and removed whenever you
-// like. Studio's home and Settings › Studio list them; Sign this on a PDF asks for one when it needs
-// one, and each place can have any of them.
+// your phone, or typed in a style (as DocuSign has it), and kept the same way either way: only on
+// this computer, sealed (server/signstore.js), and removed whenever you like. Studio's home and
+// Settings › Studio list them; Sign this on a PDF asks for one when it needs one, and each place can
+// have any of them.
 // sealed (server/signstore.js sealedWith): { by: 'app', store } with the key the app keeps in the
 // computer's keychain, or { by: 'file' } (a server started without the app: a key file).
 const KEPT_WHERE = {
@@ -42,9 +43,9 @@ export function useSignSetup(on = true) {
   const merge = (d) => { setData((x) => ({ ...x, ...d })); return d }
   // With Ask Before Signing on, each change to them is asked for first (grant.jsx): Touch ID, or the PIN.
   const grant = async () => grantFor('change')
-  // A new one (kind, png, name, makeDefault): its id.
+  // A new one (kind, png, name, makeDefault; typed: typed in a style, not drawn): its id.
   // (replace: one of yours, drawn again.)
-  const add = async (kind, png, { name, makeDefault = false, replace = null } = {}) => { const g = await grant(); const d = merge(await api('/studio/signatures', { method: 'POST', body: { kind, png, name: name || undefined, default: makeDefault, replace, grant: g } })); return d.id }
+  const add = async (kind, png, { name, makeDefault = false, replace = null, typed = false } = {}) => { const g = await grant(); const d = merge(await api('/studio/signatures', { method: 'POST', body: { kind, png, name: name || undefined, default: makeDefault, replace, typed, grant: g } })); return d.id }
   // Drawn again: the default of that kind replaced.
   const keep = async (which, png) => { const g = await grant(); return merge(await api(`/studio/signature/${which}`, { method: 'PUT', body: { png, grant: g } })) }
   const change = async (id, o) => { const g = await grant(); return merge(await api(`/studio/signatures/${id}`, { method: 'PATCH', body: { ...o, grant: g } })) }
@@ -67,10 +68,11 @@ export function DrawCard({ kind, setup, again = null, onDone, onCancel, doc = ''
   useEffect(() => { const pad = card.current?.querySelector('.sd-pad'); pad?.scrollIntoView?.({ block: 'nearest' }) }, [])
   const n = sigsOf(setup, kind).length
   const [name, setName] = useState('')
-  const save = async ({ png }) => {
+  const [mode, setMode] = useState('draw')
+  const save = async ({ png, typed = false }) => {
     setBusy(true); setErr(null)
     try {
-      const id = again ? await setup.add(kind, png, { replace: again.id }) : await setup.add(kind, png, { name: name.trim() })
+      const id = again ? await setup.add(kind, png, { replace: again.id, typed }) : await setup.add(kind, png, { name: name.trim(), typed })
       onDone?.(id)
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
@@ -78,10 +80,12 @@ export function DrawCard({ kind, setup, again = null, onDone, onCancel, doc = ''
   return (
     <div className="sd-sigcard drawing" ref={card}>
       <span className="sd-draw-head">
-        <b className="sd-sigcard-name">{again ? (kind === 'initials' ? t('Draw your initials again') : t('Draw your signature again')) : kind === 'initials' ? t('Draw your initials') : t('Draw your signature')}</b>
+        <b className="sd-sigcard-name">{mode === 'type'
+          ? (again ? (kind === 'initials' ? t('Type your initials again') : t('Type your signature again')) : kind === 'initials' ? t('Type your initials') : t('Type your signature'))
+          : again ? (kind === 'initials' ? t('Draw your initials again') : t('Draw your signature again')) : kind === 'initials' ? t('Draw your initials') : t('Draw your signature')}</b>
         {!again && <input className="sd-sig-name" value={name} onChange={(e) => setName(e.target.value.slice(0, 60))} placeholder={placeholder} aria-label={t('Its name')} title={t('Its name, to tell it from the others')} disabled={busy} />}
       </span>
-      <SignPad what={kind} busy={busy} onSave={save} onCancel={onCancel} setup={setup.data} doc={doc} />
+      <SignPad what={kind} busy={busy} onSave={save} onCancel={onCancel} setup={setup.data} doc={doc} onMode={setMode} />
       {kept && <p className="muted small sd-kept"><Icon name="lock" size={11} /> {keptText(setup.data?.sealed)}</p>}
       {err && <p className="error-text small" role="alert">{t("Couldn't keep it: {error}", { error: err })}</p>}
     </div>
@@ -106,7 +110,7 @@ function SavedSig({ sig, setup }) {
         {naming != null
           ? <input className="sd-sig-name" autoFocus value={naming} onChange={(e) => setNaming(e.target.value.slice(0, 60))} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') setNaming(null) }} aria-label={t('Its name')} />
           : <button type="button" className="sd-sig-title" onClick={() => setNaming(sig.name)} title={t('Rename it')}><b>{sig.name}</b></button>}
-        <small className="muted">{sig.default ? (sig.kind === 'initials' ? t('Default initials') : t('Default signature')) : t('Drawn {when}', { when: new Date(sig.at).toLocaleDateString(locale()) })}</small>
+        <small className="muted">{sig.default ? (sig.kind === 'initials' ? t('Default initials') : t('Default signature')) : sig.typed ? t('Typed {when}', { when: new Date(sig.at).toLocaleDateString(locale()) }) : t('Drawn {when}', { when: new Date(sig.at).toLocaleDateString(locale()) })}</small>
       </span>
       <span className="sd-sigcard-acts">
         {sig.default
