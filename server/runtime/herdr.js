@@ -9,7 +9,7 @@ import * as cli from './herdr-cli.js'
 import * as sock from './herdr-socket.js'
 import { answers } from './herdr-sessions.js'
 import { AGENTS, adapter, newSessionId } from '../agents.js'
-import { quoteCommand, runSetup } from './spawn.js'
+import { quoteCommand, runSetup, forCommandLine } from './spawn.js'
 import { envFor, notePane, movePane, keepPanes, accountOf, startedOn, labelOf } from '../accounts.js'
 import { paneKey, inView } from '../scope.js'
 import { DATA, dataFile, writeFileAtomic } from '../paths.js'
@@ -278,7 +278,9 @@ async function moveTabToSpaceNow(tabId, { workspaceId, newSpace, index } = {}) {
 // env: extra variables for the agent (a chief of staff thread's id).
 // effort: how hard it thinks (agents.js effort()), for herdr's agents and the others alike.
 export const launch = after(launchNow)
-async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, prompt: opening, model, pinModel, effort, access, dirs, account, resume, fork, setup, env: extraEnv }) {
+async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, prompt: given, model, pinModel, effort, access, dirs, account, resume, fork, setup, env: extraEnv }) {
+  // (Its first message as one, never an option: spawn.js forCommandLine.)
+  const opening = given ? forCommandLine(given, false) : given
   // (A bot's agent, kept to its folders: herdr starts it with its shell's environment, so every
   // variable there that holds a key, and isn't this agent's own sign-in, is set empty for it: botenv.js.)
   const kept = access === 'read' || access === 'change'
@@ -303,9 +305,9 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
       : await cli.run(['workspace', 'create', '--cwd', cwd, '--label', space || label, '--no-focus', ...Object.entries(env).flatMap(([k, v]) => ['--env', `${k}=${v}`])])
     const paneId = cli.findPaneId(created)
     if (!paneId) throw new Error('herdr did not return a pane for the new tab')
-    // Its opening prompt rides on the command line, unless it's long or more than one line: a
-    // shell still starting can cut a long line off (macOS), so that's typed in once it's up.
-    const later = a.builtin && !resume && opening && (Buffer.byteLength(opening) > 200 || /[\r\n]/.test(opening)) ? opening : null
+    // Its opening prompt is typed in once it's up, never on the line typed into your shell (which
+    // would read it as your shell does: fish, say), whatever it holds.
+    const later = a.builtin && !resume && opening ? opening : null
     const args = a.builtin ? (resume ? a.resume(resume) : a.start({ sessionId: sid, prompt: later ? undefined : opening })) : [...(model && a.model ? a.model(model) : []), ...(extra.length ? extra : a.start({}))]
     await cli.paneSendText(paneId, quoteCommand(a.bin[0], args))
     await cli.paneSendKeys(paneId, ['enter'])

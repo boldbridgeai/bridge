@@ -64,7 +64,7 @@ import * as counts from './counts.js'
 import * as shares from './shares.js'
 import { LIMITS as SHARE_LIMITS } from '../shared/shares.js'
 import { authHeaders, localKey } from './apitoken.js'
-import { HEADER as PROOF, proofOf } from './relayproof.js'
+import { HEADER as PROOF, proofOf, ITSELF } from './relayproof.js'
 import { plainName } from '../shared/remote.js'
 import { placeEn } from '../shared/places.js'
 
@@ -480,7 +480,8 @@ const DROP = new Set(['host', 'connection', 'origin', 'referer', 'cookie', 'cont
 const DROP_BACK = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive', 'set-cookie'])
 // Which of its own devices another of your computers says a request is for (machines.js), and that a
 // person there asked it (x-bridge-person: its app's own window, or a phone of its, as it proved:
-// @screen, screenuse.js): taken from a computer only, dropped from anything else's.
+// @screen, screenuse.js): taken from a computer only, dropped from anything else's (as ITSELF is:
+// relayproof.js).
 const FOR = /^x-bridge-(for(-(id|name|kind|key))?|person)$/i
 const forOf = (h) => {
   const get = (k) => { const v = (Array.isArray(h) ? h : []).find(([x]) => String(x).toLowerCase() === k)?.[1]; return typeof v === 'string' && v ? v : null }
@@ -900,7 +901,7 @@ class Conn {
         let res
         if (this.view) res = await shares.answer(this.view, { m, u, h: Array.isArray(h) ? h.filter((x) => Array.isArray(x) && x.length === 2) : [], body: s.body ? Buffer.concat(s.body) : null, content: c === 1 })
         else {
-          const headers = Object.fromEntries((h || []).filter(([k]) => !DROP.has(k.toLowerCase()) && !/^(sec-|x-bridge-relay$|x-bridge-relay-proof$|x-bridge-window$|authorization$)/i.test(k) && (computer || !FOR.test(k))))
+          const headers = Object.fromEntries((h || []).filter(([k]) => !DROP.has(k.toLowerCase()) && !/^(sec-|x-bridge-relay$|x-bridge-relay-proof$|x-bridge-window$|authorization$)/i.test(k) && (computer || (!FOR.test(k) && k.toLowerCase() !== ITSELF))))
           headers['x-bridge-relay'] = this.device.id
           // (And that it's the relay saying so: relayproof.js.)
           headers[PROOF] = proofOf(this.device.id)

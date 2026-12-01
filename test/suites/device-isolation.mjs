@@ -204,7 +204,8 @@ try {
   const deskM = await until(async () => (await studio.api('/machines')).machines.find((x) => x.name === 'Desk' && x.online), 30000, 300)
   ok(!!deskM, 'Studio is linked with Desk')
   // Linked with Desk's code, Studio reaches Desk and no other computer through it until it's kept on
-  // Desk: no code of Desk's to hand on, no third computer introduced to it.
+  // Desk: no code of Desk's to hand on, no third computer introduced to it. Kept, only Studio's own
+  // Bridge AI gets one, to introduce a computer (computer-only-routes): never a page through Studio.
   {
     const studioOnDesk = (await desk.api('/relay')).devices.find((d) => d.kind === 'computer')
     const invite = () => ask(studio, `/m/${deskM.id}/api/machines/invite`, { method: 'POST', body: {} })
@@ -213,7 +214,7 @@ try {
     ok(studioOnDesk?.fresh && notYet.status >= 400 && /^Keep Studio in Bridge AI on Desk first/.test(notYet.body?.error || '') && intro.status >= 400 && /^Keep Studio/.test(intro.body?.error || ''), 'Studio, linked with Desk\'s code and not kept there yet: Desk gives it no code to hand on, and takes no introduction from it', [notYet.body, intro.body])
     await desk.api(`/relay/devices/${studioOnDesk.id}/keep`, {})
     const kept = await invite()
-    ok(kept.status === 200 && /#pair=/.test(kept.body?.link || ''), 'kept on Desk: it can', kept.status)
+    ok(kept.status >= 400 && !kept.body?.link && /^Do this in Bridge AI on Desk itself/.test(kept.body?.error || ''), 'kept on Desk: a page through Studio still gets none (only Studio itself asks, introducing a computer)', kept.body)
   }
   const port = new URL(studio.url).port
   // Desk's port on Studio, as Studio's own page is told (and kept in Studio's machines.json).
