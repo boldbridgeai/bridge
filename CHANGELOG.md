@@ -2,6 +2,42 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.23.1
+
+An agent's terminal is readable again: its text follows your text size and ⌘+, and dim gray stands out. Usage Across Every Provider, Answers in AI Assist, Speakers From the Call's Video, Remote Screen and Preview, and Share Links are out of beta. An agent can use this computer's screen for one task when you include @screen in your message. An agent waiting on you no longer makes every window redraw 60 times a second, and a long meeting recording no longer takes more of the computer's power as it goes on. A window showing another of your computers finds its way back by itself after its connection drops. The usage stats card goes from every window once you choose.
+
+### What's new
+
+- **Out of beta**: Usage Across Every Provider, Answers in AI Assist, Speakers From the Call's Video, Remote Screen and Preview, and Share Links are regular features now, each with its switch where it's used: Agents & Models › Model Providers; Meetings & Voice › Meetings; Devices & Access › Remote Access and › Share Links. A computer that turned one on or off keeps its choice.
+  - Usage Across Every Provider, Speakers From the Call's Video (on a Mac) and Share Links are on unless you turn them off. Nothing leaves the computer through Share Links until you make a link.
+  - Answers in AI Assist stays off until you turn it on, as it sends a meeting's questions to your notes model. Remote Screen and Preview stays off until you turn it on at the computer itself, as it lets your other devices see and use this one.
+  - Bots and Live Meeting Board stay in Beta Features.
+- **@screen** (with Remote Screen and Preview turned on): type @screen in an agent's message box, or pick Hand to an agent in Remote Screen, and that agent can take screenshots, click, type and scroll on that computer for that one task. It's for Claude Code, and Codex on macOS and Linux.
+  - Only a message you write gives it: never one from Chief of Staff, a bot, a routine, the command line or another agent. From another of your devices it asks what taking control from there asks: your Remote Access Password (or a Remote Screen session of that device's own that may control this screen), then Ask Here First if it's on.
+  - It ends when the agent's turn ends, with your next message to it, with Stop, or after 30 minutes. Every device shows which agent has the screen and what for, with Stop, and Screen Activity keeps it.
+  - Input pauses while you use the mouse or keyboard. While an agent has the screen, anything that gives more access waits for you at the computer: Allow, the Remote Access Password, answering an agent's permission prompts, Full Access, pairing, Beta Features. So does anything this computer would do on your other computers.
+  - @screen limits Bridge AI's own screen tools. A program started from Bridge AI runs with the permissions macOS gave Bridge AI, as it would in Terminal.
+- **A hot computer while recording**: when macOS says the Mac is hot, or the system has slowed the CPU, a meeting recording does less of Bridge AI's own work. Live words wait until each line is in, who spoke is worked out at the end, AI Assist with a model on this computer looks less often, and the screen is recorded at 5 frames a second. The sound is recorded as usual. The meeting says what's lowered, and when Bridge AI itself is using little of the CPU, that most of the heat is from other apps.
+- **A window showing another of your computers says when it can't reach it**: "Can't reach Studio just now. Trying again…", with the reason, until it's back.
+
+### Fixes
+
+- An agent's terminal could be too small to read, and nothing made it bigger. It fitted the agent's columns into the panel, so in a narrow panel its text went down to 10 px, whatever the text size in Appearance, and ⌘+ changed nothing. Its text now never goes below your text size (12 to 15 px), ⌘+ makes it bigger, and a pane wider than the panel scrolls sideways. Dim gray, as in Claude Code's tool output and status line, is lightened to a contrast of at least 4.5 to 1, and the letters are a little heavier.
+- An agent waiting on you no longer makes every open window redraw 60 times a second for its pulsing dot, which took 12 to 15% of a core per window for as long as anything waited. Chats, the board's tiles and the Agent Map no longer read agents' whole logs again each time they look, only what's been added. With Home, the Agent Map and a chat open, two agents waiting on you and twenty at work, the three windows went from 30 to 35% of a core to about 6.5%.
+- A long meeting recording no longer takes more of the computer's power the longer it runs. In a 90-minute test recording, Bridge AI's server used 231 ms of CPU a minute at the end (1,086 ms before) and the recording window was busy 4.6% of the time (22% before). The whole transcript was sent and drawn again every 1.5 seconds, the window redrew everything with each sound level, and the floating card redrew its recording dot 60 times a second.
+- A window showing another of your computers no longer goes stale until you restart it:
+  - a connection whose relay never said whether the other computer was there now starts over after 15 seconds;
+  - after an outage, an open chat no longer asks for its whole conversation every 2 seconds, which held up everything else in that window;
+  - that window, or a popped-out agent, opens its page again if the page crashes.
+- The usage stats card goes from every window once you choose OK or Turn off, including another computer's page showing this one. Before, it stayed in the other windows until each was opened again. A choice that couldn't be saved now says why, and the card stays.
+- On a phone over a slow connection:
+  - an agent's chat that you're only looking at asks for a fifth as much;
+  - your agents' list sends only what changed;
+  - a long chat opens with its latest messages and loads the rest as you scroll up.
+- The page no longer moves down under your finger as the banner asking to keep a new device comes in.
+- A phone that just paired now shows in Settings › Devices without reopening it.
+- A phone's tabs no longer shift as its settings come in, so a tap on Agents no longer lands on Chief of Staff.
+
 ## 3.23.0
 
 Ask an agent about an email: @ in its message box lists your mail threads, and the agent gets a copy it can read of the one you pick. Signatures are dark blue and come out smoother from a trackpad or a finger, and the trackpad keeps working when you sign one document after another. Usage stats and crash reports are on unless you turn them off: a card says so first, with Turn off for both, and nothing is sent before you've seen it.

@@ -1,4 +1,4 @@
-// Remote Screen and Preview (a Beta Feature, src/trials.js): this computer's screen, and the apps
+// Remote Screen and Preview (remoteScreen.on, off until turned on here): this computer's screen, and the apps
 // its agents serve, seen from your other devices, and controlled from them once you allow it here.
 //
 // Who: only your own devices, paired with this computer (relay.js): each session comes over the
@@ -22,9 +22,9 @@
 //                           after it went idle, the password and Allow again.
 //   which devices           every paired phone and linked computer may, until it's unticked here.
 //                           One you untick can't use this computer at all (no agents, terminals,
-//                           files, previews or screen: letin.js), with this Beta Feature on or off.
+//                           files, previews or screen: letin.js), with Remote Screen and Preview on or off.
 //                           Once any guardrail is set, one paired after that starts New (in Needs
-//                           You with Allow), and waits while this Beta Feature is on. Through
+//                           You with Allow), and waits while Remote Screen and Preview is on. Through
 //                           another of your computers, that computer checks its own list first,
 //                           then this one checks that computer and the device it's for (shutFor).
 // What a device is told (status): its own standing and the screens it may pick, never who else
@@ -205,7 +205,9 @@ async function passwordMatches(stored, pw) {
   return { ok: !!got && got.length === want.length && timingSafeEqual(got, want), stale: o.N !== SCRYPT.N || o.r !== SCRYPT.r || o.p !== SCRYPT.p }
 }
 
-// trialOn(): the Beta Feature is on here. deviceOf(id): a device paired here (relay.js), or null.
+// trialOn(): Remote Screen and Preview is on here (remoteScreen.on; a Beta Feature until 3.23.1, so
+// "trial" in the codes other computers and their apps know). deviceOf(id): a device paired here
+// (relay.js), or null.
 // thisName(): this computer's name. os: 'mac' | 'windows' | 'linux'. hosted(): this computer's relay
 // is Bridge AI's (each message counts against the account's allowance). isDevPort(port): one of
 // this computer's dev servers (servers.js). screenAllowed(): on a Mac, whether macOS lets Bridge AI
@@ -327,7 +329,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   const canOpen = () => !!conf.password && !conf.quit && typeof openApp === 'function' && !!openApp(false)
   const permissionWhy = () => `macOS doesn't let Bridge AI record the screen on ${thisName()}. On ${thisName()}, turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording, then open Bridge AI again there.`
   function screenStatus() {
-    if (!trialOn()) return { can: false, code: 'trial', why: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('beta-remote-screen')}.` }
+    if (!trialOn()) return { can: false, code: 'trial', why: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('remote-screen-on')}.` }
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { can: false, code: 'noDisplay', why: `${thisName()} has no screen to show (Bridge AI runs there without a desktop, as on a server or in Docker).` }
     const permission = capture?.permission || null
     if (permission === 'denied' || permission === 'restricted') return { can: false, code: 'screenPermission', permission, why: permissionWhy(), ...(permission === 'denied' && os === 'mac' && desktopOpen() ? { fix: 'allow' } : {}) }
@@ -344,7 +346,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   const limits = () => ({ tries: ACCESS.tries, lockMinutes: Math.round(LOCK_MS / 60000) || 1, askSeconds: Math.round(ASK_MS / 1000), idleMinutes: Math.round(CONTROL_IDLE_MS / 60000) || 1, passwordMin: ACCESS.passwordMin })
   // The guardrails, as this computer itself sees them (never the password itself, nor its hash).
   // fresh: paired since a guardrail was set (New), so unticked until it's let in here. out: kept out
-  // by you, which holds with this Beta Feature off too. Then the devices seen coming through another
+  // by you, which holds with Remote Screen and Preview off too. Then the devices seen coming through another
   // of your computers (through: its name), each by that computer and its id there, as the lockout
   // keeps them (hop/id).
   function accessStatus() {
@@ -621,7 +623,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // devices is asked for only when this one hasn't been seen here yet.)
   const allows = (id) => { if (!id) return false; if (!conf.known?.includes(id)) sync(); return !conf.blocked.includes(id) && !conf.fresh.includes(id) }
   // Which Devices May Connect for everything a device does here (letin.js), not only the screen. One
-  // you kept out gets nothing, whether this Beta Feature is on or not. One New (paired once a
+  // you kept out gets nothing, whether Remote Screen and Preview is on or not. One New (paired once a
   // guardrail was set) waits to be let in while it's on; off, nothing else is asked of anyone (no
   // screen, no password), and it's still New for when it's on again. A computer nobody set up for
   // this keeps no one out: only you do, or a guardrail you set.
@@ -658,7 +660,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return throughOut(key) ? 'device' : null
   }
   // Whether a device through another of your computers (hop/id) is kept out here: you kept it out
-  // that way, it's New while this Beta Feature is on, or it's known here by its key as one you kept out.
+  // that way, it's New while Remote Screen and Preview is on, or it's known here by its key as one you kept out.
   function throughOut(key) {
     if (conf.blocked.includes(key) || (trialOn() && conf.fresh.includes(key))) return true
     const k = conf.through[key]?.key
@@ -671,7 +673,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // through it, by that computer's ids for them: it hides what it shows of this computer from those
   // (its summary of this one, machines.js).
   const outVia = (hop) => (hop ? Object.keys(conf.through).filter((k) => k.startsWith(`${hop}/`) && throughOut(k)).map((k) => k.slice(hop.length + 1)) : [])
-  // ...or, with a guardrail set here while this Beta Feature is on, the ones it lets in, and no
+  // ...or, with a guardrail set here while Remote Screen and Preview is on, the ones it lets in, and no
   // others: one of that computer's devices not seen here yet would start New, so it's shown nothing
   // of this computer until it's let in. { keepOut } or { letIn }, for that computer's summary.
   const viaList = (hop) => (!hop ? { keepOut: [] } : trialOn() && guarded()
@@ -1665,14 +1667,14 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // that gives it carries the nonce, which only the page that got past them was told.
   const tickets = new Map()
   const ticketKey = (s, pane) => `${s.key}\n${pane}`
-  // Still let in as it was when it got past them: the Beta Feature and control on, the device let in
+  // Still let in as it was when it got past them: Remote Screen and Preview and control on, the device let in
   // and not locked out, the password the same one, Ask Here First not turned on since.
   const stillGiven = (s, t) => trialOn() && controlOn() && mayGive(s) && !lockedFor(s) && t.pw === (conf.password?.at || null) && (!conf.askFirst || t.ask)
   const controlOffWhy = () => (!conf.password ? passwordFirst() : `${thisName()} doesn't let your other devices control it, so an agent can't be given its screen from here either. That's turned on at ${thisName()} itself, in ${placeEn('remote')}: "Let my other devices control this computer".`)
   const axWhy = (here) => (here ? 'macOS doesn\'t let Bridge AI control this Mac yet. Allow it in System Settings › Privacy & Security › Accessibility.' : `macOS doesn't let Bridge AI control ${thisName()} yet: that's allowed at ${thisName()} itself, in System Settings › Privacy & Security › Accessibility.`)
 
   // What an agent's use of this screen needs that isn't so now: null, or { code, why, fix, never }.
-  // fix: what one click does about it, at this computer only ('beta', 'accessibility', 'screen');
+  // fix: what one click does about it, at this computer only ('turn-on', 'accessibility', 'screen');
   // never: it can't be on this computer at all (Wayland, no desktop, a build without the input
   // helper), so the @ menu doesn't offer it. who: the device asking (null: this computer's own window).
   async function agentNeeds(who = null) {
@@ -1681,7 +1683,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { code: 'noDisplay', never: true, why: `${name} has no screen to use (Bridge AI runs there without a desktop).` }
     const st = await input.status()
     if (!st.can) return { code: 'input', why: st.why, never: st.via !== 'xdotool' }
-    if (!trialOn()) return { code: 'trial', why: here ? 'Remote Screen and Preview, a Beta Feature, is off here. Turn it on to let an agent use this screen.' : `Remote Screen and Preview, a Beta Feature, is off on ${name}. It's turned on at ${name} itself, in ${placeEn('beta-remote-screen')}.`, ...(here ? { fix: 'beta' } : {}) }
+    if (!trialOn()) return { code: 'trial', why: here ? 'Remote Screen and Preview is off here. Turn it on to let an agent use this screen.' : `Remote Screen and Preview is off on ${name}. It's turned on at ${name} itself, in ${placeEn('remote-screen-on')}.`, ...(here ? { fix: 'turn-on' } : {}) }
     if (here && heldForAgent()) return { code: 'agentScreen', why: `An agent is using this screen now: only someone at ${name} gives another one the screen (use its mouse or keyboard first), or stop that one.` }
     if (!here) {
       const s = asking(who)

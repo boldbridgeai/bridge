@@ -9,7 +9,7 @@
 //   Codex         the same server in its config for that session only (-c mcp_servers.bridge_screen…),
 //                 on macOS and Linux: Windows' command line, through PowerShell, takes the quotes out
 //                 of the TOML those values are written in.
-// Only while Remote Screen and Preview is on here (it's that Beta Feature's; an agent started
+// Only while Remote Screen and Preview is on here (they're part of it; an agent started
 // before it was turned on is started again to have them: the @ menu offers it), never to a bot's
 // runs (access read, change or owner: they're given only what a bot may have), a plain shell, a
 // chat or any other agent.

@@ -4,7 +4,7 @@ import { api, hostApi, machineId, machineUrl, apart, phoneComputers, phoneDevice
 import { passOn } from '../passed.js'
 import { t, tx, locale, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
-import { useTrial } from '../trials.js'
+import { useFeature } from '../trials.js'
 import { viewScreen, canReach } from './remote/remote.js'
 import { useControl } from './remote/Settings.jsx'
 import { canScan, scan } from '../scan.js'
@@ -212,7 +212,7 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
   const pc = usePhoneComputers(phone, data ? linkedRelays : null)
   // Scan QR code: on a phone, in the app or a browser, another computer's code pairs this phone.
   const scans = canScan('pair')
-  const screens = useTrial('remote-screen')
+  const screens = useFeature('remote-screen')
   const ctl = useControl(open)
   const linked = (data?.machines || []).filter((m) => m.state === 'linked')
   if (!data || (!linked.length && !machineId && !app && !scans)) return null
@@ -591,7 +591,7 @@ function DeviceDetails({ m, here = false, readOnly = false, onChanged }) {
 // embedded: its sections go straight into the Computers tab. focus: scrolled to on opening
 // (from the devices menu's Link a device…).
 export function MachinesSettings({ embedded = false, focus = false }) {
-  const screens = useTrial('remote-screen')
+  const screens = useFeature('remote-screen')
   const { data, refresh } = useMachines(4000)
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(null)
