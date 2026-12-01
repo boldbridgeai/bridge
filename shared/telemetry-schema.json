@@ -75,6 +75,8 @@
     "crashes.server": "Times Bridge AI's server stopped by itself",
     "crashes.window": "Times the desktop app's window stopped (its renderer went away)",
     "crashes.gpu": "Times the desktop app's graphics process stopped",
+    "models.letGo": "Times a model running on this computer (the local model, speech to text, the natural voice) let go of its memory after it was idle, to load again when next needed",
+    "models.letGoNow": "Times Let go now or Stop the local model was pressed in Settings › About & Updates › What Bridge AI Uses",
     "files.sent": "Files sent to another of your computers",
     "insights.run": "Insights asked for",
     "dictations.saved": "Dictations saved",
@@ -206,7 +208,7 @@
     "agents.model.default": "Agents started on their own default model (none picked)"
   },
   "amounts": {
-    "about": "How much, not how often (a week's report, amounts): each amount that isn't 0, as one of the ranges it names, never the number. Tokens are what a model read and wrote, what it read from its cache included, as its provider counts them. Time in a part of Bridge AI is time in use (activeTime) in the part you last typed, clicked or scrolled in. One marked total also goes as its number, rounded to two significant figures, in totals: the server adds it to the week's total and keeps nothing else of it.",
+    "about": "How much, not how often (a week's report, amounts): each amount that isn't 0, as one of the ranges it names, never the number. Tokens are what a model read and wrote, what it read from its cache included, as its provider counts them. Time in a part of Bridge AI is time in use (activeTime) in the part you last typed, clicked or scrolled in. Memory (memory.peak) is the most Bridge AI held at once that week, not a sum. One marked total also goes as its number, rounded to two significant figures, in totals: the server adds it to the week's total and keeps nothing else of it.",
     "tokens.agents.claude": {
       "about": "Tokens Claude Code used for Bridge AI: in its agents while Bridge AI ran them, and in the answers Bridge AI asked it for (a meeting's notes, a question), from Claude Code's own logs on this computer",
       "ranges": "tokenRanges",
@@ -256,6 +258,14 @@
       "about": "Hours of meetings recorded",
       "ranges": "timeRanges",
       "total": true
+    },
+    "time.battery": {
+      "about": "Hours Bridge AI ran with the computer on battery, as the desktop app hears it from the system (while it does less in the background, unless Do Less on Battery is off)",
+      "ranges": "timeRanges"
+    },
+    "memory.peak": {
+      "about": "The most memory Bridge AI's own processes held at once that week (its server, windows, terminal host, the models it runs on this computer and its helpers; not your agents), as Settings › About & Updates › What Bridge AI Uses measures it every few minutes: the most, not a sum",
+      "ranges": "memoryUseRanges"
     },
     "words.dictated": {
       "about": "Words dictated: how many, never the words",
@@ -391,6 +401,16 @@
     "1K-5K",
     "5K-20K",
     "20K+"
+  ],
+  "memoryUseRanges": [
+    "0",
+    "under 500 MB",
+    "500 MB-1 GB",
+    "1-2 GB",
+    "2-4 GB",
+    "4-8 GB",
+    "8-16 GB",
+    "16+ GB"
   ],
   "timeRanges": [
     "0",

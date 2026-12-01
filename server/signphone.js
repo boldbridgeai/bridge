@@ -42,7 +42,9 @@ const sweep = () => {
     if (r.state !== 'waiting' && Date.now() - r.at > KEEP_ENDED) reqs.delete(r.id)
   }
 }
-setInterval(sweep, 5000).unref()
+// (Only while there are any: nothing to sweep, nothing ticks.)
+let sweeping = null
+const sweepSoon = () => { if (sweeping) return; sweeping = setInterval(() => { sweep(); if (!reqs.size) { clearInterval(sweeping); sweeping = null } }, 5000); sweeping.unref?.() }
 function end(r, state, extra = {}) {
   if (r.state !== 'waiting') return
   Object.assign(r, { state, at: Date.now(), ...extra })
@@ -70,6 +72,7 @@ export async function ask({ asker, askerName, what = 'signature', doc = '', to =
   r.timer = setTimeout(() => end(r, 'expired'), MS)
   r.timer.unref?.()
   reqs.set(r.id, r)
+  sweepSoon()
   helpers.tell(r.targets)
   if (pushes(asker)) await helpers.notify(r, shownTo(r)).catch(() => {})
   return { id: r.id, pad: r.pad, code: r.code, until: r.until, to: can.map((p) => ({ id: p.id, name: p.name })) }

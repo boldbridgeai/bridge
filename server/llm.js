@@ -9,8 +9,9 @@
 //   llama-server starts the first time something asks the model: a process of its own, so loading
 //   the model and writing an answer never run on the server's thread, on 127.0.0.1 with a key made
 //   up for that run and handed over in its environment, not on its command line (by default it
-//   answers any web page that asks). It stays loaded a few minutes after its last answer, then
-//   stops and gives its memory back (3 to 16 GB). One that stops mid-answer is started again, once.
+//   answers any web page that asks). It stays loaded a while after its last answer (letgo.js: 5
+//   minutes unless Settings › About & Updates › What Bridge AI Uses says otherwise), then stops and
+//   gives its memory back (3 to 16 GB). One that stops mid-answer is started again, once.
 //   One model at a time: asked for another, the one loaded finishes and makes way.
 // Offered only where it can run (fit()): a build for this platform and chip that loads here (macOS
 // 13.3 or later; glibc 2.34 on Linux x64, 2.38 on Linux Arm), and for each model the memory it needs
@@ -22,7 +23,7 @@
 // BRIDGE_LLAMA_SERVER (tests, or a checkout's own build): the llama-server to run.
 // BRIDGE_LLM_MODELS (tests): a JSON file of { id: { files } } standing in for the real file's name,
 // size and checksum. BRIDGE_MODELS_URL (tests): where it's downloaded from instead of Hugging Face.
-// BRIDGE_LLM_IDLE_MS (tests): how long it stays loaded after its last answer.
+// BRIDGE_LLM_IDLE_MS (tests): how long it stays loaded after its last answer, whatever the setting.
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
@@ -32,6 +33,7 @@ import { DATA, ROOT, NODE } from './paths.js'
 import { machine, freeBytes, atLeast } from './machine.js'
 import { downloadError } from './speech.js'
 import { placeEn } from '../shared/places.js'
+import * as letGo from './letgo.js'
 
 // Smallest first. The llama.cpp team's own 4-bit conversions of Google's models, each pinned to the
 // revision of 19 October 2026 and its file's SHA-256 (from Hugging Face's own listing). active: the
@@ -321,8 +323,9 @@ export const listStamp = () => stamp
 const changed = () => { stamp++ }
 
 // ---------- llama-server, while it's used ----------
-// BRIDGE_LLM_IDLE_MS (tests): how long it stays loaded after its last answer.
-const IDLE = Number(process.env.BRIDGE_LLM_IDLE_MS) || 5 * 60_000
+// How long it stays loaded after its last answer (letgo.js; BRIDGE_LLM_IDLE_MS, tests), or null to
+// keep it loaded.
+const idleMs = () => letGo.ms(process.env.BRIDGE_LLM_IDLE_MS)
 let server = null // { proc, model, port, key, ctx, ready, busy, idle, err }
 const freePort = () => new Promise((resolve, reject) => {
   const s = net.createServer()
@@ -375,10 +378,14 @@ async function start(m) {
   return me
 }
 const live = (s) => s && !s.stopped && s.proc.exitCode === null && !s.proc.signalCode
-// Unused for a while from now: the model's memory goes back.
+// Unused for a while from now: the model's memory goes back. (Asked to let go while it worked:
+// now.)
 function idleLater(s) {
   clearTimeout(s.idle)
-  s.idle = setTimeout(() => { if (server === s && !s.busy) stop() }, IDLE)
+  if (letGo.doneNow('llm')) { stop().then(() => letGo.idle('llm', 'after')); return }
+  const wait = idleMs()
+  if (wait == null) return
+  s.idle = setTimeout(() => { if (server === s && !s.busy) stop().then(() => letGo.idle('llm')) }, wait)
   s.idle.unref?.()
 }
 let starting = null // { model, p }
@@ -398,8 +405,9 @@ async function running(m) {
       continue
     }
     const me = { model: m.id }
-    me.p = start(m).finally(() => { if (starting === me) starting = null })
+    me.p = start(m).finally(() => { if (starting === me) starting = null; letGo.changed() })
     starting = me
+    letGo.changed()
     return me.p
   }
 }
@@ -447,9 +455,21 @@ export async function warm(id) {
 }
 // Loading now (started, not answering yet).
 export const loading = () => !!starting
+// Once the one starting is up (true), or it couldn't start (false); at once when none is starting.
+export const whenUp = () => (starting ? starting.p.then(() => true, () => false) : Promise.resolve(!!live(server)))
 // How much it reads at a time on this computer, whether it's running or not.
 export async function context() { return contextFor((await machine()).memGB) }
 export const loaded = () => !!live(server)
+// For What Bridge AI Uses and Let go now (letgo.js).
+letGo.register('llm', {
+  label: 'The local model',
+  state: () => (starting ? 'loading' : live(server) ? 'loaded' : null),
+  busy: () => !!(live(server) && server.busy),
+  pid: () => (live(server) ? server.proc.pid : null),
+  model: () => (live(server) ? labelOf(server.model) : starting ? labelOf(starting.model) : null),
+  stop: () => stop(),
+  rearm: () => { if (live(server) && !server.busy) idleLater(server) },
+})
 
 // ---------- What Settings › Model Providers shows ----------
 const shape = (m) => ({ id: m.id, label: m.label, by: m.by, license: m.license, mb: m.mb, context: m.context, memGB: m.memGB, gpu: !!m.gpu, active: m.active })
@@ -466,7 +486,7 @@ export async function status() {
     using: u ? shape(u) : null, picked: picked(), recommended: f.recommended,
     models: MODELS.filter((x) => runsHere(f, x.id).ok).map((x) => ({ ...shape(x), have: have(x.id), downloading: downloading(x.id), recommended: f.recommended?.id === x.id, using: u?.id === x.id, chosen: c.id === x.id })),
     hidden: MODELS.filter((x) => !runsHere(f, x.id).ok).map((x) => ({ id: x.id, label: x.label, why: runsHere(f, x.id).why })),
-    loaded: loaded(), loadedModel: live(server) ? server.model : null, gpu: f.gpu, onGpu: gpuPath(f.machine, f.gpu), idleMinutes: Math.round(IDLE / 60_000),
+    loaded: loaded(), loadedModel: live(server) ? server.model : null, gpu: f.gpu, onGpu: gpuPath(f.machine, f.gpu), idleMinutes: idleMs() == null ? null : Math.max(1, Math.round(idleMs() / 60_000)),
     machine: { platform: f.machine.platform, arch: f.machine.arch, memGB: f.machine.memGB, glibc: f.machine.glibc, emulated: f.machine.emulated, docker: f.machine.docker },
   }
 }

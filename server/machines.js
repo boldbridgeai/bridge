@@ -24,6 +24,7 @@ import { createHash, randomBytes, webcrypto } from 'node:crypto'
 import WebSocket, { WebSocketServer } from 'ws'
 import { cacheFile, dataFile, ensureDir, ROOT, writeFileAtomic } from './paths.js'
 import * as relay from './relay.js'
+import * as power from './power.js'
 import { provenDevice } from './relayproof.js'
 import { hostedBase } from './hosted.js'
 import { phoneHello, phoneFinish, splitCode, normCode, plainFrame, readPlain, b64u, K, pack, unpack, json, utf8, CHUNK, WINDOW, more, granter } from '../relay/web/link.js'
@@ -929,7 +930,8 @@ async function reachOf(m) {
   if (error && error !== was.error) console.log(`machines: ${m.name} can't reach this computer, and says: ${error}`)
   if (reachSaid.get(m.id) === was) was.error = error
 }
-setInterval(() => { for (const m of conf.machines) if (m.state === 'linked') refresh(m).catch(() => {}) }, 15000).unref()
+// (Every 45 s on battery: power.js. With none linked, it only looks once a minute whether one is.)
+power.repeat(() => { for (const m of conf.machines) if (m.state === 'linked') refresh(m).catch(() => {}) }, () => (conf.machines.some((m) => m.state === 'linked') ? 15000 : 60_000))
 // Fresher news while you're looking (the needs-you inbox): each device online whose last word is
 // older than maxAge (or only the one named, after you answered something there) is asked again,
 // waiting at most `wait` for the answers so a slow device doesn't hold up the rest.

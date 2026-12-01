@@ -1837,7 +1837,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       })
     const h = chat ? { cwd: route.cwd } : delegate.get(out.helper.id) || {}
     // (A run's folder, copy and checks are its own, gone when it is; a session's are the session's.)
-    if (mcp?.dir && !s) mcpDirs.set(out.helper.id, mcp.dir)
+    if (mcp?.dir && !s) { mcpDirs.set(out.helper.id, mcp.dir); wakeTicker() }
     if (stage && !s) stages.set(out.helper.id, stage)
     if (mcp?.guard && !s) guards.set(out.helper.id, mcp.guard)
     const runInfo = {
@@ -3148,6 +3148,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   function queue(id, q, kind, text, extra = {}) {
     if (q.consult) return // (asked by a Chief: nothing of it goes anywhere but back to the Chief)
     data.outbox.push({ id: `${q.id}-${kind}-${Date.now().toString(36)}`, bot: id, q: q.id, kind, text, tries: 0, next: 0, ...extra })
+    wakeTicker()
     save()
     setTimeout(() => { flush().catch(() => {}) }, 0)
   }
@@ -3222,8 +3223,14 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     }
   }
   // Every few seconds: replies due to go again; drafts that have waited long enough for the asker to
-  // hear they're being checked with you (D8); runs at their time limit (atLimit).
-  const ticker = setInterval(() => {
+  // hear they're being checked with you (D8); runs at their time limit (atLimit). Only while there's
+  // a bot, a reply waiting to go, a run's folder or a session: with none (no bots set up), nothing
+  // ticks, and the first of any starts it again (wakeTicker).
+  const ticking = () => bots.size > 0 || data.outbox.length > 0 || mcpDirs.size > 0 || going().length > 0
+  let ticker = null
+  const wakeTicker = () => { if (!ticker) { ticker = setInterval(tick, Math.min(5000, Math.max(500, Math.floor(HOLD_MS / 4)))); ticker.unref?.() } }
+  function tick() {
+    if (!ticking()) { clearInterval(ticker); ticker = null; return }
     if (data.outbox.some((x) => x.next <= Date.now())) flush().catch(() => {})
     // (Stopped, or out of time. Not one whose own checks haven't been read yet (guards): its log is in
     // that folder, and its answer is heard a moment after it ends (heard()), so the folder goes then;
@@ -3246,9 +3253,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       }
     }
     if (++ticks % 4 === 0) sessionsTick().catch(() => {})
-  }, Math.min(5000, Math.max(500, Math.floor(HOLD_MS / 4))))
+  }
   let ticks = 0
-  ticker.unref?.()
+  wakeTicker()
 
   // A question done with (sent, discarded, not for it): its answering agent's tab closes, and the
   // files attached to it and its briefs' files go.
@@ -3341,6 +3348,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     }
     const b = bots.get(id)
     b && data.outbox.push({ id: `${q.id}-answer-${Date.now().toString(36)}`, bot: id, q: q.id, kind: 'answer', text: reply, tries: 0, next: 0, by, via, ...(await undoOf(id, q)) })
+    wakeTicker()
     save()
     setTimeout(() => { flush().catch(() => {}) }, 0)
     settleOwner(id, q, 'sent', { by, link: q.change?.pr?.url || null })
@@ -4564,6 +4572,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       team = evs.findLast((e) => e.team)?.team || null
       // Runs that were going when Bridge AI stopped and never came back: their place in line kept.
       bots.set(id, { channel, trace, st, memory: makeMemory(dir), people: makeContext(dir) })
+      wakeTicker()
       // (A bot that opened a pull request at once ('pr'), which there's no more of: it proposes one now,
       // waiting for you, and its record says so, once.)
       if (migratedPr.some((x) => x.id === id)) record(id, 'settings.changed', { setting: 'changes', old: 'pr', new: 'suggest', by: 'Bridge AI', why: 'A pull request now always waits for your OK' })

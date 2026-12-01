@@ -21,6 +21,7 @@
 // last answer's tokens in) and when it was compacted (its compact boundary).
 import fs from 'node:fs'
 import { dataFile, writeFileAtomic } from './paths.js'
+import * as power from './power.js'
 
 const num = (v, d) => (/^\d+$/.test(String(v ?? '')) ? Number(v) : d)
 export const IDLE_MS = num(process.env.BRIDGE_TIDY_IDLE_MS, 15 * 60000)
@@ -243,8 +244,9 @@ export function makeTidy({ rt, fleet, locate, onPane, typeIn, draftIn, queued = 
   let looking = false
   const tick = () => { if (looking) return; looking = true; look().finally(() => { looking = false }) }
   return {
-    start() { if (!timer) { timer = setInterval(tick, EVERY_MS); timer.unref?.() } },
-    stop() { clearInterval(timer); timer = null },
+    // (Every 3 minutes on battery: power.js.)
+    start() { if (!timer) timer = power.repeat(tick, EVERY_MS) },
+    stop() { timer?.stop(); timer = null },
     look: tick,
     // While one is being compacted, and a moment after (until a message goes in): its going working
     // and back isn't news. (Waiting on you always is: notify.js.)

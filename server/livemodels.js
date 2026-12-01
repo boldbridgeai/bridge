@@ -25,6 +25,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cacheFile, dataFile, ensureDir, writeFileAtomic } from './paths.js'
+import * as power from './power.js'
 
 export const REFRESH = 6 * 60 * 60 * 1000
 const RETRY = 15 * 60 * 1000 // after a list that couldn't be had
@@ -250,7 +251,8 @@ export async function listOf(route, { key, base = '', custom = false, first = nu
   const all = loadLists()
   const fp = fpOf(route, key, base)
   const had = all[route]?.fp === fp ? all[route] : null
-  const due = !had || (Date.now() - (had.at || 0) > REFRESH && Date.now() - (had.tried || 0) > RETRY)
+  // (On battery, every 18 hours rather than 6: power.js.)
+  const due = !had || (Date.now() - (had.at || 0) > power.every(REFRESH) && Date.now() - (had.tried || 0) > RETRY)
   if (due && !asking.has(route)) {
     const p = ask(route, src, { key, base, custom })
       .then((models) => { all[route] = { fp, at: Date.now(), tried: Date.now(), models: tidy(models, first) } })

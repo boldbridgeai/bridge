@@ -104,6 +104,9 @@ import * as calls from './calls.js'
 import * as callEvent from './callevent.js'
 import * as perf from './perf.js'
 import * as strain from './strain.js'
+import * as footprint from './footprint.js'
+import * as power from './power.js'
+import * as letGo from './letgo.js'
 import * as studio from './studio.js'
 import * as signing from './signing.js'
 import * as signPhone from './signphone.js'
@@ -191,6 +194,10 @@ if (appKeys().listen) Object.assign(cfg, appKeys().listen)
 const remoteOn = () => cfg.remoteScreen?.on === true
 labs.configure(cfg) // more models (Qwen, DeepSeek, Kimi, GLM): hidden unless cfg.moreModels
 llm.configure(cfg) // the local model you picked in Settings › Model Providers (llmModel), if any
+// How long the models Bridge AI runs here stay loaded once idle (letGo), and whether background work
+// does less on battery (battery.lighter): Settings › About & Updates › What Bridge AI Uses.
+letGo.configure(cfg)
+power.configure(cfg)
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version
 crashes.watch(VERSION) // an error nothing catches is written down as the server stops, to report later
 let TZ = cfg.location?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -386,6 +393,9 @@ app.use(letIn.http)
 app.use(pages.http)
 // Each request timed, for how Bridge AI itself is doing (perf.js).
 app.use(perf.timing)
+// A change to a meeting or a call, from any window or a phone: the desktop app's card hears it now
+// (tellCalls).
+app.use(['/api/meetings', '/api/calls'], (req, res, next) => { if (req.method !== 'GET') res.on('finish', () => setTimeout(() => tellCalls(), 100).unref?.()); next() })
 // Your other devices' Bridge AI, through this one (machines.js), before anything reads the body.
 app.use('/m', (req, res) => machines.proxy(req, res, { frames: pages.frames, ui: UI_DIR }))
 // A project's app on this computer, for another of your devices (devpreview.js), before anything reads the body.
@@ -2113,9 +2123,12 @@ app.get('/api/events', (req, res) => {
   res.bridgeDevice = req.headers['x-bridge-relay'] || null
   res.fleetDeltas = req.query.d === '1'
   clients.add(res)
+  wakeFleet()
+  if (res.fleetDeltas) nudgeWhileWatched()
   // Usage stats: a phone's visit over Tailscale (one through a relay is counted as its link opens).
   if (!req.headers['x-bridge-relay'] && guard.viaTailnet(req)) counts.phoneVisit('tailnet').catch(() => {})
   if (res.fleetDeltas) res.write(`event: feed\ndata: ${JSON.stringify({ fd: 1, changed: Object.keys(nudged) })}\n\n`)
+  if (res.fleetDeltas && letGo.loading().length) res.write(`event: loading\ndata: ${JSON.stringify({ list: letGo.loading() })}\n\n`)
   if (lastFleet) sendFleet([res], lastFleet)
   // Who's viewing a screen of yours now, here or on another of your computers (screentell.js).
   res.write(`event: screen\ndata: ${JSON.stringify({ list: screensFor(res.bridgeDevice) })}\n\n`)
@@ -2135,6 +2148,9 @@ app.get('/api/events', (req, res) => {
   // where a copy of the list put back can't reach (signstore.js, appkeys.js).
   const offSign = appFeed ? signStore.onChange((st) => res.write(`event: sign-state\ndata: ${JSON.stringify(st)}\n\n`)) : null
   if (appFeed) { appFeeds.add(res); for (const line of toApp.splice(0)) res.write(line) }
+  // (The app asks /api/calls seldom while nothing's going on, since it's told when a call starts or
+  // anything else the card shows changes: tellCalls.)
+  if (appFeed) res.write('event: calls\ndata: {"push":1}\n\n')
   if (appFeed) signStore.olderNote().then((o) => (o ? null : signStore.state())).then((st) => { if (st && !res.writableEnded) res.write(`event: sign-state\ndata: ${JSON.stringify(st)}\n\n`) }, () => {})
   req.on('close', () => { clients.delete(res); appFeeds.delete(res); off?.(); offRemote?.(); offSign?.() })
 })
@@ -2142,7 +2158,29 @@ app.get('/api/events', (req, res) => {
 let fleetGen = 0
 let notifiedSession
 function sessionSwitched() { fleetGen++; lastFleet = null; geo = { at: 0, cols: {} }; pushFleet() }
+// Looked at every 1.5 s while a window or a phone watches, work is queued, the chief of staff has
+// helpers at work, an agent has this screen (@screen), an agent is working, or something changed in
+// the last minute. Otherwise (only the desktop app's own feed or your phone's notifications to keep
+// up: no window open, nothing working) every 15 s (45 on battery: power.js), and at once when an
+// agent's terminal prints, a window or phone connects, or a message is queued (wakeFleet): so an idle
+// Bridge AI with no window open does next to nothing. (herdr's agents print where this server can't
+// hear: looked at every 1.5 s as before.) BRIDGE_FLEET_SETTLE_MS (tests): how long after a change it's
+// still looked at every 1.5 s.
+const FLEET_SETTLE_MS = Number(process.env.BRIDGE_FLEET_SETTLE_MS) || 60_000
+let fleetTimer = null
+let fleetSlow = false
+let fleetChangedAt = Date.now()
+const pageWatching = () => { for (const c of clients) if (!appFeeds.has(c)) return true; return false }
+function wakeFleet() {
+  if (!fleetSlow || !fleetTimer) return
+  fleetSlow = false
+  clearTimeout(fleetTimer)
+  fleetTimer = setTimeout(pollFleet, 0)
+}
+rt.onActivity?.(wakeFleet)
+queue.onAdd(wakeFleet)
 async function pollFleet() {
+  fleetTimer = null
   // Watched while a window is open, work is queued, a notification channel (your phone) is on, or
   // the chief of staff has helpers at work (each one's end is reported to it, window open or not).
   // (And while an agent has this screen for @screen: its turn ending ends that.)
@@ -2167,12 +2205,15 @@ async function pollFleet() {
         if (!f.down) notify.onFleet(f, cfg)
         if (key !== lastFleetKey) {
           lastFleetKey = key
+          fleetChangedAt = Date.now()
           sendFleet(clients, f)
         }
       }
     } catch { /* runtime briefly unavailable */ }
   }
-  setTimeout(pollFleet, 1500)
+  const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working')
+  fleetSlow = !quick
+  fleetTimer = setTimeout(pollFleet, quick ? 1500 : power.every(15_000))
 }
 const pushFleet = async () => {
   try {
@@ -2206,7 +2247,14 @@ function nudge() {
     if (!first) for (const c of to) c.write(`event: changed\ndata: ${JSON.stringify({ what })}\n\n`)
   }
 }
-setInterval(nudge, 1500).unref?.()
+// (Only while a page that takes them is open: with none, nothing ticks.)
+let nudging = null
+const deltaPages = () => { for (const c of clients) if (c.fleetDeltas) return true; return false }
+function nudgeWhileWatched() {
+  if (nudging) return
+  nudging = setInterval(() => { if (!deltaPages()) { clearInterval(nudging); nudging = null; return } nudge() }, 1500)
+  nudging.unref?.()
+}
 // An agent that was in the middle of something when its terminal ended (an update, a crash, the
 // computer restarting) is reopened in its conversation (runtime/builtin.js); unless Settings ›
 // General says not to, it's told to carry on as soon as it's back at its prompt.
@@ -2224,7 +2272,8 @@ rt.whenInterrupted?.((paneId, why) => {
 })
 // Nobody watching: still note now and then what each agent is doing, for Insights.
 // And a helper's report that waits for a chief of staff to be running goes as soon as one is.
-setInterval(() => { if (!(clients.size || queue.size() || notify.active() || delegate.watching())) { rt.fleet().then((f) => { if (!f.down) { insights.observe(f.agents); runs.observe(f.agents); routines.observe(f.agents, { said: routineSaid }) } }, () => {}); delegate.flush().catch(() => {}) } }, 30 * 1000)
+// (Every 90 s on battery: power.js.)
+power.repeat(() => { if (!(clients.size || queue.size() || notify.active() || delegate.watching())) { rt.fleet().then((f) => { if (!f.down) { insights.observe(f.agents); runs.observe(f.agents); routines.observe(f.agents, { said: routineSaid }) } }, () => {}); delegate.flush().catch(() => {}) } }, 30 * 1000, { unref: false })
 // The screen tools' files of agents that have gone (screentools.js), a minute after starting and
 // every ten minutes after: built-in agents only (herdr's have none).
 const pruneTools = () => { if (rt.name === 'builtin') rt.fleet().then((f) => { if (!f.down) screenTools.prune([...(f.agents || []), ...(f.tabs || []).flatMap((t) => t.panes || [])].map((p) => p.paneId)) }, () => {}) }
@@ -2372,11 +2421,13 @@ app.get('/api/dictation/tidy', wrap(async () => {
   // on: as it is now; mine: set by you (else it's the default for this computer).
   return { on: featureOn('dictation-cleanup'), mine: typeof cfg.dictation?.tidy === 'boolean', model: about(cfg.dictation?.tidyModel || auto), auto: about(auto), local: await tidyLocal() }
 }))
-app.post('/api/dictation/tidy/warm', wrap(async () => {
+// wait=1: answered once it's up, so the pill can say "Loading the model…" until then.
+app.post('/api/dictation/tidy/warm', wrap(async (req) => {
   const model = await tidyModel()
   if (!llm.isOurs(model) || !(await llm.warm(model))) return { warming: false }
   // Its instructions read once as it loads, so the first words to tidy don't wait for that either.
   dictation.tidy({ text: 'Okay.', model, reply: (id, msgs, o) => chatModels.reply(id, msgs, { ...o, feature: 'dictation' }), ms: 60_000 }).catch(() => {})
+  if (req.query.wait === '1') return { warming: true, up: await llm.whenUp() }
   return { warming: true }
 }))
 app.post('/api/dictation/tidy', async (req, res) => {
@@ -2818,7 +2869,21 @@ calls.on((e) => {
     meetings.callEnded(e.app, calls.now().calls.map((c) => c.app))
     if (prompt?.app === e.app) prompt = null
   }
+  tellCalls()
 })
+// The desktop app's card and menu bar (desktop/main.js watchCalls) are told at once when what they
+// show may have changed (a call started or ended; a meeting started, stopped or paused, from here or
+// a phone; Take notes answered), so the app asks /api/calls every two seconds only while something's
+// going on, not all day.
+let callsSaid = ''
+function tellCalls(again = false) {
+  if (!appFeeds.size) return
+  const r = meetings.recording()
+  const k = JSON.stringify([calls.now().calls.map((c) => c.app), prompt?.app || null, r?.id || null, r?.status || null])
+  if (k === callsSaid && !again) return
+  callsSaid = k
+  for (const res of appFeeds) res.write('event: calls\ndata: {}\n\n')
+}
 app.get('/api/calls', wrap(() => {
   // (The one recording, without reading every meeting: the card, the menu bar and each window ask
   // every two seconds or so.)
@@ -2840,6 +2905,41 @@ app.get('/api/calls', wrap(() => {
 // state and CPU speed limit, and the app's own CPU), told when it changes and every minute. While
 // it's hot or slowed, a recording does less of Bridge AI's own work, and says so (strain.js).
 app.post('/api/system/strain', wrap((req) => { onComputer(req); const before = !!strain.now(); const now = strain.set(req.body || {}); if (!!now !== before) console.log(now ? `This computer is under strain (${now.why}: thermal ${now.thermal || 'not said'}, speed limit ${now.speedLimit ?? 'not said'}%); a recording does less of its own work until it eases.` : 'This computer is no longer under strain.'); return { strain: now } }))
+// ---------- What Bridge AI uses (footprint.js), and the models letting go when idle (letgo.js) ----------
+// Settings › About & Updates › What Bridge AI Uses: memory and processor now and today, for each of
+// Bridge AI's own processes, with what to do about the biggest. The desktop app says its own
+// processes and whether the computer is on battery (desktop/footprint.js): every 5 minutes, as the
+// power changes, and when the page looks (asked over its feed: event footprint).
+footprint.setAsker(() => { if (!appFeeds.size) return false; for (const res of appFeeds) res.write('event: footprint\ndata: {"ask":1}\n\n'); return true })
+footprint.setNamer((kind, raw) => (kind === 'speech' ? speech.labelOfKey(raw) || null : raw))
+footprint.track('recording', () => meetings.helperPids())
+footprint.track('helpers', () => [calls.pid(), relay.awakePid()])
+footprint.start()
+app.get('/api/footprint', wrap(() => footprint.report()))
+app.post('/api/system/footprint', wrap((req) => { onComputer(req); return footprint.fromApp(req.body || {}) }))
+// Let go now (every model that isn't working; one that is lets go once it's done), or one: kind
+// (llm: Stop the local model).
+app.post('/api/footprint/let-go', wrap(async (req) => {
+  const kind = ['llm', 'speech', 'voice', 'whisper'].includes(req.body?.kind) ? req.body.kind : null
+  const went = await letGo.letGoNow(kind)
+  if (went.length) console.log(`Let go now: ${went.map((x) => `${x.label}${x.now ? '' : ' (once it\'s done)'}`).join(', ')}`)
+  return { went, report: await footprint.report({ look: false }) }
+}))
+// Close that window: one of the desktop app's windows (an agent's or another computer's), by the id
+// it gave (desktop/footprint.js), closed by the app; never its main window.
+app.post('/api/footprint/close-window', wrap((req) => {
+  const id = Number(req.body?.id)
+  if (!Number.isInteger(id) || id <= 0) throw Object.assign(new Error('Which window?'), { status: 400 })
+  if (!appFeeds.size) throw Object.assign(new Error('The desktop app isn\'t running, so there\'s no window of it to close.'), { status: 409 })
+  for (const res of appFeeds) res.write(`event: footprint\ndata: ${JSON.stringify({ close: id })}\n\n`)
+  return { ok: true }
+}))
+// What's loading now, to every window that takes the live feed (d=1): "Loading the model…" while a
+// model that let go of its memory loads again (App.jsx ModelLoading).
+letGo.onChange((list) => { const line = `event: loading\ndata: ${JSON.stringify({ list })}\n\n`; for (const c of clients) if (c.fleetDeltas) c.write(line) })
+// Speech to text loaded while you talk (a dictation, a voice note), so the words don't wait for it
+// after: answers once it's in (the pill says "Loading the model…" meanwhile).
+app.post('/api/voice/warm', wrap(async () => ({ warm: await speech.warmVoice(cfg).catch((e) => ({ error: e.message })) })))
 app.post('/api/calls/dismiss', wrap(() => { prompt = null; return { ok: true } }))
 // The floating card's reminder before a meeting, put off until it's about to start (meetprep.js).
 app.post('/api/calls/snooze', wrap((req) => meetPrep.snooze(String(req.body?.id || '').slice(0, 400))))
@@ -4586,6 +4686,8 @@ const afterChange = (changed) => {
   if (changed.some((k) => SHOWN_BY.includes(k)) || changed.includes('enterKey')) configChanged()
   if (changed.includes('remoteScreen')) remote.trialChanged()
   syncCalls()
+  tellCalls(true) // (the card's settings: the app looks again)
+  if (changed.includes('letGo')) letGo.rearm() // each model's idle wait, with the new one
   rt.setKeep?.(cfg.keepAgents !== false) // applies right away
   const restart = changed.filter((k) => settings.RESTART_KEYS.includes(k))
   const now = settings.readUser()

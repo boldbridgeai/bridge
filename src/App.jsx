@@ -7,6 +7,7 @@ import { usePins } from './pins.js'
 import ErrorBoundary, { Quiet } from './components/ErrorBoundary.jsx'
 import { CrashNotice } from './components/CrashReport.jsx'
 import StatsNotice from './components/StatsNotice.jsx'
+import ModelLoading from './components/ModelLoading.jsx'
 import Rail, { agentName } from './components/Rail.jsx'
 import Board from './components/Board.jsx'
 import TabStrip from './components/TabStrip.jsx'
@@ -1087,6 +1088,7 @@ function App() {
       {manual && <Manual at={manual.at} onClose={() => setManual(null)} />}
       {(fleet?.agents || []).filter((a) => a.chief && a.setup).map((a) => <FirstRunAnswers key={a.paneId} agent={a} />)}
       <CallPrompt />
+      <Quiet name="Model loading"><ModelLoading /></Quiet>
       {/* Your OK before what you send goes on to an AI provider (AiConsent.jsx): asked by your
           computer of a phone, by the demo, and by Cloud Agents, which sends from this phone. */}
       <Quiet name="AI provider consent"><AiConsent local={cloudOnly} demo={import.meta.env.MODE === 'demo'} /></Quiet>

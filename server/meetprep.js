@@ -18,6 +18,7 @@ import * as meetings from './meetings.js'
 import * as meetWork from './meetwork.js'
 import * as insights from './meetinsights.js'
 import { placeEn } from '../shared/places.js'
+import * as power from './power.js'
 
 const FILE = cacheFile('meeting-prep.json')
 const DIR = path.join(DATA, 'meetings')
@@ -324,13 +325,12 @@ export function hide(id, now = Date.now()) {
   keepLater(e, { hidden: true }, now)
   return { ok: true }
 }
-// Every minute: a meeting with other people starting within fifteen minutes gets its suggestions,
-// once, when there's a model and Prepare for each meeting isn't turned off.
+// Every minute (every 3 on battery: power.js): a meeting with other people starting within fifteen
+// minutes gets its suggestions, once, when there's a model and Prepare for each meeting isn't turned off.
 let timer = null
 export function start(every = Number(process.env.BRIDGE_PREP_EVERY_MS || 60e3)) {
-  clearInterval(timer)
-  timer = setInterval(() => tick().catch(() => {}), every)
-  timer.unref?.()
+  timer?.stop()
+  timer = power.repeat(() => tick(), every)
 }
 export async function tick(now = Date.now()) {
   if (cfg.meetings?.prep === false) return []

@@ -73,12 +73,25 @@ function meta(id) {
   if (!m) throw Object.assign(new Error('No such meeting'), { code: 'no_meeting' })
   return { ...m }
 }
+// What looks every second or few only while a meeting records (checkQuiet, lookAround, seeAround):
+// started as one starts recording, and stopped at the first look that finds none, so nothing here
+// wakes the computer while nothing records.
+const whileRecording = [] // { fn, ms, timer }
+const duringRecording = (fn, ms) => { whileRecording.push({ fn, ms, timer: null }); setTimeout(() => { if (recordingNow().length) wakeLooks() }, 3000).unref?.() }
+function wakeLooks() {
+  for (const t of whileRecording) {
+    if (t.timer) continue
+    t.timer = setInterval(() => { if (!recordingNow().length) { clearInterval(t.timer); t.timer = null; return } t.fn() }, t.ms)
+    t.timer.unref?.()
+  }
+}
 function saveMeta(m) {
   fs.mkdirSync(dirOf(m.id), { recursive: true })
   const f = path.join(dirOf(m.id), 'meeting.json')
   writeFileAtomic(f, JSON.stringify(m, null, 2))
   metas.delete(m.id)
   if (active) { if (m.status === 'recording' || m.status === 'paused') active.add(m.id); else active.delete(m.id) }
+  if (m.status === 'recording' || m.status === 'paused') wakeLooks()
   return m
 }
 const patchMeta = (id, p) => saveMeta({ ...meta(id), ...p })
@@ -380,10 +393,13 @@ function partFile(id, src) {
   while (fs.existsSync(`${base}${n > 1 ? `-${n}` : ''}.ogg`) || fs.existsSync(`${base}${n > 1 ? `-${n}` : ''}.wav`)) n++
   return `${base}${n > 1 ? `-${n}` : ''}`
 }
+const encoders = new Set() // the ffmpeg processes writing a recording's sound, while they do
 async function writer(file) {
   const ff = await tool('ffmpeg')
   if (ff) {
     const p = spawn(ff, ['-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'libopus', '-b:a', '24k', '-application', 'voip', `${file}.ogg`], { stdio: ['pipe', 'ignore', 'ignore'] })
+    encoders.add(p)
+    p.on('exit', () => encoders.delete(p))
     p.on('error', () => {})
     p.stdin.on('error', () => {})
     return { write: (b) => p.stdin.write(b), end: () => new Promise((r) => { p.on('close', r); p.stdin.end() }) }
@@ -410,6 +426,8 @@ export function wav(pcm) {
 // "them" source. Elsewhere, or without it, a meeting records your mic only (which still hears a
 // call on speakers).
 const taps = new Map() // id -> process
+// A recording's helpers while it records: the call's sound and the encoders (footprint.js).
+export const helperPids = () => [...taps.values(), ...encoders].map((p) => p.pid).filter(Boolean)
 // What macOS says about the call's sound, by meeting: 'allowed', 'denied' or 'unknown' (not asked
 // yet, or a macOS that doesn't say), as the tap was told when it started, then as calltap --check is
 // told while it isn't 'allowed'. Without System Audio Recording a tap gets silence, not an error, so
@@ -890,7 +908,7 @@ export function checkQuiet(now = Date.now()) {
     else if (!m.callEnded && quiet >= (end ? QUIET_OVER_MS : QUIET_REMIND_MS)) ending(m.id, { why, stops: false })
   }
 }
-setInterval(() => { try { checkQuiet() } catch { /* a meeting gone */ } }, Number(process.env.BRIDGE_QUIET_CHECK_MS || 10_000)).unref?.()
+duringRecording(() => { try { checkQuiet() } catch { /* a meeting gone */ } }, Number(process.env.BRIDGE_QUIET_CHECK_MS || 10_000))
 
 // A recording left open when the app closed (a crash, the computer restarting, an update): what was
 // transcribed stays, and it's marked stopped where it had got to, when its files were last written.
@@ -2292,7 +2310,7 @@ export async function lookAround(now = Date.now()) {
     }
   } finally { lookingNow = false }
 }
-setInterval(() => { lookAround().catch(() => {}) }, Number(process.env.BRIDGE_LOOK_EVERY_MS || 1000)).unref?.()
+duringRecording(() => { lookAround().catch(() => {}) }, Number(process.env.BRIDGE_LOOK_EVERY_MS || 1000))
 
 // ---------- Who's seen talking, on the call's video (sights.js) ----------
 // With it on (meetings.callVideo, on a Mac unless turned off) and Screen Recording allowed, while a call records and someone talks,
@@ -2323,7 +2341,7 @@ export async function seeAround(now = Date.now()) {
     }
   } finally { seeing = false }
 }
-setInterval(() => { seeAround().catch(() => {}) }, Number(process.env.BRIDGE_LOOK_EVERY_MS || 1000)).unref?.()
+duringRecording(() => { seeAround().catch(() => {}) }, Number(process.env.BRIDGE_LOOK_EVERY_MS || 1000))
 
 // ---------- Files and links ----------
 // What goes with a meeting: files on this computer (a deck, the SOW), links (a SharePoint deck from

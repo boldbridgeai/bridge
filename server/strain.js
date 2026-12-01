@@ -22,22 +22,21 @@ let hotSince = null // when it got hot (or slowed)
 let clearedAt = null // when it stopped being so (it still counts for LINGER_MS)
 let why = null // 'hot' or 'slowed': the last reason it was
 
-// This server's own CPU, as a share of one core, over the last minute or so: looked at every 15 s.
-const cpu = { samples: [], last: null, timer: null }
+// This server's own CPU, as a share of one core, over the last minute or so: looked at as the app
+// says how the computer is (every minute, and as it changes), so nothing here ticks by itself.
+const cpu = { samples: [], last: null }
 function sample() {
   const now = { at: Date.now(), c: process.cpuUsage() }
   if (cpu.last) {
     const ms = now.at - cpu.last.at
     const used = (now.c.user - cpu.last.c.user + now.c.system - cpu.last.c.system) / 1000
     if (ms > 0) cpu.samples.push(used / ms)
-    if (cpu.samples.length > 4) cpu.samples.shift()
+    if (cpu.samples.length > 2) cpu.samples.shift()
   }
   cpu.last = now
 }
 const own = () => (cpu.samples.length ? (cpu.samples.reduce((a, b) => a + b, 0) / cpu.samples.length) * 100 : null)
 sample()
-cpu.timer = setInterval(sample, 15_000)
-cpu.timer.unref?.()
 
 const fresh = () => !!said && Date.now() - said.at < FORGET_MS
 const hotNow = () => fresh() && (HOT.has(said.thermal) || (Number.isFinite(said.speedLimit) && said.speedLimit < SLOWED))
@@ -45,6 +44,7 @@ const hotNow = () => fresh() && (HOT.has(said.thermal) || (Number.isFinite(said.
 // From the desktop app: { thermal, speedLimit, appCpu } (thermal: macOS's word; speedLimit: the
 // percent of its speed the CPU may run at; appCpu: the app's own processes, percent of one core).
 export function set(x = {}) {
+  sample()
   const thermal = THERMAL.includes(x.thermal) ? x.thermal : null
   const limit = Number(x.speedLimit)
   const app = Number(x.appCpu)
