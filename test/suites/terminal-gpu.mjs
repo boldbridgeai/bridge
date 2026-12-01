@@ -185,6 +185,22 @@ try {
     await shot(p, `${tag}terminal-gpu-elements`)
   }
   await close(pg)
+
+  // ---------- Its text size: never smaller than Appearance's ----------
+  // Fitted to the pane's columns, a narrow panel's text went down to 10 px whatever Appearance (or
+  // ⌘+) said. In a narrow window it stays at Appearance's size and the pane scrolls sideways.
+  for (const [text, name, least] of [['m', 'Default', 13], ['xl', 'Larger', 15]]) {
+    const n = await page(b, kit.url, { width: 1000, height: 900, scale: SCALE, store: { 'cc-term-dom': false, 'cc-appearance': { mode: 'light', theme: 'sky', text } } })
+    await n.p.locator('.tab-main', { hasText: 'GPU run' }).first().click({ timeout: 20000 })
+    await tab(n.p, 'Terminal')
+    const read = () => n.p.evaluate((sel) => {
+      const host = document.querySelector(`${sel} .terminal-host`)
+      return host?.clientWidth ? { size: Number(host.dataset.fontSize), wide: host.classList.contains('wide'), scrolls: host.scrollWidth > host.clientWidth + 1 } : null
+    }, TERM)
+    const s = await until(async () => { const r = await read(); return r?.wide ? r : null }, 15000, 300) || await read()
+    ok(!!s && s.size >= least && s.wide && s.scrolls, `a narrow window at Appearance's ${name} text: the terminal's text stays ${least} px or more, and the pane scrolls sideways`, s)
+    await close(n)
+  }
   ok(errors.length === 0, 'no page errors', errors)
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
