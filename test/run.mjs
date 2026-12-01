@@ -134,6 +134,8 @@ const SUITES = [
   { name: 'devices', build: null, covers: [/^server\/(machines|relay|index)\.js$/, /^relay\//, /^test\/stand-ins\/relay\.mjs$/] },
   // Another of your computers that can't reach this one: said as it is, and back by itself where it can.
   { name: 'devices-reach', build: null, covers: [/^server\/(machines|relay|letin|remote|index)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
+  // What changes who may connect or link, only from the computer itself: never through another's /m/ proxy.
+  { name: 'computer-only-routes', build: null, covers: [/^server\/(index|machines|machinepages|relay|relayproof|remote|screentell|backup|account|letin)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/(relay|accounts)\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   { name: 'setup-all', build: 'dist', browser: true, covers: [/^src\/components\/(Onboarding|SetupAll|SetupChip|PermissionFix|LiveShell)\.jsx$/, /^src\/components\/settings\/General\.jsx$/, /^src\/(setupPlan|App)\.jsx?$/, /^server\/(index|speech|voice|fixes|nodejs|gitready)\.js$/, /^scripts\/setup-mac\.sh$/, /^test\/stand-ins\/(installer|xcode-select)\.cjs$/] },
   { name: 'setup-mac', build: null, covers: [/^scripts\/setup-mac\.sh$/, /^test\/stand-ins\/xcode-select\.cjs$/] },
   { name: 'new-install', build: 'dist', browser: true, covers: [/^src\/components\/(Onboarding|SignIn|FirstRun|Home|NewAgent|ModelChip|Console|SetupAll|SetupChip)\.jsx$/, /^src\/components\/settings\/Providers\.jsx$/, /^src\/(App|api|setupPlan)\.jsx?$/, /^server\/(index|agents|accounts|firstrun|nodejs|providers|chatagent|chatmodels|places|projects|gitready)\.js$/] },
