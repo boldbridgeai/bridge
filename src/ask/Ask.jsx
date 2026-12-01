@@ -74,6 +74,10 @@ export default function Ask() {
   const lastAt = useRef(0) // the result last sent
   const hideTimer = useRef(null)
   const goTimer = useRef(null)
+  const ctxRef = useRef(null) // what's in front, as it is now (a spoken ask waits for the rest of it)
+  const away = useRef(false) // closed while it waited: the answer brings the window back
+  const [stuck, setStuck] = useState(null) // the agent asked needs you (a permission, a question) before it can answer
+  const putCtx = (c) => { ctxRef.current = c; setCtx(c) }
 
   const loadStatus = () => app().status?.().then((x) => { if (x) setStatus(x) }, () => {})
   const loadTargets = () => api('/ask/targets').then(setTargets, () => {})
@@ -97,7 +101,8 @@ export default function Ask() {
   const hideIn = (ms) => { clearTimeout(hideTimer.current); hideTimer.current = setTimeout(hide, ms) }
   const reset = () => {
     clearTimeout(hideTimer.current); clearTimeout(goTimer.current); setLeaving(false)
-    setCtx(null); setCtxOn(true); setPicture(null); setPicNote(null); setText(''); setTo(null); setPicking(false)
+    putCtx(null); setCtxOn(true); setPicture(null); setPicNote(null); setText(''); setTo(null); setPicking(false); setStuck(null)
+    away.current = false
     setSent(null); setAnswer(null); setDone(null); setErr(null); setWhy(null); setMade(null); setTool(null)
     run.current++
     setShown((x) => x + 1)
@@ -122,7 +127,7 @@ export default function Ask() {
     if (['press', 'down', 'type'].includes(d.type) && Number.isFinite(d.n) && d.n !== n0.current) { n0.current = d.n; reset(); loadTargets(); loadStatus() }
     if (Number.isFinite(d.n) && d.n !== n0.current) return
     if (d.type === 'press') setView('press')
-    else if (d.type === 'context') setCtx(d.context || null)
+    else if (d.type === 'context') putCtx(d.context || null)
     else if (d.type === 'down') startVoice(d.at)
     else if (d.type === 'up') release(d.at)
     else if (d.type === 'type') setView('typing')
@@ -182,13 +187,18 @@ export default function Ask() {
       : routed?.kind === 'agent' ? t('To {name}', { name: routed.name }) : t('To Chief of Staff')
 
   // ---------- Sending, and the answer ----------
-  const goes = () => (ctx && ctxOn && !ctx.never && !ctx.mail ? ctx : null)
+  const goes = () => { const c = ctxRef.current; if (!c || !ctxOn || c.never || c.mail) return null; const { more: _m, needs: _n, ...rest } = c; return rest }
   async function send(words, via) {
     const said = String(words || '').trim()
     if (!said) return
     const me = ++run.current
     setErr(null)
     setView('sending')
+    // What's still coming of what's in front (Finder's files, a selection read once the key was let
+    // go): a moment more for it.
+    const until = Date.now() + 2500
+    while (ctxRef.current?.more && Date.now() < until) await new Promise((ok) => setTimeout(ok, 100))
+    if (me !== run.current) return
     // Asked for in what was said: a picture of the window first.
     let pic = picture
     if (!pic && via === 'voice' && status?.cap?.picture && wantsPicture(said)) pic = await takePicture()
@@ -205,29 +215,39 @@ export default function Ask() {
     setView('waiting')
     wait(me, r, said)
   }
-  // The agent's last reply after your message, once it's done working.
+  // The agent's last reply after your message, once it's done working (the same on two looks in a
+  // row: an agent can stop for a moment between steps). Closed meanwhile, the window comes back with
+  // it. Stopped on a permission or a question: said, with Open, and it waits on.
   async function wait(me, r, said) {
     const end = Date.now() + WAIT_MS
     const mark = String(r.mark || said).slice(0, 120)
+    let last = null
     while (Date.now() < end && me === run.current) {
       await new Promise((ok) => setTimeout(ok, 1500))
       if (me !== run.current) return
       const [tr, tg] = await Promise.all([api(`/agents/${encodeURIComponent(r.paneId)}/transcript`).catch(() => null), api('/ask/targets').catch(() => null)])
       if (me !== run.current) return
+      const status = tg?.agents?.find((a) => a.id === r.paneId)?.status
+      setStuck(status === 'blocked' ? r.name : null)
       const msgs = tr?.messages || []
       let q = -1
       for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user' && String(msgs[i].text || '').includes(mark)) { q = i; break }
       if (q < 0) continue
       const reply = msgs.slice(q + 1).filter((m) => m.role === 'assistant' && String(m.text || '').trim()).at(-1)
-      const busy = tg?.agents?.find((a) => a.id === r.paneId)?.status === 'working'
-      if (!reply || busy) continue
-      setAnswer({ text: String(reply.text).trim(), name: r.name, paneId: r.paneId })
+      const text = reply ? String(reply.text).trim() : null
+      const settled = !!text && status !== 'working' && status !== 'blocked' && text === last
+      last = status === 'working' ? null : text
+      if (!settled) continue
+      setStuck(null)
+      setAnswer({ text, name: r.name, paneId: r.paneId })
       setView('answer')
+      if (away.current) { away.current = false; app().show?.() }
       api('/ask/outcome', { method: 'POST', body: { outcome: 'answered' } }).catch(() => {})
       return
     }
     if (me !== run.current) return
     api('/ask/outcome', { method: 'POST', body: { outcome: 'none' } }).catch(() => {})
+    if (away.current) return
     setErr(t('{name} is still on it. The answer will be in Bridge AI.', { name: r.name }))
     setView('note')
   }
@@ -360,8 +380,9 @@ export default function Ask() {
         {(shows === 'sending' || shows === 'waiting') && (
           <div className="dp-row ask-wait" role="status">
             <span className="ask-mark" aria-hidden="true"><Icon name={sent?.kind === 'agent' ? 'chat' : 'helm'} size={13} /></span>
-            <span className="dp-what">{shows === 'sending' ? t('Asking…') : sent?.queued ? sentTo(sent, sent.name) : sent?.started ? t('Starting Chief of Staff for this…') : t('Asking {name}…', { name: sent?.name || t('Chief of Staff') })}</span>
-            <span className="dp-acts"><button type="button" className="dp-x" onClick={() => { run.current++; hide() }} aria-label={t('Close')} title={t('Close. The answer will be in Bridge AI.')}><Icon name="x" size={13} /></button></span>
+            <span className="dp-what">{stuck ? t('{name} needs you before it can answer.', { name: stuck }) : shows === 'sending' ? t('Asking…') : sent?.queued ? sentTo(sent, sent.name) : sent?.started ? t('Starting Chief of Staff for this…') : t('Asking {name}…', { name: sent?.name || t('Chief of Staff') })}</span>
+            {stuck && <button type="button" className="btn small" onClick={open}>{t('Open')}</button>}
+            <span className="dp-acts"><button type="button" className="dp-x" onClick={() => { away.current = true; hide() }} aria-label={t('Close')} title={t('Close. The answer comes back here when it\'s ready.')}><Icon name="x" size={13} /></button></span>
           </div>
         )}
         {shows === 'answer' && answer && (

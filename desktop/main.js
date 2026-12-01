@@ -791,7 +791,7 @@ const perms = permissions.create({
   // ...or for "Let my other devices control this computer" (Remote Screen and Preview, remote.js),
   // or for what's selected in the app you ask from (Ask From Any App, askapp.js).
   control: () => !!remote?.controlOn(),
-  ask: () => askOn,
+  anywhere: () => askOn,
   lone: () => loneKey,
   // Whether macOS lets the app listen to keys, asked of native/bridgekeys (it can only look, or ask).
   listen: IS_MAC ? { access: () => listenAsk('listen-access'), ask: () => listenAsk('listen-ask') } : null,

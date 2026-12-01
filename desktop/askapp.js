@@ -148,6 +148,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
       win.setContentProtection(true)
       win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       win.webContents.on('will-navigate', (e) => e.preventDefault())
+      win.webContents.on('did-start-loading', () => { ready = false })
       win.on('closed', () => { win = null; ready = false; keyboard = false; holdEsc(false) })
       // You clicked into another app while typing: it has the keyboard again.
       win.on('blur', () => { if (!keyboard) return; keyboard = false; if (IS_MAC) win?.setFocusable?.(false) })
@@ -302,7 +303,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
     held = false
     tell({ type: 'up', n, at })
     // Once it's let go: the rest of what's in front (Finder's files, or a selection read with ⌘C).
-    ctx?.then((c) => (c?.more ? readMore(c) : null)).then((c) => { if (c && n === press) tell({ type: 'context', n, context: forPage(c) }) })
+    ctx?.then((c) => (c?.more ? readMore(c) : null)).then((c) => { if (c && n === press) { ctx = Promise.resolve(c); tell({ type: 'context', n, context: forPage(c) }) } })
   }
   // The box to type in: shown with what was read, then the keyboard (only once what's selected has
   // been read: ⌘C into this window would copy nothing).
@@ -311,7 +312,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
     const c = await Promise.race([ctx, sleep(1500)]).catch(() => null)
     const more = c?.more ? await Promise.race([readMore(c), sleep(2500).then(() => null)]) : null
     if (n !== press) return
-    if (more) tell({ type: 'context', n, context: forPage(more) })
+    if (more) { ctx = Promise.resolve(more); tell({ type: 'context', n, context: forPage(more) }) }
     takeKeys()
   }
   function onCancel() { tell({ type: 'cancel', n: press }) }
@@ -463,6 +464,8 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
   // (Not while it waits for an answer, which can be minutes: Esc is the other apps' again by then.)
   ipcMain.on('bridge:ask-phase', (e, phase) => { if (fromPanel(e)) holdEsc(['listening', 'opening', 'working'].includes(phase) && !keyboard) })
   ipcMain.handle('bridge:ask-hide', async (e) => { if (fromPanel(e)) { await giveKeys(); hide() } return true })
+  // An answer that came once the window was closed while it waited: shown again, over the app.
+  ipcMain.handle('bridge:ask-show', (e) => { if (fromPanel(e)) show(); return true })
   ipcMain.handle('bridge:ask-keys', (e, on) => (fromPanel(e) ? (on === true ? takeKeys() : giveKeys()) : false))
   ipcMain.handle('bridge:ask-copy', (e, text) => { if (!fromPanel(e) || typeof text !== 'string') return false; clipboard.writeText(text.slice(0, 200_000)); return true })
   ipcMain.handle('bridge:ask-paste', (e, text) => (fromPanel(e) && typeof text === 'string' && text ? paste(text.slice(0, 100_000)) : { error: 'off' }))

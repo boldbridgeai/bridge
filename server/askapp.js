@@ -138,7 +138,7 @@ export function routes(app, { wrap, off, here, fleet, prompt, chief, reminders, 
     const b = req.body || {}
     const words = s(b.text, 8000).trim()
     if (!words) throw new Error('Say or type what to ask')
-    const via = b.via === 'voice' ? 'voice' : 'typed'
+    const spoken = b.via === 'voice'
     const c = cleanContext(b.context, { mail: mail() })
     const kind = c?.kind || 'none'
     const t = await targets()
@@ -149,7 +149,7 @@ export function routes(app, { wrap, off, here, fleet, prompt, chief, reminders, 
       r = { kind: a.chief ? 'chief' : 'agent', id: a.id, name: a.name, text: words }
     }
     counts.add(APP[kind] || 'ask.app.other').catch(() => {})
-    counts.add(via === 'voice' ? 'ask.via.voice' : 'ask.via.typed').catch(() => {})
+    counts.add(spoken ? 'ask.via.voice' : 'ask.via.typed').catch(() => {})
     if (r.kind === 'reminder') {
       const at = 'at' in b ? b.at : r.at
       const item = reminders.add({ text: r.text, at, from: kind })
@@ -195,4 +195,6 @@ export function routes(app, { wrap, off, here, fleet, prompt, chief, reminders, 
   app.patch('/api/reminders/:id', wrap((req) => ({ reminder: reminders.update(req.params.id, req.body || {}) })))
   app.delete('/api/reminders/:id', wrap((req) => reminders.remove(req.params.id)))
   app.post('/api/reminders/due', wrap((req) => { mine(req); return { due: reminders.due() } }))
+  // A change as a POST too, as Home sends it to the computer a reminder is on (NeedsYou.jsx onDevice).
+  app.post('/api/reminders/:id', wrap((req) => ({ reminder: reminders.update(req.params.id, req.body || {}) })))
 }

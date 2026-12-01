@@ -354,3 +354,7 @@
 .ey.phone .ey-seg button { height: 40px; }
 .ey.phone .ey-mine { min-height: 40px; display: inline-flex; align-items: center; gap: 8px; }
 .ey .m-view-back { margin-right: auto; }
+
+/* A reminder under Coming Up (Ask From Any App's "Remind me to…"): its Done always there. */
+.hm-rem .hm-rem-acts { opacity: 1; pointer-events: auto; background: none; padding-left: 0; top: 50%; transform: translateY(-50%); }
+.hm-rem .hm-item-main { padding-right: 40px; cursor: default; }

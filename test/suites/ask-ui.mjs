@@ -251,6 +251,20 @@ try {
     ok(real(errors).length === 0, 'no page errors (Settings)', errors)
     await ctx.close()
   }
+
+  // ---------- Home: a reminder under Coming Up, Done there ----------
+  {
+    await kit.api('/settings', { home: { on: true } }, 'PATCH')
+    const r = await kit.api('/ask', { text: 'Remind me to call the bank tomorrow at 9' })
+    const { ctx, p, errors } = await page(b, kit.url, { before: noServiceWorker })
+    const row = p.locator(`.hm-rem[data-reminder="${r.reminder.id}"]`)
+    ok(!!(await until(() => row.count(), 15000, 200)) && /Call the bank/.test(await row.innerText()) && /9:00/.test(await row.innerText()), 'Home: the reminder under Coming Up, at its time', await p.locator('.hm-sec[aria-label="Coming Up"]').innerText().catch(() => ''))
+    await shot(p, `${tag}ask-home-reminder`)
+    await row.locator('button[aria-label="Done"]').click()
+    ok(!!(await until(async () => (await kit.api('/reminders?all=1')).reminders.find((x) => x.id === r.reminder.id)?.done, 5000, 200)), 'Done there: ticked off')
+    ok(real(errors).length === 0, 'no page errors (Home)', errors)
+    await ctx.close()
+  }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))

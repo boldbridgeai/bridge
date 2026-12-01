@@ -817,6 +817,33 @@ function TaskRow({ it, lead, multi, phone, onOpenChief, pin }) {
   )
 }
 
+// One of your reminders ("Remind me to…", from any app), at its time: Done ticks it off on the
+// computer it's on (said there, and gone from here).
+function ReminderRow({ it, multi, phone, onGone, setNote }) {
+  const r = it.reminder
+  const off = !it.online
+  const late = !!r.fired
+  const time = new Date(r.at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
+  const dev = multi && <span className="hm-item-when"><span className="hm-dev"><Icon name="laptop" size={10} />{it.device}{off ? ` · ${t('offline')}` : ''}</span></span>
+  const tick = async () => {
+    try { await onDevice(it.machine, `/reminders/${encodeURIComponent(r.id)}`, { done: true }); onGone(it, null) } catch (x) { setNote({ id: it.id, text: x.message }) }
+  }
+  return (
+    <li className={`hm-item hm-trow hm-rem ${off ? 'off' : ''}`} data-reminder={r.id}>
+      <div className="hm-item-main">
+        <span className={`hm-time ${late ? 'late' : ''}`}>{late ? t('Now') : time}</span>
+        <span className="hm-item-body">
+          <span className="hm-item-l1"><b>{r.text}</b></span>
+          <span className="hm-item-sub">{late ? t('Reminder · was for {time}', { time }) : t('Reminder')}</span>
+          {phone && dev}
+        </span>
+        {!phone && dev}
+      </div>
+      <div className="hm-quick hm-rem-acts"><button type="button" className="ghost-btn" onClick={tick} disabled={off} aria-label={t('Done')} title={t('Done')}><Icon name="check" size={13} /></button></div>
+    </li>
+  )
+}
+
 // The other computers' things while Home shows this one's: a line each (how many, and what needs you
 // there first), opened one at a time to see them and answer them right here, as yours are. rows:
 // { d, key, list, needs, quiet, ready, coming } for each; cards, list, task, quiet: how Home shows
@@ -970,6 +997,8 @@ export default function NeedsHome({ phone = false, calendar = false, onOpen, onO
   const put = (k, row) => { if (!days.has(k)) days.set(k, []); days.get(k).push(row) }
   for (const i of rest.filter((x) => x.kind === 'meeting' && x.group === 'coming')) put(dayKey(i.event.start), i)
   for (const i of tasks.filter((x) => x.task.due).sort((x, y) => x.task.due.localeCompare(y.task.due))) put(i.task.due < today ? today : i.task.due, i)
+  // Your reminders with a time (Ask From Any App's "Remind me to…"), by their time; one that came due, today.
+  for (const i of rest.filter((x) => x.kind === 'reminder' && x.group === 'coming').sort((x, y) => x.reminder.at.localeCompare(y.reminder.at))) { const k = dayKey(i.reminder.at); put(k < today ? today : k, i) }
   const coming = [...days.keys()].sort().map((k) => ({ key: k, label: dayName(k), rows: days.get(k) }))
   const devAt = (i) => devices.findIndex((d) => (d.id || 'here') === (i.machine || 'here'))
   const inOrder = (list) => (sort === 'newest' || sort === 'oldest' ? sortBy(list, sort) : sort === 'device' ? [...list].sort((x, y) => devAt(x) - devAt(y)) : list)
@@ -1097,7 +1126,8 @@ export default function NeedsHome({ phone = false, calendar = false, onOpen, onO
             <ul className="hm-list">
               {d.rows.map((i) => (i.event
                 ? <EventRow key={i.uid} e={i.event} now={cal.now} next={i === coming[0].rows.find((x) => x.event)} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} />
-                : taskRow(i, lead(i))))}
+                : i.kind === 'reminder' ? <ReminderRow key={i.uid} it={i} multi={multi} phone={phone} onGone={onGone} setNote={setNote} />
+                  : taskRow(i, lead(i))))}
             </ul>
           </div>
         ))}

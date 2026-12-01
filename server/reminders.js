@@ -3,7 +3,8 @@
 // time, until you give it one or tick it off. When one comes due, the desktop app shows it over
 // whatever you're in (desktop/askapp.js asks for the ones due: due()), and your phones get a
 // notification when you're away from the computer (notify.js, as for an agent that needs you).
-// Settings › Meetings & Voice › Ask From Any App lists them, to tick off, put off or delete.
+// Home lists the ones with a time under Coming Up, and Settings › Meetings & Voice › Ask From Any
+// App all of them, to tick off, put off or delete.
 //
 // Kept in the data folder (reminders.json): [{ id, text, at, made, from, fired, shown, done }]. at:
 // when it's due (ISO), or null; from: the kind of app it was made in (shared/ask/apps.js), never
@@ -19,14 +20,16 @@ const WEEK = 7 * 864e5
 const iso = (v) => { const t = v instanceof Date ? +v : typeof v === 'number' ? v : Date.parse(v || ''); return Number.isFinite(t) && t > 0 ? new Date(t).toISOString() : null }
 const one = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 500)
 
-// notify(note): tells your phones (notify.js send, with where you are). now(): the clock (tests).
-export function make({ file = dataFile('reminders.json'), notify = async () => {}, now = () => Date.now() } = {}) {
+// notify(note): tells your phones (notify.js send, with where you are). onChange(): one was made,
+// changed or came due (Home looks again). now(): the clock (tests).
+export function make({ file = dataFile('reminders.json'), notify = async () => {}, onChange = () => {}, now = () => Date.now() } = {}) {
   let list = (() => { try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); return Array.isArray(j) ? j.filter((x) => x?.id && typeof x.text === 'string') : [] } catch { return [] } })()
   const save = () => {
     const t = now()
     list = list.filter((x) => !x.done || t - Date.parse(x.done) < WEEK).slice(-MAX)
     fs.mkdirSync(path.dirname(file), { recursive: true })
     writeFileAtomic(file, `${JSON.stringify(list, null, 2)}\n`)
+    try { onChange() } catch { /* Home looks again soon anyway */ }
   }
   const find = (id) => {
     const x = list.find((r) => r.id === String(id))

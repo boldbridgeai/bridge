@@ -41,5 +41,8 @@ html.is-ask, html.is-ask body, html.is-ask #root { background: transparent !impo
 .ask-tick:hover { border-color: var(--good); color: var(--good); }
 .ask-late { color: var(--warn, #d97706); }
 .st-ask .st-row > span:first-child { min-width: 120px; font-size: 13px; }
+.st-ask .st-check { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; line-height: 1.45; cursor: pointer; }
+.st-ask .st-check input { margin-top: 3px; flex: none; }
+.st-ask .st-note { margin: 0; }
 .ask-mic { min-width: 30px; padding-inline: 8px; }
 .ask-mic.on { color: #fff; background: var(--rec, #e5484d); border-color: transparent; }

@@ -17,8 +17,9 @@ const norm = (s) => String(s || '').toLowerCase().replace(/[‘’']/g, '').repl
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s)
 const CHIEF = ['chief of staff', 'chief', 'cos']
 
-// "Remind me to …", "Set a reminder to …", "Reminder: …".
-const REMIND = /^\s*(?:(?:hey|ok|okay)\s+\w+[,\s]+)?(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:remind me\b|set (?:a|me a) reminder\b|reminder\s*:)[\s,:]*(?:(?:to|that|about|of)\s+)?/i
+// "Remind me to …", "Set a reminder to …", "Reminder: …". Not "remind me what (who, how, when…)",
+// which asks something: that's a question, for Chief of Staff.
+const REMIND = /^\s*(?:(?:hey|ok|okay)\s+\w+[,\s]+)?(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:remind me\b(?!\s+(?:what|who|whom|whose|how|why|where|which|when|whether|if)\b)|set (?:a|me a) reminder\b|reminder\s*:)[\s,:]*(?:(?:to|that|about|of)\s+)?/i
 export const isReminder = (text) => REMIND.test(String(text || ''))
 
 // agents: [{ id, names: [...], chief }]: each agent running, by the names it can be called (the

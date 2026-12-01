@@ -82,7 +82,7 @@ export default function AskAnywhere() {
       </BetaSwitch>
       {on && (
         <>
-          <section className="st-sec st-dictation st-ask" data-setting="ask-keys">
+          <section className="st-sec st-ask" data-setting="ask-keys">
             <h4>{t('Keys')}</h4>
             <div className="st-row"><span>{t('Ask')}</span>
               <kbd className="dict-key">{picking === 'shortcut' ? t('Press the keys…') : label}</kbd>
@@ -115,7 +115,7 @@ export default function AskAnywhere() {
             {said && <p className="st-note warn" role="status"><Icon name="alert" size={13} /> {said}</p>}
             <p className="muted small">{t('Say an agent\'s name first ("Codex, …") to ask it; anything else goes to Chief of Staff. "Remind me to…" makes a reminder.')} <More>{t('An agent\'s name, then a comma, picks it: the name of its tab, its project, or its kind when only one is running ("Ask the payments agent to …" works too). Anything else goes to Chief of Staff, started for it if it isn\'t running. The answer comes back in the same window over the app, to paste into it or copy. "Remind me to call Dana at 3" makes a reminder for 3:00, shown over whatever you\'re in when it\'s due and on your phone when you\'re away.')}</More></p>
           </section>
-          <section className="st-sec st-dictation st-ask" data-setting="ask-goes">
+          <section className="st-sec st-ask" data-setting="ask-goes">
             <h4>{t('What Goes Along')}</h4>
             <p className="muted small">{goesLine(cap, plat)} <More>{t('It\'s read when you press the key, shown first on one line in the box, and × takes it off. It goes only with what you send, to the agent or Chief of Staff you ask, in that message. Close the box, and it\'s dropped.')}</More></p>
             {cap?.asks?.text === 'accessibility' && st?.allowed?.accessibility === false && (

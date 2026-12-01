@@ -138,7 +138,8 @@ if (!own) {
   // Ask From Any App (desktop/askapp.js): its window (?anywhere=1) says when it's ready (what came before
   // that), its size, where the pointer is, how it's going (Esc is held while it listens or waits),
   // hides, takes and gives back the keyboard (the box to type in), copies or pastes the answer into
-  // the app it was asked from, takes a picture of that app's window when you ask, asks macOS for
+  // the app it was asked from (and shows again with an answer that came once it was closed), takes a
+  // picture of that app's window when you ask, asks macOS for
   // what it needs, and opens an agent in the main window. Settings asks how the keys are, and has
   // them set again once it has saved a change.
   ask: {
@@ -147,6 +148,7 @@ if (!own) {
     pointer: (on) => ipcRenderer.send('bridge:ask-pointer', !!on),
     phase: (p) => ipcRenderer.send('bridge:ask-phase', String(p)),
     hide: () => ipcRenderer.invoke('bridge:ask-hide'),
+    show: () => ipcRenderer.invoke('bridge:ask-show'),
     keys: (on) => ipcRenderer.invoke('bridge:ask-keys', on === true),
     copy: (text) => ipcRenderer.invoke('bridge:ask-copy', String(text)),
     paste: (text) => ipcRenderer.invoke('bridge:ask-paste', String(text)),

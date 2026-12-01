@@ -1455,7 +1455,8 @@ async function promptPane(pane, text) {
 // Your reminders ("Remind me to…", reminders.js): each looked at every half a minute
 // (BRIDGE_REMINDER_TICK_MS: a test's), your phones told when one comes due while you're away from
 // the computer (where the desktop app shows it instead), as for an agent that needs you.
-const reminders = makeReminders({ notify: (note) => notify.send({ ...note, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }), ...(cfg.alertSounds === false ? { silent: true } : {}) }) })
+// Home lists the ones with a time (home.js), looked at again as one changes.
+const reminders = makeReminders({ notify: (note) => notify.send({ ...note, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }), ...(cfg.alertSounds === false ? { silent: true } : {}) }), onChange: () => homeList?.forget() })
 const REMINDER_TICK = Number(process.env.BRIDGE_REMINDER_TICK_MS) || 30_000
 setInterval(() => { reminders.tick().catch((e) => console.log(`reminders: ${e.message}`)) }, REMINDER_TICK).unref()
 // Chief of Staff started for an ask: with it as its first message, or, a long one (a command line
@@ -4165,7 +4166,7 @@ app.post('/api/needs-you/clear', wrap((req) => waiting.clear(req.body?.id)))
 // thing across them all (home.tidy): the same task on two of them is one.
 // (Chief of Staff's tasks as you're shown them: a meeting's action item by its words, meetitems.js.)
 const homeTasks = { list: () => { const l = meetItems.shown(chiefTasks.list()); return { ...l, items: l.items.map((x) => (x.shown ? { ...x, title: x.shown } : x)) } } }
-const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) => meetWork.unsent(id), boards, chief: async () => mainChief(await fleetView())?.paneId || null, engaged })
+const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) => meetWork.unsent(id), boards, chief: async () => mainChief(await fleetView())?.paneId || null, engaged, reminders })
 app.get('/api/home', featureOff('home'), wrap(async (req) => {
   await machines.fresh({ maxAge: req.query.live ? 2500 : 8000 })
   const name = relay.thisName()
