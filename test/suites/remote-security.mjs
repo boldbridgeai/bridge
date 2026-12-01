@@ -25,7 +25,7 @@
 //   unticked, a device gets nothing of Studio's (letin.js): no launch, terminal, file, copy, event
 //     feed, preview or notification, nor a route written later; told only that Studio hasn't let it
 //     in and where, it can still load the page that says so and unpair itself; Studio itself never
-//     is refused, Tailscale isn't Studio, and the list applies while the Beta Feature is on;
+//     is refused, Tailscale isn't Studio, and the list applies while Remote Screen and Preview is on;
 //     unticked with a terminal, the app's feed and a copy open, each ends then; through Laptop,
 //     Laptop's list first, then Studio's for Laptop, saying which one isn't let in;
 //   the password changed or taken off ends sessions, and one at the password or waiting for Allow
@@ -175,7 +175,7 @@ try {
   const ra = await startRelay('sec-studio')
   relays.push(ra)
   const kitWith = async (name, rel, env = {}) => {
-    const k = await startKit(`sec-${name.toLowerCase()}`, { window: true, config: { trials: { 'remote-screen': true } }, env: (dirs) => { fs.writeFileSync(path.join(dirs.data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_REMOTE_ICE: 'none', ...env } } })
+    const k = await startKit(`sec-${name.toLowerCase()}`, { window: true, config: { remoteScreen: { on: true } }, env: (dirs) => { fs.writeFileSync(path.join(dirs.data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_REMOTE_ICE: 'none', ...env } } })
     kits.push(k)
     await k.api('/setup', { name: 'Tester' })
     return k
@@ -664,28 +664,31 @@ try {
     const tsOwn = await raw(studio, 'GET', '/api/fleet', { headers: ts })
     const tsAs = await raw(studio, 'GET', '/api/fleet', { headers: { ...ts, 'x-bridge-relay': PHONE2 } })
     ok(tsOwn.status === 200 && shut(tsAs), 'through Tailscale: not this computer, and as an unticked device, refused', [tsOwn.status, tsAs.status])
-    // The Beta Feature is a guardrail too: switched at Studio itself only, by either way of changing
-    // the settings, from a device, another computer's window or Tailscale.
-    const trial = async () => (await studio.api('/settings')).effective.trials['remote-screen']
-    const fromPhone = await ph.request('PATCH', '/api/settings', { trials: { 'remote-screen': false } })
-    const gone0 = await ph.request('PATCH', '/api/settings', { trials: null })
-    const rawOff = await ph.request('PUT', '/api/settings/raw', { text: JSON.stringify({ ...(await studio.api('/settings')).user, trials: {} }) })
-    const fromLaptop = await fetch(`${laptop.url}/m/${S.id}/api/settings`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${laptop.key}` }, body: JSON.stringify({ trials: { 'remote-screen': false } }) })
-    const fromTs = await raw(studio, 'PATCH', '/api/settings', { headers: ts, body: { trials: { 'remote-screen': false } } })
-    ok([fromPhone.status, gone0.status, rawOff.status, fromLaptop.status, fromTs.status].every((x) => x === 403) && await trial() === true, 'Remote Screen and Preview can\'t be turned off from a phone (nor its settings file, nor trials taken away), Laptop\'s window or Tailscale', [fromPhone.status, gone0.status, rawOff.status, fromLaptop.status, fromTs.status])
-    ok((await ph.request('PATCH', '/api/settings', { trials: { 'share-links': false } })).status === 200, 'another Beta Feature still changes from a phone')
+    // Remote Screen and Preview's switch is a guardrail too: switched at Studio itself only, by either
+    // way of changing the settings, from a device, another computer's window or Tailscale; its Beta
+    // Features switch from before 3.23.1, sent the old way, is that switch, and held the same.
+    const trial = async () => (await studio.api('/settings')).effective.remoteScreen?.on
+    const fromPhone = await ph.request('PATCH', '/api/settings', { remoteScreen: { on: false } })
+    const oldWay = await ph.request('PATCH', '/api/settings', { trials: { 'remote-screen': false } })
+    const gone0 = await ph.request('PATCH', '/api/settings', { remoteScreen: null })
+    const { remoteScreen: _rs, ...rest } = (await studio.api('/settings')).user
+    const rawOff = await ph.request('PUT', '/api/settings/raw', { text: JSON.stringify(rest) })
+    const fromLaptop = await fetch(`${laptop.url}/m/${S.id}/api/settings`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${laptop.key}` }, body: JSON.stringify({ remoteScreen: { on: false } }) })
+    const fromTs = await raw(studio, 'PATCH', '/api/settings', { headers: ts, body: { remoteScreen: { on: false } } })
+    ok([fromPhone.status, oldWay.status, gone0.status, rawOff.status, fromLaptop.status, fromTs.status].every((x) => x === 403) && await trial() === true, 'Remote Screen and Preview can\'t be turned off from a phone (nor by its old Beta Features switch, its settings file, or the setting taken away), Laptop\'s window or Tailscale', [fromPhone.status, oldWay.status, gone0.status, rawOff.status, fromLaptop.status, fromTs.status])
+    ok((await ph.request('PATCH', '/api/settings', { trials: { 'meeting-board': false } })).status === 200, 'a Beta Feature still changes from a phone')
     // Turned off at Studio: one you unticked stays out; a New one is let in until it's on again.
     const p5 = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone5', about: { name: 'Phone5' } }))
     const d5 = await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.name === 'Phone5'), 8000, 200)
     ok(d5?.fresh && !d5.out && shut(await p5.request('GET', '/api/fleet')), 'Phone5, paired with a password set: New, waiting')
     const newerNew = await Promise.all(NEWER.map(([m, u, b]) => p5.request(m, u, b)))
     ok(newerNew.every((r) => shut(r)), 'and refused on those newer routes too', newerNew.map((r) => r.status))
-    await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const off = await ph2.request('GET', '/api/fleet')
     const offFile = await ph2.request('GET', `/api/agents/${encodeURIComponent(SHELL)}/file?path=notes.txt`)
     const offNew = await p5.request('GET', '/api/fleet')
     const listed = (await studio.api('/remote')).access.devices.find((x) => x.id === PHONE2)
-    await studio.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
     const on = await ph2.request('GET', '/api/fleet')
     const onNew = await p5.request('GET', '/api/fleet')
     ok(shut(off) && shut(offFile) && listed?.out === true && shut(on), 'Phone2, unticked: still refused with Remote Screen and Preview off at Studio, and listed as kept out (for Settings to show with Allow)', [off.status, offFile.status, listed])
@@ -903,9 +906,9 @@ try {
     k1.stop()
     const k2 = over(await linkAs(ra.url, { device: key, code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Again', about: { name: 'Again' } }))
     const a2 = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Again'), 8000, 200)
-    await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const off = await k2.request('GET', '/api/fleet')
-    await studio.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
     ok(a2?.out && !a2.fresh && shut(off), 'kept out, it unpairs and pairs again with the same key: kept out again (not New), with Remote Screen and Preview off too', [a2, off.status])
     await k2.request('DELETE', `/api/relay/devices/${encodeURIComponent(a2.id)}`)
     k2.stop()
@@ -1029,13 +1032,13 @@ try {
     await until(() => vs.every((x) => msg(x, 'error')), 10000, 100)
     ok(count() - n0 <= 10 && count() >= 1, `15 tries at once: ${count() - n0} more lines (10 a minute from one device at most)`, count() - n0)
     await studio.app('/remote/devices', { id: PHONE, allowed: false })
-    await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const n1 = studio.log().split('\n').length
     const out = Array.from({ length: 5 }, () => ph.socket('/api/remote/view?source=screen:'))
     await until(() => out.every((x) => msg(x, 'error') || x.closed), 8000, 100)
     ok(!studio.log().split('\n').slice(n1).some((l) => /Remote Screen: Phone/.test(l)), 'unticked, with Remote Screen off: its tries put nothing in the log', studio.log().split('\n').slice(n1).filter((l) => /Remote Screen/.test(l)))
     await studio.app('/remote/devices', { id: PHONE, allowed: true })
-    await studio.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
   })
 
   // A capture page that has connected but not said its screens yet (a cold start, or one connecting
@@ -1172,19 +1175,19 @@ try {
       ok(!!(await until(async () => oldSaid.test((await list.innerText().catch(() => '')).replace(/\s+/g, ' ')), 15000, 300)), 'Settings › Devices & Access › Remote Access says a computer on an older Bridge AI can\'t have its devices kept out apart from it', (await list.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 600))
       // Unticked, then Remote Screen and Preview turned off at Studio: it stays out, and Studio's
       // Settings › Devices & Access › Remote Access still has Which Devices May Connect (it's never
-      // behind the Beta Feature), with it unticked, to tick again.
+      // behind Remote Screen and Preview's switch), with it unticked, to tick again.
       await studio.app('/remote/devices', { id: d.id, allowed: false })
-      await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+      await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
       await s.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'remote-devices' } })))
       const kept = s.p.locator('[data-setting="remote-devices"] li', { hasText: d.name }).first()
       await kept.waitFor({ timeout: 15000 })
-      ok(!!(await until(async () => !(await s.p.locator('.modal.settings [data-setting="beta-remote-screen"] input[role="switch"]').isChecked()) && !(await kept.locator('input[type="checkbox"]').isChecked()), 8000, 200)), 'with Remote Screen and Preview off, Studio\'s Settings still lists it in Which Devices May Connect, unticked', (await kept.innerText()).replace(/\s+/g, ' '))
+      ok(!!(await until(async () => !(await s.p.locator('.modal.settings [data-setting="remote-screen-on"] input[role="switch"]').isChecked()) && !(await kept.locator('input[type="checkbox"]').isChecked()), 8000, 200)), 'with Remote Screen and Preview off, Studio\'s Settings still lists it in Which Devices May Connect, unticked', (await kept.innerText()).replace(/\s+/g, ' '))
       await kept.locator('input[type="checkbox"]').click()
       ok(!!(await until(async () => !(await studio.api('/remote')).access.devices.find((x) => x.id === d.id)?.out, 5000, 100)), 'and ticking it there lets it back in')
       const od2 = (await studio.api('/remote')).access.devices.find((x) => x.name === 'OldBox2')
       if (od2) await older.request('DELETE', `/api/relay/devices/${encodeURIComponent(od2.id)}`)
       older.stop()
-      await studio.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
+      await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
       await s.ctx.close()
       await ctx.close()
     } finally { await b.close() }

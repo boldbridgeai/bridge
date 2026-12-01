@@ -557,11 +557,11 @@ try {
 
   // ---------- Bots off ----------
   await part('off', async () => {
-    await desk.api('/settings', { bots: { on: false } }, 'PATCH')
+    await desk.api('/settings', { trials: { 'slack-bot': false } }, 'PATCH')
     const phone = await linkAs(rd.url, { code: (await desk.api('/relay/pair', {})).pairing.code, name: 'Pocket 2', about: { name: 'Pocket 2' } })
     const fromPhone = await phone.request('GET', '/api/bots')
     const fromStudio = await fetch(`${studio.url}/m/${deskM.id}/api/bots`)
-    ok(fromPhone.status === 404 && /Bots is turned off/.test(fromPhone.json?.error || '') && fromStudio.status === 404, 'Bots off: not there from the phone, nor from Studio', { phone: fromPhone.status, studio: fromStudio.status })
+    ok(fromPhone.status === 404 && /beta feature/.test(fromPhone.json?.error || '') && fromStudio.status === 404, 'Bots off: not there from the phone, nor from Studio', { phone: fromPhone.status, studio: fromStudio.status })
     phone.close()
   })
 } catch (e) {

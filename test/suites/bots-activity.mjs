@@ -25,7 +25,7 @@ import { startKit, startSlack, checks, until, sleep, browser, page, shot, phoneF
 const { ok, done } = checks('bots-activity')
 const slack = await startSlack('bots-activity')
 // (Its Claude Code signed in with a Team plan: an organization's, so no note on the terms.)
-const kit = await startKit('bots-activity', { config: { name: 'Tester' }, env: { BRIDGE_SLACK_URL: slack.url, BRIDGE_SLACK_PING_MS: '1000', BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000', BRIDGE_STANDIN_CLAUDE_PLAN: 'team' } })
+const kit = await startKit('bots-activity', { config: { name: 'Tester', trials: { 'slack-bot': true } }, env: { BRIDGE_SLACK_URL: slack.url, BRIDGE_SLACK_PING_MS: '1000', BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000', BRIDGE_STANDIN_CLAUDE_PLAN: 'team' } })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''

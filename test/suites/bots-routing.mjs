@@ -32,7 +32,7 @@ const { ok, done } = checks('bots-routing')
 const slack = await startSlack('bots-routing')
 const model = await startModel('bots-routing')
 const kit = await startKit('bots-routing', {
-  config: { name: 'Tester' },
+  config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: ({ home }) => {
     for (const d of ['Hiring', 'pricing']) fs.mkdirSync(path.join(home, d), { recursive: true })
     fs.writeFileSync(path.join(home, 'Hiring', 'roles.md'), '# Open roles\n\nDesign and sales.\n')
@@ -238,7 +238,7 @@ try {
     // Settings › Bots: the switch, and Open Bots.
     await part('Settings › Bots opens Bots', async () => {
       const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
-      await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-on"]')
+      await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-beta"]')
       await p.locator('.modal.settings [data-setting="bots-open"]').click()
       ok(!!(await until(async () => !(await p.locator('.modal.settings').count()) && await p.locator('.bh[data-setting="bots-home"]').isVisible(), 8000)), 'Settings › Bots: Open Bots opens Bots')
       ok(!errors.length, 'no page errors', errors)

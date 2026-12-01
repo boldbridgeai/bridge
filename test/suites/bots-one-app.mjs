@@ -19,7 +19,7 @@ import { openBots } from '../lib/bots.mjs'
 const { ok, done } = checks('bots-one-app')
 const slack = await startSlack('bots-one-app')
 const kit = await startKit('bots-one-app', {
-  config: { name: 'Maya' },
+  config: { name: 'Maya', trials: { 'slack-bot': true } },
   env: ({ home }) => { fs.mkdirSync(path.join(home, 'Hiring'), { recursive: true }); return { BRIDGE_SLACK_URL: slack.url, BRIDGE_SLACK_PING_MS: '1000', BRIDGE_BOT_CARRY_MS: '0' } },
 })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))

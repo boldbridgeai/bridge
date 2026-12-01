@@ -58,7 +58,7 @@ const MCP = path.join(TEST, 'stand-ins', 'mcp-server.mjs')
 const ollama = await startLocalModel('bots-setup', 'ollama', [])
 let home = null
 const kit = await startKit('bots-setup', {
-  config: { name: 'Tester' },
+  config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: (x) => {
     home = x.home
     for (const f of ['code/pricing', 'docs']) fs.mkdirSync(path.join(x.home, f), { recursive: true })
@@ -474,7 +474,7 @@ try {
 
   // ---------- Settings › Bots opens Bots ----------
   await part('Settings › Bots', async () => {
-    await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-on"]')
+    await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-beta"]')
     await p.locator('.modal.settings [data-setting="bots-open"]').click()
     ok(await until(async () => !(await p.locator('.modal.settings').count()) && await p.locator('.bh[data-setting="bots-home"]').isVisible(), 8000), 'Settings › Bots: Open Bots opens Bots, Settings closed')
   })

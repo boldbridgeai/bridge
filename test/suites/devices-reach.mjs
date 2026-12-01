@@ -28,7 +28,7 @@ const kits = []
 const kitWith = async (name, rel, env = {}) => {
   const k = await startKit(`reach-${name.toLowerCase()}`, {
     window: true,
-    config: { trials: { 'remote-screen': true } },
+    config: { remoteScreen: { on: true } },
     env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500', ...env } },
   })
   kits.push(k)

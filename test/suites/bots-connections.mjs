@@ -41,7 +41,7 @@ const model = await startModel('bots-connections')
 const ALL = ['app_mentions:read', 'chat:write', 'im:history', 'im:read', 'im:write', 'users:read', 'users:read.email', 'channels:history', 'channels:read', 'groups:history', 'groups:read', 'mpim:history', 'mpim:read', 'reactions:write', 'pins:read', 'files:read', 'files:write', 'commands', 'assistant:write', 'chat:write.customize']
 const OLDER = ALL.filter((x) => x !== 'chat:write.customize')
 const kit = await startKit('bots-connections', {
-  config: { name: 'Tester' },
+  config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: ({ data, home }) => {
     for (const d of ['pricing', 'docs', 'launch']) fs.mkdirSync(path.join(home, d), { recursive: true })
     // A bot made before connections: Atlas, its own Slack app (A2) in its folder.

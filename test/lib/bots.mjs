@@ -10,15 +10,16 @@ export const M2 = '<@UBOT2>'
 // The stand-in Slack's owner (the one who runs Bridge AI here), as a Slack member.
 export const OWNER = { id: 'U0OWNER', name: 'Tester' }
 
-// A stand-in Slack (or one given) and a kit: its config (Bots on), env, and the folders made in its
-// home. Short waits for what a test would otherwise wait minutes for, and each question its own
+// A stand-in Slack (or one given) and a kit: its config (Bots on, and Share Links off, so a bot's
+// session has only its own tools unless a test turns it on: bots-full), env, and the folders made in
+// its home. Short waits for what a test would otherwise wait minutes for, and each question its own
 // conversation (BRIDGE_BOT_CARRY_MS 0: the same person asking again soon after doesn't carry one on,
 // unless a test says it does).
 export async function botKit(name, { config = {}, env = {}, slack = null, folders = [] } = {}) {
   const s = slack || await startSlack(name)
   let home = null
   const kit = await startKit(name, {
-    config: { name: 'Tester', ...config },
+    config: { name: 'Tester', shareLinks: { on: false }, ...config, trials: { 'slack-bot': true, ...(config.trials || {}) } },
     env: (x) => {
       home = x.home
       for (const f of folders) fs.mkdirSync(path.join(x.home, f), { recursive: true })

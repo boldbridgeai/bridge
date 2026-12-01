@@ -4,8 +4,8 @@
 // search and questions; saved Markdown; looks at the screen while the call talks (read by a
 // stand-in for native/bridgeocr, which isn't run on Windows); action items turned into agents and
 // Chief of Staff's tasks, and since last time; whether the floating card shows in screenshots;
-// AI Assist's live board (Live Meeting Board, on unless turned off), filling in a batch at a time as
-// lines come; Answers in AI Assist (off until turned on), from past meetings, the model's own knowledge and a stand-in for
+// AI Assist's live board (a beta feature), filling in a batch at a time as lines come; Answers in
+// AI Assist (off until turned on), from past meetings, the model's own knowledge and a stand-in for
 // Perplexity's web search. The
 // calendar is macOS Calendar, and the call's sound is recorded on a Mac (a stand-in for
 // native/calltap there), so their parts are Mac-only.
@@ -379,9 +379,8 @@ try {
   await kit.api(`/meetings/${QA.id}/assist`, { on: false })
   await kit.api('/settings', { meetings: { answers: false } }, 'PATCH')
 
-  // ---------- AI Assist's live board (Live Meeting Board, meetings.liveBoard) ----------
-  // On to start with: a meeting has its Board, the board itself off until turned on there. Turned
-  // off: its routes say where to turn it on, and a meeting with its board on sends nothing. On: as lines
+  // ---------- AI Assist's live board (a beta feature) ----------
+  // Off as a beta feature: its routes say so, and a meeting with it on sends nothing. On: as lines
   // come in, a batch at a time (a minute, here BRIDGE_BOARD_MS's 2 s, and longer at AI Assist's Low),
   // the model that writes the notes is asked what's new and it goes on a whiteboard of the meeting's
   // own, each in its part's column as a suggestion. What's on the board (yours too) and what was
@@ -394,11 +393,7 @@ try {
   const noteOf = (els, key) => els.find((e) => e.type === 'rectangle' && e.customData?.bridge?.meeting?.key === key)
   const WORDS = 'The team went through the plan for the next two weeks in some detail, step by step, so that everyone knows where things stand.'
   const LB0 = await kit.api('/meetings', { title: 'Launch sync', call: false })
-  const lb0 = (await kit.api(`/meetings/${LB0.id}`)).liveBoard
-  ok((await kit.api('/config')).features?.['meeting-board'] === true && lb0?.on === false && !boardAsks().length, 'on to start with: a meeting has its Board, the board itself off until it\'s turned on, and nothing is sent', lb0)
-  await kit.api('/settings', { meetings: { liveBoard: false } }, 'PATCH')
-  const offSaid = await err(`/meetings/${LB0.id}/board`, { on: true }) || ''
-  ok(/Live Meeting Board is turned off\. Turn it on in Settings › Meetings & Voice › Meetings › Live Meeting Board/.test(offSaid) && !('liveBoard' in await kit.api(`/meetings/${LB0.id}`)), 'turned off: the board says where to turn it on, and a meeting has none', offSaid)
+  ok(/beta feature/.test(await err(`/meetings/${LB0.id}/board`, { on: true }) || '') && !('liveBoard' in await kit.api(`/meetings/${LB0.id}`)), 'off as a beta feature: the board says so, and a meeting has none')
   await kit.api(`/meetings/${LB0.id}/stop`, {})
   await kit.api('/settings', { meetings: { board: true } }, 'PATCH')
   const LB1 = await kit.api('/meetings', { title: 'Launch sync', call: false })
@@ -406,12 +401,12 @@ try {
   let b0 = boardAsks().length
   said(LB1.id, [['them', 2, `We decided to ship the beta to ten customers first. ${WORDS}`]])
   await send(LB1.id, Buffer.concat([pcm(2, true), pcm(1.5)]))
-  ok(!await until(() => boardAsks().length > b0, 4000) && !fs.existsSync(path.join(dirOf(LB1.id), 'board.json')), 'with Live Meeting Board off, nothing is sent and no board is made, though the meeting has it on')
+  ok(!await until(() => boardAsks().length > b0, 4000) && !fs.existsSync(path.join(dirOf(LB1.id), 'board.json')), 'with the beta feature off, nothing is sent and no board is made, though the meeting has it on')
   await kit.api(`/meetings/${LB1.id}/stop`, {})
-  await kit.api('/settings', { meetings: { liveBoard: true, board: false } }, 'PATCH')
+  await kit.api('/settings', { trials: { 'meeting-board': true }, meetings: { board: false } }, 'PATCH')
 
   const LB = await kit.api('/meetings', { title: 'Launch sync', call: false })
-  ok((await kit.api(`/meetings/${LB.id}`)).liveBoard?.on === false, 'on, a meeting\'s board starts off unless every meeting has one')
+  ok((await kit.api(`/meetings/${LB.id}`)).liveBoard?.on === false, 'on as a beta feature, a meeting\'s board starts off unless every meeting has one')
   r = await kit.api(`/meetings/${LB.id}/board`, { on: true })
   ok(r.on === true && (await kit.api('/settings')).user?.meetings?.board === true, 'turned on for a meeting, and remembered for the next ones', r)
   ok((await kit.api(`/meetings/${LB.id}`)).liveBoard?.id === null && !boardAsks().slice(b0).length, 'no board until there\'s something to put on it')
@@ -544,7 +539,7 @@ try {
   ok(laAsked.length === 1 && laAsked[0].path === '/api/chat' && laAsked[0].model === 'llama3.1:8b' && laAsked[0].format === 'json_schema' && la.length === 1 && la[0].model === 'ollama:llama3.1:8b' && /time difference between Lisbon and London/.test(la[0].q), 'answers with a model on this computer: asked there, held to the schema, and it answers', { asked: laAsked.map((x) => [x.path, x.model, x.format]), la })
   await kit.api(`/meetings/${LA.id}/stop`, {})
   await kit.api(`/meetings/${LA.id}/assist`, { on: false })
-  await kit.api('/settings', { meetings: { board: false, answers: false }, jobModels: { diagrams: null, live: null } }, 'PATCH')
+  await kit.api('/settings', { meetings: { board: false, answers: false }, jobModels: { diagrams: null, live: null }, trials: { 'meeting-board': false } }, 'PATCH')
 
   // ---------- Files you got lately ----------
   // In Downloads or on the Desktop, from around when it was: one named after someone in it, a

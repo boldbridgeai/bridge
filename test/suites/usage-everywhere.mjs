@@ -1,6 +1,6 @@
 // One usage view across every provider (server/usagelog.js, usageall.js, agenttokens.js, prices.js;
 // src/components/UsageEverywhere.jsx), Usage Across Every Provider (usage.everywhere, on unless
-// turned off, out of Beta Features since 3.23.0), in the browser named by BRIDGE_TEST_BROWSER.
+// turned off, out of Beta Features since 3.23.1), in the browser named by BRIDGE_TEST_BROWSER.
 //   What each answer took, a line each in the data folder's usage/ (whether it's on or not):
 //   tokens in and out as each kind of answer says them: an OpenAI-style API (usage, its cache, the
 //   model it says answered), Anthropic (input without the cache, so the cache is added), Ollama

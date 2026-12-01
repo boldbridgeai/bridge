@@ -1,4 +1,4 @@
-// Remote Screen and Preview (a Beta Feature: server/remote.js, server/devpreview.js, src/components/remote/),
+// Remote Screen and Preview (off until turned on at the computer: server/remote.js, server/devpreview.js, src/components/remote/),
 // end to end through the relay stand-in (stand-ins/relay.mjs), with nothing real taken or pressed:
 // the screen is BRIDGE_TEST_SCREEN=fake (pictures drawn by the server), or the capture page with ?fake=1
 // (a canvas), the mouse and keyboard BRIDGE_TEST_INPUT (a file), the clipboard BRIDGE_TEST_CLIPBOARD.
@@ -24,7 +24,7 @@
 //   another screen in the same session (no reconnect), and the pointer at the right place on a 5K
 //     display at twice its points, a portrait one left of the main one, and a 1440 x 900 one, with
 //     fitting and pointer maths at those sizes, the capture size, bitrate and the answer's codecs;
-//   the Beta Feature off at Studio: nothing seen, and said why;
+//   Remote Screen and Preview off at Studio: nothing seen, and said why;
 //   a screen that doesn't start ("Desk", its desktop app stood in for): a cold start slower than one
 //     wait, a capture window that never loads, the app's feed coming back, each waited for and
 //     healed with nothing said; no capture page, one that never lists its screens, the app closed,
@@ -310,7 +310,7 @@ try {
   const pushL = path.join(TEST, '.out', `remote-screen-push-laptop-${process.pid}.jsonl`)
   for (const f of [inputs, clip, `${inputs}.local`, pushS, pushL]) fs.rmSync(f, { force: true })
   const kitWith = async (name, rel, env = {}) => {
-    const k = await startKit(`remote-screen-${name.toLowerCase()}`, { window: true, config: { trials: { 'remote-screen': true } }, env: (dirs) => { fs.writeFileSync(path.join(dirs.data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_REMOTE_ICE: 'none', ...env } } })
+    const k = await startKit(`remote-screen-${name.toLowerCase()}`, { window: true, config: { remoteScreen: { on: true } }, env: (dirs) => { fs.writeFileSync(path.join(dirs.data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_REMOTE_ICE: 'none', ...env } } })
     kits.push(k)
     await k.api('/setup', { name: 'Tester' })
     return k
@@ -875,15 +875,15 @@ try {
     ok(th.length === 2 && th[0].id === 'screen:1:0' && th[0].data === `data:image/jpeg;base64,${Buffer.from('jpeg 1').toString('base64')}`, 'and a still of each screen, as a JPEG', th)
   })
 
-  // ---------- the Beta Feature off ----------
-  await part('the Beta Feature off at Studio', async () => {
-    await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+  // ---------- Remote Screen and Preview off ----------
+  await part('Remote Screen and Preview off at Studio', async () => {
+    await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const v = ph.socket('/api/remote/view?source=screen:')
     await v.wait((s) => msg(s, 'error'))
     ok(msg(v, 'error')?.code === 'trial' && /Remote Screen and Preview is off on Studio/.test(msg(v, 'error').why), 'nothing is seen, and the viewer is told why', msg(v, 'error'))
     const pv = await ph.request('GET', '/_preview/5173/')
     ok(pv.status === 404 && pv.json?.trial === 'remote-screen', 'nor any app', pv.json)
-    await studio.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
   })
 
   // ---------- a screen that doesn't start: self-healed, or said with the fix ----------
@@ -1075,10 +1075,10 @@ try {
       ok(msgs(w3, 'error').at(-1)?.code === 'changed' && !!w3.closed, 'Ask Here First turned on: it ends, to be asked there', msgs(w3, 'error').at(-1))
       await desk.app('/remote/ask-first', { on: false })
       const w4 = await waitingOn()
-      await desk.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+      await desk.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
       await w4.wait((s) => s.closed, 4000)
       ok(msgs(w4, 'error').at(-1)?.code === 'off' && !!w4.closed && reopens() === r0, 'Remote Screen turned off: it ends, nothing carried out', msgs(w4, 'error').at(-1))
-      await desk.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
+      await desk.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
       // Locked out meanwhile (wrong passwords from another session of its): its fix isn't carried out.
       const w5 = await waitingOn()
       const g = dp.socket(FX)
@@ -2585,12 +2585,12 @@ try {
       const a3 = pg.socket(VIEW)
       await a3.wait((s) => msg(s, 'error'))
       ok(msg(a3, 'error')?.code === 'busy' && !msg(a3, 'locked'), 'waiting for the unlock counts as waiting to connect: a third at once from the same phone is turned away', msg(a3, 'error'))
-      await office.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+      await office.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
       await a1.wait((s) => msg(s, 'error'), 5000)
       const offNow = pg.socket(VIEW)
       await offNow.wait((s) => msg(s, 'error'))
       ok(msg(a1, 'error')?.code === 'off' && msg(a2, 'error')?.code === 'off' && msg(offNow, 'error')?.code === 'trial' && !msg(offNow, 'locked'), 'Remote Screen turned off at Office: those waiting are told and go; one starting is told it\'s off, not that it\'s locked', [msg(a1, 'error'), msg(offNow, 'error')])
-      await office.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
+      await office.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
       const v1 = pg.socket(VIEW)
       await v1.wait((s) => msg(s, 'locked') || msg(s, 'password') || msg(s, 'error'))
       await sleep(1500)
@@ -2842,10 +2842,10 @@ try {
       ok(!!now && /^Steuern ist jetzt an: Wähle Steuern, um es zu nutzen\./.test(now.trim()), 'control turned on at Studio meanwhile: said in German too', now || await p.locator('.rs-note').innerText().catch(() => ''))
       await studio.app('/remote/control', { on: false })
     } else ok(false, 'Studio has its Remote Access Password by now')
-    await studio.api('/settings', { trials: { 'remote-screen': false } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const ended = await until(async () => { const x = await p.locator('.rs-card').innerText().catch(() => ''); return x.trim() ? x : null }, 10000)
     ok(!!ended && /Bildschirm und Vorschau aus der Ferne wurde auf Studio ausgeschaltet/.test(ended), 'Remote Screen and Preview turned off at Studio mid-session: said in German', ended)
-    await studio.api('/settings', { trials: { 'remote-screen': true } }, 'PATCH')
+    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
     await p.context().close()
   })
 

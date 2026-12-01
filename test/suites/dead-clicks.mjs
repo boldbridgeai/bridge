@@ -51,11 +51,11 @@ const QUIET = [
 ]
 
 // ---------- a Bridge AI with something in each view ----------
-// (Home, Scheduled Routines, Bots and Usage Across Every Provider as Bridge AI starts, on: Bots for
-// their section in Settings, with no Slack to reach, harness.mjs. Meeting Insights turned on, as it
-// is by itself after 5 meetings. No beta feature on.)
-const TRIALS_ON = []
-const kit = await startKit(NAME, { config: { meetings: { insights: true }, home: undefined } })
+// (Bots are on too, for their section in Settings, with no Slack to reach: harness.mjs. Home,
+// Scheduled Routines, Usage Across Every Provider and Share Links as Bridge AI starts, on, and
+// Meeting Insights turned on, as it is by itself after 5 meetings.)
+const TRIALS_ON = ['slack-bot']
+const kit = await startKit(NAME, { config: { trials: Object.fromEntries(TRIALS_ON.map((id) => [id, true])), meetings: { insights: true }, home: undefined } })
 // macOS's open, osascript (Finder, Terminal) and xdg-open: written down, never run.
 const NOTE = "require('fs').appendFileSync(require('path').join(__dirname, 'opened.log'), JSON.stringify(process.argv.slice(1)) + '\\n')\n"
 for (const n of ['open', 'osascript', 'xdg-open']) kit.program(n, NOTE)
@@ -148,8 +148,8 @@ const agentView = (v) => async (p) => {
 // (A section's tabs are read as places too, each by its id: Meetings & Voice's Dictation and Speech
 // Models, Devices & Access's Remote Access and Share Links, and the rest. What marks one, accounts or
 // mac, is up to its own end or its first tab: a section's first tab marked accounts, Account &
-// Backup's Account, is that tab's, not its section's. No section is a beta feature's now (Bots was,
-// until 3.23.0); one marked trial would be there only when this kit has it on: TRIALS_ON.)
+// Backup's Account, is that tab's, not its section's. A beta feature's section, Bots, is there on or
+// off, its switch in it; one marked trial would be there only when this kit has it on: TRIALS_ON.)
 const SECTIONS = [...(/export const SECTIONS = \[([\s\S]*?)\n\]/.exec(fs.readFileSync(path.join(ROOT, 'src', 'components', 'Settings.jsx'), 'utf8'))?.[1] || '').matchAll(/\{ id: '([\w-]+)', label: tx\('([^']+)'\)([^{}]*)/g)]
   .filter((m) => !/accounts: true/.test(m[3]) && (!/mac: true/.test(m[3]) || process.platform === 'darwin') && (!/trial: '/.test(m[3]) || TRIALS_ON.includes(/trial: '([\w-]+)'/.exec(m[3])[1]))).map((m) => ({ id: m[1], label: m[2] }))
 const PLACES = [

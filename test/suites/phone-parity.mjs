@@ -17,9 +17,9 @@
 // with its icon and what's in it), a section opens full width under ‹ Settings and its name, with
 // one close for the whole of Settings, and ‹ Settings goes back to the list. Opened at a section
 // (a link to it, ⌘K, a link from inside Settings, even to the section it opened at), it lands there
-// with ‹ Settings. Nothing wider than the phone, cut off or smaller than a 40 px target. No section
-// is marked Beta (Bots, the last, is out of beta since 3.23.0). On a desktop it's as it is there:
-// Your Features, with the sections down the left.
+// with ‹ Settings. Nothing wider than the phone, cut off or smaller than a 40 px target. A beta
+// feature's section (Bots) is listed, marked Beta, whether it's on or not. On a desktop it's as it
+// is there: Your Features, with the sections down the left.
 //
 // A path is what's tapped, from the tab bar: a tab (Chief, Agents, Meetings, Today, More), then the
 // buttons in it by name. A beta feature's paths (trial: its id) are followed with it on, and Home's
@@ -72,9 +72,9 @@ const PATHS = {
   'a:accounts': { phone: 'Settings › Agents & Models › Model Providers' },
   'a:add-account': { phone: 'Search › Add another account' },
   'a:mcp': { phone: 'Settings › Agents & Models › MCP Servers' },
-  // Bots (on unless turned off): a phone's way to them is More › Bots, its three tabs and New bot.
-  'a:bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]' },
-  'a:new-bot': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]' },
+  // A beta feature's (Bots): a phone's way to them is More › Bots, its three tabs and New bot.
+  'a:bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
+  'a:new-bot': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
   // The config file is About & Updates', under Advanced.
   'a:config': { phone: 'Settings › About & Updates' },
   'a:mate': { phone: 'Chief', shows: '.mate-hero, .console' },
@@ -137,9 +137,9 @@ const PATHS = {
   'rail:New space': { phone: 'Search › New agent with all the options' },
   'rail:New terminal': { phone: 'Search › New terminal' },
   'rail:History': { phone: 'More › History', shows: '.modal.history' },
-  // The sidebar's Bots (on unless turned off), and its +: More › Bots on a phone, its three tabs and New bot.
-  'rail:Bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]' },
-  'rail:New bot': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]' },
+  // The sidebar's Bots (a beta feature), and its +: More › Bots on a phone, its three tabs and New bot.
+  'rail:Bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
+  'rail:New bot': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
   'rail:Collapse all spaces': { none: 'Spaces fold in the sidebar; a phone lists the agents in Agents' },
   'rail:Expand all spaces': { none: 'Spaces fold in the sidebar; a phone lists the agents in Agents' },
 }
@@ -161,7 +161,7 @@ const named = [...(/export const SECTIONS = \[([\s\S]*?)\n\]/.exec(settings)?.[1
   .filter((m) => !m[4] || IS_MAC).map((m) => ({ name: unq(m[2]), hint: unq(m[3]), beta: !!m[5], ...noAccounts[m[1]] }))
 ok(views.length >= 5 && views.includes('view:studio') && !views.includes('view:dictations') && !views.includes('view:whiteboards') && !views.includes('view:files'), 'the desktop\'s views are read from App.jsx (Dictations a tab of Meetings, whiteboards and Folders in Studio: no views of their own)', views)
 ok(actions.length >= 30 && actions.includes('a:boards') && !actions.includes('a:files'), 'and ⌘K\'s actions (Studio\'s one entry for your files, no Folders)', actions.length)
-ok(sections.length >= 8 && named.length >= 9 && !named.some((x) => x.beta), 'and Settings\' sections, none marked Beta (Bots out of beta since 3.23.0)', { sections, named })
+ok(sections.length >= 8 && named.length >= 9 && named.some((x) => x.beta), 'and Settings\' sections, a beta feature\'s marked', { sections, named })
 const missing = (ids) => ids.filter((id) => !PATHS[id])
 for (const [what, ids] of [['view', views], ['⌘K action', actions], ['Settings section', sections]]) {
   ok(!missing(ids).length, `every desktop ${what} has a way in on a phone, or says why not (add it to PATHS here)`, missing(ids))
@@ -454,26 +454,26 @@ try {
   }
   await kit.api('/settings', { home: { on: false } }, 'PATCH')
 
-  // ---------- Share Links, a beta feature, on a phone ----------
-  // As on a computer: off, Settings › Devices & Access › Share Links has its switch at the top, then
-  // the links; turned on there from the phone, it's on, and Your Features has its Beta card, on;
-  // Studio › Shared has the switch first too.
+  // ---------- Share Links on a phone ----------
+  // As on a computer: on as Bridge AI starts, Settings › Devices & Access › Share Links has its switch
+  // at the top, not marked Beta, then the links; turned off there from the phone, it's off, and Your
+  // Features has its card, off; Studio › Shared has the switch first too.
   {
     const ph = await page(b, kit.url, { phone: true })
     await ph.p.setViewportSize({ width: 375, height: 860 })
     await ph.p.waitForSelector('.tabbar button', { timeout: 20000 })
     await ph.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'sharing' } })))
-    const sw = ph.p.locator('.modal.settings .st-sections > .st-beta[data-beta="share-links"]:first-child')
+    const sw = ph.p.locator('.modal.settings .st-sections > .st-feature[data-setting="share-links-on"]:first-child')
     const there = await sw.waitFor({ timeout: 8000 }).then(() => true, () => false)
-    ok(there && await sw.locator('.st-chip.beta').count() === 1 && !(await sw.locator('input[role="switch"]').isChecked()) && await ph.p.locator('.modal.settings [data-setting="shares"]').isVisible(), 'Share Links on a phone: Settings › Devices & Access › Share Links has its switch at the top, marked Beta and off, then the links')
+    ok(there && await sw.locator('.st-chip.beta').count() === 0 && await sw.locator('input[role="switch"]').isChecked() && await ph.p.locator('.modal.settings [data-setting="shares"]').isVisible(), 'Share Links on a phone: Settings › Devices & Access › Share Links has its switch at the top, not marked Beta and on, then the links')
     const f = await phoneFaults(ph.p, '.modal.settings')
     ok(!Object.keys(f).length, 'Share Links on a phone: it fits (nothing wider, cut off or too small to tap)', f)
-    await shot(ph.p, `${tag}phone-share-links-beta`)
+    await shot(ph.p, `${tag}phone-share-links`)
     await sw.locator('input[role="switch"]').click()
-    ok(!!(await until(async () => (await kit.api('/config')).trials?.['share-links'] === true, 5000)), 'Share Links on a phone: turned on there, it\'s on')
+    ok(!!(await until(async () => (await kit.api('/config')).features?.['share-links'] === false, 5000)), 'Share Links on a phone: turned off there, it\'s off')
     await ph.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'features' } })))
     const card = ph.p.locator('.ft-card[data-feature="share-links"]')
-    ok(await card.waitFor({ timeout: 8000 }).then(() => true, () => false) && await card.locator('.st-chip.beta').count() === 1 && await card.locator('input[role="switch"]').isChecked(), 'Share Links on a phone: Your Features has its Beta card, its switch on')
+    ok(await card.waitFor({ timeout: 8000 }).then(() => true, () => false) && await card.locator('.st-chip.beta').count() === 0 && !(await card.locator('input[role="switch"]').isChecked()), 'Share Links on a phone: Your Features has its card, not marked Beta, its switch off')
     await ph.p.locator('.modal.settings [aria-label="Close settings"]').click()
     await ph.p.locator('.tabbar button', { hasText: 'More' }).click()
     await ph.p.locator('.tabbar button', { hasText: 'More' }).click()
@@ -481,10 +481,10 @@ try {
     await ph.p.waitForSelector('.sd-home', { timeout: 15000 })
     await ph.p.locator('.fx-bar button[aria-label="All locations"]').click()
     await ph.p.locator('.fx-side-row[data-shelf="shared"]').click()
-    ok(await ph.p.locator('.sd-shared > .st-beta[data-beta="share-links"]:first-child input[role="switch"]').waitFor({ timeout: 8000 }).then(() => true, () => false), 'Share Links on a phone: Studio › Shared has its switch first')
+    ok(await ph.p.locator('.sd-shared > .st-feature[data-setting="share-links-on"]:first-child input[role="switch"]').waitFor({ timeout: 8000 }).then(() => true, () => false), 'Share Links on a phone: Studio › Shared has its switch first')
     ok(!ph.errors.filter((e) => !/\/api\/\S+ due to access control checks|^TypeError: Importing a module script failed\.$/.test(e)).length, 'Share Links on a phone: no page errors', ph.errors)
     await ph.ctx.close()
-    await kit.api('/settings', { trials: { 'share-links': false } }, 'PATCH')
+    await kit.api('/settings', { shareLinks: { on: true } }, 'PATCH')
   }
 
   // A phone that had the Terminals tab open (before More): Terminals, in More.

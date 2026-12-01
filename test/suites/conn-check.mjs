@@ -33,7 +33,7 @@ const slack = await startSlack('conn-check')
 const dc = await startDiscord('conn-check')
 const ALL = ['app_mentions:read', 'chat:write', 'im:history', 'im:read', 'im:write', 'users:read', 'users:read.email', 'channels:history', 'channels:read', 'groups:history', 'groups:read', 'mpim:history', 'mpim:read', 'reactions:write', 'pins:read', 'files:read', 'files:write', 'commands', 'assistant:write', 'chat:write.customize']
 const kit = await startKit('conn-check', {
-  config: { name: 'Tester' },
+  config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: ({ home }) => {
     fs.mkdirSync(path.join(home, 'pricing'), { recursive: true })
     fs.writeFileSync(path.join(home, 'pricing', 'pricing.md'), '# Pricing\n\nEnterprise is $40 a seat.\n')
