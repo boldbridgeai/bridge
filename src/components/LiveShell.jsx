@@ -6,6 +6,7 @@ import Terminal from './Terminal.jsx'
 import { openSocket, usePoll } from '../api.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
+import { READABLE } from '../termReadable.js'
 import altArrows from '../altArrows.js'
 import FindBar from './FindBar.jsx'
 import termFinder from '../termFind.js'
@@ -48,6 +49,7 @@ function Attached({ paneId }) {
       fontFamily: css.getPropertyValue('--font-mono').trim() || 'monospace',
       theme: theme(),
       cursorBlink: true,
+      ...READABLE,
       macOptionIsMeta: true,
       allowProposedApi: true,
     })

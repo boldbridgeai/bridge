@@ -7,6 +7,7 @@ import { api } from '../api.js'
 import { apply as applyList } from '../../shared/listdelta.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
+import { READABLE } from '../termReadable.js'
 import altArrows from '../altArrows.js'
 import FindBar from './FindBar.jsx'
 import termFinder from '../termFind.js'
@@ -173,7 +174,10 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
 
   // Size the font so the pane's real column count fills the width: the room inside the padding,
   // less xterm's own scrollbar. The first guess comes from the font's shape; then the drawn width
-  // is measured and the size trimmed, since xterm rounds each cell to whole device pixels.
+  // is measured and the size trimmed, since xterm rounds each cell to whole device pixels. Never
+  // smaller than the text size in Appearance (and so bigger with ⌘+, which zooms the page): a pane
+  // wider than that leaves room for scrolls sideways instead. Fitted down to 10, a wide pane's text
+  // was too small to read, and neither Appearance nor ⌘+ could make it bigger.
   const layout = () => {
     const term = termRef.current
     const host = hostRef.current
@@ -184,9 +188,11 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
       // xterm's scrollbar lies over the right edge of the terminal (its own, not the browser's).
       const bar = term.element?.querySelector('.xterm-scrollable-element > .scrollbar.vertical')?.offsetWidth || 0
       const room = host.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - bar - 2
+      const least = termFont()
       const fit = (size) => {
-        size = Math.max(10, Math.min(14, Math.floor(size * 10) / 10))
+        size = Math.max(least, Math.min(Math.max(14, least + 1), Math.floor(size * 10) / 10))
         if (Math.abs(term.options.fontSize - size) > 0.05) term.options.fontSize = size
+        host.dataset.fontSize = String(term.options.fontSize)
       }
       fit(room / (cols * charRatio(term.options.fontFamily)))
       const dims = fitRef.current.proposeDimensions()
@@ -199,7 +205,7 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
           const r = Math.max(5, (fitRef.current.proposeDimensions()?.rows || 30) - 1)
           if (term.rows !== r) term.resize(cols, r)
         }
-        host.classList.toggle('wide', term.options.fontSize <= 10 && (term.element?.querySelector('.xterm-screen')?.getBoundingClientRect().width || 0) > room + 0.5)
+        host.classList.toggle('wide', (term.element?.querySelector('.xterm-screen')?.getBoundingClientRect().width || 0) > room + 0.5)
       })
     } else {
       try { fitRef.current.fit() } catch { /* detached */ }
@@ -221,6 +227,7 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
       cursorStyle: 'bar',
       cursorBlink: true,
       cursorInactiveStyle: 'none',
+      ...READABLE,
       macOptionIsMeta: true,
       allowProposedApi: true,
     })
