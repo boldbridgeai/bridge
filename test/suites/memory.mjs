@@ -198,7 +198,7 @@ try {
   const betas = p.locator('.modal.settings .st-sec', { has: p.locator('h4', { hasText: 'Beta Features' }) })
   await betas.locator('.st-check').first().waitFor({ timeout: 8000 })
   const listed = (await betas.locator('.st-check b').allInnerTexts()).map((x) => x.trim())
-  ok(listed.includes('Bots') && !listed.includes('Memory'), 'and Beta Features doesn\'t list it', listed)
+  ok(listed.includes('Share Links') && !listed.includes('Memory'), 'and Beta Features doesn\'t list it', listed)
   await p.keyboard.press('Escape')
   await until(async () => !(await p.locator('.modal.settings').count()), 5000)
   // Dictations after: one with a name only ever said in dictations.
