@@ -885,6 +885,8 @@ function ReviewTray({ notes, onDrop, onClear, onSend, onShow }) {
 // GitHub's state, in the words Meetings' work list uses (meetings/work.jsx), with a capital: Open.
 const PR_STATE = { OPEN: tx('open'), MERGED: tx('merged'), CLOSED: tx('closed') }
 const capital = (s) => s.charAt(0).toLocaleUpperCase() + s.slice(1)
+// A pull request's address as Issues knows it: host/owner/name#number.
+const prKeyOf = (url) => { const m = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(String(url || '')); return m ? `${m[1]}/${m[2]}/${m[3]}#${m[4]}`.toLowerCase() : null }
 function checksLine(c) {
   const total = c ? c.pass + c.fail + c.pending : 0
   if (!total) return null
@@ -893,7 +895,7 @@ function checksLine(c) {
   return { cls: 'ok', text: total === 1 ? t('Check passed') : t('{n} checks passed', { n: total }) }
 }
 
-function PrDialog({ pane, branch, base: base0, uncommitted, onClose, onDone }) {
+export function PrDialog({ pane, branch, base: base0, uncommitted, onClose, onDone }) {
   const [f, setF] = useState({ title: '', body: '', base: base0 || '', draft: false })
   const [info, setInfo] = useState({ writing: true })
   const [busy, setBusy] = useState(false)
@@ -1017,6 +1019,11 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
               <span className="pr-title">{pr.title}</span>
               <Icon name="external" size={11} />
             </a>
+          )}
+          {pr?.state === 'OPEN' && prKeyOf(pr.url) && (
+            <button type="button" className="pr-strip pr-more" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-issues', { detail: { pr: prKeyOf(pr.url) } }))}>
+              <Icon name="issue" size={12} /><span className="pr-title">{t('Checks, review comments and Merge, in Issues')}</span><Icon name="chevron" size={11} />
+            </button>
           )}
           <div className="tree-scroll">
             {data.files.length === 0 && <p className="muted pad small">{data.lastCommit ? t('No uncommitted changes. Last commit {hash}: {subject} ({when}).', { hash: data.lastCommit.hash, subject: data.lastCommit.subject, when: data.lastCommit.when }) : t('No uncommitted changes.')}</p>}

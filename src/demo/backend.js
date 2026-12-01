@@ -1021,6 +1021,31 @@ export function createDemo({ everything = true } = {}) {
     return { title: label, body: `${label}.\n\nMade by an agent in Bridge AI. Tests pass.`, base: 'main' }
   })
   on('POST', '/agents/:pane/pr', () => needs('Opening a pull request'))
+  // Issues: a made-up repository's, with a pull request an agent made whose end-to-end check failed.
+  const DEMO_REPO = { key: 'github.com/acme/app', slug: 'acme/app', host: 'github.com', name: 'app' }
+  const demoPr = () => ({
+    key: `${DEMO_REPO.key}#418`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 418, title: 'Fix export on large decks', url: 'https://github.com/acme/app/pull/418', branch: 'issue-412-export-crashes-on-decks', base: 'main', draft: false, state: 'OPEN', head: 'a1b2c3d4e5f6',
+    checks: { pass: 2, fail: 1, pending: 0, skip: 0, list: [{ name: 'lint', state: 'pass', took: 38 }, { name: 'unit', state: 'pass', took: 120 }, { name: 'e2e · macOS', workflow: 'CI', state: 'fail', took: 412 }] },
+    review: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', adds: 84, dels: 21, files: 3, agent: { paneId: null, live: false, name: 'Codex', kind: 'codex', kindLabel: 'Codex' }, issue: { number: 412, title: 'Export crashes on decks over 200 slides' },
+    sent: [{ at: iso(Date.now() - 20 * 60000), n: 2, from: ['sam'], to: 'Codex' }], fix: null, merged: null,
+    comments: [{ id: 'l:1', kind: 'line', author: 'sam', trusted: true, path: 'src/export.js', line: 42, body: 'Stream the slides here: 200 of them don\'t fit in memory.', at: iso(Date.now() - 30 * 60000), sent: true }, { id: 'r:1', kind: 'review', state: 'COMMENTED', author: 'sam', trusted: true, body: 'And a test for a deck over 200 slides, please.', at: iso(Date.now() - 29 * 60000), sent: true }],
+    mergeWith: { methods: ['squash', 'merge'], default: 'squash', deletesBranch: false },
+  })
+  on('GET', '/issues', () => ({ gh: true, git: true, signIn: false, repos: [DEMO_REPO], at: iso(), issues: [
+    { key: `${DEMO_REPO.key}#412`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 412, title: 'Export crashes on decks over 200 slides', url: 'https://github.com/acme/app/issues/412', state: 'OPEN', labels: [{ name: 'bug', color: 'd73a4a' }], author: 'dana', updatedAt: iso(Date.now() - 3600e3), assigned: true, picked: false, work: { paneId: null, live: false, name: 'Codex', kind: 'codex', kindLabel: 'Codex', branch: 'issue-412-export-crashes-on-decks', pr: { key: `${DEMO_REPO.key}#418`, number: 418, state: 'OPEN' } } },
+    { key: `${DEMO_REPO.key}#409`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 409, title: 'Settings › Voice ignores dark mode', url: 'https://github.com/acme/app/issues/409', state: 'OPEN', labels: [{ name: 'bug', color: 'd73a4a' }], author: 'sam', updatedAt: iso(Date.now() - 86400e3), assigned: true, picked: false, work: null },
+    { key: `${DEMO_REPO.key}#405`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 405, title: 'Show Linear issues here too', url: 'https://github.com/acme/app/issues/405', state: 'OPEN', labels: [{ name: 'enhancement', color: 'a2eeef' }], author: 'dana', updatedAt: iso(Date.now() - 3 * 86400e3), assigned: false, picked: true, work: null },
+  ] }))
+  on('GET', '/issues/prs', () => ({ gh: true, prs: [demoPr()] }))
+  on('GET', '/issues/pr', () => demoPr())
+  on('GET', '/issues/browse', () => ({ issues: [] }))
+  on('GET', '/issues/pr/reply', () => ({ text: 'Done: 1. the export streams slides now; 2. added a test with a 250-slide deck.', agent: 'Codex', n: 2, from: ['sam'] }))
+  on('POST', '/issues/start', () => needs('Starting an agent on an issue'))
+  on('POST', '/issues/pick', () => needs('Picking an issue'))
+  on('POST', '/issues/pr/fix', () => needs('Fix the checks'))
+  on('POST', '/issues/pr/comments', () => needs('Sending review comments'))
+  on('POST', '/issues/pr/reply', () => needs('Replying on GitHub'))
+  on('POST', '/issues/pr/merge', () => needs('Merging'))
   on('GET', '/agents/:pane/servers', ({ p }) => {
     const cwd = cwdOf(p.pane)
     const pkg = repoOf(cwd)?.work['package.json']

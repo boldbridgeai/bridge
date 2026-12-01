@@ -31,6 +31,7 @@ import * as files from './files.js'
 import * as fileLinks from './filelinks.js'
 import * as fileInsights from './fileinsights.js'
 import * as pr from './pr.js'
+import * as issuesJs from './issues.js'
 import * as office from './office.js'
 import * as accounts from './accounts.js'
 import * as voice from './voice.js'
@@ -1164,7 +1165,13 @@ app.post('/api/agents/:pane/commit', wrap(async (req) => files.commit(await root
 app.post('/api/agents/:pane/push', wrap(async (req) => files.push(await rootOf(req.params.pane))))
 // The branch's pull request (cached; gh goes over the network), a drafted title and body, and opening one.
 app.get('/api/agents/:pane/pr', wrap(async (req) => pr.status(await rootOf(req.params.pane), { refresh: req.query.refresh === '1' })))
-app.post('/api/agents/:pane/pr/draft', wrap(async (req) => pr.draft(await rootOf(req.params.pane), { base: req.body?.base, route: (text) => pickFor('tidy', { text }), reply: replyFor('tidy') })))
+// (A branch started on an issue (issues.js): its description says it fixes that issue.)
+app.post('/api/agents/:pane/pr/draft', wrap(async (req) => {
+  const root = await rootOf(req.params.pane)
+  const a = await findAgent(req.params.pane).catch(() => null)
+  const closes = a ? await issues.closesFor(a.cwd, a.worktree?.branch || worktrees.describe(a.cwd)?.branch || null).catch(() => null) : null
+  return pr.draft(root, { base: req.body?.base, route: (text) => pickFor('tidy', { text }), reply: replyFor('tidy'), closes })
+}))
 app.post('/api/agents/:pane/pr', wrap(async (req) => { const out = await pr.create(await rootOf(req.params.pane), req.body || {}); counts.add('prs.opened'); return out }))
 app.get('/api/agents/:pane/diff', wrap(async (req) => files.gitDiff(await rootOf(req.params.pane), String(req.query.path || ''))))
 // A file in the agent's folder as it is: in parts when asked (Range: a video's player asks for the
@@ -1642,6 +1649,65 @@ makeModels({ rt, cfg, findAgent, launchAgent, archiveWhere, archive, pushFleet: 
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
 makeHandoff({ rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) }).routes(app, wrap)
 asks.routes(app, { wrap, findAgent, sendPrompt })
+
+// ---------- From an issue to merged (issues.js) ----------
+// A message to an agent as one typed in goes: now, or held behind what's queued or while it works.
+const sendTo = (paneId, text) => onPane(paneId, async () => {
+  const agent = await findAgent(paneId).catch(() => null)
+  if (!agent) throw new Error('That agent is closed')
+  const why = holdFor(paneId, agent, text)
+  if (!why) return sendPrompt(paneId, text, agent)
+  const item = queue.add(paneId, text, {})
+  pushFleet()
+  return { ok: true, queued: true, reason: why, id: item.id }
+})
+// Who pressed (a merge, a reply posted on GitHub): one of this app's windows, a page let in (the
+// cookie, no key: a browser), your phone through its relay, or another of your computers that marked
+// it a person's (machines.js); never a program holding this computer's key, as Chief of Staff's
+// `bridge` and agents do. While an agent has this screen, only with someone at it (agentHold).
+function personOf(req) {
+  const d = relay.deviceOf(provenDevice(req))
+  let who = null
+  if (d) who = d.kind !== 'computer' ? 'phone' : ['window', 'phone'].includes(req.headers['x-bridge-person']) ? req.headers['x-bridge-person'] : null
+  else if (windowkey.fromWindow(req, atThisComputer(req))) who = 'window'
+  else if (!req.headers.authorization && !req.headers['x-bridge-relay'] && req.headers.cookie) who = 'page'
+  if (who) agentHold(req)
+  return who
+}
+const issues = issuesJs.make({
+  fleet: () => fleetView(),
+  launchIn: async ({ kind, cwd, label, prompt, setup, workspaceId, newSpace }) => {
+    if (!(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
+    const out = await launchAgent({ kind, cwd, label, prompt, setup, workspaceId: workspaceId || null, newSpace: workspaceId ? undefined : newSpace, effort: 'suggest' })
+    pushFleet()
+    return out
+  },
+  send: sendTo,
+  // Its tab closed (its conversation kept in Closed agents), then its worktree tidied.
+  close: async (paneId) => {
+    const a = (await rt.fleet()).agents.find((x) => x.paneId === paneId)
+    if (!a) return null
+    const match = (x) => x.tabId === a.tabId
+    const trees = await treesWhere(match)
+    await archiveWhere(match).catch(() => {})
+    await rt.closeTab(a.tabId)
+    threads.closedTab(a.tabId, lastFleet?.session)
+    pushFleet()
+    return { closed: true, ...(await tidyTrees(trees)) }
+  },
+  notify: (note) => notify.send(note).catch(() => {}),
+  defaultKind: () => cfg.defaultAgent || 'claude',
+  kindLabel: (k) => adapter(k).label,
+  // What an agent said last, after since (its answer to review comments).
+  said: async (paneId, since) => {
+    const a = await findAgent(paneId)
+    const msgs = transcript({ kind: a.kind, sessionId: a.sessionId, cwd: a.cwd }).messages || []
+    const last = [...msgs].reverse().find((m) => m.role === 'assistant' && String(m.text || '').trim() && (!m.ts || !since || Date.parse(m.ts) >= Date.parse(since)))
+    return last ? String(last.text).trim() : ''
+  },
+})
+issuesJs.routes(app, { wrap, issues, person: personOf, onPhone: (req) => isPhone(req) })
+issues.startWatching()
 
 app.get('/api/places', wrap(async () => {
   return places.gitSummary(((await rt.fleet()).panes || []).map((p) => p.cwd))

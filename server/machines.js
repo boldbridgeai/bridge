@@ -1070,7 +1070,8 @@ const mine = (ui, u) => {
 // an agent its screen only for a request so marked, x-bridge-person): one of this app's own windows
 // (windowkey.js, its proof made over this very request, its body too), or a phone paired here through
 // its relay (relayproof.js). A program here holding this computer's key can make neither. personOf(req):
-// 'window' | 'phone' | null (index.js). Only for the routes that give or ask about it.
+// 'window' | 'phone' | null (index.js). Only for the routes that give or ask about it, and a merge or
+// a reply posted on GitHub (issues.js), which only a person does.
 // hold(req): throws why while an agent has this computer's screen with nobody at it lately (remote.js
 // widen), for a request this computer's own windows or programs make: it could click or type in
 // them. What they'd do on another computer (anything but asking: an agent there given its screen, a
@@ -1081,7 +1082,7 @@ export const usePersonCheck = (fn, held = () => {}) => { personOf = fn; hold = h
 const heldWhy = (req) => { try { hold(req); return null } catch (e) { return e.message || 'held' } }
 // (Stopping something there is never held.)
 const NOT_HELD = /^\/api\/(screen-use\/stop|remote\/live\/end)$/
-const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+))$/
+const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+)|issues\/pr\/(merge|reply))$/
 const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
 // The body, whole, for the proof over it: null when it's bigger than that computer takes.
 const bodyOf = async (req) => {
