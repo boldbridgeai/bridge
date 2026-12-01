@@ -263,7 +263,9 @@ try {
   const chat = await measure('1 at work, its chat open', { settle: 4000 })
   const later = await until(async () => { const t = await w.p.locator('.chat .msg.assistant').last().innerText().catch(() => ''); return t !== live && /^Step \d+/.test(t) && t }, 8000, 200)
   ok(!!later, 'the chat of an agent at work shows what it says as it says it', { before: live.slice(0, 60), after: later })
-  ok(chat.logKBs != null && chat.logKBs < 400, `its log (${MB} MB, a page added each 0.7 s) is read on from where it stopped, not again whole: ${chat.logKBs} KB of logs read a second (limit 400; again whole for each addition was some 4,000)`, chat.top)
+  // (What's read besides: its tile's last words, and its model for the chip, every 1.6 s while it
+  // works: up to some 400 KB a second between them.)
+  ok(chat.logKBs != null && chat.logKBs < 1000, `its log (${MB} MB, a page added each 0.7 s) is read on from where it stopped, not again whole: ${chat.logKBs} KB of logs read a second (limit 1,000; again whole for each addition was some 6,000)`, chat.top)
 
   await show(w, 'view:home')
   loadIs({ stream: 5 })
