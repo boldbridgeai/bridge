@@ -7,10 +7,12 @@
 // native/bridgecal.swift), bridgekeys (the dictation key held down in any app, and pasting what you said there,
 // native/bridgekeys.swift) and bridgesign (Studio's signing: the trackpad as a pad, Touch ID or the
 // Mac's password before signing, and the Keychain's key for your saved signatures,
-// native/bridgesign.swift). Needs Xcode's command line tools (xcode-select --install). Elsewhere, or
+// native/bridgesign.swift), and bridgetools (Bridge AI's tools that read a page or see a picture: Make
+// Searchable, Black Out Text, Extract Text, Remove Background, Blur Faces, native/bridgetools.swift).
+// Needs Xcode's command line tools (xcode-select --install). Elsewhere, or
 // without them, meetings record your mic only, don't notice calls, and use what's on a screen or in
 // a PDF as pictures and links only, the dictation key from other apps is tapped, not held, and
-// Studio's signing has no Trackpad or Touch ID (its PIN instead) and keeps its key in a file. bridgespeech needs the macOS 26 SDK (Xcode 26) to build; with an
+// Studio's signing has no Trackpad or Touch ID (its PIN instead) and keeps its key in a file, and the tools that need a Mac's Vision aren't offered. bridgespeech needs the macOS 26 SDK (Xcode 26) to build; with an
 // older one it's left out and meetings use whisper.cpp or a service.
 //   node scripts/calltap.js [out-dir] [--only name] [--release]
 // --release (desktop/stage.js, for the app): bridgesign gives its key and asks for Touch ID only for
@@ -30,7 +32,7 @@ if (process.platform !== 'darwin') { console.log('calltap: macOS only, skipped')
 fs.mkdirSync(out, { recursive: true })
 let failed = false
 // [name, oldest macOS it runs on, extra swiftc flags, optional (its build failing isn't a failure)]
-const TOOLS = [['calltap', '14.2'], ['callwatch', '14.0'], ['bridgeocr', '14.0'], ['bridgespeech', '14.0', ['-parse-as-library'], true], ['bridgecal', '14.0'], ['bridgekeys', '14.0'], ['bridgesign', '14.0', ['-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(ROOT, 'native', 'bridgesign.plist'), ...(release ? [] : ['-D', 'BRIDGESIGN_ANY_PARENT'])]]]
+const TOOLS = [['calltap', '14.2'], ['callwatch', '14.0'], ['bridgeocr', '14.0'], ['bridgespeech', '14.0', ['-parse-as-library'], true], ['bridgecal', '14.0'], ['bridgekeys', '14.0'], ['bridgetools', '14.0'], ['bridgesign', '14.0', ['-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(ROOT, 'native', 'bridgesign.plist'), ...(release ? [] : ['-D', 'BRIDGESIGN_ANY_PARENT'])]]]
 for (const [name, macos, flags = [], optional = false] of TOOLS.filter(([n]) => !only || n === only)) {
   const src = path.join(ROOT, 'native', `${name}.swift`)
   const parts = []

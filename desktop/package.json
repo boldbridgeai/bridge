@@ -105,6 +105,22 @@
             ]
           },
           {
+            "CFBundleTypeName": "PDF for Bridge AI's tools",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "com.adobe.pdf"
+            ]
+          },
+          {
+            "CFBundleTypeName": "Picture for Bridge AI's tools",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.image"
+            ]
+          },
+          {
             "CFBundleTypeName": "Folder of recordings to transcribe",
             "CFBundleTypeRole": "Viewer",
             "LSHandlerRank": "Alternate",

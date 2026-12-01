@@ -24,7 +24,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
   let last = { at: 0, v: null }
   const state = async () => {
     if (last.v && Date.now() - last.at < 3000) return last.v
-    const v = await api('/mcp-server/state').then((s) => ({ on: !!s.on, send: !!s.send }), () => ({ on: false, send: false }))
+    const v = await api('/mcp-server/state').then((s) => ({ on: !!s.on, send: !!s.send, tools: !!s.tools }), () => ({ on: false, send: false, tools: false }))
     last = { at: Date.now(), v }
     return v
   }

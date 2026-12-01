@@ -1545,12 +1545,28 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 const MEDIA = /\.(mp3|m4a|m4b|m4r|aac|wav|wave|aif|aiff|aifc|caf|flac|ogg|oga|opus|wma|amr|mp4|m4v|mov|qt|mkv|webm|avi|wmv|3gp|3g2|mpg|mpeg|mts|m2ts|ts|ac3)$/i
 const toTranscribe = []
 let transcribing = null
+// A PDF or a picture (anything else that isn't a folder) goes to Bridge AI's tools: the window shows
+// the tools for it (tools/ToolHost.jsx), and what a tool makes goes beside it.
+const toTools = []
+let toolsTimer = null
 app.on('open-file', (e, file) => {
   e.preventDefault()
   if (typeof file !== 'string' || !path.isAbsolute(file)) return
+  if (!MEDIA.test(file) && !fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) {
+    toTools.push(file)
+    // (Several dropped at once come one by one: they're shown together.)
+    clearTimeout(toolsTimer)
+    if (app.isReady()) toolsTimer = setTimeout(toolsOpened, 300)
+    return
+  }
   toTranscribe.push(file)
   if (app.isReady()) transcribeOpened()
 })
+async function toolsOpened() {
+  for (let i = 0; i < 90 && !(await serverUp()); i++) await new Promise((r) => setTimeout(r, 1000))
+  const files = toTools.splice(0).map((p) => ({ file: p, name: path.basename(p) }))
+  if (files.length) tellMain(`window.dispatchEvent(new CustomEvent('bridge-tool', { detail: { files: ${JSON.stringify(files)}, door: 'drop' } }))`, true).catch(() => {})
+}
 // The files a path stands for: itself, or a folder's audio and video, and its folders' (to 500).
 async function mediaIn(p, depth = 0, out = []) {
   if (out.length >= 500) return out
@@ -1676,6 +1692,7 @@ app.whenReady().then(async () => {
   startWakePing()
   // Files dropped on the Dock icon as the app opened: transcribed now it's up.
   if (toTranscribe.length) transcribeOpened()
+  if (toTools.length) toolsOpened()
   // The dictation key from any app (dictation.js): the main window, an agent's own window and
   // another device's window take it as their own when they're in front.
   const ours = (w) => w === win || [...pops.values(), ...machineWins.values()].includes(w)

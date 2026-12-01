@@ -111,6 +111,7 @@ import * as signStore from './signstore.js'
 import * as windowkey from './windowkey.js'
 import { provenDevice } from './relayproof.js'
 import * as doctext from './doctext.js'
+import * as tools from './tools/index.js'
 import * as studioFound from './studiofound.js'
 import * as commentAssist from './commentassist.js'
 import * as explorer from './explorer.js'
@@ -795,6 +796,8 @@ const FEATURES = {
   'meeting-insights': { on: () => cfg.meetings?.insights === true, label: 'Meeting Insights', place: 'meeting-insights' },
   'dictation-cleanup': { on: () => (typeof cfg.dictation?.tidy === 'boolean' ? cfg.dictation.tidy : tidyFits), label: 'Tidy what I say', place: 'tidy' },
   'mcp-server': { on: () => cfg.mcpServer?.on === true, label: 'Bridge AI as an MCP Server', place: 'mcp-server' },
+  // Tools (server/tools/): on unless you turn it off in Your Features (a new file each time, nothing sent).
+  tools: { on: () => cfg.tools?.on !== false, label: 'Tools', place: 'features' },
 }
 const featureOn = (id) => FEATURES[id].on()
 const featureOff = (id) => (req, res, next) => (featureOn(id) ? next() : res.status(404).json({ error: `${FEATURES[id].label} is turned off. Turn it on in ${placeEn(FEATURES[id].place)}.`, off: id }))
@@ -3222,6 +3225,57 @@ app.get('/api/upload/raw', (req, res) => {
   res.sendFile(p, { dotfiles: 'allow' })
 })
 
+// ---------- Tools (server/tools/, src/tools.js) ----------
+// Everyday jobs on files, done here: a right-click in Files and Studio, a file dropped on the window,
+// ⌘K, the Tools page, Chief of Staff (`bridge tool`), the MCP server (bridge_tool) and the phone all
+// run them here, the same way. A file is given as a root and its path (as Files and Studio know it),
+// one sent from a device (/api/upload), or a path on this computer. Each run is a job, said in the
+// live feed (changed: tools) as it moves, and what it made can come to the device that asked. Off
+// in Your Features: no tool runs, and none is offered.
+const atComputer = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req)
+let toolsTold = 0
+const toolsChanged = () => {
+  // (A word a few times a second at most: each window asks for the jobs once it hears it.)
+  if (Date.now() - toolsTold < 250) return
+  toolsTold = Date.now()
+  for (const c of clients) if (c.fleetDeltas) c.write('event: changed\ndata: {"what":"tools"}\n\n')
+}
+tools.configure({
+  root: ROOT, rootOf, safePath: files.safePath, locate: explorer.locate, notFromAfar: explorer.notFromAfar, uploads: UPLOADS,
+  downloads: () => process.env.BRIDGE_DOWNLOADS || path.join(os.homedir(), 'Downloads'),
+  madeHere: () => cacheFile('tools-made'),
+  textOf: (file, max) => doctext.textOf(file, max),
+  model: { pick: async (text) => { const m = await pickFor('assist', { text }); return { id: m.id, label: m.label } }, reply: replyFor('assist') },
+  voice: voicespeak, espeak: () => voicespeak.espeakBin(), lang: () => cfg.language || 'en',
+  counted: (id, door, phone) => { counts.toolRan(id, door); if (phone) counts.add('tools.phone') },
+  failed: () => counts.add('fail.tool'),
+  changed: () => toolsChanged(),
+})
+const toolsOff = featureOff('tools')
+app.get('/api/tools', toolsOff, wrap(async () => tools.catalog()))
+app.post('/api/tools/run', toolsOff, async (req, res) => {
+  try {
+    const b = req.body || {}
+    if (typeof b.tool !== 'string') return res.status(400).json({ error: 'Which tool?' })
+    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts: b.opts || {}, door: String(b.door || 'page'), here: atComputer(req), phone: isPhone(req) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
+  } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null }) }
+})
+app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
+  const j = tools.job(req.params.id)
+  if (!j) return res.status(404).json({ error: 'That job isn\'t here any more' })
+  // ?wait=1: once it's done (Chief of Staff's `bridge tool`), for up to a minute at a time.
+  if (req.query.wait === '1' && j.state === 'running') await Promise.race([j.promise, new Promise((ok) => setTimeout(ok, 60_000))])
+  res.json(tools.get(req.params.id))
+})
+app.post('/api/tools/jobs/:id/stop', toolsOff, wrap((req) => tools.stop(req.params.id)))
+// A file a job made, to the device that asked (the phone's Save, a browser's Download).
+app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
+  const o = tools.outFile(req.params.id, req.params.n)
+  if (!o) return res.status(404).json({ error: 'That file isn\'t there any more' })
+  res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff' })
+  res.download(o.abs, o.name, { dotfiles: 'allow' })
+})
+
 // ---------- Panes (every pane, not only agents) for the phone terminal view ----------
 app.get('/api/panes', wrap(async () => ({ panes: (await rt.fleet()).panes || [] })))
 app.post('/api/panes/:pane/text', wrap(async (req) => {
@@ -3889,6 +3943,8 @@ const PHONE_GATES = [
   [/^POST \/api\/meetings\/files$/, async (req) => [speechGoes(req.body?.with?.engine), ...(await afterGoes(null))]],
   [/^POST \/api\/meetings\/([^/]+)\/assist$/, (req, m) => (req.body?.on === true || (req.body?.on == null && req.body?.level == null) ? liveGoes(decodeURIComponent(m[1]), req.body?.model) : null)],
   [/^POST \/api\/meetings\/([^/]+)\/board$/, (req, m) => (req.body?.on === true ? boardGoes(decodeURIComponent(m[1]), req.body?.model) : null)],
+  // Translate (Tools): the document's words go to AI Assist's model once the run starts.
+  [/^POST \/api\/tools\/run$/, (req) => (String(req.body?.tool ?? '') === 'text-translate' ? jobGoes('assist', 'tools') : null)],
   // AI Assist in a folder (it runs on after answering), and Insights on your agents' sessions.
   [/^POST \/api\/files\/insights\/[^/]+\/ask$/, (req) => ({ provider: aiConsent.ofModel(req.body?.model || cfg.filesAssist?.model || null), feature: 'files' })],
   [/^POST \/api\/insights\/run$/, async (req) => ({ provider: await insights.writerOf(String(req.body?.who || '')), feature: 'insights' })],
@@ -4302,6 +4358,7 @@ counts.configure(cfg, {
         speech: ['local', 'apple'].includes(speech.engineOf(cfg)) ? speech.engineOf(cfg) : 'service',
         keepAgents: onOff(cfg.keepAgents !== false), resumeWork: onOff(cfg.resumeWork !== false), alertSounds: onOff(cfg.alertSounds !== false),
         relay: relay.status().method === 'hosted' ? 'hosted' : relay.status().configured ? 'own' : 'none', location: onOff(!!cfg.location),
+        tools: onOff(featureOn('tools')),
       },
     }
   },
@@ -4558,8 +4615,9 @@ const atStart = Object.fromEntries(settings.RESTART_KEYS.map((k) => [k, JSON.str
 const configChanged = () => { for (const c of clients) c.write('event: config\ndata: {}\n\n') }
 // Tidy What I Say's default, once it's known whether the local model fits here (FEATURES).
 llm.fits().then((v) => { tidyFits = v; if (v && cfg.dictation?.tidy === undefined) configChanged() }).catch(() => {})
-// The settings a window shows or hides things by: Beta Features, and the features out of beta.
-const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer']
+// The settings a window shows or hides things by: Beta Features, and the features out of beta (and
+// Tools).
+const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer', 'tools']
 const afterChange = (changed) => {
   applyConfig()
   // One of those on or off, or the Enter Key changed: every open window (a phone's too) shows or
@@ -5133,7 +5191,7 @@ mcpRoutes(app, { cfg, installed })
 const mcpOn = () => featureOn('mcp-server')
 const outside = makeOutside({ apply: (it) => mcpTools.apply(it) })
 const mcpTools = makeMcpTools({
-  on: mcpOn, sendOn: () => cfg.mcpServer?.sendToAgents === true, boards, meetings, places, files, studio, doctext, tasks: chiefTasks, outside,
+  on: mcpOn, sendOn: () => cfg.mcpServer?.sendToAgents === true, toolsOn: () => featureOn('tools'), tools, boards, meetings, places, files, studio, doctext, tasks: chiefTasks, outside,
   agents: async () => ((await fleetView().catch(() => null))?.agents || []).filter((a) => a.paneId && !a.shellTab && a.kind !== 'shell' && !a.cloud)
     .map((a) => ({ paneId: a.paneId, name: needsYou.nameOf(a), kind: a.kindLabel || a.kind, status: a.status, folder: a.cwd ? path.basename(a.cwd) : null })),
   // As a message from the app is: typed in now, or held until the agent is free.

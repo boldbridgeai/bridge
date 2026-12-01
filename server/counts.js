@@ -253,9 +253,12 @@ export function needAnswered({ waited = null, phone = false } = {}) {
 export const transcribed = (engine, seconds) => amount(AMOUNTS[`time.speech.${engine}`] ? `time.speech.${engine}` : 'time.speech.other', (seconds || 0) / 60)
 // A bot's answer posted (platform: slack, discord, teams, else other).
 export const botAnswered = (platform) => add(NAMES.has(`bots.answered.${platform}`) ? `bots.answered.${platform}` : 'bots.answered.other')
+// A tool run (tools/index.js): which tool, and the way in (a right-click, a drop, ⌘K, the Tools
+// page, Chief of Staff, the MCP server, its name said in a message box). Never a file or its name.
+export const toolRan = (id, door) => addAll([NAMES.has(`tools.run.${id}`) ? `tools.run.${id}` : 'tools.run.other', NAMES.has(`tools.from.${door}`) ? `tools.from.${door}` : 'tools.from.other'])
 // What a window says was used (POST /api/counts/add): only what's counted there, AI Assist's
-// suggestions kept or dismissed.
-export const fromWindow = (name) => (/^assist\.(accepted|dismissed)\.[a-z]+$/.test(String(name)) ? add(name) : Promise.resolve())
+// suggestions kept or dismissed, and a job handed to Chief of Staff from Tools (tools.ask.<job>).
+export const fromWindow = (name) => (/^assist\.(accepted|dismissed)\.[a-z]+$/.test(String(name)) || (/^tools\.ask\.[a-z-]+$/.test(String(name)) && NAMES.has(String(name))) ? add(name) : Promise.resolve())
 
 // A phone opening Bridge AI on this computer (phone.sessions; key: the phone's device, or tailnet):
 // once a visit, a new visit after half an hour without one.

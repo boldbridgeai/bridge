@@ -109,12 +109,12 @@ try {
   const list = await c.rpc('tools/list', {})
   const tools = list.result?.tools || []
   const names = tools.map((x) => x.name)
-  ok(JSON.stringify(names) === JSON.stringify(['bridge_find', 'bridge_read', 'bridge_new_board', 'bridge_new_file', 'bridge_suggest_change', 'bridge_add_task']) && list.result.resultType === 'complete' && list.result.ttlMs > 0, 'six tools, named so they don\'t collide, and no sending to agents while that\'s off', names)
+  ok(JSON.stringify(names) === JSON.stringify(['bridge_find', 'bridge_read', 'bridge_new_board', 'bridge_new_file', 'bridge_suggest_change', 'bridge_add_task', 'bridge_tool']) && list.result.resultType === 'complete' && list.result.ttlMs > 0, 'seven tools (Bridge AI\'s own tools as one, Tools being on), named so they don\'t collide, and no sending to agents while that\'s off', names)
   ok(tools.every((x) => x.description.length > 80 && x.inputSchema?.type === 'object' && x.inputSchema.additionalProperties === false && x.annotations?.title), 'each described for the model, with a closed schema and a title')
   const ro = Object.fromEntries(tools.map((x) => [x.name, x.annotations.readOnlyHint]))
   ok(ro.bridge_find && ro.bridge_read && !ro.bridge_new_board && !ro.bridge_suggest_change && tools.every((x) => x.annotations.destructiveHint === false), 'reads marked read-only, writes not, none destructive', ro)
   const legacyList = await c.rpc('tools/list', null, { modern: false })
-  ok((legacyList.result?.tools || []).length === 6 && legacyList.result.resultType === undefined, 'and in 2025\'s way after initialize (no resultType)', legacyList.result && Object.keys(legacyList.result))
+  ok((legacyList.result?.tools || []).length === 7 && legacyList.result.resultType === undefined, 'and in 2025\'s way after initialize (no resultType)', legacyList.result && Object.keys(legacyList.result))
 
   // ---------- Reading ----------
   const found = await c.call('bridge_find', {})

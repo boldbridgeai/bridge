@@ -27,6 +27,7 @@ import { ShareDialog } from '../Share.jsx'
 import { useTrial } from '../../trials.js'
 import { baseOf, getJson, postJson, useFolder, sorted, grouped, enc, joinFull, parentOf, nameOf, kindName, fmtSize, fmtWhen, WHERE_KEY, SHELF } from './fsapi.js'
 import { sayPlace, takePlace, onPlaceShow, useNav, keyDir } from '../../backForward.js'
+import { useTools, toolsMenuItems, shareSelection, dropSelection } from '../tools/toolsapi.js'
 import './explorer.css'
 
 const HOME = { machine: null, root: 'home', path: '' }
@@ -103,6 +104,9 @@ export default function Explorer({ head = null, className = '', shelves = null, 
   const [assistAt, setAssistAt] = useState(null) // { id, n }: the section it opened at
   const showAssist = (at) => { setAssist(at !== false); setAssistAt(at ? { id: at, n: Date.now() } : null) }
   const [sel, setSel] = useState(null)
+  // More picked with it (⌘-click, or ⇧-click for the ones between), as Finder picks several.
+  const [more, setMore] = useState(() => new Set())
+  const pickOnly = (p) => { setSel(p); setMore((m) => (m.size ? new Set() : m)) }
   const [ql, setQl] = useState(false)
   const [info, setInfo] = useState(null) // the entry Get Info is on
   const [sharing, setSharing] = useState(null) // what a Share Link is being made for (Share.jsx)
@@ -162,19 +166,19 @@ export default function Explorer({ head = null, className = '', shelves = null, 
       setHist((h) => ({ back: [...h.back, was].slice(-60), fwd: [] }))
       setLoc(to)
     }
-    setSel(select); setQl(false); setQ(''); setScreen('folder')
+    pickOnly(select); setQl(false); setQ(''); setScreen('folder')
   }, [])
   const back = () => {
     const prev = hist.back.at(-1)
     if (!prev) return
     setHist((h) => ({ back: h.back.slice(0, -1), fwd: [loc, ...h.fwd].slice(0, 60) }))
-    setLoc(prev); setSel(loc.machine === prev.machine && loc.root === prev.root && parentOf(loc.path) === prev.path ? loc.path : null); setQl(false); setQ('')
+    setLoc(prev); pickOnly(loc.machine === prev.machine && loc.root === prev.root && parentOf(loc.path) === prev.path ? loc.path : null); setQl(false); setQ('')
   }
   const forward = () => {
     const next = hist.fwd[0]
     if (!next) return
     setHist((h) => ({ back: [...h.back, loc].slice(-60), fwd: h.fwd.slice(1) }))
-    setLoc(next); setSel(null); setQl(false); setQ('')
+    setLoc(next); pickOnly(null); setQl(false); setQ('')
   }
   // Back and Forward (src/backForward.js): each folder and list is a place of Studio's, gone to again
   // as any is.
@@ -189,7 +193,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
   }, [toShelf, go])
   // The folder it's in, with this one picked (as Finder does).
   const up = () => { if (loc.path) go({ ...loc, path: parentOf(loc.path) }, { select: loc.path }) }
-  const toComputer = (id) => { go({ machine: id, root: 'home', path: '' }); setSel(null) }
+  const toComputer = (id) => { go({ machine: id, root: 'home', path: '' }); pickOnly(null) }
   // A path in this root, shown where it is: its folder opened, it picked (Assist, a Markdown link).
   const showPath = (p) => { const clean = String(p || '').replace(/^\/+|\/+$/g, ''); if (clean) go({ ...loc, path: parentOf(clean) }, { select: clean }) }
 
@@ -199,6 +203,10 @@ export default function Explorer({ head = null, className = '', shelves = null, 
   const groups = useMemo(() => (look.group ? grouped(entries, sort) : null), [entries, sort, look.group])
   const list = useMemo(() => (groups ? groups.flatMap((g) => g.entries) : sorted(entries, sort)), [groups, entries, sort])
   const current = list.find((e) => e.path === sel) || null
+  // Every one picked, in the order shown (the tools take them so: Merge in this order).
+  const pickedList = useMemo(() => (!sel ? [] : list.filter((e) => e.path === sel || more.has(e.path))), [list, sel, more])
+  // ⌘K's tools take what's picked here (toolsapi.js picked).
+  const cat = useTools()
   const cloud = !!folder.data?.cloud
   // Whether the computer says when this folder's files were made (Arrange By Date Created): a disk
   // that doesn't keep it gives none.
@@ -271,6 +279,20 @@ export default function Explorer({ head = null, className = '', shelves = null, 
     setQl(true)
   }
   const onMenu = (e, ev) => setMenu({ x: ev.clientX, y: ev.clientY, entry: e })
+  // A file or folder as the tools take it: where it is (its root and path, on which computer), and
+  // its whole path for Chief of Staff.
+  const asTool = (e) => ({ root: loc.root, path: e.path, name: e.name, dir: !!e.dir, size: e.size, machine: machine || null, full: fullOf(e) })
+  useEffect(() => {
+    if (shelf) { dropSelection('studio'); return undefined }
+    shareSelection(pickedList.map(asTool), 'studio')
+    return undefined
+  }, [pickedList, shelf]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => dropSelection('studio'), [])
+  // What a tool made shows at once (toolsapi.js says when one's done).
+  useEffect(() => { const on = () => setVer((v) => v + 1); window.addEventListener('bridge-tools-made', on); return () => window.removeEventListener('bridge-tools-made', on) }, [])
+  // The Tools part of the menu (toolsapi.js): for what's picked when the one right-clicked is one of
+  // them, else for it; Chief of Staff's jobs only for this computer's files.
+  const toolsMenu = (e) => (!cat || shelf ? [] : toolsMenuItems(cat, sel && (e.path === sel || more.has(e.path)) ? pickedList.map(asTool) : [asTool(e)], { onError: say, chief: !machine }))
   const menuFor = (e) => {
     const isFolderHere = e.path === loc.path
     return [
@@ -286,6 +308,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
       'sep',
       { label: t('Copy path'), icon: 'copy', run: () => copy(fullOf(e)) },
       isFolderHere && { label: hidden ? t('Hide hidden files') : t('Show hidden files'), icon: hidden ? 'eye-off' : 'eye', hint: '⌘⇧.', run: () => setHidden(!hidden) },
+      ...(isFolderHere ? [] : toolsMenu(e)),
     ].filter(Boolean)
   }
 
@@ -304,12 +327,12 @@ export default function Explorer({ head = null, className = '', shelves = null, 
       const top = n > 0 ? Math.min(...boxes.map((x) => x.r.top)) : Math.max(...boxes.map((x) => x.r.top))
       const mid = me.left + me.width / 2
       const near = boxes.filter((x) => Math.abs(x.r.top - top) < 4).sort((a, b) => Math.abs(a.r.left + a.r.width / 2 - mid) - Math.abs(b.r.left + b.r.width / 2 - mid))[0]
-      setSel(near.path)
+      pickOnly(near.path)
       return
     }
     const by = Math.abs(n) === 10 ? Math.sign(n) : n
     const i = at < 0 ? (by > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, at + by))
-    setSel(list[i].path)
+    pickOnly(list[i].path)
   }
   // The icons a size bigger or smaller (⌘+, ⌘−), or the usual size (⌘0).
   const sizeIcons = (d) => look.set({ icon: d ? Math.round(look.icon / ICON_SIZE.step) * ICON_SIZE.step + d * ICON_SIZE.step : ICON_SIZE.usual })
@@ -345,7 +368,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
     // Esc: Get Info first, when it's open (opened by ⌘I or its button, focus stays on the folder,
     // and its own Esc never came), then what's picked.
     if (k === 'Escape' && info) return hit(() => setInfo(null))
-    if (k === 'Escape' && sel) return hit(() => setSel(null))
+    if (k === 'Escape' && sel) return hit(() => pickOnly(null))
     if (k === 'ArrowDown') return hit(() => step(view === 'icons' ? 10 : 1))
     if (k === 'ArrowUp') return hit(() => step(view === 'icons' ? -10 : -1))
     if (k === 'ArrowRight') return hit(() => (view === 'icons' ? step(1) : view === 'columns' && current?.dir ? openEntry(current) : null))
@@ -447,7 +470,21 @@ export default function Explorer({ head = null, className = '', shelves = null, 
   // comes forward to show it.
   const over = above ? above({ machine, root: loc.root, path: loc.path, shelf, name: folderName }) : null
   useEffect(() => { if (over) setScreen('folder') }, [!!over]) // eslint-disable-line react-hooks/exhaustive-deps
-  const sel1 = (p) => { setSel(p); if (!narrow) mainRef.current?.focus({ preventScroll: true }) }
+  // A click picks one; ⌘ (Ctrl) adds or takes one away, ⇧ the ones between; a right-click on one
+  // that's picked keeps the rest picked.
+  const sel1 = (p, ev) => {
+    if (ev?.menu && (p === sel || more.has(p))) return
+    if (ev && (ev.metaKey || ev.ctrlKey) && sel && !narrow) {
+      if (p === sel) { const [next, ...rest] = [...more]; setSel(next || null); setMore(new Set(rest)) } else setMore((m) => { const n = new Set(m); if (n.has(p)) n.delete(p); else n.add(p); return n })
+    } else if (ev?.shiftKey && sel && !narrow) {
+      const a = list.findIndex((e) => e.path === sel)
+      const b = list.findIndex((e) => e.path === p)
+      if (a >= 0 && b >= 0) setMore(new Set(list.slice(Math.min(a, b), Math.max(a, b) + 1).map((e) => e.path).filter((x) => x !== sel)))
+    } else { setSel(p); if (more.size) setMore(new Set()) }
+    if (!narrow) mainRef.current?.focus({ preventScroll: true })
+  }
+  // Anything else that moves the pick (the keys, a folder opened) leaves only that one picked.
+  useEffect(() => { setMore((m) => (m.size && ![...m].every((x) => list.some((e) => e.path === x)) ? new Set() : m)) }, [list])
   const preview = view === 'columns' && current && !current.dir && (
     <div className="fx-preview">
       <Thumb base={base} root={loc.root} e={current} cloud={cloud} big glyph={glyphOf(current)} />
@@ -477,7 +514,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
                   {(found.partial || found.stopped) && ` ${t('(it stopped part way: narrow it down to find more)')}`}
                   {found.skipped?.length > 0 && <span className="muted"> {t('Not looked in: {names}.', { names: found.skipped.join(', ') })}</span>}</>}
           </div>
-          {list.length > 0 && <ListView entries={list} groups={groups} sel={sel} onSel={sel1} onOpen={openEntry} onMenu={onMenu} sort={sort} onSort={setSort} where label={label} tap={narrow} glyphOf={glyphOf} />}
+          {list.length > 0 && <ListView entries={list} groups={groups} sel={sel} picked={more} onSel={sel1} onOpen={openEntry} onMenu={onMenu} sort={sort} onSort={setSort} where label={label} tap={narrow} glyphOf={glyphOf} />}
         </>
       )
     }
@@ -499,8 +536,8 @@ export default function Explorer({ head = null, className = '', shelves = null, 
       <>
         {folder.error && st}
         {view === 'icons'
-          ? <IconView entries={list} groups={groups} sel={sel} onSel={sel1} onOpen={openEntry} onMenu={onMenu} base={base} root={loc.root} cloud={cloud} label={label} tap={narrow} size={look.icon} glyphOf={glyphOf} />
-          : <ListView entries={list} groups={groups} sel={sel} onSel={sel1} onOpen={openEntry} onMenu={onMenu} sort={sort} onSort={setSort} label={label} tap={narrow} glyphOf={glyphOf} />}
+          ? <IconView entries={list} groups={groups} sel={sel} picked={more} onSel={sel1} onOpen={openEntry} onMenu={onMenu} base={base} root={loc.root} cloud={cloud} label={label} tap={narrow} size={look.icon} glyphOf={glyphOf} />
+          : <ListView entries={list} groups={groups} sel={sel} picked={more} onSel={sel1} onOpen={openEntry} onMenu={onMenu} sort={sort} onSort={setSort} label={label} tap={narrow} glyphOf={glyphOf} />}
       </>
     )
   }
@@ -508,7 +545,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
   const status = [
     count != null && (count === 1 ? t('1 item') : t('{n} items', { n: count })),
     folder.data?.more > 0 && t('the first {n} shown', { n: folder.data.total - folder.data.more }),
-    current && t('{name} picked', { name: current.name }),
+    current && (pickedList.length > 1 ? t('{n} picked', { n: pickedList.length }) : t('{name} picked', { name: current.name })),
     hidden && t('hidden files shown'),
     cloud && t('on a cloud drive: files download when opened'),
   ].filter(Boolean).join(' · ')
@@ -573,7 +610,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
             <div className="fx-panes">
               <div className={`fx-body ${view === 'columns' && !narrow && !searching && !shelf ? 'cols' : ''}`} ref={mainRef} tabIndex={0} style={{ '--fx-text': `${look.text}px` }}
                 onContextMenu={(e) => { if (shelf || e.target.closest('.fx-row, .fx-tile, .fx-crow')) return; e.preventDefault(); onMenu(folderEntry, e) }}
-                onMouseDown={(e) => { if (!e.target.closest('.fx-row, .fx-tile, .fx-crow, button, input, a')) setSel(null) }}>
+                onMouseDown={(e) => { if (!e.target.closest('.fx-row, .fx-tile, .fx-crow, button, input, a')) pickOnly(null) }}>
                 {over}
                 {narrow && assist && !shelf ? <div className="fx-assist" data-root={loc.root} data-rel={loc.path || ''}><Assist root={loc.root} rel={loc.path} machine={machine} at={assistAt} onOpen={(p) => { setAssist(false); showPath(p) }} onClose={() => setAssist(false)} /></div> : body()}
               </div>

@@ -1,0 +1,138 @@
+// Bridge AI's tools that need a Mac's own Vision, PDFKit and Core Image (native/bridgetools.swift),
+// built here (scripts/calltap.js) and run for real, through the tools' engine, on files made for the
+// test: macOS only.
+//   The helper builds for Apple silicon and Intel.
+//   Make Searchable: a scan gets text where its words are (pdf.js finds them, on a page turned
+//   sideways too), the page itself as it was; one with text of its own already, said, no copy.
+//   Extract Text: the words in a picture, and in a scanned PDF.
+//   Black Out Text: what's named (words, every email and phone number) is gone for good: not in the
+//   text a PDF app reads, not anywhere in the file (its streams inflated), not in its details or
+//   its bookmarks, not in a form's field; a page with none of it keeps its own text; a scan's words
+//   blacked out too; nothing matching, said, no copy.
+//   Remove Background: what's in front kept, its corners see-through. Blur Faces: a picture with no
+//   faces, said, no copy; the blur itself, where it's told a face is.
+//   A locked PDF: said, with what fixes it.
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import sharp from 'sharp'
+import { startKit, checks, ROOT, OUT, IS_MAC } from '../lib/harness.mjs'
+import { textPdf, scanPdf, ballPng, wordsPicture, readPdf, everything, LOCKED_RC4 } from '../lib/toolfiles.mjs'
+
+const { ok, skip, done } = checks('tools-mac')
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+if (!IS_MAC) { skip('the Mac\'s tools', 'macOS only'); process.exit(done().fail ? 1 : 0) }
+if (spawnSync('swiftc', ['--version']).status !== 0 && !process.env.CI) { skip('the Mac\'s tools', 'no swiftc here (Xcode\'s command line tools)'); process.exit(done().fail ? 1 : 0) }
+
+const bin = path.join(OUT, 'bin-tools')
+fs.rmSync(bin, { recursive: true, force: true })
+const built = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'calltap.js'), bin, '--only', 'bridgetools', '--strict'], { encoding: 'utf8' })
+const helper = path.join(bin, 'bridgetools')
+const archs = fs.existsSync(helper) ? spawnSync('lipo', ['-archs', helper], { encoding: 'utf8' }).stdout.trim() : ''
+ok(built.status === 0 && /arm64/.test(archs) && /x86_64/.test(archs), 'native/bridgetools builds, for Apple silicon and Intel', `${built.stdout}${built.stderr}${archs}`)
+if (!fs.existsSync(helper)) process.exit(done().fail ? 1 : 0)
+
+// Run with this Mac's own home folder, where Vision keeps what it has made ready to read with (in a
+// test's own home it makes it all again, which takes minutes, as it does once on a new Mac).
+const warm = path.join(bin, 'bridgetools-warm')
+fs.writeFileSync(warm, `#!/bin/sh\nHOME="${process.env.HOME}" exec "${helper}" "$@"\n`, { mode: 0o755 })
+const kit = await startKit('tools-mac', { env: { BRIDGE_TOOLS_HELPER: warm } })
+const docs = path.join(kit.home, 'Documents')
+fs.mkdirSync(docs, { recursive: true })
+const D = (...p) => path.join(docs, ...p)
+const at = (name) => ({ root: 'home', path: `Documents/${name}` })
+async function run(tool, inputs, opts = {}) {
+  const r = await fetch(`${kit.url}/api/tools/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool, inputs, opts, wait: 60000 }) })
+  let j = await r.json()
+  if (!r.ok) return { refused: true, status: r.status, ...j }
+  for (let i = 0; j.state === 'running' && i < 10; i++) j = await kit.api(`/tools/jobs/${j.id}?wait=1`)
+  return j
+}
+const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9@.+ ]+/g, ' ')
+
+try {
+  await kit.api('/setup', { name: 'Tester' })
+  const c = await kit.api('/tools')
+  ok(['pdf-searchable', 'pdf-redact', 'text-extract', 'text-capture', 'img-cutout', 'img-faces'].every((id) => c.tools.some((t) => t.id === id)), 'with the helper here, the tools that need a Mac\'s Vision are offered', c.tools.map((t) => t.id))
+
+  await part('Make Searchable', async () => {
+    await scanPdf(D('Invoice scan.pdf'), [['Invoice for Bluebird Ltd', 'Total due 4,200 dollars'], ['Second page of the invoice', 'Thank you for your business']], { sideways: [1] })
+    const before = await readPdf(D('Invoice scan.pdf'))
+    const j = await run('pdf-searchable', [at('Invoice scan.pdf')])
+    const r = await readPdf(D('Invoice scan (searchable).pdf'))
+    const p1 = words(r.pages?.[0]?.text)
+    ok(!before.pages[0].text && j.state === 'done' && /invoice/.test(p1) && /bluebird/.test(p1) && /4 200|4.200|4,200/.test(r.pages[0].text.replace(/\s/g, ' ')), 'a scan gets text to search and copy, read off it', { before: before.pages?.[0]?.text, after: r.pages?.[0]?.text, j })
+    const top = r.pages?.[0]?.items?.find((x) => /invoice/i.test(x.str))
+    ok(top && top.y > 600 && top.y < 700 && top.x > 40 && top.x < 90, 'where the words are on the page (the first line near the top left)', top)
+    ok(/second page/.test(words(r.pages?.[1]?.text)) && r.pages[1].rotate === 90, 'a page turned sideways too, still turned', r.pages?.[1])
+    ok(/2 pages read/.test(j.notes.join()), 'it says how many pages it read', j.notes)
+    await textPdf(D('Typed.pdf'), [['This page has its own text already']])
+    const typed = await run('pdf-searchable', [at('Typed.pdf')])
+    ok(typed.state === 'done' && !typed.outputs.length && /already has text to search/.test(typed.notes.join()), 'one with text of its own already: said, no copy', typed)
+  })
+
+  await part('Extract Text', async () => {
+    fs.writeFileSync(D('Receipt.png'), await wordsPicture(['Coffee Roasters', 'Total 12.50']))
+    const j = await run('text-extract', [at('Receipt.png'), at('Invoice scan.pdf')])
+    const pic = fs.existsSync(D('Receipt (text).txt')) ? fs.readFileSync(D('Receipt (text).txt'), 'utf8') : ''
+    const scan = fs.existsSync(D('Invoice scan (text).txt')) ? fs.readFileSync(D('Invoice scan (text).txt'), 'utf8') : ''
+    ok(j.state === 'done' && /coffee roasters/.test(words(pic)) && /12.50/.test(pic) && /bluebird/.test(words(scan)) && /thank you/.test(words(scan)), 'the words in a picture, and in each page of a scan', { pic, scan, j })
+  })
+
+  await part('Black Out Text', async () => {
+    await textPdf(D('Contract.pdf'), [['Contract with Priya Raman', 'Signed in Lisbon'], ['Contact priya@example.com or +1 415 555 0134'], ['Nothing to hide on this page']],
+      { outline: true, info: { title: 'Priya Raman deal', author: 'Legal', keywords: ['Priya Raman'] }, field: { name: 'client', value: 'Priya Raman', page: 0 } })
+    const j = await run('pdf-redact', [at('Contract.pdf')], { words: 'Priya Raman', emails: true, phones: true })
+    const out = D('Contract (blacked out).pdf')
+    const r = await readPdf(out)
+    const text = r.pages?.map((p) => p.text).join(' | ') || ''
+    ok(j.state === 'done' && !/priya|raman/i.test(text) && !/example\.com/.test(text) && !/415/.test(text), 'what was named, every email and every phone number: not in the text a PDF app reads', { text, j })
+    ok(r.pages?.[2]?.text === 'Nothing to hide on this page', 'a page with none of it keeps its own text', r.pages?.[2])
+    const all = await everything(out)
+    ok(!/priya|raman/i.test(all) && !/example\.com/.test(all), 'nor anywhere in the file: every stream inflated and looked through', all.match(/.{40}(priya|raman).{40}/i)?.[0])
+    ok(!r.info?.Title && !r.info?.Keywords && !r.outline?.length, 'its details (title, keywords) and its bookmarks, which named it, are gone too', { info: r.info, outline: r.outline })
+    ok(/places blacked out on 2 pages/.test(j.notes.join()), 'it says how many places, on how many pages', j.notes)
+    // What a page shows that isn't its own text (a form's field), what it doesn't show at all (a
+    // comment, an attached file), and a name broken over two lines or spaced out.
+    await textPdf(D('Leaky.pdf'), [['Notes for the board'], ['Meeting with John', 'Smith next week'], ['John   Smith, spaced out']],
+      { field: { name: 'client', value: 'John Smith', page: 0 }, note: { page: 0, text: 'Call John Smith re salary' }, attach: { name: 'john.txt', text: 'John Smith salary 100k' } })
+    const leaky = await run('pdf-redact', [at('Leaky.pdf')], { words: 'John Smith' })
+    const lk = await everything(D('Leaky (blacked out).pdf'))
+    const lr = await readPdf(D('Leaky (blacked out).pdf'))
+    ok(leaky.state === 'done' && !/smith/i.test(lk) && !/smith/i.test(lr.pages?.map((p) => p.text).join(' ')) && /next week/i.test(spawnSync(helper, ['text', D('Leaky (blacked out).pdf')], { encoding: 'utf8' }).stdout), 'a form\'s field, a comment, an attached file, a name over two lines or spaced out: none of it left anywhere in the file (the rest of the page still there)', { leaky, left: lk.match(/.{30}smith.{30}/i)?.[0] })
+    await scanPdf(D('Scanned letter.pdf'), [['Dear Bluebird team', 'Your order has shipped']])
+    const scan = await run('pdf-redact', [at('Scanned letter.pdf')], { words: 'Bluebird' })
+    const left = spawnSync(helper, ['text', D('Scanned letter (blacked out).pdf')], { encoding: 'utf8' }).stdout
+    ok(scan.state === 'done' && !/bluebird/i.test(left) && /shipped/i.test(left), 'a scan\'s words, read off it and blacked out there too (the rest still readable)', { left, scan })
+    const none = await run('pdf-redact', [at('Contract.pdf')], { words: 'Nonexistent Person' })
+    ok(none.state === 'done' && !none.outputs.length && /Nothing in Contract\.pdf matched/.test(none.notes.join()), 'nothing matching: said, no copy', none)
+    const nothing = await run('pdf-redact', [at('Contract.pdf')], {})
+    ok(nothing.refused || (nothing.state === 'failed' && /Say what to black out/.test(nothing.error.why)), 'nothing said to black out: said', nothing)
+  })
+
+  await part('Remove Background and Blur Faces', async () => {
+    await ballPng(D('Ball.png'))
+    const j = await run('img-cutout', [at('Ball.png')])
+    const { data, info } = fs.existsSync(D('Ball (no background).png')) ? await sharp(D('Ball (no background).png')).raw().toBuffer({ resolveWithObject: true }) : { data: null, info: {} }
+    const alpha = (x, y) => data[(y * info.width + x) * info.channels + 3]
+    ok(j.state === 'done' && info.channels === 4 && alpha(5, 5) === 0 && alpha(400, 300) === 255, 'Remove Background: what\'s in front kept, its corners see-through', { j, info })
+    const f = await run('img-faces', [at('Ball.png')])
+    ok(f.state === 'done' && !f.outputs.length && /No faces were found in Ball\.png/.test(f.notes.join()), 'Blur Faces with no face in it: said, no copy', f)
+    // The blur itself, where it's told there's a face (the helper's --rect).
+    fs.writeFileSync(D('Busy.png'), await wordsPicture(['Lots of small detail here', 'and more words below it', 'and more again'], { width: 800, height: 800 }))
+    const blurred = path.join(OUT, 'tools-mac-blur.png')
+    const r = spawnSync(helper, ['faces', D('Busy.png'), blurred, '--rect', '0,0,1,1'], { encoding: 'utf8' })
+    const [a, b] = await Promise.all([D('Busy.png'), blurred].map((x) => sharp(x).greyscale().stats()))
+    ok(r.status === 0 && JSON.parse(r.stdout).faces === 1 && b.channels[0].stdev < a.channels[0].stdev / 2, 'where a face is, blurred past knowing (its detail gone)', { a: a.channels[0].stdev, b: b.channels[0].stdev })
+  })
+
+  await part('a locked PDF', async () => {
+    fs.copyFileSync(LOCKED_RC4, D('Locked.pdf'))
+    const j = await run('pdf-searchable', [at('Locked.pdf')])
+    ok(j.state === 'failed' && /locked with a password/.test(j.error.why) && /Remove Password/.test(j.error.fix), 'said, with what fixes it', j.error)
+  })
+} catch (e) {
+  ok(false, `crashed: ${e.stack}`)
+  console.log(kit.log().slice(-3000))
+} finally { kit.stop() }
+process.exit(done().fail ? 1 : 0)

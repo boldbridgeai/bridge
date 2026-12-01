@@ -9,6 +9,7 @@ import QuickLook from '../files/QuickLook.jsx'
 import { FileIcon } from '../files/art.jsx'
 import { usePick } from '../files/pick.js'
 import { MidName, holdName } from '../files/names.jsx'
+import { useTools, offerTools, toolsFor, shareSelection, dropSelection } from '../tools/toolsapi.js'
 
 // Studio's lists of your files, beside your folders on its home (Studio.jsx): what you opened here,
 // the documents, sheets, decks and PDFs on this computer (server/studiofound.js: Spotlight on a Mac,
@@ -122,6 +123,11 @@ export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpe
   const openOf = (f) => (f.opens === false ? (inApp ? () => openInApp(f) : null) : () => onOpen({ root: f.root, path: f.path }))
   const pick = usePick(shown, { keyOf, open: (f) => { const go = openOf(f); if (go) go(); return !!go }, tap, keys, focus, on: !own })
   const { picked } = pick
+  // Tools (tools/toolsapi.js): the one picked is ⌘K's to use, and a right-click (a long press on a
+  // phone) shows the tools for it.
+  const cat = useTools()
+  useEffect(() => { shareSelection(picked && picked.root !== 'board' ? [{ root: picked.root, path: picked.path, name: picked.name }] : [], 'studio-lists'); return () => dropSelection('studio-lists') }, [picked])
+  const toolsOf = (f) => (cat && f.root !== 'board' && toolsFor(cat, [f]).length ? (ev) => { ev?.preventDefault?.(); offerTools([{ root: f.root, path: f.path, name: f.name }], 'menu') } : null)
   // A list of its own (the whiteboards') picks as this one does, and says which it picked here.
   const [ownPicked, setOwnPicked] = useState(null)
   const pickedName = own ? ownPicked : picked?.name
@@ -149,7 +155,7 @@ export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpe
             const other = f.opens === false
             const go = openOf(f)
             return (
-              <div key={keyOf(f)} className={`sd-files-row${other ? ' other' : ''}${picked === f ? ' on' : ''}`} role="row" {...pick.itemProps(f)} {...(tap ? holdName(f.name) : {})}>
+              <div key={keyOf(f)} className={`sd-files-row${other ? ' other' : ''}${picked === f ? ' on' : ''}`} role="row" {...pick.itemProps(f)} {...(tap ? holdName(f.name, toolsOf(f) ? { onHold: toolsOf(f) } : {}) : {})} onContextMenu={toolsOf(f) || undefined}>
                 <span role="gridcell" className="sd-file-name" title={d.full || f.path}>
                   <span className={`sd-file-ic${f.kind ? ` k-${f.kind}` : ''}`}><FileIcon e={f} art={f.kind === 'board' ? 'board' : null} size={32} /></span>
                   <span className="sd-file-text"><b><MidName name={f.name} /></b><small className="muted">{other ? t('{kind}, opened in its own app', { kind: d.kind }) : d.kind}</small></span>
