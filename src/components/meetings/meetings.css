@@ -258,12 +258,17 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 /* Open, it fits on the screen: the bar and AI Assist's suggestion stay, and what's under them
    scrolls past the screen's height (--fc-more-max, from FloatCard.jsx). */
 .float-card .fc-more { max-height: var(--fc-more-max, 560px); overflow-y: auto; overscroll-behavior: contain; grid-auto-rows: max-content; }
-/* So does a meeting's prep, before it starts (a small screen, zoomed in). */
+/* So does a meeting's prep, before it starts (a small screen, zoomed in), and AI Assist's suggestion
+   under the slim bar, which shows whole. */
 .float-card .fc-scroll { min-width: 0; max-height: var(--fc-more-max, 560px); overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 0 6px; } /* (room for its rows' links, which reach past it) */
+.float-card > .fc-tip { max-height: var(--fc-tip-max, 560px); overflow-y: auto; overscroll-behavior: contain; }
+/* Its prep's lines show whole here, as the card scrolls (prep.css clamps them elsewhere). */
+.float-card .pg-item, .float-card .pg-fact span { display: block; -webkit-line-clamp: unset; overflow: visible; overflow-wrap: anywhere; }
 .fc-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 2px 0 4px; }
 /* Resized by its edges and corners (FloatCard.jsx): a band along each, a little past the card's
    edge, the pointer showing which way it goes. Made taller while recording, what's been said takes
-   the room, its newest line at the bottom. */
+   the room, its newest line at the bottom; slim, AI Assist's suggestion does; before a meeting, its
+   prep. Made smaller than what it shows, that part scrolls (AI Assist's ✓ and ✕ stay in view). */
 .fc-grip { position: absolute; z-index: 3; touch-action: none; }
 .fc-grip.e, .fc-grip.w { top: 12px; bottom: 12px; width: 10px; cursor: ew-resize; }
 .fc-grip.e { right: -7px; }
@@ -282,6 +287,10 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 .float-card.sized .fc-live { flex: 1; min-height: 60px; display: flex; flex-direction: column; }
 .float-card.sized .fc-said { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; align-content: safe end; }
 .float-card.sized .fc-said-line { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.float-card.sized > .fc-tip { flex: 0 1 auto; min-height: 44px; max-height: 50%; overflow-y: auto; overscroll-behavior: contain; }
+.float-card.sized.t-tip > .fc-tip { flex: 1; min-height: 0; max-height: none; align-content: start; }
+.float-card.sized > .fc-scroll { flex: 1; min-height: 0; max-height: none; }
+.float-card.sized > .fc-head, .float-card.sized > .fc-among, .float-card.sized > .fc-banner, .float-card.sized > .fc-line { flex: none; }
 .fc-grow { flex: 1; }
 
 /* The bar: the recording's dot, how long, what; Pause or Resume. Other cards: a badge for what it's
@@ -299,7 +308,7 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 .fc-ask { align-items: flex-start; gap: 10px; padding-top: 2px; }
 .fc-ask .fc-title { flex: none; display: block; color: var(--ink); font-weight: 600; }
 .fc-ask-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.fc-sub { font-size: 12px; line-height: 1.35; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fc-sub { font-size: 12px; line-height: 1.35; color: var(--ink-2); overflow-wrap: anywhere; }
 .fc-sub b { font-weight: 600; color: var(--ink); }
 .fc-badge { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--accent); background: var(--accent-soft); }
 .fc-badge.fc-mark { background: var(--pane-2); }
@@ -347,11 +356,11 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 .fc-tip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 4px; padding: 7px 4px 8px 10px; border-radius: 10px; background: var(--ai-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 16%, transparent); }
 .fc-tip-kind { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--ai); }
 .fc-tip.k-check .fc-tip-kind { color: var(--warning); }
-.fc-tip-text { grid-column: 1; font-size: 12.5px; line-height: 1.4; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.fc-tip-acts { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; align-self: start; margin-top: -3px; }
+.fc-tip-text { grid-column: 1; font-size: 12.5px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.fc-tip-acts { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; align-self: start; margin-top: -3px; position: sticky; top: 0; }
 .fc-tip .fc-x { width: 24px; height: 24px; }
-/* An answer: its question above it on one line, and where it's from below. */
-.fc-tip-q, .fc-tip-from { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; line-height: 1.35; color: var(--ink-2); }
+/* An answer: its question above it, and where it's from below, each whole. */
+.fc-tip-q, .fc-tip-from { grid-column: 1; min-width: 0; overflow-wrap: anywhere; font-size: 11.5px; line-height: 1.35; color: var(--ink-2); }
 .fc-tip-q { font-style: italic; }
 .fc-tip-from { color: var(--ink-3); }
 .fc-tip-from.fail { color: var(--critical); }
