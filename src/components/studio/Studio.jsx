@@ -18,8 +18,8 @@ import Explorer from '../files/Explorer.jsx'
 import AiAssist from '../AiAssist.jsx'
 import { ShareDialog, SharesList } from '../Share.jsx'
 import { signedLine, placesLine } from './pdf/signed.js'
-import { BetaSwitch } from '../settings/Beta.jsx'
-import { useTrial } from '../../trials.js'
+import { ShareLinksSwitch } from '../settings/Sharing.jsx'
+import { useFeature } from '../../trials.js'
 import { useTools, toolsFor, offerTools, shareSelection, dropSelection } from '../tools/toolsapi.js'
 import './studio.css'
 import './home.css'
@@ -288,8 +288,8 @@ export function StudioHome({ onOpen }) {
       { id: 'shared', icon: 'link', label: t('Shared'), hint: t('Share Links you gave people outside your devices: who opened them, and Stop Sharing') },
     ],
     render: (id, { q, tap, keys, focus }) => (id === 'packs' ? <PacksSection packs={packs} />
-      // (Share Links is a beta feature: its switch first, then the links made, on or off.)
-      : id === 'shared' ? <section className="sd-shared"><BetaSwitch id="share-links" /><p className="muted small sd-home-say">{t('What you shared with people outside your devices, from here, Files and the Preview tab. Each link goes through your relay, end-to-end encrypted, while this computer is on.')}</p><SharesList /></section>
+      // (Share Links' switch first, on unless turned off, then the links made, on or off.)
+      : id === 'shared' ? <section className="sd-shared"><ShareLinksSwitch /><p className="muted small sd-home-say">{t('What you shared with people outside your devices, from here, Files and the Preview tab. Each link goes through your relay, end-to-end encrypted, while this computer is on.')}</p><SharesList /></section>
       : id === 'signature' ? <Suspense fallback={null}><SignatureHome /></Suspense>
         : <>
           {id === 'recent' && !q && <p className="muted small sd-home-say">{t('Your folders on every computer, and these lists of your documents. Documents, sheets, decks, PDFs and pages open here to edit, by you or your agents, with every version kept; anything else opens in Quick Look or its own app.')}</p>}
@@ -378,7 +378,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
   const [conflict, setConflict] = useState(null) // { by, name } changed on disk while yours is unsaved
   const [panel, setPanel] = useState(null) // 'versions'
   const [sharing, setSharing] = useState(false) // making a Share Link for it (Share.jsx)
-  const shareOn = useTrial('share-links') // Share Links, a beta feature (src/trials.js)
+  const shareOn = useFeature('share-links') // Share Links, on unless turned off (src/trials.js)
   const toolsCat = useTools() // Tools: the ones for this file, from its header (tools/toolsapi.js)
   // ...and ⌘K's, while it's open.
   useEffect(() => { if (root !== 'board') shareSelection([{ root, path: rel, name: String(rel).split('/').pop() }], 'studio-file'); return () => dropSelection('studio-file') }, [root, rel])

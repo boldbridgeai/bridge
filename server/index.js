@@ -180,12 +180,16 @@ ownDataFolder()
 // computer (the folder, so nothing in it can be reached).
 try { fs.chmodSync(DATA, 0o700) } catch { /* Windows, or a folder that isn't yours */ }
 ensureDir(CACHE)
-// Beta Features switches saved before 3.22.0 for the features out of beta: their settings now (paths.js outOfBeta).
-if (settings.settle().length) console.log('settings: the Beta Features switches for Home, Tidy What I Say, Meeting Insights, Scheduled Routines and the MCP server are their own settings now')
+// Beta Features switches saved before for the features out of beta (3.22.0, 3.23.1): their settings now (paths.js outOfBeta).
+if (settings.settle().length) console.log('settings: the Beta Features switches for the features out of beta are their own settings now')
 const cfg = loadConfig()
 // Started by the desktop app: where the app talks to it, and nowhere else (appkeys.js listen), so no
 // other program can sit at the address the app uses while this listens somewhere config.json says.
 if (appKeys().listen) Object.assign(cfg, appKeys().listen)
+// Remote Screen and Preview (remoteScreen.on, off until turned on, at this computer only:
+// remoteTrialKept): this screen seen, and controlled once that's allowed too, from your other
+// devices, and an agent's Preview served to them (remote.js, devpreview.js, screentools.js).
+const remoteOn = () => cfg.remoteScreen?.on === true
 labs.configure(cfg) // more models (Qwen, DeepSeek, Kimi, GLM): hidden unless cfg.moreModels
 llm.configure(cfg) // the local model you picked in Settings › Model Providers (llmModel), if any
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version
@@ -211,7 +215,7 @@ pointers.useCli(agentNote.CLI)
 // The screen tools your agents are started with (screentools.js), for @screen: each pane's with a key
 // of its own, made from the key, which can only ask for what those tools do, for that pane. (Read
 // from the settings themselves: agents are reopened before the rest of this file has run.)
-screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => cfg.trials?.['remote-screen'] === true })
+screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => remoteOn() })
 screenTools.resetKeys()
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
@@ -270,9 +274,9 @@ const pages = machinePages.make({
   port: cfg.port, host: cfg.host, thisName: () => relay.thisName(), linked: () => machines.list().filter((m) => m.state === 'linked'),
   nameOf: (id) => machines.list().find((m) => m.id === id)?.name || null, portOf: machines.portOf, keepPort: machines.keepPort,
 })
-// Remote Screen and Preview (a Beta Feature): this computer's screen and its agents' apps for your
-// other devices (remote.js, devpreview.js serve), and theirs shown here at addresses of their own
-// (devpreview.js ports). A port is a dev server's when an agent's terminal started what listens on
+// Remote Screen and Preview (remoteScreen.on, off until turned on): this computer's screen and its
+// agents' apps for your other devices (remote.js, devpreview.js serve), and theirs shown here at
+// addresses of their own (devpreview.js ports). A port is a dev server's when an agent's terminal started what listens on
 // it (not one in the home folder or Bridge AI's data folder), and never one of Bridge AI's own.
 const previewPorts = devPreview.ports({ machines, linked: () => machines.list().filter((m) => m.state === 'linked') })
 const isDevPort = async (port) => {
@@ -303,7 +307,7 @@ const shutOut = (id) => {
   transfers.endFor(id).catch(() => {})
 }
 const remote = makeRemote({
-  trialOn: () => trialOn('remote-screen'), deviceOf: (id) => relay.deviceOf(id), thisName: () => relay.thisName(), os: machines.OS,
+  trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), thisName: () => relay.thisName(), os: machines.OS,
   hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: () => (IS_MAC ? calls.screen() : Promise.resolve(null)),
   devices: () => relay.status().devices, byKey: (key) => relay.deviceByKey(key), onBlocked: shutOut,
   tell: (ev) => screenTell.tell(ev), onChange: () => screenTell.changed(), notifyTo: () => screenTell.notifyTo(), blockThere: (hop, id) => screenTell.blockThere(hop, id),
@@ -374,7 +378,7 @@ const letIn = makeLetIn({ shutFor: (id, via) => remote.shutFor(id, via), turnedA
 push.keepOut((id) => !remote.admits(id))
 // A device of this computer's going on through it to another's screen: this computer's own list and lockout first.
 machines.usePassCheck((asker) => remote.mayPass(asker.id))
-const servePreview = devPreview.serve({ trialOn: () => trialOn('remote-screen'), deviceOf: (id) => relay.deviceOf(id), may: (id, port) => remote.mayPreview(id, port), isDevPort, thisName: () => relay.thisName() })
+const servePreview = devPreview.serve({ trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), may: (id, port) => remote.mayPreview(id, port), isDevPort, thisName: () => relay.thisName() })
 const app = express()
 app.use(guard.http)
 app.use(auth.http)
@@ -776,18 +780,26 @@ const rootOf = async (pane) => {
 // (trials: { 'meeting-board': true } in the config; src/trials.js). Their routes answer only then.
 // One that's no longer a beta stays in older configs, read by nothing: Memory, now a page for
 // everyone; Studio, Sign PDFs, Comments and @bridge, Make a Sheet, Back and Forward, Tab Groups,
-// Files (Folders, now Studio's home) and Recommended Settings, part of the app since 3.19.0.
-const TRIALS = ['usage-everywhere', 'meeting-board', 'assist-answers', 'call-video', 'slack-bot', 'remote-screen', 'share-links']
+// Files (Folders, now Studio's home) and Recommended Settings, part of the app since 3.19.0. Those
+// out of beta since (3.22.0, 3.23.1) are read as their own settings (FEATURES, below).
+const TRIALS = ['meeting-board', 'slack-bot']
 const trialOn = (id) => cfg.trials?.[id] === true
 const trialOff = (id, label) => (req, res, next) => (trialOn(id) ? next() : res.status(404).json({ error: `${label} is a beta feature. Turn it on in ${placeEn('beta')}.`, trial: id }))
 
-// ---------- Out of beta (3.22.0) ----------
+// ---------- Out of beta (3.22.0, 3.23.1) ----------
 // Ordinary settings now, each in its own place (shared/places.js), a Beta Features switch from before
 // read as the setting (paths.js outOfBeta). Never set: Home and Scheduled Routines are on (a routine
 // still runs by itself only once it has a time); Meeting Insights turns itself on once 5 meetings are
 // recorded here (insightsByItself); Tidy What I Say is on where the local model fits this computer
 // (llm.js fits), off where it doesn't, which Settings says; Bridge AI as an MCP Server stays off until
 // you turn it on, at this computer (mcpKept), as other apps on it can then read your boards and files.
+// From 3.23.1: Usage Across Every Provider is on (it reads what this computer keeps, and sends
+// nothing); Answers in AI Assist stays off until you turn it on, as it has AI Assist's model (and
+// Perplexity, with a key) answer what's asked, with your past meetings; Speakers From the Call's
+// Video is on, on a Mac, looking only where Screen Recording is allowed already (for names from the
+// call) and reading the pictures on this Mac; Remote Screen and Preview stays off until you turn it
+// on, at this computer (remoteTrialKept), as your other devices can then see this screen; and Share
+// Links is on, as nothing leaves this computer until you make a link.
 // /config says which are on (features), for every window and phone this computer serves.
 let tidyFits = false // (asked once, after the live feed below)
 const FEATURES = {
@@ -796,6 +808,11 @@ const FEATURES = {
   'meeting-insights': { on: () => cfg.meetings?.insights === true, label: 'Meeting Insights', place: 'meeting-insights' },
   'dictation-cleanup': { on: () => (typeof cfg.dictation?.tidy === 'boolean' ? cfg.dictation.tidy : tidyFits), label: 'Tidy what I say', place: 'tidy' },
   'mcp-server': { on: () => cfg.mcpServer?.on === true, label: 'Bridge AI as an MCP Server', place: 'mcp-server' },
+  'usage-everywhere': { on: () => cfg.usage?.everywhere !== false, label: 'Usage Across Every Provider', place: 'usage-everywhere' },
+  'assist-answers': { on: () => cfg.meetings?.answers === true, label: 'Answers in AI Assist', place: 'assist-answers' },
+  'call-video': { on: () => IS_MAC && cfg.meetings?.callVideo !== false, label: 'Speakers From the Call\'s Video', place: 'call-video' },
+  'remote-screen': { on: remoteOn, label: 'Remote Screen and Preview', place: 'remote-screen-on' },
+  'share-links': { on: () => cfg.shareLinks?.on !== false, label: 'Share Links', place: 'share-links-on' },
   // Tools (server/tools/): on unless you turn it off in Your Features (a new file each time, nothing sent).
   tools: { on: () => cfg.tools?.on !== false, label: 'Tools', place: 'features' },
 }
@@ -2973,7 +2990,7 @@ app.post('/api/meetings/:id/cleanup', wrap((req) => meetings.cleanup(req.params.
 app.post('/api/meetings/:id/cleanup/undo', wrap((req) => meetings.uncleanLine(req.params.id, req.body?.key == null ? null : String(req.body.key))))
 // AI Assist while it records: on or off (and so for the meetings after), how often it suggests
 // (low, medium or high, for every meeting), Suggest now, and a suggestion kept (into your notes) or
-// dismissed. With Answers in AI Assist on (a beta feature), its answers to questions raised come
+// dismissed. With Answers in AI Assist on (meetings.answers, off until turned on), its answers to questions raised come
 // with the suggestions, and are kept or dismissed the same way.
 app.post('/api/meetings/:id/assist', wrap(async (req) => {
   if (req.body?.level != null) {
@@ -3492,9 +3509,9 @@ app.post('/api/calendar/prep', wrap(async (req) => {
   ].filter(Boolean).join('\n')
   return launchInSpace('Meetings', `Prep: ${e.title}`, prompt)
 }))
-// Every provider's tokens in one view (usageall.js), a beta feature. What it reads is noted
-// whether it's on or not (usagelog.js), so it has the days before it was turned on.
-app.get('/api/usage-everywhere', trialOff('usage-everywhere', 'Usage across every provider'), wrap((req) => everywhere({ days: req.query.days, force: !!req.query.refresh })))
+// Every provider's tokens in one view (usageall.js; usage.everywhere, on unless turned off). What it
+// reads is noted whether it's on or not (usagelog.js), so it has the days before it was turned on.
+app.get('/api/usage-everywhere', featureOff('usage-everywhere'), wrap((req) => everywhere({ days: req.query.days, force: !!req.query.refresh })))
 app.get('/api/usage/:provider/stats', wrap((req) => usageStats(req.params.provider, { force: !!req.query.refresh })))
 app.get('/api/usage/:provider', wrap((req) => usage(req.params.provider, req.query.refresh ? { ttlMs: 0 } : {})))
 app.get('/api/market', wrap((req) => market(req.query.refresh === '1')))
@@ -3694,11 +3711,12 @@ app.get('/api/relay/pagecheck', wrap((req) => relaycheck.ask({ now: req.query.no
 // A link for people outside your devices, to a file, a folder, a Studio document or an agent's app,
 // through the relay. Made, seen and stopped here or on any of your devices (a phone too); what the
 // link's page asks never comes here (relay.js answers it with shares.js alone).
-// A beta feature (TRIALS): while it's off no new link is made (a bot's share_link isn't offered
-// either: frontdesk.js), but the list, Stop Sharing and Remove from the List answer as ever, and the
-// links already made open until they end or are stopped (shares.js on).
+// On unless turned off (shareLinks.on, FEATURES; nothing leaves this computer until a link is made):
+// while it's off no new link is made (a bot's share_link isn't offered either: frontdesk.js), but the
+// list, Stop Sharing and Remove from the List answer as ever, and the links already made open until
+// they end or are stopped (shares.js on).
 shares.use({
-  on: () => trialOn('share-links'), shareAt: () => relay.shareAt(), ready: () => relay.sharesReady(), relayLimits: () => relay.shareLimits(), owner: () => settings.cleanName(cfg.name), computer: () => relay.thisName(),
+  on: () => featureOn('share-links'), shareAt: () => relay.shareAt(), ready: () => relay.sharesReady(), relayLimits: () => relay.shareLimits(), owner: () => settings.cleanName(cfg.name), computer: () => relay.thisName(),
   isDevPort, devPortWhy: (port) => servers.ownedWhy(port), ownPorts: () => [cfg.port, cfg.port + 1, ...pages.ports(), ...previewPorts.portsOpen()],
   endViewers: (id, said) => relay.endViewers(id, said), viewersOf: (id) => relay.viewersOf(id), waitingOf: (id) => relay.waitingOf(id),
   notify: (note) => notify.send(note).catch(() => {}),
@@ -3709,7 +3727,7 @@ shares.use({
 // devices sees each link, who opened it, and Stop Sharing.
 const askerOf = (req) => ({ here: fromHere(req), device: typeof req.headers['x-bridge-relay'] === 'string' ? req.headers['x-bridge-relay'] : null })
 app.get('/api/shares', wrap((req) => shares.list(askerOf(req))))
-const sharesGuard = (req, res, next) => (shares.on() ? next() : res.status(404).json({ error: shares.OFF, trial: 'share-links', code: 'trial' }))
+const sharesGuard = (req, res, next) => (shares.on() ? next() : res.status(404).json({ error: shares.OFF, off: 'share-links', code: 'off' }))
 app.post('/api/shares', sharesGuard, wrap(async (req) => {
   const b = req.body || {}
   const by = relay.deviceOf(req.headers['x-bridge-relay'])?.name || null
@@ -3778,8 +3796,9 @@ app.post('/api/machines/unlinked', wrap((req) => {
 app.delete('/api/machines/:id', wrap((req) => { notByMachine(req); return machines.remove(req.params.id) }))
 app.post('/api/machines/asks/:id', wrap((req) => { relay.answerAsk(req.params.id, !!req.body?.allow); return { asks: relay.status().asks } }))
 // A project's app on one of your other computers, at an address of its own on this one
-// (devpreview.js ports): that computer is asked first whether it may (its Beta Feature, and the
-// port one of its dev servers), so what's wrong is said here rather than as a blank page.
+// (devpreview.js ports): that computer is asked first whether it may (Remote Screen and Preview on
+// there, and the port one of its dev servers), so what's wrong is said here rather than as a blank
+// page.
 app.post('/api/machines/:id/preview', async (req, res) => {
   try {
     notByMachine(req)
@@ -4052,7 +4071,7 @@ app.post('/api/agents/:pane/screen-tools', wrap(async (req) => {
   const label = adapter(a.kind).label
   if (!screenTools.canHave(a.kind, a.access) || rt.name !== 'builtin') throw new Error(`${label} can't be given the screen tools.`)
   if (a.screenTools) return { paneId: a.paneId, already: true }
-  if (!trialOn('remote-screen')) throw new Error(`Turn on Remote Screen and Preview first, in ${placeEn('beta-remote-screen')}.`)
+  if (!remoteOn()) throw new Error(`Turn on Remote Screen and Preview first, in ${placeEn('remote-screen-on')}.`)
   if (!adapter(a.kind).resume || !a.sessionId) throw new Error(`${label} can be started again with them once it has a conversation to resume.`)
   if (a.status === 'working') throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
   if (a.status === 'blocked') throw new Error('The agent is waiting on you. Answer it first, then try again.')
@@ -4534,7 +4553,7 @@ async function servedUi() {
 // That Bridge AI is here, and which version: public, for a program to check before it has the key
 // (apiauth.js), or one with a key that's wrong.
 // in: this browser or program is let in (the page saying how to get in looks, to open by itself).
-// With Bots on, each bot's connection too, asked on this computer (the Docker image's health check
+// With Bots on and a bot made, each bot's connection too, asked on this computer (the Docker image's health check
 // says it): its name and whether it's connected, and why not. And, asked on this computer, which
 // build this is (bundled, build), for the desktop app to tell an older one of its own before it
 // sends this server its key (desktop/main.js replaceStale).
@@ -4542,7 +4561,7 @@ const localAsk = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(re
 app.get('/api/health', (req, res) => res.json({
   ok: true, app: 'Bridge AI', version: VERSION, in: auth.allowed(req),
   ...(localAsk(req) ? { bundled: !!process.versions.electron, build: BUILD } : {}),
-  ...(localAsk(req) && trialOn('slack-bot') ? { bots: botsStore.live().map((b) => { const st = desk.channel(b.id)?.state() || { state: 'off' }; return { id: b.id, name: b.name, state: st.state, why: st.why || null, paused: b.paused, where: Object.fromEntries(Object.entries(st.platforms || {}).filter(([, x]) => x.state !== 'no-tokens').map(([k, x]) => [k, { state: x.state, why: x.why || null }])) } }) } : {}),
+  ...(localAsk(req) && trialOn('slack-bot') && botsStore.live().length ? { bots: botsStore.live().map((b) => { const st = desk.channel(b.id)?.state() || { state: 'off' }; return { id: b.id, name: b.name, state: st.state, why: st.why || null, paused: b.paused, where: Object.fromEntries(Object.entries(st.platforms || {}).filter(([, x]) => x.state !== 'no-tokens').map(([k, x]) => [k, { state: x.state, why: x.why || null }])) } }) } : {}),
 }))
 // A one-time link that lets a browser on this computer in (apiauth.js): View › Open in Browser in
 // the desktop app, and `bridge-ai open`. to: where it lands ("/", "/?window=…").
@@ -4617,13 +4636,13 @@ const configChanged = () => { for (const c of clients) c.write('event: config\nd
 llm.fits().then((v) => { tidyFits = v; if (v && cfg.dictation?.tidy === undefined) configChanged() }).catch(() => {})
 // The settings a window shows or hides things by: Beta Features, and the features out of beta (and
 // Tools).
-const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer', 'tools']
+const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer', 'usage', 'remoteScreen', 'shareLinks', 'tools']
 const afterChange = (changed) => {
   applyConfig()
   // One of those on or off, or the Enter Key changed: every open window (a phone's too) shows or
   // hides it, or takes Enter the new way, at once (the live feed), not at its next look at /config.
   if (changed.some((k) => SHOWN_BY.includes(k)) || changed.includes('enterKey')) configChanged()
-  if (changed.includes('trials')) remote.trialChanged()
+  if (changed.includes('remoteScreen')) remote.trialChanged()
   syncCalls()
   rt.setKeep?.(cfg.keepAgents !== false) // applies right away
   const restart = changed.filter((k) => settings.RESTART_KEYS.includes(k))
@@ -4634,8 +4653,9 @@ const afterChange = (changed) => {
 // Remote Screen and Preview on or off is a guardrail too (with it on, a New device waits to be let
 // in: remote.js), so it's changed at this computer only, as the others are (remoteHere): never from
 // a device, another computer's window or through Tailscale, by either way of changing the settings.
-// What's compared is the setting as it would be saved, the very object written.
-const remoteTrialOf = (s) => JSON.stringify((s?.trials && typeof s.trials === 'object' && !Array.isArray(s.trials) ? s.trials['remote-screen'] : null) ?? null)
+// What's compared is the setting as it would be saved, the very object written (remoteScreen.on, a
+// Beta Features switch for it from before 3.23.1 read as that: paths.js outOfBeta).
+const remoteTrialOf = (s) => { const r = outOfBeta(s || {})?.remoteScreen; return JSON.stringify((r && typeof r === 'object' && !Array.isArray(r) ? r.on : null) ?? null) }
 const remoteTrialKept = (req, next) => { if (remoteTrialOf(next) !== remoteTrialOf(settings.readUser())) remoteHere(req) }
 // Bridge AI as an MCP Server lets other apps on this computer read your boards and files: turned on
 // at this computer only, by either way of changing the settings (turned off from anywhere).
@@ -4658,6 +4678,10 @@ async function moveNotesModel() {
   return settings.moveNotesModel(falls)
 }
 const plus = (a, b) => [...new Set([...a, ...b])]
+// The switches that wait for someone at this computer to turn on while an agent has its screen:
+// [key, field, as it is when never set]. The MCP server's, and the features out of beta in 3.23.1,
+// as their Beta Features switches did.
+const HELD_ON = [['mcpServer', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
@@ -4668,10 +4692,10 @@ app.patch('/api/settings', async (req, res) => {
       channelKept(req, next)
       remoteTrialKept(req, next)
       mcpKept(req, next)
-      // (A Beta Feature or Bridge AI's MCP server turned on, while an agent has this screen: with
-      // someone at it.)
+      // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while
+      // an agent has this screen: with someone at it.)
       const was = settings.readUser()
-      if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || (next?.mcpServer?.on === true && was.mcpServer?.on !== true)) agentHold(req)
+      if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => next?.[k]?.[f] === true && !(was[k]?.[f] ?? dflt))) agentHold(req)
     }
     const changed = settings.patch(req.body || {})
     res.json(afterChange(plus(changed, await moveNotesModel())))

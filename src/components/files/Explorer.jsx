@@ -24,7 +24,7 @@ import Info from './Info.jsx'
 import Assist, { folderAssist } from './Assist.jsx'
 import AiAssist from '../AiAssist.jsx'
 import { ShareDialog } from '../Share.jsx'
-import { useTrial } from '../../trials.js'
+import { useFeature } from '../../trials.js'
 import { baseOf, getJson, postJson, useFolder, sorted, grouped, enc, joinFull, parentOf, nameOf, kindName, fmtSize, fmtWhen, WHERE_KEY, SHELF } from './fsapi.js'
 import { sayPlace, takePlace, onPlaceShow, useNav, keyDir } from '../../backForward.js'
 import { useTools, toolsMenuItems, shareSelection, dropSelection } from '../tools/toolsapi.js'
@@ -110,7 +110,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
   const [ql, setQl] = useState(false)
   const [info, setInfo] = useState(null) // the entry Get Info is on
   const [sharing, setSharing] = useState(null) // what a Share Link is being made for (Share.jsx)
-  const shareOn = useTrial('share-links')
+  const shareOn = useFeature('share-links')
   const [menu, setMenu] = useState(null) // { x, y, entry }
   const [opts, setOpts] = useState(false) // View Options open
   const [q, setQ] = useState('')
@@ -303,7 +303,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
       here && { label: revealLabel, icon: 'folder-open', run: () => reveal(e) },
       // A Share Link (Share.jsx): a document Studio opens as a Studio document (its latest, as a page);
       // anything else as it is. On this computer's files (another's are shared from that one), while
-      // Share Links (a beta feature) is on.
+      // Share Links is on (unless turned off).
       !machine && shareOn && { label: t('Share Link…'), icon: 'link', run: () => setSharing({ kind: e.dir ? 'folder' : studioOpens(e) && !/\.(html?|pdf)$/i.test(e.name) ? 'doc' : 'file', root: loc.root, path: e.path, name: e.name }) },
       'sep',
       { label: t('Copy path'), icon: 'copy', run: () => copy(fullOf(e)) },

@@ -7,7 +7,7 @@ import Usage, { fmtTokens } from './Usage.jsx'
 import { acctColor, NOT_KNOWN } from './AccountMenu.jsx'
 import UsageEverywhere from './UsageEverywhere.jsx'
 import { PhoneUsage } from './StatusMenu.jsx'
-import { useTrial } from '../trials.js'
+import { useFeature } from '../trials.js'
 import { t, tx, locale, midSentence } from '../i18n/index.js'
 
 // Usage stats: a year of activity as a heatmap, plus totals, streaks, models, projects and
@@ -245,7 +245,7 @@ export default function UsageStats({ phone = false }) {
   const [model, setModel] = useState('all')
   const [project, setProject] = useState('all')
   const { data, error, refresh } = useStats(provider)
-  const everywhere = useTrial('usage-everywhere') // a beta feature (src/trials.js)
+  const everywhere = useFeature('usage-everywhere') // Usage Across Every Provider, on unless turned off
   // Messages and sessions come from Claude Code's own counts, so they show on Claude only.
   const counts = provider === 'claude'
   const heat = counts || METRICS[metric].filtered ? metric : 'tokens'

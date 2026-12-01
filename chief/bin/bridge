@@ -305,7 +305,7 @@ const cmds = {
     }
   },
 
-  // A bot (Bots, a beta feature) from what you were asked for: a draft AI Assist sets up from the
+  // A bot (Bots) from what you were asked for: a draft AI Assist sets up from the
   // words, waiting in the sidebar's Bots for them to look over and Create. Nothing of it answers,
   // connects or changes until they do; you can't make one live.
   async bot(args) {
@@ -544,7 +544,7 @@ const cmds = {
   bridge threads                    your threads with ${SETTINGS.name && SETTINGS.name !== 'the user' ? SETTINGS.name : 'the user'} (Main and the others), which one is you,
                                     and the agents each one handed work to
   bridge bot draft [--name "Name"] "what it should do, and who it's for"
-                                    draft a bot (Bots, a beta feature) for ${SETTINGS.name && SETTINGS.name !== 'the user' ? SETTINGS.name : 'the user'} to look over and Create in
+                                    draft a bot (Bots) for ${SETTINGS.name && SETTINGS.name !== 'the user' ? SETTINGS.name : 'the user'} to look over and Create in
                                     the sidebar's Bots; AI Assist fills it in from the words (- reads stdin)
   bridge ask --list                 who you can consult (other models), and how each is reached
   bridge ask <who> [--model m] "question"

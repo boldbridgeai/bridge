@@ -1,4 +1,4 @@
-// Remote Screen and Preview (a Beta Feature): what both ends agree on, shared by the server
+// Remote Screen and Preview (off until turned on at the computer): what both ends agree on, shared by the server
 // (server/remote.js), the desktop app (desktop/remote.js) and the page (src/components/remote/).
 //
 // A screen goes peer-to-peer (WebRTC) where the network allows it: the two ends find each other with

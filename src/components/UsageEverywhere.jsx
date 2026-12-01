@@ -5,7 +5,8 @@ import { usePoll } from '../api.js'
 import { fmtTokens } from './Usage.jsx'
 import { t, tx, locale } from '../i18n/index.js'
 
-// Every provider in one view (the trial usage-everywhere, server/usageall.js): the tokens each
+// Every provider in one view (Usage Across Every Provider, on unless turned off in Settings › Agents &
+// Models › Model Providers; server/usageall.js): the tokens each
 // provider and model used, by day and by what in Bridge AI used them, with the cost where an API
 // key has a price and the time a model took on this computer. A provider whose numbers can't be read,
 // or that keeps none, says so on its row. It all stays on this computer.

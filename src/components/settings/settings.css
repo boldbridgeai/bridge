@@ -79,8 +79,9 @@ input.tg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
 .st-betas { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--pane-2); overflow: hidden; }
 .st-betas > .st-beta { border: 0; border-radius: 0; background: none; }
 .st-betas > .st-beta + .st-beta { border-top: 1px solid var(--line); }
-.st-beta { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane-2); min-width: 0; }
-.st-beta.on { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+/* (A feature out of beta that kept its switch card, unmarked: .st-feature, the same card.) */
+.st-beta, .st-feature { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane-2); min-width: 0; }
+.st-beta.on, .st-feature.on { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .st-beta-main { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; min-width: 0; }
 .st-beta-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .st-beta-name { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13.5px; font-weight: 600; }
@@ -100,8 +101,8 @@ input.tg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
 .st-dict-opts { display: grid; gap: 6px; min-width: 0; }
 
 /* A beta feature's switch first in a section, and the rest after it with room. */
-.st-sections > .st-beta, .st-sections > .st-betas, .pv > .st-beta { margin-bottom: 12px; }
-.st-beta + .st-sec, .st-betas + .st-sec { border-top: 0; padding-top: 0; }
+.st-sections > .st-beta, .st-sections > .st-feature, .st-sections > .st-betas, .pv > .st-beta { margin-bottom: 12px; }
+.st-beta + .st-sec, .st-feature + .st-sec, .st-betas + .st-sec { border-top: 0; padding-top: 0; }
 .st-scroll .st-you .appearance .ap-sec:first-child { padding-top: 14px; }
 .st-beta-note { margin: 0; }
 /* Which Model Does What: a row for each, what it is, and Change. */
