@@ -16,7 +16,7 @@
 //   big enough, a tool's form from a tile with a file from the phone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot as shotNow, TEST } from '../lib/harness.mjs'
 import { textPdf, ballPng, wordDoc } from '../lib/toolfiles.mjs'
 
 const { ok, skip, done } = checks('tools-ui')
@@ -32,6 +32,11 @@ const kit = await startKit('tools-ui', {
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
+// A screenshot once what's opening has finished fading in (a spinner's endless turning aside).
+const shot = async (p, name) => {
+  await p.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getComputedTiming?.().iterations !== Infinity).map((x) => x.finished.catch(() => {})))).catch(() => {})
+  return shotNow(p, name)
+}
 const docs = path.join(kit.home, 'Documents')
 fs.mkdirSync(path.join(docs, 'Receipts'), { recursive: true })
 const D = (...p) => path.join(docs, ...p)
