@@ -181,8 +181,7 @@ Find a time reads your calendar on your computer and holds or adds nothing; the 
 only if you put them in a draft. Copy and Open in your mail app hand the draft to you and your mail
 app; you send it.
 
-Bots (on unless you turn it off in Settings › Bots; nothing of it runs until you make a bot and
-connect it) answer in Slack through apps you make yourself, in
+Bots (a beta feature, off until you turn it on) answer in Slack through apps you make yourself, in
 your own workspace: a connection is one such app, with the name you give it. One shared connection
 reaches all your bots (each answer posted with that bot's name and icon, which Slack lets the app do
 with its `chat:write.customize` scope), and a bot can have a connection of its own, an app with its
@@ -372,9 +371,9 @@ looks in none of them until you open it. A file you copy to another of your comp
 your phone, goes end-to-end encrypted over the same link as everything else (the relay sees only
 how much goes), and lands only in the folder you pick on the computer it goes to.
 
-With Remote Screen and Preview on (a beta feature, off until you turn it on, on each computer), one
-of your devices can see another computer's screen and the apps its agents serve there, and control
-it once you turn that on at that computer. Only devices paired with it can, over the same link as
+With Remote Screen and Preview on (off until you turn it on, at each computer itself, in Settings ›
+Devices & Access › Remote Access), one of your devices can see another computer's screen and the
+apps its agents serve there, and control it once you turn that on at that computer. Only devices paired with it can, over the same link as
 everything else. The screen goes straight between the two devices where the network allows it
 (WebRTC, encrypted end to end), each finding its own public address by asking Cloudflare's STUN
 server, `stun.cloudflare.com`, which sees that address and nothing else; where it doesn't, it goes as
@@ -480,11 +479,11 @@ sentence of its own, goes to Perplexity, never the transcript, your notes, your 
 meeting's name. The answers are kept in the meeting's folder (`assist.json`), and one you keep goes
 in your notes.
 
-A meeting's live board (Live Meeting Board: a Board on each meeting unless you turn it off in
-Settings › Meetings & Voice › Meetings, the board itself off until you turn it on in a meeting, or
-there for every meeting) sends, while the meeting records, about once a minute, what's been said
-since and what's on the board to the model that writes your meeting notes: a model on your computer
-keeps it there; any other gets it. The board is a whiteboard in `~/.bridge-ai/boards`, and what was
+A meeting's live board (Live Meeting Board, a beta feature, off until you turn it on; then the board
+itself is off until you turn it on in a meeting, or in Settings › Meetings & Voice › Meetings for
+every meeting) sends, while the meeting records, about once a minute, what's been said since and
+what's on the board to the model that writes your meeting notes: a model on your computer keeps it
+there; any other gets it. The board is a whiteboard in `~/.bridge-ai/boards`, and what was
 put on it is noted in the meeting's folder (`board.json`).
 
 If you run Bridge AI on a server or in Docker, all of this applies to that machine instead of your
@@ -740,17 +739,18 @@ that it's the project's Cloudflare account.
 ## Share Links
 
 A Share Link gives someone outside your devices one file, folder, Studio document or app from your
-computer (Settings › Sharing lists them). It goes through your relay (your own, or Bridge AI's), end
-to end encrypted the same way your phone's link is: the link's secret is in the part of the link
-after `#`, which browsers never send, so the relay passes on bytes it can't read (the page takes it
-out of the address once it has read it, and keeps it only in memory). As with your
-phone's page in a browser, the page the link opens comes from the relay, so this rests on the relay
-serving it unchanged (on Bridge AI's relay, your computer checks it with the phone's page). The
-relay, and Cloudflare, see what they see of any connection: the viewer's IP address, when they
-connect and how much passes, and the link's id (made from its secret, not the secret). The relay
-tells your computer the country Cloudflare says a viewer is in, and nothing else about them; while
-a viewer's page is connecting, the relay keeps a hash of their IP address with that connection (to
-limit how many connect from one address), and nothing of it once it closes. On
+computer (Settings › Devices & Access › Share Links lists them). Share Links is on unless you turn
+it off there, and nothing leaves your computer until you make a link. Each link goes through your
+relay (your own, or Bridge AI's), end to end encrypted the same way your phone's link is: the link's
+secret is in the part of the link after `#`, which browsers never send, so the relay passes on bytes
+it can't read (the page takes it out of the address once it has read it, and keeps it only in
+memory). As with your phone's page in a browser, the page the link opens comes from the relay, so
+this rests on the relay serving it unchanged (on Bridge AI's relay, your computer checks it with the
+phone's page). The relay, and Cloudflare, see what they see of any connection: the viewer's IP
+address, when they connect and how much passes, and the link's id (made from its secret, not the
+secret). The relay tells your computer the country Cloudflare says a viewer is in, and nothing else
+about them; while a viewer's page is connecting, the relay keeps a hash of their IP address with
+that connection (to limit how many connect from one address), and nothing of it once it closes. On
 Bridge AI's relay, once a viewer is let in (the password or code given), what a link carries counts
 towards your account's allowance there, and what a link shows is at an address of its own under
 Bridge AI's share domain.
