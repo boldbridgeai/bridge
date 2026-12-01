@@ -254,8 +254,9 @@ export const transcribed = (engine, seconds) => amount(AMOUNTS[`time.speech.${en
 // A bot's answer posted (platform: slack, discord, teams, else other).
 export const botAnswered = (platform) => add(NAMES.has(`bots.answered.${platform}`) ? `bots.answered.${platform}` : 'bots.answered.other')
 // What a window says was used (POST /api/counts/add): only what's counted there, AI Assist's
-// suggestions kept or dismissed.
-export const fromWindow = (name) => (/^assist\.(accepted|dismissed)\.[a-z]+$/.test(String(name)) ? add(name) : Promise.resolve())
+// suggestions kept or dismissed, a phone asked about AI providers at setup or at first use and what
+// it said (src/components/AiConsent.jsx), and the floating card resized.
+export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized)$/.test(String(name)) ? add(name) : Promise.resolve())
 
 // A phone opening Bridge AI on this computer (phone.sessions; key: the phone's device, or tailnet):
 // once a visit, a new visit after half an hour without one.
