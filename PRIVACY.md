@@ -60,6 +60,13 @@ Bridge AI uses it to check the key and the provider's list of models (asked agai
 and, when you or the chief of staff ask, to put a question to that model.
 Both go straight from your computer to that provider.
 
+Usage Across Every Provider (on unless you turn it off, in Settings › Agents & Models › Model
+Providers) shows in Today › Usage the tokens each provider and model used, read on your computer
+from your agents' own logs and from Bridge AI's note of each answer a model gave it (when, which
+model, which part of Bridge AI asked, the tokens and how long it took), kept in `~/.bridge-ai/usage`,
+a file a month, this month's and the twelve before. None of it is sent anywhere: the usage stats
+never read it.
+
 Who said what in a room (a meeting with your mic only) is worked out on your computer by a small
 voice model you download from Hugging Face the first time you ask for it. What it works out from
 each line stays in that meeting's folder and goes with it when it's deleted. If you turn on Remember
@@ -67,8 +74,9 @@ voices you name (Settings › Voice & Meetings, off to start with), the voices y
 numbers each, with the name you gave, in `~/.bridge-ai/meetings/voices.json`, readable by you only;
 they're never sent anywhere, not to your other devices either, and Forget voices deletes them.
 
-Speakers from the call's video (a beta feature, on a Mac, off until you turn it on) takes a few
-pictures of the call's window while someone talks, as your Screen Recording permission allows, and
+Speakers from the call's video (on a Mac, on unless you turn it off in Settings › Meetings & Voice ›
+Meetings) takes a few pictures of the call's window while someone talks, only once you've allowed
+Screen Recording for Bridge AI (as names from the call need; it never asks for it itself), and
 reads them on your Mac with Apple's Vision: where the faces are, how much each mouth moved and the
 names under them. The pictures stay in memory and are never written to disk; only those numbers and
 names are kept, in that meeting's folder (`sights.jsonl`), and they go with it when it's deleted.
@@ -173,7 +181,8 @@ Find a time reads your calendar on your computer and holds or adds nothing; the 
 only if you put them in a draft. Copy and Open in your mail app hand the draft to you and your mail
 app; you send it.
 
-Bots (a beta feature, off until you turn it on) answer in Slack through apps you make yourself, in
+Bots (on unless you turn it off in Settings › Bots; nothing of it runs until you make a bot and
+connect it) answer in Slack through apps you make yourself, in
 your own workspace: a connection is one such app, with the name you give it. One shared connection
 reaches all your bots (each answer posted with that bot's name and icon, which Slack lets the app do
 with its `chat:write.customize` scope), and a bot can have a connection of its own, an app with its
@@ -460,7 +469,7 @@ writes your meeting notes, as your meeting notes do: a model on your computer ke
 other gets it. What it suggests is kept in `~/.bridge-ai/cache/meeting-prep.json` until two days
 after the meeting.
 
-With Answers in AI Assist on (a beta feature, off until you turn it on), while a meeting records
+With Answers in AI Assist on (off until you turn it on, in Settings › Meetings & Voice › Meetings), while a meeting records
 with AI Assist on, the questions asked since AI Assist last looked go to the model that writes your
 meeting notes, with what AI Assist reads already and parts of the past meetings they may be about
 (their summaries and your notes, or the lines of their transcripts with the question's words): a
@@ -470,6 +479,13 @@ answered from its own knowledge and says depends on facts that change: the quest
 sentence of its own, goes to Perplexity, never the transcript, your notes, your files or the
 meeting's name. The answers are kept in the meeting's folder (`assist.json`), and one you keep goes
 in your notes.
+
+A meeting's live board (Live Meeting Board: a Board on each meeting unless you turn it off in
+Settings › Meetings & Voice › Meetings, the board itself off until you turn it on in a meeting, or
+there for every meeting) sends, while the meeting records, about once a minute, what's been said
+since and what's on the board to the model that writes your meeting notes: a model on your computer
+keeps it there; any other gets it. The board is a whiteboard in `~/.bridge-ai/boards`, and what was
+put on it is noted in the meeting's folder (`board.json`).
 
 If you run Bridge AI on a server or in Docker, all of this applies to that machine instead of your
 computer.
