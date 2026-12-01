@@ -17,3 +17,8 @@ export function provenDevice(req) {
   const want = Buffer.from(proofOf(id)), got = Buffer.from(said)
   return want.length === got.length && crypto.timingSafeEqual(want, got) ? id : null
 }
+// What another of your computers' own Bridge AI asks of this one over their link (machines.js
+// Link.call there) carries ITSELF. Its /m/ proxy passes on only a few plain headers (PASS there),
+// so a page or device going through that computer never carries it; relay.js drops it from any
+// device but a computer. With the proof above, it says the request is that computer's itself.
+export const ITSELF = 'x-bridge-itself'
