@@ -3,7 +3,7 @@ import { useBots, STATUS, needsCount, isBotsPlace, botsView, firstTab } from './
 import { t } from '../../i18n/index.js'
 import './bots-page.css'
 
-// Bots in the sidebar (there only while Bots is on): one row, Bots, with how many of
+// Bots in the sidebar (a beta feature, there only while Bots is on): one row, Bots, with how many of
 // its answers, changes and questions wait for you; it opens Bots (BotsHome.jsx) at its tabs,
 // Connections, Bots and Sessions. + makes a new bot from three questions.
 export function BotDot({ status, size = 8 }) {

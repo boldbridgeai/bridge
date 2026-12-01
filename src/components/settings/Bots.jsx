@@ -10,15 +10,15 @@ import { AccessLine, MemoryAccess, FullAccessNote } from '../bots/Access.jsx'
 import { accessSaid, guardWhy } from '../bots/access.js'
 import { AnswerIn } from '../bots/Conversations.jsx'
 import BotFiles, { MadeFiles } from '../bots/BotFiles.jsx'
-import { useSettings, useSwitch } from './General.jsx'
+import { useSettings } from './General.jsx'
 import { openBots, openConnection } from '../bots/bots.js'
-import { More, Needs } from './Advanced.jsx'
+import { BetaSwitch } from './Beta.jsx'
 import { where as placeIn } from './search.js'
 import { t } from '../../i18n/index.js'
 import './bots.css'
 
 // A bot's settings, as its page in Bots shows them (bots/BotPage.jsx: Overview, Settings, Memory,
-// Activity), and Settings › Bots, which is only Bots' switch, Open Bots and Set up a bot now.
+// Activity), and Settings › Bots, which is only the Bots beta feature's switch and Open Bots now.
 // Its Settings tab has what most bots need on top: its name, what it's for (and its instructions),
 // its folder, who can ask, and whether it edits files there; the rest under Advanced: where it
 // answers (in a line, each set up in Bots › Connections), pausing it, changes in full,
@@ -2462,25 +2462,17 @@ export function DeletedBot({ d, reload }) {
   )
 }
 
-// Settings › Bots: Bots' switch (bots.on: on unless you turn it off; nothing of it runs until you
-// make a bot and connect it), then Open Bots, where everything of theirs is (the sidebar's Bots, the
-// phone's More › Bots: its connections, its bots, and every conversation they're having), and Set up
-// a bot; greyed with Turn On while Bots is off.
+// Settings › Bots: the beta feature's switch, and Open Bots. Everything else about your bots is in
+// Bots itself (the sidebar's Bots, the phone's More › Bots): its Connections, Bots and Sessions.
+// Settings › Bots: the beta feature's switch, marked Beta, and Open Bots, where everything of theirs
+// is (the sidebar's Bots: its connections, its bots, and every conversation they're having).
 export default function Bots({ onClose }) {
-  const { s, save } = useSettings()
-  const [on, set] = useSwitch(s?.effective?.bots?.on !== false, (v) => save({ bots: { on: v } }))
-  const open = (tab) => { onClose?.(); openBots(tab) }
+  const open = () => { onClose?.(); openBots('bots') }
   return (
     <div className="st-sections sb">
-      <section className="st-sec" data-setting="bots-on">
-        <label className="st-check"><input type="checkbox" checked={on} disabled={!s} onChange={(e) => set(e.target.checked)} />
-          <span><b>{t('Bots')}</b> <span className="muted small">{t('Your own bots in Slack, Discord and Microsoft Teams.')} <More>{t('Your own bots in Slack, Discord and Microsoft Teams, each a Claude Code session in a folder you give it that remembers every thread, with a Chief that hands each question to the right one. People you choose ask them, a push waits for your OK, and everything they do is kept in their record. From this computer, never through Bold Bridge.')} {t('Nothing of it runs until you make a bot and connect it. Off: Bots leaves the sidebar, and your bots stop answering.')}</More></span></span></label>
-      </section>
+      <BetaSwitch id="slack-bot" />
       <section className="st-sec">
-        <Needs what={t('Bots')} on={on} onTurnOn={() => set(true)}>
-          <div className="st-row"><button type="button" className="btn small primary" onClick={() => open('bots')} data-setting="bots-open"><Icon name="bot" size={12} /> {t('Open Bots')}</button><span className="muted small">{t('Its connections, its bots, and every conversation they\'re having.')}</span></div>
-          <div className="st-row" data-setting="bots-start"><button type="button" className="btn small" onClick={() => open('new')}><Icon name="chat" size={12} /> {t('Set up a bot')}</button></div>
-        </Needs>
+        <div className="st-row"><button type="button" className="btn small primary" onClick={open} data-setting="bots-open"><Icon name="bot" size={12} /> {t('Open Bots')}</button><span className="muted small">{t('Its connections, its bots, and every conversation they\'re having.')}</span></div>
       </section>
     </div>
   )

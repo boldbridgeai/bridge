@@ -10,12 +10,10 @@ import { tx } from './i18n/index.js'
 // words, on its card in Your Features while it's off; short: what it is in a line, beside its
 // switch; hint: the rest, under More.
 export const TRIALS = [
-  { id: 'remote-screen', card: tx('See and control your other computers'), setting: 'beta-remote-screen', label: tx('Remote Screen and Preview'), short: tx('See your other computers\' screens, and control them once each allows it.'),
-    hint: tx("See your other computers' screens, and control them once each one allows it, from a computer or your phone, peer-to-peer where the network allows and through your relay where it doesn't, end-to-end encrypted either way. An agent's Preview on another computer shows its app here too. Turn it on on each computer you want to see, at that computer. A computer being seen says so, with Stop, and keeps a record.") },
-  // Off: Share Link… isn't offered (Files, Studio, the Preview tab, a bot's share_link) and no new link
-  // is made; the links already made are still listed, open and stoppable until they end (shares.js).
-  { id: 'share-links', card: tx('Links for people outside your devices'), setting: 'beta-share-links', label: tx('Share Links'), short: tx('A link for people outside your devices to a file, a folder, a Studio document or an agent\'s app.'),
-    hint: tx('A link for people outside your devices to a file, a folder, a Studio document or an agent\'s app, from Files, Studio and the Preview tab: for anyone with it (and its password), or only the people you name by email, for an hour, a day or a week. It goes through your relay, end-to-end encrypted, while this computer is on, and Stop Sharing ends it at once. Turned off, no new link is made; the links already made work until they end or you stop them.') },
+  { id: 'meeting-board', card: tx('A live whiteboard of each meeting'), setting: 'beta-meeting-board', label: tx('Live Meeting Board'), short: tx('A whiteboard of the meeting, kept by AI Assist while it records.'),
+    hint: tx('While a meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, a timeline with owners and dates, who does what and the questions still open, each a suggestion you keep or discard. In any call app or a room, with the model that writes your notes, one on this computer too.') },
+  { id: 'slack-bot', card: tx('Your own bots in Slack, Discord and Teams'), setting: 'bots-beta', label: tx('Bots'), short: tx('Your own bots in Slack, Discord and Microsoft Teams.'),
+    hint: tx('Your own bots in Slack, Discord and Microsoft Teams, each a Claude Code session in a folder you give it that remembers every thread, with a Chief that hands each question to the right one. People you choose ask them, a push waits for your OK, and everything they do is kept in their record. From this computer, never through Bold Bridge.') },
 ]
 
 // Whether a trial is on, from the config every part of the app shares (it's asked again when
@@ -29,11 +27,12 @@ export function useTrial(id) {
 // home (Settings › You › Home), routines (Scheduled Routines, in Settings › Agents & Models ›
 // Agents), meeting-insights (Settings › Meetings & Voice › Meetings), dictation-cleanup (Tidy what I
 // say, in Settings › Meetings & Voice › Dictation) and mcp-server (Settings › Agents & Models › MCP
-// Servers). In 3.23.0: usage-everywhere (Usage Across Every Provider, in Settings › Agents & Models ›
-// Model Providers), meeting-board (Live Meeting Board), assist-answers (Answers in AI Assist) and,
-// on a Mac, call-video (Speakers From the Call's Video), all three in Settings › Meetings & Voice ›
-// Meetings, and slack-bot (Bots, in Settings › Bots). Whether one is on here, as the server says
-// (/config features: its default where unset).
+// Servers). In 3.23.1: usage-everywhere (Usage Across Every Provider, in Settings › Agents & Models ›
+// Model Providers), assist-answers (Answers in AI Assist) and, on a Mac, call-video (Speakers From
+// the Call's Video), both in Settings › Meetings & Voice › Meetings, remote-screen (Remote Screen and
+// Preview, in Settings › Devices & Access › Remote Access) and share-links (Share Links, in Settings ›
+// Devices & Access › Share Links). Whether one is on here, as the server says (/config features: its
+// default where unset).
 export function useFeature(id) {
   const { data } = usePoll('/config', 10 * 60 * 1000)
   return data?.features?.[id] === true

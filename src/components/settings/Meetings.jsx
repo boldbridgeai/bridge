@@ -4,20 +4,21 @@ import { useMeetings } from '../meetings/recording.jsx'
 import { useScreenAccess, useAllowCall, allowSteps } from '../meetings/allowcall.jsx'
 import { api, usePoll } from '../../api.js'
 import { useSettings, useSwitch, SaveNote } from './General.jsx'
-import { useFeature } from '../../trials.js'
+import { useTrial, useFeature } from '../../trials.js'
 import { openMemory } from '../meetings/tools.jsx'
 import { where } from './search.js'
 import { t, tx, currentLang, locale } from '../../i18n/index.js'
 import { MEETING_KEYS } from '../../../shared/mentions.js'
 import { Advanced, Line, More, Needs } from './Advanced.jsx'
+import { BetaSwitch } from './Beta.jsx'
 import '../meetings/meetings.css'
 
-// Settings › Meetings & Voice › Meetings: which engine turns speech into text (on this computer, or a service you have
-// a key for), the language, names and terms, the model that writes the notes and what it does by
-// itself (the summary, cleaning up, naming who spoke, and on a Mac Speakers From the Call's Video
-// beside it, preparing: on unless turned off, and what each reads goes to that model, so which and
-// where it runs is said there), Live Meeting Board (meetings.liveBoard: on unless turned off, a Board
-// on each meeting; the board itself kept only where you turn it on, or in every meeting, and what it
+// Settings › Meetings & Voice › Meetings: its beta feature's switch first (Live Meeting Board);
+// which engine turns speech into text (on this computer, or a service you have a key for), the
+// language, names and terms, the model that writes the notes and what it does by itself (the
+// summary, cleaning up, naming who spoke, and on a Mac Speakers From the Call's Video beside it,
+// preparing: on unless turned off, and what each reads goes to that model, so which and where it
+// runs is said there), AI Assist's live board (a beta feature: on for every meeting, and what it
 // sends where), Answers in AI Assist (meetings.answers: off until you turn it on; what it answers
 // from, and what goes where, the web too), calls and their sound (and, in
 // the desktop app, the floating card's reminder before a meeting), cropping pictures of a call,
@@ -169,11 +170,11 @@ export default function Meetings({ onOpenAgent }) {
   const conf = usePoll('/config', 10 * 60 * 1000).data
   const calendar = conf?.calendar === true
   const home = useFeature('home') // Home: named only when it's there
+  const liveBoard = useTrial('meeting-board') // AI Assist's live board, a beta feature
   const [web, setWeb] = useState(null) // the route that looks things up on the web (consult.js: Perplexity), once asked
   const [insightsOn, setInsights] = useSwitch(s?.effective?.meetings?.insights === true, (insights) => save({ meetings: { insights } }))
-  // Out of Beta Features in 3.23.0 (server/index.js FEATURES): Live Meeting Board and, on a Mac,
-  // Speakers From the Call's Video on unless turned off; Answers in AI Assist off until turned on.
-  const [boardOn, setBoardOn] = useSwitch(s?.effective?.meetings?.liveBoard !== false, (liveBoard) => save({ meetings: { liveBoard } }))
+  // Out of Beta Features in 3.23.1 (server/index.js FEATURES): Speakers From the Call's Video, on a
+  // Mac, on unless turned off; Answers in AI Assist off until turned on.
   const [answersOn, setAnswers] = useSwitch(s?.effective?.meetings?.answers === true, (answers) => save({ meetings: { answers } }))
   const [videoOn, setVideo] = useSwitch(s?.effective?.meetings?.callVideo !== false, (callVideo) => save({ meetings: { callVideo } }))
   const macServer = conf?.platform === 'darwin' // (Apple's Vision reads the call's pictures, on the computer that records)
@@ -215,6 +216,8 @@ export default function Meetings({ onOpenAgent }) {
   return (
     <div className="st-sections st-meet">
       <SaveNote note={note} />
+      {/* The beta feature of meetings, its switch marked Beta, at the top of the tab. */}
+      <BetaSwitch id="meeting-board" />
 
       <section className="st-sec" data-setting="transcribe">
         <h4>{t('Transcribe with')}</h4>
@@ -316,24 +319,19 @@ export default function Meetings({ onOpenAgent }) {
         </label>}
       </section>
 
-      {/* Live Meeting Board: a Board on each meeting (on unless turned off), the board itself kept only
-          where it's turned on there, or here in every meeting; and what it sends where. */}
-      <section className="st-sec" data-setting="live-board">
-        <h4 className="st-wand"><Icon name="wand" size={13} /> {t('Live Meeting Board')}</h4>
-        <label className="st-check">
-          <input type="checkbox" checked={boardOn} onChange={(e) => setBoardOn(e.target.checked)} />
-          <span><b>{t('A Board on each meeting')}</b> <span className="muted small">{t('A whiteboard of the meeting, kept by AI Assist while it records, once you turn it on there.')} <More>{t('While a meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, a timeline with owners and dates, who does what and the questions still open, each a suggestion you keep or discard. In any call app or a room, with the model that writes your notes, one on this computer too.')} {t('Off: meetings have no Board.')}</More></span></span>
-        </label>
-        <Needs what={t('Live Meeting Board')} on={boardOn} onTurnOn={() => setBoardOn(true)}>
-          <label className="st-check" data-setting="meeting-board">
+      {/* AI Assist's live board, a beta feature: on for every meeting or not, and what it sends where. */}
+      {liveBoard && (
+        <section className="st-sec" data-setting="meeting-board">
+          <h4 className="st-wand"><Icon name="wand" size={13} /> {t('Live Board')}</h4>
+          <label className="st-check">
             <input type="checkbox" checked={m.board === true} onChange={(e) => set({ board: e.target.checked })} />
             <span><b>{t('Keep a live board, in every meeting')}</b> <span className="muted small">{t("Decisions, a timeline, who does what and open questions, on a whiteboard of the meeting's own.")} <More>{t("While a meeting records, AI Assist keeps a whiteboard of it from what's said: what's decided, a timeline with owners and dates, who does what and the open questions, each a suggestion to keep or discard. The Board on a meeting turns it on or off there, and for the meetings after.")}</More></span></span>
           </label>
           <p className="muted small" data-board-where>{!models ? ' ' : !notes ? t('No model to keep it with yet: sign in to an agent, or add one in {place}.', { place: where('providers') })
             : notes.via === 'local' ? t("While a meeting records, about once a minute, what's been said since and what's on the board go to {model}, on this computer: they stay here.", { model: notes.label })
               : t("While a meeting records, about once a minute, what's been said since and what's on the board go to {model} ({provider}). Nothing else is sent.", { model: notes.label, provider: notes.provider })}</p>
-        </Needs>
-      </section>
+        </section>
+      )}
 
       {/* Answers in AI Assist: off until turned on; what it does and what goes where (the web too) said
           whether it's on or not, so it's known before it's turned on. */}

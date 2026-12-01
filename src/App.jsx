@@ -218,16 +218,16 @@ const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everythi
 const BOARD = 'view:whiteboard:'
 // A Studio file's tab: its root (an agent's pane, or place:<id>) and path, each encoded. A
 // whiteboard in Studio's Preview is root board, its name the path.
-// Home's tab, or Bots', left open from before it was turned off (or opened on another computer where
-// it's on): says so, with the way to turn it on. setting: where its switch is (Home's in Settings ›
-// You, Bots' in Settings › Bots).
-function TurnedOff({ name, setting }) {
+// A beta feature's tab (Bots'), or Home's, left open from before it was turned off (or opened on
+// another computer where it's on): says so, with the way to turn it on. setting: its own switch, for
+// one that isn't a beta feature (Home's, in Settings › You).
+function TrialOff({ name, setting = null }) {
   return (
     <div className="trial-off" role="status">
       <Icon name="layers" size={20} />
-      <b>{t('{name} is turned off here.', { name })}</b>
-      <p className="muted small">{t('Turn it on in {place}.', { place: where(setting) })}</p>
-      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: setting } }))}>{t('Open Settings')}</button>
+      <b>{setting ? t('{name} is turned off here.', { name }) : t('{name} is a beta feature, off here.', { name })}</b>
+      <p className="muted small">{t('Turn it on in {place}.', { place: where(setting || 'beta') })}</p>
+      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: setting || 'about' } }))}>{t('Open Settings')}</button>
     </div>
   )
 }
@@ -451,7 +451,7 @@ function App() {
   // Home and meetings in tabs too: always there while their tab is open.
   const meetingTabs = W.tabs.some((id) => id.startsWith('view:meeting:'))
   const meetingList = usePoll(meetingTabs ? '/meetings' : null, 20 * 1000).data?.meetings || []
-  // A bot's page (Bots): named as the sidebar names it.
+  // A bot's page (Bots, a beta feature): named as the sidebar names it.
   const bots = useBots()
   const views = [...new Set([...W.tabs, mobileAgent].filter(isView))].map((id) => {
     const m = id.startsWith('view:meeting:') ? meetingList.find((x) => x.id === id.slice(13)) : null
@@ -1197,7 +1197,7 @@ function App() {
   // Home off says how to turn it on, once the settings say it's off (until they're in, nothing).
   const viewFor = (id, { onBack } = {}) => (
     <ErrorBoundary key={id} name="This view" resetKey={id}>
-      {(id === 'view:home' || id === 'view:everything') && !homeOn ? <section className="pane view-pane" data-area={viewArea(id)}>{conf && <TurnedOff name={t('Home')} setting="home" />}</section>
+      {(id === 'view:home' || id === 'view:everything') && !homeOn ? <section className="pane view-pane" data-area={viewArea(id)}>{conf && <TrialOff name={t('Home')} setting="home" />}</section>
         : id === 'view:home' ? <section className="pane view-pane" data-area={viewArea(id)}><NeedsHome {...homeProps} onEverything={openEverything} /></section>
         : id === 'view:everything' ? <section className="pane view-pane" data-area={viewArea(id)}><Everything {...homeProps} onOpenAgent={(x) => openOn(x.machine, x.a.paneId, { device: x.device, title: x.a.name || x.a.title, kind: x.a.kind })} onBack={wide ? null : () => setHomeView('home')} /></section>
         : id === 'view:new' ? <Home fleet={fleet} onLaunched={fromHome} onMore={(init) => setNewAgent(init)} />
@@ -1206,9 +1206,9 @@ function App() {
         : id === 'view:meetings' ? <section className="pane view-pane" data-area={viewArea(id)}><MeetingsHome onOpen={(mid) => openAgent(`view:meeting:${mid}`, wide ? { replace: 'view:meetings' } : {})} /></section>
         : id === 'view:studio' && StudioHome ? <section className="pane view-pane" data-area={viewArea(id)}><StudioHome onOpen={(f) => openAgent(studioId(f), wide ? { replace: 'view:studio' } : {})} /></section>
         : id.startsWith(STUDIO) && StudioPage ? <section className="pane view-pane" data-area={viewArea(id)}><StudioPage {...studioOf(id)} onBack={() => openAgent('view:studio', { replace: id })} onOpen={(f, o) => openAgent(studioId(f), o?.replace ? { replace: id } : {})} /></section>
-        : id.startsWith(BOTS_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotsHome tab={id.slice(BOTS_VIEW.length)} phone={!wide} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} /> : conf && <TurnedOff name={t('Bots')} setting="bots" />}</section>
-        : id.startsWith(SESSION_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <SessionView key={id} sid={id.slice(SESSION_VIEW.length)} phone={!wide} fleet={fleet} /> : conf && <TurnedOff name={t('Bots')} setting="bots" />}</section>
-        : id.startsWith(BOT_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotPage id={id.slice(BOT_VIEW.length)} phone={!wide} onOpen={(bid, o) => openAgent(botView(bid), o?.replace ? { replace: id } : {})} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} onGone={() => { if (wide) closeTab(id); else { phoneBackward(); setMoreView(botsView('bots')) } }} /> : conf && <TurnedOff name={t('Bots')} setting="bots" />}</section>
+        : id.startsWith(BOTS_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotsHome tab={id.slice(BOTS_VIEW.length)} phone={!wide} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} /> : conf && <TrialOff name={t('Bots')} />}</section>
+        : id.startsWith(SESSION_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <SessionView key={id} sid={id.slice(SESSION_VIEW.length)} phone={!wide} fleet={fleet} /> : conf && <TrialOff name={t('Bots')} />}</section>
+        : id.startsWith(BOT_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotPage id={id.slice(BOT_VIEW.length)} phone={!wide} onOpen={(bid, o) => openAgent(botView(bid), o?.replace ? { replace: id } : {})} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} onGone={() => { if (wide) closeTab(id); else { phoneBackward(); setMoreView(botsView('bots')) } }} /> : conf && <TrialOff name={t('Bots')} />}</section>
         : <section className="pane view-pane" data-area={viewArea(id)}><MeetingPage id={id.slice(13)} onBack={onBack || (() => openAgent('view:meetings', { replace: id }))} /></section>}
     </ErrorBoundary>
   )
@@ -1341,7 +1341,7 @@ function App() {
       StudioHome && { id: 'studio', icon: 'layers', label: t('Studio'), hint: t('Every file on your computers, and documents, sheets, decks and whiteboards'), run: () => setMoreView('view:studio') },
       { id: 'terminals', icon: 'terminal', label: t('Terminals'), hint: t("Every agent's terminal, live"), run: () => setMoreView('terminals') },
       { id: 'map', icon: 'grid', label: t('Agent Map'), hint: t("What's running on each of your computers"), run: () => setMoreView('view:map') },
-      // Bots (on unless turned off): its Connections, Bots and Sessions, as the computer's.
+      // Bots (a beta feature): its Connections, Bots and Sessions, as the computer's.
       bots.on && { id: 'bots', icon: 'bot', label: t('Bots'), hint: t('Connections, bots and every conversation they\'re having'), count: needsCount(bots.list), run: () => setMoreView(botsView(firstTab(bots.list))) },
       { id: 'needs', icon: 'bell', label: t('Needs You'), hint: t("What's waiting on you, on every device"), count: waiting, run: () => setInbox({}) },
       { id: 'history', icon: 'clock', label: t('History'), hint: t('Every conversation, and closed agents'), run: () => setHistory(true) },

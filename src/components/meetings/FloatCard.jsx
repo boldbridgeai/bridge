@@ -22,7 +22,7 @@ import './meetings.css'
 // instead (Settings › Voice & Meetings), a click on the bar opens and closes it. On a Mac it can move to the
 // menu bar for the meeting, out of the way of a screen you share. When a call starts: Take notes.
 // When it ends: Stop or keep recording. Otherwise (Settings › Voice & Meetings › Always): what needs you.
-// With AI Assist's live board on (Live Meeting Board), a line says what's on it and opens it.
+// With AI Assist's live board on (a beta feature), a line says what's on it and opens it.
 // With AI Assist's Suggest what to ask on, its newest suggestion shows under the bar, open or not,
 // since you're looking at the call: ✓ puts it in your notes, ✕ dismisses it. Ten minutes before a
 // meeting with other people: Join, and what to go in with at a glance (prep.jsx's PrepGlance), with
@@ -420,7 +420,7 @@ export default function FloatCard() {
                   ? <><button type="button" className="fc-chip fc-picking" aria-disabled="true" aria-busy="true" title={t("Pick the window or screen to watch in the picker. It may be behind other windows.")}><Icon name="screen" size={12} /> {t('Picking…')}</button><button type="button" className="fc-chip" onClick={() => { setErr(null); chan.current?.postMessage({ type: 'op', op: 'cancelPick' }) }} title={t('Stop waiting for the picker')}>{t('Cancel')}</button></>
                   : live.canWatch && app().floatWatch && <button type="button" className="fc-chip" onClick={watch} title={t('Pick the window or screen being shared. A picture is kept each time it changes.')}><Icon name="screen" size={12} /> {t('Watch screen')}</button>)}
             </div>
-            {/* AI Assist's live board (Live Meeting Board): how much is on it, a click from opening it. */}
+            {/* AI Assist's live board (a beta feature): how much is on it, a click from opening it. */}
             {m?.liveBoard?.id && <button type="button" className="fc-board" onClick={() => app().floatOpen?.({ meeting: r.id, board: m.liveBoard.id })} title={t('Open "{name}", the whiteboard of this meeting', { name: m.liveBoard.id })}><Icon name="shapes" size={12} /><span>{boardWords(m.liveBoard) ? t('Board: {what}', { what: boardWords(m.liveBoard) }) : t('Board')}</span></button>}
             <div className="fc-acts">
               <button type="button" className="btn small" onClick={() => op('section')} title={t('Start the next part of the meeting here, like a lap. The transcript, your notes and the summary get a heading for each part.')}><Icon name="flag" size={12} /> {t('New section')}</button>

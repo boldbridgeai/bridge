@@ -74,7 +74,7 @@ export const ChangesView = wrap(LOADERS.Files, 'ChangesView')
 export const PreviewView = wrap(LOADERS.Preview)
 export const CalendarView = wrap(LOADERS.CalendarView)
 export const UsageStats = wrap(LOADERS.UsageStats)
-// Bots (on unless turned off in Settings › Bots): Bots itself, a bot's page and a session, in one module.
+// Bots (a beta feature): Bots itself, a bot's page and a session, in one module.
 export const BotPage = wrap(LOADERS.BotPage)
 export const BotsHome = wrap(LOADERS.BotPage, 'BotsHome')
 export const SessionView = wrap(LOADERS.BotPage, 'SessionView')

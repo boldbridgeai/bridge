@@ -1,12 +1,12 @@
-// Settings › Devices & Access › Remote Access, with Remote Screen and Preview's switch (a beta
-// feature) at the top:
+// Settings › Devices & Access › Remote Access, with Remote Screen and Preview's switch (off until you
+// turn it on, at this computer only) at the top:
 //   This Computer's Screen  whether your other devices can see it, and if not why; who's looking now,
 //                           with Stop
 //   Remote Access           1. the Remote Access Password, 2. "Let my other devices control this
 //                           computer" (which needs it; on a Mac, macOS's Accessibility question then),
 //                           as two steps of one block; Ask Here First, and who's locked out, with Unlock
-//   Which Devices May Connect  always, the beta on or off: one unticked may use nothing here, so it's
-//                           never behind a beta feature (server/remote.js)
+//   Which Devices May Connect  always, Remote Screen and Preview on or off: one unticked may use
+//                           nothing here, so it's never behind that switch (server/remote.js)
 //   Screen Activity         the record of every session, and every one turned away
 // Screen Sharing Notifications (on or off, where they go, and the way to set one up when nothing would
 // hear of it: server/screentell.js) are Settings › Notifications' (ScreenNotify, below).
@@ -16,9 +16,9 @@
 import { useState } from 'react'
 import Icon from '../Icon.jsx'
 import { BASE, api, onThisComputer, usePoll } from '../../api.js'
-import { useTrial } from '../../trials.js'
+import { useFeature } from '../../trials.js'
 import { t, locale } from '../../i18n/index.js'
-import { BetaSwitch, useBeta } from '../settings/Beta.jsx'
+import { SwitchCard, useFeatureSwitch } from '../settings/Beta.jsx'
 import { Needs, More as MoreLine } from '../settings/Advanced.jsx'
 import { where } from '../settings/search.js'
 import { ACCESS } from '../../../shared/remote.js'
@@ -29,11 +29,11 @@ const desktop = () => (window.bridgeApp?.desktop && window.bridgeApp.remote ? wi
 const dayOf = (iso) => new Date(iso).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' })
 const clockOf = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
 
-// active: look at all (the devices menu looks only while it's open). always: with the beta feature
+// active: look at all (the devices menu looks only while it's open). always: with Remote Screen and Preview
 // off too (Which Devices May Connect, Screen Sharing Notifications).
 export function useControl(active = true, always = false) {
   const here = onThisComputer()
-  const on = useTrial('remote-screen')
+  const on = useFeature('remote-screen')
   const r = useRemote(BASE, 4000, (on || always) && active)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -73,13 +73,13 @@ function SameToo({ d, all, keep }) {
   )
 }
 
-// Under the Beta Feature, once it's off here: that the devices you unticked stay out.
+// Under Remote Screen and Preview's switch, once it's off here: that the devices you unticked stay out.
 export function StaysOut() {
   const here = onThisComputer()
   const { data } = usePoll('/remote', 15000, { enabled: here })
   const n = (data?.access?.devices || []).filter((d) => d.out).length
   if (!here || !n) return null
-  return <p className="muted small ab-trial-go"><Icon name="lock" size={11} /> {n === 1 ? t('The device you unticked stays out of this computer while this is off. {place} lets it back in.', { place: where('remote-devices') }) : t('The {n} devices you unticked stay out of this computer while this is off. {place} lets them back in.', { n, place: where('remote-devices') })}</p>
+  return <p className="muted small" data-stays-out><Icon name="lock" size={11} /> {n === 1 ? t('The device you unticked stays out of this computer while this is off. {place} lets it back in.', { place: where('remote-devices') }) : t('The {n} devices you unticked stay out of this computer while this is off. {place} lets them back in.', { n, place: where('remote-devices') })}</p>
 }
 
 // What a setting does in full, folded away under its one line.
@@ -277,8 +277,8 @@ function RemoteSettings({ c: ctl }) {
 }
 
 // Which Devices May Connect: every phone paired with this computer and every computer linked to it,
-// each ticked unless you untick it, and who's locked out, with Unlock. Always here, the beta feature
-// on or off: one unticked can't use this computer at all.
+// each ticked unless you untick it, and who's locked out, with Unlock. Always here, Remote Screen and
+// Preview on or off: one unticked can't use this computer at all.
 function WhichDevices({ c }) {
   const { here, data, refresh } = c
   const [aErr, setAErr] = useState(null)
@@ -325,14 +325,23 @@ function WhichDevices({ c }) {
   )
 }
 
-// The Remote Access tab: Remote Screen and Preview's switch, and with it on, this screen, the password
-// and control, and the record; Which Devices May Connect either way.
+// The Remote Access tab: Remote Screen and Preview's switch (remoteScreen.on: off until you turn it
+// on, and turned on and off at this computer only, as it lets your other devices see this screen),
+// and with it on, this screen, the password and control, and the record; Which Devices May Connect
+// either way.
+export function useRemoteSwitch() {
+  return useFeatureSwitch('remote-screen', (on) => ({ remoteScreen: { on } }))
+}
 export function RemoteAccess() {
   const c = useControl(true, true)
+  const sw = useRemoteSwitch()
   const data = c.data
   return (
     <div className="st-sections">
-      <BetaSwitch id="remote-screen" disabled={!c.here ? t('Turned on and off at the computer itself.') : null} />
+      <SwitchCard setting="remote-screen-on" label={t('Remote Screen and Preview')} short={t('See your other computers\' screens, and control them once each allows it.')}
+        hint={t("See your other computers' screens, and control them once each one allows it, from a computer or your phone, peer-to-peer where the network allows and through your relay where it doesn't, end-to-end encrypted either way. An agent's Preview on another computer shows its app here too. Turn it on on each computer you want to see, at that computer. A computer being seen says so, with Stop, and keeps a record.")}
+        on={sw.on} set={sw.set} known={sw.known} err={sw.err} disabled={!c.here ? t('Turned on and off at the computer itself.') : null} />
+      {!sw.on && <StaysOut />}
       {c.on && <RemoteSettings c={c} />}
       {!data && c.error && <p className="error-text small">{c.error.message === 'update' ? t('Bridge AI here is too old for this. Update it.') : c.error.message}</p>}
       <WhichDevices c={c} />
@@ -351,13 +360,13 @@ export function RemoteAccess() {
 // off (with Turn On, at this computer), as nothing is told then.
 export function ScreenNotify() {
   const c = useControl(true, true)
-  const beta = useBeta('remote-screen')
+  const sw = useRemoteSwitch()
   const [err, setErr] = useState(null)
   if (!c.data?.notify) return null
   const set = async (on) => { setErr(null); try { await remoteDo(BASE, '/notify', { on }); c.refresh() } catch (e) { setErr(e.message) } }
   return (
     <section className="st-sec">
-      <Needs what={t('Remote Screen and Preview')} on={c.on} onTurnOn={c.here ? () => beta.set(true) : null}>
+      <Needs what={t('Remote Screen and Preview')} on={c.on} onTurnOn={c.here ? () => sw.set(true) : null}>
         <Notify nt={c.data.notify} here={c.here} name={c.data.name} set={set} brief={!c.on} />
       </Needs>
       {err && <p className="error-text small" role="alert">{err}</p>}

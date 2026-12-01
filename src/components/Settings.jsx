@@ -37,8 +37,7 @@ import { t, tx } from '../i18n/index.js'
 // read too): You; Agents & Models; Meetings & Voice; Mail & Calendar, where Bridge AI reads Apple
 // Mail (mac); Bots; Devices & Access; Notifications; Account & Backup (Back Up & Move until Bold
 // Bridge accounts exist, its Account tab theirs: accounts); About & Updates. A beta feature's
-// section (beta) is always there, marked, with its switch at the top: nothing hides until it's on
-// (none is now: Bots was, until 3.23.0).
+// section (beta) is always there, marked, with its switch at the top: nothing hides until it's on.
 // On a phone it's a phone's settings: the list of sections, each opening full width under a bar
 // with ‹ Settings (back to the list), its name, and the one close; tabs across the top, two rows of
 // two where there are four. Each section shows what most people change first, one line each, the
@@ -54,7 +53,7 @@ export const SECTIONS = [
     tabs: [{ id: 'meetings', label: tx('Meetings') }, { id: 'dictation', label: tx('Dictation') }, { id: 'voice', label: tx('Speech Models') }, { id: 'spoken', label: tx('Spoken Answers') }] },
   { id: 'mail', label: tx('Mail & Calendar'), icon: 'mail', hint: tx('How You Write, and the hours AI Assist offers times in'), mac: true },
   { id: 'studio', label: tx('Studio'), icon: 'signature', hint: tx('Your signatures and initials, and Ask Before Signing') },
-  { id: 'bots', label: tx('Bots'), icon: 'chat', hint: tx('Its switch here; your bots are made and run in Bots, in the sidebar') },
+  { id: 'bots', label: tx('Bots'), icon: 'chat', hint: tx('Turned on here, then made and run in Bots, in the sidebar'), beta: true },
   { id: 'devices', label: tx('Devices & Access'), icon: 'laptop', hint: tx('Your phone, your other computers, who may see this screen, and Share Links'),
     tabs: [{ id: 'phone', label: tx('Phone') }, { id: 'machines', label: tx('Computers') }, { id: 'remote', label: tx('Remote Access') }, { id: 'sharing', label: tx('Share Links') }] },
   { id: 'notifications', label: tx('Notifications'), icon: 'bell', hint: tx('What you\'re told about, on which devices, and with what sound') },
@@ -74,11 +73,11 @@ const PHONE = [
 // What opened a section before it moved, and where that is now: General and Appearance are You,
 // Voice & Meetings is Meetings & Voice, the Bots beta's own id is Bots, the config file is About
 // & Updates' (under Advanced), and the Beta Features switches of the features out of beta (3.22.0,
-// 3.23.0) are their own settings.
+// 3.23.1) are their own settings.
 const ALIAS = {
   general: 'you', appearance: 'you', 'voice-meetings': 'meetings-voice', 'slack-bot': 'bots', config: 'config-file',
   'beta-home': 'home', 'beta-routines': 'scheduled-routines', 'beta-meeting-insights': 'meeting-insights', 'beta-dictation-cleanup': 'tidy',
-  'beta-usage-everywhere': 'usage-everywhere', 'beta-meeting-board': 'live-board', 'beta-assist-answers': 'assist-answers', 'beta-call-video': 'call-video', 'bots-beta': 'bots-on', 'beta-bots-start': 'bots-start',
+  'beta-usage-everywhere': 'usage-everywhere', 'beta-assist-answers': 'assist-answers', 'beta-call-video': 'call-video', 'beta-remote-screen': 'remote-screen-on', 'beta-share-links': 'share-links-on',
 }
 
 // section: where Settings opens. "all" is Settings itself: the list on a phone, Your Features on a

@@ -72,6 +72,7 @@ export const SETTINGS = [
     ['mcp-list', tx('MCP Servers'), 'mcp servers tools add install playwright github browser'],
   ]),
   ...at('meetings', [
+    ['beta-meeting-board', tx('Live Meeting Board'), 'beta live board whiteboard decisions timeline'],
     ['transcribe', tx('Transcribe with'), 'speech engine transcription service local apple'],
     ['meetings-speech-model', tx('Speech models'), 'parakeet whisper download speech model', { near: 'transcribe' }],
     ['speech-services', tx('Speech Services'), 'openai groq deepgram assemblyai elevenlabs gemini service', { near: 'transcribe' }],
@@ -82,8 +83,7 @@ export const SETTINGS = [
     ['name-speakers', tx('Name who spoke on the call'), 'speakers names them who said'],
     ['call-video', tx("Speakers From the Call's Video"), 'video speakers faces mouth names who spoke camera', { when: 'mac', near: 'name-speakers' }],
     ['prep', tx('Prepare for each meeting'), 'prepare prep goals questions mail invite calendar', { near: 'notes-model' }],
-    ['live-board', tx('Live Meeting Board'), 'live board whiteboard decisions timeline ai assist'],
-    ['meeting-board', tx('Keep a live board, in every meeting'), 'live board whiteboard every meeting', { near: 'live-board' }],
+    ['meeting-board', tx('Keep a live board, in every meeting'), 'live board whiteboard every meeting', { when: 'meeting-board' }],
     ['assist-answers', tx('Answers in AI Assist'), 'answers questions perplexity web ai assist'],
     ['calls', tx('Calls'), 'notice calls zoom meet teams record other side system audio stop'],
     ['meeting-remind', tx('Remind me before meetings'), 'remind reminder before meeting snooze later floating card join turn off', { when: 'desktop', near: 'calls' }],
@@ -126,9 +126,9 @@ export const SETTINGS = [
     ['ask-before-signing', tx('Ask Before Signing'), 'touch id password pin windows hello confirm sign signing signature security studio'],
   ]),
   ...at('bots', [
-    ['bots-on', tx('Bots'), 'bots slack discord teams bot on off'],
+    ['bots-beta', tx('Bots'), 'beta bots slack discord teams bot'],
     ['bots-open', tx('Open Bots'), 'bots connections who can ask instructions reads from answers limits channels scheduled posts export activity memory pause tokens socket mode manifest'],
-    ['bots-start', tx('Set up a bot'), 'set up a bot first bot new bot'],
+    ['beta-bots-start', tx('Set up a bot'), 'set up a bot first bot', { when: 'slack-bot' }],
   ]),
   ...at('phone', [
     ['relay', tx('From anywhere'), 'relay phone cloudflare pair a device remote away'],
@@ -141,7 +141,7 @@ export const SETTINGS = [
     ['link-device', tx('Link a device'), 'link pair computer address code'],
   ]),
   ...at('remote', [
-    ['beta-remote-screen', tx('Remote Screen and Preview'), 'beta remote screen view control preview'],
+    ['remote-screen-on', tx('Remote Screen and Preview'), 'remote screen view control preview see other computers'],
     ['remote-devices', tx('Which Devices May Connect'), 'which devices may connect allow untick keep out block phone computer kept out'],
     ['remote-screen', tx("This Computer's Screen"), 'screen viewing who is looking stop screen recording', { when: 'remote-screen' }],
     ['remote-access', tx('Remote Access'), 'remote access password screen control lock locked out unlock', { when: 'remote-screen' }],
@@ -151,7 +151,7 @@ export const SETTINGS = [
     ['remote-sessions', tx('Screen Activity'), 'screen activity record sessions who viewed controlled lockout denied', { when: 'remote-screen' }],
   ]),
   ...at('sharing', [
-    ['beta-share-links', tx('Share Links'), 'beta share link sharing shared public url outside people file folder document app'],
+    ['share-links-on', tx('Share Links'), 'share link sharing shared public url outside people file folder document app'],
     ['shares', tx('Links You Shared'), 'share link sharing shared public url outside people password email code expire stop qr', { when: 'share-links' }],
   ]),
   ...at('notifications', [
@@ -176,7 +176,7 @@ export const SETTINGS = [
     ['version', tx('Check for new versions'), 'version update check'],
     ['auto-update', tx("Update by itself while you're away"), 'auto update automatic', { when: 'desktop', near: 'version' }],
     ['channel', tx('Update Channel'), 'channel stable early access beta pre-release nightly testers'],
-    ['beta', tx('Beta Features'), 'beta trials remote screen share links'],
+    ['beta', tx('Beta Features'), 'beta trials live meeting board slack bots'],
     ['usage-counts', tx('Usage Counts'), 'telemetry analytics anonymous share privacy', { near: 'privacy' }],
     ['crash-reports', tx('Crash Reports'), 'crash reports send privacy', { near: 'privacy' }],
     ['privacy', tx('Privacy'), 'privacy usage counts crash reports what is sent'],
