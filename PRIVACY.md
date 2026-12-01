@@ -535,7 +535,9 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   Calendar, Usage, Bots, Settings), as the part you last typed, clicked or scrolled in; the tokens
   by the vendor of the model (Anthropic, OpenAI, Google, xAI, open-weight models, other), and the
   minutes of speech turned into text by each engine (Parakeet or Whisper on your computer, the
-  Mac's own, or a service such as Deepgram). The tokens, hours, words and minutes of speech also go
+  Mac's own, or a service such as Deepgram), the hours it ran with the computer on battery, and the
+  most memory its own processes held at once that week ("2-4 GB"; Settings › About & Updates ›
+  What Bridge AI Uses measures it on your computer). The tokens, hours, words and minutes of speech also go
   as numbers rounded to two significant figures (3,417,882 tokens as 3,400,000), so the project can
   see totals: the server only adds each to that week's total for its name and keeps nothing else of
   it. Among the counts are also: what didn't work, by why (an agent that couldn't start because it
@@ -547,7 +549,8 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   phone apps still send nothing), whether AI Assist's suggestions were kept or dismissed, bots'
   answers by platform and whether you approved, edited or turned them down, and first times on this
   computer (the first agent, meeting, dictation, phone paired, Chief of Staff, Studio file, bot
-  answer), each counted once. And how many of the last four weeks Bridge AI was used (1 to 4): your
+  answer), each counted once, and how often the models Bridge AI runs on your computer let go of
+  their memory when idle or because you asked. And how many of the last four weeks Bridge AI was used (1 to 4): your
   computer keeps the weeks it was used to say so, and never sends them.
 - **Once a day**, after the day is over: the version it ran, the one it updated from that day if it
   did, its update channel, rollout bucket and account's id as above, the operating system and
