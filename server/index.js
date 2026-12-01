@@ -1661,17 +1661,18 @@ const sendTo = (paneId, text) => onPane(paneId, async () => {
   pushFleet()
   return { ok: true, queued: true, reason: why, id: item.id }
 })
-// Who pressed (a merge, a reply posted on GitHub): one of this app's windows, a page let in (the
-// cookie, no key: a browser), your phone through its relay, or another of your computers that marked
-// it a person's (machines.js); never a program holding this computer's key, as Chief of Staff's
-// `bridge` and agents do. While an agent has this screen, only with someone at it (agentHold).
-function personOf(req) {
+// Who pressed (a merge, a reply posted on GitHub): one of this app's windows (its proof over this
+// very request: windowkey.js), your phone through its relay (proven: relayproof.js), or another of
+// your computers that marked it one of those (machines.js). Never a browser tab: its cookie is made
+// from the key, which any program here can read (Chief of Staff's `bridge`, an agent) and which
+// /api/browser-link hands a cookie for. While an agent has this screen, only with someone at it
+// (agentHold). look: only whether it would be, holding nothing (the view says where to do it).
+function personOf(req, { look = false } = {}) {
   const d = relay.deviceOf(provenDevice(req))
   let who = null
   if (d) who = d.kind !== 'computer' ? 'phone' : ['window', 'phone'].includes(req.headers['x-bridge-person']) ? req.headers['x-bridge-person'] : null
   else if (windowkey.fromWindow(req, atThisComputer(req))) who = 'window'
-  else if (!req.headers.authorization && !req.headers['x-bridge-relay'] && req.headers.cookie) who = 'page'
-  if (who) agentHold(req)
+  if (who && !look) agentHold(req)
   return who
 }
 const issues = issuesJs.make({

@@ -24,6 +24,10 @@
 //   gh run view --job <id> --log-failed|--log   that job's log (logs), or "not found"
 //   gh repo view <owner>/<name> --json …       its settings (merge methods allowed)
 //   gh api repos/<owner>/<name>/pulls/<n>/comments   the comments on its lines
+//   gh api repos/<owner>/<name>/collaborators/<login>/permission   { permission } from the repo's
+//                                       permissions ({ login: 'write' }), else read
+//   gh api user                         { login: me }
+//   gh auth status --hostname <host>    signed in there when hosts (a list) has it; github.com always
 // Each change is written back to ~/gh-github.json.
 const fs = require('node:fs')
 const os = require('node:os')
@@ -52,6 +56,13 @@ function fromHub() {
   const repoName = args[0] === 'repo' && args[1] === 'view' && args[2] && !args[2].startsWith('-') ? args[2] : opt('repo')
   const repo = repoName && hub.repos?.[repoName]
   const me = hub.me || 'tester'
+  if (args[0] === 'api' && args[1] === 'user') return done(0, JSON.stringify({ login: me }))
+  if (args[0] === 'api' && /\/collaborators\//.test(args[1] || '')) {
+    const m = /^repos\/([^/]+\/[^/]+)\/collaborators\/([^/]+)\/permission$/.exec(args[1] || '')
+    const r = m && hub.repos?.[m[1]]
+    if (!r) return done(1, '', 'gh: Not Found (HTTP 404)')
+    return done(0, JSON.stringify({ permission: r.permissions?.[m[2]] || (m[2] === me ? 'admin' : 'read'), user: { login: m[2] } }))
+  }
   if (args[0] === 'api') {
     const m = /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/comments/.exec(args[1] || '')
     const r = m && hub.repos?.[m[1]]
@@ -100,6 +111,10 @@ function fromHub() {
 
 const go = () => {
   if (fs.existsSync(path.join(home, 'gh-signed-out'))) return done(4, '', 'To get started with GitHub CLI, please run:  gh auth login')
+  if (args[0] === 'auth' && args[1] === 'status') {
+    const host = opt('hostname') || 'github.com'
+    return host === 'github.com' || (hub?.hosts || []).includes(host) ? done(0, '', `✓ Logged in to ${host}`) : done(1, '', `You are not logged into any accounts on ${host}`)
+  }
   if (hub && (opt('repo') || args[0] === 'api' || (args[0] === 'repo' && args[1] === 'view' && hub.repos?.[args[2]]))) { if (fromHub() !== null) return }
   if (args[0] === 'pr' && args[1] === 'create') {
     const head = opt('head')

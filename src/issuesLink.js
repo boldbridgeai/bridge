@@ -6,5 +6,7 @@ export function showIssue(key) {
   wanted = key ? `pr:${key}` : null
   window.dispatchEvent(new CustomEvent('bridge-issues-show', { detail: { key: wanted } }))
 }
-// What it was asked to show, once.
-export const takeWanted = () => { const w = wanted; wanted = null; return w }
+// What it was asked to show (read as the view first draws, which may be drawn and thrown away
+// before it shows: a view loading beside it), and forgotten once it has shown it.
+export const wantedNow = () => wanted
+export const shown = (key) => { if (wanted === key) wanted = null }

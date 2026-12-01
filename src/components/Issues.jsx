@@ -5,7 +5,7 @@ import { api, usePoll, fmtRelative, viaRelay } from '../api.js'
 import { usePersisted } from './layout.jsx'
 import { InstallFix } from './PermissionFix.jsx'
 import { PrDialog } from '../lazy.jsx'
-import { takeWanted } from '../issuesLink.js'
+import { wantedNow, shown } from '../issuesLink.js'
 import { t, tn, tx } from '../i18n/index.js'
 import './issues.css'
 
@@ -122,7 +122,8 @@ function Comment({ c }) {
       <div className="is-c-head">
         <b>@{c.author || t('someone')}</b>
         {where && <span className="mono small">{where}</span>}
-        {!c.trusted && <span className="is-outside" title={t('No write access to this repository: it goes to the agent only when you send it')}>{t('outside')}</span>}
+        {c.yours ? <span className="is-outside" title={t('Yours go to the agent only when you send them: one an agent posts as you looks the same')}>{t('yours')}</span>
+          : !c.trusted && <span className="is-outside" title={t('No write access to this repository: it goes to the agent only when you send it')}>{c.bot ? t('bot') : t('outside')}</span>}
         <span className="muted small">{when(c.at)}</span>
         {c.sent && <span className="is-sent small"><Icon name="check" size={10} /> {t('Sent')}</span>}
       </div>
@@ -132,7 +133,12 @@ function Comment({ c }) {
 }
 
 // Merge: what will happen, said in full, then your press. Never by itself.
-function MergeDialog({ pr, onClose, onDone }) {
+// The pull request as it was when the confirm opened (shown): what's merged is that commit into that
+// base, never what a later look found. live: as it is now; a new commit or another base since, and
+// Merge waits for you to look again.
+function MergeDialog({ pr: live, onClose, onDone }) {
+  const [pr] = useState(live)
+  const moved = live.head !== pr.head || live.base !== pr.base
   const ways = pr.mergeWith || { methods: ['merge'], default: 'merge' }
   const [method, setMethod] = usePersisted(`cc-merge-${pr.repo}`, ways.default)
   const how = ways.methods.includes(method) ? method : ways.default
@@ -150,14 +156,15 @@ function MergeDialog({ pr, onClose, onDone }) {
   const go = async (e) => {
     e.preventDefault()
     setBusy(true); setErr(null)
-    try { onDone(await api('/issues/pr/merge', { method: 'POST', body: { repo: pr.repo, number: pr.number, method: how, head: pr.head, deleteBranch: !ways.deletesBranch && del, tidy: canTidy && tidy } })); onClose() } catch (x) { setErr(x.message); setBusy(false) }
+    if (moved) return
+    try { onDone(await api('/issues/pr/merge', { method: 'POST', body: { repo: pr.repo, number: pr.number, method: how, head: pr.head, base: pr.base, deleteBranch: !ways.deletesBranch && del, tidy: canTidy && tidy } })); onClose() } catch (x) { setErr(x.message); setBusy(false) }
   }
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
       <form className="modal is-dialog" onSubmit={go} role="dialog" aria-label={t('Merge pull request #{n}?', { n: pr.number })} onKeyDown={(e) => { if (e.key === 'Escape' && !busy) { e.stopPropagation(); onClose() } }}>
         <header className="modal-head"><Icon name="merge" size={15} /><h3>{t('Merge pull request #{n}?', { n: pr.number })}</h3></header>
         <p className="is-what">{tn('{how} {branch} into {base} in {repo}, on GitHub.', { how: <b>{t(METHOD[how])}</b>, branch: <span className="mono">{pr.branch}</span>, base: <span className="mono">{pr.base}</span>, repo: <b>{pr.slug}</b> })}</p>
-        <p className="small muted">{pr.title}</p>
+        <p className="small muted">{tn('{title}, at commit {commit}', { title: pr.title, commit: <span className="mono is-sha">{String(pr.head || '').slice(0, 7)}</span> })}</p>
         <fieldset className="is-methods">
           <legend className="na-label">{t('How')}</legend>
           {ways.methods.map((m) => (
@@ -167,10 +174,11 @@ function MergeDialog({ pr, onClose, onDone }) {
         {!ways.deletesBranch && <label className="is-opt small"><input type="checkbox" checked={del} onChange={(e) => setDel(e.target.checked)} /> <span>{tn('Then delete {branch} on GitHub', { branch: <span className="mono">{pr.branch}</span> })}</span></label>}
         {canTidy && <label className="is-opt small"><input type="checkbox" checked={tidy} onChange={(e) => setTidy(e.target.checked)} /> <span>{pr.agent.live ? t('Then close {agent} and tidy its worktree (its conversation is kept in History)', { agent: pr.agent.name }) : t('Then tidy its worktree')}</span></label>}
         {warn.length > 0 && <p className="small na-warn">{warn.join(' ')} {t('GitHub may turn it down.')}</p>}
+        {moved && <p className="error-text small is-moved" role="alert">{live.base !== pr.base ? t('It goes into {base} now, not {was}. Close this and look again before you merge.', { base: live.base, was: pr.base }) : t('A new commit ({commit}) is on {branch} since you opened this. Close this and look again before you merge.', { commit: String(live.head || '').slice(0, 7), branch: pr.branch })}</p>}
         {err && <p className="error-text small" role="alert">{err}</p>}
         <div className="modal-foot">
           <button type="button" className="btn small" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" className="btn small primary" disabled={busy} autoFocus><Icon name="merge" size={12} /> {busy ? t('Merging…') : t('Merge into {base}', { base: pr.base })}</button>
+          <button type="submit" className="btn small primary" disabled={busy || moved} autoFocus><Icon name="merge" size={12} /> {busy ? t('Merging…') : t('Merge into {base}', { base: pr.base })}</button>
         </div>
       </form>
     </div>,
@@ -197,6 +205,7 @@ function ReplyDialog({ pr, onClose, onDone }) {
       <form className="modal is-dialog" onSubmit={go} role="dialog" aria-label={t('Reply on GitHub')} onKeyDown={(e) => { if (e.key === 'Escape' && !busy) { e.stopPropagation(); onClose() } }}>
         <header className="modal-head"><Icon name="chat" size={15} /><h3>{t('Reply on GitHub')}</h3></header>
         <p className="is-what">{tn('One comment on {repo} #{n}, posted as you, with a line saying it\'s from {agent} in Bridge AI and which review comments it answers.', { repo: <b>{pr.slug}</b>, n: pr.number, agent: <b>{who}</b> })}</p>
+        {d?.footer && <p className="small muted">{tn('It ends with: {line}', { line: <i>{d.footer}</i> })}</p>}
         <label className="na-field"><span className="na-label">{t('{agent}\'s answer', { agent: who })}</span>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} placeholder={d && !d.text ? t('Nothing from the agent yet. Write the reply yourself, or wait for its answer.') : t('Loading…')} />
         </label>
@@ -254,34 +263,36 @@ function PrCard({ prKey: key, summary, kinds, onOpenAgent, onChanged }) {
           {pr.checks.list.length > 0 && (
             <div className="is-checks">
               <div className="is-row-between"><span className={`pr-checks ${line?.cls || ''}`}>{line?.text}</span>
-                {pr.checks.fail > 0 && (
+                {pr.checks.fail > 0 && pr.mine !== false && (
                   <SplitButton icon="tool" busy={busy} label={t('Fix the checks')} onPress={() => fixWith(pr.agent?.live ? 'agent' : 'new', fixKind)}
                     title={t('Send the failing checks\' logs to {agent}', { agent: fixTo })} more={t('Fix the checks with a new agent')}
                     items={(kinds.kinds || []).map((k) => ({ key: k.kind, icon: 'bot', label: t('A new {agent} on its branch', { agent: k.label }), run: () => fixWith('new', k.kind) }))} />
                 )}
               </div>
               <ul className="is-check-list">{pr.checks.list.map((c) => <Check key={`${c.name}-${c.workflow || ''}`} c={c} />)}</ul>
-              {pr.checks.fail > 0 && !pr.fix && <p className="small muted">{pr.checks.fail === 1 ? tn('Fix the checks sends the failing log to {agent}, which fixes it on {branch}, commits and pushes that branch. It never merges.', { agent: <b>{fixTo}</b>, branch: <span className="mono">{pr.branch}</span> }) : tn('Fix the checks sends the {n} failing logs to {agent}, which fixes them on {branch}, commits and pushes that branch. It never merges.', { n: pr.checks.fail, agent: <b>{fixTo}</b>, branch: <span className="mono">{pr.branch}</span> })}{pr.checks.pending ? ` ${t('It\'s told when the {n} still running finish.', { n: pr.checks.pending })}` : ''}</p>}
+              {pr.checks.fail > 0 && !pr.fix && pr.mine !== false && <p className="small muted">{pr.checks.fail === 1 ? tn('Fix the checks sends the failing log to {agent}, which fixes it on {branch}, commits and pushes that branch. It never merges.', { agent: <b>{fixTo}</b>, branch: <span className="mono">{pr.branch}</span> }) : tn('Fix the checks sends the {n} failing logs to {agent}, which fixes them on {branch}, commits and pushes that branch. It never merges.', { n: pr.checks.fail, agent: <b>{fixTo}</b>, branch: <span className="mono">{pr.branch}</span> })}{pr.checks.pending ? ` ${t('It\'s told when the {n} still running finish.', { n: pr.checks.pending })}` : ''}</p>}
             </div>
           )}
           {!pr.checks.list.length && <p className="small muted">{t('No checks on it.')}</p>}
           {pr.fix && <p className="is-notice">{pr.fix.names.length === 1 ? t('The log of {name} went to {agent} {when}.', { name: pr.fix.names[0], agent: pr.fix.to || t('the agent'), when: when(pr.fix.at) }) : t('The logs of {n} checks went to {agent} {when}.', { n: pr.fix.names.length, agent: pr.fix.to || t('the agent'), when: when(pr.fix.at) })} {pr.fix.watching ? t('It\'s told when the {n} still running finish.', { n: pr.fix.watching }) : pr.fix.told ? t('It was told how the rest went.') : ''}</p>}
           {pr.review && <p className={`is-review r-${pr.review.toLowerCase()}`}><Icon name={pr.review === 'APPROVED' ? 'check' : 'users'} size={12} /> {t(REVIEW[pr.review] || pr.review)}</p>}
           {lastSent && <p className="is-notice">{lastSent.n === 1 ? t('1 review comment from {from} went to {agent} {when}.', { from: lastSent.from.map((x) => `@${x}`).join(', ') || t('a reviewer'), agent: lastSent.to || t('the agent'), when: when(lastSent.at) }) : t('{n} review comments from {from} went to {agent} as one message, {when}.', { n: lastSent.n, from: lastSent.from.map((x) => `@${x}`).join(', ') || t('reviewers'), agent: lastSent.to || t('the agent'), when: when(lastSent.at) })}
-            {' '}<button type="button" className="link-btn" onClick={() => setDialog('reply')}>{t('Reply on GitHub')}</button></p>}
+            {' '}{pr.canAct !== false && <button type="button" className="link-btn" onClick={() => setDialog('reply')}>{t('Reply on GitHub')}</button>}</p>}
           {Array.isArray(pr.comments) && pr.comments.length > 0 && (
             <details className="is-comments" open={unsent.length > 0}>
               <summary>{pr.comments.length === 1 ? t('1 review comment') : t('{n} review comments', { n: pr.comments.length })}{unsent.length > 0 && <span className="is-new">{t('{n} not sent', { n: unsent.length })}</span>}</summary>
               <ul>{pr.comments.map((c) => <Comment key={c.id} c={c} />)}</ul>
-              {unsent.length > 0 && <button type="button" className="btn small" disabled={busy} onClick={sendComments}><Icon name="send" size={12} /> {pr.agent?.live ? t('Send {n} to {agent}', { n: unsent.length, agent: pr.agent.name }) : t('Send {n} to a new agent', { n: unsent.length })}</button>}
+              {unsent.length > 0 && pr.mine !== false && <button type="button" className="btn small" disabled={busy} onClick={sendComments}><Icon name="send" size={12} /> {pr.agent?.live ? t('Send {n} to {agent}', { n: unsent.length, agent: pr.agent.name }) : t('Send {n} to a new agent', { n: unsent.length })}</button>}
             </details>
           )}
           {pr.comments?.error && <p className="small muted">{pr.comments.error}</p>}
-          <div className="is-merge-row">
+          {pr.mine === false && <p className="is-notice">{t('This pull request isn\'t from your agents\' branches (another fork\'s, or one whose repository is gone), so nothing here goes to an agent, and it isn\'t merged from here.')}</p>}
+          {pr.mine !== false && <div className="is-merge-row">
             {pr.agent?.live && onOpenAgent && <button type="button" className="btn small" onClick={() => onOpenAgent(pr.agent.paneId)}><Icon name="chat" size={12} /> {t('Open {agent}', { agent: pr.agent.name })}</button>}
             <span className="muted small is-merge-why">{pr.draft ? t('A draft: mark it ready on GitHub to merge it.') : pr.checks.fail ? t('After the checks pass') : pr.checks.pending ? t('Checks still running') : pr.review === 'CHANGES_REQUESTED' ? t('Changes were asked for') : pr.mergeable === 'CONFLICTING' ? t('It has conflicts') : t('Ready to merge')}</span>
-            <button type="button" className={`btn small ${!pr.draft && !pr.checks.fail && !pr.checks.pending && pr.review !== 'CHANGES_REQUESTED' && pr.mergeable !== 'CONFLICTING' ? 'primary' : ''}`} disabled={pr.draft || !pr.head || !data} onClick={() => setDialog('merge')}><Icon name="merge" size={12} /> {t('Merge')}</button>
-          </div>
+            {data && data.canAct === false ? null : <button type="button" className={`btn small ${!pr.draft && !pr.checks.fail && !pr.checks.pending && pr.review !== 'CHANGES_REQUESTED' && pr.mergeable !== 'CONFLICTING' ? 'primary' : ''}`} disabled={pr.draft || !pr.head || !data} onClick={() => setDialog('merge')}><Icon name="merge" size={12} /> {t('Merge')}</button>}
+          </div>}
+          {data && data.canAct === false && pr.mine !== false && <p className="small muted is-where">{t('Merging and replying on GitHub are done in the Bridge AI app on this computer, or on your phone: not from a browser tab.')}</p>}
         </>
       )}
       {note && <p className={`small ${note.ok ? 'ok-text' : 'error-text'}`} role="status">{note.text}</p>}
@@ -347,7 +358,8 @@ export default function Issues({ phone = false, onOpenAgent = null }) {
   const prs = usePoll('/issues/prs', 30000)
   const kinds = useKinds()
   const [repo, setRepo] = usePersisted('cc-issues-repo', 'all')
-  const [sel, setSel] = useState(() => takeWanted())
+  const [sel, setSel] = useState(() => wantedNow())
+  useEffect(() => { if (sel) shown(sel) }, [sel])
   const [picking, setPicking] = useState(false)
   const [prFor, setPrFor] = useState(null) // the agent whose pull request is being opened
   const [note, setNote] = useState(null)
@@ -444,6 +456,10 @@ export default function Issues({ phone = false, onOpenAgent = null }) {
           {issues.length ? <ul className="is-rows">{issues.map(rowFor)}</ul> : <p className="muted small is-none">{t('None assigned to you. Pick one to work on, and it stays here.')}</p>}
           {loose.length > 0 && <><h3 className="is-sec">{t('Pull Requests')}</h3><ul className="is-rows">{loose.map(prRow)}</ul></>}
           {prs.data?.error && !prs.data.signIn && <p className="small muted">{prs.data.error}</p>}
+          <label className="is-auto small">
+            <input type="checkbox" checked={d.autoComments !== false} onChange={(e) => api('/issues/settings', { method: 'POST', body: { autoComments: e.target.checked } }).then(() => list.refresh(), (x) => setNote({ text: x.message }))} />
+            <span>{t('Review comments from people with write access go to the agent by themselves, at most one message every ten minutes. Yours and anyone else\'s wait for Send.')}</span>
+          </label>
         </>
       )}
     </div>

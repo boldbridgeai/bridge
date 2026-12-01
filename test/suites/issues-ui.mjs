@@ -11,14 +11,18 @@
 //   an issue's details with a way back, a pull request merged after its confirm; nothing too small to
 //   tap, cut short or off the screen, there or in the confirm.
 //   gh gone: Install GitHub CLI, saying why.
+// The pages are the app's own window (asWindow): merging and replying are done there or on a phone
+// (through the relay), never from a browser tab, which a plain page is shown to say. Merge's confirm
+// holds the pull request as it opened, with its short commit: a new commit since, and Merge is off,
+// saying so. A link to a pull request (a ready card's) opens it, on a fresh page too.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, asWindow, TEST, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, done } = checks('issues-ui')
 const gitDir = IS_WIN ? path.dirname(String(spawnSync('where', ['git'], { encoding: 'utf8' }).stdout || '').split(/\r?\n/)[0] || 'C:\\Program Files\\Git\\cmd\\git.exe') : null
-const kit = await startKit('issues-ui', { env: ({ PATH }) => ({ BRIDGE_ISSUES_TICK_MS: '3000', ...(gitDir ? { PATH: `${PATH}${path.delimiter}${gitDir}`, BRIDGE_PATH: `${PATH}${path.delimiter}${gitDir}` } : {}) }) })
+const kit = await startKit('issues-ui', { window: true, env: ({ PATH }) => ({ BRIDGE_ISSUES_TICK_MS: '3000', ...(gitDir ? { PATH: `${PATH}${path.delimiter}${gitDir}`, BRIDGE_PATH: `${PATH}${path.delimiter}${gitDir}` } : {}) }) })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -26,7 +30,10 @@ const read = (f) => { try { return fs.readFileSync(path.join(kit.home, f), 'utf8
 const ghCalls = () => read('gh-calls.log').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const HUB = path.join(kit.home, 'gh-github.json')
 const hub = () => JSON.parse(fs.readFileSync(HUB, 'utf8'))
+const setHub = (fn) => { const h = hub(); fn(h); fs.writeFileSync(HUB, JSON.stringify(h, null, 2)) }
 const R = 'github.com/acme/app'
+// A page as the app's own window is (its proof on each request).
+const win = (ctx) => asWindow(ctx, kit.windowSecret)
 
 const APP = path.join(kit.home, 'code', 'app')
 const ORIGIN = path.join(kit.dir, 'origin.git')
@@ -47,12 +54,13 @@ git(APP, 'remote', 'set-head', 'origin', 'main')
 
 const now = () => new Date().toISOString()
 const check = (name, state, job) => ({ __typename: 'CheckRun', name, workflowName: 'CI', status: state === 'PENDING' ? 'IN_PROGRESS' : 'COMPLETED', conclusion: state === 'PENDING' ? '' : state, detailsUrl: `https://github.com/acme/app/actions/runs/77/job/${job}`, startedAt: '2026-11-30T10:00:00Z', completedAt: state === 'PENDING' ? null : '2026-11-30T10:02:00Z' })
-const prOf = (number, branch, title, rollup, more = {}) => ({ number, title, url: `https://github.com/acme/app/pull/${number}`, headRefName: branch, baseRefName: 'main', isDraft: false, state: 'OPEN', headRefOid: `${number}aa11bb22cc33dd44ee55ff6677889900aabbcc`.slice(0, 40), headRepositoryOwner: { login: 'acme' }, statusCheckRollup: rollup, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', additions: 84, deletions: 21, changedFiles: 3, updatedAt: now(), author: { login: 'tester' }, body: '', comments: [], reviews: [], lineComments: [], ...more })
+const prOf = (number, branch, title, rollup, more = {}) => ({ number, title, url: `https://github.com/acme/app/pull/${number}`, headRefName: branch, baseRefName: 'main', isDraft: false, state: 'OPEN', headRefOid: `${number}aa11bb22cc33dd44ee55ff6677889900aabbcc`.slice(0, 40), headRepositoryOwner: { login: 'acme' }, headRepository: { name: 'app' }, statusCheckRollup: rollup, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', additions: 84, deletions: 21, changedFiles: 3, updatedAt: now(), author: { login: 'tester' }, body: '', comments: [], reviews: [], lineComments: [], ...more })
 const issue = (number, title, labels, assigned = true) => ({ number, title, body: 'What happens, and when.', labels, url: `https://github.com/acme/app/issues/${number}`, updatedAt: now(), author: { login: 'dana' }, assignees: assigned ? [{ login: 'tester' }] : [], state: 'OPEN', comments: [] })
 fs.writeFileSync(HUB, JSON.stringify({
   me: 'tester',
   repos: {
     'acme/app': {
+      permissions: { sam: 'write' },
       settings: { mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false, deleteBranchOnMerge: false, viewerDefaultMergeMethod: 'SQUASH' },
       issues: [
         issue(412, 'Export crashes on decks over 200 slides, and the progress bar stops at 99 percent while it does', [{ name: 'bug', color: 'd73a4a' }, { name: 'export', color: '0e8a16' }]),
@@ -81,7 +89,7 @@ try {
   // ---------- A computer ----------
   for (const [mode, theme] of [['light', 'sky'], ['dark', 'midnight']]) {
     await part(`computer, ${mode}`, async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme })
+      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, before: win })
       await p.locator('.board .board-issues').click({ timeout: 20000 })
       const view = p.locator('.issues')
       await view.locator('.is-row', { hasText: '#412' }).waitFor({ timeout: 20000 })
@@ -130,6 +138,16 @@ try {
       ok(/Squash and merge fix-export into main in acme\/app, on GitHub\./.test(dlgText) && /Create a merge commit/.test(dlgText) && !/Rebase and merge/.test(dlgText) && /1 check is failing/.test(dlgText) && /Then delete fix-export on GitHub/.test(dlgText) && /Then close Fix export and tidy its worktree/.test(dlgText), `${mode}: Merge asks first: the repo, the branch, its base, how (as the repo allows), what follows, and the failing checks`, dlgText)
       await p.waitForTimeout(300)
       await shot(p, `${tag}issues-merge-${mode}`)
+      ok(/at commit 418aa11/.test(dlgText), `${mode}: with its short commit`, dlgText)
+      if (mode === 'dark') {
+        // A new commit on its branch while the confirm is open: Merge waits, saying so.
+        const head = hub().repos['acme/app'].prs.find((x) => x.number === 418).headRefOid
+        setHub((h) => { h.repos['acme/app'].prs.find((x) => x.number === 418).headRefOid = 'bad0c0ffee0000000000000000000000000beef1' })
+        await p.evaluate((path) => window.dispatchEvent(new CustomEvent('bridge-refetch', { detail: path })), `/issues/pr?repo=${encodeURIComponent(R)}&number=418`)
+        const said = await until(async () => { const x = await dlg.innerText().catch(() => ''); return /A new commit \(bad0c0f\) is on fix-export since you opened this/.test(x) && x }, 10000)
+        ok(!!said && await dlg.locator('button', { hasText: 'Merge into main' }).isDisabled() && /at commit 418aa11/.test(said), 'a new commit while the confirm is open: it still shows the one you saw, and Merge is off, saying why', said || await dlg.innerText())
+        setHub((h) => { h.repos['acme/app'].prs.find((x) => x.number === 418).headRefOid = head })
+      }
       await dlg.locator('button', { hasText: 'Cancel' }).click()
       ok(!ghCalls().some((c) => c.args[1] === 'merge'), `${mode}: Cancel merges nothing`)
       if (mode === 'dark') {
@@ -147,7 +165,7 @@ try {
   // ---------- A phone ----------
   for (const w of [320, 390]) {
     await part(`phone ${w}`, async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', phone: true })
+      const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', phone: true, before: win })
       if (w !== 390) await p.setViewportSize({ width: w, height: 700 })
       await p.waitForSelector('.tabbar', { timeout: 20000 })
       await p.locator('.tabbar button', { hasText: 'Agents' }).click()
@@ -194,10 +212,23 @@ try {
     })
   }
 
+  // ---------- A browser tab, and a link to a pull request ----------
+  await part('browser tab', async () => {
+    // Opened at a pull request (a ready card's link), as a plain browser tab: it shows, and says
+    // where it can be merged, with no Merge here.
+    const { ctx, p, errors } = await page(b, `${kit.url}/?issues=${encodeURIComponent(`${R}#418`)}`, { mode: 'light' })
+    const card = p.locator('.issues .is-pr', { hasText: 'PR #418' })
+    ok(await card.waitFor({ timeout: 20000 }).then(() => true, () => false), 'a link to a pull request opens Issues at it, on a fresh page')
+    const said = await until(async () => { const x = await card.innerText().catch(() => ''); return /done in the Bridge AI app on this computer, or on your phone: not from a browser tab/.test(x) && x }, 15000)
+    ok(!!said && !(await card.locator('button', { hasText: /^\s*Merge\s*$/ }).count()), 'in a browser tab: no Merge, and it says where to merge', said || await card.innerText().catch(() => ''))
+    ok(errors.length === 0, 'no page errors', errors)
+    await ctx.close()
+  })
+
   // ---------- gh gone ----------
   await part('no gh', async () => {
     for (const f of fs.readdirSync(kit.bin).filter((x) => /^gh(\.cjs|\.cmd)?$/.test(x))) fs.rmSync(path.join(kit.bin, f))
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', before: win })
     await p.locator('.board .board-issues').click({ timeout: 20000 })
     const fix = p.locator('.issues .is-fix')
     await fix.waitFor({ timeout: 20000 })
