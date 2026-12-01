@@ -24,7 +24,7 @@ import { createHash, randomBytes, webcrypto } from 'node:crypto'
 import WebSocket, { WebSocketServer } from 'ws'
 import { cacheFile, dataFile, ensureDir, ROOT, writeFileAtomic } from './paths.js'
 import * as relay from './relay.js'
-import { provenDevice } from './relayproof.js'
+import { provenDevice, ITSELF } from './relayproof.js'
 import { hostedBase } from './hosted.js'
 import { phoneHello, phoneFinish, splitCode, normCode, plainFrame, readPlain, b64u, K, pack, unpack, json, utf8, CHUNK, WINDOW, more, granter } from '../relay/web/link.js'
 
@@ -463,7 +463,8 @@ class Link {
     }
   }
 
-  // { status, json } of an API call on that device.
+  // { status, json } of an API call on that device, as this computer itself (ITSELF: relayproof.js),
+  // which the /m/ proxy below never says for a page or device going through it.
   // h: headers of its own (which device of this one's it's for: forDevice).
   async call(method, u, body, ms = 20000, h = []) {
     await this.ready(ms)
@@ -472,7 +473,7 @@ class Link {
       const parts = []
       const t = setTimeout(() => { r.cancel(); reject(new Error(`${this.m.name} didn't answer`)) }, ms)
       const b = body === undefined ? null : utf8(JSON.stringify(body))
-      const r = this.request({ m: method, u, h: [['content-type', 'application/json'], ['x-bridge-machine', relay.thisName()], ...h], body: !!b }, {
+      const r = this.request({ m: method, u, h: [['content-type', 'application/json'], ['x-bridge-machine', relay.thisName()], ...h, [ITSELF, '1']], body: !!b }, {
         onHead: (x) => { head = x },
         onChunk: (c) => parts.push(c),
         onEnd: () => {
@@ -1039,6 +1040,9 @@ setInterval(() => {
 }, Math.min(60000, RECHECK_MS)).unref()
 
 // ---------- /m/<id>/...: that device's Bridge AI, through here ----------
+// The headers of a request passed on, and only these: never ITSELF (relayproof.js), nor any other
+// that says something of this computer's own, so what changes who may connect to or link with that
+// computer is never asked through here (index.js computerItself).
 const PASS = new Set(['content-type', 'accept', 'accept-language', 'range', 'if-range', 'if-none-match', 'if-modified-since', 'cache-control', 'last-event-id'])
 // (Its length comes only when the answer comes as it is: a download's progress, a video's player.)
 // Nor what would reach past its own pages where they share this computer's address (through a
