@@ -48,6 +48,10 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
   const [man, setMan] = useState(null) // the manual, once something's typed (manualData.js)
   const inputRef = useRef(null)
   const listRef = useRef(null)
+  // Where the pointer was last seen over the list: the list appearing under a pointer that hasn't
+  // moved (Safari says it moved) doesn't pick what's under it, so Enter is still the first one.
+  const pointer = useRef(null)
+  const pointed = (e, i) => { const was = pointer.current; pointer.current = [e.clientX, e.clientY]; if (was && (was[0] !== e.clientX || was[1] !== e.clientY)) setSel(i) }
   const cat = useTools()
   const [sel0] = useState(() => selection()) // the files picked when it opened
   const conf = usePoll(cloudOnly ? null : '/config', 10 * 60 * 1000).data
@@ -163,7 +167,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
             const head = it.group !== lastGroup ? <div className="pal-group" key={`g-${it.group}`}>{it.group}</div> : null
             lastGroup = it.group
             return [head, (
-              <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'on' : ''}`} onMouseMove={() => setSel(i)} onClick={() => run(it)}>
+              <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
                 <span className="pal-ico">{it.status ? <StatusDot status={it.status} size={8} /> : <Icon name={it.icon || 'command'} size={13} />}</span>
                 <span className="pal-text"><b>{it.label}</b>{it.sub && <span>{it.sub}</span>}</span>
                 {it.hint && <kbd>{it.hint}</kbd>}
