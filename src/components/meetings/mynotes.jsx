@@ -15,6 +15,10 @@ import './mynotes.css'
 
 const clock = (s) => { const x = Math.max(0, Math.round(s)); const h = Math.floor(x / 3600); const m = Math.floor((x % 3600) / 60); const ss = String(x % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
 export const useTemplates = () => usePoll('/meetings/templates', 5 * 60 * 1000)
+// The ones you start with, by their names in your language while they're as they came (server
+// meetnotes.js STARTERS: your own, once seeded, so a name you gave one is shown as you wrote it).
+const STARTERS = { 'one-on-one': ['One-on-one', tx('One-on-one')], standup: ['Standup', tx('Standup')], interview: ['Interview', tx('Interview')], 'sales-call': ['Sales call', tx('Sales call')] }
+export const templateName = (x) => (STARTERS[x?.id] && STARTERS[x.id][0] === x.name ? t(STARTERS[x.id][1]) : x?.name || '')
 
 // ---------- Templates ----------
 // Picked for a meeting or a calendar event's notes: none, one of yours, or Templates… to change them.
@@ -29,9 +33,9 @@ export function TemplatePick({ value, suggested = null, onPick, disabled = false
       <label className={`mt-tool mn-tpl ${className}`} title={t('An outline your notes start with, and what the summary looks for')}>
         <small>{t('Template')}</small>
         <select value={value?.id || ''} onChange={(e) => pick(e.target.value)} disabled={disabled} aria-label={t('Template')}>
-          <option value="">{suggested ? t('No template ({name} fits its name)', { name: suggested.name }) : t('No template')}</option>
-          {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          {value && !list.some((x) => x.id === value.id) && <option value={value.id}>{value.name}</option>}
+          <option value="">{suggested ? t('No template ({name} fits its name)', { name: templateName(suggested) }) : t('No template')}</option>
+          {list.map((x) => <option key={x.id} value={x.id}>{templateName(x)}</option>)}
+          {value && !list.some((x) => x.id === value.id) && <option value={value.id}>{templateName(value)}</option>}
           <option value=":edit">{t('Edit templates…')}</option>
         </select>
       </label>
@@ -70,7 +74,7 @@ export function TemplatesDialog({ onClose }) {
       <div className="mn-tpls">
         <p className="muted small">{t('A template gives your notes an outline to write under, and tells the summary what to look for. One picks itself for a meeting whose calendar title has its words.')}</p>
         <div className="mn-tpl-list" role="tablist" aria-label={t('Your Templates')}>
-          {list.map((x, i) => <button key={x.id || `new-${i}`} type="button" role="tab" aria-selected={i === at} className={i === at ? 'on' : ''} onClick={() => setAt(i)}>{x.name || t('New template')}</button>)}
+          {list.map((x, i) => <button key={x.id || `new-${i}`} type="button" role="tab" aria-selected={i === at} className={i === at ? 'on' : ''} onClick={() => setAt(i)}>{templateName(x) || t('New template')}</button>)}
           <button type="button" className="ghost-btn" onClick={add}><Icon name="plus" size={12} /> {t('New template')}</button>
         </div>
         {cur ? (

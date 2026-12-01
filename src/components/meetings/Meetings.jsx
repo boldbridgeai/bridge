@@ -41,7 +41,7 @@ import { ANY as ANY_DICTATION } from '../dictations/shared.jsx'
 import { Dictations } from '../../lazy.jsx'
 import { sayPlace } from '../../backForward.js'
 import { where } from '../settings/search.js'
-import { TemplatePick, FilledNotes, FilledState, HistoryDialog, useTemplates } from './mynotes.jsx'
+import { TemplatePick, FilledNotes, FilledState, HistoryDialog, useTemplates, templateName } from './mynotes.jsx'
 import { FollowUp } from './followup.jsx'
 import { EarlyNotes } from './early.jsx'
 import { TodosView } from './todos.jsx'
@@ -870,7 +870,7 @@ export function MeetingPage({ id, onBack }) {
   const pickTemplate = (tid) => act('template', async () => {
     const r = await api(`/meetings/${encodeURIComponent(id)}/template`, { method: 'POST', body: { id: tid } })
     setOpts(null)
-    setMsg({ text: r.template ? t('Template: {name}. Its outline is in your notes, and the summary looks for what it says.', { name: r.template.name }) : t('No template for this meeting.') })
+    setMsg({ text: r.template ? t('Template: {name}. Its outline is in your notes, and the summary looks for what it says.', { name: templateName(r.template) }) : t('No template for this meeting.') })
   })
   // Your notes filled in from the transcript (again), each line kept as you typed it.
   const fillIn = () => act('fill', async () => { setView('mine'); setEditMine(false); await api(`/meetings/${encodeURIComponent(id)}/fill`, { method: 'POST' }) })
@@ -1349,8 +1349,8 @@ export function MeetingPage({ id, onBack }) {
             {!combined && <label className="mt-tool" title={t('What kind of meeting it was, for what the notes look for')}><small>{t('Template')}</small>
               <select value={o.kind} onChange={(e) => setOpts({ ...o, kind: e.target.value })} aria-label={t('Template')}>
                 {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-                {templates.length > 0 && <optgroup label={t('Your templates')}>{templates.map((x) => <option key={x.id} value={`t:${x.id}`}>{x.name}</option>)}</optgroup>}
-                {o.kind.startsWith('t:') && !templates.some((x) => `t:${x.id}` === o.kind) && <option value={o.kind}>{data.template?.name || t('Your template')}</option>}
+                {/* Your own template for it, picked in My notes or by its name. */}
+                {o.kind.startsWith('t:') && <option value={o.kind}>{templateName(templates.find((x) => `t:${x.id}` === o.kind) || data.template || { name: t('Your template') })}</option>}
               </select>
             </label>}
           </div>

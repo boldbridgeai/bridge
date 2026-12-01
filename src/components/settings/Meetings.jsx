@@ -12,7 +12,7 @@ import { MEETING_KEYS } from '../../../shared/mentions.js'
 import { Advanced, Line, More, Needs } from './Advanced.jsx'
 import { Betas } from './Beta.jsx'
 import { RemindersSettings } from '../meetings/reminders.jsx'
-import { TemplatesDialog, useTemplates } from '../meetings/mynotes.jsx'
+import { TemplatesDialog, useTemplates, templateName } from '../meetings/mynotes.jsx'
 import '../meetings/meetings.css'
 
 // Settings › Meetings & Voice › Meetings: its beta features' switches first (Live Meeting Board,
@@ -42,7 +42,7 @@ function YourTemplates() {
     <section className="st-sec" data-setting="your-templates">
       <h4>{t('Your Templates')}</h4>
       <p className="muted small">{t('An outline your notes start with, and what the summary looks for. One picks itself for a meeting whose calendar title has its words, or you pick it on the meeting.')}</p>
-      <div className="st-row"><span className="small">{list.length ? list.map((x) => x.name).join(', ') : t('None yet.')}</span><button type="button" className="btn small" onClick={() => setOpen(true)}><Icon name="edit" size={12} /> {t('Edit templates')}</button></div>
+      <div className="st-row"><span className="small">{list.length ? list.map(templateName).join(', ') : t('None yet.')}</span><button type="button" className="btn small" onClick={() => setOpen(true)}><Icon name="edit" size={12} /> {t('Edit templates')}</button></div>
       {open && <TemplatesDialog onClose={() => setOpen(false)} />}
     </section>
   )

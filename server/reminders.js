@@ -48,12 +48,12 @@ export function accessError(state) {
   return fail('macOS asks whether Bridge AI may add to Reminders the first time, on the Mac itself.', 'reminders_access', { state: 'unknown' })
 }
 
-// Whether it may: granted, denied, restricted or unknown (not asked yet). Never asks. Kept a few
-// seconds, as pages ask often.
+// Whether it may: granted, denied, restricted or unknown (not asked yet). Never asks. Kept half a
+// minute, as pages ask often (fresh: looked at now, before adding and in Settings › Permissions).
 let seen = { at: 0, state: null }
 export async function status({ fresh = false } = {}) {
   if (!available()) return null
-  if (!fresh && seen.state && Date.now() - seen.at < 5000) return seen.state
+  if (!fresh && seen.state && Date.now() - seen.at < 30000) return seen.state
   const r = await run(['status'], null, 10000).catch(() => null)
   const state = WORDS.has(r?.out) ? r.out : 'unknown'
   seen = { at: Date.now(), state }

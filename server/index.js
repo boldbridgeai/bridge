@@ -3212,8 +3212,9 @@ app.get('/api/meetings/:id/links/:lid/file', (req, res) => {
 // told and the projects it's likely about first), tick one done, and since the last meeting it
 // follows on from.
 app.get('/api/meetings/:id/work', wrap(async (req) => {
-  // (Ticked off in Reminders meanwhile: the same here, looked at every 20 seconds at most.)
-  await todos.syncSoon().catch(() => {})
+  // (Ticked off in Reminders meanwhile: the same here, looked at every 20 seconds at most, and not
+  // waited for: the page looks again in a few seconds.)
+  todos.syncSoon().catch(() => {})
   const { handoff, title, ...out } = await meetWork.work(req.params.id)
   // How handing them on by themselves went, and whether that's on (meetitems.js); and Reminders,
   // where it's here (todos.js).
