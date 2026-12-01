@@ -183,10 +183,15 @@ function TerminalFont({ a, save }) {
   const [typed, setTyped] = useState(name)
   useEffect(() => setTyped(name), [name])
   const [bad, setBad] = useState(null)
+  // (Typed and Use pressed, it's set as the box loses focus and again as it's sent: changed once.)
+  const last = useRef(a.termFont)
   const set = (n) => {
-    if (n !== a.termFont) counts.add('look.terminal.font')
+    if (n === last.current) return
+    last.current = n
+    counts.add('look.terminal.font')
     save({ termFont: n })
   }
+  useEffect(() => { last.current = a.termFont }, [a.termFont])
   const commit = () => {
     const n = fontName(typed)
     if (!n) { setBad(null); return }
