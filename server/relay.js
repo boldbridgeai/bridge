@@ -145,8 +145,12 @@ const conns = new Map() // phone connection id -> Conn
 let invites = [] // one-time codes for another of your devices: { id, secret, expires, uses, tries }
 let moves = [] // one-time codes for a device moving here with this computer: { id, secret, expires, uses, tries, device, from }
 // One-time codes for a phone of another of your computers' (handCode): { id, secret, expires, uses,
-// tries, key, through, forId }. Each pairs only the key the phone made for this computer.
+// tries, key, through, forId, made }. Each pairs only the key the phone made for this computer.
 let handed = []
+// When the codes for a phone of another of your computers' were last cut off here (cutHanded):
+// 'through/forId', or 'through/*' for every phone through that computer -> when. A code made before
+// then pairs nothing. (Only as long as a code lives: none outlives this server either.)
+const handedCut = new Map()
 const asks = new Map() // device key -> another device asking to link: { id, key, name, os, relay, at, c, n, code }
 const askTries = [] // when each ask (or a new commit for one) came, over the last hour
 const denied = new Map() // device key -> until when its asks are turned away
@@ -648,9 +652,11 @@ class Conn {
     const retired = !fresh && !msg?.ask && msg?.seal === 1 && msg?.moved === 1 && !removed && !!relayUrl() ? devices.find((d) => (d.was || []).some((x) => x.key === msg.d && x.at > Date.now() - REMOVED_DAYS * 86400000)) : null
     const r = await computerWelcome(await key(), msg, { known: (k) => (fresh ? null : devices.find((d) => d.key === k) || (removed ? { gone: true } : retired ? { retired: retired.id } : null)), pairing: code })
     // A handed code pairs only the key it was made for: any other (whoever passed the code on, or saw
-    // it on the way) is turned away as a code that didn't work, and the try is counted.
+    // it on the way) is turned away as a code that didn't work, and the try is counted. And only while
+    // what it was made for still holds (handedHolds): one that doesn't is used up.
     const bound = r.newDevice && handed.find((p) => p.id === r.newDevice.pairId)
     if (bound && bound.key !== r.newDevice.key) { bound.tries++; r.refuse = 'code-expired' }
+    else if (bound && !handedHolds(bound)) { bound.uses = 1; r.refuse = 'code-expired' }
     if (r.refuse) {
       if (r.refuse === 'wrong-code') { const p = [pairing, ...invites, ...moves, ...handed].find((x) => x?.id === r.pairId); if (p) p.tries++ }
       // Another of your devices asking to link, with no code: it waits for you (askFrom). A code
@@ -693,7 +699,7 @@ class Conn {
       const again = devices.find((d) => d.key === r.newDevice.key)
       id = used?.device || again?.id || randomBytes(6).toString('base64url')
       const by = used?.device ? 'move' : used?.through ? 'handed' : used === pairing || used === conf.review ? 'code' : 'invite'
-      this.pending = { id, key: r.newDevice.key, told, by, code: used === pairing ? used : null, from: used?.from || null, ...(by === 'handed' ? { through: used.through, forId: used.forId } : {}) }
+      this.pending = { id, key: r.newDevice.key, told, by, code: used === pairing ? used : null, from: used?.from || null, ...(by === 'handed' ? { through: used.through, forId: used.forId, made: used.made } : {}) }
     }
     this.device = devices.find((d) => d.id === id) || { id, name: told.name || 'A new device', kind: told.kind === 'computer' ? 'computer' : undefined }
     // ping: this computer answers PING (a phone checks it's still there with it).
@@ -820,6 +826,12 @@ class Conn {
       if (p.from) device.movedFrom = p.from
       if (cleanName(said?.name)) device.name = cleanName(said.name)
       roster().catch(() => {})
+    } else if (p && !device && p.by === 'handed' && !handedHolds(p)) {
+      // A handed code, and what it was made for no longer holds (the phone removed or kept out, or the
+      // computer it came through unlinked, since it said hello): not paired.
+      this.gone = true
+      setTimeout(() => this.close(), 0)
+      return
     } else if (p && !device) {
       // Paired just now. Its kind is how it paired, never changed after: a one-time code this
       // computer made for another of yours is a computer; Pair a device's code is a phone, unless
@@ -839,8 +851,9 @@ class Conn {
       if (p.by === 'handed') counts.add('phone.handedHere').catch(() => {})
       onPaired(device)
       // The same phone, paired through that computer before (it was set up again, or followed this
-      // computer to another relay): this pairing takes its place.
-      if (p.by === 'handed') for (const old of conf.devices.filter((x) => x.id !== device.id && x.through?.id === p.through && x.through.for === p.forId)) removeDevice(old.id)
+      // computer to another relay): this pairing takes its place. Never one you kept out here, which
+      // stays listed, kept out, for you to let in or remove (and keeps this one out with it: remote.js).
+      if (p.by === 'handed') for (const old of conf.devices.filter((x) => x.id !== device.id && x.through?.id === p.through && x.through.for === p.forId && !isOut(x.id))) removeDevice(old.id)
     } else if (device && said) {
       // Known already: its name as it says now, and for a computer where it's reached (a move it
       // asked for, sealed, which machines.js follows). Never its kind.
@@ -1103,22 +1116,35 @@ export async function invite() {
 // ---------- a phone of another of your computers' ----------
 // A phone paired with another of your computers reaches this one through this one's own relay, as
 // it would with Pair a device's code, so one of them being off doesn't stop it reaching the other.
-// That computer asks for a code for it here (index.js: only a computer linked here and kept, for one
-// of its own phones, which Which Devices May Connect here lets in as it comes through that computer),
-// with the key the phone made for this computer alone. The code works once, for 10 minutes, and only
-// for that key: whoever else sees it on the way (that computer itself) can't pair anything with it.
-// The phone pairs as a new phone here (Keep it if it's yours; New, once a guardrail is set here), and
-// is listed with the computer it came through. You remove it here as any phone; one you remove isn't
+// That computer asks for a code for it here (index.js: only that computer itself, linked here and
+// kept, for one of its own phones, which Which Devices May Connect here lets in as it comes through
+// that computer, not locked out here, and with no pairing of it kept out here), with the key the
+// phone made for this computer alone. The code works once, for 2 minutes, only for that key (whoever
+// else sees it on the way, that computer itself, can't pair anything with it), and only while what it
+// was made for still holds when it's used (handedHolds). The phone pairs as a new phone here (Keep it
+// if it's yours; New, once a guardrail is set here), and is listed with the computer it came through.
+// You remove it here as any phone; one you remove, or one you kept out that removed itself, isn't
 // paired through that computer again (handedOut) until you pair it here yourself.
 // through: that computer's id here; forId: the phone's id there; d: its key for this computer.
-const HANDED_MINUTES = 10
+const HANDED_MS = 2 * 60000
+// Codes made for any one phone through any one computer, at most, in HANDED_WINDOW_MS.
+const HANDED_PER_PHONE = 6
+const HANDED_WINDOW_MS = 10 * 60000
+const handedMade = new Map() // 'through/forId' -> when each code for it was made, the last window's
 export async function handCode({ through, forId, d }) {
+  const made = Date.now()
   if (!conf.url) throw Object.assign(new Error(`${computerName()} has no relay yet, so a phone can reach it only through your other computers.`), { status: 409, code: 'noRelay' })
   const pub = typeof d === 'string' && /^[\w-]{87}$/.test(d) ? d : null
   let raw = null
   try { raw = pub && Buffer.from(pub, 'base64url') } catch { raw = null }
   if (!raw || raw.length !== 65 || raw[0] !== 4) throw Object.assign(new Error('That isn\'t a phone\'s key'), { status: 400 })
-  if ((conf.handedOut || []).some((x) => x.through === through && x.for === forId)) throw Object.assign(new Error(`${computerName()} removed this phone. To use it there again, pair it with a code from Pair a device on ${computerName()}.`), { status: 403, code: 'removedHere' })
+  const out = (conf.handedOut || []).find((x) => x.through === through && x.for === forId)
+  if (out) throw Object.assign(new Error(`${computerName()} ${out.out ? 'keeps this phone out' : 'removed this phone'}. To use it there again, pair it with a code from Pair a device on ${computerName()}.`), { status: 403, code: 'removedHere' })
+  const k = `${through}/${forId}`
+  for (const [x, ts] of handedMade) if (!ts.some((t) => t > made - HANDED_WINDOW_MS)) handedMade.delete(x)
+  const asked = (handedMade.get(k) || []).filter((t) => t > made - HANDED_WINDOW_MS)
+  if (asked.length >= HANDED_PER_PHONE) throw Object.assign(new Error(`${computerName()} handed this phone ${HANDED_PER_PHONE} codes in the last ${HANDED_WINDOW_MS / 60000} minutes. Try again in a few minutes.`), { status: 429, code: 'busy' })
+  handedMade.set(k, [...asked, made])
   await key()
   const c = newPairCode()
   const { id, secret } = splitCode(c)
@@ -1126,15 +1152,63 @@ export async function handCode({ through, forId, d }) {
   const live = handed.filter((p) => p.expires > now && p.uses < 1)
   // A few at once for any one phone (a retry, two computers asking), and so many in all.
   const mine = live.filter((p) => p.through === through && p.forId === forId)
-  handed = [...live.filter((p) => !mine.slice(0, Math.max(0, mine.length - 2)).includes(p)), { id, secret, expires: now + HANDED_MINUTES * 60000, uses: 0, tries: 0, key: pub, through, forId }].slice(-32)
+  handed = [...live.filter((p) => !mine.slice(0, Math.max(0, mine.length - 2)).includes(p)), { id, secret, expires: now + HANDED_MS, uses: 0, tries: 0, key: pub, through, forId, made }].slice(-32)
   return { link: `${relayUrl()}/#pair=${formatCode(c)}&name=${encodeURIComponent(computerName())}`, name: computerName(), relay: relayUrl(), host: conf.key.public, hosted: !!conf.hosted }
 }
-// That computer removed its phone (its own Remove, or the phone forgot it there): the phones it handed
-// codes to for that phone go here too, as they came only through it. forId: that phone's id there.
+// Whether a handed code (or a phone pairing with one: through, forId, made) may still pair, as things
+// are now: the computer it came through still paired here and kept, and still linked, let in and
+// letting that phone in (handedCheck: index.js, as it checked before the code was made); the phone not
+// removed here, and the code made after the phone (or that computer) was last cut off here.
+function handedHolds(p) {
+  const hop = deviceOf(p.through)
+  if (!hop || hop.kind !== 'computer' || hop.fresh) return false
+  if ((conf.handedOut || []).some((x) => x.through === p.through && x.for === p.forId)) return false
+  if (!(p.made > Math.max(handedCut.get(`${p.through}/${p.forId}`) || 0, handedCut.get(`${p.through}/*`) || 0))) return false
+  try { return handedCheck(p.through, p.forId) === true } catch { return false }
+}
+let handedCheck = () => false
+export const checkHanded = (fn) => { handedCheck = fn }
+// A device kept out here (remote.js, by index.js): never removed in its place by a newer pairing.
+let isOut = () => false
+export const whenKeptOut = (fn) => { isOut = fn }
+// The codes handed for that phone through that computer (forId '*': every phone through it) stop
+// working now, and any made before now never pair: it was removed, kept out or unlinked here.
+export function cutHanded(through, forId = '*') {
+  if (!through) return
+  const now = Date.now()
+  handedCut.set(`${through}/${forId}`, now)
+  handed = handed.filter((p) => !(p.through === through && (forId === '*' || p.forId === forId)))
+  for (const [k, at] of handedCut) if (at < now - 2 * HANDED_MS) handedCut.delete(k)
+}
+// ...for a device unticked here (remote.js setDevice: index.js): another of your computers (every
+// phone through it), one of its devices as it comes through it (hop/id), or a phone paired here with
+// the code it handed.
+export function cutHandedFor(id) {
+  const [hop, forId] = String(id || '').split('/')
+  if (forId) return cutHanded(hop, forId)
+  const d = deviceOf(hop)
+  if (d?.kind === 'computer') cutHanded(d.id)
+  else if (d?.through) cutHanded(d.through.id, d.through.for)
+}
+// The phones paired here through that computer for that phone of its (their ids here).
+export const pairedThrough = (through, forId) => (conf.devices || []).filter((d) => d.through?.id === through && d.through.for === forId).map((d) => d.id)
+// That computer removed its phone (its own Remove, the phone forgot it there, or it stopped using its
+// relay): the phones it handed codes to for that phone go here too, as they came only through it, and
+// no code handed for it pairs any more. forId: that phone's id there.
 export function forgetHanded(through, forId) {
+  cutHanded(through, forId)
   const gone = (conf.devices || []).filter((d) => d.through?.id === through && d.through.for === forId)
   for (const d of gone) removeDevice(d.id)
   return { removed: gone.length }
+}
+// That computer unticked its phone (Which Devices May Connect there): the phones paired here through
+// it for that phone are kept out here too (blocked: index.js, as you would untick each here), and no
+// code handed for it pairs. Let in again only here.
+export function outHanded(through, forId, block) {
+  cutHanded(through, forId)
+  const ids = pairedThrough(through, forId)
+  for (const id of ids) block(id)
+  return { out: ids.length }
 }
 
 // ---------- moving with this computer ----------
@@ -1251,12 +1325,17 @@ export const movedFrom = (id) => deviceOf(id)?.movedFrom || null
 export const isMachine = (deviceId) => !!deviceId && (conf.devices || []).some((d) => d.id === deviceId && d.kind === 'computer')
 
 // refuse: removed by you here (not by the device itself, nor with the computer it came through): a
-// phone that came through another of your computers isn't paired through it again (handCode).
+// phone that came through another of your computers isn't paired through it again (handCode); nor is
+// one you kept out here that removed itself (so a new key each time never gets it back in).
 export function removeDevice(id, { refuse = false } = {}) {
   const gone = (conf.devices || []).filter((d) => d.id === id)
+  // (Asked before it goes from the list: remote.js knows it by its id.)
+  const out = new Set(gone.filter((d) => d.through && !refuse && isOut(d.id)).map((d) => d.id))
   conf.devices = (conf.devices || []).filter((d) => d.id !== id)
   tombstone(gone)
-  if (refuse) for (const d of gone) if (d.through) conf.handedOut = [...(conf.handedOut || []).filter((x) => !(x.through === d.through.id && x.for === d.through.for)), { through: d.through.id, for: d.through.for, at: new Date().toISOString() }].slice(-200)
+  for (const d of gone) if (d.through && (refuse || out.has(d.id))) conf.handedOut = [...(conf.handedOut || []).filter((x) => !(x.through === d.through.id && x.for === d.through.for)), { through: d.through.id, for: d.through.for, at: new Date().toISOString(), ...(out.has(d.id) ? { out: true } : {}) }].slice(-200)
+  // No code handed for it (or, a computer, for any phone through it) pairs any more.
+  for (const d of gone) if (d.kind === 'computer') cutHanded(d.id); else if (d.through) cutHanded(d.through.id, d.through.for)
   // Another of your computers removed (unlinked, or it unlinked this one): the phones that came
   // through it go too, as they came only through it.
   for (const d of gone) if (d.kind === 'computer') for (const x of (conf.devices || []).filter((y) => y.through?.id === d.id)) removeDevice(x.id)
@@ -1937,12 +2016,17 @@ export async function forget() {
   pairing = null
   moves = []
   handed = []
-  tombstone((conf.devices || []).filter((d) => d.kind !== 'computer'))
+  const phones = (conf.devices || []).filter((d) => d.kind !== 'computer')
+  tombstone(phones)
   const computers = (conf.devices || []).filter((d) => d.kind === 'computer')
-  const { awake: a, leaving: l, removed: x, cf: c } = conf
-  conf = { awake: a, removed: x, ...(computers.length ? { devices: computers } : {}), ...(l ? { leaving: l } : {}), ...(c?.script ? { cf: { account: c.account, accountName: c.accountName, script: c.script } } : {}), stopped: new Date().toISOString() }
+  // (The phones you removed here that came through another of your computers stay so: handCode.)
+  const { awake: a, leaving: l, removed: x, cf: c, handedOut: h } = conf
+  conf = { awake: a, removed: x, ...(computers.length ? { devices: computers } : {}), ...(l ? { leaving: l } : {}), ...(h?.length ? { handedOut: h } : {}), ...(c?.script ? { cf: { account: c.account, accountName: c.accountName, script: c.script } } : {}), stopped: new Date().toISOString() }
   hostKey = null
   save()
+  // Each phone forgotten goes as one removed would: its notifications, and the phones it paired with
+  // your other computers through this one (index.js: machines.js forgetPhone), now or once each is back.
+  for (const d of phones) onRemoved(d.id, d)
   await key()
   fs.rmSync(CF_HOME, { recursive: true, force: true }) // and sign Bridge AI out of Cloudflare
   onChanged()

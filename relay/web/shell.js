@@ -247,9 +247,9 @@ function syncComputers() {
     if (r?.status !== 200 || !Array.isArray(r.json?.computers)) return
     const here = r.json.here || thisName() || 'this computer'
     const list = r.json.computers.filter((c) => c && okRelay(c.relay))
-    // No longer linked with the computer that handed it: it goes from this phone too (that computer
-    // was told already, as it was unlinked).
-    for (const h of handedVia(relay)) if (!list.some((c) => c.relay === h.relay)) await dropHanded(h.relay)
+    // No longer linked with the computer that handed it: it goes from this phone too, and is told so
+    // when it can be reached (it forgets this phone itself too, as it's unlinked, or once it's back).
+    for (const h of handedVia(relay)) if (!list.some((c) => c.relay === h.relay)) await dropHanded(h.relay, { tell: true })
     const have = new Set([relay, ...computersAll().map((c) => c.relay)])
     const next = []
     for (const c of list) {
@@ -284,10 +284,12 @@ async function adopt(c, name, here) {
   try { link = new URL(String(got.link)) } catch { /* said below */ }
   const to = link && relayOrigin(link.origin)
   const code = link ? normCode(new URLSearchParams(link.hash.slice(1)).get('pair')) : ''
-  if (!to || to !== relayOrigin(got.relay) || code.length !== 20) throw Object.assign(new Error(`${name}'s answer through ${here} wasn't a pairing code. Trying again in a while.`), { code: 'failed' })
+  // (With the key it gave, sealed through the computer showing: the one answering at its relay must
+  // have it, or this phone doesn't pair.)
+  if (!to || to !== relayOrigin(got.relay) || code.length !== 20 || typeof got.host !== 'string' || !/^[\w-]{87}$/.test(got.host)) throw Object.assign(new Error(`${name}'s answer through ${here} wasn't a pairing code. Trying again in a while.`), { code: 'failed' })
   const host = (() => { try { return new URL(to).host } catch { return to } })()
   let l
-  try { l = await shortLink(to, { device, pair: splitCode(code), host: typeof got.host === 'string' ? got.host : null }) } catch (e) {
+  try { l = await shortLink(to, { device, pair: splitCode(code), host: got.host }) } catch (e) {
     const text = {
       blocked: `This page can't reach ${name}'s relay (${host}) from a browser. This phone reaches ${name} through ${here} instead; the Bridge AI app reaches it through its own relay.`,
       unreachable: `Can't reach ${host}, the relay ${name} uses, from this phone. It reaches ${name} through ${here} meanwhile, and tries again in a while.`,
@@ -409,7 +411,8 @@ function shortLink(to, { device, pair = null, hostKey = null, host = null, ms = 
           if (msg?.t === 'refuse') return fail(failed('refused', WHY[msg.why] || String(msg.why || 'refused')))
           let done
           try { done = await phoneFinish(state, device, msg, { hostKey, pair }) } catch { return fail(failed('unchecked')) }
-          if (host && done.hostKey !== host) return fail(failed('unchecked'))
+          // (Pairing: always with the key it should have, said sealed; never one the relay picked.)
+          if ((host || pair) && done.hostKey !== host) return fail(failed('unchecked'))
           // (A welcome with no device in it: it removed this phone, and says so next.)
           if (!msg.device) return fail(failed('refused', 'It removed this phone.'))
           session = done.session
@@ -1887,12 +1890,13 @@ async function start() {
   ]).then(() => { if (!native && !elsewhere()) ownPaired = !!paired?.hostKey })
   const hash = new URLSearchParams(location.hash.slice(1))
   const fromLink = hash.get('pair')
-  if (!fromLink && relay) { started = true; connect() }
+  // (Another of your computers reached through this page: only once it's checked below.)
+  if (!fromLink && relay && !elsewhere()) { started = true; connect() }
   await loaded
   if (stopped) return
-  // One reached through this page that isn't here any more (forgotten, or it removed this phone):
-  // this page's own, as before.
-  if (elsewhere() && (!paired?.hostKey || !handedHere.some((h) => h.relay === relay))) { try { localStorage.removeItem(CURRENT) } catch { /* as it is */ } location.replace(`${location.origin}/`); return }
+  // One reached through this page that isn't here any more (forgotten, or it removed this phone), or
+  // an address this page never paired with: this page's own, as before, never connected to.
+  if (elsewhere() && (!okRelay(relay) || !paired?.hostKey || !handedHere.some((h) => h.relay === relay))) { try { localStorage.removeItem(CURRENT) } catch { /* as it is */ } location.replace(`${location.origin}/`); return }
   saidBefore()
   offline.tidy().catch(() => {})
   // A code you just scanned pairs this phone afresh, even if it was paired before (a new

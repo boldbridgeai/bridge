@@ -224,7 +224,10 @@ async function passwordMatches(stored, pw) {
 // terminal); log(line): a line in this server's log. here(req): the request is this computer's own
 // page (not a device's, nor Tailscale's): index.js atThisComputer. onAgentEnd({ id, pane, why, by }):
 // an agent's use of this screen ended here (Stop, a guardrail changed), for screenuse.js.
-export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {} }) {
+// onUntick(id): a device you unticked here (setDevice: here, Block This Device, or another of your
+// computers blocking one that came through it), which this computer passes on to the others its
+// phones reach (index.js).
+export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, onUntick = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {} }) {
   // One line each, whatever is in it: nothing in it starts another.
   const log = (line) => logOut(String(line).replace(/[\r\n\u2028\u2029]+/g, ' '))
   let conf = read()
@@ -406,7 +409,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       agents: true,
     }
     if (device) {
-      const lock = lockOf(device)
+      const lock = lockedFor({ key: device, by: { id: device } })
       return { ...base, notify: { on: conf.notify }, access: { password: !!conf.password, askFirst: !!conf.askFirst, limits: limits(), you: { allowed: allows(device), locked: lock ? new Date(lock.until).toISOString() : null } } }
     }
     const latest = (e) => (e.ended ? Date.parse(e.ended) : Infinity)
@@ -610,11 +613,14 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     // Paired again with a key you kept out: kept out again. Else New, once a guardrail is set; but a
     // phone that paired with the code another of your computers handed it (relay.js handCode) is the
     // phone you let in here as it comes through that computer (hop/id), so it's let in as that is, and
-    // kept out as that is.
+    // kept out as that is. Kept out too while another pairing of the same phone through the same
+    // computer is kept out here (a new key each time never gets it back in). Let in only as one let in
+    // that way: one that's New there is New here too, whether Remote Screen and Preview is on or not.
     const twin = (d) => (d.through ? `${d.through.id}/${d.through.for}` : null)
-    const out = fresh.filter((d) => conf.outKeys.includes(deviceOf(d.id)?.key) || (twin(d) && conf.blocked.includes(twin(d))))
+    const sibling = (d) => !!d.through && list.some((x) => x.id !== d.id && x.through?.id === d.through.id && x.through.for === d.through.for && conf.blocked.includes(x.id))
+    const out = fresh.filter((d) => conf.outKeys.includes(deviceOf(d.id)?.key) || (twin(d) && conf.blocked.includes(twin(d))) || sibling(d))
     if (out.length) conf.blocked = [...new Set([...conf.blocked, ...out.map((d) => d.id)])].slice(-500)
-    const letIn = (d) => !!twin(d) && !!conf.through[twin(d)] && !throughOut(twin(d))
+    const letIn = (d) => !!twin(d) && !!conf.through[twin(d)] && !conf.fresh.includes(twin(d)) && !conf.blocked.includes(twin(d)) && !throughOut(twin(d))
     if (block) conf.fresh = [...new Set([...conf.fresh, ...fresh.filter((d) => !out.includes(d) && !letIn(d)).map((d) => d.id)])].slice(-500)
     save()
     onChange()
@@ -700,8 +706,25 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   }
   // Who's asking, as the lockout counts it (s.key): the device, or, through another of your computers,
   // that computer and the device there it speaks for, each on its own; and all of those through that
-  // computer together too, so it can't speak for a new one each time.
-  const lockKeys = (s) => (s.key === s.by.id ? [s.key] : [s.key, `${s.by.id}/*`])
+  // computer together too, so it can't speak for a new one each time. A phone that paired here with
+  // the code another of your computers handed it (relay.js handCode) is that phone as it comes through
+  // that computer too: its tries count as that one's (hop/id) and with all of that computer's
+  // (hop/*), so pairing again through it never starts the count over.
+  const lockKeys = (s) => {
+    if (s.key !== s.by.id) return [s.key, `${s.by.id}/*`]
+    const t = deviceOf(s.key)?.through
+    return t?.id && t.for ? [s.key, `${t.id}/${t.for}`, `${t.id}/*`] : [s.key]
+  }
+  // (hop/*: every device through that computer, which has more tries before it's locked out.)
+  const allVia = (k) => k.endsWith('/*')
+  // The tries left for that device: the fewest of the counts that are its own.
+  const leftFor = (s) => ACCESS.tries - Math.max(0, ...lockKeys(s).filter((k) => !allVia(k)).map((k) => conf.locks[k]?.fails || 0))
+  // Locked out here as it comes through that computer (hop: its device here), or all through it: a
+  // code for a phone of that computer's isn't made meanwhile (relay.js handCode).
+  const lockedThrough = (hop, forId) => lockOf(`${hop}/${forId}`) || lockOf(`${hop}/*`)
+  // ...and a device paired here, locked out here (as itself, or as the phone it is through another of
+  // your computers): its lockout, or null.
+  const lockedOut = (id) => lockedFor({ key: id, by: { id } })
   function lockOf(key) {
     const l = conf.locks[key]
     if (!l?.until) return null
@@ -760,8 +783,11 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const stored = conf.password
     if (!stored) return { ok: true, at: null }
     const keys = lockKeys(s)
-    const most = (i) => (i === 0 ? ACCESS.tries : HOP_TRIES)
-    const ls = keys.map((k, i) => { conf.locks[k] ||= { name: s.by.name, ...(i === 0 && s.for ? { for: s.for } : {}), fails: 0 }; return conf.locks[k] })
+    const most = (i) => (allVia(keys[i]) ? HOP_TRIES : ACCESS.tries)
+    // (Counted as a phone through another of your computers: listed with that computer, for that phone.)
+    const viaName = (k) => (k.startsWith(`${s.by.id}/`) ? s.by.name : clean(deviceOf(k.split('/')[0])?.name) || 'Another computer')
+    const shownAs = (k, i) => (i === 0 ? { name: s.by.name, ...(s.for ? { for: s.for } : {}) } : allVia(k) ? { name: viaName(k) } : { name: viaName(k), for: s.by.name })
+    const ls = keys.map((k, i) => { conf.locks[k] ||= { ...shownAs(k, i), fails: 0 }; return conf.locks[k] })
     // (The oldest tries of devices that aren't locked out go first past 200: a computer speaking for
     // many can't fill this.)
     const idle = Object.entries(conf.locks).filter(([, l]) => !l.until && !ls.includes(l)).sort(([, a], [, b]) => (a.at || 0) - (b.at || 0))
@@ -773,8 +799,10 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const m = await passwordMatches(stored, pw)
     if (m.ok) {
       // Right: that device starts again, and this try isn't counted against the computer it came through.
-      delete conf.locks[keys[0]]
-      if (keys[1] && conf.locks[keys[1]] && !conf.locks[keys[1]].until) conf.locks[keys[1]].fails = Math.max(0, conf.locks[keys[1]].fails - 1)
+      for (const k of keys) {
+        if (!allVia(k)) delete conf.locks[k]
+        else if (conf.locks[k] && !conf.locks[k].until) conf.locks[k].fails = Math.max(0, conf.locks[k].fails - 1)
+      }
       // (Made again with today's settings, unless it was changed here meanwhile.)
       if (m.stale) { const again = await makePassword(pw); if (conf.password === stored) conf.password = { ...again, at: stored.at } }
       save()
@@ -782,7 +810,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     }
     s.tries = (s.tries || 0) + 1
     if (ls.some((l, i) => l.fails >= most(i))) return { locked: lockNow(), now: true }
-    return { wrong: true, left: ACCESS.tries - ls[0].fails }
+    return { wrong: true, left: leftFor(s) }
   }
   // ---------- a locked screen ----------
   // What the desktop app says (as it changes, and asked as its feed connects: lock?), or its capture
@@ -916,7 +944,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const ws = s.viewer
     let wrong = false
     for (;;) {
-      tell(ws, { t: 'password', wrong, left: ACCESS.tries - (conf.locks[s.key]?.fails || 0), tries: ACCESS.tries, lockMinutes: Math.round(LOCK_MS / 60000) || 1, ...(again ? { again: true } : {}) })
+      tell(ws, { t: 'password', wrong, left: leftFor(s), tries: ACCESS.tries, lockMinutes: Math.round(LOCK_MS / 60000) || 1, ...(again ? { again: true } : {}) })
       const m = await answerOf(ws, again ? (x) => x.t === 'password' || (x.t === 'control' && x.on === false) : 'password', PASSWORD_WAIT_MS)
       if (!m) { if (s.tries) refuse(s, 'password', { tries: s.tries }); if (!again && ws.readyState === 1) fail('The password wasn\'t typed in time. Try again.', 'timeout'); return false }
       if (m.t === 'control') return false
@@ -968,7 +996,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // has a session for that app open that got past them (view, source=preview:<port>). null, or why not.
   function mayPreview(id, port) {
     if (!allows(id)) return { code: 'device', why: notAllowed({ by: { name: deviceOf(id)?.name || 'this device' } }) }
-    const lock = lockOf(id)
+    const lock = lockedFor({ key: id, by: { id } })
     if (lock) return { code: 'locked', why: lockedWhy(lock.until) }
     if (!conf.password && !conf.askFirst) return null
     if ([...sessions.values()].some((s) => s.grant && s.key === id && s.port === Number(port))) return null
@@ -1617,11 +1645,20 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       for (const s of [...pending]) if (its(s)) { pending.delete(s); refuse(s, 'device'); s.fail(why, 'device') }
       for (const s of [...opening]) if (its(s)) { refuse(s, 'device'); endWaiting(s, 'device', why) }
       onBlocked(id)
+      onUntick(id)
     }
     onChange()
     return accessStatus()
   }
-  function unlock(id) { widen(); if (conf.locks[id]) { delete conf.locks[id]; save(); onChange() } return accessStatus() }
+  // (A phone that paired with the code another of your computers handed it: as it comes through that
+  // computer too, the same phone.)
+  function unlock(id) {
+    widen()
+    const t = deviceOf(id)?.through
+    const ks = [id, ...(t?.id && t.for ? [`${t.id}/${t.for}`] : [])].filter((k) => conf.locks[k])
+    if (ks.length) { for (const k of ks) delete conf.locks[k]; save(); onChange() }
+    return accessStatus()
+  }
 
   // What you've seen of who looked while you were away.
   function seen() { for (const e of [...conf.log, ...conf.refused]) e.seen = true; save(); onChange(); return { ok: true } }
@@ -1731,7 +1768,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       return { ok: true, nonce: n }
     }
     if (ownControl(s, hand)) return give(conf.password?.at || null)
-    if (typeof password !== 'string' || !password) return no('password', `${thisName()} asks for its Remote Access Password to give an agent its screen.`, { left: ACCESS.tries - (conf.locks[s.key]?.fails || 0), tries: ACCESS.tries })
+    if (typeof password !== 'string' || !password) return no('password', `${thisName()} asks for its Remote Access Password to give an agent its screen.`, { left: leftFor(s), tries: ACCESS.tries })
     const r = await checkPassword(s, password)
     if (r.locked) {
       if (r.now) refuse(s, 'locked', { tries: 1, until: new Date(r.locked).toISOString() })
@@ -2038,7 +2075,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // allowed here and not locked out here. null, or why not.
   function mayPass(id) {
     if (!allows(id)) return { code: 'device', why: notAllowed({ by: { name: deviceOf(id)?.name || 'this device' } }) }
-    const lock = lockOf(id)
+    const lock = lockedFor({ key: id, by: { id } })
     return lock ? { code: 'locked', why: lockedWhy(lock.until), until: new Date(lock.until).toISOString() } : null
   }
 
@@ -2050,12 +2087,18 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const s = { key: forId ? `${id}/${forId}` : id, by: { id } }
     const lock = lockedFor(s)
     if (lock) return lockedWhy(lock.until)
-    const l = conf.locks[s.key]
-    if (l?.fails > 0 && Date.now() - (l.at || 0) < LOCK_MS) return `Type ${thisName()}'s Remote Access Password first: a wrong one was typed from this device.`
+    if (lockKeys(s).filter((k) => !allVia(k)).map((k) => conf.locks[k]).some((l) => l?.fails > 0 && Date.now() - (l.at || 0) < LOCK_MS)) return `Type ${thisName()}'s Remote Access Password first: a wrong one was typed from this device.`
     return null
   }
   // The names of the devices seen through your other computers, for what a crash report takes out.
   const throughNames = () => Object.values(conf.through).map((v) => clean(v.name)).filter(Boolean)
+
+  // ---------- a phone of another of your computers', pairing here (relay.js handCode) ----------
+  // Kept out here by you (unticked), whatever Remote Screen and Preview is.
+  const keptOut = (id) => !!id && conf.blocked.includes(id)
+  // A device through another of your computers (hop: that computer, paired here; forId: that device's
+  // id there) let in here now, that computer too, as letin.js would find it, with nothing recorded.
+  const letsThrough = (hop, forId) => admits(hop) && !throughOut(`${hop}/${forId}`)
 
   // Another computer's screen that didn't show on this one, or on one of its devices (ScreenView.jsx
   // says what it showed instead): a line in this log too, so it says next time. 20 a minute at most.
@@ -2069,7 +2112,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return { ok: true }
   }
 
-  return { status, setControl, setPassword, clearPassword, setAskFirst, setDevice, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, desktopSince: () => app.came, active: () => sessions.size,
+  return { status, setControl, setPassword, clearPassword, setAskFirst, setDevice, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
     // An agent on this screen (@screen: screenuse.js).
     agentNeeds, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen }
 }

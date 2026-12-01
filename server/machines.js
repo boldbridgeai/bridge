@@ -301,6 +301,9 @@ class Link {
       this.m.state = 'removed'
       this.error = `${this.m.name} unlinked this device`
       save()
+      // ...so it can't connect here either, nor the phones that came through it (as when it says so
+      // while this one is on: unlinked).
+      relay.removeMachine(this.m.relay)
       for (const w of this.waiters.splice(0)) w.no(new Error(this.error))
       this.stop()
       return
@@ -890,6 +893,10 @@ const shut = new Set()
 async function refreshNow(m, asked = Date.now()) {
   const l = links.get(m.id)
   if (!l?.session) return
+  // A phone removed or unticked here while it was away: it forgets (or keeps out) the one it paired
+  // through this computer now. First, and whatever it says next: it takes these even while it keeps
+  // this computer out (letin.js narrows).
+  if (m.forget?.length || m.untick?.length) tellPhones(m).catch(() => {})
   let s
   try { s = await l.call('GET', `/api/machines/summary${wantHome() ? '?home=1' : ''}`, undefined, 12000) } catch (e) {
     // Not let in there: nothing it said before is shown any more either.
@@ -897,8 +904,6 @@ async function refreshNow(m, asked = Date.now()) {
     throw e
   }
   shut.delete(m.id)
-  // A phone removed here while it was away: it forgets the one it paired through this computer now.
-  if (m.forget?.length) tellForget(m).catch(() => {})
   if (m.waitIn) { const via = m.waitIn; delete m.waitIn; save(); onLinked(m, via) }
   if ((kept.get(m.id)?.asked || 0) > asked) return // a later one came first
   const before = kept.get(m.id)
@@ -1031,7 +1036,23 @@ export function phoneComputers(phoneId) {
     }),
   }
 }
+// What this computer's own handoff, and its word that it removed or unticked one of its phones there,
+// carries (the phone's id): the computer it's for takes a code request, a removal or an untick for a
+// phone of this one's only with it. This computer's /m/ proxy never passes it on (PASS), so a page or
+// phone reaching that computer through this one can't ask for any of these itself.
+const HANDOFF = 'x-bridge-handoff'
+const itself = (phoneId) => [[HANDOFF, String(phoneId)]]
+// Codes one phone asks this computer for, at most, in HANDOFF_WINDOW_MS (a page's script can't keep
+// your other computers busy with them).
+const HANDOFF_PER_PHONE = 30
+const HANDOFF_WINDOW_MS = 10 * 60000
+const handoffAsks = new Map() // phone id -> when it asked, the last window's
 export async function handoff(phoneId, relayAt, d) {
+  const now = Date.now()
+  for (const [k, ts] of handoffAsks) if (!ts.some((t) => t > now - HANDOFF_WINDOW_MS)) handoffAsks.delete(k)
+  const asked = (handoffAsks.get(phoneId) || []).filter((t) => t > now - HANDOFF_WINDOW_MS)
+  if (asked.length >= HANDOFF_PER_PHONE) throw Object.assign(new Error(`This phone asked ${relay.thisName()} for ${HANDOFF_PER_PHONE} codes in the last ${HANDOFF_WINDOW_MS / 60000} minutes. Try again in a few minutes.`), { status: 429, code: 'busy' })
+  handoffAsks.set(phoneId, [...asked, now])
   const r = relay.cleanRelay(relayAt)
   const m = r ? conf.machines.find((x) => x.relay === r && x.state === 'linked') : null
   if (!m) throw Object.assign(new Error('That computer isn\'t linked with this one any more'), { status: 404, code: 'notLinked' })
@@ -1040,36 +1061,43 @@ export async function handoff(phoneId, relayAt, d) {
   const l = links.get(m.id)
   if (!l?.session) throw Object.assign(new Error(l?.error || `${name} is offline`), { status: 503, code: 'offline', data: { why: l?.why || 'offline' } })
   let got
-  try { got = await l.call('POST', '/api/relay/handed', { d }, 15000, forDevice(phoneId)) } catch (e) {
+  try { got = await l.call('POST', '/api/relay/handed', { d }, 15000, [...forDevice(phoneId), ...itself(phoneId)]) } catch (e) {
     if (/\b404\b|Cannot POST|Not found/.test(e.message) && !e.said) throw Object.assign(new Error(`Update Bridge AI on ${name} to reach it from your phone through its own relay. Until then, your phone reaches it through ${relay.thisName()}.`), { status: 409, code: 'update' })
-    throw Object.assign(new Error(e.message), { status: e.said === 'notLetIn' || e.said === 'removedHere' ? 403 : 502, code: e.said || 'refused' })
+    throw Object.assign(new Error(e.message), { status: e.said === 'busy' ? 429 : ['notLetIn', 'removedHere', 'locked', 'keepThere', 'notLinked'].includes(e.said) ? 403 : 502, code: e.said || 'refused' })
   }
   const at = (() => { try { return relay.cleanRelay(new URL(String(got?.link)).origin) } catch { return null } })()
   if (!at || relay.cleanRelay(got.relay) !== at) throw Object.assign(new Error(`${name} didn't answer as it should. Try again in a moment.`), { status: 502, code: 'refused' })
   return { id: m.id, name: got.name || name, relay: relay.cleanRelay(got.relay), link: got.link, host: got.host, hosted: !!got.hosted }
 }
-// A phone removed here: each of your other computers forgets the phone it paired through this one
-// for it (relay.js forgetHanded there), now or, for one that's offline, as soon as it's back (forget
-// is kept with it until then: refreshNow).
-export function forgetPhone(phoneId) {
+// A phone removed here (or forgotten, as this computer stopped using its relay): each of your other
+// computers forgets the phone it paired through this one for it (relay.js forgetHanded there). Unticked
+// here: each keeps that phone out too (relay.js outHanded there), let in again only there. Now, or for
+// one that's offline (or not reached just then), as soon as it's back: each is kept with it until then
+// (forget, untick: refreshNow), every one of them.
+export function forgetPhone(phoneId) { passOn('forget', phoneId) }
+export function untickPhone(phoneId) { passOn('untick', phoneId) }
+function passOn(what, phoneId) {
   for (const m of conf.machines) {
     if (m.state !== 'linked') continue
-    m.forget = [...new Set([...(m.forget || []), phoneId])].slice(-100)
+    m[what] = [...new Set([...(m[what] || []), phoneId])]
   }
   save()
-  for (const m of conf.machines) if (m.forget?.length) tellForget(m).catch(() => {})
+  for (const m of conf.machines) if (m[what]?.length) tellPhones(m).catch(() => {})
 }
-async function tellForget(m) {
+const TOLD = { forget: '/api/relay/handed/forget', untick: '/api/relay/handed/out' }
+async function tellPhones(m) {
   const l = links.get(m.id)
-  if (!l?.session || !m.forget?.length) return
-  for (const id of [...m.forget]) {
-    try { await l.call('POST', '/api/relay/handed/forget', { for: id }, 10000) } catch (e) {
-      // A Bridge AI from before never paired a phone through this one: nothing to forget there.
-      if (!/\b404\b|Cannot POST|Not found/.test(e.message)) throw e
+  if (!l?.session) return
+  for (const [what, u] of Object.entries(TOLD)) {
+    for (const id of [...(m[what] || [])]) {
+      try { await l.call('POST', u, { for: id }, 10000, itself(id)) } catch (e) {
+        // A Bridge AI from before never paired a phone through this one: nothing to do there.
+        if (!/\b404\b|Cannot POST|Not found/.test(e.message)) throw e
+      }
+      m[what] = (m[what] || []).filter((x) => x !== id)
+      if (!m[what].length) delete m[what]
+      save()
     }
-    m.forget = (m.forget || []).filter((x) => x !== id)
-    if (!m.forget.length) delete m.forget
-    save()
   }
 }
 
@@ -1112,6 +1140,8 @@ setInterval(() => {
 }, Math.min(60000, RECHECK_MS)).unref()
 
 // ---------- /m/<id>/...: that device's Bridge AI, through here ----------
+// The headers of a request passed on, and only these (never x-bridge-handoff: HANDOFF, nor any other
+// that says something of this computer's own).
 const PASS = new Set(['content-type', 'accept', 'accept-language', 'range', 'if-range', 'if-none-match', 'if-modified-since', 'cache-control', 'last-event-id'])
 // (Its length comes only when the answer comes as it is: a download's progress, a video's player.)
 // Nor what would reach past its own pages where they share this computer's address (through a
