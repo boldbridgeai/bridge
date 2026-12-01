@@ -376,7 +376,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .blocked-card { margin: 0 14px 10px; border: 1px solid color-mix(in srgb, var(--needs) 45%, transparent); border-radius: 12px; background: var(--accent-soft); overflow: hidden; flex: none; }
 .blocked-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; color: var(--needs); font-weight: 600; font-size: 13px; }
 .blocked-why { margin: -4px 12px 8px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
-.blocked-screen { margin: 0; padding: 10px 12px; max-height: 190px; overflow: auto; font: 11.5px/1.45 var(--font-mono); background: var(--term-bg); color: var(--term-fg); white-space: pre-wrap; }
+.blocked-screen { margin: 0; padding: 10px 12px; max-height: 190px; overflow: auto; font: 11.5px/1.45 var(--term-family, var(--font-mono)); background: var(--term-bg); color: var(--term-fg); white-space: pre-wrap; }
 .blocked-actions { display: flex; gap: 6px; padding: 9px 12px; flex-wrap: wrap; }
 .blocked-actions .btn { height: 34px; min-width: 44px; }
 /* A new agent's first-run screens, as a card (FirstRun.jsx) */
@@ -2380,6 +2380,9 @@ button.ue-row:hover { background: var(--pane-2); }
   --pane: var(--root-pane); --pane-2: var(--root-pane-2); --pane-3: var(--root-pane-3);
 }
 :root[data-chrome] .app.narrow .topbar { border-bottom-color: transparent; }
+/* On a phone the frame is the top bar: what's under it is on the page's own color, as its text is (a
+   theme's dark frame, or a wallpaper, had the Chief of Staff tab's words on it). */
+:root[data-chrome] .app.narrow .m-body { background: var(--bg); }
 :root[data-chrome] .tab-row.on { background: var(--chrome-fill-3); box-shadow: none; }
 :root[data-chrome] .tab-row.on .tab-main { color: var(--chrome-ink); }
 :root[data-chrome] .needs-chip { background: var(--needs-fill); color: #fff; }
@@ -2390,6 +2393,16 @@ button.ue-row:hover { background: var(--pane-2); }
 :root[data-chrome] .tab-subs { color: var(--ink-2); }
 :root[data-chrome] .view-tabs button.on { box-shadow: none; }
 :root[data-chrome] .search-btn kbd { background: transparent; }
+
+/* ============ Appearance: a wallpaper behind the frame ============ */
+/* A picture behind the top bar, sidebar and tab strip (wallpaper.js: blurred once, as it was picked),
+   veiled and the frame's color laid over it, each as little as still keeps the frame's text 4.5:1
+   over its lightest and darkest parts (appearance.js, colors.js frameLook). All still pictures, with
+   no backdrop-filter or animation: nothing is blurred or drawn again while the window sits there. The
+   panes stay as they are. The sidebar's head, which its rows scroll under, has the same, fixed where
+   it is on the screen, so it matches what's around it. */
+:root[data-wall] .app { background: linear-gradient(var(--wall-tint), var(--wall-tint)), linear-gradient(var(--wall-veil), var(--wall-veil)), var(--wall-img) center / cover no-repeat, var(--chrome); }
+:root[data-wall] .rail-head { background: linear-gradient(var(--wall-tint), var(--wall-tint)) fixed, linear-gradient(var(--wall-veil), var(--wall-veil)) fixed, var(--wall-img) center / cover no-repeat fixed, var(--chrome); }
 
 /* Density */
 :root[data-density="compact"] .chat-col { gap: 8px; padding-top: 14px; }
@@ -2421,11 +2434,44 @@ button.ue-row:hover { background: var(--pane-2); }
 .ap-color-text { display: grid; line-height: 1.2; }
 .ap-color-text small { font-size: 11px; color: var(--ink-3); }
 .ap-color-text input { width: 84px; border: 0; background: transparent; color: var(--ink); font: 12.5px var(--font-mono); outline: none; padding: 0; }
-.ap-share { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.ap-share code { font: 11.5px var(--font-mono); color: var(--ink-2); background: var(--pane-2); border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px; }
-.ap-paste { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.ap-paste input { width: 190px; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 12px var(--font-mono); outline: none; }
-.ap-paste input:focus { border-color: var(--accent); }
+/* Accent: the theme's own, a few, or any color (Appearance.jsx Accent). */
+.ap-accents { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.ap-acc { position: relative; width: 26px; height: 26px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .14); flex: none; }
+.ap-acc.on { box-shadow: 0 0 0 2px var(--pane), 0 0 0 4px var(--c); }
+.ap-acc.any { overflow: hidden; cursor: pointer; background: conic-gradient(from 200deg, #e5484d, #f5a524, #30a46c, #0091ff, #8e4ec6, #e5484d); }
+.ap-acc.any.on { background: var(--c); }
+.ap-acc.any input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; border: 0; padding: 0; }
+.ap-acc-theme { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 6px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--pane-2); font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.ap-acc-theme:hover { color: var(--ink); border-color: var(--ink-3); }
+.ap-acc-theme.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); color: var(--ink); }
+.ap-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .14); }
+/* Wallpaper: small tiles, as Bridge AI's own look, the Mac's desktop and yours (Appearance.jsx Wallpaper). */
+.ap-walls { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; margin-top: 4px; }
+.ap-wall { display: grid; gap: 4px; padding: 3px 3px 5px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); font-size: 12px; font-weight: 500; color: var(--ink-2); text-align: center; }
+.ap-wall:hover { border-color: var(--ink-3); color: var(--ink); }
+.ap-wall.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); color: var(--ink); }
+.ap-wall:disabled { cursor: progress; }
+.ap-wall-pic { display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: 7px; background: var(--pane-3) center / cover no-repeat; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); font-size: 18px; font-weight: 400; color: var(--ink-3); }
+.ap-wall.none .ap-wall-pic { background: linear-gradient(to top right, transparent calc(50% - .75px), var(--line-2) calc(50% - .75px), var(--line-2) calc(50% + .75px), transparent calc(50% + .75px)), var(--pane); }
+.ap-wall.desk .ap-wall-pic { background: radial-gradient(120% 90% at 30% 20%, #9cc5ff, #5b7fd6 45%, #2d3a74); }
+.ap-wall.add .ap-wall-pic { background: var(--pane); box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.ap-wall-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+/* The terminal's font and size, and a terminal in them (Appearance.jsx TerminalFont). */
+.ap-term { display: grid; gap: 8px; }
+.ap-term-pick { display: flex; gap: 6px; flex: none; }
+.ap-term-pick .st-input { width: auto; max-width: 210px; }
+.ap-term-pick .ap-term-size { width: 118px; }
+.ap-term-other { display: flex; gap: 6px; align-items: center; }
+.ap-term-other .st-input { flex: 1; min-width: 0; max-width: 320px; }
+.ap-term p { margin: 0; }
+.ap-term-preview { margin: 0; padding: 9px 12px; border-radius: 9px; background: var(--term-bg); color: var(--term-fg); font: 500 calc(var(--term-font, 13) * 1px)/1.45 var(--term-family, var(--font-mono)); white-space: pre; overflow: hidden; }
+.ap-term-preview b { color: #7cc0ff; font-weight: 500; }
+.ap-term-preview i { color: #7ee2a8; font-style: normal; }
+.ap-term-preview span { color: #9aa3b2; }
+/* Theme File: Export and Import, and what came of it (Appearance.jsx ThemeFile). */
+.ap-file { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.ap-said p { margin: 4px 0 0; }
+.ap-said ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
 .ap-rows { gap: 14px; }
 /* In the Top Bar: the Status menu's pins, one switch each (Appearance.jsx). */
 .ap-pins { display: grid; gap: 8px; }
@@ -2436,8 +2482,10 @@ button.ue-row:hover { background: var(--pane-2); }
 @media (max-width: 600px) {
   .ap-modes { grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .ap-row { flex-direction: column; align-items: flex-start; gap: 8px; }
-  .ap-paste { margin-left: 0; width: 100%; }
-  .ap-paste input { flex: 1; width: auto; }
+  .ap-term-pick { width: 100%; }
+  .ap-term-pick .st-input { flex: 1; max-width: none; }
+  .ap-acc { width: 32px; height: 32px; }
+  .ap-acc-theme { height: 34px; }
 }
 
 /* ============ Settings window ============ */

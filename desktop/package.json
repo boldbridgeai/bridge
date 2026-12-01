@@ -42,6 +42,7 @@
       "floatshare.js",
       "senders.js",
       "screenpick.js",
+      "look.js",
       "remote.js",
       "strain.js",
       "apitoken.js",

@@ -18,6 +18,7 @@ const remoteDesk = require('./remote.js')
 const strainDesk = require('./strain.js')
 const senders = require('./senders.js')
 const screenpick = require('./screenpick.js')
+const look = require('./look.js')
 const { execFile } = require('node:child_process')
 const fs = require('node:fs')
 const crypto = require('node:crypto')
@@ -626,6 +627,10 @@ ipc.handle('bridge:pick-folder', async (e, start, o) => {
   const r = await dialog.showOpenDialog(owner, { title: place ? 'Add a place to Files' : 'Choose a folder for the agent', buttonLabel: place ? 'Add' : 'Choose', properties: ['openDirectory', ...(place ? [] : ['createDirectory'])], ...(typeof start === 'string' && start.length < 4096 ? { defaultPath: start } : {}) })
   return r.canceled ? null : r.filePaths[0] || null
 })
+// Settings › You › Appearance (look.js): the Mac's desktop picture for the wallpaper (known: the one the
+// page has, not made again if it hasn't changed), and the monospace fonts installed, for the terminal.
+ipc.handle('bridge:desktop-picture', (e, o) => (fromApp(e) && IS_MAC ? look.desktopPicture({ known: typeof o?.known === 'string' && o.known.length <= 64 ? o.known : null }) : { error: 'The desktop picture is only in the Bridge AI app on a Mac.' }))
+ipc.handle('bridge:mono-fonts', (e) => (fromApp(e) ? look.monoFonts() : []))
 // Files to link to a meeting, where they are (meetings read them when they write the notes).
 ipc.handle('bridge:pick-files', async (e) => {
   if (!fromApp(e)) return null

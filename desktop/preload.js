@@ -3,8 +3,9 @@
 // own, says how long since you last used the computer, restarts the app, picks a folder or files in
 // Finder, says where a dropped file is, helps you allow what macOS asks about (asking it, seeing
 // it, and forgetting an answer that doesn't take), sets up the dictation key and its window, makes
-// its own window full screen for Studio's Focus, and says what an update would lose in the window.
-// Nothing else is exposed.
+// its own window full screen for Studio's Focus, hands Appearance the Mac's desktop picture and the
+// monospace fonts installed, and says what an update would lose in the window. Nothing else is
+// exposed.
 const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron')
 // Another of your devices, shown through this one (/m/<id>/, at an address of its own: senders.js):
 // its pages get windows and nothing of this computer's (no Finder, files, mic, screen or floating
@@ -106,6 +107,10 @@ if (!own) {
   // How a screen asked for here is answered: { picker } (macOS's own picker, or the app's own
   // answer), and off: why macOS's isn't used for the rest of this run (desktop/main.js).
   screenHow: () => ipcRenderer.invoke('bridge:screen-how'),
+  // Settings › You › Appearance: the Mac's desktop picture for the wallpaper (only on a Mac), and the
+  // monospace fonts installed, for the terminal's font (desktop/look.js).
+  ...(process.platform === 'darwin' ? { desktopPicture: (o) => ipcRenderer.invoke('bridge:desktop-picture', { known: typeof o?.known === 'string' ? o.known : null }) } : {}),
+  monoFonts: () => ipcRenderer.invoke('bridge:mono-fonts'),
   // Studio's Focus: this window full screen (true) or back (false), or whether it is (nothing).
   fullScreen: (on) => ipcRenderer.invoke('bridge:full-screen', typeof on === 'boolean' ? on : null),
   // Dictation's key from other apps (Settings › Voice & Meetings), and its window (?dictate=1): what was
