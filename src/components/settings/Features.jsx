@@ -145,7 +145,7 @@ export default function Features({ onOpenAgent }) {
   const tidyLine = !tidy ? null : tidy.model ? tidy.model.label : t("Not tidied: there's no model to tidy with yet.")
 
   const betaLine = { 'slack-bot': botLine, 'remote-screen': remoteLine, 'share-links': shareLine }
-  const betas = TRIALS.filter((x) => !x.mac || mac)
+  const betas = TRIALS.filter((x) => (!x.mac || mac) && !(x.desktop && conf.docker))
 
   const setDictation = async (v) => { await save({ dictation: { on: v } }); settingsChanged(); window.bridgeApp?.dictateConfigure?.({ ...d, on: v }).catch(() => {}) }
   const turn = async (id, patch, v) => {

@@ -107,6 +107,13 @@ export const SETTINGS = [
     ['live-words', tx('Show the words as you talk'), 'live words as you talk', { near: 'dictation' }],
     ['dictation-history', tx('Dictation History'), 'history keep recordings delete dictations', { near: 'dictation' }],
   ]),
+  ...at('ask', [
+    ['beta-ask-anywhere', tx('Ask From Any App'), 'beta ask any app shortcut command shift j key hold talk type selected selection chief of staff agent screenshot picture remind reminder'],
+    ['ask-keys', tx('Keys'), 'ask key shortcut hold talk type command shift j fn right option', { when: 'ask-anywhere', near: 'beta-ask-anywhere' }],
+    ['ask-goes', tx('What Goes Along'), 'selected selection text files finder explorer page window title accessibility picture screenshot screen recording', { when: 'ask-anywhere', near: 'beta-ask-anywhere' }],
+    ['ask-mail', tx('Mail too'), 'mail outlook messages read open ask', { when: 'ask-anywhere', near: 'beta-ask-anywhere' }],
+    ['ask-reminders', tx('Your Reminders'), 'reminders remind me later due done time', { when: 'ask-anywhere', near: 'beta-ask-anywhere' }],
+  ]),
   ...at('voice', [
     ['speech-model', tx('Speech Model'), 'speech to text model parakeet whisper transcribe download voice notes listening'],
     ['whisper', tx('Whisper, for other languages'), 'whisper whisper.cpp languages', { near: 'speech-model' }],
@@ -176,7 +183,7 @@ export const SETTINGS = [
     ['version', tx('Check for new versions'), 'version update check'],
     ['auto-update', tx("Update by itself while you're away"), 'auto update automatic', { when: 'desktop', near: 'version' }],
     ['channel', tx('Update Channel'), 'channel stable early access beta pre-release nightly testers'],
-    ['beta', tx('Beta Features'), 'beta trials usage board answers slack bots remote screen video speakers share links'],
+    ['beta', tx('Beta Features'), 'beta trials usage board answers slack bots remote screen video speakers share links ask any app'],
     ['usage-counts', tx('Usage Counts'), 'telemetry analytics anonymous share privacy', { near: 'privacy' }],
     ['crash-reports', tx('Crash Reports'), 'crash reports send privacy', { near: 'privacy' }],
     ['privacy', tx('Privacy'), 'privacy usage counts crash reports what is sent'],

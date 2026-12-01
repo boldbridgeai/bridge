@@ -18,6 +18,7 @@ import Mail from './settings/Mail.jsx'
 import StudioSettings from './settings/Studio.jsx'
 import Voice, { Spoken } from './settings/Voice.jsx'
 import Dictation from './settings/Dictation.jsx'
+import AskAnywhere from './settings/AskAnywhere.jsx'
 import CloudKeys from './settings/CloudKeys.jsx'
 import AiProviders from './settings/AiProviders.jsx'
 import BackUp from './settings/BackUp.jsx'
@@ -50,7 +51,7 @@ export const SECTIONS = [
   { id: 'agents-models', label: tx('Agents & Models'), icon: 'bot', hint: tx('Your agents, model providers, which model does what, and MCP servers'),
     tabs: [{ id: 'agents', label: tx('Agents') }, { id: 'providers', label: tx('Model Providers') }, { id: 'models', label: tx('Which Model Does What') }, { id: 'mcp', label: tx('MCP Servers') }] },
   { id: 'meetings-voice', label: tx('Meetings & Voice'), icon: 'mic', hint: tx('Meetings, dictation, the speech models that listen and the voice that answers'),
-    tabs: [{ id: 'meetings', label: tx('Meetings') }, { id: 'dictation', label: tx('Dictation') }, { id: 'voice', label: tx('Speech Models') }, { id: 'spoken', label: tx('Spoken Answers') }] },
+    tabs: [{ id: 'meetings', label: tx('Meetings') }, { id: 'dictation', label: tx('Dictation') }, { id: 'ask', label: tx('Ask From Any App'), desktop: true }, { id: 'voice', label: tx('Speech Models') }, { id: 'spoken', label: tx('Spoken Answers') }] },
   { id: 'mail', label: tx('Mail & Calendar'), icon: 'mail', hint: tx('How You Write, and the hours AI Assist offers times in'), mac: true },
   { id: 'studio', label: tx('Studio'), icon: 'signature', hint: tx('Your signatures and initials, and Ask Before Signing') },
   { id: 'bots', label: tx('Bots'), icon: 'chat', hint: tx('Turned on here, then made and run in Bots, in the sidebar'), beta: true },
@@ -95,10 +96,12 @@ const sectionFor = (section, sections) => {
   return !s ? null : s.tabs && s.id === to ? s.tabs[0].id : to
 }
 
-// What shows here: Mail where it's read, and a section's accounts tab (with its name for it) once
-// Bold Bridge accounts exist. (A section left one tab shows no tabs.)
+// What shows here: Mail where it's read, a section's accounts tab (with its name for it) once
+// Bold Bridge accounts exist, and the desktop app's own (Ask From Any App) where it can run (not in
+// Docker). (A section left one tab shows no tabs.)
 const shownOf = (conf) => SECTIONS.filter((s) => !s.mac || conf?.mail)
   .map((s) => (!s.tabs?.some((x) => x.accounts) || conf?.accounts ? s : { ...s, ...NO_ACCOUNTS[s.id], tabs: s.tabs.filter((x) => !x.accounts) }))
+  .map((s) => (!s.tabs?.some((x) => x.desktop) || !conf?.docker ? s : { ...s, tabs: s.tabs.filter((x) => !x.desktop) }))
 const tabsOf = (s) => (s?.tabs?.length > 1 ? s.tabs : null)
 
 export default function Settings({ section = 'all', onClose, onOpenAgent }) {
@@ -162,6 +165,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent }) {
     {at === 'mcp' && <Mcp />}
     {at === 'meetings' && <Meetings onOpenAgent={agent} />}
     {at === 'dictation' && <Dictation />}
+    {at === 'ask' && <AskAnywhere />}
     {at === 'voice' && <Voice />}
     {at === 'spoken' && <Spoken />}
     {at === 'mail' && <Mail />}

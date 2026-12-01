@@ -259,8 +259,22 @@ function hasEntry(name = process.env.CHROME_DESKTOP, env = process.env, home = o
   const dirs = [env.XDG_DATA_HOME || path.join(home, '.local', 'share'), ...(env.XDG_DATA_DIRS || ['/usr/local/share', '/usr/share'].join(path.delimiter)).split(path.delimiter)]
   return dirs.some((d) => d && fs.existsSync(path.join(d, 'applications', name)))
 }
+// One keyboard hook for the app, shared by dictation's key and Ask From Any App's (askapp.js): it
+// runs while either is listening, and stops once neither is (each starts and stops its own share).
+let shared = null
 function loadHook() {
-  try { return require('uiohook-napi').uIOhook } catch { return null }
+  if (shared !== null) return shared || null
+  let h = null
+  try { h = require('uiohook-napi').uIOhook } catch { shared = false; return null }
+  let users = 0
+  shared = {
+    on: (...a) => h.on(...a),
+    off: (...a) => h.off(...a),
+    keyTap: (...a) => h.keyTap(...a),
+    start() { if (users === 0) h.start(); users++ },
+    stop() { if (users > 0 && --users === 0) h.stop() },
+  }
+  return shared
 }
 // A program on the PATH (wtype), looked for without blocking.
 async function onPath(name) {
@@ -743,4 +757,4 @@ function readFnUsage() {
 }
 
 // The helper goes with the app (it watches for that), and the shortcuts with will-quit (main.js).
-module.exports = { start, helperSource, hookSource, loneHookSource, shortcutSource, helperPaste, keyPaste, typeIn, activeClass, hasEntry }
+module.exports = { start, helperSource, hookSource, loneHookSource, shortcutSource, helperPaste, keyPaste, typeIn, activeClass, hasEntry, loadHook, hasPortal, onPath }

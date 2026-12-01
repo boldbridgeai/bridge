@@ -116,6 +116,20 @@ Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for 
 computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
 NG on your computer.
 
+Ask From Any App (a beta feature, off until you turn it on) reads what's open and selected in the
+app you're in when you press its key there, on your computer: the app and its window's title, a
+browser's page, the file it has open and the text selected (on a Mac through Accessibility, which
+you're asked for the first time it's needed), and the files selected in Finder (macOS asks once to
+let Bridge AI ask Finder) or File Explorer. Its keys are heard as the dictation key is. What it read
+is shown in the box over that app, where × takes it off, and goes only with what you send: in that
+message, to the agent or Chief of Staff you ask, and nowhere else; close the box and it's dropped.
+Messages and password managers are never read, nor Mail until you turn it on, and no text while a
+password field has the keyboard. A picture of the window is taken only when you ask for one in the
+box (on a Mac, Screen Recording, asked for the first time), kept for that message in
+`~/.bridge-ai/for-agents/asked` and deleted after a day. Reminders you make from there ("Remind me
+to…") are kept on your computer, in `~/.bridge-ai/reminders.json`, and your phones are told when one
+comes due while you're away from the computer.
+
 What you dictate is kept on your computer, in `~/.bridge-ai/dictations`, so you can find it again
 under Dictations: the words as they were put in and as they were heard, when, for how long, and
 where they went (the name and bundle ID of the app you were in, and its icon; or the agent; and

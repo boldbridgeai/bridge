@@ -619,6 +619,14 @@ Its Dictation tab:
 - [Show the words as you talk](#setting-live-words): Settings › Meetings & Voice › Dictation › Show the words as you talk. Found by: live words as you talk.
 - [Dictation History](#setting-dictation-history): Settings › Meetings & Voice › Dictation › Dictation History. Found by: history keep recordings delete dictations.
 
+Its Ask From Any App tab:
+
+- [Ask From Any App](#setting-beta-ask-anywhere): Settings › Meetings & Voice › Ask From Any App. Found by: beta ask any app shortcut command shift j key hold talk type selected selection chief of staff agent screenshot picture remind reminder.
+- [Keys](#setting-ask-keys): Settings › Meetings & Voice › Ask From Any App › Keys. With the beta feature Ask From Any App on (Settings › About & Updates › Beta Features). Found by: ask key shortcut hold talk type command shift j fn right option.
+- [What Goes Along](#setting-ask-goes): Settings › Meetings & Voice › Ask From Any App › What Goes Along. With the beta feature Ask From Any App on (Settings › About & Updates › Beta Features). Found by: selected selection text files finder explorer page window title accessibility picture screenshot screen recording.
+- [Mail too](#setting-ask-mail): Settings › Meetings & Voice › Ask From Any App › Mail too. With the beta feature Ask From Any App on (Settings › About & Updates › Beta Features). Found by: mail outlook messages read open ask.
+- [Your Reminders](#setting-ask-reminders): Settings › Meetings & Voice › Ask From Any App › Your Reminders. With the beta feature Ask From Any App on (Settings › About & Updates › Beta Features). Found by: reminders remind me later due done time.
+
 Its Speech Models tab:
 
 - [Speech Model](#setting-speech-model): Settings › Meetings & Voice › Speech Models › Speech Model. Found by: speech to text model parakeet whisper transcribe download voice notes listening.
@@ -723,7 +731,7 @@ Version, updates, beta features, privacy, and reporting a problem.
 - [Check for new versions](#setting-version): Settings › About & Updates › Check for new versions. Found by: version update check.
 - [Update by itself while you're away](#setting-auto-update): Settings › About & Updates › Update by itself while you're away. In the desktop app. Found by: auto update automatic.
 - [Update Channel](#setting-channel): Settings › About & Updates › Update Channel. Found by: channel stable early access beta pre-release nightly testers.
-- [Beta Features](#setting-beta): Settings › About & Updates › Beta Features. Found by: beta trials usage board answers slack bots remote screen video speakers share links.
+- [Beta Features](#setting-beta): Settings › About & Updates › Beta Features. Found by: beta trials usage board answers slack bots remote screen video speakers share links ask any app.
 - [Usage Counts](#setting-usage-counts): Settings › About & Updates › Usage Counts. Found by: telemetry analytics anonymous share privacy.
 - [Crash Reports](#setting-crash-reports): Settings › About & Updates › Crash Reports. Found by: crash reports send privacy.
 - [Privacy](#setting-privacy): Settings › About & Updates › Privacy. Found by: privacy usage counts crash reports what is sent.
@@ -744,4 +752,5 @@ New parts of Bridge AI that ship hidden until you turn them on, in Settings › 
 - **Bots**: Your own bots in Slack, Discord and Microsoft Teams. Your own bots in Slack, Discord and Microsoft Teams, each a Claude Code session in a folder you give it that remembers every thread, with a Chief that hands each question to the right one. People you choose ask them, a push waits for your OK, and everything they do is kept in their record. From this computer, never through Bold Bridge.
 - **Remote Screen and Preview**: See your other computers' screens, and control them once each allows it. See your other computers' screens, and control them once each one allows it, from a computer or your phone, peer-to-peer where the network allows and through your relay where it doesn't, end-to-end encrypted either way. An agent's Preview on another computer shows its app here too. Turn it on on each computer you want to see, at that computer. A computer being seen says so, with Stop, and keeps a record.
 - **Share Links**: A link for people outside your devices to a file, a folder, a Studio document or an agent's app. A link for people outside your devices to a file, a folder, a Studio document or an agent's app, from Files, Studio and the Preview tab: for anyone with it (and its password), or only the people you name by email, for an hour, a day or a week. It goes through your relay, end-to-end encrypted, while this computer is on, and Stop Sharing ends it at once. Turned off, no new link is made; the links already made work until they end or you stop them.
+- **Ask From Any App**: A key in any app to ask Chief of Staff or an agent about what's selected there. In any app, tap ⇧⌘J (Ctrl+Shift+J) for a box to type in, or hold it and talk. What's selected there goes along, shown first, and the answer comes back over the app, to paste or copy. Say an agent's name first to ask it; otherwise it goes to Chief of Staff. "Remind me to…" makes a reminder. In the desktop app.
 - **Speakers From the Call's Video**: On a call, whose mouth moves on its video names who said what. While a call records and someone talks, a few pictures of the call's window are read on this Mac for whose mouth is moving and the name under that face, so the transcript says who said what, people sharing a room's camera too. Only who was seen talking, and when, is kept: never the pictures. It needs Screen Recording, as names from the screen do.

@@ -36,6 +36,19 @@
 //                                             nothing's selected), or {"error":"secure"},
 //                                             {"error":"accessibility"}, {"error":"moved"}. With --test,
 //                                             --text <t> is the answer and --as as for paste
+//   bridgekeys context [--pid <pid>] [--no-copy]  what's in front, for Ask From Any App: the app, its
+//                                             focused window's title, the file it has open, a
+//                                             browser's page, the selected text (as selection reads
+//                                             it; with --no-copy, never ⌘C: "via":"none" when the
+//                                             app can't say) and the window's number, for a picture of it. One
+//                                             line, then exits:
+//     {"app":"Safari","bundle":"com.apple.Safari","pid":123,"window":456,"title":"…","document":null,"url":"https://…","text":"…","via":"ax","secure":false}
+//                                             or, with no Accessibility yet, the app and the window's
+//                                             number with {"error":"accessibility"}; Messages and
+//                                             password managers: the app with {"never":true}, nothing
+//                                             more; {"error":"moved"} when --pid isn't in front now.
+//                                             With --test, --title, --text, --url and --document are
+//                                             the answer, and --as untrusted, secure or moved acts so
 //   bridgekeys front                          the app in front (its name, bundle ID and where it is,
 //                                             for its icon in the list of dictations) and whether
 //                                             Secure Input is on (a password field has the keyboard),
@@ -256,7 +269,11 @@ func selection() -> Never {
     let got = AXUIElementCopyAttributeValue(f as! AXUIElement, kAXSelectedTextAttribute as CFString, &value)
     if got == .success { say("{\"text\":\(quote((value as? String) ?? "")),\"via\":\"ax\"}"); exit(0) }
   }
-  // ⌘C, then the clipboard as it was.
+  say("{\"text\":\(quote(copySelection())),\"via\":\"copy\"}")
+  exit(0)
+}
+// ⌘C, the copy read off the clipboard, then the clipboard as it was.
+func copySelection() -> String {
   let pb = NSPasteboard.general
   let saved = (pb.pasteboardItems ?? []).map { item in item.types.compactMap { t in item.data(forType: t).map { (t, $0) } } }
   let before = pb.changeCount
@@ -278,7 +295,99 @@ func selection() -> Never {
       return it
     })
   }
-  say("{\"text\":\(quote(text)),\"via\":\"copy\"}")
+  return text
+}
+
+// ---------- What's in front, for Ask From Any App ----------
+// The app in front and, through Accessibility, what's open and selected in it: its focused window's
+// title, the file it has open (AXDocument: Preview, TextEdit, Pages…), a browser's page (its web
+// area's AXURL), and the selected text, asked of the app as selection does (⌘C only for an app that
+// can't say). The window's number (CGWindowList, which needs nothing allowed), for a picture of it.
+// Never anything from Messages or a password manager (shared/ask/apps.js has the same list), and no
+// text while Secure Input is on.
+let neverRead: Set<String> = [
+  "com.apple.MobileSMS", "com.apple.iChat", "com.apple.keychainaccess", "com.apple.Passwords",
+  "com.1password.1password", "com.agilebits.onepassword7", "com.agilebits.onepassword-osx", "com.bitwarden.desktop",
+  "com.lastpass.LastPass", "com.dashlane.dashlanephonefinal", "org.keepassxc.keepassxc", "com.enpass.Enpass",
+]
+func axValue(_ el: AXUIElement, _ attr: String) -> CFTypeRef? {
+  var v: CFTypeRef?
+  return AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success ? v : nil
+}
+func axString(_ el: AXUIElement, _ attr: String) -> String? { axValue(el, attr) as? String }
+func axElement(_ el: AXUIElement, _ attr: String) -> AXUIElement? {
+  guard let v = axValue(el, attr), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+  return (v as! AXUIElement)
+}
+func axLink(_ el: AXUIElement, _ attr: String) -> String? {
+  guard let v = axValue(el, attr) else { return nil }
+  if let u = v as? URL { return u.absoluteString }
+  return v as? String
+}
+// The web area a browser shows its page in: up from what has the focus, else down from the window
+// (a few hundred elements at most).
+func webArea(from start: AXUIElement?, window: AXUIElement?) -> AXUIElement? {
+  var el = start
+  var up = 0
+  while let e = el, up < 40 {
+    if axString(e, kAXRoleAttribute) == "AXWebArea" { return e }
+    el = axElement(e, kAXParentAttribute)
+    up += 1
+  }
+  guard let w = window else { return nil }
+  var queue: [(AXUIElement, Int)] = [(w, 0)]
+  var seen = 0
+  while !queue.isEmpty && seen < 400 {
+    let (e, depth) = queue.removeFirst()
+    seen += 1
+    if axString(e, kAXRoleAttribute) == "AXWebArea" { return e }
+    if depth < 14, let kids = axValue(e, kAXChildrenAttribute) as? [AXUIElement] { queue.append(contentsOf: kids.map { ($0, depth + 1) }) }
+  }
+  return nil
+}
+// The front window of an app, by its number in the window list (its first on screen, at the normal level).
+func windowNumber(_ pid: Int32) -> Int? {
+  guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+  for w in list where (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid && (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 {
+    return (w[kCGWindowNumber as String] as? NSNumber)?.intValue
+  }
+  return nil
+}
+func context() -> Never {
+  let test = args.contains("--test")
+  let pretend = option("--as")
+  let front = NSWorkspace.shared.frontmostApplication
+  let pid = front?.processIdentifier ?? -1
+  let bundle = front?.bundleIdentifier ?? ""
+  let who = "\"app\":\(quote(front?.localizedName ?? "")),\"bundle\":\(quote(bundle)),\"pid\":\(pid)"
+  if pretend == "moved" || (!test && option("--pid").flatMap({ Int32($0) }).map({ $0 != pid }) == true) { say("{\"error\":\"moved\",\(who)}"); exit(1) }
+  if neverRead.contains(bundle) { say("{\(who),\"never\":true}"); exit(0) }
+  let number = windowNumber(pid).map { String($0) } ?? "null"
+  if pretend == "untrusted" || (!test && !AXIsProcessTrusted()) { say("{\(who),\"window\":\(number),\"error\":\"accessibility\"}"); exit(0) }
+  let secure = pretend == "secure" || (!test && IsSecureEventInputEnabled())
+  if test {
+    let text = secure ? "null" : quote(option("--text") ?? "")
+    say("{\(who),\"window\":\(number),\"title\":\(quote(option("--title") ?? "")),\"document\":\(option("--document").map(quote) ?? "null"),\"url\":\(option("--url").map(quote) ?? "null"),\"text\":\(text),\"via\":\"test\",\"secure\":\(secure)}")
+    exit(0)
+  }
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(app, 1.0)
+  let window = axElement(app, kAXFocusedWindowAttribute) ?? axElement(app, kAXMainWindowAttribute)
+  let title = window.flatMap { axString($0, kAXTitleAttribute) } ?? ""
+  var document: String? = nil
+  if let w = window, let d = axLink(w, kAXDocumentAttribute), let u = URL(string: d) { document = u.isFileURL ? u.path : d }
+  let focused = axElement(app, kAXFocusedUIElementAttribute)
+  let url = webArea(from: focused, window: window).flatMap { axLink($0, "AXURL") }
+  var text: String? = nil
+  var via = "null"
+  if !secure {
+    // What the app says is selected ("" for nothing, taken at its word); ⌘C only when it can't say,
+    // and not with --no-copy (the key that asked may still be held: selection, once it's let go).
+    if let f = focused, let v = axValue(f, kAXSelectedTextAttribute) { text = (v as? String) ?? ""; via = "\"ax\"" }
+    else if args.contains("--no-copy") { via = "\"none\"" }
+    else { text = copySelection(); via = "\"copy\"" }
+  }
+  say("{\(who),\"window\":\(number),\"title\":\(quote(title)),\"document\":\(document.map(quote) ?? "null"),\"url\":\(url.map(quote) ?? "null"),\"text\":\(text.map(quote) ?? "null"),\"via\":\(via),\"secure\":\(secure)}")
   exit(0)
 }
 
@@ -316,6 +425,7 @@ if args.count >= 2 && args[1] == "front" {
 }
 if args.count >= 2 && args[1] == "paste" { paste() }
 if args.count >= 2 && args[1] == "selection" { selection() }
+if args.count >= 2 && args[1] == "context" { context() }
 if args.count >= 2 && args[1] == "board" { boardTool() }
 // Listening to keys: Input Monitoring, or Accessibility (which covers it).
 func mayListen() -> Bool { CGPreflightListenEventAccess() || AXIsProcessTrusted() }
@@ -515,7 +625,7 @@ func control() -> Never {
 if args.count >= 2 && args[1] == "control" { control() }
 
 guard args.count >= 4, args[1] == "hotkey", let code = UInt32(args[2]), let mods = UInt32(args[3]) else {
-  FileHandle.standardError.write("usage: bridgekeys hotkey <keycode> <modifiers> | bridgekeys modifier fn|ralt | bridgekeys listen-access | bridgekeys listen-ask | bridgekeys front | bridgekeys paste [--pid <pid>] | bridgekeys control-access | bridgekeys control\n".data(using: .utf8)!)
+  FileHandle.standardError.write("usage: bridgekeys hotkey <keycode> <modifiers> | bridgekeys modifier fn|ralt | bridgekeys listen-access | bridgekeys listen-ask | bridgekeys front | bridgekeys context [--pid <pid>] | bridgekeys paste [--pid <pid>] | bridgekeys control-access | bridgekeys control\n".data(using: .utf8)!)
   exit(2)
 }
 // An app with no Dock icon or menu, so the key's events reach it.

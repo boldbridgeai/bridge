@@ -1,0 +1,517 @@
+// Ask From Any App (a Beta Feature: Settings › Meetings & Voice › Ask From Any App), from the
+// desktop app's side; main.js starts it. ⌘⇧J (Ctrl+Shift+J) in any app: tapped, a box to type in
+// over the app; held, Bridge AI listens until you let go. Or a key of its own, held to talk. What's
+// open and selected in the app in front comes along (shared/ask/platform.js says what, where), read
+// on this computer as the key goes down and shown on one line in the box, where × takes it off. The
+// answer comes back in the same small window, over the app, to paste into it or copy. Its page is
+// the app's own (?anywhere=1: src/ask/Ask.jsx); the server sends the ask on (server/askapp.js).
+//
+// What hears the keys is what hears dictation's (dictation.js: native/bridgekeys on a Mac, the
+// keyboard hook on Windows and X11, the desktop's portal on Wayland, where a press is all there is,
+// so the shortcut there always opens the box). Never a key dictation has, nor the app's own.
+//
+// What's read, and when (only once a key of this feature is pressed, and kept only in this window
+// until you send it):
+//   a Mac       bridgekeys context, as the key goes down: the app, its window's title and number,
+//               the file it has open, a browser's page and the selected text, through Accessibility
+//               (the window's number needs nothing; the rest waits for Accessibility, and the box
+//               says why, with Allow). Never ⌘C while the key may be held: an app that can't say
+//               what's selected is asked again once it's let go (bridgekeys selection). Finder's
+//               selected files, asked of Finder (osascript; macOS asks once to let Bridge AI).
+//   Windows     the window in front, its program and title, and File Explorer's selected files,
+//               through PowerShell (nothing to allow)
+//   X11         the window in front (xprop), and the selected text (X11's own selection, which
+//               Electron reads: no key pressed)
+//   Wayland     the selected text, where the desktop shares its selection
+// Never anything from Messages or a password manager (shared/ask/apps.js), nor Mail's until you
+// turn it on; no text while a password field has the keyboard.
+//
+// A picture of the window, only when asked for in the box: Electron's desktopCapturer, of the
+// window in front by its number. A Mac asks for Screen Recording the first time (and macOS then wants
+// Bridge AI reopened), with the tile beside System Settings saying what to do.
+//
+// Reminders made from here ("Remind me to…", server/reminders.js) come back in the same window when
+// they're due: it asks the server every 20 seconds while the feature is on.
+const fs = require('node:fs')
+const path = require('node:path')
+const { execFile } = require('node:child_process')
+const { pathToFileURL } = require('node:url')
+const dict = require('./dictation.js')
+const { zoomOf } = require('./floatfit.js')
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const run = (cmd, args, o = {}) => new Promise((resolve) => execFile(cmd, args, { timeout: 4000, maxBuffer: 2 * 1024 * 1024, windowsHide: true, ...o }, (err, out) => resolve(err ? null : String(out))))
+const lastJson = (out) => { try { return JSON.parse(String(out || '').trim().split('\n').pop()) } catch { return null } }
+// Held this long, the shortcut is a hold (talk); let go sooner, a tap (the box to type in).
+const HOLD_MS = 280
+// A bundle ID as macOS has them (com.apple.Safari).
+const BUNDLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
+const clip = (s, n) => (typeof s === 'string' ? s.slice(0, n) : null)
+
+// ---------- What's in front ----------
+// Finder's selected files, asked of Finder (Automation: macOS asks the first time). { files } or
+// { error: 'automation' | 'failed' }.
+const FINDER = 'tell application "Finder"\nset out to ""\nrepeat with f in (get selection as alias list)\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out\nend tell'
+function finderFiles(runFn = execFile) {
+  return new Promise((resolve) => runFn('osascript', ['-e', FINDER], { timeout: 30000 }, (err, out, errOut) => {
+    if (err) return resolve({ error: /-1743|not authori[sz]ed|not allowed/i.test(`${err.message}\n${errOut || ''}`) ? 'automation' : 'failed' })
+    resolve({ files: String(out || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 50) })
+  }))
+}
+// Windows: the window in front (its handle, program, the program's description and the window's
+// title), and File Explorer's selected files when it's that.
+const WIN_FRONT = [
+  "$ErrorActionPreference = 'SilentlyContinue'",
+  "Add-Type -Namespace BridgeAsk -Name W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern System.IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern int GetWindowThreadProcessId(System.IntPtr h, out int p); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n);'",
+  '$h = [BridgeAsk.W]::GetForegroundWindow()',
+  '$p = 0; [void][BridgeAsk.W]::GetWindowThreadProcessId($h, [ref]$p)',
+  '$sb = New-Object System.Text.StringBuilder 512; [void][BridgeAsk.W]::GetWindowText($h, $sb, 512)',
+  '$proc = Get-Process -Id $p',
+  '$files = @()',
+  "if ($proc.ProcessName -eq 'explorer') { foreach ($w in (New-Object -ComObject Shell.Application).Windows()) { if ($w.HWND -eq $h.ToInt64()) { foreach ($i in $w.Document.SelectedItems()) { $files += $i.Path } } } }",
+  '@{ window = $h.ToInt64(); pid = $p; app = $proc.ProcessName; name = $proc.MainModule.FileVersionInfo.FileDescription; title = $sb.ToString(); files = @($files) } | ConvertTo-Json -Compress',
+].join('\n')
+async function windowsFront(runFn = run) {
+  const j = lastJson(await runFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_FRONT], { timeout: 6000 }))
+  if (!j || !Number.isFinite(Number(j.window))) return null
+  const files = (Array.isArray(j.files) ? j.files : j.files ? [j.files] : []).filter((f) => typeof f === 'string').slice(0, 50)
+  return { window: Number(j.window), pid: Number(j.pid) || null, app: clip(j.name, 80) || clip(j.app, 80) || '', name: clip(j.app, 80) || '', title: clip(j.title, 300) || '', files }
+}
+// X11: the window in front, its class (the program) and title.
+async function x11Front(runFn = run) {
+  const root = await runFn('xprop', ['-root', '_NET_ACTIVE_WINDOW'])
+  const id = /0x[0-9a-f]+/i.exec(root || '')?.[0]
+  if (!id || /^0x0+$/i.test(id)) return null
+  const out = await runFn('xprop', ['-id', id, 'WM_CLASS', '_NET_WM_NAME']) || ''
+  const cls = /WM_CLASS\(STRING\) = "([^"]*)"(?:, "([^"]*)")?/.exec(out)
+  const title = /_NET_WM_NAME\(UTF8_STRING\) = "((?:[^"\\]|\\.)*)"/.exec(out)?.[1]?.replace(/\\(.)/g, '$1') || ''
+  return { window: parseInt(id, 16), app: clip(cls?.[2] || cls?.[1] || '', 80), name: clip(cls?.[1] || '', 80), title: clip(title, 300) }
+}
+
+// ---------- The app's side ----------
+// electron: its modules; ROOT: Bridge AI's code (shared/, native/bin); DATA: the data folder;
+// URL_BASE: the server; preload: the windows' preload; trusted(e): an IPC call from the app's own
+// page; perms: the app's permissions (permissions.js), for Accessibility; askAccess(pane): the tile
+// beside System Settings (main.js showTile); openAgent(paneId): the main window, at that agent (or
+// Chief of Staff's, when none is named); api(path, init): a request to the server, as the app makes
+// them (its key); openApp(bundle): brings an app to the front again (the tests stand in for it);
+// onStatus(view): told each time the keys are set (main.js, for what Accessibility is for). The
+// tests stand in for the rest: frontWin, frontX11, finder.
+const openBundle = (bundle) => new Promise((resolve) => execFile('open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
+function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, perms = null, askAccess = null, openAgent = null, api = null, openApp = openBundle, onStatus = null, frontWin = windowsFront, frontX11 = x11Front, finder = finderFiles, poll = 20000 }) {
+  const { BrowserWindow, globalShortcut, screen, ipcMain, clipboard, systemPreferences, shell, desktopCapturer } = electron
+  const IS_MAC = process.platform === 'darwin'
+  const helperBin = () => process.env.BRIDGE_KEYS || path.join(ROOT, 'native', 'bin', 'bridgekeys')
+  const readConfig = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'config.json'), 'utf8')) } catch { return {} } }
+  let lib = null
+  let facts = null
+  let cap = { can: false }
+  let settings = {} // config.json's ask, with on: the Beta Feature's switch, and the dictation key
+  let status = { on: false }
+  let sources = []
+  let win = null
+  let ready = false
+  let pending = [] // what the page is told once it's ready
+  let keyboard = false // the window has the keyboard (the box to type in)
+  let front = null // the app the key was pressed in: { app, bundle, pid } (a Mac), { window, pid } (Windows)
+  let ctx = null // what was read of it: a promise of the context, for this press
+  let press = 0 // each press: what an earlier one was still reading doesn't land on this one
+  let downAt = 0
+  let holdTimer = null
+  let held = false
+  let esc = false
+
+  // ---------- The window ----------
+  // In the middle at the top of the screen you're on, as dictation's pill is: it keeps its width and
+  // top and grows down to fit (the page says how tall). Clicks go through it but for the box (a Mac
+  // and Windows). On a Mac it never takes the keyboard but while you type in it (takeKeys).
+  const SIZE = { w: 480, h: 64 }
+  let tall = SIZE.h
+  const CLICK_THROUGH = IS_MAC || process.platform === 'win32'
+  const place = (w = SIZE.w, h = SIZE.h) => {
+    const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    return { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + 2), width: w, height: h }
+  }
+  function show() {
+    if (!win || win.isDestroyed()) {
+      ready = false
+      win = new BrowserWindow({
+        ...place(), frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+        skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: 'Bridge AI ask',
+        ...(IS_MAC ? { focusable: false } : {}),
+        webPreferences: { preload, contextIsolation: true, sandbox: true },
+      })
+      win.setAlwaysOnTop(true, 'floating')
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      if (CLICK_THROUGH) win.setIgnoreMouseEvents?.(true, { forward: true })
+      // Not in pictures of the screen (a screen you share on a call), nor in its own of the window.
+      win.setContentProtection(true)
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      win.webContents.on('will-navigate', (e) => e.preventDefault())
+      win.on('closed', () => { win = null; ready = false; keyboard = false; holdEsc(false) })
+      // You clicked into another app while typing: it has the keyboard again.
+      win.on('blur', () => { if (!keyboard) return; keyboard = false; if (IS_MAC) win?.setFocusable?.(false) })
+      win.once('ready-to-show', () => win?.showInactive())
+      win.loadURL(`${URL_BASE}/?anywhere=1`)
+      return
+    }
+    const z = zoomOf(win)
+    win.setBounds(place(2 * Math.ceil((SIZE.w * z) / 2), Math.ceil(tall * z)))
+    if (CLICK_THROUGH) win.setIgnoreMouseEvents?.(true, { forward: true })
+    if (!win.isVisible()) win.showInactive()
+  }
+  const hide = () => { holdEsc(false); if (win && !win.isDestroyed() && win.isVisible()) win.hide() }
+  const tell = (detail) => {
+    if (!ready || !win || win.isDestroyed()) { pending.push(detail); if (pending.length > 20) pending.shift(); return }
+    win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent('bridge-ask', { detail: ${JSON.stringify(detail)} }))`).catch(() => {})
+  }
+  // Esc stops it while it listens (held only then: it's every app's Esc meanwhile).
+  function holdEsc(on) {
+    if (on === esc) return
+    esc = on
+    if (on) { if (!globalShortcut.register('Escape', () => tell({ type: 'cancel' }))) esc = false } else globalShortcut.unregister('Escape')
+  }
+  // The keyboard, for the box: on a Mac the window is let take it, and given back to the app you
+  // were in (brought to the front again) once you're done.
+  function takeKeys() {
+    if (!win || win.isDestroyed()) return false
+    keyboard = true
+    if (IS_MAC) { win.setFocusable(true); electron.app?.focus?.({ steal: true }) }
+    win.focus()
+    return true
+  }
+  async function giveKeys() {
+    if (!keyboard) return false
+    keyboard = false
+    if (!win || win.isDestroyed()) return true
+    if (IS_MAC) {
+      win.setFocusable(false)
+      if (front?.bundle) { await openApp(front.bundle); await frontNow(front.bundle, 1000) }
+    } else win.blur?.()
+    return true
+  }
+  const isPanel = (w) => !!w && w === win
+
+  // ---------- What's in front ----------
+  async function frontNow(bundle, ms = 1500) {
+    const end = Date.now() + ms
+    while (Date.now() < end) {
+      const j = lastJson(await run(helperBin(), ['front']))
+      if (j && Number.isInteger(j.pid) && j.pid !== process.pid && (!bundle || j.bundle === bundle)) return j
+      await sleep(100)
+    }
+    return null
+  }
+  // What's open and selected in the app in front, as the page shows it and the server sends it on:
+  // { app, bundle, kind, title, document, url, text, files, window, never, mail, needs, secure, more }.
+  // window stays here (the picture's); more: what's still to come (Finder's files, a second look at
+  // the selection once the key is let go).
+  const appsLib = () => lib.apps
+  async function readFront(info) {
+    const out = { app: '', bundle: '', kind: 'none', title: '', document: null, url: null, text: null, files: [], needs: null }
+    const mail = settings.mail === true
+    if (IS_MAC && cap.app) {
+      const who = info?.pid > 0 ? info : lastJson(await run(helperBin(), ['front']))
+      if (!who) return out
+      Object.assign(out, { app: clip(who.app, 80) || '', bundle: BUNDLE.test(who.bundle || '') ? who.bundle : '', pid: who.pid })
+      const can = appsLib().readable({ bundle: out.bundle, name: out.app }, { mail })
+      out.kind = appsLib().kindOf({ bundle: out.bundle, name: out.app })
+      if (!can.ok) return { ...out, [can.why === 'never' ? 'never' : 'mail']: true }
+      const j = lastJson(await run(helperBin(), ['context', '--no-copy', ...(who.pid > 0 ? ['--pid', String(who.pid)] : [])], { timeout: 3000 }))
+      if (!j) return out
+      if (j.never) return { ...out, never: true }
+      out.window = Number.isInteger(j.window) ? j.window : null
+      if (j.error === 'accessibility') return { ...out, needs: 'accessibility' }
+      if (j.error) return out
+      Object.assign(out, { title: clip(j.title, 300) || '', document: clip(j.document, 2000), url: /^https?:\/\//i.test(j.url || '') ? clip(j.url, 2000) : null, text: j.secure ? null : clip(j.text, 20000), secure: !!j.secure, via: j.via || null })
+      if (out.bundle === 'com.apple.finder' && cap.files === 'finder') out.more = 'files'
+      else if (j.via === 'none' && !j.secure) out.more = 'text'
+      return out
+    }
+    if (process.platform === 'win32') {
+      const f = await frontWin().catch(() => null)
+      if (!f) return out
+      Object.assign(out, { app: f.app, name: f.name, kind: appsLib().kindOf({ name: f.name }), window: f.window })
+      const can = appsLib().readable({ name: f.name }, { mail })
+      if (!can.ok) return { ...out, window: null, [can.why === 'never' ? 'never' : 'mail']: true }
+      return { ...out, title: f.title, files: f.files }
+    }
+    if (process.platform === 'linux') {
+      const f = facts.wayland ? null : await frontX11().catch(() => null)
+      if (f) Object.assign(out, { app: f.app, name: f.name, kind: appsLib().kindOf({ name: f.name }), window: f.window, title: f.title })
+      const can = appsLib().readable({ name: out.name || '' }, { mail })
+      if (!can.ok) return { ...out, window: null, title: '', [can.why === 'never' ? 'never' : 'mail']: true }
+      if (cap.text === 'primary') { let t = ''; try { t = clipboard.readText('selection') } catch { /* none */ } out.text = clip(t, 20000) || null }
+      return out
+    }
+    return out
+  }
+  // The rest of it, once the key is let go: Finder's files, or the selection an app couldn't say
+  // (⌘C, now that no key is held).
+  async function readMore(c) {
+    if (!c?.more) return c
+    if (c.more === 'files') {
+      const r = await finder()
+      if (r.error === 'automation') return { ...c, more: null, needs: 'automation' }
+      return { ...c, more: null, files: r.files || [] }
+    }
+    if (c.more === 'text' && IS_MAC) {
+      const j = lastJson(await run(helperBin(), ['selection', ...(c.pid > 0 ? ['--pid', String(c.pid)] : [])], { timeout: 5000 }))
+      return { ...c, more: null, text: typeof j?.text === 'string' ? clip(j.text, 20000) : null }
+    }
+    return { ...c, more: null }
+  }
+  // As the page has it: without the window's number (the picture's, which stays here).
+  const forPage = (c) => { if (!c) return null; const { window: _w, pid: _p, name: _n, ...rest } = c; return rest }
+
+  // ---------- The keys ----------
+  // via: 'shortcut' (tapped for the box, held to talk) or 'key' (held to talk; tapped, it listens
+  // until it's pressed again, as dictation's key does).
+  function onDown(via, at, info) {
+    const n = ++press
+    downAt = at
+    held = false
+    clearTimeout(holdTimer)
+    // The shortcut again while the box is up: it closes.
+    if (via === 'shortcut' && keyboard && win?.isVisible()) { holdTimer = null; tell({ type: 'close' }); return }
+    // Pressed while the box has the keyboard (Bridge AI is in front only for that): about the same
+    // app as the box, which is what's read already.
+    const ours = keyboard || (IS_MAC && info?.pid === process.pid)
+    if (!ours) {
+      front = IS_MAC && Number.isInteger(info?.pid) ? { app: clip(info.app, 80) || '', bundle: BUNDLE.test(info.bundle || '') ? info.bundle : '', pid: info.pid } : null
+      ctx = readFront(front).catch(() => null)
+      ctx.then((c) => { if (n === press && c) { if (!IS_MAC && c.pid) front = { pid: c.pid, window: c.window }; tell({ type: 'context', n, context: forPage(c) }) } })
+    } else ctx?.then((c) => { if (n === press && c) tell({ type: 'context', n, context: forPage(c) }) })
+    show()
+    // A key that can't be heard let go (Wayland, or no hook): the shortcut opens the box at once.
+    const tapOnly = status.via === 'shortcut'
+    if (via === 'shortcut' && tapOnly) { typeBox(n, at); return }
+    if (via === 'shortcut') {
+      tell({ type: 'press', n, at })
+      holdTimer = setTimeout(() => { holdTimer = null; held = true; holdEsc(true); tell({ type: 'down', n, at }) }, HOLD_MS)
+      return
+    }
+    held = true
+    holdEsc(true)
+    tell({ type: 'down', n, at })
+  }
+  function onUp(via, at) {
+    const n = press
+    if (via === 'shortcut' && holdTimer) { clearTimeout(holdTimer); holdTimer = null; typeBox(n, at); return }
+    if (!held) return
+    held = false
+    tell({ type: 'up', n, at })
+    // Once it's let go: the rest of what's in front (Finder's files, or a selection read with ⌘C).
+    ctx?.then((c) => (c?.more ? readMore(c) : null)).then((c) => { if (c && n === press) tell({ type: 'context', n, context: forPage(c) }) })
+  }
+  // The box to type in: shown with what was read, then the keyboard (only once what's selected has
+  // been read: ⌘C into this window would copy nothing).
+  async function typeBox(n, at) {
+    tell({ type: 'type', n, at })
+    const c = await Promise.race([ctx, sleep(1500)]).catch(() => null)
+    const more = c?.more ? await Promise.race([readMore(c), sleep(2500).then(() => null)]) : null
+    if (n !== press) return
+    if (more) tell({ type: 'context', n, context: forPage(more) })
+    takeKeys()
+  }
+  function onCancel() { tell({ type: 'cancel', n: press }) }
+
+  // ---------- Setting the keys ----------
+  const canon = (a) => { const k = a && lib.parseKey(a, process.platform); return k ? lib.keyString(k, process.platform) : null }
+  async function register(accel, via) {
+    const handlers = { onDown: (at, info) => onDown(via, at, info), onUp: (at) => onUp(via, at), onCancel }
+    if (status.via === 'bridgekeys') {
+      const mk = lib.isLone(accel) ? null : lib.macKey(accel)
+      if (!lib.isLone(accel) && !mk) return { error: 'key' }
+      return new Promise((resolve) => {
+        let s = null
+        const timer = setTimeout(() => resolve({ ok: true, s }), 3000)
+        s = dict.helperSource({ bin: helperBin(), ...(lib.isLone(accel) ? { lone: lib.macLone(accel) } : mk), ...handlers, onState: (j) => { clearTimeout(timer); resolve(j.ready ? { ok: true, s } : { error: j.error === 'taken' ? 'taken' : j.error || 'failed', by: j.by, s }) } })
+      })
+    }
+    if (status.via === 'uiohook') {
+      const s = dict.hookSource({ accel, codes: lib.hookKey(accel, process.platform), globalShortcut, hook: dict.loadHook(), settle: process.platform === 'linux' ? 40 : 0, modOf: lib.hookMod, ...handlers })
+      return s.ok ? { ok: true, s } : { error: 'taken', s }
+    }
+    const s = dict.shortcutSource({ accel, globalShortcut, ...handlers })
+    return s.ok ? { ok: true, s } : { error: 'taken', s }
+  }
+  let applying = 0
+  async function apply() {
+    const gen = ++applying
+    for (const s of sources) s.stop()
+    sources = []
+    const plat = process.platform
+    const shortcut = canon(settings.shortcut) || canon(lib.defaultShortcut(plat))
+    const key = settings.key ? (lib.isLone(settings.key) ? settings.key : canon(settings.key)) : null
+    const dictKey = settings.dictationKey ? (lib.isLone(settings.dictationKey) ? settings.dictationKey : canon(settings.dictationKey)) : canon(lib.defaultKey(plat))
+    const lone = lib.loneKeys(facts)
+    status = { on: settings.on === true, can: !!cap.can, mode: cap.mode || null, via: cap.via || null, why: cap.why || null, keyAsks: !!cap.keyAsks, shortcut, key, dictationKey: dictKey, active: {}, taken: {}, clash: {}, needs: {}, lone: IS_MAC && lone.keys.length ? lone : null, cap }
+    if (!status.on || !cap.can) { stopPolling(); return status }
+    const clash = (k) => (k === dictKey ? 'dictation' : k === canon(lib.appShortcut(plat)) ? 'app' : null)
+    const set = async (name, accel) => {
+      const c = clash(accel)
+      if (c) { status.clash[name] = c; return }
+      // A lone key (Fn, the right ⌥) only where the Mac's helper hears it, and with Input Monitoring.
+      if (lib.isLone(accel) && !(IS_MAC && lone.keys.includes(accel))) { status.clash[name] = 'lone'; return }
+      const r = await register(accel, name)
+      if (gen !== applying) { r.s?.stop(); return }
+      if (r.ok) { sources.push(r.s); status.active[name] = true; return }
+      r.s?.stop()
+      if (r.error === 'input-monitoring') status.needs[name] = 'input-monitoring'
+      else if (r.error === 'taken') status.taken[name] = r.by || 'app'
+      else status.taken[name] = 'failed'
+    }
+    await set('shortcut', shortcut)
+    if (key && key !== shortcut && gen === applying) await set('key', key)
+    if (gen === applying) startPolling()
+    return status
+  }
+
+  // ---------- Reminders due ----------
+  let pollTimer = null
+  function startPolling() {
+    if (pollTimer || !api) return
+    const look = async () => {
+      const r = await api('/reminders/due', { method: 'POST' }).then((x) => (x.ok ? x.json() : null), () => null)
+      for (const x of r?.due || []) { show(); tell({ type: 'reminder', reminder: x }) }
+    }
+    pollTimer = setInterval(look, poll)
+    setTimeout(look, Math.min(poll, 3000))
+  }
+  function stopPolling() { clearInterval(pollTimer); pollTimer = null }
+
+  // ---------- Pasting the answer, and a picture of the window ----------
+  const axAllowed = () => !IS_MAC || !!systemPreferences?.isTrustedAccessibilityClient?.(false)
+  async function paste(text) {
+    if (!cap.paste) return { error: 'off' }
+    if (cap.paste === 'bridgekeys') {
+      if (!axAllowed()) return { error: 'accessibility' }
+      if (keyboard) await giveKeys()
+      else if (front?.bundle) await openApp(front.bundle)
+      const now = await frontNow(front?.bundle || null)
+      if (!now) return { error: 'moved' }
+      return dict.helperPaste({ bin: helperBin(), text, pid: now.pid })
+    }
+    // Windows and Linux: the window steps aside, and the app beneath it has the keys.
+    keyboard = false
+    hide()
+    await sleep(200)
+    if (BrowserWindow.getFocusedWindow()) return { error: 'focus' }
+    if (cap.paste === 'wtype') return dict.typeIn({ text })
+    const terminal = process.platform === 'linux' && lib.isTerminal(await dict.activeClass())
+    return dict.keyPaste({ text, clipboard, hook: dict.loadHook(), terminal })
+  }
+  let askedScreen = false
+  const screenOk = () => !IS_MAC || systemPreferences.getMediaAccessStatus('screen') === 'granted'
+  async function picture() {
+    if (!cap.picture) return { error: 'off' }
+    const c = await Promise.resolve(ctx).catch(() => null)
+    if (!c || c.never) return { error: 'window' }
+    if (!screenOk()) {
+      // The first time, macOS's own question (it asks as Bridge AI first looks); after that, System
+      // Settings and the tile.
+      if (!askedScreen) { askedScreen = true; await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1, height: 1 } }).catch(() => []) } else await allow('screen')
+      return { error: 'screen' }
+    }
+    if (!Number.isFinite(c.window)) return { error: 'window' }
+    const list = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1600, height: 1600 }, fetchWindowIcons: false }).catch(() => [])
+    const s = list.find((x) => String(x.id).startsWith(`window:${c.window}:`))
+    if (!s || s.thumbnail.isEmpty()) return { error: 'window' }
+    const { width, height } = s.thumbnail.getSize()
+    return { image: s.thumbnail.toDataURL(), width, height }
+  }
+  // What macOS asks about, when the box says what it's for: Accessibility (what's selected, and
+  // pasting), Screen Recording (a picture), Automation (Finder's files).
+  async function allow(what) {
+    if (!IS_MAC) return null
+    if (what === 'accessibility') {
+      if (axAllowed()) return 'ok'
+      const r = perms ? await perms.ask('accessibility') : null
+      if (r) return r
+      systemPreferences.isTrustedAccessibilityClient(true)
+      askAccess?.('accessibility')
+      return 'asked'
+    }
+    if (what === 'screen') {
+      if (screenOk()) return 'ok'
+      await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture').catch(() => {})
+      askAccess?.('screen')
+      return 'opened'
+    }
+    if (what === 'automation') {
+      await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Automation').catch(() => {})
+      askAccess?.('automation')
+      return 'opened'
+    }
+    return null
+  }
+
+  // ---------- From the page ----------
+  const fromPanel = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents
+  ipcMain.handle('bridge:ask-ready', (e) => { if (!fromPanel(e)) return null; ready = true; const p = pending; pending = []; return p })
+  ipcMain.on('bridge:ask-size', (e, w, h) => {
+    if (!fromPanel(e) || !Number.isFinite(h)) return
+    tall = Math.max(48, Math.min(640, h))
+    const z = zoomOf(win)
+    const nw = 2 * Math.ceil((SIZE.w * z) / 2), nh = Math.ceil(tall * z)
+    const b = win.getBounds()
+    if (b.height === nh && b.width === nw) return
+    win.setBounds({ x: Math.round(b.x + (b.width - nw) / 2), y: b.y, width: nw, height: nh })
+  })
+  ipcMain.on('bridge:ask-pointer', (e, on) => { if (fromPanel(e) && CLICK_THROUGH) win.setIgnoreMouseEvents?.(!on, { forward: true }) })
+  // (Not while it waits for an answer, which can be minutes: Esc is the other apps' again by then.)
+  ipcMain.on('bridge:ask-phase', (e, phase) => { if (fromPanel(e)) holdEsc(['listening', 'opening', 'working'].includes(phase) && !keyboard) })
+  ipcMain.handle('bridge:ask-hide', async (e) => { if (fromPanel(e)) { await giveKeys(); hide() } return true })
+  ipcMain.handle('bridge:ask-keys', (e, on) => (fromPanel(e) ? (on === true ? takeKeys() : giveKeys()) : false))
+  ipcMain.handle('bridge:ask-copy', (e, text) => { if (!fromPanel(e) || typeof text !== 'string') return false; clipboard.writeText(text.slice(0, 200_000)); return true })
+  ipcMain.handle('bridge:ask-paste', (e, text) => (fromPanel(e) && typeof text === 'string' && text ? paste(text.slice(0, 100_000)) : { error: 'off' }))
+  ipcMain.handle('bridge:ask-picture', (e) => (fromPanel(e) ? picture() : { error: 'off' }))
+  ipcMain.handle('bridge:ask-allow', (e, what) => (fromPanel(e) || trusted(e) ? allow(String(what)) : null))
+  ipcMain.handle('bridge:ask-open', async (e, o) => {
+    if (!fromPanel(e)) return false
+    await giveKeys()
+    hide()
+    openAgent?.(typeof o?.paneId === 'string' ? o.paneId.slice(0, 200) : null)
+    return true
+  })
+  const view = () => ({ ...status, allowed: { accessibility: axAllowed(), screen: screenOk() } })
+  ipcMain.handle('bridge:ask-status', (e) => (fromPanel(e) || trusted(e) ? view() : null))
+  // Settings saved a change (to config.json, by the server): looked at now, rather than when the
+  // folder's watch says so; the keys as they are then.
+  ipcMain.handle('bridge:ask-configure', async (e) => {
+    if (!trusted(e)) return null
+    clearTimeout(again)
+    settings = fromConfig()
+    if (lib) { await apply(); onStatus?.(view()) }
+    return view()
+  })
+  // Settings changed anywhere (this window's Settings, another device's, a phone): looked at again.
+  const fromConfig = () => { const c = readConfig(); return { on: c.trials?.['ask-anywhere'] === true, shortcut: c.ask?.shortcut || null, key: c.ask?.key || null, mail: c.ask?.mail === true, dictationKey: c.dictation?.key || null } }
+  let watching = null
+  let again = null
+  const reread = () => { clearTimeout(again); again = setTimeout(async () => { const next = fromConfig(); if (JSON.stringify(next) === JSON.stringify(settings)) return; settings = next; await apply(); onStatus?.(view()) }, 400) }
+
+  // What this computer has, then the keys as Settings has them.
+  return (async () => {
+    const imp = (f) => import(pathToFileURL(path.join(ROOT, 'shared', f)).href)
+    const [keys, platform, apps, askPlat] = await Promise.all([imp('dictation/keys.js'), imp('dictation/platform.js'), imp('ask/apps.js'), imp('ask/platform.js')])
+    lib = { ...keys, ...platform, ...askPlat, apps }
+    facts = { platform: process.platform, arch: process.arch, desktop: true, electron: Number(String(process.versions.electron).split('.')[0]) }
+    if (IS_MAC) facts.helper = fs.existsSync(helperBin())
+    if (process.platform === 'linux') {
+      facts.wayland = String(process.env.XDG_SESSION_TYPE || '').toLowerCase() === 'wayland'
+      facts.session = process.env.XDG_CURRENT_DESKTOP || ''
+      if (facts.wayland) { [facts.portal, facts.wtype] = await Promise.all([dict.hasPortal(), dict.onPath('wtype')]); facts.entry = dict.hasEntry() }
+    }
+    if (process.platform === 'win32' || (process.platform === 'linux' && !facts.wayland)) facts.hook = !!dict.loadHook()
+    cap = lib.askAnywhere(facts)
+    settings = fromConfig()
+    await apply()
+    onStatus?.(view())
+    try { watching = fs.watch(DATA, (_ev, name) => { if (name === 'config.json') reread() }) } catch { /* looked at when Settings says */ }
+    return { view, isPanel, stop: () => { for (const s of sources) s.stop(); stopPolling(); watching?.close() } }
+  })()
+}
+
+module.exports = { start, finderFiles, windowsFront, x11Front, WIN_FRONT, HOLD_MS }

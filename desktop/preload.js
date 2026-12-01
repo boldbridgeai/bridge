@@ -2,8 +2,9 @@
 // picture of part of its own window (the Preview tab's app), lets an agent open in a window of its
 // own, says how long since you last used the computer, restarts the app, picks a folder or files in
 // Finder, says where a dropped file is, helps you allow what macOS asks about (asking it, seeing
-// it, and forgetting an answer that doesn't take), sets up the dictation key and its window, makes
-// its own window full screen for Studio's Focus, and says what an update would lose in the window.
+// it, and forgetting an answer that doesn't take), sets up the dictation key and its window, and
+// Ask From Any App's keys and window, makes its own window full screen for Studio's Focus, and says
+// what an update would lose in the window.
 // Nothing else is exposed.
 const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron')
 // Another of your devices, shown through this one (/m/<id>/, at an address of its own: senders.js):
@@ -134,5 +135,26 @@ if (!own) {
   // list of your dictations.
   hudPointer: (on) => ipcRenderer.send('bridge:hud-pointer', !!on),
   dictateRepaste: (o) => ipcRenderer.invoke('bridge:dictate-repaste', o),
+  // Ask From Any App (desktop/askapp.js): its window (?anywhere=1) says when it's ready (what came before
+  // that), its size, where the pointer is, how it's going (Esc is held while it listens or waits),
+  // hides, takes and gives back the keyboard (the box to type in), copies or pastes the answer into
+  // the app it was asked from, takes a picture of that app's window when you ask, asks macOS for
+  // what it needs, and opens an agent in the main window. Settings asks how the keys are, and has
+  // them set again once it has saved a change.
+  ask: {
+    ready: () => ipcRenderer.invoke('bridge:ask-ready'),
+    size: (w, h) => ipcRenderer.send('bridge:ask-size', w, h),
+    pointer: (on) => ipcRenderer.send('bridge:ask-pointer', !!on),
+    phase: (p) => ipcRenderer.send('bridge:ask-phase', String(p)),
+    hide: () => ipcRenderer.invoke('bridge:ask-hide'),
+    keys: (on) => ipcRenderer.invoke('bridge:ask-keys', on === true),
+    copy: (text) => ipcRenderer.invoke('bridge:ask-copy', String(text)),
+    paste: (text) => ipcRenderer.invoke('bridge:ask-paste', String(text)),
+    picture: () => ipcRenderer.invoke('bridge:ask-picture'),
+    allow: (what) => ipcRenderer.invoke('bridge:ask-allow', String(what)),
+    open: (paneId) => ipcRenderer.invoke('bridge:ask-open', { paneId: typeof paneId === 'string' ? paneId : null }),
+    status: () => ipcRenderer.invoke('bridge:ask-status'),
+    configure: () => ipcRenderer.invoke('bridge:ask-configure'),
+  },
 })
 window.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('in-bridge-app', `platform-${process.platform}`))

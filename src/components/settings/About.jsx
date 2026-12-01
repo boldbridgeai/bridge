@@ -254,7 +254,7 @@ function Trials() {
     <section className="st-sec" data-setting="beta">
       <h4>{t('Beta Features')}</h4>
       <p className="muted small">{t('Each stays hidden until it\'s turned on, here or in its own place.')} <More>{t("New parts of Bridge AI, in beta. Each stays hidden until you turn it on, here or at the top of its own place in Settings, and turning it off hides it again; what you made with it stays where it is.")}</More></p>
-      {TRIALS.filter((x) => !x.mac || conf?.platform === 'darwin').map((x) => (
+      {TRIALS.filter((x) => (!x.mac || conf?.platform === 'darwin') && !(x.desktop && conf?.docker)).map((x) => (
         <div key={x.id} className="ab-trial" data-beta={x.id}>
           <label className="st-check"><input type="checkbox" checked={on(x.id)} disabled={!s || (x.id === 'remote-screen' && !onThisComputer())} onChange={(e) => set(x.id, e.target.checked)} />
             <span><b>{t(x.label)}</b> <span className="muted small">{t(x.short)}</span> <More>{t(x.hint)}</More></span></label>

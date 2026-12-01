@@ -1,8 +1,9 @@
-// The desktop app's windows, for api-key.mjs: each kind desktop/main.js and desktop/dictation.js open
-// (the main window, an agent's own window, the floating card, the dictation pill, and a window
-// showing another of your computers at its own port), with the app's preload, let in as main.js lets
-// them in (desktop/apitoken.js) before any opens. Kept out of the way of whoever is at the computer:
-// none is shown. KIT_URL, KIT_DATA: the kit; PAGES: a JSON list of [name, path or address].
+// The desktop app's windows, for api-key.mjs: each kind desktop/main.js, desktop/dictation.js and
+// desktop/askapp.js open (the main window, an agent's own window, the floating card, the dictation
+// pill, Ask From Any App's window, and a window showing another of your computers at its own port),
+// with the app's preload, let in as main.js lets them in (desktop/apitoken.js) before any opens.
+// Kept out of the way of whoever is at the computer: none is shown. KIT_URL, KIT_DATA: the kit;
+// PAGES: a JSON list of [name, path or address].
 const path = require('node:path')
 const { app, BrowserWindow, session } = require('electron')
 const desktop = path.join(__dirname, '..', '..', 'desktop')
