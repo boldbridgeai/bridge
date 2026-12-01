@@ -2,7 +2,7 @@
 // and the accounts your agents sign in with. Cards in a grid by group; clicking one opens its
 // editor in place. The model labs and the models on this computer first; under Advanced, cloud
 // agents' keys, the clouds, hosted open models, more models and speech to text services. Usage
-// Across Every Provider (a beta feature) has its switch at the top. The model for each task is the
+// Across Every Provider has its switch after the providers (EveryProvider). The model for each task is the
 // next tab's, Which Model Does What (WhichModel, below), with every other model Bridge AI picks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, refetch, settingsChanged } from '../../api.js'
@@ -14,8 +14,7 @@ import ProviderIcon, { AgentIcon } from './ProviderIcon.jsx'
 import { GROUPS, AGENT_LABEL, providerChip } from './providerCatalog.js'
 import CloudKeys from './CloudKeys.jsx'
 import { Advanced, More } from './Advanced.jsx'
-import { BetaSwitch } from './Beta.jsx'
-import { useSettings } from './General.jsx'
+import { useSettings, useSwitch } from './General.jsx'
 import { useFeature } from '../../trials.js'
 import { ago } from '../Machines.jsx'
 import './providers.css'
@@ -660,7 +659,6 @@ export default function Providers() {
 
   return (
     <div className="pv">
-      <BetaSwitch id="usage-everywhere" />
       <p className="pv-intro muted small">
         {t('Keys stay on this computer, readable only by you, and go to the agents Bridge AI starts.')} <More>{t('Sign in to an agent with its own subscription, or add API keys for the providers below. Keys are stored on this computer in your Bridge AI data folder (readable only by you) and handed to the agents Bridge AI starts.')}</More>
       </p>
@@ -704,7 +702,22 @@ export default function Providers() {
           )}
         </>
       )}
+      <EveryProvider />
     </div>
+  )
+}
+
+// Usage Across Every Provider (usage.everywhere: on unless you turn it off), after the providers:
+// Today › Usage's view of the tokens each provider and model used, from what this computer keeps
+// (server/usageall.js). Nothing of it is sent anywhere.
+function EveryProvider() {
+  const { s, save } = useSettings()
+  const [on, set] = useSwitch(s?.effective?.usage?.everywhere !== false, (v) => save({ usage: { everywhere: v } }))
+  return (
+    <section className="pv-sec" data-setting="usage-everywhere">
+      <label className="st-check"><input type="checkbox" checked={on} disabled={!s} onChange={(e) => set(e.target.checked)} />
+        <span><b>{t('Usage Across Every Provider')}</b> <span className="muted small">{t('The tokens each provider and model used, in Today › Usage.')} <More>{t('In Today › Usage: the tokens each provider and model used, by day and by what in Bridge AI used them, with the cost where an API key has a price and the time a model took on this computer. It stays on this computer.')}</More></span></span></label>
+    </section>
   )
 }
 

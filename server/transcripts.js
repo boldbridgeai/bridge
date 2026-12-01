@@ -8,6 +8,7 @@ import { CLAUDE_EDITS, claudeEdit, codexPatch, codexFailed } from './edits.js'
 import { dataFile } from './paths.js'
 import { OTHER } from './otherlogs.js'
 import { readAdded } from './logread.js'
+import { tally } from './perf.js'
 
 const HOME = os.homedir()
 const TAIL_BYTES = 3 * 1024 * 1024
@@ -99,6 +100,7 @@ function readTail(file, bytes = TAIL_BYTES, at = false) {
   let buf = Buffer.alloc(size - start)
   fs.readSync(fd, buf, 0, buf.length, start)
   fs.closeSync(fd)
+  tally('logBytes', buf.length)
   if (start > 0) { const nl = buf.indexOf(10); buf = nl < 0 ? Buffer.alloc(0) : buf.subarray(nl + 1); start = nl < 0 ? size : start + nl + 1 } // the first line is likely partial
   if (!at) return { lines: buf.toString('utf8').split('\n').filter(Boolean), start }
   const lines = []
@@ -112,6 +114,100 @@ function readTail(file, bytes = TAIL_BYTES, at = false) {
   return { lines, start, offs }
 }
 const tailLines = (file, bytes) => readTail(file, bytes).lines
+
+// The end of a log as its entries, each line read and parsed once: what was added since the last
+// look is read on from where that one stopped (an agent only adds to its log), and lines that went
+// out of the last `bytes` are let go. The same as readTail(file, bytes, true) with each line parsed
+// (parseLines), but a chat open on an agent at work read and parsed its last 3 MB again for each
+// line it added, most of what the chat cost the server (perf-load). { entries, start, at: each
+// entry's place in the file }. At most a few logs are kept, the ones read last, and none for long
+// (kept(), below).
+const tails = new Map() // file -> { ino, size, mtimeMs, end, start, recs: [{ off, nl, ok, e }], rest, at, used }
+const TAILS = 4
+const parsed = (text) => { try { return { ok: true, e: JSON.parse(text) } } catch { return { ok: false, e: undefined } } }
+function tailEntries(file, bytes = TAIL_BYTES) {
+  const st = fs.statSync(file)
+  let c = tails.get(file)
+  // Anything but lines added at its end (another file in its place, a shorter one, one written
+  // over at the same size): read as it is now.
+  if (c && (c.ino !== st.ino || st.size < c.size || (st.size === c.size && st.mtimeMs !== c.mtimeMs))) c = null
+  if (!c || st.size > c.size) {
+    const from = c ? c.end : Math.max(0, st.size - bytes)
+    // (From the new line before where it stopped, which is still there if lines were only added.)
+    const back = c && from > 0 ? 1 : 0
+    const whole = Buffer.alloc(st.size - from + back)
+    const fd = fs.openSync(file, 'r')
+    try { fs.readSync(fd, whole, 0, whole.length, from - back) } finally { fs.closeSync(fd) }
+    tally('logBytes', whole.length)
+    if (back && whole[0] !== 10) { tails.delete(file); return tailEntries(file, bytes) }
+    const buf = whole.subarray(back)
+    let i = 0
+    if (!c) {
+      c = { ino: st.ino, end: from, start: from, recs: [], at: new WeakMap() }
+      // (The first line is likely partial, as readTail has it; none at all: as it says, nothing.)
+      if (from > 0) { const nl = buf.indexOf(10); if (nl < 0) { tails.delete(file); return { entries: [], start: st.size, at: new WeakMap() } } i = nl + 1; c.start = c.end = from + i }
+    }
+    // Each whole line (ending in a new line) once; what's after the last is read again next time.
+    for (let nl = buf.indexOf(10, i); nl >= 0; i = nl + 1, nl = buf.indexOf(10, i)) {
+      const r = { off: from + i, nl: from + nl, ...(nl > i ? parsed(buf.toString('utf8', i, nl)) : { ok: false, e: undefined }) }
+      if (r.ok && r.e && typeof r.e === 'object') c.at.set(r.e, r.off)
+      c.recs.push(r)
+    }
+    c.end = from + i
+    c.rest = i < buf.length ? buf.toString('utf8', i) : ''
+    Object.assign(c, { size: st.size, mtimeMs: st.mtimeMs })
+    // Lines now further back than `bytes`: let go, from the first whole one after that point, as
+    // readTail starts.
+    const cut = st.size - bytes
+    if (cut > 0 && cut >= c.start) {
+      const k = c.recs.findIndex((r) => r.nl >= cut)
+      if (k < 0) { tails.delete(file); return tailEntries(file, bytes) }
+      c.start = c.recs[k].nl + 1
+      c.recs = c.recs.slice(k + 1)
+    }
+  }
+  c.used = Date.now()
+  tails.delete(file)
+  tails.set(file, c)
+  while (tails.size > TAILS) tails.delete(tails.keys().next().value)
+  const entries = []
+  for (const r of c.recs) if (r.ok) entries.push(r.e)
+  // (A last line with no new line after it yet, as readTail reads it: parsed each time.)
+  if (c.rest) { const r = parsed(c.rest); if (r.ok) { entries.push(r.e); if (r.e && typeof r.e === 'object') c.at.set(r.e, c.end) } }
+  return { entries, start: c.start, at: c.at }
+}
+
+// What's been made of the end of a log, kept while the log stays as it is: the same file, its size
+// and the time it was written (an agent only ever adds to its log), and where an Undo left the
+// conversation (undone, below), which moves its end with nothing written. Each was read again from
+// the file every time it was asked for: a chat's stream looks every 3 s for a new session, the
+// board's tiles ask every 5 s in each window, the agent map every 4 s, so a computer with 20
+// agents and three windows on their chats read 7 MB a second of logs that hadn't changed (perf-load).
+// kept(keep) gives made(file, sessionId, what, fn): fn()'s answer, made again only once the log or
+// the Undo has moved on since. At most `keep` logs are kept, the ones asked about last, and none
+// that nothing has asked about for two minutes.
+const stampOf = (file, sessionId) => {
+  const st = fs.statSync(file)
+  const u = sessionId ? undone.get(sessionId) : null
+  return `${st.ino}:${st.size}:${st.mtimeMs}${u ? `:${u.leaf}>${u.newest}` : ''}`
+}
+const keeps = [tails]
+function kept(keep) {
+  const logs = new Map() // file -> { stamp, made: Map(what -> answer), used }
+  keeps.push(logs)
+  return (file, sessionId, what, fn) => {
+    const stamp = stampOf(file, sessionId)
+    let hit = logs.get(file)
+    if (hit?.stamp !== stamp) hit = { stamp, made: new Map() }
+    hit.used = Date.now()
+    logs.delete(file)
+    logs.set(file, hit)
+    while (logs.size > keep) logs.delete(logs.keys().next().value)
+    if (!hit.made.has(what)) hit.made.set(what, fn())
+    return hit.made.get(what)
+  }
+}
+setInterval(() => { const old = Date.now() - 120000; for (const logs of keeps) for (const [f, x] of logs) if (x.used < old) logs.delete(f) }, 60000).unref?.()
 
 function toolLabel(block) {
   const input = block.input || {}
@@ -363,19 +459,23 @@ function codexLimit(entries) {
 // tail: only the latest part of a Claude Code conversation, about that many messages, for a page
 // that asks for the rest as it's scrolled to (Chat on a phone's slow link: a long one came whole the
 // first time); from: the first message that was sent before, so what's sent next starts there too.
+// (Kept while its log stays as it is: kept(), above. Each caller has its own copy of the messages.)
+const transcripts = kept(8)
+const own = (t) => ({ ...t, messages: t.messages.map((m) => ({ ...m })) })
 export function transcript({ kind, sessionId, cwd }, limit = 2000, { tail = 0, from = null } = {}) {
   if (!sessionId) return { supported: false, messages: [] }
   const file = locate(kind, sessionId, cwd)
   if (!file) return { supported: false, messages: [] }
-  if (OTHER[kind]) { try { return { supported: true, messages: OTHER[kind].read(file).slice(-limit), more: null } } catch { return { supported: false, messages: [] } } }
+  const make = () => transcriptOf(kind, sessionId, file, limit, tail, from)
+  if (OTHER[kind]) { try { return own(transcripts(file, sessionId, `${kind}|${limit}`, make)) } catch { return { supported: false, messages: [] } } }
+  return own(transcripts(file, sessionId, `${kind}|${limit}|${tail}|${from}`, make))
+}
+function transcriptOf(kind, sessionId, file, limit, tail, from) {
+  if (OTHER[kind]) return { supported: true, messages: OTHER[kind].read(file).slice(-limit), more: null }
   const cut = tail > 0 && kind === 'claude'
-  const { lines, start, offs } = readTail(file, TAIL_BYTES, cut)
-  if (kind !== 'claude') {
-    const entries = parseLines(lines)
-    return { supported: true, messages: codexMessages(entries).slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' ? codexLimit(entries) : null }
-  }
-  const at = cut ? new WeakMap() : null // each entry's place in the file
-  const entries = cut ? lines.flatMap((line, i) => { try { const e = JSON.parse(line); if (e && typeof e === 'object') at.set(e, offs[i]); return [e] } catch { return [] } }) : parseLines(lines)
+  // (at: each entry's place in the file.)
+  const { entries, start, at } = tailEntries(file, TAIL_BYTES)
+  if (kind !== 'claude') return { supported: true, messages: codexMessages(entries).slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' ? codexLimit(entries) : null }
   const { kept, frontier } = activeBranch(entries, leafOf(sessionId, entries))
   const messages = claudeMessages(kept)
   // More before this: the file goes back further, and the conversation does too.
@@ -560,10 +660,16 @@ function leafOf(sessionId, entries) {
 // (reply), its latest /model and what Claude Code said to it (set: { arg, said, ok, model, at }),
 // and the latest one that worked (switched).
 // Codex logs the model of each turn (turn_context). Reads a small tail only.
+// (Kept while its log stays as it is: kept(), above.)
+const models = kept(200)
 export function modelOf({ kind, sessionId, cwd }) {
   if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat')) return null
   const file = locate(kind, sessionId, cwd)
   if (!file) return null
+  const m = models(file, null, kind, () => modelIn(kind, file))
+  return { reply: m.reply && { ...m.reply }, set: m.set && { ...m.set }, switched: m.switched && { ...m.switched } }
+}
+function modelIn(kind, file) {
   const entries = parseLines(tailLines(file, 512 * 1024).filter((l) => l.includes('model') || l.includes('local-command')))
   let reply = null
   let set = null
@@ -655,10 +761,18 @@ function askStep(s, e) {
 }
 
 // Last thing the agent said, for board tiles. Reads a small tail only.
+// (Kept while its log stays as it is: kept(), above.)
+const previews = kept(200)
 export function preview({ kind, sessionId, cwd }) {
   if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat' && !OTHER[kind])) return null
   const file = locate(kind, sessionId, cwd)
   if (!file) return null
+  const make = () => previewOf(kind, sessionId, file)
+  let p
+  if (OTHER[kind]) { try { p = previews(file, sessionId, kind, make) } catch { return null } } else p = previews(file, sessionId, kind, make)
+  return p && { ...p }
+}
+function previewOf(kind, sessionId, file) {
   let msgs
   if (OTHER[kind]) { try { msgs = OTHER[kind].read(file) } catch { return null } } else {
     const lines = tailLines(file, 256 * 1024)

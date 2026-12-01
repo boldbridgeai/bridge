@@ -1,4 +1,4 @@
-// @screen (part of Remote Screen and Preview, a Beta Feature; server/screenuse.js): an agent given
+// @screen (part of Remote Screen and Preview, off until turned on at the computer; server/screenuse.js): an agent given
 // the screen of the computer it runs on, for the task in the message that gives it.
 //   useScreenRow, screenItem, fixScreen  the message box's @ menu: the Screen row, where it can work
 //                 on that computer, saying what's needed first and doing that with one click
@@ -30,7 +30,7 @@ export function useScreenRow(pane, open) {
   }, [pane, open, n])
   return { st: open ? st : null, refresh: () => setN((x) => x + 1) }
 }
-const FIXES = { beta: tx('Turn On'), accessibility: tx('Allow'), screen: tx('Allow'), restart: tx('Start Again') }
+const FIXES = { 'turn-on': tx('Turn On'), accessibility: tx('Allow'), screen: tx('Allow'), restart: tx('Start Again') }
 // The row: picked when it's ready, @screen goes in; else what one click does (its badge), or what's
 // needed where it's done (picked, it's said in full).
 export function screenItem(st) {
@@ -53,7 +53,7 @@ export function screenItem(st) {
 export async function fixScreen(st, pane, { note, restarted }) {
   const fix = st?.need?.fix
   try {
-    if (fix === 'beta') { await api('/settings', { method: 'PATCH', body: { trials: { 'remote-screen': true } } }); settingsChanged(); note(t('Remote Screen and Preview is on.')); return true }
+    if (fix === 'turn-on') { await api('/settings', { method: 'PATCH', body: { remoteScreen: { on: true } } }); settingsChanged(); note(t('Remote Screen and Preview is on.')); return true }
     if (fix === 'accessibility') {
       if (!window.bridgeApp?.permission?.ask) { note(st.need.why); return false }
       await window.bridgeApp.permission.ask('accessibility').catch(() => null)

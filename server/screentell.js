@@ -1,4 +1,4 @@
-// Remote Screen and Preview (a Beta Feature): your devices told when a screen is shared. remote.js
+// Remote Screen and Preview (off until turned on at this computer): your devices told when a screen is shared. remote.js
 // says when a session of this computer's screen starts, when control is taken, when an ask waits on
 // Ask Here First, when a device that couldn't see it had Bridge AI opened or reopened there, or
 // Screen Recording asked for there (open, reopen, allow), and when an agent is given it for a task

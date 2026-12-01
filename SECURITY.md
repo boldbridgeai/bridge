@@ -37,7 +37,7 @@ Only the latest release gets security fixes. Bridge AI tells you when a newer ve
 
 Your paired phones and linked computers are trusted with this computer: they can start agents, read files and type into terminals here, as you can. Remove a device you don't trust in Settings › Account & Devices, or, with Remote Screen and Preview on, untick it in Which Devices May Connect (below).
 
-Remote Screen and Preview (a Beta Feature, off until you turn it on) adds guardrails, each set at the computer itself, never from another device or through Tailscale. Turning the Beta Feature itself on or off is done there too:
+Remote Screen and Preview (off until you turn it on, in Settings › Devices & Access › Remote Access) adds guardrails, each set at the computer itself, never from another device or through Tailscale. Turning Remote Screen and Preview itself on or off is done there too:
 
 - **Remote Access Password.** Asked before a device sees this computer's screen or one of the apps its agents serve (as pictures on a phone, or at an address of its own on another computer), and checked here. It's kept only as a salted scrypt hash at OWASP's recommended cost; an older hash is made again at that cost the next time the password is typed. Five wrong tries lock that device out for 15 minutes: each try is counted before it's checked, one is checked at a time, a device has at most two sessions waiting at the password, and a lockout is never ended early except by Unlock at the computer. Changing or removing the password ends every session.
 - **Control** needs the password, and goes back to view-only after 10 minutes without input. Taking it back then asks for the password again.
@@ -47,7 +47,7 @@ Remote Screen and Preview (a Beta Feature, off until you turn it on) adds guardr
 - A device asking is told only its own standing and the screens it may pick (behind a password or Ask Here First, the screens and their stills only once it's past them): never the record, what's on another session's screen, or the other devices. Your devices' notifications and cards of a session say which computer, which device and how it came, and for how long; their Stop and Block This Device only ever narrow who may connect, and a device is let back in only at the computer it was unticked on.
 - **Previews.** Only a server one of your agents' terminals started counts as an app (never one started from the home folder or Bridge AI's data folder). An app never runs as a Bridge AI page: another computer shows it at an address of its own, and next to a phone's page it comes in a sandbox with no origin of its own. The page drawn off screen for a phone stays on its own app, and its redirects and frames can't reach anything else on the computer.
 
-The password, control and Ask Here First cover seeing and controlling the screen and the apps. Which Devices May Connect covers everything a device does on the computer, with the Beta Feature on or off.
+The password, control and Ask Here First cover seeing and controlling the screen and the apps. Which Devices May Connect covers everything a device does on the computer, with Remote Screen and Preview on or off.
 
 ## Share Links
 

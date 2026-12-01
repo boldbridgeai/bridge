@@ -1,4 +1,4 @@
-// Another of your computers' screen, here (Remote Screen and Preview, a Beta Feature): live,
+// Another of your computers' screen, here (Remote Screen and Preview, on there): live,
 // peer-to-peer when the network allows it, else as pictures through the relay (said, as it's
 // slower), and controlled from here once that computer allows it and you choose Control. That
 // computer shows it's being seen the whole time, with Stop, and keeps a record of it.
@@ -566,7 +566,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
         blocked: t("{name} doesn't let this device connect. That's changed at {name} itself, in {place}.", { place: where('remote-devices'), name: err.at || name }),
         stopped: t('Stopped from {device}.', { device: err.by || t('another of your devices') }),
         // (What that computer says in English, said here in this device's language.)
-        trial: t('Remote Screen and Preview is off on {name}. Turn it on there in {place}.', { name, place: where('beta-remote-screen') }),
+        trial: t('Remote Screen and Preview is off on {name}. Turn it on there in {place}.', { name, place: where('remote-screen-on') }),
         off: t('Remote Screen and Preview was turned off on {name}.', { name }),
         changed: t('The Remote Access Password changed on {name}. Connect again.', { name }),
         lost: t('The Bridge AI app on {name} stopped sharing its screen.', { name }),

@@ -79,11 +79,14 @@ const readJSON = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8
 
 // Out of Beta Features in 3.22.0, each a setting in its own place now: Home (home.on), Scheduled
 // Routines (routines.on), Meeting Insights (meetings.insights), Bridge AI as an MCP Server
-// (mcpServer.on) and Tidy What I Say (dictation.tidy). A Beta Features switch for one (trials.<id>),
-// in a settings file from before or sent by a page or a backup from before, is that setting as it was
-// left: on stays on, off stays off. Tidy What I Say's Beta off leaves tidying off whatever its own
-// switch said (it wasn't tidying); on leaves its own switch as it was. One never set takes the
-// setting's default (index.js). The Beta Features switch itself goes: what's saved is the setting.
+// (mcpServer.on) and Tidy What I Say (dictation.tidy). And in 3.23.1: Usage Across Every Provider
+// (usage.everywhere), Answers in AI Assist (meetings.answers), Speakers From the Call's Video
+// (meetings.callVideo), Remote Screen and Preview (remoteScreen.on) and Share Links (shareLinks.on).
+// A Beta Features switch for one (trials.<id>), in a settings file from before or sent by a page or a
+// backup from before, is that setting as it was left: on stays on, off stays off. Tidy What I Say's
+// Beta off leaves tidying off whatever its own switch said (it wasn't tidying); on leaves its own
+// switch as it was. One never set takes the setting's default (index.js FEATURES). The Beta Features
+// switch itself goes: what's saved is the setting.
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
 export const OUT_OF_BETA = {
   home: (s, on) => ({ home: { ...obj(s.home), on } }),
@@ -91,6 +94,11 @@ export const OUT_OF_BETA = {
   'meeting-insights': (s, on) => ({ meetings: { ...obj(s.meetings), insights: on } }),
   'mcp-server': (s, on) => ({ mcpServer: { ...obj(s.mcpServer), on } }),
   'dictation-cleanup': (s, on) => (on ? {} : { dictation: { ...obj(s.dictation), tidy: false } }),
+  'usage-everywhere': (s, on) => ({ usage: { ...obj(s.usage), everywhere: on } }),
+  'assist-answers': (s, on) => ({ meetings: { ...obj(s.meetings), answers: on } }),
+  'call-video': (s, on) => ({ meetings: { ...obj(s.meetings), callVideo: on } }),
+  'remote-screen': (s, on) => ({ remoteScreen: { ...obj(s.remoteScreen), on } }),
+  'share-links': (s, on) => ({ shareLinks: { ...obj(s.shareLinks), on } }),
 }
 // The settings with those switches made into theirs: the same object when there are none.
 export function outOfBeta(s) {

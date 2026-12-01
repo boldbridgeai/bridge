@@ -8,6 +8,10 @@ const loop = monitorEventLoopDelay({ resolution: 20 })
 loop.enable()
 let since = { at: performance.now(), cpu: process.cpuUsage() }
 const routes = new Map() // route -> { n, ms, max }
+// What was done that grows with what's open, by what it is: the bytes of agents' logs read
+// (transcripts.js), so a look that reads a long log again each time it's asked shows here.
+const tallies = new Map() // what -> n
+export const tally = (what, n = 1) => { tallies.set(what, (tallies.get(what) || 0) + n) }
 
 // Times each request, by its route ("/api/agents/:pane/subagents", not each pane's). One asked
 // before the last reset isn't in the figures since: its time was mostly before them (a window's
@@ -27,7 +31,7 @@ export function timing(req, res, next) {
 }
 
 // The figures since the last reset: CPU as a share of one core, the event loop's delays in ms,
-// memory, and the requests that took the most time in all. reset: start counting afresh.
+// memory, the requests that took the most time in all, and the tallies. reset: start counting afresh.
 export function snapshot({ reset = false } = {}) {
   const wall = performance.now() - since.at
   const cpu = process.cpuUsage(since.cpu)
@@ -38,7 +42,8 @@ export function snapshot({ reset = false } = {}) {
     loop: { p50: ms(loop.percentile(50)), p99: ms(loop.percentile(99)), max: ms(loop.max) },
     memMB: Math.round(process.memoryUsage().rss / 1e6),
     requests: [...routes].map(([route, r]) => ({ route, n: r.n, ms: Math.round(r.ms), avg: Math.round((r.ms / r.n) * 10) / 10, max: Math.round(r.max) })).sort((a, b) => b.ms - a.ms).slice(0, 25),
+    tallies: Object.fromEntries(tallies),
   }
-  if (reset) { loop.reset(); routes.clear(); since = { at: performance.now(), cpu: process.cpuUsage() } }
+  if (reset) { loop.reset(); routes.clear(); tallies.clear(); since = { at: performance.now(), cpu: process.cpuUsage() } }
   return out
 }

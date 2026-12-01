@@ -12,7 +12,7 @@ import Gate, { gateOf } from './remote/Gate.jsx'
 import { connect } from './remote/remote.js'
 import { t, tn } from '../i18n/index.js'
 import { ShareDialog } from './Share.jsx'
-import { useTrial } from '../trials.js'
+import { useFeature } from '../trials.js'
 
 const enc = encodeURIComponent
 // On this computer the app is at localhost; from a phone (over Tailscale) it's this computer's
@@ -67,7 +67,7 @@ export default function PreviewView({ agent, onSendToAgent }) {
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
   const [sharing, setSharing] = useState(false) // making a Share Link for the app (Share.jsx)
-  const shareOn = useTrial('share-links') // Share Links, a beta feature (src/trials.js)
+  const shareOn = useFeature('share-links') // Share Links, on unless turned off (src/trials.js)
   const list =data?.servers || []
   const current = list.find((s) => s.port === picked) || list[0] || null
   // That computer's name, where the app runs elsewhere.

@@ -4,7 +4,7 @@ import { api, fmtTime } from '../../api.js'
 import { clock } from './recording.jsx'
 import { RecentFiles } from './context.jsx'
 import { usePersisted } from '../layout.jsx'
-import { useTrial } from '../../trials.js'
+import { useFeature } from '../../trials.js'
 import { day } from './bulk.jsx'
 import { t, tx } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
@@ -19,7 +19,7 @@ import { where } from '../settings/search.js'
 // It says when it last looked, so a quiet stretch never looks like it stopped: "Looked at 2:14 PM:
 // nothing stood out yet". How often it suggests is a slider, Low to High, for every meeting (Settings ›
 // Voice & Meetings has it too), and the suggestions sort newest first, oldest first or by kind (per browser).
-// With Answers in AI Assist on (a beta feature, src/trials.js), a question raised in the meeting that
+// With Answers in AI Assist on (Settings › Meetings & Voice › Meetings, off until you turn it on), a question raised in the meeting that
 // has a general or factual answer is answered here too, on a card of its own (AnswerTip).
 
 export const KIND = { question: tx('Ask'), point: tx('Raise'), check: tx('Check'), idea: tx('Idea'), answer: tx('Answered') }
@@ -102,7 +102,7 @@ export function AssistPane({ id, data, onChange, onMsg }) {
     ? [...asSaid].reverse().sort((a, b) => (KIND_ORDER.indexOf(a.kind) + 1 || 9) - (KIND_ORDER.indexOf(b.kind) + 1 || 9))
     : [...asSaid].reverse()
   const on = !!data.assist
-  const answers = useTrial('assist-answers')
+  const answers = useFeature('assist-answers')
   // Files that may go with it, looked for again every minute while it records.
   useEffect(() => {
     if (!live) return

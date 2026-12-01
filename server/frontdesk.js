@@ -467,8 +467,8 @@ export function briefOf({ bot, you, q, route, folders, ins, ctx, pending, auto, 
     head.push('')
   }
   if (session?.notes?.length) head.push(...session.notes, '')
-  // (Share Links turned off, a beta feature: no share_link, and a link asked for said to be off.)
-  if (session?.linksOff) head.push(`Share Links is off in Bridge AI: it's a Beta Feature ${you} hasn't turned on, so you have no way to give anyone a link to a file or a folder. If you're asked for one, say so, and that ${you} can turn it on in ${placeEn('beta')}.`, '')
+  // (Share Links turned off: no share_link, and a link asked for said to be off.)
+  if (session?.linksOff) head.push(`Share Links is turned off in Bridge AI, so you have no way to give anyone a link to a file or a folder. If you're asked for one, say so, and that ${you} can turn it on in ${placeEn('share-links-on')}.`, '')
   if (route.to === 'agent') head.push(`This is a copy of the conversation of ${you}'s agent working on "${route.name}" in this folder: answer from what it knows and what's here. Don't carry on with its work.${folders.length > 1 ? ` You can read these folders too: ${folders.slice(1).join(', ')}.` : ''}`, '')
   else if (route.to === 'write') { if (folders.length) head.push(`You can read ${folders.length > 1 ? 'these folders' : 'this folder'} too: ${folders.join(', ')}.`, '') }
   else if (folders.length) head.push(`You can read ${folders.length > 1 ? 'these folders' : 'this folder'}: ${folders.join(', ')}${folders.length > 1 ? ' (the first is the one you\'re in)' : ''}. Answer from what's in ${folders.length > 1 ? 'them' : 'it'}, and name the files an answer comes from.`, '')
@@ -1754,7 +1754,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // commands change and the push it may ask for.)
     const fullRepo = full ? await changes.stateOf(route.cwd).catch(() => null) : null
     // (Every session may ask for a Share Link, but a bot a Chief asks: made at once for you alone,
-    // else after your OK, shareFor. Only while Share Links, a beta feature, is on: off, its brief
+    // else after your OK, shareFor. Only while Share Links is on (unless turned off): off, its brief
     // says so instead.)
     const linksOff = !!s && !q.consult && !shares.on()
     const sessionOpts = s ? { push: !!tree || !!fullRepo?.remote, share: !q.consult && shares.on(), roster, who: ownerName(bot), bash: bash.on ? { domains: bot.domains || [], cwd: route.cwd, dirs: route.dirs, writable: !!(stage || tree) || route.to === 'throwaway', tmp: botsessions.tmpOf(s.id) } : null } : null

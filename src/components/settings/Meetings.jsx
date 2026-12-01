@@ -10,16 +10,17 @@ import { where } from './search.js'
 import { t, tx, currentLang, locale } from '../../i18n/index.js'
 import { MEETING_KEYS } from '../../../shared/mentions.js'
 import { Advanced, Line, More, Needs } from './Advanced.jsx'
-import { Betas } from './Beta.jsx'
+import { BetaSwitch } from './Beta.jsx'
 import '../meetings/meetings.css'
 
-// Settings › Meetings & Voice › Meetings: its beta features' switches first (Live Meeting Board,
-// Answers in AI Assist, Speakers From the Call's Video on a Mac); which engine turns speech into text (on this computer, or a service you have
-// a key for), the language, names and terms, the model that writes the notes and what it does by
-// itself (the summary, cleaning up, naming who spoke, preparing: on unless turned off, and what each
-// reads goes to that model, so which and where it runs is said there), AI Assist's live board (a
-// beta feature: on for every meeting, and what it sends where), Answers in AI Assist (a beta
-// feature: what it answers from, and what goes where, the web too), calls and their sound (and, in
+// Settings › Meetings & Voice › Meetings: its beta feature's switch first (Live Meeting Board);
+// which engine turns speech into text (on this computer, or a service you have a key for), the
+// language, names and terms, the model that writes the notes and what it does by itself (the
+// summary, cleaning up, naming who spoke, and on a Mac Speakers From the Call's Video beside it,
+// preparing: on unless turned off, and what each reads goes to that model, so which and where it
+// runs is said there), AI Assist's live board (a beta feature: on for every meeting, and what it
+// sends where), Answers in AI Assist (meetings.answers: off until you turn it on; what it answers
+// from, and what goes where, the web too), calls and their sound (and, in
 // the desktop app, the floating card's reminder before a meeting), cropping pictures of a call,
 // Meeting Insights (meetings.insights: on by itself once 5 meetings are recorded here, unless you
 // set it) and saving them as Markdown. Under Advanced: the other speech services, suggesting what to ask, who
@@ -170,10 +171,15 @@ export default function Meetings({ onOpenAgent }) {
   const calendar = conf?.calendar === true
   const home = useFeature('home') // Home: named only when it's there
   const liveBoard = useTrial('meeting-board') // AI Assist's live board, a beta feature
-  const answers = useTrial('assist-answers') // Answers in AI Assist, a beta feature
   const [web, setWeb] = useState(null) // the route that looks things up on the web (consult.js: Perplexity), once asked
   const [insightsOn, setInsights] = useSwitch(s?.effective?.meetings?.insights === true, (insights) => save({ meetings: { insights } }))
-  useEffect(() => { if (answers) api('/consult').then((l) => setWeb((Array.isArray(l) ? l : []).find((x) => x.id === 'perplexity') || { available: false }), () => setWeb({ available: false })) }, [answers])
+  // Out of Beta Features in 3.23.1 (server/index.js FEATURES): Speakers From the Call's Video, on a
+  // Mac, on unless turned off; Answers in AI Assist off until turned on.
+  const [answersOn, setAnswers] = useSwitch(s?.effective?.meetings?.answers === true, (answers) => save({ meetings: { answers } }))
+  const [videoOn, setVideo] = useSwitch(s?.effective?.meetings?.callVideo !== false, (callVideo) => save({ meetings: { callVideo } }))
+  const macServer = conf?.platform === 'darwin' // (Apple's Vision reads the call's pictures, on the computer that records)
+  const screen = useScreenAccess(macServer && videoOn).data // it looks only once Screen Recording is on
+  useEffect(() => { api('/consult').then((l) => setWeb((Array.isArray(l) ? l : []).find((x) => x.id === 'perplexity') || { available: false }), () => setWeb({ available: false })) }, [])
   useEffect(() => { api('/chat/models').then((r) => { setModels(r.models || []); setAuto(r.automatic || null); setShort(r.short || null) }).catch(() => setModels([])) }, [])
   const m = s?.effective?.meetings || {}
   useEffect(() => { if (s) { setVocab(m.vocabulary || ''); setInstr(m.instructions || '') } }, [s]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -210,8 +216,8 @@ export default function Meetings({ onOpenAgent }) {
   return (
     <div className="st-sections st-meet">
       <SaveNote note={note} />
-      {/* The beta features of meetings, each switch marked Beta, at the top of the tab. */}
-      <Betas ids={['meeting-board', 'assist-answers', 'call-video']} mac={conf?.platform === 'darwin'} />
+      {/* The beta feature of meetings, its switch marked Beta, at the top of the tab. */}
+      <BetaSwitch id="meeting-board" />
 
       <section className="st-sec" data-setting="transcribe">
         <h4>{t('Transcribe with')}</h4>
@@ -292,6 +298,19 @@ export default function Meetings({ onOpenAgent }) {
           <input type="checkbox" checked={m.nameSpeakers !== false} onChange={(e) => set({ nameSpeakers: e.target.checked })} />
           <span><b>{t('Name who spoke on the call')}</b> <span className="muted small">{t('From names said, the invite and what the call shows on screen, before the first summary.')} <More>{t("Before the first summary, the model works out who said each of Them's lines from names said, the invite and the screen. On a Mac, a watched screen is read while the call talks, and those pictures aren't kept. With one other person invited, it's them. In a room, the voices told apart are named the same way.")}</More></span></span>
         </label>
+        {/* Speakers From the Call's Video, on a Mac: on unless turned off, with naming who spoke on, and
+            looking only once Screen Recording is on (server/sights.js), which it says. */}
+        {macServer && (
+          <div data-setting="call-video">
+            <Needs what={t('Name who spoke on the call')} on={m.nameSpeakers !== false} onTurnOn={() => set({ nameSpeakers: true })}>
+              <label className="st-check">
+                <input type="checkbox" checked={videoOn} onChange={(e) => setVideo(e.target.checked)} />
+                <span><b>{t("Speakers From the Call's Video")}</b> <span className="muted small">{t('On a call, whose mouth moves on its video names who said what.')} <More>{t("While a call records and someone talks, a few pictures of the call's window are read on this Mac for whose mouth is moving and the name under that face, so the transcript says who said what, people sharing a room's camera too. Only who was seen talking, and when, is kept: never the pictures. It needs Screen Recording, as names from the screen do.")}</More></span></span>
+              </label>
+              {videoOn && screen?.allowed === false && <p className="muted small" data-video-screen>{t('It waits for Screen Recording, which names from the call need too ({place}).', { place: where('who-spoke') })}</p>}
+            </Needs>
+          </div>
+        )}
         {calendar && <label className="st-check" data-setting="prep">
           <input type="checkbox" checked={m.prep !== false} onChange={(e) => set({ prep: e.target.checked })} />
           <span><b>{t('Prepare for each meeting')}</b> <span className="muted small">{by
@@ -314,19 +333,21 @@ export default function Meetings({ onOpenAgent }) {
         </section>
       )}
 
-      {/* Answers in AI Assist, a beta feature: what it does, and what goes where, the web too. */}
-      {answers && (
-        <section className="st-sec" data-setting="assist-answers">
-          <h4 className="st-wand"><Icon name="wand" size={13} /> {t('Answers in AI Assist')}</h4>
-          <p className="muted small">{t('A question raised while AI Assist is on is answered on a card, from your meetings and files first.')} <More>{t('While a meeting records with AI Assist on, a question raised that has a general or factual answer is answered on a card: from your past meetings, notes, files and meeting memory first, else from what the model knows, which may be out of date.')}</More></p>
-          <p className="muted small" data-answers-model>{!models ? ' ' : !notes ? t('No model to answer with yet: sign in to an agent, or add one in {place}.', { place: where('providers') })
-            : notes.via === 'local' ? t('The questions, and the past meetings that may answer them, go to {model}, on this computer: they stay here.', { model: notes.label })
-              : t('The questions, and the past meetings that may answer them, go to {model} ({provider}) with what AI Assist reads already.', { model: notes.label, provider: notes.provider })}</p>
-          <p className="muted small" data-answers-web>{!web ? ' ' : web.available
-            ? t('A question that needs current facts is looked up on the web with your Perplexity key. Only the question goes to Perplexity, never the transcript, your notes or files.')
-            : <>{t('To look up questions that need current facts on the web, add a Perplexity key. Only the question would go to Perplexity, never the transcript, your notes or files.')} <button type="button" className="link-btn" onClick={openProviders}>{t('Open Model Providers')}</button></>}</p>
-        </section>
-      )}
+      {/* Answers in AI Assist: off until turned on; what it does and what goes where (the web too) said
+          whether it's on or not, so it's known before it's turned on. */}
+      <section className="st-sec" data-setting="assist-answers">
+        <h4 className="st-wand"><Icon name="wand" size={13} /> {t('Answers in AI Assist')}</h4>
+        <label className="st-check">
+          <input type="checkbox" checked={answersOn} onChange={(e) => setAnswers(e.target.checked)} />
+          <span><b>{t('Answer questions raised in a meeting')}</b> <span className="muted small">{t('A question raised while AI Assist is on is answered on a card, from your meetings and files first.')} <More>{t('While a meeting records with AI Assist on, a question raised that has a general or factual answer is answered on a card: from your past meetings, notes, files and meeting memory first, else from what the model knows, which may be out of date.')}</More></span></span>
+        </label>
+        <p className="muted small" data-answers-model>{!models ? ' ' : !notes ? t('No model to answer with yet: sign in to an agent, or add one in {place}.', { place: where('providers') })
+          : notes.via === 'local' ? t('The questions, and the past meetings that may answer them, go to {model}, on this computer: they stay here.', { model: notes.label })
+            : t('The questions, and the past meetings that may answer them, go to {model} ({provider}) with what AI Assist reads already.', { model: notes.label, provider: notes.provider })}</p>
+        <p className="muted small" data-answers-web>{!web ? ' ' : web.available
+          ? t('A question that needs current facts is looked up on the web with your Perplexity key. Only the question goes to Perplexity, never the transcript, your notes or files.')
+          : <>{t('To look up questions that need current facts on the web, add a Perplexity key. Only the question would go to Perplexity, never the transcript, your notes or files.')} <button type="button" className="link-btn" onClick={openProviders}>{t('Open Model Providers')}</button></>}</p>
+      </section>
 
       <section className="st-sec" data-setting="calls">
         <h4>{t('Calls')}</h4>
