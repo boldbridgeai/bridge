@@ -24,6 +24,10 @@ const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 try {
   const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1&m=studio`, { mic: false })
+  // At its start, the demo asks about the AI providers its made-up agents send to (ai-consent tests
+  // the asking): allowed, as a visitor would.
+  await p.locator('.aic-card button', { hasText: /^Allow$/ }).click({ timeout: 10000 }).catch(() => {})
+  ok(!!(await until(async () => !(await p.locator('.aic-card').count()), 4000)), 'the demo asks about its AI providers once, at its start, and Allow closes it')
   await p.waitForTimeout(2500)
   await p.click('[data-tour="new-agent"]')
   ok(!!(await until(async () => /What should we build in acme-shop\?/.test(await p.innerText('.home-title')), 5000)), 'Home asks about a made-up project')

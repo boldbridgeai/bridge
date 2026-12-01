@@ -7,7 +7,10 @@
 // languages. And on a short screen, opened, it's no taller than the screen, zoomed or not. Resized
 // by its edges and corners as any window (a stand-in pointer, so the real one stays put): the edge
 // follows the pointer and the other stays, the card fills its window, taller shows more of what's
-// been said, the size is kept, and a double-click puts it back. While the screen is shared (a
+// been said, the size is kept, and a double-click puts it back. Slim with AI Assist's suggestion
+// under the bar (set to open on a click): the suggestion shows whole, the card resizes by each edge
+// with its height kept apart from the open card's and again when it opens, and at its smallest the
+// suggestion's words still wrap whole, the rest a scroll away inside it. While the screen is shared (a
 // stand-in for native/callwatch): a meeting about to start and what needs you aren't shown, and
 // come back by themselves once it stops; the meeting being recorded's card goes to the menu bar and
 // comes back as it was, where it was (not for Bridge AI's own look at the screen). A reminder's menu by its
@@ -80,10 +83,13 @@ try {
   let calls = KINDS[0].calls
   await ctx.route(/\/api\/calls(\?|$)/, (r) => r.fulfill({ json: calls }))
   // The meeting as it records: lines said, AI Assist's suggestion, the call's sound, a section.
+  // (assistOn: AI Assist suggesting, so its suggestion is under the bar.)
+  let assistOn = true
   await ctx.route(new RegExp(`/api/meetings/${ID}(\\?|$)`), (r) => r.fulfill({ json: {
-    id: ID, title: TITLE, status: 'recording', call: 'on', me: 'Sam', assist: true, levels: { you: 0.4, them: 0.6 },
+    id: ID, title: TITLE, status: 'recording', call: 'on', me: 'Sam', assist: assistOn, levels: { you: 0.4, them: 0.6 },
     // An Idea, as the owner saw: it took the Ideas list's .idea, laid out with its words 18 pixels wide.
-    assistItems: [{ id: 'a1', t: 300, kind: 'idea', text: 'Ask each integration lead to name the one dependency that would slip their date, and who owns unblocking it.', why: 'Just said', state: 'new' }],
+    // Longer than three lines at the card's usual width, where it used to be cut off.
+    assistItems: [{ id: 'a1', t: 300, kind: 'idea', text: 'Ask each integration lead to name the one dependency that would slip their date, who owns unblocking it, and what they need from the platform team this week to keep the second-quarter launch on track.', why: 'Just said', state: 'new' }],
     transcript: [
       ...Array.from({ length: 9 }, (_, i) => ({ src: i % 2 ? 'them' : 'you', t0: 600 + i * 10, t1: 606 + i * 10, text: `Earlier line ${i + 1}: where the pilot stands, and who's waiting on what.` })),
       { src: 'you', t0: 700, t1: 706, text: "Let's go through the rollout plan for the second quarter first." },
@@ -225,16 +231,19 @@ try {
     await card.waitForSelector(k.ready, { timeout: 15000 }).catch(() => {})
     const again = await until(async () => { const b = await bounds(); return Math.abs(b.width - taller.width) <= 1 && Math.abs(b.height - taller.height) <= 1 ? b : null }, 5000, 100)
     ok(!!again, 'opened again, it\'s the size it was given', { again: await bounds(), taller })
-    // Slim, only sideways (its height is its bar's), at the width it was given.
+    // Slim with no suggestion under it, only sideways (its height is its bar's), at the width it was given.
+    assistOn = false
     calls = KINDS[0].calls
     await card.mouse.move(1, 1)
     await until(() => card.$(KINDS[0].ready), 8000, 100)
+    await until(async () => !(await card.$('.fc-tip')), 8000, 100)
     // (Its grips change a moment after it turns slim, as it's fitted again: read once they've settled.)
     const gripsNow = () => card.$$eval('.fc-grip', (g) => g.map((x) => x.className.replace('fc-grip ', '')).sort().join(' '))
     await until(async () => ((await gripsNow()) === 'e w' ? true : null), 4000, 100)
     const slim = await gripsNow()
     const ls = await until(async () => { const x = await look(); return whole(x) ? x : null }, 4000, 100)
     ok(slim === 'e w' && ls?.w === l1.w, 'slim, it resizes only sideways, at the width it was given', { slim, card: ls })
+    assistOn = true
     // Zoomed, the edge still follows the pointer and the card still fits (open first: the pointer
     // on its edge opens it).
     await zoomTo(2)
@@ -250,6 +259,60 @@ try {
     await card.locator('.fc-grip.e').dblclick()
     const usual = await until(async () => { const x = await look(); return whole(x) && x.w === 300 ? x : null }, 4000, 100)
     ok(!!usual && !(await card.evaluate(() => localStorage.getItem('cc-float-size'))), 'a double-click on an edge: its usual size again', await look())
+
+    // ---------- Slim, with AI Assist's suggestion under the bar ----------
+    // Set to open on a click, so it stays slim with the pointer on it. Its suggestion shows whole
+    // (it was cut off after three lines); it resizes by each edge, its height kept apart from the
+    // open card's; it's that size when it opens again; and at its smallest the suggestion's words
+    // still wrap whole, the rest a scroll away inside it, its ✓ and ✕ in view.
+    calls = { ...KINDS[0].calls, floatHover: false }
+    await card.mouse.move(1, 1)
+    // (Once the card has heard it's set to open on a click: its bar says so.)
+    await until(() => card.$('.float-card.slim .fc-head.fc-click'), 8000, 100)
+    await until(() => card.$('.float-card.slim .fc-tip'), 8000, 100)
+    await until(async () => ((await gripsNow()) === 'e n ne nw s se sw w' ? true : null), 4000, 100)
+    ok(await gripsNow() === 'e n ne nw s se sw w', 'slim, with AI Assist\'s suggestion under the bar: it resizes by each edge and corner', await gripsNow())
+    const tipNow = () => card.evaluate(() => {
+      const c = document.querySelector('.float-card').getBoundingClientRect()
+      const box = document.querySelector('.fc-tip')
+      const text = box?.querySelector('.fc-tip-text')
+      const ok = box?.querySelector('.fc-tip-acts button')?.getBoundingClientRect()
+      if (!text) return null
+      const s = getComputedStyle(text), b = box.getBoundingClientRect(), r = text.getBoundingClientRect()
+      return {
+        lines: Math.round(r.height / parseFloat(s.lineHeight)),
+        whole: text.scrollHeight <= text.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1 && (s.webkitLineClamp === 'none' || !s.webkitLineClamp),
+        inView: r.bottom <= b.bottom + 1,
+        scrolls: ['auto', 'scroll'].includes(getComputedStyle(box).overflowY),
+        reach: box.scrollHeight - box.clientHeight,
+        acts: !!ok && ok.top >= b.top - 1 && ok.bottom <= b.bottom + 1 && ok.right <= c.right + 1,
+      }
+    })
+    await until(async () => whole(await look()), 4000, 100)
+    const t0 = await tipNow()
+    ok(!!t0 && t0.whole && t0.inView && t0.lines >= 4, 'its suggestion shows whole, every line of it', t0)
+    before = await bounds()
+    const tipTaller = await resize('s', 0, 70)
+    const lt = await look()
+    ok(tipTaller && Math.abs(tipTaller.height - (before.height + 70)) <= 1 && tipTaller.y === before.y && whole(lt) && !lt.past.length && !lt.cut.length, 'its bottom edge dragged 70 down: that much taller, its top where it was, the card filling it', { before, tipTaller, card: lt })
+    await capture('float-resized-tip')
+    const keptTip = await card.evaluate(() => JSON.parse(localStorage.getItem('cc-float-size') || 'null'))
+    ok(keptTip?.tip === lt.h && !keptTip.h, 'its height is kept on this computer, apart from the open card\'s', keptTip)
+    await card.reload()
+    await card.waitForSelector('.float-card.slim .fc-tip', { timeout: 15000 }).catch(() => {})
+    const againTip = await until(async () => { const b = await bounds(); return Math.abs(b.height - tipTaller.height) <= 1 && Math.abs(b.width - tipTaller.width) <= 1 ? b : null }, 5000, 100)
+    ok(!!againTip, 'opened again, it\'s the size it was given', { again: await bounds(), tipTaller })
+    // As small as it goes: a corner dragged far up and to the left.
+    before = await bounds()
+    const least = await resize('nw', 600, 600)
+    const lm = await until(async () => { const x = await look(); return whole(x) ? x : null }, 4000, 100) || await look()
+    const tm = await tipNow()
+    ok(least && lm.w === 260 && lm.h === 120 && !lm.past.length && !lm.cut.length, 'at its smallest (260 by 120), the card is whole in its window, nothing past its edge or cut off sideways', { least, card: lm })
+    ok(!!tm && tm.whole && tm.scrolls && tm.reach > 0 && tm.acts, 'and its suggestion\'s words still wrap whole, the rest a scroll away inside it, its ✓ and ✕ in view', tm)
+    await capture('float-resized-tip-smallest')
+    await card.locator('.fc-grip.s').dblclick()
+    ok(!!(await until(async () => !(await card.evaluate(() => localStorage.getItem('cc-float-size'))), 4000, 100)), 'a double-click on an edge: its usual size again')
+    calls = KINDS[0].calls
   }
 
   // ---------- In each language ----------
