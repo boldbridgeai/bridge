@@ -145,7 +145,7 @@ try {
   await link(a, l, ra)
   await online(a, 'Laptop')
   const laptop = await until(async () => (await kv('handed'))?.find((x) => x.relay === rc.url) || null, 60000, 500)
-  ok(!!laptop && laptop.viaName === 'Studio', 'Laptop linked with Studio later: it comes to the phone by itself', await kv('handed'))
+  ok(!!laptop && laptop.viaName === 'Studio', 'Laptop linked with Studio later: it comes to the phone by itself', { handed: await kv('handed'), waiting: await waiting(), laptopSays: (await l.api('/machines')).machines.map((m) => ({ name: m.name, state: m.state, online: m.online })) })
   ok((await devices(l)).some((x) => x.kind === 'phone' && x.through?.name === 'Studio'), 'and Laptop lists the phone')
   await a.api(`/machines/${(await other(a, 'Laptop')).id}`, null, 'DELETE')
   ok(!!(await until(async () => !(await kv('handed'))?.some((x) => x.relay === rc.url) && !(await kv(`pairing@${rc.url}`)), 60000, 500)), 'Laptop unlinked from Studio: it goes from the phone', await kv('handed'))
