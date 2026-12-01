@@ -57,6 +57,10 @@
 //   (llama3.1:8b, and llama3.2-vision:11b, which can see), what each can do, none running, and
 //   /api/chat answering as Ollama does (its message, pictures as base64 in `images`) with the same
 //   answers as above, logged with path '/api/chat'.
+//   Your meeting notes filled in: under each numbered line, the first line said that shares a word
+//   with it, at its time (a heading: the last line said). A meeting's follow-up email: its subject,
+//   thanks and the action items it was given, "Hey" with a How You Write profile; shorter, warmer or
+//   more direct when asked.
 //   Mail's How You Write: a profile saying how many emails and meeting lines it read, with the first
 //   email as its example. AI Assist's Draft a reply: a reply in a code fence (which Bridge AI takes off) with the
 //   free times it was given, a nudge, and the draft shorter, warmer or more direct.
@@ -488,6 +492,31 @@ function answer(b) {
     const first = scene.shapes?.[0]?.id
     const ops = { update: [id('Start') && { id: id('Start'), text: 'Begin' }, id('Ship') && { id: id('Ship'), fill: '#ffc9c9' }].filter(Boolean), add: first ? [{ ref: 'n1', shape: 'rectangle', text: 'Cache', near: first, side: 'right' }] : [], connect: first ? [{ from: first, to: 'n1', text: 'reads' }] : [] }
     return say(`\`\`\`json\n${JSON.stringify(ops)}\n\`\`\``)
+  }
+  // Your notes filled in (meetnotes.js): under each numbered line of yours, the first line of the
+  // transcript that shares a word of four letters or more with it, at its time; a heading of yours
+  // gets the last line said; a line nothing shares a word with gets nothing.
+  if (/^Below are .*own notes from the meeting/.test(last)) {
+    const mine = [...last.matchAll(/^(\d+)\. (.*)$/gm)].map((x) => ({ n: Number(x[1]), text: x[2] }))
+    const said = [...last.matchAll(/^\[((?:\d+:)?\d{1,2}:\d{2})\] [^:\n]+: (.*)$/gm)].map((x) => ({ at: x[1], text: x[2] }))
+    const lines = mine.map((l) => {
+      if (/^#{1,6}\s/.test(l.text)) { const z = said.at(-1); return { n: l.n, add: z ? [{ text: `Said last: ${z.text}`, at: z.at }] : [] } }
+      const ws = (l.text.toLowerCase().match(/[a-z]{4,}/g) || [])
+      const hit = said.find((s) => ws.some((w) => s.text.toLowerCase().includes(w)))
+      return { n: l.n, add: hit ? [{ text: `From the meeting: ${hit.text}`, at: hit.at }] : [] }
+    })
+    return say(JSON.stringify({ lines }))
+  }
+  // The follow-up email after a meeting (meetnotes.js): its subject, thanks, and the action items it
+  // was given; shorter, warmer or more direct when asked; "Hey" with a How You Write profile.
+  if (/follow-up email to the others in the meeting below/.test(last)) {
+    const title = /^The meeting: "([^"]+)"/m.exec(last)?.[1] || 'the meeting'
+    const hi = /How You Write profile/.test(last) ? 'Hey all' : 'Hi all'
+    if (/Make it shorter/.test(last)) return say(`Subject: Follow-up: ${title}\n\n${hi},\n\nThanks for today. Next steps as agreed.\n\nCheers`)
+    if (/Make it warmer/.test(last)) return say(`Subject: Follow-up: ${title}\n\n${hi},\n\nThank you so much for a great meeting today!\n\nCheers`)
+    if (/Make it more direct/.test(last)) return say(`Subject: Next steps: ${title}\n\nNext steps: as agreed today.`)
+    const items = [...last.matchAll(/^- \[ \] (.+)$/gm)].map((x) => `- ${x[1]}`)
+    return say(`\`\`\`\nSubject: Follow-up: ${title}\n\n${hi},\n\nThanks for today. Next steps:\n${items.join('\n') || '- [what we agreed]'}\n\nCheers\n\`\`\``)
   }
   // How You Write (mailassist.js): a profile from what it was given, and the first email as the example.
   if (/Describe how they write email/.test(last)) {

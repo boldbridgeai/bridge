@@ -98,6 +98,9 @@ import * as meetWork from './meetwork.js'
 import { makeMeetItems, clean as cleanSaid, quoted as quotedSaid, markOf } from './meetitems.js'
 import * as meetInsights from './meetinsights.js'
 import * as meetPrep from './meetprep.js'
+import * as meetNotes from './meetnotes.js'
+import * as todos from './todos.js'
+import * as reminders from './reminders.js'
 import * as speech from './speech.js'
 import * as projects from './projects.js'
 import * as calls from './calls.js'
@@ -2624,7 +2627,20 @@ const meetItems = makeMeetItems({
   resolveDir: (p) => places.resolveDir(p),
   changed: () => pushFleet(),
 })
-meetings.setHelpers({ summarized: (id, o) => meetItems.summarized(id, o) })
+// As a meeting's notes are written: its action items handed on (meetitems.js), your notes filled in
+// from the transcript (meetnotes.js), and the first time, your own to-dos to Reminders when you said
+// yes to that (todos.js).
+meetings.setHelpers({
+  summarized: (id, o) => {
+    meetItems.summarized(id, o)
+    meetNotes.afterSummary(id)
+    todos.summarized(id, o).catch(() => {})
+  },
+  templateOf: (m) => meetNotes.templateOf(m),
+  keepVersion: (id, what, text, why) => meetNotes.keep(id, what, text, why),
+  notesChanging: (id, was) => meetNotes.notesChanging(id, was),
+  filledText: (id, m) => meetNotes.filledText(id, m),
+})
 // Speech engines (speech.js): what Settings › Voice & Meetings shows, and models to download.
 app.get('/api/speech', wrap(async () => ({ ...(await speech.status(cfg)), callAudio: cfg.meetings?.callAudio !== false, canRecordCall: !!meetings.tapBin(), canWatchCalls: !!calls.watchBin(), folder: meetings.folder(), voices: await voices.status() })))
 app.post('/api/speech/models/:id', wrap(async (req) => { speech.fetchModel(req.params.id); return speech.status(cfg) }))
@@ -2641,7 +2657,15 @@ app.get('/api/meetings', wrap(() => {
   const hints = meetings.mergeHints(list)
   return { meetings: list.map(({ captures, links, ...m }) => ({ ...m, pictures: captures?.length || 0, files: links?.length || 0, ...(hints[m.id] ? { mergeHint: hints[m.id] } : {}) })), folder: meetings.folder(), kinds: Object.entries(meetings.KINDS).map(([id, k]) => ({ id, label: k.label })), ...(auto && !auto.said ? { insightsOn: { at: auto.at, meetings: auto.meetings } } : {}) }
 }))
-app.post('/api/meetings', wrap(async (req) => { prompt = null; const m = await meetings.start({ ...(req.body || {}), callApps: calls.now().calls.map((c) => c.app) }); counts.add('meetings.recorded'); counts.first('meeting'); return m }))
+// The notes written before it from its calendar entry, and its template (picked then, or now, or the
+// one its name picks), come with it (meetnotes.js begin).
+app.post('/api/meetings', wrap(async (req) => {
+  prompt = null
+  const m = await meetings.start({ ...(req.body || {}), callApps: calls.now().calls.map((c) => c.app) })
+  counts.add('meetings.recorded'); counts.first('meeting')
+  try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id}: ${e.message}`) }
+  return meetings.get(m.id)
+}))
 // Before a recording starts: the meeting it would carry on, one that stopped when Bridge AI closed
 // (meetings.js carryOn), for the app to offer Resume recording first. event: the one it's for.
 app.post('/api/meetings/carry-on', wrap((req) => ({ meeting: meetings.carryOn({ event: req.body?.event || null }) })))
@@ -2746,6 +2770,33 @@ app.get('/api/meetings/people/:pid', wrap((req) => meetInsights.person(String(re
 // What happened since the last meeting in a series, with the same people or the same customer:
 // for a calendar event about to start (title, people), before there's a meeting for it.
 app.get('/api/meetings/since', wrap((req) => meetWork.since({ title: String(req.query.title || '').slice(0, 200), attendees: [].concat(req.query.people || []).flatMap((x) => String(x).split(',')).map((x) => x.trim()).filter(Boolean).slice(0, 50), start: String(req.query.start || '') || null })))
+// ---------- Your notes before a meeting, your templates (meetnotes.js) ----------
+meetNotes.configure(cfg)
+app.get('/api/meetings/templates', wrap(() => ({ templates: meetNotes.templates(), starters: meetNotes.STARTERS })))
+app.put('/api/meetings/templates', wrap((req) => ({ templates: meetNotes.saveTemplates(req.body?.templates) })))
+// A calendar event's notes, before it's recorded: what's kept (POST, as the event is a whole object),
+// and written (PUT: text with the base the page had, and a template).
+app.post('/api/meetings/early', wrap((req) => meetNotes.early(req.body?.event)))
+app.put('/api/meetings/early', wrap((req) => meetNotes.setEarly(req.body?.event, { text: req.body?.text, base: req.body?.base, template: req.body?.template })))
+
+// ---------- Your to-dos, and Apple Reminders (todos.js, reminders.js) ----------
+// Mac only, with the helper: elsewhere nothing offers Reminders, and the To-dos tab lists them.
+todos.configure(cfg, { save: (p) => afterChange(settings.patch({ reminders: p })) })
+todos.setHelpers({
+  // The calendar's events on those days, read only; none where there's no calendar.
+  events: async (from, to) => (process.platform === 'darwin' || fixes.calBin() ? (await calendar.range(from, to)).events : null),
+  device: () => relay.thisName(),
+})
+if (reminders.available()) todos.start()
+app.get('/api/todos', wrap(() => todos.view()))
+app.post('/api/todos/plan', wrap((req) => todos.plan({ day: req.body?.day === 'tomorrow' ? 'tomorrow' : 'today' })))
+app.delete('/api/todos/plan', wrap(() => todos.clearPlan()))
+app.post('/api/todos/sync', wrap(() => todos.sync()))
+app.get('/api/todos/lists', wrap(() => todos.lists()))
+app.get('/api/todos/reminders', wrap(() => todos.reminderState()))
+app.put('/api/todos/settings', wrap((req) => todos.setChoice({ on: req.body?.on, list: req.body?.list, listTitle: req.body?.listTitle })))
+app.post('/api/todos/not-now', wrap(() => todos.notNow()))
+
 // Search every meeting's words, and ask about several at once (the picked ones, or the likely ones).
 app.get('/api/meetings/search', wrap((req) => meetings.search(String(req.query.q || '').slice(0, 200), { archived: req.query.archived === '1' })))
 app.post('/api/meetings/ask', wrap((req) => meetings.askAll(String(req.body?.question || '').slice(0, 2000), { ids: [].concat(req.body?.ids || []).slice(0, 50), model: req.body?.model })))
@@ -2914,7 +2965,9 @@ app.post('/api/meetings/:id/for-agents', wrap(async (req) => {
 // src/api.js), so it's sent only what changed of each (meetings.js get).
 app.get('/api/meetings/:id', wrap(async (req) => {
   const known = (k) => (typeof req.query[k] === 'string' ? req.query[k].slice(0, 40) : undefined)
-  const m = { ...meetings.get(req.params.id, { tx: known('tx'), cx: known('cx') }), videos: meetVideo.list(req.params.id) }
+  const got = meetings.get(req.params.id, { tx: known('tx'), cx: known('cx') })
+  // (Its template, your notes filled in, its History and its follow-up: meetnotes.js.)
+  const m = { ...got, ...meetNotes.extras(req.params.id, got), videos: meetVideo.list(req.params.id) }
   return trialOn('meeting-board') ? { ...m, liveBoard: await liveBoard(m) } : m
 }))
 app.post('/api/meetings/:id/audio', express.raw({ type: () => true, limit: '4mb' }), wrap((req) => meetings.audio(req.params.id, String(req.query.src || ''), req.body, req.query.seq)))
@@ -2944,6 +2997,16 @@ app.patch('/api/meetings/:id', wrap((req) => {
   return meetings.get(req.params.id)
 }))
 app.put('/api/meetings/:id/notes', wrap((req) => meetings.setNotes(req.params.id, req.body?.text, req.body?.base)))
+// Your notes (meetnotes.js): a template of your own for it (null: none), filled in from the
+// transcript now, its History (each version, one whole, one put back), and the follow-up email.
+app.post('/api/meetings/:id/template', wrap((req) => meetNotes.setTemplate(req.params.id, req.body?.id || null, { outline: req.body?.outline !== false })))
+app.post('/api/meetings/:id/fill', wrap((req) => meetNotes.fill(req.params.id, { why: 'you' })))
+app.get('/api/meetings/:id/versions', wrap((req) => ({ versions: meetNotes.versions(req.params.id) })))
+app.get('/api/meetings/:id/versions/:vid', wrap((req) => meetNotes.version(req.params.id, req.params.vid)))
+app.post('/api/meetings/:id/versions/:vid/restore', wrap((req) => meetNotes.restore(req.params.id, req.params.vid)))
+app.get('/api/meetings/:id/followup', wrap((req) => meetNotes.followUpOf(req.params.id) || {}))
+app.post('/api/meetings/:id/followup', wrap((req) => meetNotes.followUp(req.params.id, { tweak: req.body?.tweak || null, text: req.body?.text })))
+app.put('/api/meetings/:id/followup', wrap((req) => meetNotes.keepFollowUp(req.params.id, { text: req.body?.text, subject: req.body?.subject })))
 app.post('/api/meetings/:id/note', wrap((req) => meetings.quickNote(req.params.id, req.body?.text, req.body?.at ?? null)))
 // New section (a lap): from where the recording is now. Renamed or taken out afterwards.
 app.post('/api/meetings/:id/section', wrap((req) => meetings.section(req.params.id, req.body?.title)))
@@ -3050,7 +3113,11 @@ app.post('/api/meetings/:id/replace', wrap((req) => meetings.replaceWords(req.pa
 app.post('/api/meetings/:id/transcribe', wrap((req) => meetings.retranscribe(req.params.id, { engine: req.body?.engine, localModel: req.body?.localModel, language: req.body?.language })))
 // Written in the background (a long meeting takes a while): the meeting says summarizing until then.
 app.post('/api/meetings/:id/summary', wrap(async (req) => {
-  meetings.summarize(req.params.id, { model: req.body?.model, kind: req.body?.kind, language: req.body?.language }).catch(() => {})
+  // A template of your own (t:<id>) picked as its Template: the meeting's, and what the summary looks for.
+  const own = /^t:([\w-]{1,40})$/.exec(String(req.body?.kind || ''))?.[1]
+  if (own) meetNotes.setTemplate(req.params.id, own, { outline: false })
+  else if (req.body?.kind && meetings.KINDS[req.body.kind]) meetings.setTemplate(req.params.id, null)
+  meetings.summarize(req.params.id, { model: req.body?.model, kind: own ? undefined : req.body?.kind, language: req.body?.language }).catch(() => {})
   await new Promise((r) => setTimeout(r, 50))
   return meetings.get(req.params.id)
 }))
@@ -3145,13 +3212,25 @@ app.get('/api/meetings/:id/links/:lid/file', (req, res) => {
 // told and the projects it's likely about first), tick one done, and since the last meeting it
 // follows on from.
 app.get('/api/meetings/:id/work', wrap(async (req) => {
+  // (Ticked off in Reminders meanwhile: the same here, looked at every 20 seconds at most.)
+  await todos.syncSoon().catch(() => {})
   const { handoff, title, ...out } = await meetWork.work(req.params.id)
-  // How handing them on by themselves went, and whether that's on (meetitems.js).
-  return { ...out, handOn: { on: cfg.chief?.meetingItems === true, run: await meetItems.runOf({ id: req.params.id, title, handoff }, out.items) } }
+  // How handing them on by themselves went, and whether that's on (meetitems.js); and Reminders,
+  // where it's here (todos.js).
+  return { ...out, handOn: { on: cfg.chief?.meetingItems === true, run: await meetItems.runOf({ id: req.params.id, title, handoff }, out.items) }, reminders: await todos.forMeeting(req.params.id, out.items) }
 }))
+// Your to-dos of a meeting into Reminders (keys: some of them; list: a list's id). macOS asks its own
+// question the first time, on this computer; from a phone it's said where to allow it.
+app.post('/api/meetings/:id/reminders', wrap((req) => todos.add(req.params.id, { keys: Array.isArray(req.body?.keys) ? req.body.keys.map(String).slice(0, 50) : null, list: typeof req.body?.list === 'string' ? req.body.list : null, here: fromHere(req) })))
 app.get('/api/meetings/:id/work/:key', wrap((req) => meetWork.prepare(req.params.id, req.params.key)))
 app.post('/api/meetings/:id/work/:key/agent', wrap((req) => { counts.add('meetings.toAgents'); return meetWork.start(req.params.id, req.params.key, { cwd: req.body?.cwd, kind: req.body?.kind, own: req.body?.own !== false, prompt: req.body?.prompt, label: req.body?.label }) }))
-app.post('/api/meetings/:id/work/:key/done', wrap((req) => meetWork.tick(req.params.id, req.params.key, req.body?.done !== false)))
+app.post('/api/meetings/:id/work/:key/done', wrap(async (req) => {
+  const on = req.body?.done !== false
+  const r = meetWork.tick(req.params.id, req.params.key, on)
+  // In Reminders too, when it's there: { reminders: { ok } or { error } }.
+  const there = await todos.ticked(req.params.id, req.params.key, on)
+  return there ? { ...r, reminders: there } : r
+}))
 // Where Chief of Staff put one, changed by you (meetitems.js): taken back, sent somewhere else (Chief
 // of Staff again, an agent, a new helper), or sent on to an agent that waits for your OK. From any of
 // your devices; none of it is a command the chief has.
@@ -3335,7 +3414,9 @@ makeMailAssist({
 app.get('/api/calendar/range', wrap(async (req) => {
   const r = await calendar.range(String(req.query.from || ''), String(req.query.to || ''), req.query.refresh === '1')
   const rec = meetPrep.recorded(r.events)
-  return { ...r, events: r.events.map((e) => (rec[e.id] ? { ...e, recorded: rec[e.id] } : e)) }
+  // (And the ones with your notes written before them: meetnotes.js.)
+  const early = meetNotes.earlyMarks(r.events)
+  return { ...r, events: r.events.map((e) => (rec[e.id] || early[e.id] ? { ...e, ...(rec[e.id] ? { recorded: rec[e.id] } : {}), ...(early[e.id] ? { notes: true } : {}) } : e)) }
 }))
 // How the calendar is shown (week start, working hours, hidden calendars, tasks on the grid), on
 // every device. Nothing here changes a calendar.
@@ -3879,6 +3960,8 @@ const PHONE_GATES = [
   [/^POST \/api\/meetings$/, async () => [speechGoes(), ...(await afterGoes(null)), ...(cfg.meetings?.assist === true ? await liveGoes(null) : []), ...(cfg.meetings?.board === true ? [await boardGoes(null)] : [])]],
   [/^POST \/api\/meetings\/([^/]+)\/reopen$/, async (req, m) => [speechGoes(), ...(await afterGoes(decodeURIComponent(m[1])))]],
   [/^POST \/api\/meetings\/([^/]+)\/(summary|voices)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', req.body?.model)],
+  // Your notes filled in, and the follow-up email: written by the model for its notes.
+  [/^POST \/api\/meetings\/([^/]+)\/(fill|followup)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings')],
   [/^POST \/api\/meetings\/([^/]+)\/(transcribe|retry)$/, async (req, m) => [speechGoes(req.body?.engine), ...(await afterGoes(decodeURIComponent(m[1])))]],
   [/^POST \/api\/meetings\/bulk$/, async (req) => {
     const a = req.body?.action

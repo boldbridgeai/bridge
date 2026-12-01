@@ -83,6 +83,8 @@
         "NSAudioCaptureUsageDescription": "Bridge AI records a call's sound for the meeting notes you start, so the transcript has both sides.",
         "NSCalendarsFullAccessUsageDescription": "Bridge AI shows your schedule in Today and names meeting notes after their event. Your events stay on this Mac.",
         "NSCalendarsUsageDescription": "Bridge AI shows your schedule in Today and names meeting notes after their event. Your events stay on this Mac.",
+        "NSRemindersFullAccessUsageDescription": "Bridge AI adds your own to-dos from a meeting to the Reminders list you pick, and ticks them off in both places.",
+        "NSRemindersUsageDescription": "Bridge AI adds your own to-dos from a meeting to the Reminders list you pick, and ticks them off in both places.",
         "NSDesktopFolderUsageDescription": "Bridge AI shows your projects, lets your agents work in the folders you pick, and suggests files you saved for a meeting.",
         "NSDocumentsFolderUsageDescription": "Bridge AI shows your projects, lets your agents work in the folders you pick, and saves meeting notes where you choose.",
         "NSDownloadsFolderUsageDescription": "Bridge AI lets your agents work in the folders you pick, and suggests files you downloaded for a meeting, like a resume or a deck.",

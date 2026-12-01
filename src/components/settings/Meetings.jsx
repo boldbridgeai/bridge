@@ -11,6 +11,8 @@ import { t, tx, currentLang, locale } from '../../i18n/index.js'
 import { MEETING_KEYS } from '../../../shared/mentions.js'
 import { Advanced, Line, More, Needs } from './Advanced.jsx'
 import { Betas } from './Beta.jsx'
+import { RemindersSettings } from '../meetings/reminders.jsx'
+import { TemplatesDialog, useTemplates } from '../meetings/mynotes.jsx'
 import '../meetings/meetings.css'
 
 // Settings › Meetings & Voice › Meetings: its beta features' switches first (Live Meeting Board,
@@ -30,6 +32,21 @@ const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
 const WHAT = [['both', tx('The summary and the transcript, two linked notes')], ['one', tx('One note with everything')], ['summary', tx('The summary only')], ['transcript', tx('The transcript only')]]
 // A language's name in the app's own (Spanish, Español, スペイン語), else as written above.
 const langName = (id, label) => { try { return new Intl.DisplayNames([currentLang()], { type: 'language' }).of(id) || label } catch { return label } }
+
+// Your templates: their names, and Edit templates for the rest (mynotes.jsx).
+function YourTemplates() {
+  const { data } = useTemplates()
+  const [open, setOpen] = useState(false)
+  const list = data?.templates || []
+  return (
+    <section className="st-sec" data-setting="your-templates">
+      <h4>{t('Your Templates')}</h4>
+      <p className="muted small">{t('An outline your notes start with, and what the summary looks for. One picks itself for a meeting whose calendar title has its words, or you pick it on the meeting.')}</p>
+      <div className="st-row"><span className="small">{list.length ? list.map((x) => x.name).join(', ') : t('None yet.')}</span><button type="button" className="btn small" onClick={() => setOpen(true)}><Icon name="edit" size={12} /> {t('Edit templates')}</button></div>
+      {open && <TemplatesDialog onClose={() => setOpen(false)} />}
+    </section>
+  )
+}
 
 // Where notes are saved, the way Granola's and Meetily's Obsidian plugins set it: for the summary
 // note and the transcript note each, a folder, subfolders and a file name, from a pattern.
@@ -371,6 +388,12 @@ export default function Meetings({ onOpenAgent }) {
           <span><b>{t('Meeting Insights')}</b> <span className="muted small">{t('Your meetings added up, and the people you meet.')}{conf?.featuresAuto?.['meeting-insights'] && insightsOn ? ` ${t('Turned on by itself on {date}, once there were meetings to add up.', { date: new Date(conf.featuresAuto['meeting-insights']).toLocaleDateString(locale(), { month: 'long', day: 'numeric' }) })}` : ''} <More>{t('Your meetings added up (how much time, when in the week, which series, your share of the talk) and the people you meet, worked out on this computer. It turns on by itself once 5 meetings are recorded here, unless you turn it off.')}</More></span></span>
         </label>
       </section>
+
+      {/* Your own templates (meetnotes.js): an outline your notes start with, and what the summary looks for. */}
+      <YourTemplates />
+
+      {/* Your to-dos in Apple Reminders: on a Mac with Reminders only (todos.js). */}
+      <RemindersSettings />
 
       <section className="st-sec" data-setting="save-markdown">
         <label className="st-check">

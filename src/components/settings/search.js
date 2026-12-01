@@ -30,7 +30,7 @@ export const SETTINGS = [
     ['font', tx('Font'), 'font typeface'],
     ['share-theme', tx('Share a Theme'), 'copy paste theme'],
     ['topbar', tx('In the Top Bar'), 'pin unpin top bar status weather clock usage sounds', { when: 'wide' }],
-    ['permissions', tx('Permissions'), 'allow access microphone accessibility calendars full disk files automation notifications privacy macos', { near: 'name' }],
+    ['permissions', tx('Permissions'), 'allow access microphone accessibility calendars reminders full disk files automation notifications privacy macos', { near: 'name' }],
   ]),
   ...at('agents', [
     ['default-agent', tx('Default agent'), 'claude codex gemini new agents chats routines'],
@@ -90,6 +90,8 @@ export const SETTINGS = [
     ['call-audio', tx('Record the other side of calls'), 'system audio zoom meet teams them', { near: 'calls' }],
     ['crop-shots', tx("Crop pictures of a call to what's shared"), 'crop pictures screenshots slide shared', { near: 'calls' }],
     ['meeting-insights', tx('Meeting Insights'), 'insights time people talk share added up week series'],
+    ['your-templates', tx('Your Templates'), 'templates template outline one on one 1:1 standup interview sales call calendar title notes before meeting'],
+    ['todos-reminders', tx('Your To-dos in Reminders'), 'reminders apple reminders to-dos todos to do action items mine list iphone watch siri tick plan my day', { when: 'mac', near: 'your-templates' }],
     ['save-markdown', tx('Save every meeting as Markdown'), 'markdown obsidian save notes folder'],
     ['meeting-assist', tx('AI Assist in meetings'), 'ai assist suggest what to ask how often instructions summary'],
     ['who-spoke', tx('Who Spoke'), 'speakers voices room learn my voice remember voices names from the call screen recording', { near: 'meeting-assist' }],
