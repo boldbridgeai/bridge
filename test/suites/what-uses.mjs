@@ -236,6 +236,28 @@ try {
   ok(!!(await until(async () => (await kit.api('/settings')).user.letGo?.minutes === 30, 5000, 200)), 'how long it waits is picked there (30 minutes)')
   await kit.api('/settings', { letGo: { on: true, minutes: 1 } }, 'PATCH')
 
+  // ---------- A chat with the local model: its own, said as it loads, measured, let go ----------
+  // (5 "minutes" here, 12.5 s, so the page looks while it's loaded.)
+  await kit.api('/settings', { letGo: { on: true, minutes: 5 } }, 'PATCH')
+  const cdir = path.join(kit.home, 'code', 'chat')
+  fs.mkdirSync(cdir, { recursive: true })
+  const chat = await kit.api('/agents/launch', { kind: 'chat', model: 'bridge:gemma-4-e2b', cwd: cdir, prompt: 'Hello there' })
+  const onScreen = new Set()
+  const chatHeld = await until(async () => {
+    const sc = await kit.api(`/agents/${encodeURIComponent(chat.paneId)}/screen?lines=24`).catch(() => null)
+    for (const l of String(sc?.ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n')) {
+      if (/✻ Loading the model…/.test(l)) onScreen.add('loading')
+      if (/built-in answer/.test(l)) onScreen.add('answer')
+    }
+    const x = await kit.api('/footprint')
+    return onScreen.has('answer') && part(x, 'llm-chat')?.mb >= 140 && x
+  }, 30000, 300)
+  ok(onScreen.has('loading') && !!chatHeld, 'a chat with the local model runs its own: "Loading the model…" in the chat while it loads, then the answer, and it\'s measured as the chat\'s', { onScreen: [...onScreen], parts: chatHeld?.parts })
+  const chatText = await until(async () => (await row('llm-chat').locator('.uses-what').innerText().catch(() => '')).trim().match(/^A chat with the local model holds \d+ MB while it's loaded, and lets go after 5 idle minutes\./), 12000, 500)
+  ok(!!chatText, 'said so in words, with when it lets go', chatText?.[0])
+  ok(!!(await until(async () => !part(await kit.api('/footprint'), 'llm-chat'), MINUTE * 12, 500)), 'and the chat\'s model lets go after the idle time too, as the setting says')
+  await kit.api('/settings', { letGo: { on: true, minutes: 1 } }, 'PATCH')
+
   // ---------- On battery ----------
   pm.battery = true
   pm.emit('on-battery')
