@@ -1,4 +1,4 @@
-// Each person's running context with a bot (Bots: frontdesk.js), in
+// Each person's running context with a bot (Bots, a beta feature: frontdesk.js), in
 // bots/<id>/people.json, readable by you only: a short account of their earlier conversations with
 // it, so it can pick up where they left off. Each exchange is that person's own words and the
 // answer it sent them, cut short, and nothing else (never someone else's words, never what it read

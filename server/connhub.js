@@ -1,4 +1,4 @@
-// Connections at work (Bots): one connector a connection (connections.js), however
+// Connections at work (Bots, a beta feature): one connector a connection (connections.js), however
 // many bots it reaches, and which bot each question on a shared one is for. Each bot still has its
 // channel of the desk (connector.js combine), made of a view for each platform here: the view
 // follows the bot to whichever connection it's on now (its own, or the shared one), posts as that

@@ -1,4 +1,4 @@
-// A bot's way in and out of a chat service (Bots): Slack (slackbot.js), Discord
+// A bot's way in and out of a chat service (Bots, a beta feature): Slack (slackbot.js), Discord
 // (discordbot.js) and Microsoft Teams (teamsbot.js), each one app, a connection (connections.js),
 // that may reach several bots (connhub.js says which bot a question is for). The front desk
 // (frontdesk.js) talks to one channel per bot, the object its header describes (post, react, status, whisper, askOwner and

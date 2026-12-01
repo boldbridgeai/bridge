@@ -1,4 +1,4 @@
-// Bots (Settings › Bots, on unless turned off: bots.on, its id slack-bot): each answering people you choose, in
+// Bots (a beta feature, Settings › Bots, its id slack-bot): each answering people you choose, in
 // Slack, Discord or Microsoft Teams, from the folders you give it (frontdesk.js). Several can run on
 // one computer, each with its own record, reached through the platform's shared connection (one app
 // for them all) or a connection of its own (connections.js).

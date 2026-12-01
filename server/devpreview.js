@@ -1,10 +1,10 @@
-// A project's app on another of your computers, shown here (Remote Screen and Preview, a Beta
-// Feature): what an agent there serves on its localhost (a dev server: Vite, Next, Django...) reaches
+// A project's app on another of your computers, shown here (Remote Screen and Preview, off until
+// turned on): what an agent there serves on its localhost (a dev server: Vite, Next, Django...) reaches
 // this computer through the same encrypted link as everything else, nothing opened to the network.
 //
 // On the computer serving it (serve): /_preview/<port>/<path> is that port on its localhost, for
 // your other devices only (each request comes through its link, relay.js, which says which paired
-// device asked), only while the Beta Feature is on there, only for a port it lists as one of its
+// device asked), only while Remote Screen and Preview is on there, only for a port it lists as one of its
 // own dev servers (servers.js: a process an agent's terminal started), never Bridge AI's own ports,
 // and with a Remote Access Password or Ask Here First set there, only while that device has a session
 // for it open that got past them (remote.js mayPreview). What it serves never runs as a Bridge AI
@@ -44,7 +44,7 @@ export function serve({ trialOn, deviceOf, may: maySee = () => null, isDevPort, 
     if (!m) return { status: 404, error: 'Not found' }
     const dev = deviceOf(req.headers['x-bridge-relay'])
     if (!dev) return { status: 403, error: 'Previews are for your other devices, through their link to this computer.' }
-    if (!trialOn()) return { status: 404, error: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('beta-remote-screen')}.`, trial: 'remote-screen' }
+    if (!trialOn()) return { status: 404, error: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('remote-screen-on')}.`, trial: 'remote-screen' }
     const port = Number(m[1])
     const no = maySee(dev.id, port)
     if (no?.code === 'device') return { status: 403, error: no.why, code: 'device' }

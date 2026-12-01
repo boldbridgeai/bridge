@@ -648,7 +648,7 @@ export function start({ title, event, language, kind, call = true, callApps = []
     startedAt: new Date().toISOString(), endedAt: null, status: 'recording', language: language || null, kind: KINDS[kind] ? kind : kindOf(`${name} ${event?.title || ''}`), ...(KINDS[kind] ? { kindPicked: true } : {}), seconds: 0, call: 'off',
     callApps: [...new Set([].concat(callApps || []).map(String))].slice(0, 5),
     assist: cfg.meetings?.assist === true,
-    // Its live board (boardSoon), with Live Meeting Board on: on when you have it on for every meeting.
+    // Its live board, a beta feature (boardSoon): on when you have it on for every meeting.
     board: cfg.meetings?.board === true,
   })
   const why = call && cfg.meetings?.callAudio !== false ? listen(id) : `Recording the call's sound is off (${placeEn('call-audio')}).`
@@ -3237,7 +3237,7 @@ export function markAssist(id, aid, state) {
 export const assisted = (id) => assisting.has(id)
 
 // ---------- AI Assist's live board ----------
-// Live Meeting Board (meetings.liveBoard, on unless turned off): while a meeting records with its board on,
+// A Beta Feature (Live Meeting Board, src/trials.js): while a meeting records with its board on,
 // AI Assist keeps a whiteboard of it from what's said: what was decided, a timeline with owners and
 // dates, who does what, and the questions still open. meetboard.js puts each on the board as a
 // suggestion to keep or discard (helpers.board, set by index.js). It works in batches: once about a
@@ -3256,7 +3256,7 @@ const BOARD_SAY = { decision: 'Decision', step: 'Timeline', action: 'Who does wh
 const boardItem = { type: 'object', properties: { text: { type: 'string' }, who: { type: 'string' }, when: { type: 'string' } }, required: ['text'] }
 const BOARD_SCHEMA = { type: 'object', properties: Object.fromEntries(Object.keys(BOARD_PARTS).map((k) => [k, { type: 'array', maxItems: 6, items: boardItem }])), required: Object.keys(BOARD_PARTS) }
 const boardOk = (v) => Object.keys(BOARD_PARTS).some((k) => Array.isArray(v[k])) && Object.keys(BOARD_PARTS).every((k) => v[k] == null || Array.isArray(v[k]))
-export const boardOn = () => cfg.meetings?.liveBoard !== false
+export const boardOn = () => cfg.trials?.['meeting-board'] === true
 const boardFile = (id) => path.join(dirOf(id), 'board.json')
 export const boardOf = (id) => readJSON(boardFile(id), null) || { at: null, upTo: 0, error: null, looks: 0, added: [] }
 const boarding = new Map() // id -> promise

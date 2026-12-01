@@ -94,11 +94,11 @@ const TAG = 16
 // early-access code, the assistant's folder, Bridge AI's MCP server and whether outside apps may send
 // to its agents through it (mcpServer: each computer's own say), sign-ins, and what's only kept for
 // its own start.
-const SETTINGS = ['name', 'location', 'defaultAgent', 'chief', 'mail', 'market', 'mortgage', 'news', 'quota', 'simple', 'moreModels', 'keepAgents', 'trials', 'home', 'routines', 'usage', 'bots', 'alertSounds', 'enterKey', 'notify', 'voice', 'studio', 'consult', 'resumeWork', 'filesAssist', 'modelJobs', 'jobModels', 'llmModel', 'dictation', 'meetings', 'calendar', 'commands', 'crashReports', 'counts']
-// (Meetings' folder and the Chief of Staff's are folders of this computer's. And a beta feature that
-// lets another device see or use this screen is turned on only by someone at this computer:
-// remote-screen stays as it is; so does the MCP server's switch in a backup from before 3.22.0, when
-// it was a beta feature too.)
+const SETTINGS = ['name', 'location', 'defaultAgent', 'chief', 'mail', 'market', 'mortgage', 'news', 'quota', 'simple', 'moreModels', 'keepAgents', 'trials', 'home', 'routines', 'usage', 'shareLinks', 'alertSounds', 'enterKey', 'notify', 'voice', 'studio', 'consult', 'resumeWork', 'filesAssist', 'modelJobs', 'jobModels', 'llmModel', 'dictation', 'meetings', 'calendar', 'commands', 'crashReports', 'counts']
+// (Meetings' folder and the Chief of Staff's are folders of this computer's. And what lets another
+// device see or use this screen is turned on only by someone at this computer: Remote Screen and
+// Preview (remoteScreen, left out above) stays as it is, and so does its Beta Features switch in a
+// backup from before 3.23.1, and the MCP server's from before 3.22.0, when each was a beta feature.)
 const PER_COMPUTER_TRIALS = ['remote-screen', 'mcp-server']
 const settingsOf = (all) => {
   const out = {}
@@ -318,7 +318,7 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
       out.signatures = await signatures.importAll(x.signatures)
     } catch (e) { out.problems.push(`Your signatures couldn't be added: ${e.message}`) }
   }
-  // (Settings first: Bots is on here as its setting is. Then MCP servers, so a
+  // (Settings first: Bots, a beta feature, is on here once its setting is. Then MCP servers, so a
   // bot that uses one finds it.)
   if (on('settings')) {
     const p = settingsOf(x.settings)

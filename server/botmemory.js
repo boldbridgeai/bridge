@@ -1,4 +1,4 @@
-// What a bot remembers (Bots: frontdesk.js), in bots/<id>/memory.json, readable by
+// What a bot remembers (Bots, a beta feature: frontdesk.js), in bots/<id>/memory.json, readable by
 // you only. Three kinds: the bot's own (anything), each channel's, and each person's (their role,
 // what they prefer, what they asked before). Learnings come from its answers (a REMEMBER: line its
 // agent adds), from your edits to its drafts, and from someone saying "remember that…"; each is

@@ -1,4 +1,4 @@
-// A bot's trace (Bots: frontdesk.js): everything it sees and does, kept on this
+// A bot's trace (Bots, a beta feature: frontdesk.js): everything it sees and does, kept on this
 // computer as it happens, so all of its activity can be looked up, followed thread by thread and
 // exported. It's the record itself, not a copy: the front desk's questions, Needs You's drafts and
 // Settings › Bots › Activity are all read from it.

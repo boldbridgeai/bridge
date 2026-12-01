@@ -1,4 +1,4 @@
-// A bot's changes to files (Bots: frontdesk.js, with changes set to edit): what
+// A bot's changes to files (Bots, a beta feature: frontdesk.js, with changes set to edit): what
 // someone asks it to change in its write folders (bots.js writesTo, each one of, or inside, the
 // folders it reads) is made by its agent in a staging copy of those folders, never in them. Bridge
 // AI, not the agent, then takes what changed, checks it, shows it (a diff), and makes it in the real

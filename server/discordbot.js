@@ -1,4 +1,4 @@
-// A bot's way in and out of Discord (Bots): your own Discord application, made in
+// A bot's way in and out of Discord (Bots, a beta feature): your own Discord application, made in
 // Discord's Developer Portal with the bot's name, added to your server with the invite link Settings
 // gives, and reached from this computer through Discord's Gateway, a connection this computer opens:
 // nothing reaches this computer from the internet, and nothing goes through Bold Bridge or a relay.

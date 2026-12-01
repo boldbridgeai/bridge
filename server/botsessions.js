@@ -1,4 +1,4 @@
-// Bots' sessions (Bots): each conversation a bot is in (a Slack thread, a direct
+// Bots' sessions (Bots, a beta feature): each conversation a bot is in (a Slack thread, a direct
 // message, a channel's run of questions) is a live Claude Code session of its own, in the bot's
 // folder, that remembers the conversation and goes on from it: the first question starts it, as an
 // answer always started (frontdesk.js answer), and each next message is typed into it as its next
