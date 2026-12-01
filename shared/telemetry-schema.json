@@ -429,6 +429,10 @@
       "about": "Time in use in Settings",
       "ranges": "timeRanges"
     },
+    "time.area.tools": {
+      "about": "Time in use on the Tools page",
+      "ranges": "timeRanges"
+    },
     "time.area.other": {
       "about": "Time in use anywhere else (before anything above was used)",
       "ranges": "timeRanges"

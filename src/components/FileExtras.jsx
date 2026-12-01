@@ -132,7 +132,7 @@ export function Menu({ x, y, items, onClose, className = '', heading = null }) {
     <div className={`ctx-menu ${className}`} ref={ref} role="menu" style={pos} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
       {heading && <div className="ctx-heading" title={heading}>{heading}</div>}
       {items.filter(Boolean).map((it, i) => (it === 'sep' ? <div key={i} className="ctx-sep" role="separator" />
-        : it.head ? <div key={i} className="ctx-heading ctx-sub" role="presentation" title={it.head}>{it.head}</div>
+        : it.head ? <div key={i} className="ctx-section" role="presentation" title={it.head}>{it.head}</div>
         : <button key={i} role="menuitem" className={it.danger ? 'danger' : ''} disabled={!!it.disabled} title={it.title} onClick={() => { if (it.disabled) return; onClose(); it.run() }}>
             <Icon name={it.icon || 'dot'} size={13} /><span>{it.label}</span>{it.hint && <kbd>{it.hint}</kbd>}
           </button>))}

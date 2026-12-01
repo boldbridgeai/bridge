@@ -250,7 +250,7 @@ async function placeGone(id) {
 }
 const isView = (id) => typeof id === 'string' && id.startsWith('view:')
 // The part of Bridge AI a view is, for usage stats' time in each (activeTime.js).
-const viewArea = (id) => (id === 'view:map' ? 'agents' : id.startsWith('view:meeting') ? 'meetings' : id.startsWith('view:studio') ? 'studio' : id.startsWith(BOT_VIEW) || id.startsWith(BOTS_VIEW) || id.startsWith(SESSION_VIEW) ? 'bots' : 'home')
+const viewArea = (id) => (id === 'view:map' ? 'agents' : id === 'view:tools' ? 'tools' : id.startsWith('view:meeting') ? 'meetings' : id.startsWith('view:studio') ? 'studio' : id.startsWith(BOT_VIEW) || id.startsWith(BOTS_VIEW) || id.startsWith(SESSION_VIEW) ? 'bots' : 'home')
 // Whiteboards are one of Studio's kinds: its Files lists them and one opens in its Preview, so they
 // have no page or tab of their own. Folders is Studio's home, every file on your computers. Whatever
 // still asks for an old place (a tab kept from before, a link, ⌘K, Home, a meeting's board, an agent)

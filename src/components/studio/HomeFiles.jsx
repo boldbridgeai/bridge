@@ -123,8 +123,8 @@ export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpe
   const openOf = (f) => (f.opens === false ? (inApp ? () => openInApp(f) : null) : () => onOpen({ root: f.root, path: f.path }))
   const pick = usePick(shown, { keyOf, open: (f) => { const go = openOf(f); if (go) go(); return !!go }, tap, keys, focus, on: !own })
   const { picked } = pick
-  // Tools (tools/toolsapi.js): the one picked is ⌘K's to use, and a right-click (a long press on a
-  // phone) shows the tools for it.
+  // Tools (tools/toolsapi.js): the one picked is ⌘K's to use, and a right-click shows the tools for
+  // it (a long press on a phone still shows its whole name; Studio's folders and an open file have them).
   const cat = useTools()
   useEffect(() => { shareSelection(picked && picked.root !== 'board' ? [{ root: picked.root, path: picked.path, name: picked.name }] : [], 'studio-lists'); return () => dropSelection('studio-lists') }, [picked])
   const toolsOf = (f) => (cat && f.root !== 'board' && toolsFor(cat, [f]).length ? (ev) => { ev?.preventDefault?.(); offerTools([{ root: f.root, path: f.path, name: f.name }], 'menu') } : null)
@@ -155,7 +155,7 @@ export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpe
             const other = f.opens === false
             const go = openOf(f)
             return (
-              <div key={keyOf(f)} className={`sd-files-row${other ? ' other' : ''}${picked === f ? ' on' : ''}`} role="row" {...pick.itemProps(f)} {...(tap ? holdName(f.name, toolsOf(f) ? { onHold: toolsOf(f) } : {}) : {})} onContextMenu={toolsOf(f) || undefined}>
+              <div key={keyOf(f)} className={`sd-files-row${other ? ' other' : ''}${picked === f ? ' on' : ''}`} role="row" {...pick.itemProps(f)} {...(tap ? holdName(f.name) : {})} onContextMenu={toolsOf(f) || undefined}>
                 <span role="gridcell" className="sd-file-name" title={d.full || f.path}>
                   <span className={`sd-file-ic${f.kind ? ` k-${f.kind}` : ''}`}><FileIcon e={f} art={f.kind === 'board' ? 'board' : null} size={32} /></span>
                   <span className="sd-file-text"><b><MidName name={f.name} /></b><small className="muted">{other ? t('{kind}, opened in its own app', { kind: d.kind }) : d.kind}</small></span>

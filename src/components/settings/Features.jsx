@@ -144,7 +144,7 @@ export default function Features({ onOpenAgent }) {
   // Meeting Insights: on, or on by itself once there are meetings to add up (unless you set it).
   const insightsLine = !features['meeting-insights'] && eff.meetings?.insights === undefined ? t('On by itself after 5 meetings') : t('Your meetings and people, added up')
   // Tools: how many this computer has, and the jobs Chief of Staff does beside them.
-  const toolsLine = features.tools && tools ? t('{n} tools here, and {k} jobs for Chief of Staff', { n: (tools.tools || []).filter((x) => !x.link).length, k: (tools.asks || []).length }) : t('PDFs, pictures and text, done on this computer')
+  const toolsLine = features.tools && tools ? t('{n} tools, {k} Chief of Staff jobs', { n: (tools.tools || []).filter((x) => !x.link).length, k: (tools.asks || []).length }) : t('PDFs, pictures and text')
   // Tidy What I Say: the model it tidies with, or that there's none yet.
   const tidyLine = !tidy ? null : tidy.model ? tidy.model.label : t("Not tidied: there's no model to tidy with yet.")
 

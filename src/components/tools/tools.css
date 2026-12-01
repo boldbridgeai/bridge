@@ -92,4 +92,5 @@
   .tl-dialog .win-btn, .tl-out .win-btn { width: 40px; height: 40px; }
   .tl-tray { right: 8px; left: 8px; width: auto; bottom: calc(var(--safe-bottom, 0px) + 72px); }
 }
-.ctx-heading.ctx-sub { padding: 6px 10px 3px; font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+/* A part of a right-click menu (Tools for 2 PDFs), under the menu's own heading. */
+.ctx-section { padding: 6px 10px 3px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--ink-3); max-width: 260px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
