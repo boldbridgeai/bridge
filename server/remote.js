@@ -136,8 +136,12 @@ const CONTROL_IDLE_MS = Number(process.env.BRIDGE_REMOTE_CONTROL_IDLE_MS) || ACC
 const PASSWORD_WAIT_MS = 2 * 60000 // a password not typed in this long: the session goes
 const PENDING_MAX = 2 // sessions of one device waiting at the password or for Allow, at once
 // Wrong passwords through another of your computers, for every device it speaks for together, before
-// all of them are locked out through it (each device has its own ACCESS.tries too).
+// all of them are locked out through it (each device has its own ACCESS.tries too): those within one
+// lockout's time (LOCK_MS) count, so one device's tries, a lockout apart, never add up to it.
 const HOP_TRIES = ACCESS.tries * 4
+// Devices kept out here other than by you (this computer itself, or another of your computers saying
+// so): at most this many, the oldest going first, said in the log. Those you kept out never go.
+const AUTO_MAX = 500
 // This computer's screen locked: a session waits this long for it, by the clock (looked at every
 // LOCK_LOOK_MS, so the tests' clock can move it on).
 const LOCKED_MS = LOCKED_WAIT_MINUTES * 60000
@@ -157,22 +161,29 @@ const read = () => {
   try {
     const d = JSON.parse(fs.readFileSync(FILE, 'utf8'))
     const ids = (x) => (Array.isArray(x) ? x.filter((v) => typeof v === 'string').slice(-500) : [])
+    // (Kept out and New are never cut short, which would let one in: what's in them is bounded where
+    // it's added instead: kept, auto.)
+    const all_ = (x) => (Array.isArray(x) ? x.filter((v) => typeof v === 'string' && v.length <= 81) : [])
     // (One from before kept those turned away in its log too.)
     const all = Array.isArray(d.log) ? d.log.filter((e) => e && typeof e === 'object') : []
     const turned = (e) => !e.source && REFUSALS.has(e.end)
     // Kept apart: blocked, kept out by you (in the list, Keep Out, Block This Device); fresh, New
     // (paired once a guardrail was set, not let in yet). One from before kept both in blocked.
-    const fresh = ids(d.fresh)
+    const fresh = all_(d.fresh)
     const through = d.through && typeof d.through === 'object' && !Array.isArray(d.through) ? d.through : {}
     return {
       control: d.control === true,
       password: d.password && typeof d.password.hash === 'string' && typeof d.password.salt === 'string' ? d.password : null,
       askFirst: d.askFirst === true,
-      blocked: ids(d.blocked).filter((x) => !fresh.includes(x)),
+      blocked: all_(d.blocked).filter((x) => !fresh.includes(x)),
+      // Those of blocked kept out by this computer itself, or by another of your computers, rather than
+      // by you (sync, shutFor, a computer's word that it unticked a phone: setDevice by 'computer'):
+      // AUTO_MAX at most, the oldest going first. Yours never go but by your own hand.
+      auto: all_(d.auto),
       known: Array.isArray(d.known) ? ids(d.known) : null,
       fresh,
       // The keys of the devices you kept out: one paired again with the same key is kept out again.
-      outKeys: Array.isArray(d.outKeys) ? d.outKeys.filter((v) => typeof v === 'string' && v.length <= 200).slice(-500) : [],
+      outKeys: Array.isArray(d.outKeys) ? d.outKeys.filter((v) => typeof v === 'string' && v.length <= 200) : [],
       through: Object.fromEntries(Object.entries(through).filter(([k, v]) => /^[\w-]{1,40}\/[\w-]{1,40}$/.test(k) && v && typeof v === 'object').slice(-100)),
       notify: d.notify !== false,
       // When you quit the desktop app here yourself: Open Bridge AI isn't offered to a device until
@@ -182,7 +193,7 @@ const read = () => {
       log: all.filter((e) => !turned(e)).slice(-LOG_MAX),
       refused: [...all.filter(turned), ...(Array.isArray(d.refused) ? d.refused : [])].slice(-REFUSED_MAX),
     }
-  } catch { return { control: false, password: null, askFirst: false, blocked: [], known: null, fresh: [], outKeys: [], through: {}, notify: true, quit: null, locks: {}, log: [], refused: [] } }
+  } catch { return { control: false, password: null, askFirst: false, blocked: [], auto: [], known: null, fresh: [], outKeys: [], through: {}, notify: true, quit: null, locks: {}, log: [], refused: [] } }
 }
 
 // ---------- the Remote Access Password ----------
@@ -226,8 +237,8 @@ async function passwordMatches(stored, pw) {
 // an agent's use of this screen ended here (Stop, a guardrail changed), for screenuse.js.
 // onUntick(id): a device you unticked here (setDevice: here, Block This Device, or another of your
 // computers blocking one that came through it), which this computer passes on to the others its
-// phones reach (index.js).
-export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, onUntick = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {} }) {
+// phones reach (index.js). onTick(id): one you ticked here (let in again).
+export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, onUntick = () => {}, onTick = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {} }) {
   // One line each, whatever is in it: nothing in it starts another.
   const log = (line) => logOut(String(line).replace(/[\r\n\u2028\u2029]+/g, ' '))
   let conf = read()
@@ -603,6 +614,26 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // itself (its id stays in blocked), so the guardrail is yours to take off, not its. The devices
   // paired before this was kept are known.
   const guarded = () => !!conf.password || conf.askFirst || conf.blocked.length > 0
+  // Kept out: by you (never undone but by you), or else (auto: this computer itself, or another of your
+  // computers saying so), AUTO_MAX of those at most.
+  function keepOut(ids, { auto = false } = {}) {
+    const add = ids.filter(Boolean)
+    if (!add.length) return
+    if (auto) {
+      const fresh = add.filter((x) => !conf.blocked.includes(x))
+      conf.auto = [...conf.auto.filter((x) => !fresh.includes(x)), ...fresh]
+      if (conf.auto.length > AUTO_MAX) {
+        const gone = conf.auto.slice(0, conf.auto.length - AUTO_MAX)
+        conf.auto = conf.auto.slice(-AUTO_MAX)
+        conf.blocked = conf.blocked.filter((x) => !gone.includes(x))
+        log(`${new Date().toISOString()} Which Devices May Connect: more than ${AUTO_MAX} devices kept out here other than by you; the ${gone.length} kept out longest of those are no longer (those you kept out stay)`)
+      }
+    } else conf.auto = conf.auto.filter((x) => !add.includes(x))
+    conf.blocked = [...new Set([...conf.blocked, ...add])]
+  }
+  // New entries for what isn't here any more (a device unpaired, or one seen through another of your
+  // computers that this computer no longer keeps: conf.through), so New never needs cutting short.
+  const tidyFresh = () => { const ids = new Set(devices().map((d) => d.id)); conf.fresh = conf.fresh.filter((x) => ids.has(x) || !!conf.through[x]) }
   function sync() {
     const list = devices()
     if (!conf.known) { conf.known = list.map((d) => d.id); save(); return }
@@ -619,21 +650,25 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const twin = (d) => (d.through ? `${d.through.id}/${d.through.for}` : null)
     const sibling = (d) => !!d.through && list.some((x) => x.id !== d.id && x.through?.id === d.through.id && x.through.for === d.through.for && conf.blocked.includes(x.id))
     const out = fresh.filter((d) => conf.outKeys.includes(deviceOf(d.id)?.key) || (twin(d) && conf.blocked.includes(twin(d))) || sibling(d))
-    if (out.length) conf.blocked = [...new Set([...conf.blocked, ...out.map((d) => d.id)])].slice(-500)
+    keepOut(out.map((d) => d.id), { auto: true })
     const letIn = (d) => !!twin(d) && !!conf.through[twin(d)] && !conf.fresh.includes(twin(d)) && !conf.blocked.includes(twin(d)) && !throughOut(twin(d))
-    if (block) conf.fresh = [...new Set([...conf.fresh, ...fresh.filter((d) => !out.includes(d) && !letIn(d)).map((d) => d.id)])].slice(-500)
+    if (block) conf.fresh = [...new Set([...conf.fresh, ...fresh.filter((d) => !out.includes(d) && !letIn(d)).map((d) => d.id)])]
+    tidyFresh()
     save()
     onChange()
   }
   // Ticked: neither kept out nor New. (Looked at on every request a device makes: the list of
   // devices is asked for only when this one hasn't been seen here yet.)
-  const allows = (id) => { if (!id) return false; if (!conf.known?.includes(id)) sync(); return !conf.blocked.includes(id) && !conf.fresh.includes(id) }
+  // A phone that paired here with the code another of your computers handed it, while that computer
+  // isn't let in here: kept out with it (it came only through it).
+  const viaOut = (id) => { const t = deviceOf(id)?.through; return !!t?.id && t.id !== id && !admits(t.id) }
+  const allows = (id) => { if (!id) return false; if (!conf.known?.includes(id)) sync(); return !conf.blocked.includes(id) && !conf.fresh.includes(id) && !viaOut(id) }
   // Which Devices May Connect for everything a device does here (letin.js), not only the screen. One
   // you kept out gets nothing, whether Remote Screen and Preview is on or not. One New (paired once a
   // guardrail was set) waits to be let in while it's on; off, nothing else is asked of anyone (no
   // screen, no password), and it's still New for when it's on again. A computer nobody set up for
   // this keeps no one out: only you do, or a guardrail you set.
-  const admits = (id) => { if (!id) return false; if (!conf.known?.includes(id)) sync(); return !conf.blocked.includes(id) && !(trialOn() && conf.fresh.includes(id)) }
+  function admits(id) { if (!id) return false; if (!conf.known?.includes(id)) sync(); return !conf.blocked.includes(id) && !(trialOn() && conf.fresh.includes(id)) && !viaOut(id) }
   // A device through another of your computers (hop, a computer paired here; via: { id, name, kind,
   // key } as that computer says): null when it may, else who isn't let in here, 'computer' (the
   // hop) or 'device'. That device is kept out when you kept it out here as it comes through that
@@ -658,8 +693,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       conf.through = Object.fromEntries([...Object.entries(conf.through).filter(([k]) => k !== key), [key, { name, kind, ...(vkey ? { key: vkey } : {}), at: was?.at || new Date().toISOString() }]].slice(-100))
       // (Known here by its key as one you let in: the same device, not New.)
       const twin = vkey ? byKey(vkey) : null
-      if (!was && vkey && conf.outKeys.includes(vkey)) conf.blocked = [...new Set([...conf.blocked, key])]
-      else if (!was && guarded() && !(twin && allows(twin.id))) conf.fresh = [...new Set([...conf.fresh, key])].slice(-500)
+      if (!was && vkey && conf.outKeys.includes(vkey)) keepOut([key], { auto: true })
+      else if (!was && guarded() && !(twin && allows(twin.id))) conf.fresh = [...new Set([...conf.fresh, key])]
+      tidyFresh()
       save()
       onChange()
     }
@@ -706,22 +742,28 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   }
   // Who's asking, as the lockout counts it (s.key): the device, or, through another of your computers,
   // that computer and the device there it speaks for, each on its own; and all of those through that
-  // computer together too, so it can't speak for a new one each time. A phone that paired here with
-  // the code another of your computers handed it (relay.js handCode) is that phone as it comes through
-  // that computer too: its tries count as that one's (hop/id) and with all of that computer's
-  // (hop/*), so pairing again through it never starts the count over.
+  // computer together too, so it can't speak for a new one each time (those within one lockout's time:
+  // hopTries). A phone that paired here with the code another of your computers handed it (relay.js
+  // handCode) is that phone as it comes through that computer too: its tries count as that one's
+  // (hop/id), so pairing again through it never starts the count over. It's a device of its own here,
+  // paired with a code for it alone and let in as that phone, so the count for everything through that
+  // computer (hop/*) neither counts its tries nor locks it out.
   const lockKeys = (s) => {
     if (s.key !== s.by.id) return [s.key, `${s.by.id}/*`]
     const t = deviceOf(s.key)?.through
-    return t?.id && t.for ? [s.key, `${t.id}/${t.for}`, `${t.id}/*`] : [s.key]
+    return t?.id && t.for ? [s.key, `${t.id}/${t.for}`] : [s.key]
   }
   // (hop/*: every device through that computer, which has more tries before it's locked out.)
   const allVia = (k) => k.endsWith('/*')
   // The tries left for that device: the fewest of the counts that are its own.
   const leftFor = (s) => ACCESS.tries - Math.max(0, ...lockKeys(s).filter((k) => !allVia(k)).map((k) => conf.locks[k]?.fails || 0))
-  // Locked out here as it comes through that computer (hop: its device here), or all through it: a
-  // code for a phone of that computer's isn't made meanwhile (relay.js handCode).
-  const lockedThrough = (hop, forId) => lockOf(`${hop}/${forId}`) || lockOf(`${hop}/*`)
+  // Locked out here as it comes through that computer (hop: its device here): a code for that phone
+  // isn't made meanwhile (relay.js handCode). (Not for everything through it being locked out alone,
+  // which a phone let in here on its own doesn't answer for.)
+  const lockedThrough = (hop, forId) => lockOf(`${hop}/${forId}`)
+  // The tries of everything through another of your computers (hop/*) that still count: those within
+  // one lockout's time.
+  const hopTries = (l, now = Date.now()) => { if (!l.until) { l.seen = (Array.isArray(l.seen) ? l.seen : []).filter((t) => t > now - LOCK_MS); l.fails = l.seen.length } return l }
   // ...and a device paired here, locked out here (as itself, or as the phone it is through another of
   // your computers): its lockout, or null.
   const lockedOut = (id) => lockedFor({ key: id, by: { id } })
@@ -787,21 +829,21 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     // (Counted as a phone through another of your computers: listed with that computer, for that phone.)
     const viaName = (k) => (k.startsWith(`${s.by.id}/`) ? s.by.name : clean(deviceOf(k.split('/')[0])?.name) || 'Another computer')
     const shownAs = (k, i) => (i === 0 ? { name: s.by.name, ...(s.for ? { for: s.for } : {}) } : allVia(k) ? { name: viaName(k) } : { name: viaName(k), for: s.by.name })
-    const ls = keys.map((k, i) => { conf.locks[k] ||= { ...shownAs(k, i), fails: 0 }; return conf.locks[k] })
+    const ls = keys.map((k, i) => { conf.locks[k] ||= { ...shownAs(k, i), fails: 0 }; return allVia(k) ? hopTries(conf.locks[k]) : conf.locks[k] })
     // (The oldest tries of devices that aren't locked out go first past 200: a computer speaking for
     // many can't fill this.)
     const idle = Object.entries(conf.locks).filter(([, l]) => !l.until && !ls.includes(l)).sort(([, a], [, b]) => (a.at || 0) - (b.at || 0))
     for (const [k] of idle.slice(0, Math.max(0, Object.keys(conf.locks).length - 200))) delete conf.locks[k]
     const lockNow = () => { for (const [i, l] of ls.entries()) if (l.fails >= most(i) && !l.until) l.until = Date.now() + LOCK_MS; save(); return Math.max(...ls.map((l) => l.until || 0)) }
     if (ls.some((l, i) => l.fails >= most(i))) return { locked: lockNow(), now: true }
-    for (const l of ls) { l.fails++; l.at = Date.now() }
+    for (const [i, l] of ls.entries()) { l.fails++; l.at = Date.now(); if (allVia(keys[i])) l.seen = [...(l.seen || []), l.at] }
     save()
     const m = await passwordMatches(stored, pw)
     if (m.ok) {
       // Right: that device starts again, and this try isn't counted against the computer it came through.
       for (const k of keys) {
         if (!allVia(k)) delete conf.locks[k]
-        else if (conf.locks[k] && !conf.locks[k].until) conf.locks[k].fails = Math.max(0, conf.locks[k].fails - 1)
+        else if (conf.locks[k] && !conf.locks[k].until) { conf.locks[k].seen = (conf.locks[k].seen || []).slice(0, -1); conf.locks[k].fails = conf.locks[k].seen.length }
       }
       // (Made again with today's settings, unless it was changed here meanwhile.)
       if (m.stale) { const again = await makePassword(pw); if (conf.password === stored) conf.password = { ...again, at: stored.at } }
@@ -1625,28 +1667,42 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // Unticked: it can't connect, and a session of its going now ends, as does one at the password or
   // waiting for Allow; and the rest of what it has open here (its terminals, what it's fetching or
   // sending) and through this computer to another (onBlocked). Ticked or not, it isn't New any more.
-  // id: a device paired here, or one seen through another of your computers (hop/id).
-  function setDevice(id, allowed) {
+  // id: a device paired here, or one seen through another of your computers (hop/id). A phone paired
+  // here with the code another of your computers handed it, and that phone as it comes through that
+  // computer, are the same phone for certain: ticked or unticked, each is (samePhone). by: 'you', or
+  // 'computer' (another of your computers said it unticked one of its phones: relay.js outHanded),
+  // which is kept apart from yours (keepOut).
+  function samePhone(id) {
+    const [hop, forId] = id.split('/')
+    const paired = (h, f, but) => devices().filter((d) => d.id !== but && d.through?.id === h && d.through.for === f).map((d) => d.id)
+    if (forId) return paired(hop, forId, null)
+    const t = deviceOf(id)?.through
+    return t?.id && t.for ? [`${t.id}/${t.for}`, ...paired(t.id, t.for, id)] : []
+  }
+  function setDevice(id, allowed, { by = 'you' } = {}) {
     if (allowed) widen()
     sync()
     if (!devices().some((d) => d.id === id) && !(conf.through[id] && devices().some((d) => d.id === id.split('/')[0]))) throw Object.assign(new Error('That device isn\'t paired with this computer.'), { status: 404 })
-    conf.blocked = allowed ? conf.blocked.filter((x) => x !== id) : [...new Set([...conf.blocked, id])]
-    conf.fresh = conf.fresh.filter((x) => x !== id)
+    const ids = [id, ...samePhone(id)]
+    if (allowed) { conf.blocked = conf.blocked.filter((x) => !ids.includes(x)); conf.auto = conf.auto.filter((x) => !ids.includes(x)) } else keepOut(ids, { auto: by !== 'you' })
+    conf.fresh = conf.fresh.filter((x) => !ids.includes(x))
     // Its key too (one it pairs with again, or comes through another computer with, is the same).
-    const k = deviceOf(id)?.key || conf.through[id]?.key
-    if (k) conf.outKeys = allowed ? conf.outKeys.filter((x) => x !== k) : [...new Set([...conf.outKeys, k])].slice(-500)
-    tried.delete(id)
+    const keys = ids.map((x) => deviceOf(x)?.key || conf.through[x]?.key).filter(Boolean)
+    conf.outKeys = allowed ? conf.outKeys.filter((x) => !keys.includes(x)) : [...new Set([...conf.outKeys, ...keys])]
+    for (const x of ids) tried.delete(x)
     save()
     if (!allowed) {
       const why = `${thisName()} stopped letting this device connect.`
-      const its = (s) => s.by.id === id || s.key === id
-      for (const s of [...sessions.values()]) if (its(s)) end(s, 'device', why)
-      for (const a of [...asks.values()]) if (a.s ? its(a.s) : a.by.id === id) a.done('gone')
-      for (const s of [...pending]) if (its(s)) { pending.delete(s); refuse(s, 'device'); s.fail(why, 'device') }
-      for (const s of [...opening]) if (its(s)) { refuse(s, 'device'); endWaiting(s, 'device', why) }
-      onBlocked(id)
-      onUntick(id)
-    }
+      for (const x of ids) {
+        const its = (s) => s.by.id === x || s.key === x
+        for (const s of [...sessions.values()]) if (its(s)) end(s, 'device', why)
+        for (const a of [...asks.values()]) if (a.s ? its(a.s) : a.by.id === x) a.done('gone')
+        for (const s of [...pending]) if (its(s)) { pending.delete(s); refuse(s, 'device'); s.fail(why, 'device') }
+        for (const s of [...opening]) if (its(s)) { refuse(s, 'device'); endWaiting(s, 'device', why) }
+        onBlocked(x)
+        onUntick(x)
+      }
+    } else for (const x of ids) onTick(x)
     onChange()
     return accessStatus()
   }

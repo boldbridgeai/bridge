@@ -267,9 +267,9 @@ function syncComputers() {
       try { await adopt(c, name, here) } catch (e) { wait(e.code || 'failed', e.message) }
     }
     notYet = next
-    // Waiting for you to keep this phone on the computer showing: it looks again soon, so they come
-    // as soon as you have.
-    if (next.some((w) => w.why === 'keep')) syncSoon(15000)
+    // Waiting for you to keep this phone on the computer showing (or that one there), or for a computer
+    // just linked to finish linking: it looks again soon, so they come as soon as that's done.
+    if (next.some((w) => w.why === 'keep' || w.why === 'keepThere' || w.why === 'linking')) syncSoon(15000)
   })().catch((e) => console.error(e)).finally(() => { syncing = null; tellOthers(); if (syncAgain) syncSoon(300) })
   return syncing
 }

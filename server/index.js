@@ -312,7 +312,9 @@ const remote = makeRemote({
   // Unticked here: no code another of your computers handed for it pairs here any more (relay.js), and
   // a phone paired here is kept out of your other computers it reached through this one too, now or as
   // soon as each is back (machines.js untickPhone), as its removal is.
-  onUntick: (id) => { relay.cutHandedFor(id); const d = !String(id).includes('/') && relay.deviceOf(id); if (d && d.kind !== 'computer') machines.untickPhone(id) },
+  onUntick: (id) => { relay.cutHandedFor(id); const d = !String(id).includes('/') && relay.deviceOf(id); if (d && d.kind !== 'computer') machines.untickPhone(id, d.name) },
+  // Let in here again as it comes through another of your computers: paired through it again too.
+  onTick: (id) => relay.letBackIn(id),
   tell: (ev) => screenTell.tell(ev), onChange: () => screenTell.changed(), notifyTo: () => screenTell.notifyTo(), blockThere: (hop, id) => screenTell.blockThere(hop, id),
   version: VERSION, openApp: (go) => fixes.openBridge(go), here: (req) => atThisComputer(req),
   onAgentEnd: (x) => screenUse.onRemoteEnd(x),
@@ -4073,7 +4075,7 @@ relay.whenPaired((d) => {
 })
 // A device removed: its notifications stop too. A phone: the ones it paired on your other computers
 // through this one go too (machines.js forgetPhone), as they came only through it.
-relay.whenRemoved((id, d) => { push.forgetDevice(id); if (d && d.kind !== 'computer') machines.forgetPhone(id) })
+relay.whenRemoved((id, d) => { push.forgetDevice(id); if (d && d.kind !== 'computer') machines.forgetPhone(id, d.name) })
 // What this device tells the others: its agents, for their sidebars and agent maps (agentmap.js),
 // and what waits on you here, for their needs-you inboxes.
 // With Home asked for (a device with Home on asks), everything Home lists from here too (home.js).
@@ -4242,11 +4244,11 @@ app.post('/api/relay/handoff', wrap(async (req) => {
 // that computer. The code pairs only the key the phone made for this computer (relay.js handCode).
 const computerHere = (req) => {
   const hop = relay.deviceOf(provenDevice(req))
-  if (!hop || hop.kind !== 'computer' || !machines.ofDevice(hop)) throw Object.assign(new Error('Only another of your computers, linked with this one, asks for this'), { status: 403 })
+  if (!hop || hop.kind !== 'computer' || !machines.ofDevice(hop)) throw Object.assign(new Error('Only another of your computers, linked with this one, asks for this'), { status: 403, code: 'notComputer' })
   return hop
 }
 const handedFor = (req, forId) => {
-  if (typeof forId !== 'string' || !/^[\w-]{1,40}$/.test(forId) || req.headers['x-bridge-handoff'] !== forId) throw Object.assign(new Error('Only another of your computers itself asks for this, for one of its phones'), { status: 403 })
+  if (typeof forId !== 'string' || !/^[\w-]{1,40}$/.test(forId) || req.headers['x-bridge-handoff'] !== forId) throw Object.assign(new Error('Only another of your computers itself asks for this, for one of its phones'), { status: 403, code: 'notItself' })
   return forId
 }
 // What stops this computer handing a code for that phone of that computer's (hop: that computer, as
@@ -4280,7 +4282,7 @@ app.post('/api/relay/handed', wrap((req) => {
 // narrow what that phone may do, so they're taken from that computer while this one keeps it out too
 // (letin.js), and only for the phone that computer itself says (as for a code).
 app.post('/api/relay/handed/forget', wrap((req) => { const hop = computerHere(req); return relay.forgetHanded(hop.id, handedFor(req, req.body?.for)) }))
-app.post('/api/relay/handed/out', wrap((req) => { const hop = computerHere(req); return relay.outHanded(hop.id, handedFor(req, req.body?.for), (id) => remote.setDevice(id, false)) }))
+app.post('/api/relay/handed/out', wrap((req) => { const hop = computerHere(req); return relay.outHanded(hop.id, handedFor(req, req.body?.for), (id) => remote.setDevice(id, false, { by: 'computer' })) }))
 
 // ---------- Your Bold Bridge account (account.js) ----------
 // Only once the accounts service exists (account.available()). Here or from a paired phone; another
