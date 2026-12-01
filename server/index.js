@@ -4489,7 +4489,7 @@ async function servedUi() {
 // That Bridge AI is here, and which version: public, for a program to check before it has the key
 // (apiauth.js), or one with a key that's wrong.
 // in: this browser or program is let in (the page saying how to get in looks, to open by itself).
-// With Bots on, each bot's connection too, asked on this computer (the Docker image's health check
+// With Bots on and a bot made, each bot's connection too, asked on this computer (the Docker image's health check
 // says it): its name and whether it's connected, and why not. And, asked on this computer, which
 // build this is (bundled, build), for the desktop app to tell an older one of its own before it
 // sends this server its key (desktop/main.js replaceStale).
@@ -4497,7 +4497,7 @@ const localAsk = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(re
 app.get('/api/health', (req, res) => res.json({
   ok: true, app: 'Bridge AI', version: VERSION, in: auth.allowed(req),
   ...(localAsk(req) ? { bundled: !!process.versions.electron, build: BUILD } : {}),
-  ...(localAsk(req) && featureOn('slack-bot') ? { bots: botsStore.live().map((b) => { const st = desk.channel(b.id)?.state() || { state: 'off' }; return { id: b.id, name: b.name, state: st.state, why: st.why || null, paused: b.paused, where: Object.fromEntries(Object.entries(st.platforms || {}).filter(([, x]) => x.state !== 'no-tokens').map(([k, x]) => [k, { state: x.state, why: x.why || null }])) } }) } : {}),
+  ...(localAsk(req) && featureOn('slack-bot') && botsStore.live().length ? { bots: botsStore.live().map((b) => { const st = desk.channel(b.id)?.state() || { state: 'off' }; return { id: b.id, name: b.name, state: st.state, why: st.why || null, paused: b.paused, where: Object.fromEntries(Object.entries(st.platforms || {}).filter(([, x]) => x.state !== 'no-tokens').map(([k, x]) => [k, { state: x.state, why: x.why || null }])) } }) } : {}),
 }))
 // A one-time link that lets a browser on this computer in (apiauth.js): View › Open in Browser in
 // the desktop app, and `bridge-ai open`. to: where it lands ("/", "/?window=…").
