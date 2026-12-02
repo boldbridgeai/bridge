@@ -191,6 +191,104 @@ function run(frames) {
   try { await x.pick.handler({ frame: { url: OWN, parent: null }, videoRequested: true }, () => { throw new Error('Object has been destroyed') }, 9) } catch (e) { threw = e.message }
   ok(threw === null, 'answering a page that went away throws nothing', threw)
 
+  // ---------- An ask is always answered, and soon ----------
+  // Chromium takes a page's asks for a screen one at a time (user_media_client.cc, RequestQueue): one
+  // the app never answers holds every later Watch a screen in that window, and nothing opens. Stood
+  // in for: macOS's list of screens that never comes (as remote.js allows for), the screen locking
+  // or the computer sleeping while it's listed or before it's asked, and the page letting go.
+  const forever = () => new Promise(() => {})
+  // An ask whose answer is watched for: answers (each callback), and whether it has one yet.
+  const asking = (pick, { id = 1, frame = { url: OWN, parent: null } } = {}) => {
+    const answers = []
+    const done = pick.handler({ frame, videoRequested: true, audioRequested: false, userGesture: true }, (s) => answers.push(s), id)
+    return { answers, done }
+  }
+  const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+  {
+    // macOS's list never comes: answered no once listMs is up (8 s in the app), as slow, with what it
+    // says; and the list that comes after all is dropped (Electron's callback is answered once).
+    let late = null
+    const pick = create({ platform: 'darwin', listMs: 60, permits, systemPreferences: { getMediaAccessStatus: () => 'granted' }, desktopCapturer: { getSources: () => new Promise((r) => { late = r }) } })
+    const t0 = Date.now()
+    const x = asking(pick, { id: 21 })
+    await x.done
+    const waited = Date.now() - t0
+    const w = pick.why(21)
+    late?.(screens)
+    await tick(10)
+    ok(x.answers.length === 1 && x.answers[0] === null && w?.why === 'slow' && /^macOS didn't list the screens within/.test(w.problem || '') && waited < 1000, "macOS's list of screens never coming: the ask answered no when its time is up (not held for ever), and why: slow", { answers: x.answers, w, waited })
+    ok(x.answers.length === 1, 'and the list that comes after is dropped: answered once')
+  }
+  {
+    // Asked while the screen is locked (or the computer asleep): no at once, nothing listed.
+    let state = 'locked'
+    let listed = 0
+    const pick = create({ platform: 'darwin', permits, away: () => state, systemPreferences: { getMediaAccessStatus: () => 'granted' }, desktopCapturer: { getSources: async () => { listed++; return screens } } })
+    let r = await ask(pick, { id: 22 })
+    ok(r.got === null && r.why?.why === 'locked' && listed === 0, 'asked while the screen is locked: no at once, and why: locked (no app may take it then)', { r, listed })
+    state = 'asleep'
+    r = await ask(pick, { id: 22 })
+    ok(r.got === null && r.why?.why === 'locked' && listed === 0, 'or the computer asleep: the same', r)
+    state = null
+    r = await ask(pick, { id: 22 })
+    ok(r.got?.video?.id === 'screen:1:0' && listed === 1, 'unlocked: the screen, as before', r)
+  }
+  {
+    // The screen locks while the screens are being listed: answered no then, not when (or if) the
+    // list comes; another page's ask too.
+    let lists = []
+    const pick = create({ platform: 'darwin', permits, systemPreferences: { getMediaAccessStatus: () => 'granted' }, desktopCapturer: { getSources: () => new Promise((r) => lists.push(r)) } })
+    const x = asking(pick, { id: 23 })
+    const y = asking(pick, { id: 24 })
+    await tick(5)
+    const before = x.answers.length + y.answers.length
+    pick.wentAway()
+    await tick(5)
+    for (const r of lists) r(screens)
+    await Promise.all([x.done, y.done])
+    ok(before === 0 && x.answers.length === 1 && x.answers[0] === null && y.answers.length === 1 && y.answers[0] === null && pick.why(23)?.why === 'locked' && pick.why(24)?.why === 'locked', 'the screen locking while its screens are listed: every ask still waiting answered no at once, and why: locked; the list that comes after dropped', { x: x.answers, y: y.answers })
+    lists = []
+  }
+  {
+    // The page lets its ask go (Cancel: bridgeApp.screenCancel): answered now, so its next ask isn't
+    // held behind it, and no why kept for it (nobody waits on it).
+    let lists = []
+    const pick = create({ platform: 'darwin', permits, systemPreferences: { getMediaAccessStatus: () => 'granted' }, desktopCapturer: { getSources: () => new Promise((r) => lists.push(r)) } })
+    const x = asking(pick, { id: 25 })
+    await tick(5)
+    const ended = pick.cancel(25)
+    await x.done
+    ok(ended === true && x.answers.length === 1 && x.answers[0] === null && pick.why(25) === null && pick.cancel(25) === false, 'Cancel: the ask the app is still answering ended at once, no why kept, and nothing left to end', { ended, answers: x.answers })
+    const y = asking(pick, { id: 25 })
+    await tick(5)
+    lists.at(-1)(screens)
+    await y.done
+    ok(y.answers.length === 1 && y.answers[0]?.video?.id === 'screen:1:0', 'and the next ask from that page is answered: the screen', y.answers)
+    // The page navigated while one was listed (the window showing another computer, and back: the
+    // same window, so the same webContents id): the old one ends with it, saying nothing, and the
+    // new page's is answered.
+    const old = asking(pick, { id: 26 })
+    await tick(5)
+    const fresh = asking(pick, { id: 26 })
+    await tick(5)
+    await old.done
+    ok(old.answers.length === 1 && old.answers[0] === null, "a window's page gone while its ask was listed: that ask ended when the next page asks", old.answers)
+    lists.at(-1)(screens)
+    await fresh.done
+    ok(fresh.answers[0]?.video?.id === 'screen:1:0' && pick.why(26) === null, "and the new page's ask answered, with no why left from the old one", fresh.answers)
+  }
+  {
+    // Why is the ask's own: a no kept for an ask the page let go (or for another page the window
+    // showed before, the same webContents) isn't given to a later ask, which says when it began.
+    let clock = 5000
+    const pick = create({ platform: 'darwin', permits, now: () => clock, systemPreferences: { getMediaAccessStatus: () => 'granted' }, desktopCapturer: { getSources: async () => screens } })
+    await pick.handler({ frame: { url: 'http://127.0.0.1:7600/m/desk1/', parent: null }, videoRequested: true }, () => {}, 27)
+    clock += 2000
+    ok(pick.why(27, 6000) === null, "a no from before this ask began (the window showing another computer, then this computer's page again): not this ask's, not said")
+    await pick.handler({ frame: { url: 'http://127.0.0.1:7600/m/desk1/', parent: null }, videoRequested: true }, () => {}, 27)
+    ok(pick.why(27, 6000)?.why === 'page', "one from this ask: said", pick.why(27))
+  }
+
   // ---------- Which answers a screen asked for: macOS's own picker, or the app's (install) ----------
   // Electron 45.1.0's own setDisplayMediaRequestHandler (lib/browser/api/session.ts), stood in for:
   // with useSystemPicker and macOS's picker there (macOS 15 and later), the handler is never asked:
@@ -236,7 +334,39 @@ function run(frames) {
   const main = desktop('main.js')
   ok(/screenWay = screenpick\.install\(\{ session: session\.defaultSession, handler: \(req, cb\) => screenPick\.handler\(req, cb, askedBy\(req\.frame\)\), picker: MAC_PICKER \}\)/.test(main) && /useSystemPicker: !off/.test(desktop('screenpick.js')) && !/cb\(\{\}\)/.test(main), "the app's handler is screenpick's, macOS's own picker kept where it's there, and no cb({}) left", main.match(/screenpick\.install[^\n]*/)?.[0])
   ok(/taken: \(\) => noPicker\('remote'\)/.test(main) && /screenWay\?\.off\(why\)/.test(main), "Remote Screen taking the screen gives macOS's picker up for the run", main.match(/taken: [^\n]*/)?.[0])
-  ok(/ipc\.handle\('bridge:screen-why'/.test(main) && /ipc\.handle\('bridge:screen-how'/.test(main) && /screenWhy: \(\) => ipcRenderer\.invoke\('bridge:screen-why'\)/.test(desktop('preload.js')) && /screenHow: \(\) => ipcRenderer\.invoke\('bridge:screen-how'\)/.test(desktop('preload.js')) && JSON.parse(desktop('package.json')).build.files.includes('screenpick.js'), 'the page asks why (bridgeApp.screenWhy) and how (screenHow), and screenpick.js is in the built app')
+  ok(/ipc\.handle\('bridge:screen-why', \(e, since\) =>[^\n]*screenPick\.why\(e\.sender\.id, Number\.isFinite\(since\) \? since : 0\)/.test(main) && /ipc\.handle\('bridge:screen-how'/.test(main) && /screenWhy: \(since\) => ipcRenderer\.invoke\('bridge:screen-why', Number\(since\) \|\| 0\)/.test(desktop('preload.js')) && /screenHow: \(\) => ipcRenderer\.invoke\('bridge:screen-how'\)/.test(desktop('preload.js')) && JSON.parse(desktop('package.json')).build.files.includes('screenpick.js'), "the page asks why (bridgeApp.screenWhy, for the ask that began when it says) and how (screenHow), and screenpick.js is in the built app")
+  // The screen locking, the computer sleeping, and Cancel, as the app hears and passes them on.
+  ok(/ipc\.handle\('bridge:screen-cancel', \(e\) => \(fromApp\(e\) && screenPick \? screenPick\.cancel\(e\.sender\.id\) : false\)\)/.test(main) && /screenCancel: \(\) => ipcRenderer\.invoke\('bridge:screen-cancel'\)/.test(desktop('preload.js')), "Cancel ends an ask the app is still answering (bridgeApp.screenCancel)")
+  ok(["'lock-screen', () => screenAwayIs('locked', true)", "'unlock-screen', () => screenAwayIs('locked', false)", "'suspend', () => screenAwayIs('asleep', true)", "'resume', () => screenAwayIs('asleep', false)"].every((s) => main.includes(`powerMonitor.on(${s})`)) && /screenpick\.create\(\{[^\n]*away: \(\) => screenAway\.now \}\)/.test(main) && /if \(now\) screenPick\?\.wentAway\(\)/.test(main) && /w\.webContents\.send\('bridge:screen-away', \{ away: now, n: screenAway\.n \}\)/.test(main) && /ipcRenderer\.on\('bridge:screen-away', heard\)/.test(desktop('preload.js')) && /away: screenAway\.now, n: screenAway\.n/.test(main), 'the screen locking or the computer sleeping (and back): the app answers no while it is, ends what it was answering, tells its own pages (bridgeApp.onScreenAway), and says so when asked how')
+  {
+    // The app's word on it (main.js screenAway), run as it is with Electron's powerMonitor stood in
+    // for: a lock and a sleep each counted once, asleep over locked, back once both are over; a page
+    // asking how looks again, as a lock or wake can go unheard.
+    const src = main.slice(main.indexOf('const screenAway = '), main.indexOf('// macOS\'s picker given up until Bridge AI restarts'))
+    let idle = 'active'
+    const sent = []
+    const ended = []
+    const kit = new Function('BrowserWindow', 'pages', 'screenPick', 'powerMonitor', `${src}; return { screenAway, screenAwayIs, screenAwayLook }`)(
+      { getAllWindows: () => [{ isDestroyed: () => false, webContents: { getURL: () => OWN, send: (ch, v) => sent.push([ch, v]) } }, { isDestroyed: () => false, webContents: { getURL: () => 'http://127.0.0.1:7600/m/desk1/', send: () => sent.push(['other']) } }] },
+      { of: (u) => (u === OWN ? { kind: 'own' } : { kind: 'machine' }) },
+      { wentAway: () => ended.push(1) },
+      { getSystemIdleState: () => idle },
+    )
+    kit.screenAwayIs('locked', true)
+    kit.screenAwayIs('asleep', true)
+    const asleep = kit.screenAway.now
+    kit.screenAwayIs('asleep', false)
+    const stillLocked = kit.screenAway.now
+    kit.screenAwayIs('locked', false)
+    ok(asleep === 'asleep' && stillLocked === 'locked' && kit.screenAway.now === null && kit.screenAway.n === 1 && ended.length > 0 && sent.length === 4 && sent.every(([ch]) => ch === 'bridge:screen-away') && sent[3][1].away === null && sent[3][1].n === 1, "locked, then asleep, then awake and locked, then unlocked: one time away, the app's own pages told each change (not a window showing another computer), and what it was answering ended", { sent, n: kit.screenAway.n, ended })
+    kit.screenAway.heard = 0
+    idle = 'locked'
+    kit.screenAwayLook()
+    ok(kit.screenAway.now === 'locked' && kit.screenAway.n === 2, 'a lock not heard of: seen when a page asks how', kit.screenAway)
+    idle = 'idle'
+    kit.screenAwayLook()
+    ok(kit.screenAway.now === null, 'and an unlock not heard of', kit.screenAway)
+  }
 }
 
 process.exit(done().fail ? 1 : 0)
