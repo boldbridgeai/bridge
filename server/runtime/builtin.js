@@ -90,6 +90,9 @@ function save() {
 async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt }) {
   const a = adapter(kind)
   const PATH = await loginPath()
+  // Checked without blocking: macOS can hold a look into Desktop or Documents until you answer its
+  // permission prompt, and the rest of Bridge AI shouldn't wait for that.
+  const there = await fs.promises.access(cwd).then(() => true, () => false)
   let bin = null
   let args = []
   let reopened = false // its conversation, from its transcript
@@ -107,7 +110,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
       // conversation), after it on the command line, as a fresh start has its own.
       if (opening && a.promptArg) args = [...args, forCommandLine(opening)]
     } else if (hasLog) {
-      args = a.resume(sessionId)
+      args = a.resume(sessionId, { cwd: there ? cwd : undefined }) // (in its folder, while it's there)
       reopened = true
       // (Started again in its conversation with something to say: a bot's session's next turn, after
       // its pane was closed for being idle. Its folders and what it may do are as before: access.)
@@ -137,9 +140,6 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const direct = kept && !IS_WIN && !setup
   // (Through the login shell, the command is in the environment, never on its command line: spawn.js.)
   const [file, argv, runEnv = {}] = direct ? [(await which(bin, PATH)) || bin, args] : shellCommand(bin, args, setup, cwd, { before: IS_WIN && access === 'change' && bin ? noBackupRightsFirst() : null })
-  // Checked without blocking: macOS can hold a look into Desktop or Documents until you answer its
-  // permission prompt, and the rest of Bridge AI shouldn't wait for that.
-  const there = await fs.promises.access(cwd).then(() => true, () => false)
   // What a later server needs to show it, should it find the terminal before the saved layout does.
   const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label, ...(screen ? { screenTools: true } : {}) }
   const startEnv = kept

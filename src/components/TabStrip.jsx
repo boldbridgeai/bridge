@@ -4,6 +4,7 @@ import Icon, { StatusDot } from './Icon.jsx'
 import { agentName, tildePath, InlineRename } from './Rail.jsx'
 import { api } from '../api.js'
 import { t, tx } from '../i18n/index.js'
+import MoveFolder from './MoveFolder.jsx'
 import './tabstrip.css'
 
 // The tabs above the agents, as Chrome's are. Every tab stays on screen: they share the strip's
@@ -131,6 +132,7 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
   const [renaming, setRenaming] = useState(null) // the tab whose name is being edited
   const [named, setNamed] = useState({}) // names just given, shown until the sidebar's have them: { id: name }
   const [note, setNote] = useState(null) // a rename that didn't work: { text, rect }
+  const [moving, setMoving] = useState(null) // the agent being moved to another folder, as it was then
   const [search, setSearch] = useState(false)
   const scroller = useRef(null)
   const searchBtn = useRef(null)
@@ -446,6 +448,7 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
       onGroup && m && { icon: 'minus', label: t('Remove from group'), run: () => onGroup(id, null) },
       '-',
       renamable(a) && { icon: 'edit', label: t('Rename…'), run: () => startRename(id) },
+      !a.view && !a.remote && a.move && { icon: 'folder-open', label: t('Move to another folder…'), run: () => setMoving(a) },
       onPin && { icon: 'pin', label: pin ? t('Unpin tab') : t('Pin tab'), run: () => onPin(id, !pin) },
       '-',
       g?.head ? colorRow(g.key, g.color, chipName(g)) : colorRow(id, chosen(id), tabName(a), true),
@@ -540,6 +543,9 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
           label={menuTab ? tabName(byId[menuTab]) : chipName(menuGroup)} items={menuTab ? tabItems(menuTab) : menuGroup.own ? ownItems(menuGroup) : groupItems(menuGroup)}
           name={menuGroup?.own && onName ? { value: menuGroup.label, set: (v) => onName(menuGroup.key, v) } : null} />
       )}
+      {/* (Opened in this tab's place once it's moved: the pane that takes over is new.) */}
+      {moving && <MoveFolder agent={byId[moving.paneId] || moving} onClose={() => setMoving(null)}
+        onMoved={(out) => { const was = moving.paneId; setMoving(null); setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: out.paneId, replace: was } })), 1200) }} />}
       {search && (
         <TabSearch anchor={searchBtn.current} active={[active, side].filter(Boolean)} onClose={() => setSearch(false)} onOpen={onOpen} onCloseTab={(id) => close(id)}
           rows={shown.flatMap((g) => g.ids)} byId={byId} name={tabName} tint={(id) => paint(tintOf(id))} />
