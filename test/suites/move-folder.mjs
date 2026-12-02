@@ -4,8 +4,9 @@
 // it's told (-C), as Codex does, and a stand-in Amp, whose conversations can't come along.
 //   Claude Code moved: the same conversation in the new folder, in its tab's place among the space's
 //   tabs, with its name, model, effort and Full Access; its log and its folder copied into the new
-//   folder's (the stand-in found it there), the original as it was; History finds it once, in the
-//   new folder. Moved back: the copy that had stayed there is set aside, never deleted.
+//   folder's (the stand-in found it there), the original as it was; what it says next there shows in
+//   its chat; History finds it once, in the new folder. Moved back: the copy that had stayed there is
+//   set aside, never deleted. On a Mac, a folder typed in another case than the disk has it.
 //   Codex moved: resumed there with -C, so it never asks which folder.
 //   Amp: refused, saying its conversation can't come along; then started fresh there when asked.
 //   Refused, saying why, with nothing changed: a folder that isn't there, a file, one outside your
@@ -22,7 +23,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { startKit, startRelay, checks, until, browser, page, shot, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, TEST, IS_MAC } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('move-folder')
@@ -120,6 +121,9 @@ try {
   ok(resumed?.log === copy, 'Claude Code (stood in for) found the conversation in the new folder\'s log, and goes on there', lines(path.join(kit.home, 'claude-resumed.log')))
   const said = await until(async () => { const t = await textsOf(out.paneId); return t.length >= was.said.length && t }, 15000, 500)
   ok(!!said && was.said.every((x, i) => said[i] === x), 'its chat shows the same conversation', { was: was.said.slice(0, 4), now: (said || []).slice(0, 4) })
+  // As Claude Code goes on, it writes in the new folder's log: Chat shows that one, not the original.
+  fs.appendFileSync(copy, `${JSON.stringify({ type: 'assistant', sessionId: sid, cwd: real(next), uuid: 'moved-1', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'Now in the finance folder.' }] } })}\n`)
+  ok(!!(await until(async () => (await textsOf(out.paneId)).includes('assistant:Now in the finance folder.'), 15000, 500)), 'what it says next, in the new folder\'s log, shows in its chat', (await textsOf(out.paneId)).slice(-3))
   const found = ((await kit.api('/search?q=idle')).results || []).filter((r) => r.sessionId === sid)
   ok(found.length === 1 && found[0].fullCwd === real(next) && found[0].paneId === out.paneId, 'History finds it once, in the new folder, open now', found)
 
@@ -128,7 +132,16 @@ try {
   ok(!!(await until(() => agentOf((a) => a.paneId === back.paneId && a.sessionId === sid && a.cwd === old && a.status !== 'unknown'), 30000, 500)), 'moved back to the first folder, the same conversation')
   const there = fs.readdirSync(path.dirname(original))
   const aside = there.find((n) => n.startsWith(`${sid}.jsonl.superseded-`))
-  ok(!!aside && hash(path.join(path.dirname(original), aside)) === was.log && fs.readFileSync(original, 'utf8').startsWith(fs.readFileSync(copy, 'utf8').trimEnd()), 'the log it had left there is set aside as it was, and the one it goes on with is in its place', { there })
+  ok(!!aside && hash(path.join(path.dirname(original), aside)) === was.log && fs.readFileSync(original, 'utf8').startsWith(fs.readFileSync(copy, 'utf8').trimEnd()) && fs.readFileSync(original, 'utf8').includes('Now in the finance folder.'), 'the log it had left there is set aside as it was, and the one it goes on with (what it said in the other folder too) is in its place', { there })
+
+  // On a Mac, a folder typed in another case than it's written on the disk (~/Finance/Billing for
+  // ~/finance/billing) is the same folder, and Claude Code goes by how the disk has it: the log goes there.
+  if (IS_MAC) {
+    const typed = path.join(kit.home, 'Finance', 'Billing')
+    const odd = await move(back.paneId, { cwd: typed })
+    const went = await until(() => lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).length >= 3 && agentOf((a) => a.paneId === odd.paneId && a.sessionId === sid && a.status !== 'unknown'), 30000, 500)
+    ok(!!went && lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).at(-1)?.log === copy, 'a folder typed in another case: the same conversation, found where Claude Code looks for it', lines(path.join(kit.home, 'claude-resumed.log')).slice(-2))
+  }
 
   // Not while it works.
   const w1 = await kit.api('/agents/launch', { kind: 'claude', cwd: old, label: 'Payroll run', newSpace: 'Payroll', prompt: 'busy hold' })

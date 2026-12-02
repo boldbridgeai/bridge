@@ -31,6 +31,8 @@ export async function carryClaude({ sessionId, from, to }) {
   forget('claude', sessionId)
   const src = locate('claude', sessionId, from)
   if (!src) return { none: true }
+  // (As a program started there sees it, which is what Claude Code goes by: the system's real path,
+  // a link followed and each name as it's written on the disk, ~/code for a ~/Code typed on a Mac.)
   const real = (await fs.promises.realpath(to)).normalize('NFC')
   const dir = path.join(path.dirname(path.dirname(src)), claudeSlug(real))
   const dst = path.join(dir, `${sessionId}.jsonl`)
