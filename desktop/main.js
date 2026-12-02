@@ -1516,11 +1516,45 @@ ipc.handle('bridge:recording', (e, on) => {
   if (e.sender === win?.webContents) recording = !!on
   return true
 })
-// Why the app just said no to a screen this page asked for (screenpick.js), for it to say.
-ipc.handle('bridge:screen-why', (e) => (fromApp(e) && screenPick ? screenPick.why(e.sender.id) : null))
+// Why the app just said no to a screen this page asked for (screenpick.js), for it to say. since:
+// when the page's ask began (a no for one it had let go before isn't this one's).
+ipc.handle('bridge:screen-why', (e, since) => (fromApp(e) && screenPick ? screenPick.why(e.sender.id, Number.isFinite(since) ? since : 0) : null))
+// The page let its ask go (Cancel): one the app is still answering is answered no now, so the page's
+// next ask isn't held behind it (screenpick.js). Whether there was one.
+ipc.handle('bridge:screen-cancel', (e) => (fromApp(e) && screenPick ? screenPick.cancel(e.sender.id) : false))
 // How a screen this page asks for is answered, for what it says and its line in the log: macOS's own
-// picker, or the app's own answer (off: why macOS's picker isn't used for the rest of this run).
-ipc.handle('bridge:screen-how', (e) => (fromApp(e) && screenWay ? screenWay.how() : null))
+// picker, or the app's own answer (off: why macOS's picker isn't used for the rest of this run); and
+// whether the screen can be taken now (away, n: screenAway).
+ipc.handle('bridge:screen-how', (e) => { if (!fromApp(e) || !screenWay) return null; screenAwayLook(); return { ...screenWay.how(), away: screenAway.now, n: screenAway.n } })
+// The screen locked, or the computer asleep: no app may take the screen then (macOS and Windows say
+// when: Electron's powerMonitor), and macOS's picker can't be used. now: 'asleep', 'locked' or null;
+// n: how many times it has gone away in this run, so a page that waited through one can tell. Each
+// change goes to the app's own pages (bridgeApp.onScreenAway), which don't open a picker into it nor
+// ask again while it's away, and say so when none came (recording.jsx); an ask the app is answering
+// itself is answered no at once (screenpick.js wentAway).
+const screenAway = { locked: false, asleep: false, now: null, n: 0, heard: 0 }
+function screenAwayIs(what, on, heard = true) {
+  if (heard) screenAway.heard = Date.now()
+  screenAway[what] = on
+  const now = screenAway.asleep ? 'asleep' : screenAway.locked ? 'locked' : null
+  if (now === screenAway.now) return
+  if (now && !screenAway.now) screenAway.n++
+  screenAway.now = now
+  if (now) screenPick?.wentAway()
+  for (const w of BrowserWindow.getAllWindows()) {
+    try { if (!w.isDestroyed() && pages.of(w.webContents.getURL())?.kind === 'own') w.webContents.send('bridge:screen-away', { away: now, n: screenAway.n }) } catch { /* gone */ }
+  }
+}
+// Looked at again as a page asks how (a lock or a wake not heard of): a page asking is awake, and
+// the system says whether the screen is locked, unless a change was heard a moment ago (it may not
+// have caught up yet: remote.js does the same).
+function screenAwayLook() {
+  if (Date.now() - screenAway.heard < 5000) return
+  if (screenAway.asleep) screenAwayIs('asleep', false, false)
+  let s = null
+  try { s = powerMonitor.getSystemIdleState(1) } catch { return }
+  if (s === 'locked' || s === 'active' || s === 'idle') screenAwayIs('locked', s === 'locked', false)
+}
 // macOS's picker given up until Bridge AI restarts (why: 'remote'), from the next screen asked for.
 function noPicker(why) {
   if (screenWay?.off(why)) console.log(`Watch a screen: macOS's picker isn't used until Bridge AI restarts (${why}): the app gives the whole main screen instead`)
@@ -1661,9 +1695,16 @@ app.whenReady().then(async () => {
   // repro of #51243, which replaced the patch in Electron 46 and later). From then until Bridge AI
   // restarts, a screen asked for is the app's own answer (screenpick.js: the whole main screen, with
   // Screen Recording, which Remote Screen needed already): remote.js says when (taken).
-  screenPick = screenpick.create({ desktopCapturer, systemPreferences, permits: pages.permits })
+  // Neither while the screen is locked or the computer asleep (screenAway): the app says no then, and
+  // the page doesn't open macOS's picker into it, nor ask again until it's back (recording.jsx).
+  screenPick = screenpick.create({ desktopCapturer, systemPreferences, permits: pages.permits, away: () => screenAway.now })
   const askedBy = (f) => { try { return f ? electron.webContents.fromFrame(f)?.id ?? null : null } catch { return null } }
   screenWay = screenpick.install({ session: session.defaultSession, handler: (req, cb) => screenPick.handler(req, cb, askedBy(req.frame)), picker: MAC_PICKER })
+  powerMonitor.on('lock-screen', () => screenAwayIs('locked', true))
+  powerMonitor.on('unlock-screen', () => screenAwayIs('locked', false))
+  powerMonitor.on('suspend', () => screenAwayIs('asleep', true))
+  powerMonitor.on('resume', () => screenAwayIs('asleep', false))
+  screenAwayLook()
   // Right-click: spelling suggestions, Cut, Copy and Paste, in every window from here on.
   contextMenu.attach({ app, Menu, clipboard: electron.clipboard, session })
   buildMenu()

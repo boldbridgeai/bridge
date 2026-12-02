@@ -106,11 +106,22 @@ if (!own) {
   pickFiles: () => ipcRenderer.invoke('bridge:pick-files'),
   pathOf: (file) => { try { return webUtils.getPathForFile(file) || null } catch { return null } },
   watching: (on) => ipcRenderer.invoke('bridge:watching', !!on),
-  // Why the app just said no to a screen asked for here ({ why, problem } or null: desktop/screenpick.js).
-  screenWhy: () => ipcRenderer.invoke('bridge:screen-why'),
+  // Why the app just said no to a screen asked for here ({ why, problem } or null: desktop/screenpick.js),
+  // for the ask that began at since; and an ask let go here (Cancel), answered now if the app still is.
+  screenWhy: (since) => ipcRenderer.invoke('bridge:screen-why', Number(since) || 0),
+  screenCancel: () => ipcRenderer.invoke('bridge:screen-cancel'),
   // How a screen asked for here is answered: { picker } (macOS's own picker, or the app's own
-  // answer), and off: why macOS's isn't used for the rest of this run (desktop/main.js).
+  // answer), off: why macOS's isn't used for the rest of this run, and away: the screen locked or the
+  // computer asleep, when no screen can be taken (n: how many times so far) (desktop/main.js).
   screenHow: () => ipcRenderer.invoke('bridge:screen-how'),
+  // Each time the screen locks or unlocks, or the computer sleeps or wakes: fn({ away, n }). Returns
+  // the way to stop hearing it.
+  onScreenAway: (fn) => {
+    if (typeof fn !== 'function') return () => {}
+    const heard = (_e, v) => { try { fn({ away: typeof v?.away === 'string' ? v.away : null, n: Number(v?.n) || 0 }) } catch { /* the page's */ } }
+    ipcRenderer.on('bridge:screen-away', heard)
+    return () => ipcRenderer.removeListener('bridge:screen-away', heard)
+  },
   // Settings › You › Appearance: the Mac's desktop picture for the wallpaper (only on a Mac), and the
   // monospace fonts installed, for the terminal's font (desktop/look.js).
   ...(process.platform === 'darwin' ? { desktopPicture: (o) => ipcRenderer.invoke('bridge:desktop-picture', { known: typeof o?.known === 'string' ? o.known : null }) } : {}),

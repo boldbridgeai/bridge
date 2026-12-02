@@ -2109,7 +2109,8 @@ const brings = (text, before) => {
 // picture, or nothing from it), refused (the browser's error, the app's reason, what the meeting
 // said), cancelled, no answer from the picker, a pick let go (after Cancel or another ask) or not
 // needed, or stopped before its first picture. A try's later line (a pick after its no answer, or
-// after Cancel) says so. Only these fields, each made one short line.
+// after Cancel) says so, and so does one that took over an earlier try's ask, or waited through the
+// screen locking. Only these fields, each made one short line.
 const SCREEN_FROM = { bar: 'the recording bar', menu: "the top bar's menu", card: 'the floating card', start: 'the start of the recording (Record the screen too)', other: 'elsewhere' }
 const SCREEN_KIND = { monitor: 'a screen', window: 'a window', browser: 'a tab' }
 const SCREEN_VIA = { 'macos-picker': "macOS's picker", app: "the app's own answer", browser: "the browser's picker" }
@@ -2148,7 +2149,11 @@ export function screenLine(b = {}) {
     dropped: () => `picked ${what()}${after}, not watched: ${oneLine(b.why, 80) || 'not needed'}`,
   }
   const end = (ends[b.end] || (() => `ended as "${oneLine(b.end, 20)}"`))()
-  return `Watch a screen #${n}${meeting} from ${from} via ${via}${off}${b.more ? ' (a later line)' : ''}: ${end}`
+  // took: it took over the ask still open from an earlier try (Chromium takes a page's asks one at
+  // a time); away: the screen locked, or the computer slept, while it waited.
+  const took = Number.isInteger(b.took) && b.took > 0 && b.took < 1e6 ? ` (taking over the ask still open from #${b.took})` : ''
+  const away = b.away === 'locked' ? '; the screen locked while it waited' : b.away === 'asleep' ? '; the computer slept while it waited' : ''
+  return `Watch a screen #${n}${meeting} from ${from} via ${via}${off}${took}${b.more ? ' (a later line)' : ''}: ${end}${away}`
 }
 
 // kind: 'screen' (Capture), 'auto' (the watched screen changed, screen.js) or 'paste'. An 'auto' one is
