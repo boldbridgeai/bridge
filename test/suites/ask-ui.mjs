@@ -278,18 +278,22 @@ try {
       fullFor = null
       await p.locator('.ask-text').press('Escape')
       // More than one line into a terminal: only after Paste anyway.
-      reply = 'git fetch origin\ngit rebase origin/main'
+      reply = `git fetch origin\ngit rebase origin/main${String.fromCharCode(27)}[201~${String.fromCharCode(15)}`
       await open({ app: 'Terminal', kind: 'code', text: 'error: failed to push some refs' })
       await p.locator('.ask-text').fill('Payments, how do I fix this?')
       await ask()
       await until(async () => (await p.locator('.ask-answer button', { hasText: 'Paste into Terminal' }).count()) > 0, 15000, 200)
-      await p.evaluate(() => window.__ask.pasteAnswers.push({ error: 'terminal', app: 'Terminal' }))
+      const shownAnswer = await p.locator('.ask-answer').innerText()
+      ok(!/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(shownAnswer) && /git rebase origin\/main\[201~/.test(shownAnswer), 'the answer shown without its control characters', JSON.stringify(shownAnswer))
+      await p.evaluate(() => window.__ask.pasteAnswers.push({ error: 'terminal', app: 'Terminal', lines: 2 }))
       await p.locator('.ask-answer button', { hasText: 'Paste into Terminal' }).click()
-      ok(!!(await until(async () => /Terminal is a terminal, where each line pasted runs as a command/.test(await text(p, '.ask-answer')), 4000, 100)) && await p.locator('.ask-answer button', { hasText: 'Paste anyway' }).count() === 1, 'more than one line into a terminal: said so, with Paste anyway', await text(p, '.ask-answer'))
+      ok(!!(await until(async () => /Terminal is a terminal, where each of these 2 lines would run as a command/.test(await text(p, '.ask-answer')), 4000, 100)) && await p.locator('.ask-answer button', { hasText: 'Paste all 2 lines anyway' }).count() === 1, 'more than one line into a terminal: said so, how many, with Paste all 2 lines anyway', await text(p, '.ask-answer'))
       await sleep(300)
       await shot(p, `${tag}ask-paste-terminal`)
-      await p.locator('.ask-answer button', { hasText: 'Paste anyway' }).click()
-      ok(!!(await until(async () => /Pasted into Terminal/.test(await text(p, '.ask-answer')), 4000, 100)) && (await p.evaluate(() => window.__ask.pasteOpts.at(-1)))?.lines === true, 'Paste anyway: then it goes in', await p.evaluate(() => window.__ask.pasteOpts))
+      await p.locator('.ask-answer button', { hasText: 'Paste all 2 lines anyway' }).click()
+      const pastedIn = !!(await until(async () => /Pasted into Terminal/.test(await text(p, '.ask-answer')), 4000, 100))
+      const went = await p.evaluate(() => window.__ask.pasted.at(-1))
+      ok(pastedIn && (await p.evaluate(() => window.__ask.pasteOpts.at(-1)))?.lines === true && went === 'git fetch origin\ngit rebase origin/main[201~', 'Paste anyway: then it goes in, without the control characters', { opts: await p.evaluate(() => window.__ask.pasteOpts), went })
       reply = 'It matches: the cap is the fees paid in the last twelve months.'
       // A picture asked for in what was said: shown with the words first; × takes it off, and Ask sends
       // without it (no other taken).
