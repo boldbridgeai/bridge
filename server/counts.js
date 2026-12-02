@@ -40,6 +40,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { DATA, ROOT, dataFile } from './paths.js'
+import { TOOLS } from '../src/tools.js'
 
 export const SCHEMA = JSON.parse(fs.readFileSync(path.join(ROOT, 'shared', 'telemetry-schema.json'), 'utf8'))
 const NAMES = new Set(Object.keys(SCHEMA.counters))
@@ -273,10 +274,13 @@ export const toolRan = (id, door) => addAll([NAMES.has(`tools.run.${id}`) ? `too
 // suggestions kept or dismissed, a phone asked about AI providers at setup or at first use and what
 // it said (src/components/AiConsent.jsx), the floating card resized, Appearance's look (an accent of
 // your own or a wallpaper turned on, a theme file imported, the terminal's font changed: never
-// which), a job handed to Chief of Staff from Tools (tools.ask.<job>); and what the desktop app
-// counts itself, its menu in the menu bar opened and what was picked in it, by kind
-// (desktop/menubar.js). One pattern (look-file reads it); only names on the list (add) count.
-export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font)|menuBar\.[a-zA-Z]+|tools\.ask\.[a-z-]+)$/.test(String(name)) ? add(name) : Promise.resolve())
+// which), a job handed to Chief of Staff from Tools (tools.ask.<job>), a local tool worked out in the
+// window (tools.run.<tool>: Format JSON, Change Case…, which never reach this computer's tools); and
+// what the desktop app counts itself, its menu in the menu bar opened and what was picked in it, by
+// kind (desktop/menubar.js). One pattern (look-file reads it); only names on the list (add) count.
+const LOCAL = new Set(TOOLS.filter((x) => x.local).map((x) => `tools.run.${x.id}`))
+const ownTool = (name) => !String(name).startsWith('tools.run.') || LOCAL.has(String(name))
+export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font)|menuBar\.[a-zA-Z]+|tools\.ask\.[a-z-]+|tools\.run\.[a-z-]+)$/.test(String(name)) && ownTool(name) ? add(name) : Promise.resolve())
 
 // A phone opening Bridge AI on this computer (phone.sessions; key: the phone's device, or tailnet):
 // once a visit, a new visit after half an hour without one.
