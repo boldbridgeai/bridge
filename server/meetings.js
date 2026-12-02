@@ -647,11 +647,19 @@ export function kindOf(title) {
 const guessKind = (m, title) => (m.kindPicked || (m.kind && m.kind !== 'general') ? {} : { kind: kindOf(title) })
 // What's kept of the calendar event a meeting is for: its name, time, people and what its invite
 // says (calendar.js's agenda), for the summary and AI Assist.
+// Their addresses too (emails), when the calendar gave them, for the follow-up email's To
+// (meetnotes.js followUp): kept on this computer with the rest of the meeting.
 const eventOf = (e) => ({
   title: clean(e.title, 200), start: e.start || null, end: e.end || null,
   attendees: [].concat(e.attendees || []).map((x) => clean(x, 80)).filter(Boolean).slice(0, 50),
   agenda: clean(e.agenda, 2000) || null,
+  ...(addressesOf(e).length ? { emails: addressesOf(e) } : {}),
 })
+// The others' addresses: from who's invited, leaving you out where the calendar says which is you.
+const addressesOf = (e) => {
+  const guests = Array.isArray(e?.guests) && e.guests.some((g) => g?.email) ? e.guests.filter((g) => g && !g.you).map((g) => g.email) : null
+  return [...new Set([].concat(guests || e?.emails || []).map((x) => clean(x, 200).toLowerCase()).filter((x) => /^[^\s@]+@[^\s@]+$/.test(x) && !notPerson(x)))].slice(0, 50)
+}
 
 // event: the calendar event it's for ({ title, start, end, attendees, agenda }), when there's one.
 // kind: the kind of meeting (KINDS), for the summary; else the kind its name says. The call's sound
@@ -1205,6 +1213,8 @@ export function get(id, { tx, cx } = {}) {
 }
 
 export function setKind(id, kind) { return patchMeta(id, { kind: KINDS[kind] ? kind : 'general', kindPicked: true }) }
+// A template of your own for it (meetnotes.js): { id, name }, or null for none.
+export function setTemplate(id, t) { return patchMeta(id, { template: t?.id ? { id: String(t.id).slice(0, 40), name: clean(t.name, 80) } : null }) }
 // When it was (fixed by hand: recorded late, or on the wrong day). Its end moves with it, and saved
 // notes move to the folder for the new date.
 export function setStart(id, when) {
@@ -1247,12 +1257,15 @@ export function revealSaved(id, format = null) {
 export function rename(id, title) { const was = meta(id); const name = String(title || '').trim().slice(0, 200) || was.title; const m = patchMeta(id, { title: name, ...(name !== was.title ? { renamed: true } : {}), ...guessKind(was, name) }); resave(id, 500); return m }
 // base: the notes the page last had. A note added meanwhile somewhere else (the floating card, the
 // top bar) is kept: it's added to the end of what the page sends.
+// The notes as they were are kept as a version now and then as you change them (meetnotes.js
+// History), so an older one can be put back.
 export function setNotes(id, text, base) {
   meta(id)
   const f = path.join(dirOf(id), 'notes.md')
   let next = String(text || '')
   const now = readText(f)
   if (typeof base === 'string' && now !== base && now.startsWith(base)) next += now.slice(base.length)
+  if (now !== next) { try { helpers.notesChanging?.(id, now) } catch { /* kept next time */ } }
   writeFileAtomic(f, next)
   resave(id, 5000)
   return { ok: true, notes: next }
@@ -2581,6 +2594,9 @@ function marksFor(notes, captures = []) {
 // are, best first, the model for a kind of job by its size (pickFor, modeljobs.js), its own list
 // (ownOf) and where each of its runs is noted (ran) (setHelpers). summarized(id, { first }): told
 // once a summary is written (first: the meeting's first notes).
+// templateOf(m): the template you picked for a meeting, of your own (meetnotes.js), for what its
+// notes look for; keepVersion(id, what, text, why) and notesChanging(id, was): its History;
+// filledText(id): your notes filled in from the transcript, for its saved note.
 let helpers = { reply: null, pickModel: null, pickFor: null, models: null, ownOf: null, ran: null, mailRelated: null, mailMessage: null }
 export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 
@@ -2804,7 +2820,9 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const pick = await choose(m, model, 'notes', `${whole ? wholeText(whole) : transcriptText(id)}\n${readText(path.join(dirOf(id), 'notes.md'))}`)
     const use = pick.id
     if (!use) throw noModel()
-    const k = whole ? { ask: 'Summarize these meetings as one.' } : KINDS[kind || m.kind || 'general'] || KINDS.general
+    // A template of your own picked for it (or for meetings called this): what it says to look for.
+    const own = whole ? null : helpers.templateOf?.(m) || null
+    const k = whole ? { ask: 'Summarize these meetings as one.' } : own?.ask && !kind ? { ask: own.ask } : KINDS[kind || m.kind || 'general'] || KINDS.general
     const lang = SUMMARY_LANGS[language ?? m.summaryLanguage ?? 'auto'] || null
     patchMeta(id, { summarizing: true, summaryError: null, summaryRetryAt: null, kind: kind || m.kind || 'general', ...(model ? { summaryModelPick: model } : {}), ...(language ? { summaryLanguage: language } : {}), ...(again ? {} : { summaryTries: 0 }) })
     // Who said what on the call, worked out once before the first summary (Settings › Voice & Meetings can
@@ -2885,6 +2903,9 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     }
     if (!out) throw new Error('The model sent back nothing')
     if (isLimit(out)) throw Object.assign(new Error(`${r.model} is at its usage limit: ${out.split('\n')[0].slice(0, 200)}`), { code: 'limit' })
+    // The summary it replaces stays in the meeting's History.
+    const was = readText(path.join(dirOf(id), 'summary.md'))
+    if (was.trim()) { try { helpers.keepVersion?.(id, 'summary', was, 'written again') } catch { /* not kept */ } }
     writeFileAtomic(path.join(dirOf(id), 'summary.md'), `${out}\n`)
     // What it was written from, for the page to say: your points, the pictures read, the files and
     // links, and whether the invite said anything.
@@ -2936,6 +2957,32 @@ export async function decide(id, prompt) {
   if (!text) throw new Error('The model sent back nothing')
   if (isLimit(text)) throw Object.assign(new Error(`${r.model} is at its usage limit: ${text.split('\n')[0].slice(0, 200)}`), { code: 'limit' })
   return { text, model: r.model }
+}
+
+// Something else written from a meeting by the model for its notes, with no tools (meetnotes.js:
+// your notes filled in, the follow-up email): as replyAny goes on to another model when one can't
+// answer. build(room): the prompt, given how many characters of the transcript fit (a model on this
+// computer takes what its context holds). { text, model, local, fellBack }
+export async function write(id, build, { system, json = null, what = 'this' } = {}) {
+  const m = meta(id)
+  const sample = transcriptText(id)
+  const pick = await choose(m, null, 'notes', sample)
+  if (!pick.id) throw noModel()
+  if (isLocal(pick.id)) await roomy(pick.id, what)
+  const room = Math.max(2000, Math.floor((await budget(pick.id, sample)) * 0.8))
+  const r = await replyAny(pick.id, [{ role: 'user', text: build(room) }], { system, noTools: true, ...(json ? { json } : {}), ...how(pick) })
+  const text = String(r.text || '').trim()
+  if (!text) throw new Error('The model sent back nothing')
+  if (isLimit(text)) throw Object.assign(new Error(`${r.model} is at its usage limit: ${text.split('\n')[0].slice(0, 200)}`), { code: 'limit' })
+  return { text, model: r.model, local: isLocal(r.model), fellBack: r.fellBack || null }
+}
+// A summary put back from the meeting's History (meetnotes.js): as it was, saved again.
+export function setSummary(id, text) {
+  meta(id)
+  writeFileAtomic(path.join(dirOf(id), 'summary.md'), `${String(text || '').trim()}\n`)
+  patchMeta(id, { summaryStale: null })
+  resave(id, 500)
+  return { ok: true }
 }
 
 // A question about one meeting, answered from its transcript and notes.
@@ -3729,7 +3776,11 @@ async function writeWhole(file, body) {
 // makes a Word file or a PDF of the same (exportOf), its pictures in it, with their time and note
 // under each (shown). link(file): a link to another note, for a meeting in a combined one that's saved.
 function noteParts(id, m, { at = 'attachments', link = null, shown = false } = {}) {
-  const notes = filled(readText(path.join(dirOf(id), 'notes.md')), m.sections)
+  // Your notes as you wrote them, with what AI Assist filled in from the transcript under each line
+  // once it has (meetnotes.js), set apart and with the time it was said.
+  let withFill = null
+  try { withFill = helpers.filledText?.(id, m) || null } catch { /* as written */ }
+  const notes = withFill || filled(readText(path.join(dirOf(id), 'notes.md')), m.sections)
   const mine = at === 'captures' ? notes : notes.replace(/\]\(<?captures\//g, `](${at}/`)
   const shots = (m.captures || []).filter((c) => c.kind !== 'paste')
   const pic = (c) => `![${clock(c.t)}${c.note ? ` ${c.note.replace(/[[\]]/g, '')}` : ''}](${at}/${path.basename(c.file)})`
@@ -3952,6 +4003,8 @@ export async function saveTranscriptFile(id, format) {
   return { file }
 }
 const resaving = new Map()
+// (Also once your notes are filled in, or put back from History: meetnotes.js.)
+export const saveSoon = (id, ms = 500) => resave(id, ms)
 function resave(id, ms = 0) {
   let m
   try { m = meta(id) } catch { return }

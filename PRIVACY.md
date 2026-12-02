@@ -475,6 +475,24 @@ writes your meeting notes, as your meeting notes do: a model on your computer ke
 other gets it. What it suggests is kept in `~/.bridge-ai/cache/meeting-prep.json` until two days
 after the meeting.
 
+Notes you write before a meeting, from its calendar entry, are kept in `~/.bridge-ai/meeting-early/`
+until it's recorded, and your templates in `~/.bridge-ai/meeting-templates.json`. Once a meeting's
+notes are written, your own notes and its transcript go to the model that writes your meeting notes
+to fill your notes in (a model on your computer keeps them there; any other gets them), and what
+comes back is kept in the meeting's folder (`filled.json`), with earlier versions of your notes, its
+summary and the filled-in notes (`versions/`). Draft the follow-up sends the meeting's summary and
+your notes, with your How You Write profile when you have one, to that same model; the draft is kept
+in the meeting's folder (`followup.json`). Nothing is sent from Bridge AI: Open in your mail app
+opens a new message there for you to send.
+
+On a Mac, your own to-dos from a meeting can go to Apple Reminders, in the list you pick, once you
+say yes (macOS asks too, the first time). Each one's words, its due date, and the meeting's name and
+day go into Reminders on your Mac, and from there wherever your Reminders sync (your iCloud, if you
+use it), as anything in Reminders does: Bridge AI sends them nowhere itself. Bridge AI reads back
+only the reminders it added, to tick them off here when you tick them there. Planning your day adds
+an alarm to each one, at the time it's placed; nothing is written to your calendar. Which list, and
+whether they go by themselves, is kept in `~/.bridge-ai/config.json`.
+
 With Answers in AI Assist on (off until you turn it on, in Settings › Meetings & Voice › Meetings), while a meeting records
 with AI Assist on, the questions asked since AI Assist last looked go to the model that writes your
 meeting notes, with what AI Assist reads already and parts of the past meetings they may be about

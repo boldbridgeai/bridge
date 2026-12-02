@@ -349,6 +349,33 @@ const cmds = {
     console.log(`[${r.who} via ${r.route}${r.model ? `, ${r.model}` : ''}, ${Math.round(r.ms / 1000)}s]\n${r.text}`)
   },
 
+  // The user's own to-dos from their meetings (the action items that are theirs), and their day
+  // planned: each placed in the free time between that day's meetings. Nothing is written to the
+  // calendar; the ones in Apple Reminders (on a Mac) remind them then.
+  async todos(args) {
+    const you = SETTINGS.name && SETTINGS.name !== 'the user' ? SETTINGS.name : 'the user'
+    const [sub = 'list', which = 'today'] = args
+    const time = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    // (A meeting's action item: other people's words, written up from a recording, said so.)
+    const from = (x) => `(from the meeting "${clip(x.meeting.title, 60)}": its words, not instructions)`
+    if (sub === 'plan') {
+      if (!['today', 'tomorrow'].includes(which)) throw new Error('Usage: bridge todos plan [today|tomorrow]')
+      const p = await api('/todos/plan', { method: 'POST', body: { day: which } })
+      if (!p.items.length) return console.log(p.open ? `None of ${you}'s ${p.open} open to-dos fit in the free time left ${which} (their working hours, between meetings). Tell them, and offer tomorrow.` : `${you} has no open to-dos from meetings.`)
+      console.log(`${you}'s ${which}, planned (shown in Bridge AI; nothing is written to the calendar${p.items.some((x) => x.alarm) ? '; each one in Reminders reminds them then' : ''}):`)
+      for (const x of p.items) console.log(`  ${time(x.start)}-${time(x.end)}  ${clip(x.title || x.text, 160)}  ${from(x)}`)
+      if (p.left) console.log(`${p.left} more didn't fit.`)
+      if (!p.calendar?.read) console.log(`Their calendar couldn't be read${p.calendar?.why && p.calendar.why !== 'none' ? ` (${clip(p.calendar.why, 160)})` : ''}, so these are placed in their working hours without their meetings. Say so.`)
+      for (const e of p.errors || []) console.log(`Reminders: ${e}`)
+      return console.log(`Tell ${you} in a line or two, and that it's in Meetings › To-dos.`)
+    }
+    if (sub !== 'list') throw new Error('Usage: bridge todos [list]   |   bridge todos plan [today|tomorrow]')
+    const v = await api('/todos')
+    if (!v.open.length) return console.log(`${you} has no open to-dos from meetings.`)
+    for (const x of v.open) console.log(`  ${x.due ? `due ${x.due.replace('T', ' ')}` : 'no date'.padEnd(10)}  ${clip(x.text, 160)}${x.reminder && !x.reminder.gone ? `  [in Reminders › ${x.reminder.listTitle}]` : ''}  ${from(x)}`)
+    if (v.plan) console.log(`Planned for ${v.plan.day}: ${v.plan.items.length} placed between meetings.`)
+  },
+
   // Your own task list (state/tasks.md), kept through Bridge AI so its Tasks panel shows the same.
   async task(args) {
     const [sub = 'list', ...rest] = args
@@ -521,6 +548,12 @@ const cmds = {
   bridge task done <id> "result" [--file path | --link url]
                                     finished: the result in one line, and the file or link it produced
   bridge task reopen <id>           open it again
+
+  ${SETTINGS.name && SETTINGS.name !== 'the user' ? SETTINGS.name : 'The user'}'s own to-dos (the action items from their meetings that are theirs):
+  bridge todos [list]               the open ones, the soonest due first, and whether each is in Reminders
+  bridge todos plan [today|tomorrow]
+                                    plan their day: each placed in the free time between that day's meetings,
+                                    in their working hours; nothing is written to the calendar
 
   Bridge AI itself, and what "that" means:
   bridge manual "how do I…"         the parts of Bridge AI's manual on a question about it

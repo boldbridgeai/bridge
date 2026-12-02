@@ -41,6 +41,10 @@ import { ANY as ANY_DICTATION } from '../dictations/shared.jsx'
 import { Dictations } from '../../lazy.jsx'
 import { sayPlace } from '../../backForward.js'
 import { where } from '../settings/search.js'
+import { TemplatePick, FilledNotes, FilledState, HistoryDialog, useTemplates, templateName } from './mynotes.jsx'
+import { FollowUp } from './followup.jsx'
+import { EarlyNotes } from './early.jsx'
+import { TodosView } from './todos.jsx'
 
 // The meeting pages: the list of meetings, and one meeting with your notes beside its transcript, the
 // summary, questions about it, and its action items for the Chief of Staff. The recording itself is
@@ -258,7 +262,8 @@ const SETUP = 'cc-meet-setup'
 // too once a dictation is kept, after Meetings: what you said with the dictation key
 // (dictations/Dictations.jsx), shown instead of all these with Meetings, Dictations and its own Memory
 // as its tabs. One row of tabs either way.
-const HOME_TABS = [['list', 'mic', tx('Meetings')], ['insights', 'trend', tx('Insights')], ['people', 'users', tx('People')], ['memory', 'book', tx('Memory')]]
+// To-dos: the action items that are yours, from every meeting (todos.jsx), always.
+const HOME_TABS = [['list', 'mic', tx('Meetings')], ['todos', 'check', tx('To-dos')], ['insights', 'trend', tx('Insights')], ['people', 'users', tx('People')], ['memory', 'book', tx('Memory')]]
 const ASK_ALL = [tx('What did I agree to do this week?'), tx("What's still open from this week?"), tx('Write my weekly update from these meetings')]
 const ASK_ONE = [tx('Draft a follow-up email'), tx('What did I agree to do?'), tx("What's still open?")]
 // A file you transcribed: a recording, nobody's meeting.
@@ -270,6 +275,8 @@ export function MeetingsHome({ onOpen }) {
   const [q, setQ] = useState('')
   const [err, setErr] = useState(null)
   const next = useNextEvent()
+  // Your notes on the next meeting, before it starts (early.jsx), opened from its card.
+  const [nextNotes, setNextNotes] = useState(false)
   const narrow = useMedia('(max-width: 560px)') // a phone: the search box's shorter hint fits
   const touch = useMedia('(pointer: coarse)') // nothing to drop a file from
   // Which meetings: every one that isn't archived, one folder's, or the archived ones.
@@ -285,11 +292,11 @@ export function MeetingsHome({ onOpen }) {
   // of all of them, the meetings' own tab kept meanwhile (for the sidebar's Meetings).
   const insightsOn = useFeature('meeting-insights')
   const [tabKept, setTab] = usePersisted('cc-meet-tab', 'list')
-  const tab = tabKept === 'memory' || (insightsOn && ['insights', 'people'].includes(tabKept)) ? tabKept : 'list'
+  const tab = tabKept === 'memory' || tabKept === 'todos' || (insightsOn && ['insights', 'people'].includes(tabKept)) ? tabKept : 'list'
   const [kind, setKind] = usePersisted('cc-meet-kind', 'meetings')
   const dictations = kind === 'dictations'
   const anyDictation = usePoll(ANY_DICTATION, 60000).data?.total > 0 || dictations
-  const tabs = HOME_TABS.filter(([v]) => insightsOn || v === 'list' || v === 'memory')
+  const tabs = HOME_TABS.filter(([v]) => insightsOn || v === 'list' || v === 'memory' || v === 'todos')
   // Someone's page asked for from elsewhere (a meeting's guests) before Meetings was open.
   const [person, setPerson] = useState(takePerson)
   // Turned on by itself once there were meetings to add up (server/index.js): the tabs at once, and
@@ -357,6 +364,7 @@ export function MeetingsHome({ onOpen }) {
       {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => { setTab('insights'); setPerson(null) }} />}
       {tab === 'insights' && <InsightsView onPerson={(pid) => { setTab('people'); setPerson(pid) }} onOpen={onOpen} onPeople={() => { setTab('people'); setPerson(null) }} />}
       {tab === 'people' && <PeopleView onOpen={onOpen} person={person} setPerson={setPerson} />}
+      {tab === 'todos' && <TodosView onOpen={onOpen} />}
       {tab === 'list' && <>
       {first ? <MeetingsSetup onDone={doneSetup} /> : <SpeechSetup recording={!!m?.rec} />}
       <FilesPanel />
@@ -365,9 +373,11 @@ export function MeetingsHome({ onOpen }) {
         <div className="mt-next">
           <Icon name="calendar" size={15} />
           <div><b>{next.title}</b><span className="muted small">{timeOf(next.start)}{next.attendees?.length ? ` · ${t('{n} people', { n: next.attendees.length })}` : ''}</span></div>
+          <button type="button" className={`btn small${nextNotes ? ' on' : ''}`} onClick={() => setNextNotes(!nextNotes)} aria-expanded={nextNotes} title={t('Your notes on it, before it starts: they\'re the notes it opens with')}><Icon name="edit" size={12} /> {t('Notes')}</button>
           <button type="button" className="btn small primary" onClick={() => go({ title: next.title, event: next })}>{t('Take notes')}</button>
         </div>
       )}
+      {next && !m?.rec && nextNotes && <div className="mt-next-notes"><EarlyNotes event={next} onOpen={onOpen} heading={false} autoFocus /></div>}
       {next && !m?.rec && <SinceLastTime className="mt-since-next" path={`/meetings/since?${new URLSearchParams({ title: next.title || '', people: (next.attendees || []).join(','), start: next.start || '' })}`} onOpen={onOpen} />}
       {err && (err.code === 'mic' ? <MicFix stale={err.stale} onClose={() => setErr(null)} onAllowed={() => go(last.current || {})} /> : <p className="error-text small" role="alert">{err.message}</p>)}
       {error && !data && <p className="error-text small">{error}</p>}
@@ -711,6 +721,10 @@ export function MeetingPage({ id, onBack }) {
   const [dropping, setDropping] = useState(false)
   const [playFrom, setPlayFrom] = useState(null) // { t, n }: a line's time, for the video to play from
   const [playAt, setPlayAt] = useState(null) // where in the meeting the video is
+  const [editMine, setEditMine] = useState(false) // your notes as you typed them, over them filled in
+  const [history, setHistory] = useState(false) // History: earlier versions of the notes and summary
+  const [follow, setFollow] = useState(false) // the follow-up email: open, or 'new' (drafted as it opens)
+  const templates = useTemplates().data?.templates || []
   const mineRef = useRef(null)
   const colsRef = useRef(null)
   const pageRef = useRef(null)
@@ -769,7 +783,7 @@ export function MeetingPage({ id, onBack }) {
     setMsg({ text: n >= 2 ? t('Told {n} voices apart. Click Speaker on a line to name them, once for all their lines.', { n }) : t('Only one voice was heard clearly, so the lines stay as they are.') })
   }, [data?.voicesWork, data?.voices?.at]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setNotes(null); setTitle(null); setWhen(null); setPeople(null); setView(null); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); known.current = null; sent.current = {} }, [id])
+  useEffect(() => { setNotes(null); setTitle(null); setWhen(null); setPeople(null); setView(null); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); setEditMine(false); setHistory(false); setFollow(false); known.current = null; sent.current = {} }, [id])
   // While it records, your notes are in view whatever else is (pinned); after, it leads with the
   // summary again, whatever was picked while it recorded (unless you're still writing your notes).
   const isRecording = data?.status === 'recording' || data?.status === 'paused'
@@ -804,7 +818,8 @@ export function MeetingPage({ id, onBack }) {
   }, [id, noPeople, ofEvent, calAgain])
   const t0 = data ? Date.parse(data.startedAt) : 0
   const otherEvents = ofEvent ? (events || []).filter((ev) => `${ev.title}|${ev.start}` !== ofEvent && Date.parse(ev.start) - 10 * 60_000 <= t0 && Date.parse(ev.end) > t0) : []
-  useEffect(() => { if (data && !opts) setOpts({ language: data.summaryLanguage || 'auto', model: data.summaryModelPick || '', kind: data.kind || 'general' }) }, [data, opts])
+  // (A template of your own picked for it is its Template: t:<id>.)
+  useEffect(() => { if (data && !opts) setOpts({ language: data.summaryLanguage || 'auto', model: data.summaryModelPick || '', kind: data.template ? `t:${data.template.id}` : data.kind || 'general' }) }, [data, opts])
   // Notes added somewhere else (the floating card, the top bar) come in: as they are when you
   // haven't typed since, else added to the end of what you're writing.
   useEffect(() => {
@@ -851,6 +866,14 @@ export function MeetingPage({ id, onBack }) {
     try { const r = await fn(); refresh(); return r } catch (e) { setMsg({ error: true, text: e.message }) } finally { setBusy(null) }
   }
   const summarize = () => act('summary', () => api(`/meetings/${encodeURIComponent(id)}/summary`, { method: 'POST', body: { kind: opts?.kind, model: opts?.model || undefined, language: opts?.language } }).then(() => setView('summary')))
+  // A template of your own for it: its outline goes into your notes, and the summary looks for what it says.
+  const pickTemplate = (tid) => act('template', async () => {
+    const r = await api(`/meetings/${encodeURIComponent(id)}/template`, { method: 'POST', body: { id: tid } })
+    setOpts(null)
+    setMsg({ text: r.template ? t('Template: {name}. Its outline is in your notes, and the summary looks for what it says.', { name: templateName(r.template) }) : t('No template for this meeting.') })
+  })
+  // Your notes filled in from the transcript (again), each line kept as you typed it.
+  const fillIn = () => act('fill', async () => { setView('mine'); setEditMine(false); await api(`/meetings/${encodeURIComponent(id)}/fill`, { method: 'POST' }) })
   const toChief = () => act('chief', async () => { const r = await api(`/meetings/${encodeURIComponent(id)}/chief`, { method: 'POST' }); setMsg({ text: chiefSaid(r) }); refetch(`/meetings/${encodeURIComponent(id)}/work`) })
   const save = () => act('save', async () => { const r = await api(`/meetings/${encodeURIComponent(id)}/save`, { method: 'POST' }); setMsg({ text: r.files?.length > 1 ? t('Saved to {path} and its transcript', { path: tilde(r.file) }) : t('Saved to {path}', { path: tilde(r.file) }) }) })
   const reveal = () => act('reveal', () => api(`/meetings/${encodeURIComponent(id)}/reveal`, { method: 'POST' }))
@@ -1109,6 +1132,8 @@ export function MeetingPage({ id, onBack }) {
     recording && lb && { label: t('Keep a live board'), hint: t('While it records: what\'s decided, a timeline, who does what and open questions, on a whiteboard of its own'), on: !!lb.on, run: boarding },
     !recording && lb?.id && { label: t('Open the board'), hint: t('The whiteboard AI Assist kept of this meeting'), run: () => openBoard(lb.id) },
     !recording && (lines.length > 0 || combined) && { label: data.summary ? t('Write the summary again') : t('Write the summary'), hint: combined ? t('An overview across its meetings, from their summaries and notes') : t('With the language, model and template under Summary'), disabled: busy === 'summary' || data.summarizing, run: summarize },
+    done && !combined && !fromFile && lines.length > 0 && String(notes ?? data.notes ?? '').trim() && { label: data.filled?.lines ? t('Fill in my notes again') : t('Fill in my notes'), hint: t('Each line you typed kept, with what the meeting said about it under it'), disabled: busy === 'fill' || !!data.filled?.working, run: fillIn },
+    done && !fromFile && (data.summary || lines.length > 0) && { label: t('Draft the follow-up email'), hint: t('In your own voice, to the people invited, for you to send from your mail app'), run: () => { setView('summary'); setFollow(data.followUp ? true : 'new') } },
     done && lines.length > 0 && { label: data.cleanedAt ? t('Clean up the transcript again') : t('Clean up the transcript'), hint: t('Misheard words and names fixed, and what nobody said left out'), disabled: busy === 'clean', run: cleanUp },
     heard && { label: t('Work out who said each line'), hint: t('From names said, the screen and who was invited'), disabled: busy === 'who', run: nameAll },
     canTell && voiced && { label: t('Work out who each voice is'), hint: t('From names said and who was invited'), disabled: busy === 'who' || !!working, run: nameAll },
@@ -1203,6 +1228,7 @@ export function MeetingPage({ id, onBack }) {
           done && data.cleanedAt && { icon: 'undo', label: t('Undo the cleanup'), run: uncleanAll },
           data.pending > 0 && { icon: 'refresh', label: t('Transcribe the missed parts again'), run: () => act('retry', () => api(`/meetings/${encodeURIComponent(id)}/retry`, { method: 'POST' })) },
           { icon: 'book', label: t('Open Memory'), run: openMemory },
+          data.versions > 0 && { icon: 'clock', label: t('History'), run: () => setHistory(true) },
           canTell && !voiced && { icon: 'users', label: t('Tell the voices apart'), run: tellVoices },
           '-',
           { icon: 'folder', label: data.folder ? t('In "{folder}": move…', { folder: data.folder }) : t('Move to a folder…'), run: () => setDialog('folder') },
@@ -1275,18 +1301,32 @@ export function MeetingPage({ id, onBack }) {
   )
 
   // Your notes: a view of its own after the meeting; while it records, always there (pinned), with
-  // its name and what it's for over it.
+  // its name and what it's for over it, and its template (an outline to write under). Once the
+  // meeting's notes are written, filled in from the transcript (mynotes.jsx): each line as you typed
+  // it, what the meeting said about it under it, set apart; Edit shows them as you typed them.
+  const filledNow = !recording && !combined && data.filled?.lines ? data.filled : null
+  const showFilled = !!filledNow && !editMine
+  const filledText = () => (filledNow?.lines || []).flatMap((l) => (l.pic ? [] : [l.text, ...(l.add || []).map((a) => `  - ${a.text}${a.t != null ? ` (${clock(a.t)})` : ''}`)])).join('\n').trim()
   const mine = (
     <section className={`mt-notes mt-mynotes${recording ? ' pinned' : ''}`} aria-label={t('Your notes')}>
-      <div className="mt-phead">
+      <div className="mt-phead mt-thead">
         {recording
           ? <label htmlFor={`mt-mine-${id}`} className="mt-mynotes-name"><Icon name="edit" size={14} /> <b>{t('My notes')}</b>{marks.length > 0 && <small className="muted"> · {t('{n} at a time in the meeting', { n: marks.length })}</small>}</label>
-          : <span className="muted small">{marks.length ? t('Your notes, {n} at a time in the meeting', { n: marks.length }) : t('Your notes')}</span>}
+          : <span className="muted small">{showFilled ? t('Your notes, filled in') : marks.length ? t('Your notes, {n} at a time in the meeting', { n: marks.length }) : t('Your notes')}</span>}
         <span className="mt-grow" />
-        <button type="button" className="ghost-btn" onClick={() => copy(notes ?? data.notes ?? '', t('Copied your notes.'))} disabled={!(notes ?? data.notes)} title={t('Copy your notes')}><Icon name="copy" size={12} /> {t('Copy')}</button>
+        {!combined && !fromFile && <TemplatePick value={data.template} onPick={pickTemplate} disabled={busy === 'template'} />}
+        {filledNow && <button type="button" className="ghost-btn mn-edit" onClick={() => setEditMine(!editMine)} aria-pressed={editMine} title={editMine ? t('Your notes filled in from the transcript') : t('Your notes as you typed them, to change')}><Icon name={editMine ? 'wand' : 'edit'} size={12} /><span className="lbl"> {editMine ? t('Filled in') : t('Edit')}</span></button>}
+        {data.versions > 0 && <button type="button" className="ghost-btn mn-history-btn" onClick={() => setHistory(true)} aria-label={t('History')} title={t('Earlier versions of your notes and the summary')}><Icon name="clock" size={12} /><span className="lbl"> {t('History')}</span></button>}
+        <button type="button" className="ghost-btn" onClick={() => copy(showFilled ? filledText() : notes ?? data.notes ?? '', t('Copied your notes.'))} disabled={!(notes ?? data.notes)} aria-label={t('Copy your notes')} title={t('Copy your notes')}><Icon name="copy" size={12} /><span className="lbl"> {t('Copy')}</span></button>
       </div>
       {recording && <p className="muted small mt-shapes">{data.canRead ? t("What you write here, the slides it sees and the meeting's files shape the summary.") : t("What you write here and the meeting's files shape the summary.")}</p>}
-      <textarea id={`mt-mine-${id}`} ref={mineRef} className="mt-mine" value={notes ?? data.notes ?? ''} onChange={(e) => editNotes(e.target.value)} onPaste={onPasteNotes} placeholder={recording ? t('Write as you go: a word or two is enough. Paste a picture to keep it here.') : t('Your notes. Paste or drop a picture to keep it here.')} aria-label={t('Your notes')} />
+      {!recording && !combined && <FilledState f={data.filled} modelName={(x) => modelName(models, x)} onFill={fillIn} busy={busy === 'fill'} />}
+      {showFilled
+        ? <FilledNotes f={filledNow} onTime={hasVideo ? play : undefined} />
+        : <textarea id={`mt-mine-${id}`} ref={mineRef} className="mt-mine" value={notes ?? data.notes ?? ''} onChange={(e) => editNotes(e.target.value)} onPaste={onPasteNotes} placeholder={recording ? t('Write as you go: a word or two is enough. Paste a picture to keep it here.') : t('Your notes. Paste or drop a picture to keep it here.')} aria-label={t('Your notes')} />}
+      {!recording && !combined && !fromFile && done && !filledNow && !data.filled?.working && String(notes ?? data.notes ?? '').trim() && lines.length > 0 && data.summary && (
+        <p className="muted small"><Icon name="wand" size={11} className="mn-wand" /> {t('Fill in my notes keeps each line you typed and adds what the meeting said about it under it.')} <button type="button" className="link-btn" onClick={fillIn} disabled={busy === 'fill'}>{t('Fill in my notes')}</button></p>
+      )}
       {shown.length > 0 && <div className="mt-gallery small-thumbs" aria-label={t('Pictures in your notes')}>{shown.map((c) => <button key={c.id} type="button" className="mt-thumb" onClick={() => openPic(c)}><img src={pictureUrl(id, c)} alt="" loading="lazy" /></button>)}</div>}
     </section>
   )
@@ -1307,11 +1347,16 @@ export function MeetingPage({ id, onBack }) {
               </select>
             </label>
             {!combined && <label className="mt-tool" title={t('What kind of meeting it was, for what the notes look for')}><small>{t('Template')}</small>
-              <select value={o.kind} onChange={(e) => setOpts({ ...o, kind: e.target.value })} aria-label={t('Template')}>{kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</select>
+              <select value={o.kind} onChange={(e) => setOpts({ ...o, kind: e.target.value })} aria-label={t('Template')}>
+                {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                {/* Your own template for it, picked in My notes or by its name. */}
+                {o.kind.startsWith('t:') && <option value={o.kind}>{templateName(templates.find((x) => `t:${x.id}` === o.kind) || data.template || { name: t('Your template') })}</option>}
+              </select>
             </label>}
           </div>
         )}
         <span className="mt-grow" />
+        {data.versions > 0 && <button type="button" className="ghost-btn mn-history-btn" onClick={() => setHistory(true)} title={t('Earlier versions of your notes and the summary')}><Icon name="clock" size={12} /> {t('History')}</button>}
         {data.summary && <button type="button" className="ghost-btn" onClick={() => copy(data.summary, t('Copied the summary.'))} title={t('Copy the summary')}><Icon name="copy" size={12} /> {t('Copy')}</button>}
       </div>
       {/* Written before more was recorded (Resume recording, or a recording merged in), or before a combined meeting's meetings changed. */}
@@ -1338,6 +1383,9 @@ export function MeetingPage({ id, onBack }) {
         </>
       ))
         : !data.summarizing && !data.summaryError && <p className="muted small mt-hint">{combined ? t('No summary yet. Summarize writes an overview across its meetings, from their summaries and notes.') : done ? t('No summary yet. Summarize writes one from the transcript, your notes, the screen and the files.') : t('The summary is written when the meeting ends. Meanwhile, My notes is yours to write in.')}</p>}
+      {/* The follow-up email, drafted in your voice (followup.jsx): open, or a line saying it's there. */}
+      {follow ? <FollowUp key={id} id={id} kept={data.followUp} start={follow === 'new'} modelName={(x) => modelName(models, x)} onMsg={setMsg} onClose={() => setFollow(false)} />
+        : data.followUp && <p className="muted small mn-follow-line"><Icon name="mail" size={12} /> {t('Your follow-up email is drafted, to send from your mail app.')} <button type="button" className="link-btn" onClick={() => setFollow(true)}>{t('Open it')}</button></p>}
       {data.summary && data.summaryFrom && !data.summarizing && <WrittenFrom from={data.summaryFrom} onView={(v) => { setView(v); if (v === 'transcript') setSel(null) }} />}
       {lb?.id && <BoardLink b={lb} onView={() => setView('board')} />}
       {shots.length > 0 && data.summary && (
@@ -1393,6 +1441,7 @@ export function MeetingPage({ id, onBack }) {
         </div>
         {(lines.length > 0 || data.summary || combined) && <AskPanel key={id} path={`/meetings/${encodeURIComponent(id)}/ask`} placeholder={combined ? t('Ask about these meetings') : fromFile ? t('Ask about this recording') : t('Ask about this meeting')} suggestions={done ? (fromFile ? ASK_FILE : ASK_ONE) : []} />}
         {fix && <FixWord id={id} from={fix.from} onClose={() => setFix(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
+        {history && <HistoryDialog id={id} onClose={() => setHistory(false)} onRestored={(what) => { known.current = null; setNotes(null); refresh(); setView(what === 'summary' ? 'summary' : 'mine'); if (what === 'notes') setEditMine(true); setMsg({ text: what === 'summary' ? t('The summary is back as it was. What was there is in History.') : t('Your notes are back as they were. What was there is in History.') }) }} />}
         {dialog === 'again' && <TranscribeAgain ids={[id]} onClose={() => setDialog(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
         {dialog === 'calendar' && (
           <Dialog title={t('Your calendar')} onClose={() => setDialog(null)}>
