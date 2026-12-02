@@ -225,11 +225,14 @@ const putBack = (c, s) => { if (Object.keys(s).length) c.write(s); else c.clear(
 // ready(): whether no modifier is held (hookSource's modsUp), waited for first: Ctrl+V pressed while
 // you still hold Alt would be Ctrl+Alt+V. Still held, nothing's pasted (held), rather than pretending
 // to let go of a key you're holding.
-async function keyPaste({ text, clipboard, hook, terminal = false, wait = 600, ready = null }) {
+async function keyPaste({ text, clipboard, hook, terminal = false, wait = 600, ready = null, check = null }) {
   if (!hook?.keyTap) return { error: 'failed' }
   if (ready && !(await ready())) return { error: 'held' }
   const saved = savedClipboard(clipboard)
   clipboard.writeText(text)
+  // (check: the window it's for still in front, looked at now that the text is ready, just before
+  // the key; else the clipboard as it was, and nothing pressed.)
+  if (check && !(await check().catch(() => false))) { putBack(clipboard, saved); return { error: 'moved' } }
   try { hook.keyTap(KEY.V, terminal ? [KEY.Ctrl, KEY.Shift] : [KEY.Ctrl]) } catch { putBack(clipboard, saved); return { error: 'failed' } }
   await sleep(wait)
   if (clipboard.readText() !== text) return { pasted: true, restored: false }

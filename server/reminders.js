@@ -11,7 +11,7 @@
 // the usage stats' kinds; app: which (said where it shows, "Made in Safari"); fired: when it came due;
 // shown: when the desktop app showed it; done: when you ticked it off. Done ones go after a week, and
 // the list keeps 300 at most. A time already gone isn't taken (a minute's leeway), nor more than ten
-// new ones a minute or 200 open at once.
+// new ones a minute or 200 open at once, nor one's time moved more than three times a minute.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -70,9 +70,18 @@ export function make({ file = dataFile('reminders.json'), notify = async () => {
     return item
   }
   // A new time (put off: it comes due again then), its words, or ticked off (done) or not.
+  // (Its time moved at most three times a minute: each move can make it come due, and be said, again.)
+  const moved = new Map() // id -> when it was moved lately
   function update(id, patch = {}) {
     const x = find(id)
-    if ('at' in patch) { x.at = ahead(patch.at); x.fired = null; x.shown = null }
+    if ('at' in patch) {
+      const t = now()
+      const lately = (moved.get(x.id) || []).filter((m) => t - m < 60e3)
+      if (lately.length >= 3) throw Object.assign(new Error('That reminder was just moved. Try again in a minute.'), { status: 429, code: 'many' })
+      const when = ahead(patch.at)
+      moved.set(x.id, [...lately, t])
+      x.at = when; x.fired = null; x.shown = null
+    }
     if (typeof patch.text === 'string' && one(patch.text)) x.text = one(patch.text)
     if (typeof patch.done === 'boolean') x.done = patch.done ? new Date(now()).toISOString() : null
     save()

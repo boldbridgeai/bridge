@@ -35,10 +35,18 @@ const DAY = 864e5
 // Text as it may go to an agent: its line breaks as \n, without NUL, C0 and C1 controls (but tab and
 // line feed) and bidi embeddings, overrides and isolates; one line: every run of space, tab or line
 // break (U+2028 and U+2029 too) one space.
-const clean = (v, n) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(CONTROLS, '').slice(0, n) : '')
+const ZW = /[\u200B-\u200D\u2060\uFEFF]/g // zero-width: nothing to see, and they hide what's next to them
+const clean = (v, n) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(CONTROLS, '').replace(ZW, '').slice(0, n) : '')
 const oneLine = (v, n) => clean(typeof v === 'string' ? v.replace(/[\s\u2028\u2029]+/g, ' ') : v, n).trim()
-// An @ starting a word, made a full-width ＠: an agent takes @path as a file to read in.
-const neutral = (t) => String(t || '').replace(/(^|[\s([{"'`<>])@/g, '$1＠')
+// An @ made a full-width ＠ wherever an agent could take @path as a file to read in (Claude Code after
+// a space, Gemini CLI anywhere it isn't part of a word): all but one inside a word, as in an e-mail
+// address. And a line of copied text starting with dashes, which could look like the block's own
+// mark lines, starts with en dashes instead.
+const neutral = (t) => String(t || '').replace(/(^|[^\p{L}\p{N}_.+-])@/gu, '$1＠').replace(/^(\s*)(-{3,})/gm, (_, s, d) => s + '–'.repeat(d.length))
+// An app's name as it may go outside the block, in the message's first line: plain letters, digits
+// and . & ' + - only, 40 at most. Any other, as a program's maker can name it anything, goes in the
+// block, and the first line says "another app".
+const plainApp = (n) => (/^[\p{L}\p{N} .&'+-]{1,40}$/u.test(n) ? n.trim() : null)
 
 // ---------- Tools ----------
 // The Tools engine (one engine, every door) plugs in here, once, with what it has:
@@ -86,10 +94,12 @@ export function cleanContext(c, { mail = false, keep = false } = {}) {
 // The message: your words, then what was in front of you in one block, between two lines with a mark
 // no copied word has (a new one each message), then the picture, Bridge AI's own, after it.
 export function compose(words, c, picture = null) {
-  const app = c?.app ? neutral(oneLine(c.app, 80)) : ''
+  const named = c?.app ? oneLine(c.app, 80) : ''
+  const app = plainApp(named) || ''
   const said = clean(words, 8000).trim()
   const from = app ? `(Asked from ${app})` : '(Asked from another app)'
   const lines = []
+  if (named && !app) lines.push(`The app: ${neutral(named)}`)
   if (c?.title) lines.push(`Its window: ${neutral(c.title)}`)
   if (c?.url) lines.push(`The page: ${neutral(c.url)}`)
   if (c?.document) lines.push(`The file open there: ${neutral(c.document)}`)
@@ -114,6 +124,7 @@ async function keepPicture(data, dir = PICTURES) {
   const buf = Buffer.from(m[1], 'base64')
   if (buf.length < 8 || buf.length > 20 * 1024 * 1024 || buf.readUInt32BE(0) !== 0x89504e47) return null
   await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
+  await fs.promises.chmod(dir, 0o700) // (one already there keeps its mode otherwise)
   const id = crypto.randomBytes(12).toString('base64url')
   const file = path.join(dir, `${id}.png`)
   await fs.promises.writeFile(file, buf, { mode: 0o600 })
@@ -126,6 +137,13 @@ export async function dropPicture(id) {
   pictures.delete(String(id))
   await fs.promises.rm(file, { force: true }).catch(() => {})
   return true
+}
+// Whether a folder is in a git repository (it, or one above it, has .git).
+function inGit(dir) {
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return true
+    if (path.dirname(d) === d) return false
+  }
 }
 // Pictures more than a day old go, from wherever they were kept.
 export async function prune(dirs = [PICTURES]) {
@@ -200,7 +218,9 @@ export function routes(app, { off, window: fromWindow, person = fromWindow, flee
       return { kind: 'reminder', reminder: item }
     }
     // A picture only with an app that may be read (never one never read, nor Mail with its switch off).
-    const forChief = r.kind === 'chief' && chiefDir
+    // (Not in Chief of Staff's folder when that's a git repository you set: a picture there could be
+    // committed. The data folder then, which it asks you before it reads.)
+    const forChief = r.kind === 'chief' && chiefDir && !inGit(chiefDir)
     const pic = b.picture && c && !c.never && !c.mail ? await keepPicture(b.picture, forChief ? path.join(chiefDir, 'asked') : PICTURES) : null
     if (c?.text) counts.add('ask.with.selection').catch(() => {})
     if (c?.files?.length) counts.add('ask.with.files').catch(() => {})
@@ -249,14 +269,18 @@ export function routes(app, { off, window: fromWindow, person = fromWindow, flee
   // all=1), put off, ticked off, deleted (Undo, in the window that made it), from here or a phone;
   // their words changed only by a person (person: never an agent, a page or another program). For the
   // desktop app, the ones that came due.
+  // Its words, its time and deleting it: only by a person (person: never an agent, a page or another
+  // program); ticking it off, from wherever it's shown.
+  const byYou = (req, what) => { if (!person(req)) throw Object.assign(new Error(`Only you ${what}: in Bridge AI on this computer, or on a phone paired with it`), { status: 403, code: 'person' }) }
   const change = (req) => {
     const b = req.body || {}
-    if (typeof b.text === 'string' && !person(req)) throw Object.assign(new Error('A reminder\'s words are changed only by you: in Bridge AI on this computer, or on a phone paired with it'), { status: 403, code: 'person' })
+    if (typeof b.text === 'string') byYou(req, 'change a reminder\'s words')
+    if ('at' in b) byYou(req, 'change when a reminder is')
     return { reminder: reminders.update(req.params.id, b) }
   }
   app.get('/api/reminders', off, wrapS((req) => ({ reminders: reminders.all({ done: req.query.all === '1' }) })))
   app.patch('/api/reminders/:id', off, wrapS(change))
-  app.delete('/api/reminders/:id', off, wrapS((req) => reminders.remove(req.params.id)))
+  app.delete('/api/reminders/:id', off, wrapS((req) => { byYou(req, 'delete a reminder'); return reminders.remove(req.params.id) }))
   app.post('/api/reminders/due', off, wrapS((req) => { mine(req); return { due: reminders.due() } }))
   // A change as a POST too, as Home sends it to the computer a reminder is on (NeedsYou.jsx onDevice).
   app.post('/api/reminders/:id', off, wrapS(change))

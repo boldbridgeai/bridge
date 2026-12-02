@@ -21,10 +21,9 @@
 //   Windows     the window in front, its program and title, and File Explorer's selected files,
 //               through PowerShell (nothing to allow)
 //   X11         the window in front (xprop), and the selected text (X11's own selection, which
-//               Electron reads: no key pressed) when the app in front holds it; one another app
-//               holds is only shown, and goes when you say so
-//   Wayland     the selected text, where the desktop shares its selection: shown, and sent only
-//               when you say so (no app is known there, so none can be left out)
+//               Electron reads: no key pressed): shown, and sent only when you say so, as it's the
+//               whole display's (another app's, or another tab's, as likely as the one in front)
+//   Wayland     the selected text, where the desktop shares its selection: the same
 // Never anything from Messages or a password manager (shared/ask/apps.js), nor Mail's until you
 // turn it on; no text while a password field has the keyboard.
 //
@@ -87,19 +86,15 @@ async function x11Front(runFn = run) {
   const out = await runFn('xprop', ['-id', id, 'WM_CLASS', '_NET_WM_NAME']) || ''
   const cls = /WM_CLASS\(STRING\) = "([^"]*)"(?:, "([^"]*)")?/.exec(out)
   const title = /_NET_WM_NAME\(UTF8_STRING\) = "((?:[^"\\]|\\.)*)"/.exec(out)?.[1]?.replace(/\\(.)/g, '$1') || ''
-  return { window: parseInt(id, 16), app: clip(cls?.[2] || cls?.[1] || '', 80), name: clip(cls?.[1] || '', 80), title: clip(title, 300) }
+  // (Its program by WM_CLASS's class, "firefox", rather than its instance, "Navigator"; both are
+  // looked at for what's never read.)
+  return { window: parseInt(id, 16), app: clip(cls?.[2] || cls?.[1] || '', 80), name: clip(cls?.[2] || cls?.[1] || '', 80), instance: clip(cls?.[1] || '', 80), title: clip(title, 300) }
 }
 
-// X11: the window that holds the PRIMARY selection (XGetSelectionOwner, through libX11 from Python's
-// own ctypes, where there is one), or null when it can't be told. Two windows are one client's when
-// their ids share the bits above the X server's resource mask (21 bits on every server in use).
-const OWNER = "import ctypes,ctypes.util\nx=ctypes.cdll.LoadLibrary(ctypes.util.find_library('X11') or 'libX11.so.6')\nx.XOpenDisplay.restype=ctypes.c_void_p\nx.XOpenDisplay.argtypes=[ctypes.c_char_p]\nx.XInternAtom.restype=ctypes.c_ulong\nx.XInternAtom.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_int]\nx.XGetSelectionOwner.restype=ctypes.c_ulong\nx.XGetSelectionOwner.argtypes=[ctypes.c_void_p,ctypes.c_ulong]\nd=x.XOpenDisplay(None)\nprint(x.XGetSelectionOwner(d,x.XInternAtom(d,b'PRIMARY',0)) if d else 0)"
-async function x11PrimaryOwner(runFn = run) {
-  const out = await runFn('python3', ['-c', OWNER], { timeout: 3000 })
-  const n = Number(String(out || '').trim())
-  return Number.isFinite(n) && n > 0 ? n : null
-}
-const sameClient = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.floor(a / 0x200000) === Math.floor(b / 0x200000)
+// An answer as it's pasted: line breaks of every kind (CR, vertical tab, form feed, NEL, the line and
+// paragraph separators) one line feed, then no C0 or C1 control but tab and line feed, no bidi
+// embedding, override or isolate, no zero-width character, and none at its ends.
+const answerText = (t) => String(t ?? '').replace(/\r\n?|[\u000B\u000C\u0085\u2028\u2029]/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\u200B-\u200D\u2060\uFEFF]/g, '').trim()
 
 // ---------- The app's side ----------
 // electron: its modules; ROOT: Bridge AI's code (shared/, native/bin); DATA: the data folder;
@@ -109,9 +104,9 @@ const sameClient = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.fl
 // Chief of Staff's, when none is named); api(path, init): a request to the server, as the app makes
 // them (its key); openApp(bundle): brings an app to the front again (the tests stand in for it);
 // onStatus(view): told each time the keys are set (main.js, for what Accessibility is for). The
-// tests stand in for the rest: frontWin, frontX11, primaryOwner (X11), finder.
+// tests stand in for the rest: frontWin, frontX11, finder.
 const openBundle = (bundle) => new Promise((resolve) => execFile('open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
-function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, perms = null, askAccess = null, openAgent = null, api = null, openApp = openBundle, onStatus = null, frontWin = windowsFront, frontX11 = x11Front, primaryOwner = x11PrimaryOwner, finder = finderFiles, poll = 20000 }) {
+function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, perms = null, askAccess = null, openAgent = null, api = null, openApp = openBundle, onStatus = null, frontWin = windowsFront, frontX11 = x11Front, finder = finderFiles, poll = 20000 }) {
   const { BrowserWindow, globalShortcut, screen, ipcMain, clipboard, systemPreferences, shell, desktopCapturer } = electron
   const IS_MAC = process.platform === 'darwin'
   const helperBin = () => process.env.BRIDGE_KEYS || path.join(ROOT, 'native', 'bin', 'bridgekeys')
@@ -221,6 +216,12 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
   // window stays here (the picture's); more: what's still to come (Finder's files, a second look at
   // the selection once the key is let go).
   const appsLib = () => lib.apps
+  // Never read, or Mail, by any of the names a window has (X11: its instance and its class).
+  const readableAny = (a, mail) => {
+    for (const name of [a.name, a.app].filter(Boolean)) { const r = appsLib().readable({ ...a, name, app: name }, { mail }); if (!r.ok) return r }
+    return appsLib().readable(a, { mail })
+  }
+  const kindOfAny = (f) => { const k = appsLib().kindOf({ name: f.name }); return k === 'other' || k === 'none' ? appsLib().kindOf({ name: f.instance || f.app }) : k }
   async function readFront(info) {
     const out = { app: '', bundle: '', kind: 'none', title: '', document: null, url: null, text: null, files: [], needs: null }
     const mail = settings.mail === true
@@ -257,20 +258,18 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
     }
     if (process.platform === 'linux') {
       const f = facts.wayland ? null : await frontX11().catch(() => null)
-      if (f) Object.assign(out, { app: f.app, name: f.name, kind: appsLib().kindOf({ name: f.name }), window: f.window, title: f.title })
-      const can = appsLib().readable({ name: out.name || '', title: out.title }, { mail })
+      if (f) Object.assign(out, { app: f.app, name: f.name, kind: kindOfAny(f), window: f.window, title: f.title })
+      // (X11 names a window twice, its class and its instance: Firefox's are "firefox", "Navigator".)
+      const can = readableAny({ name: out.name || '', app: f?.instance || '', title: out.title }, mail)
       if (!can.ok) return { ...out, window: can.why === 'never' ? null : out.window, title: '', [can.why === 'never' ? 'never' : 'mail']: true }
-      // The desktop's own selection (PRIMARY) is the whole display's, whichever app made it: it goes
-      // along as the app's only when that app holds it (X11: its owner, a window of the same client as
-      // the one in front). Otherwise, and always on Wayland, where no app is known, it's only shown,
-      // and goes when you say so in the box (unsure).
+      // The desktop's own selection (PRIMARY) is the whole display's: made in another app, or another
+      // tab of this one (a vault, a mail), as likely as in what's in front. So it's only shown, and
+      // goes when you say so in the box (unsure).
       if (cap.text === 'primary') {
         let t = ''
         try { t = clipboard.readText('selection') } catch { /* none */ }
         t = clip(t, 20000) || null
-        const owner = t && f ? await primaryOwner().catch(() => null) : null
-        if (t && owner && sameClient(owner, f.window)) out.text = t
-        else if (t) out.unsure = t
+        if (t) out.unsure = t
       }
       return out
     }
@@ -414,40 +413,48 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
   // ---------- Pasting the answer, and a picture of the window ----------
   const axAllowed = () => !IS_MAC || !!systemPreferences?.isTrustedAccessibilityClient?.(false)
   // Into the app it was asked from, and only that: on a Mac by its bundle ID (an app with none can't
-  // be told from another, so nothing's pasted), its pid checked again by the helper as it pastes; on
-  // Windows and X11 by its window, looked at again just before; on Wayland, where nothing says which
-  // window has the keyboard, one line at most (wtype types a line break as Return). More than one line
-  // into a terminal, where each runs as a command, waits for you to say so (lines). Line breaks at
-  // its ends never go (one at the end would run it).
-  const multi = (t) => /[\r\n]/.test(t)
+  // be told from another, so nothing's pasted), its pid checked again by the helper just before it
+  // presses ⌘V; on Windows and X11 by its window, looked at again just before Ctrl+V; on Wayland,
+  // where nothing says which window has the keyboard, one line at most (wtype types a line break as
+  // Return). More than one line into a terminal, where each runs as a command, waits for you to say
+  // so (lines: how many it has). What goes in is the answer as text: line breaks of every kind as
+  // one, none at its ends (one at the end would run it), no control or bidi characters (ESC [201~
+  // would end a terminal's paste, ^O run the line). Refused once the box stepped aside (Windows,
+  // Linux), it comes back to say why.
+  const lineCount = (t) => t.split('\n').length
   async function paste(said, { lines = false } = {}) {
     if (!cap.paste) return { error: 'off' }
-    const text = String(said).trim()
+    const text = answerText(said)
     if (!text) return { error: 'failed' }
+    const multi = text.includes('\n')
     if (cap.paste === 'bridgekeys') {
       if (!axAllowed()) return { error: 'accessibility' }
       if (!front?.bundle) return { error: 'unknown' }
-      if (multi(text) && !lines && lib.apps.isTerminal({ bundle: front.bundle, name: front.app })) return { error: 'terminal', app: front.app }
+      if (multi && !lines && lib.apps.isTerminal({ bundle: front.bundle, name: front.app })) return { error: 'terminal', app: front.app, lines: lineCount(text) }
       if (keyboard) await giveKeys()
       else await openApp(front.bundle)
       const now = await frontNow(front.bundle)
       if (!now) return { error: 'moved' }
       return dict.helperPaste({ bin: helperBin(), text, pid: now.pid })
     }
-    if (cap.paste === 'wtype' && multi(text)) return { error: 'lines' }
+    if (cap.paste === 'wtype' && multi) return { error: 'lines', lines: lineCount(text) }
     const was = await Promise.resolve(ctx).catch(() => null)
     if (cap.paste !== 'wtype' && !Number.isFinite(was?.window)) return { error: 'unknown' }
     // Windows and Linux: the window steps aside, and the app beneath it has the keys.
     keyboard = false
     hide()
+    const refused = (r) => { show(); return r }
     await sleep(200)
-    if (BrowserWindow.getFocusedWindow()) return { error: 'focus' }
+    if (BrowserWindow.getFocusedWindow()) return refused({ error: 'focus' })
     if (cap.paste === 'wtype') return dict.typeIn({ text })
-    const now = process.platform === 'win32' ? await frontWin().catch(() => null) : await frontX11().catch(() => null)
-    if (!now || now.window !== was.window) return { error: 'moved' }
-    const terminal = lib.apps.isTerminal({ name: now.name || now.app }) || (process.platform === 'linux' && lib.isTerminal(await dict.activeClass()))
-    if (terminal && multi(text) && !lines) return { error: 'terminal', app: was.app || now.app }
-    return dict.keyPaste({ text, clipboard, hook: dict.loadHook(), terminal: terminal && process.platform === 'linux' })
+    const look = () => (process.platform === 'win32' ? frontWin() : frontX11()).catch(() => null)
+    const now = await look()
+    if (!now || now.window !== was.window) return refused({ error: 'moved' })
+    const terminal = [now.name, now.instance, now.app].some((n) => n && lib.apps.isTerminal({ name: n })) || (process.platform === 'linux' && lib.isTerminal(await dict.activeClass()))
+    if (terminal && multi && !lines) return refused({ error: 'terminal', app: was.app || now.app, lines: lineCount(text) })
+    // (Looked at once more as the key is about to go: still that window.)
+    const r = await dict.keyPaste({ text, clipboard, hook: dict.loadHook(), terminal: terminal && process.platform === 'linux', check: async () => (await look())?.window === was.window })
+    return r?.error ? refused(r) : r
   }
   let askedScreen = false
   const screenOk = () => !IS_MAC || systemPreferences.getMediaAccessStatus('screen') === 'granted'
@@ -563,4 +570,4 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
   })()
 }
 
-module.exports = { start, finderFiles, windowsFront, x11Front, x11PrimaryOwner, sameClient, WIN_FRONT, HOLD_MS }
+module.exports = { start, finderFiles, windowsFront, x11Front, answerText, WIN_FRONT, HOLD_MS }

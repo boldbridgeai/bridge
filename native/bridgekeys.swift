@@ -124,78 +124,116 @@ func option(_ name: String) -> String? {
 }
 
 // ---------- Only for Bridge AI itself, and the tests only in a test build ----------
-// paste, selection and context press keys in another app, or read what's open and selected there,
-// with what macOS lets Bridge AI do (Accessibility): they answer only the program that started this
-// helper when it's Bridge AI itself, checked by its code signature (signed with this helper's own
-// certificate, as the app, by the app's bundle ID: not its Helper, which the server and the node
-// agents are given run on). Any other program running this helper, an agent's, gets
-// {"error":"parent"} and nothing is read or pressed. A build of your own from a clone
-// (scripts/calltap.js without --release) is built with BRIDGEKEYS_ANY_PARENT and BRIDGEKEYS_TEST, and
-// only such a build has the tests' --test, --as and board; a release refuses them.
+// paste, selection and context press keys in another app or read what's open and selected there,
+// and control works the mouse and keyboard, all with what macOS lets Bridge AI do (Accessibility).
+// A release build answers them only to Bridge AI: the program at the other end of this helper's
+// stdin (the pipe the app made as it started it, Node's socket pair, not the parent's
+// pid looked up later), checked by its code signature through that socket's audit token (signed
+// with this helper's own certificate, by the app's bundle ID), and also this helper's parent;
+// never one started as plain Node (ELECTRON_RUN_AS_NODE anywhere in what it was started with, or
+// that unreadable); and while the app runs, only the app's running instance itself (the pid in its
+// single-instance lock), not another copy started a moment ago. control may also be the app's
+// server (its Helper, run as Node: the pid the app wrote in its pid file). Anything else gets
+// {"error":"parent"} and nothing is read or pressed.
+// This keeps another program from simply running the helper. It isn't a boundary: a program
+// running as you can use what you've allowed Bridge AI in other ways, and agents Bridge AI starts
+// inherit what you've allowed it (SECURITY.md).
+// A build of your own from a clone (scripts/calltap.js without --release) is built with
+// BRIDGEKEYS_ANY_PARENT and BRIDGEKEYS_TEST, and only such a build has the tests' --test, --as and
+// board; a release refuses them.
 #if BRIDGEKEYS_TEST
 let testBuild = true
 #else
 let testBuild = false
 #endif
 if !testBuild && (args.contains("--test") || args.contains("--as") || (args.count >= 2 && args[1] == "board")) { say("{\"error\":\"test\"}"); exit(2) }
-// The .app this helper is inside (Contents/Resources/app-root/native/bin/bridgekeys): its bundle ID.
-func appBundleId() -> String? {
+// The .app this helper is inside (Contents/Resources/app-root/native/bin/bridgekeys).
+func appBundle() -> Bundle? {
   guard var url = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
   while url.path != "/" {
     url.deleteLastPathComponent()
-    if url.pathExtension == "app" { return Bundle(url: url)?.bundleIdentifier }
+    if url.pathExtension == "app" { return Bundle(url: url) }
   }
   return nil
 }
-// The environment a process was started with (KERN_PROCARGS2: argc, its path, its arguments, then its
-// environment), as macOS lets a process of the same user read it; nil when it can't be read.
-func startEnv(_ pid: pid_t) -> [String]? {
+// Every string a process was started with, its arguments and its environment (KERN_PROCARGS2, after
+// its own path), as macOS lets a process of the same user read them; nil when they can't be read.
+// All of them, empty ones and all, so none can hide another.
+func startStrings(_ pid: pid_t) -> [String]? {
   var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
   var size = 0
   guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
   var buf = [UInt8](repeating: 0, count: size)
   guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return nil }
-  let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
   var i = 4
-  while i < size && buf[i] != 0 { i += 1 }
-  while i < size && buf[i] == 0 { i += 1 }
-  var strings: [String] = []
-  var start = i
-  while i < size {
-    if buf[i] == 0 {
-      if i > start { strings.append(String(decoding: buf[start..<i], as: UTF8.self)) } else if strings.count >= argc { break }
-      start = i + 1
-    }
-    i += 1
-  }
-  return strings.count >= argc ? Array(strings.dropFirst(argc)) : nil
+  while i < size && buf[i] != 0 { i += 1 } // its path
+  return buf[min(i, size)..<size].split(separator: 0, omittingEmptySubsequences: true).map { String(decoding: $0, as: UTF8.self) }
 }
-func parentIsApp() -> Bool {
+func startedAsNode(_ pid: pid_t) -> Bool? { startStrings(pid).map { $0.contains { $0.hasPrefix("ELECTRON_RUN_AS_NODE=") } } }
+// The process at the other end of stdin: its pid and audit token, from the socket itself.
+func stdioPeer() -> (pid: pid_t, token: audit_token_t)? {
+  var pid: pid_t = 0
+  var plen = socklen_t(MemoryLayout<pid_t>.size)
+  var token = audit_token_t()
+  var tlen = socklen_t(MemoryLayout<audit_token_t>.size)
+  guard getsockopt(0, 0 /* SOL_LOCAL */, 0x002 /* LOCAL_PEERPID */, &pid, &plen) == 0, getsockopt(0, 0, 0x006 /* LOCAL_PEERTOKEN */, &token, &tlen) == 0, pid > 0 else { return nil }
+  return (pid, token)
+}
+func leafHash() -> String? {
+  var me: SecCode?
+  guard SecCodeCopySelf([], &me) == errSecSuccess, let me = me else { return nil }
+  var meStatic: SecStaticCode?
+  guard SecCodeCopyStaticCode(me, [], &meStatic) == errSecSuccess, let ms = meStatic else { return nil }
+  var info: CFDictionary?
+  guard SecCodeCopySigningInformation(ms, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+        let d = info as? [String: Any], let certs = d[kSecCodeInfoCertificates as String] as? [SecCertificate], let leaf = certs.first else { return nil }
+  return Insecure.SHA1.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02x", $0) }.joined()
+}
+func satisfies(_ attrs: [CFString: Any], _ id: String, _ leaf: String) -> Bool {
+  var req: SecRequirement?
+  guard SecRequirementCreateWithString("identifier \"\(id)\" and certificate leaf = H\"\(leaf)\"" as CFString, [], &req) == errSecSuccess, let req = req else { return false }
+  var code: SecCode?
+  guard SecCodeCopyGuestWithAttributes(nil, attrs as CFDictionary, [], &code) == errSecSuccess, let c = code else { return false }
+  return SecCodeCheckValidity(c, [], req) == errSecSuccess
+}
+// The pid a symlink or file names (Electron's SingletonLock: "host-pid"; the server's pid file).
+func pidIn(_ path: String) -> pid_t? {
+  let text = (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) ?? (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+  return text.split(whereSeparator: { !$0.isNumber }).last.flatMap { pid_t($0) }.flatMap { $0 > 0 ? $0 : nil }
+}
+func parentIsApp(server: Bool = false) -> Bool {
   #if BRIDGEKEYS_ANY_PARENT
   return true
   #else
-  guard let id = appBundleId(), id.range(of: "^[A-Za-z0-9.-]+$", options: .regularExpression) != nil else { return false }
-  var me: SecCode?
-  guard SecCodeCopySelf([], &me) == errSecSuccess, let me = me else { return false }
-  var meStatic: SecStaticCode?
-  guard SecCodeCopyStaticCode(me, [], &meStatic) == errSecSuccess, let ms = meStatic else { return false }
-  var info: CFDictionary?
-  guard SecCodeCopySigningInformation(ms, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-        let d = info as? [String: Any], let certs = d[kSecCodeInfoCertificates as String] as? [SecCertificate], let leaf = certs.first else { return false }
-  let hex = Insecure.SHA1.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02x", $0) }.joined()
-  var req: SecRequirement?
-  guard SecRequirementCreateWithString("identifier \"\(id)\" and certificate leaf = H\"\(hex)\"" as CFString, [], &req) == errSecSuccess, let req = req else { return false }
-  var parent: SecCode?
-  let attrs = [kSecGuestAttributePid: NSNumber(value: getppid())] as CFDictionary
-  guard SecCodeCopyGuestWithAttributes(nil, attrs, [], &parent) == errSecSuccess, let p = parent else { return false }
-  guard SecCodeCheckValidity(p, [], req) == errSecSuccess else { return false }
-  // The app's own program started as plain Node (ELECTRON_RUN_AS_NODE, which its server needs) runs
-  // whatever it's told: not the app.
-  if let env = startEnv(getppid()), env.contains(where: { $0.hasPrefix("ELECTRON_RUN_AS_NODE=") }) { return false }
-  return true
+  guard let app = appBundle(), let id = app.bundleIdentifier, id.range(of: "^[A-Za-z0-9.-]+$", options: .regularExpression) != nil,
+        let leaf = leafHash(), let peer = stdioPeer(), peer.pid == getppid() else { return false }
+  let token = withUnsafeBytes(of: peer.token) { Data($0) }
+  let home = FileManager.default.homeDirectoryForCurrentUser.path
+  // The app itself.
+  if satisfies([kSecGuestAttributeAudit: token], id, leaf) {
+    guard startedAsNode(peer.pid) == false else { return false }
+    // While the app runs, its running instance: the pid in its single-instance lock, when that's a
+    // live copy of the app (a lock left by one that's gone, or another data folder's, doesn't count).
+    let name = (app.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? ""
+    if !name.isEmpty, !name.contains("/"), let held = pidIn("\(home)/Library/Application Support/\(name)/SingletonLock"), held != peer.pid,
+       kill(held, 0) == 0, satisfies([kSecGuestAttributePid: NSNumber(value: held)], id, leaf) { return false }
+    return satisfies([kSecGuestAttributeAudit: token], id, leaf)
+  }
+  // control only: the app's server, on its Helper as Node, the one the app wrote down.
+  if server, satisfies([kSecGuestAttributeAudit: token], "\(id).helper", leaf), startedAsNode(peer.pid) == true,
+     pidIn("\(home)/.bridge-ai/cache/server.pid") == peer.pid { return satisfies([kSecGuestAttributeAudit: token], "\(id).helper", leaf) }
+  return false
   #endif
 }
-func onlyTheApp() { if !parentIsApp() { say("{\"error\":\"parent\"}"); exit(1) } }
+func onlyTheApp(server: Bool = false) { if !parentIsApp(server: server) { say("{\"error\":\"parent\"}"); exit(1) } }
+#if BRIDGEKEYS_TEST
+// What the release check sees of whoever started this helper (the tests: gate).
+if args.count >= 2 && args[1] == "gate" {
+  let peer = stdioPeer()
+  say("{\"peer\":\(peer.map { String($0.pid) } ?? "null"),\"parent\":\(getppid()),\"node\":\(peer.flatMap { startedAsNode($0.pid) }.map { String($0) } ?? "null")}")
+  exit(0)
+}
+#endif
 // A password field: Secure Input on, or the focused field a secure one (AXSecureTextField).
 func secureField(_ el: AXUIElement?) -> Bool {
   guard let el else { return false }
@@ -274,15 +312,17 @@ func paste() -> Never {
   // Only looks: pressing a key without Accessibility would make macOS ask.
   if pretend == "untrusted" || (!test && !CGPreflightPostEventAccess()) { say("{\"error\":\"accessibility\"}"); exit(1) }
   if pretend == "moved" { say("{\"error\":\"moved\",\(front())}"); exit(1) }
-  if !test, let want = option("--pid").flatMap({ Int32($0) }), let now = NSWorkspace.shared.frontmostApplication, now.processIdentifier != want {
-    say("{\"error\":\"moved\",\(front())}")
-    exit(1)
-  }
-  // A password field with the keyboard, though Secure Input is off (AXSecureTextField): not there either.
-  if !test {
+  // Still the app it's for, and not a password field (Secure Input off, but the focused field a secure
+  // one, AXSecureTextField): looked at first, and again just before ⌘V.
+  func stillThere() -> String? {
+    if test { return nil }
+    if let want = option("--pid").flatMap({ Int32($0) }), NSWorkspace.shared.frontmostApplication?.processIdentifier != want { return "moved" }
+    if IsSecureEventInputEnabled() { return "secure" }
     var f: CFTypeRef?
-    if AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &f) == .success, let f, CFGetTypeID(f) == AXUIElementGetTypeID(), secureField((f as! AXUIElement)) { say("{\"error\":\"secure\"}"); exit(1) }
+    if AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &f) == .success, let f, CFGetTypeID(f) == AXUIElementGetTypeID(), secureField((f as! AXUIElement)) { return "secure" }
+    return nil
   }
+  if let why = stillThere() { say(why == "moved" ? "{\"error\":\"moved\",\(front())}" : "{\"error\":\"\(why)\"}"); exit(1) }
   // What's there now, every item and every type of each, to put back.
   let saved = (pb.pasteboardItems ?? []).map { item in item.types.compactMap { t in item.data(forType: t).map { (t, $0) } } }
   let promised = Promised(text)
@@ -293,6 +333,14 @@ func paste() -> Never {
   pb.writeObjects([item])
   let ours = pb.changeCount
   let v = keyForV()
+  if let why = stillThere() {
+    if pb.changeCount == ours {
+      pb.clearContents()
+      pb.writeObjects(saved.map { types in let it = NSPasteboardItem(); for (t, d) in types { it.setData(d, forType: t) }; return it })
+    }
+    say(why == "moved" ? "{\"error\":\"moved\",\(front())}" : "{\"error\":\"\(why)\"}")
+    exit(1)
+  }
   if test { say("{\"posted\":true,\"key\":\(v)}") } else { pressPaste(v) }
   pump((Double(option("--wait") ?? "") ?? 2000) / 1000, until: { promised.reads > 0 })
   let read = promised.reads > 0
@@ -346,6 +394,8 @@ func selection() -> Never {
   onlyTheApp()
   let test = args.contains("--test")
   let pretend = option("--as")
+  // Nothing from an app that's never read (Messages, a password manager), whoever asks.
+  if pretend == "never" || (!test && isNeverRead(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")) { say("{\"error\":\"never\"}"); exit(1) }
   if pretend == "secure" || (!test && IsSecureEventInputEnabled()) { say("{\"error\":\"secure\"}"); exit(1) }
   if pretend == "untrusted" || (!test && !AXIsProcessTrusted()) { say("{\"error\":\"accessibility\"}"); exit(1) }
   if !test, let want = option("--pid").flatMap({ Int32($0) }), let now = NSWorkspace.shared.frontmostApplication, now.processIdentifier != want {
@@ -622,6 +672,7 @@ var controlTap: CFMachPort?
 func mayControl() -> Bool { AXIsProcessTrusted() || CGPreflightPostEventAccess() }
 if args.count >= 2 && args[1] == "control-access" { say("{\"allowed\":\(mayControl())}"); exit(0) }
 func control() -> Never {
+  onlyTheApp(server: true)
   if !mayControl() { say("{\"error\":\"accessibility\"}"); exit(1) }
   let source = CGEventSource(stateID: .privateState)
   var buttons = Set<Int>() // held, so a move drags

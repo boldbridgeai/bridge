@@ -36,9 +36,12 @@ const WHY = {
   held: () => t('A key was still held down, so it wasn\'t pasted.'),
   unknown: () => t('Bridge AI couldn\'t tell which app to paste into, so it wasn\'t pasted. Copy it instead.'),
   lines: () => t('It has more than one line, and here Bridge AI can\'t tell what it would go into, so it isn\'t typed in. Copy it instead.'),
-  terminal: (app) => t('{app} is a terminal, where each line pasted runs as a command.', { app: app || t('That app') }),
+  terminal: (x) => t('{app} is a terminal, where each of these {n} lines would run as a command.', { app: x?.app || t('That app'), n: x?.lines || 2 }),
   failed: () => t('Couldn\'t paste it there.'),
 }
+// An answer as it's shown and pasted (desktop/askapp.js answerText does the same as it pastes): line
+// breaks of every kind as one, no control or bidi characters, none at its ends.
+const plain = (v) => String(v ?? '').replace(/\r\n?|[\u000B\u000C\u0085\u2028\u2029]/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\u200B-\u200D\u2060\uFEFF]/g, '').trim()
 const pasteKey = () => (keysPlatform() === 'darwin' ? '⌘V' : 'Ctrl+V')
 const clipText = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
 // When a reminder is, in words ("tomorrow at 9:00 AM").
@@ -238,7 +241,7 @@ export default function Ask() {
     if (me !== run.current) return
     setSent(r)
     if (r.kind === 'reminder') { setMade(r.reminder); setView('reminder'); hideIn(r.reminder.at ? 6000 : 15000); return }
-    if (r.kind === 'tool') { setTool({ ...r, ...(typeof r.text === 'string' ? { text: r.text.trim() } : {}) }); setView('tool'); return }
+    if (r.kind === 'tool') { setTool({ ...r, ...(typeof r.text === 'string' ? { text: plain(r.text) } : {}) }); setView('tool'); return }
     setView('waiting')
     wait(me, r, said)
   }
@@ -261,7 +264,7 @@ export default function Ask() {
       for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user' && String(msgs[i].text || '').includes(mark)) { q = i; break }
       if (q < 0) continue
       const reply = msgs.slice(q + 1).filter((m) => m.role === 'assistant' && String(m.text || '').trim()).at(-1)
-      const text = reply ? String(reply.text).trim() : null
+      const text = reply ? plain(reply.text) || null : null
       const settled = !!text && status !== 'working' && status !== 'blocked' && text === last
       last = status === 'working' ? null : text
       if (!settled) continue
@@ -293,7 +296,7 @@ export default function Ask() {
     const me = run.current
     const x = await app().paste?.(words, { lines }).catch(() => null)
     if (me !== run.current) return
-    if (x?.error === 'terminal') { setWhy('terminal'); setWhyApp(x.app || ctx?.app || null); return }
+    if (x?.error === 'terminal') { setWhy('terminal'); setWhyApp({ app: x.app || ctx?.app || null, lines: x.lines || null }); return }
     if (x?.pasted) {
       api('/ask/outcome', { method: 'POST', body: { outcome: 'pasted' } }).catch(() => {})
       setDone(x.read === false ? t('Nothing took it there, so it\'s on the clipboard: press {key} to paste it.', { key: pasteKey() }) : ctx?.app ? t('Pasted into {app}', { app: ctx.app }) : t('Pasted'))
@@ -424,7 +427,7 @@ export default function Ask() {
           <div className="dp-card ask-answer">
             <div className="hud-row"><span className="ask-mark" aria-hidden="true"><Icon name={sent?.kind === 'agent' ? 'chat' : 'helm'} size={13} /></span><b className="ask-who">{answer.name}</b>{ctx?.app && <span className="muted small">{t('about {app}', { app: ctx.app })}</span>}<span className="grow" /><button type="button" className="dp-x" onClick={hide} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button></div>
             <p className="ask-said">{answer.text}</p>
-            {why && <p className="ask-why small" role="status"><Icon name="info" size={12} /> {WHY[why](whyApp)}{why === 'accessibility' && <> <button type="button" className="link-btn" onClick={() => app().allow?.('accessibility')}>{t('Allow it')}</button></>}{why === 'terminal' && <> <button type="button" className="link-btn" onClick={() => paste(answer.text, true)}>{t('Paste anyway')}</button></>}</p>}
+            {why && <p className="ask-why small" role="status"><Icon name="info" size={12} /> {WHY[why](whyApp)}{why === 'accessibility' && <> <button type="button" className="link-btn" onClick={() => app().allow?.('accessibility')}>{t('Allow it')}</button></>}{why === 'terminal' && <> <button type="button" className="link-btn" onClick={() => paste(answer.text, true)}>{whyApp?.lines ? t('Paste all {n} lines anyway', { n: whyApp.lines }) : t('Paste anyway')}</button></>}</p>}
             {done ? <p className="hud-done" role="status"><Icon name="check" size={12} /> {done}</p> : (
               <div className="ask-actions">
                 <button type="button" className="btn small" onClick={open}><Icon name="external" size={12} /> {t('Open')}</button>
