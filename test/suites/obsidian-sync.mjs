@@ -1,0 +1,374 @@
+// Your notes in Obsidian, with no browser, in folders standing in for vaults (made here in the kit's
+// home, each with a .obsidian folder; never yours): shared/notesync.js, Save (server/meetings.js),
+// dictations as notes (server/dictnotes.js), Bridge AI Sync's key and routes (server/obsidian.js,
+// apiauth.js) and the plugin's own sync (obsidian-plugin/src/engine.js and client.js).
+//   Settling a note: Bridge AI's part between the markers replaced and yours outside it kept, a tick
+//   (and a Tasks plugin date) carried over, your properties and tags kept, a note you changed held
+//   and marked waiting, taking Bridge AI's version keeping yours as a copy.
+//   The export: front matter with the date, attendees, people and projects as [[links]] and tags,
+//   links between the two notes from the vault's root, pictures beside it; saved again it's the same
+//   (no duplicate, the same time); an action item ticked in Bridge AI ticked in the note; your text
+//   outside the markers and your ticks kept as the meeting changes; a note you changed held (said on
+//   the meeting and in Settings), and Save writing Bridge AI's version with yours kept beside it; a
+//   renamed meeting whose note you changed keeping that note rather than a second copy; a deleted
+//   meeting's notes kept and marked; a folder that can't be written saying why.
+//   Dictations: a note a day when turned on, updated as one is added, marked when its day's are gone.
+//   Bridge AI Sync: off until turned on (no key file); on, a key file readable by you only with this
+//   server's address; that key reads only the sync routes; the plugin writes the meetings, their
+//   pictures and dictations into its vault, a second sync writes nothing, a note you moved is
+//   updated where it is with your text kept, a note you changed is held until you take Bridge AI's
+//   version (yours kept), a deleted meeting's note is marked; pointed at the vault Save writes in it
+//   takes those notes over (no second copy) and Bridge AI's own saving steps aside; and each way it
+//   can fail (Bridge AI Sync off, a key turned off, Bridge AI not running, an address elsewhere, a
+//   meeting that can't be fetched) says why, in the plugin and in Bridge AI's Settings.
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { startKit, checks, until, rawFetch, IS_WIN } from '../lib/harness.mjs'
+import * as notesync from '../../shared/notesync.js'
+import { sync, take, keyOf } from '../../obsidian-plugin/src/engine.js'
+import { client as bridgeClient, access } from '../../obsidian-plugin/src/client.js'
+
+const { ok, skip, done } = checks('obsidian-sync')
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return null } }
+const pad = (n) => String(n).padStart(2, '0')
+const localDay = (iso) => { const d = new Date(iso); return [String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate())] }
+const prop = (text, key) => notesync.valueOf(notesync.split(text || '').front, key)
+// Every note under a folder, with its properties.
+const walk = (dir) => { try { return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)])) } catch { return [] } }
+const notesIn = (dir) => walk(dir).filter((f) => f.endsWith('.md')).map((f) => ({ file: f, text: read(f) }))
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+const itemKey = (s) => crypto.createHash('sha1').update(s.replace(/[*_`~]/g, '').replace(/\s+/g, ' ').trim().replace(/[.;,!]+$/, '').toLowerCase()).digest('hex').slice(0, 10)
+
+// ---------- Settling a note (shared/notesync.js), on its own ----------
+await part('settling', async () => {
+  const next = (block) => ({ front: [['meeting_id', ' m1'], ['type', ' note'], ['title', ' "Sync"'], ['tags', ' ["meeting"]'], ['source', ' bridge-ai']], block })
+  const first = notesync.settle(null, next('# Sync\n\n## Action items\n\n- [ ] Priya: send the deck\n- [ ] Dan: fix the login bug'), { marked: true })
+  ok(first.state === 'new' && first.text.includes(`${notesync.START}\n# Sync`) && first.text.includes(`${notesync.END}\n`) && prop(first.text, 'bridge_rev') === first.rev, 'a new note in a vault: Bridge AI\'s part between the markers, its hash as bridge_rev', first.text)
+  // You: a property and a tag of your own, text above and below, one item ticked (as Obsidian's Tasks plugin ticks it).
+  let mine = first.text.replace('tags: ["meeting"]', 'tags: ["meeting", "q4"]\nstatus: draft').replace(notesync.START, `My intro.\n\n${notesync.START}`)
+    .replace('- [ ] Dan: fix the login bug', '- [x] Dan: fix the login bug ✅ 2026-12-01')
+  mine += '\n## My thoughts\nCall Priya first.\n'
+  const again = notesync.settle(mine, next('# Sync\n\nBring the numbers.\n\n## Action items\n\n- [ ] Priya: send the deck\n- [ ] Dan: fix the login bug'), { marked: true })
+  ok(again.state === 'updated' && again.text.includes('Bring the numbers.') && again.text.includes('My intro.') && again.text.includes('Call Priya first.')
+    && again.text.includes('- [x] Dan: fix the login bug ✅ 2026-12-01') && again.text.includes('- [ ] Priya: send the deck')
+    && /tags: \["meeting", "q4"\]/.test(again.text) && prop(again.text, 'status') === 'draft', 'updated: Bridge AI\'s part replaced; your text above and below, your property and tag, and your tick (with its date) kept', again.text)
+  const edited = again.text.replace('Bring the numbers.', 'Bring the numbers (I changed this).')
+  const held = notesync.settle(edited, next('# Sync\n\nSomething new.'), { marked: true })
+  ok(held.state === 'held' && held.text.includes('I changed this') && !held.text.includes('Something new.') && prop(held.text, 'bridge_update') === 'waiting', 'you changed Bridge AI\'s part: held as you made it, marked waiting', held.text)
+  const forced = notesync.settle(held.text, next('# Sync\n\nSomething new.'), { marked: true, force: true })
+  ok(forced.state === 'updated' && forced.copy === held.text && forced.text.includes('Something new.') && forced.text.includes('Call Priya first.') && !prop(forced.text, 'bridge_update'), 'Bridge AI\'s version taken anyway: yours handed back as the copy to keep, your text outside the markers still there', forced)
+  ok(notesync.asKept(held.text, '2026-12-01').includes('bridge_kept: 2026-12-01') && keyOf({ source: 'bridge-ai', meeting_id: 'm1', type: 'note', bridge_kept: '2026-12-01' }) === null, 'the copy kept is marked bridge_kept, and never taken for the meeting\'s note')
+  const plain = notesync.settle(null, { front: null, block: '# Sync' }, { marked: false })
+  ok(plain.text === '# Sync\n' && notesync.settle(plain.text, { front: null, block: '# Sync 2' }, { was: plain.rev }).state === 'updated' && notesync.settle('# Mine\n', { front: null, block: '# Sync 2' }, { was: plain.rev }).state === 'held', 'outside a vault: no markers, the whole note compared with what was written')
+})
+
+// ---------- A kit with meetings, and a vault ----------
+const A = '2026-11-30-aaa001', B = '2026-11-29-bbb002', C = '2026-11-28-ccc003'
+let VAULT = null
+let NOTES = null
+const seed = ({ data, home }) => {
+  VAULT = path.join(home, 'Documents', 'Vault')
+  NOTES = path.join(VAULT, 'Meetings')
+  fs.mkdirSync(path.join(VAULT, '.obsidian'), { recursive: true })
+  const meeting = (id, title, at, { attendees = [], summary, said = [], notes = '', captures = [] } = {}) => {
+    const d = path.join(data, 'meetings', id)
+    fs.mkdirSync(path.join(d, 'captures'), { recursive: true })
+    for (const c of captures) fs.writeFileSync(path.join(d, c.file), PNG)
+    fs.writeFileSync(path.join(d, 'meeting.json'), JSON.stringify({ id, title, startedAt: at, endedAt: new Date(Date.parse(at) + 1800e3).toISOString(), status: 'done', seconds: 1800, kind: 'general', call: 'off', summarizedAt: at, event: attendees.length ? { title, start: at, end: null, attendees, agenda: null } : null, captures }))
+    fs.writeFileSync(path.join(d, 'summary.md'), `${summary}\n`)
+    fs.writeFileSync(path.join(d, 'transcript.jsonl'), said.map((l) => `${JSON.stringify({ engine: 'test', ...l })}\n`).join(''))
+    if (notes) fs.writeFileSync(path.join(d, 'notes.md'), notes)
+  }
+  meeting(A, 'Weekly sync', '2026-11-30T12:00:00.000Z', {
+    attendees: ['Priya Shah <priya@example.com>', 'Dan Ruiz', 'Tester'],
+    summary: '## Summary\n\nWe planned the Atlas launch.\n\n## Decisions\n\n- Ship on Friday.\n\n## Action items\n\n- [ ] Priya: send the deck (Friday)\n- [ ] Dan: fix the login bug',
+    said: [{ src: 'you', t0: 1, t1: 4, text: 'Let\'s plan the launch.' }, { src: 'them', t0: 5, t1: 9, text: 'Friday works for us.' }],
+    captures: [{ id: 'c1', file: 'captures/c1.png', t: 30, kind: 'screen', note: 'The plan' }],
+  })
+  meeting(B, 'Hiring loop', '2026-11-29T12:00:00.000Z', { summary: '## Summary\n\nTwo candidates.', said: [{ src: 'you', t0: 1, t1: 3, text: 'Two to see today.' }] })
+  meeting(C, 'Atlas kickoff', '2026-11-28T12:00:00.000Z', { summary: '## Summary\n\nKicked off.\n\n## Action items\n\n- [ ] Me: book the room', said: [{ src: 'you', t0: 1, t1: 3, text: 'Welcome, everyone.' }] })
+  fs.writeFileSync(path.join(data, 'meetings', 'memory.json'), JSON.stringify({ terms: [{ id: 't1', term: 'Atlas', kind: 'project', heard: [], also: [], note: '', source: 'learned', seen: 1, meetings: [A], dictations: [], updatedAt: '2026-11-30T12:00:00.000Z' }] }))
+  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ keepAgents: false, home: { on: false }, name: 'Tester', setupDone: true, meetings: { folder: NOTES } }))
+  return { BRIDGE_DICTATION_NOTES_MS: '300' }
+}
+const kit = await startKit('obsidian-sync', { env: seed })
+const api = kit.api
+const settings = (p) => api('/settings', p, 'PATCH')
+const [Y, M, D] = localDay('2026-11-30T12:00:00.000Z')
+const noteA = path.join(NOTES, Y, M, D, 'Weekly sync-summary.md')
+const trA = path.join(NOTES, Y, M, D, 'Weekly sync-transcript.md')
+const sameMeeting = (dir, id) => notesIn(dir).filter((n) => prop(n.text, 'meeting_id') === id && !prop(n.text, 'bridge_kept'))
+
+try {
+  // ---------- The export (Save) ----------
+  await part('export', async () => {
+    const r = await api(`/meetings/${A}/save`, {})
+    ok(r.file === noteA && r.files.length === 2 && r.files.includes(trA), 'saved: the summary note and the transcript note, in the vault, by date', r)
+    const n = read(noteA)
+    const rel = path.relative(VAULT, trA).split(path.sep).join('/').replace(/\.md$/, '')
+    ok(prop(n, 'meeting_id') === A && prop(n, 'date') === `${Y}-${M}-${D}` && /attendees: \["Priya Shah <priya@example.com>", "Dan Ruiz", "Tester"\]/.test(n) && /tags: \["meeting"\]/.test(n) && prop(n, 'source') === 'bridge-ai' && !!prop(n, 'updated') && !!prop(n, 'bridge_rev'),
+      'front matter: its id, date, attendees, tags, source, when it last changed and the hash of Bridge AI\'s part', n?.slice(0, 700))
+    ok(/people: \["\[\[Priya Shah\]\]", "\[\[Dan Ruiz\]\]"\]/.test(n) && /projects: \["\[\[Atlas\]\]"\]/.test(n), 'people (not you) and the project Memory knows it for, as [[links]]', n?.slice(0, 700))
+    ok(n.includes(`transcript: "[[${rel}]]"`) && n.includes(`Transcript: [[${rel}]]`) && read(trA).includes(`note: "[[${path.relative(VAULT, noteA).split(path.sep).join('/').replace(/\.md$/, '')}]]"`), 'the two notes linked, from the vault\'s root', n)
+    ok(n.includes(notesync.START) && n.includes(notesync.END) && n.includes('- [ ] Priya: send the deck (Friday)') && /!\[0:30 The plan\]\(attachments\/c1\.png\)/.test(n) && fs.existsSync(path.join(path.dirname(noteA), 'attachments', 'c1.png')), 'in a vault: Bridge AI\'s part between markers, the action items as tasks, the picture beside it', n)
+    const before = notesIn(NOTES).map((x) => x.file).sort()
+    const r2 = await api(`/meetings/${A}/save`, {})
+    ok(read(noteA) === n && JSON.stringify(notesIn(NOTES).map((x) => x.file).sort()) === JSON.stringify(before) && !r2.kept.length, 'saved again: the same notes, byte for byte (the same updated time), and no second copy', { r2, after: notesIn(NOTES).map((x) => x.file) })
+    // An action item ticked in Bridge AI: ticked in the note.
+    await api(`/meetings/${A}/work/${itemKey('Priya: send the deck (Friday)')}/done`, { done: true })
+    ok(await until(() => read(noteA)?.includes('- [x] Priya: send the deck (Friday)'), 15000), 'an action item ticked in Bridge AI is ticked in the saved note', read(noteA))
+  })
+
+  await part('your edits kept', async () => {
+    // Yours: a line after Bridge AI's part, and a tick of your own.
+    fs.writeFileSync(noteA, `${read(noteA).replace('- [ ] Dan: fix the login bug', '- [x] Dan: fix the login bug')}\n## My thoughts\nCall Priya first.\n`)
+    await api(`/meetings/${A}/notes`, { text: 'Bring the Q3 numbers.' }, 'PUT')
+    const n = await until(() => (read(noteA)?.includes('Bring the Q3 numbers.') ? read(noteA) : null), 20000)
+    ok(n && n.includes('Call Priya first.') && n.includes('- [x] Dan: fix the login bug') && !prop(n, 'bridge_update'), 'the meeting changed: saved again by itself, with your text after the markers and your tick kept', n)
+    const m = await api(`/meetings/${A}`)
+    ok(!m.savedHeld && !m.saveError, 'and nothing held', { held: m.savedHeld, error: m.saveError })
+  })
+
+  await part('a note you changed', async () => {
+    fs.writeFileSync(noteA, read(noteA).replace('We planned the Atlas launch.', 'We planned the Atlas launch (my words).'))
+    await api(`/meetings/${A}/notes`, { text: 'Bring the Q3 and Q4 numbers.' }, 'PUT')
+    const m = await until(async () => { const x = await api(`/meetings/${A}`); return x.savedHeld?.length ? x : null }, 20000)
+    const n = read(noteA)
+    ok(m?.savedHeld?.includes(noteA) && n.includes('(my words)') && !n.includes('Q3 and Q4') && prop(n, 'bridge_update') === 'waiting', 'you changed Bridge AI\'s part: not updated by itself, said on the meeting, and the note marked waiting', { held: m?.savedHeld, n })
+    const s = await api('/meetings/saving')
+    ok(s.held.some((x) => x.id === A) && s.last?.id, 'Settings says which meeting wasn\'t updated, and when one was last saved', s)
+    const r = await api(`/meetings/${A}/save`, {})
+    const copy = r.kept.find((f) => /\(your edits\)\.md$/.test(f))
+    const now = read(noteA)
+    ok(copy && read(copy).includes('(my words)') && prop(read(copy), 'bridge_kept') && now.includes('Q3 and Q4') && !now.includes('(my words)') && now.includes('Call Priya first.') && !prop(now, 'bridge_update'), 'Save: Bridge AI\'s version written, yours kept beside it (marked bridge_kept), your text after the markers still there', { r, now })
+    ok(!(await api(`/meetings/${A}`)).savedHeld, 'and nothing held now')
+  })
+
+  await part('renamed while changed', async () => {
+    fs.writeFileSync(noteA, read(noteA).replace('Ship on Friday.', 'Ship on Friday, or Monday.'))
+    await api(`/meetings/${A}`, { title: 'Weekly sync (Atlas)' }, 'PATCH')
+    const m = await until(async () => { const x = await api(`/meetings/${A}`); return x.savedHeld?.length && x.savedFiles?.some((f) => f.includes('Weekly sync (Atlas)-transcript')) ? x : null }, 15000)
+    ok(m && sameMeeting(NOTES, A).length === 2 && read(noteA)?.includes('Friday, or Monday') && !fs.existsSync(path.join(path.dirname(noteA), 'Weekly sync (Atlas)-summary.md')) && fs.existsSync(path.join(path.dirname(trA), 'Weekly sync (Atlas)-transcript.md')) && !fs.existsSync(trA),
+      'renamed: the transcript you didn\'t change moves to the new name; the note you changed stays as it is, and no second copy is written', { held: m?.savedHeld, notes: sameMeeting(NOTES, A).map((x) => x.file) })
+    const s = await api('/meetings/saving')
+    ok(s.misplaced >= 1, 'Settings offers to move it', s.misplaced)
+    await api('/meetings/move-saved', {})
+    const renamed = path.join(path.dirname(noteA), 'Weekly sync (Atlas)-summary.md')
+    ok(fs.existsSync(renamed) && prop(read(noteA), 'bridge_kept') && sameMeeting(NOTES, A).length === 2, 'Move them here: the new note written, yours kept where it was, marked bridge_kept (still one note per meeting)', sameMeeting(NOTES, A).map((x) => x.file))
+  })
+
+  await part('a deleted meeting', async () => {
+    const r = await api(`/meetings/${B}/save`, {})
+    await api(`/meetings/${B}`, null, 'DELETE')
+    const marked = await until(() => r.files.every((f) => prop(read(f), 'bridge_deleted')), 10000)
+    ok(marked && r.files.every((f) => fs.existsSync(f)), 'deleted in Bridge AI: its notes stay, marked bridge_deleted', r.files.map(read))
+  })
+
+  await part('a folder that can\'t be written', async () => {
+    fs.writeFileSync(path.join(kit.home, 'blocker'), 'not a folder')
+    await settings({ meetings: { folder: path.join(kit.home, 'blocker', 'notes') } })
+    let err = null
+    try { await api(`/meetings/${C}/save`, {}) } catch (e) { err = e.message }
+    const m = await api(`/meetings/${C}`)
+    const s = await api('/meetings/saving')
+    ok(err && m.saveError && s.failed.some((x) => x.id === C && x.error === m.saveError), 'a save that can\'t be written says why, on the meeting and in Settings', { err, saveError: m.saveError, failed: s.failed })
+    await settings({ meetings: { folder: NOTES } })
+    await api(`/meetings/${C}/save`, {})
+    ok(!(await api(`/meetings/${C}`)).saveError && !(await api('/meetings/saving')).failed.some((x) => x.id === C), 'saved once it can be: the error goes')
+  })
+
+  // ---------- Dictations, a note a day ----------
+  await part('dictations', async () => {
+    await settings({ dictation: { saveNotes: true } })
+    const d = await api('/dictations', { text: 'Book the flight to Lisbon.', ms: 2000, how: 'pasted', app: { name: 'Slack' } })
+    const today = localDay(new Date().toISOString()).join('-')
+    const file = path.join(NOTES, 'Dictations', `${today}.md`)
+    const n = await until(() => (read(file)?.includes('Lisbon') ? read(file) : null), 15000)
+    ok(n && prop(n, 'type') === 'dictations' && prop(n, 'date') === today && /### \d\d:\d\d · Slack/.test(n) && n.includes(notesync.START), 'a dictation: in that day\'s note, with its time and the app it went to', n)
+    await api(`/dictations/${d.id}`, null, 'DELETE')
+    ok(await until(() => prop(read(file), 'bridge_deleted'), 15000), 'its day\'s dictations all deleted: the note stays, marked', read(file))
+    const st = await api('/dictations/notes')
+    ok(st.on && st.last?.at && !st.error, 'Settings says when the last was written', st)
+  })
+
+  // ---------- Bridge AI Sync ----------
+  const KEYFILE = path.join(kit.data, 'obsidian-sync.json')
+  const PLUGIN = path.join(kit.home, 'Documents', 'Plugin vault')
+  fs.mkdirSync(path.join(PLUGIN, '.obsidian'), { recursive: true })
+  // A folder standing in for Obsidian's vault, as main.js gives the engine Obsidian's.
+  const fsVault = (root, { busy = () => false } = {}) => {
+    const abs = (p) => path.join(root, ...p.split('/'))
+    return {
+      list: async () => walk(root).filter((f) => f.endsWith('.md')).map((f) => { const text = read(f); const { front } = notesync.split(text); return { path: path.relative(root, f).split(path.sep).join('/'), front: front == null ? null : Object.fromEntries(notesync.entries(front).filter(([k]) => k).map(([k]) => [k, notesync.valueOf(front, k)])) } }).filter((n) => n.front?.source === 'bridge-ai'),
+      read: async (p) => read(abs(p)),
+      write: async (p, text) => { fs.mkdirSync(path.dirname(abs(p)), { recursive: true }); fs.writeFileSync(abs(p), text) },
+      exists: async (p) => fs.existsSync(abs(p)),
+      rename: async (a, b) => { fs.mkdirSync(path.dirname(abs(b)), { recursive: true }); fs.renameSync(abs(a), abs(b)) },
+      writeBinary: async (p, bytes) => { fs.mkdirSync(path.dirname(abs(p)), { recursive: true }); fs.writeFileSync(abs(p), bytes) },
+      attachment: async (name) => { let p = `attachments/${name}`; for (let i = 1; fs.existsSync(abs(p)); i++) p = `attachments/${name.replace(/(\.\w+)$/, ` ${i}$1`)}`; return p },
+      busy,
+    }
+  }
+  const state = {}
+  const run = (o = {}) => sync({ client: bridgeClient(kit.data), vault: fsVault(o.root || PLUGIN, o), state: o.state || state, settings: { folder: 'Bridge AI' }, full: !!o.full })
+
+  await part('off until turned on', async () => {
+    ok(!fs.existsSync(KEYFILE), 'Bridge AI Sync is off to start with: no key file')
+    let e = null
+    try { access(kit.data) } catch (x) { e = x }
+    ok(e?.kind === 'off' && /isn't turned on in Bridge AI/.test(e.message) && /Bridge AI Sync for Obsidian/.test(e.message), 'the plugin says it isn\'t turned on, and where to turn it on', e?.message)
+  })
+
+  await part('the key', async () => {
+    await settings({ obsidianSync: { on: true, dictations: true } })
+    const j = JSON.parse(read(KEYFILE) || '{}')
+    ok(j.url === `http://127.0.0.1:${kit.port}` && /^[\w-]{32,}$/.test(j.key || ''), 'on: a key file with this computer\'s address and a key of its own', j.url)
+    if (IS_WIN) skip('the key file readable by you only', 'Windows keeps a profile\'s folders to its user')
+    else ok((fs.statSync(KEYFILE).mode & 0o077) === 0, 'readable by you only', (fs.statSync(KEYFILE).mode & 0o777).toString(8))
+    const as = (key, p, init = {}) => rawFetch(`${kit.url}/api${p}`, { ...init, headers: { authorization: `Bearer ${key}`, ...(init.body ? { 'content-type': 'application/json' } : {}) } })
+    const list = await as(j.key, '/sync/meetings')
+    const body = await list.json()
+    ok(list.status === 200 && body.meetings.some((m) => m.id === A && m.rev && m.ready) && body.gone.some((g) => g.id === B), 'with it: the meetings, each with its mark, and the ones deleted', body)
+    const others = await Promise.all(['/meetings', '/settings', `/meetings/${A}`, '/sync'].map((p) => as(j.key, p).then((r) => r.status)))
+    const writes = await Promise.all([as(j.key, `/meetings/${A}/save`, { method: 'POST', body: '{}' }), as(j.key, '/settings', { method: 'PATCH', body: '{"obsidianSync":{"on":false}}' })].map((x) => x.then((r) => r.status)))
+    ok(others.every((s) => s === 401) && writes.every((s) => s === 401), 'that key reads only Bridge AI Sync\'s routes: nothing else, and no change to anything', { others, writes })
+    ok((await as('not-the-key', '/sync/meetings')).status === 401, 'and nothing without it')
+  })
+
+  await part('the plugin syncs', async () => {
+    const r = await run()
+    const [y, m, d] = localDay('2026-11-30T12:00:00.000Z')
+    const note = path.join(PLUGIN, 'Bridge AI', y, m, d, 'Weekly sync (Atlas)-summary.md')
+    const tr = path.join(PLUGIN, 'Bridge AI', y, m, d, 'Weekly sync (Atlas)-transcript.md')
+    const n = read(note)
+    ok(!r.failed.length && r.wrote >= 4 && n && read(tr), 'the meetings written into the vault, in its folder, laid out as Bridge AI\'s Save names them', { r, files: notesIn(PLUGIN).map((x) => x.file) })
+    ok(n.includes(`transcript: "[[Bridge AI/${y}/${m}/${d}/Weekly sync (Atlas)-transcript]]"`) && /people: \["\[\[Priya Shah\]\]"/.test(n) && n.includes('- [x] Priya: send the deck (Friday)'), 'with the link to its transcript, people as links, the action item ticked in Bridge AI', n)
+    const pic = /!\[\[(attachments\/c1\.png)\|0:30 The plan\]\]/.exec(n)
+    ok(pic && fs.readFileSync(path.join(PLUGIN, pic[1])).equals(PNG), 'and the picture, fetched and shown', n)
+    const day = notesIn(path.join(PLUGIN, 'Bridge AI', 'Dictations'))
+    ok(r.dictations === true, 'dictations shared with it (none left today, so no day note)', { dictations: r.dictations, days: day.map((x) => x.file) })
+    const files = notesIn(PLUGIN).map((x) => x.text)
+    const r2 = await run()
+    ok(r2.wrote === 0 && r2.updated === 0 && JSON.stringify(notesIn(PLUGIN).map((x) => x.text)) === JSON.stringify(files), 'a second sync writes nothing: no duplicates, nothing rewritten', r2)
+    const full = await run({ full: true })
+    ok(full.wrote === 0 && full.updated === 0 && full.same >= 4, 'nor does looking at every note again', full)
+    const st = await api('/sync')
+    ok(st.on && st.ready, 'Bridge AI says it\'s on and the plugin can reach it', st)
+  })
+
+  await part('another folder picked', async () => {
+    const before = notesIn(PLUGIN).map((x) => x.file).sort()
+    const r = await sync({ client: bridgeClient(kit.data), vault: fsVault(PLUGIN), state, settings: { folder: 'Elsewhere' }, full: true })
+    ok(!r.failed.length && r.wrote === 0 && JSON.stringify(notesIn(PLUGIN).map((x) => x.file).sort()) === JSON.stringify(before), 'another folder picked: the notes already written stay where they are, none written twice', { r, after: notesIn(PLUGIN).map((x) => x.file) })
+  })
+
+  await part('moved and edited in the vault', async () => {
+    const [y, m, d] = localDay('2026-11-30T12:00:00.000Z')
+    const was = path.join(PLUGIN, 'Bridge AI', y, m, d, 'Weekly sync (Atlas)-summary.md')
+    const moved = path.join(PLUGIN, 'Projects', 'Atlas weekly.md')
+    fs.mkdirSync(path.dirname(moved), { recursive: true })
+    fs.renameSync(was, moved)
+    fs.writeFileSync(moved, `${read(moved)}\nFollow up with Dan.\n`)
+    await api(`/meetings/${A}/notes`, { text: 'Bring the Q3, Q4 and Q1 numbers.' }, 'PUT')
+    const r = await run()
+    const n = read(moved)
+    ok(!r.failed.length && n.includes('Q3, Q4 and Q1') && n.includes('Follow up with Dan.') && !fs.existsSync(was) && sameMeeting(PLUGIN, A).length === 2, 'a note you moved is updated where you put it, your text kept, with no second copy', { r, files: sameMeeting(PLUGIN, A).map((x) => x.file) })
+  })
+
+  await part('a conflict in the vault', async () => {
+    const note = path.join(PLUGIN, 'Projects', 'Atlas weekly.md')
+    fs.writeFileSync(note, read(note).replace('We planned the Atlas launch.', 'We planned the Atlas launch (vault edit).'))
+    await api(`/meetings/${A}`, { title: 'Weekly sync (Atlas launch)' }, 'PATCH')
+    const r = await until(async () => { const x = await run(); return x.held.length ? x : null }, 10000)
+    const n = read(note)
+    ok(r?.held.includes('Projects/Atlas weekly.md') && n.includes('(vault edit)') && n.includes('Weekly sync (Atlas)') && prop(n, 'bridge_update') === 'waiting', 'you changed Bridge AI\'s part: held as you made it, marked waiting', { held: r?.held, n })
+    const copy = await take({ client: bridgeClient(kit.data), vault: fsVault(PLUGIN), state, file: 'Projects/Atlas weekly.md' })
+    const now = read(note)
+    ok(copy && read(path.join(PLUGIN, ...copy.split('/'))).includes('(vault edit)') && prop(read(path.join(PLUGIN, ...copy.split('/'))), 'bridge_kept') && now.includes('Weekly sync (Atlas launch)') && !now.includes('(vault edit)') && now.includes('Follow up with Dan.') && !prop(now, 'bridge_update'),
+      'taking Bridge AI\'s version: yours kept beside it, marked bridge_kept; Bridge AI\'s written, your text outside it still there', { copy, now })
+    const again = await run()
+    ok(!again.held.length && sameMeeting(PLUGIN, A).length === 2, 'and the next sync holds nothing, still one note each', again)
+  })
+
+  await part('deleted in Bridge AI', async () => {
+    const r0 = await run()
+    const c = notesIn(PLUGIN).filter((x) => prop(x.text, 'meeting_id') === C)
+    await api(`/meetings/${C}`, null, 'DELETE')
+    const r = await run()
+    ok(c.length && r.marked >= 1 && c.every((x) => prop(read(x.file), 'bridge_deleted') && fs.existsSync(x.file)), 'a meeting deleted in Bridge AI: the plugin keeps its notes, marked bridge_deleted', { r0, r, c: c.map((x) => x.file) })
+  })
+
+  await part('dictations through the plugin', async () => {
+    await api('/dictations', { text: 'Call the venue about Tuesday.', ms: 1500, how: 'sent', agent: { id: 'p1', name: 'api' } })
+    const r = await run()
+    const days = notesIn(path.join(PLUGIN, 'Bridge AI', 'Dictations'))
+    ok(!r.failed.length && days.some((x) => x.text.includes('Call the venue about Tuesday.') && prop(x.text, 'type') === 'dictations'), 'a dictation: in a day\'s note in the plugin\'s Dictations folder', { r, days: days.map((x) => x.file) })
+    await settings({ obsidianSync: { dictations: false } })
+    const off = await run()
+    ok(off.dictations === false, 'not shared any more: the plugin says so (and fetches none)', off)
+    await settings({ obsidianSync: { dictations: true } })
+  })
+
+  await part('taking over the notes Save wrote', async () => {
+    const own = {}
+    const before = sameMeeting(NOTES, A).map((x) => x.file).sort()
+    const r = await run({ root: VAULT, state: own })
+    const after = sameMeeting(NOTES, A).map((x) => x.file).sort()
+    ok(!r.failed.length && JSON.stringify(before) === JSON.stringify(after) && !fs.existsSync(path.join(VAULT, 'Bridge AI', ...localDay('2026-11-30T12:00:00.000Z'))), 'pointed at the vault Save writes in, the plugin updates those notes where they are: no second copy', { before, after, r })
+    await bridgeClient(kit.data).report({ ok: true, wrote: r.wrote, updated: r.updated, held: r.held.length, vault: VAULT, folder: 'Bridge AI', version: '0.1.0' })
+    const st = await api('/sync')
+    const m = await api(`/meetings/${A}`)
+    ok(st.last?.ok && st.last.vault === VAULT && st.sameVault === VAULT && m.notesSynced === VAULT, 'it says so; Bridge AI shows its last sync and leaves saving in that vault to it', { st, notesSynced: m.notesSynced })
+    const text = read(sameMeeting(NOTES, A).find((x) => prop(x.text, 'type') === 'note').file)
+    await api(`/meetings/${A}/notes`, { text: 'Changed after the plugin took over.' }, 'PUT')
+    await new Promise((res) => setTimeout(res, 7000))
+    ok(read(sameMeeting(NOTES, A).find((x) => prop(x.text, 'type') === 'note').file) === text, 'Bridge AI\'s own saving stepped aside for that vault (the plugin writes it)')
+  })
+
+  await part('failures say why', async () => {
+    // A sync that failed, said to Bridge AI: Settings shows why.
+    await bridgeClient(kit.data).report({ ok: false, error: 'Weekly sync: Couldn\'t write Bridge AI/2026: no space left', vault: PLUGIN })
+    const st = await api('/sync')
+    ok(st.last && !st.last.ok && /no space left/.test(st.last.error), 'a failed sync: Bridge AI\'s Settings says why', st.last)
+    // An address that isn't this computer: refused before anything is sent.
+    const elsewhere = path.join(kit.home, 'elsewhere')
+    fs.mkdirSync(elsewhere, { recursive: true })
+    fs.writeFileSync(path.join(elsewhere, 'obsidian-sync.json'), JSON.stringify({ url: 'http://example.com:7420', key: 'x'.repeat(40) }))
+    let e = null
+    try { access(elsewhere) } catch (x) { e = x }
+    ok(e?.kind === 'address' && /isn't on this computer/.test(e.message), 'an address elsewhere: refused, nothing sent', e?.message)
+    // Bridge AI not running: the address of a port with nothing on it.
+    const down = path.join(kit.home, 'down')
+    fs.mkdirSync(down, { recursive: true })
+    fs.writeFileSync(path.join(down, 'obsidian-sync.json'), JSON.stringify({ url: 'http://127.0.0.1:9', key: 'x'.repeat(40) }))
+    e = null
+    try { await bridgeClient(down).list() } catch (x) { e = x }
+    ok(e?.kind === 'down' && /isn't running on this computer/.test(e.message), 'Bridge AI not running: said so', e?.message)
+    // A meeting that can't be fetched: named with why, the rest still synced.
+    const flaky = { ...bridgeClient(kit.data) }
+    const real = flaky.meeting
+    flaky.meeting = (id) => (id === A ? Promise.reject(new Error('Bridge AI answered 502.')) : real(id))
+    const r = await sync({ client: flaky, vault: fsVault(PLUGIN), state: {}, settings: { folder: 'Bridge AI' }, full: true })
+    ok(r.failed.length === 1 && r.failed[0].id === A && /502/.test(r.failed[0].why) && r.failed[0].title, 'a meeting that can\'t be fetched: named, with why, and the rest go on', r.failed)
+    // Turned off: the key file goes, and the key the plugin had stops working.
+    const old = JSON.parse(read(KEYFILE)).key
+    await settings({ obsidianSync: { on: false } })
+    ok(!fs.existsSync(KEYFILE), 'turned off: the key file goes')
+    e = null
+    try { access(kit.data) } catch (x) { e = x }
+    ok(e?.kind === 'off', 'and the plugin says Bridge AI Sync isn\'t on', e?.message)
+    fs.writeFileSync(KEYFILE, JSON.stringify({ url: `http://127.0.0.1:${kit.port}`, key: old }))
+    e = null
+    try { await bridgeClient(kit.data).list() } catch (x) { e = x }
+    ok(e?.kind === 'key' && /didn't take the plugin's key/.test(e.message), 'a key turned off: refused, and the plugin says to turn it off and on again', e?.message)
+    fs.rmSync(KEYFILE, { force: true })
+    await settings({ obsidianSync: { on: true } })
+    const fresh = JSON.parse(read(KEYFILE) || '{}').key
+    ok(fresh && fresh !== old && (await bridgeClient(kit.data).list()).meetings.length > 0, 'on again: a new key, and it syncs')
+  })
+} finally {
+  kit.stop()
+}
+process.exit(done().fail ? 1 : 0)

@@ -161,6 +161,8 @@ import * as botfiles from './botfiles.js'
 import * as botattach from './botattach.js'
 import { mediaNamed } from '../shared/media.js'
 import * as counts from './counts.js'
+import * as obsidian from './obsidian.js'
+import * as dictNotes from './dictnotes.js'
 import * as updates from './updates.js'
 import * as earlyAccess from './earlyaccess.js'
 import * as crashes from './crashes.js'
@@ -280,7 +282,10 @@ const guard = makeGuard(cfg, { tailnetOwner: phone.tailnetOwner })
 // Tailscale too: your phone gets its cookie from the code in Settings (Use on your phone), as any
 // browser does; the tests stand Tailscale in with BRIDGE_TAILNET_OWNER.
 localKey()
-const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel })
+// Bridge AI Sync's key for the Obsidian plugin, when it's on (obsidian.js): made or taken away as
+// Settings say, before any request comes.
+obsidian.apply(cfg, { port: cfg.port })
+const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk })
 // Another of your computers' pages, each at a port of its own here, and what they may ask of this one.
 const pages = machinePages.make({
   port: cfg.port, host: cfg.host, thisName: () => relay.thisName(), linked: () => machines.list().filter((m) => m.state === 'linked'),
@@ -2528,7 +2533,7 @@ app.post('/api/dictation/tidy', async (req, res) => {
 // Your dictations, kept on this computer (dictations.js): listed and searched, one whole, what
 // became of it, deleted (and put back, for Undo), all of them deleted, a recording kept and played,
 // an app's icon. An agent named by its pane only is named from the fleet.
-dictations.configure(cfg, { agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : a.title || a.tab || a.workspace || '', chief: !!a.chief } : null } })
+dictations.configure(cfg, { onChange: (ats) => dictNotes.changed(ats), agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : a.title || a.tab || a.workspace || '', chief: !!a.chief } : null } })
 const said = (fn) => async (req, res) => { try { res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ error: e.message }) } }
 app.get('/api/dictations', said((req) => dictations.list({ q: String(req.query.q || ''), before: req.query.before || null, limit: req.query.limit })))
 // The names said in each one kept go on memory's names (memoryview.js said).
@@ -2540,6 +2545,10 @@ app.get('/api/dictations/icons/:bundle', async (req, res) => {
   if (!f || !(await exists(f))) return res.status(404).end()
   res.set('Cache-Control', 'private, max-age=86400').sendFile(f, { dotfiles: 'allow' })
 })
+// Dictations saved as Markdown (dictnotes.js): how it's gone, and every day's note written again, yours kept
+// beside any you changed.
+app.get('/api/dictations/notes', said(() => dictNotes.status()))
+app.post('/api/dictations/notes/save', said(() => dictNotes.saveAll({ force: true })))
 app.get('/api/dictations/:id', said((req) => dictations.get(req.params.id)))
 app.patch('/api/dictations/:id', said((req) => dictations.update(req.params.id, req.body || {})))
 app.delete('/api/dictations/:id', said(async (req) => { const r = await dictations.remove(req.params.id); meetMemory.forgetDictations([r.deleted?.id]); return r }))
@@ -2555,6 +2564,9 @@ setInterval(() => dictations.tidy().catch(() => {}), 6 * 60 * 60 * 1000).unref()
 
 // ---------- Meeting notes (meetings.js; speech engines in speech.js) ----------
 meetings.configure(cfg)
+// Dictations saved as Markdown, a note a day, beside the meetings' (dictnotes.js).
+dictNotes.configure(cfg, { folder: () => meetings.folder(), vault: (dir) => meetings.vaultOf(dir) })
+dictNotes.start()
 meetVideo.configure(cfg)
 memoryView.configure(cfg, { chief: CHIEF_DIR })
 memoryView.keepFresh()
@@ -2777,7 +2789,7 @@ const meetItems = makeMeetItems({
 })
 // As a meeting's notes are written: its action items handed on (meetitems.js), your notes filled in
 // from the transcript (meetnotes.js), and the first time, your own to-dos to Reminders when you said
-// yes to that (todos.js).
+// yes to that (todos.js). notesSynced: the vault Bridge AI Sync writes a folder's notes in (obsidian.js).
 meetings.setHelpers({
   summarized: (id, o) => {
     meetItems.summarized(id, o)
@@ -2788,6 +2800,7 @@ meetings.setHelpers({
   keepVersion: (id, what, text, why) => meetNotes.keep(id, what, text, why),
   notesChanging: (id, was) => meetNotes.notesChanging(id, was),
   filledText: (id, m) => meetNotes.filledText(id, m),
+  notesSynced: (dir) => obsidian.notesSynced(dir),
 })
 // Speech engines (speech.js): what Settings › Voice & Meetings shows, and models to download.
 app.get('/api/speech', wrap(async () => ({ ...(await speech.status(cfg)), callAudio: cfg.meetings?.callAudio !== false, canRecordCall: !!meetings.tapBin(), canWatchCalls: !!calls.watchBin(), folder: meetings.folder(), voices: await voices.status() })))
@@ -2980,12 +2993,34 @@ app.post('/api/memory/about', wrap((req) => memoryView.setAboutYou(req.body || {
 pointers.routes(app, wrap)
 manual.routes(app, wrap)
 app.post('/api/memory/people/keep', wrap((req) => memoryView.keepPerson(String(req.body?.id || ''))))
-// Where notes are saved (Settings › Voice & Meetings), the example it shows, and meetings saved elsewhere.
+// Where notes are saved (Settings › Voice & Meetings), the example it shows, meetings saved elsewhere,
+// how saving has gone (the last one saved, the ones that couldn't be and why, the notes left as you
+// changed them), and Bridge AI Sync for Obsidian's last sync.
 app.get('/api/meetings/saving', wrap(() => {
   const o = meetings.saving()
   const t = meetings.target({ title: 'Weekly sync', startedAt: new Date().toISOString(), kind: 'general' }, o)
-  return { ...o, example: [t.note, t.transcript].filter(Boolean), misplaced: meetings.misplaced().length }
+  return { ...o, example: [t.note, t.transcript].filter(Boolean), misplaced: meetings.misplaced().length, ...meetings.savingState(), sync: obsidian.view({ folder: meetings.folder() }) }
 }))
+// ---------- Bridge AI Sync for Obsidian (obsidian.js) ----------
+// What the plugin reads, with its own key (or Bridge AI's), and what it says after each sync. A
+// meeting that isn't here is 404, dictations not shared with it 403, so the plugin can say which.
+const syncWrap = (fn) => async (req, res) => {
+  try { res.json(await fn(req, res)) } catch (e) { res.status(e.code === 'no_meeting' ? 404 : e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message }) }
+}
+app.get('/api/sync/meetings', syncWrap(async () => ({ version: 1, ...meetings.syncList(), dictations: obsidian.withDictations() ? await dictNotes.syncDays() : null, saving: { folder: meetings.folder(), auto: cfg.meetings?.autoSave !== false } })))
+app.get('/api/sync/meetings/:id', syncWrap((req) => meetings.markdown(req.params.id)))
+app.get('/api/sync/meetings/:id/pictures/:file', (req, res) => {
+  try {
+    const file = meetings.picture(req.params.id, req.params.file)
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'no-store' }).sendFile(file, { dotfiles: 'allow' }, (e) => { if (e && !res.headersSent) res.status(404).json({ error: 'That picture isn\'t there any more' }) })
+  } catch (e) { res.status(e.status || 404).json({ error: e.message }) }
+})
+app.get('/api/sync/dictations/:date', syncWrap((req) => {
+  if (!obsidian.withDictations()) throw Object.assign(new Error(`Bridge AI Sync doesn't include your dictations. Turn that on in ${placeEn('obsidian-sync')}.`), { status: 403 })
+  return dictNotes.day(req.params.date)
+}))
+app.post('/api/sync/status', syncWrap((req) => obsidian.report(req.body || {}, { folder: meetings.folder() })))
+app.get('/api/sync', wrap(() => obsidian.view({ folder: meetings.folder() })))
 app.post('/api/meetings/move-saved', wrap(() => meetings.moveSaved()))
 app.post('/api/meetings/folder/open', wrap((req) => { hereOnly(req, 'Open the folder'); return meetings.openFolder() }))
 // Calls on this computer (calls.js): what the app and the floating card show. prompt: a call that
@@ -4794,6 +4829,7 @@ counts.configure(cfg, {
         keepAgents: onOff(cfg.keepAgents !== false), resumeWork: onOff(cfg.resumeWork !== false), alertSounds: onOff(cfg.alertSounds !== false),
         relay: relay.status().method === 'hosted' ? 'hosted' : relay.status().configured ? 'own' : 'none', location: onOff(!!cfg.location),
         tools: onOff(featureOn('tools')),
+        obsidianSync: onOff(obsidian.on()), notesSave: onOff(cfg.meetings?.autoSave !== false),
       },
     }
   },
@@ -5031,6 +5067,8 @@ function applyConfig() {
   agentNote.writeFiles() // and where your agents start (agentnote.js)
   desk.sync() // the bots connected while their beta feature is on, and not while it's off
   memoryView.sync() // About you in Chief of Staff's folder, as About you is
+  obsidian.apply(cfg, { port: cfg.port }) // Bridge AI Sync's key, made or gone
+  dictNotes.configure(cfg) // dictations as notes: every day's written once when turned on
   // The herdr session in view (the sidebar's session menu, Settings), at once.
   if (rt.name === 'herdr') {
     const before = herdrSession()
@@ -5078,6 +5116,9 @@ const remoteTrialKept = (req, next) => { if (remoteTrialOf(next) !== remoteTrial
 // Bridge AI as an MCP Server lets other apps on this computer read your boards and files: turned on
 // at this computer only, by either way of changing the settings (turned off from anywhere).
 const mcpKept = (req, next) => { if (next?.mcpServer?.on === true && settings.readUser().mcpServer?.on !== true) remoteHere(req) }
+// Bridge AI Sync for Obsidian lets a program on this computer read your meetings' notes with its key
+// (obsidian.js): turned on at this computer only, as the MCP server is (turned off from anywhere).
+const syncKept = (req, next) => { if (next?.obsidianSync?.on === true && settings.readUser().obsidianSync?.on !== true) remoteHere(req) }
 app.get('/api/settings', wrap(() => settingsView()))
 // Meeting notes' model as Meetings & Voice had it (meetings.model: saved before 3.22.0, sent by an
 // app that still has it, or typed into the file): first in Meeting notes' row in Models for Each
@@ -5099,7 +5140,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // The switches that wait for someone at this computer to turn on while an agent has its screen:
 // [key, field, as it is when never set]. The MCP server's, and the features out of beta in 3.23.1,
 // as their Beta Features switches did.
-const HELD_ON = [['mcpServer', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
@@ -5110,6 +5151,7 @@ app.patch('/api/settings', async (req, res) => {
       channelKept(req, next)
       remoteTrialKept(req, next)
       mcpKept(req, next)
+      syncKept(req, next)
       // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while
       // an agent has this screen: with someone at it.)
       const was = settings.readUser()
@@ -5122,7 +5164,7 @@ app.patch('/api/settings', async (req, res) => {
 app.put('/api/settings/raw', async (req, res) => {
   try {
     const text = String(req.body?.text ?? '')
-    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next) } catch (e) { if (e.status) throw e }
+    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next) } catch (e) { if (e.status) throw e }
     const changed = settings.replaceRaw(text)
     res.json(afterChange(plus(changed, await moveNotesModel())))
   } catch (e) { res.status(e.status || 502).json({ error: e.message }) }

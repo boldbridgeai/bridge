@@ -52,6 +52,9 @@ const SUITES = [
   { name: 'studio-big', build: 'dist', browser: true, covers: [/^server\/(studio|studioparts|zip|explorer|files|index)\.js$/, /^shared\/(imagesize|lockfile)\.js$/, /^src\/components\/studio\/(Studio\.jsx|files\.js|pptxdoc\.js|pptxdraw\.js|ooxml\.js|wordschema\.js|pdf\/pdfjs\.js|pdf\/PdfView\.jsx)$/, /^src\/components\/studio\/editors\/(Slides|Doc)Editor\.jsx$/, /^src\/components\/files\/(names|views)\.jsx$/, /^test\/lib\/(bigdeck|deckfile)\.mjs$/] },
   { name: 'studio-gone', build: 'dist', browser: true, covers: [/^server\/(studio|studioparts|files|index)\.js$/, /^src\/components\/studio\/(Studio\.jsx|files\.js|studio\.css)$/, /^test\/lib\/bigdeck\.mjs$/] },
   { name: 'studio-deck-looks', build: 'dist', browser: true, covers: [/^src\/components\/studio\/(deck\.js|deck\.css|pptx\.js|pptxdoc\.js|pptxdraw\.js|Studio\.jsx)$/, /^src\/components\/studio\/editors\/(Deck|Slides)/, /^test\/lib\/bgdecks\.mjs$/] },
+  // Your notes in Obsidian: Save's notes settled without losing your edits, dictations a note a day,
+  // and Bridge AI Sync (its key, its routes and the plugin's own sync), in folders standing in for vaults.
+  { name: 'obsidian-sync', build: null, covers: [/^server\/(meetings|dictnotes|dictations|obsidian|apiauth|meetwork|index)\.js$/, /^shared\/(notesync|places)\.js$/, /^obsidian-plugin\//] },
   { name: 'meetings-limit', build: null, covers: [/^server\/(meetings|consult|accounts|chatmodels)\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
   // A long meeting stays light: alone, as perf, since it measures.
   { name: 'meeting-long', build: 'dist', browser: true, alone: true, covers: [/^server\/(meetings|voices|livewords|strain|perf)\.js$/, /^src\/components\/meetings\/(Meetings|recording|FloatCard|recorder|meetingpoll)\.jsx?$/, /^src\/components\/meetings\/meetings\.css$/, /^shared\/listdelta\.js$/, /^desktop\/strain\.js$/] },

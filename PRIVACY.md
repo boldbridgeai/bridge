@@ -74,6 +74,16 @@ model, which part of Bridge AI asked, the tokens and how long it took), kept in 
 a file a month, this month's and the twelve before. None of it is sent anywhere: the usage stats
 never read it.
 
+Your meetings saved as Markdown (Settings › Meetings & Voice › Meetings, on unless you turn it off),
+and your dictations as a note a day if you turn that on (Settings › Meetings & Voice › Dictation),
+are written into the folder you pick, and nowhere else. Bridge AI Sync for Obsidian (off until you
+turn it on, at your computer, in Settings › Meetings & Voice › Meetings) lets Bridge AI's Obsidian
+plugin, on the same computer, read your meetings' notes (and your dictations, if you say so) from
+Bridge AI on `127.0.0.1`, with a key of its own that can do nothing else, kept in
+`~/.bridge-ai/obsidian-sync.json`, readable by you only; turning it off deletes the key. The plugin
+writes them into the vault you have it in, talks to nothing but Bridge AI on your computer, and
+sends nothing back: what you write in Obsidian stays there.
+
 Who said what in a room (a meeting with your mic only) is worked out on your computer by a small
 voice model you download from Hugging Face the first time you ask for it. What it works out from
 each line stays in that meeting's folder and goes with it when it's deleted. If you turn on Remember
@@ -545,8 +555,8 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   the week it was used, how long it was in use (a window of it in front on that computer, with you
   typing, clicking, scrolling or touching it in the last two minutes; phones aren't counted) and how
   long it was running, as ranges ("1-5 hours"); and the counts of what you used (agents started by
-  kind, meetings recorded, dictations, files sent between your computers, crashes and the rest), as
-  ranges ("2-5"). Among them, the models used: for the answers Bridge AI asks a model for itself (a
+  kind, meetings recorded, dictations, files sent between your computers, notes saved as Markdown
+  and synced by Bridge AI Sync in Obsidian, crashes and the rest), as ranges ("2-5"). Among them, the models used: for the answers Bridge AI asks a model for itself (a
   chat, AI Assist, meeting notes, tidying a dictation and the rest), each model's family on the
   list ("claude-sonnet", "gpt-5", "llama"; a model of your own is only "other"), how it was reached
   (an agent's sign-in, a key, a cloud, a model server on your computer, or the local model built

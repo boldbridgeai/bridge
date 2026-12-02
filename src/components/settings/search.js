@@ -97,11 +97,12 @@ export const SETTINGS = [
     ['your-templates', tx('Your Templates'), 'templates template outline one on one 1:1 standup interview sales call calendar title notes before meeting'],
     ['todos-reminders', tx('Your To-dos in Reminders'), 'reminders apple reminders to-dos todos to do action items mine list iphone watch siri tick plan my day', { when: 'mac', near: 'your-templates' }],
     ['save-markdown', tx('Save every meeting as Markdown'), 'markdown obsidian save notes folder'],
+    ['obsidian-sync', tx('Bridge AI Sync for Obsidian'), 'obsidian plugin vault sync community plugin key markdown notes'],
     ['meeting-assist', tx('AI Assist in meetings'), 'ai assist suggest what to ask how often instructions summary'],
     ['who-spoke', tx('Who Spoke'), 'speakers voices room learn my voice remember voices names from the call screen recording', { near: 'meeting-assist' }],
     ['mention-meeting', tx('Mention a Meeting'), 'mention meeting key @ message'],
     ['float-card', tx('The floating card'), 'floating card menu bar pause stop hover screenshot screen sharing recording hidden', { when: 'desktop' }],
-    ['save-notes', tx('Save notes as Markdown'), 'folder subfolders file name pattern front matter yaml speakers obsidian granola'],
+    ['save-notes', tx('Save notes as Markdown'), 'folder subfolders file name pattern front matter yaml speakers obsidian granola people links wikilinks projects'],
   ]),
   ...at('dictation', [
     ['dictation', tx('Dictation'), 'dictation key talk hold fn background paste where typing'],
@@ -112,6 +113,7 @@ export const SETTINGS = [
     ['mention-files', tx('Mention files by saying them'), 'at file mention say', { near: 'dictation' }],
     ['live-words', tx('Show the words as you talk'), 'live words as you talk', { near: 'dictation' }],
     ['dictation-history', tx('Dictation History'), 'history keep recordings delete dictations', { near: 'dictation' }],
+    ['dictation-notes', tx('Save dictations as Markdown'), 'markdown obsidian notes daily note folder dictations', { near: 'dictation' }],
   ]),
   ...at('voice', [
     ['speech-model', tx('Speech Model'), 'speech to text model parakeet whisper transcribe download voice notes listening'],
