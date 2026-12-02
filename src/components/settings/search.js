@@ -134,7 +134,6 @@ export const SETTINGS = [
     ['relay', tx('From anywhere'), 'relay phone cloudflare pair a device remote away'],
     ['tailscale', tx('Tailscale'), 'tailscale phone access vpn'],
     ['keep-awake', tx('Keep this computer awake while your phone can reach it'), 'awake sleep lid', { near: 'relay' }],
-    ['ai-providers', tx('AI Providers'), 'ai providers consent allow allowed privacy anthropic openai google send sent phone permission take back revoke'],
   ]),
   ...at('machines', [
     ['machines', tx('Your Devices'), 'devices computers other computers'],
@@ -180,6 +179,7 @@ export const SETTINGS = [
     ['usage-counts', tx('Usage Counts'), 'telemetry analytics anonymous share privacy', { near: 'privacy' }],
     ['crash-reports', tx('Crash Reports'), 'crash reports send privacy', { near: 'privacy' }],
     ['privacy', tx('Privacy'), 'privacy usage counts crash reports what is sent'],
+    ['ai-providers', tx('AI Providers'), 'ai providers privacy consent allow allowed anthropic openai google third party send sent phone permission take back revoke what is sent'],
     ['report', tx('Report a problem'), 'bug issue github idea feedback'],
     ['report-details', tx('Details for a Report'), 'diagnostics details version system', { near: 'report' }],
     ['tour', tx('Take the tour'), 'tour help'],

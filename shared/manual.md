@@ -670,7 +670,6 @@ Its Phone tab:
 - [From anywhere](#setting-relay): Settings › Devices & Access › Phone › From anywhere. Found by: relay phone cloudflare pair a device remote away.
 - [Tailscale](#setting-tailscale): Settings › Devices & Access › Phone › Tailscale. Found by: tailscale phone access vpn.
 - [Keep this computer awake while your phone can reach it](#setting-keep-awake): Settings › Devices & Access › Phone › Keep this computer awake while your phone can reach it. Found by: awake sleep lid.
-- [AI Providers](#setting-ai-providers): Settings › Devices & Access › Phone › AI Providers. Found by: ai providers consent allow allowed privacy anthropic openai google send sent phone permission take back revoke.
 
 Its Computers tab:
 
@@ -733,6 +732,7 @@ Version, updates, beta features, privacy, and reporting a problem.
 - [Usage Counts](#setting-usage-counts): Settings › About & Updates › Usage Counts. Found by: telemetry analytics anonymous share privacy.
 - [Crash Reports](#setting-crash-reports): Settings › About & Updates › Crash Reports. Found by: crash reports send privacy.
 - [Privacy](#setting-privacy): Settings › About & Updates › Privacy. Found by: privacy usage counts crash reports what is sent.
+- [AI Providers](#setting-ai-providers): Settings › About & Updates › AI Providers. Found by: ai providers privacy consent allow allowed anthropic openai google third party send sent phone permission take back revoke what is sent.
 - [Report a problem](#setting-report): Settings › About & Updates › Report a problem. Found by: bug issue github idea feedback.
 - [Details for a Report](#setting-report-details): Settings › About & Updates › Details for a Report. Found by: diagnostics details version system.
 - [Take the tour](#setting-tour): Settings › About & Updates › Take the tour. Found by: tour help.

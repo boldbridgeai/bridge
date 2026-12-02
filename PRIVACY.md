@@ -895,19 +895,26 @@ policy does: using it to provide its service to you, keeping it secure, and not 
 provider stops doing so, Bridge AI stops offering it. Whether a provider keeps what it receives, for
 how long, and whether it may use it to improve its models is set by its terms and by your account's
 settings there (most API and business accounts aren't used for training by default); its privacy
-policy, linked above and in the sheet that asks you, says which.
+policy, linked above and where your phone asks you, says which.
 
-**Asked first.** The first time something from your phone would go to a provider, the phone says
-what will be sent, who gets it and how, links this policy and the provider's, and asks: **Allow** or
-**Not Now**. Not Now sends nothing, and the phone says so. Your computer keeps your answer for that
-provider (in your settings, `~/.bridge-ai/config.json`, with when and from which device), so each
-provider is asked once, and it refuses anything from your phone for a provider you haven't allowed.
-The demo asks the same way and keeps its answers only until it's closed. Cloud Agents asks before the
-first task to each provider and keeps the answer on the phone, with that provider's key.
+**Asked first.** The first time your phone opens Bridge AI on a computer, one card lists the
+providers that computer sends to (Anthropic for Claude Code, OpenAI for Codex, and so on), says what
+will be sent and how, links this policy and each provider's, and asks: **Allow** or **Not Now**. A
+provider not allowed then (Not Now, or one the computer starts using later) is asked about the first
+time something from your phone would go to it: a line by the message box names the provider, with
+**Allow**, **Not Now** and **Details** (what will be sent, who gets it and how, and the privacy
+policies), and what you sent waits for your answer. Not Now sends nothing, and the phone says so.
+Your computer keeps your answer for each provider (in your settings, `~/.bridge-ai/config.json`, with
+when and from which device), so each provider is asked once, and it refuses anything from your phone
+for a provider you haven't allowed. The demo asks the same way, at its start and then at a
+provider's first use, and keeps its answers only until it's closed. Cloud Agents asks as you add each
+provider's key, or before its first task, and keeps the answer on the phone, with that provider's
+key.
 
-**Taking it back.** Settings › Devices & Access › Phone › AI Providers lists each provider you
-allowed, with when and from which device, and **Take Back**. Nothing more goes to it from your phone
-until you allow it again. In Cloud Agents, removing a provider's key takes it back too. What a
+**Taking it back.** Settings › About & Updates › AI Providers lists each provider the computer sends
+to: each one you allowed, with when and from which device, and **Take Back**; each one not allowed
+yet, with **Allow** on your phone. Nothing more goes to one you took back from your phone until you
+allow it again. In Cloud Agents, removing a provider's key takes it back too. What a
 provider already received stays with it, in your account there, under its terms: ask that provider
 to delete it.
 

@@ -69,8 +69,8 @@ export const SETTINGS = {
   'call-video': ['meetings', "Speakers From the Call's Video"],
   'remote-screen-on': ['remote', 'Remote Screen and Preview'],
   'share-links-on': ['sharing', 'Share Links'],
-  // The AI providers a phone may send to (aiconsent.js).
-  'ai-providers': ['phone', 'AI Providers'],
+  // The AI providers a phone may send to (aiconsent.js), beside Privacy.
+  'ai-providers': ['about', 'AI Providers'],
 }
 
 // Places outside Settings a message names, as names from the top: Bots' tabs (the sidebar's Bots,

@@ -208,7 +208,7 @@ try {
   // ---------- the app ----------
   // Laptop's window: Studio's Files in it (/m/), Copy to this computer.
   const ctx = await b.newContext({ viewport: { width: 1280, height: 820 } })
-  await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })) } catch { /* no storage */ } })
+  await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })) } catch { /* no storage */ } })
   // The desktop app's folder picker, stood in for: it picks Laptop's Movies.
   await ctx.addInitScript((movies) => { if (!/^\/m\//.test(location.pathname)) window.bridgeApp = { desktop: true, platform: 'darwin', pickFolder: async (start, o) => { window.__picked = o; return movies } } }, movies)
   const errors = []
@@ -343,7 +343,7 @@ try {
   await part('the phone', async () => {
     const code = (await a.api('/relay/pair', {})).pairing.code
     const pctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2 })
-    await pctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })) } catch { /* no storage */ } })
+    await pctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })) } catch { /* no storage */ } })
     await phoneNotes(pctx)
     const phone = await pctx.newPage()
     phone.on('pageerror', (e) => { if (!browserNotice(e.message)) errors.push(e.message) })

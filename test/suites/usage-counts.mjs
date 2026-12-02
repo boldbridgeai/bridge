@@ -361,11 +361,11 @@ try {
     await line.locator('.st-more').click()
     const all = await line.locator('.st-more-text').innerText().catch(() => '')
     ok(/127\.0\.0\.1/.test(text) && !before && /update channel and its rollout bucket/.test(all), 'saying where a report goes, and under More all it carries, its update channel and rollout bucket too', [text.slice(-900), all])
-    // In About & Updates' order: the betas, then Privacy (usage counts and crash reports in it), then
-    // reporting a problem; the rest under Advanced.
+    // In About & Updates' order: the betas, then Privacy (usage counts and crash reports in it), the
+    // AI providers a phone may send to beside it, then reporting a problem; the rest under Advanced.
     const heads = await p.evaluate(() => [...document.querySelectorAll('.st-body .st-sec > h4')].filter((h) => !h.closest('.st-adv')).map((h) => h.innerText.trim()))
     const inPrivacy = await p.locator('.st-body [data-setting="privacy"] h5').allInnerTexts()
-    ok(JSON.stringify(heads.slice(-3)) === JSON.stringify(['Beta Features', 'Privacy', 'Report a problem or suggest something']) && inPrivacy.map((x) => x.trim()).includes('Usage Counts'), 'Beta Features, then Privacy with Usage Counts in it, then reporting a problem, before Advanced', { heads, inPrivacy })
+    ok(JSON.stringify(heads.slice(-4)) === JSON.stringify(['Beta Features', 'Privacy', 'AI Providers', 'Report a problem or suggest something']) && inPrivacy.map((x) => x.trim()).includes('Usage Counts'), 'Beta Features, then Privacy with Usage Counts in it, AI Providers beside it, then reporting a problem, before Advanced', { heads, inPrivacy })
     await p.locator('button', { hasText: 'See exactly what would be sent' }).click()
     const shown = await until(async () => { const x = await p.locator('.counts-doc').innerText().catch(() => ''); return /Nothing is counted while this is off/.test(x) && /"counts": \{\}/.test(x) && x }, 5000)
     ok(!!shown, 'See exactly what would be sent: nothing is counted while it\'s off, and the report it would be', await p.locator('.counts-doc').innerText().catch(() => ''))

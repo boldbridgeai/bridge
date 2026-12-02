@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, UsageGlance, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
 import Icon, { StatusDot } from './components/Icon.jsx'
@@ -56,6 +56,7 @@ import RemoteAgent from './components/RemoteAgent.jsx'
 import ScreenView from './components/remote/ScreenView.jsx'
 import { RemoteHere, ScreenLive } from './components/remote/Here.jsx'
 import AiConsent from './components/AiConsent.jsx'
+import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
 import BackForward from './components/BackForward.jsx'
 import { start as navStart, stop as navStop, seen as navSeen, recheck as navRecheck, usePlaces, placeOf, placeLabel, showPlaceIn, replacedWith, renamedTab, slotOf } from './backForward.js'
@@ -975,7 +976,9 @@ function App() {
   // The tour: once per device after setup (the phone layout has its own), and again on request.
   // It waits while anything else is open on top, and starts from the beginning after.
   const device = wide ? 'desktop' : 'phone'
-  const covered = !!(onboarding || settings || newAgent || palette || history)
+  // (The card asking about AI providers at setup, AiConsent.jsx, comes first too.)
+  const asking = useSyncExternalStore(consentSetup.subscribe, consentSetup.get)
+  const covered = !!(onboarding || settings || newAgent || palette || history || asking)
   const ready = !!fleet && !!conf?.setupDone && view === 'command'
   // Not over the chief of staff's own setup card (sign-in, trust): that comes first.
   const chiefSetup = !!fleet?.agents?.some((a) => a.chief && a.setup)
@@ -1087,8 +1090,9 @@ function App() {
       {manual && <Manual at={manual.at} onClose={() => setManual(null)} />}
       {(fleet?.agents || []).filter((a) => a.chief && a.setup).map((a) => <FirstRunAnswers key={a.paneId} agent={a} />)}
       <CallPrompt />
-      {/* Your OK before what you send goes on to an AI provider (AiConsent.jsx): asked by your
-          computer of a phone, by the demo, and by Cloud Agents, which sends from this phone. */}
+      {/* Your OK before what you send goes on to an AI provider (AiConsent.jsx): asked of a phone
+          by your computer, by the demo and by Cloud Agents, which sends from this phone, once at
+          setup and, for a provider not allowed then, by a line by the message box at its first use. */}
       <Quiet name="AI provider consent"><AiConsent local={cloudOnly} demo={import.meta.env.MODE === 'demo'} /></Quiet>
       {!cloudOnly && <TranscribeHost />}
       {!cloudOnly && <Quiet name="Crash notice"><CrashNotice /></Quiet>}
