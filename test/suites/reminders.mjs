@@ -118,7 +118,10 @@ try {
     const w = await work(M1.id)
     ok(w.reminders?.available === true && w.reminders.access === 'unknown' && !w.reminders.asked && w.reminders.offer === 2, 'a meeting with two to-dos of yours: Reminders is offered for those two, not asked yet', w.reminders)
     const perms = (await api('/fix/list')).items
-    ok(perms.some((x) => x.pane === 'reminders' && x.state === 'ask') && perms.findIndex((x) => x.pane === 'reminders') === perms.findIndex((x) => x.pane === 'calendars') + 1, 'Settings › Permissions lists Reminders, not asked yet, after Calendars', perms.map((x) => [x.pane, x.state]))
+    // (Permissions are macOS's: elsewhere, where only this suite's stand-in gives it a Reminders
+    // helper, Settings has none to list, Reminders included.)
+    if (IS_MAC) ok(perms.some((x) => x.pane === 'reminders' && x.state === 'ask') && perms.findIndex((x) => x.pane === 'reminders') === perms.findIndex((x) => x.pane === 'calendars') + 1, 'Settings › Permissions lists Reminders, not asked yet, after Calendars', perms.map((x) => [x.pane, x.state]))
+    else ok(!perms.some((x) => x.pane === 'reminders'), 'off a Mac, Settings › Permissions has no Reminders (its rows are macOS\'s)', perms.map((x) => [x.pane, x.state]))
     ok(asked().every((x) => x.args.join() === 'status'), 'setting up, the meeting and looking have asked macOS nothing', asked())
     const phone = await far(`/meetings/${M1.id}/reminders`, {})
     ok(phone.code === 'reminders_access' && /The first time, macOS asks on .+ whether Bridge AI may add to Reminders\. Allow it there\./.test(phone.error) && asked().every((x) => x.args.join() === 'status'), 'from a phone, macOS isn\'t asked: it says where to allow it', phone)
@@ -180,7 +183,9 @@ try {
     await p.waitForSelector('.rail', { timeout: 15000 })
     await openMeeting(p, m3.id)
     const line = p.locator('.mn-rem-line.bad')
-    ok(!!(await until(() => line.isVisible(), 10000)) && /Your to-dos didn't go to Reminders/.test(await line.innerText()) && (await line.locator('.perm-fix, .perm-acts').count()) > 0, 'on its page: why, with the way to allow it', await line.innerText().catch(() => ''))
+    // (The way to allow it is macOS's own System Settings: on a Mac only.)
+    const allow = async () => (await line.locator('.perm-fix, .perm-acts').count()) > 0
+    ok(!!(await until(() => line.isVisible(), 10000)) && /Your to-dos didn't go to Reminders/.test(await line.innerText()) && (IS_MAC ? await allow() : !(await allow())), IS_MAC ? 'on its page: why, with the way to allow it' : 'on its page: why (off a Mac, with no System Settings to send you to)', await line.innerText().catch(() => ''))
     ok(errors.length === 0, 'no page errors', errors)
     await p.context().close()
     change((s) => { s.status = 'granted' })
