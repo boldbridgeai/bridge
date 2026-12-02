@@ -852,7 +852,8 @@ export function MeetingPage({ id, onBack }) {
   }
   const summarize = () => act('summary', () => api(`/meetings/${encodeURIComponent(id)}/summary`, { method: 'POST', body: { kind: opts?.kind, model: opts?.model || undefined, language: opts?.language } }).then(() => setView('summary')))
   const toChief = () => act('chief', async () => { const r = await api(`/meetings/${encodeURIComponent(id)}/chief`, { method: 'POST' }); setMsg({ text: chiefSaid(r) }); refetch(`/meetings/${encodeURIComponent(id)}/work`) })
-  const save = () => act('save', async () => { const r = await api(`/meetings/${encodeURIComponent(id)}/save`, { method: 'POST' }); setMsg({ text: r.files?.length > 1 ? t('Saved to {path} and its transcript', { path: tilde(r.file) }) : t('Saved to {path}', { path: tilde(r.file) }) }) })
+  // Save: Bridge AI's version, over a note you changed too, with yours kept beside it (said).
+  const save = () => act('save', async () => { const r = await api(`/meetings/${encodeURIComponent(id)}/save`, { method: 'POST' }); const to = r.files?.length > 1 ? t('Saved to {path} and its transcript', { path: tilde(r.file) }) : t('Saved to {path}', { path: tilde(r.file) }); setMsg({ text: r.kept?.length ? `${to}. ${t('Your changed version is kept beside it: {file}', { file: tilde(r.kept[0]).replace(/^.*[\\/]/, '') })}` : to }) })
   const reveal = () => act('reveal', () => api(`/meetings/${encodeURIComponent(id)}/reveal`, { method: 'POST' }))
   // As one file with its pictures in it, to share: Word or PDF (exporting.js).
   const exportAs = (format) => busy !== 'export' && act('export', () => exportAndSay(data, format, ({ text, error, act: a }) => setMsg({ text, error, act: a })))
@@ -1099,6 +1100,7 @@ export function MeetingPage({ id, onBack }) {
       : data.summaryError ? ['blocked', t('Notes later')] : ['done', t('Done')]
   const who = data.event?.attendees || []
   const savedDir = data.saved ? tilde(data.saved.replace(/\/[^/]+$/, '')) : null
+  const held = !data.saveError && data.savedHeld?.length > 0
   // AI Assist, at the header's right end (before ⋯): suggestions while it records, then the
   // summary, the transcript's cleanup, who said what, a question about it and a deck of it.
   const asking = () => { const box = pageRef.current?.querySelector('.mt-askbox input'); box?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); box?.focus({ preventScroll: true }) }
@@ -1151,12 +1153,20 @@ export function MeetingPage({ id, onBack }) {
           <Icon name="calendar" size={10} /> <span>{t('Another meeting?')}</span>
         </button>
       )}
-      {/* Saving by itself didn't work (the folder can't be written): why, and Save to try again. */}
-      <button type="button" className={`path-chip mt-saved${data.saveError ? ' warn' : ''}`} onClick={() => (data.saved && !data.saveError ? (here() ? reveal() : setMsg({ text: tilde(data.saved) })) : save())}
-        onContextMenu={async (e) => { if (!data.saved) return; e.preventDefault(); setMsg(await copyText(data.saved) ? { text: t('Path copied') } : { error: true, text: t("Couldn't copy") }) }}
-        title={data.saveError ? `${t("Couldn't save it to your notes folder:")} ${data.saveError}\n${t('Click to try again')}` : data.saved ? `${(data.savedFiles || [data.saved]).map(tilde).join('\n')}\n${t('Click to show in Finder; right-click to copy')}` : t('Not saved to your notes folder yet. Click to save it')}>
-        <Icon name="folder" size={10} /> <span>{data.saveError ? t("Couldn't save") : savedDir || t('Not saved yet')}</span>
-      </button>
+      {/* Saving by itself didn't work (the folder can't be written): why, and Save to try again. A
+          note you changed isn't updated by itself: said, and Save writes Bridge AI's version with yours
+          kept beside it. With Bridge AI Sync writing this vault's notes, they're in Obsidian. */}
+      {held
+        ? <button type="button" className="path-chip mt-saved warn" onClick={save} title={`${t("You changed this meeting's note, so it wasn't updated:")}\n${data.savedHeld.map(tilde).join('\n')}\n${t("Click to save Bridge AI's version. Yours is kept beside it.")}`}>
+          <Icon name="folder" size={10} /> <span>{t('Not updated')}</span>
+        </button>
+        : !data.saved && !data.saveError && data.notesSynced
+          ? <span className="path-chip mt-saved" title={t('Bridge AI Sync keeps this meeting\'s notes in your Obsidian vault, {vault}.', { vault: tilde(data.notesSynced) })}><Icon name="folder" size={10} /> <span>{t('In Obsidian')}</span></span>
+          : <button type="button" className={`path-chip mt-saved${data.saveError ? ' warn' : ''}`} onClick={() => (data.saved && !data.saveError ? (here() ? reveal() : setMsg({ text: tilde(data.saved) })) : save())}
+            onContextMenu={async (e) => { if (!data.saved) return; e.preventDefault(); setMsg(await copyText(data.saved) ? { text: t('Path copied') } : { error: true, text: t("Couldn't copy") }) }}
+            title={data.saveError ? `${t("Couldn't save it to your notes folder:")} ${data.saveError}\n${t('Click to try again')}` : data.saved ? `${(data.savedFiles || [data.saved]).map(tilde).join('\n')}\n${t('Click to show in Finder; right-click to copy')}` : t('Not saved to your notes folder yet. Click to save it')}>
+            <Icon name="folder" size={10} /> <span>{data.saveError ? t("Couldn't save") : savedDir || t('Not saved yet')}</span>
+          </button>}
     </>
   )
   // Resume recording: on a meeting that has ended, not a combined one (it has no recording), nor a

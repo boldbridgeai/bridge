@@ -23,7 +23,8 @@ import { tool } from './fixes.js'
 import * as speech from './speech.js'
 import * as livewords from './livewords.js'
 import * as memory from './meetmemory.js'
-import { notPerson } from './notpeople.js'
+import { EMAIL, notPerson, withoutNote } from './notpeople.js'
+import * as notesync from '../shared/notesync.js'
 import * as voices from './voices.js'
 import * as sights from './sights.js'
 import * as doctext from './doctext.js'
@@ -1183,7 +1184,7 @@ export function get(id, { tx, cx } = {}) {
   // While it records on a computer under strain: what Bridge AI is doing less of, and why (strained).
   const hot = isLive(m) ? strained(id, m) : null
   const { captures: _all, ...rest } = m
-  return { ...rest, ...whole, strain: hot, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, saved: m.saved || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
+  return { ...rest, ...whole, strain: hot, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
 }
 
 export function setKind(id, kind) { return patchMeta(id, { kind: KINDS[kind] ? kind : 'general', kindPicked: true }) }
@@ -1534,11 +1535,17 @@ export async function merge(id, otherId) {
   // In a combined meeting: the later one has left it; the earlier one's is out of date.
   if (b.partOf && b.partOf !== a.partOf) recount(b.partOf, { stale: true })
   if (a.partOf) recount(a.partOf, { stale: true })
-  // The later one's saved notes go, unless you've changed them since (the merged one is saved).
+  // The later one's saved notes go, unless you've changed them since (the merged one is saved): those
+  // stay, marked merged.
+  const yours = []
   for (const f of b.savedFiles || []) {
     const text = await fs.promises.readFile(f, 'utf8').catch(() => null)
-    if (text != null && b.savedHashes?.[f] === hash(text)) await fs.promises.rm(f, { force: true }).catch(() => {})
+    if (text == null) continue
+    if (b.savedHashes?.[f] && untouchedNote(text, b.savedHashes[f], b.id)) await fs.promises.rm(f, { force: true }).catch(() => {})
+    else yours.push(f)
   }
+  goneNote(b.id, { at: now.toISOString(), title: b.title, into: a.id, merged: true })
+  if (yours.length) await markGone(yours, 'bridge_merged')
   if (auto && transcriptText(a.id)) summarize(a.id).catch(() => {})
   else resave(a.id, 500)
   return get(a.id)
@@ -1597,10 +1604,11 @@ export async function separate(id, bid) {
   // As it was, with what you changed since that's its own: its name, folder, kind, archive, where
   // it's saved, and the pictures that were its own.
   const old = readJSON(before('meeting.json'), null) || a
-  const own = ['title', 'renamed', 'folder', 'kind', 'kindPicked', 'archived', 'archivedAt', 'saved', 'savedFiles', 'savedHashes', 'saveError', 'exported']
+  const own = ['title', 'renamed', 'folder', 'kind', 'kindPicked', 'archived', 'archivedAt', 'saved', 'savedFiles', 'savedHashes', 'savedKinds', 'savedPics', 'savedHeld', 'savedKept', 'savedAt', 'saveError', 'saveErrorAt', 'exported']
   saveMeta({ ...old, ...Object.fromEntries(own.filter((k) => k in now).map((k) => [k, now[k]])), captures: (now.captures || []).filter((c) => !theirs.has(c.id)), status: 'done' })
   writeFileAtomic(path.join(was, 'meeting.json'), JSON.stringify({ ...b, captures: capsB, partOf: null, mergeDismissed: [...new Set([...(b.mergeDismissed || []), a.id])] }, null, 2))
   fs.renameSync(was, dirOf(rec.id))
+  goneNote(rec.id, null)
   fs.rmSync(keep, { recursive: true, force: true })
   try { if (!fs.readdirSync(path.join(da, 'merged')).length) fs.rmSync(path.join(da, 'merged'), { recursive: true, force: true }) } catch { /* none */ }
   if (meta(a.id).partOf) recount(meta(a.id).partOf, { stale: true })
@@ -2014,13 +2022,17 @@ export function replaceWords(id, find, to, { remember = false } = {}) {
   return { changed, remembered: !!remember }
 }
 // A combined meeting goes alone (Separate): its meetings stay as they are, on their own again. One
-// that's part of a combined meeting leaves it.
+// that's part of a combined meeting leaves it. Its saved notes stay, marked deleted (markGone).
 export function remove(id) {
   const m = meta(id)
   unlisten(id); live.delete(id); texts.delete(id)
+  clearTimeout(resaving.get(id)); resaving.delete(id)
   fs.rmSync(dirOf(id), { recursive: true, force: true })
   for (const p of partsOf(m)) if (p.partOf === id) saveMeta({ ...p, partOf: null })
   if (m.partOf) recount(m.partOf, { stale: true })
+  goneNote(id, { at: new Date().toISOString(), title: m.title })
+  const saved = m.savedFiles || []
+  if (saved.length) (writing.get(id) || Promise.resolve()).catch(() => {}).then(() => markGone(saved, 'bridge_deleted')).catch(() => {})
   return { ok: true }
 }
 
@@ -2562,7 +2574,8 @@ function marksFor(notes, captures = []) {
 // index.js hands over the model call (chatmodels.reply), the pick of model and the models there
 // are, best first, the model for a kind of job by its size (pickFor, modeljobs.js), its own list
 // (ownOf) and where each of its runs is noted (ran) (setHelpers). summarized(id, { first }): told
-// once a summary is written (first: the meeting's first notes).
+// once a summary is written (first: the meeting's first notes). notesSynced(folder): the vault
+// Bridge AI Sync writes this folder's notes in, when it does (obsidian.js).
 let helpers = { reply: null, pickModel: null, pickFor: null, models: null, ownOf: null, ran: null, mailRelated: null, mailMessage: null }
 export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 
@@ -3549,7 +3562,10 @@ export function setWork(id, key, patch) {
   if (!/^[\w-]{4,40}$/.test(k)) throw new Error('No such action item')
   const was = { ...(m.work?.[k] || {}) }
   for (const [f, v] of Object.entries(patch || {})) { if (v == null) delete was[f]; else was[f] = v }
-  return saveMeta({ ...m, work: { ...(m.work || {}), [k]: was } }).work[k]
+  const out = saveMeta({ ...m, work: { ...(m.work || {}), [k]: was } }).work[k]
+  // Ticked or unticked: its saved note says so too.
+  if (patch && 'done' in patch) resave(id, 1000)
+  return out
 }
 
 // As notes in your notes folder, laid out the way Granola's sync and its Obsidian plugin do it (and
@@ -3561,6 +3577,16 @@ export function setWork(id, key, patch) {
 // Once saved, a meeting stays in step: a new summary, title or notes save it again, and the notes
 // it wrote before under another name or folder go, unless you've changed them since. All of it
 // async: the folder is often in Documents, where macOS may first ask to allow access.
+//
+// What you write in a note is never lost (shared/notesync.js settles each one). In an Obsidian vault
+// Bridge AI's part sits between %% bridge-ai %% markers, and what you write outside them stays as
+// it is when the meeting changes. A note whose Bridge AI part you changed isn't updated by itself:
+// the meeting says so (savedHeld), the note says bridge_update: waiting, and Save writes Bridge AI's
+// version with yours kept beside it ("… (your edits).md", marked bridge_kept). A meeting renamed
+// or moved while you'd changed its note keeps its note where it is, rather than a second copy. A
+// meeting deleted or merged away leaves its notes marked bridge_deleted or bridge_merged (gone.json
+// keeps which, for Bridge AI Sync), never removed. People are [[links]] (Link people, a people
+// folder if you like), with the projects meeting memory knows the meeting by.
 const DEFAULT_FOLDER = '~/Documents/Meeting notes'
 export const folder = () => expand(cfg.meetings?.folder || DEFAULT_FOLDER)
 export const LAYOUTS = { byDate: ['day', 'month', 'year', 'none'], layout: ['two', 'one'], what: ['both', 'one', 'summary', 'transcript'] }
@@ -3569,8 +3595,11 @@ const fileSafe = (s) => String(s || '').replace(/[\\/:*?"<>|]/g, '_').replace(/\
 const yamlList = (a) => `[${(a || []).map((x) => JSON.stringify(String(x))).join(', ')}]`
 async function exists(p) { try { await fs.promises.access(p); return true } catch { return false } }
 const hash = (t) => crypto.createHash('sha1').update(t).digest('hex').slice(0, 16)
+const dayOf = (at = new Date()) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+// A folder inside the vault, as a link names it (People, Contacts/People): no "..", no slashes at its ends.
+const inVault = (p) => String(p || '').split(/[\\/]+/).map((x) => fileSafe(x).replace(/^\.+$/, '_')).filter((x) => x && x !== 'Untitled').join('/')
 // The vault the folder is in (the nearest folder with .obsidian), for links from its root.
-async function vaultOf(dir) {
+export async function vaultOf(dir) {
   for (let d = dir; ; d = path.dirname(d)) {
     if (await exists(path.join(d, '.obsidian'))) return d
     if (path.dirname(d) === d) return null
@@ -3588,6 +3617,8 @@ export function saving() {
     folder: folder(), noteSub: c.noteSub ?? sub, noteName: c.noteName || `${pre}{title}${what === 'one' ? '' : '-summary'}`,
     transcriptFolder: expand(c.transcriptFolder || c.folder || DEFAULT_FOLDER), transcriptSub: c.transcriptSub ?? sub, transcriptName: c.transcriptName || `${pre}{title}-transcript`,
     what, frontmatter: c.frontmatter !== false, you: String(c.youLabel || String(cfg.name || '').trim() || 'You').slice(0, 40), them: String(c.themLabel || 'Them').slice(0, 40), keep: c.keepSaved !== false,
+    // People as [[links]] (in a folder of the vault, if you like), and the projects it was about.
+    people: c.linkPeople !== false, peopleFolder: inVault(c.peopleFolder),
   }
 }
 // A pattern filled in for a meeting: {year} {month} {day} {quarter} {date} {time} {title} {kind}.
@@ -3680,9 +3711,15 @@ const writing = new Map() // id -> its save being written
 export async function save(id, opts = {}) {
   const run = (writing.get(id) || Promise.resolve()).catch(() => {}).then(() => writeNotes(id, opts))
   writing.set(id, run)
-  try { return await run } catch (e) {
+  try {
+    const r = await run
+    counts.add('notes.saved')
+    if (r.newlyHeld) counts.add('notes.held')
+    return r
+  } catch (e) {
     const why = savingError(e)
-    try { patchMeta(id, { saveError: why }) } catch { /* gone */ }
+    try { patchMeta(id, { saveError: why, saveErrorAt: new Date().toISOString() }) } catch { /* gone */ }
+    counts.add('notes.saveFailed')
     throw new Error(why)
   } finally { if (writing.get(id) === run) writing.delete(id) }
 }
@@ -3709,10 +3746,10 @@ async function writeWhole(file, body) {
 // notes, a combined meeting's meetings, the pictures from the screen with their time and note, and
 // its files and links. Save writes it with the pictures in a folder beside the note (at); Export
 // makes a Word file or a PDF of the same (exportOf), its pictures in it, with their time and note
-// under each (shown). link(file): a link to another note, for a meeting in a combined one that's saved.
+// under each (shown). link(meeting): a link to its note, for a meeting in a combined one.
 function noteParts(id, m, { at = 'attachments', link = null, shown = false } = {}) {
   const notes = filled(readText(path.join(dirOf(id), 'notes.md')), m.sections)
-  const mine = at === 'captures' ? notes : notes.replace(/\]\(<?captures\//g, `](${at}/`)
+  const mine = at === 'captures' ? notes : notes.replace(/\]\((<?)captures\//g, (all, lt) => `](${lt}${at}/`)
   const shots = (m.captures || []).filter((c) => c.kind !== 'paste')
   const pic = (c) => `![${clock(c.t)}${c.note ? ` ${c.note.replace(/[[\]]/g, '')}` : ''}](${at}/${path.basename(c.file)})`
   const linkLine = (l) => (l.kind === 'url' ? `- [${l.name.replace(/[[\]]/g, '')}](${l.url})` : l.kind === 'mail' ? `- Email: ${l.name}${l.mail.from ? `, from ${l.mail.from}` : ''}${l.mail.mid ? ` ([open in Mail](message://${encodeURIComponent(`<${l.mail.mid.replace(/^<|>$/g, '')}>`)}))` : ''}` : `- [${l.name.replace(/[[\]]/g, '')}](<file://${l.path}>)`)
@@ -3720,59 +3757,199 @@ function noteParts(id, m, { at = 'attachments', link = null, shown = false } = {
     readText(path.join(dirOf(id), 'summary.md')).trim(),
     mine ? `## My notes\n\n${mine}` : '',
     // A combined meeting: the meetings in it, each with the note it's saved as.
-    m.parts ? `## Meetings\n\n${partsOf(m).map((p) => `- ${p.saved && link ? `${link(p.saved)} ` : ''}${p.title}, ${new Date(p.startedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${clock(p.seconds || 0)}`).join('\n')}` : '',
+    m.parts ? `## Meetings\n\n${partsOf(m).map((p) => `- ${link ? `${link(p)} ` : ''}${p.title}, ${new Date(p.startedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${clock(p.seconds || 0)}`).join('\n')}` : '',
     shots.length ? `## From the screen\n\n${shots.map((c) => (shown ? `${pic(c)}\n\n**${clock(c.t)}**${c.note ? ` ${c.note}` : ''}` : `${pic(c)}${c.note ? `\n${c.note}` : ''}`)).join('\n\n')}` : '',
     (m.links || []).length ? `## Files and links\n\n${m.links.map(linkLine).join('\n')}` : '',
   ]
 }
-async function writeNotes(id, { auto = false } = {}) {
-  const m = meta(id)
-  const o = saving()
-  const { note, transcript: tfile } = target(m, o)
-  if (!note && !tfile) throw new Error(`A combined meeting has no transcript of its own, and only transcripts are saved (${placeEn('save-notes')}). Its meetings are saved one by one.`)
+// ---------- The notes, as they're written ----------
+// Links in a note before a writer puts in its own (Save: from the vault's root; Bridge AI Sync: as
+// Obsidian links them): to the meeting's other note, and to a combined meeting's meetings. Pictures
+// by their file, before a writer says where they are.
+const TOKEN = /\[\[bridge-ai:(note|transcript|meeting\/[\w-]+)\]\]( ?)/g
+const PIC_AT = 'bridge-ai:picture'
+const withLinks = (text, to) => String(text).replace(TOKEN, (all, k, sp) => { const l = to(k); return l ? `${l}${sp}` : '' })
+// A person as a link names them: "Priya Shah <priya@…>" and "priya.shah@…" as Priya Shah, and
+// nothing a link can't hold.
+function personName(raw) {
+  const s = withoutNote(raw).replace(/\((?:me|you)\)/gi, '').trim()
+  const em = EMAIL.exec(s)
+  const name = (em ? s.replace(em[0], '').replace(/["']/g, '').trim() : s) || (em ? asWritten(em[1].split('@')[0]) : '')
+  return name.replace(/[[\]|#^\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)
+}
+// Who was in it besides you (who was invited, and who was named speaking), and the projects meeting
+// memory knows it for.
+function peopleOf(m, said) {
+  const me = String(cfg.name || '').trim()
+  const out = []
+  const add = (raw) => { const n = personName(raw); if (n && !notPerson(n) && !(me && sameName(n, me)) && !out.some((x) => sameName(x, n))) out.push(n) }
+  for (const p of guests(m)) add(p)
+  for (const l of said) if (l.name && !l.me) add(l.name)
+  return out.slice(0, 40)
+}
+const projectsOf = (m) => memory.list().filter((x) => x.kind === 'project' && (x.meetings || []).includes(m.id)).map((x) => String(x.term).replace(/[[\]|#^\\]/g, '').trim()).filter(Boolean).slice(0, 20)
+// The action items you've ticked in Bridge AI, ticked in the note too (by the item's key, as
+// meetwork.js keys them).
+const itemKeyOf = (s) => crypto.createHash('sha1').update(String(s || '').replace(/[*_`~]/g, '').replace(/\s+/g, ' ').trim().replace(/[.;,!]+$/, '').toLowerCase()).digest('hex').slice(0, 10)
+function ticked(text, m) {
+  const done = new Set(Object.entries(m.work || {}).filter(([, w]) => w?.done).map(([k]) => k))
+  if (!done.size) return text
+  return text.replace(/^(\s*[-*]\s*\[) (\]\s*(.+))$/gm, (all, a, b, item) => (done.has(itemKeyOf(item.trim())) ? `${a}x${b}` : all))
+}
+// When a meeting last changed, for a note written before its notes kept that: its newest file.
+const CONTENT = ['summary.md', 'notes.md', 'transcript.jsonl', 'edits.json', 'speakers.json', 'cleaned.json']
+const changedAt = (m) => new Date(Math.max(Date.parse(m.endedAt || m.startedAt) || 0, Date.parse(m.summarizedAt || '') || 0,
+  ...CONTENT.map((f) => { try { return fs.statSync(path.join(DIR, m.id, f)).mtimeMs } catch { return 0 } }))).toISOString()
+
+// A meeting's notes as Save writes them and Bridge AI Sync takes them (markdown): which note (note or
+// transcript, as has says), its properties ([key, rest]; null with Front matter off) and its text,
+// with links as [[bridge-ai:…]] and pictures as bridge-ai:picture/<file>, for each writer to put in
+// its own way. updated: when what they say last changed (noteRev, kept on the meeting, so a note
+// saved again unchanged is the same note, and Save and Bridge AI Sync give it the same time).
+function renderNotes(id, m, o, has) {
   const at = new Date(m.startedAt)
-  const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
-  const vault = await vaultOf(path.dirname(note || tfile))
-  const link = (file) => `[[${(vault ? path.relative(vault, file) : path.basename(file)).split(path.sep).join('/').replace(/\.md$/, '')}]]`
   const label = (src) => (src === 'them' ? o.them : o.you)
-  const fm = (type, extra) => (o.frontmatter ? ['---', `meeting_id: ${m.id}`, `title: ${JSON.stringify(type === 'transcript' ? `${m.title} - Transcript` : m.title)}`, `type: ${type}`,
-    `created: ${new Date(m.startedAt).toISOString()}`, `updated: ${new Date().toISOString()}`, `date: ${day}`, `duration: ${clock(m.seconds || 0)}`,
-    `kind: ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`, `attendees: ${yamlList(m.event?.attendees)}`, 'source: bridge-ai', ...extra, '---'].join('\n') : '')
-  const said = transcript(id).filter((l) => l.text)
-  const files = []
-  // Pictures go in an attachments folder beside the note; files and links stay links.
-  const pics = note ? (m.captures || []) : []
-  if (pics.length) {
-    const att = path.join(path.dirname(note), 'attachments')
-    await fs.promises.mkdir(att, { recursive: true })
-    for (const c of pics) await fs.promises.copyFile(path.join(dirOf(id), c.file), path.join(att, path.basename(c.file))).catch(() => {})
-  }
-  if (note) {
-    files.push([note, [fm('note', tfile ? [`transcript: ${JSON.stringify(link(tfile))}`] : []), `# ${m.title}`, ...noteParts(id, m, { link }),
-      tfile ? `Transcript: ${link(tfile)}` : o.what === 'one' && said.length ? `## Transcript\n\n${bySection(said, m.sections).map((l) => (l.head ? `### ${l.head.title}` : `[${clock(l.t0)}] ${speaker(l, label)}: ${l.text}`)).join('\n\n')}` : ''].filter(Boolean).join('\n\n')])
+  const said = m.parts ? [] : transcript(id).filter((l) => l.text)
+  const people = o.people ? peopleOf(m, said) : []
+  const projects = o.people ? projectsOf(m) : []
+  const personLink = (n) => (o.peopleFolder ? `[[${o.peopleFolder}/${n}|${n}]]` : `[[${n}]]`)
+  const front = (type, extra) => (o.frontmatter ? [
+    ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(type === 'transcript' ? `${m.title} - Transcript` : m.title)}`], ['type', ` ${type}`],
+    ['created', ` ${at.toISOString()}`], ['updated', ''], ['date', ` ${dayOf(at)}`], ['duration', ` ${clock(m.seconds || 0)}`],
+    ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList(m.event?.attendees)}`],
+    ...(o.people ? [['people', ` ${yamlList(people.map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${p}]]`))}`]] : []),
+    ['tags', ` ${yamlList(type === 'transcript' ? ['meeting', 'transcript'] : ['meeting'])}`], ['source', ' bridge-ai'], ...extra,
+  ] : null)
+  // With front matter off, who it was with and what it was about go under its name instead.
+  const about = !o.frontmatter && o.people && (people.length || projects.length)
+    ? `${[people.length ? `With ${people.map(personLink).join(', ')}` : '', projects.length ? `About ${projects.map((p) => `[[${p}]]`).join(', ')}` : ''].filter(Boolean).join('. ')}.` : ''
+  const lines = (fmt) => bySection(said, m.sections).map(fmt).join('\n\n')
+  const notes = []
+  if (has.note) {
+    const inOne = !has.transcript && o.what === 'one' && said.length ? `## Transcript\n\n${lines((l) => (l.head ? `### ${l.head.title}` : `[${clock(l.t0)}] ${speaker(l, label)}: ${l.text}`))}` : ''
+    notes.push({
+      type: 'note', front: front('note', has.transcript ? [['transcript', ' "[[bridge-ai:transcript]]"']] : []),
+      block: ticked([`# ${m.title}`, about, ...noteParts(id, m, { at: PIC_AT, link: (p) => `[[bridge-ai:meeting/${p.id}]]` }), has.transcript ? 'Transcript: [[bridge-ai:transcript]]' : inOne].filter(Boolean).join('\n\n'), m),
+    })
   }
   // The transcript as Granola writes it: a heading per stretch, with who and the time of day (and
   // one above each section).
-  if (tfile) files.push([tfile, [fm('transcript', note ? [`note: ${JSON.stringify(link(note))}`] : []), `# Transcript for: ${m.title}`, bySection(said, m.sections).map((l) => (l.head ? `## ${l.head.title}` : `### ${speaker(l, label)} (${new Date(at.getTime() + l.t0 * 1000).toLocaleTimeString('en-GB')})\n\n${l.text}`)).join('\n\n') || '_Nothing was transcribed._'].filter(Boolean).join('\n\n')])
-  const hashes = {}
-  for (const [file, body] of files) {
-    if (auto && m.savedHashes?.[file]) {
-      const was = await fs.promises.readFile(file, 'utf8').catch(() => null)
-      if (was != null && hash(was) !== m.savedHashes[file]) { hashes[file] = m.savedHashes[file]; continue }
+  if (has.transcript) {
+    notes.push({
+      type: 'transcript', front: front('transcript', has.note ? [['note', ' "[[bridge-ai:note]]"']] : []),
+      block: [`# Transcript for: ${m.title}`, lines((l) => (l.head ? `## ${l.head.title}` : `### ${speaker(l, label)} (${new Date(at.getTime() + l.t0 * 1000).toLocaleTimeString('en-GB')})\n\n${l.text}`)) || '_Nothing was transcribed._'].join('\n\n'),
+    })
+  }
+  const h = notesync.hashOf(JSON.stringify(notes))
+  const rev = m.noteRev?.h === h ? m.noteRev : { h, at: m.noteRev ? new Date().toISOString() : changedAt(m) }
+  for (const n of notes) if (n.front) n.front = n.front.map(([k, v]) => (k === 'updated' ? [k, ` ${rev.at}`] : [k, v]))
+  return { notes, rev }
+}
+
+// A note written before under another name or folder that's as Bridge AI left it: its part's hash
+// as written (bridge_rev, or kept on the meeting), the whole note's from before 3.24, or, saved
+// before either was kept, a note that still says it's this meeting's.
+function untouchedNote(text, stored, id) {
+  const { front, body } = notesync.split(text)
+  const own = stored && /^r/.test(stored) ? stored : notesync.valueOf(front, 'bridge_rev')
+  if (own) return notesync.revOf(notesync.parts(body).block) === own
+  if (stored) return hash(text) === stored
+  return text.startsWith('---') && text.includes(`\nmeeting_id: ${id}\n`)
+}
+const readNote = (f) => fs.promises.readFile(f, 'utf8').catch((e) => { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null; throw e })
+// Your version of a note, kept beside it before Bridge AI's is written over it.
+async function keepYours(file, text) {
+  const to = await notesync.keptName(file, exists)
+  await writeWhole(to, notesync.asKept(text, dayOf()))
+  return to
+}
+
+async function writeNotes(id, { auto = false } = {}) {
+  const m = meta(id)
+  const o = saving()
+  const t = target(m, o)
+  if (!t.note && !t.transcript) throw new Error(`A combined meeting has no transcript of its own, and only transcripts are saved (${placeEn('save-notes')}). Its meetings are saved one by one.`)
+  const vault = await vaultOf(path.dirname(t.note || t.transcript))
+  // Its notes written before under another name or folder (renamed, or Settings changed): gone when
+  // they're as Bridge AI left them. One you've changed stays where it is rather than a second copy
+  // being written: by itself it isn't updated (and the meeting says so); Save writes the new one and
+  // keeps yours, marked bridge_kept.
+  const want = { note: t.note, transcript: t.transcript }
+  const stay = {}
+  const gone = []
+  const keepOld = []
+  for (const old of (m.savedFiles || []).filter((f) => f !== t.note && f !== t.transcript)) {
+    const text = await readNote(old).catch(() => null)
+    if (text == null) continue
+    if (untouchedNote(text, m.savedHashes?.[old], m.id)) { gone.push(old); continue }
+    const kind = notesync.valueOf(notesync.split(text).front, 'type') || m.savedKinds?.[old] || 'note'
+    if (!want[kind] || stay[kind]) continue
+    if (auto) stay[kind] = old; else keepOld.push(old)
+  }
+  const where = { note: stay.note || t.note, transcript: stay.transcript || t.transcript }
+  const rel = (file) => `[[${(vault ? path.relative(vault, file) : path.basename(file)).split(path.sep).join('/').replace(/\.md$/, '')}]]`
+  const to = (k) => {
+    if (k === 'note' || k === 'transcript') return where[k] ? rel(where[k]) : null
+    try { const p = readMeta(k.slice(8)); return p?.saved ? rel(p.saved) : null } catch { return null }
+  }
+  const r = renderNotes(id, m, o, { note: !!t.note, transcript: !!t.transcript })
+  // Pictures go in an attachments folder beside the note; one it copied before that the meeting no
+  // longer has goes too, unless it's been changed since.
+  let pics = { ...(m.savedPics || {}) }
+  if (t.note && !stay.note) {
+    pics = {}
+    if ((m.captures || []).length) {
+      const att = path.join(path.dirname(t.note), 'attachments')
+      await fs.promises.mkdir(att, { recursive: true })
+      for (const c of m.captures) {
+        const f = path.join(att, path.basename(c.file))
+        try { await fs.promises.copyFile(path.join(dirOf(id), c.file), f); pics[f] = (await fs.promises.stat(f)).size } catch { /* not in the meeting's folder */ }
+      }
     }
-    await fs.promises.mkdir(path.dirname(file), { recursive: true })
-    await writeWhole(file, `${body}\n`)
-    hashes[file] = hash(`${body}\n`)
+    for (const [f, size] of Object.entries(m.savedPics || {})) {
+      if (f in pics) continue
+      const st = await fs.promises.stat(f).catch(() => null)
+      if (st?.size === size) await fs.promises.rm(f, { force: true }).catch(() => {})
+    }
   }
-  // The ones it wrote before under another name or folder, if they're still as it left them (saved
-  // before it kept track of that: if they still say they're this meeting's).
-  const now = files.map(([f]) => f)
-  for (const old of (m.savedFiles || []).filter((f) => !now.includes(f))) {
-    const text = await fs.promises.readFile(old, 'utf8').catch(() => null)
-    if (text != null && (m.savedHashes?.[old] ? m.savedHashes[old] === hash(text) : text.startsWith('---') && text.includes(`\nmeeting_id: ${m.id}\n`))) await fs.promises.rm(old, { force: true }).catch(() => {})
+  const hashes = {}, kinds = {}, held = [], kept = [], files = []
+  for (const n of r.notes) {
+    const file = where[n.type]
+    files.push(file)
+    kinds[file] = n.type
+    const stored = m.savedHashes?.[file]
+    if (stay[n.type]) { held.push(file); if (stored) hashes[file] = stored; continue }
+    const front = n.front && n.front.map(([k, v]) => [k, withLinks(v, to)])
+    const block = withLinks(n.block, to).split(`${PIC_AT}/`).join('attachments/')
+    const cur = await readNote(file)
+    const legacy = stored && !/^r/.test(stored) ? stored : null
+    const out = notesync.settle(cur, { front, block }, { marked: !!vault, was: legacy ? null : stored || null, untouched: legacy ? (x) => hash(x) === legacy : null, force: !auto })
+    if (out.state === 'held') {
+      held.push(file)
+      if (stored) hashes[file] = stored
+      if (out.text !== cur) await writeWhole(file, out.text)
+      continue
+    }
+    if (out.copy != null) kept.push(await keepYours(file, out.copy))
+    if (out.text !== cur) {
+      await fs.promises.mkdir(path.dirname(file), { recursive: true })
+      await writeWhole(file, out.text)
+    }
+    hashes[file] = out.rev
   }
-  patchMeta(id, { saved: note || tfile, savedFiles: now, savedHashes: hashes, saveError: null })
-  return { file: note || tfile, files: now }
+  for (const old of gone) await fs.promises.rm(old, { force: true }).catch(() => {})
+  for (const old of keepOld) {
+    const text = await readNote(old).catch(() => null)
+    const marked = text != null && notesync.mark(text, [['bridge_kept', dayOf()], ['bridge_update', null]])
+    if (marked && marked !== text) await writeWhole(old, marked).catch(() => {})
+    kept.push(old)
+  }
+  const newly = held.filter((f) => !(m.savedHeld || []).includes(f))
+  patchMeta(id, {
+    saved: where.note || where.transcript, savedFiles: files, savedHashes: hashes, savedKinds: kinds, savedPics: pics, saveError: null, savedAt: new Date().toISOString(),
+    savedHeld: held.length ? held : null, savedKept: kept.length ? [...new Set([...kept, ...(m.savedKept || [])])].slice(0, 10) : m.savedKept || null, noteRev: r.rev,
+  })
+  return { file: where.note || where.transcript, files, held, kept, newlyHeld: newly.length }
 }
 // Meetings saved before, somewhere Settings wouldn't put them now (a folder or pattern changed).
 export function misplaced() {
@@ -3784,6 +3961,79 @@ export async function moveSaved() {
   const out = { moved: 0, failed: [] }
   for (const m of misplaced()) { try { await save(m.id); out.moved++ } catch (e) { out.failed.push({ id: m.id, error: e.message }) } }
   return out
+}
+// How saving goes, for Settings: when a meeting was last saved, the ones that couldn't be and why,
+// and the notes left as you changed them.
+export function savingState() {
+  const all = list()
+  const last = all.filter((m) => m.savedAt).sort((a, b) => (a.savedAt < b.savedAt ? 1 : -1))[0]
+  return {
+    last: last ? { id: last.id, title: last.title, at: last.savedAt } : null,
+    failed: all.filter((m) => m.saveError).slice(0, 20).map((m) => ({ id: m.id, title: m.title, error: m.saveError, at: m.saveErrorAt || null })),
+    held: all.filter((m) => m.savedHeld?.length).slice(0, 50).map((m) => ({ id: m.id, title: m.title, files: m.savedHeld })),
+  }
+}
+
+// ---------- A meeting deleted or merged away ----------
+// Its notes stay where they are, marked (bridge_deleted, bridge_merged, with the day), and a note
+// without front matter says so on its first line. Bridge AI Sync hears of it from gone.json: the
+// meetings deleted or merged away in the last 400 days, by id.
+const GONE = path.join(DIR, 'gone.json')
+export const goneList = () => readJSON(GONE, {}) || {}
+function goneNote(id, rec) {
+  const all = goneList()
+  if (rec) all[id] = rec; else if (all[id]) delete all[id]; else return
+  const cut = Date.now() - 400 * 864e5
+  const kept = Object.entries(all).filter(([, x]) => Date.parse(x.at) > cut).sort(([, a], [, b]) => (a.at < b.at ? 1 : -1)).slice(0, 2000)
+  try { fs.mkdirSync(DIR, { recursive: true }); writeFileAtomic(GONE, JSON.stringify(Object.fromEntries(kept))) } catch { /* Bridge AI Sync then doesn't mark it */ }
+}
+async function markGone(files, key) {
+  const day = dayOf()
+  for (const f of files) {
+    const text = await readNote(f).catch(() => null)
+    if (text == null) continue
+    const marked = notesync.mark(text, [[key, day], ['bridge_update', null]]) ?? `> ${key === 'bridge_merged' ? 'Merged into another meeting' : 'Deleted'} in Bridge AI on ${day}.\n\n${text}`
+    if (marked !== text) await writeWhole(f, marked).catch(() => {})
+  }
+}
+
+// ---------- Bridge AI Sync (the Obsidian plugin; server/obsidian.js) ----------
+// Each meeting with a mark of what its notes are made from (rev), cheap to read, so a sync fetches
+// only the ones that changed; and the meetings deleted or merged away.
+const SYNC_FILES = [...CONTENT, 'voices.json']
+const stampOf = (f) => { try { const s = fs.statSync(f); return `${s.size}.${Math.round(s.mtimeMs)}` } catch { return '-' } }
+export function revOf(m, o = saving()) {
+  const parts = m.parts ? partsOf(m).map((p) => [p.id, p.title, p.startedAt, p.seconds]) : null
+  const own = [m.title, m.startedAt, m.seconds, m.kind, m.event?.attendees, m.sections, m.links, (m.captures || []).map((c) => [c.id, c.file, c.note, c.t, c.v]), m.work, m.status, parts]
+  const how = [o.what, o.frontmatter, o.you, o.them, o.people, o.peopleFolder, o.noteSub, o.noteName, o.transcriptSub, o.transcriptName, cfg.name]
+  return notesync.hashOf(JSON.stringify([own, SYNC_FILES.map((f) => stampOf(path.join(DIR, m.id, f))), how]))
+}
+// Ready: not still recording or being transcribed (its notes come once it's done, as Save's do).
+export function syncList() {
+  const o = saving()
+  return {
+    meetings: list().map((m) => ({ id: m.id, title: m.title, startedAt: m.startedAt, archived: !!m.archived, ready: !['recording', 'paused', 'transcribing'].includes(m.status), rev: revOf(m, o) })),
+    gone: Object.entries(goneList()).map(([id, x]) => ({ id, ...x })),
+  }
+}
+// One meeting's notes for Bridge AI Sync: each note's folder and file name as Save names them
+// (relative to the folder picked, / between folders), its properties and text, and its pictures.
+export function markdown(id) {
+  const m = meta(id)
+  const o = saving()
+  const t = target(m, o)
+  if (!t.note && !t.transcript) return { id, title: m.title, rev: revOf(m, o), notes: [], pictures: [], why: 'A combined meeting has no transcript of its own, and only transcripts are saved.' }
+  const r = renderNotes(id, m, o, { note: !!t.note, transcript: !!t.transcript })
+  if (m.noteRev?.h !== r.rev.h || m.noteRev?.at !== r.rev.at) patchMeta(id, { noteRev: r.rev })
+  const place = (type) => ({ sub: fill(type === 'note' ? o.noteSub : o.transcriptSub, m, { dir: true }).split(path.sep).join('/'), name: fill(type === 'note' ? o.noteName : o.transcriptName, m) })
+  return { id, title: m.title, rev: revOf(meta(id), o), updated: r.rev.at, notes: r.notes.map((n) => ({ ...n, ...place(n.type) })), pictures: (m.captures || []).map((c) => path.basename(c.file)) }
+}
+// A picture of the meeting's, by its file name.
+export function picture(id, name) {
+  const m = meta(id)
+  const c = (m.captures || []).find((x) => path.basename(x.file) === String(name))
+  if (!c) throw Object.assign(new Error('No such picture'), { status: 404 })
+  return path.join(dirOf(id), c.file)
 }
 
 // ---------- Export: one file to share ----------
@@ -3943,11 +4193,22 @@ function resave(id, ms = 0) {
   // "Keep saved notes up to date" off: a meeting saved once isn't written again by itself.
   if (m.saved && cfg.meetings?.keepSaved === false) return
   if (m.parts && !target(m).note) return
+  // Bridge AI Sync writes the notes of the Obsidian vault this folder is in: saving by itself steps
+  // aside, so a meeting isn't written twice into one vault (Save still writes it, when asked).
+  if (helpers.notesSynced?.(folder())) return
   clearTimeout(resaving.get(id))
   resaving.set(id, setTimeout(() => { resaving.delete(id); save(id, { auto: true }).catch(() => {}) }, ms))
 }
-// Why a save didn't work: macOS not letting Bridge AI into the folder, a disk full.
-const savingError = (e) => (e?.code === 'EPERM' || e?.code === 'EACCES' ? `Bridge AI isn't allowed to write to ${folder().replace(os.homedir(), '~')}.${IS_MAC ? ' Allow it in System Settings › Privacy & Security › Files and Folders, or pick' : ' Pick'} another folder in ${placeEn('save-notes')}.` : String(e?.message || e).slice(0, 300))
+// Why a save didn't work: macOS not letting Bridge AI into the folder, a disk full, a folder that's
+// a file or can't be written at all.
+const savingError = (e) => {
+  const where = folder().replace(os.homedir(), '~')
+  if (e?.code === 'EPERM' || e?.code === 'EACCES') return `Bridge AI isn't allowed to write to ${where}.${IS_MAC ? ' Allow it in System Settings › Privacy & Security › Files and Folders, or pick' : ' Pick'} another folder in ${placeEn('save-notes')}.`
+  if (e?.code === 'ENOSPC' || e?.code === 'EDQUOT') return `The disk ${where} is on is full, so the notes couldn't be written.`
+  if (e?.code === 'EROFS') return `${where} can only be read, not written. Pick another folder in ${placeEn('save-notes')}.`
+  if (e?.code === 'ENOTDIR' || e?.code === 'EEXIST') return `Part of ${where} is a file, not a folder, so the notes can't go there. Pick another folder in ${placeEn('save-notes')}.`
+  return String(e?.message || e).slice(0, 300)
+}
 
 // ---------- A deck from a meeting ----------
 // Make a deck: a short Marp deck (Markdown slides, MIT), written by the notes model from the

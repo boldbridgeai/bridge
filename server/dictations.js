@@ -31,7 +31,10 @@ const DAY = 864e5
 
 let cfg = {}
 let nameOf = () => null // an agent's name and whether it's the chief, by its pane (index.js)
-export function configure(c, { agent } = {}) { cfg = c || {}; if (agent) nameOf = agent }
+// Told when dictations change, with the time of each one added, changed or deleted (null: all of
+// them deleted), for the notes of them saved as Markdown (dictnotes.js).
+let changed = () => {}
+export function configure(c, { agent, onChange } = {}) { cfg = c || {}; if (agent) nameOf = agent; if (onChange) changed = onChange }
 const opts = () => cfg.dictation || {}
 export const keeping = () => opts().history !== false
 // How long they're kept: 30d, 1y or always (the default: nothing you said goes away by itself).
@@ -144,6 +147,12 @@ export async function list({ q = '', before = null, limit = 200 } = {}) {
     history: keeping(), keepFor: keepFor(), keepAudio: opts().keepAudio === true,
   }
 }
+// Every one kept, oldest first (dictnotes.js: a note a day).
+export async function all() {
+  const map = await one(load)
+  const from = cutoff()
+  return [...map.values()].filter((r) => new Date(r.at).getTime() >= from).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+}
 export async function get(id) {
   const r = (await one(load)).get(String(id))
   if (!r || new Date(r.at).getTime() < cutoff()) throw Object.assign(new Error('That dictation isn\'t here anymore'), { status: 404 })
@@ -177,6 +186,7 @@ export async function add(body = {}, { restore = false } = {}) {
     map.set(id, rec)
     month.set(id, m)
     if (back?.audio) { await saveWhole(audioOf(id), back.audio).catch(() => {}); undo.delete(id) }
+    changed([at])
     return { kept: true, id }
   })
 }
@@ -200,6 +210,7 @@ export async function update(id, body = {}) {
     await fs.promises.appendFile(fileOf(month.get(r.id)), `${JSON.stringify({ id: r.id, set })}\n`, { mode: 0o600 })
     const next = { ...r, ...set }
     map.set(r.id, next)
+    changed([r.at])
     return next
   })
 }
@@ -227,6 +238,7 @@ export async function remove(id) {
     if (r.audio) { audio = await fs.promises.readFile(audioOf(r.id)).catch(() => null); await gone(audioOf(r.id)) }
     for (const [k, v] of undo) if (Date.now() - v.at > 60_000) undo.delete(k)
     undo.set(r.id, { audio, at: Date.now() })
+    changed([r.at])
     return { deleted: r }
   })
 }
@@ -239,6 +251,7 @@ export async function clear() {
     month = new Map()
     undo.clear()
     icons = { at: 0, set: new Set() }
+    changed(null)
     return { ok: true }
   })
 }
@@ -257,6 +270,7 @@ export function tidy() {
     for (const r of old) { map.delete(r.id); if (r.audio) await gone(audioOf(r.id)) }
     for (const m of months) await rewrite(m, map)
     for (const r of old) month.delete(r.id)
+    if (old.length) changed(old.map((r) => r.at))
     return old.length
   }).finally(() => { tidying = null })
   return tidying

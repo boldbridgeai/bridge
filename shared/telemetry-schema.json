@@ -79,6 +79,13 @@
     "insights.run": "Insights asked for",
     "dictations.saved": "Dictations saved",
     "meetings.toAgents": "A meeting's action item handed to an agent",
+    "notes.saved": "Meetings saved as Markdown in your notes folder, by themselves or with Save",
+    "notes.held": "A saved note not updated by itself because you had changed it in your notes app",
+    "notes.saveFailed": "Saving notes as Markdown that didn't work (a meeting's, or a day's dictations)",
+    "notes.dictationDays": "Days of dictations written or updated as Markdown notes",
+    "obsidian.synced": "Syncs by Bridge AI Sync, the Obsidian plugin, that worked",
+    "obsidian.failed": "Syncs by Bridge AI Sync, the Obsidian plugin, that didn't work",
+    "obsidian.notes": "Notes Bridge AI Sync wrote or updated in an Obsidian vault",
     "whiteboards.drawn": "Whiteboards drawn by a model",
     "chief.delegated": "Tasks the Chief of Staff handed to a helper",
     "routines.run": "Routines run, on their schedule or by hand",
@@ -598,6 +605,20 @@
     },
     "callAudio": {
       "about": "recording the call's audio in meeting notes",
+      "values": [
+        "on",
+        "off"
+      ]
+    },
+    "notesSave": {
+      "about": "saving every meeting as Markdown by itself",
+      "values": [
+        "on",
+        "off"
+      ]
+    },
+    "obsidianSync": {
+      "about": "Bridge AI Sync for Obsidian (the plugin may read your meetings' notes)",
       "values": [
         "on",
         "off"
