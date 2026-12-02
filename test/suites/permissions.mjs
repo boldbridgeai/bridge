@@ -219,7 +219,7 @@ try {
   const ALL = ['microphone', 'accessibility', 'calendars', 'full-disk', 'files', 'automation', 'notifications']
   const settings = async (p) => {
     await p.locator('button[aria-label="Settings"]').first().click()
-    // Under You's Advanced (Settings opens on Your Features).
+    // Under You's Advanced (Settings opens on You).
     await p.locator('.st-nav-item', { has: p.locator('span', { hasText: /^You$/ }) }).click()
     await advanced(p).catch(() => {})
     const s = p.locator('.st-perms')
