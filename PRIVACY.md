@@ -33,7 +33,7 @@ GitHub for a newer version, which you can turn off in Settings › About &
 Updates (and the new version from GitHub, when you update, or by itself while you're away in the
 desktop app on a Mac or Windows unless you turn that off there too; on Early Access or Nightly,
 the check asks for the list of recent releases, and an early-access code from your Bold Bridge
-account is checked on your computer and never sent), and, only if you turn them on, usage stats and crash reports to the project (below). Its fonts and icons are part of the app, so nothing is fetched to draw
+account is checked on your computer and never sent), and usage stats and crash reports to the project unless you turn them off (below). Its fonts and icons are part of the app, so nothing is fetched to draw
 it. On Windows and Linux, the desktop app's spell check gets the dictionaries for your languages
 once, from Google, as Chrome does; nothing you type goes with them (a Mac uses its own).
 
