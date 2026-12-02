@@ -165,7 +165,7 @@ function MergeDialog({ pr: live, onClose, onDone }) {
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
       <form className="modal is-dialog" onSubmit={go} role="dialog" aria-label={t('Merge pull request #{n}?', { n: pr.number })} onKeyDown={(e) => { if (e.key === 'Escape' && !busy) { e.stopPropagation(); onClose() } }}>
-        <header className="modal-head"><Icon name="merge" size={15} /><h3>{t('Merge pull request #{n}?', { n: pr.number })}</h3></header>
+        <header className="modal-head"><Icon name="git-merge" size={15} /><h3>{t('Merge pull request #{n}?', { n: pr.number })}</h3></header>
         <p className="is-what">{tn('{how} {branch} into {base} in {repo}, on GitHub.', { how: <b>{t(METHOD[how])}</b>, branch: <span className="mono">{pr.branch}</span>, base: <span className="mono">{pr.base}</span>, repo: <b>{pr.slug}</b> })}</p>
         <p className="small muted">{tn('{title}, at commit {commit}', { title: pr.title, commit: <span className="mono is-sha">{String(pr.head || '').slice(0, 7)}</span> })}</p>
         <fieldset className="is-methods">
@@ -181,7 +181,7 @@ function MergeDialog({ pr: live, onClose, onDone }) {
         {err && <p className="error-text small" role="alert">{err}</p>}
         <div className="modal-foot">
           <button type="button" className="btn small" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" className="btn small primary" disabled={busy || moved} autoFocus><Icon name="merge" size={12} /> {busy ? t('Merging…') : t('Merge into {base}', { base: pr.base })}</button>
+          <button type="submit" className="btn small primary" disabled={busy || moved} autoFocus><Icon name="git-merge" size={12} /> {busy ? t('Merging…') : t('Merge into {base}', { base: pr.base })}</button>
         </div>
       </form>
     </div>,
@@ -252,7 +252,7 @@ function PrCard({ prKey: key, summary, kinds, onOpenAgent, onChanged }) {
   return (
     <section className="is-pr" aria-label={t('Pull request #{n}', { n: pr.number })}>
       <div className="is-pr-head">
-        <Icon name={merged ? 'merge' : 'branch'} size={14} />
+        <Icon name={merged ? 'git-merge' : 'branch'} size={14} />
         <div className="is-pr-titles">
           <b>{t('PR #{n}', { n: pr.number })} · {pr.title}</b>
           <span className="muted small">{[pr.agent ? (pr.agent.live ? pr.agent.name : t('{agent}, closed', { agent: pr.agent.name })) : null, pr.branch, pr.files != null ? (pr.files === 1 ? t('1 file') : t('{n} files', { n: pr.files })) : null].filter(Boolean).join(' · ')}{pr.adds != null && <> · <span className="plus">+{pr.adds}</span> <span className="minus">−{pr.dels}</span></>}</span>
@@ -293,7 +293,7 @@ function PrCard({ prKey: key, summary, kinds, onOpenAgent, onChanged }) {
           {pr.mine !== false && <div className="is-merge-row">
             {pr.agent?.live && onOpenAgent && <button type="button" className="btn small" onClick={() => onOpenAgent(pr.agent.paneId)}><Icon name="chat" size={12} /> {t('Open {agent}', { agent: pr.agent.name })}</button>}
             <span className="muted small is-merge-why">{pr.draft ? t('A draft: mark it ready on GitHub to merge it.') : pr.checks.fail ? t('After the checks pass') : pr.checks.pending ? t('Checks still running') : pr.review === 'CHANGES_REQUESTED' ? t('Changes were asked for') : pr.mergeable === 'CONFLICTING' ? t('It has conflicts') : t('Ready to merge')}</span>
-            {data && data.canAct === false ? null : <button type="button" className={`btn small ${!pr.draft && !pr.checks.fail && !pr.checks.pending && pr.review !== 'CHANGES_REQUESTED' && pr.mergeable !== 'CONFLICTING' ? 'primary' : ''}`} disabled={pr.draft || !pr.head || !data} onClick={() => setDialog('merge')}><Icon name="merge" size={12} /> {t('Merge')}</button>}
+            {data && data.canAct === false ? null : <button type="button" className={`btn small ${!pr.draft && !pr.checks.fail && !pr.checks.pending && pr.review !== 'CHANGES_REQUESTED' && pr.mergeable !== 'CONFLICTING' ? 'primary' : ''}`} disabled={pr.draft || !pr.head || !data} onClick={() => setDialog('merge')}><Icon name="git-merge" size={12} /> {t('Merge')}</button>}
           </div>}
           {data && data.canAct === false && pr.mine !== false && <p className="small muted is-where">{WHERE_TO_ACT()}</p>}
         </>
