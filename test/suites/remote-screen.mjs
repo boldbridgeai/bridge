@@ -2337,7 +2337,7 @@ try {
   // the Android app's WebView.
   const relayPhone = async (mode = 'light') => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2, colorScheme: mode })
-    await ctx.addInitScript(({ mode }) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode, theme: 'sky', text: 'm' })) } catch { /* no storage */ } }, { mode })
+    await ctx.addInitScript(({ mode }) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ mode, theme: 'sky', text: 'm' })) } catch { /* no storage */ } }, { mode })
     await phoneNotes(ctx)
     const p = await ctx.newPage()
     const errs = []
