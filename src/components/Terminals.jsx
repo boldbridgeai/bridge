@@ -5,6 +5,8 @@ import Icon, { StatusDot } from './Icon.jsx'
 import { usePersisted } from './layout.jsx'
 import { api, usePoll } from '../api.js'
 import disposeTerm from '../disposeTerm.js'
+import { termFont, termFamily } from '../termFont.js'
+import { useAppearance } from '../appearance.js'
 import { t } from '../i18n/index.js'
 
 // Phone terminal view. Reads and types into herdr panes through the CLI only,
@@ -25,19 +27,22 @@ function PaneScreen({ pane, onBack, onChat }) {
   const rows = pane.rows || 40
 
   useEffect(() => {
-    const term = new XTerm({ disableStdin: true, cols, rows, scrollback: 0, fontFamily: '"JetBrains Mono", Menlo, monospace', fontSize: 10, theme: ONE_DARK, cursorBlink: false })
+    const term = new XTerm({ disableStdin: true, cols, rows, scrollback: 0, fontFamily: termFamily(), fontSize: termFont(), theme: ONE_DARK, cursorBlink: false })
     term.open(hostRef.current)
     termRef.current = term
     return () => { disposeTerm(term); termRef.current = null; last.current = '' }
   }, [pane.paneId, cols, rows])
 
-  // Fit = shrink the font so the full width fits the phone; Readable = 10px and scroll sideways.
+  // Fit = shrink the font so the full width fits the phone; Readable = the terminal's size in Appearance
+  // (termFont.js: a step smaller on a phone) and scroll sideways.
+  const [look] = useAppearance()
   useEffect(() => {
     const term = termRef.current
     if (!term || !hostRef.current) return
     const w = hostRef.current.parentElement.clientWidth - 8
-    term.options.fontSize = mode === 'fit' ? Math.max(4, Math.min(12, Math.floor((w / cols) / 0.6))) : 10
-  }, [mode, cols, pane.paneId])
+    term.options.fontFamily = termFamily()
+    term.options.fontSize = mode === 'fit' ? Math.max(4, Math.min(12, Math.floor((w / cols) / 0.6))) : termFont()
+  }, [mode, cols, pane.paneId, look.termFont, look.termSize, look.text])
 
   useEffect(() => {
     let stop = false

@@ -1,20 +1,28 @@
-import { useEffect, useState } from 'react'
-import CopyButton from './CopyButton.jsx'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMedia } from './layout.jsx'
-import { THEMES, TEXT_SIZES, FONTS, DEFAULTS, useAppearance, resolve, isDark, validHex, luminance, themeString, parseThemeString } from '../appearance.js'
+import { THEMES, TEXT_SIZES, FONTS, DEFAULTS, ACCENTS, TERM_SIZES, termSizeOf, useAppearance, resolve, isDark, validHex, luminance } from '../appearance.js'
+import { PRESETS, KINDS, gradientCss, canDesktop, readWall, readPicture, keep, presetWall, pictureWall, desktopWall } from '../wallpaper.js'
+import { BUILT_IN, monoFonts, installed, monospace, goodFontName, fontName } from '../termFont.js'
+import { themeFile, fileName, readThemeFile } from '../themeFile.js'
+import { download, canDownload } from '../download.js'
+import * as counts from '../counts.js'
 import { PINS, usePins, setPin } from '../pins.js'
 import { cloudOnly } from '../api.js'
 import { t, tx, LANGS, chosen, setLang } from '../i18n/index.js'
 import { Advanced, More } from './settings/Advanced.jsx'
 
-// Preferences › Appearance, laid out like Slack's: color mode, theme, text size and language; under
-// Advanced, density, the font, sharing a theme, what's in the top bar and Reset.
+// Preferences › Appearance, laid out like Slack's: color mode, theme, accent, wallpaper, text size
+// and language; under Advanced, density, the font, the terminal's font and size, the theme file,
+// what's in the top bar and Reset.
 const MODES = [
   { id: 'light', name: tx('Light') },
   { id: 'dark', name: tx('Dark') },
   { id: 'system', name: tx('Sync with system') },
 ]
 const BASE = { light: { bg: '#eef0f3', pane: '#ffffff', line: '#dfe2e8' }, dark: { bg: '#0f1115', pane: '#1c2027', line: '#2a2f38' } }
+// The accents to pick in one click, by name (appearance.js ACCENTS).
+const ACCENT_NAMES = [tx('Blue'), tx('Orange'), tx('Green'), tx('Violet'), tx('Red'), tx('Teal')]
+const OWN_ACCENT = '#d6487e' // where Any color starts (none of the ones above)
 
 // A tiny window: frame (top bar and sidebar), a content pane, one accent bubble.
 function Mini({ frame, accent, dark, split }) {
@@ -68,9 +76,210 @@ function ColorField({ label, value, onChange }) {
       </span>
       <span className="ap-color-text">
         <small>{label}</small>
-        <input value={text} spellCheck={false} onChange={(e) => { setText(e.target.value); if (validHex(e.target.value)) onChange(e.target.value.toLowerCase()) }} onBlur={() => setText(value)} />
+        <input value={text} spellCheck={false} aria-label={label} onChange={(e) => { setText(e.target.value); if (validHex(e.target.value)) onChange(e.target.value.toLowerCase()) }} onBlur={() => setText(value)} />
       </span>
     </label>
+  )
+}
+
+// Accent: the theme's own, one of a few, or any color (the system's color picker, or its hex typed).
+// Where it's text, appearance.js makes it a shade darker or lighter as far as reading it needs.
+function Accent({ a, save, dark }) {
+  const mine = typeof a.accent === 'string' ? a.accent : a.accent?.light || null
+  const own = !!mine && !ACCENTS.includes(mine)
+  const theirs = resolve({ ...a, accent: null }, dark)?.accent || (dark ? '#6e99f2' : '#2a63c7')
+  const pick = (c) => {
+    if (c && !a.accent) counts.add('look.accent.on')
+    save({ accent: c })
+  }
+  return (
+    <section className="ap-sec" data-setting="accent">
+      <h4>{t('Accent')}</h4>
+      <p className="muted small">{t('Buttons, links and your messages, over any theme.')} <More>{t('Pick any color. Where it\'s text, it\'s made a shade darker or lighter as far as reading it needs, in light and dark.')}</More></p>
+      <div className="ap-accents" role="radiogroup" aria-label={t('Accent')}>
+        <button type="button" role="radio" aria-checked={!mine} className={`ap-acc-theme ${!mine ? 'on' : ''}`} onClick={() => pick(null)}>
+          <span className="ap-dot" style={{ background: theirs }} />{t("Theme's")}
+        </button>
+        {ACCENTS.map((c, i) => (
+          <button key={c} type="button" role="radio" aria-checked={mine === c} className={`ap-acc ${mine === c ? 'on' : ''}`} style={{ '--c': c }} aria-label={t(ACCENT_NAMES[i])} title={t(ACCENT_NAMES[i])} onClick={() => pick(c)} />
+        ))}
+        <label className={`ap-acc any ${own ? 'on' : ''}`} style={own ? { '--c': mine } : undefined} title={t('Any color')}>
+          <input type="color" value={own ? mine : OWN_ACCENT} aria-label={t('Any color')} onChange={(e) => pick(e.target.value)} onClick={() => { if (!own) pick(OWN_ACCENT) }} />
+        </label>
+      </div>
+      {own && <div className="ap-custom"><ColorField label={t('Your accent')} value={mine} onChange={pick} /></div>}
+    </section>
+  )
+}
+
+// Wallpaper: none, one of Bridge AI's, the Mac's desktop picture, or a picture of yours.
+function Wallpaper({ a, save }) {
+  const fileIn = useRef(null)
+  const [busy, setBusy] = useState(null) // what it's doing: a kind
+  const [error, setError] = useState(null)
+  const [tick, setTick] = useState(0)
+  const kind = KINDS.includes(a.wallpaper) ? a.wallpaper : 'none'
+  const picture = useMemo(readPicture, [tick, a.wallpaper]) // eslint-disable-line react-hooks/exhaustive-deps
+  const desk = useMemo(() => readWall('desktop'), [tick, a.wallpaper]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => readWall(kind), [tick, kind])
+  const desktop = canDesktop()
+  const show = (k) => {
+    if (k !== 'none' && kind === 'none') counts.add('look.wallpaper.on')
+    save({ wallpaper: k })
+    setTick((n) => n + 1)
+  }
+  const make = async (k, how) => {
+    setError(null)
+    setBusy(k)
+    try {
+      const rec = await how()
+      if (rec) keep(rec)
+      show(k)
+    } catch (e) {
+      setError(e?.message || String(e))
+    } finally { setBusy(null) }
+  }
+  const choose = (k) => {
+    if (k === 'none') { setError(null); show('none'); return }
+    if (k === 'picture') { if (picture) { setError(null); show('picture') } else fileIn.current?.click(); return }
+    if (k === 'desktop') { make('desktop', () => desktopWall(null)); return }
+    make(k, async () => presetWall(k))
+  }
+  const tile = (k, name, pic, o = {}) => (
+    <button key={k} type="button" {...(o.radio === false ? {} : { role: 'radio', 'aria-checked': kind === k })} className={`ap-wall ${kind === k ? 'on' : ''} ${o.cls || ''}`} onClick={o.onClick || (() => choose(k))} disabled={!!busy} title={o.title}>
+      <span className="ap-wall-pic" style={pic}>{o.inside}</span>
+      <span className="ap-wall-name">{busy === k ? t('Making…') : name}</span>
+    </button>
+  )
+  return (
+    <section className="ap-sec" data-setting="wallpaper">
+      <h4>{t('Wallpaper')}</h4>
+      <p className="muted small">{t('Behind the sidebar and top bar, which let it show through.')} <More>{t('A picture behind the window\'s frame, blurred once as it\'s picked, with the frame see-through over it as far as its text still reads over the picture\'s lightest and darkest parts. Your own picture stays on this device, and only a small blurred copy of it is kept.')}</More></p>
+      <div className="ap-walls" role="radiogroup" aria-label={t('Wallpaper')}>
+        {tile('none', t('None'), null, { cls: 'none' })}
+        {PRESETS.map((p) => tile(p.id, t(p.name), { background: gradientCss(p) }))}
+        {desktop && tile('desktop', t('Desktop'), desk ? { backgroundImage: `url("${desk.url}")` } : null, { cls: desk ? '' : 'desk', title: t("This Mac's desktop picture") })}
+        {picture && tile('picture', t('Your picture'), { backgroundImage: `url("${picture.url}")` })}
+        {tile('add', picture ? t('Another…') : t('Picture…'), null, { cls: 'add', inside: '+', radio: false, onClick: () => fileIn.current?.click(), title: t('A picture of yours') })}
+        <input ref={fileIn} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) make('picture', () => pictureWall(f)) }} />
+      </div>
+      {error ? <p className="error-text small" role="alert">{error}</p>
+        : kind !== 'none' && !shown && !busy ? <p className="error-text small" role="alert">{t("This wallpaper's picture isn't kept in this browser any more, so there's none behind the frame. Pick it again.")}</p>
+          : null}
+    </section>
+  )
+}
+
+// The terminal's font (Bridge AI's own, one this device has, or any by its name) and its text size
+// (Appearance's, or one of its own), with how a terminal looks in them.
+function TerminalFont({ a, save }) {
+  const [fonts, setFonts] = useState(null) // null: still looking
+  useEffect(() => { let on = true; monoFonts().then((f) => { if (on) setFonts(f) }); return () => { on = false } }, [])
+  const name = fontName(a.termFont)
+  const list = fonts || (name ? [name] : [])
+  const [wantOther, setWantOther] = useState(false)
+  // Another font: picked so, or one this device doesn't list (typed, or from a theme file).
+  const other = wantOther || (!!fonts && !!name && !fonts.includes(name))
+  const [typed, setTyped] = useState(name)
+  useEffect(() => setTyped(name), [name])
+  const [bad, setBad] = useState(null)
+  // (Typed and Use pressed, it's set as the box loses focus and again as it's sent: changed once.)
+  const last = useRef(a.termFont)
+  const set = (n) => {
+    if (n === last.current) return
+    last.current = n
+    counts.add('look.terminal.font')
+    save({ termFont: n })
+  }
+  useEffect(() => { last.current = a.termFont }, [a.termFont])
+  const commit = () => {
+    const n = fontName(typed)
+    if (!n) { setBad(null); return }
+    if (!goodFontName(n)) { setBad(t('A font\'s name is letters, numbers, spaces and . _ + & - (60 at most).')); return }
+    setBad(null)
+    set(n === BUILT_IN ? '' : n)
+  }
+  const size = TEXT_SIZES.find((x) => x.id === a.text) || TEXT_SIZES[1]
+  const note = !name ? null
+    : !installed(name) ? t('{name} isn\'t on this device, so terminals use JetBrains Mono until it is.', { name })
+      : !monospace(name) ? t('{name} isn\'t monospace, so columns won\'t line up in a terminal.', { name })
+        : null
+  return (
+    <div className="ap-term" data-setting="terminal-font">
+      <div className="ap-row">
+        <div><h4>{t('Terminal Font')}</h4><p className="muted small">{t('Agents\' terminals and your own.')} <More>{t('The font and its size in every terminal: an agent\'s Terminal tab, a terminal of your own and herdr. The size is the least an agent\'s terminal shows; a wider pane fits its columns from there. Text size is Appearance\'s Text Size above.')}</More></p></div>
+        <div className="ap-term-pick">
+          <select className="st-input" aria-label={t('Terminal font')} value={other ? 'other' : name} onChange={(e) => { const v = e.target.value; if (v === 'other') { setWantOther(true); setTyped(other ? name : '') } else { setWantOther(false); setBad(null); set(v) } }}>
+            <option value="">{t('JetBrains Mono (built in)')}</option>
+            {list.map((f) => <option key={f} value={f}>{f}</option>)}
+            <option value="other">{t('Another font…')}</option>
+          </select>
+          <select className="st-input ap-term-size" aria-label={t('Terminal text size')} value={termSizeOf(a.termSize)} onChange={(e) => save({ termSize: Number(e.target.value) })}>
+            <option value={0}>{t('Text size ({n})', { n: size.term })}</option>
+            {[...new Set([...TERM_SIZES, termSizeOf(a.termSize)])].filter(Boolean).sort((x, y) => x - y).map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+      </div>
+      {other && (
+        <form className="ap-term-other" onSubmit={(e) => { e.preventDefault(); commit() }}>
+          <input className="st-input" value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={commit} placeholder={t("A monospace font's name, like Fira Code")} aria-label={t("Terminal font's name")} spellCheck={false} maxLength={60} />
+          <button className="ghost-btn strong" disabled={!fontName(typed) || fontName(typed) === name}>{t('Use')}</button>
+        </form>
+      )}
+      {(bad || note) && <p className={bad ? 'error-text small' : 'muted small'} role={bad ? 'alert' : 'status'}>{bad || note}</p>}
+      <pre className="ap-term-preview" aria-hidden="true"><b>~/bridge</b> $ npm test{'\n'}<i>✓</i> 214 passed  <span>0 failed</span></pre>
+    </div>
+  )
+}
+
+// Theme File: your look exported to a small JSON file, and one imported (themeFile.js says what's
+// in it). What's wrong with a file is said, field by field.
+function ThemeFile({ a, save }) {
+  const fileIn = useRef(null)
+  const [said, setSaid] = useState(null) // { ok, text, list }
+  const exportIt = () => {
+    const file = themeFile(a, { themes: THEMES })
+    download(`${JSON.stringify(file, null, 2)}\n`, fileName(file), 'application/json')
+    setSaid({ ok: true, text: a.wallpaper === 'picture' ? t('Exported {file}. Your own picture stays on this device, so the file has everything else.', { file: fileName(file) }) : t('Exported {file}.', { file: fileName(file) }) })
+  }
+  const importIt = async (f) => {
+    setSaid(null)
+    let text
+    try { text = await f.text() } catch (e) { setSaid({ ok: false, text: t("{file} couldn't be read: {why}", { file: f.name, why: e?.message || String(e) }) }); return }
+    const r = readThemeFile(text, a, { themes: THEMES, fonts: FONTS.map((x) => x.id), sizes: TEXT_SIZES.map((x) => x.id), wallpapers: KINDS.filter((k) => k !== 'picture') }, t)
+    if (r.errors) { setSaid({ ok: false, text: t("{file} wasn't imported:", { file: f.name }), list: r.errors.slice(0, 6) }); return }
+    save(r.patch)
+    counts.add('look.theme.imported')
+    const notes = []
+    if (r.wallpaper === 'none') save({ wallpaper: 'none' })
+    else if (r.wallpaper === 'desktop') {
+      if (!canDesktop()) notes.push(t('The desktop picture is only in the Bridge AI app on a Mac, so the wallpaper stays as it was.'))
+      else {
+        try { const rec = await desktopWall(null); if (rec) keep(rec); save({ wallpaper: 'desktop' }) } catch (e) { notes.push(t("The wallpaper stays as it was: {why}", { why: e?.message || String(e) })) }
+      }
+    } else if (r.wallpaper) {
+      try { keep(presetWall(r.wallpaper)); save({ wallpaper: r.wallpaper }) } catch (e) { notes.push(t("The wallpaper stays as it was: {why}", { why: e?.message || String(e) })) }
+    }
+    const tf = r.patch.termFont
+    if (tf && !installed(tf)) notes.push(t('{name} isn\'t on this device, so terminals use JetBrains Mono until it is.', { name: tf }))
+    setSaid({ ok: true, text: r.name ? t('Imported “{name}”.', { name: r.name }) : t('Imported {file}.', { file: f.name }), list: notes })
+  }
+  return (
+    <section className="ap-sec" data-setting="theme-file">
+      <h4>{t('Theme File')}</h4>
+      <p className="muted small">{t('Your look in a small file, to keep, edit or share.')} <More>{t('Its colors, wallpaper, fonts and sizes as JSON, which you can edit. Importing one changes only what\'s in it. Your own picture stays on this device.')}</More></p>
+      <div className="ap-file">
+        {canDownload && <button type="button" className="ghost-btn strong" onClick={exportIt}>{t('Export')}</button>}
+        <button type="button" className="ghost-btn strong" onClick={() => fileIn.current?.click()}>{t('Import…')}</button>
+        <input ref={fileIn} type="file" accept=".json,application/json,text/plain" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importIt(f) }} />
+      </div>
+      {said && (
+        <div className={`ap-said ${said.ok ? '' : 'bad'}`} role={said.ok ? 'status' : 'alert'}>
+          <p className={said.ok ? 'muted small' : 'error-text small'}>{said.text}</p>
+          {!!said.list?.length && <ul className={said.ok ? 'muted small' : 'error-text small'}>{said.list.map((x) => <li key={x}>{x}</li>)}</ul>}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -97,12 +306,10 @@ function TopBarPins() {
 export default function Appearance() {
   const [a, save] = useAppearance()
   const bar = useMedia('(min-width: 900px)') && !cloudOnly // the desktop's top bar (App.jsx's wide)
-  const [paste, setPaste] = useState('')
   const dark = isDark(a.mode)
 
-  const current = resolve(a) || { chrome: dark ? '#0f1115' : '#eef0f3', accent: dark ? '#4e82ef' : '#2f6fe0' }
-  const setCustom = (patch) => save({ theme: 'custom', custom: { ...a.custom, ...patch } })
-  const pasted = parseThemeString(paste)
+  const current = resolve(a) || {}
+  const accentNow = current.accent || (dark ? '#4e82ef' : '#2f6fe0')
 
   return (
     <div className="appearance">
@@ -112,7 +319,7 @@ export default function Appearance() {
           <div className="ap-modes">
             {MODES.map((m) => (
               <button key={m.id} type="button" className={`ap-tile ${a.mode === m.id ? 'on' : ''}`} aria-pressed={a.mode === m.id} onClick={() => save({ mode: m.id })}>
-                <Mini dark={m.id === 'dark'} split={m.id === 'system'} accent={current.accent} />
+                <Mini dark={m.id === 'dark'} split={m.id === 'system'} accent={accentNow} />
                 <span>{t(m.name)}</span>
               </button>
             ))}
@@ -133,17 +340,19 @@ export default function Appearance() {
               )
             })}
             <button type="button" className={`ap-tile ${a.theme === 'custom' ? 'on' : ''}`} aria-pressed={a.theme === 'custom'} onClick={() => save({ theme: 'custom' })}>
-              <Mini frame={a.custom.chrome} accent={a.custom.accent} dark={dark} />
+              <Mini frame={resolve({ ...a, theme: 'custom' }, dark)?.chrome} accent={resolve({ ...a, theme: 'custom' }, dark)?.accent} dark={dark} />
               <span>{t('Custom')}</span>
             </button>
           </div>
           {a.theme === 'custom' && (
             <div className="ap-custom">
-              <ColorField label={t('Frame')} value={a.custom.chrome} onChange={(v) => setCustom({ chrome: v })} />
-              <ColorField label={t('Accent')} value={a.custom.accent} onChange={(v) => setCustom({ accent: v })} />
+              <ColorField label={t('Frame')} value={a.custom.chrome} onChange={(v) => save({ theme: 'custom', custom: { ...a.custom, chrome: v, chromeDark: undefined } })} />
             </div>
           )}
         </section>
+
+        <Accent a={a} save={save} dark={dark} />
+        <Wallpaper a={a} save={save} />
 
         <section className="ap-sec ap-rows">
           <div className="ap-row" data-setting="text-size">
@@ -166,21 +375,12 @@ export default function Appearance() {
               <Seg label={t('Density')} value={a.density} options={[{ id: 'comfortable', name: tx('Comfortable') }, { id: 'compact', name: tx('Compact') }]} onChange={(v) => save({ density: v })} />
             </div>
             <div className="ap-row" data-setting="font">
-              <div><h4>{t('Font')}</h4><p className="muted small">{t('Code and terminals stay monospace.')}</p></div>
+              <div><h4>{t('Font')}</h4><p className="muted small">{t('Code stays monospace; terminals have a font of their own, below.')}</p></div>
               <Seg label={t('Font')} value={a.font} options={FONTS} onChange={(v) => save({ font: v })} />
             </div>
+            <TerminalFont a={a} save={save} />
           </section>
-          <section className="ap-sec" data-setting="share-theme">
-            <h4>{t('Share a Theme')}</h4>
-            <div className="ap-share">
-              <code title={t('Send this to someone so they can use your theme')}>{themeString(current)}</code>
-              <CopyButton text={() => themeString(current)} />
-              <form className="ap-paste" onSubmit={(e) => { e.preventDefault(); if (pasted) { save({ theme: 'custom', custom: pasted }); setPaste('') } }}>
-                <input value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={t('Paste a theme…')} spellCheck={false} aria-label={t('Paste a theme')} />
-                <button className="ghost-btn strong" disabled={!pasted}>{t('Use')}</button>
-              </form>
-            </div>
-          </section>
+          <ThemeFile a={a} save={save} />
         </Advanced>
 
         {bar && <Advanced order={20}><TopBarPins /></Advanced>}
