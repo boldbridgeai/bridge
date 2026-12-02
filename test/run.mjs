@@ -32,6 +32,11 @@ const SUITES = [
   // The release's smoke test of each built app (scripts/smoke.js), against this checkout's server.
   { name: 'smoke', build: 'dist', covers: [/^scripts\/smoke\.js$/, /^server\/(index|apiauth|apitoken|guard|setup|attach|terminal)\.js$/] },
   { name: 'relay-signin', build: null, covers: [/^server\/(relay|agents|nodejs|paths)\.js$/] },
+  // From an issue to merged (server/issues.js): issues, an agent on one, Fix the checks, review
+  // comments back to the agent, a reply and a merge, with a stand-in GitHub CLI; and the view on a
+  // computer and a phone.
+  { name: 'issues-api', build: null, minutes: 6, covers: [/^server\/(issues|pr|worktrees|machines|index)\.js$/, /^test\/stand-ins\/(gh|claude)\.cjs$/] },
+  { name: 'issues-ui', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(issues|pr|worktrees)\.js$/, /^src\/components\/(Issues|Board|Files|Icon)\.jsx$/, /^src\/components\/issues\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/(pwa|issuesLink)\.js$/, /^test\/stand-ins\/gh\.cjs$/] },
   { name: 'meetings-api', build: null, covers: [/^server\/(meetings|meetwork|meetmemory|speech|calendar|doctext|index|pr|chieftasks|worktrees)\.js$/] },
   { name: 'studio', build: 'dist', browser: true, covers: [/^server\/(studio|studioapps|files|office|index)\.js$/, /^src\/components\/studio\//, /^src\/components\/files\/(Explorer|Sidebar|fsapi)\.jsx?$/, /^src\/(App|lazy)\.jsx$/, /^src\/components\/(Files|Rail)\.jsx$/] },
   // The desktop app's gate in real Electron: what answers at its address, its aliases, WebSockets, a frame sending the page away.
@@ -145,7 +150,7 @@ const SUITES = [
   // Another of your computers that can't reach this one: said as it is, and back by itself where it can.
   { name: 'devices-reach', build: null, covers: [/^server\/(machines|relay|letin|remote|index)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   // What changes who may connect or link, only from the computer itself: never through another's /m/ proxy.
-  { name: 'computer-only-routes', build: null, covers: [/^server\/(index|machines|machinepages|relay|relayproof|remote|screentell|backup|account|letin)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/(relay|accounts)\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
+  { name: 'computer-only-routes', build: null, covers: [/^server\/(index|machines|machinepages|relay|relayproof|remote|screentell|backup|account|letin|issues)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/(relay|accounts)\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   { name: 'setup-all', build: 'dist', browser: true, covers: [/^src\/components\/(Onboarding|SetupAll|SetupChip|PermissionFix|LiveShell)\.jsx$/, /^src\/components\/settings\/General\.jsx$/, /^src\/(setupPlan|App)\.jsx?$/, /^server\/(index|speech|voice|fixes|nodejs|gitready)\.js$/, /^scripts\/setup-mac\.sh$/, /^test\/stand-ins\/(installer|xcode-select)\.cjs$/] },
   { name: 'setup-mac', build: null, covers: [/^scripts\/setup-mac\.sh$/, /^test\/stand-ins\/xcode-select\.cjs$/] },
   { name: 'new-install', build: 'dist', browser: true, covers: [/^src\/components\/(Onboarding|SignIn|FirstRun|Home|NewAgent|ModelChip|Console|SetupAll|SetupChip)\.jsx$/, /^src\/components\/settings\/Providers\.jsx$/, /^src\/(App|api|setupPlan)\.jsx?$/, /^server\/(index|agents|accounts|firstrun|nodejs|providers|chatagent|chatmodels|places|projects|gitready)\.js$/] },

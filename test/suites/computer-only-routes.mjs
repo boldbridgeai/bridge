@@ -13,6 +13,10 @@
 //   device (block: Studio's own phones only, never a computer; the answer says only ok), what's live
 //   (heard), unlinking (unlinked), removing a computer, a move of your setup (backup), and a sign-in
 //   (account offer); each also with the header that says it's the computer itself, sent by the phone.
+//   And what goes out under your name on GitHub (Issues: a merge, a reply, whether review comments go
+//   to agents by themselves), taken only from Studio's own window or a phone paired with Studio, kept:
+//   never through Desk (a page in Desk's window, Tablet, the Stranger, a header saying a person
+//   pressed), nor from a phone paired with Studio and not kept yet.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startRelay, startAccounts, checks, until, sleep } from '../lib/harness.mjs'
@@ -247,6 +251,24 @@ try {
     const r = await desk.api('/account/others', { ids: [S.id] })
     const st = await studio.api('/account')
     ok(r.results?.[0]?.ok === true && st.signedIn && st.account?.email === email, 'control: Desk itself signs Studio in too', [r.results, st.signedIn])
+  })
+
+  // ---------- GitHub: a merge, a reply, review comments by themselves ----------
+  await part('issues', async () => {
+    const NOT = /^That's done in the Bridge AI app on this computer, or on a phone paired with it/
+    const merge = { repo: 'github.com/acme/app', number: 1, method: 'squash', head: 'abcdef1', base: 'main' }
+    const asks = [['POST', '/api/issues/pr/merge', merge], ['POST', '/api/issues/pr/reply', { repo: 'github.com/acme/app', number: 1, text: 'hi' }], ['POST', '/api/issues/settings', { autoComments: false }]]
+    const PERSON = [['x-bridge-person', 'window'], ...SAYS]
+    const fresh = await phone(ra, (await studio.api('/relay/pair', {})).pairing.code, 'Fresh')
+    const tries = []
+    for (const [m, u, body] of asks) {
+      tries.push(await x.request(m, via(u), body), await x.request(m, via(u), body, PERSON), await tablet.request(m, via(u), body), await tablet.request(m, via(u), body, PERSON), await deskWindow(u, body), await fresh.request(m, u, body), await fresh.request(m, u, body, PERSON))
+    }
+    ok(tries.every((r) => r.status === 403 && NOT.test(r.json?.error || '')), 'through Desk none of them is taken (the Stranger, Tablet kept on Desk, a page in Desk\'s window, with or without a header saying a person pressed), nor from a phone paired with Studio and not kept yet: 403, saying where', tries.map((r) => [r.status, r.json?.error]))
+    const own = await pocket.request('POST', '/api/issues/settings', { autoComments: true })
+    const mergeFromPocket = await pocket.request('POST', '/api/issues/pr/merge', merge)
+    ok(own.status === 200 && own.json?.autoComments === true && !NOT.test(mergeFromPocket.json?.error || ''), 'control: Pocket, kept on Studio, may (its merge goes on to what\'s asked of the repository)', [own, mergeFromPocket])
+    fresh.stop()
   })
 
   // ---------- unlinking, from the computer itself ----------

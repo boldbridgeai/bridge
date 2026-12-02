@@ -1,0 +1,121 @@
+/* Issues (Issues.jsx): GitHub's issues and your agents' pull requests, beside your agents. */
+.issues { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
+.is-head { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+.is-titles { flex: 1 1 220px; min-width: 0; }
+.is-titles h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 650; }
+.is-titles p { margin: 2px 0 0; font-size: 12.5px; }
+.is-repo { width: auto; max-width: 240px; height: 30px; font-size: 12.5px; }
+.is-split-view { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 42%) minmax(0, 1fr); }
+.is-list { min-height: 0; overflow-y: auto; padding: 10px 12px 24px; border-right: 1px solid var(--line); overscroll-behavior: contain; }
+.issues.phone .is-list { border-right: 0; padding: 8px 12px 24px; flex: 1; }
+.is-detail { min-height: 0; overflow-y: auto; padding: 14px 18px 28px; display: grid; gap: 14px; align-content: start; overscroll-behavior: contain; }
+.issues.phone .is-detail { flex: 1; padding: 4px 12px 28px; }
+.is-detail-empty { place-content: center; text-align: center; font-size: 13px; }
+.is-sec { margin: 12px 4px 6px; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.is-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.is-row { display: flex; align-items: center; gap: 8px; min-width: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); padding: 0 8px 0 0; }
+.is-row.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.is-row.closed { opacity: .7; }
+.is-row-main { flex: 1; min-width: 0; display: grid; gap: 3px; padding: 8px 10px; text-align: left; color: inherit; border-radius: 10px; }
+.is-row-main:hover { background: var(--pane-3); }
+.is-row-side { flex: none; display: flex; align-items: center; max-width: 55%; }
+.issues.phone .is-row { flex-wrap: wrap; padding: 0 8px 8px 0; }
+.issues.phone .is-row-side { max-width: none; padding-left: 10px; }
+.is-title { min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.is-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 11.5px; }
+.is-label { display: inline-flex; align-items: center; max-width: 140px; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  --lc: var(--ink-3); background: color-mix(in srgb, var(--lc) 16%, transparent); color: color-mix(in srgb, var(--lc) 60%, var(--ink)); border: 1px solid color-mix(in srgb, var(--lc) 35%, transparent); }
+.is-state { padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 600; background: var(--pane-3); color: var(--ink-2); }
+.is-work { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+.is-pr-tag { padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+.is-pr-tag.s-merged { background: var(--accent-soft); color: var(--accent); }
+.is-pr-tag.s-closed { background: color-mix(in srgb, var(--critical) 14%, transparent); color: var(--critical); }
+.is-hand { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.is-split { display: inline-flex; }
+.is-split .btn:first-child:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.is-caret { border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0 6px; border-left: 1px solid color-mix(in srgb, var(--on-accent) 30%, transparent) !important; }
+.is-menu { display: grid; }
+.is-err { flex-basis: 100%; }
+.is-fix { margin: 6px 2px 10px; }
+.is-empty { display: grid; justify-items: center; gap: 8px; margin: 32px 12px; text-align: center; color: var(--ink-2); font-size: 13px; }
+.is-empty p { max-width: 420px; margin: 0; }
+.is-none, .is-note, .is-repo-err { margin: 6px 4px; }
+.is-issue { display: grid; gap: 8px; }
+.is-issue-title { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.35; }
+.is-issue-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.is-pr { display: grid; gap: 10px; padding: 12px 14px; border-radius: 13px; border: 1px solid var(--line); background: var(--pane-2); min-width: 0; }
+.is-pr-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.is-pr-head > svg { flex: none; margin-top: 2px; color: var(--ink-3); }
+.is-pr-titles { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.is-pr-titles b { font-size: 13.5px; overflow-wrap: anywhere; }
+.is-row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.is-checks { display: grid; gap: 6px; }
+.is-checks > p { margin: 0; line-height: 1.45; }
+.is-checks .mono, .is-notice .mono { font-family: var(--font-mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.is-check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.is-check { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 3px 4px; border-radius: 7px; font-size: 12.5px; }
+.is-check:hover { background: var(--pane-3); }
+.is-ck { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 9px; }
+.is-check.s-pass .is-ck { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+.is-check.s-fail .is-ck { background: color-mix(in srgb, var(--critical) 16%, transparent); color: var(--critical); }
+.is-check.s-pending .is-ck { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.is-check.s-skip .is-ck { background: var(--pane-3); color: var(--ink-3); }
+.is-ck-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-ck-link { flex: none; height: 22px; padding: 0 5px; }
+.is-notice { margin: 0; padding: 7px 10px; border-radius: 9px; background: var(--accent-soft); color: var(--ink); font-size: 12.5px; line-height: 1.45; }
+.is-notice.ok { background: color-mix(in srgb, var(--good) 12%, transparent); }
+.is-review { margin: 0; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.is-review.r-approved { color: var(--good); }
+.is-review.r-changes_requested { color: var(--critical); }
+.is-comments summary { cursor: pointer; font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.is-comments ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.is-comments > .btn { margin-top: 2px; }
+.is-new { padding: 1px 7px; border-radius: 9px; font-size: 11px; background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.is-comment { padding: 7px 9px; border-radius: 9px; background: var(--pane); border: 1px solid var(--line); min-width: 0; }
+.is-comment.sent { opacity: .75; }
+.is-c-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
+.is-c-head .mono { font-family: var(--font-mono); font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
+.is-outside { padding: 0 6px; border-radius: 8px; font-size: 10.5px; background: var(--pane-3); color: var(--ink-2); }
+.is-sent { display: inline-flex; align-items: center; gap: 3px; color: var(--good); }
+.is-c-body { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.is-merge-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
+.is-merge-why { margin-left: auto; }
+.is-dialog { width: min(560px, 100%); align-content: start; }
+.is-what { margin: 0; font-size: 13.5px; line-height: 1.5; }
+.is-what .mono, .is-opt .mono { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.is-methods { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
+.is-method { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; }
+.is-kind { width: auto; height: 30px; font-size: 12.5px; }
+.is-opt { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; }
+.is-opt input { margin-top: 2px; }
+.is-pick { width: min(620px, 100%); }
+.is-pick-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.is-pick-bar .st-input { flex: 1 1 200px; width: auto; }
+.is-pick-bar select.st-input { flex: 0 1 200px; }
+.is-pick-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 50vh; overflow-y: auto; }
+.is-pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--pane-2); }
+.is-pick-row .is-title { flex: 1 1 220px; }
+.is-pick-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.is-pick-acts .ghost-btn.on { color: var(--accent); }
+/* A phone: room for a finger on every button, and nothing cut short. */
+.issues.phone .btn, .issues.phone .ghost-btn, .issues.phone .win-btn, .issues.phone .link-btn, .issues.phone .is-comments summary { min-height: 40px; min-width: 40px; }
+.issues.phone .is-ck-link { width: 40px; justify-content: center; }
+.issues.phone .is-ck-name { white-space: normal; overflow-wrap: anywhere; }
+.issues.phone .is-label { max-width: none; }
+.issues.phone .is-head { padding: 10px 12px 8px; flex-wrap: nowrap; }
+.issues.phone .is-titles { flex: 1 1 0; }
+.issues.phone .is-repo { flex: 0 1 120px; min-width: 0; height: 40px; font-size: 16px; }
+.issues.phone .is-check { padding: 2px 0; }
+@media (max-width: 899px) {
+  .is-dialog .btn, .is-pick .btn, .is-pick .ghost-btn, .is-dialog .win-btn, .is-pick .win-btn { min-height: 40px; min-width: 40px; }
+  .is-method, .is-opt { min-height: 40px; align-items: center; }
+  .is-opt input { margin-top: 0; }
+  .is-dialog .st-input, .is-pick .st-input, .is-dialog textarea { font-size: 16px; height: 40px; }
+  .is-dialog textarea { height: auto; }
+}
+.is-sha { font-family: var(--font-mono); font-size: 11.5px; }
+.is-where, .is-moved { margin: 0; }
+.is-auto { display: flex; align-items: flex-start; gap: 8px; margin: 16px 4px 0; color: var(--ink-2); line-height: 1.4; }
+.is-auto input { margin-top: 2px; flex: none; }
+.issues.phone .is-auto { min-height: 40px; align-items: center; }
+.issues.phone .is-auto input { margin-top: 0; }

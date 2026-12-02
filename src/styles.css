@@ -3215,6 +3215,8 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .pr-strip { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink-2); text-decoration: none; }
 .pr-strip:hover { background: var(--pane-3); color: var(--ink); }
 .pr-strip b { color: var(--ink); }
+.pr-strip.pr-more { width: 100%; text-align: left; font: inherit; font-size: 12px; color: var(--accent); }
+.pr-strip.pr-more .pr-title { color: inherit; }
 .pr-state { flex: none; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
 .pr-merged .pr-state { background: var(--accent-soft); color: var(--accent); }
 .pr-closed .pr-state { background: color-mix(in srgb, var(--critical) 16%, transparent); color: var(--critical); }
