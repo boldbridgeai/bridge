@@ -27,7 +27,7 @@ import PermissionFix, { InstallFix, protectedFolder } from './PermissionFix.jsx'
 import { OfficeView, Menu, menuItems, NameDialog, fileOp, onComputer } from './FileExtras.jsx'
 import { MediaView, PictureView, OtherFile, useSave, canSave, saveLabel } from './FileMedia.jsx'
 import { ShareDialog } from './Share.jsx'
-import { useTrial } from '../trials.js'
+import { useFeature } from '../trials.js'
 import { SendDialog, UploadSheet, TransferStrip, PlacesMenu, usePlaces, canCopyHere, copyHereLabel, canAddPlace, canDrag, dragData, dropOk, onDrop } from './Transfers.jsx'
 import { locale, t, tn, tx } from '../i18n/index.js'
 import { FileDrawing } from '../lazy.jsx'
@@ -478,7 +478,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   const linked = (usePoll('/machines', 30000).data?.machines || []).some((m) => m.state === 'linked')
   const [send, setSend] = useState(null) // { src, here }
   const [sharing, setSharing] = useState(null) // what a Share Link is being made for (Share.jsx)
-  const shareOn = useTrial('share-links') // Share Link… only while Share Links (a beta feature) is on
+  const shareOn = useFeature('share-links') // Share Link… only while Share Links is on (unless turned off)
   const [picked, setPicked] = useState(null) // files picked on this device, to send
   const [dropAt, setDropAt] = useState(false)
   const pickRef = useRef(null)

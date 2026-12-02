@@ -1,4 +1,4 @@
-// A project's app in the Preview tab on a phone (Remote Screen and Preview, a Beta Feature): drawn by
+// A project's app in the Preview tab on a phone (Remote Screen and Preview, on there): drawn by
 // the desktop app on the computer that runs it, in a window of its own off screen, and sent here as
 // pictures through the link; taps, scrolling and typing go back to that page alone. Nothing of the
 // app runs on the phone, so it can't reach anything of Bridge AI's there. That computer may ask for

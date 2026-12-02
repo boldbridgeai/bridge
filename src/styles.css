@@ -195,13 +195,22 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 
 /* herdr-style status dot */
 .sdot { --d: 10px; position: relative; display: inline-block; flex: none; width: var(--d); height: var(--d); border-radius: 50%; background: var(--idle); }
-.sdot-blocked { background: var(--needs); box-shadow: 0 0 0 3px color-mix(in srgb, var(--needs) 22%, transparent); animation: pulse 2s ease-in-out infinite; }
+/* Waiting on you: its ring breathes out and back, as two rings fading into each other, which the GPU
+   does on its own. A shadow that grew and shrank had the page's style worked out and drawn again
+   sixty times a second, in every window, for as long as an agent waited on you (14% of a core for a
+   window on Home, perf-load). */
+.sdot-blocked { background: var(--needs); }
+.sdot-blocked::before, .sdot-blocked::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
+.sdot-blocked::before { box-shadow: 0 0 0 3px color-mix(in srgb, var(--needs) 22%, transparent); animation: sdot-rest 2s ease-in-out infinite; }
+.sdot-blocked::after { box-shadow: 0 0 0 5px color-mix(in srgb, var(--needs) 8%, transparent); opacity: 0; animation: sdot-out 2s ease-in-out infinite; }
+@keyframes sdot-rest { 50% { opacity: 0; } }
+@keyframes sdot-out { 50% { opacity: 1; } }
 .sdot-done { background: transparent; box-shadow: inset 0 0 0 2px var(--done); }
 .sdot-working { background: transparent; border: 2px solid color-mix(in srgb, var(--working) 28%, transparent); border-top-color: var(--working); animation: spin .9s linear infinite; }
 .sdot-idle { background: var(--idle); transform: scale(.75); }
 .sdot-unknown { background: var(--idle); opacity: .5; transform: scale(.75); }
 @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--needs) 8%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .sdot, .spin, .typing span { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .sdot, .sdot::before, .sdot::after, .spin, .typing span { animation: none !important; } }
 
 /* ============ Shell ============ */
 .app { display: flex; flex-direction: column; height: 100dvh; }
@@ -2375,6 +2384,8 @@ button.ue-row:hover { background: var(--pane-2); }
 :root[data-chrome] .tab-row.on .tab-main { color: var(--chrome-ink); }
 :root[data-chrome] .needs-chip { background: var(--needs-fill); color: #fff; }
 :root[data-chrome] .needs-chip .sdot { background: #fff; box-shadow: none; }
+/* (Its ring only as it breathes out, as before: no ring at rest on the white dot.) */
+:root[data-chrome] .needs-chip .sdot::before { display: none; }
 /* Status words in the frame are in its ink, any theme's chrome under them: a color of their own wouldn't read on every one. */
 :root[data-chrome] .tab-subs { color: var(--ink-2); }
 :root[data-chrome] .view-tabs button.on { box-shadow: none; }
@@ -2623,6 +2634,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .app.wide .topbar .needs-chip { padding: 0 11px; background: var(--needs-fill); color: #fff; font-weight: 600; }
 .app.wide .topbar .needs-chip:hover { filter: brightness(1.08); }
 .app.wide .topbar .needs-chip:not(.quiet) .sdot { background: #fff; box-shadow: none; }
+.app.wide .topbar .needs-chip:not(.quiet) .sdot::before { display: none; }
 .app.wide .topbar .needs-chip.quiet { background: transparent; box-shadow: none; color: var(--ink-2); font-weight: 500; }
 .app.wide .topbar .needs-chip.quiet:hover { background: var(--pane); color: var(--ink); filter: none; }
 .app.wide .topbar .mc-chip.remote { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }

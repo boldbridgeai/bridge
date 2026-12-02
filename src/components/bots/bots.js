@@ -1,13 +1,16 @@
-import { usePoll, refetch } from '../../api.js'
+import { usePoll, refetch, peek } from '../../api.js'
 import { useTrial } from '../../trials.js'
 import { tx } from '../../i18n/index.js'
 
 // Your bots (Bots, a beta feature, its id slack-bot), as the sidebar, the phone's More › Bots and a
 // bot's page show them: one look at /bots every few seconds, shared by all of them, and only while
-// Bots is on. refreshBots() after a change, so each shows it at once.
+// Bots is on. With no bot yet (as Bots is just turned on), it looks less often while nothing
+// changes, up to once a minute, so a phone through the relay isn't asking every few seconds for
+// nothing; once there's one, every 8 seconds. refreshBots() after a change, so each shows it at once.
 export function useBots() {
   const on = useTrial('slack-bot')
-  const r = usePoll('/bots', 8000, { enabled: on })
+  const none = !(peek('/bots')?.bots || []).length
+  const r = usePoll('/bots', 8000, { enabled: on, quiet: none ? 60_000 : 0 })
   return { on, list: on ? r.data?.bots || null : null, deleted: on ? r.data?.deleted || [] : [], error: on ? r.error : null }
 }
 export const refreshBots = () => refetch('/bots')

@@ -1,4 +1,4 @@
-// One usage view across every provider (the trial usage-everywhere): tokens by provider and model,
+// One usage view across every provider (usage.everywhere, on unless turned off): tokens by provider and model,
 // by day and by the part of Bridge AI that used them, from what each source on this computer keeps:
 //   Claude Code and Codex: ccusage over their logs (usagestats.js, the Stats view's own history);
 //   Gemini CLI, Qwen Code, GitHub Copilot CLI and Cursor Agent: their own logs (agenttokens.js);

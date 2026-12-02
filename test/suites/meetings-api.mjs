@@ -5,7 +5,7 @@
 // stand-in for native/bridgeocr, which isn't run on Windows); action items turned into agents and
 // Chief of Staff's tasks, and since last time; whether the floating card shows in screenshots;
 // AI Assist's live board (a beta feature), filling in a batch at a time as lines come; Answers in
-// AI Assist (a beta feature), from past meetings, the model's own knowledge and a stand-in for
+// AI Assist (off until turned on), from past meetings, the model's own knowledge and a stand-in for
 // Perplexity's web search. The
 // calendar is macOS Calendar, and the call's sound is recorded on a Mac (a stand-in for
 // native/calltap there), so their parts are Mac-only.
@@ -290,8 +290,8 @@ try {
   await kit.api(`/meetings/${J.id}/assist`, { on: false })
   ok((await kit.api('/settings')).user?.meetings?.assist === false, 'and off again')
 
-  // ---------- Answers in AI Assist (a beta feature) ----------
-  // Off as a beta feature: a question raised gets no answer, and none is asked for. On, with AI
+  // ---------- Answers in AI Assist (meetings.answers, off until turned on) ----------
+  // Off to start with: a question raised gets no answer, and none is asked for. On, with AI
   // Assist on for the meeting: the questions asked since the last look go to the model in the same
   // look, numbered, with the past meetings they may be about. A general one is answered from the
   // model's own knowledge, said to be; one about a past meeting from it, naming it; not one put to a
@@ -309,8 +309,8 @@ try {
   said(QA.id, [['them', 2, "What's the difference between SOC 2 Type 1 and Type 2?"]])
   let qn = answersAsked().length
   await kit.api(`/meetings/${QA.id}/assist`, {})
-  ok((await kit.api('/config')).trials?.['assist-answers'] === false && answersAsked().length === qn && !(await answersOf(QA.id)).length && model.asked(/This meeting is going on now/).length > 0, 'off as a beta feature to start with: a question raised gets no answer, and none is asked for')
-  await kit.api('/settings', { trials: { 'assist-answers': true } }, 'PATCH')
+  ok((await kit.api('/config')).features?.['assist-answers'] === false && answersAsked().length === qn && !(await answersOf(QA.id)).length && model.asked(/This meeting is going on now/).length > 0, 'off to start with: a question raised gets no answer, and none is asked for')
+  await kit.api('/settings', { meetings: { answers: true } }, 'PATCH')
   await kit.api(`/meetings/${QA.id}/assist`, { on: false })
   said(QA.id, [['them', 5, 'What does SOC 2 cover for a vendor like us?']])
   qn = answersAsked().length
@@ -377,7 +377,7 @@ try {
   ok(had === 5 && three.length === 2 && /ISO 27001/.test(three[0].q) && /GDPR/.test(three[1].q) && allAnswers(QA.id).every((x, i, all) => all.findIndex((y) => y.q === x.q) === i), 'at most two answers a look, besides the suggestions; each question once', allAnswers(QA.id).map((x) => x.q))
   await kit.api(`/meetings/${QA.id}/stop`, {})
   await kit.api(`/meetings/${QA.id}/assist`, { on: false })
-  await kit.api('/settings', { trials: { 'assist-answers': false } }, 'PATCH')
+  await kit.api('/settings', { meetings: { answers: false } }, 'PATCH')
 
   // ---------- AI Assist's live board (a beta feature) ----------
   // Off as a beta feature: its routes say so, and a meeting with it on sends nothing. On: as lines
@@ -528,7 +528,7 @@ try {
   await kit.api(`/meetings/${LL.id}/stop`, {})
   // Answers in AI Assist with a model on this computer: asked there, held to the schema from the
   // start (the answers in it too), and it answers.
-  await kit.api('/settings', { trials: { 'assist-answers': true } }, 'PATCH')
+  await kit.api('/settings', { meetings: { answers: true } }, 'PATCH')
   const LA = await kit.api('/meetings', { title: 'Offsite logistics', call: false })
   await kit.api(`/meetings/${LA.id}/assist`, { on: true })
   said(LA.id, [['them', 3, 'What is the time difference between Lisbon and London?']])
@@ -539,7 +539,7 @@ try {
   ok(laAsked.length === 1 && laAsked[0].path === '/api/chat' && laAsked[0].model === 'llama3.1:8b' && laAsked[0].format === 'json_schema' && la.length === 1 && la[0].model === 'ollama:llama3.1:8b' && /time difference between Lisbon and London/.test(la[0].q), 'answers with a model on this computer: asked there, held to the schema, and it answers', { asked: laAsked.map((x) => [x.path, x.model, x.format]), la })
   await kit.api(`/meetings/${LA.id}/stop`, {})
   await kit.api(`/meetings/${LA.id}/assist`, { on: false })
-  await kit.api('/settings', { meetings: { board: false }, jobModels: { diagrams: null, live: null }, trials: { 'meeting-board': false, 'assist-answers': false } }, 'PATCH')
+  await kit.api('/settings', { meetings: { board: false, answers: false }, jobModels: { diagrams: null, live: null }, trials: { 'meeting-board': false } }, 'PATCH')
 
   // ---------- Files you got lately ----------
   // In Downloads or on the Desktop, from around when it was: one named after someone in it, a

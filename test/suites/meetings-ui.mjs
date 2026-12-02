@@ -16,7 +16,7 @@
 // Settings' Voices in a room, and neither where voices can't be told apart. AI Assist's live board (a
 // beta feature): the meeting's Board filling in, kept and discarded there and on the board itself,
 // the floating card's line, the summary's link, its action items onto the task list and Settings.
-// Answers in AI Assist (a beta feature): each answer's card in Suggestions and on the floating card,
+// Answers in AI Assist (off until turned on): each answer's card in Suggestions and on the floating card,
 // and what Settings › Meetings & Voice says goes where.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -542,14 +542,14 @@ process.exit(1)`)
   await api(`/meetings/${I.id}/assist`, { on: false })
   await api(`/meetings/${I.id}/stop`, {})
 
-  // ---------- Answers in AI Assist (a beta feature) ----------
+  // ---------- Answers in AI Assist (off until turned on) ----------
   // An answer to a question raised, in Suggestions on a card of its own: the question as asked, who
   // asked it and when, the answer, and where it's from: a past meeting (a click opens it), the
   // model's own knowledge (which may be out of date; for one that needs current facts, how to add a
   // web search), the web with its pages, or a lookup that failed, saying why. ✓ puts it in your
   // notes, × waves it away. The floating card shows the newest, with its question and source.
   // Settings › Meetings & Voice says what it answers from and what goes where.
-  await api('/settings', { trials: { 'assist-answers': true } }, 'PATCH')
+  await api('/settings', { meetings: { answers: true } }, 'PATCH')
   const PM = await api('/meetings', { title: 'Northwind pricing call', call: false })
   await api(`/meetings/${PM.id}/stop`, {})
   const VR = await api('/meetings', { title: 'Vendor review', call: false })
@@ -606,7 +606,7 @@ process.exit(1)`)
   await p.keyboard.press('Escape')
   await api(`/meetings/${VR.id}/assist`, { on: false })
   await api(`/meetings/${VR.id}/stop`, {})
-  await api('/settings', { trials: { 'assist-answers': false } }, 'PATCH')
+  await api('/settings', { meetings: { answers: false } }, 'PATCH')
 
   // ---------- AI Assist's live board (a beta feature) ----------
   // With it on in Beta Features, a recording meeting has a Board: off, it says what it does; its
