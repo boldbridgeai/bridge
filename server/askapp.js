@@ -39,10 +39,10 @@ const ZW = /[\u200B-\u200D\u2060\uFEFF]/g // zero-width: nothing to see, and the
 const clean = (v, n) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(CONTROLS, '').replace(ZW, '').slice(0, n) : '')
 const oneLine = (v, n) => clean(typeof v === 'string' ? v.replace(/[\s\u2028\u2029]+/g, ' ') : v, n).trim()
 // An @ made a full-width ＠ wherever an agent could take @path as a file to read in (Claude Code after
-// a space, Gemini CLI anywhere it isn't part of a word): all but one inside a word, as in an e-mail
-// address. And a line of copied text starting with dashes, which could look like the block's own
-// mark lines, starts with en dashes instead.
-const neutral = (t) => String(t || '').replace(/(^|[^\p{L}\p{N}_.+-])@/gu, '$1＠').replace(/^(\s*)(-{3,})/gm, (_, s, d) => s + '–'.repeat(d.length))
+// a space, Gemini CLI anywhere it isn't escaped): all but an e-mail address's (letters before it, a
+// domain after). And a line of copied text starting with dashes, which could look like the block's
+// own mark lines, starts with en dashes instead.
+const neutral = (t) => String(t || '').replace(/(?<![\p{L}\p{N}_.+-])@|@(?![\p{L}\p{N}-]+\.[\p{L}\p{N}])/gu, '＠').replace(/^(\s*)(-{3,})/gm, (_, s, d) => s + '–'.repeat(d.length))
 // An app's name as it may go outside the block, in the message's first line: plain letters, digits
 // and . & ' + - only, 40 at most. Any other, as a program's maker can name it anything, goes in the
 // block, and the first line says "another app".

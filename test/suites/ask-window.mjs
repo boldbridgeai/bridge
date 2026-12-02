@@ -84,7 +84,7 @@ try {
   ok(!did.shortcuts.length || did.shortcuts.every((s) => s === 'Escape'), 'nothing global taken but Esc while it waited', did.shortcuts)
   // A reminder that comes due: the window shows it by itself.
   const r = await kit.app('/ask', { text: 'Remind me to stretch in 10 minutes' })
-  await kit.api(`/reminders/${r.reminder.id}`, { at: new Date(Date.now() - 1000).toISOString() }, 'PATCH')
+  await kit.app(`/reminders/${r.reminder.id}`, { at: new Date(Date.now() - 1000).toISOString() }, 'PATCH')
   ok(!!(await until(async () => /stretch/i.test(await w.locator('.ask-due').innerText().catch(() => '')), 15000, 200)), 'a reminder that comes due: shown in the window by itself', await w.locator('.ask-root').innerText().catch(() => ''))
   ok(await el.evaluate(() => globalThis.askWin.isVisible()), 'the window shown for it')
   await w.locator('.ask-due button', { hasText: 'Done' }).click()
