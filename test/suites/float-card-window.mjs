@@ -215,14 +215,25 @@ try {
     const l1 = await look()
     ok(wider && wider.width === before.width + 120 && wider.x + wider.width === before.x + before.width && whole(l1) && l1.w === before.width + 120 - 24, 'its left edge dragged 120 points left: the window 120 wider, its right edge where it was, the card filling it', { before, wider, card: l1 })
     before = await bounds()
-    const lines0 = await card.$$eval('.fc-said-line', (x) => x.length)
     // As far as the screen lets it (CI's screens are short): no taller than it less 8 points each
     // side, nor past its bottom but for the 12 around the card.
     const wa = await el.evaluate(({ screen }) => screen.getDisplayMatching(globalThis.floatWin.getBounds()).workArea)
-    const want = Math.min(before.height + 160, wa.height - 16, wa.y + wa.height + 12 - before.y)
+    const most = (b) => Math.min(wa.height - 16, wa.y + wa.height + 12 - b.y)
+    // On a short screen (GitHub's macOS runner: 1024 by 768) it's as tall as the screen lets it
+    // already, so it's made shorter first by its bottom right corner: there's room for the 160 then.
+    if (most(before) - before.height < 160) {
+      await resize('se', 0, -(160 - (most(before) - before.height)))
+      await until(async () => whole(await look()), 3000, 50)
+      before = await bounds()
+    }
+    // What's been said that shows: the lines in view in its box, which keeps the newest in view.
+    const shownLines = () => card.evaluate(() => { const b = document.querySelector('.fc-said'); if (!b) return 0; const r = b.getBoundingClientRect(); return [...b.querySelectorAll('.fc-said-line')].filter((l) => { const q = l.getBoundingClientRect(); return q.height > 0 && q.top >= r.top - 1 && q.bottom <= r.bottom + 1 }).length })
+    const lines0 = await shownLines()
+    const want = Math.min(before.height + 160, most(before))
     const taller = await resize('se', 0, 160)
     const l2 = await look()
-    const said = await card.evaluate(() => { const b = document.querySelector('.fc-said'); const last = [...b.querySelectorAll('.fc-said-line')].pop(); const r = b.getBoundingClientRect(), q = last?.getBoundingClientRect(); return { lines: b.querySelectorAll('.fc-said-line').length, lastShown: !!q && q.bottom <= r.bottom + 1 && q.top >= r.top - 1 } })
+    const said = await card.evaluate(() => { const b = document.querySelector('.fc-said'); const last = [...b.querySelectorAll('.fc-said-line')].pop(); const r = b.getBoundingClientRect(), q = last?.getBoundingClientRect(); return { lastShown: !!q && q.bottom <= r.bottom + 1 && q.top >= r.top - 1 } })
+    said.lines = await shownLines()
     ok(taller && Math.abs(taller.height - want) <= 1 && taller.height > before.height && taller.y === before.y && whole(l2) && said.lines > lines0 && said.lastShown, 'its bottom right corner dragged 160 down: that much taller (as far as the screen lets it), its top where it was, and more of what\'s been said shows, the newest line in view', { before, taller, want, wa, card: l2, said, lines0 })
     await capture('float-resized')
     const kept = await card.evaluate(() => JSON.parse(localStorage.getItem('cc-float-size') || 'null'))
@@ -292,9 +303,11 @@ try {
     const t0 = await tipNow()
     ok(!!t0 && t0.whole && t0.inView && t0.lines >= 4, 'its suggestion shows whole, every line of it', t0)
     before = await bounds()
+    // (As far as the screen lets it, as above: on a short screen the slim card sits low on it.)
+    const wantTip = Math.min(before.height + 70, most(before))
     const tipTaller = await resize('s', 0, 70)
     const lt = await look()
-    ok(tipTaller && Math.abs(tipTaller.height - (before.height + 70)) <= 1 && tipTaller.y === before.y && whole(lt) && !lt.past.length && !lt.cut.length, 'its bottom edge dragged 70 down: that much taller, its top where it was, the card filling it', { before, tipTaller, card: lt })
+    ok(tipTaller && Math.abs(tipTaller.height - wantTip) <= 1 && tipTaller.height > before.height && tipTaller.y === before.y && whole(lt) && !lt.past.length && !lt.cut.length, 'its bottom edge dragged 70 down: that much taller (as far as the screen lets it), its top where it was, the card filling it', { before, tipTaller, wantTip, wa, card: lt })
     await capture('float-resized-tip')
     const keptTip = await card.evaluate(() => JSON.parse(localStorage.getItem('cc-float-size') || 'null'))
     ok(keptTip?.tip === lt.h && !keptTip.h, 'its height is kept on this computer, apart from the open card\'s', keptTip)
