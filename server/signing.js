@@ -305,7 +305,7 @@ const HINTS = {
 // Started at most 30 times a minute: a pad that started it again and again by itself would stop,
 // and signing one document after another doesn't come near it.
 const trackpads = limiter(30, 60_000)
-export function routes(app, { wrap, rootOf, sq, window: fromWindow, phone: phoneOf, nameOf, record, tellApp = () => {} }) {
+export function routes(app, { wrap, rootOf, sq, window: fromWindow, phone: phoneOf, nameOf, record, tellApp = () => {}, you = () => '' }) {
   // Who's asking: { here: the app's window, device: a phone of yours }, or refused.
   const asker = (req) => {
     const here = fromWindow(req)
@@ -341,6 +341,8 @@ export function routes(app, { wrap, rootOf, sq, window: fromWindow, phone: phone
       ask: await auth.status(here), trackpad: here && !!p.trackpad,
       // Your phones the pad can ask (Sign on Phone): not the one asking.
       phones: here || device ? phone.phones().filter((x) => x.id !== device).map(({ id, name }) => ({ id, name })) : [],
+      // The name Bridge AI knows you by, for a signature typed (the pad's Type starts from it).
+      name: here || device ? String(you() || '').slice(0, 60) : '',
     }
   }))
   // A picture: to your own windows and phones only.
@@ -355,10 +357,18 @@ export function routes(app, { wrap, rootOf, sq, window: fromWindow, phone: phone
       res.end(png)
     } catch (e) { res.status(e.status === 403 ? 403 : 404).json({ error: e.status === 403 ? e.message : 'Not drawn yet', ...(e.status === 403 ? { code: e.code } : {}) }) }
   })
-  // Add one (kind, name, png; default: the one to use from now on), rename one or make it the
-  // default, take one away. (replace: one of yours drawn again, which keeps its name and whether
-  // it's the default.)
-  app.post('/api/studio/signatures', answer(async (req) => { await changing(req); const r = await store.add({ kind: String(req.body?.kind || ''), name: req.body?.name, png: req.body?.png, makeDefault: req.body?.default === true, replace: SIG_ID.test(String(req.body?.replace || '')) ? String(req.body.replace) : null }); return { id: r.id, ...(await mine()) } }))
+  // Add one (kind, name, png; default: the one to use from now on; typed: typed in a style rather
+  // than drawn, said in the list and counted by kind, never what was typed), rename one or make it
+  // the default, take one away. (replace: one of yours drawn again, which keeps its name and
+  // whether it's the default.)
+  app.post('/api/studio/signatures', answer(async (req) => {
+    await changing(req)
+    const typed = req.body?.typed === true
+    const r = await store.add({ kind: String(req.body?.kind || ''), name: req.body?.name, png: req.body?.png, makeDefault: req.body?.default === true, replace: SIG_ID.test(String(req.body?.replace || '')) ? String(req.body.replace) : null, typed })
+    const typedInitials = r.kind === 'initials'
+    if (typed) counts.add(typedInitials ? 'signatures.typed.initials' : 'signatures.typed.signature').catch(() => {})
+    return { id: r.id, ...(await mine()) }
+  }))
   app.patch('/api/studio/signatures/:id', answer(async (req) => { await changing(req); await store.change(String(req.params.id), { name: req.body?.name, makeDefault: req.body?.default === true }); return mine() }))
   app.delete('/api/studio/signatures/:id', answer(async (req) => { await changing(req); await store.remove(String(req.params.id)); return mine() }))
   // Drawn again: the default of that kind replaced (or the first one, when there's none).

@@ -1027,7 +1027,7 @@ const tellApp = (event, data) => {
   if (!appFeeds.size) { toApp.push(line); toApp.splice(0, toApp.length - 5); return }
   for (const res of appFeeds) res.write(line)
 }
-signing.routes(app, { wrap, rootOf, sq, window: signWindow, phone: signPhoneOf, nameOf: (req) => whoAsks(req), record: (x) => studio.noteSigned(x), tellApp })
+signing.routes(app, { wrap, rootOf, sq, window: signWindow, phone: signPhoneOf, nameOf: (req) => whoAsks(req), record: (x) => studio.noteSigned(x), tellApp, you: () => settings.cleanName(cfg.name) })
 // The app checking this server before it sends anything (windowkey.js): that it's the one the app
 // started (proof, to the app's nonce), and that it has the app's window secret (hello: a nonce, then
 // the app's MAC of it; from source, with none yet, the secret itself once). Only at this computer.
@@ -1046,8 +1046,9 @@ signPhone.setHelpers({
   phones: () => relay.status().devices.filter((d) => d.kind !== 'computer' && !d.fresh).map((d) => ({ id: d.id, name: d.name, connected: d.connected, push: push.hasDevice(d.id) })),
   admits: (id) => { const d = relay.deviceOf(id); return !!d && d.kind !== 'computer' && !d.fresh && remote.admits(id) },
   tell: (targets) => { for (const c of clients) if (c.signDevice && targets.includes(c.signDevice)) c.write(`event: sign\ndata: ${JSON.stringify({ list: signPhone.waitingFor(c.signDevice) })}\n\n`) },
-  notify: (r) => notify.send({ kind: 'sign', title: r.what === 'initials' ? `Initials for ${relay.thisName()}` : `A signature for ${relay.thisName()}`, body: `${r.doc ? `${r.doc}: ` : ''}draw it on this phone, then press Use. It ends in 2 minutes.`, url: `/?sign=${r.id}`, tag: `sign-${r.id}`, only: { devices: r.targets } }),
+  notify: (r) => notify.send({ kind: 'sign', title: r.what === 'initials' ? `Initials for ${relay.thisName()}` : `A signature for ${relay.thisName()}`, body: `${r.doc ? `${r.doc}: ` : ''}draw or type it on this phone, then press Use. It ends in 2 minutes.`, url: `/?sign=${r.id}`, tag: `sign-${r.id}`, only: { devices: r.targets } }),
   computer: () => relay.thisName(),
+  you: () => settings.cleanName(cfg.name),
 })
 // Your files wherever they are, for Studio's home (studiofound.js): asked for only once it's open,
 // and let go of if you leave before it's done. Each found in an agent's folder or a place opens

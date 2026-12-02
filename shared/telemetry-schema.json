@@ -89,6 +89,8 @@
     "studio.made.deck": "Decks made in Studio",
     "studio.made.other": "Other files made in Studio (a web page)",
     "pdfs.signed": "PDFs signed in Studio",
+    "signatures.typed.signature": "Signatures typed in a style rather than drawn, in Studio",
+    "signatures.typed.initials": "Initials typed in a style rather than drawn, in Studio",
     "fail.agent.notInstalled": "Agents that couldn't start: not installed",
     "fail.agent.signIn": "Agents that couldn't start: signing in was needed",
     "fail.agent.other": "Agents that couldn't start, for another reason",
