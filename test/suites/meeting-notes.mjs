@@ -20,9 +20,9 @@
 //   too small to tap, off the screen or zooming.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, noServiceWorker } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, noServiceWorker, IS_MAC } from '../lib/harness.mjs'
 
-const { ok, done } = checks('meeting-notes')
+const { ok, skip, done } = checks('meeting-notes')
 const DAY = 864e5
 const ymd = (d) => new Date(d).toLocaleDateString('en-CA')
 // Today's meetings ahead: a 1:1 in two hours (or just before midnight, the latest it can be), and one later.
@@ -249,6 +249,18 @@ try {
   // ---------- Today › Calendar: an event's Your Notes ----------
   await part('calendar', async () => {
     const { p, errors } = await open({ store: { 'cc-today-tab': 'calendar', 'cc-cal-mode': 'day', 'cc-layout': { railW: 232, railOpen: true, dockW: 380, dockMin: false, boardH: 280, boardMin: false, sideW: 560, max: 'dock', todayOpen: true } } })
+    // The calendar is a Mac's (macOS Calendar): elsewhere the app leaves it out, so Today has no
+    // Calendar, and there's no event to write notes before (Meetings' next one has them on a Mac).
+    if (!IS_MAC) {
+      await p.waitForSelector('.today-tabs [role="tab"]', { timeout: 20000 }).catch(() => {})
+      const conf = await api('/config')
+      const tabs = await p.locator('.today-tabs [role="tab"]').allInnerTexts()
+      ok(conf.calendar === false && tabs.length > 0 && !tabs.some((x) => /Calendar/.test(x)) && !(await p.locator('.calv').count()), 'off a Mac: no calendar, so Today has no Calendar and no event to open', { calendar: conf.calendar, tabs })
+      skip("Today › Calendar: an event's Your Notes", "the calendar is a Mac's (macOS Calendar); elsewhere the app leaves it out")
+      ok(errors.length === 0, 'no page errors', errors)
+      await p.context().close()
+      return
+    }
     await p.waitForSelector('.calv', { timeout: 20000 }).catch(() => {})
     await p.evaluate((d) => window.dispatchEvent(new CustomEvent('bridge-open-event', { detail: d })), { date: ymd(REVIEW.start), id: `${REVIEW.title}|${REVIEW.start}` })
     const panel = p.locator('.cal-detail')
