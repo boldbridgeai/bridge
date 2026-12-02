@@ -135,7 +135,7 @@ export default function Uses() {
           <span><b>{t('Let models go when idle')}</b> <span className="muted small">{letGo.on ? t('The local model, speech to text and the natural voice give their memory back once they haven\'t been used for a while, and load again the next time they\'re needed (it says "Loading the model…" meanwhile).') : t('Off: a model stays loaded once it\'s loaded, until Bridge AI quits.')}</span></span></label>
         <div className="st-row">
           {letGo.on && (
-            <label className="uses-after small">{t('After')} <select value={letGo.minutes} disabled={!s} onChange={(e) => setLetGo({ minutes: Number(e.target.value) })}>
+            <label className="uses-after small">{t('After')} <select className="st-input ph-select" value={letGo.minutes} disabled={!s} onChange={(e) => setLetGo({ minutes: Number(e.target.value) })}>
               {r.letGo.minutesList.map((m) => <option key={m} value={m}>{m === 60 ? t('1 hour') : m === 1 ? t('1 minute') : t('{n} minutes', { n: m })}</option>)}
             </select> {t('idle')}</label>
           )}
