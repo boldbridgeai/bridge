@@ -1,0 +1,28 @@
+/* Settings › About & Updates › What Bridge AI Uses (Uses.jsx). */
+.uses-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 12px; }
+.uses-kpi { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--pane-2); min-width: 0; }
+.uses-kpi b { font-size: 17px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.uses-kpi .muted { line-height: 1.35; }
+.uses-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 2px; }
+.uses-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 84px 168px; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.uses-row:last-child { border-bottom: 0; }
+.uses-what { font-size: 13px; color: var(--ink); line-height: 1.4; min-width: 0; }
+.uses-bar { height: 6px; border-radius: 3px; background: var(--pane-3); overflow: hidden; }
+.uses-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.uses-row[data-state="loading"] .uses-bar i { opacity: .45; }
+.uses-bar.ghost i { background: repeating-linear-gradient(135deg, var(--ink-3) 0 3px, transparent 3px 6px); opacity: .7; }
+.uses-gone .uses-what { color: var(--ink-2); }
+.uses-mb { font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
+.uses-act { display: flex; justify-content: flex-end; }
+.uses-said { margin: 0 0 10px; }
+.uses-letgo { display: grid; gap: 6px; margin-bottom: 8px; }
+.uses-letgo .st-row { margin-left: 24px; }
+.uses-after select { margin: 0 4px; }
+.uses-battery { margin: 8px 0 0; }
+@media (max-width: 560px) {
+  .uses-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .uses-bar { display: none; }
+  .uses-act { grid-column: 1 / -1; justify-content: flex-start; }
+  .uses-act:empty { display: none; }
+  .uses-letgo .st-row { margin-left: 0; }
+}

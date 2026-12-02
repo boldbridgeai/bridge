@@ -1331,6 +1331,19 @@ export function createDemo({ everything = true } = {}) {
   on('DELETE', '/relay/devices/:id', () => needs('Pairing a phone'))
   on('GET', '/updates', () => ({ current: version, latest: version, available: false, url: 'https://github.com/sahil1/bridge/releases', notes: '', checkedAt: iso(), error: null, how: null, command: null }))
   on('POST', '/updates/install', () => needs('Updating'))
+  // What Bridge AI Uses (Settings › About & Updates, server/footprint.js), as a computer left open
+  // since the morning: speech to text loaded, the local model let go of before lunch.
+  const today = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString() }
+  on('GET', '/footprint', () => ({
+    at: iso(), total: 2510, since: today(8, 2), windows: [], history: [],
+    parts: [{ kind: 'speech', mb: 1950, count: 1, cpu: 0, state: 'loaded', busy: false, model: 'Parakeet' }, { kind: 'bridge', mb: 410, count: 3, cpu: 0.4 }, { kind: 'host', mb: 120, count: 1, cpu: 0.1 }, { kind: 'helpers', mb: 30, count: 2, cpu: null }],
+    peak: { mb: 5320, at: today(10, 41), top: 'llm' }, gone: [{ kind: 'llm', mb: 2810, model: 'Gemma 4 E2B', at: today(11, 20) }],
+    cpu: { now: 0.5, today: { minutes: 3.1, avg: 0.4 } },
+    battery: { known: false, on: false, lighter: false, since: null, minutes: 0, avg: null },
+    letGo: { on: true, minutes: 5, minutesList: [1, 5, 10, 30, 60] }, measured: { cpu: true, app: false, battery: false },
+  }))
+  on('POST', '/footprint/let-go', () => needs('Letting a model go'))
+  on('POST', '/footprint/close-window', () => needs('Closing a window'))
   on('GET', '/diagnostics', () => ({ bridgeAi: version, install: 'the demo, in your browser', system: navigator.platform || 'browser', runtime: 'demo', agents: Object.keys(F.CAPS), phone: 'not set up', pushDevices: 0, setupDone: true, uptimeMinutes: Math.round(performance.now() / 6e4) }))
 
   // ---------- The plain terminal tab ----------

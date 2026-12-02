@@ -105,9 +105,14 @@ export function tokenRange(n) {
 export function wordRange(n) {
   return !(n > 0) ? '0' : n < 100 ? 'under 100' : n < 1000 ? '100-1K' : n < 5000 ? '1K-5K' : n < 20000 ? '5K-20K' : '20K+'
 }
-// The amounts on the list (tokens, minutes, words), each sent as one of its ranges.
+// "2-4 GB": how the most memory Bridge AI held at once in a week is sent (memory.peak), from its MB.
+export function memoryUseRange(mb) {
+  const gb = (mb || 0) / 1024
+  return !(mb > 0) ? '0' : gb < 0.5 ? 'under 500 MB' : gb < 1 ? '500 MB-1 GB' : gb < 2 ? '1-2 GB' : gb < 4 ? '2-4 GB' : gb < 8 ? '4-8 GB' : gb < 16 ? '8-16 GB' : '16+ GB'
+}
+// The amounts on the list (tokens, minutes, words, memory), each sent as one of its ranges.
 const AMOUNTS = Object.fromEntries(Object.entries(SCHEMA.amounts || {}).filter(([k]) => k !== 'about'))
-const RANGE = { tokenRanges: tokenRange, wordRanges: wordRange, timeRanges: timeRange }
+const RANGE = { tokenRanges: tokenRange, wordRanges: wordRange, timeRanges: timeRange, memoryUseRanges: memoryUseRange }
 // The ISO week a moment is in, on this computer's calendar: '2026-W44'. BRIDGE_COUNTS_NOW (tests)
 // stands in for now.
 export const now = () => (process.env.BRIDGE_COUNTS_NOW ? new Date(process.env.BRIDGE_COUNTS_NOW) : new Date())
@@ -200,6 +205,14 @@ export async function amount(name, by) {
   w.amounts[name] = (w.amounts[name] || 0) + by
   today(w)
   later()
+}
+// The most of an amount at once this week, not its sum (memory.peak: the most memory Bridge AI held
+// at once, in MB, sent as its range). While sharing is off, nothing.
+export async function peak(name, n) {
+  if (!sharing() || !AMOUNTS[name] || !(n > 0)) return
+  const w = await current()
+  w.amounts ||= {}
+  if (n > (w.amounts[name] || 0)) { w.amounts[name] = n; today(w); later() }
 }
 // The most of something at once this week (agents.peak).
 export async function most(name, n) {

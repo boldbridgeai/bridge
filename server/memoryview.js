@@ -18,6 +18,7 @@ import * as meetInsights from './meetinsights.js'
 import * as dictations from './dictations.js'
 import * as projects from './projects.js'
 import { EMAIL, notPerson, withoutNote } from './notpeople.js'
+import * as power from './power.js'
 
 let cfg = {}
 let chiefDir = null // Chief of Staff's folder (index.js CHIEF_DIR)
@@ -276,5 +277,6 @@ export function keepFresh() {
     view().then(() => { last = memory.changed() }, () => {})
   }
   setTimeout(look, 2 * 60 * 1000).unref?.()
-  setInterval(look, 15 * 60 * 1000).unref?.()
+  // (Every 45 minutes on battery: power.js.)
+  power.repeat(look, 15 * 60 * 1000)
 }

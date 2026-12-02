@@ -426,7 +426,7 @@ export default function Hud() {
     <div className={`hud-root${leaving || view === 'idle' ? ' leaving' : ''}`}>
       <Morph key={shown} className={`hud${card ? ' card' : ''}`} role="dialog" aria-label={t('Dictation')} onSize={(z) => setRoom(z.h)}>
         {view === 'listening' && <Listening s={s} to={toChip} hint={hint} onCancel={() => { cancel(); hide() }} onStop={finish} />}
-        {view === 'working' && <Working s={s} text={s.early ? t('Still writing out the last one…') : s.tidying ? t('Tidying what you said…') : undefined} />}
+        {view === 'working' && <Working s={s} text={s.early ? t('Still writing out the last one…') : s.loadingModel ? t('Loading the model…') : s.tidying ? t('Tidying what you said…') : undefined} />}
         {view === 'pasting' && <Working s={s} text={editing ? t('Changing what you selected…') : into ? t('Pasting into {app}…', { app: into }) : t('Pasting…')} />}
         {view === 'done' && <Done text={done} warn={!!untidied} note={untidiedWhy(untidied)} />}
         {view === 'card' && (

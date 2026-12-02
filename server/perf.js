@@ -1,11 +1,20 @@
 // How Bridge AI itself is doing, so it never feels slow without our knowing why: how long its
 // event loop was held up (a long hold is every window waiting), its CPU, and which requests took
-// the most time, since it started or since the last look. GET /api/perf, Settings › About and the
-// perf test read it. Nothing leaves the computer.
+// the most time, since it started or since the last look. GET /api/perf and the perf tests read it.
+// Nothing leaves the computer.
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 
+// The event loop's delays are sampled every 20 ms, which on its own was most of what an idle server
+// cost (0.13% of a core, all day): so only from the first look on, and until ten minutes after the
+// last one.
 const loop = monitorEventLoopDelay({ resolution: 20 })
-loop.enable()
+let looking = null
+function look() {
+  if (!looking) loop.enable()
+  clearTimeout(looking)
+  looking = setTimeout(() => { loop.disable(); looking = null }, 10 * 60_000)
+  looking.unref?.()
+}
 let since = { at: performance.now(), cpu: process.cpuUsage() }
 const routes = new Map() // route -> { n, ms, max }
 // What was done that grows with what's open, by what it is: the bytes of agents' logs read
@@ -33,6 +42,7 @@ export function timing(req, res, next) {
 // The figures since the last reset: CPU as a share of one core, the event loop's delays in ms,
 // memory, the requests that took the most time in all, and the tallies. reset: start counting afresh.
 export function snapshot({ reset = false } = {}) {
+  look()
   const wall = performance.now() - since.at
   const cpu = process.cpuUsage(since.cpu)
   const ms = (ns) => Math.round(ns / 1e5) / 10

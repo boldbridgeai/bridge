@@ -39,13 +39,24 @@ const SOUND_MS = 3000
 // with the model being tidied (Tidy what I say, below); result.by is then the model that tidied
 // them, result.said what you said when that changed it, and result.untidied why they weren't
 // ({ code, error, local }). early: pressed again before those words were in, which is said till
-// they are (press, below).
+// they are (press, below). loadingModel: the speech model (or the one that tidies) let go of its
+// memory while idle and is loading again (warmModels, below): "Loading the model…" until it's in.
 export const LEVELS = 18
 const QUIET = Array(LEVELS).fill(0)
-let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, live: '', since: 0, note: null, setup: null, result: null, retry: false, offer: null, tidying: false, early: false }
+let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, live: '', since: 0, note: null, setup: null, result: null, retry: false, offer: null, tidying: false, early: false, loadingModel: false }
 const subs = new Set()
 // Done with listening (the text is in, or it isn't coming): its live words go with it.
-const set = (p) => { st = { ...st, ...p, ...(p.phase === 'idle' ? { live: '', tidying: false, early: false } : {}) }; for (const f of subs) f() }
+const set = (p) => { st = { ...st, ...p, ...(p.phase === 'idle' ? { live: '', tidying: false, early: false, loadingModel: false } : {}) }; for (const f of subs) f() }
+// The models a dictation needs, loaded while you talk: speech to text, and with Tidy what I say on
+// the model that tidies it. Each lets go of its memory after a while idle (server/letgo.js), so the
+// first dictation after that loads it again: answered once it's in (at once when it's loaded), and
+// until then, after a moment, the pill says "Loading the model…" rather than waiting in silence.
+function warmModels(id, tidy) {
+  const loads = [api('/voice/warm', { method: 'POST' })]
+  if (tidy) loads.push(api('/dictation/tidy/warm?wait=1', { method: 'POST' }))
+  const slow = setTimeout(() => { if (seq === id) set({ loadingModel: true }) }, 400)
+  Promise.allSettled(loads).then(() => { clearTimeout(slow); if (st.loadingModel) set({ loadingModel: false }) })
+}
 // ...or, while the window this page is in listens for a press made here, that one's (lent).
 export const getState = () => hosted()?.state() || st
 export const subscribe = (f) => { subs.add(f); return () => subs.delete(f) }
@@ -359,8 +370,8 @@ export async function press(target, at = Date.now()) {
   pressAt = at
   set({ phase: 'opening', mode: 'hold', target, level: 0, levels: QUIET, live: '', since: Date.now(), note: null, setup: null, result: null, retry: false, offer: null })
   words()
-  // The model that tidies it, loaded while you talk rather than after.
-  if (tidyFor(target)) api('/dictation/tidy/warm', { method: 'POST' }).catch(() => {})
+  // The models it needs, loaded while you talk rather than after (warmModels).
+  warmModels(id, tidyFor(target))
   // Something that can't be set up here first? Then the mic isn't opened: nothing
   // could turn it into text. The speech model only to download is different: you talk now, and
   // what you said is kept and turned into text once it's here (transcribe, below). Asked once in a

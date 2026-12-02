@@ -270,6 +270,13 @@ export const signsLive = {
 }
 const signsHeard = (list) => { signs = Array.isArray(list) ? list : []; signsTold() }
 
+// The models loading again now (event: loading, server/letgo.js), for "Loading the model…"
+// (ModelLoading.jsx): [{ kind, label }].
+let loadingNow = []
+const loadingSubs = new Set()
+export const modelsLoading = { get: () => loadingNow, subscribe: (fn) => { loadingSubs.add(fn); return () => loadingSubs.delete(fn) } }
+const loadingHeard = (list) => { loadingNow = Array.isArray(list) ? list : []; for (const f of loadingSubs) f(loadingNow) }
+
 // What the fleet's feed from this window's computer says it also sends (event: feed, server/index.js):
 // a word when your devices or what else waits on you changes (changed: ['machines', 'needs']), so
 // what looks at those looks then, and seldom meanwhile (Machines.jsx useMachines, NeedsYou.jsx).
@@ -306,7 +313,8 @@ export function useFleet() {
       es.addEventListener('counts', () => window.dispatchEvent(new Event('bridge-counts')))
       es.addEventListener('screen', (e) => { try { screensHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('sign', (e) => { try { signsHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
-      es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); timer = setTimeout(connect, 3000) }
+      es.addEventListener('loading', (e) => { try { loadingHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
+      es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); loadingHeard([]); timer = setTimeout(connect, 3000) }
     }
     connect()
     api('/fleet').then((f) => { if (!last) setFleet(f) }).catch(() => {})

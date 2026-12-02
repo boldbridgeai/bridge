@@ -139,6 +139,8 @@ let hostedRun = null // setting up Bridge AI's relay: the one run, which a secon
 let pinger = null
 let hostKey = null // { privateKey, public }
 let awakeProc = null // what keeps this computer awake, while it does (holdAwake)
+// Its process, while there is one (What Bridge AI Uses: footprint.js).
+export const awakePid = () => awakeProc?.pid || null
 let awakeBroken = false // it couldn't (no systemd-inhibit, say): not tried again until turned on again
 let tailnet = false // Tailscale publishes this computer to your phone (phone.js)
 const conns = new Map() // phone connection id -> Conn

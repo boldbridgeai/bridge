@@ -49,6 +49,9 @@ export function recall(cid) {
 }
 export function remember(cid, result) { if (cid) once.set(String(cid), { at: Date.now(), result }) }
 
+// Heard as each one's held (index.js: the agents are looked at soon, to deliver it).
+let added = null
+export const onAdd = (fn) => { added = fn }
 // { now: true } puts it first and sends it as soon as the agent is back at its prompt: "send now",
 // after the agent was interrupted. cid: the app's own id for it (see once), so it's held only once.
 export function add(paneId, text, { now = false, cid = null } = {}) {
@@ -61,6 +64,7 @@ export function add(paneId, text, { now = false, cid = null } = {}) {
   const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   save()
+  try { added?.() } catch { /* the listener's problem */ }
   return item
 }
 

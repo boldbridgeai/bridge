@@ -73,9 +73,12 @@ ok([3417882, 7.25, 1284, 0.123, 99, 0].map(c.twoFigures).join() === '3400000,7.3
 }
 {
   const amounts = Object.entries(SCHEMA.amounts).filter(([k]) => k !== 'about')
-  const off = amounts.filter(([, v]) => !['tokenRanges', 'timeRanges', 'wordRanges'].includes(v.ranges) || !v.about).map(([k]) => k)
+  const off = amounts.filter(([, v]) => !['tokenRanges', 'timeRanges', 'wordRanges', 'memoryUseRanges'].includes(v.ranges) || !v.about).map(([k]) => k)
   const areas = amounts.filter(([k]) => k.startsWith('time.area.')).map(([k]) => k.slice(10))
-  ok(off.length === 0 && ['tokens.agents.claude', 'tokens.agents.codex', 'tokens.models', 'time.meetings', 'words.dictated'].every((k) => SCHEMA.amounts[k]) && areas.includes('other'), 'amounts on the list each say what they are and which ranges they go in: tokens, hours of meetings, words dictated, time in each part', { off, areas })
+  ok(off.length === 0 && ['tokens.agents.claude', 'tokens.agents.codex', 'tokens.models', 'time.meetings', 'words.dictated', 'time.battery', 'memory.peak'].every((k) => SCHEMA.amounts[k]) && areas.includes('other'), 'amounts on the list each say what they are and which ranges they go in: tokens, hours of meetings, words dictated, time in each part, hours on battery, the week\'s peak memory', { off, areas })
+  // The most memory Bridge AI held at once in a week (footprint.js), as a range, never the number;
+  // and the models it runs letting go of their memory (letgo.js), counted.
+  ok([0, 1, 511, 512, 1023, 1024, 2047, 2048, 4095, 4096, 8191, 8192, 16383, 16384, 90000].map(c.memoryUseRange).join() === SCHEMA.memoryUseRanges.flatMap((r, i) => (i ? [r, r] : [r])).join() && NAMES.has('models.letGo') && NAMES.has('models.letGoNow'), 'peak memory goes in ranges: 0, under 500 MB, 500 MB-1 GB, 1-2, 2-4, 4-8, 8-16, 16+ GB; and models let go are counted', SCHEMA.memoryUseRanges)
   const [from, to] = c.weekSpan('2026-W47')
   ok(new Date(from).getDay() === 1 && new Date(from).getHours() === 0 && c.weekOf(new Date(from)) === '2026-W47' && c.weekOf(new Date(to - 1)) === '2026-W47' && c.weekOf(new Date(to)) === '2026-W48', 'a week runs from its Monday to the next, on this computer\'s calendar', [new Date(from).toString(), new Date(to).toString()])
   // Each part a window can say it's in (data-area, src/activeTime.js) is on the list: the tags, an

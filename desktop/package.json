@@ -44,6 +44,7 @@
       "screenpick.js",
       "remote.js",
       "strain.js",
+      "footprint.js",
       "apitoken.js",
       "windowauth.js",
       "serverflags.js",

@@ -16,6 +16,7 @@ const contextMenu = require('./contextmenu.js')
 const permissions = require('./permissions.js')
 const remoteDesk = require('./remote.js')
 const strainDesk = require('./strain.js')
+const footprintDesk = require('./footprint.js')
 const senders = require('./senders.js')
 const screenpick = require('./screenpick.js')
 const { execFile } = require('node:child_process')
@@ -1024,15 +1025,22 @@ async function watchFleet() {
           const rem = /^event: remote$/m.test(block)
           const sign = /^event: sign-state$/m.test(block)
           const over = /^event: sign-start-over$/m.test(block)
-          if (!fleet && !rem && !sign && !over && !/^event: fix-ask$/m.test(block)) continue
+          const foot = /^event: footprint$/m.test(block)
+          const callsSaid = /^event: calls$/m.test(block)
+          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !/^event: fix-ask$/m.test(block)) continue
           const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')
           // (Only from the server the app proved it started: servergate.js.)
           if (!gate.feed()) continue
+          // The card's calls changed (or, as it connects, that it says so): looked at now (watchCalls).
+          if (callsSaid) { callsPushed = true; floatLook?.(); continue }
+          // What Bridge AI Uses: the page is looking (the app says its processes now), or Close that window.
+          if (foot) { try { const f = JSON.parse(data); if (f.close) footprint?.close(f.close); else footprint?.ask() } catch { /* partial frame */ } continue }
           if (over) { if (BUNDLED && appKeys().startOver()) startOverServer().catch(() => {}); continue }
           try { if (fleet) onFleet(JSON.parse(data)); else if (rem) remote?.onEvent(JSON.parse(data)); else if (sign) { if (BUNDLED) appKeys().heard(JSON.parse(data)) } else onFixAsk(JSON.parse(data)) } catch { /* partial or bad frame */ }
         }
       }
     } catch { /* server down or restarting; retry */ }
+    callsPushed = false // (a server that comes back says so again)
     // (Checked again before the windows send it anything, once the feed is back.)
     serverGone()
     // The feed gone: nobody is known to be viewing this screen until it says so again (it does as it
@@ -1330,13 +1338,21 @@ function placeFloat(c) {
   setTray(p.bar ? c : null, p.instead, p.moved)
 }
 let floatLook = null // looks again now, rather than in two seconds
+let footprint = null // footprint.js, once the app is ready
+// Every 2 seconds while something's going on (a call, a recording, Take notes asked, a meeting about
+// to start, the card or the menu bar showing it); otherwise only when the server says what the card
+// shows has changed (event: calls, over the app's feed) and every 30 seconds besides, so an idle app
+// doesn't ask all day. A server from before, which doesn't say, every 2 seconds as ever.
+let callsPushed = false
 async function watchCalls() {
   for (;;) {
+    let c = null
     try {
-      const c = await fetch(`${URL_BASE}/api/calls`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null))
+      c = await fetch(`${URL_BASE}/api/calls`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null))
       if (c) placeFloat(c)
     } catch { /* server down or restarting */ }
-    await new Promise((r) => { floatLook = r; setTimeout(r, 2000) })
+    const going = !c || !!(c.recording || c.prompt || c.soon || c.capturing || c.calls?.length) || !!tray || !!(float && !float.isDestroyed() && float.isVisible()) || screenWatched || Date.now() < watchedUntil
+    await new Promise((r) => { floatLook = r; setTimeout(r, going || !callsPushed ? 2000 : 30_000) })
     floatLook = null
   }
 }
@@ -1670,6 +1686,12 @@ app.whenReady().then(async () => {
   // How hard the computer is pushed (strain.js: macOS's thermal state, the CPU speed limit), told to
   // the server, so a meeting recording does less of its own work while it's hot, and says so.
   strainDesk.create({ powerMonitor, app, fetch, URL_BASE })
+  // What the app's own processes use, and on battery or not (footprint.js), told to the server for
+  // Settings › About & Updates › What Bridge AI Uses, and so it does less in the background on battery.
+  footprint = footprintDesk.create({
+    app, powerMonitor, BrowserWindow, webContents: electron.webContents, fetch, URL_BASE,
+    kindOf: (w) => (w === win ? 'main' : [...pops.values()].includes(w) ? 'agent' : [...machineWins.values()].includes(w) ? 'computer' : w === float ? 'card' : w === tile?.win ? 'tile' : null),
+  })
   watchFleet()
   watchCalls()
   startUpdatingWhileAway()
