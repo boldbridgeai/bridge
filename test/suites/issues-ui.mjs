@@ -54,7 +54,7 @@ git(APP, 'remote', 'set-head', 'origin', 'main')
 
 const now = () => new Date().toISOString()
 const check = (name, state, job) => ({ __typename: 'CheckRun', name, workflowName: 'CI', status: state === 'PENDING' ? 'IN_PROGRESS' : 'COMPLETED', conclusion: state === 'PENDING' ? '' : state, detailsUrl: `https://github.com/acme/app/actions/runs/77/job/${job}`, startedAt: '2026-11-30T10:00:00Z', completedAt: state === 'PENDING' ? null : '2026-11-30T10:02:00Z' })
-const prOf = (number, branch, title, rollup, more = {}) => ({ number, title, url: `https://github.com/acme/app/pull/${number}`, headRefName: branch, baseRefName: 'main', isDraft: false, state: 'OPEN', headRefOid: `${number}aa11bb22cc33dd44ee55ff6677889900aabbcc`.slice(0, 40), headRepositoryOwner: { login: 'acme' }, headRepository: { name: 'app' }, statusCheckRollup: rollup, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', additions: 84, deletions: 21, changedFiles: 3, updatedAt: now(), author: { login: 'tester' }, body: '', comments: [], reviews: [], lineComments: [], ...more })
+const prOf = (number, branch, title, rollup, more = {}) => ({ number, title, url: `https://github.com/acme/app/pull/${number}`, headRefName: branch, baseRefName: 'main', isDraft: false, state: 'OPEN', headRefOid: `${number}aa11bb22cc33dd44ee55ff6677889900aabbcc`.slice(0, 40), headRepositoryOwner: { login: 'acme' }, headRepository: { id: 'R_app', name: 'app' }, statusCheckRollup: rollup, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', additions: 84, deletions: 21, changedFiles: 3, updatedAt: now(), author: { login: 'tester' }, body: '', comments: [], reviews: [], lineComments: [], ...more })
 const issue = (number, title, labels, assigned = true) => ({ number, title, body: 'What happens, and when.', labels, url: `https://github.com/acme/app/issues/${number}`, updatedAt: now(), author: { login: 'dana' }, assignees: assigned ? [{ login: 'tester' }] : [], state: 'OPEN', comments: [] })
 fs.writeFileSync(HUB, JSON.stringify({
   me: 'tester',
@@ -97,6 +97,7 @@ try {
       ok(/#412/.test(text) && /#409/.test(text) && !/#405/.test(text) && /bug/.test(text) && /export/.test(text) && /2 issues, assigned to you or picked/.test(text), `${mode}: the Agents board's Issues opens it, with the issues assigned to you and their labels`, text.slice(0, 600))
       ok(/Pull Requests/i.test(text) && /PR #418/.test(text) && /PR #420/.test(text) && /1 of 4 checks failing/.test(text), `${mode}: and your agents' pull requests, with how their checks are doing`, text.slice(0, 900))
       ok(/Issues/.test(await p.locator('.ws-tab.main').innerText().catch(() => '')), `${mode}: in a tab beside the agents`)
+      ok(!(await view.locator('.is-auto input').isDisabled()) && await view.locator('.is-auto input').isChecked(), `${mode}: the switch for review comments by themselves, on, and changeable in the app's window`)
       if (mode === 'light') {
         // One press: an agent on #409.
         await view.locator('.is-row', { hasText: '#409' }).locator('button', { hasText: 'Hand to Claude Code' }).click()
@@ -219,8 +220,9 @@ try {
     const { ctx, p, errors } = await page(b, `${kit.url}/?issues=${encodeURIComponent(`${R}#418`)}`, { mode: 'light' })
     const card = p.locator('.issues .is-pr', { hasText: 'PR #418' })
     ok(await card.waitFor({ timeout: 20000 }).then(() => true, () => false), 'a link to a pull request opens Issues at it, on a fresh page')
-    const said = await until(async () => { const x = await card.innerText().catch(() => ''); return /done in the Bridge AI app on this computer, or on your phone: not from a browser tab/.test(x) && x }, 15000)
+    const said = await until(async () => { const x = await card.innerText().catch(() => ''); return /done in the Bridge AI app on this computer, or on a phone paired with it: not from a browser tab/.test(x) && x }, 15000)
     ok(!!said && !(await card.locator('button', { hasText: /^\s*Merge\s*$/ }).count()), 'in a browser tab: no Merge, and it says where to merge', said || await card.innerText().catch(() => ''))
+    ok(await p.locator('.issues .is-auto input').isDisabled(), 'nor is the switch for review comments by themselves changed from a browser tab')
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
   })

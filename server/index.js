@@ -1678,17 +1678,19 @@ const sendTo = (paneId, text) => onPane(paneId, async () => {
   pushFleet()
   return { ok: true, queued: true, reason: why, id: item.id }
 })
-// Who pressed (a merge, a reply posted on GitHub): one of this app's windows (its proof over this
-// very request: windowkey.js), your phone through its relay (proven: relayproof.js), or another of
-// your computers that marked it one of those (machines.js). Never a browser tab: its cookie is made
-// from the key, which any program here can read (Chief of Staff's `bridge`, an agent) and which
-// /api/browser-link hands a cookie for. While an agent has this screen, only with someone at it
-// (agentHold). look: only whether it would be, holding nothing (the view says where to do it).
+// Who pressed (a merge, a reply posted on GitHub, review comments going to agents by themselves): as
+// signing asks it, this computer's own app window (its proof over this very request: windowkey.js),
+// or a phone paired with this computer, kept and let in (Which Devices May Connect), the relay proving
+// it ran the request for it (signPhoneOf). Never another computer (its word for who pressed is all
+// there'd be: a program there holding its link key could say it), a phone not kept yet, Tailscale, or
+// a browser tab, whose cookie is made from the key any program here can read (Chief of Staff's
+// `bridge`, an agent) and which /api/browser-link hands one for. While an agent has this screen, only
+// with someone at it (agentHold). look: only whether it would be, holding nothing (the view says where
+// to do it).
 function personOf(req, { look = false } = {}) {
-  const d = relay.deviceOf(provenDevice(req))
   let who = null
-  if (d) who = d.kind !== 'computer' ? 'phone' : ['window', 'phone'].includes(req.headers['x-bridge-person']) ? req.headers['x-bridge-person'] : null
-  else if (windowkey.fromWindow(req, atThisComputer(req))) who = 'window'
+  if (signPhoneOf(req)) who = 'phone'
+  else if (signWindow(req)) who = 'window'
   if (who && !look) agentHold(req)
   return who
 }
@@ -1724,7 +1726,7 @@ const issues = issuesJs.make({
     return last ? String(last.text).trim() : ''
   },
 })
-issuesJs.routes(app, { wrap, issues, person: personOf, onPhone: (req) => isPhone(req) })
+issuesJs.routes(app, { issues, person: personOf, onPhone: (req) => isPhone(req) })
 issues.startWatching()
 
 app.get('/api/places', wrap(async () => {

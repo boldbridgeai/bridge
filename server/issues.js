@@ -40,6 +40,7 @@ import { ghError, AUTH } from './pr.js'
 import * as worktrees from './worktrees.js'
 import * as projects from './projects.js'
 import * as counts from './counts.js'
+import { plainText } from '../shared/plaintext.js'
 
 const FILE = dataFile('issues.json')
 // How often pull requests your agents made are looked at for new review comments, checks that
@@ -51,22 +52,28 @@ const WRITE = new Set(['admin', 'maintain', 'write'])
 // Review comments sent by themselves: at most one message per pull request in this long, and so many a day.
 const AUTO_GAP = 10 * 60_000
 const AUTO_DAY = 6
+// How long gh's answer for who you are is kept (BRIDGE_ISSUES_ME_MS: the tests').
+const ME_TTL = Number(process.env.BRIDGE_ISSUES_ME_MS) || 2 * 60_000
 // Bridge AI's own replies on GitHub carry this, so they never come back to the agent as comments.
 const MARK = '<!-- bridge-ai -->'
 const METHODS = { squash: '--squash', merge: '--merge', rebase: '--rebase' }
 // An issue's task goes to its agent on the command line (Windows takes about 32,000 characters).
 const TASK_MAX = 12000
-// What comes from GitHub (logs, comments, titles, names), without control characters (but line
-// breaks and tabs) or the ones that turn text around on screen: a CI log's ESC [ Z would be Shift+Tab
-// to an agent's terminal, and its Ctrl-C a stop.
-// eslint-disable-next-line no-control-regex
-export const clean = (s) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g, '')
+// What comes from GitHub (logs, comments, titles, names, addresses), without control characters
+// (but line breaks and tabs) or invisible ones (shared/plaintext.js): a CI log's ESC [ Z would be
+// Shift+Tab to an agent's terminal, its Ctrl-C a stop, and a tag character text a model reads that
+// nobody sees.
+export const clean = plainText
 const clip = (s, n) => { const t = clean(s).trim(); return t.length > n ? `${t.slice(0, n)}\n[…]` : t }
 // An issue's or a pull request's number, as GitHub has them: 1 and up, digits only.
 const num = (x, what = 'pull request') => { const v = String(x ?? '').trim(); if (!/^[1-9]\d{0,9}$/.test(v)) throw Object.assign(new Error(`Which ${what}?`), { status: 400 }); return Number(v) }
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/
-// An address from GitHub, shown as a link: https only.
-const githubUrl = (u) => (/^https:\/\/[^\s"'<>]+$/.test(String(u || '')) ? String(u) : null)
+// An address from GitHub, shown as a link or sent to an agent: https only, as the URL parser writes it
+// (anything odd in it percent-encoded), never a character it couldn't read.
+const githubUrl = (u) => {
+  if (typeof u !== 'string' || u.length > 2000) return null
+  try { const x = new URL(u); return x.protocol === 'https:' && !x.username && !x.password && x.hostname ? plainText(x.href) : null } catch { return null }
+}
 
 // ---------- What's kept ----------
 let memo = null
@@ -154,14 +161,27 @@ async function repoOf(dir) {
   return repo
 }
 const pub = (r) => ({ key: r.key, slug: r.slug, host: r.host, name: r.name })
-// A pull request your agents can have made: from the repository your branches are pushed to (its
-// owner and name both given, and the same), never a fork's branch of the same name, nor one whose
-// head repository is gone. Fix the checks, review comments, a reply, a merge and a tidy go only to
-// one that is.
+// A pull request your agents can have made: from the repository your branches are pushed to, never
+// a fork's branch of the same name, nor one whose head repository is gone. By GitHub's id for that
+// repository when both are known (pushIdOf: a repository renamed or moved since it was cloned is still
+// the same one); else by its owner and name, both given and the same. Fix the checks, review
+// comments, a reply, a merge and a tidy go only to one that is.
 export const ownPr = (r, p) => {
+  const id = p?.headRepository?.id
+  if (r?.pushId && id) return String(id) === String(r.pushId)
   const owner = p?.headRepositoryOwner?.login
   const name = p?.headRepository?.name
   return !!owner && !!name && !!r?.pushOwner && !!r?.pushName && String(owner).toLowerCase() === String(r.pushOwner).toLowerCase() && String(name).toLowerCase() === String(r.pushName).toLowerCase()
+}
+// GitHub's id for the repository your branches are pushed to (gh follows a rename), kept an hour.
+const pushIds = new Map() // repo key -> { at, id }
+async function pushIdOf(r) {
+  const hit = pushIds.get(r.key)
+  if (hit && Date.now() - hit.at < 3600e3) return hit.id
+  const x = await gh(['repo', 'view', `${r.host === 'github.com' ? '' : `${r.host}/`}${r.pushOwner}/${r.pushName}`, '--json', 'id'])
+  const id = x.ok && /^[\w=-]{1,100}$/.test(String(json(x)?.id || '')) ? String(json(x).id) : null
+  if (id) pushIds.set(r.key, { at: Date.now(), id })
+  return id
 }
 
 // The branch each agent is on, by its folder: its own branch (worktrees.js), or the branch its
@@ -452,7 +472,7 @@ export function make(h) {
     if (!(await ghPath())) return { gh: false, prs: [] }
     const bs = await branches(f, rs)
     const want = rs.filter((r) => bs.some((b) => b.repo === r.key))
-    const lists = await inChunks(want, 4, async (r) => ({ r, ...(await openPrs(r, refresh)) }))
+    const lists = await inChunks(want, 4, async (r) => { r.pushId = await pushIdOf(r); return { r, ...(await openPrs(r, refresh)) } })
     const prs = []
     const d = load()
     for (const { r, list } of lists) {
@@ -479,7 +499,7 @@ export function make(h) {
     const k = String(key || '').toLowerCase()
     const f = await h.fleet()
     const r = (await repos(f)).find((x) => x.key === k)
-    if (!r) throw new Error("That repository isn't one your agents work in")
+    if (!r) throw Object.assign(new Error("That repository isn't one your agents work in"), { status: 404 })
     return { r, f }
   }
   const mergeWays = new Map() // repo key -> { at, data }
@@ -503,6 +523,7 @@ export function make(h) {
     if (!p) throw new Error("Couldn't read gh's answer")
     // Its agent, only when it's from your branches' repository (ownPr): a fork's pull request on a
     // branch of the same name is no agent's of yours.
+    r.pushId = await pushIdOf(r)
     const mine = ownPr(r, p)
     const b = mine ? (await branches(f, [r])).find((y) => y.branch === p.headRefName) : null
     const w = mine ? b?.work || [...load().work].reverse().find((y) => y.repo === r.key && y.branch === p.headRefName) : null
@@ -535,21 +556,26 @@ export function make(h) {
       ...(j.reviews || []).map((c) => ({ id: `r:${c.id}`, kind: 'review', author: who(c.author?.login), body: c.body, state: /^[A-Z_]{1,30}$/.test(c.state || '') ? c.state : null, url: null, at: c.submittedAt })),
       ...lines.map((c) => ({ id: `l:${c.id}`, kind: 'line', author: who(c.user?.login), bot: bot(c.user?.login, c.user?.type), body: c.body, path: c.path ? clean(c.path).replace(/\n/g, ' ').slice(0, 300) : null, line: Number.isInteger(c.line ?? c.original_line) ? c.line ?? c.original_line : null, url: c.html_url || null, at: c.created_at, reply: !!c.in_reply_to_id })),
     ].filter((c) => String(c.body || '').trim() && !String(c.body).includes(MARK))
-    // Who may change the repository, as GitHub says each person's permission is; and you.
+    // Who may change the repository, as GitHub says each person's permission is; and you. With you not
+    // known (gh couldn't say), nobody's goes by itself: one could be yours, posted by an agent.
     const me = await meOf(r)
     const perms = new Map()
     for (const login of [...new Set(all.map((c) => c.author).filter((l) => l && !bot(l) && l !== me))]) perms.set(login, await permOf(r, login))
-    return all.map((c) => {
+    const out = all.map((c) => {
       const isBot = c.bot || bot(c.author)
       const yours = !!me && c.author === me
-      return { ...c, bot: isBot, url: githubUrl(c.url), body: clean(c.body).slice(0, 6000), yours, trusted: !isBot && !yours && WRITE.has(perms.get(c.author)) }
+      return { ...c, bot: isBot, url: githubUrl(c.url), body: clean(c.body).slice(0, 6000), yours, trusted: !!me && !isBot && !yours && WRITE.has(perms.get(c.author)) }
     }).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
+    out.me = me // (who you are, or null when gh couldn't say)
+    return out
   }
-  // Your login on that GitHub (gh's), and a person's permission on the repository: kept an hour.
+  // Your login on that GitHub (gh's): asked again every two minutes (gh auth switch changes it), and
+  // not kept when gh couldn't say. A person's permission on the repository: write or more kept five
+  // minutes (taken away on GitHub, it's soon seen), less ten, and a lookup that failed a minute.
   const mine_ = new Map() // host -> { at, login }
   async function meOf(r) {
     const hit = mine_.get(r.host)
-    if (hit && Date.now() - hit.at < 3600e3) return hit.login
+    if (hit && Date.now() - hit.at < ME_TTL) return hit.login
     const x = await gh(['api', 'user', ...hostArgs(r)])
     const login = x.ok && LOGIN.test(json(x)?.login || '') ? json(x).login : null
     if (login) mine_.set(r.host, { at: Date.now(), login })
@@ -560,11 +586,11 @@ export function make(h) {
     if (!LOGIN.test(login || '') || /\[bot\]$/.test(login)) return 'none'
     const k = `${r.key}\n${login.toLowerCase()}`
     const hit = permMemo.get(k)
-    if (hit && Date.now() - hit.at < 3600e3) return hit.perm
+    if (hit && Date.now() - hit.at < hit.ttl) return hit.perm
     const x = await gh(['api', `repos/${r.owner}/${r.name}/collaborators/${login}/permission`, ...hostArgs(r)])
     // Not asked (no access to ask, or not found): outside.
     const perm = x.ok ? String(json(x)?.permission || 'none').toLowerCase() : 'none'
-    permMemo.set(k, { at: Date.now(), perm })
+    permMemo.set(k, { at: Date.now(), perm, ttl: !x.ok ? 60_000 : WRITE.has(perm) ? 5 * 60_000 : 10 * 60_000 })
     return perm
   }
   // As one message the agent can act on: each numbered, who wrote it and where, with its address;
@@ -613,7 +639,8 @@ export function make(h) {
     const rec = prOf(pr.key)
     const done = new Set(rec.sent.flatMap((s) => s.ids))
     // (Twelve at most in one message: the rest go with the next.)
-    const list = pr.comments.filter((c) => (ids ? ids.includes(c.id) : !done.has(c.id))).slice(0, 12)
+    // (By itself: only those it still takes as a writer's, as they are now.)
+    const list = pr.comments.filter((c) => (ids ? ids.includes(c.id) : !done.has(c.id)) && (!auto || c.trusted)).slice(0, 12)
     if (!list.length) throw new Error('There are no review comments to send')
     const where = await deliver({ r, f, pr, text: commentsMessage(r, pr, list), to, kind, label: `Review comments on #${pr.number}` })
     rec.sent.push({ ids: list.map((c) => c.id), at: new Date().toISOString(), to: where.paneId, toName: where.name, folder: where.folder, from: [...new Set(list.map((c) => c.author).filter(Boolean))].slice(0, 5), auto, queued: where.queued })
@@ -667,17 +694,17 @@ export function make(h) {
   function tidyLog(text) {
     // eslint-disable-next-line no-control-regex
     const lines = clean(String(text || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')).split('\n').map((l) => {
-      const m = /^[^\t]*\t([^\t]*)\t(?:﻿)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z ?)?(.*)$/.exec(l)
+      const m = /^[^\t]*\t([^\t]*)\t(?:\d{4}-\d\d-\d\dT[\d:.]+Z ?)?(.*)$/.exec(l)
       return m ? `[${m[1]}] ${m[2]}` : l
     })
     const tail = lines.slice(-120).join('\n')
     return tail.length > 4000 ? tail.slice(-4000) : tail
   }
   async function logOf(r, c) {
-    if (!c.job) return { text: null, why: c.url ? `its log isn't on GitHub Actions: ${c.url}` : 'its log isn\'t on GitHub Actions' }
+    if (!c.job) return { text: null, why: clean(c.url ? `its log isn't on GitHub Actions: ${c.url}` : 'its log isn\'t on GitHub Actions') }
     let x = await gh(['run', 'view', '--job', c.job, '--log-failed', '--repo', repoArg(r)], { timeout: 60000 })
     if (x.ok && !x.out.trim()) x = await gh(['run', 'view', '--job', c.job, '--log', '--repo', repoArg(r)], { timeout: 60000 })
-    return x.ok ? { text: tidyLog(x.out) } : { text: null, why: `gh couldn't get its log (${ghError(x.err)})${c.url ? `: ${c.url}` : ''}` }
+    return x.ok ? { text: tidyLog(x.out) } : { text: null, why: clean(`gh couldn't get its log (${ghError(x.err)})${c.url ? `: ${c.url}` : ''}`) }
   }
   async function checksMessage(r, pr, failed, { still = 0, again = false } = {}) {
     const parts = []
@@ -742,7 +769,7 @@ export function make(h) {
     const b = bs.find((y) => y.branch === info.headRefName)
     const w = b?.work || [...load().work].reverse().find((y) => y.repo === r.key && y.branch === info.headRefName)
     const rec = prOf(`${r.key}#${n}`)
-    rec.merged = { at: new Date().toISOString(), method, via, slug: r.slug, title: info.title || '', url: info.url || null, branch: info.headRefName || null, base: info.baseRefName || null, agent: b?.agent ? { ...b.agent, live: false, paneId: null } : null, issue: w?.number ? { number: w.number, title: w.title } : null }
+    rec.merged = { at: new Date().toISOString(), method, via, slug: r.slug, title: clean(info.title).replace(/\n/g, ' ').slice(0, 300), url: githubUrl(info.url), branch: info.headRefName ? clean(info.headRefName) : null, base: info.baseRefName ? clean(info.baseRefName) : null, agent: b?.agent ? { ...b.agent, live: false, paneId: null } : null, issue: w?.number ? { number: w.number, title: w.title } : null }
     if (w) w.pr = { number: n, url: info.url || null, state: 'MERGED' }
     save()
     if (via === 'phone') counts.add('prs.merged.phone')
@@ -784,7 +811,8 @@ export function make(h) {
         if (autoOn() && pr.mine && pr.agent?.live && rec.updated !== pr.updatedAt && !held) {
           rec.updated = pr.updatedAt
           const all = await commentsOf(r, pr.number).catch(() => null)
-          if (all) {
+          // You not known (gh couldn't say who you are): nothing by itself this time, nothing marked seen.
+          if (all && !all.me) { rec.updated = null; save() } else if (all) {
             const done = new Set([...rec.seen, ...rec.sent.flatMap((s) => s.ids)])
             const fresh = all.filter((c) => !done.has(c.id))
             const go = fresh.filter((c) => c.trusted && Date.parse(c.at || 0) >= Date.parse(rec.since) - 1000).slice(0, 12)
@@ -793,7 +821,8 @@ export function make(h) {
             // (More than one message takes: the rest at the next look that may.)
             if (fresh.filter((c) => c.trusted).length > go.length) rec.updated = null
             save()
-            if (go.length) await sendComments({ repo: pr.repo, number: pr.number, ids: go.map((c) => c.id), auto: true }).catch(() => {})
+            // (Turned off meanwhile, as it was being looked at: nothing goes.)
+            if (go.length && autoOn()) await sendComments({ repo: pr.repo, number: pr.number, ids: go.map((c) => c.id), auto: true }).catch(() => {})
           }
         }
         // The checks still running when you pressed Fix the checks, finished.
@@ -847,31 +876,42 @@ export function make(h) {
   return { list, browse, pick, start, closesFor, agentPrs, detail, sendComments, replyDraft, reply, fixChecks, merge, tick, startWatching, settings }
 }
 
-// The routes. person(req): who pressed (index.js): 'window' (the app's own window, its proof over the
-// request) or 'phone' (a paired device, proven through the relay), or null: a browser tab, or a
-// program holding this computer's key (it can make a browser's cookie), which may look but never
-// merge or post. person(req, { look: true }) only says, holding nothing.
-export function routes(app, { wrap, issues, person, onPhone }) {
+// The routes. person(req): who pressed (index.js): 'window' (this computer's own app window, its
+// proof over the request) or 'phone' (a phone paired with this computer, kept and let in, proven
+// through the relay), or null: a browser tab, another of your computers (its word for who pressed is
+// all there'd be to go on), a phone not kept yet, or a program holding this computer's key (it can
+// make a browser's cookie), which may look but never merge, post or change whether comments go by
+// themselves. person(req, { look: true }) only says, holding nothing.
+// Each refusal answers with its own status (400 a number that isn't one, 403 not yours to do, 404 a
+// repository your agents don't work in), anything else 502.
+export function routes(app, { issues, person, onPhone }) {
   const body = (req) => req.body || {}
-  app.get('/api/issues', wrap((req) => issues.list({ refresh: req.query.refresh === '1' })))
-  app.get('/api/issues/browse', wrap((req) => issues.browse({ repo: req.query.repo, q: req.query.q })))
-  app.post('/api/issues/pick', wrap((req) => issues.pick({ repo: body(req).repo, number: body(req).number, on: body(req).on !== false })))
-  app.post('/api/issues/start', wrap((req) => issues.start({ repo: body(req).repo, number: body(req).number, kind: body(req).kind })))
-  app.get('/api/issues/prs', wrap((req) => issues.agentPrs({ refresh: req.query.refresh === '1' })))
+  const answer = (fn) => async (req, res) => {
+    try { res.json(await fn(req)) } catch (e) {
+      const status = e.status >= 400 && e.status < 500 ? e.status : 502
+      res.status(status).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
+    }
+  }
+  app.get('/api/issues', answer(async (req) => ({ ...(await issues.list({ refresh: req.query.refresh === '1' })), canAct: !!person(req, { look: true }) })))
+  app.get('/api/issues/browse', answer((req) => issues.browse({ repo: req.query.repo, q: req.query.q })))
+  app.post('/api/issues/pick', answer((req) => issues.pick({ repo: body(req).repo, number: body(req).number, on: body(req).on !== false })))
+  app.post('/api/issues/start', answer((req) => issues.start({ repo: body(req).repo, number: body(req).number, kind: body(req).kind })))
+  app.get('/api/issues/prs', answer((req) => issues.agentPrs({ refresh: req.query.refresh === '1' })))
   // (canAct: whether this window or device may merge or reply, for the view to say where to do it.)
-  app.get('/api/issues/pr', wrap(async (req) => ({ ...(await issues.detail({ repo: req.query.repo, number: req.query.number })), canAct: !!person(req, { look: true }) })))
-  app.post('/api/issues/settings', wrap((req) => issues.settings({ autoComments: body(req).autoComments })))
-  app.post('/api/issues/pr/fix', wrap((req) => issues.fixChecks({ repo: body(req).repo, number: body(req).number, to: body(req).to, kind: body(req).kind })))
-  app.post('/api/issues/pr/comments', wrap((req) => issues.sendComments({ repo: body(req).repo, number: body(req).number, ids: Array.isArray(body(req).ids) ? body(req).ids.map(String).slice(0, 200) : null, to: body(req).to, kind: body(req).kind })))
-  app.get('/api/issues/pr/reply', wrap((req) => issues.replyDraft({ repo: req.query.repo, number: req.query.number })))
-  // What goes out under your name on GitHub: a person's press only.
+  app.get('/api/issues/pr', answer(async (req) => ({ ...(await issues.detail({ repo: req.query.repo, number: req.query.number })), canAct: !!person(req, { look: true }) })))
+  app.post('/api/issues/pr/fix', answer((req) => issues.fixChecks({ repo: body(req).repo, number: body(req).number, to: body(req).to, kind: body(req).kind })))
+  app.post('/api/issues/pr/comments', answer((req) => issues.sendComments({ repo: body(req).repo, number: body(req).number, ids: Array.isArray(body(req).ids) ? body(req).ids.map(String).slice(0, 200) : null, to: body(req).to, kind: body(req).kind })))
+  app.get('/api/issues/pr/reply', answer((req) => issues.replyDraft({ repo: req.query.repo, number: req.query.number })))
+  // What goes out under your name on GitHub, and whether comments go to agents by themselves: a
+  // person's press only.
   const pressed = (req) => {
     const who = person(req)
-    if (!who) throw Object.assign(new Error('Merging and replying on GitHub are done in the Bridge AI app on this computer, or on your phone: not from a browser tab, a program or an agent.'), { code: 'notPerson' })
+    if (!who) throw Object.assign(new Error('That\'s done in the Bridge AI app on this computer, or on a phone paired with it: not from a browser tab, another computer, a program or an agent.'), { code: 'notPerson', status: 403 })
     return who
   }
-  app.post('/api/issues/pr/reply', wrap((req) => { pressed(req); return issues.reply({ repo: body(req).repo, number: body(req).number, text: body(req).text }) }))
-  app.post('/api/issues/pr/merge', wrap((req) => {
+  app.post('/api/issues/settings', answer((req) => { pressed(req); return issues.settings({ autoComments: body(req).autoComments }) }))
+  app.post('/api/issues/pr/reply', answer((req) => { pressed(req); return issues.reply({ repo: body(req).repo, number: body(req).number, text: body(req).text }) }))
+  app.post('/api/issues/pr/merge', answer((req) => {
     const who = pressed(req)
     const b = body(req)
     return issues.merge({ repo: b.repo, number: b.number, method: String(b.method || ''), head: String(b.head || ''), base: String(b.base || ''), deleteBranch: b.deleteBranch === true, tidy: b.tidy === true }, { via: who === 'phone' || onPhone(req) ? 'phone' : 'desktop' })

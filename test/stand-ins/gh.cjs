@@ -22,11 +22,12 @@
 //                                       on the pull request: refused with those words
 //   gh pr comment <n> --body-file -     a comment from me
 //   gh run view --job <id> --log-failed|--log   that job's log (logs), or "not found"
-//   gh repo view <owner>/<name> --json …       its settings (merge methods allowed)
+//   gh repo view <owner>/<name> --json …       its settings (merge methods allowed) and id (its id, else R_<name>)
 //   gh api repos/<owner>/<name>/pulls/<n>/comments   the comments on its lines
 //   gh api repos/<owner>/<name>/collaborators/<login>/permission   { permission } from the repo's
 //                                       permissions ({ login: 'write' }), else read
-//   gh api user                         { login: me }
+//   gh api user                         { login: me } (~/gh-user-fails there: an error, as when gh can't say)
+//   (the permission lookup with ~/gh-perm-fails there: an error)
 //   gh auth status --hostname <host>    signed in there when hosts (a list) has it; github.com always
 // Each change is written back to ~/gh-github.json.
 const fs = require('node:fs')
@@ -56,11 +57,11 @@ function fromHub() {
   const repoName = args[0] === 'repo' && args[1] === 'view' && args[2] && !args[2].startsWith('-') ? args[2] : opt('repo')
   const repo = repoName && hub.repos?.[repoName]
   const me = hub.me || 'tester'
-  if (args[0] === 'api' && args[1] === 'user') return done(0, JSON.stringify({ login: me }))
+  if (args[0] === 'api' && args[1] === 'user') return fs.existsSync(path.join(home, 'gh-user-fails')) ? done(1, '', 'HTTP 502: Bad Gateway (https://api.github.com/user)') : done(0, JSON.stringify({ login: me }))
   if (args[0] === 'api' && /\/collaborators\//.test(args[1] || '')) {
     const m = /^repos\/([^/]+\/[^/]+)\/collaborators\/([^/]+)\/permission$/.exec(args[1] || '')
     const r = m && hub.repos?.[m[1]]
-    if (!r) return done(1, '', 'gh: Not Found (HTTP 404)')
+    if (!r || fs.existsSync(path.join(home, 'gh-perm-fails'))) return done(1, '', 'gh: Not Found (HTTP 404)')
     return done(0, JSON.stringify({ permission: r.permissions?.[m[2]] || (m[2] === me ? 'admin' : 'read'), user: { login: m[2] } }))
   }
   if (args[0] === 'api') {
@@ -70,7 +71,7 @@ function fromHub() {
     return p ? done(0, JSON.stringify(p.lineComments || [])) : done(1, '', 'gh: Not Found (HTTP 404)')
   }
   if (!repo) return null
-  if (args[0] === 'repo' && args[1] === 'view') return done(0, JSON.stringify(fields({ defaultBranchRef: { name: 'main' }, ...repo.settings })))
+  if (args[0] === 'repo' && args[1] === 'view') return done(0, JSON.stringify(fields({ id: repo.id || `R_${repoName.split('/')[1]}`, defaultBranchRef: { name: 'main' }, ...repo.settings })))
   if (args[0] === 'issue' && args[1] === 'list') {
     const words = String(opt('search') || '').toLowerCase()
     const list = (repo.issues || []).filter((i) => (opt('state') !== 'open' || i.state === 'OPEN') && (opt('assignee') !== '@me' || (i.assignees || []).some((a) => a.login === me)) && (!words || i.title.toLowerCase().includes(words)))

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon, { StatusDot } from './Icon.jsx'
-import { api, usePoll, fmtRelative, viaRelay } from '../api.js'
+import { api, usePoll, fmtRelative, viaRelay, machineId } from '../api.js'
 import { usePersisted } from './layout.jsx'
 import { InstallFix } from './PermissionFix.jsx'
 import { PrDialog } from '../lazy.jsx'
@@ -23,6 +23,9 @@ const when = (iso) => (iso ? (Date.now() - Date.parse(iso) < 60000 ? t('just now
 const took = (s) => (s == null ? '' : s < 60 ? t('{n} s', { n: s }) : t('{n} m', { n: Math.round(s / 60) }))
 const issueKey = (i) => `issue:${i.key}`
 const prKey = (p) => `pr:${p.key}`
+// Where merging and replying are done, when it isn't here: on the computer itself (in its app) or
+// on a phone paired with it; another computer's window and a browser tab only look.
+const WHERE_TO_ACT = () => (machineId ? t('Merging and replying on GitHub are done on that computer, in its Bridge AI app, or on a phone paired with it.') : t('Merging and replying on GitHub are done in the Bridge AI app on this computer, or on a phone paired with it: not from a browser tab.'))
 
 function Labels({ list }) {
   if (!list?.length) return null
@@ -292,7 +295,7 @@ function PrCard({ prKey: key, summary, kinds, onOpenAgent, onChanged }) {
             <span className="muted small is-merge-why">{pr.draft ? t('A draft: mark it ready on GitHub to merge it.') : pr.checks.fail ? t('After the checks pass') : pr.checks.pending ? t('Checks still running') : pr.review === 'CHANGES_REQUESTED' ? t('Changes were asked for') : pr.mergeable === 'CONFLICTING' ? t('It has conflicts') : t('Ready to merge')}</span>
             {data && data.canAct === false ? null : <button type="button" className={`btn small ${!pr.draft && !pr.checks.fail && !pr.checks.pending && pr.review !== 'CHANGES_REQUESTED' && pr.mergeable !== 'CONFLICTING' ? 'primary' : ''}`} disabled={pr.draft || !pr.head || !data} onClick={() => setDialog('merge')}><Icon name="merge" size={12} /> {t('Merge')}</button>}
           </div>}
-          {data && data.canAct === false && pr.mine !== false && <p className="small muted is-where">{t('Merging and replying on GitHub are done in the Bridge AI app on this computer, or on your phone: not from a browser tab.')}</p>}
+          {data && data.canAct === false && pr.mine !== false && <p className="small muted is-where">{WHERE_TO_ACT()}</p>}
         </>
       )}
       {note && <p className={`small ${note.ok ? 'ok-text' : 'error-text'}`} role="status">{note.text}</p>}
@@ -456,8 +459,8 @@ export default function Issues({ phone = false, onOpenAgent = null }) {
           {issues.length ? <ul className="is-rows">{issues.map(rowFor)}</ul> : <p className="muted small is-none">{t('None assigned to you. Pick one to work on, and it stays here.')}</p>}
           {loose.length > 0 && <><h3 className="is-sec">{t('Pull Requests')}</h3><ul className="is-rows">{loose.map(prRow)}</ul></>}
           {prs.data?.error && !prs.data.signIn && <p className="small muted">{prs.data.error}</p>}
-          <label className="is-auto small">
-            <input type="checkbox" checked={d.autoComments !== false} onChange={(e) => api('/issues/settings', { method: 'POST', body: { autoComments: e.target.checked } }).then(() => list.refresh(), (x) => setNote({ text: x.message }))} />
+          <label className="is-auto small" title={d.canAct === false ? t('Changed in the Bridge AI app on the computer, or on a phone paired with it') : undefined}>
+            <input type="checkbox" checked={d.autoComments !== false} disabled={d.canAct === false} onChange={(e) => api('/issues/settings', { method: 'POST', body: { autoComments: e.target.checked } }).then(() => list.refresh(), (x) => setNote({ text: x.message }))} />
             <span>{t('Review comments from people with write access go to the agent by themselves, at most one message every ten minutes. Yours and anyone else\'s wait for Send.')}</span>
           </label>
         </>
