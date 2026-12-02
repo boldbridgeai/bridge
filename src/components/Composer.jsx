@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { toolInWords, openTool, atOnce } from './tools/toolsapi.js'
 import Icon from './Icon.jsx'
 import { api, BASE, usePoll } from '../api.js'
 import { usePersisted } from './layout.jsx'
@@ -312,7 +313,7 @@ function SavedPrompts({ current, onPick, onClose }) {
 // the row under what you write is +, the mic, the model and send, each a whole 40px target, and
 // what the agent is doing (Working, Stop, Send now) and what the box is doing (uploading,
 // transcribing) are a line over the box, so the row never runs out of room.
-export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKeys, busy: agentBusy = false, prefill = null, editing = null, onEditChange, onDraft, mirroring = false, onStop, queuedCount = 0, commandsUrl, filesUrl, onInteractive, historyUrl, tools = null, phone = false }) {
+export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKeys, busy: agentBusy = false, prefill = null, editing = null, onEditChange, onDraft, mirroring = false, onStop, queuedCount = 0, commandsUrl, filesUrl, onInteractive, historyUrl, tools = null, phone = false, sayTools = false }) {
   const [draft, setDraft] = useState(() => loadDraft(id))
   const [note, setNote] = useState(null)
   const [uploading, setUploading] = useState(0)
@@ -513,6 +514,18 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const send = async (now = false) => {
     const text = draft.text.trim()
     if (!text && !draft.files.length) return
+    // sayTools (Chief of Staff's box): with files attached, a message that's only a tool's name
+    // ("compress", "merge these") runs that tool on them now, with no model (tools/toolsapi.js); one
+    // that asks something first (a password) opens its form with them. Anything more goes as it is.
+    const tool = sayTools && draft.files.length && !editing ? toolInWords(text, draft.files) : null
+    if (tool) {
+      const files = draft.files.map((f) => ({ upload: f.path, name: f.name, size: f.size }))
+      pushHist(id, text)
+      setDraft({ text: '', files: [] })
+      saveDraft(id, { text: '', files: [] })
+      openTool(tool.id, files, 'say', { now: atOnce(tool) })
+      return
+    }
     // Plain paths, in the order of the chips: Claude turns each into an image in that order, so
     // "image 2" means the same to it as the second chip. (Labels between the paths stop that.)
     const attach = draft.files.length ? `\n\nAttached: ${draft.files.map((f) => f.path).join(' ')}` : ''

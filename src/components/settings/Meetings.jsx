@@ -11,6 +11,9 @@ import { t, tx, currentLang, locale } from '../../i18n/index.js'
 import { MEETING_KEYS } from '../../../shared/mentions.js'
 import { Advanced, Line, More, Needs } from './Advanced.jsx'
 import { BetaSwitch } from './Beta.jsx'
+import { RemindersSettings } from '../meetings/reminders.jsx'
+import { TemplatesDialog, useTemplates, templateName } from '../meetings/mynotes.jsx'
+import ObsidianSync, { SavingState } from './ObsidianSync.jsx'
 import '../meetings/meetings.css'
 
 // Settings › Meetings & Voice › Meetings: its beta feature's switch first (Live Meeting Board);
@@ -23,7 +26,8 @@ import '../meetings/meetings.css'
 // from, and what goes where, the web too), calls and their sound (and, in
 // the desktop app, the floating card's reminder before a meeting), cropping pictures of a call,
 // Meeting Insights (meetings.insights: on by itself once 5 meetings are recorded here, unless you
-// set it) and saving them as Markdown. Under Advanced: the other speech services, suggesting what to ask, who
+// set it), saving them as Markdown (how it's gone, said under it) and Bridge AI Sync for Obsidian
+// (ObsidianSync.jsx). Under Advanced: the other speech services, suggesting what to ask, who
 // spoke, the key that mentions a meeting in a message, the floating card, and where and how notes
 // are saved. Server: speech.js, meetings.js.
 const LANGS = [['auto', 'Detect it'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['ar', 'Arabic'], ['ru', 'Russian'], ['pl', 'Polish'], ['tr', 'Turkish'], ['sv', 'Swedish'], ['uk', 'Ukrainian']]
@@ -31,6 +35,21 @@ const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
 const WHAT = [['both', tx('The summary and the transcript, two linked notes')], ['one', tx('One note with everything')], ['summary', tx('The summary only')], ['transcript', tx('The transcript only')]]
 // A language's name in the app's own (Spanish, Español, スペイン語), else as written above.
 const langName = (id, label) => { try { return new Intl.DisplayNames([currentLang()], { type: 'language' }).of(id) || label } catch { return label } }
+
+// Your templates: their names, and Edit templates for the rest (mynotes.jsx).
+function YourTemplates() {
+  const { data } = useTemplates()
+  const [open, setOpen] = useState(false)
+  const list = data?.templates || []
+  return (
+    <section className="st-sec" data-setting="your-templates">
+      <h4>{t('Your Templates')}</h4>
+      <p className="muted small">{t('An outline your notes start with, and what the summary looks for. One picks itself for a meeting whose calendar title has its words, or you pick it on the meeting.')}</p>
+      <div className="st-row"><span className="small">{list.length ? list.map(templateName).join(', ') : t('None yet.')}</span><button type="button" className="btn small" onClick={() => setOpen(true)}><Icon name="edit" size={12} /> {t('Edit templates')}</button></div>
+      {open && <TemplatesDialog onClose={() => setOpen(false)} />}
+    </section>
+  )
+}
 
 // Where notes are saved, the way Granola's and Meetily's Obsidian plugins set it: for the summary
 // note and the transcript note each, a folder, subfolders and a file name, from a pattern.
@@ -83,8 +102,11 @@ function SaveNotes({ set, pickFolder }) {
         <input className="st-input" value={f.you} onChange={(e) => setF({ ...f, you: e.target.value })} onBlur={(e) => e.target.value.trim() && e.target.value !== d.you && put('you', 'youLabel', e.target.value)} aria-label={t('Your mic, as')} placeholder="You" />
         <input className="st-input" value={f.them} onChange={(e) => setF({ ...f, them: e.target.value })} onBlur={(e) => e.target.value.trim() && e.target.value !== d.them && put('them', 'themLabel', e.target.value)} aria-label={t('The call, as')} placeholder="Them" />
       </div>
+      <label className="st-check"><input type="checkbox" checked={f.people} onChange={(e) => put('people', 'linkPeople', e.target.checked)} />
+        <span><b>{t('Link people and projects')}</b> <span className="muted small">{t('Who was there, and the projects it was about, as [[links]] for Obsidian.')} <More>{t("In the front matter (people, projects), or under the title with front matter off. Each person is linked by name, so their note gathers their meetings; the projects are the ones Memory knows the meeting for.")}</More></span></span></label>
+      {f.people && field('peopleFolder', 'peopleFolder', t('People folder'), t('none'))}
       <label className="st-check"><input type="checkbox" checked={f.keep} onChange={(e) => put('keep', 'keepSaved', e.target.checked)} />
-        <span><b>{t('Keep saved notes up to date')}</b> <span className="muted small">{t('Saved again when it changes, unless you changed the note yourself.')} <More>{t("A new summary, title or notes save the meeting again, except a note you've changed in your notes app, which is left as you made it. Off: a meeting is written once, and later changes stay in Bridge AI.")}</More></span></span></label>
+        <span><b>{t('Keep saved notes up to date')}</b> <span className="muted small">{t('Saved again when it changes, unless you changed the note yourself.')} <More>{t("A new summary, title or notes save the meeting again. In an Obsidian vault, what you write outside Bridge AI's part of a note stays as it is. A note whose Bridge AI part you changed is left as you made it, and Save on the meeting writes Bridge AI's version with yours kept beside it. Off: a meeting is written once, and later changes stay in Bridge AI.")}</More></span></span></label>
       {d.misplaced > 0 && (
         <div className="st-note"><Icon name="folder" size={13} /> {d.misplaced === 1 ? t("{n} saved meeting is somewhere these settings don't put it now.", { n: d.misplaced }) : t("{n} saved meetings are somewhere these settings don't put them now.", { n: d.misplaced })}
           <button type="button" className="btn small" disabled={moving === '…'} onClick={move}>{d.misplaced === 1 ? t('Move it here') : t('Move them here')}</button></div>
@@ -166,6 +188,7 @@ export default function Meetings({ onOpenAgent }) {
   const [short, setShort] = useState(null) // with Auto, the model on this computer that writes short meetings' notes
   const [vocab, setVocab] = useState(null)
   const [instr, setInstr] = useState(null)
+  const saving = usePoll('/meetings/saving', 30_000).data // how saving has gone (meetings.js savingState)
   // Preparing for meetings needs the calendar: only where there's one (a Mac).
   const conf = usePoll('/config', 10 * 60 * 1000).data
   const calendar = conf?.calendar === true
@@ -393,12 +416,21 @@ export default function Meetings({ onOpenAgent }) {
         </label>
       </section>
 
+      {/* Your own templates (meetnotes.js): an outline your notes start with, and what the summary looks for. */}
+      <YourTemplates />
+
+      {/* Your to-dos in Apple Reminders: on a Mac with Reminders only (todos.js). */}
+      <RemindersSettings />
+
       <section className="st-sec" data-setting="save-markdown">
         <label className="st-check">
           <input type="checkbox" checked={m.autoSave !== false} onChange={(e) => set({ autoSave: e.target.checked, ...(m.folder ? {} : { folder: d.folder }) })} />
           <span><b>{t('Save every meeting as Markdown')}</b> <span className="muted small">{t('In {folder}, for Obsidian or any notes app.', { folder: tilde(d.folder) })} <More>{t('As it ends, and again with its summary once that\'s written.')}</More></span></span>
         </label>
+        <SavingState data={saving} />
       </section>
+
+      <ObsidianSync s={s} save={save} saving={{ auto: m.autoSave !== false }} />
 
       <Advanced order={20}>
         <section className="st-sec" data-setting="meeting-assist">

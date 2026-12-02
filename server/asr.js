@@ -1,21 +1,22 @@
 // sherpa-onnx, the engine that runs Parakeet and Whisper on this computer: in a process of its own
 // (asr-worker.js, on the app's own Node), so loading a model and turning speech into text never
 // runs on the server's thread, and a crash there leaves the server standing. The model stays loaded
-// for a few minutes after the last use (about 2 GB of memory for Parakeet), then the process ends
-// and gives it back. A process that stops is started again with the next request, and the one it
+// a while after the last use (about 2 GB of memory for Parakeet; letgo.js: 5 minutes unless Settings
+// says otherwise), then the process ends and gives it back. A process that stops is started again with the next request, and the one it
 // was working on is tried once more. Takes 16 kHz mono PCM, 16-bit.
 import os from 'node:os'
 import path from 'node:path'
 import { fork } from 'node:child_process'
 import { ROOT, NODE } from './paths.js'
+import * as letGo from './letgo.js'
 
 const WORKER = path.join(ROOT, 'server', 'asr-worker.js')
-// BRIDGE_ASR_IDLE_MS (tests): how long it stays loaded after the last use.
-const IDLE = Number(process.env.BRIDGE_ASR_IDLE_MS) || 5 * 60_000
+// How long it stays loaded after the last use (letgo.js; BRIDGE_ASR_IDLE_MS, tests), or null to keep it.
+const idleMs = () => letGo.ms(process.env.BRIDGE_ASR_IDLE_MS)
 // Two to four cores: more were slower on an M4 (its efficiency cores), and it leaves the rest free.
 export const threads = () => Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2)))
 
-let child = null // { proc, pending: Map(id -> { resolve, reject, msg, tries, timer }), model, last }
+let child = null // { proc, pending: Map(id -> { resolve, reject, msg, tries, timer }), model, last, ready }
 let ids = 0
 let probed = null
 
@@ -29,8 +30,10 @@ function start() {
     me.pending.delete(m.id)
     clearTimeout(p.timer)
     me.last = Date.now()
+    // Its model in: no longer loading (the first answer after a model starts loading).
+    if (me.loading && (m.loadMs != null || m.error || p.msg.type === 'load')) { me.loading = null; if (!m.error) me.ready = me.model; letGo.changed() }
     // Unused for a while from now: the model's memory goes back.
-    if (!me.pending.size) { clearTimeout(me.idle); me.idle = setTimeout(() => { if (child === me && !me.pending.size) stop() }, IDLE); me.idle.unref?.() }
+    if (!me.pending.size) idleLater(me)
     if (m.error) p.reject(new Error(m.error))
     else p.resolve(m)
   })
@@ -38,6 +41,7 @@ function start() {
   proc.on('exit', (code, signal) => {
     clearTimeout(me.idle)
     if (child === me) child = null
+    if (me.loading) { me.loading = null; letGo.changed() }
     // Stopped mid-request (a crash in native code, or out of memory): each request it had goes to
     // a new one, once; a second stop means it's the request, and it says so.
     const why = signal || code
@@ -61,7 +65,10 @@ function send(msg, tries = 1) {
     const secs = (msg.pcm?.length || 0) / 16000
     const timer = setTimeout(() => { me.killed = 'timeout'; try { me.proc.kill() } catch { /* gone */ } }, 60_000 + secs * 1000)
     me.pending.set(id, { resolve, reject, msg, tries, timer })
-    me.model = msg.model?.id || msg.model?.key || me.model
+    const want = msg.model?.key || me.model
+    // A model it hasn't loaded yet (a new process, or another model): loading, until it answers.
+    if (msg.model && want !== me.ready && !me.loading) { me.loading = want; letGo.changed() }
+    me.model = want
     me.last = Date.now()
     clearTimeout(me.idle)
     me.proc.send(full)
@@ -132,6 +139,26 @@ export function probe() {
   }))
 }
 
+// Unused for a while from now: the model's memory goes back (letgo.js). Asked to let go while it
+// worked: now.
+function idleLater(me) {
+  clearTimeout(me.idle)
+  if (letGo.doneNow('speech')) { if (child === me) { stop(); letGo.idle('speech', 'after') } return }
+  const wait = idleMs()
+  if (wait == null) return
+  me.idle = setTimeout(() => { if (child === me && !me.pending.size) { stop(); letGo.idle('speech') } }, wait)
+  me.idle.unref?.()
+}
+
+// Loaded ahead of what's on its way (a dictation while you talk), so it doesn't wait for the model
+// after: resolves once it's in (at once when it is), { loadMs, was: 'loaded' | 'loading' | null }.
+export async function warm(model) {
+  const was = child && child.proc.exitCode === null ? (child.ready === model.key && !child.loading ? 'loaded' : child.loading === model.key ? 'loading' : null) : null
+  if (was === 'loaded') return { loadMs: 0, was }
+  const r = await send({ type: 'load', model, threads: threads() })
+  return { loadMs: r.loadMs || 0, was }
+}
+
 // The model let go of (removed, or another picked): the process ends, and the next request starts one.
 export function stop(key) {
   if (!child || (key && child.model !== key)) return
@@ -140,5 +167,16 @@ export function stop(key) {
   child = null
 }
 export const loaded = () => (child && child.proc.exitCode === null ? child.model : null)
+// For What Bridge AI Uses and Let go now (letgo.js). (Its name is the model's, speech.js says which.)
+const live = () => child && child.proc.exitCode === null
+letGo.register('speech', {
+  label: 'Speech to text',
+  state: () => (!live() ? null : child.loading ? 'loading' : 'loaded'),
+  busy: () => !!(live() && child.pending.size),
+  pid: () => (live() ? child.proc.pid : null),
+  model: () => (live() ? child.loading || child.ready : null),
+  stop: () => stop(),
+  rearm: () => { if (live() && !child.pending.size) idleLater(child) },
+})
 
 process.on('exit', () => stop())

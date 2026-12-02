@@ -105,10 +105,20 @@ async function copyIncluded(from, to) {
   return n
 }
 
+// Where a new worktree of this repo goes: <data>/worktrees/<repo>-<hash>/<branch's name>, with a
+// number added when that's taken.
+async function placeFor(repo, name) {
+  const parent = ensureDir(path.join(await real(ensureDir(path.join(DATA, 'worktrees'))), `${slug(path.basename(repo.main))}-${crypto.createHash('sha1').update(repo.main).digest('hex').slice(0, 6)}`))
+  let folder = path.join(parent, slug(name.replace(/^bridge\//, '')))
+  for (let i = 2; fs.existsSync(folder); i++) folder = path.join(parent, `${slug(name.replace(/^bridge\//, ''))}-${i}`)
+  return { parent, folder }
+}
+
 // A new worktree on a new branch (`branch`, or bridge/<label>; a number is added if it's taken)
 // from `base` (default: the folder's current branch). Returns where the agent starts: the same
-// subfolder of the new checkout as `dir` is of its own.
-export async function create(dir, { branch, base, label } = {}) {
+// subfolder of the new checkout as `dir` is of its own. noTrack: a branch of its own made from the
+// remote's (an issue's, from origin/main) doesn't take that as where it pushes to.
+export async function create(dir, { branch, base, label, noTrack = false } = {}) {
   const repo = await repoOf(dir)
   if (!repo) throw new Error("Own branch needs a folder in a git repository")
   const want = wantOf(branch, label)
@@ -117,10 +127,8 @@ export async function create(dir, { branch, base, label } = {}) {
   // From the branch you picked, else the current one, else (detached) the current commit.
   const from = String(base || '').trim() || repo.branch || (await git(repo.top, ['rev-parse', '--verify', '-q', 'HEAD'])).out.trim()
   if (!from || from.startsWith('-') || /\s/.test(from) || !(await git(repo.top, ['rev-parse', '--verify', '-q', `${from}^{commit}`])).ok) throw new Error(`There's no commit to start from${from && !/\s/.test(from) ? ` on ${from}` : ''}`)
-  const parent = ensureDir(path.join(await real(ensureDir(path.join(DATA, 'worktrees'))), `${slug(path.basename(repo.main))}-${crypto.createHash('sha1').update(repo.main).digest('hex').slice(0, 6)}`))
-  let folder = path.join(parent, slug(name.replace(/^bridge\//, '')))
-  for (let i = 2; fs.existsSync(folder); i++) folder = path.join(parent, `${slug(name.replace(/^bridge\//, ''))}-${i}`)
-  const r = await git(repo.top, ['worktree', 'add', '-b', name, folder, from])
+  const { parent, folder } = await placeFor(repo, name)
+  const r = await git(repo.top, ['worktree', 'add', ...(noTrack ? ['--no-track'] : []), '-b', name, folder, from])
   if (!r.ok) {
     try { fs.rmdirSync(parent) } catch { /* it has other worktrees */ }
     throw new Error(`git couldn't make the worktree: ${r.out.split('\n').pop()}`)
@@ -180,4 +188,40 @@ export async function restore(cwd) {
   if (!r.ok) throw new Error(`git couldn't bring back its worktree: ${r.out.split('\n').pop()}`)
   await copyIncluded((await exists(t.from)) ? t.from : t.repo, folder)
   return { folder, branch: t.branch, setup: setupFor(t.repo, folder) }
+}
+
+// A worktree for a branch that's there already: a pull request's, whose agent is gone (Fix the checks
+// and review comments with no agent running, issues.js). The one Bridge AI made for it, brought back
+// if it was removed; else where it's checked out now (the repo's own checkout, say); else a new one,
+// on the branch as this computer has it or, fetched first, as `remote` has it (and pushing there).
+// Returns { cwd, folder, branch, setup }.
+export async function forBranch(dir, branch, { remote = 'origin' } = {}) {
+  const repo = await repoOf(dir)
+  if (!repo) throw new Error("That folder isn't in a git repository")
+  if (!(await git(repo.top, ['check-ref-format', '--branch', String(branch || '')])).ok || String(branch).startsWith('-')) throw new Error(`"${branch}" can't be a branch name`)
+  const d = load()
+  const own = Object.keys(d.trees).find((f) => d.trees[f].repo === repo.main && d.trees[f].branch === branch)
+  if (own) {
+    const back = fs.existsSync(own) ? null : await restore(own)
+    return { cwd: own, folder: own, branch, setup: back?.setup || null }
+  }
+  const list = await git(repo.top, ['worktree', 'list', '--porcelain'])
+  for (const block of (list.ok ? list.out : '').split('\n\n')) {
+    const at = /^worktree (.+)$/m.exec(block)?.[1]
+    if (at && new RegExp(`^branch refs/heads/${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm').test(block) && fs.existsSync(at)) return { cwd: at, folder: at, branch, setup: null }
+  }
+  if (!(await hasBranch(repo.top, branch))) {
+    const f = await git(repo.top, ['fetch', '--quiet', remote, `refs/heads/${branch}:refs/remotes/${remote}/${branch}`])
+    if (!f.ok) throw new Error(`git couldn't fetch ${branch} from ${remote}: ${f.out.split('\n').pop()}`)
+  }
+  const { parent, folder } = await placeFor(repo, branch)
+  const r = (await hasBranch(repo.top, branch)) ? await git(repo.top, ['worktree', 'add', folder, branch]) : await git(repo.top, ['worktree', 'add', '--track', '-b', branch, folder, `${remote}/${branch}`])
+  if (!r.ok) {
+    try { fs.rmdirSync(parent) } catch { /* it has other worktrees */ }
+    throw new Error(`git couldn't make the worktree: ${r.out.split('\n').pop()}`)
+  }
+  await copyIncluded(repo.top, folder)
+  d.trees[folder] = { repo: repo.main, from: repo.top, branch, base: `${remote}/${branch}`, createdAt: new Date().toISOString() }
+  save(d)
+  return { cwd: folder, folder, branch, setup: setupFor(repo.main, folder) }
 }

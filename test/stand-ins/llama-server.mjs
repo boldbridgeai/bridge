@@ -16,8 +16,11 @@
 // as JSON), anything else "built-in answer". A prompt with "CRASH ONCE" stops the process
 // mid-request the first time (a file beside the log remembers), as a crash would; one with
 // "LOCAL FAILS" is refused every time, as a computer out of memory would.
+// BRIDGE_LLAMA_HOLD_MB: memory it holds once started, as a loaded model does (written to, so it's
+// resident); BRIDGE_LLAMA_LOAD_MS: how long /health says it's loading (400 ms unless said).
 import http from 'node:http'
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 
 const args = process.argv.slice(2)
 const LOG = process.env.BRIDGE_LLAMA_LOG
@@ -42,6 +45,13 @@ log({ launch: true, args, host, port, ctx, model: file, hasKey: key.length >= 32
 if (!file || !fs.existsSync(file)) { console.error(`llama_model_load: error loading model: failed to open ${file}`); process.exit(1) }
 
 const started = Date.now()
+const LOAD_MS = Number(process.env.BRIDGE_LLAMA_LOAD_MS) || 400
+// (Random, as a model's weights are: memory of one value macOS would compress, and not count.)
+const held = Number(process.env.BRIDGE_LLAMA_HOLD_MB) > 0 ? crypto.randomFillSync(Buffer.allocUnsafe(Number(process.env.BRIDGE_LLAMA_HOLD_MB) * 1024 * 1024)) : null
+// (Touched every quarter of a second, as a model in use is: a Mac short of memory otherwise pages
+// it out, and it stops counting.)
+const warm = (b) => { for (let i = 0; i < b.length; i += 4096) b[i] = (b[i] + 1) & 255 }
+if (held) { log({ holds: held.length }); setInterval(() => warm(held), 250) }
 const crashMark = `${LOG || 'llama'}.crashed`
 function answer(text, json) {
   const edit = /^Instruction: [\s\S]*?\n\nText:\n([\s\S]*)$/.exec(text)
@@ -68,7 +78,7 @@ http.createServer((req, res) => {
   req.on('data', (c) => chunks.push(c))
   req.on('end', () => {
     const j = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)) }
-    if (req.url === '/health') return Date.now() - started < 400 ? j(503, { error: { code: 503, message: 'Loading model' } }) : j(200, { status: 'ok' })
+    if (req.url === '/health') return Date.now() - started < LOAD_MS ? j(503, { error: { code: 503, message: 'Loading model' } }) : j(200, { status: 'ok' })
     if (req.headers.authorization !== `Bearer ${key}` || !key) return j(401, { error: { code: 401, message: 'Invalid API Key', type: 'authentication_error' } })
     if (req.url === '/props') return j(200, { default_generation_settings: { n_ctx: ctx }, build_info: 'b11960-stand-in' })
     if (req.method === 'POST' && req.url === '/v1/chat/completions') {

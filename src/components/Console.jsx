@@ -828,7 +828,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       // Your computer's answer, for what says how it went (Ask out loud: queued or asked).
       return r || true
     } catch (e) {
-      // Not Now on the sheet asking for your OK for its provider: the sheet's own line says nothing
+      // Not Now on the line asking for your OK for its provider: it says itself that nothing
       // was sent (AiConsent.jsx), and the message stays in the box.
       if (e.code !== 'consentDeclined') setFlash(e.message === 'agent_blocked' || /blocked/.test(e.message) ? t('Agent is waiting on an answer; use the keys first') : e.message)
       return false
@@ -1050,7 +1050,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             {/* Using this computer's screen for its task (@screen), with Stop; and what's asked before a message gives it. */}
             <ScreenUseBar agent={agent} note={setFlash} />
             {screenGate.card}
-            <Composer id={agent.paneId} placeholder={steer?.placeholder || (agent.chief ? t('Tell your chief of staff what you need…') : t('Message {name}…', { name: title }))}
+            <Composer id={agent.paneId} sayTools={!!agent.chief} placeholder={steer?.placeholder || (agent.chief ? t('Tell your chief of staff what you need…') : t('Message {name}…', { name: title }))}
               onSend={send} keysOpen={keysOpen} onToggleKeys={() => setKeysOpen(!keysOpen)}
               busy={isWorking(agent)}
               prefill={prefill} editing={editTarget} onEditChange={(e) => setEditTarget(e)}

@@ -3,6 +3,7 @@ import Icon from '../Icon.jsx'
 import CopyButton from '../CopyButton.jsx'
 import UsageCounts from './UsageCounts.jsx'
 import CrashReports from './CrashReports.jsx'
+import AiProviders from './AiProviders.jsx'
 import { api, usePoll, onThisComputer } from '../../api.js'
 import { useSettings } from './General.jsx'
 import { startTour } from '../Tour.jsx'
@@ -14,14 +15,18 @@ import { AWAY_MINUTES, RELEASE_HOURS, waitingLong } from '../../../shared/autoup
 import { isPre } from '../../../shared/version.js'
 import { Advanced, More } from './Advanced.jsx'
 import ConfigFile from './ConfigFile.jsx'
+import Uses from './Uses.jsx'
 import { SETTINGS, placeOf } from './search.js'
 
 const REPO = 'https://github.com/sahil1/bridge'
 
 // Settings › About & Updates: which version you have, whether there's a newer one (and updating
-// to it, now or by itself while you're away), the update channel, every beta feature (each with its
+// to it, now or by itself while you're away), the update channel, what Bridge AI uses of this
+// computer (Uses.jsx: memory and processor, models letting go when idle, less on battery), every
+// beta feature (each with its
 // switch here too, and the way to its own place, where its switch is first), privacy (usage counts
-// and crash reports), and reporting a problem. Under Advanced: the tour again, the details a report
+// and crash reports, and the AI providers your phone may send to: AiProviders.jsx), and reporting a
+// problem. Under Advanced: the tour again, the details a report
 // includes, the license and credits, and the config file.
 // Every action here is the same small button (btn small, a 13 px icon); the one that matters most
 // in a section is primary.
@@ -29,6 +34,7 @@ export default function About() {
   return (
     <div className="st-sections">
       <Updates />
+      <Uses />
       <Trials />
       <section className="st-sec" data-setting="privacy">
         <h4>{t('Privacy')}</h4>
@@ -36,6 +42,7 @@ export default function About() {
         <UsageCounts />
         <CrashReports />
       </section>
+      <AiProviders />
       <Report />
       <Advanced order={10}>
         <section className="st-sec" data-setting="tour">

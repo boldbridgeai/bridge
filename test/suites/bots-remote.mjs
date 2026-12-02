@@ -85,7 +85,7 @@ try {
   const phonePage = async ({ mode = 'light', theme = 'sky', ua = null, native = null, android = false } = {}) => {
     const code = (await desk.api('/relay/pair', {})).pairing.code
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(ua ? { userAgent: ua } : {}), isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2, acceptDownloads: true, colorScheme: mode })
-    await ctx.addInitScript((look) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ ...look, text: 'm' })) } catch { /* no storage */ } }, { mode, theme })
+    await ctx.addInitScript((look) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ ...look, text: 'm' })) } catch { /* no storage */ } }, { mode, theme })
     await phoneNotes(ctx)
     if (native) await ctx.addInitScript(native, new URL(rd.url).origin)
     if (android) await ctx.addInitScript(() => { if (window !== window.top) window.bridgeAndroid = {} })
@@ -260,12 +260,12 @@ try {
     ok(/Downloading Harbor-Desk\.bridge-bot\.json to this device\./.test(await sec('slack-export').innerText()), 'and says so', await sec('slack-export').innerText())
 
     // A test session: its session, opened on the phone, answered on Desk. From a phone, its answerer's
-    // provider is asked about first (the sheet, AiConsent.jsx), and allowed here as you would.
-    const sheet = f.locator('.aic-sheet')
-    const allowing = until(async () => { if (!(await sheet.count())) return false; const said = await sheet.innerText(); await sheet.locator('button', { hasText: 'Allow' }).click(); return said }, 25000, 150)
+    // provider is asked about first (the line at its first use, AiConsent.jsx), and allowed here as you would.
+    const line = f.locator('.aic-line')
+    const allowing = until(async () => { if (!(await line.count())) return false; const said = await line.innerText(); await line.locator('button', { hasText: /^Allow$/ }).click(); return said }, 25000, 150)
     const tried = await askOnce(f, 'What do seats cost? [answer Seats are $40 a month.]')
     const asked = await allowing
-    ok(/Send this to /.test(asked || ''), 'a test session on the phone: its answerer\'s provider is asked about first, and allowed', asked)
+    ok(/ (sends this|goes) /.test(asked || ''), 'a test session on the phone: its answerer\'s provider is asked about first, and allowed', asked)
     const draft = await until(async () => { const x = await answerIn(tried); return /\$40 a month/.test(x) && x }, 40000)
     ok(!!draft, 'a test session on the phone: its answer, from Desk', draft || await tried.innerText().catch(() => ''))
     // (Back to its page from the session: its bot, over the Thread.)

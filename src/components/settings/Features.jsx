@@ -39,7 +39,8 @@ const WEEK = 7 * 24 * 3600 * 1000
 // A count in words: one, or many (each marked tx, so it's translated).
 const n = (count, one, many, v = {}) => t(count === 1 ? one : many, { n: count, ...v })
 
-function Card({ id, icon, name, beta = false, on = null, onSwitch = null, why = null, status, tone = '', to }) {
+// run: what Open does, for a feature with a place of its own rather than one in Settings (Tools).
+function Card({ id, icon, name, beta = false, on = null, onSwitch = null, why = null, status, tone = '', to, run = null }) {
   return (
     <li className={`ft-card${on === false ? ' off' : ''}`} data-feature={id}>
       <div className="ft-top">
@@ -50,7 +51,7 @@ function Card({ id, icon, name, beta = false, on = null, onSwitch = null, why = 
       <p className={`ft-status small ${tone || 'muted'}`}>{status || ' '}</p>
       <div className="ft-foot">
         {beta && <span className="st-chip beta">{t('Beta')}</span>}
-        <button type="button" className="ft-open" onClick={() => open(to)} aria-label={t('Open {name}', { name })}>{t('Open')}<Icon name="chevron" size={11} /></button>
+        <button type="button" className="ft-open" onClick={() => (run ? run() : open(to))} aria-label={t('Open {name}', { name })}>{t('Open')}<Icon name="chevron" size={11} /></button>
       </div>
     </li>
   )
@@ -88,6 +89,7 @@ export default function Features({ onOpenAgent }) {
   const screen = useOnce('/calls/screen', mac && features['call-video'] === true)
   const mcp = useOnce('/mcp-server', features['mcp-server'] === true)
   const routines = useOnce('/routines', features.routines === true)
+  const tools = useOnce('/tools', features.tools === true)
   // Dictation from other apps, where the desktop app can hear the key there: Tidy What I Say's card.
   const [fromApps, setFromApps] = useState(false)
   useEffect(() => { window.bridgeApp?.dictateStatus?.().then((st) => setFromApps(!!st?.mode), () => {}) }, [])
@@ -146,6 +148,8 @@ export default function Features({ onOpenAgent }) {
   const routineLine = !routines ? null : timed ? n(timed, tx('{n} routine on a schedule'), tx('{n} routines on a schedule')) : t('None on a schedule yet')
   // Meeting Insights: on, or on by itself once there are meetings to add up (unless you set it).
   const insightsLine = !features['meeting-insights'] && eff.meetings?.insights === undefined ? t('On by itself after 5 meetings') : t('Your meetings and people, added up')
+  // Tools: how many this computer has, and the jobs Chief of Staff does beside them.
+  const toolsLine = features.tools && tools ? t('{n} tools, {k} Chief of Staff jobs', { n: (tools.tools || []).filter((x) => !x.link).length, k: (tools.asks || []).length }) : t('PDFs, pictures and text')
   // Tidy What I Say: the model it tidies with, or that there's none yet.
   const tidyLine = !tidy ? null : tidy.model ? tidy.model.label : t("Not tidied: there's no model to tidy with yet.")
   // Speakers From the Call's Video: waiting for Screen Recording, or what it is.
@@ -172,6 +176,7 @@ export default function Features({ onOpenAgent }) {
         <Card id="dictation" icon="keyboard" name={t('Dictation')} on={dictOn} onSwitch={setDictation} status={dictLine} to="dictation" />
         {fromApps && <Card id="tidy" icon="wand" name={t('Tidy What I Say')} on={features['dictation-cleanup'] === true} onSwitch={setTidy} status={features['dictation-cleanup'] ? tidyLine : t('Cleans up what you dictate in other apps')} to="tidy" />}
         <Card id="chief" icon="sparkle" name={t('Chief of Staff')} status={chiefLine} to="chief" />
+        <Card id="tools" icon="toolbox" name={t('Tools')} on={features.tools === true} onSwitch={(v) => turn('tools', { tools: { on: v } }, v)} status={toolsLine} to="features" run={() => onOpenAgent?.('view:tools')} />
         <Card id="routines" icon="repeat" name={t('Scheduled Routines')} on={features.routines === true} onSwitch={(v) => turn('routines', { routines: { on: v } }, v)} status={features.routines ? routineLine : t('Routines that run on a schedule')} to="scheduled-routines" />
         <Card id="phone" icon="phone" name={t('Phone')} status={phoneLine} to="phone" />
         <Card id="remote-screen" icon="screen" name={t('Remote Screen and Preview')} on={features['remote-screen'] === true} onSwitch={(v) => turn('remote-screen', { remoteScreen: { on: v } }, v)} why={!here ? t('Turned on and off at the computer itself.') : null} status={features['remote-screen'] ? remoteLine || t('On') : t('See and control your other computers')} to="remote-screen-on" />

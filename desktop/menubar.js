@@ -1,0 +1,446 @@
+// Bridge AI in the menu bar all day (a Mac), or in the system tray (Windows, and Linux where the
+// desktop shows one): its glyph, and in its menu your next meeting with Join and Take notes, what
+// needs you (each opening at it in the app), Ask Chief of Staff, Start or Stop recording and Open
+// Bridge AI. On unless turned off: Settings › You › Menu Bar (System Tray on Windows and Linux), or
+// Hide from the menu bar in its menu.
+// It's the same item as the meeting's time in the menu bar (Settings › Meetings & Voice › The
+// floating card, In the menu bar instead, or the card moved up there for a share: floatshare.js
+// place's bar): while a meeting records there, or a call has started, its time or Take notes? is
+// beside the glyph and Pause, Stop and the rest are at the top of the menu, as before.
+//
+// Light: nothing here runs on a timer. What it shows is what the app already has:
+//   /api/calls, which main.js asks for the floating card: the meeting recording, a call started, the
+//     next meetings from the calendar as last read for the app (server/meetprep.js upcoming), and
+//     whether it's turned on;
+//   the app's own feed (the fleet), which says when an agent starts or stops waiting on you: then,
+//     and as the menu closes (so it's current the next time), /api/needs-you, as the inbox reads it.
+// The meeting's time ticks once a second only while it records up there, as before.
+//
+// create({ Tray, Menu, nativeImage, platform, api, tellMain, openLink, ask, quiet, showCard, showApp,
+// quit, settingsAt, trayHost, icons, appName }):
+//   api(path, { method, body })  the app's own server (main.js: its key), the answer's JSON; throws
+//                                with the server's words when it says no
+//   tellMain(js, show)           runs js in the main window's page (made if it was closed; shown when
+//                                show), its answer; null when Bridge AI's server isn't there yet
+//   openLink(url)                a link in its own app (Join)
+//   ask(options)                 dialog.showMessageBox, for a question or what went wrong
+//   quiet(item)                  shared/focus.js isQuiet: a wait gone quiet for days isn't counted
+//   showCard(forShare)           the floating card back, from the menu bar
+//   showApp(), quit()            the main window in front; Quit
+//   settingsAt()                 "Settings › You" in English (shared/places.js)
+//   trayHost()                   Linux: whether the desktop shows a tray (default: linuxTray)
+// Returns { calls, unbar, fleet, refresh, status, live, tray, template, stop }.
+const path = require('node:path')
+const fs = require('node:fs')
+const { execFile } = require('node:child_process')
+
+const ICONS = path.join(__dirname, 'tray')
+// What needs you, by name, at most; the rest are counted.
+const SHOWN = 5
+const ASKS = new Set(['permission', 'question'])
+// Every kind of use the usage stats count (shared/telemetry-schema.json, menuBar.*).
+const COUNTS = {
+  opened: 'menuBar.opened', join: 'menuBar.join', takeNotes: 'menuBar.takeNotes', record: 'menuBar.record', stop: 'menuBar.stop',
+  meeting: 'menuBar.meeting', needsYou: 'menuBar.needsYou', ask: 'menuBar.ask', openApp: 'menuBar.openApp', calendar: 'menuBar.calendar', hidden: 'menuBar.hidden',
+}
+
+// Cut at a word, with "…", past n characters.
+const clip = (s, n) => {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length <= n) return t
+  const c = t.slice(0, n - 1)
+  return `${(c.slice(0, c.lastIndexOf(' ')) || c).replace(/[\s,;:.-]+$/, '')}…`
+}
+const clock = (s) => { const t = Math.max(0, Math.floor(s)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), ss = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
+const timeOf = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+// A meeting's line: "Now: Weekly sync, until 3:30 PM", "Next: Design review at 4:00 PM", "Next:
+// Standup tomorrow at 9:00 AM".
+function meetingLine(m, now = Date.now()) {
+  const title = clip(m.title || 'A meeting', 48)
+  if (m.now) return `Now: ${title}, until ${timeOf(m.end)}`
+  const s = new Date(m.start)
+  const d = new Date(now)
+  const tomorrow = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
+  const day = sameDay(s, d) ? '' : sameDay(s, tomorrow) ? ' tomorrow' : ` on ${s.toLocaleDateString(undefined, { weekday: 'long' })}`
+  return `Next: ${title}${day} at ${timeOf(m.start)}`
+}
+
+// What needs you, from /api/needs-you (server/needsyou.js, as the inbox reads it), counted as the
+// window's title counts it: what stops an agent until you answer (a permission, a question) on a
+// computer that can hear you, and hasn't gone quiet for days, and what else waits in Needs You (an
+// app's ask, a bot's answer, a folder, a device to let in). Finished and failed work to look over is
+// said apart. null: nothing to go by.
+function needsOf(d, quiet = () => false) {
+  if (!d || typeof d !== 'object') return null
+  const items = (Array.isArray(d.items) ? d.items : []).filter((i) => i && i.online !== false && !quiet(i))
+  const asks = items.filter((i) => ASKS.has(i.type))
+  const other = ['outside', 'slack', 'letIn', 'folders'].reduce((n, k) => n + (Array.isArray(d[k]) ? d[k].length : 0), 0)
+  return {
+    count: asks.length + other,
+    asks: asks.slice(0, SHOWN).map((i) => ({ paneId: String(i.paneId || ''), machine: i.machine || null, device: i.machine ? i.device || null : null, type: i.type, agent: i.agent?.title || null, text: i.text || null })),
+    more: Math.max(0, asks.length - SHOWN),
+    other,
+    review: items.filter((i) => i.type === 'review' || i.type === 'failed').length,
+  }
+}
+const askLine = (a) => {
+  const who = `${a.agent || 'An agent'}${a.device ? ` on ${a.device}` : ''}`
+  return clip(a.text ? `${who}: ${a.text}` : `${who} ${a.type === 'permission' ? 'asks for your OK' : 'has a question'}`, 72)
+}
+
+// The menu, as Electron's template (each item's ref: what it acts on, so a menu is made again only
+// when what it shows or does changes). s: { calls, bar, instead, forShare, allDay, needs, word };
+// act: what each item does, by kind.
+function template(s, act, now = Date.now()) {
+  const items = []
+  const sep = () => { if (items.length && items[items.length - 1].type !== 'separator') items.push({ type: 'separator' }) }
+  const c = s.calls || {}
+  const r = c.recording || null
+  const paused = r?.status === 'paused'
+  const title = (t) => clip(t || 'Meeting', 48)
+  // The meeting in the menu bar, at the top (as it was before Bridge AI was up here all day).
+  if (s.bar && r) {
+    items.push({ label: `${paused ? 'Paused' : 'Recording'}: ${title(r.title)}`, enabled: false })
+    if (r.callEnded) {
+      items.push({ label: r.endWhy === 'over' ? "Its time is up, and it's gone quiet" : r.endWhy === 'quiet' ? 'Nobody has said anything for a while' : r.callEndedApp ? `The ${r.callEndedApp} call ended` : 'The call ended', enabled: false })
+      items.push({ label: 'Keep recording', click: () => act.meeting('keep', r.id), ref: r.id })
+    }
+    items.push(paused ? { label: 'Resume', click: () => act.meeting('resume', r.id), ref: r.id } : { label: 'Pause', click: () => act.meeting('pause', r.id), ref: r.id })
+    items.push({ label: 'Stop', click: () => act.stop(r.id), ref: r.id })
+    sep()
+    items.push({ label: 'Open the meeting', click: () => act.openMeeting({ id: r.id }), ref: r.id })
+    items.push({ label: 'All meetings', click: () => act.openMeeting({ list: true }) })
+    if (!s.instead) {
+      sep()
+      if (s.forShare) items.push({ label: 'Up here while you share your screen', enabled: false })
+      items.push({ label: 'Show the card', click: () => act.showCard(s.forShare), ref: s.forShare })
+    }
+  } else if (s.bar && c.prompt) {
+    items.push({ label: `${c.prompt.browser ? `A call in ${c.prompt.app}` : `${c.prompt.app} call`} started`, enabled: false })
+    items.push({ label: 'Take notes', click: () => act.takeNotesForCall(c.prompt.app), ref: c.prompt.app })
+    items.push({ label: 'Not now', click: () => act.meeting('dismiss', null) })
+  }
+  if (!s.allDay) return items
+
+  // Your next meetings (on a Mac, from its calendar as Bridge AI last read it). calendar: null where
+  // there's no calendar to read (Windows, Linux), and nothing's said of one.
+  sep()
+  const next = Array.isArray(c.next) ? c.next : []
+  const cal = c.calendar || null
+  if (next.length || cal === 'ok') {
+    if (!next.length) items.push({ label: 'No meetings coming up', enabled: false })
+    for (const m of next) {
+      items.push({ label: meetingLine(m, now), enabled: false })
+      if (m.join) items.push({ label: 'Join', click: () => act.join(m), ref: [m.id, m.join] })
+      // (While one records, Stop and the meeting are in this menu or on the card.)
+      if (!r) items.push({ label: 'Take notes', click: () => act.takeNotes(m), ref: [m.id, m.title, m.start] })
+    }
+  } else if (['access', 'setup', 'error'].includes(cal)) {
+    items.push({ label: cal === 'error' ? "Couldn't read your calendar" : "Your calendar isn't connected", enabled: false })
+    items.push({ label: cal === 'error' ? 'Open the calendar' : 'Connect your calendar…', click: () => act.calendar() })
+  }
+
+  // What needs you.
+  sep()
+  const n = s.needs
+  if (!n) items.push({ label: 'Looking at what needs you…', enabled: false })
+  else if (n.error) {
+    items.push({ label: "Couldn't see what needs you", enabled: false })
+    items.push({ label: 'Open Needs You', click: () => act.needs(null) })
+  } else {
+    items.push({ label: n.count ? `${n.count} ${n.count === 1 ? 'needs' : 'need'} you` : 'Nothing needs you', enabled: false })
+    for (const a of n.asks) items.push({ label: askLine(a), click: () => act.needs(a), ref: [a.paneId, a.machine] })
+    if (n.more + n.other) items.push({ label: `${n.more + n.other} more in Needs You`, click: () => act.needs(null) })
+    if (n.review) items.push({ label: `${n.review} to review`, click: () => act.needs(null) })
+  }
+
+  sep()
+  items.push({ label: 'Ask Chief of Staff…', click: () => act.ask() })
+
+  // Quick actions: the meeting recording (when it isn't up here already), or start one; the app.
+  sep()
+  if (r && !s.bar) {
+    items.push({ label: `${paused ? 'Paused' : 'Recording'}: ${title(r.title)}`, enabled: false })
+    items.push({ label: 'Stop recording', click: () => act.stop(r.id), ref: r.id })
+    items.push({ label: 'Open the meeting', click: () => act.openMeeting({ id: r.id }), ref: r.id })
+  } else if (!r) items.push({ label: 'Start recording', click: () => act.record() })
+  items.push({ label: 'Open Bridge AI', click: () => act.showApp() })
+  sep()
+  items.push({ label: `Hide from the ${s.word}…`, click: () => act.hide() })
+  items.push({ label: 'Quit Bridge AI', click: () => act.quit() })
+  return items
+}
+
+// Linux: a tray only where the desktop shows one. A StatusNotifierItem host (KDE, Cinnamon, XFCE,
+// MATE, Budgie, sway's bar, GNOME with the AppIndicator extension) answers on the session bus as
+// org.kde.StatusNotifierWatcher; without one, an X11 desktop other than GNOME may still have an older
+// tray (XEmbed: LXDE, i3), which GNOME and Wayland don't show. Asked of gdbus or dbus-send, whichever
+// is there; neither, as if there were no host. No screen at all: none.
+function linuxTray({ env = process.env, run = execFile } = {}) {
+  if (!env.DISPLAY && !env.WAYLAND_DISPLAY) return Promise.resolve(false)
+  const said = (cmd, args, yes) => new Promise((resolve) => {
+    try { run(cmd, args, { timeout: 3000 }, (err, out) => resolve(err ? null : yes.test(String(out)))) } catch { resolve(null) }
+  })
+  return said('gdbus', ['call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.NameHasOwner', 'org.kde.StatusNotifierWatcher'], /\(true,?\)/)
+    .then((v) => (v === null ? said('dbus-send', ['--session', '--print-reply', '--dest=org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.NameHasOwner', 'string:org.kde.StatusNotifierWatcher'], /boolean true/) : v))
+    .then((host) => host === true || (!env.WAYLAND_DISPLAY && !!env.DISPLAY && !/gnome/i.test(`${env.XDG_CURRENT_DESKTOP || ''} ${env.DESKTOP_SESSION || ''}`)))
+}
+
+function create(o = {}) {
+  const { Tray, Menu, nativeImage } = o
+  const platform = o.platform || process.platform
+  const MAC = platform === 'darwin'
+  const word = MAC ? 'menu bar' : 'system tray'
+  const label = MAC ? 'Menu Bar' : 'System Tray'
+  const icons = o.icons || ICONS
+  const name = o.appName || 'Bridge AI'
+  const api = o.api || (async () => null)
+  const quiet = o.quiet || (() => false)
+  const say = (opts) => Promise.resolve(o.ask ? o.ask(opts) : { response: 1 }).catch(() => ({ response: 1 }))
+  // Where a tray can show: a Mac's menu bar and Windows' notification area always; Linux once asked.
+  let can = MAC || platform === 'win32' ? true : null
+  let asked = 0
+  const host = () => {
+    if (MAC || platform === 'win32') return Promise.resolve(true)
+    asked = Date.now()
+    return Promise.resolve((o.trayHost || linuxTray)()).then((v) => !!v, () => false).then((v) => { const was = can; can = v; if (v !== was) ensure(); return v })
+  }
+  if (can === null) host()
+
+  const st = { calls: null, bar: false, instead: false, forShare: false, allDay: false, needs: null }
+  let tray = null
+  let imaged = null // whether it has its glyph (all day) or only the meeting's time (the bar alone)
+  let glyph = null
+  let menu = null
+  let kept = [] // the menus before, kept a moment so a click on one still reaches it
+  let key = ''
+  let open = false
+  let again = false // made again once it closes
+  let tick = null
+  let at = null // { id, at, base }: the recording's time as last said, and when
+  let gone = false
+  let tip = null // the tooltip as last set
+
+  const image = () => {
+    if (glyph) return glyph
+    try {
+      // A Mac's: a template image (black and clear, @2x beside it), which macOS colours for the menu
+      // bar, light or dark. Windows': the orb, 16 and 32 pixels. Linux's: the orb at 32, as the
+      // desktop sizes it itself.
+      glyph = MAC ? nativeImage.createFromPath(path.join(icons, 'menubarTemplate.png'))
+        : platform === 'win32' ? nativeImage.createFromPath(path.join(icons, 'orb.png'))
+          : nativeImage.createFromBuffer(fs.readFileSync(path.join(icons, 'orb@2x.png'))) // private-ok: a picture's @2x name, not an address
+      if (MAC) glyph.setTemplateImage(true)
+    } catch { glyph = nativeImage.createEmpty() }
+    return glyph
+  }
+
+  // The recording's time, as the server said it last, moved on since (paused: held where it was).
+  const shown = () => {
+    const r = st.calls?.recording
+    return r && at?.id === r.id ? at.base + (r.status === 'paused' ? 0 : (Date.now() - at.at) / 1000) : 0
+  }
+  const count = (kind) => { if (COUNTS[kind]) Promise.resolve(api('/counts/add', { method: 'POST', body: { name: COUNTS[kind] } })).catch(() => {}) }
+  const live = () => !!tray && st.bar && !!(st.calls?.recording || st.calls?.prompt)
+
+  // Beside the glyph on a Mac: the meeting's time while it records up here, Take notes? when a call
+  // starts, else how many need you (nothing when none do). Its tooltip says the same everywhere.
+  function title() {
+    if (!tray) return
+    const c = st.calls || {}
+    const r = st.bar ? c.recording : null
+    const n = st.allDay ? st.needs?.count || 0 : 0
+    const t = r ? `${r.status === 'paused' ? '❚❚' : '●'} ${clock(shown())}` : st.bar && c.prompt ? 'Take notes?' : n ? String(n) : ''
+    if (MAC) { try { tray.setTitle(t, { fontType: 'monospacedDigit' }) } catch { /* gone */ } }
+    const said = [name, r ? `${r.status === 'paused' ? 'Paused' : 'Recording'} ${clock(shown())}` : null, n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : null].filter(Boolean).join(' · ')
+    if (said !== tip) { tip = said; try { tray.setToolTip(said) } catch { /* gone */ } }
+  }
+  // Once a second only while a meeting records up here.
+  function ticking() {
+    const on = !!tray && st.bar && !!st.calls?.recording && st.calls.recording.status !== 'paused'
+    if (on && !tick) tick = setInterval(title, 1000)
+    else if (!on && tick) { clearInterval(tick); tick = null }
+  }
+
+  // Each item does what it says, and is counted as a kind (never what it was about).
+  const tell = (js, show) => Promise.resolve(o.tellMain ? o.tellMain(js, show) : null)
+  const event = (name, detail) => `window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} }))`
+  // In the main window, shown (show) or not (as the floating card's are): when Bridge AI's server
+  // isn't there yet (tellMain's null), said, not left doing nothing.
+  const notReady = (message = `${name} isn't ready yet`) => say({ type: 'warning', message, detail: `${name}'s server is starting or isn't answering. Try again in a moment.`, buttons: ['OK'] })
+  const show = async (js) => { if ((await tell(js, true).catch(() => null)) === null) notReady() }
+  const quietly = async (js) => { if ((await tell(js, false).catch(() => null)) === null) notReady() }
+  // Taking notes in the main window (it has the mic), shown or not, as the floating card does: why it
+  // couldn't, said (the page says once it's tried: src/components/meetings/recording.jsx), or that the
+  // window didn't answer. One that waits on you there (a meeting to carry on) brings it forward itself.
+  const start = async (detail) => {
+    const js = `new Promise((done) => window.dispatchEvent(new CustomEvent('bridge-meeting-start', { detail: { ...${JSON.stringify(detail)}, done } }))).then((why) => ({ why }))`
+    const r = await Promise.race([tell(js, false).catch(() => undefined), new Promise((ok) => { const t = setTimeout(() => ok({ waiting: true }), 120_000); t.unref?.() })])
+    if (r === null) return notReady("Couldn't start taking notes")
+    const why = !r ? `${name}'s window didn't answer. Open ${name} and try again from Meetings.` : typeof r.why === 'string' && r.why ? r.why : null
+    if (!why) return
+    const { response } = await say({ type: 'warning', message: "Couldn't start taking notes", detail: why, buttons: ['Open Meetings', 'OK'], defaultId: 1, cancelId: 1 })
+    if (response === 0) show(event('bridge-open-meeting', { list: true }))
+  }
+  const act = {
+    meeting: (op, id) => { count('meeting'); quietly(event('bridge-meeting-op', { op, id })) },
+    stop: (id) => { count('stop'); quietly(event('bridge-meeting-op', { op: 'stop', id })) },
+    openMeeting: (detail) => { count('meeting'); show(event('bridge-open-meeting', detail)) },
+    showCard: (forShare) => { count('meeting'); st.bar = false; o.showCard?.(forShare); ensure() },
+    takeNotesForCall: (app) => { count('takeNotes'); start({ app }) },
+    // The meeting's whole calendar event, for its name, people and invite (the menu has only its
+    // name and times), as Bridge AI has it now.
+    takeNotes: async (m) => {
+      count('takeNotes')
+      let ev = { id: m.id, title: m.title, start: m.start, end: m.end }
+      try { const d = await api('/calendar'); ev = [...(d?.today || []), ...(d?.tomorrow || [])].find((e) => e.id === m.id) || ev } catch { /* its name and times */ }
+      start({ title: ev.title, event: ev })
+    },
+    record: () => { count('record'); start({}) },
+    // Join: the link in its own app, and the server told (the call that starts next is likely this
+    // one's: server/callevent.js).
+    join: (m) => {
+      count('join')
+      o.openLink?.(m.join)
+      Promise.resolve(api('/calendar/joined', { method: 'POST', body: { id: m.id } })).catch(() => {})
+    },
+    calendar: () => { count('calendar'); show(event('bridge-open-event', { date: ymd(new Date()) })) },
+    // Needs You, at that one (on whichever computer it waits).
+    needs: (a) => { count('needsYou'); show(event('bridge-needs-you', a ? { paneId: a.paneId, machine: a.machine } : {})) },
+    ask: () => { count('ask'); show(event('bridge-open-agent', { paneId: 'chief', view: 'chat' })) },
+    showApp: () => { count('openApp'); o.showApp?.() },
+    hide: async () => {
+      const where = `${o.settingsAt?.() || 'Settings › You'} › ${label}`
+      const { response } = await say({ type: 'question', message: `Hide ${name} from the ${word}?`, detail: `You can put it back in ${where}.`, buttons: ['Hide', 'Cancel'], defaultId: 0, cancelId: 1 })
+      if (response !== 0) return
+      try {
+        await api('/settings', { method: 'PATCH', body: { desktop: { menuBar: false } } })
+      } catch (e) {
+        return say({ type: 'warning', message: "Couldn't hide it", detail: `${e?.message || `${name} isn't answering`}. You can turn it off in ${where}.`, buttons: ['OK'] })
+      }
+      count('hidden')
+      st.allDay = false
+      ensure()
+    },
+    quit: () => o.quit?.(),
+  }
+
+  // The menu, made again only when what it shows changes; while it's open, once it closes.
+  function build() {
+    if (!tray) return
+    const items = template({ ...st, word }, act)
+    const k = JSON.stringify(items.map((i) => [i.type || '', i.label || '', i.enabled !== false, i.ref ?? null]))
+    if (k === key) return
+    if (open) { again = true; return }
+    key = k
+    const m = Menu.buildFromTemplate(items.map(({ ref, ...i }) => (!MAC && i.label ? { ...i, label: i.label.replace(/&/g, '&&') } : i)))
+    m.on('menu-will-show', () => { open = true; count('opened') })
+    m.on('menu-will-close', () => {
+      open = false
+      // What needs you, looked at again for the next time it opens (never while it's closed and
+      // nothing has changed).
+      refresh()
+      if (again) { again = false; setTimeout(build, 0) }
+    })
+    kept = [menu, ...kept].filter(Boolean).slice(0, 2)
+    menu = m
+    try { tray.setContextMenu(m) } catch { /* gone */ }
+  }
+
+  // There or not: all day where a tray can show, or while the meeting is up here.
+  function ensure() {
+    if (gone) return
+    const want = st.bar || (st.allDay && can === true)
+    if (!want) {
+      if (tray) { try { tray.destroy() } catch { /* gone */ } }
+      tray = null; menu = null; kept = []; key = ''; imaged = null; open = false; tip = null
+      ticking()
+      return
+    }
+    const withGlyph = st.allDay && can === true
+    if (!tray) {
+      tray = new Tray(withGlyph ? image() : nativeImage.createEmpty())
+      imaged = withGlyph
+      // Windows: a click opens the menu too, as a right-click does (Open Bridge AI is in it).
+      if (platform === 'win32') tray.on('click', () => { try { tray?.popUpContextMenu() } catch { /* gone */ } })
+    } else if (imaged !== withGlyph) {
+      try { tray.setImage(withGlyph ? image() : nativeImage.createEmpty()) } catch { /* gone */ }
+      imaged = withGlyph
+    }
+    title()
+    ticking()
+    build()
+  }
+
+  // What needs you, looked at now (a moment after the last word, so a burst is one look).
+  let soon = null
+  let loading = null
+  let more = false
+  function refresh() {
+    if (!st.allDay || gone) return
+    clearTimeout(soon)
+    soon = setTimeout(load, 300)
+    soon.unref?.()
+  }
+  async function load() {
+    if (loading) { more = true; return loading }
+    loading = (async () => {
+      try { st.needs = needsOf(await api('/needs-you'), quiet) || { error: true } } catch { st.needs = { error: true } }
+    })()
+    await loading
+    loading = null
+    title()
+    build()
+    if (more) { more = false; return load() }
+  }
+
+  let waits = null // the fleet's agents waiting on you, as last told
+  return {
+    // What /api/calls says (main.js, each time it asks), and where the meeting goes (floatshare.js
+    // place): bar, it's up here; instead, that's the setting (no Show the card); forShare, for a share.
+    calls(c, { bar = false, instead = false, forShare = false } = {}) {
+      if (!c || gone) return
+      const r = c.recording
+      // The server's time trails the mic by a moment: it doesn't go back a few seconds when it comes.
+      if (r) {
+        const was = at?.id === r.id ? shown() : 0
+        const s = Number(r.seconds) || 0
+        at = { id: r.id, at: Date.now(), base: was && (r.status === 'paused' || (s < was && was - s < 8)) ? was : s }
+      } else at = null
+      st.calls = c
+      st.bar = !!bar
+      st.instead = !!instead
+      st.forShare = !!forShare
+      const on = c.menuBar !== false
+      if (on !== st.allDay) { st.allDay = on; if (on) refresh() }
+      ensure()
+    },
+    // Show the card: the meeting leaves the menu bar until /api/calls is asked again.
+    unbar() { st.bar = false; ensure() },
+    // The app's feed: an agent starting or stopping waiting on you, or finishing, looked at now.
+    fleet(f) {
+      const k = f?.down ? 'down' : (f?.agents || []).filter((a) => a.status === 'blocked' || a.status === 'done').map((a) => `${a.paneId}@${a.seq}:${a.status}`).join(',')
+      if (k === waits) return
+      waits = k
+      refresh()
+    },
+    refresh,
+    // For Settings (preload.js menuBar): whether it can show here, and what it's called. Linux asks
+    // again, a minute apart at most, while it couldn't (a panel that started after Bridge AI).
+    async status() {
+      if (can !== true && !MAC && platform !== 'win32' && Date.now() - asked > 60_000) await host()
+      return { can: can === true, on: st.allDay, word, label }
+    },
+    // The meeting's time or Take notes? up here now (main.js's looks at /api/calls go on every two
+    // seconds while it is).
+    live,
+    tray: () => tray,
+    template: () => template({ ...st, word }, act),
+    stop() { gone = true; clearTimeout(soon); clearInterval(tick); tick = null; if (tray) { try { tray.destroy() } catch { /* gone */ } } tray = null },
+  }
+}
+
+module.exports = { create, template, needsOf, meetingLine, linuxTray, COUNTS, ICONS }

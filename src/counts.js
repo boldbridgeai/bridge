@@ -1,11 +1,14 @@
 import { api } from './api.js'
 
 // Usage stats the window counts itself (server/counts.js fromWindow): AI Assist's suggestions kept
-// or dismissed, by where (assist.accepted.studio, assist.dismissed.mail…). The server counts only
-// those, only while usage stats are on; nothing in the demo.
+// or dismissed, by where (assist.accepted.studio, assist.dismissed.mail…), Appearance's look
+// (look.accent.on…), and a job handed to Chief of Staff from Tools (tools.ask.json…). The server
+// counts only those, only while usage stats are on; nothing in the demo.
 export function add(name) {
   if (import.meta.env.MODE === 'demo') return
   api('/counts/add', { method: 'POST', body: { name } }).catch(() => {})
 }
 // AI Assist's suggestion in `area` (studio, mail, meetings, dictation, board, files), kept or not.
 export const assistKept = (area, kept) => add(`assist.${kept ? 'accepted' : 'dismissed'}.${area}`)
+// A job from Tools (or ⌘K) handed to Chief of Staff, by which (src/tools.js ASKS).
+export const asked = (id) => add(`tools.ask.${id}`)

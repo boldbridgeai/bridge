@@ -14,6 +14,7 @@ import * as speech from './speech.js'
 import * as asr from './asr.js'
 import { wavOf } from './voice.js'
 import { placeEn } from '../shared/places.js'
+import * as letGo from './letgo.js'
 
 // BRIDGE_ESPEAK (tests): a script standing in for eSpeak NG, run on the app's own Node.
 let found = null // { at, bin }
@@ -23,6 +24,9 @@ async function espeak() {
   found = { at: Date.now(), bin: (await tool('espeak-ng')) || (await tool('espeak')) || null }
   return found.bin
 }
+
+// eSpeak NG's program, where it's installed (Read Aloud's voice on Linux: tools/text.js).
+export const espeakBin = () => espeak()
 
 // ---------- The natural voice: where it can run ----------
 // Where sherpa-onnx runs (speech.fitRuntime) with the memory it takes: { ok, why }. Pure, so tests
@@ -70,14 +74,14 @@ export async function remove() {
 
 // ---------- Its process, kept while it's used ----------
 const WORKER = path.join(ROOT, 'server', 'tts-worker.js')
-// BRIDGE_TTS_IDLE_MS (tests): how long it stays loaded after the last sentence (it takes about
-// 400 MB), long enough for the next question's answer.
-const IDLE = Number(process.env.BRIDGE_TTS_IDLE_MS) || 3 * 60_000
+// How long it stays loaded after the last sentence (it takes about 400 MB): letgo.js, 5 minutes unless
+// Settings says otherwise, long enough for the next question's answer (BRIDGE_TTS_IDLE_MS, tests).
+const idleMs = () => letGo.ms(process.env.BRIDGE_TTS_IDLE_MS)
 const VOICES = 10
 // Supertonic at speed 1 is about a fifth slower than the Mac's and Windows' own voices at 1×: this
 // makes 1× the same pace, and the speed picked in Settings goes on top.
 const PACE = 1.2
-let child = null // { proc, pending: Map(id -> { resolve, reject, timer }), err, idle, killed }
+let child = null // { proc, pending: Map(id -> { resolve, reject, timer }), err, idle, killed, ready, loading }
 let ids = 0
 
 function start() {
@@ -89,7 +93,8 @@ function start() {
     if (!p) return
     me.pending.delete(m.id)
     clearTimeout(p.timer)
-    if (!me.pending.size) { clearTimeout(me.idle); me.idle = setTimeout(() => { if (child === me && !me.pending.size) stop() }, IDLE); me.idle.unref?.() }
+    if (me.loading) { me.loading = false; me.ready = !m.error; letGo.changed() }
+    if (!me.pending.size) idleLater(me)
     if (m.error) p.reject(Object.assign(new Error(m.error), { status: 502 }))
     else p.resolve(m)
   })
@@ -97,6 +102,7 @@ function start() {
   proc.on('exit', (code, signal) => {
     clearTimeout(me.idle)
     if (child === me) child = null
+    if (me.loading) { me.loading = false; letGo.changed() }
     const last = me.err.trim().split('\n').pop()?.slice(0, 200)
     for (const p of me.pending.values()) {
       clearTimeout(p.timer)
@@ -114,6 +120,7 @@ function send(msg) {
     const timer = setTimeout(() => { me.killed = 'timeout'; try { me.proc.kill() } catch { /* gone */ } }, 60_000)
     me.pending.set(id, { resolve, reject, timer })
     clearTimeout(me.idle)
+    if (!me.ready && !me.loading) { me.loading = true; letGo.changed() }
     me.proc.send({ ...msg, id })
   })
 }
@@ -125,6 +132,25 @@ export function stop() {
   try { c.proc.kill() } catch { /* gone */ }
 }
 export const loaded = () => !!child
+// Unused for a while from now: its memory goes back (letgo.js). Asked to let go while it read: now.
+function idleLater(me) {
+  clearTimeout(me.idle)
+  if (letGo.doneNow('voice')) { if (child === me) { stop(); letGo.idle('voice', 'after') } return }
+  const wait = idleMs()
+  if (wait == null) return
+  me.idle = setTimeout(() => { if (child === me && !me.pending.size) { stop(); letGo.idle('voice') } }, wait)
+  me.idle.unref?.()
+}
+// For What Bridge AI Uses and Let go now (letgo.js).
+const live = () => child && child.proc.exitCode === null
+letGo.register('voice', {
+  label: 'The natural voice',
+  state: () => (!live() ? null : child.loading ? 'loading' : 'loaded'),
+  busy: () => !!(live() && child.pending.size),
+  pid: () => (live() ? child.proc.pid : null),
+  stop: () => stop(),
+  rearm: () => { if (live() && !child.pending.size) idleLater(child) },
+})
 process.on('exit', () => stop())
 
 // ---------- Reading it ----------

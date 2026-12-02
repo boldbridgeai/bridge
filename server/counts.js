@@ -105,9 +105,14 @@ export function tokenRange(n) {
 export function wordRange(n) {
   return !(n > 0) ? '0' : n < 100 ? 'under 100' : n < 1000 ? '100-1K' : n < 5000 ? '1K-5K' : n < 20000 ? '5K-20K' : '20K+'
 }
-// The amounts on the list (tokens, minutes, words), each sent as one of its ranges.
+// "2-4 GB": how the most memory Bridge AI held at once in a week is sent (memory.peak), from its MB.
+export function memoryUseRange(mb) {
+  const gb = (mb || 0) / 1024
+  return !(mb > 0) ? '0' : gb < 0.5 ? 'under 500 MB' : gb < 1 ? '500 MB-1 GB' : gb < 2 ? '1-2 GB' : gb < 4 ? '2-4 GB' : gb < 8 ? '4-8 GB' : gb < 16 ? '8-16 GB' : '16+ GB'
+}
+// The amounts on the list (tokens, minutes, words, memory), each sent as one of its ranges.
 const AMOUNTS = Object.fromEntries(Object.entries(SCHEMA.amounts || {}).filter(([k]) => k !== 'about'))
-const RANGE = { tokenRanges: tokenRange, wordRanges: wordRange, timeRanges: timeRange }
+const RANGE = { tokenRanges: tokenRange, wordRanges: wordRange, timeRanges: timeRange, memoryUseRanges: memoryUseRange }
 // The ISO week a moment is in, on this computer's calendar: '2026-W44'. BRIDGE_COUNTS_NOW (tests)
 // stands in for now.
 export const now = () => (process.env.BRIDGE_COUNTS_NOW ? new Date(process.env.BRIDGE_COUNTS_NOW) : new Date())
@@ -201,6 +206,14 @@ export async function amount(name, by) {
   today(w)
   later()
 }
+// The most of an amount at once this week, not its sum (memory.peak: the most memory Bridge AI held
+// at once, in MB, sent as its range). While sharing is off, nothing.
+export async function peak(name, n) {
+  if (!sharing() || !AMOUNTS[name] || !(n > 0)) return
+  const w = await current()
+  w.amounts ||= {}
+  if (n > (w.amounts[name] || 0)) { w.amounts[name] = n; today(w); later() }
+}
 // The most of something at once this week (agents.peak).
 export async function most(name, n) {
   if (!sharing() || !NAMES.has(name) || !(n > (week?.counts[name] || 0))) return
@@ -253,9 +266,17 @@ export function needAnswered({ waited = null, phone = false } = {}) {
 export const transcribed = (engine, seconds) => amount(AMOUNTS[`time.speech.${engine}`] ? `time.speech.${engine}` : 'time.speech.other', (seconds || 0) / 60)
 // A bot's answer posted (platform: slack, discord, teams, else other).
 export const botAnswered = (platform) => add(NAMES.has(`bots.answered.${platform}`) ? `bots.answered.${platform}` : 'bots.answered.other')
+// A tool run (tools/index.js): which tool, and the way in (a right-click, a drop, ⌘K, the Tools
+// page, Chief of Staff, the MCP server, its name said in a message box). Never a file or its name.
+export const toolRan = (id, door) => addAll([NAMES.has(`tools.run.${id}`) ? `tools.run.${id}` : 'tools.run.other', NAMES.has(`tools.from.${door}`) ? `tools.from.${door}` : 'tools.from.other'])
 // What a window says was used (POST /api/counts/add): only what's counted there, AI Assist's
-// suggestions kept or dismissed.
-export const fromWindow = (name) => (/^assist\.(accepted|dismissed)\.[a-z]+$/.test(String(name)) ? add(name) : Promise.resolve())
+// suggestions kept or dismissed, a phone asked about AI providers at setup or at first use and what
+// it said (src/components/AiConsent.jsx), the floating card resized, Appearance's look (an accent of
+// your own or a wallpaper turned on, a theme file imported, the terminal's font changed: never
+// which), a job handed to Chief of Staff from Tools (tools.ask.<job>); and what the desktop app
+// counts itself, its menu in the menu bar opened and what was picked in it, by kind
+// (desktop/menubar.js). One pattern (look-file reads it); only names on the list (add) count.
+export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font)|menuBar\.[a-zA-Z]+|tools\.ask\.[a-z-]+)$/.test(String(name)) ? add(name) : Promise.resolve())
 
 // A phone opening Bridge AI on this computer (phone.sessions; key: the phone's device, or tailnet):
 // once a visit, a new visit after half an hour without one.

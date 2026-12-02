@@ -38,6 +38,8 @@ const AREAS = Object.keys(SCHEMA.amounts).filter((k) => k.startsWith('time.area.
     for (const m of text.matchAll(/counts\.first\(\s*'([^']+)'/g)) used.add(`firsts.${m[1]}`)
     for (const m of text.matchAll(/assistKept\(\s*'([^']+)'/g)) { used.add(`assist.accepted.${m[1]}`); used.add(`assist.dismissed.${m[1]}`) }
   }
+  // What the desktop app counts itself, through POST /api/counts/add: its menu in the menu bar (desktop/menubar.js).
+  for (const m of fs.readFileSync(path.join(ROOT, 'desktop', 'menubar.js'), 'utf8').matchAll(/'(menuBar\.[A-Za-z]+)'/g)) used.add(m[1])
   const off = [...used].filter((n) => !NAMES.has(n))
   ok(used.size >= 10 && off.length === 0, 'every name the code counts is on the public list (shared/telemetry-schema.json)', { used: [...used], off })
   const { AGENTS, CHAT } = await import('../../server/agents.js')
@@ -73,9 +75,12 @@ ok([3417882, 7.25, 1284, 0.123, 99, 0].map(c.twoFigures).join() === '3400000,7.3
 }
 {
   const amounts = Object.entries(SCHEMA.amounts).filter(([k]) => k !== 'about')
-  const off = amounts.filter(([, v]) => !['tokenRanges', 'timeRanges', 'wordRanges'].includes(v.ranges) || !v.about).map(([k]) => k)
+  const off = amounts.filter(([, v]) => !['tokenRanges', 'timeRanges', 'wordRanges', 'memoryUseRanges'].includes(v.ranges) || !v.about).map(([k]) => k)
   const areas = amounts.filter(([k]) => k.startsWith('time.area.')).map(([k]) => k.slice(10))
-  ok(off.length === 0 && ['tokens.agents.claude', 'tokens.agents.codex', 'tokens.models', 'time.meetings', 'words.dictated'].every((k) => SCHEMA.amounts[k]) && areas.includes('other'), 'amounts on the list each say what they are and which ranges they go in: tokens, hours of meetings, words dictated, time in each part', { off, areas })
+  ok(off.length === 0 && ['tokens.agents.claude', 'tokens.agents.codex', 'tokens.models', 'time.meetings', 'words.dictated', 'time.battery', 'memory.peak'].every((k) => SCHEMA.amounts[k]) && areas.includes('other'), 'amounts on the list each say what they are and which ranges they go in: tokens, hours of meetings, words dictated, time in each part, hours on battery, the week\'s peak memory', { off, areas })
+  // The most memory Bridge AI held at once in a week (footprint.js), as a range, never the number;
+  // and the models it runs letting go of their memory (letgo.js), counted.
+  ok([0, 1, 511, 512, 1023, 1024, 2047, 2048, 4095, 4096, 8191, 8192, 16383, 16384, 90000].map(c.memoryUseRange).join() === SCHEMA.memoryUseRanges.flatMap((r, i) => (i ? [r, r] : [r])).join() && NAMES.has('models.letGo') && NAMES.has('models.letGoNow'), 'peak memory goes in ranges: 0, under 500 MB, 500 MB-1 GB, 1-2, 2-4, 4-8, 8-16, 16+ GB; and models let go are counted', SCHEMA.memoryUseRanges)
   const [from, to] = c.weekSpan('2026-W47')
   ok(new Date(from).getDay() === 1 && new Date(from).getHours() === 0 && c.weekOf(new Date(from)) === '2026-W47' && c.weekOf(new Date(to - 1)) === '2026-W47' && c.weekOf(new Date(to)) === '2026-W48', 'a week runs from its Monday to the next, on this computer\'s calendar', [new Date(from).toString(), new Date(to).toString()])
   // Each part a window can say it's in (data-area, src/activeTime.js) is on the list: the tags, an
@@ -361,11 +366,11 @@ try {
     await line.locator('.st-more').click()
     const all = await line.locator('.st-more-text').innerText().catch(() => '')
     ok(/127\.0\.0\.1/.test(text) && !before && /update channel and its rollout bucket/.test(all), 'saying where a report goes, and under More all it carries, its update channel and rollout bucket too', [text.slice(-900), all])
-    // In About & Updates' order: the betas, then Privacy (usage counts and crash reports in it), then
-    // reporting a problem; the rest under Advanced.
+    // In About & Updates' order: the betas, then Privacy (usage counts and crash reports in it), the
+    // AI providers a phone may send to beside it, then reporting a problem; the rest under Advanced.
     const heads = await p.evaluate(() => [...document.querySelectorAll('.st-body .st-sec > h4')].filter((h) => !h.closest('.st-adv')).map((h) => h.innerText.trim()))
     const inPrivacy = await p.locator('.st-body [data-setting="privacy"] h5').allInnerTexts()
-    ok(JSON.stringify(heads.slice(-3)) === JSON.stringify(['Beta Features', 'Privacy', 'Report a problem or suggest something']) && inPrivacy.map((x) => x.trim()).includes('Usage Counts'), 'Beta Features, then Privacy with Usage Counts in it, then reporting a problem, before Advanced', { heads, inPrivacy })
+    ok(JSON.stringify(heads.slice(-4)) === JSON.stringify(['Beta Features', 'Privacy', 'AI Providers', 'Report a problem or suggest something']) && inPrivacy.map((x) => x.trim()).includes('Usage Counts'), 'Beta Features, then Privacy with Usage Counts in it, AI Providers beside it, then reporting a problem, before Advanced', { heads, inPrivacy })
     await p.locator('button', { hasText: 'See exactly what would be sent' }).click()
     const shown = await until(async () => { const x = await p.locator('.counts-doc').innerText().catch(() => ''); return /Nothing is counted while this is off/.test(x) && /"counts": \{\}/.test(x) && x }, 5000)
     ok(!!shown, 'See exactly what would be sent: nothing is counted while it\'s off, and the report it would be', await p.locator('.counts-doc').innerText().catch(() => ''))

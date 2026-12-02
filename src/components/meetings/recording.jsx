@@ -607,8 +607,14 @@ export function MeetingsProvider({ children }) {
       if (d.type === 'hello') ch.postMessage({ type: 'hello-back' })
     }
     // resume: carry on the meeting that stopped when Bridge AI closed (the floating card asked);
-    // fresh: a new meeting instead.
-    const onStart = (e) => { const d = e.detail || {}; (typeof d.resume === 'string' ? fns.current.recordAgain(d.resume) : d.app ? fns.current.startForCall(d.app, d.event, { fresh: !!d.fresh }) : fns.current.start(d)).catch((err) => ch.postMessage({ type: 'error', text: err.message })) }
+    // fresh: a new meeting instead. done: told how it went once it's tried, null or why not (the
+    // menu bar's Take notes and Start recording, which say why where no card is showing).
+    const onStart = (e) => {
+      const d = e.detail || {}
+      const said = typeof d.done === 'function' ? d.done : () => {}
+      const go = typeof d.resume === 'string' ? fns.current.recordAgain(d.resume) : d.app ? fns.current.startForCall(d.app, d.event, { fresh: !!d.fresh }) : fns.current.start(d)
+      go.then(() => said(null), (err) => { said(String(err?.message || err)); ch.postMessage({ type: 'error', text: err.message }) })
+    }
     // Watch a screen from the floating card (the desktop app sends it here, as a click): why not, on
     // the meeting and on the card. The picker wanting a click in this window itself: this window
     // brought to the front (done tells the app, desktop/main.js) to say click it here. Not the

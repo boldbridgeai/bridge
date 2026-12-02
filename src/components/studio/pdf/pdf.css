@@ -168,9 +168,10 @@
 .sd-sigcard { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--pane-2); }
 .sd-sigcard.compact { padding: 8px 10px; gap: 10px; background: var(--pane); }
 .sd-sigcard.drawing { display: grid; gap: 8px; background: var(--pane); }
-.sd-sigcard-pic { flex: none; display: grid; place-items: center; width: 116px; height: 46px; overflow: hidden; border-radius: 7px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.sd-sigcard-pic { position: relative; flex: none; display: block; width: 116px; height: 46px; overflow: hidden; border-radius: 7px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .sd-sigcard.compact .sd-sigcard-pic { width: 92px; height: 38px; }
-.sd-sigcard-pic img { max-width: 92%; max-height: 86%; object-fit: contain; }
+/* The whole of it, as large as fits inside a margin, its shape kept, whatever its shape. */
+.sd-sigcard-pic img { position: absolute; top: 4px; left: 6px; width: calc(100% - 12px); height: calc(100% - 8px); object-fit: contain; }
 .sd-sigcard.waiting .sd-sigcard-pic { background: var(--pane-3); box-shadow: none; }
 .sd-sigcard-name { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: 13px; }
 .sd-sigcard-acts { display: flex; align-items: center; gap: 4px; }
@@ -230,13 +231,16 @@
 .sd-pin-row, .sd-pin-new, .sd-pin-now { flex-wrap: wrap; align-items: center; gap: 6px; }
 .sd-pin-new .st-input, .sd-pin-now .st-input { width: 150px; }
 /* The pad: paper white with a line to sign on, whatever the theme; the ways to sign on it above it
-   (Draw, Trackpad, Phone), and below it two groups that each stay on one line: the ink, Undo and
-   Clear at the start, Cancel and Keep it at the end, the second going under the first, to the
-   right, when there's no room for both. */
+   (Draw, Type, Trackpad, Phone), and below it two groups that each stay on one line: the ink, Undo
+   and Clear (and Draw more, on the trackpad) at the start, Cancel and Keep it at the end, the second
+   going under the first, to the right, when there's no room for both. */
 .sd-pad { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; container-type: inline-size; }
 .sd-pad-modes { justify-self: start; display: inline-flex; max-width: 100%; overflow-x: auto; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--pane-2); scrollbar-width: none; }
 .sd-pad-modes button { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 7px; color: var(--ink-3); font: 500 12.5px var(--font); white-space: nowrap; }
 .sd-pad-modes button.on { background: var(--pane); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2, var(--line)); }
+/* On a phone: Draw and Type, with the ink beside them. */
+.sd-pad-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.sd-pad-top .sd-pad-modes { flex: none; }
 .sd-pad-box { position: relative; height: 150px; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--line-2, var(--line)), inset 0 1px 2px rgb(0 0 0 / .04); transition: box-shadow .15s; }
 .sd-pad.initials .sd-pad-box { height: 110px; max-width: 260px; }
 .sd-pad.m-trackpad .sd-pad-box { height: auto; max-height: 260px; }
@@ -257,6 +261,8 @@
 .sd-pad-acts .btn.small, .sd-pad-acts .ghost-btn { flex: none; white-space: nowrap; }
 .sd-pad-acts .btn.small { height: 30px; }
 @container (max-width: 300px) { .sd-pad-tools .ghost-btn { padding: 0 6px; } .sd-pad-inks { gap: 2px; } .sd-pad-ink-name { display: none; } }
+/* All four ways in a narrow column (Sign this): their words without their icons. */
+@container (max-width: 330px) { .sd-pad-modes button { gap: 0; padding: 0 8px; } .sd-pad-modes button > svg { display: none; } }
 .sd-pad-inks { display: inline-flex; gap: 4px; align-items: center; }
 /* The ink's name, beside its dot (dark blue unless you pick black). */
 .sd-pad-ink-name { margin: 0 2px 0 4px; white-space: nowrap; }
@@ -264,6 +270,23 @@
 .sd-pad-inks button i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line-2, rgb(0 0 0 / .12)); }
 /* The ink picked: a ring round its own dot, the same size whatever the button's (40 px on a phone). */
 .sd-pad-inks button.on i { box-shadow: 0 0 0 2px var(--pane), 0 0 0 4px var(--accent); }
+/* Type: your name or initials, then the styles to pick from, each a preview of what you typed on
+   paper white, the one picked ringed. */
+.sd-type { display: grid; gap: 8px; min-width: 0; }
+.sd-type-words { min-width: 0; max-width: 420px; height: 32px; padding: 0 10px; border: 1px solid var(--line-2, var(--line)); border-radius: 8px; background: var(--pane); color: var(--ink); font: 14px var(--font); }
+.sd-type-words:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sd-type.initials .sd-type-words { max-width: 180px; }
+/* Six styles: three across (two in a narrow column); initials six across where there's room. */
+.sd-type-styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; padding: 3px; margin: -3px; }
+.sd-type.initials .sd-type-styles { max-width: 520px; }
+@container (max-width: 420px) { .sd-type-styles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sd-type.initials .sd-type-styles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 480px) { .sd-type.initials .sd-type-styles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.sd-type-style { position: relative; display: block; min-width: 0; height: 58px; padding: 0; border-radius: 9px; background: #fff; box-shadow: 0 0 0 1px var(--line-2, var(--line)); transition: box-shadow .12s; }
+.sd-type.initials .sd-type-style { height: 50px; }
+.sd-type-style:hover:not(:disabled) { box-shadow: 0 0 0 1px #9aa0ab; }
+.sd-type-style.on, .sd-type-style.on:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-soft); }
+.sd-type-style canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 9px; }
+.sd-type-note { position: absolute; inset: 0; display: grid; place-items: center; color: #a3a8b2; font: italic 11.5px var(--font); }
 
 /* Thumbnails beside the pages while there's room; Sign this under them on a phone, as one plain
    sheet: its steps one under another with a line between, no card inside a card (no borders down
@@ -302,6 +325,7 @@
 .app.narrow .sd-model select, .app.narrow .sd-date-row input, .app.narrow .sd-date-row select, .app.narrow .sd-pdf-pw-row input { height: 40px; font-size: 16px; }
 .app.narrow .sd-pad-inks button { width: 40px; height: 40px; }
 .app.narrow .sd-pad-modes button { height: 40px; padding: 0 12px; font-size: 14px; }
+.app.narrow .sd-type-words { height: 40px; font-size: 16px; }
 .app.narrow .sd-default { width: 40px; height: 40px; }
 .app.narrow .sd-pad-acts .btn.small, .app.narrow .sd-pad-acts .ghost-btn, .app.narrow .sd-pad-over .btn.small, .app.narrow .sd-saved-sig .ghost-btn, .app.narrow .sd-sig-kind-head .btn.small, .app.narrow .sd-all .btn.small { min-height: 40px; min-width: 40px; padding: 0 12px; justify-content: center; }
 .app.narrow .sd-sig-name, .app.narrow .sd-sig-pick, .app.narrow .sd-pad-to, .app.narrow .sd-mark-sig, .app.narrow .sd-pin input { height: 40px; font-size: 16px; }

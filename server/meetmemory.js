@@ -60,6 +60,8 @@ const KIND = { person: 'person', people: 'person', org: 'org', organization: 'or
 export const kindOf = (k) => KIND[String(k || '').toLowerCase()] || null
 
 export const changed = () => version
+// Read again from the disk when next asked: after a restore (backupfolder.js) added names to it.
+export function reload() { terms = null; version++; matcher = null; namer = null }
 export function list() {
   return [...load()].sort((a, b) => (a.source === b.source ? 0 : a.source === 'you' ? -1 : 1) || (b.seen || 0) - (a.seen || 0) || a.term.localeCompare(b.term))
 }

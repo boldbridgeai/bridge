@@ -149,7 +149,7 @@ try {
   // ---------- the phone, paired with Studio ----------
   const code = (await a.api('/relay/pair', {})).pairing.code
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2, acceptDownloads: true })
-  await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })) } catch { /* no storage */ } })
+  await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })) } catch { /* no storage */ } })
   await phoneNotes(ctx)
   const phone = await ctx.newPage()
   const errors = []
@@ -343,7 +343,7 @@ try {
 
   // Laptop's window, Studio's agent in it (/m/), at a desktop's width.
   const desk = await b.newContext({ viewport: { width: 1280, height: 820 }, acceptDownloads: true })
-  await desk.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })) } catch { /* no storage */ } })
+  await desk.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })) } catch { /* no storage */ } })
   // Where the browser can write a file you pick (Chromium), that's stood in for: it keeps what's written.
   await desk.addInitScript(() => {
     if (typeof window.showSaveFilePicker !== 'function') return

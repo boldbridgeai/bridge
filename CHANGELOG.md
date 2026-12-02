@@ -2,6 +2,33 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.24.0
+
+Tools for PDFs, pictures and text on a Tools page and in ⌘K; your meeting notes, started before the meeting and filled in after, with templates and your to-dos in Apple Reminders; GitHub issues beside your agents, through to merging from your phone; your phone paired once reaching every computer you've linked; Bridge AI in the menu bar; backups of your meetings to a folder you pick; typed signatures; your own accent, wallpaper and terminal font; what Bridge AI uses, with models letting go of memory when idle.
+
+<!-- rollout: 10 -->
+
+### What's new
+
+- **Tools**: everyday jobs done on this computer, with no model and never over the original: PDFs (merge, split, compress, make searchable, add or remove a password, black out text, rotate, reorder, extract and delete pages, pictures to PDF), pictures (convert, compress, resize, remove location and details, remove the background, blur faces, watermark, many at once) and text (from the screen or a scan, translated keeping the layout, read aloud). On a Tools page of icons, in ⌘K (pick files and type), on a right-click in Files and Studio, by dropping a file, from Chief of Staff and the MCP server, and on the phone. Jobs Chief of Staff does for you, from renaming many files to network speed, are on the same page, each starting Chief of Staff on it. Some (making a PDF searchable, black out, text from the screen or a scan, removing a background, blurring faces) are on a Mac only.
+- **Your meeting notes**: write notes on a calendar event before it starts; the meeting opens with them, and after it each line you wrote is kept as you typed it, with what was said about it underneath from AI Assist. Templates (one-on-one, standup, interview, sales call, and your own), picked for a meeting or by its calendar title. Earlier versions of your notes and summary can be put back. AI Assist drafts the follow-up email in your voice, to copy or open in your mail app; nothing is sent.
+- **Your to-dos**: Meetings › To-dos lists your own action items with their due dates, and Plan my day fits them between your meetings without touching your calendar. On a Mac they can go to a Reminders list you pick, asked once, the first time; ticked in either place, they're ticked in both.
+- **From an issue to merged**: Issues, beside your agents and on the phone, lists the GitHub issues assigned to you in the repos your agents work in. Start an agent on one in a press, on its own branch. When its pull request's checks fail, Fix the checks gives the agent the failing logs. Review comments from people with write access go to the agent by themselves (others wait for your Send). Merge from the app or your phone, after a confirm that names the repo, branch and commit; an agent never merges. Needs the GitHub CLI, signed in.
+- **Your phone reaches every computer you've linked**: pair it with one and it pairs itself with the others, each through its own relay, with each computer still deciding what the phone may do there. A computer that's off or out of reach says why.
+- **Bridge AI in the menu bar** (the system tray on Windows and Linux): the meeting now and next with Join and Take notes, what needs you, Ask Chief of Staff, and recording. Settings › You › Menu Bar hides it.
+- **Back up to a folder**: your meetings with their notes, recordings and pictures, and your dictations, to a folder you pick (a drive, iCloud Drive, Dropbox, a network share), every day, every week or when you ask. A recording is copied once. Restore onto this computer or another, choosing what comes back; nothing newer is replaced unless you say so. The folder isn't encrypted, and voice prints stay out of it.
+- **Type your signature**: Type, beside Draw and Trackpad, for a signature or initials, in six styles, in dark blue or black, on the computer and on the phone. A typed one is kept and placed on a PDF as a drawn one is.
+- **Look and feel your way**: any accent colour, kept readable; a wallpaper behind the frame (one of ours, a picture of yours, or your Mac's desktop picture); a font and text size for terminals of their own; and your look saved to a file and opened from one.
+- **What Bridge AI uses** (Settings › About & Updates): its memory and processor now and today, in plain words, with Let go now and Stop the local model. Local models and speech let go of their memory after 5 minutes unused (a setting), and say "Loading the model…" when they come back. On battery, Bridge AI's own background work waits three times as long.
+- **Obsidian**: Save as Markdown keeps what you change in a note, marks a deleted meeting's note instead of leaving it as it was, links people and projects, and never writes a note twice. Dictations can be a note a day. Bridge AI Sync for Obsidian (Settings › Meetings) lets Bridge AI's plugin for Obsidian keep a vault up to date.
+
+### Fixes
+
+- The AI provider question on a phone is asked once, when it's set up, for the providers that computer uses, instead of as you send; a provider first used later gets a small line by the message box. Settings › About & Updates › AI Providers lists them, with Take Back.
+- The meeting card over your other apps resizes from its edges and remembers its size, and a long AI Assist suggestion shows whole.
+- Signing: "Draw more on the trackpad" no longer covers your signature, and a saved signature shows whole in its thumbnail.
+- With no window open and no agent working, Bridge AI uses about a sixth of the processor it did.
+
 ## 3.23.2
 
 Two security fixes. Update every computer you've linked: until both are on 3.23.2, linking, Block This Device, moving a backup and signing in between a 3.23.2 computer and an older one are refused.

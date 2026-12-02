@@ -30,6 +30,7 @@ import * as memory from './meetmemory.js'
 import { placeEn } from '../shared/places.js'
 import * as counts from './counts.js'
 import * as aiConsent from './aiconsent.js'
+import * as letGo from './letgo.js'
 
 const env = () => ({ ...process.env, ...providerEnv() })
 const fatal = (msg, more) => Object.assign(new Error(msg), { fatal: true }, more)
@@ -353,18 +354,34 @@ const progress = downloading
 export const downloaded = (id) => downloads.get(id)?.done || Promise.resolve()
 
 // ---------- whisper.cpp, where it's what runs Whisper ----------
-// Its server keeps the model loaded while it's used (half a gigabyte or more), let go ten minutes
-// after the last stretch; without the server (an older whisper.cpp), its command line, loading the
-// model each time.
-let server = null // { proc, port, model, ready, last }
+// Its server keeps the model loaded while it's used (half a gigabyte or more), let go a while after
+// the last stretch (letgo.js); without the server (an older whisper.cpp), its command line, loading
+// the model each time.
+let server = null // { proc, port, model, ready, last, loading, busy, idle }
 const freePort = () => new Promise((resolve, reject) => {
   const s = net.createServer()
   s.once('error', reject)
   s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)) })
 })
-function stopServer() { if (server) { try { server.proc.kill() } catch { /* gone */ } server = null } }
-setInterval(() => { if (server && Date.now() - server.last > 10 * 60 * 1000) stopServer() }, 60 * 1000).unref?.()
+function stopServer() { if (server) { clearTimeout(server.idle); try { server.proc.kill() } catch { /* gone */ } server = null } }
 process.on('exit', stopServer)
+// Unused for a while from now: its memory goes back. Asked to let go while it worked: now.
+function idleLater(me) {
+  clearTimeout(me.idle)
+  if (letGo.doneNow('whisper')) { if (server === me) { stopServer(); letGo.idle('whisper', 'after') } return }
+  const wait = letGo.ms()
+  if (wait == null) return
+  me.idle = setTimeout(() => { if (server === me && !me.busy) { stopServer(); letGo.idle('whisper') } }, wait)
+  me.idle.unref?.()
+}
+letGo.register('whisper', {
+  label: 'Speech to text (whisper.cpp)',
+  state: () => (!server || server.proc.exitCode !== null ? null : server.loading ? 'loading' : 'loaded'),
+  busy: () => !!server?.busy,
+  pid: () => (server && server.proc.exitCode === null ? server.proc.pid : null),
+  stop: () => stopServer(),
+  rearm: () => { if (server && !server.busy) idleLater(server) },
+})
 async function whisperServer(model) {
   if (server && server.model === model && server.proc.exitCode === null) { server.last = Date.now(); await server.ready; return server }
   stopServer()
@@ -377,7 +394,8 @@ async function whisperServer(model) {
   let errText = ''
   proc.stderr.on('data', (b) => { errText = (errText + b).slice(-2000) })
   proc.on('error', () => {})
-  const me = { proc, port, model, last: Date.now() }
+  const me = { proc, port, model, last: Date.now(), loading: true, busy: 0 }
+  proc.on('exit', () => { clearTimeout(me.idle); if (server === me) server = null; if (me.loading) { me.loading = false; letGo.changed() } })
   me.ready = (async () => {
     const end = Date.now() + 90_000
     while (Date.now() < end) {
@@ -388,7 +406,8 @@ async function whisperServer(model) {
     throw new Error('whisper-server took too long to start')
   })()
   server = me
-  try { await me.ready } catch (e) { if (server === me) stopServer(); throw e }
+  letGo.changed()
+  try { await me.ready } catch (e) { if (server === me) stopServer(); throw e } finally { me.loading = false; letGo.changed() }
   return me
 }
 async function viaWhisperCpp(m, wav, { language, prompt }) {
@@ -397,17 +416,21 @@ async function viaWhisperCpp(m, wav, { language, prompt }) {
   const lang = m.file.includes('.en') ? 'en' : language && language !== 'auto' ? String(language).split('-')[0] : 'auto'
   const srv = await whisperServer(file).catch((e) => { throw fatal(e.message) })
   if (srv) {
-    const form = new FormData()
-    form.append('file', new Blob([wav], { type: 'audio/wav' }), 'speech.wav')
-    form.append('response_format', 'json')
-    form.append('temperature', '0')
-    form.append('language', lang)
-    if (prompt) form.append('prompt', prompt.slice(0, 600))
-    const r = await fetch(`http://127.0.0.1:${srv.port}/inference`, { method: 'POST', body: form, signal: AbortSignal.timeout(120_000) })
-    srv.last = Date.now()
-    const j = await r.json().catch(() => ({}))
-    if (!r.ok || j.error) throw new Error(j.error || `whisper-server: HTTP ${r.status}`)
-    return { text: j.text || '', engine: `whisper.cpp ${m.short}` }
+    srv.busy++
+    clearTimeout(srv.idle)
+    try {
+      const form = new FormData()
+      form.append('file', new Blob([wav], { type: 'audio/wav' }), 'speech.wav')
+      form.append('response_format', 'json')
+      form.append('temperature', '0')
+      form.append('language', lang)
+      if (prompt) form.append('prompt', prompt.slice(0, 600))
+      const r = await fetch(`http://127.0.0.1:${srv.port}/inference`, { method: 'POST', body: form, signal: AbortSignal.timeout(120_000) })
+      srv.last = Date.now()
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || j.error) throw new Error(j.error || `whisper-server: HTTP ${r.status}`)
+      return { text: j.text || '', engine: `whisper.cpp ${m.short}` }
+    } finally { srv.busy--; if (!srv.busy) idleLater(srv) }
   }
   const cli = await tool('whisper-cli')
   if (!cli) throw fatal(`${m.label} needs whisper.cpp, which isn't on this computer any more.`)
@@ -608,6 +631,27 @@ export async function voice(wav, o = {}) {
   heard(useMac ? 'apple' : localEngine(o.cfg), wav)
   return { ...r, text: memory.fix(spoken(r.text)) }
 }
+// Loaded ahead of a voice note or a dictation while you talk (POST /api/voice/warm), so the words
+// don't wait for the model after it let go of its memory (letgo.js): resolves once it's in, with
+// { was: 'loaded' | 'loading' | null, label }; null when nothing loads here for it (the Mac's own
+// speech, a model not downloaded or that can't run here).
+export async function warmVoice(cfg) {
+  if (cfg?.speech?.model === 'apple') return null
+  await fit()
+  const m = localModel(cfg)
+  if (!runnable(m)) return null
+  const lang = cfg?.voice?.language || cfg?.meetings?.language
+  if (m.runtime === 'whisper') {
+    const was = server && server.model === fileOf(m) && server.proc.exitCode === null ? (server.loading ? 'loading' : 'loaded') : null
+    if (!(await whisperServer(fileOf(m)).catch(() => null))) return null
+    return { was, label: m.label }
+  }
+  const r = await asr.warm(specOf(m, { language: lang }))
+  return { was: r.was, label: m.label }
+}
+// The name of the speech model a process has loaded (asr.js's key: "parakeet-v3", "whisper-small:en").
+export const labelOfKey = (key) => modelById(String(key || '').split(':')[0])?.label || null
+
 // Live words while you talk (livewords.js): the speech model a dictation would use, when it's
 // Parakeet, it runs here and it's downloaded ({ model }); else why not ({ why }): the Mac's own
 // speech or a Whisper model picked (Whisper hears a recording whole, 30 seconds at a time, too slow

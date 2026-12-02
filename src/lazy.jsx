@@ -19,6 +19,7 @@ const LOADERS = {
   Meetings: () => import('./components/meetings/Meetings.jsx'),
   Dictations: () => import('./components/dictations/Dictations.jsx'),
   BotPage: () => import('./components/bots/BotPage.jsx'),
+  Issues: () => import('./components/Issues.jsx'),
 }
 
 // A view's styles that didn't come (the computer out of reach as they loaded): Vite's loader asks for
@@ -71,6 +72,7 @@ export const ShellTab = wrap(LOADERS.ShellTab)
 export const Terminal = wrap(LOADERS.Terminal)
 export const FilesView = wrap(LOADERS.Files, 'FilesView')
 export const ChangesView = wrap(LOADERS.Files, 'ChangesView')
+export const PrDialog = wrap(LOADERS.Files, 'PrDialog')
 export const PreviewView = wrap(LOADERS.Preview)
 export const CalendarView = wrap(LOADERS.CalendarView)
 export const UsageStats = wrap(LOADERS.UsageStats)
@@ -78,6 +80,8 @@ export const UsageStats = wrap(LOADERS.UsageStats)
 export const BotPage = wrap(LOADERS.BotPage)
 export const BotsHome = wrap(LOADERS.BotPage, 'BotsHome')
 export const SessionView = wrap(LOADERS.BotPage, 'SessionView')
+// From an issue to merged: the GitHub issues and pull requests beside your agents.
+export const IssuesView = wrap(LOADERS.Issues)
 
 // Whiteboards load only when one is opened, never ahead (Excalidraw is the biggest part of the app),
 // and aren't in the demo or the phone apps' Cloud agents.

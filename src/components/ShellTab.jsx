@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import Icon from './Icon.jsx'
@@ -7,6 +7,8 @@ import { PaneHeader, usePersisted, useWidth } from './layout.jsx'
 import { api, openInTerminal } from '../api.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
+import { termFamily } from '../termFont.js'
+import { useAppearance } from '../appearance.js'
 import LiveShell from './LiveShell.jsx'
 import { openFind } from '../find.js'
 import { withKeys } from './studio/keys.js'
@@ -33,7 +35,7 @@ function charRatio(family) {
   return ctx.measureText('M'.repeat(50)).width / 50 / 100 || 0.6
 }
 
-function MiniTerm({ pane, selected, onSelect, onZoom, zoomed, fontSize, onLineHeight }) {
+function MiniTerm({ pane, selected, onSelect, onZoom, zoomed, fontSize, family, onLineHeight }) {
   const hostRef = useRef(null)
   const termRef = useRef(null)
   const last = useRef('')
@@ -41,7 +43,7 @@ function MiniTerm({ pane, selected, onSelect, onZoom, zoomed, fontSize, onLineHe
   const rows = Math.max(5, pane.rect?.height || 30)
 
   useEffect(() => {
-    const term = new XTerm({ disableStdin: true, cols, rows, scrollback: 0, fontSize, fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace', theme: termTheme() })
+    const term = new XTerm({ disableStdin: true, cols, rows, scrollback: 0, fontSize, fontFamily: family, theme: termTheme() })
     term.open(hostRef.current)
     gpu(term)
     termRef.current = term
@@ -54,12 +56,13 @@ function MiniTerm({ pane, selected, onSelect, onZoom, zoomed, fontSize, onLineHe
     const term = termRef.current
     if (!term) return
     if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize
+    if (term.options.fontFamily !== family) term.options.fontFamily = family
     // Tell the layout the real line height once xterm has drawn at this size.
     requestAnimationFrame(() => {
       const h = hostRef.current?.querySelector('.xterm-screen')?.getBoundingClientRect().height
       if (h && fontSize) onLineHeight?.(h / rows / fontSize)
     })
-  }, [fontSize, pane.paneId, cols, rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fontSize, family, pane.paneId, cols, rows]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let stop = false
@@ -110,7 +113,10 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr }) {
   const [flash, setFlash] = useState(null)
   const [layRef, layW] = useWidth()
   const [lh, setLh] = useState(1.25)
-  const [cw] = useState(() => charRatio(getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace'))
+  // The terminal's font in Appearance (termFont.js), and how wide a letter of it is.
+  const [look] = useAppearance()
+  const family = useMemo(termFamily, [look.termFont]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cw = useMemo(() => charRatio(family), [family])
   const sel = panes.find((p) => p.paneId === selId) || panes[0]
   const single = panes.length === 1
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 2500); return () => clearTimeout(t) }, [flash])
@@ -162,7 +168,7 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr }) {
           <div className="pane-layout" ref={layRef} style={{ height: layoutH }}>
             {shown.map((p) => (
               <div key={p.paneId} className="pane-slot" style={place(p)}>
-                <MiniTerm pane={p} fontSize={fontSize} onLineHeight={(r) => setLh((v) => (Math.abs(v - r) > 0.01 && r > 0.9 && r < 2 ? r : v))} selected={p.paneId === sel.paneId} zoomed={!!zoom} onSelect={setSelId} onZoom={(id) => { setSelId(id); setZoom(zoom ? null : id) }} />
+                <MiniTerm pane={p} fontSize={fontSize} family={family} onLineHeight={(r) => setLh((v) => (Math.abs(v - r) > 0.01 && r > 0.9 && r < 2 ? r : v))} selected={p.paneId === sel.paneId} zoomed={!!zoom} onSelect={setSelId} onZoom={(id) => { setSelId(id); setZoom(zoom ? null : id) }} />
               </div>
             ))}
           </div>

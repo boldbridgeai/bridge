@@ -142,7 +142,7 @@ try {
     ok(/What Goes/.test(words) && /In it:/.test(words) && /with their tokens/.test(words) && /Left out:/.test(words) && /meetings and recordings/.test(words), 'and, under Advanced, exactly what goes and what\'s left out', words.slice(0, 900))
     await sec.locator('input[aria-label="Passphrase"]').fill(PASS)
     await sec.locator('input[aria-label="The passphrase again"]').fill(PASS)
-    const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), sec.locator('button', { hasText: 'Back Up' }).click()])
+    const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), sec.locator('button', { hasText: /^\s*Back Up\s*$/ }).click()])
     const to = path.join(studio.dir, dl.suggestedFilename())
     await dl.saveAs(to)
     text = fs.readFileSync(to, 'utf8')

@@ -18,7 +18,10 @@
 // drawn by pdf.js with thumbnails, its text to select, find with matches marked, pages and zoom;
 // AI Assist's Sign this (at the right end of the header), step by step: what you're signing (and
 // which model read it), a signature drawn on the pad (a mouse; the trackpad, its ink drawn as it comes;
-// your phone, through the relay, the pad over the phone's whole screen), several kept and picked,
+// your phone, through the relay, the pad over the phone's whole screen) or typed (your name in one
+// of six styles, previewed, kept as a picture as a drawn one is, the same in the signed copy; on the
+// phone's pad too, and initials), nothing ever over the ink, each saved one whole in its picture,
+// several kept and picked,
 // Sign everywhere it asks, Ask Before Signing as you save and the signing in the versions; Settings ›
 // Studio; the pad's buttons never squeezed, in a narrow window, a wide one and on a phone, light and
 // dark,
@@ -31,11 +34,12 @@ import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { startKit, startModel, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, rawFetch, ROOT, appKeysFor, windowHeader, windowFetch, asWindow as windowPage } from '../lib/harness.mjs'
+import { startKit, startModel, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, rawFetch, ROOT, OUT, appKeysFor, windowHeader, windowFetch, asWindow as windowPage } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
 const { PDFDocument, StandardFonts, PDFName, PDFString, PDFSignature, PDFTextField, PDFRawStream, decodePDFRawStream, PDFArray } = require('pdf-lib')
+const UPNG = require('@pdf-lib/upng').default
 const { ok, skip, done } = checks('studio-pdf')
 // AI Assist's Sign this, from the right end of the PDF's header.
 const signThis = async (pg) => {
@@ -143,6 +147,62 @@ const squeezed = (pg, scope) => pg.locator(scope).first().evaluate((root) => [..
   const lines = tops.length ? 1 + tops.slice(1).filter((t, i) => t - tops[i] > (boxes[0].height / 2)).length : 0
   return { text: b.innerText.trim() || b.getAttribute('aria-label') || b.tagName, lines, cut: b.scrollWidth > b.clientWidth + 1 }
 }).filter((x) => x.lines > 1 || x.cut))
+// What's over a pad's ink: each thing in its box painted over the canvas (after it) whose box covers
+// a pixel with ink on it, and how much ink there is. (The line to sign on is under the ink.)
+const overInk = (pg, box, canvas) => pg.locator(box).first().evaluate((root, sel) => {
+  const c = root.querySelector(sel)
+  const r = c.getBoundingClientRect()
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+  const kx = r.width / c.width, ky = r.height / c.height
+  const pts = []
+  for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) if (d[(y * c.width + x) * 4 + 3] > 40) pts.push([r.left + x * kx, r.top + y * ky])
+  const after = [...root.querySelectorAll('*')].filter((e) => e !== c && (c.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
+  const over = after.map((e) => { const b = e.getBoundingClientRect(); return { what: `${e.tagName.toLowerCase()}.${e.className}`, text: (e.innerText || '').slice(0, 40), n: pts.filter(([x, y]) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom).length } }).filter((x) => x.n)
+  return { ink: pts.length, over }
+}, canvas)
+// Each saved signature's picture in a part of the page that isn't whole in its box: the image as
+// drawn (its shape kept, object-fit) running outside the box that shows it, its shape changed, or
+// so small it doesn't fill the box either way.
+const notWhole = (pg, scope, pics = '.sd-sigcard-pic img') => pg.locator(scope).first().evaluate((root, sel) => [...root.querySelectorAll(sel)].filter((i) => i.offsetParent && i.naturalWidth).map((i) => {
+  const box = (i.closest('.sd-sigcard-pic, .sd-mark') || i.parentElement).getBoundingClientRect(), r = i.getBoundingClientRect()
+  const fit = getComputedStyle(i).objectFit
+  const k = fit === 'contain' ? Math.min(r.width / i.naturalWidth, r.height / i.naturalHeight) : null
+  const w = k ? i.naturalWidth * k : r.width, h = k ? i.naturalHeight * k : r.height
+  const x = k ? r.left + (r.width - w) / 2 : r.left, y = k ? r.top + (r.height - h) / 2 : r.top
+  const [px, py] = getComputedStyle(i).objectPosition.split(' ')
+  const ax = k && /^0(px|%)$/.test(px) ? r.left : x, ay = k && py === '100%' ? r.top + r.height - h : y
+  const whole = ax >= box.left - 0.5 && ay >= box.top - 0.5 && ax + w <= box.right + 0.5 && ay + h <= box.bottom + 0.5
+  const shape = Math.abs(w / h - i.naturalWidth / i.naturalHeight) / (i.naturalWidth / i.naturalHeight) < 0.03
+  const fills = w >= box.width * 0.6 || h >= box.height * 0.6
+  return { name: i.alt, whole, shape, fills, box: [box.left, box.top, box.width, box.height].map(Math.round), pic: [ax, ay, w, h].map(Math.round), natural: [i.naturalWidth, i.naturalHeight] }
+}).filter((x) => !x.whole || !x.shape || !x.fills), pics)
+// A PNG's pixels (RGBA), and each picture a page of a PDF draws, as its RGB and its alpha (its
+// SMask), to see a signature is in the signed copy just as it was kept.
+const pixelsOf = (buf) => { const img = UPNG.decode(buf); return { w: img.width, h: img.height, rgba: new Uint8Array(UPNG.toRGBA8(img)[0]) } }
+async function picturesIn(file, n) {
+  const doc = await PDFDocument.load(fs.readFileSync(file))
+  const xo = doc.getPage(n - 1).node.Resources()?.lookup(PDFName.of('XObject'))
+  const raw = (s) => Buffer.from(decodePDFRawStream(s).decode())
+  return (xo ? xo.keys().map((k) => doc.context.lookup(xo.get(k))) : []).filter((s) => s instanceof PDFRawStream && String(s.dict.get(PDFName.of('Subtype'))) === '/Image').map((s) => {
+    const mask = s.dict.get(PDFName.of('SMask'))
+    return { w: s.dict.get(PDFName.of('Width')).asNumber(), h: s.dict.get(PDFName.of('Height')).asNumber(), rgb: raw(s), alpha: mask ? raw(doc.context.lookup(mask)) : null }
+  })
+}
+// The same picture: its size, every pixel's alpha, and the colour wherever there's ink.
+function samePicture(png, pic) {
+  if (!pic || png.w !== pic.w || png.h !== pic.h || !pic.alpha) return false
+  for (let i = 0; i < png.w * png.h; i++) {
+    if (png.rgba[i * 4 + 3] !== pic.alpha[i]) return false
+    if (pic.alpha[i] && (png.rgba[i * 4] !== pic.rgb[i * 3] || png.rgba[i * 4 + 1] !== pic.rgb[i * 3 + 1] || png.rgba[i * 4 + 2] !== pic.rgb[i * 3 + 2])) return false
+  }
+  return true
+}
+// What a typed one looks like in each style, on the pad: a fingerprint of each preview's pixels, once
+// every one has ink.
+const previews = (pg, scope) => until(async () => {
+  const l = await pg.locator(`${scope} .sd-type-style`).evaluateAll((els) => els.map((b) => { const c = b.querySelector('canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, h = 7; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) { n++; h = (h * 31 + i) >>> 0 } return { id: b.dataset.style, n, h, on: b.getAttribute('aria-checked') === 'true' } }))
+  return l.length === 6 && l.every((x) => x.n > 60) ? l : null
+}, 8000, 100)
 // The different pictures a page draws (one drawn twice is one), by the objects its names point to.
 const pictures = async (file, n) => { const doc = await PDFDocument.load(fs.readFileSync(file)); const xo = doc.getPage(n - 1).node.Resources()?.lookup(PDFName.of('XObject')); return xo ? new Set(xo.keys().map((k) => String(xo.get(k)))).size : 0 }
 const images = async (file, n) => { const doc = await PDFDocument.load(fs.readFileSync(file)); const xo = doc.getPage(n - 1).node.Resources()?.lookup(PDFName.of('XObject')); return xo ? xo.keys().length : 0 }
@@ -508,6 +568,8 @@ try {
   // Dark blue ink unless you pick black, said beside its dot.
   const inkRgb = await p.locator('.sd-pad-canvas').first().evaluate((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] === 255) return [d[i - 3], d[i - 2], d[i - 1]]; return null })
   ok(!!inkRgb && inkRgb[2] > 120 && inkRgb[0] < 60 && /Dark blue/.test(await p.locator('.sd-pad-ink-name').first().innerText()), 'the pad\'s ink is dark blue unless you pick black, and says which', inkRgb)
+  const drawOver = await overInk(p, '.sd-place .sd-pad-box', '.sd-pad-canvas')
+  ok(drawOver.ink > 50 && !drawOver.over.length, 'drawn: nothing over the ink (the line to sign on under it)', drawOver)
   await shot(p, `${tag}studio-sign-pad`)
   await p.locator('.sd-pad button', { hasText: 'Keep it' }).click()
   const kept = await until(async () => { const s = await win('/studio/sign/setup'); return s.signature?.at !== setup.signature.at && s.signature?.width > 400 ? s.signature : null }, 8000)
@@ -562,6 +624,8 @@ try {
   // Studio's home, at Your Signatures in its sidebar: your signatures, kept here, to draw again or
   // remove. While it's still asking the server, it says neither "not drawn yet" nor offers a pad
   // (the answer held back here; only Chromium takes a route added after the page opened).
+  // (A tall one too, as a signature drawn with a big loop is: shown whole in its picture.)
+  const tall = await win('/studio/signatures', { kind: 'signature', name: 'Tall', png: png(300, 220) })
   const slow = which === 'chromium' ? async (r) => { await sleep(1500); await r.fallback().catch(() => {}) } : null
   if (slow) await p.context().route('**/api/studio/sign/setup*', slow)
   await p.locator('.sd-file .sd-tabs [role="tab"]', { hasText: 'Files' }).click()
@@ -579,6 +643,8 @@ try {
   ok((await p.locator('.sd-sign-home .sd-saved-sig img').count()) === savedNow.length && savedNow.length >= 5 && /Kept only on this computer, sealed/.test(homeText) && /Formal one/.test(homeText) && (await p.locator('.sd-sign-home .sd-saved-sig.default').count()) === 2 && (await p.locator('.sd-sign-home .sd-saved-sig button[aria-label^="Remove "]').count()) === savedNow.length, "Studio's home: Your Signatures, every signature and initials with its name, the default of each starred, where they're kept, and Remove", homeText)
   // Every picture shows (the app's window): none broken.
   ok(!!(await until(() => p.locator('.sd-sign-home .sd-saved-sig img').evaluateAll((els) => els.every((i) => i.complete && i.naturalWidth > 0)), 5000)), 'each picture shown in its own window')
+  const homeCut = await notWhole(p, '.sd-sign-home')
+  ok(!homeCut.length && (await p.locator(`.sd-sign-home .sd-saved-sig[data-sig="${tall.id}"] img`).count()) === 1, 'each one whole in its picture, its shape kept and filling it, a tall one too', homeCut)
   // Made the default here, and renamed in place.
   const shortRow = p.locator(`.sd-saved-sig[data-sig="${short.id}"]`)
   await shortRow.locator('button[aria-label="Make default"]').click()
@@ -600,8 +666,11 @@ try {
   await addSig()
   await p.locator('.sd-place .sd-pad .sd-pad-modes').waitFor({ timeout: 10000 })
   const modes = await p.locator('.sd-place .sd-pad-modes [role="tab"]').allInnerTexts()
-  ok(IS_WIN ? modes.map((x) => x.trim()).join('|') === 'Draw|Phone' : modes.map((x) => x.trim()).join('|') === 'Draw|Trackpad|Phone', `the pad's ways: ${IS_WIN ? 'Draw and Phone (no trackpad on Windows)' : 'Draw, Trackpad and Phone'}`, modes)
+  ok(IS_WIN ? modes.map((x) => x.trim()).join('|') === 'Draw|Type|Phone' : modes.map((x) => x.trim()).join('|') === 'Draw|Type|Trackpad|Phone', `the pad's ways: ${IS_WIN ? 'Draw, Type and Phone (no trackpad on Windows)' : 'Draw, Type, Trackpad and Phone'}`, modes)
   ok(!(await squeezed(p, '.sd-place .sd-pad')).length, 'wide window: the pad\'s buttons, none squeezed', await squeezed(p, '.sd-place .sd-pad'))
+  // Every way in view, none cut off at the end of the row (in Sign this's narrow column).
+  const tabsFit = () => p.locator('.sd-place .sd-pad-modes').evaluate((e) => { const r = e.getBoundingClientRect(); return { fit: e.scrollWidth <= e.clientWidth + 1 && [...e.children].every((b) => b.getBoundingClientRect().right <= r.right + 0.5), scroll: e.scrollWidth, width: e.clientWidth } })
+  ok((await tabsFit()).fit, 'the four ways all in view, none cut off', await tabsFit())
   await p.locator('.sd-place .sd-sigcard.drawing').scrollIntoViewIfNeeded()
   await shot(p, `${tag}studio-sign-pad-modes`)
   // A narrow window: the panel narrower, the buttons on lines of their own, never squeezed.
@@ -609,7 +678,7 @@ try {
   await sleep(400)
   const narrowSq = await squeezed(p, '.sd-place .sd-pad')
   const rows = await p.locator('.sd-place .sd-pad-acts').evaluate((e) => { const a = e.querySelector('.sd-pad-tools').getBoundingClientRect(), b = e.querySelector('.sd-pad-done').getBoundingClientRect(); return { a: Math.round(a.top), b: Math.round(b.top), right: Math.round(e.getBoundingClientRect().right - b.right) } })
-  ok(!narrowSq.length && rows.right <= 1, 'narrow window: the pad\'s buttons, none squeezed; Cancel and Keep it at the end of their line', { narrowSq, rows })
+  ok(!narrowSq.length && rows.right <= 1 && (await tabsFit()).fit, 'narrow window: the pad\'s buttons, none squeezed, the four ways all in view; Cancel and Keep it at the end of their line', { narrowSq, rows, tabs: await tabsFit() })
   await shot(p, `${tag}studio-sign-pad-narrow`)
   await p.setViewportSize({ width: 1440, height: 900 })
   if (!IS_WIN) {
@@ -641,6 +710,16 @@ try {
     const ended = await until(async () => !(await p.locator('.sd-place .sd-pad-box.listening').count()), 10000, 100)
     const ink1 = await inked(p, '.sd-place .sd-pad-canvas')
     ok(!!ended && ink1 > 300 && await p.locator('.sd-place .sd-pad button', { hasText: 'Keep it' }).isEnabled(), 'done (a key): both strokes on the pad, to keep', ink1)
+    // Nothing over what was drawn: Draw more is beside Undo and Clear, not on the pad.
+    const tpOver = await overInk(p, '.sd-place .sd-pad-box', '.sd-pad-canvas')
+    const more = p.locator('.sd-place .sd-pad-tools button[aria-label="Draw more on the trackpad"]')
+    ok(!tpOver.over.length && tpOver.ink > 100 && await more.isVisible() && !(await squeezed(p, '.sd-place .sd-pad')).length, 'drawn on the trackpad: nothing over the ink, and Draw more beside Undo and Clear, not squeezed', { tpOver, squeezed: await squeezed(p, '.sd-place .sd-pad') })
+    await shot(p, `${tag}studio-sign-trackpad-drawn`)
+    // (The finger this time near the top, where there was no ink.)
+    sign({ trackpad: [{ d: [0.2, 0.12, 0] }, ...Array.from({ length: 30 }, (_, i) => ({ m: [0.2 + i * 0.02, 0.12 + Math.sin(i / 4) * 0.05, 0] })), { u: 1 }, { done: true }], gap: 30 })
+    await more.click()
+    const more2 = await until(async () => (await p.locator('.sd-place .sd-pad-box.listening').count()) === 0 && (await inked(p, '.sd-place .sd-pad-canvas')) > ink1 + 100 ? await inked(p, '.sd-place .sd-pad-canvas') : null, 12000, 100)
+    ok(!!more2 && !(await overInk(p, '.sd-place .sd-pad-box', '.sd-pad-canvas')).over.length, 'Draw more: more ink beside what was there, and still nothing over it', { ink1, more2 })
     const n0 = (await win('/studio/sign/setup')).list.length
     await p.locator('.sd-place input.sd-sig-name').fill('From the trackpad')
     await p.locator('.sd-place .sd-pad button', { hasText: 'Keep it' }).click()
@@ -661,15 +740,95 @@ try {
   await A.request('POST', `/api/studio/sign/phone/${req.id}/answer`, { nonce: req.nonce, ink: { w: 600, h: 260, strokes: [[[0.1, 0.6, 2.4], [0.25, 0.35, 2.6], [0.4, 0.65, 2], [0.55, 0.4, 1.8], [0.7, 0.62, 2.2]], [[0.2, 0.8, 1.6], [0.85, 0.78, 1.6]]] } })
   const back = await until(async () => /From Phone A/.test(await p.locator('.sd-place .sd-pad-how').innerText()) && (await inked(p, '.sd-place .sd-pad-canvas')) > 200, 30000, 100)
   ok(!!back, 'answered: its ink on the pad here, said to be from Phone A', await p.locator('.sd-place .sd-pad-how').innerText())
+  const phOver = await overInk(p, '.sd-place .sd-pad-box', '.sd-pad-canvas')
+  ok(phOver.ink > 50 && !phOver.over.length, 'from the phone: nothing over its ink', phOver)
   await shot(p, `${tag}studio-sign-phone-back`)
   await p.locator('.sd-place .sd-pad button', { hasText: 'Keep it' }).click()
   ok(!!(await until(async () => (await win('/studio/sign/setup')).list.some((x) => x.kind === 'signature' && /^Signature \d+$/.test(x.name) && Date.parse(x.at) > req.until - 20000), 8000)), 'and kept from there, as any')
+  // ---------- Typed ----------
+  // Type: your name, from the name Bridge AI knows you by, previewed in six styles, each its own, and
+  // what's typed in every one; one picked, in black, kept as a drawn one is (a picture of just the
+  // words, three times the size, said to be typed), used in Sign this, and in the signed copy just as
+  // it was kept.
+  await addSig()
+  await p.locator('.sd-place .sd-pad-modes [role="tab"]', { hasText: 'Type' }).click()
+  const typeIn = p.locator('.sd-place .sd-type-words')
+  await typeIn.waitFor({ timeout: 5000 })
+  const pv1 = await previews(p, '.sd-place')
+  const startsAs = await typeIn.inputValue()
+  const typeHow = () => p.locator('.sd-place .sd-pad-how').innerText()
+  ok(startsAs === 'Tester' && !!pv1 && new Set(pv1.map((x) => x.h)).size === 6 && pv1[0].on && /Pick a style for your signature/.test(await typeHow()) && /Type your signature/.test(await p.locator('.sd-place .sd-sigcard.drawing').innerText()), 'Type: it starts from the name Bridge AI knows you by, each of six styles a preview of it, each its own, the first picked', { startsAs, pv1, how: await typeHow() })
+  await typeIn.fill('Ada Lovelace')
+  const pv2 = await until(async () => { const l = await previews(p, '.sd-place'); return l && l.every((x, i) => x.h !== pv1[i].h) ? l : null }, 5000, 100)
+  ok(!!pv2 && !(await p.locator('.sd-place .sd-type-note').count()) && !(await squeezed(p, '.sd-place .sd-pad')).length, 'typed: every style shows what was typed, nothing over it, and the pad\'s buttons none squeezed', { pv2, squeezed: await squeezed(p, '.sd-place .sd-pad') })
+  // A letter the styles haven't got is said, not left to look wrong; with nothing typed, there's nothing to keep.
+  await typeIn.fill('Ada \u674e')
+  ok(!!(await until(async () => /This style has no \u674e, so they.re written in a plain font/.test(await typeHow()), 5000)), 'a letter the styles haven\'t got: said, and what to do', await typeHow())
+  await typeIn.fill('')
+  ok(!!(await until(async () => /Type your name as you sign it/.test(await typeHow()), 5000)) && await p.locator('.sd-place .sd-pad button', { hasText: 'Keep it' }).isDisabled(), 'nothing typed: it says what to do, and there\'s nothing to keep', await typeHow())
+  await typeIn.fill('Ada Lovelace')
+  await p.locator('.sd-place .sd-type-style').nth(2).click()
+  await p.locator('.sd-place .sd-pad-inks button[aria-label="Black ink"]').click()
+  ok(!!(await until(async () => (await previews(p, '.sd-place'))?.[2]?.on, 3000)), 'a style picked: it says so')
+  await sleep(200)
+  await shot(p, `${tag}studio-sign-type`)
+  await p.locator('.sd-place input.sd-sig-name').fill('Typed')
+  await p.locator('.sd-place .sd-pad button', { hasText: 'Keep it' }).click()
+  const typedSig = await until(async () => (await win('/studio/sign/setup')).list.find((x) => x.name === 'Typed'), 8000)
+  const typedPng = typedSig ? Buffer.from(await (await windowFetch(WINDOW)(`${kit.url}/api/studio/signature/${typedSig.id}`)).arrayBuffer()) : null
+  const tp = typedPng ? pixelsOf(typedPng) : null
+  let typedInk = 0, typedBlack = 0
+  for (let i = 0; tp && i < tp.w * tp.h; i++) if (tp.rgba[i * 4 + 3] === 255) { typedInk++; if (tp.rgba[i * 4] < 40 && tp.rgba[i * 4 + 2] < 50) typedBlack++ }
+  ok(!!typedSig && typedSig.typed === true && typedSig.kind === 'signature' && tp.w > 400 && tp.w > tp.h * 2.5 && typedInk > 2000 && typedBlack === typedInk, 'kept as a drawn one is: a picture of just the words, three times the size, in the black picked, said to be typed', { typedSig, size: tp && [tp.w, tp.h], typedInk, typedBlack })
+  const placedTyped = await until(async () => (await p.locator(`.sd-mark[data-kind="signature"] img.sd-mark-pic[src*="${typedSig?.id}"]`).count()) === 1 && (await p.locator(`.sd-place .sd-sigcard[data-kind="signature"] img[src*="${typedSig?.id}"]`).count()) === 1, 8000)
+  await sleep(300)
+  const placedCut = [...await notWhole(p, '.sd-place'), ...await notWhole(p, '.sd-marks', 'img.sd-mark-pic')]
+  ok(!!placedTyped && !placedCut.length, 'Sign this uses it now: beside the places and in the place on the page, whole', placedCut)
+  await shot(p, `${tag}studio-sign-typed-placed`)
+  const typedSigned = await win('/studio/sign', { ...F('letter.pdf'), marks: [{ kind: 'signature', page: 1, x: 150, y: 199, w: 150, h: 46, align: 'left', sig: typedSig.id }] })
+  const inPdf = await picturesIn(path.join(dir, typedSigned.path), 1)
+  ok(inPdf.length === 1 && samePicture(tp, inPdf[0]), 'placed on a PDF: the signed copy has it just as it was kept, pixel for pixel', { inPdf: inPdf.map((x) => [x.w, x.h, !!x.alpha]), kept: tp && [tp.w, tp.h] })
+  // Typed on your phone: its words and style come back (never a picture), set here in this pad's ink.
+  await addSig()
+  await p.locator('.sd-place .sd-pad-modes [role="tab"]', { hasText: 'Phone' }).click()
+  await p.locator('.sd-place select.sd-pad-to').selectOption({ label: 'Phone A' })
+  await p.locator('.sd-place .sd-pad button', { hasText: 'Sign on Phone' }).click()
+  const reqT = await until(async () => (await A.request('GET', '/api/studio/sign/phone')).json?.list?.find((x) => x.id !== req.id), 8000, 200)
+  ok(reqT?.name === 'Tester', 'the phone is told your name, for its Type to start from', reqT)
+  await A.request('POST', `/api/studio/sign/phone/${reqT.id}/answer`, { nonce: reqT.nonce, ink: { typed: { text: 'Ada Lovelace', style: 'caveat' } } })
+  const backTyped = await until(async () => /From Phone A/.test(await p.locator('.sd-place .sd-pad-how').innerText()) && (await inked(p, '.sd-place .sd-pad-canvas')) > 200, 30000, 100)
+  const tOver = await overInk(p, '.sd-place .sd-pad-box', '.sd-pad-canvas')
+  ok(!!backTyped && tOver.ink > 50 && !tOver.over.length, 'typed on the phone: set here in the style it picked, nothing over it', tOver)
+  await shot(p, `${tag}studio-sign-phone-typed`)
+  await p.locator('.sd-place .sd-pad button', { hasText: 'Keep it' }).click()
+  ok(!!(await until(async () => (await win('/studio/sign/setup')).list.find((x) => x.typed && x.kind === 'signature' && /^Signature \d+$/.test(x.name)), 8000)), 'and kept from there, said to be typed')
   // ---------- Settings › Studio ----------
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'studio' } })))
   await p.locator('.st-sec[data-setting="ask-before-signing"] .st-check').waitFor({ timeout: 10000 })
   await sleep(400) // (faded in)
   const stText = await p.locator('.modal.settings').innerText()
   ok(/Your Signatures/.test(stText) && /Ask Before Signing/.test(stText) && (await p.locator('.modal.settings .sd-saved-sig').count()) >= 6 && (IS_WIN || /Touch ID/.test(stText)), 'Settings › Studio: your signatures, and Ask Before Signing, saying how this computer asks', stText.slice(0, 600))
+  // Initials typed, from here: your name's first letters to start, six styles; kept, and listed as typed.
+  const iniKind = p.locator('.modal.settings .sd-sig-kind[data-kind="initials"]')
+  await iniKind.locator('.sd-sig-kind-head button', { hasText: 'Add initials' }).click()
+  await iniKind.locator('.sd-pad-modes [role="tab"]', { hasText: 'Type' }).click()
+  const ipv = await previews(p, '.modal.settings .sd-sig-kind[data-kind="initials"]')
+  const iniStarts = await iniKind.locator('.sd-type-words').inputValue()
+  ok(iniStarts === 'T' && !!ipv && new Set(ipv.map((x) => x.h)).size === 6 && /Pick a style for your initials/.test(await iniKind.locator('.sd-pad-how').innerText()), 'initials typed: your name\'s first letters to start, in six styles, each its own', { iniStarts, ipv })
+  await iniKind.locator('.sd-type-words').fill('ALx')
+  await iniKind.locator('.sd-type-style').nth(4).click()
+  await sleep(300)
+  await iniKind.scrollIntoViewIfNeeded()
+  await shot(p, `${tag}studio-sign-type-initials`)
+  await iniKind.locator('input.sd-sig-name').fill('Typed initials')
+  await iniKind.locator('.sd-pad button', { hasText: 'Keep it' }).click()
+  const typedIni = await until(async () => (await win('/studio/sign/setup')).list.find((x) => x.name === 'Typed initials'), 8000)
+  const listed = await until(async () => /Typed \d/.test(await p.locator(`.modal.settings .sd-saved-sig[data-sig="${typedIni?.id}"]`).innerText().catch(() => '')), 5000)
+  ok(!!typedIni && typedIni.typed && typedIni.kind === 'initials' && typedIni.width > 120 && !!listed, 'kept, and listed as typed', typedIni)
+  await until(() => p.locator('.modal.settings .sd-saved-sig img').evaluateAll((els) => els.every((i) => i.complete && i.naturalWidth > 0)), 5000)
+  const setCut = await notWhole(p, '.modal.settings .sd-siglist')
+  ok(!setCut.length, 'Settings › Studio: each one whole in its picture', setCut)
+  await p.locator('.modal.settings .sd-siglist').screenshot({ path: path.join(OUT, 'shots', `${tag}studio-sign-list.png`) }).catch(() => {})
   if (!IS_WIN) {
     sign({ auth: { ok: true, how: 'touchid' } })
     await p.locator('.st-sec[data-setting="ask-before-signing"] .st-check input').click()
@@ -754,14 +913,15 @@ try {
     f = await phoneFaults(ph.p, '.sd-sign')
     ok(!Object.keys(f).length, `phone, ${mode}: AI Assist's Sign this fits under the PDF, each control a whole 40 px target, each field 16 px`, f)
     await shot(ph.p, `${tag}studio-sign-phone-${mode}`)
-    // The pad on a phone: Draw alone (the trackpad is the Mac's, and this is the phone), said for a
+    // The pad on a phone: Draw and Type (the trackpad is the Mac's, and this is the phone), said for a
     // finger; opened in view whole, its buttons whole targets, none squeezed; the panel one plain
-    // sheet (no card's border inside another's down its sides).
+    // sheet (no card's border inside another's down its sides). Each saved one whole in its picture.
     await ph.p.locator('.sd-place .sd-sigcard[data-kind="signature"] button', { hasText: 'Draw again' }).click()
     await ph.p.locator('.sd-place .sd-pad').waitFor({ timeout: 5000 })
     await sleep(400)
     const how = (await ph.p.locator('.sd-place .sd-pad-how').innerText()).trim()
-    ok((await ph.p.locator('.sd-place .sd-pad-modes').count()) === 0 && how === 'Draw with your finger.', `phone, ${mode}: Draw only, said for a finger`, { modes: await ph.p.locator('.sd-place .sd-pad-modes').innerText().catch(() => null), how })
+    const phoneModes = (await ph.p.locator('.sd-place .sd-pad-modes [role="tab"]').allInnerTexts()).map((x) => x.trim()).join('|')
+    ok(phoneModes === 'Draw|Type' && how === 'Draw with your finger.', `phone, ${mode}: Draw and Type, said for a finger`, { phoneModes, how })
     const inView = await ph.p.evaluate(() => {
       const body = document.querySelector('.sd-sign-body').getBoundingClientRect()
       const box = document.querySelector('.sd-place .sd-pad-box').getBoundingClientRect()
@@ -774,15 +934,42 @@ try {
     const sq = await squeezed(ph.p, '.sd-place .sd-pad')
     ok(!Object.keys(f).length && !sq.length, `phone, ${mode}: the pad's buttons whole 40 px targets, none squeezed`, { f, sq })
     await shot(ph.p, `${tag}studio-sign-pad-phone-${mode}`)
-    // Your signatures, in Studio's home on a phone.
+    // Drawn on with a finger: nothing over the ink.
+    const pbox = await ph.p.locator('.sd-place .sd-pad-canvas').boundingBox()
+    await ph.p.mouse.move(pbox.x + 30, pbox.y + pbox.height * 0.6)
+    await ph.p.mouse.down()
+    for (let i = 0; i <= 20; i++) await ph.p.mouse.move(pbox.x + 30 + i * 10, pbox.y + pbox.height * 0.6 - Math.sin(i / 3) * 25, { steps: 2 })
+    await ph.p.mouse.up()
+    const hOver = await overInk(ph.p, '.sd-place .sd-pad-box', '.sd-pad-canvas')
+    ok(hOver.ink > 50 && !hOver.over.length, `phone, ${mode}: drawn, nothing over the ink`, hOver)
+    // Type on the phone too: six styles that fit, each a whole target; kept from here (light).
+    await ph.p.locator('.sd-place .sd-pad-modes [role="tab"]', { hasText: 'Type' }).click()
+    const ppv = await previews(ph.p, '.sd-place')
+    await sleep(300)
+    f = await phoneFaults(ph.p, '.sd-place .sd-pad')
+    const tsq = await squeezed(ph.p, '.sd-place .sd-pad')
+    ok(!!ppv && (await ph.p.locator('.sd-place .sd-type-words').inputValue()) === 'Tester' && !Object.keys(f).length && !tsq.length, `phone, ${mode}: Type, six styles that fit, each a whole target`, { f, tsq, ppv })
+    await shot(ph.p, `${tag}studio-sign-type-phone-${mode}`)
+    if (mode === 'light') {
+      const t0 = Date.now()
+      await ph.p.locator('.sd-place .sd-type-style').nth(3).click()
+      await ph.p.locator('.sd-place .sd-pad button', { hasText: 'Keep it' }).click()
+      ok(!!(await until(async () => (await win('/studio/sign/setup')).list.find((x) => x.typed && x.kind === 'signature' && Date.parse(x.at) >= t0 - 1000), 8000)), `phone, ${mode}: a typed one kept from the phone`)
+      await until(async () => !(await ph.p.locator('.sd-place .sd-pad').count()), 5000)
+    } else await ph.p.locator('.sd-place .sd-pad button', { hasText: 'Cancel' }).click()
+    await until(() => ph.p.locator('.sd-place .sd-sigcard-pic img').evaluateAll((els) => els.length > 0 && els.every((i) => i.complete && i.naturalWidth > 0)), 5000)
+    const phCut = [...await notWhole(ph.p, '.sd-place'), ...await notWhole(ph.p, '.sd-marks', 'img.sd-mark-pic')]
+    ok(!phCut.length, `phone, ${mode}: the signature beside the places and in them, whole`, phCut)
     ok(ph.errors.length === 0, `phone, ${mode}: no page errors`, ph.errors)
   }
   // ---------- Sign on Phone, on the phone ----------
   // The phone page (relay/web, as the apps carry it) paired and kept, Bridge AI in its frame: the
-  // computer asks, the pad comes over the whole screen, drawn on with a finger, and Use sends it back.
+  // computer asks, the pad comes over the whole screen, drawn on with a finger, and Use sends it back;
+  // asked for initials (dark), they're typed there, in a style picked, and the words and the style go
+  // back.
   for (const mode of ['light', 'dark']) {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2, colorScheme: mode })
-    await ctx.addInitScript(({ mode }) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode, theme: 'sky', text: 'm' })) } catch { /* no storage */ } }, { mode })
+    await ctx.addInitScript(({ mode }) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ mode, theme: 'sky', text: 'm' })) } catch { /* no storage */ } }, { mode })
     pages.push({ ctx })
     const pp = await ctx.newPage()
     const perr = []
@@ -795,25 +982,40 @@ try {
     if (mine) await api(`/relay/devices/${mine.id}/keep`, {})
     const phoneId = mine?.id
     await until(async () => (await win('/studio/sign/setup')).phones.some((x) => x.id === phoneId), 15000)
-    const ask = await win('/studio/sign/phone', { what: 'signature', doc: 'letter.pdf', to: phoneId })
+    const initials = mode === 'dark'
+    const ask = await win('/studio/sign/phone', { what: initials ? 'initials' : 'signature', doc: 'letter.pdf', to: phoneId })
     const shownPad = await fr.locator('.ps .ps-canvas').waitFor({ timeout: 15000 }).then(() => true, () => false)
     const head = shownPad ? await fr.locator('.ps').innerText() : ''
-    ok(shownPad && /Your signature for Studio Mac/.test(head) && /letter\.pdf/.test(head) && /left/.test(head), `on the phone, ${mode}: the pad over the whole screen, what it's for, from where, and the time left`, { head, perr })
+    ok(shownPad && (initials ? /Your initials for Studio Mac/ : /Your signature for Studio Mac/).test(head) && /letter\.pdf/.test(head) && /left/.test(head), `on the phone, ${mode}: the pad over the whole screen, what it's for, from where, and the time left`, { head, perr })
     const pf = await phoneFaults(fr, '.ps')
     ok(!Object.keys(pf).length, `on the phone, ${mode}: the pad fits the screen, its buttons whole targets`, pf)
-    const box = await fr.locator('.ps-canvas').boundingBox()
-    const at = await (await fr.frameElement()).boundingBox()
-    await pp.mouse.move(at.x + box.x + 40, at.y + box.y + box.height * 0.6)
-    await pp.mouse.down()
-    for (let i = 0; i <= 24; i++) await pp.mouse.move(at.x + box.x + 40 + i * 11, at.y + box.y + box.height * 0.6 - Math.sin(i / 3) * 40, { steps: 2 })
-    await pp.mouse.up()
+    if (!initials) {
+      const box = await fr.locator('.ps-canvas').boundingBox()
+      const at = await (await fr.frameElement()).boundingBox()
+      await pp.mouse.move(at.x + box.x + 40, at.y + box.y + box.height * 0.6)
+      await pp.mouse.down()
+      for (let i = 0; i <= 24; i++) await pp.mouse.move(at.x + box.x + 40 + i * 11, at.y + box.y + box.height * 0.6 - Math.sin(i / 3) * 40, { steps: 2 })
+      await pp.mouse.up()
+      const psOver = await overInk(fr, '.ps-box', '.ps-canvas')
+      ok(psOver.ink > 50 && !psOver.over.length, `on the phone, ${mode}: drawn, nothing over the ink`, psOver)
+    } else {
+      // Type there: your initials to start, six styles that fit, a whole target each.
+      await fr.locator('.ps-modes [role="tab"]', { hasText: 'Type' }).click()
+      const fpv = await previews(fr, '.ps')
+      const starts = await fr.locator('.ps .sd-type-words').inputValue()
+      await fr.locator('.ps .sd-type-style').nth(1).click()
+      await sleep(300)
+      const tf = await phoneFaults(fr, '.ps')
+      ok(!!fpv && starts === 'T' && !Object.keys(tf).length && !(await squeezed(fr, '.ps')).length, `on the phone, ${mode}: Type, your initials to start, six styles that fit, each a whole target`, { fpv, starts, tf })
+    }
     await shot(pp, `${tag}studio-sign-on-phone-${mode}`)
     await fr.locator('.ps button', { hasText: 'Use' }).click()
     const got2 = await until(async () => { const s5 = await win(`/studio/sign/phone/${ask.id}/state?pad=${ask.pad}`); return s5.state === 'answered' ? s5 : null }, 15000)
     // The computer has it as soon as it's sent; the pad goes once the phone hears back, over the relay.
     const padGone = await fr.locator('.ps').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false)
     const left = padGone ? null : await fr.locator('.ps').innerText().catch(() => null)
-    ok(got2?.ink?.strokes?.length === 1 && got2.ink.strokes[0].length > 10 && padGone, `on the phone, ${mode}: Use sends the strokes back, and the pad goes`, { got: got2 && { ...got2, ink: got2.ink && { w: got2.ink.w, n: got2.ink.strokes.length, points: got2.ink.strokes[0]?.length } }, left })
+    if (initials) ok(got2?.ink?.typed?.text === 'T' && got2.ink.typed.style === 'satisfy' && !got2.ink.strokes && padGone, `on the phone, ${mode}: Use sends what was typed and the style back, never a picture, and the pad goes`, { got: got2, left })
+    else ok(got2?.ink?.strokes?.length === 1 && got2.ink.strokes[0].length > 10 && padGone, `on the phone, ${mode}: Use sends the strokes back, and the pad goes`, { got: got2 && { ...got2, ink: got2.ink && { w: got2.ink.w, n: got2.ink.strokes.length, points: got2.ink.strokes[0]?.length } }, left })
     ok(perr.length === 0, `on the phone, ${mode}: no page errors`, perr)
   }
   // A browser tab on this computer (the key's cookie, not the app's window): signing isn't there,

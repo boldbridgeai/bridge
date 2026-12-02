@@ -15,7 +15,8 @@
 // where it's let in, and nothing more; a WebSocket opens only to say it and close. What it may still
 // do: load the app's own page and files (the same for everyone with this version, so it can show
 // that answer: only names a built file has, nothing encoded), be told (GET /api/relay, with its own
-// id, which the phone's page needs to forget this computer), and unpair itself. What it has open
+// id, which the phone's page needs to forget this computer), and unpair itself; another of your
+// computers may still say it removed or unticked one of its phones (narrows). What it has open
 // here when it's unticked ends then (index.js). A screen it asks for is turned away by the screen
 // itself (remote.js view here, machines.js on its way through to another computer), which checks
 // the same list and says so in the viewer, keeping the try in Screen Activity.
@@ -91,13 +92,17 @@ export function makeLetIn({ shutFor, turnedAway = () => {}, deviceOf, versionOf 
     const m = req.method === 'DELETE' && /^\/api\/relay\/devices\/([\w-]{1,40})$/.exec(req.path)
     return !!m && m[1] === id
   }
+  // Another of your computers saying it removed or unticked one of its phones, so the phone it paired
+  // here through that computer goes or is kept out here too (index.js /api/relay/handed/forget, /out):
+  // that only narrows what that phone may do, so it's taken while this computer keeps that one out too.
+  const narrows = (req, id) => req.method === 'POST' && /^\/api\/relay\/handed\/(forget|out)$/.test(req.path) && deviceOf(id)?.kind === 'computer'
 
   // Requests: after the key is checked (apiauth.js), before anything else.
   const http = (req, res, next) => {
     const o = out(req)
     if (!o) return next()
     const id = idOf(req)
-    if (page(req) || unpairs(req, id)) return next()
+    if (page(req) || unpairs(req, id) || narrows(req, id)) return next()
     res.set('Cache-Control', 'no-store')
     res.status(403).json({ ...said(o), ...(req.method === 'GET' && req.path === '/api/relay' ? { here: id } : {}) })
   }

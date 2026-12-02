@@ -12,7 +12,7 @@ import { ADAPTERS } from '../../shared/cloud/index.js'
 import { follow } from '../../shared/cloud/follow.js'
 import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
 import { pageConsent, pageGate, NOT_CONSENT } from '../standalone/consent.js'
-import { ofAgent, ofModel, ofCloud } from '../../shared/aiproviders.js'
+import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -1021,6 +1021,31 @@ export function createDemo({ everything = true } = {}) {
     return { title: label, body: `${label}.\n\nMade by an agent in Bridge AI. Tests pass.`, base: 'main' }
   })
   on('POST', '/agents/:pane/pr', () => needs('Opening a pull request'))
+  // Issues: a made-up repository's, with a pull request an agent made whose end-to-end check failed.
+  const DEMO_REPO = { key: 'github.com/acme/app', slug: 'acme/app', host: 'github.com', name: 'app' }
+  const demoPr = () => ({
+    key: `${DEMO_REPO.key}#418`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 418, title: 'Fix export on large decks', url: 'https://github.com/acme/app/pull/418', branch: 'issue-412-export-crashes-on-decks', base: 'main', draft: false, state: 'OPEN', head: 'a1b2c3d4e5f6',
+    checks: { pass: 2, fail: 1, pending: 0, skip: 0, list: [{ name: 'lint', state: 'pass', took: 38 }, { name: 'unit', state: 'pass', took: 120 }, { name: 'e2e · macOS', workflow: 'CI', state: 'fail', took: 412 }] },
+    review: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', adds: 84, dels: 21, files: 3, agent: { paneId: null, live: false, name: 'Codex', kind: 'codex', kindLabel: 'Codex' }, issue: { number: 412, title: 'Export crashes on decks over 200 slides' },
+    sent: [{ at: iso(Date.now() - 20 * 60000), n: 2, from: ['sam'], to: 'Codex' }], fix: null, merged: null,
+    comments: [{ id: 'l:1', kind: 'line', author: 'sam', trusted: true, path: 'src/export.js', line: 42, body: 'Stream the slides here: 200 of them don\'t fit in memory.', at: iso(Date.now() - 30 * 60000), sent: true }, { id: 'r:1', kind: 'review', state: 'COMMENTED', author: 'sam', trusted: true, body: 'And a test for a deck over 200 slides, please.', at: iso(Date.now() - 29 * 60000), sent: true }],
+    mergeWith: { methods: ['squash', 'merge'], default: 'squash', deletesBranch: false },
+  })
+  on('GET', '/issues', () => ({ gh: true, git: true, signIn: false, repos: [DEMO_REPO], at: iso(), issues: [
+    { key: `${DEMO_REPO.key}#412`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 412, title: 'Export crashes on decks over 200 slides', url: 'https://github.com/acme/app/issues/412', state: 'OPEN', labels: [{ name: 'bug', color: 'd73a4a' }], author: 'dana', updatedAt: iso(Date.now() - 3600e3), assigned: true, picked: false, work: { paneId: null, live: false, name: 'Codex', kind: 'codex', kindLabel: 'Codex', branch: 'issue-412-export-crashes-on-decks', pr: { key: `${DEMO_REPO.key}#418`, number: 418, state: 'OPEN' } } },
+    { key: `${DEMO_REPO.key}#409`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 409, title: 'Settings › Voice ignores dark mode', url: 'https://github.com/acme/app/issues/409', state: 'OPEN', labels: [{ name: 'bug', color: 'd73a4a' }], author: 'sam', updatedAt: iso(Date.now() - 86400e3), assigned: true, picked: false, work: null },
+    { key: `${DEMO_REPO.key}#405`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 405, title: 'Show Linear issues here too', url: 'https://github.com/acme/app/issues/405', state: 'OPEN', labels: [{ name: 'enhancement', color: 'a2eeef' }], author: 'dana', updatedAt: iso(Date.now() - 3 * 86400e3), assigned: false, picked: true, work: null },
+  ] }))
+  on('GET', '/issues/prs', () => ({ gh: true, prs: [demoPr()] }))
+  on('GET', '/issues/pr', () => demoPr())
+  on('GET', '/issues/browse', () => ({ issues: [] }))
+  on('GET', '/issues/pr/reply', () => ({ text: 'Done: 1. the export streams slides now; 2. added a test with a 250-slide deck.', agent: 'Codex', n: 2, from: ['sam'] }))
+  on('POST', '/issues/start', () => needs('Starting an agent on an issue'))
+  on('POST', '/issues/pick', () => needs('Picking an issue'))
+  on('POST', '/issues/pr/fix', () => needs('Fix the checks'))
+  on('POST', '/issues/pr/comments', () => needs('Sending review comments'))
+  on('POST', '/issues/pr/reply', () => needs('Replying on GitHub'))
+  on('POST', '/issues/pr/merge', () => needs('Merging'))
   on('GET', '/agents/:pane/servers', ({ p }) => {
     const cwd = cwdOf(p.pane)
     const pkg = repoOf(cwd)?.work['package.json']
@@ -1331,6 +1356,19 @@ export function createDemo({ everything = true } = {}) {
   on('DELETE', '/relay/devices/:id', () => needs('Pairing a phone'))
   on('GET', '/updates', () => ({ current: version, latest: version, available: false, url: 'https://github.com/sahil1/bridge/releases', notes: '', checkedAt: iso(), error: null, how: null, command: null }))
   on('POST', '/updates/install', () => needs('Updating'))
+  // What Bridge AI Uses (Settings › About & Updates, server/footprint.js), as a computer left open
+  // since the morning: speech to text loaded, the local model let go of before lunch.
+  const today = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString() }
+  on('GET', '/footprint', () => ({
+    at: iso(), total: 2510, since: today(8, 2), windows: [], history: [],
+    parts: [{ kind: 'speech', mb: 1950, count: 1, cpu: 0, state: 'loaded', busy: false, model: 'Parakeet' }, { kind: 'bridge', mb: 410, count: 3, cpu: 0.4 }, { kind: 'host', mb: 120, count: 1, cpu: 0.1 }, { kind: 'helpers', mb: 30, count: 2, cpu: null }],
+    peak: { mb: 5320, at: today(10, 41), top: 'llm' }, gone: [{ kind: 'llm', mb: 2810, model: 'Gemma 4 E2B', at: today(11, 20) }],
+    cpu: { now: 0.5, today: { minutes: 3.1, avg: 0.4 } },
+    battery: { known: false, on: false, lighter: false, since: null, minutes: 0, avg: null },
+    letGo: { on: true, minutes: 5, minutesList: [1, 5, 10, 30, 60] }, measured: { cpu: true, app: false, battery: false },
+  }))
+  on('POST', '/footprint/let-go', () => needs('Letting a model go'))
+  on('POST', '/footprint/close-window', () => needs('Closing a window'))
   on('GET', '/diagnostics', () => ({ bridgeAi: version, install: 'the demo, in your browser', system: navigator.platform || 'browser', runtime: 'demo', agents: Object.keys(F.CAPS), phone: 'not set up', pushDevices: 0, setupDone: true, uptimeMinutes: Math.round(performance.now() / 6e4) }))
 
   // ---------- The plain terminal tab ----------
@@ -1376,18 +1414,25 @@ export function createDemo({ everything = true } = {}) {
   }, 1500)
 
   // Your OK before what you send goes to an AI provider, asked as Bridge AI on a computer asks it of
-  // a phone (src/standalone/consent.js): the first message to each of the demo's agents' providers
-  // (Anthropic for Claude Code, OpenAI for Codex, Google for Gemini CLI, OpenCode; the cloud agents'
-  // too), and AI Assist, which answers here as OpenAI's model would. Kept in memory only: the demo
-  // asks again each time it opens, and nothing is sent anywhere either way.
+  // a phone (src/standalone/consent.js): once at the start, for every provider the demo's agents
+  // and AI Assist send to (uses: Anthropic for Claude Code, OpenAI for Codex and AI Assist, which
+  // answers here as OpenAI's model would, Google for Gemini CLI, OpenCode; the cloud agents' too),
+  // and for one not allowed then, at its first use. Kept in memory only: the demo asks again each
+  // time it opens, and nothing is sent anywhere either way.
   const allowedAi = new Map()
-  const consent = pageConsent({ kept: { get: (id) => allowedAi.get(id) || null, set: (id, v) => allowedAi.set(id, v), del: (id) => allowedAi.delete(id), all: () => [...allowedAi] }, device: 'the demo' })
-  const aiGoes = pageGate({ agentOf: (pane) => S.agents.get(pane) || null, assist: 'openai:gpt-6.2-sol', ofAgent, ofModel, ofCloud })
+  const ASSIST = 'openai:gpt-6.2-sol'
+  const aiUses = () => groupUses([
+    ...[...S.agents.values()].map((a) => (a.kind === 'chat' ? ofModel(a.model || ASSIST) : ofAgent(a.kind))),
+    ofModel(ASSIST),
+    ...cloud.fleetAgents({ isMuted: () => false }).map((a) => ofCloud(/^cloud:([a-z]+):/.exec(a.paneId)?.[1])),
+  ])
+  const consent = pageConsent({ kept: { get: (id) => allowedAi.get(id) || null, set: (id, v) => allowedAi.set(id, v), del: (id) => allowedAi.delete(id), all: () => [...allowedAi] }, device: 'the demo', uses: aiUses })
+  const aiGoes = pageGate({ agentOf: (pane) => S.agents.get(pane) || null, assist: ASSIST, ofAgent, ofModel, ofCloud })
 
   return {
     async request({ method, path, query, body }) {
       const route = path.replace(/\/$/, '') || '/'
-      const said = consent.route(method, route, body)
+      const said = consent.route(method, route, body, query)
       if (said !== NOT_CONSENT) return said
       const goes = aiGoes(method, route, body)
       if (goes) consent.check(goes.provider, goes.feature)

@@ -51,7 +51,9 @@ export function useControl(active = true, always = false) {
 }
 
 // A device in Which Devices May Connect: its name, and for one through another of your computers, which.
-const deviceName = (d) => (d.through ? t('{name}, through {computer}', { name: whoOf({ by: d }), computer: d.through }) : whoOf({ by: d }))
+// (pairedThrough: a phone that reaches this computer on its own, with the code another of your
+// computers handed it.)
+const deviceName = (d) => (d.through ? t('{name}, through {computer}', { name: whoOf({ by: d }), computer: d.through }) : d.pairedThrough ? t('{name}, paired through {computer}', { name: whoOf({ by: d }), computer: d.pairedThrough }) : whoOf({ by: d }))
 
 // A linked computer on a Bridge AI from before its devices were told apart from it (server/relay.js
 // builtOf): said, since this list can't keep its devices out apart from it.

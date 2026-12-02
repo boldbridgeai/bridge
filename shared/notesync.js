@@ -1,0 +1,188 @@
+// Notes Bridge AI writes for you and keeps up to date without losing what you write in them. The
+// meetings and dictations saved as Markdown (server/meetings.js, server/dictnotes.js) and Bridge AI
+// Sync, the Obsidian plugin (obsidian-plugin/), settle each note with this, so both treat your edits
+// the same way. Plain code with no Node or browser APIs: the plugin bundles it as it is.
+//
+// A note in an Obsidian vault:
+//   ---
+//   Bridge AI's properties (OWN), and any you add, which stay where you put them
+//   ---
+//   %% bridge-ai %%
+//   what Bridge AI keeps up to date
+//   %% /bridge-ai %%
+//   what you write after it (or before it), never touched
+// Outside a vault, where %% … %% would show as text, a note has no markers and is Bridge AI's whole.
+//
+// bridge_rev, a property, is a hash of Bridge AI's part as it was last written, so any writer can
+// tell whether you've changed it since, whichever computer or plugin wrote it. Ticking a box
+// ("- [x]") isn't a change: a ticked item stays ticked in the next version, matched by its words.
+// A note you changed is left as it is and marked bridge_update: waiting; taking Bridge AI's version
+// anyway (Save, or the plugin's command) first keeps yours as a copy beside it, so neither is lost.
+
+export const START = '%% bridge-ai %%'
+export const END = '%% /bridge-ai %%'
+// The properties Bridge AI writes and keeps up to date. Others are yours and never touched; tags
+// are both: Bridge AI's are added to yours.
+export const OWN = new Set(['meeting_id', 'title', 'type', 'created', 'updated', 'date', 'duration', 'kind', 'attendees', 'people', 'projects', 'source', 'transcript', 'note', 'count', 'bridge_rev', 'bridge_update', 'bridge_deleted', 'bridge_merged', 'bridge_kept'])
+
+// A short hash of a text (cyrb53), as letters and digits starting with a letter, so YAML and
+// Obsidian's properties keep it as text.
+export function hashOf(text) {
+  const s = String(text ?? '')
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return `r${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`
+}
+
+// A task's line as Obsidian's Tasks plugin leaves it once ticked (" ✅ 2026-12-01"): the same item.
+const DONE_STAMP = /\s+✅\s*\d{4}-\d{2}-\d{2}\s*$/
+// Bridge AI's part as it's compared: line ends, spaces at line ends and ticks don't count.
+export const plain = (s) => String(s ?? '').replace(/\r\n?/g, '\n').split('\n')
+  .map((l) => l.replace(/^(\s*[-*+]\s+\[)[xX](\])/, '$1 $2').replace(DONE_STAMP, '').replace(/\s+$/, '')).join('\n').trim()
+export const revOf = (block) => hashOf(plain(block))
+
+// ---------- Front matter ----------
+// The note's front matter (between its first two --- lines, without them; null when it has none)
+// and what comes after it.
+export function split(text) {
+  const t = String(text ?? '').replace(/\r\n?/g, '\n')
+  if (!t.startsWith('---\n')) return { front: null, body: t }
+  for (let end = t.indexOf('\n---', 3); end >= 0; end = t.indexOf('\n---', end + 1)) {
+    const after = t.indexOf('\n', end + 4)
+    if (t.slice(end + 4, after < 0 ? t.length : after).trim()) continue
+    return { front: t.slice(4, end), body: after < 0 ? '' : t.slice(after + 1) }
+  }
+  return { front: null, body: t }
+}
+// Its properties in order: [key, rest] with rest all of it after "key:" (the lines under it too, a
+// list written one item a line, as Obsidian writes them). Lines before the first are kept as [null, …].
+const KEY = /^([^\s#'"\-[{][^:]*?):(?=\s|$)/
+export function entries(front) {
+  const out = []
+  for (const line of String(front ?? '').split('\n')) {
+    const k = KEY.exec(line)
+    if (k) out.push([k[1], line.slice(k[0].length)])
+    else if (out.length) out[out.length - 1][1] += `\n${line}`
+    else out.push([null, line])
+  }
+  return front == null || front === '' ? [] : out
+}
+export const frontText = (list) => list.map(([k, rest]) => (k == null ? rest : `${k}:${rest}`)).join('\n')
+// A property's value as written on its line, without quotes: for bridge_rev and the like.
+export function valueOf(front, key) {
+  const e = entries(front).find(([k]) => k === key)
+  if (!e) return null
+  const v = e[1].split('\n')[0].trim()
+  return v.replace(/^(["'])(.*)\1$/, '$2') || null
+}
+// A list property's items, however it's written ([a, b], one a line, or a, b).
+export function listOf(rest) {
+  const s = String(rest ?? '')
+  const items = /^\s*\[/.test(s)
+    ? s.trim().replace(/^\[|\]$/g, '').split(',')
+    : /\n\s*-\s/.test(s) ? s.split('\n').filter((l) => /^\s*-\s/.test(l)).map((l) => l.replace(/^\s*-\s*/, '')) : s.split(',')
+  return items.map((x) => x.trim().replace(/^(["'])(.*)\1$/, '$2').replace(/^#/, '')).filter(Boolean)
+}
+const asList = (a) => ` [${a.map((x) => JSON.stringify(String(x))).join(', ')}]`
+// Bridge AI's properties (ours: [key, rest]) into the note's own: each of ours in its place, or at
+// the end when new; one of Bridge AI's it no longer writes, gone; yours as they are; tags, Bridge
+// AI's added to yours.
+export function mergeFront(theirs, ours) {
+  const mine = new Map(ours)
+  const out = []
+  for (const [k, rest] of entries(theirs)) {
+    if (k === 'tags' && mine.has('tags')) { out.push([k, asList([...new Set([...listOf(rest), ...listOf(mine.get('tags'))])])]); mine.delete('tags'); continue }
+    if (k != null && mine.has(k)) { out.push([k, mine.get(k)]); mine.delete(k); continue }
+    if (k != null && OWN.has(k)) continue
+    out.push([k, rest])
+  }
+  for (const [k, rest] of mine) out.push([k, rest])
+  return frontText(out)
+}
+// Only these properties set (null: taken out), the rest as they are.
+export function setKeys(front, pairs) {
+  const list = entries(front)
+  for (const [k, v] of pairs) {
+    const i = list.findIndex(([x]) => x === k)
+    if (v == null) { if (i >= 0) list.splice(i, 1); continue }
+    if (i >= 0) list[i] = [k, ` ${v}`]; else list.push([k, ` ${v}`])
+  }
+  return frontText(list)
+}
+// A note with these properties set, or null when it has no front matter to set them in.
+export function mark(text, pairs) {
+  const { front, body } = split(text)
+  return front == null ? null : `---\n${setKeys(front, pairs)}\n---\n${body}`
+}
+
+// ---------- Bridge AI's part ----------
+// The note after its front matter: what's before the markers, between them, and after them. A note
+// without both is Bridge AI's whole (block).
+export function parts(body) {
+  const lines = String(body ?? '').split('\n')
+  const a = lines.findIndex((l) => l.trim() === START)
+  const b = a < 0 ? -1 : lines.findIndex((l, i) => i > a && l.trim() === END)
+  if (a < 0 || b < 0) return { marked: false, pre: '', block: String(body ?? '').replace(/\n+$/, ''), post: '' }
+  return { marked: true, pre: lines.slice(0, a).join('\n'), block: lines.slice(a + 1, b).join('\n'), post: lines.slice(b + 1).join('\n') }
+}
+// A ticked item in the note stays ticked in Bridge AI's next version: the line as you have it (a
+// date Obsidian's Tasks plugin added too), matched by its words.
+const ITEM = /^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/
+const itemKey = (s) => s.replace(DONE_STAMP, '').replace(/[*_`~]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
+export function carryTicks(from, to) {
+  const ticked = new Map()
+  for (const line of String(from ?? '').split('\n')) { const m = ITEM.exec(line); if (m && m[1] !== ' ') ticked.set(itemKey(m[2]), line) }
+  if (!ticked.size) return to
+  return String(to).split('\n').map((line) => { const m = ITEM.exec(line); return m && m[1] === ' ' && ticked.has(itemKey(m[2])) ? ticked.get(itemKey(m[2])) : line }).join('\n')
+}
+export function compose({ front = null, pre = '', block = '', post = '', marked = false }) {
+  const head = front != null ? `---\n${front}\n---\n` : ''
+  if (!marked) return `${head}${block.replace(/\n+$/, '')}\n`
+  return `${head}${pre ? `${pre}\n` : ''}${START}\n${block.replace(/\n+$/, '')}\n${END}\n${post}`
+}
+
+// The note to write, from the note as it is (current, null when there's none) and Bridge AI's
+// version (next: { front: [[key, rest]] of its properties, or null to write none; block: its part }).
+//   marked: a new note (or one of Bridge AI's being rewritten whole) gets the markers (a vault).
+//   was: the hash of Bridge AI's part as last written, for a note without bridge_rev (no front matter).
+//   untouched(text): for a note written before bridge_rev, whether it's as Bridge AI left it.
+//   force: write Bridge AI's version even over your changes (copy: the note as it was, to keep).
+// state: new, same, updated, or held (you changed Bridge AI's part: text marks it waiting, if it can).
+export function settle(current, next, { marked = false, was = null, untouched = null, force = false } = {}) {
+  const rev = revOf(next.block)
+  const ours = next.front ? [...next.front, ['bridge_rev', ` ${rev}`]] : null
+  if (current == null) return { text: compose({ front: ours && frontText(ours), block: next.block, marked }), state: 'new', rev }
+  const { front, body } = split(current)
+  const p = parts(body)
+  const known = valueOf(front, 'bridge_rev') || was || null
+  const mine = revOf(p.block)
+  const edited = known ? mine !== known : !(mine === rev || untouched?.(current))
+  if (edited && !force) {
+    const waiting = front != null && valueOf(front, 'bridge_update') !== 'waiting' ? mark(current, [['bridge_update', 'waiting']]) : null
+    return { text: waiting || current, state: 'held', rev: known }
+  }
+  const text = compose({
+    front: ours ? mergeFront(front, ours) : front,
+    pre: p.marked ? p.pre : '', block: carryTicks(p.block, next.block), post: p.marked ? p.post : '', marked: p.marked || marked,
+  })
+  return { text, state: text === current ? 'same' : 'updated', rev, copy: edited ? current : null }
+}
+
+// The name for a copy of your version kept beside a note ("Weekly sync-summary (your edits).md"),
+// the first not taken (taken(path) says whether one is).
+export async function keptName(file, taken) {
+  const stem = String(file).replace(/\.md$/i, '')
+  for (let n = 1; n < 100; n++) {
+    const p = `${stem} (your edits${n > 1 ? ` ${n}` : ''}).md`
+    if (!(await taken(p))) return p
+  }
+  return `${stem} (your edits ${Date.now()}).md`
+}
+// Your version, as the copy kept: marked bridge_kept, so it's never taken for the meeting's note.
+export const asKept = (text, day) => mark(text, [['bridge_kept', day], ['bridge_update', null]]) || text

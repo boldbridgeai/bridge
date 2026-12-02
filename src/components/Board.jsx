@@ -75,8 +75,9 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
 
 // title, icon, action (in the header), empty (instead of the plain note) and tally (what each is
 // doing rather than how many run, as agents in the cloud end): the phone's Cloud agents.
-// onMap: the agent map, with every computer's agents (AgentMap.jsx).
-export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, minimized, maximized, onMinimize, onMaximize, compact, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
+// onMap: the agent map, with every computer's agents (AgentMap.jsx). onIssues: Issues, the GitHub
+// issues and pull requests of the repos these agents work in (Issues.jsx).
+export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, onIssues, minimized, maximized, onMinimize, onMaximize, compact, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
   const [filter, setFilter] = usePersisted('cc-board-filter', 'all')
   const previews = usePoll('/previews', 5000, { enabled: !minimized })
   const all = (fleet?.agents || []).filter((a) => !a.chief)
@@ -102,6 +103,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, m
             })}
           </div>
         )}
+        {onIssues && !compact && <button type="button" className="ghost-btn board-issues" onClick={onIssues} title={t('GitHub issues and pull requests of the repos your agents work in')}><Icon name="issue" size={12} /> {t('Issues')}</button>}
         {onMap && !compact && <button type="button" className="ghost-btn board-map" onClick={onMap} title={t("What's running on each of your computers")}><Icon name="grid" size={12} /> {t('Map')}</button>}
         {action}
       </PaneHeader>

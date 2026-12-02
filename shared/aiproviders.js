@@ -4,7 +4,7 @@
 // in) isn't a provider: what it reads stays on this computer, so nothing is asked.
 //
 // name: the company, as it's said to you. setUp: an agent that sends to whichever model provider
-// it's set up with (OpenCode, Aider, Goose, Crush), so the sheet says so too.
+// it's set up with (OpenCode, Aider, Goose, Crush), so the phone says so too when it asks.
 export const PROVIDERS = {
   anthropic: { name: 'Anthropic' },
   openai: { name: 'OpenAI' },
@@ -133,3 +133,18 @@ export const ofSpeech = (engine) => make(SPEECH[String(engine || '')])
 export const ofCloud = (id) => make(CLOUD[String(id || '')])
 // A provider's name by its id (one kept before may no longer be in the list: its id, then).
 export const nameOf = (id) => PROVIDERS[id]?.name || String(id || '').replace(/^(agent|route)-/, '')
+
+// The providers a computer, the demo or Cloud Agents sends to, each company once, in the order
+// first met, with everything it's reached through: [{ id, name, via: ['Claude Code', ...], setUp? }].
+// For the card that asks about them all at setup (src/components/AiConsent.jsx). list: what
+// ofAgent, ofModel, ofSpeech and ofCloud gave (null: on this computer, left out).
+export function groupUses(list) {
+  const by = new Map()
+  for (const p of list || []) {
+    if (!p?.id) continue
+    if (!by.has(p.id)) by.set(p.id, { id: p.id, name: p.name, via: [], ...(p.setUp ? { setUp: true } : {}) })
+    const g = by.get(p.id)
+    if (p.via && !g.via.includes(p.via)) g.via.push(p.via)
+  }
+  return [...by.values()]
+}

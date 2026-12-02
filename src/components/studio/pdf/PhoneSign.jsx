@@ -3,14 +3,18 @@ import Icon from '../../Icon.jsx'
 import { api, signsLive } from '../../../api.js'
 import { t } from '../../../i18n/index.js'
 import { stroke, drawStroke, packStrokes, settle } from './ink.js'
+import { TYPE_STYLES, cleanTyped, initialsOf } from '../../../../shared/signtype.js'
+import TypeStyles, { useStyleFonts } from './TypeStyles.jsx'
 import './phonesign.css'
+import './pdf.css'
 
 // Sign on Phone, on the phone (server/signphone.js): when the pad on your computer asks this phone
 // for a signature or initials, a pad over the whole screen, with what it's for, the time left, Use
-// and Cancel. What you draw goes back as strokes (ink.js), for the pad there to show and keep. It
-// comes on this device's live feed (event: sign: what's waiting for it), and from a notification
-// tapped (?sign=<id>, pwa.js). Once it ends on the computer (cancelled, or 2 minutes passed), it
-// says so and goes.
+// and Cancel. Draw it, and it goes back as strokes (ink.js); or Type it, your name (or initials) in
+// a style picked from previews of it, and it goes back as the words and the style: either way for
+// the pad there to show in its own ink and keep. It comes on this device's live feed (event: sign:
+// what's waiting for it), and from a notification tapped (?sign=<id>, pwa.js). Once it ends on the
+// computer (cancelled, or 2 minutes passed), it says so and goes.
 const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 
 export default function PhoneSign() {
@@ -56,6 +60,12 @@ function Pad({ req, onDone }) {
   const [now, setNow] = useState(Date.now())
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
+  // Draw or Type; typed: the words, from your name, and the style.
+  const [mode, setMode] = useState('draw')
+  const [words, setWords] = useState(() => (req.what === 'initials' ? initialsOf(req.name || '') : cleanTyped(req.name || '')))
+  const [style, setStyle] = useState(TYPE_STYLES[0].id)
+  const fonts = useStyleFonts(mode === 'type')
+  const typed = cleanTyped(words, req.what)
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id) }, [])
   const paint = useCallback(() => {
     const c = canvas.current
@@ -108,7 +118,8 @@ function Pad({ req, onDone }) {
   const use = async () => {
     setBusy(true); setErr(null)
     try {
-      await api(`/studio/sign/phone/${encodeURIComponent(req.id)}/answer`, { method: 'POST', body: { nonce: req.nonce, ink: packStrokes(strokes, size.current.w, size.current.h) } })
+      const ink = mode === 'type' ? { typed: { text: typed, style } } : packStrokes(strokes, size.current.w, size.current.h)
+      await api(`/studio/sign/phone/${encodeURIComponent(req.id)}/answer`, { method: 'POST', body: { nonce: req.nonce, ink } })
       onDone(t('Sent to {computer}. Keep it there.', { computer: req.computer }))
     } catch (e) { setErr(e.message); setBusy(false) }
   }
@@ -118,6 +129,7 @@ function Pad({ req, onDone }) {
     onDone(t('Cancelled.'))
   }
   const left = req.until - now
+  const ready = mode === 'type' ? !!typed && fonts[style] === 'ok' : strokes.length > 0
   return (
     <div className="ps" role="dialog" aria-modal="true" aria-label={req.what === 'initials' ? t('Your initials for {computer}', { computer: req.computer }) : t('Your signature for {computer}', { computer: req.computer })}>
       <div className="ps-head">
@@ -128,22 +140,33 @@ function Pad({ req, onDone }) {
           {req.code && <small className="ps-code">{t('Code {code}: the same as on the computer', { code: req.code })}</small>}
         </span>
       </div>
-      <div className="ps-box">
+      <div className="ps-modes sd-pad-modes" role="tablist" aria-label={t('How to sign')}>
+        {[['draw', t('Draw'), 'edit'], ['type', t('Type'), 'keyboard']].map(([m, l, ic]) => <button key={m} type="button" role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)} disabled={busy}><Icon name={ic} size={14} /> {l}</button>)}
+      </div>
+      {mode === 'type' && (
+        <div className="ps-type">
+          <TypeStyles what={req.what === 'initials' ? 'initials' : 'signature'} words={words} setWords={setWords} style={style} setStyle={setStyle} ink="#1d3f9a" fonts={fonts} busy={busy} />
+          <p className="muted small ps-turn">{fonts[style] === 'error' ? t('This style couldn\'t be loaded just now. Pick another.') : !typed ? (req.what === 'initials' ? t('Type your initials, then pick a style.') : t('Type your name as you sign it, then pick a style.')) : t('Pick a style, then press Use.')}</p>
+        </div>
+      )}
+      {/* (Kept while typing, hidden, so the pad's canvas is the same one when you come back to it.)
+          The line to sign on is under the ink. */}
+      <div className="ps-box" hidden={mode === 'type'}>
+        <span className="ps-line" aria-hidden="true"><Icon name="x" size={14} /></span>
         <canvas ref={canvas} className="ps-canvas" aria-label={req.what === 'initials' ? t('Draw your initials') : t('Draw your signature')} role="img"
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} />
-        <span className="ps-line" aria-hidden="true"><Icon name="x" size={14} /></span>
         {!strokes.length && <span className="ps-hint" aria-hidden="true">{req.what === 'initials' ? t('Draw your initials with your finger') : t('Sign with your finger')}</span>}
       </div>
-      <p className="muted small ps-turn">{t('Turn your phone sideways for more room.')}</p>
+      {mode === 'draw' && <p className="muted small ps-turn">{t('Turn your phone sideways for more room.')}</p>}
       {err && <p className="error-text small" role="alert">{err}</p>}
       <div className="ps-acts">
         <span className="ps-tools">
-          <button type="button" className="ghost-btn" onClick={() => setStrokes((x) => x.slice(0, -1))} disabled={!strokes.length || busy}><Icon name="undo" size={14} /> {t('Undo')}</button>
-          <button type="button" className="ghost-btn" onClick={() => setStrokes([])} disabled={!strokes.length || busy}>{t('Clear')}</button>
+          {mode === 'draw' && <button type="button" className="ghost-btn" onClick={() => setStrokes((x) => x.slice(0, -1))} disabled={!strokes.length || busy}><Icon name="undo" size={14} /> {t('Undo')}</button>}
+          {mode === 'draw' && <button type="button" className="ghost-btn" onClick={() => setStrokes([])} disabled={!strokes.length || busy}>{t('Clear')}</button>}
         </span>
         <span className="ps-done">
           <button type="button" className="btn" onClick={cancel} disabled={busy}>{t('Cancel')}</button>
-          <button type="button" className="btn primary" onClick={use} disabled={!strokes.length || busy}><Icon name="check" size={14} /> {busy ? t('Sending…') : t('Use')}</button>
+          <button type="button" className="btn primary" onClick={use} disabled={!ready || busy}><Icon name="check" size={14} /> {busy ? t('Sending…') : t('Use')}</button>
         </span>
       </div>
     </div>

@@ -43,6 +43,10 @@ const PATHS = {
   // Studio, its home every file on your computers (Folders until 3.19).
   'view:studio': { phone: 'More › Studio', shows: '.sd-home' },
   'view:map': { phone: 'Agents › Map', shows: '.am' },
+  // Tools (on unless turned off in Your Features): its page, in More.
+  'view:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
+  // Issues: the GitHub issues and pull requests of the repos your agents work in, beside them.
+  'view:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
   // ⌘K's actions (App.jsx paletteActions).
   'a:homeview': { phone: 'Home', shows: '.hm', trial: 'home' },
   'a:everything': { phone: 'Home › See everything', shows: '.ey', trial: 'home' },
@@ -61,7 +65,9 @@ const PATHS = {
   // Whiteboards are in Studio (its Files, at Whiteboards).
   'a:boards': { phone: 'More › Studio', shows: '.sd-home' },
   'a:studio': { phone: 'More › Studio', shows: '.sd-home' },
+  'a:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   'a:map': { phone: 'More › Agent Map', shows: '.am' },
+  'a:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
   'a:needs': { phone: 'More › Needs You', shows: '.ny-panel' },
   'a:history': { phone: 'More › History', shows: '.modal.history' },
   'a:cloud': { phone: 'Search › New cloud agent' },
@@ -134,6 +140,7 @@ const PATHS = {
   'rail:Meetings': { phone: 'Meetings', shows: '.m-meetings' },
   'rail:Record a meeting now': { phone: 'Meetings', shows: '.m-meetings button:has-text("Start recording")' },
   'rail:Studio': { phone: 'More › Studio', shows: '.sd-home' },
+  'rail:Tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   'rail:New space': { phone: 'Search › New agent with all the options' },
   'rail:New terminal': { phone: 'Search › New terminal' },
   'rail:History': { phone: 'More › History', shows: '.modal.history' },

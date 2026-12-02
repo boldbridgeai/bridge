@@ -13,7 +13,9 @@
 //   that it has the app's secret without sending it (hello). A server started without the app's keys,
 //   or with another secret or key on its pipe, gets no signature, and the app's own come back.
 //   Devices: one paired and not kept yet, and another computer, get none of it; only the pad that
-//   asked follows its phone request; asks and notifications limited, each asker its own.
+//   asked follows its phone request; asks and notifications limited, each asker its own. A phone's
+//   typed answer: only in a style there is, its words tidied (no control or direction marks) and no
+//   longer than a signature may be, and nothing else taken with them (never a picture).
 //   The PIN: tries at once are tries one after another, from a phone and from this computer where
 //   the PIN is the way; a helper that doesn't answer is "try again", never the PIN; turned on from a
 //   phone, this Mac's own way is kept.
@@ -301,6 +303,17 @@ try {
   const got1 = (await win('GET', `/studio/sign/phone/${first.id}/state?pad=${first.pad}`)).j
   const got2 = (await win('GET', `/studio/sign/phone/${second.id}/state?pad=${second.pad}`)).j
   ok(got1.state === 'waiting' && !got1.ink && got2.state === 'answered' && got2.ink?.strokes?.length === 1 && r2.code === second.code, 'the phone\'s answer goes to the pad that asked for it, with the same code on both', { got1, got2: got2.state })
+  // Typed on the phone: a style that isn't one, or nothing typed, refused (and it still waits); the
+  // words tidied and cut to a signature's length, and only the words and the style kept.
+  const r1 = list.find((x) => x.id === first.id)
+  const typedAt = `/api/studio/sign/phone/${first.id}/answer`
+  const oddStyle = await A.request('POST', typedAt, { nonce: r1.nonce, ink: { typed: { text: 'Ada', style: '../../fonts/x' } } })
+  const blank = await A.request('POST', typedAt, { nonce: r1.nonce, ink: { typed: { text: ' \u202e\u0007\u200b ', style: 'allura' } } })
+  const stillWaits = (await win('GET', `/studio/sign/phone/${first.id}/state?pad=${first.pad}`)).j
+  await A.request('POST', typedAt, { nonce: r1.nonce, ink: { typed: { text: `Ada\u202e\u0000  Lovelace\n${'x'.repeat(200)}`, style: 'allura', png: 'data:image/png;base64,AAAA' }, w: 600, h: 260, strokes: [[[0.1, 0.6, 2]]] } })
+  const typedGot = (await win('GET', `/studio/sign/phone/${first.id}/state?pad=${first.pad}`)).j
+  const words = typedGot.ink?.typed?.text || ''
+  ok(oddStyle.status === 400 && blank.status === 400 && stillWaits.state === 'waiting' && typedGot.state === 'answered' && words.startsWith('Ada Lovelace x') && [...words].length === 60 && !/[\u0000-\u001f\u202e]/.test(words) && JSON.stringify(Object.keys(typedGot.ink)) === '["typed"]' && JSON.stringify(Object.keys(typedGot.ink.typed).sort()) === '["style","text"]', 'typed on the phone: only in a style there is, with something typed; its words tidied and no longer than a signature, and nothing else taken with them', { oddStyle: oddStyle.status, blank: blank.status, stillWaits: stillWaits.state, typedGot })
   await win('POST', `/studio/sign/phone/${first.id}/cancel`, { pad: first.pad })
   // One phone asking again and again uses up its own budget, not the window's.
   const byPhone = []

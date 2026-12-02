@@ -138,7 +138,28 @@ export const SEND_TOOL = {
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
-export const toolsFor = ({ send = false } = {}) => (send ? [...TOOLS, SEND_TOOL] : TOOLS)
+// Bridge AI's own tools (server/tools/), as one entry rather than one each: list them, then run one
+// on files in the user's Places. It makes new files beside them and never changes one. Only while
+// Tools is on in Bridge AI.
+export const TOOL_TOOL = {
+  name: 'bridge_tool',
+  title: 'Run a Bridge AI tool',
+  description: 'Bridge AI\'s own tools for files in the user\'s Places, done on their computer with nothing sent anywhere: merge, split, compress, rotate, reorder, extract or delete PDF pages, add or remove a PDF\'s password, make a scan searchable, black out text, pictures to PDF, convert, compress, resize or watermark pictures, take out their location and details, remove a background, blur faces, extract text, read a document aloud. Call it with action "list" first: it says which tools this computer has, what each takes and its options. Then action "run" with the tool\'s id, the files as bridge:// addresses (from bridge_find, or bridge://files/<place>/<path>) and its options. It never changes a file: each makes new ones beside them, and answers with their addresses.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['list', 'run'], description: 'list: the tools and their options. run: run one.' },
+      tool: { type: 'string', maxLength: 60, description: 'For run: the tool\'s id from list, like "pdf-merge" or "img-resize".' },
+      files: { type: 'array', maxItems: 200, items: { type: 'string', maxLength: 2000 }, description: 'For run: the files, as bridge:// addresses of files in Places, in the order the tool takes them.' },
+      options: { type: 'object', description: 'For run: the tool\'s options by id, as list says, like {"level":"small"} or {"pages":"2-5"}.' },
+    },
+    required: ['action'],
+    additionalProperties: false,
+  },
+  annotations: { title: 'Run a Bridge AI tool', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+}
+
+export const toolsFor = ({ send = false, tools = false } = {}) => [...TOOLS, ...(tools ? [TOOL_TOOL] : []), ...(send ? [SEND_TOOL] : [])]
 
 // Resources: the same things as addresses a client can name (Claude Code's @bridge-ai:...), and
 // the shapes a diagram spec can use.

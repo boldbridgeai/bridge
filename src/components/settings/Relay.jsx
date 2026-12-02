@@ -4,7 +4,8 @@ import CopyButton from '../CopyButton.jsx'
 import { InstallNode, openSettings } from '../SignIn.jsx'
 import { SignIn } from './Account.jsx'
 import { where } from './search.js'
-import { api, viaRelay, relayComputers } from '../../api.js'
+import { api, viaRelay, phoneComputers } from '../../api.js'
+import { usePhoneComputers, phoneSays } from '../Machines.jsx'
 import { canScan, scan } from '../../scan.js'
 import { t, tn, tx, locale } from '../../i18n/index.js'
 import { Advanced, More } from './Advanced.jsx'
@@ -146,7 +147,7 @@ export default function Relay({ way, setWay, onOffer }) {
       <section className="st-sec" data-setting="relay">
         <h4>{t('From anywhere')}</h4>
         <p className="muted small"><Icon name="check" size={12} /> {st.hosted ? t('This phone is connected to your computer through Bridge AI\'s relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.') : t('This phone is connected to your computer through your own relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.')}</p>
-        {relayComputers && <Computers />}
+        {phoneComputers() && <Computers />}
       </section>
     )
   }
@@ -279,10 +280,10 @@ export default function Relay({ way, setWay, onOffer }) {
                   <span className="ph-dev-name"><Icon name="phone" size={14} /><span>{d.name}</span></span>
                   {d.fresh && <span className="st-chip">{t('New')}</span>}
                   {d.moving && <span className="st-chip">{t('Not moved yet')} <More>{t('It follows this computer here the next time it opens Bridge AI.')}</More></span>}
-                  <span className="muted small">{d.connected ? t('connected now') : d.lastSeen ? t('last used {when}', { when: new Date(d.lastSeen).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : ''}</span>
+                  <span className="muted small">{[d.through && t('paired through {name}', { name: d.through.name || t('another of your computers') }), d.connected ? t('connected now') : d.lastSeen ? t('last used {when}', { when: new Date(d.lastSeen).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : ''].filter(Boolean).join(' · ')}</span>
                   {/* Just paired: Keep it (yours), as the app's notice offers too. */}
                   {d.fresh && <button type="button" className="ghost-btn" onClick={async () => { setErr(null); try { setSt(await api(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST' })); window.dispatchEvent(new Event('bridge-machines')) } catch (e) { setErr(e.message) } }}>{t('Keep')}</button>}
-                  <button type="button" className="ghost-btn" onClick={async () => { if (window.confirm(t('Remove {name}? It won\'t be able to reach this computer until you pair it again.', { name: d.name }))) { setErr(null); try { setSt(await api(`/relay/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' })) } catch (e) { setErr(e.message) } } }}>{t('Remove')}</button>
+                  <button type="button" className="ghost-btn" onClick={async () => { if (window.confirm((d.through ? t('Remove {name}? It won\'t be able to reach this computer until you pair it again here, and {computer} doesn\'t pair it here again.', { name: d.name, computer: d.through.name || t('the computer it came through') }) : t('Remove {name}? It won\'t be able to reach this computer until you pair it again.', { name: d.name })))) { setErr(null); try { setSt(await api(`/relay/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' })) } catch (e) { setErr(e.message) } } }}>{t('Remove')}</button>
                 </li>
               ))}
             </ul>
@@ -425,14 +426,21 @@ export function KeepAwake({ st: given = null, onChange }) {
   )
 }
 
-// In the iPhone or Android app: the computers it's paired with, to switch between, add or forget.
+// The computers this phone has, to switch between, add or forget: in the iPhone or Android app, every
+// one it's paired with; in a phone's browser, once it reaches more than one. Paired with one, your other
+// computers linked with it come to this phone too, each through its own relay; one that hasn't yet
+// says why (waiting), with Add for one you forgot here.
 function Computers() {
-  const [list, setList] = useState(() => relayComputers.list())
+  const pc = usePhoneComputers()
+  if (!pc) return null
+  const list = pc.list()
+  const waiting = pc.waiting?.() || []
   const forget = async (c) => {
-    const msg = c.current ? t('Forget {name} on this phone? It\'s removed from this computer\'s paired phones too, and you\'d need a new code to pair again.', { name: c.name }) : t('Forget {name} on this phone? To remove this phone there too, use Bridge AI on that computer.', { name: c.name })
-    if (!window.confirm(msg)) return
-    await relayComputers.forget(c.relay)
-    setList(relayComputers.list())
+    const through = list.filter((x) => x.via && x.via === c.name && x.relay !== c.relay).map((x) => x.name)
+    const also = through.length ? ` ${t('The computers this phone reaches through it go too: {names}.', { names: through.join(', ') })}` : ''
+    const msg = c.current ? t('Forget {name} on this phone? It\'s removed from this computer\'s paired phones too, and you\'d need a new code to pair again.', { name: c.name }) : c.via ? t('Forget {name} on this phone? It\'s told, when it can be reached, and isn\'t paired here again by itself.', { name: c.name }) : t('Forget {name} on this phone? To remove this phone there too, use Bridge AI on that computer.', { name: c.name })
+    if (!window.confirm(`${msg}${also}`)) return
+    await pc.forget(c.relay)
   }
   return (
     <>
@@ -440,19 +448,36 @@ function Computers() {
       <ul className="ph-devices">
         {list.map((c) => (
           <li key={c.relay}>
-            <Icon name="laptop" size={14} /><span>{c.name}</span>
-            <span className="muted small">{c.current ? t('showing now') : ''}</span>
-            {!c.current && <button type="button" className="ghost-btn" onClick={() => relayComputers.open(c.relay)}>{t('Open')}</button>}
+            <span className="ph-dev-name"><span className={`mc-dot ${c.online === true ? 'on' : c.online == null && !c.why ? 'unknown' : ''}`} />{c.name}</span>
+            <span className="muted small">{c.current ? [t('showing now'), c.via && t('Through {name}', { name: c.via })].filter(Boolean).join(' · ') : phoneSays(c)}</span>
+            {!c.current && <button type="button" className="ghost-btn" onClick={() => pc.open(c.relay)}>{t('Open')}</button>}
             <button type="button" className="ghost-btn" onClick={() => forget(c)}>{t('Forget')}</button>
           </li>
         ))}
       </ul>
-      <p className="muted small">{t('Bridge AI on another computer? On it, open {place} and choose Pair a device, then add it here.', { place: where('phone') })}</p>
-      <div className="st-row">
-        <button type="button" className="btn small primary" onClick={() => relayComputers.add()}><Icon name="plus" size={12} /> {t('Add a computer')}</button>
-        {/* Or its QR code, scanned here: the app pairs, asking first. */}
-        {canScan('pair') && <button type="button" className="btn small" onClick={() => scan('pair').catch((e) => window.alert(e.message))}><Icon name="scan" size={12} /> {t('Scan QR code')}</button>}
-      </div>
+      {waiting.length > 0 && (
+        <>
+          <p className="small ph-wait-head">{t('Not on this phone yet')}</p>
+          <ul className="ph-devices ph-waiting">
+            {waiting.map((w) => (
+              <li key={w.relay}>
+                <span className="ph-dev-name"><Icon name="laptop" size={14} />{w.name}</span>
+                {w.why === 'forgotten' && pc.unskip && <button type="button" className="ghost-btn" onClick={() => pc.unskip(w.relay)}>{t('Add')}</button>}
+                <span className="muted small ph-wait-why">{w.text}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="muted small">{t('Pair this phone with one computer, and your other computers linked with it come to it too, each through its own relay, so one being off doesn\'t stop the others.')}</p>
+      {pc.add && <p className="muted small">{t('Bridge AI on another computer? On it, open {place} and choose Pair a device, then add it here.', { place: where('phone') })}</p>}
+      {pc.add && (
+        <div className="st-row">
+          <button type="button" className="btn small primary" onClick={() => pc.add()}><Icon name="plus" size={12} /> {t('Add a computer')}</button>
+          {/* Or its QR code, scanned here: the app pairs, asking first. */}
+          {canScan('pair') && <button type="button" className="btn small" onClick={() => scan('pair').catch((e) => window.alert(e.message))}><Icon name="scan" size={12} /> {t('Scan QR code')}</button>}
+        </div>
+      )}
     </>
   )
 }

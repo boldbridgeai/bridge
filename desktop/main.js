@@ -16,8 +16,11 @@ const contextMenu = require('./contextmenu.js')
 const permissions = require('./permissions.js')
 const remoteDesk = require('./remote.js')
 const strainDesk = require('./strain.js')
+const footprintDesk = require('./footprint.js')
+const menuBarDesk = require('./menubar.js')
 const senders = require('./senders.js')
 const screenpick = require('./screenpick.js')
+const look = require('./look.js')
 const { execFile } = require('node:child_process')
 const fs = require('node:fs')
 const crypto = require('node:crypto')
@@ -626,6 +629,10 @@ ipc.handle('bridge:pick-folder', async (e, start, o) => {
   const r = await dialog.showOpenDialog(owner, { title: place ? 'Add a place to Files' : 'Choose a folder for the agent', buttonLabel: place ? 'Add' : 'Choose', properties: ['openDirectory', ...(place ? [] : ['createDirectory'])], ...(typeof start === 'string' && start.length < 4096 ? { defaultPath: start } : {}) })
   return r.canceled ? null : r.filePaths[0] || null
 })
+// Settings › You › Appearance (look.js): the Mac's desktop picture for the wallpaper (known: the one the
+// page has, not made again if it hasn't changed), and the monospace fonts installed, for the terminal.
+ipc.handle('bridge:desktop-picture', (e, o) => (fromApp(e) && IS_MAC ? look.desktopPicture({ known: typeof o?.known === 'string' && o.known.length <= 64 ? o.known : null }) : { error: 'The desktop picture is only in the Bridge AI app on a Mac.' }))
+ipc.handle('bridge:mono-fonts', (e) => (fromApp(e) ? look.monoFonts() : []))
 // Files to link to a meeting, where they are (meetings read them when they write the notes).
 ipc.handle('bridge:pick-files', async (e) => {
   if (!fromApp(e)) return null
@@ -988,6 +995,8 @@ function onFleet(f) {
   // Another herdr session in view: its agents are new here, not news, and the last session's only
   // left the view (they didn't finish). The same pane ids name other agents there.
   if ((f.session ?? null) !== shownSession) { if (shownSession !== undefined) { seen.clear(); primed = false } shownSession = f.session ?? null }
+  // (The menu bar looks at what needs you when an agent starts or stops waiting on you.)
+  menuBar?.fleet(f)
   if (f.down) return
   for (const a of f.agents || []) {
     const before = seen.get(a.paneId)
@@ -1024,15 +1033,22 @@ async function watchFleet() {
           const rem = /^event: remote$/m.test(block)
           const sign = /^event: sign-state$/m.test(block)
           const over = /^event: sign-start-over$/m.test(block)
-          if (!fleet && !rem && !sign && !over && !/^event: fix-ask$/m.test(block)) continue
+          const foot = /^event: footprint$/m.test(block)
+          const callsSaid = /^event: calls$/m.test(block)
+          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !/^event: fix-ask$/m.test(block)) continue
           const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')
           // (Only from the server the app proved it started: servergate.js.)
           if (!gate.feed()) continue
+          // The card's calls changed (or, as it connects, that it says so): looked at now (watchCalls).
+          if (callsSaid) { callsPushed = true; floatLook?.(); continue }
+          // What Bridge AI Uses: the page is looking (the app says its processes now), or Close that window.
+          if (foot) { try { const f = JSON.parse(data); if (f.close) footprint?.close(f.close); else footprint?.ask() } catch { /* partial frame */ } continue }
           if (over) { if (BUNDLED && appKeys().startOver()) startOverServer().catch(() => {}); continue }
           try { if (fleet) onFleet(JSON.parse(data)); else if (rem) remote?.onEvent(JSON.parse(data)); else if (sign) { if (BUNDLED) appKeys().heard(JSON.parse(data)) } else onFixAsk(JSON.parse(data)) } catch { /* partial or bad frame */ }
         }
       }
     } catch { /* server down or restarting; retry */ }
+    callsPushed = false // (a server that comes back says so again)
     // (Checked again before the windows send it anything, once the feed is back.)
     serverGone()
     // The feed gone: nobody is known to be viewing this screen until it says so again (it does as it
@@ -1327,82 +1343,75 @@ function placeFloat(c) {
   floatMoved = p.moved
   if (p.show) showFloat()
   else hideFloat()
-  setTray(p.bar ? c : null, p.instead, p.moved)
+  menuBar?.calls(c, { bar: p.bar, instead: p.instead, forShare: p.moved })
+  tray = menuBar?.live() ? menuBar.tray() : null
 }
 let floatLook = null // looks again now, rather than in two seconds
+let footprint = null // footprint.js, once the app is ready
+// Every 2 seconds while something's going on (a call, a recording, Take notes asked, a meeting about
+// to start, the card or the menu bar showing it); otherwise only when the server says what the card
+// shows has changed (event: calls, over the app's feed) and every 30 seconds besides, so an idle app
+// doesn't ask all day. A server from before, which doesn't say, every 2 seconds as ever.
+let callsPushed = false
 async function watchCalls() {
   for (;;) {
+    let c = null
     try {
-      const c = await fetch(`${URL_BASE}/api/calls`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null))
+      c = await fetch(`${URL_BASE}/api/calls`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null))
       if (c) placeFloat(c)
     } catch { /* server down or restarting */ }
-    await new Promise((r) => { floatLook = r; setTimeout(r, 2000) })
+    const going = !c || !!(c.recording || c.prompt || c.soon || c.capturing || c.calls?.length) || !!tray || !!(float && !float.isDestroyed() && float.isVisible()) || screenWatched || Date.now() < watchedUntil
+    await new Promise((r) => { floatLook = r; setTimeout(r, going || !callsPushed ? 2000 : 30_000) })
     floatLook = null
   }
 }
 
-// ---------- In the menu bar (Mac) ----------
-// The meeting's time at the top of the screen, out of the way of a screen you share, with Pause,
-// Stop and the way back to it in its menu; or Take notes when a call starts. Instead of the card
-// (Settings › Voice & Meetings), or for one meeting when you move its card up here.
+// ---------- In the menu bar all day (menubar.js) ----------
+// Bridge AI's glyph in the menu bar (the system tray on Windows, and Linux where the desktop has
+// one), with the next meeting, what needs you, Ask Chief of Staff and the quick actions in its menu;
+// and, as before, the meeting's time up there with Pause, Stop and the way back to it, or Take notes
+// when a call starts: instead of the card (Settings › Meetings & Voice), or for one meeting when you
+// move its card up here. Made as the app is ready; told what /api/calls says (placeFloat, which asks
+// for the card anyway) and when agents start or stop waiting on you (onFleet), never on a timer.
+let menuBar = null
+// The menu bar's item while the meeting's time or Take notes? is up there (menubar.js live), else
+// null: something's going on, as the card's looks at /api/calls go by.
 let tray = null
-let trayMenu = null // what the menu was built for
-let trayAt = null // { c, at, base }: the last /api/calls, when it came, and the time shown then
-let trayTick = null
-const clock = (s) => { const t = Math.max(0, Math.floor(s)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), ss = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
-const trayShown = () => {
-  const r = trayAt?.c.recording
-  return r ? trayAt.base + (r.status === 'paused' ? 0 : (Date.now() - trayAt.at) / 1000) : 0
+let focusRules = null // shared/focus.js: a wait gone quiet for days isn't counted, as in the title
+let placeNames = null // shared/places.js: where Settings says it
+// The app's own server, for the menu: the answer's JSON, or the server's own words when it says no.
+async function ownApi(p, { method = 'GET', body } = {}) {
+  const r = await fetch(`${URL_BASE}/api${p}`, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20000) })
+  const j = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(j?.error || `${APP_NAME} answered ${r.status}`)
+  return j
 }
-function trayTitle() {
-  if (!tray) return
-  const r = trayAt?.c.recording
-  tray.setTitle(r ? `${r.status === 'paused' ? '❚❚' : '●'} ${clock(trayShown())}` : 'Take notes?', { fontType: 'monospacedDigit' })
+function startMenuBar() {
+  // (The app's own copy, once it's as built: rootImport.)
+  rootImport(path.join('shared', 'focus.js')).then((m) => { focusRules = m }, () => {})
+  rootImport(path.join('shared', 'places.js')).then((m) => { placeNames = m }, () => {})
+  menuBar = menuBarDesk.create({
+    Tray, Menu, nativeImage, appName: APP_NAME,
+    api: ownApi,
+    tellMain,
+    openLink: (u) => openOutside(u),
+    // (A Mac: the app comes forward for it, as its menu was picked from another app.)
+    ask: (o) => { if (IS_MAC) app.focus({ steal: true }); return dialog.showMessageBox(o) },
+    quiet: (i) => !!focusRules?.isQuiet(i),
+    showCard: (forShare) => { floatHiddenFor = null; if (forShare) floatKeep = floatKey; floatMoved = false; showFloat() },
+    showApp: () => { if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
+    quit: () => app.quit(),
+    settingsAt: () => placeNames?.placeEn('you') || 'Settings › You',
+  })
 }
-// An action on the meeting, done by the main window (it has the mic when it's the one recording).
-const meetingOp = (op, id) => tellMain(`window.dispatchEvent(new CustomEvent('bridge-meeting-op', { detail: ${JSON.stringify({ op, id })} }))`, false)
-const openFromBar = (detail) => tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: ${JSON.stringify(detail)} }))`, true)
-// forShare: the card went up here by itself while the screen is shared, and comes back after.
-function setTray(c, instead, forShare = false) {
-  if (!c) {
-    if (tray) { clearInterval(trayTick); tray.destroy(); tray = null; trayMenu = null; trayAt = null }
-    return
-  }
-  if (!tray) {
-    tray = new Tray(nativeImage.createEmpty())
-    tray.setToolTip(APP_NAME)
-    trayTick = setInterval(trayTitle, 1000)
-  }
-  const r = c.recording
-  // The server's time trails the mic by a moment: it doesn't go back a few seconds when it comes.
-  const was = trayAt?.c.recording?.id === r?.id ? trayShown() : 0
-  const s = r?.seconds || 0
-  // Paused, it holds where it was.
-  const paused = r?.status === 'paused'
-  trayAt = { c, at: Date.now(), base: was && (paused || (s < was && was - s < 8)) ? was : s }
-  trayTitle()
-  const key = JSON.stringify([r?.id, r?.title, paused, r?.callEnded, r?.endWhy, c.prompt?.app, c.prompt?.at, instead, forShare])
-  if (key === trayMenu) return
-  trayMenu = key
-  const title = (t) => (t.length > 48 ? `${t.slice(0, 47)}…` : t)
-  const items = r
-    ? [
-      { label: `${paused ? 'Paused' : 'Recording'}: ${title(r.title || 'Meeting')}`, enabled: false },
-      ...(r.callEnded ? [{ label: r.endWhy === 'over' ? "Its time is up, and it's gone quiet" : r.endWhy === 'quiet' ? 'Nobody has said anything for a while' : r.callEndedApp ? `The ${r.callEndedApp} call ended` : 'The call ended', enabled: false }, { label: 'Keep recording', click: () => meetingOp('keep', r.id) }] : []),
-      paused ? { label: 'Resume', click: () => meetingOp('resume', r.id) } : { label: 'Pause', click: () => meetingOp('pause', r.id) },
-      { label: 'Stop', click: () => meetingOp('stop', r.id) },
-      { type: 'separator' },
-      { label: 'Open the meeting', click: () => openFromBar({ id: r.id }) },
-      { label: 'All meetings', click: () => openFromBar({ list: true }) },
-      ...(instead ? [] : [{ type: 'separator' }, ...(forShare ? [{ label: 'Up here while you share your screen', enabled: false }] : []), { label: 'Show the card', click: () => { floatHiddenFor = null; if (forShare) floatKeep = floatKey; floatMoved = false; setTray(null); showFloat() } }]),
-    ]
-    : [
-      { label: `${c.prompt.browser ? `A call in ${c.prompt.app}` : `${c.prompt.app} call`} started`, enabled: false },
-      { label: 'Take notes', click: () => tellMain(`window.dispatchEvent(new CustomEvent('bridge-meeting-start', { detail: { app: ${JSON.stringify(c.prompt.app)} } }))`, false) },
-      { label: 'Not now', click: () => meetingOp('dismiss', null) },
-    ]
-  tray.setContextMenu(Menu.buildFromTemplate(items))
-}
+// Settings › You › Menu Bar (System Tray on Windows and Linux): whether it can show on this computer
+// (Linux: where the desktop has a tray), and when it's turned on or off there, looked at now rather
+// than at the next look at /api/calls.
+ipc.handle('bridge:menubar', async (e, o) => {
+  if (!fromApp(e) || !menuBar) return null
+  if (o?.look === true) floatLook?.()
+  return menuBar.status()
+})
 const fromFloat = (e) => !!float && !float.isDestroyed() && e.sender === float.webContents
 // As big as the card at its zoom, up to the screen's size (opened, with AI Assist's suggestion, it's
 // taller than a fixed 420 was, and was cut off; the card scrolls what's under its bar past that),
@@ -1545,12 +1554,28 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 const MEDIA = /\.(mp3|m4a|m4b|m4r|aac|wav|wave|aif|aiff|aifc|caf|flac|ogg|oga|opus|wma|amr|mp4|m4v|mov|qt|mkv|webm|avi|wmv|3gp|3g2|mpg|mpeg|mts|m2ts|ts|ac3)$/i
 const toTranscribe = []
 let transcribing = null
+// A PDF or a picture (anything else that isn't a folder) goes to Bridge AI's tools: the window shows
+// the tools for it (tools/ToolHost.jsx), and what a tool makes goes beside it.
+const toTools = []
+let toolsTimer = null
 app.on('open-file', (e, file) => {
   e.preventDefault()
   if (typeof file !== 'string' || !path.isAbsolute(file)) return
+  if (!MEDIA.test(file) && !fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) {
+    toTools.push(file)
+    // (Several dropped at once come one by one: they're shown together.)
+    clearTimeout(toolsTimer)
+    if (app.isReady()) toolsTimer = setTimeout(toolsOpened, 300)
+    return
+  }
   toTranscribe.push(file)
   if (app.isReady()) transcribeOpened()
 })
+async function toolsOpened() {
+  for (let i = 0; i < 90 && !(await serverUp()); i++) await new Promise((r) => setTimeout(r, 1000))
+  const files = toTools.splice(0).map((p) => ({ file: p, name: path.basename(p) }))
+  if (files.length) tellMain(`window.dispatchEvent(new CustomEvent('bridge-tool', { detail: { files: ${JSON.stringify(files)}, door: 'drop' } }))`, true).catch(() => {})
+}
 // The files a path stands for: itself, or a folder's audio and video, and its folders' (to 500).
 async function mediaIn(p, depth = 0, out = []) {
   if (out.length >= 500) return out
@@ -1670,12 +1695,21 @@ app.whenReady().then(async () => {
   // How hard the computer is pushed (strain.js: macOS's thermal state, the CPU speed limit), told to
   // the server, so a meeting recording does less of its own work while it's hot, and says so.
   strainDesk.create({ powerMonitor, app, fetch, URL_BASE })
+  // What the app's own processes use, and on battery or not (footprint.js), told to the server for
+  // Settings › About & Updates › What Bridge AI Uses, and so it does less in the background on battery.
+  footprint = footprintDesk.create({
+    app, powerMonitor, BrowserWindow, webContents: electron.webContents, fetch, URL_BASE,
+    kindOf: (w) => (w === win ? 'main' : [...pops.values()].includes(w) ? 'agent' : [...machineWins.values()].includes(w) ? 'computer' : w === float ? 'card' : w === tile?.win ? 'tile' : null),
+  })
+  // Bridge AI in the menu bar all day (menubar.js), there once /api/calls first answers.
+  startMenuBar()
   watchFleet()
   watchCalls()
   startUpdatingWhileAway()
   startWakePing()
   // Files dropped on the Dock icon as the app opened: transcribed now it's up.
   if (toTranscribe.length) transcribeOpened()
+  if (toTools.length) toolsOpened()
   // The dictation key from any app (dictation.js): the main window, an agent's own window and
   // another device's window take it as their own when they're in front.
   const ours = (w) => w === win || [...pops.values(), ...machineWins.values()].includes(w)

@@ -84,8 +84,10 @@ export function make({ port: mainPort, host, thisName, linked, nameOf, portOf, k
   function start(a, upgrade) {
     app = a
     onUpgrade = upgrade
-    sync()
-    setInterval(() => { sync().catch(() => {}) }, 5000).unref()
+    // Looked at again every 5 seconds while a computer is linked (its port opened, one unlinked
+    // closed), and every minute while none is: a page asking for one opens its port then (ensure).
+    const look = () => { const t = setTimeout(() => { sync().catch(() => {}).finally(look) }, servers.size || linked().length ? 5000 : 60_000); t.unref?.() }
+    sync().catch(() => {}).finally(look)
   }
 
   const http_ = async (req, res, next) => {
