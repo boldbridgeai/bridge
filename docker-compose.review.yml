@@ -6,7 +6,7 @@
 #
 #   docker compose -f docker-compose.review.yml up -d --build
 #   docker compose -f docker-compose.review.yml exec bridge bridge-ai relay setup    # once, with a Cloudflare API token
-#   docker compose -f docker-compose.review.yml exec bridge git clone --depth 1 https://github.com/sahil1/bridge code/bridge
+#   docker compose -f docker-compose.review.yml exec bridge git clone --depth 1 https://github.com/boldbridgeai/bridge code/bridge
 #   docker compose -f docker-compose.review.yml exec bridge bridge-ai pair --review --png /home/bridge/review-qr.png
 #   docker compose -f docker-compose.review.yml cp bridge:/home/bridge/review-qr.png .
 #

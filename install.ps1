@@ -1,6 +1,6 @@
 # Install Bridge AI on Windows with one command (in PowerShell):
 #
-#   irm https://raw.githubusercontent.com/sahil1/bridge/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/boldbridgeai/bridge/main/install.ps1 | iex
 #
 # Downloads the installer, installs Bridge AI for your user (no admin needed) and opens it. Run it
 # again to update. Options, as environment variables:
@@ -9,7 +9,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # the progress bar makes downloads many times slower
 
-$repo = 'sahil1/bridge'
+$repo = 'boldbridgeai/bridge'
 $file = 'Bridge-AI-win-x64.exe'   # also runs on Windows on Arm, through emulation
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("bridge-ai-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null

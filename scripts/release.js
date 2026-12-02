@@ -95,7 +95,7 @@ if (git('ls-remote', '--tags', 'origin', `refs/tags/${tag}`)) fail(`${tag} alrea
 // Who it goes to, said before anything is pushed.
 const rollout = rolloutOf(notes)
 const goesTo = beta
-  ? `A pre-release, for Early Access: GitHub marks it so, and it never becomes the latest release, the website's download or Docker's latest (only ghcr.io/sahil1/bridge:${version}). Only computers on Early Access are offered it${rollout === 0 ? ', and none yet: its rollout line pauses it' : ''}.`
+  ? `A pre-release, for Early Access: GitHub marks it so, and it never becomes the latest release, the website's download or Docker's latest (only ghcr.io/boldbridgeai/bridge:${version}). Only computers on Early Access are offered it${rollout === 0 ? ', and none yet: its rollout line pauses it' : ''}.`
   : rollout == null ? 'Everyone on Stable is offered it at once (no rollout line in its CHANGELOG section).'
     : rollout === 0 ? 'Paused: its rollout line is 0, so nobody is offered it until npm run rollout raises it.'
       : `${rollout}% of computers on Stable are offered it at first (and anyone who checks by hand), Early Access all of them. Widen it with npm run rollout -- ${version} <percent>.`

@@ -60,7 +60,7 @@ import { placeEn } from '../shared/places.js'
 
 const API = () => `${String(process.env.BRIDGE_DISCORD_URL || 'https://discord.com').replace(/\/+$/, '')}/api/v10`
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version } catch { return '0' } })()
-const AGENT = `DiscordBot (https://github.com/sahil1/bridge, ${VERSION})`
+const AGENT = `DiscordBot (https://github.com/boldbridgeai/bridge, ${VERSION})`
 const BACKOFF = [1, 2, 5, 10, 30, 60] // seconds between tries to connect again
 const SLEPT_MS = 30 * 1000 // a timer this late means the computer slept
 const MISSED_DAYS = 3

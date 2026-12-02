@@ -309,8 +309,8 @@ ASC_KEY_ID=<key id> ASC_ISSUER_ID=<issuer id> ASC_KEY_PATH=/path/to/AuthKey_<id>
 2. **The version page**: its number the same as `MARKETING_VERSION`; the screenshots; the build;
    App Review's notes (below) and a short video of pairing.
 3. **App Privacy**: Data Not Collected (below), the privacy policy URL
-   `https://github.com/sahil1/bridge/blob/main/PRIVACY.md` (also linked on the app's first screen and
-   in Settings › About & Updates), a support URL (`https://github.com/sahil1/bridge/issues`) and the
+   `https://github.com/boldbridgeai/bridge/blob/main/PRIVACY.md` (also linked on the app's first screen and
+   in Settings › About & Updates), a support URL (`https://github.com/boldbridgeai/bridge/issues`) and the
    marketing URL (`https://boldbridge.ai/`).
 4. **Age rating**: the questionnaire, answered for what the app is (a developer tool; it shows what
    your own agents write, and opens web links in Safari, not in the app).
@@ -388,7 +388,7 @@ Apple gives.
 > agent's question, a routine run now and an agent's own handover; and the user's computer refuses
 > anything from the phone for a provider not allowed, or one it can't tell. The privacy policy's
 > "AI providers and your phone" part says what each provider receives, how, what for, and that each
-> gives the same protection as the policy (https://github.com/sahil1/bridge/blob/main/PRIVACY.md#ai-providers-and-your-phone).
+> gives the same protection as the policy (https://github.com/boldbridgeai/bridge/blob/main/PRIVACY.md#ai-providers-and-your-phone).
 
 Attach a short screen recording of pairing and using it with a real computer: reviewers can't pair
 one themselves.
@@ -430,7 +430,7 @@ container and the network around it. From a clone of this repo
 ```bash
 docker compose -f docker-compose.review.yml up -d --build
 docker compose -f docker-compose.review.yml exec bridge bridge-ai relay setup   # once: a Cloudflare API token (README, "Run it on an always-on machine")
-docker compose -f docker-compose.review.yml exec bridge git clone --depth 1 https://github.com/sahil1/bridge code/bridge   # a project to look at
+docker compose -f docker-compose.review.yml exec bridge git clone --depth 1 https://github.com/boldbridgeai/bridge code/bridge   # a project to look at
 docker compose -f docker-compose.review.yml exec bridge bridge-ai pair --review --png /home/bridge/review-qr.png
 docker compose -f docker-compose.review.yml cp bridge:/home/bridge/review-qr.png .
 ```

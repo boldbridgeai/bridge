@@ -1,6 +1,6 @@
 # Privacy
 
-Bridge AI is an open-source app (https://github.com/sahil1/bridge) made of three parts: the app on
+Bridge AI is an open-source app (https://github.com/boldbridgeai/bridge) made of three parts: the app on
 your computer, a relay (on your own Cloudflare account, or Bridge AI's relay, run by the project),
 and the phone apps for iPhone and Android. The app on your computer can send the project anonymous
 usage stats and crash reports (below), both on unless you turn them off, which a card says the

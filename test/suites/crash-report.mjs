@@ -84,7 +84,7 @@ const tailnet = ['studio', 'tail1234', 'ts', 'net'].join('.')
   const text = { title: 'The window hit an error: x & y #1 100%', what: 'It stopped.\n\nWhat I was doing: ünïcode, 日本語', details: 'Bridge AI: 3.7.1\n\n  at a (<app>/x.js:1:2)\nSettings:\n  runtime: builtin' }
   const { url, fits } = issueLink(text)
   const q = new URL(url).searchParams
-  ok(fits && url.startsWith('https://github.com/sahil1/bridge/issues/new?template=bug.yml') && q.get('labels') === 'bug', 'a new issue on sahil1/bridge, from the bug template', url.slice(0, 120))
+  ok(fits && url.startsWith('https://github.com/boldbridgeai/bridge/issues/new?template=bug.yml') && q.get('labels') === 'bug', 'a new issue on boldbridgeai/bridge, from the bug template', url.slice(0, 120))
   ok(q.get('title') === text.title && q.get('what') === text.what && q.get('diagnostics') === text.details, 'carrying the title, what happened and the details exactly', [...q.entries()])
   const long = { ...text, details: 'x'.repeat(MAX_URL + 2000) }
   const l = issueLink(long)
@@ -230,7 +230,7 @@ try {
       await dlg.locator('a.cr-open').click()
       const clip = await until(async () => { const c = await p.evaluate(() => navigator.clipboard.readText()).catch(() => ''); return c.length > MAX_URL && c }, 4000)
       ok(!!clip && /^z+$/.test(clip), 'Open on GitHub copies the details', (clip || '').length)
-      ok(github.length > 0 && github.every((u) => u.startsWith('https://github.com/sahil1/bridge/issues/new?')), 'and only then is GitHub opened: the new-issue page, by the person', github)
+      ok(github.length > 0 && github.every((u) => u.startsWith('https://github.com/boldbridgeai/bridge/issues/new?')), 'and only then is GitHub opened: the new-issue page, by the person', github)
     }
     await shot(p, `${tag}crash-report-over-crash-screen`)
     ok(errors.filter((e) => !/A crash made by a test|due to access control checks/.test(e)).length === 0, 'no other page errors', errors)

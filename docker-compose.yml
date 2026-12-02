@@ -10,7 +10,7 @@
 # Update: docker compose pull && docker compose up -d. See "Run it on an always-on machine" in README.md.
 services:
   bridge:
-    image: ghcr.io/sahil1/bridge:latest
+    image: ghcr.io/boldbridgeai/bridge:latest
     # Or build it yourself from this folder, with agent CLIs baked in (see Dockerfile):
     # build:
     #   context: .

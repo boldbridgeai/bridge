@@ -30,7 +30,7 @@ import { RELEASE_VERSION } from '../shared/version.js'
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version
 // Where a release's files are, by its tag. BRIDGE_RELAY_SOURCE stands in for it in tests.
-const SOURCE = () => (process.env.BRIDGE_RELAY_SOURCE ?? 'https://raw.githubusercontent.com/sahil1/bridge').replace(/\/+$/, '')
+const SOURCE = () => (process.env.BRIDGE_RELAY_SOURCE ?? 'https://raw.githubusercontent.com/boldbridgeai/bridge').replace(/\/+$/, '')
 // The code a phone runs (the icons are pictures), by the address the relay serves each at.
 export const PAGE = [...TEXT, 'link-sw.js']
 const pathOf = (name) => (name === 'index.html' ? '/' : `/${name}`)

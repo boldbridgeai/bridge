@@ -16,7 +16,7 @@ import { Advanced, More } from './Advanced.jsx'
 import ConfigFile from './ConfigFile.jsx'
 import { SETTINGS, placeOf } from './search.js'
 
-const REPO = 'https://github.com/sahil1/bridge'
+const REPO = 'https://github.com/boldbridgeai/bridge'
 
 // Settings › About & Updates: which version you have, whether there's a newer one (and updating
 // to it, now or by itself while you're away), the update channel, every beta feature (each with its

@@ -19,7 +19,7 @@ Privacy
 
 No account, no ads, no analytics. Nothing is sent to the developer. The app keeps the list of computers you paired and their pairing keys on this phone, and nowhere else. A Cloud agents key stays on the phone, encrypted, and goes only to the provider it's for.
 
-Bridge AI is open source under the Apache 2.0 license: github.com/sahil1/bridge
+Bridge AI is open source under the Apache 2.0 license: github.com/boldbridgeai/bridge
 
 Your computer has to be on, with Bridge AI running, for the app to reach it. While it's asleep, the app shows what it last saw and holds your replies until it's back. Try the demo works with no computer at all.
 

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install Bridge AI on macOS or Linux with one command:
 #
-#   curl -fsSL https://raw.githubusercontent.com/sahil1/bridge/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/boldbridgeai/bridge/main/install.sh | sh
 #
 # macOS: downloads the app for your Mac (Apple Silicon or Intel), puts it in Applications, opens it.
 # Linux: installs the .deb on Debian and Ubuntu (asks for your password), otherwise (or without sudo)
@@ -13,7 +13,7 @@
 #   BRIDGE_FILE=./file       Linux: install from a .deb or .AppImage you already have
 set -eu
 
-REPO="sahil1/bridge"
+REPO="boldbridgeai/bridge"
 APP="Bridge AI.app"
 
 say() { printf '%s\n' "$*"; }

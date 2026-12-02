@@ -23,7 +23,7 @@ import { rolloutOf, inRollout, shown } from '../shared/rollout.js'
 import { readCode } from './earlyaccess.js'
 import * as counts from './counts.js'
 
-const REPO = 'sahil1/bridge'
+const REPO = 'boldbridgeai/bridge'
 // BRIDGE_RELEASES_API (tests): where the latest release is asked for. Early Access and Nightly ask
 // for the list of releases beside it (…/releases, GitHub's newest first).
 const LATEST = process.env.BRIDGE_RELEASES_API || `https://api.github.com/repos/${REPO}/releases/latest`

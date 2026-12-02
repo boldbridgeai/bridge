@@ -32,7 +32,7 @@ const WAYS = [
   { id: 'cloudflare', title: tx('Your own Cloudflare'), text: tx('Everything on your own free account.') },
   { id: 'tailscale', title: tx('Tailscale'), text: tx('If you already use it.') },
 ]
-const CODE = 'https://github.com/sahil1/bridge/tree/main/relay'
+const CODE = 'https://github.com/boldbridgeai/bridge/tree/main/relay'
 
 // A way picked elsewhere (the Account tab's Use your own Cloudflare, with Bridge AI's relay full):
 // the Phone tab opens with it picked (Phone.jsx takes it).
@@ -327,7 +327,7 @@ function Needs({ acct, asking, onAsk, onIn, byItself, children }) {
 // On Bridge AI's relay: whether the phone page it serves to browsers is a release's own
 // (server/relaycheck.js, once a day and as this opens). The last check is said quietly; a page that
 // differs is said plainly, with what to do: phones in a browser run that page, the apps don't.
-const REPORT = 'https://github.com/sahil1/bridge/security/advisories/new'
+const REPORT = 'https://github.com/boldbridgeai/bridge/security/advisories/new'
 function PageCheck({ onOwn }) {
   const [c, setC] = useState(null)
   const timer = useRef(null)

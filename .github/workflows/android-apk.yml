@@ -4,7 +4,7 @@
 # where it was built (an attestation, as release.yml does), and uploads it to the release with its
 # line in SHA256SUMS.txt. Run again, it replaces the APK and its line.
 #   Actions › Android APK for a release › Run workflow, or
-#   gh workflow run android-apk.yml --repo sahil1/bridge -f tag=v3.8.1
+#   gh workflow run android-apk.yml --repo boldbridgeai/bridge -f tag=v3.8.1
 name: Android APK for a release
 
 on:

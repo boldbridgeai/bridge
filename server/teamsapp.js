@@ -29,9 +29,9 @@ export function manifest({ name, description = '', you = '', appId, teamsAppId, 
     id: teamsAppId,
     developer: {
       name: who || short,
-      websiteUrl: 'https://github.com/sahil1/bridge',
-      privacyUrl: 'https://github.com/sahil1/bridge/blob/main/PRIVACY.md',
-      termsOfUseUrl: 'https://github.com/sahil1/bridge/blob/main/TERMS.md',
+      websiteUrl: 'https://github.com/boldbridgeai/bridge',
+      privacyUrl: 'https://github.com/boldbridgeai/bridge/blob/main/PRIVACY.md',
+      termsOfUseUrl: 'https://github.com/boldbridgeai/bridge/blob/main/TERMS.md',
     },
     name: { short, full: clean(name, 100) || short },
     description: {
