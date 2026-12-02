@@ -20,6 +20,7 @@ import { ShareDialog, SharesList } from '../Share.jsx'
 import { signedLine, placesLine } from './pdf/signed.js'
 import { ShareLinksSwitch } from '../settings/Sharing.jsx'
 import { useFeature } from '../../trials.js'
+import { useTools, toolsFor, offerTools, shareSelection, dropSelection } from '../tools/toolsapi.js'
 import './studio.css'
 import './home.css'
 
@@ -378,6 +379,9 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
   const [panel, setPanel] = useState(null) // 'versions'
   const [sharing, setSharing] = useState(false) // making a Share Link for it (Share.jsx)
   const shareOn = useFeature('share-links') // Share Links, on unless turned off (src/trials.js)
+  const toolsCat = useTools() // Tools: the ones for this file, from its header (tools/toolsapi.js)
+  // ...and ⌘K's, while it's open.
+  useEffect(() => { if (root !== 'board') shareSelection([{ root, path: rel, name: String(rel).split('/').pop() }], 'studio-file'); return () => dropSelection('studio-file') }, [root, rel])
   const [ask, setAsk] = useState(null) // { selection }
   const [warn, setWarn] = useState(null) // the first save of a Word file (to say what's kept), or { text } what a save can't keep
   const [gen, setGen] = useState(0) // a new load (not a save): the editor starts again from it
@@ -760,6 +764,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
           <span className="sd-head-icons">
             <button type="button" className={`win-btn${panel === 'versions' ? ' on' : ''}`} onClick={() => setPanel(panel === 'versions' ? null : 'versions')} aria-pressed={panel === 'versions'} title={t('Versions: yours, your agents\' and changes from outside')} aria-label={t('Versions')} disabled={!meta}><Icon name="clock" size={15} /></button>
             <a className="win-btn sd-dl-btn" href={rawUrl(f)} download={name} title={t('Download {name}', { name })} aria-label={t('Download')}><Icon name="download" size={15} /></a>
+            {f.root !== 'board' && toolsCat && toolsFor(toolsCat, [{ name }]).length > 0 && <button type="button" className="win-btn sd-tools-btn" onClick={() => offerTools([{ root, path: rel, name }], 'menu')} disabled={!meta} title={t('Tools for this file: compress, convert, translate and more')} aria-label={t('Tools')}><Icon name="toolbox" size={15} /></button>}
             {f.root !== 'board' && shareOn && <button type="button" className="win-btn sd-share-btn" onClick={() => setSharing(true)} disabled={!meta} title={t('Share Link: view-only, always its latest, for people outside your devices')} aria-label={t('Share Link')}><Icon name="link" size={15} /></button>}
             <button type="button" className="win-btn sd-focus-btn" onClick={focus.enter} disabled={!meta} title={focusTip} aria-label={t('Focus')}><Icon name="focus" size={15} /></button>
           </span>

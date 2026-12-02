@@ -64,6 +64,8 @@ export function whatGoes(feature) {
       return t('The document, or the part of it you picked, and what you ask AI Assist to do with it.')
     case 'files':
       return t('The names and text of the files AI Assist looks at, and what you ask.')
+    case 'tools':
+      return t('The words of the document you translate, to be put in another language. The file itself stays on your computer.')
     case 'pr':
       return t('The changes in your branch (the code diff and its commit messages), to write a pull request about them.')
     case 'consult':

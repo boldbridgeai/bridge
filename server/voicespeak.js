@@ -25,6 +25,9 @@ async function espeak() {
   return found.bin
 }
 
+// eSpeak NG's program, where it's installed (Read Aloud's voice on Linux: tools/text.js).
+export const espeakBin = () => espeak()
+
 // ---------- The natural voice: where it can run ----------
 // Where sherpa-onnx runs (speech.fitRuntime) with the memory it takes: { ok, why }. Pure, so tests
 // can ask about any computer.

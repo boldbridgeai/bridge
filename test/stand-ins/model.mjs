@@ -20,6 +20,7 @@
 //   search_results, one of them not a web address. AI Assist's meeting prep, before a meeting: a
 //   goal from the invite, a follow-up on what's still open and a question about the newest email,
 //   from what it was sent.
+//   Translate (Tools): each string of the array, as "[Spanish] …"; MISALIGN in one, a string short.
 //   Edit by voice ("Instruction: … Text: …"): the text with "teh" spelled right and its first letter a
 //   capital, in quotes and a code fence (which Bridge AI takes off).
 //   Dictation to tidy ("<dictation>…</dictation>"): "you know" taken out, in quotes; a model that
@@ -286,6 +287,16 @@ function answer(b) {
   const m = b.messages || []
   const last = words([...m].reverse().find((x) => x.role === 'user')?.content)
   const first = words(m.find((x) => x.role === 'user')?.content)
+  // Translate (Bridge AI's tools: server/tools/text.js): each string of the JSON array it's sent, in
+  // the language named, as "[Spanish] …"; one with MISALIGN in it makes the answer a string short.
+  const sys = words(m.find((x) => x.role === 'system')?.content)
+  const into = /^You translate documents into ([^.]+)\./.exec(sys)?.[1]
+  if (into) {
+    let list = []
+    try { list = JSON.parse(last) } catch { /* not a list */ }
+    const out = list.map((x) => `[${into}] ${x}`)
+    return say(`\`\`\`json\n${JSON.stringify(list.some((x) => /MISALIGN/.test(x)) ? out.slice(1) : out)}\n\`\`\``)
+  }
   if (/^Known folders/.test(first) && /\nWhat .+ said:\n-----\n/.test(first)) return say(botSetup(first))
   if (/^The bots \(an id, its name, and what it answers\):/.test(first)) return say(routeBot(first))
   // A request to a bot that changes files, screened before it starts (server/botwrite.js screenWith):

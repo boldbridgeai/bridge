@@ -75,5 +75,12 @@ the GGUF form made by the llama.cpp project (https://huggingface.co/ggml-org/gem
 https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF, https://huggingface.co/ggml-org/gemma-4-26B-A4B-it-GGUF),
 are each downloaded from Hugging Face when you ask for that one.
 
+Bridge AI's tools work on pictures with sharp (https://github.com/lovell/sharp, Apache License 2.0,
+Copyright Lovell Fuller and contributors), installed with the app through npm with its prebuilt libvips
+(https://github.com/libvips/libvips) as a separate shared library under the GNU Lesser General Public
+License 3.0 or later (its source and licence are at https://github.com/lovell/sharp-libvips), and on
+PDFs with pdf-lib (https://github.com/Hopding/pdf-lib, MIT). On a Mac, reading pages and pictures,
+cutting out a background and finding faces use macOS's own Vision, PDFKit and Core Image.
+
 Scan QR code in a phone's browser reads the code with jsQR (https://github.com/cozmo/jsQR, Apache
 License 2.0) where the browser has no QR code reader of its own.

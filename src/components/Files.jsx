@@ -25,6 +25,7 @@ import { Handle, usePersisted, useWidth } from './layout.jsx'
 import { api, usePoll, BASE, machineId } from '../api.js'
 import PermissionFix, { InstallFix, protectedFolder } from './PermissionFix.jsx'
 import { OfficeView, Menu, menuItems, NameDialog, fileOp, onComputer } from './FileExtras.jsx'
+import { useTools, toolsMenuItems, shareSelection, dropSelection } from './tools/toolsapi.js'
 import { MediaView, PictureView, OtherFile, useSave, canSave, saveLabel } from './FileMedia.jsx'
 import { ShareDialog } from './Share.jsx'
 import { useFeature } from '../trials.js'
@@ -494,6 +495,14 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   const [assist, setAssist] = useState(null)
   useEffect(() => setAssist(null), [pane])
   const onMenu = useCallback((entry, e) => setMenu({ x: e.clientX, y: e.clientY, entry }), [])
+  // Tools (tools/toolsapi.js): a file here as they take it, the one open picked for ⌘K's, and the
+  // Tools part of its right-click.
+  const cat = useTools()
+  const asTool = (e) => ({ root: pane, path: e.path, name: e.name || String(e.path).split('/').pop(), dir: !!e.dir, full: `${cwd.replace(/[\\/]+$/, '')}/${e.path}` })
+  useEffect(() => { shareSelection(selected ? [asTool({ path: selected })] : [], 'files') }, [selected, pane]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => dropSelection('files'), [])
+  // What a tool made shows at once (toolsapi.js says when one's done).
+  useEffect(() => { const on = () => setVer((v) => v + 1); window.addEventListener('bridge-tools-made', on); return () => window.removeEventListener('bridge-tools-made', on) }, [])
   const closeMenu = useCallback(() => setMenu(null), [])
   // Phones and narrow panes: one column. The tree fills it; a file opens full width with a back button.
   const [boxRef, boxW] = useWidth()
@@ -667,7 +676,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
             onOpen={({ rel, dir }) => { if (dir) { if (rel) open(rel, true) } else open(rel); if (narrow) setAssist(null) }} />
         </div>
       )}
-      {menu && <Menu x={menu.x} y={menu.y} items={menuItems(menu.entry, act, { onMention: place ? null : onMention, send: linked, copyHere: canCopyHere ? copyHereLabel() : null, assist: assistOn ? (e) => setAssist(e.path) : null, share: shareOn })} onClose={closeMenu} />}
+      {menu && <Menu x={menu.x} y={menu.y} items={menuItems(menu.entry, act, { onMention: place ? null : onMention, send: linked, copyHere: canCopyHere ? copyHereLabel() : null, assist: assistOn ? (e) => setAssist(e.path) : null, share: shareOn, tools: cat ? (e) => toolsMenuItems(cat, [asTool(e)]) : null })} onClose={closeMenu} />}
       {placesAt && <PlacesMenu x={placesAt.x} y={placesAt.y} agentName={agent.cwd.split(/[\\/]/).pop()} agentPath={agent.cwd.replace(/^\/Users\/[^/]+/, '~')} current={placeId} places={places}
         onPick={setPlaceId} onAdded={(p, gone) => { refreshPlaces(); if (p) setPlaceId(p.id); if (gone && gone.id === placeId) setPlaceId(null) }} onClose={() => setPlacesAt(null)} />}
       {send && <SendDialog src={send.src} here={send.here} onClose={() => setSend(null)} />}

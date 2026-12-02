@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import { tildePath } from './Rail.jsx'
-import { api, cloudOnly, usePoll } from '../api.js'
+import { api, cloudOnly, usePoll, onThisComputer } from '../api.js'
 import { t, locale } from '../i18n/index.js'
 import { findable, placeOf } from './settings/search.js'
 import { loadManual, findIn } from './manualData.js'
+import { useTools, selection, toolsFor, asksFor, openTool, askChief, atOnce, groupName, filesLabel, fits } from './tools/toolsapi.js'
 
 // A chief of staff's thread other than Main goes by its topic.
 const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} · ${a.title}` : t('Chief of Staff'))
@@ -12,6 +13,11 @@ const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} �
 // ⌘K: jump to any agent or tab, run a routine, open a file in the current agent's
 // folder, run an action, or open one setting (Settings opens at it, Advanced too: search.js), or
 // the parts of Bridge AI's manual that answer what's typed (Help opens at the one picked).
+// And Bridge AI's tools (src/tools.js), as Raycast finds commands: with files picked in Studio or
+// an agent's Files, the tools for them first, before anything's typed; typed, any tool or job by its
+// name, what it's also called or its group ("pdf", "pictures"), with its icon and group. A tool that
+// asks nothing runs at once on the files picked (its name said, no model), else its form opens; a
+// job opens Chief of Staff with it started.
 // Fuzzy, keyboard-first; full screen on the phone.
 function score(q, text) {
   if (!q) return 1
@@ -42,6 +48,12 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
   const [man, setMan] = useState(null) // the manual, once something's typed (manualData.js)
   const inputRef = useRef(null)
   const listRef = useRef(null)
+  // Where the pointer was last seen over the list: the list appearing under a pointer that hasn't
+  // moved (Safari says it moved) doesn't pick what's under it, so Enter is still the first one.
+  const pointer = useRef(null)
+  const pointed = (e, i) => { const was = pointer.current; pointer.current = [e.clientX, e.clientY]; if (was && (was[0] !== e.clientX || was[1] !== e.clientY)) setSel(i) }
+  const cat = useTools()
+  const [sel0] = useState(() => selection()) // the files picked when it opened
   const conf = usePoll(cloudOnly ? null : '/config', 10 * 60 * 1000).data
   // Where file search looks: the open agent's folder, or the open shell tab's first pane.
   const active = (() => {
@@ -88,6 +100,24 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
         run: () => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: x.id } })) }))
       out.push(...found.map((it) => ({ ...it, score: score(ql, it.text) })).filter((it) => it.score > 0).sort((a, b) => b.score - a.score).slice(0, 6))
     }
+    // Tools: for the files picked, before anything's typed; any of them, and the jobs for Chief of
+    // Staff, once something is.
+    if (cat) {
+      const here = !(fleet?.down) && !cloudOnly
+      const fitting = sel0.length ? toolsFor(cat, sel0) : []
+      const runIt = (x) => {
+        if (x.link === 'transcribe') { openTool(x.id, [], 'palette'); return }
+        const files = x.files !== 'none' && fits(x, sel0.map((f) => f.name), x) ? sel0 : []
+        openTool(x.id, files, 'palette', { now: atOnce(x) && (files.length > 0 || x.files === 'none') })
+      }
+      const toolItem = (x, group, score) => ({ id: `t:${x.id}`, group, label: t(x.name), sub: `${groupName(cat, x.group)} · ${fitting.includes(x) ? filesLabel(sel0) : t(x.about)}`, icon: x.icon, text: `${t(x.name)} ${x.name} ${x.words || ''} ${groupName(cat, x.group)} tool`, ...(score ? { score } : {}), run: () => runIt(x) })
+      if (!ql && fitting.length) out.push(...fitting.slice(0, 6).map((x, i) => toolItem(x, t('Tools for {what}', { what: filesLabel(sel0) }), 200 - i)))
+      if (ql && here) {
+        for (const x of cat.tools) if (!(x.needs || []).includes('here') || onThisComputer()) out.push(toolItem(x, t('Tools')))
+        const fitAsks = new Set(asksFor(cat, sel0).map((a) => a.id))
+        for (const a of cat.asks) out.push({ id: `k:${a.id}`, group: t('Ask Chief of Staff'), label: t(a.name), sub: `${groupName(cat, a.group)} · ${fitAsks.has(a.id) ? filesLabel(sel0) : t('Chief of Staff does it')}`, icon: a.icon, text: `${t(a.name)} ${a.name} ${a.words || ''} ${groupName(cat, a.group)} chief`, run: () => askChief(a, fitAsks.has(a.id) ? sel0 : []).catch(() => {}) })
+      }
+    }
     for (const f of files) out.push({ id: `f:${f}`, group: active?.label ? t('Files in {name}', { name: active.label }) : t('Files in folder'), label: f.split('/').pop(), sub: f, icon: 'file', text: f, score: 30, run: () => onOpenFile(active.id, f) })
     // The manual's parts that answer it, a few words or more typed: Help opens at the one picked.
     // (Settings' own lines are the Settings group's already.)
@@ -98,12 +128,13 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
       }
     }
     const scored = out.map((it) => ({ ...it, s: it.score ?? score(ql, it.text) })).filter((it) => it.s > 0)
-    if (!ql) return scored.slice(0, 60)
+    // (Nothing typed: the tools for the files picked first, then the rest as they came.)
+    if (!ql) return [...scored.filter((it) => it.id.startsWith('t:')), ...scored.filter((it) => !it.id.startsWith('t:'))].slice(0, 60)
     // Keep each group together; groups with the best match come first.
     const best = {}
     for (const it of scored) best[it.group] = Math.max(best[it.group] || 0, it.s)
     return scored.sort((a, b) => (best[b.group] - best[a.group]) || (a.group === b.group ? b.s - a.s : a.group.localeCompare(b.group))).slice(0, 40)
-  }, [fleet, routines, files, q, actions, conf, man]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fleet, routines, files, q, actions, conf, man, cat]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setSel(0) }, [q])
   useEffect(() => { listRef.current?.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])
@@ -126,7 +157,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
       <div className="palette" role="dialog" aria-label={t('Command palette')}>
         <div className="pal-input">
           <Icon name="search" size={15} />
-          <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder={t('Jump to an agent, run a routine, find a file…')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
+          <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder={cat ? t('Jump to an agent, find a file or a tool…') : t('Jump to an agent, run a routine, find a file…')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
           <button className="pal-close" onClick={onClose} aria-label={t('Close')}>Esc</button>
         </div>
         {flash && <div className="pal-flash">{flash}</div>}
@@ -136,7 +167,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
             const head = it.group !== lastGroup ? <div className="pal-group" key={`g-${it.group}`}>{it.group}</div> : null
             lastGroup = it.group
             return [head, (
-              <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'on' : ''}`} onMouseMove={() => setSel(i)} onClick={() => run(it)}>
+              <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
                 <span className="pal-ico">{it.status ? <StatusDot status={it.status} size={8} /> : <Icon name={it.icon || 'command'} size={13} />}</span>
                 <span className="pal-text"><b>{it.label}</b>{it.sub && <span>{it.sub}</span>}</span>
                 {it.hint && <kbd>{it.hint}</kbd>}

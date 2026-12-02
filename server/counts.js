@@ -266,13 +266,17 @@ export function needAnswered({ waited = null, phone = false } = {}) {
 export const transcribed = (engine, seconds) => amount(AMOUNTS[`time.speech.${engine}`] ? `time.speech.${engine}` : 'time.speech.other', (seconds || 0) / 60)
 // A bot's answer posted (platform: slack, discord, teams, else other).
 export const botAnswered = (platform) => add(NAMES.has(`bots.answered.${platform}`) ? `bots.answered.${platform}` : 'bots.answered.other')
+// A tool run (tools/index.js): which tool, and the way in (a right-click, a drop, ⌘K, the Tools
+// page, Chief of Staff, the MCP server, its name said in a message box). Never a file or its name.
+export const toolRan = (id, door) => addAll([NAMES.has(`tools.run.${id}`) ? `tools.run.${id}` : 'tools.run.other', NAMES.has(`tools.from.${door}`) ? `tools.from.${door}` : 'tools.from.other'])
 // What a window says was used (POST /api/counts/add): only what's counted there, AI Assist's
 // suggestions kept or dismissed, a phone asked about AI providers at setup or at first use and what
 // it said (src/components/AiConsent.jsx), the floating card resized, Appearance's look (an accent of
 // your own or a wallpaper turned on, a theme file imported, the terminal's font changed: never
-// which); and what the desktop app counts itself, its menu in the menu bar opened and what was
-// picked in it, by kind (desktop/menubar.js). Only names on the list (add).
-export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font)|menuBar\.[a-zA-Z]+)$/.test(String(name)) ? add(name) : Promise.resolve())
+// which), a job handed to Chief of Staff from Tools (tools.ask.<job>); and what the desktop app
+// counts itself, its menu in the menu bar opened and what was picked in it, by kind
+// (desktop/menubar.js). Only names on the list (add).
+export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font)|menuBar\.[a-zA-Z]+)$/.test(String(name)) || (/^tools\.ask\.[a-z-]+$/.test(String(name)) && NAMES.has(String(name))) ? add(name) : Promise.resolve())
 
 // A phone opening Bridge AI on this computer (phone.sessions; key: the phone's device, or tailnet):
 // once a visit, a new visit after half an hour without one.

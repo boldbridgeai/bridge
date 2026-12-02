@@ -34,7 +34,8 @@ const why = (e) => Object.assign(new Error(e), { said: true })
 // places, files, studio, doctext: the server's modules; tasks: the task list (chieftasks.js);
 // agents(): the agents running ({ paneId, name, kind, status, folder }); deliver(paneId, text): sends
 // a message to one, now or once it's free; outside: outside.js.
-export function make({ on, sendOn, boards, meetings, places, files, studio, doctext, tasks, agents, deliver, outside }) {
+// toolsOn(): Tools is on; tools: the tools' engine (tools/index.js).
+export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, meetings, places, files, studio, doctext, tasks, agents, deliver, outside }) {
   const OFF = `Bridge AI's MCP server is turned off. The user can turn it on in Bridge AI: ${placeEn('mcp-server')}.`
 
   // ---------- Places, and where things are ----------
@@ -280,6 +281,45 @@ export function make({ on, sendOn, boards, meetings, places, files, studio, doct
     return 'Kept. The file had a version kept first, to go back to in Studio.'
   }
 
+  // ---------- Bridge AI's tools ----------
+  // Not here: what needs someone at the computer (Capture Text), what sends a document to a model
+  // (Translate: the app calling can translate it itself), and what opens a place in the app.
+  const NOT_HERE = new Set(['text-capture', 'text-translate'])
+  const optLine = (o) => `${o.id} (${o.type === 'choice' ? `one of ${o.choices.map(([v]) => `"${v}"`).join(', ')}` : o.type === 'check' ? 'true or false' : o.type === 'number' ? 'a number' : o.type === 'pages' ? 'pages, like "1-3, 5"' : o.type === 'lines' ? 'text, one item a line' : 'text'}${o.default !== undefined && o.default !== '' ? `, default ${JSON.stringify(o.default)}` : ''}${o.required ? ', needed' : ''}${o.when ? `, when ${Object.entries(o.when).map(([k, v]) => `${k} is ${JSON.stringify(v)}`).join(' and ')}` : ''})`
+  async function usable() { return (await tools.catalog()).tools.filter((t) => !t.link && t.files !== 'none' && !NOT_HERE.has(t.id) && !t.note?.blocked) }
+  async function tool({ action = 'run', tool: id, files: addrs = [], options = {} }) {
+    if (!tools || !toolsOn()) throw why(`Tools are turned off in Bridge AI. The user can turn them on in ${placeEn('features')}.`)
+    const list = await usable()
+    if (action === 'list' || !id) {
+      const lines = list.map((t) => `${t.id}: ${t.name}. ${t.about} Takes ${t.files === 'join' ? `${t.min || 1} or more files, made into one` : t.files === 'one' ? 'one file' : 'one or more files, each on its own'} (${t.takes.join(', ')}).${t.opts?.length ? ` Options: ${t.opts.map(optLine).join('; ')}.` : ''}`)
+      return say(`Bridge AI's tools on this computer. Run one with action "run", its id, files (bridge:// addresses of files in Places) and options.\n${lines.join('\n')}`)
+    }
+    const t = list.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase())
+    if (!t) throw why(`There's no tool "${clean(id).slice(0, 60)}" here. Its ids: ${list.map((x) => x.id).join(', ')}.`)
+    if (!Array.isArray(addrs) || !addrs.length) throw why('Give the files, as bridge:// addresses of files in the user\'s Places.')
+    const inputs = []
+    for (const a of addrs) {
+      const x = parse(a)
+      if (x.type !== 'file') throw why(`${clean(a).slice(0, 100)} isn't a file in a Place.`)
+      let at
+      try { at = await files.safePath(x.place.path, x.rel) } catch (e) { throw why(/outside/i.test(e.message) ? 'That address leads outside the Place.' : e.code === 'keptOut' ? 'Bridge AI keeps out of that folder: it holds keys.' : `There's no ${clean(x.rel)} in ${x.place.name}.`) }
+      inputs.push({ root: `place:${x.place.id}`, path: at.rel })
+    }
+    let j
+    try { j = await tools.run({ tool: t.id, inputs, opts: options && typeof options === 'object' ? options : {}, door: 'mcp', here: true }, { wait: 0 }) } catch (e) { throw why(`${e.message}${e.fix ? ` ${e.fix}` : ''}`) }
+    const done = await tools.job(j.id).promise
+    if (done.state !== 'done') throw why(`${t.name} didn't finish: ${String(done.error?.why || done.state).replace(/\.$/, '')}.${done.error?.fix ? ` ${done.error.fix}` : ''}`)
+    const all = await Promise.all(placeList().map(async (p) => ({ p, real: await fsp.realpath(p.path).catch(() => p.path) })))
+    const made = done.outputs.map((o) => {
+      const hit = all.find((x) => o.full === x.real || o.full.startsWith(x.real.endsWith(path.sep) ? x.real : x.real + path.sep))
+      const p = hit?.p
+      const rel = hit ? path.relative(hit.real, o.full) : null
+      return `${o.folder ? 'a folder ' : ''}${o.name}${p ? `: ${fileAddress(p, rel)}` : ` (saved at ${o.where}, outside the Places)`}`
+    })
+    const notes = done.notes.length ? ` ${done.notes.join(' ')}` : ''
+    return say(made.length ? `${t.name} made ${made.length === 1 ? 'a new file' : `${made.length} new files`}; the originals are as they were:\n${made.join('\n')}${notes}` : `${t.name} made nothing new.${notes}`)
+  }
+
   // ---------- Calls ----------
   const what = (name, x) => ({
     bridge_find: () => (x.query ? `find "${x.query}"` : 'list the latest') + (x.kind && x.kind !== 'any' ? ` (${x.kind}s)` : ''),
@@ -289,8 +329,9 @@ export function make({ on, sendOn, boards, meetings, places, files, studio, doct
     bridge_suggest_change: () => `suggest a change to ${x.address}`,
     bridge_add_task: () => `add task "${x.title}"`,
     bridge_send_to_agent: () => `ask to send a message to ${x.agent}`,
+    bridge_tool: () => (x.action === 'list' || !x.tool ? 'list the tools' : `run ${x.tool} on ${(x.files || []).length === 1 ? x.files[0] : `${(x.files || []).length} files`}`),
   })[name]?.() || name
-  const RUN = { bridge_find: find, bridge_read: read, bridge_new_board: newBoard, bridge_new_file: newFile, bridge_suggest_change: suggest, bridge_add_task: addTask, bridge_send_to_agent: send }
+  const RUN = { bridge_find: find, bridge_read: read, bridge_new_board: newBoard, bridge_new_file: newFile, bridge_suggest_change: suggest, bridge_add_task: addTask, bridge_send_to_agent: send, bridge_tool: tool }
   const rate = new Map() // client -> [times]
   async function call(name, args, client) {
     const t0 = Date.now()
@@ -336,6 +377,6 @@ export function make({ on, sendOn, boards, meetings, places, files, studio, doct
     }
   }
 
-  const state = () => ({ on: on(), send: on() && sendOn() })
+  const state = () => ({ on: on(), send: on() && sendOn(), tools: on() && !!tools && toolsOn() })
   return { call, state, resources, read: readResource, apply, parse }
 }
