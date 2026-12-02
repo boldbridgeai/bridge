@@ -44,7 +44,6 @@ export const TABS = {
 // (The app knows every setting, from search.js; the server only these.)
 export const SETTINGS = {
   'remote-devices': ['remote', 'Which Devices May Connect'],
-  'beta-remote-screen': ['remote', 'Remote Screen and Preview'],
   'beta-ask-anywhere': ['ask', 'Ask From Any App'],
   terminal: ['agents', 'Terminal app'],
   'keep-agents': ['agents', 'Keep agents running when Bridge AI quits'],
@@ -66,6 +65,12 @@ export const SETTINGS = {
   'meeting-insights': ['meetings', 'Meeting Insights'],
   tidy: ['dictation', 'Tidy what I say'],
   'enter-key': ['you', 'Enter Key'],
+  // Out of Beta Features in 3.23.1, each in its own place.
+  'usage-everywhere': ['providers', 'Usage Across Every Provider'],
+  'assist-answers': ['meetings', 'Answers in AI Assist'],
+  'call-video': ['meetings', "Speakers From the Call's Video"],
+  'remote-screen-on': ['remote', 'Remote Screen and Preview'],
+  'share-links-on': ['sharing', 'Share Links'],
   // The AI providers a phone may send to (aiconsent.js).
   'ai-providers': ['phone', 'AI Providers'],
 }

@@ -28,7 +28,7 @@
 // voices told apart too, with rooms turned on: each side's on its own, numbered together in the
 // order they first spoke (src both). Your mic hearing one voice leaves its lines as You; a voice on
 // your mic that sounds like one on the call is the call through your speakers, and stays unmarked.
-// Where the call's video showed who was talking (sights.js, a beta feature), that goes too: a voice
+// Where the call's video showed who was talking (sights.js, on a Mac unless turned off), that goes too: a voice
 // seen as two people at different places is two speakers, and two voices seen as one person are one.
 import fs from 'node:fs'
 import os from 'node:os'

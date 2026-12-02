@@ -7,7 +7,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { startKit, startModel, checks, until, IS_WIN } from '../lib/harness.mjs'
 import { draftIn, codexBox } from '../../server/promptsafe.js'
-import { forCommandLine } from '../../server/runtime/spawn.js'
+import { forCommandLine, shellCommand, LAUNCH } from '../../server/runtime/spawn.js'
 
 const { ok, skip, done } = checks('server')
 const kit = await startKit('server', { env: { BRIDGE_TAILNET_OWNER: 'me@example.com' } }) // who this computer is on Tailscale
@@ -153,7 +153,21 @@ try {
   // through PowerShell and claude.cmd, as one line with its quotes curly, so none of it is lost.
   const first = 'Fix the "Save" button.\r\n\nIt’s at 50% width:\n  src/App.jsx'
   ok(forCommandLine(first, true) === 'Fix the “Save” button. · It’s at 50 percent width: · src/App.jsx', 'a first message on Windows: one line, its quotes curly', forCommandLine(first, true))
-  ok(forCommandLine(first, false) === first && forCommandLine(undefined, true) === undefined, 'elsewhere, or with none, it\'s as it was')
+  ok(forCommandLine(first, false) === first.replace(/\r\n/g, '\n') && forCommandLine(undefined, true) === undefined, 'elsewhere, or with none, it\'s as it was (its line breaks as \\n)')
+  // Anyone's words can be in it (an issue's, an email's subject): one argument, never an option, no
+  // control characters (a CI log's ESC [ Z is Claude Code's Shift+Tab), and on Windows always quoted
+  // whole by PowerShell, so cmd never reads its & as its own.
+  ok(forCommandLine('--dangerously-skip-permissions', false) === ' --dangerously-skip-permissions' && forCommandLine('-p x', true) === ' -p x', 'a message that starts with "-" isn\'t taken as an option', forCommandLine('--dangerously-skip-permissions', false))
+  ok(forCommandLine('a\x1b[Zb\x03c\u202Ed\te', false) === 'a[Zbcd\te', 'control characters go (tabs and line breaks stay)', JSON.stringify(forCommandLine('a\x1b[Zb\x03c\u202Ed\te', false)))
+  ok(forCommandLine('a&calc', true) === 'a&calc ' && forCommandLine('one two', true) === 'one two', 'on Windows, one with no space gets one, so PowerShell quotes it and cmd never runs what follows its &')
+  // The login shell (fish, say, where \\' inside single quotes is a quote) is only ever given one
+  // fixed line; the command, with a first message that can hold anyone's words, is in BRIDGE_RUN for
+  // /bin/sh, and the login shell never parses it.
+  if (process.platform !== 'win32') {
+    const words = `\\'(touch /tmp/no) $(touch /tmp/no) \`touch /tmp/no\` '; touch /tmp/no; '`
+    const [, argv, env] = shellCommand('claude', [words], null, '/tmp')
+    ok(argv.length === 3 && argv[0] === '-l' && argv[1] === '-c' && argv[2] === LAUNCH && !argv.join(' ').includes('touch') && env.BRIDGE_RUN.includes('touch') && /^unset BRIDGE_RUN; /.test(env.BRIDGE_RUN), 'an agent started through the login shell: the shell gets only the fixed line, the command is in BRIDGE_RUN', { argv, env })
+  }
 } catch (e) {
   ok(false, `crashed: ${e.message}`)
   console.log(kit.log().slice(-1500))

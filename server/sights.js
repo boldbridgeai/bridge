@@ -1,4 +1,5 @@
-// Who's talking, from the call's video (a beta feature, Settings › About & Updates › Beta Features).
+// Who's talking, from the call's video (Speakers From the Call's Video, meetings.callVideo: on a Mac
+// unless turned off, in Settings › Meetings & Voice › Meetings, beside Name who spoke on the call).
 // While a call records and someone talks, on the call or on your mic (a room on the call), Bridge AI
 // takes a burst of pictures of the call's window now and then: six, a sixth of a second apart
 // (callwatch faces). Apple's Vision, on this Mac, finds the faces on them and how open each mouth
@@ -18,7 +19,7 @@ import { DATA } from './paths.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
-export const on = () => cfg.trials?.['call-video'] === true && cfg.meetings?.nameSpeakers !== false
+export const on = () => cfg.meetings?.callVideo !== false && cfg.meetings?.nameSpeakers !== false
 
 const DIR = path.join(DATA, 'meetings')
 const fileOf = (id) => {

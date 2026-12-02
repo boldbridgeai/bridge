@@ -2,8 +2,9 @@
 // (a site, read-only), a Studio document (always its latest) or an agent's app (usable, buttons
 // included), through your relay, end-to-end encrypted. ShareDialog makes one (from Files, Studio and
 // the Preview tab); SharesList is every link, as Settings › Sharing and Studio's Shared show them,
-// with who opened each and Stop Sharing. A beta feature (src/trials.js 'share-links'): while it's off
-// nothing offers Share Link… and the server makes no new link, but the list and Stop Sharing stay.
+// with who opened each and Stop Sharing. On unless turned off (src/trials.js useFeature 'share-links'):
+// while it's off nothing offers Share Link… and the server makes no new link, but the list and Stop
+// Sharing stay.
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
@@ -15,6 +16,8 @@ import { LASTS, LAST_DEFAULT } from '../../shared/shares.js'
 import { where } from './settings/search.js'
 import './share.css'
 
+// Share Links turned off ('trial' from a computer on a Bridge AI from before 3.23.1).
+const OFF = ['off', 'trial']
 const LASTS_LABEL = { hour: tx('1 Hour'), day: tx('1 Day'), week: tx('7 Days') }
 const KIND = { file: { icon: 'file', label: tx('File') }, folder: { icon: 'folder', label: tx('Folder') }, doc: { icon: 'doc', label: tx('Studio document') }, app: { icon: 'play', label: tx('App') } }
 const when = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
@@ -63,8 +66,9 @@ export function ShareDialog({ what, onClose }) {
   // scripts: no sites, no apps (server/shares.js says so too).
   const scripts = !info || info.can.scripts !== false
   const noApp = what.kind === 'app' && !scripts
-  // Where what stops a link is put right: Share Links turned off (a beta feature: its switch), else the relay.
-  const fixAt = info?.can.why === 'trial' ? 'beta-share-links' : 'phone'
+  // Where what stops a link is put right: Share Links turned off (its switch; 'trial' from a computer
+  // on a Bridge AI from before 3.23.1, where it was a beta feature), else the relay.
+  const fixAt = info?.can.why === 'off' || info?.can.why === 'trial' ? 'share-links-on' : 'phone'
   const about = what.kind === 'app' ? null
     : what.kind === 'folder' ? (scripts ? t('Its files are shared read-only, as a site: its index.html opens first, or a list of what\'s in it. Hidden files (names starting with a dot) aren\'t shared.') : t('Its files are shared read-only, with nothing in them run. Hidden files (names starting with a dot) aren\'t shared. This relay can\'t share a folder with web pages in it (a site).'))
       : what.kind === 'doc' ? t('View-only, and always its latest version: what you change shows on their screen as you save.')
@@ -205,10 +209,10 @@ export function SharesList() {
   }
   return (
     <div className="shares">
-      {/* (Turned off, a beta feature: its switch, above the list, says so.) */}
-      {!data.can.ok && data.can.why !== 'full' && data.can.why !== 'trial' && <p className="st-note warn"><Icon name="alert" size={13} /> {data.can.text}</p>}
+      {/* (Turned off: its switch, above the list, says so.) */}
+      {!data.can.ok && data.can.why !== 'full' && !OFF.includes(data.can.why) && <p className="st-note warn"><Icon name="alert" size={13} /> {data.can.text}</p>}
       {err && <p className="st-note bad" role="alert"><Icon name="alert" size={13} /> {err}</p>}
-      {on.length ? <ul className="share-list">{on.map(row)}</ul> : <p className="muted small">{data.can.why === 'trial' ? t('Nothing is shared now.') : t('Nothing is shared now. Share a file or a folder from Files, a document from Studio, or an agent\'s app from its Preview tab.')}</p>}
+      {on.length ? <ul className="share-list">{on.map(row)}</ul> : <p className="muted small">{OFF.includes(data.can.why) ? t('Nothing is shared now.') : t('Nothing is shared now. Share a file or a folder from Files, a document from Studio, or an agent\'s app from its Preview tab.')}</p>}
       {done.length > 0 && (
         <details className="share-ended">
           <summary className="small">{t('Ended ({n})', { n: done.length })}</summary>

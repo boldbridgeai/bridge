@@ -60,6 +60,13 @@ Bridge AI uses it to check the key and the provider's list of models (asked agai
 and, when you or the chief of staff ask, to put a question to that model.
 Both go straight from your computer to that provider.
 
+Usage Across Every Provider (on unless you turn it off, in Settings › Agents & Models › Model
+Providers) shows in Today › Usage the tokens each provider and model used, read on your computer
+from your agents' own logs and from Bridge AI's note of each answer a model gave it (when, which
+model, which part of Bridge AI asked, the tokens and how long it took), kept in `~/.bridge-ai/usage`,
+a file a month, this month's and the twelve before. None of it is sent anywhere: the usage stats
+never read it.
+
 Who said what in a room (a meeting with your mic only) is worked out on your computer by a small
 voice model you download from Hugging Face the first time you ask for it. What it works out from
 each line stays in that meeting's folder and goes with it when it's deleted. If you turn on Remember
@@ -67,8 +74,9 @@ voices you name (Settings › Voice & Meetings, off to start with), the voices y
 numbers each, with the name you gave, in `~/.bridge-ai/meetings/voices.json`, readable by you only;
 they're never sent anywhere, not to your other devices either, and Forget voices deletes them.
 
-Speakers from the call's video (a beta feature, on a Mac, off until you turn it on) takes a few
-pictures of the call's window while someone talks, as your Screen Recording permission allows, and
+Speakers from the call's video (on a Mac, on unless you turn it off in Settings › Meetings & Voice ›
+Meetings) takes a few pictures of the call's window while someone talks, only once you've allowed
+Screen Recording for Bridge AI (as names from the call need; it never asks for it itself), and
 reads them on your Mac with Apple's Vision: where the faces are, how much each mouth moved and the
 names under them. The pictures stay in memory and are never written to disk; only those numbers and
 names are kept, in that meeting's folder (`sights.jsonl`), and they go with it when it's deleted.
@@ -377,9 +385,9 @@ looks in none of them until you open it. A file you copy to another of your comp
 your phone, goes end-to-end encrypted over the same link as everything else (the relay sees only
 how much goes), and lands only in the folder you pick on the computer it goes to.
 
-With Remote Screen and Preview on (a beta feature, off until you turn it on, on each computer), one
-of your devices can see another computer's screen and the apps its agents serve there, and control
-it once you turn that on at that computer. Only devices paired with it can, over the same link as
+With Remote Screen and Preview on (off until you turn it on, at each computer itself, in Settings ›
+Devices & Access › Remote Access), one of your devices can see another computer's screen and the
+apps its agents serve there, and control it once you turn that on at that computer. Only devices paired with it can, over the same link as
 everything else. The screen goes straight between the two devices where the network allows it
 (WebRTC, encrypted end to end), each finding its own public address by asking Cloudflare's STUN
 server, `stun.cloudflare.com`, which sees that address and nothing else; where it doesn't, it goes as
@@ -474,7 +482,7 @@ writes your meeting notes, as your meeting notes do: a model on your computer ke
 other gets it. What it suggests is kept in `~/.bridge-ai/cache/meeting-prep.json` until two days
 after the meeting.
 
-With Answers in AI Assist on (a beta feature, off until you turn it on), while a meeting records
+With Answers in AI Assist on (off until you turn it on, in Settings › Meetings & Voice › Meetings), while a meeting records
 with AI Assist on, the questions asked since AI Assist last looked go to the model that writes your
 meeting notes, with what AI Assist reads already and parts of the past meetings they may be about
 (their summaries and your notes, or the lines of their transcripts with the question's words): a
@@ -484,6 +492,13 @@ answered from its own knowledge and says depends on facts that change: the quest
 sentence of its own, goes to Perplexity, never the transcript, your notes, your files or the
 meeting's name. The answers are kept in the meeting's folder (`assist.json`), and one you keep goes
 in your notes.
+
+A meeting's live board (Live Meeting Board, a beta feature, off until you turn it on; then the board
+itself is off until you turn it on in a meeting, or in Settings › Meetings & Voice › Meetings for
+every meeting) sends, while the meeting records, about once a minute, what's been said since and
+what's on the board to the model that writes your meeting notes: a model on your computer keeps it
+there; any other gets it. The board is a whiteboard in `~/.bridge-ai/boards`, and what was
+put on it is noted in the meeting's folder (`board.json`).
 
 If you run Bridge AI on a server or in Docker, all of this applies to that machine instead of your
 computer.
@@ -738,17 +753,18 @@ that it's the project's Cloudflare account.
 ## Share Links
 
 A Share Link gives someone outside your devices one file, folder, Studio document or app from your
-computer (Settings › Sharing lists them). It goes through your relay (your own, or Bridge AI's), end
-to end encrypted the same way your phone's link is: the link's secret is in the part of the link
-after `#`, which browsers never send, so the relay passes on bytes it can't read (the page takes it
-out of the address once it has read it, and keeps it only in memory). As with your
-phone's page in a browser, the page the link opens comes from the relay, so this rests on the relay
-serving it unchanged (on Bridge AI's relay, your computer checks it with the phone's page). The
-relay, and Cloudflare, see what they see of any connection: the viewer's IP address, when they
-connect and how much passes, and the link's id (made from its secret, not the secret). The relay
-tells your computer the country Cloudflare says a viewer is in, and nothing else about them; while
-a viewer's page is connecting, the relay keeps a hash of their IP address with that connection (to
-limit how many connect from one address), and nothing of it once it closes. On
+computer (Settings › Devices & Access › Share Links lists them). Share Links is on unless you turn
+it off there, and nothing leaves your computer until you make a link. Each link goes through your
+relay (your own, or Bridge AI's), end to end encrypted the same way your phone's link is: the link's
+secret is in the part of the link after `#`, which browsers never send, so the relay passes on bytes
+it can't read (the page takes it out of the address once it has read it, and keeps it only in
+memory). As with your phone's page in a browser, the page the link opens comes from the relay, so
+this rests on the relay serving it unchanged (on Bridge AI's relay, your computer checks it with the
+phone's page). The relay, and Cloudflare, see what they see of any connection: the viewer's IP
+address, when they connect and how much passes, and the link's id (made from its secret, not the
+secret). The relay tells your computer the country Cloudflare says a viewer is in, and nothing else
+about them; while a viewer's page is connecting, the relay keeps a hash of their IP address with
+that connection (to limit how many connect from one address), and nothing of it once it closes. On
 Bridge AI's relay, once a viewer is let in (the password or code given), what a link carries counts
 towards your account's allowance there, and what a link shows is at an address of its own under
 Bridge AI's share domain.

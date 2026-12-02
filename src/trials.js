@@ -10,26 +10,13 @@ import { tx } from './i18n/index.js'
 // words, on its card in Your Features while it's off; short: what it is in a line, beside its
 // switch; hint: the rest, under More.
 export const TRIALS = [
-  { id: 'usage-everywhere', card: tx('Tokens and costs from every provider'), setting: 'beta-usage-everywhere', label: tx('Usage Across Every Provider'), short: tx('The tokens each provider and model used, in Today › Usage.'),
-    hint: tx('In Today › Usage: the tokens each provider and model used, by day and by what in Bridge AI used them, with the cost where an API key has a price and the time a model took on this computer. It stays on this computer.') },
   { id: 'meeting-board', card: tx('A live whiteboard of each meeting'), setting: 'beta-meeting-board', label: tx('Live Meeting Board'), short: tx('A whiteboard of the meeting, kept by AI Assist while it records.'),
     hint: tx('While a meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, a timeline with owners and dates, who does what and the questions still open, each a suggestion you keep or discard. In any call app or a room, with the model that writes your notes, one on this computer too.') },
-  { id: 'assist-answers', card: tx('Answers to questions raised in a meeting'), setting: 'beta-assist-answers', label: tx('Answers in AI Assist'), short: tx('A question raised in a meeting, answered on a card.'),
-    hint: tx('While a meeting records with AI Assist on, a question raised that has a general or factual answer is answered on a card, from your past meetings, notes and files first, else from what the model knows; with a Perplexity key, one that needs current facts is looked up on the web, sending only the question. Kept, an answer goes in your notes.') },
   { id: 'slack-bot', card: tx('Your own bots in Slack, Discord and Teams'), setting: 'bots-beta', label: tx('Bots'), short: tx('Your own bots in Slack, Discord and Microsoft Teams.'),
     hint: tx('Your own bots in Slack, Discord and Microsoft Teams, each a Claude Code session in a folder you give it that remembers every thread, with a Chief that hands each question to the right one. People you choose ask them, a push waits for your OK, and everything they do is kept in their record. From this computer, never through Bold Bridge.') },
-  { id: 'remote-screen', card: tx('See and control your other computers'), setting: 'beta-remote-screen', label: tx('Remote Screen and Preview'), short: tx('See your other computers\' screens, and control them once each allows it.'),
-    hint: tx("See your other computers' screens, and control them once each one allows it, from a computer or your phone, peer-to-peer where the network allows and through your relay where it doesn't, end-to-end encrypted either way. An agent's Preview on another computer shows its app here too. Turn it on on each computer you want to see, at that computer. A computer being seen says so, with Stop, and keeps a record.") },
-  // Off: Share Link… isn't offered (Files, Studio, the Preview tab, a bot's share_link) and no new link
-  // is made; the links already made are still listed, open and stoppable until they end (shares.js).
-  { id: 'share-links', card: tx('Links for people outside your devices'), setting: 'beta-share-links', label: tx('Share Links'), short: tx('A link for people outside your devices to a file, a folder, a Studio document or an agent\'s app.'),
-    hint: tx('A link for people outside your devices to a file, a folder, a Studio document or an agent\'s app, from Files, Studio and the Preview tab: for anyone with it (and its password), or only the people you name by email, for an hour, a day or a week. It goes through your relay, end-to-end encrypted, while this computer is on, and Stop Sharing ends it at once. Turned off, no new link is made; the links already made work until they end or you stop them.') },
   // desktop: only where the desktop app can run (not in Docker): it's the app's keys and window.
   { id: 'ask-anywhere', card: tx('Ask from any app, about what\'s in front of you'), setting: 'beta-ask-anywhere', desktop: true, label: tx('Ask From Any App'), short: tx('A key in any app to ask Chief of Staff or an agent about what\'s selected there.'),
     hint: tx('In any app, tap ⇧⌘J (Ctrl+Shift+J) for a box to type in, or hold it and talk. What\'s selected there goes along, shown first, and the answer comes back over the app, to paste or copy. Say an agent\'s name first to ask it; otherwise it goes to Chief of Staff. "Remind me to…" makes a reminder. In the desktop app.') },
-  // mac: only where the server runs on a Mac (Apple's Vision reads the pictures).
-  { id: 'call-video', card: tx('Who spoke, from the call\'s video'), setting: 'beta-call-video', mac: true, label: tx("Speakers From the Call's Video"), short: tx('On a call, whose mouth moves on its video names who said what.'),
-    hint: tx("While a call records and someone talks, a few pictures of the call's window are read on this Mac for whose mouth is moving and the name under that face, so the transcript says who said what, people sharing a room's camera too. Only who was seen talking, and when, is kept: never the pictures. It needs Screen Recording, as names from the screen do.") },
 ]
 
 // Whether a trial is on, from the config every part of the app shares (it's asked again when
@@ -39,11 +26,16 @@ export function useTrial(id) {
   return data?.trials?.[id] === true
 }
 
-// Out of Beta Features in 3.22.0, each an ordinary setting in its own place (shared/places.js):
+// Out of Beta Features, each an ordinary setting in its own place (shared/places.js). In 3.22.0:
 // home (Settings › You › Home), routines (Scheduled Routines, in Settings › Agents & Models ›
 // Agents), meeting-insights (Settings › Meetings & Voice › Meetings), dictation-cleanup (Tidy what I
 // say, in Settings › Meetings & Voice › Dictation) and mcp-server (Settings › Agents & Models › MCP
-// Servers). Whether one is on here, as the server says (/config features: its default where unset).
+// Servers). In 3.23.1: usage-everywhere (Usage Across Every Provider, in Settings › Agents & Models ›
+// Model Providers), assist-answers (Answers in AI Assist) and, on a Mac, call-video (Speakers From
+// the Call's Video), both in Settings › Meetings & Voice › Meetings, remote-screen (Remote Screen and
+// Preview, in Settings › Devices & Access › Remote Access) and share-links (Share Links, in Settings ›
+// Devices & Access › Share Links). Whether one is on here, as the server says (/config features: its
+// default where unset).
 export function useFeature(id) {
   const { data } = usePoll('/config', 10 * 60 * 1000)
   return data?.features?.[id] === true

@@ -1,4 +1,4 @@
-// On the computer being seen (Remote Screen and Preview, a Beta Feature): that it's being seen,
+// On the computer being seen (Remote Screen and Preview, while it's on): that it's being seen,
 // always, with Stop; Allow or Deny for each session when Ask Here First is on; and afterwards who
 // looked (or was turned away), when and for how long, until you've seen it.
 //   Badge       the desktop app's small window over everything while anyone sees this screen or
@@ -13,7 +13,7 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { BASE, onThisComputer, screensLive } from '../../api.js'
-import { useTrial } from '../../trials.js'
+import { useFeature } from '../../trials.js'
 import { t, locale } from '../../i18n/index.js'
 import { useRemote, remoteDo, viewing } from './remote.js'
 import { onFor } from '../Machines.jsx'
@@ -110,7 +110,7 @@ export function Badge() {
 }
 
 export function RemoteHere() {
-  const on = useTrial('remote-screen') && onThisComputer()
+  const on = useFeature('remote-screen') && onThisComputer()
   const { data, refresh } = useRemote('', 3000, on)
   const list = watching(data?.sessions)
   const asks = data?.asks || []
