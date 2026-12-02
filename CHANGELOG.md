@@ -8,8 +8,8 @@ Two security fixes. Update every computer you've linked: until both are on 3.23.
 
 ### Fixes
 
-- Changes to which devices may connect to a computer or link with it are now taken only from that computer itself, never from a device speaking through another of your computers. Before, a phone paired with one of your computers, even one not yet kept, could through it link a computer to another of your computers, allow a computer's request to link, unlink or remove a device there, or untick a device. The same holds for backup moves and sign-in offers between your computers. Block This Device from another computer now unticks only that computer's own phones, never a computer.
-- An agent's first message never goes through your login shell. With some login shells, fish among them, the quoting Bridge AI used could let words in a first message (an email's subject, a meeting's words, a document's text) be read as a command. The command now reaches the agent through /bin/sh from the environment; the message is always one argument, never an option, and without control characters.
+- **Who may connect or link is decided only at each computer**: changes to which devices may connect to a computer or link with it are now taken only from that computer itself, never from a device speaking through another of your computers. Before, a phone paired with one of your computers, even one not yet kept, could through it link a computer to another of your computers, allow a computer's request to link, unlink or remove a device there, or untick a device. The same holds for backup moves and sign-in offers between your computers. Block This Device from another computer now unticks only that computer's own phones, never a computer.
+- **An agent's first message never goes through your login shell**: with some login shells, fish among them, the quoting Bridge AI used could let words in a first message (an email's subject, a meeting's words, a document's text) be read as a command. The command now reaches the agent through /bin/sh from the environment; the message is always one argument, never an option, and without control characters.
 
 ## 3.23.1
 
