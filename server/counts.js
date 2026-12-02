@@ -275,8 +275,8 @@ export const toolRan = (id, door) => addAll([NAMES.has(`tools.run.${id}`) ? `too
 // your own or a wallpaper turned on, a theme file imported, the terminal's font changed: never
 // which), a job handed to Chief of Staff from Tools (tools.ask.<job>); and what the desktop app
 // counts itself, its menu in the menu bar opened and what was picked in it, by kind
-// (desktop/menubar.js). Only names on the list (add).
-export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font)|menuBar\.[a-zA-Z]+)$/.test(String(name)) || (/^tools\.ask\.[a-z-]+$/.test(String(name)) && NAMES.has(String(name))) ? add(name) : Promise.resolve())
+// (desktop/menubar.js). One pattern (look-file reads it); only names on the list (add) count.
+export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font)|menuBar\.[a-zA-Z]+|tools\.ask\.[a-z-]+)$/.test(String(name)) ? add(name) : Promise.resolve())
 
 // A phone opening Bridge AI on this computer (phone.sessions; key: the phone's device, or tailnet):
 // once a visit, a new visit after half an hour without one.
