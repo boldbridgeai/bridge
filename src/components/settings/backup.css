@@ -16,3 +16,23 @@
 .bk-sub { display: block; color: var(--ink-2); overflow-wrap: anywhere; }
 .bk-sub.is-bad { color: var(--critical); }
 .bk-values code { font: 11.5px var(--font-mono); }
+/* Back Up to a Folder and Restore From a Folder (BackUpFolder.jsx): first in the section, so no line
+   above it. */
+.bk > .bkf:first-child { border-top: 0; padding-top: 2px; }
+.bkf .bk-plan p { margin: 0; }
+.bkf-where { flex-wrap: wrap; }
+.bkf-where .st-input { flex: 1 1 220px; min-width: 0; }
+.bkf-places { display: flex; flex-wrap: wrap; gap: 6px; }
+.bkf-place { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 26px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--pane-2); color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bkf-place:hover:not(:disabled) { color: var(--ink); border-color: var(--line-3, var(--line-2)); }
+.bkf-place.is-on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.bkf-parts { display: grid; gap: 6px; margin: 4px 0 2px; }
+.bkf .st-line-ctl > .bkf-keep { width: 76px; }
+.bkf-now { gap: 10px; }
+.bkf-now > span { flex: 1 1 220px; min-width: 0; }
+.bkf-sub { display: block; margin-top: 3px; color: var(--ink-2); }
+.bkf-use { justify-self: start; }
+.bkf-found { display: grid; gap: 8px; margin-top: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--pane-2); }
+.bkf-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; }
+.bkf-list label { display: flex; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.bkf-newer { display: grid; gap: 2px; }

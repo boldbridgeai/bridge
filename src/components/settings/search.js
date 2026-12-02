@@ -171,6 +171,9 @@ export const SETTINGS = [
     ['backup', tx('Back Up & Move'), 'backup back up restore move new computer migrate transfer passphrase bots connections tokens'],
     ['backup-what', tx('What Goes'), 'what goes backup included keys settings', { near: 'backup' }],
     ['backup-signatures', tx('With your signatures'), 'backup move signatures initials studio', { near: 'backup' }],
+    ['backup-folder', tx('Back Up to a Folder'), 'backup back up folder external drive disk usb icloud dropbox onedrive google drive nas network meetings recordings audio video dictations schedule every day week daily weekly keep last backups'],
+    ['backup-folder-restore', tx('Restore From a Folder'), 'restore backup folder meetings recordings dictations new computer another computer bring back'],
+    ['backup-folder-what', tx('What a Folder Backup Holds'), 'what folder backup holds included left out encrypted encryption voices', { near: 'backup-folder' }],
   ]),
   ...at('about', [
     ['version', tx('Check for new versions'), 'version update check'],
