@@ -4073,7 +4073,12 @@ const onlyItself = (req) => { if (viaMachine(req) && !computerItself(req)) throw
 // app with Keep and Remove (Machines.jsx).
 // through: a phone that paired with the code another of your computers handed it (relay.js handCode).
 const newDevices = () => relay.status().devices.filter((d) => d.fresh).map(({ id, name, kind, relay: at, addedAt, through }) => ({ id, name, kind, relay: at, addedAt, machine: kind === 'computer' ? machines.list().find((m) => m.relay === at)?.id || null : null, ...(through ? { through: through.name || null } : {}) }))
-app.get('/api/machines', wrap(async (req) => ({ here: { ...machines.here(), about: { ...(await machines.about()), runtime: rt.name } }, machines: await Promise.all(machines.list({ for: req.headers['x-bridge-relay'] || null }).map(async (m) => ({ ...m, port: await pages.portFor(req, m.id) }))), machinePage: req.machinePage || null, strays: machines.strays(), asks: relay.status().asks, newDevices: newDevices(), canBeLinked: !!relay.relayUrl(), hostedAvailable: relay.status().hostedAvailable })))
+// itself: asked by another of your computers itself, linked here, the key this one reaches it with, so
+// it can tell which device of its this one is (machines.js confirm).
+app.get('/api/machines', wrap(async (req) => {
+  const asker = machines.ofDevice(computerItself(req))
+  return { here: { ...machines.here(), about: { ...(await machines.about()), runtime: rt.name } }, machines: await Promise.all(machines.list({ for: req.headers['x-bridge-relay'] || null }).map(async (m) => ({ ...m, port: await pages.portFor(req, m.id) }))), machinePage: req.machinePage || null, strays: machines.strays(), asks: relay.status().asks, newDevices: newDevices(), canBeLinked: !!relay.relayUrl(), hostedAvailable: relay.status().hostedAvailable, ...(asker ? { itself: machines.keyFor(asker.id) } : {}) }
+}))
 // This device's name, as your devices and phones show it: set here, or from one of your other
 // devices (through its link). '' goes back to the computer's own name.
 relay.useName(() => cfg.deviceName)
@@ -4099,7 +4104,8 @@ app.post('/api/machines', wrap((req) => {
   const via = ['back', 'intro'].includes(req.body?.via) && machine ? req.body.via : 'you'
   if (via === 'intro' && !relay.isKept(req.headers['x-bridge-relay'])) throw Object.assign(new Error(`Keep ${relay.deviceOf(req.headers['x-bridge-relay'])?.name || 'that device'} in Bridge AI on ${relay.thisName()} first`), { status: 403 })
   if (machine && (via === 'you' || !computerItself(req))) throw notItself()
-  return machines.add({ link: req.body?.link, name: req.body?.name, via })
+  // (Linking back: the computer asking, so its address here is its own once its code links: machines.js.)
+  return machines.add({ link: req.body?.link, name: req.body?.name, via, by: via === 'back' ? computerItself(req)?.id || null : null })
 }))
 app.post('/api/machines/ask', wrap((req) => { notByMachine(req); return machines.ask({ relay: req.body?.relay, name: req.body?.name }) }))
 // A code to link a computer with this one: made here, or for another of your computers itself, kept
@@ -4117,7 +4123,19 @@ app.post('/api/machines/unlinked', wrap((req) => {
 }))
 app.delete('/api/machines/:id', wrap((req) => { notByMachine(req); return machines.remove(req.params.id) }))
 // Allow (it's linked) or turn down a computer asking to link: here, or on a phone paired here.
-app.post('/api/machines/asks/:id', wrap((req) => { onlyItself(req); relay.answerAsk(req.params.id, !!req.body?.allow); return { asks: relay.status().asks } }))
+// Allowing pairs it as a computer you've kept, so it's allowed only by a device kept here itself (a
+// phone, or another of your computers itself, linked here: never one that only says it's at another's
+// address), never one paired a moment ago and not kept yet.
+app.post('/api/machines/asks/:id', wrap((req) => {
+  onlyItself(req)
+  const id = req.headers['x-bridge-relay']
+  if (req.body?.allow && id) {
+    if (viaMachine(req) && !machines.ofDevice(computerItself(req))) throw notItself()
+    if (!relay.isKept(id)) throw Object.assign(new Error(`Keep this device in Bridge AI on ${relay.thisName()} first (where it says it paired), or allow it there.`), { status: 403, code: 'keep' })
+  }
+  relay.answerAsk(req.params.id, !!req.body?.allow)
+  return { asks: relay.status().asks }
+}))
 // A project's app on one of your other computers, at an address of its own on this one
 // (devpreview.js ports): that computer is asked first whether it may (Remote Screen and Preview on
 // there, and the port one of its dev servers), so what's wrong is said here rather than as a blank
@@ -4775,11 +4793,11 @@ app.get('/api/account/brief', wrap(() => {
 }))
 // Handed a grant by another of your computers, over the link between them: signed in with it,
 // unless this one is signed in already or said not to be. It says so, here and on your phones.
-// That computer itself (for you there, or a device of its: Sign Them In Too), never a page or device
-// through it.
+// That computer itself (for you there, or a device of its: Sign Them In Too), linked with this one,
+// never a page or device through it, nor a device that only says it's a computer.
 app.post('/api/account/offer', wrap(async (req) => {
   const it = computerItself(req, { alone: false })
-  if (!it) throw Object.assign(new Error('Only another of your computers hands this one a sign-in'), { status: 403 })
+  if (!machines.ofDevice(it)) throw Object.assign(new Error('Only another of your computers hands this one a sign-in'), { status: 403 })
   const by = it.name || 'Another of your computers'
   const r = await account.redeem({ grant: req.body?.grant, by })
   if (r.ok) notify.send({ kind: 'machine', title: `${by} signed this computer in to Bold Bridge`, body: `As ${account.status().account?.email}. If you'd rather it weren't, sign it out in ${placeEn('account', { accounts: true })}.`, url: '/#settings/account', tag: 'account-followed' }).catch(() => {})

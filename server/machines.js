@@ -87,6 +87,7 @@ class Link {
     this.session = null
     this.waiting = null
     this.code = null // a one-time code, while linking with one
+    this.by = null // ...handed this one by that computer's device here, to link back (add)
     this.streams = new Map()
     this.next = 1
     this.q = Promise.resolve()
@@ -271,6 +272,11 @@ class Link {
       delete this.m.ask
       this.code = null
       save()
+      // Linked back with a code the computer paired here handed this one (add, via 'back'): that
+      // device is the computer at this address, which the code just showed (relay.js vouch). Before
+      // onLinked, which asks whether it's kept here.
+      if (this.by && vouched) relay.vouch(this.by, this.m.relay)
+      this.by = null
       this.session = done.session
       // First, sealed: what this device says about itself (aboutMe).
       this.send(K.ABOUT, 0, aboutMe()).catch(() => {})
@@ -286,6 +292,7 @@ class Link {
       // (Kept here while it was offline: it meets the others now.)
       if (first) onLinked(this.m)
       else refresh(this.m).catch(() => {})
+      confirm(this.m).catch(() => {})
       if (!first && this.m.introduce) { delete this.m.introduce; save(); introduce(this.m).catch((e) => console.error(`machines: introducing ${this.m.name}:`, e.message)) }
       return
     }
@@ -366,6 +373,7 @@ class Link {
         this.fail(why === 'unsupported' ? 'update' : 'code', text)
         for (const w of this.waiters.splice(0)) w.no(new Error(text))
         this.code = null
+        this.by = null
         if (why === 'unsupported') this.backoff = 60000
         return
       }
@@ -651,8 +659,9 @@ export function parseLink(text) {
 }
 
 // Link with a one-time code. via: 'you' (pasted here), 'back' (the other linking back), 'intro'
-// (introduced by a device both are linked to).
-export async function add({ link, name, via = 'you' }) {
+// (introduced by a device both are linked to). by: linking back, the device paired here that handed
+// this one the code (its id): linked with it, that device is the computer at this address (vouch).
+export async function add({ link, name, via = 'you', by = null }) {
   const { relay: r, code } = parseLink(link)
   if (r === relay.relayUrl()) throw new Error('That\'s this device\'s own link')
   if (!code) return ask({ relay: r, name })
@@ -663,8 +672,10 @@ export async function add({ link, name, via = 'you' }) {
   const l = linkOf(m)
   l.code = code
   l.via = via
+  l.by = via === 'back' ? by : null
   l.start()
   try { await l.ready(30000) } catch (e) {
+    l.by = null
     if (m.state !== 'linked') { l.stop(); links.delete(m.id); conf.machines = conf.machines.filter((x) => x !== m); save() }
     if (l.unreachable && e.message === l.unreachable.text) throw Object.assign(e, { code: 'relayUnreachable', data: { host: l.unreachable.host, detail: l.unreachable.detail } })
     throw e
@@ -767,25 +778,36 @@ export function unlinked(fromRelay) {
 
 // It moved to another relay (set up again there): it says so whenever it connects to this one,
 // sealed (ABOUT: the relay can't send it elsewhere), so this device follows it instead of waiting
-// at the old address for ever.
-relay.whenMoved((from, to) => { const m = byRelay(from); if (m) follow(m, to) })
+// at the old address for ever. Whether the move is taken (relay.js): never onto the address of
+// another computer linked here. Followed already (it said so on this one's link to it, MOVE), it's
+// the address that computer moved to from there.
+relay.whenMoved((from, to) => {
+  const m = byRelay(from)
+  if (m) return follow(m, to)
+  const there = to ? byRelay(to) : null
+  return !there || !!there.before?.includes(from)
+})
+// false: not followed, as another computer linked here is at that address.
 function follow(m, to) {
   // It has no relay now (it stopped using one): it can reach this device, not the other way round,
   // so it isn't looked for at the old address meanwhile, and the app says why.
   if (!to) {
-    if (m.norelay) return
+    if (m.norelay) return true
     m.norelay = true
     save()
     links.get(m.id)?.stop()
-    return
+    return true
   }
-  if (to === m.relay && !m.norelay) return
-  if (to !== m.relay && byRelay(to)) return
+  if (to === m.relay && !m.norelay) return true
+  if (to !== m.relay && byRelay(to)) return false
+  // (Where it was, a few: what its device here says it moved from, once this one has followed.)
+  if (to !== m.relay) m.before = [...(m.before || []).filter((x) => x !== m.relay && x !== to), m.relay].slice(-4)
   m.relay = to
   delete m.norelay
   save()
   const l = links.get(m.id)
   if (l) { l.stop(); l.backoff = 2000; l.gone = false; if (m.state === 'linked' || m.state === 'asking') l.start() }
+  return true
 }
 // ...or has a new key (it stopped using its relay, which makes one), said sealed by that device
 // itself (ABOUT): this device reaches it with that one now.
@@ -796,6 +818,23 @@ relay.whenRekeyed((at, key) => {
   save()
   links.get(m.id)?.again()
 })
+// A computer paired here that says it's at the address of one linked from here, and hasn't shown it
+// (relay.js where): that one is asked, over this one's own link to it, which key it reaches this one
+// with (itself, in its GET /api/machines). This device's, and the address is its own here (vouch):
+// as when that computer was linked again with a new code from here while this one's link to it stayed
+// up, so it had nothing to link back with. Asked as it says so, and as the link to it comes up.
+async function confirm(m) {
+  const l = links.get(m.id)
+  const saying = relay.saying(m.relay)
+  if (!saying.length || m.state !== 'linked' || !l?.session) return
+  const theirs = await l.call('GET', '/api/machines', undefined, 15000).catch(() => null)
+  for (const d of saying) if (typeof theirs?.itself === 'string' && theirs.itself === d.key) relay.vouch(d.id, m.relay)
+}
+relay.whenSaid((d) => { const m = byRelay(d.says); if (m) confirm(m).catch(() => {}) })
+// The key this device reaches one of yours with (its own for that one: deviceKey), for that one to
+// tell which device of its this one is (confirm, there).
+export const keyFor = (id) => byId(id)?.device?.pub || null
+
 // This device moved to another relay, stopped using one, or has a new key: each of the others hears
 // so from it now (ABOUT, when it connects), not the next time Bridge AI starts.
 relay.whenChanged(() => {
@@ -849,7 +888,8 @@ async function linkBack(m) {
   const l = links.get(m.id)
   const theirs = await l.call('GET', '/api/machines')
   if ((theirs?.machines || []).some((x) => x.relay === mine && x.state === 'linked')) return
-  const inv = await relay.invite()
+  // Made for that computer, at its address: what pairs with it is that computer (relay.js where).
+  const inv = await relay.invite({ to: m.relay })
   await l.call('POST', '/api/machines', { link: inv.link, name: inv.name, via: 'back' }, 45000)
 }
 
