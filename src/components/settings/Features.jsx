@@ -1,18 +1,16 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import SetupAll from '../SetupAll.jsx'
-import { api, onThisComputer, settingsChanged, usePoll } from '../../api.js'
+import { api, onThisComputer, usePoll } from '../../api.js'
 import { TRIALS } from '../../trials.js'
 import { useBeta } from './Beta.jsx'
 import { useSettings } from './General.jsx'
-import { keyLabel } from '../../../shared/dictation/keys.js'
-import { keysPlatform, dictationKey } from '../../dictation/controller.js'
-import { t, tx, locale } from '../../i18n/index.js'
+import { t, tx } from '../../i18n/index.js'
 import './features.css'
 
-// Settings › Your Features, where Settings opens: each feature as a card, with its switch where it
-// has one, how it's doing in a line ("Notes by Claude · 12 this week", "3 links open"), and Open,
-// to its place in Settings. Tidy What I Say only where dictation from other apps can work (the
+// Settings › Your Features: each feature you can turn on or off as a card, with its switch, how it's
+// doing in a line ("3 links open"), and Open, to its place in Settings. A part of Bridge AI with a
+// section of its own (Meetings, Dictation, Phone, Notifications…) isn't repeated here. Tidy What I Say only where dictation from other apps can work (the
 // desktop app, where this computer lets it hear the key), and Speakers From the Call's Video only
 // where the computer is a Mac. One that's off until you turn it on says in its line what turning it
 // on does (Answers in AI Assist), or what it is (Remote Screen and Preview, whose switch is changed
@@ -35,7 +33,6 @@ function useOnce(path, on = true) {
   return d
 }
 
-const WEEK = 7 * 24 * 3600 * 1000
 // A count in words: one, or many (each marked tx, so it's translated).
 const n = (count, one, many, v = {}) => t(count === 1 ? one : many, { n: count, ...v })
 
@@ -76,13 +73,8 @@ export default function Features({ onOpenAgent }) {
   useEffect(() => { setMine((m) => Object.fromEntries(Object.entries(m).filter(([k, v]) => conf?.features?.[k] !== v))) }, [conf])
   const features = { ...(conf?.features || {}), ...mine }
   const mac = conf?.platform === 'darwin'
-  const meetings = useOnce('/meetings')
-  const chat = useOnce('/chat/models')
-  const relay = useOnce('/relay')
   const shares = useOnce('/shares')
-  const pushes = useOnce('/push/devices')
   const remote = useOnce('/remote')
-  const voice = useOnce(conf?.mail ? '/mail/voice' : null)
   const bots = useOnce('/bots', trials['slack-bot'] === true)
   const conns = useOnce('/connections', trials['slack-bot'] === true)
   // Speakers From the Call's Video looks only once Screen Recording is on, which its line says.
@@ -94,43 +86,16 @@ export default function Features({ onOpenAgent }) {
   const [fromApps, setFromApps] = useState(false)
   useEffect(() => { window.bridgeApp?.dictateStatus?.().then((st) => setFromApps(!!st?.mode), () => {}) }, [])
   const tidy = useOnce('/dictation/tidy', fromApps && features['dictation-cleanup'] === true)
-  const [agents, setAgents] = useState(null)
-  useEffect(() => { api('/agents/catalog').then(setAgents, () => setAgents([])) }, [])
   if (!s || !conf) return <div className="skeleton-rows"><div /><div /><div /></div>
   const eff = s.effective
   const here = onThisComputer()
 
-  // Meetings: how many this week, and the model that writes their notes.
-  const since = Date.now() - WEEK
-  const week = meetings?.meetings ? meetings.meetings.filter((m) => Date.parse(m.startedAt || 0) > since).length : null
-  const notesId = chat?.automatic // (Models for Each Task's Meeting notes, or Automatic's)
-  const notes = notesId && (chat?.models || []).find((m) => m.id === notesId)
-  const meetingLine = [notes ? t('Notes by {model}', { model: notes.label }) : chat ? t('No model for notes yet') : null, week != null ? t('{n} this week', { n: week }) : null].filter(Boolean).join(' · ')
-
-  // Dictation: on or off, and the key.
+  // Dictation's settings, which Tidy What I Say's switch passes on to the desktop app.
   const d = eff.dictation || {}
-  const dictOn = d.on !== false
-  const touch = matchMedia('(pointer: coarse)').matches
-  const dictLine = !dictOn ? t('Talk to your agents by holding a key') : touch ? t('The mic button in a message box') : t('Hold {key} and talk', { key: keyLabel(dictationKey(d), keysPlatform()) })
-
-  // The Chief of Staff: its agent, and its helpers.
-  const chiefAgent = (agents || []).find((a) => a.kind === (eff.chief?.kind || 'claude'))
-  const chiefLine = chiefAgent ? n(Math.max(1, Math.min(10, Number(eff.chief?.helpers?.max) || 3)), tx('On {agent} · {n} helper at once'), tx('On {agent} · {n} helpers at once'), { agent: chiefAgent.label }) : null
-
-  // Phone: your phones through your relay, or Tailscale.
-  const phones = (relay?.devices || []).filter((x) => x.kind !== 'computer')
-  const phoneLine = !relay ? null : phones.length ? n(phones.length, tx('{n} phone paired'), tx('{n} phones paired')) : relay.configured ? t('Relay on · no phone paired yet') : t('Not set up')
 
   // Share Links: how many are open now.
   const live = (shares?.shares || []).filter((x) => !x.ended)
   const shareLine = !shares ? null : live.length ? n(live.length, tx('{n} link open'), tx('{n} links open')) : t('None shared now')
-
-  // Notifications: where they go, and the sound.
-  const sounds = conf.alertSounds !== false
-  const noteLine = [pushes ? (pushes.length ? n(pushes.length, tx('{n} device'), tx('{n} devices')) : t('This computer')) : null, sounds ? t('with sound') : t('silent')].filter(Boolean).join(' · ')
-
-  // Mail: How You Write, learnt or not.
-  const mailLine = !voice ? t('Read-only') : voice.learntAt ? t('How You Write learnt {date}', { date: new Date(voice.learntAt).toLocaleDateString(locale(), { month: 'short', day: 'numeric' }) }) : t('How You Write not learnt yet')
 
   // Remote Screen: the password, and control.
   const ac = remote?.access
@@ -158,7 +123,6 @@ export default function Features({ onOpenAgent }) {
   const betaLine = { 'slack-bot': botLine }
   const betas = TRIALS.filter((x) => !x.mac || mac)
 
-  const setDictation = async (v) => { await save({ dictation: { on: v } }); settingsChanged(); window.bridgeApp?.dictateConfigure?.({ ...d, on: v }).catch(() => {}) }
   const turn = async (id, patch, v) => {
     setMine((m) => ({ ...m, [id]: v }))
     if (!(await save(patch))) setMine((m) => { const x = { ...m }; delete x[id]; return x })
@@ -169,20 +133,14 @@ export default function Features({ onOpenAgent }) {
     <div className="st-sections ft">
       <ul className="ft-grid" aria-label={t('Your Features')}>
         <Card id="home" icon="home" name={t('Home')} on={features.home === true} onSwitch={(v) => turn('home', { home: { on: v } }, v)} status={t('Your day at a glance')} to="home" />
-        <Card id="meetings" icon="mic" name={t('Meetings')} status={meetingLine} to="meetings" />
         <Card id="meeting-insights" icon="trend" name={t('Meeting Insights')} on={features['meeting-insights'] === true} onSwitch={(v) => turn('meeting-insights', { meetings: { insights: v } }, v)} status={insightsLine} to="meeting-insights" />
         <Card id="assist-answers" icon="wand" name={t('Answers in AI Assist')} on={features['assist-answers'] === true} onSwitch={(v) => turn('assist-answers', { meetings: { answers: v } }, v)} status={features['assist-answers'] ? t('Answers to questions raised in a meeting') : t('Turn on for answers in your meetings')} to="assist-answers" />
         {mac && <Card id="call-video" icon="video" name={t("Speakers From the Call's Video")} on={features['call-video'] === true} onSwitch={(v) => turn('call-video', { meetings: { callVideo: v } }, v)} status={videoLine} to="call-video" />}
-        <Card id="dictation" icon="keyboard" name={t('Dictation')} on={dictOn} onSwitch={setDictation} status={dictLine} to="dictation" />
         {fromApps && <Card id="tidy" icon="wand" name={t('Tidy What I Say')} on={features['dictation-cleanup'] === true} onSwitch={setTidy} status={features['dictation-cleanup'] ? tidyLine : t('Cleans up what you dictate in other apps')} to="tidy" />}
-        <Card id="chief" icon="sparkle" name={t('Chief of Staff')} status={chiefLine} to="chief" />
         <Card id="tools" icon="toolbox" name={t('Tools')} on={features.tools === true} onSwitch={(v) => turn('tools', { tools: { on: v } }, v)} status={toolsLine} to="features" run={() => onOpenAgent?.('view:tools')} />
         <Card id="routines" icon="repeat" name={t('Scheduled Routines')} on={features.routines === true} onSwitch={(v) => turn('routines', { routines: { on: v } }, v)} status={features.routines ? routineLine : t('Routines that run on a schedule')} to="scheduled-routines" />
-        <Card id="phone" icon="phone" name={t('Phone')} status={phoneLine} to="phone" />
         <Card id="remote-screen" icon="screen" name={t('Remote Screen and Preview')} on={features['remote-screen'] === true} onSwitch={(v) => turn('remote-screen', { remoteScreen: { on: v } }, v)} why={!here ? t('Turned on and off at the computer itself.') : null} status={features['remote-screen'] ? remoteLine || t('On') : t('See and control your other computers')} to="remote-screen-on" />
         <Card id="share-links" icon="link" name={t('Share Links')} on={features['share-links'] === true} onSwitch={(v) => turn('share-links', { shareLinks: { on: v } }, v)} status={(features['share-links'] && shareLine) || t('Links for people outside your devices')} to="share-links-on" />
-        {conf.mail && <Card id="mail" icon="mail" name={t('Mail & Calendar')} status={mailLine} to="mail" />}
-        <Card id="notifications" icon="bell" name={t('Notifications')} status={noteLine} to="notifications" />
         <Card id="usage-everywhere" icon="bar-chart" name={t('Usage Across Every Provider')} on={features['usage-everywhere'] === true} onSwitch={(v) => turn('usage-everywhere', { usage: { everywhere: v } }, v)} status={t('Tokens and costs from every provider')} to="usage-everywhere" />
         <Card id="mcp-server" icon="link" name={t('Bridge AI as an MCP Server')} on={features['mcp-server'] === true} onSwitch={(v) => turn('mcp-server', { mcpServer: { on: v } }, v)} why={!here ? t('Turned on and off at the computer itself.') : null} status={features['mcp-server'] ? mcpLine : t('Your boards and files in other AI apps')} to="mcp-server" />
       </ul>

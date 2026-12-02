@@ -188,8 +188,7 @@ belongs to the relay.
 
   ```sh
   export CLOUDFLARE_API_TOKEN=<the deploy token>   # account/README.md, The account and the domains
-  node relay/build.js relay/dist/worker.js
-  npx wrangler@4.149.0 deploy -c relay/wrangler.hosted.toml
+  npx wrangler@4.149.0 deploy -c relay/wrangler.hosted.toml   # builds relay/dist/worker.js first
   openssl rand -base64 32 | npx wrangler@4.149.0 secret put ID_SECRET -c relay/wrangler.hosted.toml
   openssl rand -base64 32    # the STATS_TOKEN: keep it in a password manager
   npx wrangler@4.149.0 secret put STATS_TOKEN -c relay/wrangler.hosted.toml    # paste it
