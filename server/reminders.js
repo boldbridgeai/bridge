@@ -6,19 +6,24 @@
 // Home lists the ones with a time under Coming Up, and Settings › Meetings & Voice › Ask From Any
 // App all of them, to tick off, put off or delete.
 //
-// Kept in the data folder (reminders.json): [{ id, text, at, made, from, fired, shown, done }]. at:
-// when it's due (ISO), or null; from: the kind of app it was made in (shared/ask/apps.js), never
-// which; fired: when it came due; shown: when the desktop app showed it; done: when you ticked it
-// off. Done ones go after a week, and the list keeps 300 at most.
+// Kept in the data folder (reminders.json): [{ id, text, at, made, from, app, fired, shown, done }].
+// at: when it's due (ISO), or null; from: the kind of app it was made in (shared/ask/apps.js), for
+// the usage stats' kinds; app: which (said where it shows, "Made in Safari"); fired: when it came due;
+// shown: when the desktop app showed it; done: when you ticked it off. Done ones go after a week, and
+// the list keeps 300 at most. A time already gone isn't taken (a minute's leeway), nor more than ten
+// new ones a minute or 200 open at once.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { dataFile, writeFileAtomic } from './paths.js'
 
 const MAX = 300
+const OPEN = 200
+const PER_MINUTE = 10
 const WEEK = 7 * 864e5
 const iso = (v) => { const t = v instanceof Date ? +v : typeof v === 'number' ? v : Date.parse(v || ''); return Number.isFinite(t) && t > 0 ? new Date(t).toISOString() : null }
-const one = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 500)
+// One line, without control or bidi characters (runtime/spawn.js CONTROLS).
+const one = (s) => String(s || '').replace(/[\s\u2028\u2029]+/g, ' ').replace(/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g, '').trim().slice(0, 500)
 
 // notify(note): tells your phones (notify.js send, with where you are). onChange(): one was made,
 // changed or came due (Home looks again). now(): the clock (tests).
@@ -44,10 +49,22 @@ export function make({ file = dataFile('reminders.json'), notify = async () => {
     const loose = open.filter((x) => !x.at).sort((a, b) => b.made.localeCompare(a.made))
     return [...timed, ...loose, ...(done ? list.filter((x) => x.done).sort((a, b) => b.done.localeCompare(a.done)) : [])]
   }
-  function add({ text, at = null, from = null } = {}) {
+  // A time that's gone already: refused, with a minute's leeway (said at 3:00:30 "at 3").
+  const ahead = (at) => {
+    const v = iso(at)
+    if (v && Date.parse(v) < now() - 60e3) throw Object.assign(new Error('That time has gone already. Pick one still to come.'), { status: 400, code: 'past' })
+    return v
+  }
+  let recent = []
+  function add({ text, at = null, from = null, app = null } = {}) {
     const words = one(text)
-    if (!words) throw new Error('Say what to be reminded of')
-    const item = { id: crypto.randomBytes(6).toString('base64url'), text: words, at: iso(at), made: new Date(now()).toISOString(), from: typeof from === 'string' ? from.slice(0, 20) : null, fired: null, shown: null, done: null }
+    if (!words) throw Object.assign(new Error('Say what to be reminded of'), { status: 400 })
+    const when = ahead(at)
+    const t = now()
+    recent = recent.filter((x) => t - x < 60e3)
+    if (recent.length >= PER_MINUTE || list.filter((x) => !x.done).length >= OPEN) throw Object.assign(new Error('That\'s a lot of reminders at once. Try again in a minute, or tick some off.'), { status: 429, code: 'many' })
+    recent.push(t)
+    const item = { id: crypto.randomBytes(6).toString('base64url'), text: words, at: when, made: new Date(t).toISOString(), from: typeof from === 'string' ? from.slice(0, 20) : null, app: typeof app === 'string' && one(app) ? one(app).slice(0, 80) : null, fired: null, shown: null, done: null }
     list.push(item)
     save()
     return item
@@ -55,7 +72,7 @@ export function make({ file = dataFile('reminders.json'), notify = async () => {
   // A new time (put off: it comes due again then), its words, or ticked off (done) or not.
   function update(id, patch = {}) {
     const x = find(id)
-    if ('at' in patch) { x.at = iso(patch.at); x.fired = null; x.shown = null }
+    if ('at' in patch) { x.at = ahead(patch.at); x.fired = null; x.shown = null }
     if (typeof patch.text === 'string' && one(patch.text)) x.text = one(patch.text)
     if (typeof patch.done === 'boolean') x.done = patch.done ? new Date(now()).toISOString() : null
     save()

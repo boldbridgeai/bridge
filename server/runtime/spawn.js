@@ -18,9 +18,12 @@ const psQuote = (s) => `'${String(s).replace(/['‘’‚‛]/g, '$&$&')}'`
 // installed (claude.cmd), which ends it at a line break, reads % as the start of a variable, and
 // & | < > ^ outside quotes as its own: so there it goes as one line, its quotes curly, with a space
 // in it, so PowerShell quotes it whole.
+// (The characters that go: C0 and C1 controls but tab and line feed, and the bidi embeddings,
+// overrides and isolates. What another app hands an agent loses the same: server/askapp.js.)
+export const CONTROLS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g
 export function forCommandLine(text, win = IS_WIN) {
   if (!text) return text
-  let t = String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g, '')
+  let t = String(text).replace(/\r\n?/g, '\n').replace(CONTROLS, '')
   if (/^\s*-/.test(t)) t = ` ${t.replace(/^\s+/, '')}`
   if (!win) return t
   let open = true

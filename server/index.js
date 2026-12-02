@@ -476,7 +476,8 @@ const launchAgent = (o) => {
   const picked = o.account === 'auto' || accounts.has(kind, o.account) ? o.account : accounts.accountOf(kind, null, o.resume || o.fork)
   const model = o.model === 'default' ? null : o.model || modelFor(kind)
   return rt.launch({ ...o, model, effort: effortFor(kind, o) || undefined, account: accounts.resolve(kind, picked) || accounts.activeId(kind) })
-    .then((out) => { insights.noteLaunch(out?.paneId, o.prompt); if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') } return out },
+    // (Insights keeps your own words of its first message: noteAs, for one with more than them in it.)
+    .then((out) => { insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt); if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') } return out },
       (e) => { if (kind !== 'shell') counts.agentFailed('other'); throw e })
 }
 
@@ -1454,8 +1455,9 @@ app.post('/api/agents/:pane/prompt', wrap(async (req) => {
 
 // ---------- Ask From Any App (askapp.js, a Beta Feature) ----------
 // A message from the desktop app's window over another app, as the message box sends one: typed in
-// now, or held while the agent works.
-async function promptPane(pane, text) {
+// now, or held while the agent works. said: your own words in it, all Insights keeps of it (never
+// what came along from the other app).
+async function promptPane(pane, text, said = text) {
   const { agent, r } = await onPane(pane, async () => {
     const agent = await findAgent(pane).catch(() => null)
     if (!agent) throw Object.assign(new Error('That agent isn\'t running any more'), { status: 404 })
@@ -1465,7 +1467,7 @@ async function promptPane(pane, text) {
     pushFleet()
     return { agent, r: { ok: true, queued: true, reason: why, id: item.id, position: queue.placeOf(pane, item.id) } }
   })
-  insights.noteSent(pane, text)
+  insights.noteSent(pane, said)
   if (agent) touched(pane, agent)
   return r
 }
@@ -1475,18 +1477,23 @@ async function promptPane(pane, text) {
 // Home lists the ones with a time (home.js), looked at again as one changes.
 const reminders = makeReminders({ notify: (note) => notify.send({ ...note, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }), ...(cfg.alertSounds === false ? { silent: true } : {}) }), onChange: () => homeList?.forget() })
 const REMINDER_TICK = Number(process.env.BRIDGE_REMINDER_TICK_MS) || 30_000
-setInterval(() => { reminders.tick().catch((e) => console.log(`reminders: ${e.message}`)) }, REMINDER_TICK).unref()
+// (Only while the Beta Feature is on: off, none comes due, and none is said.)
+setInterval(() => { if (trialOn('ask-anywhere')) reminders.tick().catch((e) => console.log(`reminders: ${e.message}`)) }, REMINDER_TICK).unref()
 // Chief of Staff started for an ask: with it as its first message, or, a long one (a command line
 // has room for only so much, on Windows), held for it until its box is there.
-async function chiefFor({ prompt }) {
-  if (prompt.length <= 4000) return startChief({ prompt })
+async function chiefFor({ prompt, said }) {
+  if (prompt.length <= 4000) return startChief({ prompt, said })
   const out = await startChief()
-  if (!out.existing) { queue.add(out.paneId, prompt); pushFleet() }
+  if (!out.existing) { queue.add(out.paneId, prompt); pushFleet(); insights.noteSent(out.paneId, said) }
   return out
 }
+// Its routes answer the desktop app's own window on this computer (windowkey.js), as @screen's and
+// signing's do: not another program holding Bridge AI's key (an agent), nor a page through the relay.
 askApp.routes(app, {
-  wrap, off: trialOff('ask-anywhere', 'Ask From Any App'), here: (req) => fromHere(req), fleet: () => fleetView(),
-  prompt: promptPane, chief: chiefFor, reminders, counts, mail: () => cfg.ask?.mail === true,
+  off: trialOff('ask-anywhere', 'Ask From Any App'), window: (req) => windowkey.fromWindow(req, atThisComputer(req)), fleet: () => fleetView(),
+  person: (req) => (windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()) || !!signPhoneOf(req),
+  accessOf: (a) => rt.accessOf?.(a.paneId) || (a.free ? 'full' : null),
+  prompt: promptPane, chief: chiefFor, chiefDir: CHIEF_DIR, reminders, counts, mail: () => cfg.ask?.mail === true,
 })
 
 const ALLOWED_KEYS = /^(enter|esc|tab|up|down|left|right|space|backspace|delete|home|end|pageup|pagedown|ctrl\+[a-z\[\]]|alt\+[a-z]|shift\+tab|[0-9yn])$/
@@ -1504,14 +1511,14 @@ app.post('/api/agents/:pane/keys', wrap(async (req) => {
 
 app.post('/api/chief/launch', wrap(() => startChief()))
 // prompt: its first message (an ask from another app, askapp.js), when it starts for one.
-async function startChief({ prompt } = {}) {
+async function startChief({ prompt, said } = {}) {
   const f = await fleetView()
   const existing = mainChief(f)
   if (existing) return { paneId: existing.paneId, existing: true }
   const kind = await chiefKind()
   // Next to its threads, if any are open.
   const home = f.agents.find((a) => a.chief)?.workspaceId
-  const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: 'Chief of Staff', workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', ...(prompt ? { prompt } : {}), env: { BRIDGE_THREAD: 'main' } })
+  const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: 'Chief of Staff', workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', ...(prompt ? { prompt, noteAs: said ?? prompt } : {}), env: { BRIDGE_THREAD: 'main' } })
   counts.add('chief.started')
   counts.first('chief')
   pushFleet()

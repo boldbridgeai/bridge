@@ -151,7 +151,7 @@ if (!own) {
     show: () => ipcRenderer.invoke('bridge:ask-show'),
     keys: (on) => ipcRenderer.invoke('bridge:ask-keys', on === true),
     copy: (text) => ipcRenderer.invoke('bridge:ask-copy', String(text)),
-    paste: (text) => ipcRenderer.invoke('bridge:ask-paste', String(text)),
+    paste: (text, o) => ipcRenderer.invoke('bridge:ask-paste', String(text), { lines: o?.lines === true }),
     picture: () => ipcRenderer.invoke('bridge:ask-picture'),
     allow: (what) => ipcRenderer.invoke('bridge:ask-allow', String(what)),
     open: (paneId) => ipcRenderer.invoke('bridge:ask-open', { paneId: typeof paneId === 'string' ? paneId : null }),

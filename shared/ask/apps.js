@@ -4,19 +4,31 @@
 // (desktop/askapp.js reads nothing from an app that's never read), the server (it counts the kind)
 // and the page (it says why nothing came along).
 
-// Never read, whatever you turn on: Messages, and where passwords are kept. Nothing of theirs is
-// asked for (not even the window's title), and their window is never pictured.
-const NEVER_BUNDLES = new Set([
-  'com.apple.MobileSMS', 'com.apple.iChat', 'com.apple.keychainaccess', 'com.apple.Passwords',
-  'com.1password.1password', 'com.agilebits.onepassword7', 'com.agilebits.onepassword-osx', 'com.bitwarden.desktop',
-  'com.lastpass.LastPass', 'com.dashlane.dashlanephonefinal', 'org.keepassxc.keepassxc', 'com.enpass.Enpass',
-])
-const NEVER_NAMES = /^(messages|1password|bitwarden|keepass(xc)?|lastpass|dashlane|enpass|keychain access|passwords|seahorse|kwalletmanager5?)$/i
+// Never read, whatever you turn on: Messages; the apps where passwords and one-time codes are kept
+// (password managers, authenticators, Keychain Access, and System Settings, which has Passwords on
+// macOS 14 and before); and iPhone Mirroring (the phone's own screen). Nothing of theirs is asked
+// for (not even the window's title), and their window is never pictured. By a Mac's bundle ID (or
+// its start, ending in .), the program's name, or the page a browser shows (a browser's own
+// passwords, a password manager's web vault). native/bridgekeys.swift has the same bundle IDs.
+export const NEVER_BUNDLES = [
+  'com.apple.MobileSMS', 'com.apple.iChat', 'com.apple.keychainaccess', 'com.apple.Passwords', 'com.apple.systempreferences', 'com.apple.Settings', 'com.apple.ScreenContinuity',
+  'com.1password.', 'com.agilebits.', 'com.bitwarden.', 'com.lastpass.', 'com.dashlane.', 'org.keepassxc.', 'com.enpass.', 'me.proton.pass.', 'com.nordsec.', 'com.nordpass.',
+  'com.keepersecurity.', 'com.callpod.', 'com.siber.', 'com.markmcguill.', 'com.hicknhacksoftware.', 'com.authy.', 'com.twilio.authy',
+]
+const NEVER_NAMES = /^(messages|1password|bitwarden|keepass(xc)?|lastpass|dashlane|enpass|proton ?pass|nordpass|keeper( password manager)?|roboform|strongbox|macpass|authy( desktop)?|keychain access|passwords|system settings|system preferences|iphone mirroring|seahorse|kwalletmanager5?)$/i
+// A browser's own passwords, and the web vaults of password managers.
+const NEVER_PAGES = /^(?:(?:chrome|edge|brave|vivaldi|opera|arc):\/\/(?:password-manager|settings\/(?:passwords|autofill)|wallet)|about:logins|https?:\/\/(?:[\w-]+\.)*(?:1password\.(?:com|ca|eu)|bitwarden\.(?:com|eu)|lastpass\.com|dashlane\.com|keeper\.io|keepersecurity\.(?:com|eu)|nordpass\.com|roboform\.com|enpass\.io|passwords\.google\.com)(?:[:/]|$)|https?:\/\/pass\.proton\.me(?:[:/]|$)|https?:\/\/myaccount\.google\.com\/(?:security|signinoptions))/i
+// A browser's window titled as one of those (where its page isn't known: Windows, X11), by one part of
+// its title ("Bitwarden Web vault - Google Chrome").
+const NEVER_TITLES = /^(google password manager|password manager|passwords|bitwarden( web vault)?|1password|lastpass|dashlane|keeper( vault)?|nordpass|proton pass|roboform( everywhere)?|enpass|about:logins)$/i
+const parts = (t) => t.split(/\s[-–—|·]\s/).map((x) => x.trim())
 
 // Mail: off until you turn it on (Settings › Meetings & Voice › Ask From Any App), as what's open
-// there is other people's words.
+// there is other people's words. Mail in a browser too, by its page or its window's title.
 const MAIL_BUNDLES = new Set(['com.apple.mail', 'com.microsoft.Outlook', 'com.readdle.smartemail-Mac', 'it.bloop.airmail2', 'com.mimestream.Mimestream', 'org.mozilla.thunderbird', 'com.superhuman.electron', 'com.canarymail.mac'])
 const MAIL_NAMES = /^(mail|outlook|olk|thunderbird|spark|airmail|mimestream|superhuman|evolution|geary|kmail)$/i
+const MAIL_PAGES = /^https?:\/\/(?:mail\.google\.com|inbox\.google\.com|outlook\.(?:live|office|office365)\.com|(?:app\.)?hey\.com|mail\.proton\.me|mail\.yahoo\.com|(?:www\.)?fastmail\.com|app\.fastmail\.com|(?:www\.)?icloud\.com\/mail|mail\.zoho\.[a-z]+|mail\.aol\.com|superhuman\.com)(?:[:/]|$)/i
+const MAIL_TITLES = /(?:^|\s[-–—|]\s)(?:Gmail|Outlook|Mail - [^-]+ - Outlook|HEY|Proton Mail|Yahoo Mail|Fastmail|iCloud Mail|Zoho Mail|Superhuman)\s*$|^(?:Inbox|Mail)\s[-–—|]\s.*\b(?:Gmail|Outlook|Proton Mail|HEY)\b/i
 
 // The kinds counted: [kind, bundle IDs (or their start, ending in .), names].
 const KINDS = [
@@ -34,9 +46,20 @@ const nameOf = (a) => String(a?.name || a?.app || '').trim().replace(/\.exe$/i, 
 const fullName = (a) => String(a?.name || a?.app || '').trim().replace(/\.exe$/i, '')
 const listed = (bundle, list) => !!bundle && list.some((b) => (b.endsWith('.') ? bundle.startsWith(b) : bundle === b))
 
-// Never read: Messages and password managers.
-export const never = (a) => NEVER_BUNDLES.has(bundleOf(a)) || NEVER_NAMES.test(fullName(a)) || NEVER_NAMES.test(nameOf(a))
-export const isMail = (a) => MAIL_BUNDLES.has(bundleOf(a)) || MAIL_NAMES.test(nameOf(a))
+const urlOf = (a) => (typeof a?.url === 'string' ? a.url.trim() : '')
+const titleOf = (a) => (typeof a?.title === 'string' ? a.title.trim() : '')
+// Never read: Messages, password managers and the rest above. a: { bundle, name (or app), url, title }.
+export const never = (a) => listed(bundleOf(a), NEVER_BUNDLES) || NEVER_NAMES.test(fullName(a)) || NEVER_NAMES.test(nameOf(a)) || NEVER_PAGES.test(urlOf(a)) ||
+  (!!titleOf(a) && kindOf({ bundle: bundleOf(a), name: fullName(a) }) === 'browser' && parts(titleOf(a)).some((x) => NEVER_TITLES.test(x)))
+// Mail, an app or a page (its address, or a browser's window titled as one).
+export const isMail = (a) => MAIL_BUNDLES.has(bundleOf(a)) || MAIL_NAMES.test(nameOf(a)) || MAIL_PAGES.test(urlOf(a)) || (kindOf({ bundle: bundleOf(a), name: fullName(a) }) === 'browser' && MAIL_TITLES.test(titleOf(a)))
+
+// A terminal, where each line pasted runs as a command: Terminal, iTerm, Warp, Ghostty, kitty and the
+// rest by a Mac's bundle ID, Windows' and X11's by the program's name (X11's window class: dictation's
+// isTerminal says the same of xprop's line).
+const TERMINAL_BUNDLES = ['com.apple.Terminal', 'com.googlecode.iterm2', 'dev.warp.', 'com.mitchellh.ghostty', 'net.kovidgoyal.kitty', 'io.alacritty', 'org.alacritty', 'com.github.wez.wezterm', 'co.zeit.hyper', 'com.raphaelamorim.rio', 'org.tabby', 'com.panic.Prompt']
+const TERMINAL_NAMES = /^(terminal|iterm2?|warp|ghostty|kitty|alacritty|wezterm(-gui)?|hyper|tabby|rio|windowsterminal|wt|openconsole|conhost|cmd|powershell|pwsh|mintty|bash|wsl|gnome-terminal(-server)?|konsole|xterm|urxvt|rxvt|terminator|tilix|xfce4-terminal|foot|kgx|ptyxis|guake|yakuake|st|sakura|lxterminal|mate-terminal|qterminal|deepin-terminal)$/i
+export const isTerminal = (a) => listed(bundleOf(a), TERMINAL_BUNDLES) || TERMINAL_NAMES.test(nameOf(a)) || TERMINAL_NAMES.test(fullName(a))
 
 // What may be read from it: { ok: true }, or { ok: false, why: 'never' | 'mail' }. mail: Mail's
 // switch is on.

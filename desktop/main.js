@@ -1699,7 +1699,12 @@ app.whenReady().then(async () => {
     askApp.start({
       electron: { ...parts, desktopCapturer }, ROOT, DATA, URL_BASE, preload: path.join(__dirname, 'preload.js'), trusted: fromApp, perms, askAccess: showTile,
       openAgent: (paneId) => tellMain(paneId ? `window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: ${JSON.stringify(paneId)} } }))` : '0', true).catch(() => {}),
-      api: (p, o = {}) => fetch(`${URL_BASE}/api${p}`, { ...o, signal: AbortSignal.timeout(10000) }),
+      // (The app's own asks, with its windows' MAC: the server takes the reminders due from it alone.)
+      api: (p, o = {}) => {
+        const u = `${URL_BASE}/api${p}`
+        const mac = serverProven() ? windowAuth.windowHeader(appKeys().window, o.method || 'GET', u, { at: `127.0.0.1:${SERVER_PORT}`, body: '' }) : null
+        return fetch(u, { ...o, headers: { ...(o.headers || {}), ...(mac ? { 'X-Bridge-Window': mac } : {}) }, signal: AbortSignal.timeout(10000) })
+      },
       onStatus: (v) => { askOn = !!v?.on && !!v?.cap?.text; reportPerms() },
     }).then((a) => { askPanel = a }, (e) => console.error('ask:', e.message))
   }

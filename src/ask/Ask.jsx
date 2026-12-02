@@ -34,6 +34,9 @@ const WHY = {
   moved: () => t('Another app is in front now, so it wasn\'t pasted.'),
   focus: () => t('Bridge AI was in front, so it wasn\'t pasted.'),
   held: () => t('A key was still held down, so it wasn\'t pasted.'),
+  unknown: () => t('Bridge AI couldn\'t tell which app to paste into, so it wasn\'t pasted. Copy it instead.'),
+  lines: () => t('It has more than one line, and here Bridge AI can\'t tell what it would go into, so it isn\'t typed in. Copy it instead.'),
+  terminal: (app) => t('{app} is a terminal, where each line pasted runs as a command.', { app: app || t('That app') }),
   failed: () => t('Couldn\'t paste it there.'),
 }
 const pasteKey = () => (keysPlatform() === 'darwin' ? '⌘V' : 'Ctrl+V')
@@ -77,6 +80,10 @@ export default function Ask() {
   const ctxRef = useRef(null) // what's in front, as it is now (a spoken ask waits for the rest of it)
   const away = useRef(false) // closed while it waited: the answer brings the window back
   const [stuck, setStuck] = useState(null) // the agent asked needs you (a permission, a question) before it can answer
+  const [keep, setKeep] = useState(false) // the window's title, page and file go though nothing's selected
+  const [take, setTake] = useState(false) // the desktop's selection, from an app that may not be the one in front, goes
+  const [whyApp, setWhyApp] = useState(null) // the terminal a paste would go into, waiting for your OK
+  const [checkPic, setCheckPic] = useState(false) // a picture your words asked for, shown before it goes
   const putCtx = (c) => { ctxRef.current = c; setCtx(c) }
 
   const loadStatus = () => app().status?.().then((x) => { if (x) setStatus(x) }, () => {})
@@ -101,7 +108,7 @@ export default function Ask() {
   const hideIn = (ms) => { clearTimeout(hideTimer.current); hideTimer.current = setTimeout(hide, ms) }
   const reset = () => {
     clearTimeout(hideTimer.current); clearTimeout(goTimer.current); setLeaving(false)
-    putCtx(null); setCtxOn(true); setPicture(null); setPicNote(null); setText(''); setTo(null); setPicking(false); setStuck(null)
+    putCtx(null); setCtxOn(true); setPicture(null); setPicNote(null); setText(''); setTo(null); setPicking(false); setStuck(null); setKeep(false); setTake(false); setWhyApp(null); setCheckPic(false)
     away.current = false
     setSent(null); setAnswer(null); setDone(null); setErr(null); setWhy(null); setMade(null); setTool(null)
     run.current++
@@ -187,7 +194,17 @@ export default function Ask() {
       : routed?.kind === 'agent' ? t('To {name}', { name: routed.name }) : t('To Chief of Staff')
 
   // ---------- Sending, and the answer ----------
-  const goes = () => { const c = ctxRef.current; if (!c || !ctxOn || c.never || c.mail) return null; const { more: _m, needs: _n, ...rest } = c; return rest }
+  // What goes of what's in front: nothing once × took it off, nor from an app never read or Mail; the
+  // window's title, page and file only with something selected or when you kept them; the desktop's
+  // selection from an app that may not be this one only when you said to (take).
+  const goes = () => {
+    const c = ctxRef.current
+    if (!c || !ctxOn || c.never || c.mail) return null
+    const { more: _m, needs: _n, unsure, ...rest } = c
+    if (unsure && take && !rest.text) rest.text = unsure
+    if (!rest.text && !rest.files?.length && !keep) { delete rest.title; delete rest.url; delete rest.document }
+    return rest
+  }
   async function send(words, via) {
     const said = String(words || '').trim()
     if (!said) return
@@ -199,19 +216,29 @@ export default function Ask() {
     const until = Date.now() + 2500
     while (ctxRef.current?.more && Date.now() < until) await new Promise((ok) => setTimeout(ok, 100))
     if (me !== run.current) return
-    // Asked for in what was said: a picture of the window first.
-    let pic = picture
-    if (!pic && via === 'voice' && status?.cap?.picture && wantsPicture(said)) pic = await takePicture()
+    // Asked for in what was said: a picture of the window, shown in the box with your words first (or
+    // why there's none), to send with Ask or take off with ×; nothing goes till you say.
+    const pic = picture
+    if (!pic && !checkPic && via === 'voice' && status?.cap?.picture && wantsPicture(said) && ctxRef.current && !ctxRef.current.never && !ctxRef.current.mail) {
+      await takePicture()
+      if (me !== run.current) return
+      setText(said); setCheckPic(true); setView('typing'); app().keys?.(true)
+      return
+    }
     if (me !== run.current) return
     app().keys?.(false)
     let r
     try {
-      r = await api('/ask', { method: 'POST', body: { text: said, via, ...(to ? { to } : {}), context: goes(), ...(pic?.image ? { picture: pic.image } : {}) } })
+      // (× took what's selected off, but a picture's still on: only which app it's of goes with it, for
+      // the server to check it may be sent.)
+      const c = ctxRef.current
+      const context = goes() || (pic?.image && c && !c.never && !c.mail ? { app: c.app, bundle: c.bundle } : null)
+      r = await api('/ask', { method: 'POST', body: { text: said, via, ...(to ? { to } : {}), context, ...(keep ? { keep: true } : {}), ...(pic?.image ? { picture: pic.image } : {}) } })
     } catch (e) { if (me === run.current) { setErr(e.message); setView('note') } return }
     if (me !== run.current) return
     setSent(r)
     if (r.kind === 'reminder') { setMade(r.reminder); setView('reminder'); hideIn(r.reminder.at ? 6000 : 15000); return }
-    if (r.kind === 'tool') { setTool(r); setView('tool'); return }
+    if (r.kind === 'tool') { setTool({ ...r, ...(typeof r.text === 'string' ? { text: r.text.trim() } : {}) }); setView('tool'); return }
     setView('waiting')
     wait(me, r, said)
   }
@@ -242,11 +269,11 @@ export default function Ask() {
       setAnswer({ text, name: r.name, paneId: r.paneId })
       setView('answer')
       if (away.current) { away.current = false; app().show?.() }
-      api('/ask/outcome', { method: 'POST', body: { outcome: 'answered' } }).catch(() => {})
+      api('/ask/outcome', { method: 'POST', body: { outcome: 'answered', ...(r.picture ? { picture: r.picture } : {}) } }).catch(() => {})
       return
     }
     if (me !== run.current) return
-    api('/ask/outcome', { method: 'POST', body: { outcome: 'none' } }).catch(() => {})
+    api('/ask/outcome', { method: 'POST', body: { outcome: 'none', ...(r.picture ? { picture: r.picture } : {}) } }).catch(() => {})
     if (away.current) return
     setErr(t('{name} is still on it. The answer will be in Bridge AI.', { name: r.name }))
     setView('note')
@@ -259,11 +286,14 @@ export default function Ask() {
     setDone(t('Copied. Press {key} to paste it.', { key: pasteKey() }))
     hideIn(2200)
   }
-  const paste = async (words) => {
+  // lines: you said yes to more than one line going into a terminal.
+  const paste = async (words, lines = false) => {
     setWhy(null)
+    setWhyApp(null)
     const me = run.current
-    const x = await app().paste?.(words).catch(() => null)
+    const x = await app().paste?.(words, { lines }).catch(() => null)
     if (me !== run.current) return
+    if (x?.error === 'terminal') { setWhy('terminal'); setWhyApp(x.app || ctx?.app || null); return }
     if (x?.pasted) {
       api('/ask/outcome', { method: 'POST', body: { outcome: 'pasted' } }).catch(() => {})
       setDone(x.read === false ? t('Nothing took it there, so it\'s on the clipboard: press {key} to paste it.', { key: pasteKey() }) : ctx?.app ? t('Pasted into {app}', { app: ctx.app }) : t('Pasted'))
@@ -326,11 +356,14 @@ export default function Ask() {
   const shows = view === 'idle' && dueNow ? 'due' : listening ? 'listening' : view === 'listening' ? 'working' : view
   const card = !['listening', 'working', 'press', 'idle'].includes(shows)
   const canPaste = !!status?.cap?.paste && !!app().paste
-  const ctxLine = ctx && <Context ctx={ctx} on={ctxOn} onOff={() => setCtxOn(false)} allow={(what) => app().allow?.(what)} />
+  const ctxLine = ctx && <Context ctx={ctx} on={ctxOn} onOff={() => setCtxOn(false)} allow={(what) => app().allow?.(what)} keep={keep} onKeep={() => setKeep((v) => !v)} take={take} onTake={() => setTake((v) => !v)} />
+  // Who it goes to may act without asking (Full Access, for Chief of Staff its helpers too): said.
+  const target = picked || (routed?.kind === 'agent' ? targets.agents.find((a) => a.id === routed.id) : routed?.kind === 'chief' || !routed ? targets.agents.find((a) => a.chief) || (targets.chiefFull ? { name: t('Chief of Staff'), full: true } : null) : null)
+  const fullLine = target?.full && <p className="ask-why ask-full small" role="note"><Icon name="alert" size={12} /> {t('{name} has Full Access: what goes along could make it act without asking you.', { name: target.chief ? t('Chief of Staff') : target.name })}</p>
   const pic = picture && (
     <div className="ask-pic">
       <img src={picture.image} alt="" />
-      <span className="grow">{ctx?.app ? t('A picture of {app}\'s window goes along', { app: ctx.app }) : t('A picture of the window goes along')}</span>
+      <span className="grow">{checkPic ? t('Your words asked for a picture of the window. It goes when you press Ask; × takes it off.') : ctx?.app ? t('A picture of {app}\'s window goes along', { app: ctx.app }) : t('A picture of the window goes along')}</span>
       <button type="button" className="dp-x" onClick={() => setPicture(null)} aria-label={t('Take the picture off')} title={t('Take the picture off')}><Icon name="x" size={12} /></button>
     </div>
   )
@@ -346,7 +379,7 @@ export default function Ask() {
   )
   const onKey = (e) => {
     if (e.key === 'Escape') { e.preventDefault(); hide() }
-    else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(text, 'typed') }
+    else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(text, checkPic ? 'voice' : 'typed') }
   }
   return (
     <div className={`ask-root${leaving || shows === 'idle' ? ' leaving' : ''}`}>
@@ -355,6 +388,7 @@ export default function Ask() {
         {shows === 'listening' && (
           <div className="ask-listening">
             {ctxLine}
+            {fullLine}
             <Listening s={s} to={<span className="dp-to" title={t('Say an agent\'s name first to ask it')}>{t('To Chief of Staff')}</span>} hint={t('Let go to ask · Esc cancels')} onCancel={() => { voice.current = false; cancel(); hide() }} onStop={finish} />
           </div>
         )}
@@ -362,6 +396,7 @@ export default function Ask() {
         {shows === 'typing' && (
           <div className="dp-card ask-box">
             {ctxLine}
+            {fullLine}
             <textarea ref={area} className="ask-text" rows={2} value={text} spellCheck placeholder={t('Ask Chief of Staff, or start with an agent\'s name…')} aria-label={t('What to ask')} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onPointerDown={() => app().keys?.(true)} />
             {pic}
             {picWhy}
@@ -372,8 +407,8 @@ export default function Ask() {
               {toBtn}
               <span className="grow" />
               <button type="button" className={`btn small ask-mic${boxListening ? ' on' : ''}`} data-phase={voice.current ? 'idle' : s.phase} onClick={micInBox} aria-pressed={boxListening} aria-label={boxListening ? t('Done talking') : t('Talk instead')} title={boxListening ? t('Done talking') : t('Talk instead: what you say goes in the box')}><Icon name={boxListening ? 'check' : 'mic'} size={12} /></button>
-              {status?.cap?.picture && !picture && ctx && !ctx.never && <button type="button" className="btn small" onClick={takePicture} title={t('A picture of the window goes along with what you ask')}><Icon name="camera" size={12} /> {t('Picture of the window')}</button>}
-              <button type="button" className="btn small primary" onClick={() => send(text, 'typed')} disabled={!text.trim()}>{t('Ask')}</button>
+              {status?.cap?.picture && !picture && ctx && !ctx.never && !ctx.mail && <button type="button" className="btn small" onClick={takePicture} title={t('A picture of the window goes along with what you ask')}><Icon name="camera" size={12} /> {t('Picture of the window')}</button>}
+              <button type="button" className="btn small primary" onClick={() => send(text, checkPic ? 'voice' : 'typed')} disabled={!text.trim()}>{t('Ask')}</button>
             </div>
           </div>
         )}
@@ -389,7 +424,7 @@ export default function Ask() {
           <div className="dp-card ask-answer">
             <div className="hud-row"><span className="ask-mark" aria-hidden="true"><Icon name={sent?.kind === 'agent' ? 'chat' : 'helm'} size={13} /></span><b className="ask-who">{answer.name}</b>{ctx?.app && <span className="muted small">{t('about {app}', { app: ctx.app })}</span>}<span className="grow" /><button type="button" className="dp-x" onClick={hide} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button></div>
             <p className="ask-said">{answer.text}</p>
-            {why && <p className="ask-why small" role="status"><Icon name="info" size={12} /> {WHY[why]()}{why === 'accessibility' && <> <button type="button" className="link-btn" onClick={() => app().allow?.('accessibility')}>{t('Allow it')}</button></>}</p>}
+            {why && <p className="ask-why small" role="status"><Icon name="info" size={12} /> {WHY[why](whyApp)}{why === 'accessibility' && <> <button type="button" className="link-btn" onClick={() => app().allow?.('accessibility')}>{t('Allow it')}</button></>}{why === 'terminal' && <> <button type="button" className="link-btn" onClick={() => paste(answer.text, true)}>{t('Paste anyway')}</button></>}</p>}
             {done ? <p className="hud-done" role="status"><Icon name="check" size={12} /> {done}</p> : (
               <div className="ask-actions">
                 <button type="button" className="btn small" onClick={open}><Icon name="external" size={12} /> {t('Open')}</button>
@@ -420,6 +455,7 @@ export default function Ask() {
           <div className="dp-card ask-due" role="alert">
             <div className="hud-row"><span className="ask-mark due" aria-hidden="true"><Icon name="bell" size={13} /></span><b className="ask-who">{t('Reminder')}</b>{due.length > 1 && <span className="muted small">{t('{n} more', { n: due.length - 1 })}</span>}<span className="grow" /><button type="button" className="dp-x" onClick={() => settle({})} aria-label={t('Close')} title={t('Close. It stays in Settings › Meetings & Voice › Ask From Any App.')}><Icon name="x" size={12} /></button></div>
             <p className="ask-said">{dueNow.text}</p>
+            {dueNow.app && <p className="muted small ask-made">{t('Made in {app}', { app: dueNow.app })}</p>}
             <div className="ask-actions">
               <button type="button" className="btn small" onClick={() => settle({ at: later(10) })}>{t('In 10 minutes')}</button>
               <button type="button" className="btn small" onClick={() => settle({ at: at(9, 1) })}>{t('Tomorrow')}</button>
@@ -469,26 +505,34 @@ export default function Ask() {
   )
 }
 
-// What's in front, on one line: the app, its window, what's selected (or the files, the page);
-// × takes it off for this ask. Or why nothing came along: never read (Messages, a password manager),
-// Mail's switch off, Accessibility or Finder not allowed yet (with Allow).
-function Context({ ctx, on, onOff, allow }) {
+// What's in front, on one line: the app, what's selected (the text, or the files), and its window
+// and page, which go only with something selected or when you keep them (Send the page too); × takes
+// it all off for this ask. The desktop's own selection on Linux, which may be another app's, shown
+// apart and sent only when you say (Send it too). Or why nothing came along: never read (Messages, a
+// password manager), Mail's switch off, Accessibility or Finder not allowed yet (with Allow).
+function Context({ ctx, on, onOff, allow, keep, onKeep, take, onTake }) {
   if (ctx.never) return <p className="ask-ctx off small"><Icon name="lock" size={12} /> <span>{t('Nothing from {app} goes along.', { app: ctx.app || t('this app') })}</span></p>
   if (ctx.mail) return <p className="ask-ctx off small"><Icon name="mail" size={12} /> <span>{t('What\'s open in Mail goes along once you turn it on in Settings › Meetings & Voice › Ask From Any App.')}</span></p>
-  const bits = [ctx.title && ctx.title !== ctx.app ? clipText(ctx.title, 60) : null,
-    ctx.text ? `“${clipText(ctx.text, 70)}”` : null,
-    ctx.files?.length ? (ctx.files.length === 1 ? clipText(ctx.files[0].split(/[\\/]/).pop(), 50) : t('{n} files', { n: ctx.files.length })) : null,
-    !ctx.text && !ctx.title && ctx.url ? clipText(ctx.url.replace(/^https?:\/\//, ''), 50) : null].filter(Boolean)
+  const picked = !!ctx.text || !!ctx.files?.length
+  const page = ctx.title && ctx.title !== ctx.app ? clipText(ctx.title, 60) : ctx.url ? clipText(ctx.url.replace(/^https?:\/\//, ''), 50) : ctx.document ? clipText(ctx.document.split(/[\\/]/).pop(), 50) : null
+  const chosen = [ctx.text ? `“${clipText(ctx.text, 70)}”` : null,
+    ctx.files?.length ? (ctx.files.length === 1 ? clipText(ctx.files[0].split(/[\\/]/).pop(), 50) : t('{n} files', { n: ctx.files.length })) : null].filter(Boolean)
+  const pageGoes = !!page && (picked || keep)
   return (
     <>
-      {on && (ctx.app || bits.length) ? (
+      {on && (ctx.app || chosen.length || page) ? (
         <p className="ask-ctx small" title={[ctx.app, ctx.title, ctx.url, ctx.document, ...(ctx.files || [])].filter(Boolean).join('\n')}>
           <span className="ask-dot" aria-hidden="true" />
-          <span className="ask-ctx-t">{[ctx.app, ...bits].filter(Boolean).join(' · ')}</span>
+          <span className="ask-ctx-t">{[ctx.app, ...(pageGoes ? [page] : []), ...chosen].filter(Boolean).join(' · ')}</span>
           {ctx.more && <span className="muted">{t('…')}</span>}
+          {page && !picked && <button type="button" className={`link-btn ask-keep${keep ? ' on' : ''}`} aria-pressed={keep} onClick={onKeep} title={keep ? t('Its window\'s title and page go along') : t('Nothing\'s selected, so its window\'s title and page stay here unless you send them')}>{keep ? t('Page goes along') : t('Send the page too')}</button>}
           <button type="button" className="dp-x" onClick={onOff} aria-label={t('Don\'t send what\'s selected')} title={t('Don\'t send what\'s selected')}><Icon name="x" size={11} /></button>
         </p>
       ) : !on ? <p className="ask-ctx off small"><span>{t('Nothing from {app} goes along.', { app: ctx.app || t('the app') })}</span></p> : null}
+      {on && ctx.unsure && !ctx.text && (
+        <p className="ask-ctx ask-unsure small"><span className="ask-ctx-t">{t('Your desktop\'s selection, maybe from another app: “{text}”', { text: clipText(ctx.unsure, 60) })}</span>
+          <button type="button" className={`link-btn ask-keep${take ? ' on' : ''}`} aria-pressed={take} onClick={onTake}>{take ? t('It goes along') : t('Send it too')}</button></p>
+      )}
       {on && ctx.needs === 'accessibility' && <p className="ask-why small"><Icon name="info" size={12} /> {t('What you\'ve selected can go along once Bridge AI has Accessibility.')} <button type="button" className="link-btn" onClick={() => allow('accessibility')}>{t('Allow it')}</button></p>}
       {on && ctx.needs === 'automation' && <p className="ask-why small"><Icon name="info" size={12} /> {t('Finder\'s selected files go along once Bridge AI may ask Finder.')} <button type="button" className="link-btn" onClick={() => allow('automation')}>{t('Allow it')}</button></p>}
     </>

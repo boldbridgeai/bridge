@@ -82,10 +82,14 @@
 // {"posted":true,"key":9} (the key it would press) and waits for something to read it; --as secure,
 // untrusted or moved acts as if that were so. bridgekeys board read|write|free --board <name> reads
 // that pasteboard as an app pasting would, writes text to it (two items, one with a second type, to
-// check every item and type comes back) and lets it go.
-//   swiftc -O -target arm64-apple-macos14.0 native/bridgekeys.swift -o native/bin/bridgekeys
+// check every item and type comes back) and lets it go. Only a build of your own has these (built with
+// BRIDGEKEYS_TEST), and only there do paste, selection and context answer any program that runs them
+// (BRIDGEKEYS_ANY_PARENT); a release answers Bridge AI alone (onlyTheApp, below).
+//   swiftc -O -D BRIDGEKEYS_TEST -D BRIDGEKEYS_ANY_PARENT -target arm64-apple-macos14.0 native/bridgekeys.swift -o native/bin/bridgekeys
 import AppKit
 import Carbon
+import Security
+import CryptoKit
 
 func quote(_ s: String) -> String {
   let data = try? JSONSerialization.data(withJSONObject: [s])
@@ -117,6 +121,86 @@ let args = CommandLine.arguments
 func option(_ name: String) -> String? {
   guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
   return args[i + 1]
+}
+
+// ---------- Only for Bridge AI itself, and the tests only in a test build ----------
+// paste, selection and context press keys in another app, or read what's open and selected there,
+// with what macOS lets Bridge AI do (Accessibility): they answer only the program that started this
+// helper when it's Bridge AI itself, checked by its code signature (signed with this helper's own
+// certificate, as the app, by the app's bundle ID: not its Helper, which the server and the node
+// agents are given run on). Any other program running this helper, an agent's, gets
+// {"error":"parent"} and nothing is read or pressed. A build of your own from a clone
+// (scripts/calltap.js without --release) is built with BRIDGEKEYS_ANY_PARENT and BRIDGEKEYS_TEST, and
+// only such a build has the tests' --test, --as and board; a release refuses them.
+#if BRIDGEKEYS_TEST
+let testBuild = true
+#else
+let testBuild = false
+#endif
+if !testBuild && (args.contains("--test") || args.contains("--as") || (args.count >= 2 && args[1] == "board")) { say("{\"error\":\"test\"}"); exit(2) }
+// The .app this helper is inside (Contents/Resources/app-root/native/bin/bridgekeys): its bundle ID.
+func appBundleId() -> String? {
+  guard var url = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
+  while url.path != "/" {
+    url.deleteLastPathComponent()
+    if url.pathExtension == "app" { return Bundle(url: url)?.bundleIdentifier }
+  }
+  return nil
+}
+// The environment a process was started with (KERN_PROCARGS2: argc, its path, its arguments, then its
+// environment), as macOS lets a process of the same user read it; nil when it can't be read.
+func startEnv(_ pid: pid_t) -> [String]? {
+  var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+  var size = 0
+  guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+  var buf = [UInt8](repeating: 0, count: size)
+  guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return nil }
+  let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
+  var i = 4
+  while i < size && buf[i] != 0 { i += 1 }
+  while i < size && buf[i] == 0 { i += 1 }
+  var strings: [String] = []
+  var start = i
+  while i < size {
+    if buf[i] == 0 {
+      if i > start { strings.append(String(decoding: buf[start..<i], as: UTF8.self)) } else if strings.count >= argc { break }
+      start = i + 1
+    }
+    i += 1
+  }
+  return strings.count >= argc ? Array(strings.dropFirst(argc)) : nil
+}
+func parentIsApp() -> Bool {
+  #if BRIDGEKEYS_ANY_PARENT
+  return true
+  #else
+  guard let id = appBundleId(), id.range(of: "^[A-Za-z0-9.-]+$", options: .regularExpression) != nil else { return false }
+  var me: SecCode?
+  guard SecCodeCopySelf([], &me) == errSecSuccess, let me = me else { return false }
+  var meStatic: SecStaticCode?
+  guard SecCodeCopyStaticCode(me, [], &meStatic) == errSecSuccess, let ms = meStatic else { return false }
+  var info: CFDictionary?
+  guard SecCodeCopySigningInformation(ms, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+        let d = info as? [String: Any], let certs = d[kSecCodeInfoCertificates as String] as? [SecCertificate], let leaf = certs.first else { return false }
+  let hex = Insecure.SHA1.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02x", $0) }.joined()
+  var req: SecRequirement?
+  guard SecRequirementCreateWithString("identifier \"\(id)\" and certificate leaf = H\"\(hex)\"" as CFString, [], &req) == errSecSuccess, let req = req else { return false }
+  var parent: SecCode?
+  let attrs = [kSecGuestAttributePid: NSNumber(value: getppid())] as CFDictionary
+  guard SecCodeCopyGuestWithAttributes(nil, attrs, [], &parent) == errSecSuccess, let p = parent else { return false }
+  guard SecCodeCheckValidity(p, [], req) == errSecSuccess else { return false }
+  // The app's own program started as plain Node (ELECTRON_RUN_AS_NODE, which its server needs) runs
+  // whatever it's told: not the app.
+  if let env = startEnv(getppid()), env.contains(where: { $0.hasPrefix("ELECTRON_RUN_AS_NODE=") }) { return false }
+  return true
+  #endif
+}
+func onlyTheApp() { if !parentIsApp() { say("{\"error\":\"parent\"}"); exit(1) } }
+// A password field: Secure Input on, or the focused field a secure one (AXSecureTextField).
+func secureField(_ el: AXUIElement?) -> Bool {
+  guard let el else { return false }
+  var v: CFTypeRef?
+  return AXUIElementCopyAttributeValue(el, kAXSubroleAttribute as CFString, &v) == .success && (v as? String) == "AXSecureTextField"
 }
 
 // ---------- Paste where you're typing ----------
@@ -179,6 +263,7 @@ func pump(_ seconds: Double, until done: () -> Bool = { false }) {
 }
 
 func paste() -> Never {
+  onlyTheApp()
   let test = args.contains("--test")
   let pretend = option("--as")
   guard let pb = board(), !test || option("--board") != nil else { say("{\"error\":\"board\"}"); exit(2) }
@@ -192,6 +277,11 @@ func paste() -> Never {
   if !test, let want = option("--pid").flatMap({ Int32($0) }), let now = NSWorkspace.shared.frontmostApplication, now.processIdentifier != want {
     say("{\"error\":\"moved\",\(front())}")
     exit(1)
+  }
+  // A password field with the keyboard, though Secure Input is off (AXSecureTextField): not there either.
+  if !test {
+    var f: CFTypeRef?
+    if AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &f) == .success, let f, CFGetTypeID(f) == AXUIElementGetTypeID(), secureField((f as! AXUIElement)) { say("{\"error\":\"secure\"}"); exit(1) }
   }
   // What's there now, every item and every type of each, to put back.
   let saved = (pb.pasteboardItems ?? []).map { item in item.types.compactMap { t in item.data(forType: t).map { (t, $0) } } }
@@ -253,6 +343,7 @@ func keyFor(_ letter: UInt8) -> CGKeyCode {
   }
 }
 func selection() -> Never {
+  onlyTheApp()
   let test = args.contains("--test")
   let pretend = option("--as")
   if pretend == "secure" || (!test && IsSecureEventInputEnabled()) { say("{\"error\":\"secure\"}"); exit(1) }
@@ -265,6 +356,7 @@ func selection() -> Never {
   let system = AXUIElementCreateSystemWide()
   var focused: CFTypeRef?
   if AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success, let f = focused, CFGetTypeID(f) == AXUIElementGetTypeID() {
+    if secureField((f as! AXUIElement)) { say("{\"error\":\"secure\"}"); exit(1) }
     var value: CFTypeRef?
     let got = AXUIElementCopyAttributeValue(f as! AXUIElement, kAXSelectedTextAttribute as CFString, &value)
     if got == .success { say("{\"text\":\(quote((value as? String) ?? "")),\"via\":\"ax\"}"); exit(0) }
@@ -304,12 +396,14 @@ func copySelection() -> String {
 // area's AXURL), and the selected text, asked of the app as selection does (⌘C only for an app that
 // can't say). The window's number (CGWindowList, which needs nothing allowed), for a picture of it.
 // Never anything from Messages or a password manager (shared/ask/apps.js has the same list), and no
-// text while Secure Input is on.
-let neverRead: Set<String> = [
-  "com.apple.MobileSMS", "com.apple.iChat", "com.apple.keychainaccess", "com.apple.Passwords",
-  "com.1password.1password", "com.agilebits.onepassword7", "com.agilebits.onepassword-osx", "com.bitwarden.desktop",
-  "com.lastpass.LastPass", "com.dashlane.dashlanephonefinal", "org.keepassxc.keepassxc", "com.enpass.Enpass",
+// text while a password field has the keyboard (Secure Input on, or the focused field a secure one).
+let neverRead = [
+  "com.apple.MobileSMS", "com.apple.iChat", "com.apple.keychainaccess", "com.apple.Passwords", "com.apple.systempreferences", "com.apple.Settings", "com.apple.ScreenContinuity",
+  "com.1password.", "com.agilebits.", "com.bitwarden.", "com.lastpass.", "com.dashlane.", "org.keepassxc.", "com.enpass.", "me.proton.pass.", "com.nordsec.", "com.nordpass.",
+  "com.keepersecurity.", "com.callpod.", "com.siber.", "com.markmcguill.", "com.hicknhacksoftware.", "com.authy.", "com.twilio.authy",
 ]
+// An entry ending in "." is the start of a bundle ID (every app of that maker), else the whole of one.
+func isNeverRead(_ b: String) -> Bool { !b.isEmpty && neverRead.contains { $0.hasSuffix(".") ? b.hasPrefix($0) : b == $0 } }
 func axValue(_ el: AXUIElement, _ attr: String) -> CFTypeRef? {
   var v: CFTypeRef?
   return AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success ? v : nil
@@ -354,6 +448,7 @@ func windowNumber(_ pid: Int32) -> Int? {
   return nil
 }
 func context() -> Never {
+  onlyTheApp()
   let test = args.contains("--test")
   let pretend = option("--as")
   let front = NSWorkspace.shared.frontmostApplication
@@ -361,10 +456,10 @@ func context() -> Never {
   let bundle = front?.bundleIdentifier ?? ""
   let who = "\"app\":\(quote(front?.localizedName ?? "")),\"bundle\":\(quote(bundle)),\"pid\":\(pid)"
   if pretend == "moved" || (!test && option("--pid").flatMap({ Int32($0) }).map({ $0 != pid }) == true) { say("{\"error\":\"moved\",\(who)}"); exit(1) }
-  if neverRead.contains(bundle) { say("{\(who),\"never\":true}"); exit(0) }
+  if isNeverRead(bundle) { say("{\(who),\"never\":true}"); exit(0) }
   let number = windowNumber(pid).map { String($0) } ?? "null"
   if pretend == "untrusted" || (!test && !AXIsProcessTrusted()) { say("{\(who),\"window\":\(number),\"error\":\"accessibility\"}"); exit(0) }
-  let secure = pretend == "secure" || (!test && IsSecureEventInputEnabled())
+  var secure = pretend == "secure" || (!test && IsSecureEventInputEnabled())
   if test {
     let text = secure ? "null" : quote(option("--text") ?? "")
     say("{\(who),\"window\":\(number),\"title\":\(quote(option("--title") ?? "")),\"document\":\(option("--document").map(quote) ?? "null"),\"url\":\(option("--url").map(quote) ?? "null"),\"text\":\(text),\"via\":\"test\",\"secure\":\(secure)}")
@@ -377,6 +472,7 @@ func context() -> Never {
   var document: String? = nil
   if let w = window, let d = axLink(w, kAXDocumentAttribute), let u = URL(string: d) { document = u.isFileURL ? u.path : d }
   let focused = axElement(app, kAXFocusedUIElementAttribute)
+  if secureField(focused) { secure = true }
   let url = webArea(from: focused, window: window).flatMap { axLink($0, "AXURL") }
   var text: String? = nil
   var via = "null"

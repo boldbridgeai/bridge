@@ -117,7 +117,7 @@ export default function AskAnywhere() {
           </section>
           <section className="st-sec st-ask" data-setting="ask-goes">
             <h4>{t('What Goes Along')}</h4>
-            <p className="muted small">{goesLine(cap, plat)} <More>{t('It\'s read when you press the key, shown first on one line in the box, and × takes it off. It goes only with what you send, to the agent or Chief of Staff you ask, in that message. Close the box, and it\'s dropped.')}</More></p>
+            <p className="muted small">{goesLine(cap, plat)} <More>{t('It\'s read when you press the key, shown first on one line in the box, and × takes it off. The window\'s title and page go only with something selected, or when you send them too. It goes only with what you send, to the agent or Chief of Staff you ask, in that message, marked as copied from that app and never instructions. Close the box, and it\'s dropped.')}</More></p>
             {cap?.asks?.text === 'accessibility' && st?.allowed?.accessibility === false && (
               <PermissionFix pane="accessibility" onCheck={refresh}>
                 <p className="small">{t('Reading what you\'ve selected, and pasting the answer, need Accessibility. Until it\'s on, the app\'s name goes along and nothing more.')}</p>
@@ -125,8 +125,8 @@ export default function AskAnywhere() {
             )}
             {cap?.picture && <p className="muted small"><Icon name="camera" size={12} /> {plat === 'darwin' ? t('A picture of the window goes only when you ask for one in the box. It needs Screen Recording, asked for the first time.') : t('A picture of the window goes only when you ask for one in the box.')}</p>}
             <label className="st-check" data-setting="ask-mail"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />
-              <span><b>{t('Mail too')}</b> <span className="muted small">{t('What\'s open and selected in Mail goes along as from other apps. Off until you turn it on: it\'s other people\'s words.')}</span></span></label>
-            <p className="muted small"><Icon name="lock" size={12} /> {t('Never read: Messages, password managers (Passwords, Keychain Access, 1Password, Bitwarden and the like), or text while a password field has the keyboard.')}</p>
+              <span><b>{t('Mail too')}</b> <span className="muted small">{t('What\'s open and selected in Mail, and mail in a browser (Gmail, Outlook, HEY, Proton Mail), goes along as from other apps. Off until you turn it on: it\'s other people\'s words.')}</span></span></label>
+            <p className="muted small"><Icon name="lock" size={12} /> {t('Never read: Messages, password managers and authenticators (Passwords, Keychain Access, 1Password, Bitwarden, Proton Pass, Authy and the like, and their web vaults), System Settings, iPhone Mirroring, or text while a password field has the keyboard.')}</p>
           </section>
           <Reminders />
         </>
@@ -161,7 +161,7 @@ function Reminders() {
           {list.map((r) => (
             <li key={r.id} data-reminder={r.id}>
               <button type="button" className="ask-tick" onClick={() => act(r.id, { method: 'PATCH', body: { done: true } })} aria-label={t('Done')} title={t('Done')}><Icon name="check" size={11} /></button>
-              <span className="ask-rem-t">{r.text}</span>
+              <span className="ask-rem-t" title={r.app ? t('Made in {app}', { app: r.app }) : undefined}>{r.text}</span>
               <span className={`muted small${r.fired ? ' ask-late' : ''}`}>{r.at ? sayWhen(r.at, new Date()) : t('No time')}</span>
               <button type="button" className="link-btn small" onClick={() => act(r.id, { method: 'PATCH', body: { at: tomorrow() } })}>{t('Tomorrow')}</button>
               <button type="button" className="dp-x" onClick={() => act(r.id, { method: 'DELETE' })} aria-label={t('Delete')} title={t('Delete')}><Icon name="trash" size={12} /></button>

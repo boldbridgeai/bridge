@@ -74,10 +74,11 @@ export function route(text, { agents = [], tools = [], now = new Date() } = {}) 
   return { kind: 'chief', id: null, name: 'Chief of Staff', text: said, named: false }
 }
 
-// Whether the words ask for a picture of the window, plainly: "take a screenshot", "look at my
-// screen", "a picture of this window", "what's on my screen". Only then is one taken from what's
-// said; the box has its own button for it.
-export const wantsPicture = (text) => /\b(screen ?shot|screen grab|(picture|image|photo|snapshot) of (this|the|my) (window|screen)|look(ing)? at (this|the|my) (window|screen)|what'?s on (this|the|my) (window|screen)|see (this|the|my) (window|screen))\b/i.test(String(text || ''))
+// Whether the words ask for a picture of the window, plainly: "take a screenshot", "screenshot this",
+// "look at my screen", "a picture of this window", "what's on my screen". A screenshot only talked
+// about ("the screenshot in this email", "I took a screenshot") isn't one. Even then the picture is
+// shown in the box with the words, and goes only when you press Ask (src/ask/Ask.jsx).
+export const wantsPicture = (text) => /\b(take|grab|get|send|attach|include|with)\s+(a\s+|the\s+)?(screen ?shot|picture|snapshot)\b|\bscreen ?shot\s+(this|it|that|the window|this window|my screen)\b|\b(screen ?shot|picture|snapshot|image)\s+of\s+(this|my)\s+(window|screen)\b|\blook(ing)?\s+at\s+(this|my)\s+(window|screen)\b|\bwhat(?:'?s|\s+is)\s+on\s+(this|my)\s+(window|screen)\b|\bsee\s+(this|my)\s+(window|screen)\b/i.test(String(text || ''))
 
 // The words after the first n of them, without the comma or colon there.
 function restAfter(said, n) {
