@@ -4821,7 +4821,8 @@ app.get('/api/diagnostics', wrap(async () => {
   }
 }))
 
-// Usage stats (counts.js): on unless you turn them off (sent once you've been told), and what would be sent, exactly. What a
+// Usage stats (counts.js): on unless you turn them off (sent once you've been told, or a day after a
+// server no window looks at says so in its log), and what would be sent, exactly. What a
 // report says about this computer and its setup, each as one of the public list's values.
 counts.configure(cfg, {
   about: async () => {
@@ -4852,6 +4853,8 @@ counts.configure(cfg, {
     }
   },
   save: (p) => afterChange(settings.patch(p)),
+  // A server no window looks at, told by a day passing: Bridge AI's relay hears it, as when the card shows.
+  told: () => relay.statsChanged(),
 })
 // A choice about usage stats or crash reports, made in one window: every window looks again (the
 // live feed's counts event), another computer's page of this one too, so its card goes there as

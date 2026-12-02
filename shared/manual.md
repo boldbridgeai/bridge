@@ -8,7 +8,7 @@ How Bridge AI works and where everything is, for you, Chief of Staff, your agent
 
 **One app for the AI you already use.** Bridge AI takes notes in your meetings with nothing joining the call, types what you say into any app, and passes work to the right assistant. If you write code, Claude Code, Codex, Gemini CLI and your other agents run side by side, each on its own branch, and you can answer them from your phone.
 
-It runs on your computer. Meetings and dictation are transcribed there, your agents sign in with their own accounts, and your notes are files in a folder you choose. It's free and open source (Apache-2.0), with no account. Anonymous usage stats and crash reports are on unless you turn them off, and a card says so before anything is sent.
+It runs on your computer. Meetings and dictation are transcribed there, your agents sign in with their own accounts, and your notes are files in a folder you choose. It's free and open source (Apache-2.0), with no account. Anonymous usage stats and crash reports are on unless you turn them off, and a card says so before anything is sent (a server with no window says so in its log, and waits a day).
 
 **For everyone**
 
@@ -471,6 +471,7 @@ docker compose exec bridge bridge-ai pair          # shows a QR code: scan it wi
 - **Restarts**: after a crash or a reboot it starts again and reconnects to the relay. `docker compose exec bridge bridge-ai status` shows how it's doing.
 - **Updates**: `docker compose pull && docker compose up -d`.
 - **No open port**: your phone comes in through the relay. For a browser on that device or over `ssh -L 7420:127.0.0.1:7420`, see the comments in docker-compose.yml; the port stays on 127.0.0.1.
+- **Usage stats and crash reports**: on, as anywhere else. With no window of Bridge AI to show the card that says so, the log says so as it starts, and nothing is sent for its first day. `BRIDGE_TELEMETRY: "0"` under `environment` turns them off.
 
 Without Docker, the server runs on its own too: clone the repo, `npm link`, then `bridge-ai start` (the same as `npm start`, no app window). The commands above work the same way (`bridge-ai relay setup`, `bridge-ai pair`, `bridge-ai status`).
 
@@ -520,7 +521,7 @@ Testing these without changing anything on your Mac: `BRIDGE_FIX_DRYRUN=1` makes
 
 Apache-2.0. See NOTICE.
 
-Bridge AI is provided as is, with no warranty, and you're responsible for what your agents do and for following the terms of the services you connect. It's an independent project, not affiliated with or endorsed by Anthropic, OpenAI, Google, GitHub, Cursor, Cloudflare or any other company whose tools it works with; their names and logos belong to them. The project collects nothing that identifies you: the app can send it anonymous usage stats and crash reports, off unless you turn them on in Settings › About & Updates.
+Bridge AI is provided as is, with no warranty, and you're responsible for what your agents do and for following the terms of the services you connect. It's an independent project, not affiliated with or endorsed by Anthropic, OpenAI, Google, GitHub, Cursor, Cloudflare or any other company whose tools it works with; their names and logos belong to them. The project collects nothing that identifies you: the app sends it anonymous usage stats and crash reports, on unless you turn them off in Settings › About & Updates or with `BRIDGE_TELEMETRY=0`.
 
 ## Settings
 

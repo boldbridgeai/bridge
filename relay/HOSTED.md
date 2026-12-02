@@ -32,7 +32,8 @@ this:
   (`register`, with its version), connecting (`computer`), its paired phones once a week (`phone`)
   and its removal (`removed`), each by its random id only, and **only for a computer with usage
   stats on in Bridge AI** (on unless its person turned them off, and only once the card that says so
-  has been on screen: `stats: true` as it registers, `X-Bridge-Stats: 1` each time it connects;
+  has been on screen, or a day after a server with no window said so in its log: `stats: true` as it
+  registers, `X-Bridge-Stats: 1` each time it connects;
   Bridge AI connects again at once when that changes). Using the relay
   never needs them, and a computer without them is carried exactly the same. A refusal (`refused`,
   with why) is counted with no id at all.
