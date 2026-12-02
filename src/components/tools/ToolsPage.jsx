@@ -3,14 +3,15 @@ import Icon from '../Icon.jsx'
 import { PaneHeader } from '../layout.jsx'
 import { onThisComputer } from '../../api.js'
 import { t } from '../../i18n/index.js'
-import { useTools, groupName, openTool, askChief, fits, filesLabel } from './toolsapi.js'
+import { useTools, groupName, openTool, openAsk, fits, filesLabel } from './toolsapi.js'
 import './tools.css'
 
 // The Tools page (the sidebar's Tools, ⌘K's Tools, the phone's More › Tools): everything Bridge AI
-// does to files, and the jobs Chief of Staff does for you, as icons in their groups, quiet: a name
-// under each, what it does on hover. A tool opens its form; a job marked with Chief of Staff's helm
-// opens Chief of Staff with it started. Type to find one; drop files on the page to see which fit
-// them (the rest go pale), then pick one. A tool this computer can't run isn't here.
+// does to files and text, and the jobs Chief of Staff does for you, as icons in their groups, quiet:
+// a name under each, what it does on hover. A tool opens its form; a job marked with Chief of
+// Staff's helm opens its own (what it will do, what it needs), or Chief of Staff with it started
+// when it needs nothing. Type to find one; drop files on the page to see which fit them (the rest go
+// pale), then pick one. A tool this computer can't run isn't here.
 const ASK_GROUPS = new Set(['files', 'computer', 'dev'])
 const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
 
@@ -19,7 +20,6 @@ export default function ToolsPage({ phone = false }) {
   const [q, setQ] = useState('')
   const [files, setFiles] = useState([])
   const [over, setOver] = useState(false)
-  const [err, setErr] = useState(null)
   const searchRef = useRef(null)
   const here = onThisComputer()
 
@@ -46,14 +46,13 @@ export default function ToolsPage({ phone = false }) {
   if (!cat) return <section className="tl-page"><div className="skeleton-rows"><div /><div /><div /></div></section>
   const names = files.map((f) => f.name)
   const fitsNow = (r) => !files.length || (r.kind === 'tool' && r.x.files !== 'none' && fits(r.x, names, r.x))
-  const pick = async (r) => {
-    setErr(null)
+  const pick = (r) => {
     if (r.kind === 'tool') {
       if (files.length && !fitsNow(r)) return
       openTool(r.x.id, files, 'page')
       return
     }
-    try { await askChief(r.x, []) } catch (e) { setErr(e.message) }
+    openAsk(r.x.id, [], 'page')
   }
   const onDrop = (e) => {
     if (!e.dataTransfer?.files?.length) return
@@ -78,9 +77,8 @@ export default function ToolsPage({ phone = false }) {
           </label>
           {files.length > 0
             ? <div className="tl-for" role="status"><Icon name="file" size={13} /><span>{t('For {what}: pick a tool', { what: filesLabel(files) })}</span><button type="button" className="win-btn" onClick={() => setFiles([])} aria-label={t('Forget these files')} title={t('Forget these files')}><Icon name="x" size={12} /></button></div>
-            : <p className="muted small tl-hint">{phone ? t('Pick a tool, then the files from this phone.') : t('Drop files here to see the tools for them. Jobs with a helm are done by Chief of Staff.')}</p>}
+            : <p className="muted small tl-hint">{phone ? t('Pick a tool. One for files takes them from this phone; jobs with a helm are done by Chief of Staff.') : t('Drop files here to see the tools for them. Jobs with a helm are done by Chief of Staff.')}</p>}
         </div>
-        {err && <p className="error-text small" role="alert">{err}</p>}
         {!shown && <p className="muted small tl-none">{t('Nothing matches “{q}”.', { q })}</p>}
         {groups.map(({ g, items }) => (
           <section key={g.id} className="tl-group" aria-label={groupName(cat, g.id)}>
@@ -90,7 +88,7 @@ export default function ToolsPage({ phone = false }) {
                 const ok = fitsNow(r)
                 return (
                   <button key={`${r.kind}:${r.x.id}`} type="button" className={`tl-tile${r.kind === 'ask' ? ' ask' : ''}${ok ? '' : ' pale'}`} data-tool={r.kind === 'tool' ? r.x.id : undefined} data-ask={r.kind === 'ask' ? r.x.id : undefined}
-                    title={r.kind === 'tool' ? t(r.x.about) : t('Ask Chief of Staff: it does this with the computer\'s own commands')} disabled={!ok} onClick={() => pick(r)}>
+                    title={r.kind === 'tool' ? t(r.x.about) : `${t(r.x.about)} ${t('(Chief of Staff does it, with the computer\'s own commands.)')}`} disabled={!ok} onClick={() => pick(r)}>
                     <span className="tl-ico"><Icon name={r.x.icon} size={18} />{r.kind === 'ask' && <span className="tl-helm" aria-hidden="true"><Icon name="helm" size={9} /></span>}</span>
                     <span className="tl-name">{t(r.x.name)}</span>
                     {r.kind === 'ask' && <span className="tl-sr">{t('Ask Chief of Staff')}</span>}
@@ -100,7 +98,7 @@ export default function ToolsPage({ phone = false }) {
             </div>
           </section>
         ))}
-        <p className="muted small tl-foot">{t('A tool makes a new file beside yours and never changes it. Nothing is sent anywhere, but what you translate, which goes to your AI Assist model.')}</p>
+        <p className="muted small tl-foot">{t('A tool makes a new file beside yours and never changes it. Nothing is sent anywhere, but what you translate, which goes to your AI Assist model. Chief of Staff asks before it changes anything.')}</p>
       </div>
     </section>
   )

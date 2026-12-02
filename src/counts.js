@@ -2,8 +2,9 @@ import { api } from './api.js'
 
 // Usage stats the window counts itself (server/counts.js fromWindow): AI Assist's suggestions kept
 // or dismissed, by where (assist.accepted.studio, assist.dismissed.mail…), Appearance's look
-// (look.accent.on…), and a job handed to Chief of Staff from Tools (tools.ask.json…). The server
-// counts only those, only while usage stats are on; nothing in the demo.
+// (look.accent.on…), a job handed to Chief of Staff from Tools (tools.ask.rename…), and a local
+// tool worked out in the window (tools.run.json…). The server counts only those, only while usage
+// stats are on; nothing in the demo.
 export function add(name) {
   if (import.meta.env.MODE === 'demo') return
   api('/counts/add', { method: 'POST', body: { name } }).catch(() => {})

@@ -475,16 +475,18 @@ const cmds = {
     if (sub === 'list') {
       const c = await api('/tools')
       const group = rest[0] ? String(rest[0]).toLowerCase() : null
-      const list = c.tools.filter((t) => !t.link && (!group || t.group === group || t.group.startsWith(group)))
+      // (Not the ones worked out in Bridge AI's own form as you type, which take no file.)
+      const list = c.tools.filter((t) => !t.link && !(t.local && t.files === 'none') && (!group || t.group === group || t.group.startsWith(group)))
       if (!list.length) return console.log(group ? `No tools in "${group}" here. Groups: ${[...new Set(c.tools.map((t) => t.group))].join(', ')}.` : 'No tools on this computer.')
       const opt = (o) => `--${o.id} ${o.type === 'choice' ? o.choices.map(([v]) => v).join('|') : o.type === 'check' ? '(on/off)' : `<${o.type}>`}${o.default !== undefined && o.default !== '' ? ` (default ${o.default})` : ''}${o.required ? ' (needed)' : ''}`
       for (const t of list) {
-        const takes = t.files === 'none' ? 'no files' : `${t.files === 'join' ? `${t.min || 1}+ files made into one` : t.files === 'one' ? 'one file' : 'files, each on its own'}: ${t.takes.join(' ')}`
+        const kinds = t.takes?.includes('*') ? 'any file' : t.takes?.join(' ')
+        const takes = t.files === 'none' ? 'no files' : `${t.files === 'join' ? (t.max === t.min ? `${t.min} files` : `${t.min || 1}+ files made into one`) : t.files === 'one' ? 'one file' : 'files, each on its own'}: ${kinds}`
         console.log(`${t.id.padEnd(15)} ${t.name}. ${t.about}\n${' '.repeat(16)}takes ${takes}${t.opts?.length ? `\n${' '.repeat(16)}${t.opts.map(opt).join('  ')}` : ''}${t.note?.text ? `\n${' '.repeat(16)}${t.note.text}${t.note.fix ? ` ${t.note.fix}` : ''}` : ''}`)
       }
       return
     }
-    if (sub !== 'run') throw new Error('Usage: bridge tool list [pdf|pictures|text]\n       bridge tool run <tool> <file>... [--option value]')
+    if (sub !== 'run') throw new Error('Usage: bridge tool list [pdf|pictures|text|dev]\n       bridge tool run <tool> <file>... [--option value]')
     const [id, ...more] = rest
     if (!id) throw new Error('Which tool? `bridge tool list` says.')
     const opts = {}
@@ -595,7 +597,7 @@ const cmds = {
                                     in their working hours; nothing is written to the calendar
 
   Bridge AI's own tools for files (made beside them, never over them):
-  bridge tool list [pdf|pictures|text]
+  bridge tool list [pdf|pictures|text|dev]
                                     the tools this computer has, what each takes and its options
   bridge tool run <tool> <file>... [--option value]
                                     run one on files here, and wait: prints each new file's path

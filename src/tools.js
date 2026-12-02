@@ -6,9 +6,15 @@
 // MCP server (one bridge_tool) and the phone. One options form serves them all (ToolDialog.jsx),
 // drawn from opts below. A tool writes a new file and never over the one it was given.
 //
+// local: a tool that's a fixed rule on text (count words, format JSON, make a QR code…), worked out
+// in the window as you type, with no model and nothing sent anywhere (src/textkit.js); one that
+// takes a file too runs on the computer for it, as any tool does (server/tools/local.js).
+//
 // asks: the jobs Chief of Staff does with the computer's own commands, which need no tool of their
-// own. They're listed beside the tools, so people find that Bridge AI does them: picked, Chief of
-// Staff starts on it (with the files picked), or its message box has it, ready for the rest.
+// own. They're listed beside the tools, so people find that Bridge AI does them: picked, a small form
+// asks for what it needs (a folder, how to name the files), and its button sends Chief of Staff the
+// finished words; one that needs nothing starts at once. Chief of Staff says what it will do and
+// waits for your OK before it changes anything.
 //
 // One file the app and the server share (desktop/stage.js copies it into the app, as recommended.js).
 // The English is marked for the translations (scripts/i18n.js finds tx('…') in src); it's translated
@@ -33,12 +39,21 @@ export const PICTURES = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'tif', 't
 export const TO_TRANSLATE = ['docx', 'pptx', 'md', 'markdown', 'txt', 'srt', 'vtt']
 export const TO_READ = ['docx', 'pptx', 'md', 'markdown', 'txt', 'pdf', 'rtf', 'html', 'htm']
 export const MEDIA = ['mp3', 'm4a', 'aac', 'wav', 'aiff', 'aif', 'caf', 'flac', 'ogg', 'opus', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi']
+export const TO_COUNT = ['txt', 'text', 'md', 'markdown', 'docx', 'pdf', 'rtf', 'html', 'htm']
+export const ARCHIVES = ['zip', 'tar', 'gz', 'tgz', 'bz2', 'tbz', 'xz', 'txz', '7z', 'rar']
+// Any file at all (Hash a File).
+export const ANY = ['*']
+// Files of text, to compare (by their endings: what's in them is looked at too).
+export const TEXTS = ['txt', 'text', 'md', 'markdown', 'json', 'jsonl', 'csv', 'tsv', 'xml', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env', 'properties', 'log', 'html', 'htm', 'css', 'scss', 'less', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'vue', 'svelte', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'swift', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'php', 'pl', 'lua', 'r', 'dart', 'scala', 'ex', 'exs', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'sql', 'graphql', 'proto', 'tex', 'rst', 'adoc', 'org', 'srt', 'vtt', 'diff', 'patch', 'gradle', 'lock']
 
 const LEVELS = [['small', tx('Smallest file')], ['balanced', tx('Balanced')], ['quality', tx('Best quality')]]
 
 // Each tool. files: how it takes them: each (one or many, each on its own), one (one at a time), join
-// (many made into one; min, the fewest), none (it takes no file). opts: its form, in order; an opt
-// with when shows only while another has that value; required: Run waits for it. needs: what it needs
+// (many made into one; min, the fewest; max, the most), none (it takes no file). opts: its form, in
+// order; an opt with when shows only while another has that value; required: Run waits for it;
+// buttons: a choice shown as buttons, not a list. A local tool's fields: what you type or paste for
+// it to work on in the window (paste: a box of lines; text: one line, its example as placeholder);
+// reads: it makes no file, only says what it found (so it runs as its form opens). needs: what it needs
 // of the computer, which the server checks (mac: the Mac's Vision and PDFKit; mac14: macOS 14 or
 // later; here: someone at the computer itself; model: a model you've set up). say: what saying it
 // sounds like (⌘K and Chief of Staff's message box run it at once from these, with no model).
@@ -139,70 +154,136 @@ export const TOOLS = [
   { id: 'text-speak', group: 'text', icon: 'volume', name: tx('Read Aloud'), about: tx('A document read aloud, saved as audio.'), takes: TO_READ, files: 'each', needs: ['voice'],
     words: 'read aloud speak text to speech tts audio listen voice narrate', say: ['read it aloud', 'read this aloud'],
     opts: [{ id: 'voice', type: 'choice', label: tx('Voice'), choices: [], default: '' }] },
+  // Worked out in the window (src/textkit.js); a file's on the computer (server/tools/local.js).
+  { id: 'words', group: 'text', icon: 'hash', name: tx('Count Words'), about: tx('Words, characters, sentences and paragraphs, and how long it takes to read.'), local: true, reads: true, takes: TO_COUNT, files: 'each',
+    words: 'word counter count characters sentences paragraphs reading time', say: ['count the words', 'count words', 'word count'],
+    fields: [{ id: 'text', type: 'paste', label: tx('Text'), placeholder: tx('Paste or type the text, or choose a file') }] },
+  { id: 'case', group: 'text', icon: 'case', name: tx('Change Case'), about: tx('Text in Title Case, UPPERCASE, lowercase, camelCase and more.'), local: true, files: 'none',
+    words: 'case converter uppercase lowercase title case sentence case camel snake kebab pascal',
+    fields: [{ id: 'text', type: 'paste', label: tx('Text'), placeholder: tx('Paste or type the text') }],
+    opts: [{ id: 'to', type: 'choice', buttons: true, label: tx('Make it'), choices: [['title', tx('Title Case')], ['sentence', tx('Sentence case')], ['upper', tx('UPPERCASE')], ['lower', tx('lowercase')], ['camel', tx('camelCase')], ['pascal', tx('PascalCase')], ['snake', tx('snake_case')], ['kebab', tx('kebab-case')], ['constant', tx('CONSTANT_CASE')]], default: 'title' }] },
+  { id: 'links', group: 'text', icon: 'link', name: tx('Clean Links'), about: tx('Links without the parts that only track where you came from.'), local: true, files: 'none',
+    words: 'clean links tracking utm parameters remove url shorten fbclid',
+    fields: [{ id: 'text', type: 'paste', label: tx('Links, or text with links in it'), placeholder: tx('https://example.com/page?utm_source=newsletter') }] },
+  { id: 'qr', group: 'text', icon: 'qr', name: tx('Make a QR Code'), about: tx('A QR code for a link or some text, to show or save as a picture.'), local: true, files: 'none',
+    words: 'qr code generator link barcode scan',
+    fields: [{ id: 'text', type: 'paste', rows: 2, label: tx('Link or text'), placeholder: tx('https://example.com') }] },
 
   // ---------- Audio & Video ----------
   // Bridge AI's own Transcribe, here too (Meetings' dialog opens for it).
   { id: 'transcribe', group: 'media', icon: 'wave', name: tx('Transcribe a Recording'), about: tx('A transcript of audio or video, with who said what.'), takes: MEDIA, files: 'each', link: 'transcribe',
     words: 'transcribe transcript audio video recording speech to text subtitles captions', say: ['transcribe', 'transcribe this', 'transcribe it'] },
+
+  // ---------- Developer ----------
+  // Worked out in the window (src/textkit.js); a file's on the computer (server/tools/local.js).
+  { id: 'json', group: 'dev', icon: 'braces', name: tx('Format JSON'), about: tx('JSON checked, and laid out neatly or on one line. Where it isn\'t valid, it says where.'), local: true, takes: ['json'], files: 'each',
+    words: 'json formatter pretty print validate minify beautify', say: ['format it', 'format this', 'format the json'],
+    fields: [{ id: 'text', type: 'paste', label: tx('JSON'), placeholder: tx('Paste the JSON, or choose a file') }],
+    opts: [
+      { id: 'indent', type: 'choice', buttons: true, label: tx('Lay it out'), choices: [['2', tx('2 spaces')], ['4', tx('4 spaces')], ['tab', tx('Tabs')], ['0', tx('On one line')]], default: '2' },
+      { id: 'sort', type: 'check', label: tx('Names in order, A to Z'), default: false },
+    ] },
+  { id: 'base64', group: 'dev', icon: 'binary', name: tx('Base64'), about: tx('Text as Base64, or Base64 back as text (or as the file it was).'), local: true, files: 'none',
+    words: 'base64 encode decode',
+    fields: [{ id: 'text', type: 'paste', label: tx('Text or Base64'), placeholder: tx('Paste or type it') }],
+    opts: [
+      { id: 'way', type: 'choice', buttons: true, label: tx('Make it'), choices: [['encode', tx('Base64')], ['decode', tx('Text again')]], default: 'encode' },
+      { id: 'url', type: 'check', label: tx('For a web address (- and _, no =)'), default: false, when: { way: 'encode' } },
+    ] },
+  { id: 'hash', group: 'dev', icon: 'fingerprint', name: tx('Hash a File'), about: tx('A file\'s SHA-256, SHA-1 and MD5, to check it against the one you were given.'), local: true, reads: true, takes: ANY, files: 'each',
+    words: 'hash generator sha256 sha-256 sha1 md5 checksum verify', say: ['hash it', 'checksum'],
+    fields: [{ id: 'text', type: 'paste', rows: 3, label: tx('Text'), placeholder: tx('Choose a file, or paste some text') }] },
+  { id: 'uuid', group: 'dev', icon: 'key', name: tx('New UUIDs'), about: tx('Random IDs, as many as you need.'), local: true, files: 'none',
+    words: 'uuid guid generator random id',
+    opts: [
+      { id: 'n', type: 'number', label: tx('How many'), default: 5, min: 1, max: 1000 },
+      { id: 'version', type: 'choice', buttons: true, label: tx('Kind'), choices: [['4', tx('Random (v4)')], ['7', tx('In time order (v7)')]], default: '4' },
+      { id: 'upper', type: 'check', label: tx('In capitals'), default: false },
+    ] },
+  { id: 'timestamp', group: 'dev', icon: 'clock', name: tx('Convert a Timestamp'), about: tx('A Unix timestamp as a date and time, or a date as a timestamp.'), local: true, files: 'none',
+    words: 'timestamp converter unix epoch date time iso utc',
+    fields: [{ id: 'when', type: 'text', label: tx('Timestamp or date'), placeholder: tx('1796203800, or 2026-12-02 09:30 (empty: now)') }] },
+  { id: 'diff', group: 'dev', icon: 'diff', name: tx('Compare Two Texts'), about: tx('What\'s different between two texts or two files, line by line.'), local: true, reads: true, takes: TEXTS, files: 'join', min: 2, max: 2,
+    words: 'diff checker compare difference changes two files', say: ['compare them', 'compare these', 'diff them'],
+    fields: [{ id: 'a', type: 'paste', label: tx('First'), placeholder: tx('Paste the first text') }, { id: 'b', type: 'paste', label: tx('Second'), placeholder: tx('Paste the second text') }],
+    opts: [
+      { id: 'space', type: 'check', label: tx('Ignore spaces'), default: false },
+      { id: 'letters', type: 'check', label: tx('Ignore capitals'), default: false },
+    ] },
+  { id: 'regex', group: 'dev', icon: 'regex', name: tx('Test a Regex'), about: tx('A regular expression\'s matches in some text, highlighted.'), local: true, files: 'none',
+    words: 'regex tester regular expression pattern match',
+    fields: [
+      { id: 'pattern', type: 'text', mono: true, label: tx('Pattern'), placeholder: tx('\\d{3}-\\d{4}') },
+      { id: 'flags', type: 'text', mono: true, label: tx('Flags'), placeholder: 'gi', default: 'g' },
+      { id: 'text', type: 'paste', label: tx('Text to test'), placeholder: tx('Paste some text to try it on') },
+    ] },
+  { id: 'unicode', group: 'dev', icon: 'type', name: tx('Inspect Characters'), about: tx('Each character\'s code point, and anything invisible or look-alike in the text.'), local: true, files: 'none',
+    words: 'unicode inspector characters code points invisible hidden zero width homoglyph',
+    fields: [{ id: 'text', type: 'paste', label: tx('Text'), placeholder: tx('Paste the text to look at') }] },
+  { id: 'lorem', group: 'dev', icon: 'pilcrow', name: tx('Placeholder Text'), about: tx('Lorem ipsum, as many paragraphs as you need.'), local: true, files: 'none',
+    words: 'lorem ipsum placeholder dummy filler text',
+    opts: [
+      { id: 'n', type: 'number', label: tx('Paragraphs'), default: 3, min: 1, max: 50 },
+      { id: 'classic', type: 'check', label: tx('Start with “Lorem ipsum dolor sit amet”'), default: true },
+    ] },
+  { id: 'csv-json', group: 'dev', icon: 'table', name: tx('CSV ↔ JSON'), about: tx('A table as JSON, or JSON as a table.'), local: true, takes: ['csv', 'tsv', 'json'], files: 'each',
+    words: 'csv json convert table data spreadsheet tsv', say: ['convert to json', 'convert to csv'],
+    fields: [{ id: 'text', type: 'paste', label: tx('CSV or JSON'), placeholder: tx('Paste a table (CSV) or JSON, or choose a file') }],
+    opts: [
+      { id: 'header', type: 'check', label: tx('The first row names the columns'), default: true },
+    ] },
 ]
 
-// The jobs Chief of Staff does. prompt: what it's asked, in your words; {files} is the files or
-// folder picked (as paths), and {{…}} a blank for you to fill in its message box. needs: what it has
-// to have to start at once: files (or a folder), or text you give; without it, its message box has
-// the job, its blanks to fill. Each was one of MacToolbox's tools (words: their names too).
+// The jobs Chief of Staff does. about: what it will do, said on its form and its icon. fields: what
+// its form asks, in order (folder: a folder on the computer, chosen or typed; paths: files or a
+// folder, as picked; text: one line, its example as placeholder; paste: lines; choice: buttons);
+// required: its button waits for it. prompt: what Chief of Staff is asked, in your words, each
+// {field} as you gave it (a path in quotes); within: the words instead when the optional field is
+// given. None: it starts at once. Each was one of MacToolbox's tools (words: their names too).
 export const ASKS = [
-  // Text
-  { id: 'words', group: 'text', icon: 'hash', name: tx('Count Words'), words: 'word counter count characters sentences paragraphs reading time', needs: 'files',
-    prompt: tx('How many words, characters, sentences and paragraphs are in {files}, and how long does it take to read?'), blank: tx('How many words, characters, sentences and paragraphs are in this text, and how long does it take to read?\n\n{{paste the text}}') },
-  { id: 'case', group: 'text', icon: 'case', name: tx('Change Case'), words: 'case converter uppercase lowercase title case camel snake kebab', needs: 'text',
-    blank: tx('Change this text to {{Title Case, UPPERCASE, lowercase or camelCase}}:\n\n{{paste the text}}') },
-  { id: 'links', group: 'text', icon: 'link', name: tx('Clean Links'), words: 'clean links tracking utm parameters remove url shorten', needs: 'text',
-    blank: tx('Take the tracking parts (utm_ and the like) out of these links and give them back clean:\n\n{{paste the links}}') },
-  { id: 'qr', group: 'text', icon: 'qr', name: tx('Make a QR Code'), words: 'qr code generator link barcode scan', needs: 'text',
-    blank: tx('Make a QR code picture for {{a link or some text}}, saved in my Downloads folder.') },
   // Files
-  { id: 'rename', group: 'files', icon: 'edit', name: tx('Rename Many Files'), words: 'batch rename bulk rename files numbering pattern', needs: 'files',
-    prompt: tx('I want to rename the files in {files}: {{how to name them}}. Show me the new names, and the command that renames them.'), blank: tx('I want to rename the files in {{a folder}}: {{how to name them}}. Show me the new names, and the command that renames them.') },
-  { id: 'duplicates', group: 'files', icon: 'copy', name: tx('Find Duplicates'), words: 'find duplicates duplicate files same copies dedupe space', needs: 'files',
-    prompt: tx('Find the files in {files} that are duplicates of each other (the same contents), biggest first. Don\'t delete anything.'), blank: tx('Find the files in {{a folder}} that are duplicates of each other (the same contents), biggest first. Don\'t delete anything.') },
-  { id: 'zip', group: 'files', icon: 'archive', name: tx('Zip & Unzip'), words: 'zip unzip compress archive extract tar', needs: 'files',
-    prompt: tx('Zip {files} into one archive and put a copy beside them, or unzip any that are archives into a folder beside them.'), blank: tx('Zip {{the files or folder}} into one archive and put a copy beside them.') },
-  { id: 'space', group: 'files', icon: 'drive', name: tx('What\'s Using Space'), words: 'storage explorer disk space usage big files large folders full', needs: null,
-    prompt: tx('What\'s taking up the most space on this computer? The biggest folders in my home folder, and what\'s safe to clear out. Don\'t delete anything.'), within: tx('What\'s taking up the most space in {files}? The biggest folders and files, and what\'s safe to clear out. Don\'t delete anything.') },
+  { id: 'rename', group: 'files', icon: 'edit', name: tx('Rename Many Files'), words: 'batch rename bulk rename files numbering pattern',
+    about: tx('Chief of Staff shows each file\'s new name, and renames them once you say OK. It keeps a list of the old names, so they can be put back.'),
+    fields: [
+      { id: 'folder', type: 'folder', label: tx('Folder'), required: true },
+      { id: 'how', type: 'text', label: tx('How to name them'), placeholder: tx('Trip 001, Trip 002… in the order they were taken'), required: true },
+    ],
+    prompt: tx('Rename the files in {folder}: {how}. First show me each file\'s name now and its new name, and wait for my OK. Once I say OK, rename them (never over a file that\'s there already), and keep a list of the old and new names in your work folder, so you can put them back if I ask.') },
+  { id: 'duplicates', group: 'files', icon: 'copy', name: tx('Find Duplicates'), words: 'find duplicates duplicate files same copies dedupe space',
+    about: tx('Chief of Staff finds the files with the same contents, biggest first, and how much room the copies take. It never deletes anything.'),
+    fields: [{ id: 'folder', type: 'folder', label: tx('Folder to look in'), required: true }],
+    prompt: tx('Find the files in {folder} (and the folders in it) that are duplicates of each other, with the same contents, biggest first, and how much room the extra copies take. Don\'t delete or move anything.') },
+  { id: 'zip', group: 'files', icon: 'archive', name: tx('Zip Files'), words: 'zip compress archive folder files',
+    about: tx('Chief of Staff puts the files or a folder in one .zip, beside them. The originals stay as they are.'),
+    fields: [{ id: 'files', type: 'paths', label: tx('Files or a folder'), required: true }],
+    prompt: tx('Zip {files} into one .zip archive beside them, under a name that isn\'t taken yet, and tell me its name and size. Don\'t change or delete the originals.') },
+  { id: 'unzip', group: 'files', icon: 'folder-open', name: tx('Unzip'), words: 'unzip extract archive open zip tar gz 7z rar',
+    about: tx('Chief of Staff opens an archive into a new folder beside it, and says what was in it. The archive stays as it is.'),
+    fields: [{ id: 'files', type: 'paths', label: tx('Archive'), takes: ARCHIVES, one: true, required: true }],
+    prompt: tx('Unzip {files} into a new folder beside it, named for it (never over a folder that\'s there already), and tell me what was in it. Don\'t delete the archive.') },
+  { id: 'space', group: 'files', icon: 'drive', name: tx('What\'s Using Space'), words: 'storage explorer disk space usage big files large folders full',
+    about: tx('Chief of Staff lists the biggest folders and files, and what\'s safe to clear out. It deletes nothing.'),
+    fields: [{ id: 'folder', type: 'folder', label: tx('Folder'), help: tx('Leave it empty for your whole home folder.') }],
+    prompt: tx('What\'s taking up the most space on this computer? The biggest folders in my home folder, and what\'s safe to clear out. Don\'t delete anything.'), within: tx('What\'s taking up the most space in {folder}? The biggest folders and files, and what\'s safe to clear out. Don\'t delete anything.') },
   // This computer
-  { id: 'battery', group: 'computer', icon: 'battery', name: tx('Battery Health'), words: 'battery health cycle count condition capacity', needs: null, laptop: true,
+  { id: 'battery', group: 'computer', icon: 'battery', name: tx('Battery Health'), words: 'battery health cycle count condition capacity', laptop: true,
+    about: tx('Chief of Staff reads the battery\'s condition, its charge cycles and how much it holds compared with new.'),
     prompt: tx('How healthy is this computer\'s battery? Its condition, how many charge cycles it\'s had and how much it holds compared with new.') },
-  { id: 'disk-speed', group: 'computer', icon: 'gauge', name: tx('Disk Speed'), words: 'disk speed test read write ssd benchmark', needs: null,
+  { id: 'disk-speed', group: 'computer', icon: 'gauge', name: tx('Disk Speed'), words: 'disk speed test read write ssd benchmark',
+    about: tx('Chief of Staff times writing and reading a test file on the startup disk, then deletes the test file.'),
     prompt: tx('Test how fast this computer\'s startup disk reads and writes, with a test file in your work folder that you delete afterwards.') },
-  { id: 'net-speed', group: 'computer', icon: 'wifi', name: tx('Network Speed'), words: 'network speed test internet download upload latency wifi', needs: null,
+  { id: 'net-speed', group: 'computer', icon: 'wifi', name: tx('Network Speed'), words: 'network speed test internet download upload latency wifi',
+    about: tx('Chief of Staff tests the download and upload speed, and how quickly the connection answers.'),
     prompt: tx('Test this computer\'s internet connection: download and upload speed, and how quickly it answers.') },
-  { id: 'eject', group: 'computer', icon: 'eject', name: tx('Eject All Disks'), words: 'eject all disks drives usb external unmount', needs: null,
-    prompt: tx('List the external disks connected to this computer, and give me the command that ejects them all.') },
-  { id: 'login-items', group: 'computer', icon: 'power', name: tx('Login & Background Items'), words: 'login items startup apps background launch agents daemons start up', needs: null,
+  { id: 'eject', group: 'computer', icon: 'eject', name: tx('Eject All Disks'), words: 'eject all disks drives usb external unmount',
+    about: tx('Chief of Staff lists the external disks, and ejects them once you say OK.'),
+    prompt: tx('List the external disks connected to this computer (their names, sizes and anything that has a file open on them), then ask me before ejecting them. Once I say OK, eject them all, and tell me which ones went and why any couldn\'t.') },
+  { id: 'login-items', group: 'computer', icon: 'power', name: tx('Login & Background Items'), words: 'login items startup apps background launch agents daemons start up',
+    about: tx('Chief of Staff lists what starts when you log in, with what each one is. It changes nothing.'),
     prompt: tx('List the apps and background items that start when I log in to this computer, with what each one is. Don\'t change anything.') },
-  { id: 'wifi', group: 'computer', icon: 'wifi', name: tx('Wi-Fi Password & QR'), words: 'wifi wi-fi password qr code share network join', needs: null,
+  { id: 'wifi', group: 'computer', icon: 'wifi', name: tx('Wi-Fi Password & QR'), words: 'wifi wi-fi password qr code share network join',
+    about: tx('Chief of Staff makes a QR code for joining this Wi-Fi, saved in Downloads, without showing the password in the chat.'),
     prompt: tx('Make a QR code picture for joining the Wi-Fi network this computer is on, saved in my Downloads folder, without showing the password in our conversation.') },
-  // Developer
-  { id: 'json', group: 'dev', icon: 'braces', name: tx('Format JSON'), words: 'json formatter pretty print validate minify', needs: 'files',
-    prompt: tx('Check that {files} is valid JSON, and save a neatly formatted copy beside it.'), blank: tx('Format this JSON neatly, and tell me if it isn\'t valid:\n\n{{paste the JSON}}') },
-  { id: 'base64', group: 'dev', icon: 'binary', name: tx('Base64'), words: 'base64 encode decode', needs: 'text',
-    blank: tx('Encode this as Base64, or decode it if it already is:\n\n{{paste the text}}') },
-  { id: 'hash', group: 'dev', icon: 'fingerprint', name: tx('Hash a File'), words: 'hash generator sha256 sha1 md5 checksum verify', needs: 'files',
-    prompt: tx('Give me the SHA-256 of {files}.'), blank: tx('Give me the SHA-256 of {{a file, or some text}}.') },
-  { id: 'uuid', group: 'dev', icon: 'key', name: tx('New UUIDs'), words: 'uuid guid generator random id', needs: null,
-    prompt: tx('Give me five new random UUIDs.') },
-  { id: 'timestamp', group: 'dev', icon: 'clock', name: tx('Convert a Timestamp'), words: 'timestamp converter unix epoch date time iso', needs: 'text',
-    blank: tx('Convert {{a timestamp or a date}} to a date and time in my time zone, and to a Unix timestamp.') },
-  { id: 'diff', group: 'dev', icon: 'diff', name: tx('Compare Two Texts'), words: 'diff checker compare difference changes two files', needs: 'files', two: true,
-    prompt: tx('Compare {files} and show me what\'s different.'), blank: tx('Show me what\'s different between these two:\n\n{{the first}}\n\n{{the second}}') },
-  { id: 'regex', group: 'dev', icon: 'regex', name: tx('Test a Regex'), words: 'regex tester regular expression pattern match', needs: 'text',
-    blank: tx('Test the regular expression {{the pattern}} against {{some text}}, and explain what it matches.') },
-  { id: 'unicode', group: 'dev', icon: 'type', name: tx('Inspect Characters'), words: 'unicode inspector characters code points invisible hidden zero width', needs: 'text',
-    blank: tx('Show me each character in this text, with its Unicode name and code point, and anything invisible in it:\n\n{{paste the text}}') },
-  { id: 'lorem', group: 'dev', icon: 'pilcrow', name: tx('Placeholder Text'), words: 'lorem ipsum placeholder dummy filler text', needs: null,
-    prompt: tx('Write three paragraphs of lorem ipsum placeholder text.') },
-  { id: 'csv-json', group: 'dev', icon: 'table', name: tx('CSV ↔ JSON'), words: 'csv json convert table data', needs: 'files',
-    prompt: tx('Convert {files} from CSV to JSON, or from JSON to CSV, saved beside it.'), blank: tx('Convert this CSV to JSON (or this JSON to CSV):\n\n{{paste it}}') },
 ]
 
 // ---------- Matching files ----------
@@ -213,7 +294,8 @@ export function fits(tool, names, { takes = tool.takes } = {}) {
   if (!names.length) return true
   if (!takes) return false
   if (tool.files === 'one' && names.length > 1) return false
-  return names.every((n) => takes.includes(extOf(n)))
+  if (tool.max && names.length > tool.max) return false
+  return takes.includes('*') || names.every((n) => takes.includes(extOf(n)))
 }
 // What's said, as plain words: "Compress these!" → "compress these".
 export const plainSaid = (s) => String(s || '').toLowerCase().replace(/[.!?,;:'"“”‘’]+/g, ' ').replace(/^\s*(please|can you|could you|now)\s+/, '').replace(/\s+(please|now)\s*$/, '').replace(/\s+/g, ' ').trim()
@@ -230,16 +312,36 @@ export const defaults = (tool) => Object.fromEntries((tool.opts || []).map((o) =
 export const shows = (o, v) => !o.when || Object.entries(o.when).every(([k, want]) => v[k] === want)
 // A tool that runs at once, with no question: as it starts, its form needs nothing from you (a
 // field it can do without, Rotate Pages' pages, is every page left empty; a password always asks).
+// (A local tool opens its form, which works it out as you type, or, for one that only reads a file,
+// as it opens.)
 const ASKS_FIRST = new Set(['password', 'language'])
-export const atOnce = (tool) => { const v = defaults(tool); return !(tool.opts || []).some((o) => shows(o, v) && (ASKS_FIRST.has(o.type) || o.required || o.any)) }
+export const atOnce = (tool) => { if (tool.local) return false; const v = defaults(tool); return !(tool.opts || []).some((o) => shows(o, v) && (ASKS_FIRST.has(o.type) || o.required || o.any)) }
+// A local tool's fields as its form starts.
+export const starts = (tool) => Object.fromEntries((tool.fields || []).map((f) => [f.id, f.default ?? '']))
 
-// The ask's words for Chief of Staff: with the files or folder (paths, quoted), or with its blanks.
-// ready: whether it can go at once (nothing left to fill in).
-export function askText(ask, paths = []) {
+// ---------- Jobs for Chief of Staff ----------
+// Whether a job asks something first (its form), or starts at once.
+export const asksFirst = (ask) => (ask.fields || []).length > 0
+// The paths a field has: a folder's one, or the files picked.
+const pathsOf = (v) => (Array.isArray(v) ? v : String(v ?? '').trim() ? [String(v).trim()] : []).map(String).filter(Boolean)
+// A job's words for Chief of Staff, from its form: each {field} as it was given (a path in quotes,
+// two as "a" and "b"). missing: the first field it needs that's empty (nothing is sent without it).
+export function askText(ask, values = {}) {
   const quote = (p) => `"${p}"`
-  const list = paths.length === 2 ? `${quote(paths[0])} and ${quote(paths[1])}` : paths.map(quote).join(', ')
-  if (paths.length && ask.within) return { text: ask.within.replace('{files}', list), ready: true }
-  if (paths.length && ask.prompt && ask.needs === 'files' && (!ask.two || paths.length === 2)) { const text = ask.prompt.replace('{files}', list); return { text, ready: !/\{\{/.test(text) } }
-  if (!ask.needs && ask.prompt) return { text: ask.prompt, ready: true }
-  return { text: ask.blank || ask.prompt, ready: false }
+  const said = {}
+  let missing = null
+  for (const f of ask.fields || []) {
+    const v = values[f.id]
+    let x
+    if (f.type === 'folder' || f.type === 'paths') {
+      const ps = pathsOf(v)
+      x = ps.length === 2 ? `${quote(ps[0])} and ${quote(ps[1])}` : ps.map(quote).join(', ')
+    } else x = String(v ?? '').trim()
+    if (!x && f.required && !missing) missing = f
+    said[f.id] = x
+  }
+  // The words with the optional field given (within), or without it.
+  const given = ask.within && (ask.fields || []).some((f) => !f.required && said[f.id])
+  const text = (given ? ask.within : ask.prompt).replace(/\{(\w+)\}/g, (m, k) => (k in said ? said[k] : m))
+  return { text, missing }
 }

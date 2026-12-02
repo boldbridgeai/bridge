@@ -291,7 +291,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
     if (!tools || !toolsOn()) throw why(`Tools are turned off in Bridge AI. The user can turn them on in ${placeEn('features')}.`)
     const list = await usable()
     if (action === 'list' || !id) {
-      const lines = list.map((t) => `${t.id}: ${t.name}. ${t.about} Takes ${t.files === 'join' ? `${t.min || 1} or more files, made into one` : t.files === 'one' ? 'one file' : 'one or more files, each on its own'} (${t.takes.join(', ')}).${t.opts?.length ? ` Options: ${t.opts.map(optLine).join('; ')}.` : ''}`)
+      const lines = list.map((t) => `${t.id}: ${t.name}. ${t.about} Takes ${t.files === 'join' ? (t.max === t.min ? `${t.min} files` : `${t.min || 1} or more files, made into one`) : t.files === 'one' ? 'one file' : 'one or more files, each on its own'} (${t.takes.includes('*') ? 'any kind' : t.takes.join(', ')}).${t.opts?.length ? ` Options: ${t.opts.map(optLine).join('; ')}.` : ''}`)
       return say(`Bridge AI's tools on this computer. Run one with action "run", its id, files (bridge:// addresses of files in Places) and options.\n${lines.join('\n')}`)
     }
     const t = list.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase())
@@ -317,6 +317,8 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
       return `${o.folder ? 'a folder ' : ''}${o.name}${p ? `: ${fileAddress(p, rel)}` : ` (saved at ${o.where}, outside the Places)`}`
     })
     const notes = done.notes.length ? ` ${done.notes.join(' ')}` : ''
+    // (One that only reads, Hash a File, Count Words, Compare Two Texts: what it found.)
+    if (!made.length && done.text) return say(`${t.name}:${notes}\n${done.text}${done.cut ? '\n(Cut short here.)' : ''}`)
     return say(made.length ? `${t.name} made ${made.length === 1 ? 'a new file' : `${made.length} new files`}; the originals are as they were:\n${made.join('\n')}${notes}` : `${t.name} made nothing new.${notes}`)
   }
 
