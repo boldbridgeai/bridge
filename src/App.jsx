@@ -573,11 +573,15 @@ function App() {
   }, [])
 
   // In the phone apps: the agents at work, for the lock screen. One whose turn is over while its
-  // subagents still work is at work.
+  // subagents still work is at work. Those at work on your other computers too, each named with its
+  // computer, as this computer last heard from it (the card covers every one).
   useEffect(() => {
+    if (!relayActivity || !fleet || fleet.down) return
+    const there = machineId ? [] : (macs?.machines || []).filter((m) => m.state === 'linked' && m.online && !m.notLetIn && Array.isArray(m.agents))
+      .flatMap((m) => m.agents.filter((a) => a?.paneId && (a.status === 'working' || a.status === 'blocked')).map((a) => ({ id: `${m.id}:${a.paneId}`, name: `${a.name || a.title || 'Agent'} · ${m.name}`, status: a.status, computer: m.name })))
     // With the herdr session: another session's agents left the view, they didn't finish.
-    if (relayActivity && fleet && !fleet.down) relayActivity(agents.map((a) => ({ id: a.paneId, name: nameOf(a), status: a.subagents?.running && (a.status === 'done' || a.status === 'idle') ? 'working' : a.status })), { session: fleet.session || null })
-  }, [fleet]) // eslint-disable-line react-hooks/exhaustive-deps
+    relayActivity([...agents.map((a) => ({ id: a.paneId, name: nameOf(a), status: a.subagents?.running && (a.status === 'done' || a.status === 'idle') ? 'working' : a.status })), ...there], { session: fleet.session || null })
+  }, [fleet, macs]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Where the window opens (below): whether that's been settled yet, whether you've picked a place
   // first (picked: a tap, a click, a key, or something opened here before then), and the place it was

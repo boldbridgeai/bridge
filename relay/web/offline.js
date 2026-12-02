@@ -12,7 +12,8 @@
 //   online. Your computer acts on each once, however many times it gets it.
 //
 // Kept in IndexedDB (Safari, Chrome and the Android app, where each relay is its own site, so each
-// computer has its own), or in the iPhone app's own files, a folder per computer (its "store").
+// computer has its own), or in the iPhone app's own files, a folder per computer (its "store"). One of
+// your other computers reached through this page (shell.js) has its own keys here, beside the page's.
 import { sealNote, openNote, boxId, rawPublic, unb64u, NOTE_DAYS } from './link.js'
 
 const enc = new TextEncoder()
@@ -41,21 +42,31 @@ function makeStore(relay) {
       clear: () => call('clear'),
     }
   }
-  // Next to the pairing, under keys of its own.
-  let dbp
-  const db = () => (dbp ||= new Promise((ok, no) => {
-    const r = indexedDB.open('bridge-relay', 1)
-    r.onupgradeneeded = () => r.result.createObjectStore('kv')
-    r.onsuccess = () => ok(r.result)
-    r.onerror = () => no(r.error)
-  }))
-  const tx = async (mode, fn) => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction('kv', mode); const r = fn(t.objectStore('kv')); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error) }) }
+  // Next to the pairing, under keys of its own (offline@<relay>: for another computer than this
+  // page's own).
+  const pre = prefix(relay())
   return {
-    get: (k) => tx('readonly', (s) => s.get(`offline:${k}`)),
-    set: (k, v) => tx('readwrite', (s) => s.put(v, `offline:${k}`)),
-    del: (k) => tx('readwrite', (s) => s.delete(`offline:${k}`)),
-    clear: () => tx('readwrite', (s) => s.delete(IDBKeyRange.bound('offline:', 'offline:\uffff'))),
+    get: (k) => tx('readonly', (s) => s.get(`${pre}${k}`)),
+    set: (k, v) => tx('readwrite', (s) => s.put(v, `${pre}${k}`)),
+    del: (k) => tx('readwrite', (s) => s.delete(`${pre}${k}`)),
+    clear: () => tx('readwrite', (s) => s.delete(IDBKeyRange.bound(pre, `${pre}\uffff`))),
   }
+}
+const prefix = (r) => (!r || r === location.origin ? 'offline:' : `offline@${r}:`)
+let dbp
+const db = () => (dbp ||= new Promise((ok, no) => {
+  const r = indexedDB.open('bridge-relay', 1)
+  r.onupgradeneeded = () => r.result.createObjectStore('kv')
+  r.onsuccess = () => ok(r.result)
+  r.onerror = () => no(r.error)
+}))
+const tx = async (mode, fn) => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction('kv', mode); const r = fn(t.objectStore('kv')); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error) }) }
+// What was kept for another of your computers reached through this page, which it no longer reaches
+// (a browser or the Android app; the iPhone app forgets a computer's folder itself).
+export async function clearFor(r) {
+  if (window.bridgeNative || !r || r === location.origin) return
+  const pre = prefix(r)
+  await tx('readwrite', (s) => s.delete(IDBKeyRange.bound(pre, `${pre}\uffff`)))
 }
 
 // Forget everything kept for this computer.
@@ -67,8 +78,9 @@ export async function clear() {
   for (const p of pending.values()) clearTimeout(p.timer)
   pending.clear()
   await store?.clear().catch(() => {})
-  // And the app's files the service worker keeps (sw.js), where there is one.
-  try { await globalThis.caches?.delete('bridge-relay-assets-v1') } catch { /* none here */ }
+  // And the app's files the service worker keeps (sw.js), where there is one (the same files for
+  // every computer this page shows: kept while it shows another).
+  if (ctx.relay() === location.origin) try { await globalThis.caches?.delete('bridge-relay-assets-v1') } catch { /* none here */ }
   changed()
 }
 

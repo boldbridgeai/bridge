@@ -130,6 +130,8 @@ const SUITES = [
   { name: 'devices-ui', build: 'dist', browser: true, covers: [/^src\/components\/(Machines|OnboardingPhone)\.jsx$/, /^src\/components\/settings\/(Relay|Phone)\.jsx$/, /^server\/(machines|relay)\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   // How long the phone takes to open Bridge AI and get back to it: alone, as perf, so what it measures
   // is the phone page, the link and the computer, not a test beside it busy with a browser of its own.
+  // The phone page paired once, reaching every linked computer through its own relay (and the iPhone app stood in for).
+  { name: 'phone-every-computer', build: 'dist', browser: true, minutes: 6, covers: [/^relay\/web\/(shell|offline|link)\.js$/, /^server\/(machines|relay|remote|index)\.js$/, /^src\/components\/(Machines|App)\.jsx$/, /^src\/components\/settings\/Relay\.jsx$/, /^src\/(api|App|moved)\.jsx?$/, /^test\/stand-ins\/(relay\.mjs|claude\.cjs)$/] },
   { name: 'phone-link', build: 'dist', browser: true, alone: true, covers: [/^relay\//, /^server\/relay\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   // What you do on a phone over a slow link (550 ms, 2 Mbit/s, a little loss), timed: alone, as phone-link.
   { name: 'slow-link', build: 'dist', browser: true, alone: true, covers: [/^relay\/web\/(link|shell|sw)\.js$/, /^server\/(relay|index|attach)\.js$/, /^src\/(api|sendbox)\.js$/, /^src\/components\/(Terminal|Console|Composer|NeedsYou|Machines)\.jsx$/, /^test\/stand-ins\/(relay\.mjs|claude\.cjs)$/] },
@@ -149,6 +151,9 @@ const SUITES = [
   { name: 'devices', build: null, covers: [/^server\/(machines|relay|index)\.js$/, /^relay\//, /^test\/stand-ins\/relay\.mjs$/] },
   // Another of your computers that can't reach this one: said as it is, and back by itself where it can.
   { name: 'devices-reach', build: null, covers: [/^server\/(machines|relay|letin|remote|index)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
+  // A phone paired with one computer, on your others through their own relays: what each computer decides.
+  { name: 'phone-handoff', build: null, minutes: 4, covers: [/^server\/(machines|relay|remote|letin|notify|push|index)\.js$/, /^relay\/web\/link\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/(relay\.mjs|claude\.cjs)$/, /^test\/lib\/linkclient\.mjs$/] },
+  { name: 'phone-handoff-security', build: null, minutes: 8, covers: [/^server\/(machines|relay|remote|letin|relayproof|index)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   // What changes who may connect or link, only from the computer itself: never through another's /m/ proxy.
   { name: 'computer-only-routes', build: null, covers: [/^server\/(index|machines|machinepages|relay|relayproof|remote|screentell|backup|account|letin|issues)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/(relay|accounts)\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   { name: 'setup-all', build: 'dist', browser: true, covers: [/^src\/components\/(Onboarding|SetupAll|SetupChip|PermissionFix|LiveShell)\.jsx$/, /^src\/components\/settings\/General\.jsx$/, /^src\/(setupPlan|App)\.jsx?$/, /^server\/(index|speech|voice|fixes|nodejs|gitready)\.js$/, /^scripts\/setup-mac\.sh$/, /^test\/stand-ins\/(installer|xcode-select)\.cjs$/] },

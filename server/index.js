@@ -322,6 +322,12 @@ const remote = makeRemote({
   trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), thisName: () => relay.thisName(), os: machines.OS,
   hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: () => (IS_MAC ? calls.screen() : Promise.resolve(null)),
   devices: () => relay.status().devices, byKey: (key) => relay.deviceByKey(key), onBlocked: shutOut,
+  // Unticked here: no code another of your computers handed for it pairs here any more (relay.js), and
+  // a phone paired here is kept out of your other computers it reached through this one too, now or as
+  // soon as each is back (machines.js untickPhone), as its removal is.
+  onUntick: (id) => { relay.cutHandedFor(id); const d = !String(id).includes('/') && relay.deviceOf(id); if (d && d.kind !== 'computer') machines.untickPhone(id, d.name) },
+  // Let in here again as it comes through another of your computers: paired through it again too.
+  onTick: (id) => relay.letBackIn(id),
   tell: (ev) => screenTell.tell(ev), onChange: () => screenTell.changed(), notifyTo: () => screenTell.notifyTo(), blockThere: (hop, id) => screenTell.blockThere(hop, id),
   version: VERSION, openApp: (go) => fixes.openBridge(go), here: (req) => atThisComputer(req),
   onAgentEnd: (x) => screenUse.onRemoteEnd(x),
@@ -4030,7 +4036,8 @@ const onlyItself = (req) => { if (viaMachine(req) && !computerItself(req)) throw
 // it). machinePage: the page asking is one of theirs, at its port, which can't change these.
 // newDevices: phones and computers paired with Pair a device's code and not kept yet, said in the
 // app with Keep and Remove (Machines.jsx).
-const newDevices = () => relay.status().devices.filter((d) => d.fresh).map(({ id, name, kind, relay: at, addedAt }) => ({ id, name, kind, relay: at, addedAt, machine: kind === 'computer' ? machines.list().find((m) => m.relay === at)?.id || null : null }))
+// through: a phone that paired with the code another of your computers handed it (relay.js handCode).
+const newDevices = () => relay.status().devices.filter((d) => d.fresh).map(({ id, name, kind, relay: at, addedAt, through }) => ({ id, name, kind, relay: at, addedAt, machine: kind === 'computer' ? machines.list().find((m) => m.relay === at)?.id || null : null, ...(through ? { through: through.name || null } : {}) }))
 app.get('/api/machines', wrap(async (req) => ({ here: { ...machines.here(), about: { ...(await machines.about()), runtime: rt.name } }, machines: await Promise.all(machines.list({ for: req.headers['x-bridge-relay'] || null }).map(async (m) => ({ ...m, port: await pages.portFor(req, m.id) }))), machinePage: req.machinePage || null, strays: machines.strays(), asks: relay.status().asks, newDevices: newDevices(), canBeLinked: !!relay.relayUrl(), hostedAvailable: relay.status().hostedAvailable })))
 // This device's name, as your devices and phones show it: set here, or from one of your other
 // devices (through its link). '' goes back to the computer's own name.
@@ -4348,7 +4355,8 @@ app.post('/api/remote/devices/block', (req, res) => {
     const id = String(req.body?.id || '')
     const d = relay.deviceOf(id)
     if (!d || d.kind === 'computer') throw Object.assign(new Error('Only a phone paired with this computer is blocked this way'), { status: 403 })
-    remote.setDevice(id, false)
+    // (Kept apart from what you kept out here: remote.js keepOut.)
+    remote.setDevice(id, false, { by: 'computer' })
     res.json({ ok: true })
   } catch (e) { sayErr(res, e) }
 })
@@ -4432,10 +4440,13 @@ relay.whenAsked((a) => notify.send({ kind: 'machine', title: `${a.name} asks to 
 relay.whenPaired((d) => {
   if (d.kind !== 'computer') counts.first('phone').catch(() => {})
   const out = !remote.admits(d.id)
-  notify.send({ kind: 'machine', title: `${d.name} is paired`, body: out ? `It can't use ${relay.thisName()} until you allow it there, in Needs You. If that wasn't you, remove it in Bridge AI.` : 'If that wasn\'t you, remove it in Bridge AI.', url: '/#settings/machines', tag: `paired-${d.id}` }).catch(() => {})
+  // (One that came through another of your computers, with the code it handed it: said which.)
+  const via = d.through ? relay.deviceOf(d.through.id)?.name || 'another of your computers' : null
+  notify.send({ kind: 'machine', title: via ? `${d.name} is paired, through ${via}` : `${d.name} is paired`, body: out ? `It can't use ${relay.thisName()} until you allow it there, in Needs You. If that wasn't you, remove it in Bridge AI.` : 'If that wasn\'t you, remove it in Bridge AI.', url: '/#settings/machines', tag: `paired-${d.id}` }).catch(() => {})
 })
-// A device removed: its notifications stop too.
-relay.whenRemoved((id) => push.forgetDevice(id))
+// A device removed: its notifications stop too. A phone: the ones it paired on your other computers
+// through this one go too (machines.js forgetPhone), as they came only through it.
+relay.whenRemoved((id, d) => { push.forgetDevice(id); if (d && d.kind !== 'computer') machines.forgetPhone(id, d.name) })
 // What this device tells the others: its agents, for their sidebars and agent maps (agentmap.js),
 // and what waits on you here, for their needs-you inboxes.
 // With Home asked for (a device with Home on asks), everything Home lists from here too (home.js).
@@ -4445,7 +4456,20 @@ machines.useSummary(async ({ home: withHome = false } = {}) => {
   // quiet: the agents waiting on you whose wait has gone quiet (shared/focus.js), not counted as
   // needing you in the devices menu.
   const quiet = needs.filter((i) => blocking(i) && isQuiet(i)).length
-  return { runtime: rt.name, counts: { ...f.counts, quiet }, agents: await runs.agents(f, { cloudSaid: cloud.previews() }), needs, notifies: push.devices().length, ...(withHome ? { home: await homeList.items().catch(() => null) } : {}) }
+  // muted: an agent you muted here, and quietPhones: you're at this computer (with phones kept quiet
+  // meanwhile), so your other computers don't pass what waits here on to their phones either.
+  return { runtime: rt.name, counts: { ...f.counts, quiet }, agents: await runs.agents(f, { cloudSaid: cloud.previews() }), needs: needs.map((i) => (notify.isMuted(i.paneId) ? { ...i, muted: true } : i)), notifies: push.devices().length, quietPhones: !cfg.notify?.phoneAtComputer && notify.atComputer(), ...(withHome ? { home: await homeList.items().catch(() => null) } : {}) }
+})
+// What newly waits on you on another of your computers reaches this computer's phones too, saying
+// which computer: a phone reaches your other computers through its own (Needs You shows every one),
+// and only this one has its notifications. Not this computer's own browser, which that computer's
+// notifies itself, nor a phone that computer doesn't let in (as it says: machines.js keptFrom).
+machines.whenNeedsElsewhere((m, items) => {
+  if (cfg.notify?.needsYou === false) return
+  for (const i of items) {
+    const who = String(i.agent?.title || 'An agent').slice(0, 80)
+    notify.send({ kind: 'needs-you', title: `${who} needs you, on ${m.name}`, body: i.text ? String(i.text).slice(0, 300) : `Open Bridge AI to answer it on ${m.name}.`, url: '/?inbox=1', tag: `elsewhere-${m.id}-${String(i.paneId || i.id).slice(0, 40)}`, skip: { here: true, hide: (device) => machines.keptFrom(device).has(m.id) } }).catch(() => {})
+  }
 })
 machines.askHome(() => featureOn('home'))
 // The agent map: every computer's agents, this one's from here and the others' from what each last
@@ -4548,8 +4572,9 @@ app.post('/api/relay/pair', wrap((req) => { onComputer(req); if (!req.body?.stop
 app.post('/api/relay/awake', wrap((req) => { onComputer(req); return relay.setAwake(!!req.body?.on) }))
 app.post('/api/relay/forget', wrap((req) => { onComputer(req); return relay.forget() }))
 // A phone can also remove itself (when it forgets this computer); another computer, only itself
-// (never a page or device through it).
-app.delete('/api/relay/devices/:id', wrap((req) => { if (req.headers['x-bridge-relay'] !== req.params.id) onComputer(req); else onlyItself(req); return relay.removeDevice(req.params.id) }))
+// (never a page or device through it). (Removed by you here: a phone that came through another of
+// your computers isn't paired through it again until you pair it here yourself: relay.js handCode.)
+app.delete('/api/relay/devices/:id', wrap((req) => { const self = req.headers['x-bridge-relay'] === req.params.id; if (!self) onComputer(req); else onlyItself(req); return relay.removeDevice(req.params.id, { refuse: !self }) }))
 // Keep a device that just paired (the app says so, with Keep and Remove): you, here or on another
 // of your phones; not the device itself, nor another computer.
 app.post('/api/relay/devices/:id/keep', wrap((req) => {
@@ -4561,6 +4586,79 @@ app.post('/api/relay/inbox', wrap((req) => relay.fromPhone(req.headers['x-bridge
 // Where this computer is now, for a paired phone that reached it at the address it moved from
 // (src/moved.js), with a pairing link there made for that phone alone.
 app.post('/api/relay/move', wrap((req) => relay.moveFor(req.headers['x-bridge-relay'])))
+// ---------- a phone on every linked computer, each through its own relay (machines.js handoff) ----------
+// A phone paired here (proven by the relay: relayproof.js), and kept here, asks which of your other
+// computers there are, and for a code from each made for the key it made for that computer alone. The
+// computer it's for decides: it checks the phone as it comes through this one, and makes the code.
+const phoneHere = (req) => {
+  const d = relay.deviceOf(provenDevice(req))
+  if (!d || d.kind === 'computer') throw Object.assign(new Error('Only a phone paired with this computer asks for this'), { status: 403, code: 'notPhone' })
+  return d
+}
+app.get('/api/relay/handoff', wrap((req) => { const d = phoneHere(req); return { ...machines.phoneComputers(d.id), kept: relay.isKept(d.id), here: relay.thisName() } }))
+app.post('/api/relay/handoff', wrap(async (req) => {
+  const d = phoneHere(req)
+  agentHold(req)
+  if (!relay.isKept(d.id)) throw Object.assign(new Error(`Keep this phone in Bridge AI on ${relay.thisName()} first (where it says it paired), and your other computers come to it too.`), { status: 403, code: 'keep' })
+  // (Not locked out here, as for a screen it reaches through this computer; let in here: letin.js.)
+  const lock = remote.lockedOut(d.id)
+  if (lock) throw Object.assign(new Error(`Too many wrong passwords for ${relay.thisName()} from this phone: it asks your other computers for nothing until ${new Date(lock.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`), { status: 403, code: 'locked' })
+  const r = await machines.handoff(d.id, req.body?.relay, req.body?.d)
+  counts.add('phone.handed').catch(() => {})
+  return r
+}))
+// ...and on the computer it's for: another of your computers, paired here and kept, and linked from
+// here, asks for a code for one of its phones (said in x-bridge-for-*, which Which Devices May Connect
+// checked before this: letin.js). Only that computer itself, as its handoff says (x-bridge-handoff,
+// which its /m/ proxy never passes on: machines.js), never a page or phone of its through that proxy;
+// and as that computer itself (computerItself: proven by the relay, so a program here that holds this
+// computer's key can't say it's that computer, and with ITSELF, which that proxy never passes on
+// either). The code pairs only the key the phone made for this computer (relay.js handCode).
+// forPhone: it says which of its phones it's for (x-bridge-for-*), as for a code.
+const computerHere = (req, { forPhone = false } = {}) => {
+  const hop = computerItself(req, { alone: !forPhone })
+  if (hop && machines.ofDevice(hop)) return hop
+  // (A linked computer, but not as itself: a page or device of its through its /m/ proxy.)
+  const d = relay.deviceOf(provenDevice(req))
+  if (d?.kind === 'computer' && machines.ofDevice(d)) throw Object.assign(new Error('Only another of your computers itself asks for this, for one of its phones'), { status: 403, code: 'notItself' })
+  throw Object.assign(new Error('Only another of your computers, linked with this one, asks for this'), { status: 403, code: 'notComputer' })
+}
+const handedFor = (req, forId) => {
+  if (typeof forId !== 'string' || !/^[\w-]{1,40}$/.test(forId) || req.headers['x-bridge-handoff'] !== forId) throw Object.assign(new Error('Only another of your computers itself asks for this, for one of its phones'), { status: 403, code: 'notItself' })
+  return forId
+}
+// What stops this computer handing a code for that phone of that computer's (hop: that computer, as
+// paired here; forId: the phone's id there), or null: the computer not linked here, not kept, or not
+// let in; the phone as it comes through it not let in here, or locked out here (as it is, or all
+// through that computer); or a pairing of the same phone through it kept out here. Asked again as the
+// phone pairs with the code (relay.js handedHolds).
+function handedRefusal(hop, forId) {
+  const here = relay.thisName()
+  if (!hop || hop.kind !== 'computer' || !machines.ofDevice(hop)) return { status: 403, code: 'notLinked', error: 'That computer isn\'t linked with this one' }
+  if (!relay.isKept(hop.id)) return { status: 403, code: 'keepThere', error: `Keep ${hop.name} in Bridge AI on ${here} first` }
+  if (!remote.letsThrough(hop.id, forId)) return { status: 403, code: 'notLetIn', error: `${here} hasn't let this phone in. That's changed on ${here} itself, in Settings › Remote Access.` }
+  const lock = remote.lockedThrough(hop.id, forId)
+  if (lock) return { status: 403, code: 'locked', error: `Too many wrong passwords for ${here} from this phone: ${here} hands it no code until ${new Date(lock.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` }
+  if (relay.pairedThrough(hop.id, forId).some((id) => remote.keptOut(id))) return { status: 403, code: 'notLetIn', error: `${here} keeps this phone out. That's changed on ${here} itself, in Settings › Remote Access.` }
+  return null
+}
+relay.checkHanded((through, forId) => !handedRefusal(relay.deviceOf(through), forId))
+relay.whenKeptOut((id) => remote.keptOut(id))
+app.post('/api/relay/handed', wrap((req) => {
+  agentHold(req)
+  const hop = computerHere(req, { forPhone: true })
+  const forId = handedFor(req, req.headers['x-bridge-for-id'])
+  if (req.headers['x-bridge-for-kind'] === 'computer') throw Object.assign(new Error('Only for a phone'), { status: 400 })
+  const no = handedRefusal(hop, forId)
+  if (no) throw Object.assign(new Error(no.error), { status: no.status, code: no.code })
+  return relay.handCode({ through: hop.id, forId, d: req.body?.d })
+}))
+// That computer removed one of its phones (or the phone forgot it): the phone paired here through it
+// goes too. And it unticked one: the phone paired here through it is kept out here too. Both only
+// narrow what that phone may do, so they're taken from that computer while this one keeps it out too
+// (letin.js), and only for the phone that computer itself says (as for a code).
+app.post('/api/relay/handed/forget', wrap((req) => { const hop = computerHere(req); return relay.forgetHanded(hop.id, handedFor(req, req.body?.for)) }))
+app.post('/api/relay/handed/out', wrap((req) => { const hop = computerHere(req); return relay.outHanded(hop.id, handedFor(req, req.body?.for), (id) => remote.setDevice(id, false, { by: 'computer' })) }))
 
 // ---------- Your Bold Bridge account (account.js) ----------
 // Only once the accounts service exists (account.available()). Here or from a paired phone; another

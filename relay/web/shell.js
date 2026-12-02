@@ -11,13 +11,20 @@
 // The apps can be paired with several computers, each with its own relay: they keep the list, and
 // this page shows it (on the waiting screens, and to Bridge AI's Settings as bridgeRelay.computers).
 //
+// Paired with one computer, the phone reaches your other computers linked with it too, each through
+// its own relay, so one being off doesn't stop the others: the computer it's connected to hands it a
+// one-time code from each, made for a key this page makes for that computer alone, and this page
+// pairs with each in the background (syncComputers). In the iPhone app each goes on the app's list;
+// in a browser or the Android app, where each relay is its own site, each is kept here, beside this
+// page's own pairing, and shown here when you switch to it (relay is then that computer's).
+//
 // With your computer offline, it shows Bridge AI from what the phone kept (offline.js) under a
 // banner saying so, and messages you send wait for the computer (in the relay, sealed for it).
 //
 // When Bridge AI on your computer is updated while this page is open, Bridge AI in the frame loads
 // its new version by itself (src/fresh.js); one from before that can't, and this page does it for
 // it (fresh() below).
-import { phoneHello, phoneFinish, newKey, splitCode, normCode, formatCode, plainFrame, readPlain, K, pack, unpack, json, text, utf8, CHUNK, WINDOW, more, granter } from './link.js'
+import { phoneHello, phoneFinish, newKey, rawPublic, b64u, splitCode, normCode, formatCode, plainFrame, readPlain, K, pack, unpack, json, text, utf8, CHUNK, WINDOW, more, granter } from './link.js'
 import * as offline from './offline.js'
 
 const $ = (id) => document.getElementById(id)
@@ -30,8 +37,14 @@ const onAndroid = /Android/.test(navigator.userAgent)
 const native = window.bridgeNative || null
 const inApp = !!native || /BridgeAIApp\//.test(navigator.userAgent)
 const standalone = inApp || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
-// The relay: this page's own address, or in the iPhone app the one it was paired through.
-let relay = native ? native.relay : location.origin
+// The relay: this page's own address, or in the iPhone app the one it was paired through. In a browser
+// or the Android app, one of your other computers reached through this page when you switched to it
+// (kept here: CURRENT), unless a pairing link for this address is being opened.
+const CURRENT = 'bridge-relay-current'
+const remembered = () => { try { return localStorage.getItem(CURRENT) || null } catch { return null } }
+let relay = native ? native.relay : !/[#&]pair=/.test(location.hash) && remembered() && remembered() !== location.origin ? remembered() : location.origin
+// Another of your computers, shown here through its own relay rather than this page's.
+const elsewhere = () => !native && relay !== location.origin
 
 // ---------- what this phone keeps (IndexedDB: its key can be stored without being readable) ----------
 const store = (() => {
@@ -58,13 +71,19 @@ const pairing = native
         return { ...p, device }
       },
       set: async (p) => {
-        const device = { priv: await crypto.subtle.exportKey('jwk', p.device.privateKey), pub: await crypto.subtle.exportKey('jwk', p.device.publicKey) }
-        native.pairing = { ...p, device }
+        native.pairing = await forKeychain(p)
         native.post({ type: 'keep', pairing: native.pairing })
       },
       del: async () => { native.pairing = null; native.post({ type: 'keep', pairing: null }) },
     }
-  : { get: () => store.get('pairing'), set: (p) => store.set('pairing', p), del: () => store.del('pairing') }
+  : { get: () => store.get(pairingKey(relay)), set: (p) => store.set(pairingKey(relay), p), del: () => store.del(pairingKey(relay)) }
+// Where a computer's pairing is kept in a browser or the Android app: this page's own as it always
+// was, and each of your other computers reached through this page under its relay.
+function pairingKey(r) { return r === location.origin ? 'pairing' : `pairing@${r}` }
+// A pairing as the iPhone app keeps it in the Keychain: its key written out (the app made it so it can be).
+async function forKeychain(p) {
+  return { ...p, device: { priv: await crypto.subtle.exportKey('jwk', p.device.privateKey), pub: await crypto.subtle.exportKey('jwk', p.device.publicKey) } }
+}
 
 function deviceName() {
   const ua = navigator.userAgent
@@ -99,20 +118,57 @@ const apps = native
     : null
 let adding = false // pairing another computer: the link to this one rests meanwhile
 const computerName = (c) => c.name || new URL(c.relay).hostname.split('.')[0]
-// With several computers, say which one.
-const thisComputer = () => { const list = apps ? apps.list() : []; const c = list.length > 1 && list.find((x) => x.relay === relay); return c ? computerName(c) : 'Your computer' }
-// The computers the apps are paired with besides this one.
-const others = () => (apps ? apps.list().filter((c) => c.relay !== relay) : [])
 
+// ---------- your other computers, reached through this page (a browser, the Android app) ----------
+// Each with its own pairing beside this page's own (pairingKey), and listed here (IndexedDB
+// 'handed'): [{ relay, name, via, viaName, id, at }], via being the computer that handed it. Read as
+// the page starts (start). ownName: what this page's own computer is called, as it last said.
+let handedHere = []
+let ownName = null
+let ownPaired = !!native
+const keepHandedList = () => store.set('handed', handedHere).catch(() => {})
+// The iPhone app keeps each on its list, and the computer that handed it says which in its pairing
+// (handed: [{ relay, name }]), as each says which computer handed it (via: { relay, name }).
+const handedVia = (r) => (native ? (r === relay ? paired?.handed || [] : []) : handedHere.filter((h) => h.via === r))
+const viaOf = (r) => (native ? (r === relay ? paired?.via?.name || null : (paired?.handed || []).some((h) => h.relay === r) ? thisName() : null) : handedHere.find((h) => h.relay === r)?.viaName || null)
+
+// Every computer on this phone, for the start screen and Bridge AI's menus: the apps' list, and the
+// computers reached through this page. (In a browser, this page's own once it's paired.)
+function computersAll() {
+  const list = apps ? apps.list().map((c) => ({ relay: c.relay, name: c.name || null })) : ownPaired ? [{ relay: location.origin, name: ownName }] : []
+  for (const h of handedHere) if (!list.some((c) => c.relay === h.relay)) list.push({ relay: h.relay, name: h.name || null })
+  return list
+}
+// With several computers, say which one.
+const thisComputer = () => { const list = computersAll(); const c = list.length > 1 && list.find((x) => x.relay === relay); return c ? computerName(c) : 'Your computer' }
+// ...its name however many there are (what a computer handed through it is said to come through).
+const thisName = () => computersAll().find((x) => x.relay === relay)?.name || (relay === location.origin && ownName) || null
+// The computers this phone has besides the one showing.
+const others = () => computersAll().filter((c) => c.relay !== relay)
+// Open one: the apps' own (another site, or the iPhone app's list), or one reached through this page,
+// shown here (the page loads again, on it).
+function openComputer(r) {
+  if (!native && (r === location.origin || handedHere.some((h) => h.relay === r))) {
+    try { localStorage.setItem(CURRENT, r) } catch { return notice('This browser doesn\'t let this page remember which computer to show. Allow it to keep data for this site, then try again.') }
+    location.replace(`${location.origin}/`)
+    return
+  }
+  apps?.open(r)
+}
+
+let othersTimer = null
 function listOthers() {
+  // (Asked again every few seconds while a start screen shows them.)
+  clearTimeout(othersTimer)
+  if ((!$('wait').hidden || !$('pair').hidden) && others().length) othersTimer = setTimeout(listOthers, 10000)
   for (const box of document.querySelectorAll('.others')) {
-    const list = apps ? apps.list().filter((c) => adding || c.relay !== relay) : []
+    const list = computersAll().filter((c) => (apps || handedHere.length) && (adding || c.relay !== relay))
     box.hidden = !list.length
     box.replaceChildren(...(list.length ? [Object.assign(document.createElement('p'), { className: 'small', textContent: adding ? 'Or go back to:' : 'Your other computers:' })] : []), ...list.map((c) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: computerName(c) })
-      const st = c.relay === relay ? null : otherState(c.relay)
-      if (st?.online != null) b.append(Object.assign(document.createElement('span'), { className: 'state', textContent: st.online ? ' · online' : ` · offline${st.lastSeen ? ` since ${when(st.lastSeen)}` : ''}` }))
-      b.onclick = () => (c.relay === relay ? location.reload() : apps.open(c.relay))
+      const st = c.relay === relay ? null : otherState(c.relay, 10000)
+      if (st && 'online' in st && !st.asking) b.append(Object.assign(document.createElement('span'), { className: 'state', textContent: st.online ? ' · online' : st.online === false ? ` · offline${st.lastSeen ? ` since ${when(st.lastSeen)}` : ''}` : ' · can\'t reach its relay' }))
+      b.onclick = () => (c.relay === relay ? location.reload() : openComputer(c.relay))
       return b
     }))
   }
@@ -126,9 +182,17 @@ function listOthers() {
 // shows them.
 const others$ = new Map() // relay -> { online, lastSeen, at, asking }
 const othersSubs = new Set()
-function otherState(r) {
+// What's shown of them changed: the start screen, the banner and Bridge AI's menus hear it.
+function tellOthers() {
+  listOthers()
+  if (away) awayMore()
+  for (const f of othersSubs) try { f() } catch { /* theirs */ }
+}
+// maxAge: how old an answer may be (on the start screen and the banner, where your other computers
+// are a way on right now: a few seconds).
+function otherState(r, maxAge = 60000) {
   const was = others$.get(r)
-  if (!was || (!was.asking && Date.now() - was.at > 60000)) askOther(r, was)
+  if (!was || (!was.asking && Date.now() - was.at > maxAge)) askOther(r, was)
   return was || null
 }
 function askOther(r, was) {
@@ -141,9 +205,7 @@ function askOther(r, was) {
     clearTimeout(timer)
     if (sock) { sock.onopen = sock.onmessage = sock.onclose = null; try { sock.close() } catch { /* closed */ } }
     others$.set(r, { online: st.online, lastSeen: st.lastSeen ?? was?.lastSeen ?? null, at: Date.now() })
-    listOthers()
-    if (away) awayMore()
-    for (const f of othersSubs) try { f() } catch { /* theirs */ }
+    tellOthers()
   }
   const timer = setTimeout(() => done({ online: null }), 6000)
   try { sock = new WebSocket(`${r.replace(/^http/, 'ws')}/_relay/link`) } catch { return done({ online: null }) }
@@ -152,6 +214,247 @@ function askOther(r, was) {
     try { const m = JSON.parse(e.data); if ('host' in m) done({ online: !!m.host, lastSeen: m.seen || null }) } catch { /* not that */ }
   }
   sock.onclose = () => done({ online: null })
+}
+
+// ---------- your other computers, each through its own relay ----------
+// Once this page is connected to a computer, it asks which of your other computers are linked with it
+// (GET /api/relay/handoff), and for each this phone hasn't paired with yet, a one-time code made for a
+// key this page makes for that computer alone (POST /api/relay/handoff, which that computer answers:
+// server/machines.js handoff). It pairs with it then, through that computer's own relay, as a scanned
+// code would (shortLink), and keeps it (keepHanded). The computer it's for decides: it may refuse, and
+// this phone is a new phone there, as with Pair a device's code. One no longer linked with the computer
+// that handed it, or that removed this phone, goes (dropHanded). What isn't on this phone yet, and why,
+// is said (waiting), never left unsaid.
+const SYNC_MS = 2 * 60000
+let syncing = null
+let syncTimer = null
+let notYet = [] // [{ relay, name, why, text }]: linked with the computer showing, not on this phone yet
+let skipped = [] // relays you forgot here: not paired again by themselves (Add, in Bridge AI's Settings)
+const okRelay = (u) => relayOrigin(u) === u
+function syncSoon(ms = 0) {
+  clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => { syncTimer = null; syncComputers().catch((e) => console.error(e)) }, ms)
+}
+setInterval(() => { if (document.visibilityState === 'visible' && session && !syncTimer) syncSoon(0) }, SYNC_MS)
+let syncAgain = false // asked for while one was on its way: another once it's done
+function syncComputers() {
+  if (syncing) { syncAgain = true; return syncing }
+  syncAgain = false
+  syncing = (async () => {
+    if (!session || !paired?.hostKey || adding || away) return
+    const r = await call('GET', '/api/relay/handoff').catch(() => null)
+    // A Bridge AI from before (or not now): it's reached through this computer, as before.
+    if (r?.status !== 200 || !Array.isArray(r.json?.computers)) return
+    const here = r.json.here || thisName() || 'this computer'
+    const list = r.json.computers.filter((c) => c && okRelay(c.relay))
+    // No longer linked with the computer that handed it: it goes from this phone too, and is told so
+    // when it can be reached (it forgets this phone itself too, as it's unlinked, or once it's back).
+    for (const h of handedVia(relay)) if (!list.some((c) => c.relay === h.relay)) await dropHanded(h.relay, { tell: true })
+    const have = new Set([relay, ...computersAll().map((c) => c.relay)])
+    const next = []
+    for (const c of list) {
+      if (have.has(c.relay)) continue
+      const name = String(c.name || '').slice(0, 60) || computerName(c)
+      const wait = (why, text) => next.push({ relay: c.relay, name, why, text })
+      if (skipped.includes(c.relay)) { wait('forgotten', `You forgot ${name} on this phone. Add it again to reach it through its own relay.`); continue }
+      if (!r.json.kept) { wait('keep', `Keep this phone in Bridge AI on ${here}, where it says this phone paired, and ${name} comes to it too. Until then, this phone reaches ${name} through ${here}.`); continue }
+      if (c.notLetIn) { wait('notLetIn', `${name} hasn't let this phone in. That's changed on ${name} itself, in Settings › Remote Access.`); continue }
+      if (c.norelay) { wait('norelay', `${name} stopped using its relay, so this phone reaches it through ${here} until it has one again.`); continue }
+      if (!c.online) { wait(c.why || 'offline', `${String(c.error || `${name} is offline`).replace(/[.\s]*$/, '.')} It comes to this phone once it's back.`); continue }
+      // (This page can't reach its relay at all: said, and not asked for another code while it's open.)
+      const was = notYet.find((w) => w.relay === c.relay && w.why === 'blocked')
+      if (was) { next.push(was); continue }
+      try { await adopt(c, name, here) } catch (e) { wait(e.code || 'failed', e.message) }
+    }
+    notYet = next
+    // Waiting for you to keep this phone on the computer showing (or that one there), or for a computer
+    // just linked to finish linking: it looks again soon, so they come as soon as that's done.
+    if (next.some((w) => w.why === 'keep' || w.why === 'keepThere' || w.why === 'linking')) syncSoon(15000)
+  })().catch((e) => console.error(e)).finally(() => { syncing = null; tellOthers(); if (syncAgain) syncSoon(300) })
+  return syncing
+}
+
+// One of them, paired: a code from it (through the computer showing), then a link of its own to it.
+async function adopt(c, name, here) {
+  const device = await newKey(!!native) // (the iPhone app has to be able to write it to the Keychain)
+  const r = await call('POST', '/api/relay/handoff', { relay: c.relay, d: b64u(await rawPublic(device)) }).catch((e) => ({ status: 0, json: { error: e.message } }))
+  if (r.status !== 200) throw Object.assign(new Error(r.json?.error || `${here} couldn't ask ${name} just now. Trying again in a while.`), { code: r.json?.code || 'failed' })
+  const got = r.json
+  let link = null
+  try { link = new URL(String(got.link)) } catch { /* said below */ }
+  const to = link && relayOrigin(link.origin)
+  const code = link ? normCode(new URLSearchParams(link.hash.slice(1)).get('pair')) : ''
+  // (With the key it gave, sealed through the computer showing: the one answering at its relay must
+  // have it, or this phone doesn't pair.)
+  if (!to || to !== relayOrigin(got.relay) || code.length !== 20 || typeof got.host !== 'string' || !/^[\w-]{87}$/.test(got.host)) throw Object.assign(new Error(`${name}'s answer through ${here} wasn't a pairing code. Trying again in a while.`), { code: 'failed' })
+  const host = (() => { try { return new URL(to).host } catch { return to } })()
+  let l
+  try { l = await shortLink(to, { device, pair: splitCode(code), host: got.host }) } catch (e) {
+    const text = {
+      blocked: `This page can't reach ${name}'s relay (${host}) from a browser. This phone reaches ${name} through ${here} instead; the Bridge AI app reaches it through its own relay.`,
+      unreachable: `Can't reach ${host}, the relay ${name} uses, from this phone. It reaches ${name} through ${here} meanwhile, and tries again in a while.`,
+      offline: `${name} is offline. It comes to this phone once it's back.`,
+      unchecked: `${name}'s answer through its relay couldn't be checked, so this phone didn't pair with it. Trying again in a while.`,
+      limit: e.message,
+    }[e.code] || `${name} didn't take the code (${e.message}). Trying again in a while.`
+    throw Object.assign(new Error(text), { code: e.code || 'failed' })
+  }
+  // Its name for this phone there, and whether it lets it in yet (New, once a guardrail is set there).
+  await l.request('GET', '/api/relay').catch(() => null)
+  l.close()
+  await keepHanded(to, String(got.name || name).slice(0, 60), { device, hostKey: l.hostKey, pairedAt: Date.now(), via: { relay, name: here } }, c.id || null)
+}
+
+// Kept: in the iPhone app, on its list (the computer showing stays the one showing); in a browser or
+// the Android app, here beside this page's own pairing.
+async function keepHanded(to, name, p, id) {
+  if (native) {
+    const kept = await forKeychain(p)
+    native.post({ type: 'relay', url: to })
+    native.post({ type: 'keep', pairing: kept })
+    native.post({ type: 'name', name })
+    native.post({ type: 'relay', url: relay })
+    paired = { ...paired, handed: [...(paired.handed || []).filter((h) => h.relay !== to), { relay: to, name }] }
+    await pairing.set(paired)
+  } else {
+    await store.set(pairingKey(to), p)
+    handedHere = [...handedHere.filter((h) => h.relay !== to), { relay: to, name, via: relay, viaName: p.via.name, id, at: Date.now() }]
+    await keepHandedList()
+  }
+  skipped = skipped.filter((x) => x !== to)
+  tellOthers()
+}
+
+// Gone from this phone: its pairing and what this phone kept of it. tell: it's told first, when it can
+// be reached (you forgot it here); otherwise it removed this phone already, or forgets it as it's
+// unlinked.
+async function dropHanded(r, { tell = false } = {}) {
+  if (native) {
+    native.post({ type: 'forget', url: r })
+    // (The computer showing says it handed it, while this phone still has that one: not once it's forgotten.)
+    if (native.pairing && (paired?.handed || []).some((h) => h.relay === r)) { paired = { ...paired, handed: paired.handed.filter((h) => h.relay !== r) }; await pairing.set(paired) }
+  } else {
+    if (tell) await unpairAt(r).catch(() => {})
+    await store.del(pairingKey(r)).catch(() => {})
+    await offline.clearFor(r).catch(() => {})
+    handedHere = handedHere.filter((h) => h.relay !== r)
+    await keepHandedList()
+  }
+  tellOthers()
+}
+// This phone off a computer reached through this page: told over a link of its own.
+async function unpairAt(r) {
+  const p = await store.get(pairingKey(r))
+  if (!p?.hostKey) return
+  const l = await shortLink(r, { device: p.device, hostKey: p.hostKey, ms: 6000 })
+  try {
+    const me = await l.request('GET', '/api/relay')
+    if (me?.json?.here) await l.request('DELETE', `/api/relay/devices/${encodeURIComponent(me.json.here)}`)
+  } finally { l.close() }
+}
+const SKIPPED = 'bridge-relay-skipped'
+const keepSkipped = () => { try { localStorage.setItem(SKIPPED, JSON.stringify(skipped)) } catch { /* this time only, then */ } }
+
+// A short link of its own to one of your computers, through its relay, beside this page's: to pair
+// with it (pair: the code, the first time; host: the key it should have, said sealed by the computer
+// that handed the code), or tell it this phone is going (hostKey: its key from then). Its relay's word
+// that it's offline, a refusal, or an answer that can't be checked ends it, saying which (code).
+// { hostKey, request(m, u, body) -> { status, json }, close() }
+function shortLink(to, { device, pair = null, hostKey = null, host = null, ms = 12000 }) {
+  return new Promise((resolve, reject) => {
+    const failed = (code, msg = code) => Object.assign(new Error(msg), { code })
+    const url = `${to.replace(/^http/, 'ws')}/_relay/link`
+    // (A page that may not reach that address, as Bridge AI's relay's page in a browser may reach only
+    // addresses on it: said as that, not as a relay that doesn't answer.)
+    const csp = (e) => { if (String(e.blockedURI || '').startsWith(to.replace(/^http/, 'ws'))) fail(failed('blocked')) }
+    document.addEventListener('securitypolicyviolation', csp)
+    let ws
+    try { ws = new WebSocket(url) } catch { document.removeEventListener('securitypolicyviolation', csp); return reject(failed('blocked')) }
+    ws.binaryType = 'arraybuffer'
+    let state = null
+    let session = null
+    let over = false
+    let inbox = Promise.resolve()
+    let next = 1
+    const streams = new Map()
+    const fail = (e) => {
+      if (over) return
+      over = true
+      document.removeEventListener('securitypolicyviolation', csp)
+      clearTimeout(timer)
+      ws.onopen = ws.onmessage = ws.onclose = null
+      try { ws.close() } catch { /* closed */ }
+      for (const s of streams.values()) s.no(e)
+      streams.clear()
+      if (!session) reject(e)
+    }
+    const timer = setTimeout(() => fail(failed(state ? 'noAnswer' : 'unreachable')), ms)
+    let opened = false
+    ws.onopen = () => { opened = true }
+    ws.onclose = () => fail(failed(!opened ? 'unreachable' : state ? 'noAnswer' : 'unreachable'))
+    const send = async (kind, id, body) => ws.send(await session.seal(pack(kind, id, body)))
+    ws.onmessage = (e) => {
+      inbox = inbox.then(async () => {
+        if (over) return
+        if (typeof e.data === 'string') {
+          if (e.data[0] !== '{') return
+          const m = JSON.parse(e.data)
+          if (m.t === 'limit') return fail(failed('limit', String(m.text || 'Bridge AI\'s relay can\'t take this right now.').slice(0, 300)))
+          if (m.t || state) return
+          if (!m.host) return fail(failed('offline'))
+          state = await phoneHello(device, pair, deviceName())
+          ws.send(plainFrame(state.hello))
+          return
+        }
+        if (!session) {
+          const msg = readPlain(e.data)
+          if (msg?.t === 'refuse') return fail(failed('refused', WHY[msg.why] || String(msg.why || 'refused')))
+          let done
+          try { done = await phoneFinish(state, device, msg, { hostKey, pair }) } catch { return fail(failed('unchecked')) }
+          // (Pairing: always with the key it should have, said sealed; never one the relay picked.)
+          if ((host || pair) && done.hostKey !== host) return fail(failed('unchecked'))
+          // (A welcome with no device in it: it removed this phone, and says so next.)
+          if (!msg.device) return fail(failed('refused', 'It removed this phone.'))
+          session = done.session
+          clearTimeout(timer)
+          await send(K.ABOUT, 0, { name: deviceName() })
+          resolve({
+            hostKey: done.hostKey,
+            close: () => fail(failed('closed')),
+            request: (m, u, body) => new Promise((ok, no) => {
+              if (over) return no(failed('closed'))
+              const id = next++
+              let head = null
+              const parts = []
+              const t = setTimeout(() => { streams.delete(id); no(failed('noAnswer')) }, 10000)
+              streams.set(id, {
+                no: (x) => { clearTimeout(t); no(x) },
+                onHead: (x) => { head = x },
+                onChunk: (c) => parts.push(c),
+                onEnd: () => { clearTimeout(t); let j = null; try { j = JSON.parse(parts.map((c) => text(c)).join('')) } catch { /* not JSON */ } ok({ status: head?.s || 0, json: j }) },
+                onError: (x) => { clearTimeout(t); no(failed('error', x)) },
+              })
+              const b = body ? utf8(JSON.stringify(body)) : null
+              ;(async () => {
+                await send(K.REQ, id, { m, u, h: [['content-type', 'application/json']], body: !!b })
+                if (b) { await send(K.BODY, id, b); await send(K.END, id) }
+              })().catch((x) => { streams.delete(id); clearTimeout(t); no(x) })
+            }),
+          })
+          return
+        }
+        const { kind, id, body } = unpack(await session.open(e.data))
+        if (kind === K.GONE) return fail(failed('refused', 'It removed this phone.'))
+        if (kind === K.PING) return send(K.PONG, 0)
+        const s = streams.get(id)
+        if (!s) return
+        if (kind === K.HEAD) s.onHead(json(body))
+        else if (kind === K.BODY) s.onChunk(body.slice())
+        else if (kind === K.END) { streams.delete(id); s.onEnd() }
+        else if (kind === K.ERR) { streams.delete(id); s.onError(text(body)) }
+      }).catch(() => fail(failed('unchecked')))
+    }
+  })
 }
 
 // The demo and Cloud agents, bundled in the apps (the Android app says what it has): the demo is
@@ -219,6 +522,7 @@ function activity(agents, view) {
   if (lock.session !== undefined && session !== lock.session) {
     const next = new Map()
     for (const a of lock.agents.values()) {
+      if (a.elsewhere) { next.set(a.id, a); continue } // (another computer's: not in a session here)
       const from = a.away || lock.session
       const bare = a.away ? a.id.slice(a.away.length + 1) : a.id
       if (from === session) next.set(bare, { ...a, id: bare, away: null })
@@ -230,20 +534,23 @@ function activity(agents, view) {
   const busy = (st) => st === 'working' || st === 'blocked'
   for (const a of agents) {
     const was = lock.agents.get(a.id)
-    if (busy(a.status)) lock.agents.set(a.id, { id: a.id, name: String(a.name || 'Agent').slice(0, 60), status: a.status, since: was?.status === a.status ? was.since : now })
+    if (busy(a.status)) lock.agents.set(a.id, { id: a.id, name: String(a.name || 'Agent').slice(0, 60), status: a.status, since: was?.status === a.status ? was.since : now, ...(a.computer ? { elsewhere: true } : {}) })
     else if (was && was.status !== 'done') lock.agents.set(a.id, { ...was, status: 'done', since: now })
   }
   // Closed meanwhile.
   for (const [id, a] of lock.agents) if (!a.away && a.status !== 'done' && !agents.some((x) => x.id === id)) lock.agents.set(id, { ...a, status: 'done', since: now })
   const list = [...lock.agents.values()].map(({ away: _, ...a }) => a)
+  const shown = (a) => { const { elsewhere: _, ...x } = a; return x }
   if (!list.length) return
   const count = (st) => list.filter((a) => a.status === st).length
   const order = { blocked: 0, working: 1, done: 2 }
-  const c = apps.list().find((x) => x.relay === relay)
+  const c = computersAll().find((x) => x.relay === relay)
+  // Agents on your other computers too (Bridge AI says which, and names each with its computer).
+  const several = list.some((a) => a.elsewhere)
   const state = {
-    computer: c ? computerName(c) : 'Your computer',
+    computer: several ? 'Your computers' : c ? computerName(c) : 'Your computer',
     working: count('working'), blocked: count('blocked'), finished: count('done'),
-    agents: list.sort((a, b) => order[a.status] - order[b.status] || a.since - b.since).slice(0, 4),
+    agents: list.sort((a, b) => order[a.status] - order[b.status] || a.since - b.since).slice(0, 4).map(shown),
     ended: !count('working') && !count('blocked'),
   }
   const key = JSON.stringify(state)
@@ -365,12 +672,16 @@ function awayBanner(on = true) {
 }
 $('away-more').onclick = () => whyWaiting()
 // ...and, with another of your computers on, a button straight to it.
+let awayTimer = null
 function awayMore() {
-  const on = others().find((c) => otherState(c.relay)?.online)
+  // (Asked again every few seconds while the banner is up: one of them may come on meanwhile.)
+  clearTimeout(awayTimer)
+  if (away && others().length) awayTimer = setTimeout(awayMore, 10000)
+  const on = others().find((c) => otherState(c.relay, 10000)?.online)
   $('away-open').hidden = !on
   if (on) {
     $('away-open').textContent = `Open ${computerName(on)}`
-    $('away-open').onclick = () => apps.open(on.relay)
+    $('away-open').onclick = () => openComputer(on.relay)
   }
   document.body.style.setProperty('--away', `${$('away').offsetHeight}px`)
 }
@@ -678,6 +989,7 @@ async function onData(buf) {
     if (!paired.hostKey) {
       paired = { device: paired.device, hostKey: done.hostKey, code, pairedAt: Date.now() }
       await pairing.set(paired)
+      if (!native) { ownPaired = true; try { localStorage.removeItem(CURRENT) } catch { /* as it is */ } }
       code = null
       if (location.hash) history.replaceState(null, '', location.pathname + location.search)
       if (isIOS && !standalone) { show('home'); return }
@@ -726,7 +1038,11 @@ async function onData(buf) {
 function opened() {
   clearTimeout(holding)
   holding = null
-  apps?.paired()
+  // (Android's list is of its own sites: one reached through this page isn't one of them.)
+  if (!elsewhere()) apps?.paired()
+  // Your other computers linked with this one, each through its own relay: a little after Bridge AI
+  // opens, so it doesn't wait on them.
+  syncSoon(2500)
   for (const w of readyWaiters.splice(0)) w.ok()
   bar(null)
   showApp()
@@ -774,6 +1090,17 @@ async function refused(why) {
 // phone kept for it. (why: what to say instead, when it forgot it another way.)
 async function removedThere(why) {
   const name = thisComputer() === 'Your computer' ? 'your computer' : thisComputer()
+  // One reached through this page: it goes from here, and this page shows its own computer again,
+  // saying why.
+  if (elsewhere()) {
+    dropSession()
+    abandon()
+    await dropHanded(relay)
+    sayNext(why || `This phone was removed on ${name}. To use it there again, pair it with a new code from Pair a device there.`)
+    try { localStorage.removeItem(CURRENT) } catch { /* as it is */ }
+    location.replace(`${location.origin}/`)
+    return
+  }
   dropSession()
   abandon()
   awayBanner(false)
@@ -821,6 +1148,9 @@ async function moved(m) {
   const link = (() => { try { const l = new URL(String(m?.link || '')); return relayOrigin(l.href) === to && /[#&]pair=/.test(l.hash) ? l.href : null } catch { return null } })()
   if (!to || to === relay || moving) return
   moving = true
+  // One reached through this page: it pairs there with the code made for this phone alone, here, as
+  // the same phone (its key here goes along), and shows it there.
+  if (elsewhere()) return movedHere(to, link, name, m)
   const where = m.hosted ? 'Bridge AI\'s relay' : 'its own relay'
   if (!native && !link) { moving = false; return waitScreen(`${name} moved to ${where}`, `Pair this phone with it there: on ${name}, open Settings › Devices & Access › Phone, click Pair a device, and scan its code.`, false) }
   dropSession()
@@ -846,6 +1176,37 @@ async function moved(m) {
   await keepMoved({ url: to, name: m.name ? name : null, hosted: !!m.hosted })
   if (android) android.pair(link)
   else location.href = link
+}
+
+async function movedHere(to, link, name, m) {
+  const where = m.hosted ? 'Bridge AI\'s relay' : 'its own relay'
+  dropSession()
+  abandon()
+  awayBanner(false)
+  bar(null)
+  appShown = false
+  $('app').src = 'about:blank'
+  waitScreen(`${name} moved to ${where}`, 'Following it there…', false)
+  const was = relay
+  const h = handedHere.find((x) => x.relay === was)
+  try {
+    if (!link || !h) throw new Error('no code')
+    const code = normCode(new URLSearchParams(new URL(link).hash.slice(1)).get('pair'))
+    const l = await shortLink(to, { device: paired.device, pair: splitCode(code), host: paired.hostKey })
+    l.close()
+    await store.set(pairingKey(to), { ...paired, hostKey: l.hostKey, pairedAt: Date.now() })
+    await store.del(pairingKey(was)).catch(() => {})
+    await offline.clearFor(was).catch(() => {})
+    handedHere = handedHere.map((x) => (x.relay === was ? { ...x, relay: to } : x))
+    await keepHandedList()
+    openComputer(to)
+  } catch {
+    // Not followed (no code came, or it didn't take): it goes from here, and the computer that handed
+    // it hands it again at its new address (its link to that computer follows it there).
+    await dropHanded(was)
+    sayNext(`${name} moved to ${where}. This phone reaches it there once ${h?.viaName || 'the computer it came through'} hands it on again, in a moment.`)
+    openComputer(location.origin)
+  }
 }
 
 // What the computer said, sealed, about where it went, kept with this phone's pairing at the address
@@ -1199,34 +1560,63 @@ class RelaySocket extends EventTarget {
   }
 }
 RelaySocket.CONNECTING = 0; RelaySocket.OPEN = 1; RelaySocket.CLOSING = 2; RelaySocket.CLOSED = 3
+// What Bridge AI's menus and Settings get of your computers (bridgeRelay.computers). waiting(): the
+// computers linked with the one showing that aren't on this phone yet, each with why; sync(): looks
+// again now (Bridge AI says when your devices change); add: the apps' pairing screen (none in a
+// browser); unskip(r): one you forgot here is paired again. forget(r): it's told, so it stops listing
+// this phone (the one showing, through its page; one reached through this page, over a link of its
+// own), and the computers this phone reached through it go with it. One forgotten here isn't paired
+// again by itself.
+const computersApi = {
+  list: () => computersAll().map((c) => {
+    const here = c.relay === relay
+    const st = here ? { online: session ? true : heardStatus ? hostOnline : null, lastSeen: hostSeen } : otherState(c.relay)
+    const known = !here && !!st && 'online' in st
+    return { ...c, name: computerName(c), current: here, online: st?.online ?? null, lastSeen: st?.lastSeen ?? null, why: known && st.online == null ? 'unreachable' : null, via: viaOf(c.relay) }
+  }),
+  subscribe: (fn) => { othersSubs.add(fn); return () => othersSubs.delete(fn) },
+  open: (r) => openComputer(r),
+  add: apps ? () => addComputer() : null,
+  waiting: () => notYet.map((w) => ({ ...w })),
+  sync: () => syncSoon(300),
+  unskip: (r) => { skipped = skipped.filter((x) => x !== r); keepSkipped(); notYet = notYet.filter((w) => w.relay !== r); tellOthers(); syncSoon(0) },
+  forget: async (r) => {
+    const through = handedVia(r).map((h) => h.relay)
+    const here = !native && handedHere.some((h) => h.relay === r)
+    if (r === relay && session) {
+      const w = $('app').contentWindow
+      await w.fetch('/api/relay').then((x) => x.json()).then((j) => j.here && w.fetch('/api/relay/devices/' + encodeURIComponent(j.here), { method: 'DELETE' })).catch(() => {})
+    }
+    if (r === relay) { await pairing.del(); await offline.clear() }
+    for (const x of through) await dropHanded(x, { tell: true })
+    skipped = [...new Set([...skipped, r, ...through])].slice(-50)
+    keepSkipped()
+    if (here) {
+      await dropHanded(r, { tell: r !== relay })
+      if (r === relay) openComputer(location.origin)
+    } else if (apps) {
+      if (native && r !== relay && native.pairing && (paired?.handed || []).some((h) => h.relay === r)) { paired = { ...paired, handed: paired.handed.filter((h) => h.relay !== r) }; await pairing.set(paired) }
+      apps.forget(r)
+    } else if (r === location.origin) { ownPaired = false; location.reload() }
+  },
+}
 window.bridgeRelay = {
   WebSocket: RelaySocket,
   activity,
   unpair: async () => { await pairing.del(); await offline.clear(); location.reload() },
   // What this phone sent while the computer was offline, and how each is doing (offline.js).
   outbox: { list: offline.list, subscribe: offline.subscribe, dismiss: offline.dismiss },
-  // The computers this app is paired with ({ relay, name, current, online, lastSeen }), for Bridge
-  // AI's Settings and its menu. online: true or false, or null while it isn't known (an answer comes
-  // in a few seconds: subscribe(fn) hears of it, and returns the way to stop).
-  computers: apps && {
-    list: () => apps.list().map((c) => {
-      const here = c.relay === relay
-      const st = here ? { online: session ? true : heardStatus ? hostOnline : null, lastSeen: hostSeen } : otherState(c.relay)
-      return { ...c, name: computerName(c), current: here, online: st?.online ?? null, lastSeen: st?.lastSeen ?? null }
-    }),
-    subscribe: (fn) => { othersSubs.add(fn); return () => othersSubs.delete(fn) },
-    open: (r) => apps.open(r),
-    add: () => addComputer(),
-    // Forget a computer on this phone. This one is told too, so it stops listing this phone.
-    forget: async (r) => {
-      if (r === relay && session) {
-        const w = $('app').contentWindow
-        await w.fetch('/api/relay').then((x) => x.json()).then((j) => j.here && w.fetch('/api/relay/devices/' + encodeURIComponent(j.here), { method: 'DELETE' })).catch(() => {})
-      }
-      if (r === relay) { await pairing.del(); await offline.clear() }
-      apps.forget(r)
-    },
-  },
+  // The computers this phone has ({ relay, name, current, online, lastSeen, why, via }), for Bridge
+  // AI's Settings and its menu: in the apps, every one; in a browser, once this page reaches more than
+  // one, or has one it can't reach that way yet and says why (null until then, as ever). online: true
+  // or false, or null while it isn't known, or when its
+  // relay can't be reached (why: 'unreachable'); subscribe(fn) hears of each change, and returns the
+  // way to stop. via: the computer it came through. app: in the iPhone or Android app.
+  get computers() { return apps || handedHere.length || notYet.length ? computersApi : null },
+  app: !!apps,
+  // Your devices changed on the computer showing (Bridge AI says so): one linked now comes to this
+  // phone, one unlinked goes, without waiting for the next look.
+  devicesChanged: () => syncSoon(300),
   // The apps' own start screen, over Bridge AI: your computers, Cloud Agents and the demo.
   start: apps || bundledUis.length ? () => startScreen() : null,
   // Cloud Agents, bundled in the apps (not in a browser).
@@ -1340,8 +1730,9 @@ function showApp() {
       const tc = [...d.querySelectorAll('meta[name="theme-color"]')].find((m) => !m.media || matchMedia(m.media).matches)?.content
       if (tc) document.querySelector('meta[name="theme-color"]').content = tc
       document.title = d.title || 'Bridge AI'
-      // The apps list this computer by the name it goes by.
-      if (apps) f.contentWindow.fetch('/api/relay').then((r) => r.json()).then((j) => j.computer && apps.name(j.computer)).catch(() => {})
+      // The apps list this computer by the name it goes by (and so does this page, for one reached
+      // through it, and for its own in a browser).
+      f.contentWindow.fetch('/api/relay').then((r) => r.json()).then((j) => j.computer && nameThis(String(j.computer).slice(0, 60))).catch(() => {})
       // Some browsers (Safari, the iPhone app) give the page inside the notch's space too, and it
       // keeps clear of the notch itself; then the frame fills the screen instead of doubling the gap.
       const t = d.createElement('div')
@@ -1351,6 +1742,28 @@ function showApp() {
       t.remove()
     } catch { /* not loaded */ }
   }
+}
+
+// The name the computer showing goes by, wherever this phone lists it.
+function nameThis(name) {
+  if (elsewhere()) {
+    const h = handedHere.find((x) => x.relay === relay)
+    if (h && h.name !== name) { h.name = name; keepHandedList(); tellOthers() }
+  } else if (apps) apps.name(name)
+  else if (ownName !== name) { ownName = name; store.set('own-name', name).catch(() => {}); tellOthers() }
+}
+
+// A word for the next time this page opens (it loads again on another computer): said once.
+const NOTE = 'bridge-relay-note'
+function sayNext(text) { try { sessionStorage.setItem(NOTE, text) } catch { /* not said, then */ } }
+function saidBefore() {
+  let text = null
+  try { text = sessionStorage.getItem(NOTE); sessionStorage.removeItem(NOTE) } catch { /* none */ }
+  if (!text) return
+  if (!paired?.hostKey) { setTimeout(() => { if (!$('pair').hidden) { $('pair-err').hidden = false; $('pair-err').textContent = text } }, 0); return }
+  let tries = 0
+  const said = () => { if (appShown) notice(text); else if (++tries < 40) setTimeout(said, 500) }
+  said()
 }
 
 // The service worker still not there (showApp): active after all, Bridge AI opens; else it's said.
@@ -1466,13 +1879,25 @@ async function start() {
     fetch('/_relay/health', { cache: 'no-store' }).then((r) => r.json()).then((j) => { relayBuild = j.build || null }, () => {})
   }
   // Opened as usual (not from a pairing link): the link to the relay comes up while this phone's
-  // pairing is read, and waits for it (onText).
-  loaded = pairing.get().then((p) => { paired = p || null })
+  // pairing is read, and waits for it (onText). In a browser or the Android app, the computers reached
+  // through this page are read with it.
+  try { skipped = JSON.parse(localStorage.getItem(SKIPPED) || '[]').filter((x) => typeof x === 'string') } catch { skipped = [] }
+  loaded = Promise.all([
+    pairing.get().then((p) => { paired = p || null }),
+    native ? null : store.get('handed').then((h) => { handedHere = Array.isArray(h) ? h.filter((x) => x && typeof x.relay === 'string') : [] }, () => {}),
+    native ? null : store.get('own-name').then((n) => { ownName = typeof n === 'string' ? n : null }, () => {}),
+    native || !elsewhere() ? null : store.get('pairing').then((p) => { ownPaired = !!p?.hostKey }, () => {}),
+  ]).then(() => { if (!native && !elsewhere()) ownPaired = !!paired?.hostKey })
   const hash = new URLSearchParams(location.hash.slice(1))
   const fromLink = hash.get('pair')
-  if (!fromLink && relay) { started = true; connect() }
+  // (Another of your computers reached through this page: only once it's checked below.)
+  if (!fromLink && relay && !elsewhere()) { started = true; connect() }
   await loaded
   if (stopped) return
+  // One reached through this page that isn't here any more (forgotten, or it removed this phone), or
+  // an address this page never paired with: this page's own, as before, never connected to.
+  if (elsewhere() && (!okRelay(relay) || !paired?.hostKey || !handedHere.some((h) => h.relay === relay))) { try { localStorage.removeItem(CURRENT) } catch { /* as it is */ } location.replace(`${location.origin}/`); return }
+  saidBefore()
   offline.tidy().catch(() => {})
   // A code you just scanned pairs this phone afresh, even if it was paired before (a new
   // computer, or after it was removed): once you say so (askPair). A phone paired with nothing

@@ -9,16 +9,23 @@ const relayPage = (() => { try { return window.parent !== window ? window.parent
 export const viaRelay = !!relayPage
 // In a tab of another Bridge AI window (an agent on another of your devices, shown there).
 export const embedded = (() => { try { return window.self !== window.top && !relayPage } catch { return true } })()
-// In the iPhone or Android app: the computers it's paired with ({ list, open, add, forget }).
-export const relayComputers = relayPage?.computers || null
+// The computers this phone has ({ list, open, add, forget, subscribe, waiting, sync, unskip }): in the
+// iPhone or Android app, every one it's paired with; in a phone's browser, once the relay page reaches
+// more than one computer (your other computers, each through its own relay), so it's asked each time.
+// null otherwise.
+export const phoneComputers = () => { try { return relayPage?.computers || null } catch { return null } }
+// ...and the relay page told your devices changed on the computer it shows, so one linked now comes to
+// the phone (through its own relay), and one unlinked goes, at once (none from before: it looks later).
+export const phoneDevicesChanged = () => { try { relayPage?.devicesChanged?.() } catch { /* not ours */ } }
 // ...and the app's own screens, from inside a computer's page: its start screen (pair or open a
 // computer) and its Cloud agents. The relay page offers them when it can (bridgeRelay.start and
 // .openCloud); until then, the same as its own screens do: the pairing screen's list of computers
 // (computers.add), and asking the app for Cloud agents (the iPhone app hears the relay page, the
 // frame above this one; Android's bridge is in every frame), when the app has them. null in a
-// browser, which has neither.
+// browser, which has neither (a relay page from before says it's in an app by its computers alone).
 export const phoneApp = (() => {
-  if (!relayComputers) return null
+  const relayComputers = phoneComputers()
+  if (!relayComputers || relayPage.app === false) return null
   let native = null
   try { native = window.parent.bridgeNative?.post ? window.parent.bridgeNative : null } catch { /* not ours */ }
   const android = typeof window.bridgeAndroid?.openBundled === 'function' ? window.bridgeAndroid : null

@@ -2776,6 +2776,10 @@ button.ue-row:hover { background: var(--pane-2); }
 .ph-dev-name { display: inline-flex; align-items: center; gap: 9px; min-width: 0; overflow-wrap: anywhere; }
 .ph-dev-name .icon { flex: none; }
 .ph-devices li .ghost-btn { margin-left: auto; }
+/* Your Computers on a phone: what isn't on it yet, and why, under each name. */
+.ph-wait-head { margin: 12px 0 4px; font-weight: 600; }
+.ph-waiting .ph-wait-why { flex-basis: 100%; }
+.ph-devices li .ph-dev-name .mc-dot { flex: none; }
 .ab-version { font-weight: 650; font-size: 14px; }
 .ab-cmd { display: grid; gap: 6px; }
 .ab-cmd p { margin: 0; }

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
-import { api, hostApi, machineId, machineUrl, apart, relayComputers, phoneApp, viaRelay, feed } from '../api.js'
+import { api, hostApi, machineId, machineUrl, apart, phoneComputers, phoneDevicesChanged, phoneApp, viaRelay, feed } from '../api.js'
 import { passOn } from '../passed.js'
 import { t, tx, locale, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
@@ -63,6 +63,24 @@ export function useMachines(ms = 10000, on = true) {
     return () => { seen.subs.delete(sub); lookEvery() }
   }, [ms, on])
   return { data, refresh: lookNow }
+}
+
+// The computers this phone has (relay/web/shell.js bridgeRelay.computers: in the apps, and in a phone's
+// browser once it reaches more than one computer), redrawn as what's known of each changes. And when
+// the computer this page comes from has another linked (or one fewer), the phone hears it, so a new one
+// comes to it, through its own relay, by itself.
+export function usePhoneComputers(on = true, linked = null) {
+  const [, setN] = useState(0)
+  const pc = phoneComputers()
+  useEffect(() => (on && pc?.subscribe ? pc.subscribe(() => setN((n) => n + 1)) : undefined), [on, !!pc]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (on && linked != null && !machineId) phoneDevicesChanged() }, [on, linked])
+  return pc
+}
+// What's known of a computer on this phone, in a few words: whether it's on, or why it can't be
+// reached, and the computer it came through.
+export function phoneSays(c) {
+  const state = c.online === true ? t('Online') : c.why === 'unreachable' ? t("Can't reach its relay") : c.online === false ? (c.lastSeen ? t('Offline, seen {when}', { when: ago(new Date(c.lastSeen).toISOString()) }) : t('Offline')) : null
+  return [state, c.via && t('Through {name}', { name: c.via })].filter(Boolean).join(' · ') || t('Paired on this phone')
 }
 
 // An agent on another of your devices, in a tab of this window (RemoteAgent.jsx). Tab ids:
@@ -190,6 +208,8 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
   }, [open])
   const app = phone ? phoneApp : null
+  const linkedRelays = (data?.machines || []).filter((m) => m.state === 'linked').map((m) => bare(m.relay)).sort().join()
+  const pc = usePhoneComputers(phone, data ? linkedRelays : null)
   // Scan QR code: on a phone, in the app or a browser, another computer's code pairs this phone.
   const scans = canScan('pair')
   const screens = useFeature('remote-screen')
@@ -198,8 +218,9 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
   if (!data || (!linked.length && !machineId && !app && !scans)) return null
   const cur = machineId ? linked.find((m) => m.id === machineId) : null
   const needs = elsewhere ?? linked.filter((m) => m.id !== machineId).reduce((n, m) => n + needing(m.counts), 0)
-  // The computers this phone is paired with, besides the one it's connected to.
-  const paired = app ? (relayComputers.list?.() || []).filter((c) => !c.current && bare(c.relay) !== bare(data.here.relay)) : []
+  // The computers this phone is paired with, besides the one it's connected to (each opened through
+  // its own relay, whether or not the one showing reaches it).
+  const paired = phone && pc ? (pc.list?.() || []).filter((c) => !c.current && bare(c.relay) !== bare(data.here.relay)) : []
   const pairedTo = (m) => paired.find((c) => bare(c.relay) === bare(m.relay))
   const nameOf = (id) => (id ? linked.find((m) => m.id === id)?.name : data.here.name) || ''
   const pick = (id, own) => {
@@ -207,7 +228,7 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
     if (!own && id === machineId) return
     if (goMachine(id, { own })) setGoing(nameOf(id))
   }
-  const go = (m) => { const c = pairedTo(m); if (c && m.id !== machineId) { setOpen(false); setGoing(m.name); relayComputers.open(c.relay) } else pick(m.id) }
+  const go = (m) => { const c = pairedTo(m); if (c && m.id !== machineId) { setOpen(false); setGoing(m.name); pc.open(c.relay) } else pick(m.id) }
   // screen: its View screen (a linked computer's, and on a phone the one it's connected to).
   // tip: why it isn't reachable, in full (a linked computer's error).
   const row = (key, name, sub, on, here, onClick, id, screen = !!id && canReach(id), tip = null) => (
@@ -234,8 +255,12 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
         <div className={`menu left mc-menu ${phone ? 'phone' : ''}`} role="menu" aria-label={t('Your Devices')}>
           <div className="mc-head">{t('Your Devices')}</div>
           {row('here', data.here.name, `${OS_LABEL[data.here.os] || ''}${machineId ? '' : ` · ${t('this one')}`}`, true, !machineId, () => pick(null), null, viaRelay && !machineId)}
-          {linked.map((m) => row(m.id, m.name, [OS_LABEL[m.os], m.notLetIn ? t('Not let in') : m.online ? counts(m.counts) || t('Online') : whyNot(m) || (m.lastSeen ? t('Offline, seen {when}', { when: ago(m.lastSeen) }) : t('Offline'))].filter(Boolean).join(' · '), m.online, m.id === machineId, () => go(m), m.id, undefined, m.online ? null : m.error))}
-          {paired.filter((c) => !linked.some((m) => bare(m.relay) === bare(c.relay))).map((c) => row(c.relay, c.name, t('Paired on this phone'), null, false, close(() => relayComputers.open(c.relay))))}
+          {linked.map((m) => {
+            // (This phone reaching it through its own relay while this computer can't: it's on, all the same.)
+            const direct = pairedTo(m)?.online === true && !m.online
+            return row(m.id, m.name, [OS_LABEL[m.os], m.notLetIn ? t('Not let in') : m.online ? counts(m.counts) || t('Online') : direct ? t('Online, through its own relay') : whyNot(m) || (m.lastSeen ? t('Offline, seen {when}', { when: ago(m.lastSeen) }) : t('Offline'))].filter(Boolean).join(' · '), m.online || direct, m.id === machineId, () => go(m), m.id, undefined, m.online || direct ? null : m.error)
+          })}
+          {paired.filter((c) => !linked.some((m) => bare(m.relay) === bare(c.relay))).map((c) => row(c.relay, c.name, phoneSays(c), c.online, false, close(() => pc.open(c.relay)), null, false, c.why === 'unreachable' ? t("This phone can't reach {name}'s relay just now. Check this phone's connection; it keeps trying.", { name: c.name }) : null))}
           <div className="menu-sep" />
           <button type="button" role="menuitem" className="menu-item" onClick={close(openMap)}>
             <Icon name="grid" size={13} /> {t("What's running where")}
@@ -257,7 +282,7 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
               <div className="menu-sep" />
               <div className="mc-head">{t('On this phone')}</div>
               {/* Pairing this phone with another computer (its QR code), which Link a device above isn't. */}
-              {app && <button type="button" role="menuitem" className="menu-item" onClick={close(() => relayComputers.add())}><Icon name="plus" size={13} /> {t('Add a computer')}</button>}
+              {app && pc?.add && <button type="button" role="menuitem" className="menu-item" onClick={close(() => pc.add())}><Icon name="plus" size={13} /> {t('Add a computer')}</button>}
               {scans && <button type="button" role="menuitem" className="menu-item" onClick={close(() => scan('pair').catch((e) => window.alert(e.message)))} title={t('Pair this phone with a computer: scan the QR code Pair a device shows on it')}><Icon name="scan" size={13} /> {t('Scan QR code')}</button>}
               {app?.cloud && <button type="button" role="menuitem" className="menu-item" onClick={close(app.cloud)}><Icon name="cloud" size={13} /> {t('Cloud Agents')}</button>}
               {app && <button type="button" role="menuitem" className="menu-item" onClick={close(app.start)} title={t('Back to the start: pair or open a computer')}><Icon name="phone" size={13} /> {t('Start screen')}</button>}
@@ -397,7 +422,7 @@ export function AskBanner() {
     const t = setTimeout(() => setSeen(rows), ARRIVING_MS)
     return () => clearTimeout(t)
   }, [rows, seen])
-  if (!asks.length && !fresh.length) return relayComputers ? <LinkOffer /> : null
+  if (!asks.length && !fresh.length) return phoneComputers() ? <LinkOffer /> : null
   const answer = async (id, allow) => {
     setErr(null)
     try { setAsks((await api(`/machines/asks/${encodeURIComponent(id)}`, { method: 'POST', body: { allow } })).asks || []); machinesChanged() } catch (e) { setErr(e.message) }
@@ -418,7 +443,7 @@ export function AskBanner() {
       {fresh.map((d) => (
         <div key={d.id} className="ask-row new-device">
           <Icon name={d.kind === 'computer' ? 'laptop' : 'phone'} size={14} />
-          <span>{d.kind === 'computer' ? t('{name} linked with this computer. Keep it if it\'s yours: it then meets your other computers too.', { name: d.name }) : t('{name} paired with this computer. Keep it if it\'s yours.', { name: d.name })}</span>
+          <span>{d.kind === 'computer' ? t('{name} linked with this computer. Keep it if it\'s yours: it then meets your other computers too.', { name: d.name }) : d.through ? t('{name} paired with this computer through {computer}, which it\'s paired with. Keep it if it\'s yours.', { name: d.name, computer: d.through }) : t('{name} paired with this computer. Keep it if it\'s yours.', { name: d.name })}</span>
           <span className="ask-btns">
             <button type="button" className="btn small primary" onClick={() => settle(d, true)}>{t('Keep')}</button>
             <button type="button" className="btn small" onClick={() => settle(d, false)}>{t('Remove')}</button>
@@ -452,7 +477,8 @@ function LinkOffer() {
   const [err, setErr] = useState(null)
   if (!data?.here?.relay || machineId) return null
   const mine = data.machines || []
-  const phone = relayComputers.list() || []
+  const pc = phoneComputers()
+  const phone = pc?.list() || []
   // Asked already: open the other one here to allow it.
   const waiting = mine.find((m) => m.state === 'asking' && phone.some((c) => c.relay === m.relay))
   if (waiting) {
@@ -461,7 +487,7 @@ function LinkOffer() {
         <div className="ask-row">
           <Icon name="link" size={14} />
           <span>{waiting.code ? t('Asked {name} to link. Open {name} on this phone and allow it there: both show {code}.', { name: waiting.name, code: waiting.code }) : t('Asked {name} to link. It shows there as soon as {name} is online.', { name: waiting.name })}</span>
-          <span className="ask-btns"><button type="button" className="btn small primary" onClick={() => relayComputers.open(waiting.relay)}>{t('Open {name}', { name: waiting.name })}</button></span>
+          <span className="ask-btns"><button type="button" className="btn small primary" onClick={() => pc.open(waiting.relay)}>{t('Open {name}', { name: waiting.name })}</button></span>
         </div>
       </div>
     )
@@ -608,7 +634,8 @@ export function MachinesSettings({ embedded = false, focus = false }) {
     linkWith(v)
   }
   // The phone's other computers (the iPhone and Android apps): link them in one tap.
-  const phoneOthers = (relayComputers?.list?.() || []).filter((c) => !c.current && c.relay !== data.here.relay && !list.some((m) => m.relay === c.relay && m.state === 'linked'))
+  const pc = phoneComputers()
+  const phoneOthers = (pc?.list?.() || []).filter((c) => !c.current && c.relay !== data.here.relay && !list.some((m) => m.relay === c.relay && m.state === 'linked'))
   const askAgain = (m) => run('ask', () => hostApi('/machines/ask', { method: 'POST', body: { relay: m.relay, name: m.name } }))
   // Fix: where the connection stops, starting it over on the way.
   const fix = async (m) => {
@@ -657,6 +684,14 @@ export function MachinesSettings({ embedded = false, focus = false }) {
                 {m.error && m.state === 'linked' && !m.online && !fixes[m.id] && <small className="muted" title={m.unreachable?.detail || undefined}>{m.unreachable ? t("Can't reach {host}, the relay {name} uses. Check its address, this computer's network, or that the relay is up.", { host: m.unreachable.host, name: m.name }) : m.error}</small>}
                 {m.notLetIn && m.state === 'linked' && m.online && <small className="muted"><Icon name="lock" size={11} /> {t('{name} hasn\'t let {here} in. On {name}: {place}.', { place: where('remote-devices'), name: m.name, here: data.here.name })}</small>}
                 {m.reach && m.state === 'linked' && m.online && <small className="muted mch-reach"><Icon name="alert" size={11} /> {t("{name} can't reach {here}, though {here} reaches it. {name} says: {why} On {name}, Fix next to {here} tries each step again.", { name: m.name, here: data.here.name, why: m.reach.error })}</small>}
+                {/* Phones removed or unticked here that it hasn't heard of yet (it's away): until it does, each can still use it directly. */}
+                {m.untold?.removed?.length > 0 && m.state === 'linked' && <small className="muted mch-reach"><Icon name="alert" size={11} /> {m.untold.removed.length === 1
+                  ? t("{name} hasn't heard yet that you removed {phones} here, so until it does, that phone can still use {name} directly. Remove it on {name} too.", { name: m.name, phones: m.untold.removed[0] })
+                  : t("{name} hasn't heard yet that you removed {phones} here, so until it does, those phones can still use {name} directly. Remove them on {name} too.", { name: m.name, phones: m.untold.removed.join(', ') })}</small>}
+                {m.untold?.keptOut?.length > 0 && m.state === 'linked' && <small className="muted mch-reach"><Icon name="alert" size={11} /> {m.untold.keptOut.length === 1
+                  ? t("{name} hasn't heard yet that you kept {phones} out here, so until it does, that phone can still use {name} directly. Keep it out on {name} too.", { name: m.name, phones: m.untold.keptOut[0] })
+                  : t("{name} hasn't heard yet that you kept {phones} out here, so until it does, those phones can still use {name} directly. Keep them out on {name} too.", { name: m.name, phones: m.untold.keptOut.join(', ') })}</small>}
+                {m.untold?.more > 0 && m.state === 'linked' && <small className="muted mch-reach"><Icon name="alert" size={11} /> {t("{name} won't hear of {n} more phones you removed or kept out here while it was away. Remove them on {name} too.", { name: m.name, n: m.untold.more })}</small>}
                 {m.state === 'changed' && <small className="muted">{t('{name} doesn\'t have the key it was linked with: it was set up again, or something is in between. On {name}, choose Pair a device and paste its link in Link a device below, to check it\'s really {name}.', { name: m.name })}</small>}
                 {m.state === 'removed' && <small className="muted">{t('{name} forgot this device. Link again asks it; allow it there after checking both show the same six digits.', { name: m.name })}</small>}
                 {newOf(m) && <small className="muted">{t('Linked with this device\'s code. Keep it if it\'s yours, and it meets your other computers too.')}</small>}
@@ -673,7 +708,7 @@ export function MachinesSettings({ embedded = false, focus = false }) {
                 {m.state === 'linked' && <button type="button" className="btn small" disabled={!m.online} onClick={() => goMachine(m.id, { own: true })} title={t('Open {name} in a window of its own, beside this one', { name: m.name })}><Icon name="popout" size={12} /> {t('New window')}</button>}
                 {screens && m.state === 'linked' && canReach(m.id) && <button type="button" className="btn small" disabled={!m.online} onClick={() => viewScreen(m.id, m.name)} title={m.online ? t("See {name}'s screen, and control it once {name} allows that", { name: m.name }) : t('{name} is offline', { name: m.name })}><Icon name="screen" size={12} /> {t('View screen')}</button>}
                 {m.state === 'linked' && <button type="button" className="ghost-btn small" aria-expanded={shown === m.id} onClick={() => setShown(shown === m.id ? null : m.id)}>{t('Details')}</button>}
-                {m.state === 'asking' && relayComputers?.list?.().some((c) => c.relay === m.relay) && <button type="button" className="btn small" onClick={() => relayComputers.open(m.relay)}>{t('Go to {name}', { name: m.name })}</button>}
+                {m.state === 'asking' && pc?.list?.().some((c) => c.relay === m.relay) && <button type="button" className="btn small" onClick={() => pc.open(m.relay)}>{t('Go to {name}', { name: m.name })}</button>}
                 {!readOnly && <>
                   {newOf(m) && <button type="button" className="btn small primary" disabled={!!busy} onClick={() => run('keep', () => hostApi(`/relay/devices/${encodeURIComponent(newOf(m).id)}/keep`, { method: 'POST' }))}>{t('Keep')}</button>}
                   {m.state === 'linked' && !m.online && <button type="button" className="btn small" disabled={fixes[m.id] === 'checking'} onClick={() => fix(m)}>{t('Fix')}</button>}
