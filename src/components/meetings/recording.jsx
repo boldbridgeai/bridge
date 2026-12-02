@@ -371,7 +371,8 @@ export function MeetingsProvider({ children }) {
     return true
   }
   // The screen or window to watch, in the browser's or macOS's own picker: { stream }, { error }
-  // saying why it can't be (whyNot; error.none: nothing was picked), or {} when Cancel let it go.
+  // saying why it can't be (whyNot; error.none: nothing was picked), {} when Cancel let it go, or
+  // { taken } when a later Watch a screen took its ask over (that one says how it goes).
   // For a video (Record the screen too): smooth, at most 1920 wide (the stills are no bigger), and
   // with its own sound where that can be the call's (a browser offers a tab's, the desktop app on
   // Windows what the computer plays) unless Bridge AI records the call's sound itself (call: a Mac).
@@ -470,7 +471,7 @@ export function MeetingsProvider({ children }) {
         x = ask()
         try { stream = await x.p } catch (e) {
           // Taken over by a later Watch a screen meanwhile: it's that one's to say.
-          if (x.n !== n) return {}
+          if (x.n !== n) return { taken: true }
           // A pick slower than Chromium lets a capture start: asked again (above), not said as none.
           // Not once the screen has locked or the computer slept since this try began: macOS's
           // picker can't be used then, and none is opened into it.
@@ -481,7 +482,7 @@ export function MeetingsProvider({ children }) {
         }
       }
       // Taken over by a later Watch a screen meanwhile: it watches what was picked.
-      if (x.n !== n) return {}
+      if (x.n !== n) return { taken: true }
       const ms = Date.now() - a.at
       // Cancelled, or asked again meanwhile: this one let go.
       if (pickNo.current !== n) { stream.getTracks().forEach((s) => s.stop()); tell(a, { end: 'released', ms, again: a.again, ...pickedOf(stream) }); return {} }
@@ -541,6 +542,7 @@ export function MeetingsProvider({ children }) {
     if (!picking) return
     const r = await picking
     if (r.attempt) r.attempt.mid = m.id
+    if (r.taken) return
     if (!r.stream) { setScreenNote(!r.error || r.error.none ? t("The screen isn't being recorded: none was picked. Watch a screen to pick one.") : r.error); return }
     if (!handle.current) { letGo(picking); return }
     await watchScreen({ id: m.id, stream: r.stream, video: true, call: m.call === 'on', attempt: r.attempt }).catch(setScreenNote)
