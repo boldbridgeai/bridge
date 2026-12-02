@@ -28,7 +28,7 @@ if (!electron || !screenOk) {
   process.exit(done().fail ? 1 : 0)
 }
 
-const kit = await startKit('ask-window', { env: { CLAUDE_STAND_IN: 'fresh', BRIDGE_REMINDER_TICK_MS: '300' } })
+const kit = await startKit('ask-window', { env: { CLAUDE_STAND_IN: 'fresh', BRIDGE_REMINDER_TICK_MS: '300' }, window: true })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const { _electron } = await import('playwright-core')
 const helper = path.join(kit.bin, 'bridgekeys-ask')
@@ -41,14 +41,15 @@ try {
   await kit.api('/agents/catalog')
   await kit.api('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
   // On a Mac, as the helper is a Mac's (elsewhere the same, the platform said to be one).
-  const env = { ...process.env, KIT_URL: kit.url, KIT_DATA: kit.data, BRIDGE_KEYS: helper, BRIDGEKEYS_PRESS: '1', BRIDGEKEYS_HOLD: '60', BRIDGEKEYS_LOG: log, ...(screenOk.DISPLAY ? { DISPLAY: screenOk.DISPLAY } : {}) }
+  const env = { ...process.env, KIT_URL: kit.url, KIT_DATA: kit.data, KIT_WINDOW: kit.windowSecret, BRIDGE_KEYS: helper, BRIDGEKEYS_PRESS: '1', BRIDGEKEYS_HOLD: '60', BRIDGEKEYS_LOG: log, ...(screenOk.DISPLAY ? { DISPLAY: screenOk.DISPLAY } : {}) }
   delete env.ELECTRON_RUN_AS_NODE
   if (process.platform !== 'darwin') { skip('Ask From Any App in a real window, a Mac\'s helper', 'the helper stood in for is a Mac\'s: this checks the window on a Mac'); throw Object.assign(new Error('skip'), { skip: true }) }
   el = await _electron.launch({ executablePath: electron, args: [path.join(TEST, 'stand-ins', 'ask-window.cjs')], env, timeout: 60000 })
   const ctx = el.context()
   // The chief's chat: your message, then its reply.
   let mark = null
-  await ctx.route(/\/api\/ask$/, async (r) => { const res = await r.fetch(); const j = await res.json().catch(() => ({})); mark = j.mark || mark; await r.fulfill({ status: res.status(), json: j }) })
+  // (Fetched again from here, past the app's own headers: the window's, as the app adds it.)
+  await ctx.route(/\/api\/ask$/, async (r) => { const res = await r.fetch({ headers: { ...r.request().headers(), 'x-bridge-window': `test.${kit.windowSecret}` } }); const j = await res.json().catch(() => ({})); mark = j.mark || mark; await r.fulfill({ status: res.status(), json: j }) })
   await ctx.route(/\/api\/agents\/[^/]+\/transcript$/, (r) => r.fulfill({ json: { messages: mark ? [{ role: 'user', text: mark }, { role: 'assistant', text: 'Yes: it says the fees paid.' }] : [] } }))
   // Tapped in TextEdit (the stand-in helper presses it as the key is set).
   const w = await until(() => el.windows().find((x) => x.url().includes('anywhere=1')), 20000, 100)
@@ -82,7 +83,7 @@ try {
   ok(p?.args.join(' ') === '--pid 4242' && did.brought.includes('com.apple.TextEdit'), 'into TextEdit (its pid), brought back to the front first', { args: p?.args, brought: did.brought })
   ok(!did.shortcuts.length || did.shortcuts.every((s) => s === 'Escape'), 'nothing global taken but Esc while it waited', did.shortcuts)
   // A reminder that comes due: the window shows it by itself.
-  const r = await kit.api('/ask', { text: 'Remind me to stretch in 10 minutes' })
+  const r = await kit.app('/ask', { text: 'Remind me to stretch in 10 minutes' })
   await kit.api(`/reminders/${r.reminder.id}`, { at: new Date(Date.now() - 1000).toISOString() }, 'PATCH')
   ok(!!(await until(async () => /stretch/i.test(await w.locator('.ask-due').innerText().catch(() => '')), 15000, 200)), 'a reminder that comes due: shown in the window by itself', await w.locator('.ask-root').innerText().catch(() => ''))
   ok(await el.evaluate(() => globalThis.askWin.isVisible()), 'the window shown for it')

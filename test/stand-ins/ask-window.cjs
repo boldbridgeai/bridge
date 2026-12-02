@@ -5,7 +5,8 @@
 // them and they never take the keyboard (focus is noted, not done); nothing global is registered
 // (Esc included), the clipboard isn't touched, no app is brought to the front, nothing is asked of
 // macOS, and no picture of the screen is taken (each noted in globalThis.did instead).
-// KIT_URL, KIT_DATA: the kit.
+// KIT_URL, KIT_DATA: the kit; KIT_WINDOW: its window secret (startKit window: true), which its
+// requests carry as the app's own window's do (the tests' form of it, test.<secret>: harness asWindow).
 const path = require('node:path')
 const electron = require('electron')
 const { app, BrowserWindow, ipcMain, screen, session } = electron
@@ -36,11 +37,13 @@ const parts = {
 app.whenReady().then(async () => {
   const token = apiToken.read(process.env.KIT_DATA)
   await apiToken.letIn(session.defaultSession, { port: new URL(URL_BASE).port, token })
+  const mine = { 'x-bridge-window': `test.${process.env.KIT_WINDOW}` }
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${URL_BASE}/api/*`] }, (d, cb) => cb({ requestHeaders: { ...d.requestHeaders, ...mine } }))
   globalThis.ask = await askApp.start({
     electron: parts, ROOT: path.join(__dirname, '..', '..'), DATA: process.env.KIT_DATA, URL_BASE, preload: path.join(desktop, 'preload.js'),
     trusted: () => true, askAccess: (p) => globalThis.did.tiles.push(p), openAgent: (p) => { globalThis.did.agent = p },
     openApp: async (b) => { globalThis.did.brought.push(b) },
-    api: (p, o = {}) => fetch(`${URL_BASE}/api${p}`, { ...o, headers: { ...(o.headers || {}), authorization: `Bearer ${token}` } }),
+    api: (p, o = {}) => fetch(`${URL_BASE}/api${p}`, { ...o, headers: { ...(o.headers || {}), authorization: `Bearer ${token}`, ...mine } }),
     poll: 500,
   })
 })

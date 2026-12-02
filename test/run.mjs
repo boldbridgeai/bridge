@@ -175,7 +175,7 @@ const SUITES = [
   { name: 'dictation', build: null, covers: [/^shared\/dictation\//, /^desktop\/(dictation|preload)\.js$/, /^desktop\/package(-lock)?\.json$/, /^install\.sh$/, /^native\/bridgekeys\.swift$/, /^scripts\/calltap\.js$/, /^server\/(dictation|meetmemory|index)\.js$/] },
   // Ask From Any App: who an ask is for, the desktop app's side with a Mac simulated, the helper's
   // context, the server's routes and reminders.
-  { name: 'ask', build: null, covers: [/^shared\/ask\//, /^desktop\/(askapp|dictation|permissions)\.js$/, /^server\/(askapp|reminders)\.js$/, /^native\/bridgekeys\.swift$/, /^test\/stand-ins\/bridgekeys\.cjs$/, /^chief\/INSTRUCTIONS\.md$/, /^shared\/telemetry-schema\.json$/] },
+  { name: 'ask', build: null, covers: [/^shared\/ask\//, /^desktop\/(askapp|dictation|permissions)\.js$/, /^server\/(askapp|reminders|agentnote|insights)\.js$/, /^server\/runtime\/spawn\.js$/, /^native\/bridgekeys\.swift$/, /^scripts\/calltap\.js$/, /^test\/stand-ins\/bridgekeys\.cjs$/, /^chief\/INSTRUCTIONS\.md$/, /^shared\/telemetry-schema\.json$/] },
   // Its window (?anywhere=1) and its place in Settings, in a browser, the desktop app stood in for.
   { name: 'ask-ui', build: 'dist', browser: true, covers: [/^src\/ask\//, /^src\/components\/settings\/(AskAnywhere|Beta)\.jsx$/, /^server\/(askapp|reminders)\.js$/, /^shared\/ask\//, /^src\/dictation\/(controller\.js|Pill\.jsx|dictation\.css)$/, /^src\/(trials|main)\.jsx?$/, /^shared\/places\.js$/] },
   // ...and in a real window of the desktop app's (Electron), the Mac's helper stood in for.
