@@ -1,19 +1,35 @@
 // Renders the app icon (build/icon.png; electron-builder makes the macOS, Windows and Linux formats
-// from it) and the web app's home-screen icons.
-//   public/icon.svg  the full app icon: a rounded tile with Apple's standard margin and shadow
-//                    already drawn in, so it's rendered edge to edge, not shrunk again.
-//   public/mark.svg  the tile alone, for home-screen icons, which should fill their square.
+// from it), the web app's home-screen icons, and Bridge AI's in the menu bar (desktop/menubar.js).
+//   public/icon.svg       the full app icon: a rounded tile with Apple's standard margin and shadow
+//                         already drawn in, so it's rendered edge to edge, not shrunk again.
+//   public/mark.svg       the tile alone, for home-screen icons, which should fill their square; its
+//                         sphere alone, for the system tray on Windows and Linux.
+//   desktop/tray/menubar.svg  the menu bar's glyph on a Mac: black on clear, a template image that
+//                         macOS colours for a light or dark menu bar.
 const { app, BrowserWindow } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
 const PUB = path.join(__dirname, '..', 'public')
 const BUILD = path.join(__dirname, 'build')
+const TRAY = path.join(__dirname, 'tray')
 const read = (f) => fs.readFileSync(path.join(PUB, f), 'utf8')
 
 // On Linux the icons are drawn in software: a build machine's virtual display (xvfb) can't always
 // start Chromium's graphics, and the capture then fails ("UnknownVizError").
 if (process.platform === 'linux') app.disableHardwareAcceleration()
+
+// The mark's sphere without its tile, its glow around it or its shadow under it, cut to the sphere:
+// the tray's icon. (A mark drawn some other way: the whole mark, tile and all.)
+function sphereOf(svg) {
+  const out = svg.replace(/viewBox="100 100 824 824"/, 'viewBox="218 218 588 588"')
+    .replace(/<rect x="100" y="100" width="824" height="824" rx="185" fill="url\(#bg\)"\/>/, '')
+    .replace(/<rect x="101\.5"[^>]*\/>/, '')
+    .replace('<g clip-path="url(#pc)">', '<g>')
+    .replace(/<circle cx="512" cy="512" r="340" fill="url\(#halo\)"\/>/, '')
+    .replace(/<ellipse cx="512" cy="790"[^>]*\/>/, '')
+  return /"url\(#(bg|halo|rim)\)"|clip-path="url\(#pc\)"/.test(out) || !out.includes('viewBox="218 218 588 588"') ? svg : out
+}
 
 async function render(win, svg, size, bg = 'transparent') {
   const html = `<html><body style="margin:0;width:${size}px;height:${size}px;overflow:hidden;background:${bg}">${svg.replace('<svg ', `<svg width="${size}" height="${size}" style="display:block" `)}</body></html>`
@@ -40,6 +56,13 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(RES, `mipmap-${dpi}`, 'ic_launcher.png'), await render(win, read('mark.svg'), 48 * scale, '#0b0d11'))
     fs.writeFileSync(path.join(RES, `mipmap-${dpi}`, 'ic_launcher_foreground.png'), await render(win, read('mark.svg'), 108 * scale, '#0b0d11'))
   }
+  // In the menu bar (desktop/menubar.js): a Mac's glyph at 18 points and @2x (its name ending in
+  // Template, so macOS takes it as one), and the sphere at 16 and 32 pixels for Windows and Linux.
+  const glyph = fs.readFileSync(path.join(TRAY, 'menubar.svg'), 'utf8')
+  fs.writeFileSync(path.join(TRAY, 'menubarTemplate.png'), await render(win, glyph, 18))
+  fs.writeFileSync(path.join(TRAY, 'menubarTemplate@2x.png'), await render(win, glyph, 36)) // private-ok: a picture's @2x name, not an address
+  fs.writeFileSync(path.join(TRAY, 'orb.png'), await render(win, sphereOf(read('mark.svg')), 16))
+  fs.writeFileSync(path.join(TRAY, 'orb@2x.png'), await render(win, sphereOf(read('mark.svg')), 32)) // private-ok: a picture's @2x name, not an address
   app.quit()
 }).catch((e) => {
   // Fail rather than wait: an error here left Electron running with nothing to do, and the build

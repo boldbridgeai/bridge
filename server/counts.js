@@ -268,10 +268,11 @@ export const transcribed = (engine, seconds) => amount(AMOUNTS[`time.speech.${en
 export const botAnswered = (platform) => add(NAMES.has(`bots.answered.${platform}`) ? `bots.answered.${platform}` : 'bots.answered.other')
 // What a window says was used (POST /api/counts/add): only what's counted there, AI Assist's
 // suggestions kept or dismissed, a phone asked about AI providers at setup or at first use and what
-// it said (src/components/AiConsent.jsx), the floating card resized, and Appearance's look (an
-// accent of your own or a wallpaper turned on, a theme file imported, the terminal's font changed:
-// never which).
-export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font))$/.test(String(name)) ? add(name) : Promise.resolve())
+// it said (src/components/AiConsent.jsx), the floating card resized, Appearance's look (an accent of
+// your own or a wallpaper turned on, a theme file imported, the terminal's font changed: never
+// which); and what the desktop app counts itself, its menu in the menu bar opened and what was
+// picked in it, by kind (desktop/menubar.js). Only names on the list (add).
+export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font)|menuBar\.[a-zA-Z]+)$/.test(String(name)) ? add(name) : Promise.resolve())
 
 // A phone opening Bridge AI on this computer (phone.sessions; key: the phone's device, or tailnet):
 // once a visit, a new visit after half an hour without one.

@@ -46,6 +46,8 @@
       "remote.js",
       "strain.js",
       "footprint.js",
+      "menubar.js",
+      "tray/*.png",
       "apitoken.js",
       "windowauth.js",
       "serverflags.js",

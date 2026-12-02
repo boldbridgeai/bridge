@@ -4,8 +4,8 @@
 // Finder, says where a dropped file is, helps you allow what macOS asks about (asking it, seeing
 // it, and forgetting an answer that doesn't take), sets up the dictation key and its window, makes
 // its own window full screen for Studio's Focus, hands Appearance the Mac's desktop picture and the
-// monospace fonts installed, and says what an update would lose in the window. Nothing else is
-// exposed.
+// monospace fonts installed, says whether Bridge AI can be in the menu bar, and says what an update
+// would lose in the window. Nothing else is exposed.
 const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron')
 // Another of your devices, shown through this one (/m/<id>/, at an address of its own: senders.js):
 // its pages get windows and nothing of this computer's (no Finder, files, mic, screen or floating
@@ -98,6 +98,10 @@ if (!own) {
   // The card is dragged from anywhere on it, and asks the main window to watch a screen.
   floatMove: (x, y) => ipcRenderer.send('bridge:float-move', x, y),
   floatWatch: () => ipcRenderer.invoke('bridge:float-watch'),
+  // Bridge AI in the menu bar all day (Settings › You): whether it can show on this computer, with
+  // what it's called here (the system tray on Windows and Linux); look: it was turned on or off just
+  // now, so the app goes by that at once.
+  menuBar: (o) => ipcRenderer.invoke('bridge:menubar', { look: o?.look === true }),
   // A meeting's files: picked in Finder, or dropped (where each one is), and watching a screen.
   pickFiles: () => ipcRenderer.invoke('bridge:pick-files'),
   pathOf: (file) => { try { return webUtils.getPathForFile(file) || null } catch { return null } },

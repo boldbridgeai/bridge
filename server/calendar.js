@@ -254,6 +254,7 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 export function makeCalendar(cfg) {
   let cache = null
   let at0 = 0
+  let failed = null // why the last read didn't work, until one does
   const ranges = new Map() // "from|to" -> { at, value }
   const exclude = cfg.calendar?.exclude || DEFAULT_EXCLUDE
   // The days asked for: through bridgecal when it's here and can read, else icalBuddy, given the
@@ -267,7 +268,9 @@ export function makeCalendar(cfg) {
     if (!force && cache && Date.now() - at0 < 3 * 60 * 1000) return cache
     const today = new Date(); today.setHours(0, 0, 0, 0)
     const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1)
-    const events = await read(ymd(today), ymd(tomorrow), false, ['eventsToday+1'])
+    let events
+    try { events = await read(ymd(today), ymd(tomorrow), false, ['eventsToday+1']) } catch (e) { failed = e; throw e }
+    failed = null
     const dayOf = (e) => (new Date(e.start) < tomorrow ? 'today' : 'tomorrow')
     cache = {
       today: events.filter((e) => dayOf(e) === 'today' && new Date(e.end) > today),
@@ -280,6 +283,10 @@ export function makeCalendar(cfg) {
   // Today's and tomorrow's as last read for the app, or null: no read of its own, so what looks in
   // the background (AI Assist's prep) never waits on the calendar or asks macOS for it.
   get.cached = () => cache
+  // How that stands, without a read either (the menu bar, desktop/menubar.js): ok (read), unread (not
+  // yet since Bridge AI started), access (macOS hasn't let Bridge AI see your calendars), setup (it
+  // needs icalBuddy) or error (the last read failed otherwise, with nothing read before it).
+  get.state = () => (cache ? 'ok' : !failed ? 'unread' : failed.code === 'calendarAccess' ? 'access' : failed.code === 'noIcalBuddy' ? 'setup' : 'error')
   // Any span up to a year, for the week, month and year views. Long spans skip notes and
   // attendees (the year view only needs titles and times).
   get.range = async (from, to, force = false) => {

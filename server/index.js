@@ -2899,6 +2899,13 @@ app.get('/api/calls', wrap(() => {
     prompt: rec ? null : prompt,
     // A call's notes would carry on a meeting that stopped when Bridge AI closed: Resume recording first.
     carryOn: !rec && prompt ? meetings.carryOn() : null,
+    // Bridge AI in the menu bar all day (desktop/menubar.js; Settings › You, on unless turned off),
+    // and what it shows of your calendar on a Mac: the meeting on now and the next, from the calendar
+    // as the app last read it (meetprep.js upcoming), and how that stands (calendar.js state). None
+    // elsewhere, where there's no calendar to read.
+    menuBar: cfg.desktop?.menuBar !== false,
+    calendar: IS_MAC ? calendar.state() : null,
+    next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id) },
   }
 }))

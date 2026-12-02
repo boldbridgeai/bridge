@@ -299,6 +299,20 @@ export function soon(now = Date.now()) {
     .map((e) => { const key = keyOf(eventOf(e)); return { ...e, suggestions: kept[key]?.items?.length || 0, snoozed: !!put[key] } })
   return all.length ? { ...all[0], others: all.slice(1) } : null
 }
+// For the menu bar (desktop/menubar.js): the meeting on now and the next one to come, today or
+// tomorrow, as the Schedule has them (timed, not cancelled or declined, on a calendar you show), from
+// the calendar as the app last read it, never a read of its own. Only what the menu shows and acts on:
+// each one's id (Take notes finds the whole event by it), name, times, Join link, and whether it's on
+// now (the one that started last, of those on).
+export function upcoming(now = Date.now()) {
+  const hide = hidden()
+  const timed = todays().filter((x) => !x.allDay && !x.canceled && x.response !== 'declined' && !hide.has(x.calendar) && Date.parse(x.end) > now && Date.parse(x.start))
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+  const on = timed.filter((x) => Date.parse(x.start) <= now).pop()
+  const next = timed.find((x) => Date.parse(x.start) > now)
+  const slim = (e, nowOn) => ({ id: e.id, title: e.title, start: e.start, end: e.end, join: e.join || null, now: nowOn })
+  return [...(on ? [slim(on, true)] : []), ...(next ? [slim(next, false)] : [])]
+}
 // What's said of one meeting's reminder (put off, or hidden), kept with the rest; what's past is dropped.
 function keepLater(e, what, now) {
   const v = Object.fromEntries(Object.entries(later()).filter(([, x]) => Date.parse(x?.start) > now - 864e5))

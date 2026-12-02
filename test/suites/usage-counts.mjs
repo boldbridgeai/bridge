@@ -38,6 +38,8 @@ const AREAS = Object.keys(SCHEMA.amounts).filter((k) => k.startsWith('time.area.
     for (const m of text.matchAll(/counts\.first\(\s*'([^']+)'/g)) used.add(`firsts.${m[1]}`)
     for (const m of text.matchAll(/assistKept\(\s*'([^']+)'/g)) { used.add(`assist.accepted.${m[1]}`); used.add(`assist.dismissed.${m[1]}`) }
   }
+  // What the desktop app counts itself, through POST /api/counts/add: its menu in the menu bar (desktop/menubar.js).
+  for (const m of fs.readFileSync(path.join(ROOT, 'desktop', 'menubar.js'), 'utf8').matchAll(/'(menuBar\.[A-Za-z]+)'/g)) used.add(m[1])
   const off = [...used].filter((n) => !NAMES.has(n))
   ok(used.size >= 10 && off.length === 0, 'every name the code counts is on the public list (shared/telemetry-schema.json)', { used: [...used], off })
   const { AGENTS, CHAT } = await import('../../server/agents.js')
