@@ -107,6 +107,10 @@ try {
     ok(bad.status === 2 && /usage: bridgereminders/.test(bad.stderr), 'anything else: how to use it', bad.stderr)
     fs.rmSync(dir, { recursive: true, force: true })
   })
+  // (The build above holds this process for as long as it takes, more than the server's keep-alive
+  // under load: its idle connection is closed meanwhile, and fetch would take it up again unless the
+  // close is heard first, failing the next request with "fetch failed".)
+  await new Promise((r) => setTimeout(r, 250))
 
   // ---------- Asked once, never at setup ----------
   await part('asked once', async () => {
