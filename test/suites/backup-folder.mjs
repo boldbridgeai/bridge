@@ -9,7 +9,8 @@
 //   the folder isn't encrypted; a folder that isn't one, or one inside Bridge AI's own, is refused;
 //   A full backup (Back Up Now, in the app): what it takes said first; every meeting's notes, summary,
 //   transcript, pictures, files, audio and screen video, meeting memory, the dictations and their
-//   recordings, each file's contents once, named by their SHA-256, the same bytes; voice prints and
+//   recordings, your meeting templates and notes written before a meeting (meetnotes.js), each
+//   file's contents once, named by their SHA-256, the same bytes; voice prints and
 //   copies for agents left out; a meeting still recording waits, and says so; the folder's README says
 //   it isn't encrypted; Settings says when it ran and what's in it;
 //   Incremental: a note changed and a dictation added copy those two, not the recordings again;
@@ -21,7 +22,8 @@
 //   the drive unplugged: said in the app before the next backup, and why one can't run, with the fix;
 //   Restore onto a fresh kit (Spare, in the app): the backups in the folder, the newest picked, what
 //   comes back; restored: the meetings with their recordings, the dictations (listed at once, as
-//   they're read again) and meeting memory; voice prints not there;
+//   they're read again), meeting memory, your own template and the notes written before a meeting;
+//   voice prints not there;
 //   Never over newer: a meeting changed on Spare keeps its notes and gets what it's missing; ticked,
 //   it's replaced, Spare's kept aside; a dictation edited there stays as it is;
 //   The phone's layout: nothing wider than the screen; no page errors.
@@ -103,6 +105,14 @@ try {
   // A meeting still recording (it waits for the next backup).
   const C = await studio.api('/meetings', { title: 'Still going', call: false })
   ok(C.status === 'recording', '(Studio: a meeting recording)', C.status)
+  // A template of your own and notes written before a meeting (meetnotes.js: meeting-templates.json
+  // and meeting-early/), which a backup carries with the meetings (backupfolder.js TEMPLATES).
+  const BOARD = { id: 'ev-board', title: 'Board update', start: '2026-12-03T16:00:00.000Z', end: '2026-12-03T17:00:00.000Z' }
+  const starters = (await studio.api('/meetings/templates')).templates
+  await studio.api('/meetings/templates', { templates: [...starters, { name: 'Board update', match: 'board update', outline: '## Numbers\n\n## Asks\n' }] }, 'PUT')
+  await studio.api('/meetings/early', { event: BOARD, text: 'ask about the runway', base: '' }, 'PUT')
+  const earlyHere = (() => { try { return fs.readdirSync(path.join(studio.data, 'meeting-early')) } catch { return [] } })()
+  ok(earlyHere.length === 1 && fs.existsSync(path.join(studio.data, 'meeting-templates.json')), '(Studio: a template of its own, and notes written before a meeting)', earlyHere)
 
   // ---------- Before a folder ----------
   await part('before a folder', async () => {
@@ -146,6 +156,7 @@ try {
     const paths = first.files.map((f) => f.p)
     const want = [`meetings/${A}/meeting.json`, `meetings/${A}/transcript.jsonl`, `meetings/${A}/notes.md`, `meetings/${A}/summary.md`, `meetings/${A}/speakers.json`, `meetings/${A}/captures/c1.png`, `meetings/${A}/files/brief.txt`, `meetings/${A}/audio-you.ogg`, `meetings/${A}/audio-them.ogg`, `meetings/${A}/video-1.webm`, `meetings/${A}/videos.json`, `meetings/${B}/audio-you.wav`, 'meetings/memory.json', `dictations/${new Date().toISOString().slice(0, 7)}.jsonl`, `dictations/audio/${d1.id}.wav`]
     ok(want.every((x) => paths.includes(x)), 'in it: each meeting\'s notes, summary, transcript, who spoke, pictures, files, audio and screen video; meeting memory; the dictations and their recording', want.filter((x) => !paths.includes(x)))
+    ok(paths.includes('meeting-templates.json') && paths.filter((x) => /^meeting-early\/[^/]+\.json$/.test(x)).length === 1, 'and your meeting templates, and the notes written before a meeting', paths.filter((x) => /^meeting-/.test(x)))
     ok(!paths.some((x) => /voices\.jsonl$|for-agents\/|^meetings\/voices\.json$/.test(x)) && !paths.some((x) => x.includes(C.id)) && first.waited.some((w) => w.id === C.id), 'left out: voice prints and copies for agents; the meeting recording waits', paths)
     const audio = first.files.find((f) => f.p === `meetings/${A}/audio-you.ogg`)
     ok(audio.h === sha(AUDIO.you) && fs.readFileSync(obj(audio.h)).equals(AUDIO.you), 'each file\'s contents named by their SHA-256: the same bytes', audio)
@@ -277,6 +288,9 @@ try {
     const ds = (await spare.api('/dictations')).items
     ok(ds.length === 3 && ds.some((x) => x.text === 'Send the price sheet to Dana.' && x.app?.name === 'Slack') && fs.readFileSync(path.join(spare.data, 'dictations', 'audio', `${d1.id}.wav`)).equals(rec), 'the dictations, listed at once (read again), with the recording kept', ds.map((x) => x.text))
     ok(/Priya Shah/.test(JSON.stringify(await spare.api('/meetings/memory'))), 'and meeting memory')
+    const tpl = (await spare.api('/meetings/templates')).templates
+    const before = await spare.api('/meetings/early', { event: BOARD })
+    ok(tpl.some((x) => x.name === 'Board update' && /## Numbers/.test(x.outline)) && before.notes === 'ask about the runway', 'and Studio\'s own meeting template, and the notes written before a meeting', { templates: tpl.map((x) => x.name), notes: before.notes })
     ok(!(await spare.api('/backup-folder')).folder, 'restoring doesn\'t make Spare back up to that folder')
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
