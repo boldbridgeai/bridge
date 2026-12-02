@@ -12,6 +12,7 @@ import { InstallAgentButton } from './SignIn.jsx'
 import Composer, { carryDraft } from './Composer.jsx'
 import { useScreenGate, ScreenUseBar } from './ScreenUse.jsx'
 import ModelChip, { heldWhy } from './ModelChip.jsx'
+import MoveFolder from './MoveFolder.jsx'
 import Lightbox from './Lightbox.jsx'
 import { addAccount } from './AddAccount.jsx'
 import { leftOf, nameOf } from './AccountMenu.jsx'
@@ -707,6 +708,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const [termFocus, setTermFocus] = useState(0)
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [moving, setMoving] = useState(false) // Move to another folder…
   const paneRef = useRef(null)
   const outbox = useOutbox(agent?.paneId)
   const places = usePoll('/places', 15000, { quiet: 60000 })
@@ -909,6 +911,12 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     } catch (e) { setFlash(e.message) }
   }
 
+  // Moved to another folder: the pane that takes its place opens, where it was.
+  const moved = (r) => {
+    setMoving(false)
+    setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } })), 1200)
+  }
+
   const title = agent.chief ? t('Chief of Staff') : ownTitle(agent) || agent.tab || agent.workspace
   const kindName = agent.kindLabel || agent.kind
   // Named by you (Rename): the name is its title, so the tab's name isn't said twice.
@@ -982,6 +990,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               variant === 'mobile' && canFork && { icon: 'split', label: t('Fork this conversation'), run: fork },
               variant === 'mobile' && { icon: 'terminal', label: t('Open in the computer\'s terminal app'), run: inTerminal },
               canRename && { icon: 'edit', label: t('Rename…'), run: () => setRenaming(true) },
+              agent.move && !steer && { icon: 'folder-open', label: t('Move to another folder…'), run: () => setMoving(true) },
               agent.muted
                 ? { icon: 'bell', label: t('Unmute notifications'), run: () => mute(false) }
                 : { icon: 'bell-off', label: t('Mute notifications'), run: () => mute(true) },
@@ -990,6 +999,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
           </span>
         )}
       </PaneHeader>
+      {moving && <MoveFolder agent={agent} onClose={() => setMoving(false)} onMoved={moved} />}
 
       {!minimized && (
         <>

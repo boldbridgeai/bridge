@@ -9,7 +9,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
-import { transcript, earlier, replyDiffs, markUndone, preview, locate, imageFrom, written } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, locate, imageFrom, written, forget as forgetLog } from './transcripts.js'
+import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
 import { ttyHandler } from './tty.js'
 import { attachHandler } from './attach.js'
@@ -581,6 +582,9 @@ async function fleetView() {
   forgetExcept(new Set(f.agents.map((a) => a.paneId)))
   // Cloud agents you started from Bridge AI, in their own Cloud space.
   cloud.addTo(f, { isMuted: notify.isMuted })
+  // Whether each can move to another folder, and whether its conversation comes along (moveWhy).
+  // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
+  for (const a of f.agents) a.move = moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
   const rank = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
   f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
   f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
@@ -1691,7 +1695,7 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
 }))
 app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req.params.pane, req.params.id); screenUse.forget(req.params.id); pushFleet(); return { ok: true } }))
 // The message box's model menu: what the agent is on, and switching it (models.js).
-makeModels({ rt, cfg, findAgent, launchAgent, archiveWhere, archive, pushFleet: () => pushFleet() }).routes(app, wrap)
+makeModels({ rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet() }).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
 makeHandoff({ rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) }).routes(app, wrap)
 asks.routes(app, { wrap, findAgent, sendPrompt })
@@ -1959,9 +1963,42 @@ app.post('/api/agents/:pane/fork', wrap(async (req) => {
   pushFleet()
   return out
 }))
+// The same agent started again with something changed, in its conversation: on another model
+// (models.js), on another account, with its screen tools, in another folder. It stops first, so two
+// never write to one session, and is kept in Closed agents until it's back, so a failed start loses
+// nothing. Its name (and that you gave it one), its space and its place among the tabs, its model,
+// effort, how much it may do without asking and what it was started with besides (a chief of staff
+// thread's id) stay as they were, unless o says otherwise: cwd, account, model, access; fresh: in a
+// new conversation instead (its own stays in Closed agents). first: what's done before it stops
+// (its conversation copied to another folder), which leaves it as it was if it throws.
+async function restartAgent(a, o = {}) {
+  const f = await rt.fleet()
+  if ((f.panes || []).some((p) => p.tabId === a.tabId && p.paneId !== a.paneId)) throw new Error('This tab has other panes. Close them first.')
+  await o.first?.()
+  const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || adapter(a.kind).label
+  const place = (f.tabs || []).filter((t) => t.workspaceId === a.workspaceId).findIndex((t) => t.tabId === a.tabId)
+  const named = namedTabs.has(String(a.tabId))
+  const env = rt.envOf?.(a.paneId) || null
+  const access = 'access' in o ? o.access : rt.accessOf?.(a.paneId) || null
+  const model = o.model || forLaunch(a.kind, a.sessionId) || a.model || undefined // on the same model
+  await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
+  await rt.closeTab(a.tabId)
+  await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
+  // Its space goes with its last tab; open a new one by the same name then.
+  const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
+  const out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), account: o.account || a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
+  if (!o.fresh) archive.removeSession(a.sessionId)
+  // Back where its tab was, under the name you gave it.
+  const tab = ((await rt.fleet()).panes || []).find((p) => p.paneId === out.paneId)?.tabId
+  if (tab && still && place >= 0) await rt.moveTab(tab, place).catch(() => {})
+  if (tab && named) nameTab(tab)
+  pushFleet()
+  return out
+}
+
 // Continue on another account (when this one hits its limit, say): the same conversation,
 // restarted signed in as that account. Every account keeps its transcripts in your usual folder,
-// so the other one can resume it. The agent stops first, so two never write to one session.
+// so the other one can resume it.
 app.post('/api/agents/:pane/continue', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   const id = String(req.body?.account || '')
@@ -1971,22 +2008,66 @@ app.post('/api/agents/:pane/continue', wrap(async (req) => {
   // Code's working line stays up after "You've hit your weekly limit"): that's when it's wanted.
   const atLimit = () => { try { return !!transcript(a, 1).limit } catch { return false } }
   if (a.status === 'working' && !atLimit()) throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
-  if (((await rt.fleet()).panes || []).some((p) => p.tabId === a.tabId && p.paneId !== a.paneId)) throw new Error('This tab has other panes. Close them first.')
-  const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || adapter(a.kind).label
-  // Kept in Closed agents until it's back, so a failed restart loses nothing.
-  await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
-  await rt.closeTab(a.tabId)
-  await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
-  // Its space goes with its last tab; open a new one by the same name then.
-  const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-  const model = forLaunch(a.kind, a.sessionId) || a.model || undefined // on the same model
-  const out = await launchAgent({ kind: a.kind, cwd: a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, resume: a.sessionId, account: id, model, pinModel: !!model, effort: a.effort || undefined })
-  archive.removeSession(a.sessionId)
+  const out = await restartAgent(a, { account: id })
   counts.add('accounts.switched.manual')
   // Stopped by a usage limit: tell it to carry on, once it's ready on the new account.
   if (req.body?.nudge && out?.paneId) queue.add(out.paneId, 'Continue from where you stopped.')
   pushFleet()
   return out
+}))
+
+// ---------- Move to another folder ----------
+// Why an agent can't move to another folder (its tab's menu and its header's ⋯ don't offer it), or
+// null: Chief of Staff and its helpers (it keeps track of them where they are), a bot's agent (it
+// works in its bot's folders), one on its own branch (its folder was made for that branch), a plain
+// chat (no folder of yours), a cloud agent.
+function moveWhy(a) {
+  if (a.cloud) return 'A cloud agent works on its provider\'s computers, not in a folder here'
+  if (a.chief) return 'Chief of Staff works in its own folder'
+  if (a.helper) return 'Chief of Staff keeps track of its helpers where they are'
+  if (a.access) return 'A bot\'s agent works in its bot\'s folders'
+  if (a.worktree) return `It works on its own branch, ${a.worktree.branch}, in a folder made for that branch. Start a new agent in the other folder instead.`
+  if (a.plainChat) return 'A plain chat has no folder to move'
+  if (a.kind === 'shell' || !a.tabId) return 'Only an agent moves to another folder'
+  return null
+}
+// The same agent, started again in another folder (its files were moved there, say), in its
+// conversation and its tab's place (restartAgent). Claude Code keeps each folder's conversations
+// apart, so its log is copied to the new folder's first, the original kept as it was (movefolder.js);
+// Codex and Bridge AI's own chat find theirs from any folder (agents.js moves). Another agent's can't
+// come along: it says so, and fresh starts it there in a new conversation instead (its own kept in
+// Closed agents, for the old folder). Only a folder a launch from that device could start in (one
+// in your home folder that's there), as a launch is asked for (Full Access, with someone at this
+// computer while an agent has its screen), and not while it works or waits on you.
+app.post('/api/agents/:pane/folder', wrap(async (req) => {
+  const a = ((await fleetView()).agents || []).find((x) => x.paneId === req.params.pane)
+  if (!a) throw new Error(`No agent in pane ${req.params.pane}`)
+  const ad = adapter(a.kind)
+  const not = moveWhy(a)
+  if (not) throw Object.assign(new Error(not), { code: 'cantMove' })
+  const to = String(req.body?.cwd || '').trim()
+  if (!to) throw new Error('Which folder? Pick one to move it to')
+  const dir = await places.resolveDir(to)
+  if (path.resolve(dir) === path.resolve(a.cwd || '')) throw new Error('It\'s in that folder already')
+  if (a.status === 'working') throw Object.assign(new Error('It\'s working: move it when it\'s done, or stop it first'), { code: 'working' })
+  if (a.status === 'blocked') throw Object.assign(new Error('It\'s waiting on you: answer it first, then move it'), { code: 'blocked' })
+  if (a.kind !== 'chat' && !(await installed()).some((k) => k.kind === a.kind)) throw cantStart(a.kind)
+  // Nothing to take yet (no conversation so far), or one that can't come along: said, unless fresh.
+  const none = ad.resume ? !a.sessionId || written(a) === false : false
+  const fresh = req.body?.fresh === true || none
+  if (!fresh && !ad.moves) throw Object.assign(new Error(`${ad.label} keeps each folder's conversations apart, so this one can't come along to another folder. It can start fresh there: this conversation stays in History's Closed agents, for this folder.`), { code: 'fresh' })
+  if ((rt.accessOf?.(a.paneId) || null) === 'full') agentHold(req)
+  // Claude Code's log copied to the new folder's first; if it can't be, it stays where it is.
+  const first = !fresh && ad.moves === 'copy'
+    ? () => carryClaude({ sessionId: a.sessionId, from: a.cwd, to: dir }).catch((e) => { throw new Error(`Its conversation couldn't be copied to that folder, so it wasn't moved: ${e.message}`) })
+    : null
+  const out = await restartAgent(a, { cwd: dir, fresh, first })
+  // (One that never got as far as a conversation has none to keep in Closed agents.)
+  if (none && a.sessionId) archive.removeSession(a.sessionId)
+  if (a.sessionId) forgetLog(a.kind, a.sessionId)
+  projects.used(dir).catch(() => {})
+  pushFleet()
+  return { ...out, moved: true, cwd: dir, ...(fresh ? { fresh: true } : {}) }
 }))
 
 // ---------- Routines (recurring jobs, last run read from evidence) ----------
@@ -4449,21 +4530,10 @@ app.post('/api/agents/:pane/screen-tools', wrap(async (req) => {
   if (!adapter(a.kind).resume || !a.sessionId) throw new Error(`${label} can be started again with them once it has a conversation to resume.`)
   if (a.status === 'working') throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
   if (a.status === 'blocked') throw new Error('The agent is waiting on you. Answer it first, then try again.')
-  if (((await rt.fleet()).panes || []).some((p) => p.tabId === a.tabId && p.paneId !== a.paneId)) throw new Error('This tab has other panes. Close them first.')
-  const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || label
-  const env = rt.envOf?.(a.paneId) || null
   // (How much it may do without asking, as it was started: Edit freely, Full Access. Never a bot's.)
   const access = rt.accessOf?.(a.paneId) || (a.free ? 'full' : null)
   if (!screenTools.canHave(a.kind, access)) throw new Error(`${label} can't be given the screen tools.`)
-  // Kept in Closed agents until it's back, so a failed start loses nothing.
-  await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
-  await rt.closeTab(a.tabId)
-  await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
-  const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-  const model = forLaunch(a.kind, a.sessionId) || a.model || undefined
-  const out = await launchAgent({ kind: a.kind, cwd: a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, resume: a.sessionId, account: a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
-  archive.removeSession(a.sessionId)
-  pushFleet()
+  const out = await restartAgent(a, { access })
   return { ...out, restarted: true }
 }))
 // Another of your computers saying what's live there, and passing on its notification (from it

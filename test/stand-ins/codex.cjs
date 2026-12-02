@@ -19,7 +19,11 @@
 //                               keeps it ($CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl,
 //                               the id and folder in its first line), then its prompt, waiting (keys
 //                               in ~/codex-typed.log); its arguments noted in ~/codex-started.log
-//   codex [--model <m>] resume <id>, in a terminal: that conversation again, the same way
+//   codex [--model <m>] resume <id> [-C <dir>], in a terminal: that conversation again, the same way,
+//                               in <dir>; without -C, in a folder other than the one its log says it
+//                               was in, it asks which of the two to work in first, as Codex does
+//                               (codex-rs/tui/src/cwd_prompt.rs: 1 or Esc, the session's; 2, this one).
+//                               Where it works is noted in ~/codex-cwd.log ({ session, cwd })
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -102,7 +106,29 @@ if (fs.existsSync(path.join(os.homedir(), 'codex-first-run.json'))) {
 if (process.stdin.isTTY) {
   fs.appendFileSync(path.join(os.homedir(), 'codex-started.log'), JSON.stringify(args) + '\n')
   let session = args[args.indexOf('resume') + 1] || null
-  if (!args.includes('resume')) {
+  const cd = args.includes('-C') ? args[args.indexOf('-C') + 1] : args.includes('--cd') ? args[args.indexOf('--cd') + 1] : null
+  const worksIn = (cwd) => fs.appendFileSync(path.join(os.homedir(), 'codex-cwd.log'), JSON.stringify({ session, cwd }) + '\n')
+  if (args.includes('resume')) {
+    // The folder its log says it was in: its first line's, or a later turn's.
+    let was = null
+    const find = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) { const f = find(p); if (f) return f } else if (e.name.endsWith(`${session}.jsonl`)) return p } return null }
+    try { for (const l of fs.readFileSync(find(path.join(home, 'sessions')), 'utf8').split('\n')) { try { const e = JSON.parse(l); was = e.payload?.cwd || was } catch { /* partial */ } } } catch { /* no log */ }
+    if (!cd && was && path.resolve(was) !== process.cwd()) {
+      process.stdout.write(['', '  Working directory · resume', '', '  Session = latest cwd recorded in the resumed session', '  Current = your current working directory', '',
+        `› 1. Use session directory (${was})`, `  2. Use current directory (${process.cwd()})`, '  3. Always use session directory', '  4. Always use current directory', '', '  enter continue · esc use session · ctrl + c quit', ''].join('\r\n'))
+      if (process.stdin.isTTY) process.stdin.setRawMode(true)
+      const pick = (d) => {
+        process.stdin.removeListener('data', pick)
+        const k = String(d)
+        if (k === '\x03') process.exit(1)
+        worksIn(k === '2' || k === '4' ? process.cwd() : was)
+        composer(session)
+      }
+      process.stdin.on('data', pick)
+      return
+    }
+    worksIn(cd ? path.resolve(cd) : process.cwd())
+  } else {
     const now = new Date()
     const day = path.join(home, 'sessions', String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0'))
     const id = require('node:crypto').randomUUID()
@@ -221,7 +247,7 @@ function composer(session) {
   // A run of keys goes in once 8 ms pass without one; and the working line counts on.
   setInterval(() => { if (pending && Date.now() - lastKey > 8) { flush(); draw() } }, 4)
   setInterval(() => { if (working) draw() }, 1000)
-  const opening = args.filter((a, i) => !a.startsWith('-') && !['--model', '-m', '--sandbox', '--ask-for-approval'].includes(args[i - 1]) && a !== 'resume' && args[i - 1] !== 'resume').pop()
+  const opening = args.filter((a, i) => !a.startsWith('-') && !['--model', '-m', '--sandbox', '--ask-for-approval', '-C', '--cd'].includes(args[i - 1]) && a !== 'resume' && args[i - 1] !== 'resume').pop()
   if (opening) { mine.push(opening); got(opening); working = Date.now(); turn = setTimeout(() => { working = 0; said = `Done: ${opening.split('\n')[0]}`; draw() }, 1500) }
   draw()
 }
