@@ -236,8 +236,10 @@ try {
     await sec.locator('button', { hasText: 'Back Up Now' }).click()
     const bad = sec.locator('[data-state="failed"]')
     await bad.waitFor({ timeout: 20000 })
+    // (Its clock is a day and an hour on by now: run in the last hour of a day, that's the day after
+    // tomorrow, said as its date.)
     const said = await bad.innerText()
-    ok(/The last backup didn't work \((today|tomorrow) at .*\): This backup needs 3\.\d MB more there, and 1\.0 MB is free\./.test(said) && /Free up space there, keep fewer backups, untick Recordings, or pick a bigger drive\./.test(said) && /The last one that worked was/.test(said), 'Back Up Now: turned down, saying why, what to do, and the last one that worked', said)
+    ok(/The last backup didn't work \((today|tomorrow|[A-Z][a-z]{2} \d{1,2}) at .*\): This backup needs 3\.\d MB more there, and 1\.0 MB is free\./.test(said) && /Free up space there, keep fewer backups, untick Recordings, or pick a bigger drive\./.test(said) && /The last one that worked was/.test(said), 'Back Up Now: turned down, saying why, what to do, and the last one that worked', said)
     ok(backups().length === n && objects().every((x) => was.has(x)) && !fs.readdirSync(mineDir(), { recursive: true }).some((f) => String(f).endsWith('.tmp')), 'nothing written there: no backup, no file, nothing half-written')
     await shot(p, `${tag}backup-folder-full`)
     fs.writeFileSync(freeFile, '100000')
