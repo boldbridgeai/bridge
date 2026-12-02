@@ -233,7 +233,8 @@ export function status() {
     // fresh: paired with Pair a device's code and not kept yet (Keep or Remove, said in the app).
     // moving: not seen at this address yet since this computer moved here (it finds it through the
     // old one, moved).
-    // A computer's version and whether it says which of its devices a request is for (builtOf).
+    // A computer's version and whether it says which of its devices a request is for (builtOf), and
+    // its relay address once it's shown to be its own (where; null until then).
     // through: a phone of another of your computers' that paired here with the code that computer
     // handed it ({ id: that computer here, for: the phone's id there, name: that computer's }).
     devices: (conf.devices || []).map(({ id, name, kind, relay, addedAt, lastSeen, fresh, version, forDevices, through }) => ({ id, name, kind: kind || 'phone', relay: relay || null, addedAt, lastSeen, connected: live.has(id), fresh: !!fresh, moving: !!m?.left?.includes(id), ...(kind === 'computer' ? { version: version || null, forDevices: !!forDevices } : {}), ...(through ? { through: { id: through.id, for: through.for, name: deviceOf(through.id)?.name || null } } : {}) })),
@@ -505,6 +506,12 @@ const PACKS = /javascript|css|json|svg|html|text\/|wasm|xml/
 // which of its own devices a request it passes on is for (machines.js forHeaders), which one from
 // before this doesn't, so its devices can't be told apart from it (remote.js, Settings say so).
 const builtOf = (said) => ({ version: typeof said?.version === 'string' && /^[\w.+-]{1,40}$/.test(said.version) ? said.version : null, forDevices: said?.forDevices === true })
+// Where another of your computers is reached, as it pairs here. Which computer a request is from, a
+// move or a new key, unlinking: all go by its relay address (machines.js ofDevice), so the address is
+// taken as its own (relay) only when this computer handed it the code it paired with, over their link
+// to that address (to: invite). Else it's only said (says) until that computer shows it (vouch): a
+// device can't be another of your computers by saying its address.
+const where = (at, to) => (at && to && at === to ? { relay: at } : at ? { says: at } : {})
 // A device's name as it says it: no control characters, nor ones that turn text around (bidi).
 const cleanName = (s) => plainName(s)
 
@@ -704,7 +711,7 @@ class Conn {
       const again = devices.find((d) => d.key === r.newDevice.key)
       id = used?.device || again?.id || randomBytes(6).toString('base64url')
       const by = used?.device ? 'move' : used?.through ? 'handed' : used === pairing || used === conf.review ? 'code' : 'invite'
-      this.pending = { id, key: r.newDevice.key, told, by, code: used === pairing ? used : null, from: used?.from || null, ...(by === 'handed' ? { through: used.through, forId: used.forId, made: used.made } : {}) }
+      this.pending = { id, key: r.newDevice.key, told, by, code: used === pairing ? used : null, from: used?.from || null, ...(by === 'invite' && used.to ? { to: used.to } : {}), ...(by === 'handed' ? { through: used.through, forId: used.forId, made: used.made } : {}) }
     }
     this.device = devices.find((d) => d.id === id) || { id, name: told.name || 'A new device', kind: told.kind === 'computer' ? 'computer' : undefined }
     // ping: this computer answers PING (a phone checks it's still there with it).
@@ -848,7 +855,7 @@ class Conn {
       // Through: the computer whose phone it is, and that phone's id there. New, as a phone paired with
       // Pair a device's code is: Keep it here if it's yours.
       const through = p.by === 'handed' ? { through: { id: p.through, for: p.forId, at: new Date().toISOString() } } : {}
-      device = { id: p.id, key: p.key, name: cleanName(s.name) || (computer ? 'Another computer' : 'Phone'), ...(computer ? { kind: 'computer', relay: cleanRelay(s.relay), ...builtOf(said) } : {}), addedAt: new Date().toISOString(), ...(p.by === 'code' || p.by === 'handed' ? { fresh: true } : {}), ...through }
+      device = { id: p.id, key: p.key, name: cleanName(s.name) || (computer ? 'Another computer' : 'Phone'), ...(computer ? { kind: 'computer', ...where(cleanRelay(s.relay), p.to), ...builtOf(said) } : {}), addedAt: new Date().toISOString(), ...(p.by === 'code' || p.by === 'handed' ? { fresh: true } : {}), ...through }
       conf.devices = [...(conf.devices || []), device]
       conf.removed = (conf.removed || []).filter((x) => x.key !== p.key)
       roster().catch(() => {})
@@ -865,17 +872,24 @@ class Conn {
       if (cleanName(said.name)) device.name = cleanName(said.name)
       if (device.kind === 'computer') {
         Object.assign(device, builtOf(said))
-        // Its own key, when it has a new one (it stopped using its relay, which makes one): said
-        // sealed by the device itself, so what this computer reaches it with is put right, before
-        // the move below takes this computer to its new address.
-        if (typeof said.host === 'string' && /^[\w-]{87}$/.test(said.host) && device.relay) onRekeyed(device.relay, said.host)
-        // Where it's reached: a new address, the same one (machines.js looks there again if it had
-        // stopped), or none now (null).
         const r = cleanRelay(said.relay)
-        if (r || said.relay === null) {
+        if (!device.relay) {
+          // Its address isn't shown to be its own yet (where): what it says now is only said, and
+          // moves, and its key there changes, nothing here.
+          if (r) device.says = r
+        } else {
+          // Its own key, when it has a new one (it stopped using its relay, which makes one): said
+          // sealed by the device itself, so what this computer reaches it with is put right, before
+          // the move below takes this computer to its new address.
+          if (typeof said.host === 'string' && /^[\w-]{87}$/.test(said.host)) onRekeyed(device.relay, said.host)
+          // Where it's reached: a new address, the same one (machines.js looks there again if it had
+          // stopped), or none now (null). Never one that's this computer's, another device's here, or
+          // another of your computers' that this one is linked with (machines.js says: onMoved).
           const was = device.relay
-          if (r) device.relay = r
-          if (was) onMoved(was, r)
+          if (r && r !== was) {
+            if (r !== relayUrl() && !(conf.devices || []).some((x) => x !== device && x.kind === 'computer' && x.relay === r) && onMoved(was, r) !== false) device.relay = r
+            else console.log(`relay: ${device.name} (computer) said it moved to ${r}, which is this computer's address or another of your devices': not taken`)
+          } else if (r || said.relay === null) onMoved(was, r)
         }
       }
     }
@@ -896,6 +910,8 @@ class Conn {
     save()
     this.via.send(OP.OK, this.id)
     if (m && this.via === prior) tellMove(this, relayUrl()).catch(() => {})
+    // A computer that says where it's reached and hasn't shown it: the one there is asked (whenSaid).
+    if (device.kind === 'computer' && !device.relay && device.says) onSaid(device)
   }
 
   // Removed here: what it asks from now on is turned down at once (its connections close a moment
@@ -1109,14 +1125,34 @@ export function endViewers(id, said) { for (const c of viewing(id)) c.endView(sa
 
 // A one-time code for another of your devices: when one links to this one, it hands this one a
 // code to link back; when one introduces another, it asks this one for a code to hand on.
-export async function invite() {
+// to: the relay address of the computer this one hands it to itself, over their link (machines.js
+// linkBack): the device that pairs with it is that computer, at that address (prove).
+export async function invite({ to = null } = {}) {
   if (!conf.url) throw new Error(`This device has no relay yet. Set it up in ${placeEn('phone')}.`)
   await key()
   const c = newPairCode()
   const { id, secret } = splitCode(c)
-  invites = [...invites.filter((p) => p.expires > Date.now() && p.uses < 1), { id, secret, expires: Date.now() + 10 * 60000, uses: 0, tries: 0 }].slice(-10)
+  invites = [...invites.filter((p) => p.expires > Date.now() && p.uses < 1), { id, secret, expires: Date.now() + 10 * 60000, uses: 0, tries: 0, ...(cleanRelay(to) ? { to: cleanRelay(to) } : {}) }].slice(-10)
   return { link: `${relayUrl()}/#pair=${formatCode(c)}`, name: computerName() }
 }
+// A computer that said it's at an address (says) showed it: it handed this computer a code from there
+// to link back with, and this one linked there with it (machines.js add), which takes the computer at
+// that address; or the computer this one reaches there said, over that link, that the key it reaches
+// this one with is this device's (machines.js confirm). The address is its own here from now on.
+export function vouch(deviceId, at) {
+  const d = deviceOf(deviceId)
+  const r = cleanRelay(at)
+  if (!d || d.kind !== 'computer' || !r || d.says !== r) return false
+  d.relay = r
+  delete d.says
+  save()
+  return true
+}
+// The computers paired here that say they're at that address and haven't shown it yet.
+export const saying = (at) => { const r = cleanRelay(at); return r ? (conf.devices || []).filter((d) => d.kind === 'computer' && !d.relay && d.says === r) : [] }
+// One of those just said so (as it paired, or connected again): machines.js asks the computer there.
+let onSaid = () => {}
+export const whenSaid = (fn) => { onSaid = fn }
 
 // ---------- a phone of another of your computers' ----------
 // A phone paired with another of your computers reaches this one through this one's own relay, as
@@ -1315,7 +1351,8 @@ export const whenAsked = (fn) => { onAsk = fn }
 let onPaired = () => {}
 export const whenPaired = (fn) => { onPaired = fn }
 // Another of your devices now has a different relay address (machines.js follows it), or none
-// (null: it stopped using its relay).
+// (null: it stopped using its relay). false back: that address is another of your computers', so the
+// move isn't taken.
 let onMoved = () => {}
 export const whenMoved = (fn) => { onMoved = fn }
 // ...or a new key of its own, which it said sealed (machines.js reaches it with that one now).
@@ -1333,7 +1370,8 @@ export function answerAsk(id, allow) {
   asks.delete(a.key)
   if (!allow) { denied.set(a.key, Date.now() + 3600000); return status() }
   if (!(conf.devices || []).some((d) => d.key === a.key)) {
-    conf.devices = [...(conf.devices || []), { id: randomBytes(6).toString('base64url'), key: a.key, name: a.name, kind: 'computer', relay: a.relay, addedAt: new Date().toISOString() }]
+    // (Where it's reached, as it said in the clear: only said, until it links back: where.)
+    conf.devices = [...(conf.devices || []), { id: randomBytes(6).toString('base64url'), key: a.key, name: a.name, kind: 'computer', ...where(a.relay), addedAt: new Date().toISOString() }]
     conf.removed = (conf.removed || []).filter((x) => x.key !== a.key)
     save()
     roster().catch(() => {})
