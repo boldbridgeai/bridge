@@ -22,6 +22,7 @@ export const SETTINGS = [
     ['location', tx('Location'), 'city weather morning brief place where'],
     ['layout', tx('Layout'), 'simple everything panels today board'],
     ['home', tx('Home'), 'home where bridge ai opens needs you start page open where you were'],
+    ['menu-bar', tx('Menu Bar'), 'menu bar system tray tray taskbar notification area icon next meeting join take notes needs you ask chief of staff start recording hide', { when: 'desktop', near: 'home' }],
     ['enter-key', tx('Enter Key'), 'enter return key send new line line break message box smart command ctrl shift typing'],
     ['color-mode', tx('Color Mode'), 'dark light system mode appearance'],
     ['theme', tx('Theme'), 'theme colors accent frame appearance'],

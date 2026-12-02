@@ -44,6 +44,8 @@
       "screenpick.js",
       "remote.js",
       "strain.js",
+      "menubar.js",
+      "tray/*.png",
       "apitoken.js",
       "windowauth.js",
       "serverflags.js",

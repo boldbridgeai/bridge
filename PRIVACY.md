@@ -544,7 +544,9 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   limit and agents moved to another account, how often an agent needed you and how fast it was
   answered (within a minute, ten, an hour, or later) and whether on this computer or a phone, what
   was done from a phone (visits, approvals, messages, agents started; counted by this computer, the
-  phone apps still send nothing), whether AI Assist's suggestions were kept or dismissed, bots'
+  phone apps still send nothing), how often Bridge AI's menu in the menu bar was opened and what was
+  picked in it, by kind (Join, Take notes, Ask, Needs You and the like; never which meeting or
+  agent), whether AI Assist's suggestions were kept or dismissed, bots'
   answers by platform and whether you approved, edited or turned them down, and first times on this
   computer (the first agent, meeting, dictation, phone paired, Chief of Staff, Studio file, bot
   answer), each counted once. And how many of the last four weeks Bridge AI was used (1 to 4): your
