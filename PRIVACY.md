@@ -53,6 +53,13 @@ out, for you to read and change; it reaches GitHub only if you open it there and
 under GitHub's terms. If you turn crash reports on
 (below), the same report also goes to the project by itself.
 
+Back Up to a Folder (Settings › Back Up & Move) copies your meetings, their recordings and your
+dictations into the folder you pick, and nowhere else. When that folder is a cloud's (iCloud Drive,
+Dropbox, OneDrive, Google Drive), the cloud's own app copies it on, under that cloud's terms;
+Bridge AI never reaches the cloud itself. The folder isn't encrypted: anyone who can open it can
+read your meetings and dictations and play their recordings, so keep it somewhere only you can
+open. The voices Bridge AI remembers aren't put in it.
+
 How much of your plan is left is off until you turn it on (the Usage card, or Settings › General).
 Then Bridge AI asks each agent's own provider, with the sign-in that agent uses on your computer,
 through quota-axi. If you add an API key for a model provider (Settings › Model Providers),

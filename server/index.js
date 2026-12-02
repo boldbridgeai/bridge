@@ -151,6 +151,7 @@ import { machine } from './machine.js'
 import { osVersion, chipOf, memoryRange, coreRange } from './system.js'
 import * as transfers from './transfers.js'
 import * as backup from './backup.js'
+import * as backupFolder from './backupfolder.js'
 import * as botfiles from './botfiles.js'
 import * as botattach from './botattach.js'
 import { mediaNamed } from '../shared/media.js'
@@ -6591,6 +6592,22 @@ backup.routes(app, {
   signaturesOk: (req) => signing.exportAllowed(req, req.body?.grant, { window: signWindow, phone: signPhoneOf }),
   signaturesIn: (req) => signing.importAllowed(req, req.body?.grant, { window: signWindow, phone: signPhoneOf }),
 })
+// ---------- Back Up to a Folder (backupfolder.js) ----------
+// Your meetings, their recordings and your dictations, to a folder you pick, on a schedule or now;
+// and brought back from one, never over what's newer here unless you say so.
+backupFolder.use({
+  computer: () => relay.thisName(),
+  // (Not while a meeting records or is being transcribed: after it, rather than during.)
+  busy: () => meetings.busy(),
+  // (What a restore added, read again: dictations and meeting memory are read once and kept.)
+  reloaded: () => { dictations.reload().catch(() => {}); meetMemory.reload() },
+  notify: (o) => notify.send(o).catch(() => {}),
+})
+backupFolder.routes(app, {
+  here: (req) => fromHere(req), viaMachine: (req) => viaMachine(req),
+  kept: (req) => !req.headers['x-bridge-relay'] || relay.isKept(req.headers['x-bridge-relay']), deviceOf: (req) => relay.deviceOf(req.headers['x-bridge-relay'])?.name || null,
+})
+backupFolder.start()
 // The files a bot's runs made and sent back, newest first (its Activity lists them, with Open and
 // Send to…).
 app.get('/api/bots/:id/files', botsGuard, wrapBot(async (req) => ({ files: await botfiles.list(recordOr404(req.params.id).id) })))

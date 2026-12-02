@@ -243,6 +243,10 @@ export async function clear() {
   })
 }
 
+// Read again from the disk when next asked: after a restore (backupfolder.js) added dictations to
+// their months.
+export const reload = () => one(async () => { byId = null; month = new Map() })
+
 // Older than you keep them for: taken out, a month at a time. Asked for after a list that found
 // some, and once in a while (index.js).
 let tidying = null
