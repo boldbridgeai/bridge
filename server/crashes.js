@@ -108,8 +108,8 @@ let context = async () => ({}) // { version, settings, names } for report()
 let saveSettings = () => {}
 export function configure(c, { about, save } = {}) { cfg = c; if (about) context = about; if (save) saveSettings = save }
 // On unless you turned it off (crashReports.send false), as usage stats are; sent by themselves only
-// once you've been told (counts.js toldNow: the card on screen, or you turned it on). One report at
-// a time with Send to Bold Bridge needs nothing turned on.
+// once you've been told (counts.js toldNow: the card on screen, you turned it on, or a day on a
+// server no window looks at). One report at a time with Send to Bold Bridge needs nothing turned on.
 const on = () => !!(cfg && cfg.crashReports?.send !== false && endpoint() && !refused())
 const told = () => cfg?.crashReports?.send === true || counts.toldNow()
 const hostOf = (u) => { try { return new URL(u).host } catch { return null } }

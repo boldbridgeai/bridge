@@ -3,9 +3,10 @@
 // and fix. On unless you turn it off (Settings › About & Updates, Share anonymous usage counts, or
 // the card a window shows the first time, StatsNotice.jsx, whose Turn off turns crash reports off
 // too). Nothing is sent before that card has been on screen (counts.shown), unless you turned it on
-// yourself. DO_NOT_TRACK=1 or BRIDGE_TELEMETRY=0 keeps it off, and with no endpoint set it isn't
-// offered. Turning it off stops it at once and forgets what wasn't sent yet. A choice made
-// (counts.share true or false) is kept, whatever the default.
+// yourself, or no window has shown it for a day (a server on its own, or in Docker: A server no
+// window looks at, below). DO_NOT_TRACK=1 or BRIDGE_TELEMETRY=0 keeps it off, and with no endpoint
+// set it isn't offered. Turning it off stops it at once and forgets what wasn't sent yet. A choice
+// made (counts.share true or false) is kept, whatever the default.
 //
 // Two reports, each only the names and values on the public list (shared/telemetry-schema.json):
 // - a week's (<data>/telemetry/<week>.json), sent once the week is over: the install (version, its
@@ -125,20 +126,45 @@ export function weekOf(d = now()) {
   return `${t.getFullYear()}-W${String(n).padStart(2, '0')}`
 }
 
-let cfg = null // the server's settings: counts.share (on unless false), counts.shown, counts.stopped
+let cfg = null // the server's settings: counts.share (on unless false), counts.shown, counts.since, counts.window, counts.stopped
 let context = async () => ({}) // what the report says about this install (index.js)
 let saveSettings = () => {} // (patch) => saved
-export function configure(c, { about, save } = {}) { cfg = c; if (about) context = about; if (save) saveSettings = save }
+let toldLater = () => {} // a day passed with no window to say so (waited): index.js tells Bridge AI's relay
+export function configure(c, { about, save, told: onTold } = {}) { cfg = c; if (about) context = about; if (save) saveSettings = save; if (onTold) toldLater = onTold }
 // On unless you turned it off (counts.share false). 3.22.1 had it off unless turned on: an install
 // that never chose either way is on again, and says so (its card); one that chose keeps its choice.
 const sharing = () => !!(cfg && cfg.counts?.share !== false && endpoint() && !refused())
-// Told: you turned it on yourself, or the card that says it's on has been on screen. Nothing is
-// sent before then (counted, yes: kept here, and forgotten if you turn it off).
-const told = () => cfg?.counts?.share === true || !!cfg?.counts?.shown
+// Told: you turned it on yourself, or the card that says it's on has been on screen, or no window has
+// shown it for a day (waited). Nothing is sent before then (counted, yes: kept here, and forgotten if
+// you turn it off).
+const told = () => cfg?.counts?.share === true || !!cfg?.counts?.shown || waited()
 export const toldNow = () => told()
 // Whether it's on now and you've been told, for Bridge AI's relay (relay.js): it counts a computer
 // only then.
 export const sharingNow = () => sharing() && told()
+
+// ---------- A server no window looks at ----------
+// A server on its own, or in Docker, may have no window to show the card (a phone shows none). On by
+// default and not said yet, it says so in its log as it starts, and what's counted goes once a day has
+// passed since it first did (counts.since), with both switches in Settings › About & Updates (from a
+// phone too) meanwhile. Not once a window of Bridge AI on this computer has opened (counts.window:
+// activeTime.js says so as one opens): the card is that window's to show, after setup, and nothing
+// goes before it. Only while usage stats are on by default: a choice made, on or off, is kept, and
+// DO_NOT_TRACK=1 or BRIDGE_TELEMETRY=0 keeps both off. (With usage stats off by choice, crash reports
+// left on by default go only once the card has been on screen, as before: crashes.js.)
+const DAY_MS = 864e5
+const byDefault = () => sharing() && cfg?.counts?.share !== true
+function waited() {
+  const at = Date.parse(cfg?.counts?.since || '')
+  return byDefault() && !cfg?.counts?.window && at > 0 && now() - at >= DAY_MS
+}
+function waiting() {
+  if (!byDefault() || told() || cfg.counts?.window) return
+  if (!cfg.counts?.since) saveSettings({ counts: { since: now().toISOString() } })
+  // (Crash reports too, while they're on by default: crashes.js sends them once this has been said.)
+  const crashes = cfg.crashReports?.send === undefined && !!where().crashes
+  console.log(`${crashes ? 'Usage stats and crash reports are' : 'Usage stats are'} on. Nothing is sent until a window of Bridge AI has said so, or a day has passed. To turn them off: Settings › About & Updates, or BRIDGE_TELEMETRY=0 (PRIVACY.md).`)
+}
 
 // This week's counts, in memory and written down a few seconds after they change.
 let week = null // { week, counts: { name: n }, amounts: { name: n }, days: [1..7], active, open (minutes), nonce, installAge, about }
@@ -371,8 +397,10 @@ const channelOf = (c) => ({ channel: ['early', 'nightly'].includes(c.channel) ? 
 const FEATURES = SCHEMA.features || {}
 const AGENT_KINDS = new Set(SCHEMA.agents || [])
 const features = (f) => Object.fromEntries(Object.keys(FEATURES).sort().filter((k) => FEATURES[k].values.includes(f[k])).map((k) => [k, f[k]]))
-// What a window of Bridge AI says about itself, once as it opens: its language and its look.
+// What a window of Bridge AI says about itself, once as it opens: its language and its look. (And
+// that one has opened here, while that matters: A server no window looks at.)
 export async function windowSaid(b = {}) {
+  if (byDefault() && !told() && !cfg.counts?.window) saveSettings({ counts: { window: dayOf() } })
   if (!sharing()) return { counted: false }
   const w = await current()
   w.window = features({ language: b.language, appearance: b.appearance, theme: b.theme })
@@ -605,10 +633,18 @@ async function running() {
 }
 
 // Looks for a week to send two minutes after the server starts (and sends an install's first
-// report then), then every six hours; and counts the minutes it runs.
+// report then), then every six hours; and counts the minutes it runs. On by default and not said
+// yet: the log says so, for a server no window looks at (waiting).
 export function start() {
   launched().catch(() => {})
-  const tick = () => send().catch(() => {}).then(() => sendFirst().catch(() => {}))
+  waiting()
+  // (Told by the day passing, between two looks: Bridge AI's relay hears it now, as when the card shows.)
+  let byDay = waited()
+  const tick = () => {
+    if (!byDay && waited() && !cfg?.counts?.shown) toldLater()
+    byDay = waited()
+    return send().catch(() => {}).then(() => sendFirst().catch(() => {}))
+  }
   setTimeout(tick, Number(process.env.BRIDGE_COUNTS_FIRST_MS || 120000)).unref?.()
   setInterval(tick, 6 * 3600 * 1000).unref?.()
   setInterval(() => running().catch(() => {}), MINUTE_MS).unref?.()

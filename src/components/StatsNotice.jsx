@@ -12,15 +12,26 @@ import './crashReport.css'
 // A choice made in one window takes the card away in every other (another window, another computer's
 // page of this one): each looks again when the live feed says a choice was made (bridge-counts) and as
 // it comes back to the front. A choice that couldn't be saved says why, and the card stays.
+// 3.22.1 offered usage counts beside Bridge AI's relay, and kept its No thanks in this browser only.
+// That was a no, so it's saved as one (usage counts off, your choice) as this window next opens, while
+// they're on by default, rather than said to be on now. Through the relay too, where no card shows.
+const DECLINED = 'cc-stats-offer-declined'
+async function keepDeclined() {
+  let no = false
+  try { no = localStorage.getItem(DECLINED) === '1' } catch { /* nothing kept here */ }
+  if (!no || !(await api('/counts').catch(() => null))?.notice) return
+  await api('/counts', { method: 'POST', body: { share: false } })
+  try { localStorage.removeItem(DECLINED) } catch { /* left: it acts only while they're on by default */ }
+}
 export default function StatsNotice() {
   const [s, setS] = useState(null)
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState(null)
   const look = () => api('/counts').then((x) => { setS(x); return x }, () => null)
   useEffect(() => {
-    if (viaRelay) return
+    if (viaRelay) { keepDeclined().catch(() => {}); return }
     let told = false
-    const again = () => look().then((x) => { if (x?.notice && !told) { told = true; api('/counts/shown', { method: 'POST' }).catch(() => {}) } })
+    const again = () => keepDeclined().catch(() => {}).then(look).then((x) => { if (x?.notice && !told) { told = true; api('/counts/shown', { method: 'POST' }).catch(() => {}) } })
     const back = () => { if (!document.hidden) again() }
     again()
     window.addEventListener('bridge-counts', again)
