@@ -22,7 +22,17 @@ import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, asWin
 
 const { ok, done } = checks('issues-ui')
 const gitDir = IS_WIN ? path.dirname(String(spawnSync('where', ['git'], { encoding: 'utf8' }).stdout || '').split(/\r?\n/)[0] || 'C:\\Program Files\\Git\\cmd\\git.exe') : null
-const kit = await startKit('issues-ui', { window: true, env: ({ PATH }) => ({ BRIDGE_ISSUES_TICK_MS: '3000', ...(gitDir ? { PATH: `${PATH}${path.delimiter}${gitDir}`, BRIDGE_PATH: `${PATH}${path.delimiter}${gitDir}` } : {}) }) })
+// The computer's own gh (GitHub's Linux runners have one in /usr/bin) would answer once "no gh" below
+// takes the stand-in away: each system folder with a gh in it is stood in for by a folder of links
+// to everything in it but gh, so the kit finds no gh but the stand-in, and none once it's gone.
+const withoutGh = (bin, PATH) => PATH.split(path.delimiter).map((d) => {
+  if (IS_WIN || d === bin || !fs.existsSync(path.join(d, 'gh'))) return d
+  const shadow = path.join(path.dirname(bin), `no-gh${d.replace(/[\\/]+/g, '-')}`)
+  fs.mkdirSync(shadow, { recursive: true })
+  for (const f of fs.readdirSync(d)) if (f !== 'gh') { try { fs.symlinkSync(path.join(d, f), path.join(shadow, f)) } catch { /* there already */ } }
+  return shadow
+}).join(path.delimiter)
+const kit = await startKit('issues-ui', { window: true, env: ({ bin, PATH }) => { const P = [withoutGh(bin, PATH), ...(gitDir ? [gitDir] : [])].join(path.delimiter); return { BRIDGE_ISSUES_TICK_MS: '3000', PATH: P, BRIDGE_PATH: P } } })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
