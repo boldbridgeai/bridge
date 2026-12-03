@@ -222,8 +222,9 @@ try {
     const dialog = p.locator('.move-folder')
     await dialog.waitFor({ timeout: 5000 })
     const go = dialog.locator('button[type="submit"]')
-    // (What it says comes a moment after it opens, on a busy computer.)
-    await until(async () => /Now in .*billing/.test(await dialog.innerText()), 10000, 200)
+    // (That it's in this folder now comes once the computer has looked at the folder, a moment after
+    // it opens, longer on a busy computer.)
+    await until(async () => /It's in this folder now/.test(await dialog.innerText()), 10000, 200)
     ok(/Now in .*billing/.test(await dialog.innerText()) && await go.isDisabled() && /It's in this folder now/.test(await dialog.innerText()), 'computer: the dialog says where it is now, and Move waits for another folder', await dialog.innerText())
     const field = dialog.locator('input')
     await field.fill(`${path.join(kit.home, 'fin')}`)
