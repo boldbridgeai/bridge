@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.24.1
+## 3.24.2
 
 Tools ask for what they need in a form, and fourteen text and data jobs run at once with no model; Chief of Staff does file jobs once you say OK; an agent moves to another folder, keeping its conversation; Settings opens on You, and Your Features keeps only what you can turn on or off; Watch a screen no longer sticks after a lock or sleep; and a security fix for linked computers.
 

@@ -140,7 +140,7 @@ try {
     const typed = path.join(kit.home, 'Finance', 'Billing')
     const odd = await move(back.paneId, { cwd: typed })
     const went = await until(() => lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).length >= 3 && agentOf((a) => a.paneId === odd.paneId && a.sessionId === sid && a.status !== 'unknown'), 30000, 500)
-    ok(!!went && lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).at(-1)?.log === copy, 'a folder typed in another case: the same conversation, found where Claude Code looks for it', lines(path.join(kit.home, 'claude-resumed.log')).slice(-2))
+    ok(!!went && lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).at(-1)?.log === copy, 'a folder typed in another case: the same conversation, found where Claude Code looks for it', { resumedIn: lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).map((x) => x.cwd.slice(kit.home.length)), odd, agents: (await fleet()).filter((a) => a.sessionId === sid).map((a) => ({ paneId: a.paneId, cwd: a.cwd, status: a.status })) })
   }
 
   // Not while it works.
