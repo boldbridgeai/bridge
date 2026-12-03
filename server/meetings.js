@@ -200,12 +200,14 @@ const namesOf = (id) => readJSON(path.join(dirOf(id), 'speakers.json'), {})
 // drop: [key], model, at }.
 const cleanedOf = (id) => readJSON(path.join(dirOf(id), 'cleaned.json'), null)
 // A line's words with meeting memory's names put right, kept by what was heard until memory changes.
+// scope: the meeting's tags' (scopeOf), which keep other organizations and projects out.
 const fixed = { v: null, m: new Map() }
-function fixOf(text) {
+function fixOf(text, scope = null) {
   if (!text) return memory.fix(text)
   if (fixed.v !== memory.changed() || fixed.m.size > 50_000) { fixed.v = memory.changed(); fixed.m.clear() }
-  let t = fixed.m.get(text)
-  if (t === undefined) { t = memory.fix(text); fixed.m.set(text, t) }
+  const k = scope ? `${scope.key}\n${text}` : text
+  let t = fixed.m.get(k)
+  if (t === undefined) { t = memory.fix(text, scope); fixed.m.set(k, t) }
   return t
 }
 // clean: with that cleanup (false: as heard, for the next one). dropped: with the lines it left
@@ -252,9 +254,10 @@ export function transcript(id, { raw = false, clean = true, dropped = false } = 
   const c = clean ? cleanedOf(id) : null
   const drop = new Set(c?.drop || [])
   let one = null
+  let scope = null
   // A file's lines are nobody's until a voice or a name says whose (file: for who said it).
   let mark = {}
-  try { const m = meta(id); one = onlyGuest(m); if (m.file) mark = { file: true } } catch { /* gone */ }
+  try { const m = meta(id); one = onlyGuest(m); scope = scopeOf(m); if (m.file) mark = { file: true } } catch { /* gone */ }
   // Each line's voice (voices.js), on the side told apart: your mic's in a room, the call's on a
   // call, both with a room on the call. Speaker n, or the name given to that voice, or you. A name
   // you gave the line comes first.
@@ -274,7 +277,7 @@ export function transcript(id, { raw = false, clean = true, dropped = false } = 
     if (edits[k] != null) { out.push({ ...l, key: k, ...n, text: edits[k], edited: true, heard }); continue }
     if (drop.has(k)) { if (dropped) out.push({ ...l, key: k, ...n, dropped: true, heard }); continue }
     const fixed = c?.fix?.[k]
-    const t = fixOf(fixed ?? l.text)
+    const t = fixOf(fixed ?? l.text, scope)
     out.push(t === l.text ? { ...l, key: k, ...n } : { ...l, key: k, ...n, text: t, heard, ...(fixed != null ? { cleaned: true } : { fixed: true }) })
   }
   return out
@@ -535,9 +538,10 @@ async function run(job) {
     const last = []
     const all = lines(job.id)
     for (let i = all.length - 1; i >= 0 && last.length < 2; i--) if (all[i].src === job.src && speech.spoken(all[i].text)) last.unshift(all[i])
-    const before = last.map((l) => memory.fix(speech.spoken(l.text))).join(' ').slice(-200)
-    // The names in the files that go with it (a resume, a deck) too: fileTerms.
-    const hint = [m.title, ...(m.event?.attendees || []).slice(0, 12), cfg.meetings?.vocabulary, m.fileTerms, memory.hint(200)].filter(Boolean).join(', ').slice(0, 440)
+    const before = last.map((l) => memory.fix(speech.spoken(l.text), scopeOf(m))).join(' ').slice(-200)
+    // The names in the files that go with it (a resume, a deck) too: fileTerms. Its tags first of
+    // memory's names.
+    const hint = [m.title, ...(m.event?.attendees || []).slice(0, 12), cfg.meetings?.vocabulary, m.fileTerms, memory.hint(200, tagsOf(m))].filter(Boolean).join(', ').slice(0, 440)
     const r = await speech.transcribe(wav(job.pcm), { cfg: job.cfg || cfg, language: job.language || m.language || cfg.meetings?.language, prompt: [hint, before].filter(Boolean).join('. '), words: listenFor(m) })
     const text = speech.spoken(r.text)
     if (text && !/^(thank you\.?|thanks for watching!?|you)$/i.test(text)) {
@@ -569,7 +573,7 @@ async function run(job) {
 // The names an engine that takes them rather than a prompt (Parakeet) listens for, one by one: who
 // was invited, Settings' words and the names in the files that go with it. A stretch's live words
 // listen for the same, so a name isn't spelled one way as it's said and another once its line is in.
-const listenFor = (m) => [...(m.event?.attendees || []).slice(0, 12), ...String(cfg.meetings?.vocabulary || '').split(','), ...String(m.fileTerms || '').split(',')]
+const listenFor = (m) => [...tagsOf(m), ...(m.event?.attendees || []).slice(0, 12), ...String(cfg.meetings?.vocabulary || '').split(','), ...String(m.fileTerms || '').split(',')]
 const round = (s) => Math.round(s * 100) / 100
 function append(id, line) { fs.appendFileSync(path.join(dirOf(id), 'transcript.jsonl'), `${JSON.stringify(line)}\n`) }
 // A stretch done (heard, or given up on): how far a file's transcript has got (fileProgress).
@@ -655,7 +659,12 @@ const eventOf = (e) => ({
   attendees: [].concat(e.attendees || []).map((x) => clean(x, 80)).filter(Boolean).slice(0, 50),
   agenda: clean(e.agenda, 2000) || null,
   ...(addressesOf(e).length ? { emails: addressesOf(e) } : {}),
+  // The series it's one of (the calendar's id for it, without this one's start), and the domain of
+  // your own address on it, for its tags.
+  ...(e.uid ? { series: clean(String(e.uid).replace(/\|[^|]*$/, ''), 300) } : {}), ...(e.repeats === true ? { repeats: true } : {}),
+  ...(yourDomain(e) ? { yours: yourDomain(e) } : {}),
 })
+const yourDomain = (e) => { const g = [].concat(e?.guests || []).find((x) => x?.you && /^[^\s@]+@[^\s@]+$/.test(String(x.email || ''))); return g ? String(g.email).split('@')[1].toLowerCase().slice(0, 200) : null }
 // The others' addresses: from who's invited, leaving you out where the calendar says which is you.
 const addressesOf = (e) => {
   const guests = Array.isArray(e?.guests) && e.guests.some((g) => g?.email) ? e.guests.filter((g) => g && !g.you).map((g) => g.email) : null
@@ -678,6 +687,7 @@ export function start({ title, event, language, kind, call = true, callApps = []
     // Its live board, a beta feature (boardSoon): on when you have it on for every meeting.
     board: cfg.meetings?.board === true,
   })
+  learnInviteTags(id, event)
   const why = call && cfg.meetings?.callAudio !== false ? listen(id) : `Recording the call's sound is off (${placeEn('call-audio')}).`
   speech.prepare(cfg)
   return patchMeta(id, why ? { call: 'off', callWhy: why } : { call: 'on' })
@@ -1137,7 +1147,7 @@ export function stopFile(id) {
 const shownNow = new Map() // id -> { key, out, strs, tag }
 function shown(id, m) {
   const d = dirOf(id)
-  const key = [linesOf(id)?.key, ...['edits.json', 'speakers.json', 'cleaned.json', 'voices.json'].map((f) => fileKey(path.join(d, f))), memory.changed(), onlyGuest(m), !!m.file].join('|')
+  const key = [linesOf(id)?.key, ...['edits.json', 'speakers.json', 'cleaned.json', 'voices.json'].map((f) => fileKey(path.join(d, f))), memory.changed(), onlyGuest(m), !!m.file, tagsOf(m).map(lowTag).sort().join(',')].join('|')
   const had = shownNow.get(id)
   if (had?.key === key) return had
   const x = { key, out: transcript(id, { dropped: true }) }
@@ -1238,6 +1248,155 @@ export function setPeople(id, people) {
   resave(id, 2000)
   return p
 }
+
+// ---------- Tags ----------
+// Who a meeting is with and what it's about: the organizations (a customer, a partner) and the
+// projects or products it's tagged with, as meeting memory names them where it has them. With any,
+// its transcript doesn't write another organization's or project's mishearings as that one, AI
+// Assist and the notes aren't told about one that's only a word that sounds like it (meetmemory.js
+// scope, about), AI Assist's answers from past meetings keep to the meetings with them (pastFor),
+// and its notes, AI Assist and a question about it are given the latest meetings with the same tags
+// (earlierText). Learned by themselves from the invite (the organizations the others' addresses are
+// from, the ones its name says, the tags of the one before it in the same series) and from its
+// summary (an organization or project it found and was said more than once); added and taken off
+// on the meeting. One you took off isn't added again by itself; yours come first. Kept on the
+// meeting: tags [{ name, kind (org, project or null), by (you, invite, title, series, summary) }],
+// and tagsOff, the names you took off.
+const TAGS_MAX = 12
+const TAG_KINDS = new Set(['org', 'project'])
+const lowTag = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
+// A name as whole words in text (any case).
+const wordsIn = (name, text) => new RegExp(`(?<![\\p{L}\\p{N}])${lowTag(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s-]+')}(?![\\p{L}\\p{N}])`, 'iu').test(String(text || ''))
+export const tagsOf = (m) => (m?.tags || []).map((x) => x.name)
+// The tags with names added (by: who or what added them), or null when none was: one it has (any
+// case), one you took off or your own company (unless you add it), or past TAGS_MAX. Memory's
+// spelling and kind when it knows the name.
+function moreTags(m, names, by) {
+  const off = new Set([...(m.tagsOff || []).map(lowTag), ...(by === 'you' ? [] : ownOrgs())])
+  const out = [...(m.tags || [])]
+  for (const raw of [].concat(names || [])) {
+    const known = memory.termOf(raw)
+    const name = clean(known?.term || raw, 60)
+    if (name.length < 2 || out.some((x) => lowTag(x.name) === lowTag(name))) continue
+    if (by !== 'you' && (off.has(lowTag(name)) || off.has(lowTag(raw)))) continue
+    if (out.length >= TAGS_MAX) break
+    out.push({ name, kind: TAG_KINDS.has(known?.kind) ? known.kind : null, by })
+  }
+  if (out.length === (m.tags || []).length) return null
+  return [...out.filter((x) => x.by === 'you'), ...out.filter((x) => x.by !== 'you')]
+}
+// Yours: names added (one taken off before comes back) and taken off (and not added by itself again).
+export function setTags(id, { add = [], remove = [] } = {}) {
+  const m = meta(id)
+  const gone = new Set([].concat(remove || []).map(lowTag).filter(Boolean))
+  const adding = [].concat(add || []).map((x) => clean(x, 60)).filter((x) => x.length >= 2)
+  if ([].concat(add || []).some((x) => clean(x, 60).length < 2)) throw new Error('A name for the tag, please')
+  const kept = (m.tags || []).filter((x) => !gone.has(lowTag(x.name)))
+  const back = new Set(adding.map(lowTag))
+  const off = [...new Set([...(m.tagsOff || []).filter((x) => !back.has(lowTag(x))), ...(m.tags || []).filter((x) => gone.has(lowTag(x.name))).map((x) => x.name)])].slice(-50)
+  const base = { ...m, tags: kept, tagsOff: off }
+  const tags = moreTags(base, adding, 'you') || kept
+  if (adding.length && tags.length >= TAGS_MAX && !adding.every((a) => tags.some((x) => lowTag(x.name) === lowTag(memory.termOf(a)?.term || a)))) throw new Error(`A meeting has ${TAGS_MAX} tags at most`)
+  const p = patchMeta(id, { tags, tagsOff: off })
+  resave(id, 2000)
+  return p
+}
+// Every tag on your meetings, with how many have it, and the organizations and projects memory has:
+// what a tag is offered from, the most used first.
+export function allTags() {
+  const n = new Map()
+  for (const m of list()) for (const x of m.tags || []) { const k = lowTag(x.name); const had = n.get(k); n.set(k, { name: had?.name || x.name, kind: had?.kind || x.kind || null, meetings: (had?.meetings || 0) + 1 }) }
+  for (const t of memory.tagTerms()) if (!n.has(lowTag(t.term))) n.set(lowTag(t.term), { name: t.term, kind: t.kind, meetings: 0 })
+  return [...n.values()].sort((a, b) => b.meetings - a.meetings || a.name.localeCompare(b.name)).slice(0, 300)
+}
+// Addresses that say nothing about who someone works for.
+const OWN_MAIL = /(^|\.)(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|zoho|fastmail|hey|yandex|qq|163|126)\.[a-z.]+$|(^|\.)calendar\.google\.com$/i
+// Your own company's domains: the one your address on an invite has (the calendar says which address
+// is you), and one more than half of your recent meetings' invites have (at least four of them).
+function ownDomains() {
+  const out = new Set()
+  const n = new Map()
+  let invites = 0
+  for (const m of list().slice(0, 60)) {
+    if (m.event?.yours) out.add(m.event.yours)
+    const ds = new Set((m.event?.emails || []).map((e) => String(e).split('@')[1]?.toLowerCase()).filter(Boolean))
+    if (!ds.size) continue
+    invites++
+    for (const d of ds) n.set(d, (n.get(d) || 0) + 1)
+  }
+  if (invites >= 4) for (const [d, c] of n) if (c > invites / 2) out.add(d)
+  return out
+}
+// Your own company, as memory names it (by those domains): never a tag by itself, only when you add it.
+const ownOrgs = () => new Set([...ownDomains()].map((d) => memory.orgOfDomain(d)).filter(Boolean).map(lowTag))
+// From the invite: the organizations the others' addresses are from (not yours), the ones memory has
+// that its name says, and the tags of the latest meeting before it in the same series (by the
+// calendar's id for the series, else a repeating event's name).
+function inviteTags(m, event) {
+  const yours = ownDomains()
+  const y = yourDomain(event)
+  if (y) yours.add(y)
+  const out = []
+  for (const e of m.event?.emails || []) {
+    const d = String(e).split('@')[1]?.toLowerCase()
+    if (!d || yours.has(d) || OWN_MAIL.test(d)) continue
+    const o = memory.orgOfDomain(d)
+    if (o) out.push(o)
+  }
+  const title = `${String(m.title || '')} | ${String(m.event?.title || '')}`
+  const named = memory.tagTerms().filter((t) => t.term.length >= 3 && wordsIn(t.term, title)).map((t) => t.term)
+  const series = m.event?.series || null
+  const same = (x) => x.id !== m.id && !x.parts && Date.parse(x.startedAt) < Date.parse(m.startedAt) && (series ? x.event?.series === series : !!m.event?.repeats && x.event?.repeats && lowTag(x.event?.title) === lowTag(m.event?.title))
+  const before = series || m.event?.repeats ? list().find(same) : null
+  return { invite: out, title: named, series: (before?.tags || []).map((x) => x.name) }
+}
+// Learned from the invite, as the meeting starts or its event is picked.
+function learnInviteTags(id, event) {
+  try {
+    const m = meta(id)
+    const found = inviteTags(m, event)
+    let tags = null
+    for (const by of ['invite', 'title', 'series']) tags = moreTags({ ...m, tags: tags || m.tags }, found[by], by) || tags
+    if (tags) patchMeta(id, { tags })
+  } catch { /* gone */ }
+}
+// Learned from its summary: the organizations and projects it found, each said more than once in
+// what was heard (or once and in your notes or its name), at most three of each.
+function learnSummaryTags(id, found, { heard = '', known = '' } = {}) {
+  try {
+    const m = meta(id)
+    const said = (name) => { const re = new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'); return (String(heard).match(re) || []).length + ((String(known).match(re) || []).length ? 1 : 0) }
+    const pick = (list) => [].concat(list || []).map((x) => clean(x, 60)).filter((x) => x.length >= 2).map((x) => [x, said(x)]).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([x]) => x)
+    const names = [...pick(found?.organizations || found?.organisations), ...pick(found?.projects)]
+    const tags = moreTags(m, names, 'summary')
+    if (tags) patchMeta(id, { tags })
+  } catch { /* gone */ }
+}
+// What its tags leave out of meeting memory's fixes (meetmemory.js scope), or null.
+const scopeOf = (m) => memory.scope(tagsOf(m))
+// The latest meetings before it with a tag of its (up to three), each as its summary cut to fit in
+// room characters all told, newest first: background for its notes, AI Assist and a question about
+// it. '' when there are none.
+function earlierText(m, room) {
+  const ts = tagsOf(m)
+  if (!ts.length || room < 400) return ''
+  const want = new Set(ts.map(lowTag))
+  const at = Date.parse(m.startedAt)
+  const hits = []
+  for (const x of list()) {
+    if (hits.length >= 3) break
+    if (x.id === m.id || x.archived || x.parts || !(Date.parse(x.startedAt) < at)) continue
+    const shared = (x.tags || []).filter((t) => want.has(lowTag(t.name))).map((t) => t.name)
+    if (!shared.length) continue
+    const summary = readText(path.join(dirOf(x.id), 'summary.md')).replace(/^#\s.*\n+/, '').replace(/\n## From your notes[\s\S]*$/, '').trim()
+    if (summary) hits.push({ x, shared, summary })
+  }
+  if (!hits.length) return ''
+  const each = Math.floor((room - 200) / hits.length)
+  const names = [...new Set(hits.flatMap((h) => h.shared))]
+  return [`Earlier meetings with ${names.join(', ')}, newest first (background: what they say may have changed since):`,
+    ...hits.map((h) => `### "${h.x.title}", ${new Date(h.x.startedAt).toDateString()} (${h.shared.join(', ')})\n${h.summary.length > each ? `${h.summary.slice(0, each)}…` : h.summary}`)].join('\n\n')
+}
 // The notes folder, opened (made first, if it isn't there yet).
 export async function openFolder() {
   const f = folder()
@@ -1255,7 +1414,7 @@ export function revealSaved(id, format = null) {
   if (process.env.BRIDGE_FIX_DRYRUN) return { ok: true, dry: [bin, ...args] }
   return new Promise((resolve) => { execFile(bin, args, { timeout: 10000 }, () => resolve({ ok: true })) })
 }
-export function rename(id, title) { const was = meta(id); const name = String(title || '').trim().slice(0, 200) || was.title; const m = patchMeta(id, { title: name, ...(name !== was.title ? { renamed: true } : {}), ...guessKind(was, name) }); resave(id, 500); return m }
+export function rename(id, title) { const was = meta(id); const name = String(title || '').trim().slice(0, 200) || was.title; patchMeta(id, { title: name, ...(name !== was.title ? { renamed: true } : {}), ...guessKind(was, name) }); if (name !== was.title) learnInviteTags(id, null); resave(id, 500); return meta(id) }
 // base: the notes the page last had. A note added meanwhile somewhere else (the floating card, the
 // top bar) is kept: it's added to the end of what the page sends.
 // The notes as they were are kept as a version now and then as you change them (meetnotes.js
@@ -1557,6 +1716,8 @@ export async function merge(id, otherId) {
     captures: [...(a.captures || []), ...(b.captures || []).map((c) => ({ ...c, t: round((c.t || 0) + at) }))],
     links: [...(a.links || []), ...(b.links || []).filter((l) => !have.has(l.url || l.path))],
     event: a.event || b.event || null,
+    // Its tags, and the later one's it hasn't (not one taken off it).
+    ...((b.tags || []).length ? { tags: (b.tags || []).reduce((t, x) => moreTags({ ...a, tags: t }, [x.name], x.by) || t, meta(a.id).tags || []) } : {}),
     ...(!a.board && b.board ? { board: true } : {}), ...(!a.boardId && b.boardId ? { boardId: b.boardId } : {}),
     // Who said what is worked out again across both, at the summary.
     namedAt: null, interrupted: b.interrupted || null, mergeDismissed: null,
@@ -1798,7 +1959,7 @@ export async function nameSpeakers(id, { model, anywhere = false, pick: given = 
     byN.set(byN.size + 1, x.key)
     return `${byN.size}. [${clock(x.t0)}] Them: ${x.text}${saw(x)}`
   })
-  const mem = memory.about(`${m.title}\n${people.join('\n')}\n${said.map((l) => l.text).join('\n')}`)
+  const mem = memory.about(`${m.title}\n${people.join('\n')}\n${said.map((l) => l.text).join('\n')}`, 40, { tags: tagsOf(m) })
   const about = [`Meeting: ${m.title}`, people.length ? `Invited, besides You: ${people.join(', ')}` : 'There is no list of who was invited, but the meeting\'s name may say who it was with.', me ? `"You" is ${me}, who recorded it.` : '"You" is the person who recorded it.'].join('\n')
   const ask = [about, mem ? `\n${mem}` : '', '',
     '"Them" is everyone else on the call: they share one sound, so the transcript doesn\'t say which of them spoke. Say who said each numbered Them line, from what was said (names used, introductions, a question put to someone and their answer, who presents what), the words on the screen at the time and who was invited.',
@@ -1848,7 +2009,7 @@ async function nameVoices(id, use, { call = false, pick = null } = {}) {
   const saw = seenSaid(id, said)
   const rows = [...said, ...screens].sort((a, b) => (a.t0 ?? a.t) - (b.t0 ?? b.t)).map((l) => (l.screen ? `    [${clock(l.t)}] On the screen${l.talking ? ' as someone on the call talked' : ''}: ${l.screen}`
     : `[${clock(l.t0)}] ${l.voice ? `Speaker ${l.voice}` : call && l.src === 'them' ? 'Someone on the call' : me || 'You'}: ${l.text}${saw(l)}`))
-  const mem = memory.about(`${m.title}\n${people.join('\n')}\n${said.map((l) => l.text).join('\n')}`)
+  const mem = memory.about(`${m.title}\n${people.join('\n')}\n${said.map((l) => l.text).join('\n')}`, 40, { tags: tagsOf(m) })
   const ask = call
     ? [`Meeting: ${m.title}`, people.length ? `Invited, besides You: ${people.join(', ')}` : 'There is no list of who was invited, but the meeting\'s name may say who it was with.', me ? `"You" is ${me}, who recorded it, on their own microphone.` : '"You" is the person who recorded it, on their own microphone.', mem ? `\n${mem}` : '', '',
       both ? `This call had people on it and people in the room with You, and each side's voices were told apart by how they sound. On the call (sharing one sound): ${nums('them').map((n) => `Speaker ${n}`).join(', ') || 'none told apart'}. In the room, on Your microphone: ${nums('you').map((n) => `Speaker ${n}`).join(', ')}; one of those is usually You: say "me" for that one. Say who each is, from what was said (names used, introductions, a question put to someone and their answer), the words on the screen at the time (a call's window shows names on its tiles, "Talking: ..." labels and captions with who said them), who was invited and the meeting's name.` : `Everyone else on this call shares one sound, and their voices were told apart by how they sound: Speaker 1 to Speaker ${room.speakers}. Say who each voice on the call is, from what was said (names used, introductions, a question put to someone and their answer), the words on the screen at the time (a call's window shows names on its tiles, "Talking: ..." labels and captions with who said them), who was invited and the meeting's name. None of them is You.`,
@@ -1925,7 +2086,7 @@ export function cleanup(id, { model } = {}) {
     const people = guests(m)
     const byN = new Map()
     const rows = said.map((l) => { byN.set(byN.size + 1, l); return `${byN.size}. [${clock(l.t0)}] ${speaker(l)}: ${l.text}` })
-    const mem = memory.about(`${m.title}\n${people.join('\n')}\n${said.map((l) => l.text).join('\n')}`)
+    const mem = memory.about(`${m.title}\n${people.join('\n')}\n${said.map((l) => l.text).join('\n')}`, 40, { tags: tagsOf(m) })
     const more = await extras(id, { ...m, captures: [] }, 30_000)
     const ask = [
       `Meeting: ${m.title}`, people.length ? `Invited, besides You: ${people.join(', ')}` : '', me ? `"You" is ${me}, who recorded it (their microphone). "Them" is the call.` : '"You" is the person who recorded it (their microphone). "Them" is the call.',
@@ -1997,9 +2158,10 @@ export function setEvent(id, event) {
   const plain = !m.renamed && (/^(Meeting|.+ call), /.test(m.title) || m.title === 'Meeting' || (!!m.event?.title && m.title === m.event.title))
   const kept = (m.links || []).filter((l) => !(m.event && l.from === 'invite'))
   const have = new Set(kept.map((l) => l.url || l.path))
-  const p = patchMeta(id, { event: ev, namedAt: null, ...(plain ? { title: ev.title } : {}), ...(m.event && !m.kindPicked ? { kind: kindOf(`${plain ? ev.title : m.title} ${ev.title}`) } : guessKind(m, `${plain ? ev.title : m.title} ${ev.title}`)), links: [...kept, ...inviteLinks(event).filter((l) => !have.has(l.url || l.path))] })
+  patchMeta(id, { event: ev, namedAt: null, ...(plain ? { title: ev.title } : {}), ...(m.event && !m.kindPicked ? { kind: kindOf(`${plain ? ev.title : m.title} ${ev.title}`) } : guessKind(m, `${plain ? ev.title : m.title} ${ev.title}`)), links: [...kept, ...inviteLinks(event).filter((l) => !have.has(l.url || l.path))] })
+  learnInviteTags(id, event)
   resave(id, 1000)
-  return p
+  return meta(id)
 }
 
 // One line of the transcript, as you'd have it (by its key, "src:t0"). Back to what was heard:
@@ -2863,11 +3025,13 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const named = transcript(id).some((l) => l.name)
     const ev = m.event || {}
     const about = [`Meeting: ${m.title}`, ev.title && ev.title !== m.title ? `Calendar event: ${ev.title}` : '', ev.attendees?.length ? `Invited: ${ev.attendees.join(', ')}` : '', ev.agenda ? `The invite says: ${ev.agenda}` : '', `Date: ${new Date(m.startedAt).toDateString()}`].filter(Boolean).join('\n')
-    const mem = memory.about(`${m.title}\n${notes}\n${text}`)
+    const mem = memory.about(`${m.title}\n${notes}\n${text}`, 40, { tags: tagsOf(m) })
     const local = isLocal(use)
     if (local) await roomy(use, 'meeting notes')
     const size = await budget(use, text || notes)
     const more = await extras(id, { ...m, captures: caps }, Math.min(80_000, Math.floor(size / 4)), { shown })
+    // The latest meetings with the same tags, for background (not on a combined one: its own are there).
+    const earlier = whole ? '' : earlierText(m, local ? Math.min(3000, Math.floor(size / 8)) : 8000)
     const backbone = notes ? [
       '',
       'The user\'s own notes below are the backbone of yours. Every point in them goes in, in their words, under their headings and in their order, with what the meeting said, showed or decided about it added under it. A note with a time ("- [12:04] ...") was written at that point of the meeting, and it\'s in the transcript there too: read it with what was said and shown around it.',
@@ -2876,7 +3040,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const split = parts0 ? `\nThe person recording split the meeting into sections, each starting with a "## <name> (from m:ss)" heading in the transcript: ${parts0.map((x) => `"${x.title}"`).join(', ')}. Under ## Notes, give each section its own "### <name>" heading, in that order, with its points under it. Summary, Decisions and Action items are for the whole meeting; say which section one came from when that helps.` : ''
     const together = whole ? `\nThis is a combined meeting: ${whole.length} meetings recorded separately, given below in order, each as its own notes and the user's notes on it (or its transcript, when it has no notes yet). Write one set of notes across all of them: what they came to together, not each one's notes again. Say which meeting a decision or an action item is from when that helps, and where a later meeting changed what an earlier one decided, say what stands now.` : ''
     const whoSaid = named ? '\nSome Them lines carry a name instead of "Them": who said it, named by the user or worked out from the meeting. Use those names for who said or agreed to what.' : ''
-    const head = (files) => [about, mem ? `\n${mem}` : '', '', k.ask, '', summaryRules(local), split, together, whoSaid, lang ? `\nWrite the notes in ${lang}.` : '', cfg.meetings?.instructions ? `\nAlso: ${cfg.meetings.instructions}` : '', backbone, notes ? `\nThe user's own notes:\n${notes}` : '', files ? `\n${files}` : ''].join('\n')
+    const head = (files) => [about, mem ? `\n${mem}` : '', earlier ? `\n${earlier}\nUse them only for background (what was agreed before, what's still open), never as what was said today.` : '', '', k.ask, '', summaryRules(local), split, together, whoSaid, lang ? `\nWrite the notes in ${lang}.` : '', cfg.meetings?.instructions ? `\nAlso: ${cfg.meetings.instructions}` : '', backbone, notes ? `\nThe user's own notes:\n${notes}` : '', files ? `\n${files}` : ''].join('\n')
     // What's left for the transcript once the instructions, your notes and the files are in: on a
     // model on this computer, the files give way first when there isn't room for both.
     let files = more
@@ -2917,7 +3081,14 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const block = /```terms\s*\n([\s\S]*?)```/.exec(out)
     if (block) {
       out = out.replace(block[0], '').trim()
-      try { memory.learn(JSON.parse(block[1]), { meeting: id, known: `${m.title}\n${(m.event?.attendees || []).join('\n')}\n${notes}`, heard: transcript(id, { raw: true }).map((l) => l.text).join('\n') }) } catch { /* not JSON: nothing learned */ }
+      try {
+        const found = JSON.parse(block[1])
+        const known = `${m.title}\n${(m.event?.attendees || []).join('\n')}\n${notes}`
+        const heard = transcript(id, { raw: true }).map((l) => l.text).join('\n')
+        memory.learn(found, { meeting: id, known, heard })
+        // And its tags: the organizations and projects it found that were said more than once.
+        if (!whole) learnSummaryTags(id, found, { heard, known })
+      } catch { /* not JSON: nothing learned */ }
     }
     if (!out) throw new Error('The model sent back nothing')
     if (isLimit(out)) throw Object.assign(new Error(`${r.model} is at its usage limit: ${out.split('\n')[0].slice(0, 200)}`), { code: 'limit' })
@@ -3017,14 +3188,16 @@ export async function ask(id, question, { model } = {}) {
   await roomy(use, 'questions about a meeting')
   const size = await budget(use, text)
   const more = await extras(id, m, Math.min(60_000, Math.floor(size / 4)), { shown })
+  // The latest meetings with the same tags, for background (not a file's: a recording, no one it's with).
+  const earlier = m.file ? '' : earlierText(m, isLocal(use) ? Math.min(2000, Math.floor(size / 8)) : 6000)
   // On a model on this computer the summary, your notes and the files come out of the same room.
-  const left = isLocal(use) ? Math.max(1000, size - summary.length - notes.length - more.length - q.length - 2000) : size
+  const left = isLocal(use) ? Math.max(1000, size - summary.length - notes.length - more.length - earlier.length - q.length - 2000) : size
   const context = text.length > left ? `${summary}\n\n(Transcript, the end of it:)\n${text.slice(-left)}` : text
-  const mem = memory.about(`${m.title}\n${notes}\n${context}`)
+  const mem = memory.about(`${m.title}\n${notes}\n${context}`, 40, { tags: tagsOf(m) })
   // A file you transcribed: a recording, not a meeting you were in, its lines by voice.
   const said = m.file
     ? `Recording: ${m.file.name}, transcribed ${new Date(m.startedAt).toDateString()}\n${mem ? `\n${mem}\n` : ''}${notes ? `\nMy notes:\n${notes}\n` : ''}\nTranscript (who spoke, told apart by voice as Speaker 1, Speaker 2…, or by name):\n${context}\n\nQuestion: ${q}\n\nAnswer from the recording only, briefly. When asked to write something (a summary, a list, an email), write it ready to use, from what was said. Say so if it wasn't covered.`
-    : `Meeting: ${m.title}, ${new Date(m.startedAt).toDateString()}\n${mem ? `\n${mem}\n` : ''}${notes ? `\nMy notes:\n${notes}\n` : ''}${more ? `\n${more}\n` : ''}\nTranscript ("You" is me, "Them" the others):\n${context}\n\nQuestion: ${q}\n\nAnswer from the meeting only, briefly. When asked to write something (a follow-up email, an update), write it ready to send, from what was said. Say so if it wasn't covered.`
+    : `Meeting: ${m.title}, ${new Date(m.startedAt).toDateString()}\n${mem ? `\n${mem}\n` : ''}${earlier ? `\n${earlier}\n` : ''}${notes ? `\nMy notes:\n${notes}\n` : ''}${more ? `\n${more}\n` : ''}\nTranscript ("You" is me, "Them" the others):\n${context}\n\nQuestion: ${q}\n\nAnswer from the meeting only${earlier ? ' (the earlier meetings are background: say so when you use one)' : ''}, briefly. When asked to write something (a follow-up email, an update), write it ready to send, from what was said. Say so if it wasn't covered.`
   const r = await replyAny(use, [{ role: 'user', text: said }], { system: m.file ? 'You answer questions about a recording from its transcript. Be accurate and brief.' : 'You answer questions about a meeting from its transcript. Be accurate and brief.', ...how(pick) })
   return { answer: String(r.text || '').trim(), model: r.model, note: r.fellBack ? `${r.fellBack} ${isLocal(r.fellBack) ? 'couldn\'t answer here' : 'couldn\'t be reached'}, so ${r.model} answered.` : null }
 }
@@ -3121,8 +3294,11 @@ function pastFor(id, asked, room) {
     const ws = keyWords(l.text)
     const need = Math.min(2, ws.length)
     if (!need) continue
-    for (const x of likely(l.text, { not: id }).slice(0, 3)) {
-      if (x.s < need) break
+    let n = 0
+    for (const x of likely(l.text, { not: id, from: meta(id) })) {
+      if (n >= 3) break
+      if (x.s < need) continue
+      n++
       const had = best.get(x.m.id)
       if (!had || had.s < x.s) best.set(x.m.id, { m: x.m, s: x.s, ws: [...new Set([...(had?.ws || []), ...ws])] })
     }
@@ -3214,9 +3390,11 @@ export function assist(id, { now = false, model } = {}) {
     const asked = answersOn() && m.assist ? fresh.filter((l) => ASKS.test(l.text)).slice(-6) : []
     let past = { text: '', sources: [] }
     try { if (asked.length) past = pastFor(id, asked, local ? Math.min(3000, Math.floor(size / 6)) : 9000) } catch { /* a meeting that can't be read: answered without, and the card says from what */ }
-    const keep = local ? Math.max(1500, Math.min(14_000, size - more.length - notes.length - past.text.length - 4000)) : 14_000
+    // The latest meetings with the same tags, for background.
+    const earlier = earlierText(m, local ? Math.min(2000, Math.floor(size / 8)) : 5000)
+    const keep = local ? Math.max(1500, Math.min(14_000, size - more.length - notes.length - past.text.length - earlier.length - 4000)) : 14_000
     const recent = text.length > keep ? `(earlier lines left out)\n${text.slice(-keep)}` : text
-    const mem = memory.about(`${m.title}\n${people.join('\n')}\n${recent.slice(-4000)}`, 12)
+    const mem = memory.about(`${m.title}\n${people.join('\n')}\n${recent.slice(-4000)}`, 12, { tags: tagsOf(m) })
     const before = a.items.filter((x) => x.kind !== 'answer').slice(-12).map((x) => `- ${x.text}${x.state === 'dismissed' ? ' (not useful)' : ''}`).join('\n')
     const answered = a.items.filter((x) => x.kind === 'answer').slice(-12).map((x) => `- ${x.q}`).join('\n')
     // What an answer may say it's from: only what the model was given.
@@ -3228,6 +3406,7 @@ export function assist(id, { now = false, model } = {}) {
       `It's ${clock(secs)} in${end != null ? (end >= 0 ? `, with ${end} minutes left` : `, ${-end} minutes past its end`) : ''}.`,
       more ? `\n${more}` : '', notes ? `\nYour notes so far:\n${notes}` : '',
       mem ? `\nBackground from earlier meetings (it may be out of date; use it only when today's meeting clearly touches it, and say so in "why"):\n${mem}` : '',
+      earlier ? `\n${earlier}\nUse them only when today's meeting clearly touches them, and say so in "why".` : '',
       before ? `\nSuggested already (don't repeat these or anything already covered):\n${before}` : '',
       '', `This meeting is going on now. ${ASSIST_KINDS[m.kind] || ASSIST_KINDS.general}`,
       lv.most === 1 ? 'At most one suggestion, a sentence or two to read at a glance mid-conversation, and only when something clearly stands out. None is usually right.' : 'At most three suggestions, each a sentence or two to read at a glance mid-conversation. Fewer is better, and none is right when nothing stands out.',
@@ -3558,14 +3737,21 @@ const keyWords = (q) => [...new Set((String(q || '').toLowerCase().match(/[\p{L}
 // The meetings a question is most likely about, archived ones left out (and not: the meeting it's
 // asked in): those in the stretch it names ("this week"), with the most of its words, then the
 // newest. [{ m, s }], s: how many of its words a meeting has, and one more when its name has one.
-function likely(q, { not = null } = {}) {
+// from: the meeting it's asked in, when it has tags: a meeting with an organization this one isn't
+// tagged with (or a tag of yours whose kind isn't known) is left out, unless the question names it,
+// and one sharing a tag with it comes before others with as many of the words (tagged, two more).
+// A tag the question names counts the same way, asked anywhere.
+function likely(q, { not = null, from = null } = {}) {
   // Not a combined meeting: its meetings are there themselves.
   let pool = list().filter((m) => !m.archived && !m.parts && m.id !== not)
   const span = stretch(q)
   if (span) pool = pool.filter((m) => { const t = Date.parse(m.startedAt); return t >= span[0].getTime() && (!span[1] || t < span[1].getTime()) })
+  const mine = new Set(tagsOf(from).map(lowTag))
+  const near = (t) => mine.has(lowTag(t.name)) || wordsIn(t.name, q)
+  if (mine.size) pool = pool.filter((m) => { const who = (m.tags || []).filter((t) => t.kind !== 'project'); return !who.length || who.some(near) })
   const ws = keyWords(q)
   const score = (m) => { const t = textOf(m); const all = [m.title, (m.event?.attendees || []).join(' '), t.summary, t.notes, t.lines.map((l) => l.text).join(' ')].join('\n').toLowerCase(); return ws.filter((w) => all.includes(w)).length + (ws.some((w) => m.title.toLowerCase().includes(w)) ? 1 : 0) }
-  return pool.map((m, i) => ({ m, s: score(m), i })).sort((a, b) => b.s - a.s || a.i - b.i)
+  return pool.map((m, i) => { const s = score(m); return { m, s, i, r: s + ((m.tags || []).some(near) ? 2 : 0) } }).sort((a, b) => b.r - a.r || b.s - a.s || a.i - b.i)
 }
 // A meeting for a model: [n], its name, day, length and people; then its summary and your notes, or
 // your notes and its transcript when it has no summary.
@@ -3908,7 +4094,7 @@ function personName(raw) {
   return name.replace(/[[\]|#^\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)
 }
 // Who was in it besides you (who was invited, and who was named speaking), and the projects meeting
-// memory knows it for.
+// memory knows it for, with its tags: the organizations apart (orgsOf), the rest with the projects.
 function peopleOf(m, said) {
   const me = String(cfg.name || '').trim()
   const out = []
@@ -3917,7 +4103,14 @@ function peopleOf(m, said) {
   for (const l of said) if (l.name && !l.me) add(l.name)
   return out.slice(0, 40)
 }
-const projectsOf = (m) => memory.list().filter((x) => x.kind === 'project' && (x.meetings || []).includes(m.id)).map((x) => String(x.term).replace(/[[\]|#^\\]/g, '').trim()).filter(Boolean).slice(0, 20)
+const linkSafe = (s) => String(s).replace(/[[\]|#^\\]/g, '').trim()
+const projectsOf = (m) => {
+  const off = new Set((m.tagsOff || []).map(lowTag)) // a tag you took off isn't one of them either
+  const out = []
+  for (const n of [...(m.tags || []).filter((t) => t.kind !== 'org').map((t) => t.name), ...memory.list().filter((x) => x.kind === 'project' && (x.meetings || []).includes(m.id)).map((x) => x.term)].map(linkSafe)) if (n && !off.has(lowTag(n)) && !out.some((x) => lowTag(x) === lowTag(n))) out.push(n)
+  return out.slice(0, 20)
+}
+const orgsOf = (m) => (m.tags || []).filter((t) => t.kind === 'org').map((t) => linkSafe(t.name)).filter(Boolean)
 // The action items you've ticked in Bridge AI, ticked in the note too (by the item's key, as
 // meetwork.js keys them).
 const itemKeyOf = (s) => crypto.createHash('sha1').update(String(s || '').replace(/[*_`~]/g, '').replace(/\s+/g, ' ').trim().replace(/[.;,!]+$/, '').toLowerCase()).digest('hex').slice(0, 10)
@@ -3942,17 +4135,18 @@ function renderNotes(id, m, o, has) {
   const said = m.parts ? [] : transcript(id).filter((l) => l.text)
   const people = o.people ? peopleOf(m, said) : []
   const projects = o.people ? projectsOf(m) : []
+  const orgs = o.people ? orgsOf(m) : []
   const personLink = (n) => (o.peopleFolder ? `[[${o.peopleFolder}/${n}|${n}]]` : `[[${n}]]`)
   const front = (type, extra) => (o.frontmatter ? [
     ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(type === 'transcript' ? `${m.title} - Transcript` : m.title)}`], ['type', ` ${type}`],
     ['created', ` ${at.toISOString()}`], ['updated', ''], ['date', ` ${dayOf(at)}`], ['duration', ` ${clock(m.seconds || 0)}`],
     ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList(m.event?.attendees)}`],
-    ...(o.people ? [['people', ` ${yamlList(people.map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${p}]]`))}`]] : []),
+    ...(o.people ? [['people', ` ${yamlList(people.map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${p}]]`))}`], ...(orgs.length ? [['organizations', ` ${yamlList(orgs.map((p) => `[[${p}]]`))}`]] : [])] : []),
     ['tags', ` ${yamlList(type === 'transcript' ? ['meeting', 'transcript'] : ['meeting'])}`], ['source', ' bridge-ai'], ...extra,
   ] : null)
   // With front matter off, who it was with and what it was about go under its name instead.
-  const about = !o.frontmatter && o.people && (people.length || projects.length)
-    ? `${[people.length ? `With ${people.map(personLink).join(', ')}` : '', projects.length ? `About ${projects.map((p) => `[[${p}]]`).join(', ')}` : ''].filter(Boolean).join('. ')}.` : ''
+  const about = !o.frontmatter && o.people && (people.length || projects.length || orgs.length)
+    ? `${[people.length || orgs.length ? `With ${[...people.map(personLink), ...orgs.map((p) => `[[${p}]]`)].join(', ')}` : '', projects.length ? `About ${projects.map((p) => `[[${p}]]`).join(', ')}` : ''].filter(Boolean).join('. ')}.` : ''
   const lines = (fmt) => bySection(said, m.sections).map(fmt).join('\n\n')
   const notes = []
   if (has.note) {

@@ -130,6 +130,10 @@ try {
   // Moved back: the copy that stayed in the old folder's is set aside beside it, never deleted.
   const back = await move(out.paneId, { cwd: old })
   ok(!!(await until(() => agentOf((a) => a.paneId === back.paneId && a.sessionId === sid && a.cwd === old && a.status !== 'unknown'), 30000, 500)), 'moved back to the first folder, the same conversation')
+  // Claude Code (stood in for) has taken it up there before it's moved again: on a busy computer it
+  // can take a second to start, and the next move would close it before it had.
+  const backIn = await until(() => lines(path.join(kit.home, 'claude-resumed.log')).find((x) => x.id === sid && x.cwd === real(old)), 20000, 300)
+  ok(backIn?.log === original, 'and Claude Code found it in the first folder\'s log', lines(path.join(kit.home, 'claude-resumed.log')))
   const there = fs.readdirSync(path.dirname(original))
   const aside = there.find((n) => n.startsWith(`${sid}.jsonl.superseded-`))
   ok(!!aside && hash(path.join(path.dirname(original), aside)) === was.log && fs.readFileSync(original, 'utf8').startsWith(fs.readFileSync(copy, 'utf8').trimEnd()) && fs.readFileSync(original, 'utf8').includes('Now in the finance folder.'), 'the log it had left there is set aside as it was, and the one it goes on with (what it said in the other folder too) is in its place', { there })
@@ -140,7 +144,7 @@ try {
     const typed = path.join(kit.home, 'Finance', 'Billing')
     const odd = await move(back.paneId, { cwd: typed })
     const went = await until(() => lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).length >= 3 && agentOf((a) => a.paneId === odd.paneId && a.sessionId === sid && a.status !== 'unknown'), 30000, 500)
-    ok(!!went && lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).at(-1)?.log === copy, 'a folder typed in another case: the same conversation, found where Claude Code looks for it', lines(path.join(kit.home, 'claude-resumed.log')).slice(-2))
+    ok(!!went && lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).at(-1)?.log === copy, 'a folder typed in another case: the same conversation, found where Claude Code looks for it', { resumedIn: lines(path.join(kit.home, 'claude-resumed.log')).filter((x) => x.id === sid).map((x) => x.cwd.slice(kit.home.length)), odd, agents: (await fleet()).filter((a) => a.sessionId === sid).map((a) => ({ paneId: a.paneId, cwd: a.cwd, status: a.status })) })
   }
 
   // Not while it works.
@@ -218,6 +222,9 @@ try {
     const dialog = p.locator('.move-folder')
     await dialog.waitFor({ timeout: 5000 })
     const go = dialog.locator('button[type="submit"]')
+    // (That it's in this folder now comes once the computer has looked at the folder, a moment after
+    // it opens, longer on a busy computer.)
+    await until(async () => /It's in this folder now/.test(await dialog.innerText()), 10000, 200)
     ok(/Now in .*billing/.test(await dialog.innerText()) && await go.isDisabled() && /It's in this folder now/.test(await dialog.innerText()), 'computer: the dialog says where it is now, and Move waits for another folder', await dialog.innerText())
     const field = dialog.locator('input')
     await field.fill(`${path.join(kit.home, 'fin')}`)
