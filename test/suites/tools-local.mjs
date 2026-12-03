@@ -166,7 +166,8 @@ await part('Placeholder Text, Hashes, Regex', async () => {
 })
 
 // ---------- On files, on the computer ----------
-const app = await startKit('tools-local')
+// A laptop, so Battery Health is offered whatever computer the tests run on (a Mac mini, GitHub's Macs: none).
+const app = await startKit('tools-local', { env: { BRIDGE_TOOLS_BATTERY: '1' } })
 const docs = path.join(app.home, 'Documents')
 fs.mkdirSync(docs, { recursive: true })
 const D = (...p) => path.join(docs, ...p)
