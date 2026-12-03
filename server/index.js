@@ -3254,6 +3254,9 @@ async function mentionsElsewhere(q, n, by = []) {
   }))
   return out
 }
+// What a meeting's tag is offered from: the tags on your meetings, the most used first, and the
+// organizations and projects meeting memory has (meetings.js allTags).
+app.get('/api/meetings/tags', wrap(() => ({ tags: meetings.allTags() })))
 app.get('/api/meetings/mentions', wrap(async (req) => {
   const q = String(req.query.q || '').slice(0, 200)
   const n = Math.min(30, Math.max(1, Number(req.query.n) || 8))
@@ -3314,6 +3317,8 @@ app.patch('/api/meetings/:id', wrap((req) => {
   if (req.body?.kind) meetings.setKind(req.params.id, req.body.kind)
   if (req.body?.startedAt) meetings.setStart(req.params.id, req.body.startedAt)
   if (Array.isArray(req.body?.people)) meetings.setPeople(req.params.id, req.body.people)
+  // Its tags, yours: { add: [names], remove: [names] } (meetings.js setTags).
+  if (req.body?.tags && typeof req.body.tags === 'object') meetings.setTags(req.params.id, { add: [].concat(req.body.tags.add || []).map(String).slice(0, 12), remove: [].concat(req.body.tags.remove || []).map(String).slice(0, 50) })
   return meetings.get(req.params.id)
 }))
 app.put('/api/meetings/:id/notes', wrap((req) => meetings.setNotes(req.params.id, req.body?.text, req.body?.base)))

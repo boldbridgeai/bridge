@@ -645,6 +645,8 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/meetings/:id/work/:key', () => needs('Starting an agent from a meeting'))
   on('POST', '/meetings/:id/work/:key/agent', () => needs('Starting an agent from a meeting'))
   on('POST', '/meetings/:id/work/:key/done', () => needs('Ticking an action item'))
+  // Tags: the ones on the made-up meetings, to pick from.
+  on('GET', '/meetings/tags', () => ({ tags: [...new Set(S.meetings.flatMap((m) => (m.tags || []).map((x) => x.name)))].map((name) => ({ name, kind: null, meetings: S.meetings.filter((m) => (m.tags || []).some((x) => x.name === name)).length })) }))
   on('GET', '/meetings/:id', ({ p }) => S.meetings.find((m) => m.id === p.id) || fail('No such meeting', 404))
   on('POST', '/meetings', () => needs('Recording a meeting'))
   on('POST', '/meetings/:id/reopen', () => needs('Recording a meeting'))
@@ -657,6 +659,12 @@ export function createDemo({ everything = true } = {}) {
     if (m && body?.title) m.title = String(body.title).slice(0, 120)
     if (m && body?.archived != null) m.archived = !!body.archived
     if (m && body?.folder !== undefined) m.folder = String(body.folder || '').trim().slice(0, 60) || null
+    if (m && body?.tags) {
+      const gone = new Set([].concat(body.tags.remove || []).map((x) => String(x).toLowerCase()))
+      const kept = (m.tags || []).filter((x) => !gone.has(x.name.toLowerCase()))
+      for (const n of [].concat(body.tags.add || []).map((x) => String(x).trim().slice(0, 60)).filter(Boolean)) if (!kept.some((x) => x.name.toLowerCase() === n.toLowerCase())) kept.unshift({ name: n, kind: null, by: 'you' })
+      m.tags = kept.slice(0, 12)
+    }
     return ok
   })
   on('POST', '/meetings/:id/section', () => needs('Recording a meeting'))
