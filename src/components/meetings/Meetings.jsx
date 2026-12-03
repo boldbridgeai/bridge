@@ -45,6 +45,7 @@ import { TemplatePick, FilledNotes, FilledState, HistoryDialog, useTemplates, te
 import { FollowUp } from './followup.jsx'
 import { EarlyNotes } from './early.jsx'
 import { TodosView } from './todos.jsx'
+import { TagChips, TagFilter, askTag, takeTag } from './tags.jsx'
 
 // The meeting pages: the list of meetings, and one meeting with your notes beside its transcript, the
 // summary, questions about it, and its action items for the Chief of Staff. The recording itself is
@@ -299,6 +300,14 @@ export function MeetingsHome({ onOpen }) {
   const tabs = HOME_TABS.filter(([v]) => insightsOn || v === 'list' || v === 'memory' || v === 'todos')
   // Someone's page asked for from elsewhere (a meeting's guests) before Meetings was open.
   const [person, setPerson] = useState(takePerson)
+  // Only the meetings with a tag (tags.jsx): one picked here, or on a meeting's page.
+  const [tag, setTag] = useState(takeTag)
+  useEffect(() => {
+    if (tag) { setTab('list'); setKind('meetings') }
+    const on = () => { const x = takeTag(); if (x) { setTag(x); setTab('list'); setKind('meetings'); setPerson(null) } }
+    window.addEventListener('bridge-meetings-tag', on)
+    return () => window.removeEventListener('bridge-meetings-tag', on)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Turned on by itself once there were meetings to add up (server/index.js): the tabs at once, and
   // a note saying so until it's read.
   const autoOn = data?.insightsOn
@@ -323,7 +332,8 @@ export function MeetingsHome({ onOpen }) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Which tab, for Back and Forward (src/backForward.js): Dictations, Memory, Insights and People are places.
   useEffect(() => { sayPlace('view:meetings', dictations ? 'dictations' : tab, dictations ? t('Dictations') : tab === 'list' ? null : t(HOME_TABS.find(([v]) => v === tab)?.[2] || '')) }, [tab, dictations])
-  const list = all.filter((x) => (place === ':archived' ? x.archived : !x.archived && (!place || x.folder === place))).filter((x) => !q.trim() || !hits || hits.results.has(x.id))
+  const inPlace = all.filter((x) => (place === ':archived' ? x.archived : !x.archived && (!place || x.folder === place)))
+  const list = inPlace.filter((x) => !tag || (x.tags || []).some((y) => y.name.toLowerCase() === tag.toLowerCase())).filter((x) => !q.trim() || !hits || hits.results.has(x.id))
   // What was asked for last, to carry on once the mic is allowed (MicFix).
   const last = useRef(null)
   // Put away (carrying on a meeting that stopped when Bridge AI closed was asked, and closed): nothing opens.
@@ -400,8 +410,10 @@ export function MeetingsHome({ onOpen }) {
           {archivedN > 0 && <button type="button" role="tab" aria-selected={place === ':archived'} className={place === ':archived' ? 'on' : ''} onClick={() => setPlace(':archived')} title={t('Left out of search and of questions about your meetings')}><Icon name="archive" size={12} /> {t('Archived')} · {archivedN}</button>}
         </div>
       )}
+      <TagFilter meetings={inPlace} tag={tag} onTag={setTag} />
       {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
       {q.trim() && hits?.q === q && !list.length && <p className="muted small">{t('Nothing matches "{q}".', { q: q.trim() })}</p>}
+      {tag && !q.trim() && !list.length && <p className="muted small">{t('No meetings with {name} here.', { name: tag })}</p>}
       {list.length > 1 && (
         <div className="mt-pickbar muted small">
           <button type="button" className="link-btn" onClick={sel.size === list.length ? selection.clear : selection.all}>{sel.size === list.length ? t('Unpick all') : t('Pick all')}</button>
@@ -422,7 +434,7 @@ export function MeetingsHome({ onOpen }) {
                   {x.file && <span className="mt-row-file" title={t('Transcribed from {name}', { name: x.file.name })}><Icon name="wave" size={13} /></span>}
                   <span className="mt-row-main">
                     <b>{hit?.where === 'title' ? <Marked text={x.title} terms={hits.terms} /> : x.title}</b>
-                    <span className="muted small">{timeOf(x.startedAt)} · {x.status === 'recording' ? t('recording') : x.status === 'paused' ? t('paused') : length(x.seconds)}{x.event?.attendees?.length ? ` · ${t('{n} people', { n: x.event.attendees.length })}` : ''}{!place && x.folder ? <span className="mt-in"> · <Icon name="folder" size={10} /> {x.folder}</span> : null}{x.parts ? <span className="mt-in mt-nparts"> · <Icon name="layers" size={10} /> {t('{n} parts', { n: x.parts.length })}</span> : null}{x.mergeHint ? <span className="mt-in mt-rest" title={t('Open it to merge them into one meeting')}> · <Icon name="branch" size={10} /> {t('The rest of {title}', { title: x.mergeHint.title })}</span> : null}</span>
+                    <span className="muted small">{timeOf(x.startedAt)} · {x.status === 'recording' ? t('recording') : x.status === 'paused' ? t('paused') : length(x.seconds)}{x.event?.attendees?.length ? ` · ${t('{n} people', { n: x.event.attendees.length })}` : ''}{!place && x.folder ? <span className="mt-in"> · <Icon name="folder" size={10} /> {x.folder}</span> : null}{x.tags?.length ? <span className="mt-in mt-row-tags"> · <Icon name="tag" size={10} /> {x.tags.slice(0, 2).map((y) => y.name).join(', ')}{x.tags.length > 2 ? ` +${x.tags.length - 2}` : ''}</span> : null}{x.parts ? <span className="mt-in mt-nparts"> · <Icon name="layers" size={10} /> {t('{n} parts', { n: x.parts.length })}</span> : null}{x.mergeHint ? <span className="mt-in mt-rest" title={t('Open it to merge them into one meeting')}> · <Icon name="branch" size={10} /> {t('The rest of {title}', { title: x.mergeHint.title })}</span> : null}</span>
                     {hit?.snippet && <span className="mt-hit small"><b>{hit.where === 'transcript' ? `${hit.who} ${hit.t}` : t(WHERE[hit.where])}</b> <Marked text={hit.snippet} terms={hits.terms} /></span>}
                   </span>
                   {x.status === 'recording' && <span className="rec-dot" aria-label={t('Recording')} />}
@@ -703,6 +715,7 @@ export function MeetingPage({ id, onBack }) {
   const [title, setTitle] = useState(null)
   const [when, setWhen] = useState(null) // the date and time, while it's changed
   const [people, setPeople] = useState(null) // who was there, while it's changed
+  const [tagging, setTagging] = useState(false) // ⋯'s Add a tag…, the box open
   const [opts, setOpts] = useState(null) // { language, model, kind } for the next summary
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -1146,6 +1159,8 @@ export function MeetingPage({ id, onBack }) {
     studioHere && done && (data.summary || lines.length > 0) && { label: t('Make a deck'), hint: t('Written by the model that writes your notes, opened in Studio'), disabled: busy === 'deck', run: makeDeck },
   ]
 
+  // Its tags (tags.jsx): at the top of the page, or with the rest at the top of a phone's.
+  const tagChips = <TagChips id={id} tags={data.tags || []} adding={tagging} onDone={() => setTagging(false)} onOpenTag={(name) => { askTag(name); onBack?.() }} onChange={refresh} onMsg={setMsg} />
   // When it was, who was there and where it's saved: under the name on a wide screen, at the top of
   // the page on a phone.
   const meta = (
@@ -1161,6 +1176,7 @@ export function MeetingPage({ id, onBack }) {
       {combined ? null : people != null
         ? <input className="mt-inline mt-people-in" value={people} autoFocus placeholder={t('Names, with commas')} onChange={(e) => setPeople(e.target.value)} onBlur={savePeople} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setPeople(null) }} aria-label={t('Who was there')} />
         : <button type="button" className="path-chip mt-people" onClick={() => setPeople(who.join(', '))} title={who.length ? `${who.join(', ')}\n${t('Click to change')}` : t('Who was there? Click to add them')}><Icon name="users" size={10} /> <span>{who.length ? `${who.slice(0, 3).join(', ')}${who.length > 3 ? ` +${who.length - 3}` : ''}` : t('Add people')}</span></button>}
+      {phone && !combined && people == null && tagChips}
       {people == null && !who.length && calWhy === 'calendarAccess' && (
         <button type="button" className="path-chip mt-fromcal warn" onClick={() => setDialog('calendar')} title={t("Bridge AI isn't allowed to see your calendars, so it couldn't take this meeting's name and people from its invite. Click to allow it.")}>
           <Icon name="calendar" size={10} /> <span>{t('Allow calendar')}</span>
@@ -1242,6 +1258,7 @@ export function MeetingPage({ id, onBack }) {
           canTell && !voiced && { icon: 'users', label: t('Tell the voices apart'), run: tellVoices },
           '-',
           { icon: 'folder', label: data.folder ? t('In "{folder}": move…', { folder: data.folder }) : t('Move to a folder…'), run: () => setDialog('folder') },
+          !combined && { icon: 'tag', label: t('Add a tag…'), run: () => setTagging(true) },
           !live && data.status !== 'recording' && data.status !== 'paused' && (data.archived
             ? { icon: 'archive', label: t('Unarchive'), run: () => archive(false) }
             : { icon: 'archive', label: t('Archive'), run: () => archive(true) }),
@@ -1430,6 +1447,7 @@ export function MeetingPage({ id, onBack }) {
       {head}
       <div ref={pageRef} className={`mt-page${dropping ? ' dropping' : ''}${flow ? ' flow' : ''}`} onDragOver={(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDropping(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropping(false) }} onDrop={onDrop}>
         {phone && <div className="mt-meta">{meta}</div>}
+        {!phone && !combined && ((data.tags || []).length > 0 || tagging) && <div className="mt-tagrow">{tagChips}</div>}
         <RecordingBar id={id} data={data} />
         {!combined && (recording || Date.now() - Date.parse(data.startedAt) < 36 * 3600e3) && <SinceLastTime path={`/meetings/${encodeURIComponent(id)}/since`} onOpen={(mid) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: mid } }))} />}
         {(data.status === 'recording' || data.status === 'paused') && <SpeechSetup recording />}

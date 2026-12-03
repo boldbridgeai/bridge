@@ -390,6 +390,10 @@ function answer(b) {
     // <JSON list>", written as they are, whatever they hold ([] for none).
     const want = /ITEMS-FOR-TEST: (\[.*\])/.exec(last)
     if (want) { const items = JSON.parse(want[1]); return say(`## Summary\n- What the meeting went through.\n\n${items.length ? `## Action items\n${items.map((x) => `- [ ] ${x}`).join('\n')}\n\n` : ''}## Notes\n- Done.`) }
+    // The names it found, as a test wants (meeting-tags), from a line of its notes: "TERMS-FOR-TEST:
+    // <JSON>", in its terms block.
+    const found = /TERMS-FOR-TEST: (\{.*\})/.exec(last)
+    if (found) return say(`## Summary\n- What the meeting went through.\n\n## Notes\n- Done.\n\n\`\`\`terms\n${found[1]}\n\`\`\``)
     return say(`## Summary\n- The beta ships on November third.\n\n## Decisions\n- Ship the beta on November third.\n\n## Action items\n- [ ] You: send the updated budget to finance (Friday)\n- [ ] Priya: fix the login bug\n\n## Notes\n- Design review done.\n\n\`\`\`terms\n${JSON.stringify({ names: ['Priya'], misheard: {}, about: { Priya: 'fixing the login bug before the beta', Zed: 'nobody in this meeting' } })}\n\`\`\``)
   }
   if (/This is part \d+ of \d+/.test(last)) return say(`- part ${/This is part (\d+)/.exec(last)[1]} key points`)
