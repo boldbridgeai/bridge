@@ -3265,19 +3265,35 @@ app.get('/api/meetings/mentions', wrap(async (req) => {
 }))
 // Picked: the file for the agent. machine: a meeting on another of your computers, whose words come
 // from there (forAgents with text) and are kept here (meetings.keepCopy), so an agent on this
-// computer can read it. One on an older Bridge AI, which can't give them: it says to update it.
+// computer can read it, with its pictures fetched from there too (a Bridge AI there from before they
+// came along gives the words on them only). One on an older Bridge AI still, which can't give its
+// words: it says to update it.
 app.post('/api/meetings/:id/for-agents', wrap(async (req) => {
   const from = req.body?.machine ? String(req.body.machine) : null
-  if (!from) return meetings.forAgents(req.params.id, { text: !!req.query.text })
+  if (!from) return meetings.forAgents(req.params.id, { text: !!req.query.text, pictures: !!req.query.pictures })
   const m = machines.list().find((x) => x.id === from && x.state === 'linked')
   if (!m) throw Object.assign(new Error('That computer isn\'t linked to this one any more'), { status: 404 })
   const update = () => Object.assign(new Error(`Update Bridge AI on ${m.name} to mention its meetings here`), { status: 409, code: 'update' })
   let r
-  try { r = await fromMachine(m, { method: 'POST', u: `/api/meetings/${encodeURIComponent(req.params.id)}/for-agents?text=1`, headers: onBehalf(req) }, 20000) } catch { throw Object.assign(new Error(`${m.name} isn't reachable`), { status: 503, code: 'offline' }) }
+  try { r = await fromMachine(m, { method: 'POST', u: `/api/meetings/${encodeURIComponent(req.params.id)}/for-agents?text=1&pictures=1`, headers: onBehalf(req) }, 20000) } catch { throw Object.assign(new Error(`${m.name} isn't reachable`), { status: 503, code: 'offline' }) }
   if (isOld(r)) throw update()
   if (r.status >= 400) throw Object.assign(new Error(r.j?.error || `${m.name} answered ${r.status}`), { status: r.status })
   if (typeof r.j?.text !== 'string') throw update()
-  return { ...(await meetings.keepCopy({ machine: m.id, id: req.params.id, title: r.j.title, text: r.j.text })), device: m.name }
+  // A picture's bytes from there, as the meeting's page gets them, up to 16 MB.
+  const get = async (cid) => {
+    const p = await machines.exchange(m.id, { u: `/api/meetings/${encodeURIComponent(req.params.id)}/captures/${encodeURIComponent(cid)}`, headers: onBehalf(req), ms: 20000 })
+    if (p.status !== 200) { p.cancel(); return null }
+    const all = []
+    let n = 0
+    for (let c = await p.next(); c; c = await p.next()) {
+      n += c.byteLength
+      if (n > 16 * 1024 * 1024) { p.cancel(); return null }
+      all.push(c)
+      p.took(c.byteLength)
+    }
+    return Buffer.concat(all)
+  }
+  return { ...(await meetings.keepCopy({ machine: m.id, id: req.params.id, title: r.j.title, text: r.j.text, pictures: r.j.pictures, get, device: m.name })), device: m.name }
 }))
 // With the live board on (a beta feature): what's on the meeting's board, kept or still suggested,
 // and how it's getting on (liveBoard), for the meeting's Board, its summary and the floating card.
