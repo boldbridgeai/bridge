@@ -52,15 +52,17 @@ const pcm = (seconds, say) => { const b = Buffer.alloc(Math.round(seconds * 1600
 const callwatch = (bin) => {
   fs.writeFileSync(path.join(bin, 'callwatch.cjs'), `const fs = require('node:fs'), path = require('node:path')
 const read = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'callwatch.json'), 'utf8')) } catch { return {} } }
-// Screen Recording as callwatch.json says ({ screen: true }); a look at the call's window, a PNG.
+// Screen Recording as callwatch.json says ({ screen: true }); the words on the call's window, as
+// callwatch reads them itself (ocr.txt beside it), with no picture written anywhere.
 const say = (o) => { process.stdout.write(JSON.stringify(o) + '\\n'); process.exit(0) }
 if (process.argv[2] === 'screen-ask') { fs.writeFileSync(path.join(__dirname, 'screen-asked'), ''); say({ allowed: !!read().screen }) }
 if (process.argv[2] === 'screen') say({ allowed: !!read().screen })
-if (process.argv[2] === 'shot') {
+if (process.argv[2] === 'words') {
   if (!read().screen) say({ error: 'not-allowed' })
-  fs.writeFileSync(process.argv[3], Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120)]))
-  fs.appendFileSync(path.join(__dirname, 'shots.log'), process.argv.slice(4).join(' ') + '\\n')
-  say({ ok: true })
+  fs.appendFileSync(path.join(__dirname, 'shots.log'), process.argv.slice(3).join(' ') + '\\n')
+  let text = ''
+  try { text = fs.readFileSync(path.join(__dirname, 'ocr.txt'), 'utf8') } catch { /* nothing on it */ }
+  say({ ok: true, text })
 }
 // A burst of looks for faces: what callwatch.json says the call's video showed ({ faces }).
 if (process.argv[2] === 'faces') {

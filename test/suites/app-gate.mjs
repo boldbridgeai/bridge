@@ -161,7 +161,7 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   const wired = {
     first: firstRequire === 'startgate' && /require\('\.\/startgate\.js'\)\.check\(\{\n\s+app,/.test(mainJs),
     keys: /const appKeys = \(\) => \{\n\s+if \(!rootOk\) throw/.test(mainJs) && /let rootOk = !BUNDLED/.test(mainJs),
-    server: /async function startServer\(\) \{\n\s+if \(BUNDLED && \(!rootOk \|\| Date\.now\(\) - rootAt > 10000\) && !\(await checkRoot\(\)\)\) \{/.test(mainJs),
+    server: /async function startServer\(\) \{\n\s+if \(BUNDLED && !\(await checkRoot\(\)\)\) \{/.test(mainJs),
     atStart: /await checkRoot\(\)\n\s+windowsSendSecret\(\)\n\s+createWindow\(\)/.test(mainJs),
     connect: /async function connect\(\) \{\n[^]*?if \(BUNDLED && !rootOk && !\(await checkRoot\(\)\)\) \{ tryLater\([^\n]*\); return win\.loadURL\(splash\(CHANGED\(\)\)\) \}\n[^]*?replaceStale/.test(mainJs),
     fuses: pkg.build.electronFuses.enableEmbeddedAsarIntegrityValidation === true && pkg.build.electronFuses.onlyLoadAppFromAsar === true,
@@ -169,7 +169,7 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
     devTools: /\.\.\.\(app\.isPackaged \? \[\] : \[\{ role: 'toggleDevTools' \}\]\)/.test(mainJs) && (mainJs.match(/toggleDevTools|openDevTools/g) || []).length === 1,
     release: pkg.build.appId === 'dev.bridge-ai.app' && !/dev\.bridge-ai\.smoke/.test(workflows),
     builtAlone: /const BUNDLED = app\.isPackaged\n/.test(mainJs) && /const ROOT = app\.isPackaged \? path\.join\(process\.resourcesPath, 'app-root'\)/.test(mainJs) && /const DEV = !app\.isPackaged && /.test(mainJs),
-    serverStart: /BUNDLED \? serverFlags\.serverEnv\(\{ \.\.\.process\.env, PATH: USER_PATH \}, \{ smoke: SMOKE_BUILD \}\)/.test(mainJs) && /const USER_PATH = process\.env\.PATH/.test(mainJs) && /\[NODE_BIN, serverFlags\.serverArgs\(ROOT\)\]/.test(mainJs) && /appKeys\(\)\.forStart\(\{ code: codeReq\(\) \}\)/.test(mainJs),
+    serverStart: /BUNDLED \? serverFlags\.serverEnv\(\{ \.\.\.process\.env, PATH: USER_PATH \}, \{ smoke: SMOKE_BUILD \}\)/.test(mainJs) && /const USER_PATH = process\.env\.PATH/.test(mainJs) && /\[NODE_BIN, serverFlags\.serverArgs\(ROOT, \{ lockdown \}\)\]/.test(mainJs) && /lockdown = serverFlags\.lockdownOf\(ROOT, listText\)/.test(mainJs) && /appKeys\(\)\.forStart\(\{ code: codeReq\(\) \}\)/.test(mainJs),
     rootCode: (mainJs.match(/import\(require\('node:url'\)\.pathToFileURL\(path\.join\(ROOT/g) || []).length === 1 && /const rootImport = \(rel\) => \(rootOk \?/.test(mainJs) && (mainJs.match(/rootImport\(path\.join\('shared'/g) || []).length === 5 && /if \(rootOk\) \{\n\s+dictation\.start\(/.test(mainJs) && /bin: \(\) => \(!rootOk \? null/.test(mainJs),
     programs: /const programs = req \? \(rels\) => codesig\.failing\(/.test(mainJs),
     serverSide: /^import '\.\/lockdown\.js'\nimport \{ appKeys \} from '\.\/appkeys\.js'/m.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')) && /const bin = await trusted\(\)/.test(fs.readFileSync(path.join(ROOT, 'server', 'signhelper.js'), 'utf8')) && /trusted\(\)\.then\(\(bin\) =>/.test(fs.readFileSync(path.join(ROOT, 'server', 'signhelper.js'), 'utf8')) && /    code: typeof j\?\.code === 'string'/.test(fs.readFileSync(path.join(ROOT, 'server', 'appkeys.js'), 'utf8')),
@@ -219,7 +219,7 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   const hostJs = fs.readFileSync(path.join(ROOT, 'server', 'runtime', 'hostlink.js'), 'utf8')
   const serverFiles = (function list(d) { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? list(path.join(d, e.name)) : /\.[cm]?js$/.test(e.name) ? [path.join(d, e.name)] : [])) })(path.join(ROOT, 'server'))
   const emptyArgv = serverFiles.filter((f) => /execArgv\s*:\s*\[\s*\]/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(ROOT, f))
-  ok(/export const OWN_NODE_FLAGS = IN_APP \? \['--disable-sigusr1', '--import', pathToFileURL\(path\.join\(ROOT, 'server', 'lockdown\.js'\)\)\.href\] : \[\]/.test(pathsJs) && /spawn\(NODE\.bin, \[\.\.\.OWN_NODE_FLAGS, HOST_JS, DIR, sock\]/.test(hostJs) && !emptyArgv.length, 'the terminal host starts with the server\'s own flags and lockdown.js, and nothing of the server\'s is started with an empty execArgv', { emptyArgv })
+  ok(/export const OWN_NODE_FLAGS = IN_APP \? \['--disable-sigusr1', '--import', \(\(\) => \{ const i = process\.execArgv\.indexOf\('--import'\)/.test(pathsJs) && /v\.startsWith\('data:text\/javascript'\) \? v : pathToFileURL\(path\.join\(ROOT, 'server', 'lockdown\.js'\)\)\.href/.test(pathsJs) && /spawn\(NODE\.bin, \[\.\.\.OWN_NODE_FLAGS, HOST_JS, DIR, sock\]/.test(hostJs) && !emptyArgv.length, 'the terminal host starts with the server\'s own flags and lockdown.js, and nothing of the server\'s is started with an empty execArgv', { emptyArgv })
 
   // The keys file sealed for its data folder: another folder's copy of it is taken as one that won't
   // open (moved aside, no signatures' key); one from before takes this folder's.
