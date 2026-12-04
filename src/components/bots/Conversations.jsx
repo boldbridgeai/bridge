@@ -12,7 +12,8 @@ import './conversations.css'
 // (server/frontdesk.js turnsIn). A person's row also has their running context (server/botcontext.js):
 // what it keeps of their earlier conversations, to pick up where they left off, which you keep or let
 // go of as its memory setting says, and forget all at once.
-// And Answer In, a setting in its Set Up: where a question at the top of a channel is answered.
+// And Answer In, a setting in its Set Up: where a question at the top of a channel is answered;
+// and Replies in Threads: whether a reply in its thread needs a mention.
 
 // Where, as the platform calls it: a direct message, #a-channel, or a Teams channel by its name.
 const placeName = (p) => (p?.kind === 'dm' ? t('a direct message') : !p?.name ? t('a channel') : String(p.id || '').startsWith('teams:') ? p.name : `#${p.name}`)
@@ -46,6 +47,30 @@ export function AnswerIn({ d, save }) {
       </div>
       <p className="muted small">{t('Either way, when the same person asks again in the same place within {n} minutes, it carries on that conversation: it answers where it answered last, knowing what was said. A reply in a thread stays in that thread, and a direct message is one running conversation.', { n })}</p>
       {s.answerIn === 'channel' && s.auto && <p className="muted small">{t('Slack streams an answer only in a thread, so one in the channel is posted whole.')}</p>}
+    </section>
+  )
+}
+
+// ---------- Replies in Threads ----------
+// Whether a reply in a thread it answered in needs a mention (server/bots.js REPLIES).
+export function ThreadReplies({ d, save }) {
+  const s = d.settings
+  const modes = [
+    ['mention', t('Only When Mentioned'), t('A reply in its thread is for it only when it mentions @{bot}, so people can talk there without it answering.', { bot: d.name })],
+    ['thread', t('Every Reply'), t('Any reply in a thread it answered in during the past week is for it, without a mention.')],
+  ]
+  return (
+    <section className="st-sec" data-setting="bots-replies">
+      <h4>{t('Replies in Threads')}</h4>
+      <div className="sb-modes" role="radiogroup" aria-label={t('Replies in Threads')}>
+        {modes.map(([k, label, what]) => (
+          <label key={k} className={`sb-mode ${(s.replies || 'mention') === k ? 'on' : ''}`}>
+            <input type="radio" name={`sb-replies-${d.id}`} checked={(s.replies || 'mention') === k} onChange={() => save({ replies: k })} />
+            <span><b>{label}</b><span className="muted small">{what}</span></span>
+          </label>
+        ))}
+      </div>
+      <p className="muted small">{t('Either way, a message that mentions someone else and not it, a group or @here is never for it, in a thread or in a channel it answers without a mention.')}</p>
     </section>
   )
 }

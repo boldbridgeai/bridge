@@ -88,6 +88,12 @@ export const ATTACH_AUTO = ['no', 'named', 'everyone']
 // message is one running conversation with that person, its earlier turns given as they go.
 export const ANSWER_IN = ['channel', 'thread']
 export const CARRY_ON_MIN = 30
+// Replies (replies): a reply in a thread it answered in is for it only when it mentions it
+// ('mention', every bot's unless you say otherwise), or any reply there ('thread', as every bot
+// answered before there was a choice). Either way, a reply that mentions someone else and not it
+// (a person, a group, @here) is never for it, nor is such a message in a channel it answers without
+// a mention (frontdesk.js).
+export const REPLIES = ['mention', 'thread']
 // Commands (bash): 'off', or 'sandboxed', run in Claude Code's own sandbox (no network but the
 // domains you list, domains; writes only in its own copy; agents.js bashProblem), for you and the
 // people you named. Never on native Windows, where Claude Code has no sandbox.
@@ -100,7 +106,7 @@ export const domainOf = (d) => { const x = String(d || '').trim().toLowerCase().
 export const githubLike = (d) => /(^|\.)(github|githubusercontent)\.com$/.test(String(d || '').replace(/^\*\./, ''))
 const DEFAULTS = {
   name: 'Bridge AI', description: '', who: 'named', askers: [], others: 'polite', readsFrom: [], instructionsFile: null, agent: null, auto: false, agentCopies: false, retention: '1y', max: 2,
-  owner: null, owners: {}, changes: 'none', repo: null, writesTo: [], trustYou: true, trusted: [], handsTo: [], limits: LIMITS, memory: 'approve', paused: false, muted: [], listen: [], agentsStatus: false, template: null, mcp: [], answerers: null, fallback: true, draft: false, icon: null,
+  owner: null, owners: {}, changes: 'none', repo: null, writesTo: [], trustYou: true, trusted: [], handsTo: [], limits: LIMITS, memory: 'approve', paused: false, muted: [], listen: [], agentsStatus: false, template: null, mcp: [], answerers: null, fallback: true, draft: false, icon: null, replies: process.env.BRIDGE_TEST_BOT_REPLIES === 'thread' ? 'thread' : 'mention',
   attachAuto: 'no', attachConfig: false, folderIds: {}, bash: 'off', domains: [], fullAccess: process.env.BRIDGE_TEST_BOT_FULL_OFF !== '1',
 }
 // What it may change: nothing; a suggested change in a repository, its draft pull request opened once
@@ -173,6 +179,7 @@ function shape(id, j) {
   b.draft = b.draft === true
   b.icon = ICON.test(String(b.icon || '')) ? String(b.icon) : null
   b.answerIn = b.answerIn === 'channel' ? 'channel' : 'thread'
+  b.replies = REPLIES.includes(b.replies) ? b.replies : DEFAULTS.replies
   b.attachAuto = ATTACH_AUTO.includes(b.attachAuto) ? b.attachAuto : 'no'
   b.attachConfig = b.attachConfig === true
   // (When you ask: Full Access, like your own Claude Code, unless you turned it off: frontdesk.js.)
@@ -245,7 +252,7 @@ export function undraft(id, instructions) {
 // connected again there, with tokens pasted there) nor anyone's running context (people.json). Its
 // folders go as they're named here (~/…), and are checked where it's brought in.
 export const BUNDLE_KIND = 'bridge-ai-bot'
-const CARRIED = ['bash', 'domains', 'icon', 'description', 'who', 'askers', 'others', 'readsFrom', 'instructionsFile', 'agent', 'auto', 'agentCopies', 'retention', 'max', 'owner', 'owners', 'changes', 'repo', 'writesTo', 'trustYou', 'trusted', 'limits', 'memory', 'muted', 'listen', 'agentsStatus', 'template', 'mcp', 'answerers', 'fallback', 'answerIn', 'attachAuto', 'attachConfig']
+const CARRIED = ['bash', 'domains', 'icon', 'description', 'who', 'askers', 'others', 'readsFrom', 'instructionsFile', 'agent', 'auto', 'agentCopies', 'retention', 'max', 'owner', 'owners', 'changes', 'repo', 'writesTo', 'trustYou', 'trusted', 'limits', 'memory', 'muted', 'listen', 'agentsStatus', 'template', 'mcp', 'answerers', 'fallback', 'answerIn', 'replies', 'attachAuto', 'attachConfig']
 export function bundleOf(id, memory = []) {
   const b = get(id)
   if (!b) throw Object.assign(new Error('No such bot'), { status: 404 })

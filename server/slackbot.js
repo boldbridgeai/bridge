@@ -707,6 +707,8 @@ export function makeSlack({ id = 'slack', file, say = () => {}, threads = () => 
       ...(listened ? { via: 'listen' } : {}),
       from,
       text: plainText(e.text, { bot: kept.bot?.userId, names }), mentions: mentionsOf(e.text),
+      // (Or a group, the channel, @here: someone else's too, as the desk weighs a reply without a mention.)
+      ...(/<!(here|channel|everyone|subteam\^)/.test(String(e.text || '')) ? { elsewhere: true } : {}),
       // (Typed in Slack by a person: Slack gives a message typed in its apps an id of the client's
       // own; one an app posted as you, with your token, has none. Full Access is only for what you
       // typed: frontdesk.js.)
@@ -969,7 +971,7 @@ export function makeSlack({ id = 'slack', file, say = () => {}, threads = () => 
         { type: 'header', text: { type: 'plain_text', text: clip(name, 150) } },
         { type: 'section', text: { type: 'mrkdwn', text: clip(`*${escape(name)}* is ${escape(you)}'s bot. It answers from Bridge AI on ${escape(you)}'s computer${x.computer ? ` (${escape(x.computer)})` : ''}.${x.description ? `\n${escape(x.description)}` : ''}`, 3000) } },
         { type: 'context', elements: [{ type: 'mrkdwn', text: state }] },
-        { type: 'section', text: { type: 'mrkdwn', text: clip(`*How to ask*\n• Mention it in a channel it's in: @${escape(name)} and your question\n• Send it a direct message\n• Type ${escape(cmd)} and your question\n• On a message: More actions › ${escape(x.shortcut || shortcutOf(name))}\nA reply in a thread it answered in needs no mention.`, 3000) } },
+        { type: 'section', text: { type: 'mrkdwn', text: clip(`*How to ask*\n• Mention it in a channel it's in: @${escape(name)} and your question\n• Send it a direct message\n• Type ${escape(cmd)} and your question\n• On a message: More actions › ${escape(x.shortcut || shortcutOf(name))}\n${x.replies === 'thread' ? 'A reply in a thread it answered in needs no mention, unless it mentions someone else.' : 'In a thread it answered in, mention it again to ask more.'}`, 3000) } },
         { type: 'section', text: { type: 'mrkdwn', text: '*Commands*, after a mention or in a direct message\n`!help` what it does and whose it is\n`!status` whether it\'s connected, and its queue\n`!mute` and `!unmute` this channel\n`!stop` stops the answer it\'s working on\n`!what do you know about me`\n`!forget me` deletes what it remembers about you' } },
         { type: 'context', elements: [{ type: 'mrkdwn', text: clip(`If nothing answers, ${escape(you)}'s computer may be off: your question waits in Slack and is answered when it's back (up to 3 days).`, 3000) }] },
       ],

@@ -252,6 +252,10 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // a test of what your own asks may do as anyone's are tests that; a test of Full Access turns it
     // on (its settings, or this '0').
     BRIDGE_TEST_BOT_FULL_OFF: '1',
+    // And with Replies in Threads at Every Reply (Only When Mentioned for everyone else: bots.js
+    // REPLIES), so a test of what a thread's replies do needn't mention the bot in each; a test of
+    // that setting sets it (its settings, or this '').
+    BRIDGE_TEST_BOT_REPLIES: 'thread',
     BRIDGE_SUMMARY_RETRY_MS: '4000', BRIDGE_MODEL_RETRY_MS: '200',
     // No test ever runs a real installer or downloads Node.js: a stand-in installer runs instead
     // (stand-ins/installer.cjs, its commands in bin/installs.log), and nodejs.org is nowhere unless
