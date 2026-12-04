@@ -47,12 +47,12 @@ const alive = (pid) => { try { process.kill(pid, 0); return true } catch { retur
 const text = (c) => new Promise((resolve) => { const out = []; c.stdout.on('data', (d) => out.push(d)); c.on('close', (code, signal) => resolve({ out: Buffer.concat(out).toString(), code, signal })) })
 
 // The tools a helper runs here: stand-ins. bridgekeys says its arguments, echoes each line of its
-// stdin, says bye on stderr and exits 3 (or waits, with "wait"); callwatch answers "screen"; env says
+// stdin, says bye on stderr and exits 3 (or waits until its stdin closes, with "wait"); callwatch answers "screen"; env says
 // its environment. As .cjs for the stand-in helper, as programs (a line of shell) for the real one.
 const TOOLS = path.join(DIR, 'tools')
 fs.mkdirSync(TOOLS)
 const scripts = {
-  bridgekeys: `const a = process.argv.slice(2); console.log('args: ' + a.join(' ')); if (a[0] === 'wait') { setInterval(() => {}, 1000); return } let b = ''; process.stdin.on('data', (d) => { b += d; for (let i = b.indexOf('\\n'); i >= 0; i = b.indexOf('\\n')) { console.log('got ' + b.slice(0, i)); b = b.slice(i + 1) } }); process.stdin.on('end', () => { process.stderr.write('bye\\n'); process.exit(3) })`,
+  bridgekeys: `const a = process.argv.slice(2); console.log('args: ' + a.join(' ')); if (a[0] === 'wait') { process.stdin.on('end', () => process.exit(0)); process.stdin.resume(); setInterval(() => {}, 1000); return } let b = ''; process.stdin.on('data', (d) => { b += d; for (let i = b.indexOf('\\n'); i >= 0; i = b.indexOf('\\n')) { console.log('got ' + b.slice(0, i)); b = b.slice(i + 1) } }); process.stdin.on('end', () => { process.stderr.write('bye\\n'); process.exit(3) })`,
   callwatch: `const a = process.argv.slice(2); if (a[0] === 'screen') console.log('{"allowed":true}'); else if (a[0] === 'env') console.log(JSON.stringify(process.env)); else console.log('{"input":[]}')`,
 }
 for (const [name, src] of Object.entries(scripts)) {
@@ -129,7 +129,7 @@ else {
     process.kill(first, 'SIGKILL')
     const he = await heldEnd
     ok(he.signal === 'SIGHUP' && !h.state().ready, 'the helper gone: each of its tools ends with it (said as a hang-up)', he)
-    await until(() => !alive(held.pid), 3000, 50)
+    ok(!!(await until(() => !alive(held.pid), 5000, 50)), 'and the tool itself is gone (its stdin from the helper closed), nothing left running', held.pid)
     ok(await h.start() === true && h.state().pid !== first, 'and it\'s started again the next time it\'s needed', h.state())
     h.stop()
     // A helper that keeps crashing: three tries in a minute, then said, and not tried again meanwhile.
