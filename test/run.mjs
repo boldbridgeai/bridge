@@ -174,7 +174,9 @@ const SUITES = [
   { name: 'mention-mail', build: 'dist', browser: true, covers: [/^src\/components\/Composer\.jsx$/, /^src\/styles\.css$/, /^server\/(mail|mailparse|machines|index)\.js$/, /^test\/stand-ins\/(relay|mailbox)\.mjs$/, /^test\/stand-ins\/claude\.cjs$/] },
   // @screen: an agent given this computer's screen for a task (screenuse.js and what it uses).
   { name: 'screen-use', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(screenuse|screentools|screenmcp|remote|remoteinput|screentell|apiauth|queue|windowkey|relayproof|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^shared\/remote\.js$/, /^src\/components\/(ScreenUse|Composer|Console|Machines)\.jsx$/, /^src\/components\/remote\/(Capture|Here|ScreenView)\.jsx$/, /^src\/components\/remote\/remote\.css$/, /^src\/(pwa\.js|styles\.css)$/, /^desktop\/(main|preload)\.js$/, /^test\/stand-ins\/(relay\.mjs|claude\.cjs)$/, /^test\/lib\/linkclient\.mjs$/] },
-  { name: 'demo-ui', build: 'dist-demo', browser: true, covers: [/^src\/demo\//, /^src\/components\/meetings\//, /^src\/(App|api)\.jsx?$/, /^vite\.config\.js$/] },
+  { name: 'demo-ui', build: 'dist-demo', browser: true, covers: [/^src\/demo\//, /^src\/standalone\//, /^src\/components\/meetings\//, /^src\/(App|api)\.jsx?$/, /^src\/chatmd\.js$/, /^src\/components\/(AiConsent|NeedsHome|NeedsYou|Console)\.jsx$/, /^src\/components\/(needshome|needsyou)\.css$/, /^src\/components\/tools\/ToolsPage\.jsx$/, /^vite\.config\.js$/] },
+  // What an agent's reply is made of, as Chat draws it: lists, nested, numbered, and what only looks like one.
+  { name: 'chat-markdown', build: null, covers: [/^src\/chatmd\.js$/, /^src\/components\/Console\.jsx$/] },
   // Your OK on a phone before what you send goes to an AI provider: every route that sends refused
   // until it's allowed, the sheet on the phone page and in the demo (built by the test when it's
   // older than its source), Settings' list, the computer's window never asked.

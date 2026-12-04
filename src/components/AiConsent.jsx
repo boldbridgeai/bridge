@@ -100,6 +100,10 @@ export function lineText({ provider: p, feature }) {
 // Where it's changed: Settings' AI Providers on a computer; Cloud Agents' own on the phone alone.
 const changeAt = (local) => (local ? `${t('Settings')} › ${t('Cloud Agents')}` : where('ai-providers'))
 
+// The demo opened in a computer's browser (the website), not in the phone apps or a phone's browser:
+// what it says goes from your computer, as it would in Bridge AI there, not from "this phone".
+const onComputer = () => !window.bridgeNative && !window.bridgeAndroid && !window.matchMedia?.('(pointer: coarse)').matches
+
 export default function AiConsent({ local = false, demo = false }) {
   const [ask, setAsk] = useState(() => consentAsk.get())
   const [said, setSaid] = useState(() => consentSaid.get())
@@ -112,15 +116,15 @@ export default function AiConsent({ local = false, demo = false }) {
   }, [said])
   return (
     <>
-      <SetupCard local={local} demo={demo} />
-      {ask && <Line key={ask.provider.id} ask={ask} local={local} demo={demo} />}
+      <SetupCard local={local} demo={demo} desk={demo && onComputer()} />
+      {ask && <Line key={ask.provider.id} ask={ask} local={local} demo={demo} desk={demo && onComputer()} />}
       {said && !ask && <Said said={said} />}
     </>
   )
 }
 
 // ---------- At setup ----------
-function SetupCard({ local, demo }) {
+function SetupCard({ local, demo, desk = false }) {
   const [card, setCard] = useState(null) // { place, providers }
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -182,7 +186,8 @@ function SetupCard({ local, demo }) {
         <h3 id="aic-title"><Icon name="wand" size={16} /> {one ? t('Allow {name}?', { name: one }) : t('Allow these AI providers?')}</h3>
         <p id="aic-intro">{local
           ? (one ? t('Tasks you give cloud agents go from this phone to {name}, outside Bridge AI.', { name: one }) : t('Tasks you give cloud agents go from this phone to these companies, outside Bridge AI.'))
-          : (one ? t('What you send your agents and AI Assist from this phone goes on to {name}, outside Bridge AI.', { name: one }) : t('What you send your agents and AI Assist from this phone goes on to these companies, outside Bridge AI.'))}</p>
+          : desk ? (one ? t('What you send your agents and AI Assist goes on to {name}, outside Bridge AI.', { name: one }) : t('What you send your agents and AI Assist goes on to these companies, outside Bridge AI.'))
+            : (one ? t('What you send your agents and AI Assist from this phone goes on to {name}, outside Bridge AI.', { name: one }) : t('What you send your agents and AI Assist from this phone goes on to these companies, outside Bridge AI.'))}</p>
         {demo && <p className="aic-demo small">{t('This is the demo: nothing is actually sent. Bridge AI on your own computer asks the same way.')}</p>}
         <ul className="aic-list">
           {card.providers.map((p) => (
@@ -194,6 +199,7 @@ function SetupCard({ local, demo }) {
         </ul>
         <p className="aic-what">{local
           ? t('What goes: the task you write, with the repository and branch you pick, and the messages you send it after, straight from this phone to the provider, under its own terms and privacy policy.')
+          : desk ? t('What goes: the messages you write and the files and photos you attach, and the text AI Assist works on, such as a meeting\'s transcript, an email or a document. It goes from your computer to the provider, under its own terms and privacy policy.')
           : t('What goes: the messages you write and the files and photos you attach, and the text AI Assist works on, such as a meeting\'s transcript, an email or a document. It goes from this phone to your computer, end-to-end encrypted, and from there to the provider, under its own terms and privacy policy.')}</p>
         <p className="aic-note">
           {local
@@ -248,7 +254,7 @@ function useBy(el) {
   return pos
 }
 
-function Line({ ask, local, demo }) {
+function Line({ ask, local, demo, desk = false }) {
   const p = ask.provider
   const pos = useBy(ask.at)
   const [more, setMore] = useState(false)
@@ -268,10 +274,12 @@ function Line({ ask, local, demo }) {
             <dt>{t('Who gets it')}</dt>
             <dd>{local
               ? t('{name}, straight from this phone. {name} handles it under its own terms and privacy policy.', { name: p.name })
+              : desk ? t('{who}, a third-party AI service outside Bridge AI. It goes from your computer to {name}, under its own terms and privacy policy.', { who: whoGets(p), name: p.name })
               : t('{who}, a third-party AI service outside Bridge AI. It goes from this phone to your computer, end-to-end encrypted, and on to {name} under its own terms and privacy policy.', { who: whoGets(p), name: p.name })}</dd>
             <dt>{t('What Allow covers')}</dt>
             <dd>{local
               ? t('Tasks you send to {name} from this phone, until you take it back in {place}. Until then, nothing is sent to {name}.', { name: p.name, place: changeAt(true) })
+              : desk ? t('What you send to {name}, for this and Bridge AI\'s other features, until you take it back in {place}. Until then, nothing is sent to {name}.', { name: p.name, place: changeAt(false) })
               : t('What you send to {name} from this phone, for this and Bridge AI\'s other features, until you take it back in {place}. Until then, nothing is sent to {name}.', { name: p.name, place: changeAt(false) })}</dd>
           </dl>
           <p className="aic-links">

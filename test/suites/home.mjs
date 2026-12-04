@@ -24,7 +24,7 @@
 // phone with all of it out. A busy day on four computers (one older, one offline; many of each kind,
 // long titles), from 1920 px wide to a phone: the note about the older one is in the column with
 // everything else, as are the bar and the sections; cards side by side are the same height with their
-// buttons at the bottom, each with its icon; sorted what needs you first, oldest first, by computer
+// buttons at the bottom, each with its icon, the line under a card's title ending in "…" where it's cut; sorted what needs you first, oldest first, by computer
 // and by kind, the order kept; pinned to the top (a row, a to-do, a question, a whiteboard that isn't
 // news), kept on the computer and seen from a phone, a pin that can't be saved said, unpinned back
 // where it was. What needs you now and what has gone quiet (shared/focus.js): without a server, a
@@ -786,6 +786,13 @@ try {
     }
     return bad
   })
+  // A card's line under its title (the agent, its project, its branch, …), cut short: each part that's
+  // cut ends in "…" (a block that can, not a flex box, whose text can't), never mid-letter.
+  const unended = (p) => p.evaluate(() => [...document.querySelectorAll('.hm-grid .ny-meta > :not(.icon):not(.hm-clamp)')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => {
+    const s = getComputedStyle(e)
+    return { text: e.innerText, ends: s.textOverflow === 'ellipsis' && s.whiteSpace === 'nowrap' && !/flex|grid/.test(s.display) }
+  }))
+  let anyCut = false
   // Every button on a card or a row says what it is with an icon too (the agent's own answers aside).
   const bare = (p) => p.evaluate(() => [...document.querySelectorAll('.hm .ny-acts .ghost-btn, .hm .hm-quick .ghost-btn, .hm .hm-item-acts .ghost-btn, .hm .hm-pin')].filter((x) => !x.querySelector('svg')).map((x) => x.innerText.trim()))
   for (const [width, mode] of [[1920, 'light'], [1440, 'light'], [1440, 'dark'], [1100, 'light'], [800, 'dark']]) {
@@ -801,6 +808,9 @@ try {
     ok(!uneven.length, `${width}: cards side by side are the same height, their buttons on one line at the bottom`, uneven)
     const noIcon = await bare(p)
     ok(!noIcon.length, `${width}: every button on a card has its icon`, noIcon)
+    const cut = await unended(p)
+    if (cut.length) anyCut = true
+    ok(cut.every((x) => x.ends), `${width}: a card's line under its title, cut short, ends in "…"`, cut.filter((x) => !x.ends))
     const head = await hm.locator('.hm-title h2').innerText()
     const ring = await ringOf(p)
     ok(/^8 things need you/.test(head) && /Waiting on You\s*8/.test(await hm.locator('.hm-sec[aria-label="Waiting on You"] h3').innerText()) && ring.fill === 75 && ring.said === '6 of 8 you can answer now', `${width}: the heading counts all 8, as Waiting on You does, its ring three quarters full (6 on computers that are on)`, [head, ring])
@@ -830,6 +840,7 @@ try {
     ok(errors.length === 0, `a busy day, ${width}: no page errors`, errors)
     await ctx.close()
   }
+  ok(anyCut, "on a busy day, some card's line under its title is cut short, so the check above means something")
   // The same day as Home starts, this computer first: Studio's three, and a line for each of the
   // others, the older one saying it sends only what needs you, the offline one that it's offline.
   // The top bar's chip counts Studio's, the devices menu's the others' that are on.

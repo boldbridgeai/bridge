@@ -93,7 +93,7 @@ export const AGENTS = [
       { say: 'The new rounding test fails: `tax()` rounds half to even (Python\'s default), so a tax of 0.125 becomes 0.12. Receipts round half up. Fixing that.' },
       { edit: 'billing/invoices.py', with: EDITS.roundHalfUp },
       ago(10), { run: 'uv run pytest -q', out: '7 passed' },
-      { say: 'Done.\n\n- The tests share one `cart` fixture now, in `tests/conftest.py`.\n- The tax cases are one parametrized test, with Texas and a region we don\'t tax added.\n- A new test covers rounding, and it caught a real bug: `tax()` rounded half to even. It rounds half up now, in `billing/invoices.py`.\n\nAll 7 tests pass. Nothing is committed yet.' },
+      { say: 'Done.\n\n- The tests share one `cart` fixture now, in `tests/conftest.py`.\n- The tax cases are one parametrized test, with Texas and a region we don\'t tax added.\n- A new test covers rounding, and it caught a real bug: `tax()` rounded half to even. It rounds half up now, in `billing/invoices.py`:\n\n```diff\n-    return (subtotal(lines) * rate).quantize(Decimal("0.01"))\n+    return (subtotal(lines) * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)\n```\n\nAll 7 tests pass. Nothing is committed yet.' },
     ],
   },
   {
