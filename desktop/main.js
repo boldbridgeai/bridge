@@ -1872,7 +1872,7 @@ app.whenReady().then(async () => {
     helper: IS_MAC ? bridgeScreen : null, ipc,
     // (Watch a screen on macOS 14, which has no picker of macOS's own: the main screen, from the
     // window recording a meeting, while it records.)
-    mayStream: (wc, o) => IS_MAC && !!win && !win.isDestroyed() && wc === win.webContents && recording && /^screen:\d+$/.test(String(o.id)) && Number(o.fps || 0) <= 15,
+    mayStream: (wc, o) => IS_MAC && !!recorder && wc === recorder && !wc.isDestroyed() && /^screen:\d+$/.test(String(o.id)) && Number(o.fps || 0) <= 15,
     restart: () => { relaunching = true; app.relaunch(); app.quit() },
     allowScreen: () => { bridgeScreen.ask('screen').catch(() => null); shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture').catch(() => {}); showTile('screen').catch(() => {}) },
     power: powerSaveBlocker,

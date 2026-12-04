@@ -24,14 +24,14 @@ function Handover() {
   const [h, setH] = useState(null)
   const [asked, setAsked] = useState({})
   useEffect(() => {
-    if (!app?.screenHandover) return undefined
+    if (typeof app?.screenHandover !== 'function') return undefined
     let live = true
-    app.screenHandover().then((v) => { if (live) setH(v) }, () => {})
-    const off = app.onScreenHandover?.((v) => { if (live) setH((x) => ({ ...(x || {}), ...v })) })
-    return () => { live = false; off?.() }
+    Promise.resolve(app.screenHandover()).then((v) => { if (live && v && typeof v === 'object') setH(v) }, () => {})
+    const off = app.onScreenHandover?.((v) => { if (live && v && typeof v === 'object') setH((x) => ({ ...(x || {}), ...v })) })
+    return () => { live = false; if (typeof off === 'function') off() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const pending = h?.pending || []
-  const managed = h?.managed || []
+  const pending = Array.isArray(h?.pending) ? h.pending.filter((k) => HANDED[k]) : []
+  const managed = Array.isArray(h?.managed) ? h.managed.filter((k) => HANDED[k]) : []
   if (!pending.length && !managed.length) return null
   const ask = (k) => { setAsked((a) => ({ ...a, [k]: true })); Promise.resolve(app.screenHandoverAsk(k)).catch(() => {}) }
   return (
