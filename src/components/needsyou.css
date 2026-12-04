@@ -45,8 +45,12 @@
 .ny-text.said { font-weight: 450; color: var(--ink-2); }
 .ny-about { display: block; margin-top: 5px; padding: 5px 8px; border-radius: 7px; background: var(--term-bg); color: var(--term-fg); font: 12px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5.8em; overflow: hidden; }
 .ny-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 7px; font-size: 12px; color: var(--ink-2); min-width: 0; }
-.ny-agent { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ny-branch { display: inline-flex; align-items: center; gap: 3px; font-family: var(--font-mono); font-size: 11px; }
+/* The agent's name and its branch, each a block with its icon in line (not a flex box, whose text
+   can't end in "…"): cut short, one ends in "…" rather than mid-letter. */
+.ny-agent { display: inline-block; font-weight: 600; color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-agent > .icon { margin-right: 4px; vertical-align: -1px; }
+.ny-branch { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; }
+.ny-branch > .icon { margin-right: 3px; vertical-align: -1px; }
 .ny-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .ny-acts .ghost-btn.strong { color: var(--accent); font-weight: 600; }
 .ny-acts a.ghost-btn { text-decoration: none; }

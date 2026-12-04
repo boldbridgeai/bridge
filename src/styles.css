@@ -659,6 +659,12 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .md-table th, .md-table td { overflow-wrap: normal; word-break: normal; min-width: 7ch; }
 .md-table th { background: var(--pane-2); font-weight: 600; }
 .md-table td { font-variant-numeric: tabular-nums; }
+/* A reply's lists (chatmd.js): in the reply's own type, bullets and numbers in the margin, a list
+   inside an item a step in. */
+.md-list { margin: 0; padding-left: 1.5em; }
+.md-list li + li, .md-list .md-list { margin-top: 3px; }
+.md-list li::marker { color: var(--ink-3); }
+.md-list .md-list { padding-left: 1.3em; }
 
 /* ============ Header hardening: controls never compress, titles truncate ============ */
 .pane-extras > *, .win-controls, .seg, .state-tag { flex-shrink: 0; }
