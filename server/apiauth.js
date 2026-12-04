@@ -14,6 +14,10 @@
 //     has no screen), for one route only, the one that does what those tools ask (POST
 //     /api/screen-use/act, screenuse.js, which does nothing without that grant's key), and that route
 //     takes no other key, not even this server's own;
+//   - Bridge AI Sync's key (obsidian.js), for the Obsidian plugin on this computer: only reading your
+//     meetings' notes, their pictures and a day's dictations, and saying how a sync went (GET
+//     /api/sync/meetings…, GET /api/sync/dictations/<day>, POST /api/sync/status), the request
+//     marked as the plugin's (req.bySync);
 //   - the cookie made from the key: a window of the desktop app (its main process sets it before
 //     any window opens), or a browser tab let in by a one-time link (below), your phone's through
 //     Tailscale too (Use on your phone: the code Settings shows holds one).
@@ -67,7 +71,8 @@ export function builtFile(ui, p) {
 // port: this server's own (the cookie is named for it); token(): the key; ui: the built UI's folder;
 // viaTailnet(req): it came through Tailscale (guard.js), for what the page saying how to get in says.
 // screenKey(pane, key): that key's level for that pane's screen tools (screentools.js keyLevel).
-export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null }) {
+// syncKey(key): whether it's Bridge AI Sync's (obsidian.js keyOk).
+export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null }) {
   const NAME = cookieName(port)
   const codes = new Map() // code -> { until, to }
   const bearer = (req) => { const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '')); return m ? m[1] : null }
@@ -84,6 +89,9 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
   // the request marked as an agent's (req.byAgent), whatever it says it is.
   const AGENTS = { 'POST /api/pointers/learn': true, 'GET /api/pointers/find': true, 'GET /api/manual/search': true }
   const agents = (req) => AGENTS[`${req.method} ${req.path}`] === true && same(bearer(req), agentKeyOf(token()))
+  // Bridge AI Sync's key (obsidian.js): reading meetings' notes and a day's dictations, and saying how a sync went.
+  const SYNC_READ = /^\/api\/sync\/(meetings(\/[\w-]+(\/pictures\/[^/]+)?)?|dictations\/\d{4}-\d{2}-\d{2})$/
+  const sync = (req) => !!syncKey && ((req.method === 'GET' && SYNC_READ.test(req.path)) || (req.method === 'POST' && req.path === '/api/sync/status')) && syncKey(bearer(req))
   const siteKey = (pane) => crypto.createHmac('sha256', token()).update(`site\n${pane}`).digest('base64url').slice(0, 32)
 
   const isPublic = (req) => (req.method === 'GET' || req.method === 'HEAD') && (PUBLIC_API.has(req.path) || builtFile(ui(), req.path))
@@ -142,6 +150,7 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
     }
     if (allowed(req) || isPublic(req)) return next()
     if (agents(req)) { req.byAgent = true; return next() }
+    if (sync(req)) { req.bySync = true; return next() }
     if (page(req)) {
       // Followed from another site, where the cookie stays behind: sent on from here, once.
       if (/^(cross-site|same-site)$/i.test(h(req, 'site'))) return again(res)

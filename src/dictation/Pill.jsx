@@ -96,7 +96,7 @@ export function Working({ s, text }) {
     <div className={`dp-working${s.live ? ' has-live' : ''}`} role="status">
       <div className="dp-row">
         <Wave levels={s.levels} busy />
-        <span className="dp-what">{text || t('Transcribing…')}</span>
+        <span className="dp-what">{text || (s.loadingModel ? t('Loading the model…') : t('Transcribing…'))}</span>
       </div>
       <LiveWords text={s.live} />
     </div>

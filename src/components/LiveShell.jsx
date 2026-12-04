@@ -7,6 +7,7 @@ import { openSocket, usePoll } from '../api.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
 import { READABLE } from '../termReadable.js'
+import { termFont, termFamily } from '../termFont.js'
 import altArrows from '../altArrows.js'
 import FindBar from './FindBar.jsx'
 import termFinder from '../termFind.js'
@@ -27,10 +28,6 @@ const theme = () => {
   const c = getComputedStyle(document.documentElement)
   return { background: c.getPropertyValue('--term-bg').trim(), foreground: c.getPropertyValue('--term-fg').trim(), cursor: c.getPropertyValue('--term-fg').trim(), selectionBackground: c.getPropertyValue('--accent-soft').trim() || 'rgba(80,130,240,.3)' }
 }
-const termFont = () => {
-  const n = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--term-font')) || 13
-  return window.innerWidth < 700 ? n - 2 : n
-}
 
 function Attached({ paneId }) {
   const hostRef = useRef(null)
@@ -42,11 +39,10 @@ function Attached({ paneId }) {
   const [finder] = useState(termFinder) // Find (⌘F), in the whole buffer
 
   useEffect(() => {
-    const css = getComputedStyle(document.documentElement)
     const term = new XTerm({
       scrollback: 10000, // what the built-in runtime keeps (server/runtime/screen.js)
-      fontSize: termFont(),
-      fontFamily: css.getPropertyValue('--font-mono').trim() || 'monospace',
+      fontSize: termFont(), // the terminal's size and font in Appearance (termFont.js)
+      fontFamily: termFamily(),
       theme: theme(),
       cursorBlink: true,
       ...READABLE,
@@ -105,7 +101,12 @@ function Attached({ paneId }) {
     ro.observe(hostRef.current)
     const mo = new MutationObserver(() => {
       term.options.theme = theme()
-      if (term.options.fontSize !== termFont()) { term.options.fontSize = termFont(); try { fit.fit() } catch { /* hidden */ } }
+      const family = termFamily()
+      if (term.options.fontFamily !== family || term.options.fontSize !== termFont()) {
+        term.options.fontFamily = family
+        term.options.fontSize = termFont()
+        try { fit.fit() } catch { /* hidden */ }
+      }
     })
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-chrome', 'data-text', 'style'] })
     setTimeout(() => term.focus(), 60)

@@ -6,9 +6,12 @@ import { t } from '../../i18n/index.js'
 import { where } from './search.js'
 import { grantFor } from '../studio/pdf/grant.jsx'
 import { Advanced, More } from './Advanced.jsx'
+import { FolderBackup, FolderRestore } from './BackUpFolder.jsx'
 import './backup.css'
 
-// Settings › Back Up & Move (server/backup.js): this computer's setup to another computer. Move sends
+// Settings › Back Up & Move: first your meetings, recordings and dictations, to a folder you pick and
+// back (BackUpFolder.jsx, server/backupfolder.js); then (server/backup.js) this computer's setup to
+// another computer. Move sends
 // it straight to a linked one, which shows what's coming and asks there; Back Up makes one file
 // sealed with a passphrase, and Restore opens one here. What came is shown before anything is
 // applied, and the connections it brings stay paused until the computer it came from has stopped its
@@ -215,8 +218,6 @@ export default function BackUp() {
 
   return (
     <div className="bk" data-setting="backup">
-      <p className="st-note small"><Icon name="info" size={13} /><span>{t('Bots arrive paused, until the computer they came from has stopped them.')} <More>{t('One app can\'t be connected from two computers at once (Slack would hand each computer some of its questions), so what comes arrives paused until the computer it came from has stopped its bots.')}</More></span></p>
-
       {s.incoming.length > 0 && (
         <section className="st-sec bk-incoming">
           <h4>{t('Coming In')}</h4>
@@ -253,6 +254,10 @@ export default function BackUp() {
         </section>
       )}
 
+      <FolderBackup />
+      <FolderRestore onComputer={!!s.here} />
+
+      <p className="st-note small"><Icon name="info" size={13} /><span>{t('Bots arrive paused, until the computer they came from has stopped them.')} <More>{t('One app can\'t be connected from two computers at once (Slack would hand each computer some of its questions), so what comes arrives paused until the computer it came from has stopped its bots.')}</More></span></p>
       <section className="st-sec">
         <h4>{t('Move to Another Computer')}</h4>
         {!linked.length ? <p className="muted small">{t('Link the other computer first, in {place}.', { place: where('machines') })}</p> : (
@@ -315,7 +320,13 @@ export default function BackUp() {
         <section className="st-sec bk" data-setting="backup-what">
           <h4>{t('What Goes')}</h4>
           <p className="small"><b>{t('In it:')}</b> {t('your bots (their settings, instructions and what they remember); their connections, with their tokens; your routines; the Chief of Staff\'s playbook, ledger and task list; your agents\' MCP servers; and the settings that mean the same on another computer (your name and location, beta features, models picked for each job, Meetings and Dictation).')} {t('Your saved signatures and initials too, only when you tick them.')}</p>
-          <p className="small muted"><b>{t('Left out:')}</b> {t('what\'s this computer\'s own (its name and keys, its relay, the phones and computers linked with it, your Bold Bridge sign-in, the agents\' and model providers\' sign-ins, its port, update channel and caches); meetings and recordings, which are often gigabytes (Files › Send to… copies them); and each bot\'s Activity, the files it made and drafts waiting.')}</p>
+          <p className="small muted"><b>{t('Left out:')}</b> {t('what\'s this computer\'s own (its name and keys, its relay, the phones and computers linked with it, your Bold Bridge sign-in, the agents\' and model providers\' sign-ins, its port, update channel and caches); meetings and recordings, and dictations, which Back Up to a Folder keeps (they\'re often gigabytes); and each bot\'s Activity, the files it made and drafts waiting.')}</p>
+        </section>
+        <section className="st-sec bk" data-setting="backup-folder-what">
+          <h4>{t('What a Folder Backup Holds')}</h4>
+          <p className="small"><b>{t('In it:')}</b> {t('each meeting with its notes, summary, transcript, who spoke, AI Assist\'s suggestions, pictures and the files sent with it; meeting memory, the people you merged and your meeting templates; the meetings\' audio and screen video; and your dictations, with their recordings when you keep them. Each as Bridge AI keeps it, so it comes back as it was.')}</p>
+          <p className="small muted"><b>{t('Left out:')}</b> {t('what Bridge AI makes again (copies for agents, apps\' icons); the voices it remembers, which are kept only on this computer (Who spoke tells voices apart again from a recording); and a meeting still recording, which waits for the next backup.')}</p>
+          <p className="small muted"><b>{t('Not encrypted:')}</b> {t('the folder holds your meetings as they are. Bridge AI writes only there; a cloud\'s own app may copy it on to the cloud. Each file is written once and never changed, so a cloud\'s folder never makes conflicted copies.')}</p>
         </section>
       </Advanced>
     </div>

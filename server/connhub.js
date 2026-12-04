@@ -11,7 +11,8 @@
 //      first ("/maya_bot pricing what's the price?");
 //   2. the channel's bot, where you gave it one (defaults);
 //   3. a bot's name at the start ("pricing: …", "Pricing Desk, …");
-//   4. a reply in a thread goes to the bot that answered there;
+//   4. a reply in a thread goes to the bot that answered there (without a mention, only where that
+//      bot's Replies take every reply, and never one that mentions someone else);
 //   5. in a direct message, the bot that person used last, unless the words name another;
 //   6. otherwise, its Chief (chief: the bot you made the connection's Chief, while it's on it), if
 //      that person may ask it (who may ask, not muted, not paused): the Chief answers, hands the
@@ -212,15 +213,19 @@ export function makeHubs({ bots, desk, make, you = () => 'the owner', enabled = 
     const chief = conns.chiefOf(c, list)
     // Only listening: a bot that answers there without a mention, the one that may hear them (the
     // Chief first, when it's one of them).
+    // (A message that mentions someone else and not the app is theirs, there and in a thread.)
+    const elsewhere = !!m.elsewhere || (Array.isArray(m.mentions) && m.mentions.length > 0)
     if (m.via === 'listen') {
+      if (elsewhere) return null
       const there = list.filter((b) => desk.listens(b.id, channel))
       const may = there.filter((b) => !desk.mayAsk(b.id, from, channel))
       const to = may.find((b) => b.id === chief)?.id || may[0]?.id || there[0]?.id
       return to ? { to, why: 'listen' } : null
     }
-    // A reply in a thread without a mention: the bot that answered there, or no one.
+    // A reply in a thread without a mention: the bot that answered there, where its Replies take any
+    // (bots.js REPLIES), or no one.
     const thread = given !== undefined ? given : m.thread ? latestIn(list, channel, m.thread) : null
-    if (!m.mention && !m.dm) return thread ? { to: thread, why: 'thread' } : null
+    if (!m.mention && !m.dm) return thread && !elsewhere && botOf(thread)?.replies === 'thread' ? { to: thread, why: 'thread' } : null
     // Your answer in a direct message to a bot's run at its time limit ("continue 10"): to that bot.
     const owed = m.dm ? desk.owes?.(from, p, text) : null
     if (owed) return { to: ids.includes(owed) ? owed : list[0].id, why: 'limit' }
@@ -417,7 +422,7 @@ export function makeHubs({ bots, desk, make, you = () => 'the owner', enabled = 
       const chans = c.defaults.filter((d) => d.bot === b.id).map((d) => (c.platform === 'slack' || c.platform === 'discord' ? `#${d.name || d.id}` : d.name || d.id))
       lines.push(`• ${b.name}${b.description ? `: ${b.description.replace(/\.$/, '')}` : ''}. Ask with "${b.name}: your question"${cmd ? ` or ${cmd} ${low(b.name).split(/\s+/)[0]} your question` : ''}${c.perBot && cmd ? ` or ${commandOf(b.name)}` : ''}${chans.length ? `; it answers in ${chans.join(', ')}` : ''}.`)
     }
-    lines.push('A reply in a thread goes to the bot that answered there. Put a bot\'s name first for its commands, like "' + `${list[0].name}: !status".`)
+    lines.push('A reply in a thread that mentions me goes to the bot that answered there. Put a bot\'s name first for its commands, like "' + `${list[0].name}: !status".`)
     conns.note(c.id, { bot: null, why: 'help', where: m.dm ? 'dm' : m.place?.name || null, who: m.from?.name || null })
     return say(c, m, lines.join('\n'))
   }

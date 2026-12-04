@@ -31,7 +31,8 @@
 // the space of its first tab; a group of yours holds tabs of two spaces, the others still by space, and
 // a space's chip keeps its own menu. Pin tab: to the start, its icon and dot alone, no ×; Close other tabs and Close
 // tabs to the right leave pinned tabs; a reload keeps them. Rename…: in the tab, Enter keeps it (the
-// sidebar has it too), Esc puts it back, one that doesn't take says why; a view has no Rename. Every
+// sidebar has it too), Esc puts it back, one that doesn't take says why; a view has no Rename. An
+// agent's has Move to another folder… (move-folder tests it). Every
 // menu and editor is as wide as what it says (320px at most), inside the window.
 // Crowded (Home, four meetings and three spaces' agents, at 1440 a few letters each, at 1024 their
 // icons alone): under the pointer or the keyboard's focus a tab's × takes its icon's place, inside
@@ -207,7 +208,7 @@ try {
       await weekly.click({ button: 'right' })
       await menu.waitFor({ timeout: 5000 }).catch(() => {})
       const items = (await menu.locator('.menu-item').allInnerTexts().catch(() => [])).map((x) => x.trim())
-      ok(items.join('|') === 'New agent in Reporting|Open beside the current tab|Add tab to new group|Rename…|Pin tab|Close|Close other tabs|Close tabs to the right', `${t}: a right-click on a tab opens its menu: a new agent in its space, open it beside, a new group, rename, pin, close it, the others, those to its right`, items)
+      ok(items.join('|') === 'New agent in Reporting|Open beside the current tab|Add tab to new group|Rename…|Move to another folder…|Pin tab|Close|Close other tabs|Close tabs to the right', `${t}: a right-click on a tab opens its menu: a new agent in its space, open it beside, a new group, rename, move it to another folder, pin, close it, the others, those to its right`, items)
       const mb = await menuBox(menu)
       ok(compact(mb), `${t}: the menu is as wide as what it says, inside the window`, mb)
       const swatches = await menu.locator('.tab-menu-color').evaluateAll((es) => es.map((e) => ({ name: e.getAttribute('aria-label'), color: e.dataset.color || null, bg: getComputedStyle(e).backgroundColor, on: e.getAttribute('aria-checked') })))
@@ -344,8 +345,8 @@ try {
     await p.keyboard.press('Shift+F10')
     await menu.waitFor({ timeout: 3000 }).catch(() => {})
     const walk = [await focused(p)]
-    for (const k of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight']) { await p.keyboard.press(k); walk.push(await focused(p)) }
-    ok(walk.join('|') === 'New agent in shop|Open beside the current tab|Add tab to new group|Rename…|Pin tab|No color|Grey|Blue', 'Shift+F10 on a tab opens its menu at its first item; ↓ moves down it, to its colors, → along them', walk)
+    for (const k of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight']) { await p.keyboard.press(k); walk.push(await focused(p)) }
+    ok(walk.join('|') === 'New agent in shop|Open beside the current tab|Add tab to new group|Rename…|Move to another folder…|Pin tab|No color|Grey|Blue', 'Shift+F10 on a tab opens its menu at its first item; ↓ moves down it, to its colors, → along them', walk)
     await p.keyboard.press('Escape')
     ok(!!(await until(async () => !(await menu.count()), 2000)) && (await focused(p)) === A.deploy, 'Esc closes it, the focus back on the tab', await focused(p))
     await p.keyboard.press('ContextMenu')
@@ -373,7 +374,7 @@ try {
     ok(/Deploy/.test(await p.locator('.rail').innerText()), 'the agents whose tabs closed are still in the sidebar')
     await p.locator(`.ws-tab[data-pane="${A.checkout}"]`).click({ button: 'right' })
     const lone = (await menu.locator('.menu-item').allInnerTexts().catch(() => [])).map((x) => x.trim())
-    ok(lone.join('|') === 'New agent in shop|Add tab to new group|Rename…|Pin tab|Close', 'a tab alone has nothing else to close', lone)
+    ok(lone.join('|') === 'New agent in shop|Add tab to new group|Rename…|Move to another folder…|Pin tab|Close', 'a tab alone has nothing else to close', lone)
     await p.keyboard.press('Escape')
     ok(errors.length === 0, 'tab menu: no page errors', errors)
     await ctx.close()

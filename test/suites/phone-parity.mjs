@@ -19,7 +19,7 @@
 // (a link to it, ⌘K, a link from inside Settings, even to the section it opened at), it lands there
 // with ‹ Settings. Nothing wider than the phone, cut off or smaller than a 40 px target. A beta
 // feature's section (Bots) is listed, marked Beta, whether it's on or not. On a desktop it's as it
-// is there: Your Features, with the sections down the left.
+// is there: You, with the sections down the left.
 //
 // A path is what's tapped, from the tab bar: a tab (Chief, Agents, Meetings, Today, More), then the
 // buttons in it by name. A beta feature's paths (trial: its id) are followed with it on, and Home's
@@ -43,6 +43,10 @@ const PATHS = {
   // Studio, its home every file on your computers (Folders until 3.19).
   'view:studio': { phone: 'More › Studio', shows: '.sd-home' },
   'view:map': { phone: 'Agents › Map', shows: '.am' },
+  // Tools (on unless turned off in Your Features): its page, in More.
+  'view:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
+  // Issues: the GitHub issues and pull requests of the repos your agents work in, beside them.
+  'view:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
   // ⌘K's actions (App.jsx paletteActions).
   'a:homeview': { phone: 'Home', shows: '.hm', trial: 'home' },
   'a:everything': { phone: 'Home › See everything', shows: '.ey', trial: 'home' },
@@ -61,7 +65,9 @@ const PATHS = {
   // Whiteboards are in Studio (its Files, at Whiteboards).
   'a:boards': { phone: 'More › Studio', shows: '.sd-home' },
   'a:studio': { phone: 'More › Studio', shows: '.sd-home' },
+  'a:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   'a:map': { phone: 'More › Agent Map', shows: '.am' },
+  'a:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
   'a:needs': { phone: 'More › Needs You', shows: '.ny-panel' },
   'a:history': { phone: 'More › History', shows: '.modal.history' },
   'a:cloud': { phone: 'Search › New cloud agent' },
@@ -134,6 +140,7 @@ const PATHS = {
   'rail:Meetings': { phone: 'Meetings', shows: '.m-meetings' },
   'rail:Record a meeting now': { phone: 'Meetings', shows: '.m-meetings button:has-text("Start recording")' },
   'rail:Studio': { phone: 'More › Studio', shows: '.sd-home' },
+  'rail:Tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   'rail:New space': { phone: 'Search › New agent with all the options' },
   'rail:New terminal': { phone: 'Search › New terminal' },
   'rail:History': { phone: 'More › History', shows: '.modal.history' },
@@ -194,7 +201,7 @@ try {
   const shown = await desk.p.evaluate(() => [...document.querySelectorAll('.pal-item[data-id^="a:"]')].map((e) => e.dataset.id))
   ok(shown.length >= 20 && !missing(shown).length, 'and every action ⌘K offers on the desktop', missing(shown))
   await desk.p.keyboard.press('Escape')
-  // Settings on the desktop, to see it's as it is there: Your Features, with the sections down the left.
+  // Settings on the desktop, to see it's as it is there: You, with the sections down the left.
   await desk.p.locator('.settings-btn').click()
   await desk.p.locator('.modal.settings .st-nav').waitFor({ timeout: 8000 })
   const deskSettings = await desk.p.evaluate(() => ({ title: document.querySelector('.st-head h3')?.innerText.trim(), nav: [...document.querySelectorAll('.st-nav .st-nav-item')].map((e) => e.querySelector(':scope > span:not(.st-chip)')?.innerText.trim()), bar: !!document.querySelector('.st-bar, .st-back, .st-list') }))
@@ -295,7 +302,7 @@ try {
     })
     const list = await sheet()
     const listed = list.rows.length === named.length && named.every((s, i) => list.rows[i].name === s.name && list.rows[i].hint === s.hint && list.rows[i].beta === s.beta)
-    const desktopAsThere = deskSettings.title === 'Your Features' && deskSettings.nav.join('|') === named.map((s) => s.name).join('|') && !deskSettings.bar
+    const desktopAsThere = deskSettings.title === 'You' && deskSettings.nav.join('|') === named.map((s) => s.name).join('|') && !deskSettings.bar
     ok(listed && list.rows.every((x) => x.icon && x.h >= 44 && x.inside) && list.title === 'Settings' && !list.back && list.closes === 1 && !list.tabs && list.full && desktopAsThere,
       `${width}: Settings opens at the list of its sections in Title Case (the same ones as on a desktop, a beta feature's marked Beta), a whole row each (44 px or more) with its icon and what's in it, under Settings and its one close, rather than a strip of tabs (on a desktop: Your Features, with the sections down the left)`, { list, named, deskSettings })
     let f = await phoneFaults(ph.p, '.modal.settings')

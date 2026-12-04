@@ -9,7 +9,7 @@
 //   not handed on yet, a whiteboard an agent drew or changed since you last looked at it, a task the
 //   Chief of Staff finished with what came of it.
 // - Coming up: the Chief of Staff's tasks, with the day each names if it names one (due), and your
-//   reminders with a time ("Remind me to…", reminders.js), one that came due under today until
+//   reminders with a time ("Remind me to…", remindme.js), one that came due under today until
 //   it's ticked off. The calendar's part (the next meetings, the brief, the files in an invite)
 //   comes from the calendar the page already has; Home puts a task with a day and a reminder among
 //   them, and the rest of the tasks on their own list.
@@ -104,7 +104,7 @@ export function tidy(items) {
 // waiting: needsyou.make's; tasks: chieftasks.makeTasks's; meetings: meetings.js; unsent(id): a
 // meeting's action items not handed on (meetwork.js); boards: boards.js; chief(): the Chief of
 // Staff's main pane, or null when it isn't running (a reply to a task goes there); engaged:
-// engaged.js's, for when you last replied to a task here; reminders: reminders.js's.
+// engaged.js's, for when you last replied to a task here; reminders: remindme.js's.
 export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged = null, reminders = null }) {
   let kept = { boards: {}, pins: {}, layouts: {} }
   try {

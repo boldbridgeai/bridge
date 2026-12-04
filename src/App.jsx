@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, UsageGlance, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
 import Icon, { StatusDot } from './components/Icon.jsx'
@@ -7,18 +7,21 @@ import { usePins } from './pins.js'
 import ErrorBoundary, { Quiet } from './components/ErrorBoundary.jsx'
 import { CrashNotice } from './components/CrashReport.jsx'
 import StatsNotice from './components/StatsNotice.jsx'
+import ModelLoading from './components/ModelLoading.jsx'
 import Rail, { agentName } from './components/Rail.jsx'
 import Board from './components/Board.jsx'
 import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
 import Console, { MateEmpty, showChat, showView } from './components/Console.jsx'
-import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, preloadViews } from './lazy.jsx'
+import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, preloadViews } from './lazy.jsx'
+import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
 import { sessionTitle } from './components/bots/sessions.js'
 import Home from './components/Home.jsx'
 import { FirstRunAnswers } from './components/FirstRun.jsx'
 import { MeetingsProvider, RecordingPill, CallPrompt, useMeetings } from './components/meetings/recording.jsx'
 import TranscribeHost from './components/meetings/transcribehost.jsx'
+import ToolHost from './components/tools/ToolHost.jsx'
 import { pick as pickToTranscribe, canPickFolder } from './components/meetings/transcribefiles.js'
 import { memoryTab, meetingsAt } from './components/memory/open.js'
 import { openLink } from './pwa.js'
@@ -56,6 +59,7 @@ import RemoteAgent from './components/RemoteAgent.jsx'
 import ScreenView from './components/remote/ScreenView.jsx'
 import { RemoteHere, ScreenLive } from './components/remote/Here.jsx'
 import AiConsent from './components/AiConsent.jsx'
+import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
 import BackForward from './components/BackForward.jsx'
 import { start as navStart, stop as navStop, seen as navSeen, recheck as navRecheck, usePlaces, placeOf, placeLabel, showPlaceIn, replacedWith, renamedTab, slotOf } from './backForward.js'
@@ -212,8 +216,9 @@ function useFit(onFold) {
 // a tab of it), a meeting, Studio (every file on your computers; Folders was a place of its own
 // through 3.19: placeNow) and a file in it (a whiteboard too), and the agent map (what runs on which
 // of your computers).
-// With Home on (a trial): Home (what needs you, NeedsHome.jsx) and Everything.
-const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'mic' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' } }
+// With Home on (a trial): Home (what needs you, NeedsHome.jsx) and Everything. Issues: the GitHub
+// issues and pull requests of the repos your agents work in (Issues.jsx), beside them.
+const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'mic' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' }, 'view:tools': { title: tx('Tools'), icon: 'toolbox' }, 'view:issues': { title: tx('Issues'), icon: 'issue' } }
 // A whiteboard's place before whiteboards were in Studio (its id after it): placeNow.
 const BOARD = 'view:whiteboard:'
 // A Studio file's tab: its root (an agent's pane, or place:<id>) and path, each encoded. A
@@ -249,7 +254,7 @@ async function placeGone(id) {
 }
 const isView = (id) => typeof id === 'string' && id.startsWith('view:')
 // The part of Bridge AI a view is, for usage stats' time in each (activeTime.js).
-const viewArea = (id) => (id === 'view:map' ? 'agents' : id.startsWith('view:meeting') ? 'meetings' : id.startsWith('view:studio') ? 'studio' : id.startsWith(BOT_VIEW) || id.startsWith(BOTS_VIEW) || id.startsWith(SESSION_VIEW) ? 'bots' : 'home')
+const viewArea = (id) => (id === 'view:map' || id === 'view:issues' ? 'agents' : id === 'view:tools' ? 'tools' : id.startsWith('view:meeting') ? 'meetings' : id.startsWith('view:studio') ? 'studio' : id.startsWith(BOT_VIEW) || id.startsWith(BOTS_VIEW) || id.startsWith(SESSION_VIEW) ? 'bots' : 'home')
 // Whiteboards are one of Studio's kinds: its Files lists them and one opens in its Preview, so they
 // have no page or tab of their own. Folders is Studio's home, every file on your computers. Whatever
 // still asks for an old place (a tab kept from before, a link, ⌘K, Home, a meeting's board, an agent)
@@ -354,6 +359,8 @@ placesMoved()
 // sign (PhoneSign.jsx), loaded only once there's a request (the feed's event: sign, or a
 // notification's ?sign=).
 const PhoneSign = lazy(() => import('./components/studio/pdf/PhoneSign.jsx'))
+// Tools (Your Features: on unless turned off): the page of them, loaded the first time it's opened.
+const ToolsPage = lazy(() => import('./components/tools/ToolsPage.jsx'))
 function SignHere() {
   const [on, setOn] = useState(() => signsLive.get().length > 0 || !!signsLive.opened())
   useEffect(() => signsLive.subscribe((l) => { if (l.length || signsLive.opened()) setOn(true) }), [])
@@ -379,6 +386,7 @@ function App() {
   const conf = confPoll.data
   // Meeting Insights and People, tabs of Meetings: ⌘K opens Meetings at either.
   const insightsOn = conf?.features?.['meeting-insights'] === true
+  const toolsOn = conf?.features?.tools === true && !cloudOnly
   // Home, on unless you turn it off (Settings › You): what needs you opens there, and the app starts
   // there when there's nowhere to go back to. Until the settings come, as this computer last said
   // (homeSaid null: never yet, a first open): the phone's tabs are another set with Home, so they
@@ -565,11 +573,15 @@ function App() {
   }, [])
 
   // In the phone apps: the agents at work, for the lock screen. One whose turn is over while its
-  // subagents still work is at work.
+  // subagents still work is at work. Those at work on your other computers too, each named with its
+  // computer, as this computer last heard from it (the card covers every one).
   useEffect(() => {
+    if (!relayActivity || !fleet || fleet.down) return
+    const there = machineId ? [] : (macs?.machines || []).filter((m) => m.state === 'linked' && m.online && !m.notLetIn && Array.isArray(m.agents))
+      .flatMap((m) => m.agents.filter((a) => a?.paneId && (a.status === 'working' || a.status === 'blocked')).map((a) => ({ id: `${m.id}:${a.paneId}`, name: `${a.name || a.title || 'Agent'} · ${m.name}`, status: a.status, computer: m.name })))
     // With the herdr session: another session's agents left the view, they didn't finish.
-    if (relayActivity && fleet && !fleet.down) relayActivity(agents.map((a) => ({ id: a.paneId, name: nameOf(a), status: a.subagents?.running && (a.status === 'done' || a.status === 'idle') ? 'working' : a.status })), { session: fleet.session || null })
-  }, [fleet]) // eslint-disable-line react-hooks/exhaustive-deps
+    relayActivity([...agents.map((a) => ({ id: a.paneId, name: nameOf(a), status: a.subagents?.running && (a.status === 'done' || a.status === 'idle') ? 'working' : a.status })), ...there], { session: fleet.session || null })
+  }, [fleet, macs]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Where the window opens (below): whether that's been settled yet, whether you've picked a place
   // first (picked: a tap, a click, a key, or something opened here before then), and the place it was
@@ -605,7 +617,7 @@ function App() {
       // Meetings (Dictations too) and a meeting open in the phone's own Meetings tab; Studio (and a
       // file or whiteboard in it) in its More tab.
       if (typeof paneId === 'string' && paneId.startsWith('view:meeting')) { setMtab('meetings'); setMobileMeeting(paneId === 'view:meetings' ? null : paneId); return }
-      if (typeof paneId === 'string' && paneId.startsWith('view:studio')) { setMtab('more'); setMoreView(paneId); return }
+      if (typeof paneId === 'string' && (paneId.startsWith('view:studio') || paneId === 'view:tools')) { setMtab('more'); setMoreView(paneId); return }
       // Bots, a bot's page and a session, in More.
       if (typeof paneId === 'string' && (paneId.startsWith(BOT_VIEW) || paneId.startsWith(BOTS_VIEW) || paneId.startsWith(SESSION_VIEW))) { setMtab('more'); setMoreView(paneId); return }
       if (paneId === 'view:home' || paneId === 'view:everything') { setMtab('home'); setHomeView(paneId === 'view:home' ? 'home' : 'everything'); return }
@@ -646,6 +658,8 @@ function App() {
   const openMap = () => { openAgent('view:map'); if (wide) set({ max: W.split && W.group === 'side' ? 'side' : 'main' }) }
   const openMapRef = useRef(null)
   openMapRef.current = openMap
+  // Issues, beside the agents (on a phone, in the Agents tab).
+  const openIssues = () => openAgent('view:issues')
   useEffect(() => {
     if (!cloudOnly) return
     const back = () => setMobileAgent(null)
@@ -716,6 +730,12 @@ function App() {
     }
     window.addEventListener('bridge-open-bots', on)
     return () => window.removeEventListener('bridge-open-bots', on)
+  }, [])
+  // Issues, from anywhere (a pull request's ready card: at that pull request).
+  useEffect(() => {
+    const on = (e) => { if (e.detail?.pr) showIssue(e.detail.pr); setSettings(null); setInbox(null); openAgentRef.current?.('view:issues') }
+    window.addEventListener('bridge-open-issues', on)
+    return () => window.removeEventListener('bridge-open-issues', on)
   }, [])
   // Dictations, from Memory (with one to open) or anywhere else: Meetings at Dictations.
   useEffect(() => {
@@ -975,7 +995,9 @@ function App() {
   // The tour: once per device after setup (the phone layout has its own), and again on request.
   // It waits while anything else is open on top, and starts from the beginning after.
   const device = wide ? 'desktop' : 'phone'
-  const covered = !!(onboarding || settings || newAgent || palette || history)
+  // (The card asking about AI providers at setup, AiConsent.jsx, comes first too.)
+  const asking = useSyncExternalStore(consentSetup.subscribe, consentSetup.get)
+  const covered = !!(onboarding || settings || newAgent || palette || history || asking)
   const ready = !!fleet && !!conf?.setupDone && view === 'command'
   // Not over the chief of staff's own setup card (sign-in, trust): that comes first.
   const chiefSetup = !!fleet?.agents?.some((a) => a.chief && a.setup)
@@ -1021,8 +1043,10 @@ function App() {
     { id: 'a:memory', label: t('Memory'), sub: t('In Meetings and Dictations'), icon: 'book', keywords: 'memory people organizations organisations companies projects products terms names words misheard about me about you persona context meeting memory', run: () => openAgent(MEMORY) },
     // Studio is also where your folders are (Folders until 3.19): found by their words too.
     StudioHome && { id: 'a:studio', label: t('Studio'), sub: t('Every file on your computers'), icon: 'layers', keywords: 'studio document word docx sheet excel xlsx spreadsheet deck slides powerpoint pptx pdf page html artifact markdown design pack folders files finder explorer browse desktop documents downloads home drive disk icloud onedrive dropbox quick look get info', run: () => openAgent('view:studio') },
+    toolsOn && { id: 'a:tools', label: t('Tools'), sub: t('PDFs, pictures and text, and jobs for Chief of Staff'), icon: 'toolbox', keywords: 'tools toolbox utilities pdf picture image photo text convert compress merge split ocr translate', run: () => openAgent('view:tools') },
     StudioHome && { id: 'a:boards', label: t('Whiteboards'), sub: t('In Studio'), icon: 'shapes', keywords: 'whiteboard board excalidraw draw sketch diagram flowchart architecture sequence org chart mermaid drawio canvas', run: () => openAgent('view:whiteboards') },
     { id: 'a:map', label: t('Agent Map'), icon: 'grid', keywords: 'what is running where devices computers machines all agents overview cloud subagents', run: openMap },
+    !cloudOnly && { id: 'a:issues', label: t('Issues'), icon: 'issue', keywords: 'github issues pull requests pr checks ci review comments merge fix the checks', run: openIssues },
     { id: 'a:needs', label: t('Needs You'), icon: 'bell', keywords: 'inbox waiting approve allow permission questions answer review finished failed devices', run: () => setInbox({}) },
     { id: 'a:history', label: t('Search history and closed agents…'), icon: 'clock', keywords: 'search find transcript conversation closed archived resume old past', run: () => setHistory(true) },
     { id: 'a:cloud', label: t('New cloud agent…'), icon: 'cloud', keywords: 'cursor copilot jules claude managed remote github repo pull request', run: () => setNewAgent({ mode: 'cloud' }) },
@@ -1087,9 +1111,13 @@ function App() {
       {manual && <Manual at={manual.at} onClose={() => setManual(null)} />}
       {(fleet?.agents || []).filter((a) => a.chief && a.setup).map((a) => <FirstRunAnswers key={a.paneId} agent={a} />)}
       <CallPrompt />
-      {/* Your OK before what you send goes on to an AI provider (AiConsent.jsx): asked by your
-          computer of a phone, by the demo, and by Cloud Agents, which sends from this phone. */}
+      <Quiet name="Model loading"><ModelLoading /></Quiet>
+      {/* Your OK before what you send goes on to an AI provider (AiConsent.jsx): asked of a phone
+          by your computer, by the demo and by Cloud Agents, which sends from this phone, once at
+          setup and, for a provider not allowed then, by a line by the message box at its first use. */}
       <Quiet name="AI provider consent"><AiConsent local={cloudOnly} demo={import.meta.env.MODE === 'demo'} /></Quiet>
+      {/* (Tools' first: what it doesn't take, audio and video, is Transcribe's.) */}
+      {toolsOn && <ToolHost />}
       {!cloudOnly && <TranscribeHost />}
       {!cloudOnly && <Quiet name="Crash notice"><CrashNotice /></Quiet>}
       {!cloudOnly && conf?.setupDone && !onboarding && <Quiet name="Stats notice"><StatsNotice /></Quiet>}
@@ -1203,7 +1231,9 @@ function App() {
         : id === 'view:new' ? <Home fleet={fleet} onLaunched={fromHome} onMore={(init) => setNewAgent(init)} />
         : id === 'view:map' ? <section className="pane view-pane" data-area={viewArea(id)}><AgentMap phone={!wide} onOpen={(d, a) => openOn(d.id, a.paneId, { device: d.name, title: a.name || a.title, kind: a.kind })}
           controls={wide ? { maximized: !!L.max, onMaximize: () => set({ max: L.max ? null : 'main' }) } : null} /></section>
+        : id === 'view:issues' ? <section className="pane view-pane" data-area={viewArea(id)}><IssuesView phone={!wide} onOpenAgent={(p) => openAgent(p)} /></section>
         : id === 'view:meetings' ? <section className="pane view-pane" data-area={viewArea(id)}><MeetingsHome onOpen={(mid) => openAgent(`view:meeting:${mid}`, wide ? { replace: 'view:meetings' } : {})} /></section>
+        : id === 'view:tools' ? <section className="pane view-pane" data-area={viewArea(id)}>{toolsOn ? <Suspense fallback={null}><ToolsPage phone={!wide} /></Suspense> : conf && <TrialOff name={t('Tools')} setting="features" />}</section>
         : id === 'view:studio' && StudioHome ? <section className="pane view-pane" data-area={viewArea(id)}><StudioHome onOpen={(f) => openAgent(studioId(f), wide ? { replace: 'view:studio' } : {})} /></section>
         : id.startsWith(STUDIO) && StudioPage ? <section className="pane view-pane" data-area={viewArea(id)}><StudioPage {...studioOf(id)} onBack={() => openAgent('view:studio', { replace: id })} onOpen={(f, o) => openAgent(studioId(f), o?.replace ? { replace: id } : {})} /></section>
         : id.startsWith(BOTS_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotsHome tab={id.slice(BOTS_VIEW.length)} phone={!wide} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} /> : conf && <TrialOff name={t('Bots')} />}</section>
@@ -1339,6 +1369,7 @@ function App() {
       // The usage chip's account and figure (the desktop's top bar has it; a phone's has no room).
       { id: 'usage', icon: 'gauge', label: t('Usage'), hint: t('Plans, limits and history'), side: <UsageGlance quota={quota.data} primary={primary} />, run: () => setMoreView('usage') },
       StudioHome && { id: 'studio', icon: 'layers', label: t('Studio'), hint: t('Every file on your computers, and documents, sheets, decks and whiteboards'), run: () => setMoreView('view:studio') },
+      toolsOn && { id: 'tools', icon: 'toolbox', label: t('Tools'), hint: t('PDFs, pictures and text, and jobs for Chief of Staff'), run: () => setMoreView('view:tools') },
       { id: 'terminals', icon: 'terminal', label: t('Terminals'), hint: t("Every agent's terminal, live"), run: () => setMoreView('terminals') },
       { id: 'map', icon: 'grid', label: t('Agent Map'), hint: t("What's running on each of your computers"), run: () => setMoreView('view:map') },
       // Bots (a beta feature): its Connections, Bots and Sessions, as the computer's.
@@ -1366,7 +1397,7 @@ function App() {
               ? <div className="m-view">{!mAgent.paneId.startsWith('view:meeting:') && <button type="button" className="ghost-btn m-view-back" onClick={() => { phoneBackward(); setMobileAgent(null) }}><Icon name="back" size={14} /> {t('Agents')}</button>}{viewFor(mAgent.paneId, { onBack: () => openAgent('view:meetings') })}</div>
               : <Console agent={mAgent} variant="mobile" onBack={() => { phoneBackward(); setMobileAgent(null) }} queued={queuedFor(mAgent.paneId)} delivered={deliveredFor(mAgent.paneId)} />
             : <><SessionSwitcher fleet={fleet} phone /><Board fleet={fleet} compact onOpen={openAgent}
-              action={<span className="m-acts"><button className="btn small" onClick={openMap} aria-label={t('Agent Map')} title={t("What's running on each of your computers")}><Icon name="grid" size={12} /> {t('Map')}</button><button className="btn small" onClick={openNew} aria-label={t('Start something new')}><Icon name="plus" size={12} /> {t('New')}</button></span>} /></>)}
+              action={<span className="m-acts"><button className="btn small" onClick={openIssues} aria-label={t('Issues')} title={t('GitHub issues and pull requests of the repos your agents work in')}><Icon name="issue" size={12} /> {t('Issues')}</button><button className="btn small" onClick={openMap} aria-label={t('Agent Map')} title={t("What's running on each of your computers")}><Icon name="grid" size={12} /> {t('Map')}</button><button className="btn small" onClick={openNew} aria-label={t('Start something new')}><Icon name="plus" size={12} /> {t('New')}</button></span>} /></>)}
           {mtab === 'meetings' && (
             <div className="m-view m-meetings">
               {/* Meetings, with Dictations a tab of it (Meetings.jsx), or a meeting. */}
@@ -1511,7 +1542,7 @@ function App() {
   )
 
   const boardEl = (
-    <Board fleet={fleet} selected={W.active} onOpen={openAgent} onOpenInHerdr={openInHerdr} onMap={openMap}
+    <Board fleet={fleet} selected={W.active} onOpen={openAgent} onOpenInHerdr={openInHerdr} onMap={openMap} onIssues={openIssues}
       minimized={L.boardMin && L.max !== 'board'} maximized={L.max === 'board'}
       onMinimize={() => set({ boardMin: !L.boardMin, max: null })} onMaximize={() => set({ max: L.max === 'board' ? null : 'board', boardMin: false })} />
   )

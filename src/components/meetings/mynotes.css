@@ -1,0 +1,123 @@
+/* Your notes filled in, templates and History (mynotes.jsx), notes before a meeting (early.jsx),
+   the follow-up email (followup.jsx), Reminders (reminders.jsx) and To-dos (todos.jsx). */
+
+/* ---------- Your notes, filled in: what you typed, and under it AI Assist's, set apart ---------- */
+.mn-filled { display: grid; gap: 11px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); }
+.mn-line { display: grid; gap: 4px; min-width: 0; }
+.mn-gap { height: 2px; }
+.mn-mine { color: var(--ink); font: 600 14px/1.5 var(--font); overflow-wrap: anywhere; white-space: pre-wrap; }
+.mn-line.head .mn-mine { font-size: 15px; font-weight: 700; }
+.mn-line.bullet .mn-mine::before { content: '•'; margin-right: 7px; color: var(--ink-3); }
+.mn-fill { display: grid; gap: 3px; margin: 0; padding: 0 0 0 12px; list-style: none; border-left: 2px solid color-mix(in srgb, var(--ai) 45%, transparent); color: var(--ink-2); font: 13.5px/1.5 var(--font); }
+.mn-fill li { overflow-wrap: anywhere; }
+.mn-t { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--ink-3); font: 10.5px var(--font-mono, ui-monospace, monospace); white-space: nowrap; }
+button.mn-t { cursor: pointer; text-decoration: underline dotted; }
+button.mn-t:hover { color: var(--accent); }
+.mn-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 2px 0 0; color: var(--ink-3); }
+.mn-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.mn-legend .sw-mine { width: 10px; height: 10px; border-radius: 2px; background: var(--ink); }
+.mn-legend .sw-fill { width: 3px; height: 12px; border-radius: 2px; background: color-mix(in srgb, var(--ai) 45%, transparent); }
+.mn-wand { color: var(--ai); }
+.mn-notes-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mn-tpl { border: 1px solid var(--line); background: var(--pane-2); }
+.mn-tpl select { max-width: 170px; }
+
+/* ---------- Templates ---------- */
+.mt-dialog:has(.mn-tpls) { width: min(560px, 100%); }
+.mn-tpls { display: grid; gap: 10px; }
+.mn-tpls > p { margin: 0; }
+.mn-tpl-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.mn-tpl-list > button[role="tab"] { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink-2); font: 500 12.5px var(--font); cursor: pointer; }
+.mn-tpl-list > button[role="tab"].on { border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); background: color-mix(in srgb, var(--accent) 10%, var(--pane)); color: var(--ink); }
+.mn-tpl-edit { display: grid; gap: 8px; }
+.mn-tpl-edit label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.mn-tpl-edit input, .mn-tpl-edit textarea { width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 13px/1.45 var(--font); }
+.mn-tpl-edit textarea { resize: vertical; }
+.mn-tpl-acts { display: flex; justify-content: flex-start; }
+
+/* ---------- History ---------- */
+.mn-history { display: grid; gap: 10px; }
+.mn-history-group { display: grid; gap: 4px; }
+.mn-history-group ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.mn-history-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; min-height: 34px; padding: 6px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); font: 13px var(--font); text-align: left; cursor: pointer; }
+.mn-history-row:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line-2)); }
+.mn-version { display: grid; gap: 8px; }
+.mn-version > p { margin: 0; }
+.mn-version-text { max-height: 46vh; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); color: var(--ink); font: 12.5px/1.5 var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- Notes before a meeting (a calendar event's, the next meeting's) ---------- */
+.mn-early { display: grid; gap: 6px; }
+.mn-early-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mn-early-head > h5 { margin: 0; }
+.mn-early textarea { width: 100%; box-sizing: border-box; min-height: 96px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); font: 13.5px/1.55 var(--font); resize: vertical; outline: none; }
+.mn-early textarea:focus { border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); }
+.mn-early > p { margin: 0; }
+.mt-next-notes { margin-top: -4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); }
+
+/* ---------- The follow-up email ---------- */
+.mn-follow { display: grid; gap: 8px; margin: 6px 0; padding: 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--ai) 25%, var(--line-2)); background: color-mix(in srgb, var(--ai) 4%, var(--pane)); }
+.mn-follow > p { margin: 0; }
+.mn-follow input, .mn-follow textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 13.5px/1.5 var(--font); }
+.mn-follow textarea { resize: vertical; }
+.mn-follow-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.mn-follow a.btn { text-decoration: none; }
+.mn-follow-prompt { max-height: 240px; overflow: auto; margin: 0; padding: 8px 10px; border-radius: 9px; background: var(--pane-2); font: 11.5px/1.45 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- Reminders: asked once, and each one's place there ---------- */
+.mn-ask { display: grid; gap: 8px; margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--pane)); }
+.mn-ask > p { margin: 0; }
+.mn-ask-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mn-ask-row select { height: 28px; max-width: 200px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 13px var(--font); }
+.mn-rem { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; color: var(--ink-2); }
+.mn-rem > .icon { flex: none; color: #ff9500; }
+.mn-rem.gone, .mn-rem.gone > .icon { color: var(--warning); }
+.mn-rem-line { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; margin: 2px 8px 6px; color: var(--ink-2); line-height: 1.45; }
+.mn-rem-line > .icon { flex: none; margin-top: 2px; color: #ff9500; }
+.mn-rem-line.bad, .mn-rem-line.bad > .icon { color: var(--warning); }
+.mn-rem-line > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- To-dos ---------- */
+.td-view { display: grid; gap: 12px; align-content: start; }
+.td-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.td-head > p { flex: 1 1 260px; margin: 0; }
+.td-where { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2); }
+.td-where > .icon { flex: none; margin-top: 2px; color: #ff9500; }
+.td-where > div { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.td-where p { margin: 0; }
+.td-group { display: grid; gap: 2px; }
+.td-group > h3 { margin: 6px 0 2px; font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.td-group > h3.late { color: var(--warning); }
+.td-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px; border-radius: 10px; }
+.td-row:hover { background: var(--pane-2); }
+.td-row.done .td-text { color: var(--ink-3); text-decoration: line-through; }
+.td-main { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.td-text { color: var(--ink); font: 14px/1.45 var(--font); overflow-wrap: anywhere; }
+.td-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--ink-3); font-size: 12px; }
+.td-meta > button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; }
+.td-meta > button:hover { color: var(--accent); }
+.td-due.late { color: var(--warning); }
+.td-at { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 600; }
+.td-plan { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line-2)); background: color-mix(in srgb, var(--accent) 5%, var(--pane)); }
+.td-plan > p { margin: 0; }
+.td-plan ol { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; align-items: baseline; margin: 0; padding: 0; list-style: none; }
+.td-plan li { display: contents; }
+.td-plan .td-slot { color: var(--accent); font: 600 12.5px var(--font); white-space: nowrap; }
+.td-empty { display: grid; justify-items: center; gap: 6px; padding: 28px 12px; text-align: center; color: var(--ink-2); }
+.td-empty > p { margin: 0; max-width: 460px; }
+@media (max-width: 560px) {
+  .td-plan ol { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .td-plan .td-slot { margin-top: 4px; }
+  .mn-tpl select { max-width: 130px; }
+}
+
+/* ---------- On a phone: every target a whole 40 px, and fields at 16 px (iOS zooms into a smaller one) ---------- */
+.app.narrow :is(.mn-early textarea, .mn-follow input, .mn-follow textarea, .mn-tpl-edit input, .mn-tpl-edit textarea) { font-size: 16px; }
+.app.narrow :is(.mn-tpl, .mn-ask-row .btn.small, .mn-follow-acts .btn.small, .mn-follow-acts .ghost-btn, .td-head .btn.small) { min-height: 40px; }
+.app.narrow .mn-tpl select { height: 40px; font-size: 16px; }
+.app.narrow .mt-mynotes > .mt-phead > span.muted { display: none; }
+.app.narrow .mt-mynotes > .mt-phead > .mn-tpl { flex: 1 1 140px; min-width: 0; }
+.app.narrow .mn-ask-row select { height: 40px; font-size: 16px; }
+.app.narrow button.mn-t { min-width: 40px; min-height: 40px; margin: -10px 0; }
+.app.narrow :is(.mn-history-row, .mn-tpl-list > button[role="tab"]) { min-height: 40px; }
+.app.narrow .td-meta > button { min-height: 40px; text-align: left; }
+.app.narrow :is(.mn-early, .mn-rem, .mn-rem-line, .td-plan, .td-where) .link-btn { display: inline-block; min-height: 40px; padding: 11px 0; margin: -11px 0; line-height: 18px; vertical-align: baseline; }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
-import { api, refetch, usePoll, relayComputers } from '../../api.js'
+import { api, refetch, usePoll, phoneApp, phoneComputers } from '../../api.js'
 import { useSettings, SaveNote } from './General.jsx'
 import { pushSupport, pushState, enablePush, disablePush, isIOS } from '../../pwa.js'
 import { ScreenNotify } from '../remote/Settings.jsx'
@@ -51,6 +51,10 @@ function Sounds() {
 
 function ThisDevice() {
   const support = pushSupport()
+  // A phone's browser showing one of your other computers, reached through the computer it paired
+  // with: its notifications come from that one, which passes on what needs you on this one too (one
+  // set of notifications for each page, which is that computer's).
+  const via = phoneApp ? null : phoneComputers()?.list?.().find((c) => c.current)?.via || null
   const [st, setSt] = useState(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
@@ -65,11 +69,12 @@ function ThisDevice() {
   return (
     <section className="st-sec" data-setting="this-device">
       <h4>{t('Notifications on this device')}</h4>
-      {relayComputers ? <p className="muted small">{t('Notifications aren\'t in the Bridge AI app yet. To get them today, open your relay\'s address in {browser}, pair it with a new code, and add it to your Home Screen.', { browser: isIOS() ? 'Safari' : 'Chrome' })}</p>
+      {phoneApp ? <p className="muted small">{t('Notifications aren\'t in the Bridge AI app yet. To get them today, open your relay\'s address in {browser}, pair it with a new code, and add it to your Home Screen.', { browser: isIOS() ? 'Safari' : 'Chrome' })}</p>
         : support.why === 'desktop' ? <DesktopNotes onMsg={setMsg} />
         : support.why === 'ios-home-screen' ? <p className="muted small">{isIOS() ? t('On iPhone and iPad, notifications work in the Home Screen app: tap Share › Add to Home Screen, open Bridge AI from there, and turn them on here.') : t('On this device, notifications work in the Home Screen app: tap Share › Add to Home Screen, open Bridge AI from there, and turn them on here.')}</p>
         : support.why === 'insecure' ? <p className="muted small">{tn('Notifications need a secure connection. Open Bridge AI through its phone link ({place}), or on this computer at {address}.', { address: <code>http://127.0.0.1</code>, place: where('phone') })}</p>
         : support.why === 'unsupported' ? <p className="muted small">{t('This browser can\'t receive notifications.')}</p>
+        : via ? <p className="muted small">{t('Notifications on this phone come from {name}, which passes on what needs you on your other computers too. Turn them on or off there.', { name: via })}</p>
         : (
           <>
             <p className="muted small">{t('Get a notification here when an agent needs you or finishes, even when Bridge AI is closed.')}</p>

@@ -3,12 +3,15 @@
 // from a phone (the iPhone and Android apps, the relay's page in a browser, Tailscale, or another
 // of your computers acting for one of its phones), a request that would send what you typed, said
 // or attached to a provider that isn't on this computer is refused (409, code 'consent') until you
-// allow that provider. The phone shows a sheet saying what goes, to whom and how, with Allow and Not
-// Now (src/components/AiConsent.jsx), and Allow sends it again. Each provider is asked once, by the
-// company that gets it (shared/aiproviders.js), and kept in your settings (config.json aiConsent:
-// when, from which device, through what), listed in Settings › Devices & Access › Phone, where it
-// can be taken back; the phone then asks again. A model on this computer (Ollama, LM Studio, the
-// local model built in, the Mac's own speech) is never asked about: nothing leaves.
+// allow that provider. The phone asks once, up front: when it first opens Bridge AI here, a card
+// lists the providers this computer sends to (/api/ai-consent?uses=1), what goes and how, with Allow
+// and Not Now (src/components/AiConsent.jsx). A provider not allowed then (Not Now, or one first
+// used later) is asked about when it's first used, by a small line by the message box, and Allow
+// sends what was held. Each provider is asked once, by the company that gets it
+// (shared/aiproviders.js), and kept in your settings (config.json aiConsent: when, from which
+// device, through what), listed in Settings › About & Updates › AI Providers, where it can be taken
+// back; the phone then asks again. A model on this computer (Ollama, LM Studio, the local model
+// built in, the Mac's own speech) is never asked about: nothing leaves.
 //
 // Two ways a request is held to it:
 //   need(provider, feature) where the content goes (chatmodels.js reply, consult.js, speech.js, an
@@ -17,9 +20,9 @@
 //   The same up front (needFor) in a route whose work goes on after it has answered (a meeting's
 //   notes, an agent started with a prompt), so nothing starts that would be stopped later.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { PROVIDERS, ofAgent, ofModel, ofSpeech, ofCloud, nameOf } from '../shared/aiproviders.js'
+import { PROVIDERS, ofAgent, ofModel, ofSpeech, ofCloud, nameOf, groupUses } from '../shared/aiproviders.js'
 
-export { ofAgent, ofModel, ofSpeech, ofCloud }
+export { ofAgent, ofModel, ofSpeech, ofCloud, groupUses }
 
 // Where it's kept: config.json's aiConsent ({ [provider id]: { name, at, device, via } }).
 let read = () => ({})
@@ -35,10 +38,19 @@ export const list = () => Object.entries(kept()).filter(([, v]) => typeof v?.at 
 
 const ID = /^[a-z][\w-]{0,60}$/
 // Allowed from a device (its name) through something (an agent, an API, a speech service).
-export function allow({ id, name, via }, device) {
-  if (!ID.test(String(id || ''))) throw Object.assign(new Error('Which provider?'), { status: 400 })
+export const allow = (p, device) => allowAll([p], device)
+// ...several at once (the card a phone shows at setup lists every provider the computer sends to):
+// all of them, or none if one isn't a provider. via: one, or what it's reached through, in a list.
+export function allowAll(providers, device) {
+  const list0 = [].concat(providers || [])
+  if (!list0.length || list0.some((p) => !ID.test(String(p?.id || '')))) throw Object.assign(new Error('Which provider?'), { status: 400 })
   const at = new Date().toISOString()
-  write({ ...kept(), [id]: { name: String(PROVIDERS[id]?.name || name || id).slice(0, 80), at, device: String(device || '').slice(0, 80) || null, via: via ? String(via).slice(0, 80) : null } })
+  const next = { ...kept() }
+  for (const { id, name, via } of list0) {
+    const through = [].concat(via || []).map(String).filter(Boolean).join(', ')
+    next[id] = { name: String(PROVIDERS[id]?.name || name || id).slice(0, 80), at, device: String(device || '').slice(0, 80) || null, via: through ? through.slice(0, 80) : null }
+  }
+  write(next)
   return list()
 }
 export function revoke(id) {
@@ -58,7 +70,7 @@ const refusal = ({ provider, feature }) => ({
 const refused = (asked) => Object.assign(new Error(refusal(asked).error), { status: 409, code: 'consent', data: { consent: refusal(asked).consent } })
 
 // Express middleware: a phone's request (isPhone) runs in a scope that need() reads. A refusal
-// anywhere in it is sent as one, 409 with what the sheet needs, whatever the route sends its
+// anywhere in it is sent as one, 409 with what the phone needs to ask, whatever the route sends its
 // errors as. Once answered the scope closes: what a request leaves running isn't stopped later.
 // Only what sends something (not GET or HEAD): a page looked at sends nothing of yours, and a feed
 // a phone keeps open for hours mustn't hold back what this computer does by itself meanwhile.
@@ -78,7 +90,7 @@ export const fromPhone = () => !!scope.getStore()?.open
 
 // Throws (409, code 'consent') when a phone's request would send to this provider, not yet
 // allowed. provider: from ofAgent/ofModel/ofSpeech (null: on this computer, nothing asked).
-// feature: what it's for, so the sheet says what goes ('agent', 'assist', 'meeting', ...).
+// feature: what it's for, so the phone says what goes ('agent', 'assist', 'meeting', ...).
 export function need(provider, feature = null) {
   if (!provider) return
   const ctx = scope.getStore()

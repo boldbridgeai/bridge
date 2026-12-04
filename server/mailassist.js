@@ -16,7 +16,8 @@ import { placeEn } from '../shared/places.js'
 const FILE = dataFile('mail', 'voice.json')
 const STALE = 7 * 864e5
 const DAYS = 120
-const readVoice = () => { try { const v = JSON.parse(fs.readFileSync(FILE, 'utf8')); return v && typeof v === 'object' ? v : null } catch { return null } }
+// (Also a meeting's follow-up email's voice: meetnotes.js followUp.)
+export const readVoice = () => { try { const v = JSON.parse(fs.readFileSync(FILE, 'utf8')); return v && typeof v === 'object' ? v : null } catch { return null } }
 const saveVoice = (v) => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); writeFileAtomic(FILE, JSON.stringify(v, null, 1)) }
 const clip = (s, n) => { const t = String(s ?? '').trim(); return t.length > n ? `${t.slice(0, n).replace(/\s+\S*$/, '')}…` : t }
 const addrOf = (s) => ((/<([^>]+)>/.exec(String(s || '')) || [])[1] || (/[^\s<>,;"]+@[^\s<>,;"]+/.exec(String(s || '')) || [])[0] || '').toLowerCase()

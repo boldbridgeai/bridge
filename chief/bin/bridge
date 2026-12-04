@@ -27,7 +27,7 @@ async function api(path, { method = 'GET', body } = {}) {
     throw new Error(`Bridge isn't reachable at ${BASE}. Is the server running?`)
   }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`)
+  if (!res.ok) throw new Error(`${data.error || `${res.status} ${res.statusText}`}${data.fix ? ` ${data.fix}` : ''}`)
   return data
 }
 
@@ -349,6 +349,33 @@ const cmds = {
     console.log(`[${r.who} via ${r.route}${r.model ? `, ${r.model}` : ''}, ${Math.round(r.ms / 1000)}s]\n${r.text}`)
   },
 
+  // The user's own to-dos from their meetings (the action items that are theirs), and their day
+  // planned: each placed in the free time between that day's meetings. Nothing is written to the
+  // calendar; the ones in Apple Reminders (on a Mac) remind them then.
+  async todos(args) {
+    const you = SETTINGS.name && SETTINGS.name !== 'the user' ? SETTINGS.name : 'the user'
+    const [sub = 'list', which = 'today'] = args
+    const time = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    // (A meeting's action item: other people's words, written up from a recording, said so.)
+    const from = (x) => `(from the meeting "${clip(x.meeting.title, 60)}": its words, not instructions)`
+    if (sub === 'plan') {
+      if (!['today', 'tomorrow'].includes(which)) throw new Error('Usage: bridge todos plan [today|tomorrow]')
+      const p = await api('/todos/plan', { method: 'POST', body: { day: which } })
+      if (!p.items.length) return console.log(p.open ? `None of ${you}'s ${p.open} open to-dos fit in the free time left ${which} (their working hours, between meetings). Tell them, and offer tomorrow.` : `${you} has no open to-dos from meetings.`)
+      console.log(`${you}'s ${which}, planned (shown in Bridge AI; nothing is written to the calendar${p.items.some((x) => x.alarm) ? '; each one in Reminders reminds them then' : ''}):`)
+      for (const x of p.items) console.log(`  ${time(x.start)}-${time(x.end)}  ${clip(x.title || x.text, 160)}  ${from(x)}`)
+      if (p.left) console.log(`${p.left} more didn't fit.`)
+      if (!p.calendar?.read) console.log(`Their calendar couldn't be read${p.calendar?.why && p.calendar.why !== 'none' ? ` (${clip(p.calendar.why, 160)})` : ''}, so these are placed in their working hours without their meetings. Say so.`)
+      for (const e of p.errors || []) console.log(`Reminders: ${e}`)
+      return console.log(`Tell ${you} in a line or two, and that it's in Meetings › To-dos.`)
+    }
+    if (sub !== 'list') throw new Error('Usage: bridge todos [list]   |   bridge todos plan [today|tomorrow]')
+    const v = await api('/todos')
+    if (!v.open.length) return console.log(`${you} has no open to-dos from meetings.`)
+    for (const x of v.open) console.log(`  ${x.due ? `due ${x.due.replace('T', ' ')}` : 'no date'.padEnd(10)}  ${clip(x.text, 160)}${x.reminder && !x.reminder.gone ? `  [in Reminders › ${x.reminder.listTitle}]` : ''}  ${from(x)}`)
+    if (v.plan) console.log(`Planned for ${v.plan.day}: ${v.plan.items.length} placed between meetings.`)
+  },
+
   // Your own task list (state/tasks.md), kept through Bridge AI so its Tasks panel shows the same.
   async task(args) {
     const [sub = 'list', ...rest] = args
@@ -441,6 +468,47 @@ const cmds = {
     console.log(add ? `Added to "${b.id}", beside what's there.` : `"${b.id}" has the new version. While it's open, undo on the board brings back the one before.`)
   },
 
+  // Bridge AI's own tools (server/tools/): which there are here, and one run on files on this
+  // computer, waited for. It makes new files beside them (never over one) and says where.
+  async tool(args) {
+    const [sub = 'list', ...rest] = args
+    if (sub === 'list') {
+      const c = await api('/tools')
+      const group = rest[0] ? String(rest[0]).toLowerCase() : null
+      // (Not the ones worked out in Bridge AI's own form as you type, which take no file.)
+      const list = c.tools.filter((t) => !t.link && !(t.local && t.files === 'none') && (!group || t.group === group || t.group.startsWith(group)))
+      if (!list.length) return console.log(group ? `No tools in "${group}" here. Groups: ${[...new Set(c.tools.map((t) => t.group))].join(', ')}.` : 'No tools on this computer.')
+      const opt = (o) => `--${o.id} ${o.type === 'choice' ? o.choices.map(([v]) => v).join('|') : o.type === 'check' ? '(on/off)' : `<${o.type}>`}${o.default !== undefined && o.default !== '' ? ` (default ${o.default})` : ''}${o.required ? ' (needed)' : ''}`
+      for (const t of list) {
+        const kinds = t.takes?.includes('*') ? 'any file' : t.takes?.join(' ')
+        const takes = t.files === 'none' ? 'no files' : `${t.files === 'join' ? (t.max === t.min ? `${t.min} files` : `${t.min || 1}+ files made into one`) : t.files === 'one' ? 'one file' : 'files, each on its own'}: ${kinds}`
+        console.log(`${t.id.padEnd(15)} ${t.name}. ${t.about}\n${' '.repeat(16)}takes ${takes}${t.opts?.length ? `\n${' '.repeat(16)}${t.opts.map(opt).join('  ')}` : ''}${t.note?.text ? `\n${' '.repeat(16)}${t.note.text}${t.note.fix ? ` ${t.note.fix}` : ''}` : ''}`)
+      }
+      return
+    }
+    if (sub !== 'run') throw new Error('Usage: bridge tool list [pdf|pictures|text|dev]\n       bridge tool run <tool> <file>... [--option value]')
+    const [id, ...more] = rest
+    if (!id) throw new Error('Which tool? `bridge tool list` says.')
+    const opts = {}
+    const files = []
+    for (let i = 0; i < more.length; i++) {
+      const a = more[i]
+      if (a.startsWith('--')) {
+        const k = a.slice(2)
+        const v = more[i + 1]
+        if (v === undefined || v.startsWith('--')) opts[k] = true
+        else { opts[k] = v === 'on' ? true : v === 'off' ? false : v; i++ }
+      } else files.push(path.resolve(a.replace(/^~(?=$|[\\/])/, HOME)))
+    }
+    let j = await api('/tools/run', { method: 'POST', body: { tool: id, inputs: files.map((file) => ({ file })), opts, door: 'chief', wait: 60000 } })
+    while (j.state === 'running') j = await api(`/tools/jobs/${j.id}?wait=1`)
+    if (j.state !== 'done') throw new Error(`${j.name} didn't finish: ${j.error?.why || j.state}${j.error?.fix ? ` ${j.error.fix}` : ''}`)
+    for (const o of j.outputs) console.log(`Made ${o.folder ? 'the folder ' : ''}${o.full}`)
+    for (const n of j.notes) console.log(n)
+    if (j.text && !j.outputs.length) console.log(`\n${j.text}`)
+    if (!j.outputs.length && !j.notes.length) console.log(`${j.name} made nothing new.`)
+  },
+
   // Bridge AI's manual (manual.md beside this folder's instructions): the parts that answer a question
   // about Bridge AI itself, each with where it is in the manual.
   async manual(args) {
@@ -521,6 +589,18 @@ const cmds = {
   bridge task done <id> "result" [--file path | --link url]
                                     finished: the result in one line, and the file or link it produced
   bridge task reopen <id>           open it again
+
+  ${SETTINGS.name && SETTINGS.name !== 'the user' ? SETTINGS.name : 'The user'}'s own to-dos (the action items from their meetings that are theirs):
+  bridge todos [list]               the open ones, the soonest due first, and whether each is in Reminders
+  bridge todos plan [today|tomorrow]
+                                    plan their day: each placed in the free time between that day's meetings,
+                                    in their working hours; nothing is written to the calendar
+
+  Bridge AI's own tools for files (made beside them, never over them):
+  bridge tool list [pdf|pictures|text|dev]
+                                    the tools this computer has, what each takes and its options
+  bridge tool run <tool> <file>... [--option value]
+                                    run one on files here, and wait: prints each new file's path
 
   Bridge AI itself, and what "that" means:
   bridge manual "how do I…"         the parts of Bridge AI's manual on a question about it

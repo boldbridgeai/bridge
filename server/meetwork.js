@@ -163,6 +163,9 @@ export function itemsOf(id) {
   const m = read(id)
   return { m, items: withWork(itemsIn(m.summary), m.work) }
 }
+// The same from what's already read: a meeting as listed (meetings.list) and its summary's words,
+// for your to-dos across meetings (todos.js), without working out each one's transcript.
+export const itemsFor = (m, summary) => withWork(itemsIn(summary), m.work)
 // The item and what's needed to start an agent on it: the projects it's likely about, the agent
 // kind you start by default, and what it would be told.
 export async function prepare(id, key) {
@@ -280,7 +283,8 @@ const tally = (items) => {
 async function described(items) {
   const fleet = await helpers.fleet().catch(() => null)
   const tasks = (() => { try { return helpers.tasks().items || [] } catch { return [] } })()
-  return Promise.all(items.map(async (it) => ({ key: it.key, text: it.text, who: it.who, yours: it.yours, ticked: it.ticked, ...(await stateOf(it.work, fleet, tasks)) })))
+  // (Yours in Reminders, when they went there: todos.js.)
+  return Promise.all(items.map(async (it) => ({ key: it.key, text: it.text, who: it.who, yours: it.yours, ticked: it.ticked, reminder: it.work?.reminder || null, ...(await stateOf(it.work, fleet, tasks)) })))
 }
 // (With its name and how handing them on by themselves went: meetitems.js runOf.)
 export async function work(id) {

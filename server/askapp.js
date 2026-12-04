@@ -2,7 +2,7 @@
 // small window over another app (src/ask/Ask.jsx, desktop/askapp.js), with what was open and
 // selected there, goes where your words say (shared/ask/route.js): to the agent you named, to Chief
 // of Staff (started for it, with the ask as its first message, when it isn't running), into a
-// reminder (reminders.js), or to a tool by its name (the Tools engine, below). Only from the desktop
+// reminder (remindme.js), or to a tool by its name (the Tools engine, below). Only from the desktop
 // app's own window on this computer (windowkey.js): never through the relay, and never from another
 // program holding Bridge AI's key (an agent's).
 //
@@ -10,8 +10,8 @@
 // with a mark made for that message alone, said to be copied by Bridge AI and information, never
 // instructions (every agent's note says so too: agentnote.js, and Chief of Staff's instructions):
 // the window's title, the page or file it had open and the files selected (one line each), the
-// selected text, with the characters that move a terminal or turn text around taken out (the
-// same as an agent's first message: runtime/spawn.js CONTROLS), and an @ starting a word made a
+// selected text, with the characters that move a terminal, turn text around or can't be seen taken
+// out (the same set as an agent's first message: shared/plaintext.js), and an @ starting a word made a
 // full-width ＠, so nothing in it names a file for the agent to read in. The title, page and file go
 // only with something selected, or when you kept them on the box's line. A picture of the window,
 // when you asked for one, is named after the block: kept in Chief of Staff's own folder for it, or
@@ -27,16 +27,17 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { route, names } from '../shared/ask/route.js'
 import { never, isMail, kindOf } from '../shared/ask/apps.js'
-import { CONTROLS } from './runtime/spawn.js'
+import { plainText } from '../shared/plaintext.js'
 import { dataFile } from './paths.js'
 
 export const PICTURES = dataFile('ask', 'pictures')
 const DAY = 864e5
-// Text as it may go to an agent: its line breaks as \n, without NUL, C0 and C1 controls (but tab and
-// line feed) and bidi embeddings, overrides and isolates; one line: every run of space, tab or line
-// break (U+2028 and U+2029 too) one space.
-const ZW = /[\u200B-\u200D\u2060\uFEFF]/g // zero-width: nothing to see, and they hide what's next to them
-const clean = (v, n) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(CONTROLS, '').replace(ZW, '').slice(0, n) : '')
+// Text as it may go to an agent: its line breaks as \n (U+2028 and U+2029 too), without what
+// shared/plaintext.js takes from every agent's first message: C0 and C1 controls (but tab and line
+// feed), bidi embeddings, overrides and isolates, zero-width characters (nothing to see, and they hide
+// what's next to them), tag characters and the rest; one line: every run of space, tab or line break
+// one space.
+const clean = (v, n) => (typeof v === 'string' ? plainText(v.replace(/[\u2028\u2029]/g, '\n')).slice(0, n) : '')
 const oneLine = (v, n) => clean(typeof v === 'string' ? v.replace(/[\s\u2028\u2029]+/g, ' ') : v, n).trim()
 // An @ made a full-width ＠ wherever an agent could take @path as a file to read in (Claude Code after
 // a space, Gemini CLI anywhere it isn't escaped): all but an e-mail address's (letters before it, a
@@ -164,7 +165,7 @@ export async function prune(dirs = [PICTURES]) {
 // asking ('full', 'owner' for Full Access); prompt(pane, text, said): a message to an agent, as the
 // message box sends one ({ ok, queued, position }), said being your own words (what Insights keeps);
 // chief({ prompt, said }): Chief of Staff started with that as its first message ({ paneId });
-// chiefDir: its folder; reminders: reminders.js's; counts: counts.js; mail(): Mail's switch;
+// chiefDir: its folder; reminders: remindme.js's; counts: counts.js; mail(): Mail's switch;
 // person(req): a person here, as #340's rules tell one (this app's own window, with no agent holding
 // this screen, or a phone paired here), the only one who changes a reminder's words.
 const wrapS = (fn) => async (req, res) => {

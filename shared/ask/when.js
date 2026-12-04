@@ -1,7 +1,7 @@
 // When a reminder is for, from the words that say it: "in 20 minutes", "in an hour", "at 3pm",
 // "at 9:30", "at noon", "tomorrow", "tomorrow morning", "this evening", "tonight", "on Friday",
 // "next Tuesday at 10". In this computer's time, English words only. Plain functions, for the server
-// (server/reminders.js, from an ask) and the page (the ask panel says when, and offers times).
+// (server/remindme.js, from an ask) and the page (the ask panel says when, and offers times).
 //
 // whenOf(words, now): { at, rest }. at: a Date, or null when no time is said (a reminder with no time
 // waits for you to give it one, or to tick it off). rest: what to be reminded of, without those words.

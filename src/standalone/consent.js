@@ -1,16 +1,18 @@
 // Your OK before what you send goes to an AI provider, in the UIs that answer in the page (the demo,
 // and the phone apps' Cloud Agents), the way your computer asks it of a phone (server/aiconsent.js):
 // a request that would send to a provider not allowed yet is refused (409, code 'consent', with
-// the provider and what it's for), the sheet asks (src/aiconsent.js, components/AiConsent.jsx), and
-// Allow comes back as POST /ai-consent before the request goes again. /ai-consent lists them for
-// Settings and takes one back (DELETE).
+// the provider and what it's for), the app asks (src/aiconsent.js, components/AiConsent.jsx: the
+// card at setup, or the line at first use), and Allow comes back as POST /ai-consent before the
+// request goes again. /ai-consent lists them for Settings (?uses=1: with the providers this sends
+// to, for the card at setup) and takes one back (DELETE).
 //
-//   pageConsent({ kept, device }) -> { check(provider, feature), route(method, path, body) }
+//   pageConsent({ kept, device, uses }) -> { check(provider, feature), route(method, path, body, query) }
 //     kept: { get(id) -> { at, via, name } | null, set(id, entry), del(id), all() -> [[id, entry]] }
-//     device: what the device that allowed it is called. route() answers NOT_CONSENT for anything else.
+//     device: what the device that allowed it is called. uses() -> the providers it sends to now
+//     (shared/aiproviders.js groupUses). route() answers NOT_CONSENT for anything else.
 export const NOT_CONSENT = Symbol('not consent')
 
-export function pageConsent({ kept, device }) {
+export function pageConsent({ kept, device, uses = () => [] }) {
   const list = () => kept.all().filter(([, v]) => v?.at).map(([id, v]) => ({ id, name: v.name || id, at: v.at, device: v.device || null, via: v.via || null })).sort((a, b) => b.at.localeCompare(a.at))
   return {
     // Throws the refusal when this provider isn't allowed yet (null provider: on this phone, nothing asked).
@@ -19,12 +21,14 @@ export function pageConsent({ kept, device }) {
       const consent = { provider: { id: provider.id, name: provider.name, via: provider.via || null, ...(provider.setUp ? { setUp: true } : {}) }, feature: feature || null }
       throw Object.assign(new Error(`Not sent: ${provider.name} needs your OK first.`), { status: 409, code: 'consent', data: { consent } })
     },
-    route(method, path, body) {
-      if (path === '/ai-consent' && method === 'GET') return { allowed: list(), phone: true }
+    route(method, path, body, query = null) {
+      if (path === '/ai-consent' && method === 'GET') return { allowed: list(), phone: true, ...(query?.get?.('uses') ? { uses: uses() } : {}) }
+      // One provider ({ provider }), or every one the card at setup listed ({ providers }).
       if (path === '/ai-consent' && method === 'POST') {
-        const p = body?.provider
-        if (!p?.id) throw Object.assign(new Error('Which provider?'), { status: 400 })
-        kept.set(String(p.id), { name: String(p.name || p.id), via: p.via ? String(p.via) : null, at: new Date().toISOString(), device })
+        const all = Array.isArray(body?.providers) ? body.providers : [body?.provider]
+        if (!all.length || all.some((p) => !p?.id)) throw Object.assign(new Error('Which provider?'), { status: 400 })
+        const at = new Date().toISOString()
+        for (const p of all) kept.set(String(p.id), { name: String(p.name || p.id), via: [].concat(p.via || []).map(String).join(', ') || null, at, device })
         return { allowed: list() }
       }
       const m = /^\/ai-consent\/([^/]+)$/.exec(path)

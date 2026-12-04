@@ -3,9 +3,9 @@
 // own, says how long since you last used the computer, restarts the app, picks a folder or files in
 // Finder, says where a dropped file is, helps you allow what macOS asks about (asking it, seeing
 // it, and forgetting an answer that doesn't take), sets up the dictation key and its window, and
-// Ask From Any App's keys and window, makes its own window full screen for Studio's Focus, and says
-// what an update would lose in the window.
-// Nothing else is exposed.
+// Ask From Any App's keys and window, makes its own window full screen for Studio's Focus, hands
+// Appearance the Mac's desktop picture and the monospace fonts installed, says whether Bridge AI can
+// be in the menu bar, and says what an update would lose in the window. Nothing else is exposed.
 const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron')
 // Another of your devices, shown through this one (/m/<id>/, at an address of its own: senders.js):
 // its pages get windows and nothing of this computer's (no Finder, files, mic, screen or floating
@@ -98,15 +98,34 @@ if (!own) {
   // The card is dragged from anywhere on it, and asks the main window to watch a screen.
   floatMove: (x, y) => ipcRenderer.send('bridge:float-move', x, y),
   floatWatch: () => ipcRenderer.invoke('bridge:float-watch'),
+  // Bridge AI in the menu bar all day (Settings › You): whether it can show on this computer, with
+  // what it's called here (the system tray on Windows and Linux); look: it was turned on or off just
+  // now, so the app goes by that at once.
+  menuBar: (o) => ipcRenderer.invoke('bridge:menubar', { look: o?.look === true }),
   // A meeting's files: picked in Finder, or dropped (where each one is), and watching a screen.
   pickFiles: () => ipcRenderer.invoke('bridge:pick-files'),
   pathOf: (file) => { try { return webUtils.getPathForFile(file) || null } catch { return null } },
   watching: (on) => ipcRenderer.invoke('bridge:watching', !!on),
-  // Why the app just said no to a screen asked for here ({ why, problem } or null: desktop/screenpick.js).
-  screenWhy: () => ipcRenderer.invoke('bridge:screen-why'),
+  // Why the app just said no to a screen asked for here ({ why, problem } or null: desktop/screenpick.js),
+  // for the ask that began at since; and an ask let go here (Cancel), answered now if the app still is.
+  screenWhy: (since) => ipcRenderer.invoke('bridge:screen-why', Number(since) || 0),
+  screenCancel: () => ipcRenderer.invoke('bridge:screen-cancel'),
   // How a screen asked for here is answered: { picker } (macOS's own picker, or the app's own
-  // answer), and off: why macOS's isn't used for the rest of this run (desktop/main.js).
+  // answer), off: why macOS's isn't used for the rest of this run, and away: the screen locked or the
+  // computer asleep, when no screen can be taken (n: how many times so far) (desktop/main.js).
   screenHow: () => ipcRenderer.invoke('bridge:screen-how'),
+  // Each time the screen locks or unlocks, or the computer sleeps or wakes: fn({ away, n }). Returns
+  // the way to stop hearing it.
+  onScreenAway: (fn) => {
+    if (typeof fn !== 'function') return () => {}
+    const heard = (_e, v) => { try { fn({ away: typeof v?.away === 'string' ? v.away : null, n: Number(v?.n) || 0 }) } catch { /* the page's */ } }
+    ipcRenderer.on('bridge:screen-away', heard)
+    return () => ipcRenderer.removeListener('bridge:screen-away', heard)
+  },
+  // Settings › You › Appearance: the Mac's desktop picture for the wallpaper (only on a Mac), and the
+  // monospace fonts installed, for the terminal's font (desktop/look.js).
+  ...(process.platform === 'darwin' ? { desktopPicture: (o) => ipcRenderer.invoke('bridge:desktop-picture', { known: typeof o?.known === 'string' ? o.known : null }) } : {}),
+  monoFonts: () => ipcRenderer.invoke('bridge:mono-fonts'),
   // Studio's Focus: this window full screen (true) or back (false), or whether it is (nothing).
   fullScreen: (on) => ipcRenderer.invoke('bridge:full-screen', typeof on === 'boolean' ? on : null),
   // Dictation's key from other apps (Settings › Voice & Meetings), and its window (?dictate=1): what was

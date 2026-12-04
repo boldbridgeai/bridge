@@ -189,6 +189,8 @@ export async function faces(app, { frames = 6, gap = 160 } = {}) {
 }
 
 // What's going on now: { watching, calls: [{ app, since, browser }] }.
+// The watcher's process, while it runs (What Bridge AI Uses: footprint.js).
+export const pid = () => proc?.pid || null
 export function now() {
   return { watching: !!proc, calls: [...calls].map(([app, since]) => ({ app, since: new Date(since).toISOString(), browser: BROWSERS.has(app) })) }
 }

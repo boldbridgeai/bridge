@@ -133,6 +133,7 @@ try {
   ok(term.join() === 'calendars,full-disk,files', 'a Mac running Bridge AI from a terminal: only what the server reads (the app\'s own aren\'t there)', term)
   ok(rowsFor({ os: 'win', desktop: true }).join() === 'microphone,notifications' && !rowsFor({ os: 'win' }).length, 'Windows: the mic and notifications, with the desktop app')
   ok(!rowsFor({ os: 'linux', desktop: true }).length && !rowsFor({ os: 'linux' }).length, 'Linux and Docker: nothing (nothing asks there)')
+  ok(rowsFor({ os: 'mac', desktop: true, reminders: true }).join().includes('calendars,reminders,full-disk') && !rowsFor({ os: 'mac', desktop: true }).includes('reminders') && !rowsFor({ os: 'win', desktop: true, reminders: true }).includes('reminders') && !rowsFor({ os: 'linux', reminders: true }).length, 'Reminders listed only on a Mac with its helper (your to-dos there), after Calendars')
 } catch (e) { ok(false, `which permissions each computer lists: ${e.message}`) }
 
 // ---------- The server ----------
@@ -219,7 +220,7 @@ try {
   const ALL = ['microphone', 'accessibility', 'calendars', 'full-disk', 'files', 'automation', 'notifications']
   const settings = async (p) => {
     await p.locator('button[aria-label="Settings"]').first().click()
-    // Under You's Advanced (Settings opens on Your Features).
+    // Under You's Advanced (Settings opens on You).
     await p.locator('.st-nav-item', { has: p.locator('span', { hasText: /^You$/ }) }).click()
     await advanced(p).catch(() => {})
     const s = p.locator('.st-perms')

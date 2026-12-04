@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { IS_WIN } from '../paths.js'
+import { plainText } from '../../shared/plaintext.js'
 
 const shQuote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${String(s).replace(/'/g, `'\\''`)}'`)
 // PowerShell ends a single-quoted string at a curly single quote too (‘ ’ ‚ ‛), so a prompt's
@@ -11,19 +12,16 @@ const psQuote = (s) => `'${String(s).replace(/['‘’‚‛]/g, '$&$&')}'`
 
 // An agent's first message, which goes on its command line, and can hold anyone's words (an
 // issue's, an email's subject, a meeting's): never more than one argument, and never an option.
-// Control characters go (but line breaks and tabs), and so do the ones that turn text around on
-// screen; one that starts with "-" gets a space in front, so the agent takes it as its message and
+// Control characters go (but line breaks and tabs), and so do the invisible ones (shared/plaintext.js,
+// the same set as Issues uses); one that starts with "-" gets a space in front, so the agent takes it as its message and
 // not as a flag (--dangerously-skip-permissions). On Windows it passes through PowerShell, which
 // hands a program an argument's straight double quotes unescaped, then through cmd for an agent npm
 // installed (claude.cmd), which ends it at a line break, reads % as the start of a variable, and
 // & | < > ^ outside quotes as its own: so there it goes as one line, its quotes curly, with a space
 // in it, so PowerShell quotes it whole.
-// (The characters that go: C0 and C1 controls but tab and line feed, and the bidi embeddings,
-// overrides and isolates. What another app hands an agent loses the same: server/askapp.js.)
-export const CONTROLS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g
 export function forCommandLine(text, win = IS_WIN) {
   if (!text) return text
-  let t = String(text).replace(/\r\n?/g, '\n').replace(CONTROLS, '')
+  let t = plainText(text)
   if (/^\s*-/.test(t)) t = ` ${t.replace(/^\s+/, '')}`
   if (!win) return t
   let open = true

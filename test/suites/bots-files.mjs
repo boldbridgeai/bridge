@@ -247,7 +247,11 @@ try {
     ok(!/ATTACH:/.test(brief) && !/FILE:/.test(brief), 'Claude Code, with its tools: no ATTACH: or FILE: lines offered')
     const memo = brief.indexOf('----- end of memory -----')
     ok(memo < 0 || memo < brief.indexOf('attach it with your attach_file tool'), 'what it can send comes after what it remembers', memo)
-    ok(s.args.includes('mcp__bridge_outbox__save_file') && s.args.includes('mcp__bridge_outbox__attach_file') && s.args.includes('--strict-mcp-config') && !/Write|Edit|Bash/.test(s.args.join(' ')), 'its agent gets attach_file, and still no tool that writes files', s.args)
+    // (Its tools as given, not its brief: a question naming a path with "bridge" in it brings in the
+    // manual, whose words say Write and Edit.)
+    const given = (flag) => { const i = s.args.indexOf(flag); const out = []; if (i >= 0) for (const a of s.args.slice(i + 1)) { if (a.startsWith('--')) break; out.push(a) } return out }
+    const tools = [...given('--tools'), ...given('--allowedTools')]
+    ok(s.args.includes('mcp__bridge_outbox__save_file') && s.args.includes('mcp__bridge_outbox__attach_file') && s.args.includes('--strict-mcp-config') && !tools.some((t) => /\b(Write|Edit|Bash)\b/.test(t)), 'its agent gets attach_file, and still no tool that writes files', tools)
     // Claude Code's own Read rules for the run: nothing hidden or named as keys in its folders.
     const settingsFile = s.args.includes('--settings') ? s.args[s.args.indexOf('--settings') + 1] : null
     // (As the stand-in read them: the run's file goes once the run has.)

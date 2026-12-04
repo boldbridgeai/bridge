@@ -15,6 +15,12 @@ Most logos come from Simple Icons (https://simpleicons.org, CC0).
 The Geist and JetBrains Mono fonts are included under the SIL Open Font License 1.1 (via
 Fontsource).
 
+The styles for a typed signature in Studio are Great Vibes, Allura, Caveat and Ms Madi, under the
+SIL Open Font License 1.1, and Satisfy (Copyright (c) 2011 by Font Diner, Inc.) and Homemade Apple
+(Copyright (c) 2010 by Font Diner, Inc.), under the Apache License 2.0. Each is the Latin subset
+Google Fonts makes of it (via Fontsource 5.3.0), unchanged since, with its license beside it in
+src/components/studio/pdf/fonts.
+
 Studio's sheets are Univer (https://github.com/dream-num/univer, Apache License 2.0, Copyright
 DreamNum Co., Ltd.), reading and writing Excel files with ExcelJS (https://github.com/exceljs/exceljs,
 MIT). Its documents are edited with Tiptap (https://github.com/ueberdosis/tiptap, MIT) on ProseMirror
@@ -68,6 +74,13 @@ https://huggingface.co/google/gemma-4-E4B-it, https://huggingface.co/google/gemm
 the GGUF form made by the llama.cpp project (https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF,
 https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF, https://huggingface.co/ggml-org/gemma-4-26B-A4B-it-GGUF),
 are each downloaded from Hugging Face when you ask for that one.
+
+Bridge AI's tools work on pictures with sharp (https://github.com/lovell/sharp, Apache License 2.0,
+Copyright Lovell Fuller and contributors), installed with the app through npm with its prebuilt libvips
+(https://github.com/libvips/libvips) as a separate shared library under the GNU Lesser General Public
+License 3.0 or later (its source and licence are at https://github.com/lovell/sharp-libvips), and on
+PDFs with pdf-lib (https://github.com/Hopding/pdf-lib, MIT). On a Mac, reading pages and pictures,
+cutting out a background and finding faces use macOS's own Vision, PDFKit and Core Image.
 
 Scan QR code in a phone's browser reads the code with jsQR (https://github.com/cozmo/jsQR, Apache
 License 2.0) where the browser has no QR code reader of its own.

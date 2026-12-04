@@ -9,7 +9,12 @@
 //   start(o)    arguments for a fresh session; o = { sessionId, prompt }. Set promptArg: true when
 //               start() puts the opening prompt on the command line; otherwise Bridge types it in
 //               once the agent is up.
-//   resume(id)  arguments to reopen a session after a restart (built-in runtime)
+//   resume(id, { cwd })  arguments to reopen a session after a restart (built-in runtime), in the
+//               folder it's started in (cwd)
+//   moves       how its conversation goes on in another folder (Move to another folder…, index.js):
+//               'copy', it keeps each folder's conversations apart, so its log is copied to the new
+//               folder's first (movefolder.js); 'any', it finds them from any folder. Without it, a
+//               conversation can't come along: it starts fresh there, if you say so.
 //   sessionId   'assign': Bridge picks the id and passes it in start(); 'discover': read it from
 //               the newest transcript file after launch (see transcripts.js)
 //   busy        screen text that means it's working (checked on the last lines)
@@ -170,7 +175,8 @@ export const AGENTS = [
     switchModel: { command: (m) => `/model ${m}`, dflt: 'default' }, install: { unix: 'curl -fsSL https://claude.ai/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://claude.ai/install.ps1 | iex"', npm: '@anthropic-ai/claude-code', brew: '--cask claude-code' }, bin: ['claude'], herdr: 'claude', usage: 'claude',
     sessionId: 'assign',
     start: ({ sessionId, prompt }) => [...(sessionId ? ['--session-id', sessionId] : []), ...(prompt ? [prompt] : [])], promptArg: true,
-    resume: (id) => ['--resume', id],
+    // (--resume looks only in the folder it's started in: one moved there has its log copied first.)
+    resume: (id) => ['--resume', id], moves: 'copy',
     // read: its tools cut to Read, Grep and Glob (nothing that edits, runs a command, fetches a page
     // or starts a subagent), no MCP servers, and anything that would ask refused rather than asked
     // (dontAsk), which is what reading outside its folder would do. The other folders it may read
@@ -227,7 +233,11 @@ export const AGENTS = [
     kind: 'codex', label: 'Codex', model: (m) => ['--model', m], models: CODEX_MODELS, install: { unix: 'curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh', win: '$env:CODEX_NON_INTERACTIVE=\'1\'; powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', npm: '@openai/codex', brew: '--cask codex' }, bin: ['codex'], herdr: 'codex', usage: 'codex',
     sessionId: 'discover',
     start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true,
-    resume: (id) => ['resume', id],
+    // Its sessions are kept for every folder together, and each remembers the last folder it worked
+    // in: resumed in another without -C, Codex asks which of the two to work in, or takes the old one
+    // when its settings say so (tui.resume_cwd; codex-rs/tui/src/session_resume.rs). -C is the folder
+    // Bridge AI starts it in, as it shows it, so it never asks (and one moved goes on there).
+    resume: (id, { cwd } = {}) => ['resume', id, ...(cwd ? ['-C', cwd] : [])], moves: 'any',
     // read: its read-only sandbox, never asking (what it runs can read anywhere, but write nothing
     // and reach no network), so it isn't confined to its folder, and needs no other folders named.
     access: (lvl) => (lvl === 'edits' ? ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'] : lvl === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : lvl === 'read' ? ['--sandbox', 'read-only', '--ask-for-approval', 'never'] : []),
@@ -283,7 +293,7 @@ export const CHAT = {
   kind: 'chat', label: 'Any model', builtin: true, get bin() { return [chatNode()] },
   sessionId: 'assign', promptArg: true,
   start: ({ sessionId, prompt }) => [CHAT_JS, '--session-id', sessionId, ...(prompt ? [prompt] : [])],
-  resume: (id) => [CHAT_JS, '--resume', id],
+  resume: (id) => [CHAT_JS, '--resume', id], moves: 'any', // (its logs are Bridge AI's own, for every folder)
   switchModel: { command: (m) => `/model ${m}` }, // models from chatmodels.js; it says "Set model to …"
   busy: ESC_INTERRUPT,
   caps: { chat: true, inputBox: true, typeAhead: true },

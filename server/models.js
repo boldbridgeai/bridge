@@ -78,7 +78,9 @@ const screenLines = (ansi) => plain(ansi).split('\n').map((l) => l.trim()).filte
 // What an agent prints when its model changes: Claude Code "Set model to …", Aider "Main model: …".
 const SAID = /(set model to\b.*|kept model as\b.*|main model:\s*\S+.*)$/i
 
-export function makeModels({ rt, cfg, findAgent, launchAgent, archiveWhere, pushFleet, archive }) {
+// restart(a, { model }): the agent started again on that model, in its conversation and its tab's
+// place (index.js restartAgent).
+export function makeModels({ rt, cfg, findAgent, restart, pushFleet }) {
   // A switch in progress or just finished, per pane: { model, at, state, said, queueId }.
   // state: queued (waiting for the agent to be free), sent, confirm (the agent asks you to
   // confirm), done, failed, unconfirmed (no word back).
@@ -206,16 +208,8 @@ export function makeModels({ rt, cfg, findAgent, launchAgent, archiveWhere, push
     if (!ad.resume || !a.sessionId) throw new Error(`${ad.label} can only restart on another model once it has a conversation to resume`)
     if (a.status === 'working') throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
     if (a.status === 'blocked') throw new Error('The agent is waiting on you. Answer it first, then try again.')
-    if (((await rt.fleet()).panes || []).some((p) => p.tabId === a.tabId && p.paneId !== a.paneId)) throw new Error('This tab has other panes. Close them first.')
-    const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || ad.label
     remember(a, model)
-    // Kept in Closed agents until it's back, so a failed restart loses nothing.
-    await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
-    await rt.closeTab(a.tabId)
-    await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
-    const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-    const out = await launchAgent({ kind: a.kind, cwd: a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, resume: a.sessionId, account: a.accountId || undefined, model, pinModel: true })
-    archive.removeSession(a.sessionId)
+    const out = await restart(a, { model })
     remember({ kind: a.kind, sessionId: a.sessionId, paneId: out.paneId }, model)
     switching.set(out.paneId, { model, at: Date.now(), state: 'done', said: null })
     pushFleet()

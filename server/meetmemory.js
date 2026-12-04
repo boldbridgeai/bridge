@@ -6,6 +6,9 @@
 // It's used three ways: the speech engine is told how to spell them; transcripts show them fixed
 // (transcript.jsonl keeps what was heard, so a fix can be undone); and the model writing notes or
 // answering questions is told who and what they are.
+// A meeting's tags (the organizations and projects it's with or about, meetings.js) narrow all
+// three: with any, another organization's or project's mishearings aren't written as it in that
+// meeting's transcript, and it isn't brought up from a word that only sounds like it (scope).
 //
 // Its page (memoryview.js) gives each name a kind (a person, an organization, a project or product, a
 // term) and the dictations it came up in as well as the meetings, and an "About you" made from it
@@ -26,7 +29,7 @@ const MAX = 2000
 let terms = null
 let rest = { apart: [], aboutYou: null, dictationsAt: null } // the rest of the file
 let version = 0 // goes up with every change, so cached transcripts know to look again
-let matcher = null
+let matchers = new Map() // a scope's key ('' for none) -> its matcher
 let namer = null
 
 function load() {
@@ -45,7 +48,7 @@ function store({ quiet = false } = {}) {
   writeFileAtomic(FILE, JSON.stringify({ terms, ...rest }, null, 2))
   if (quiet) return
   version++
-  matcher = null
+  matchers = new Map()
   namer = null
 }
 const clean = (s, n = 80) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n)
@@ -60,6 +63,8 @@ const KIND = { person: 'person', people: 'person', org: 'org', organization: 'or
 export const kindOf = (k) => KIND[String(k || '').toLowerCase()] || null
 
 export const changed = () => version
+// Read again from the disk when next asked: after a restore (backupfolder.js) added names to it.
+export function reload() { terms = null; version++; matchers = new Map(); namer = null }
 export function list() {
   return [...load()].sort((a, b) => (a.source === b.source ? 0 : a.source === 'you' ? -1 : 1) || (b.seen || 0) - (a.seen || 0) || a.term.localeCompare(b.term))
 }
@@ -179,41 +184,89 @@ export function aparts() { load(); return rest.apart }
 // written the way it should be.
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const words = (keys) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${keys.sort((a, b) => b.length - a.length).map((h) => h.split(' ').map(esc).join('[\\s-]+')).join('|')})(?![\\p{L}\\p{N}])`, 'giu')
-function build() {
+function build(skip) {
   const map = new Map()
-  for (const t of load()) for (const h of t.heard) map.set(low(h), t.term)
+  for (const t of load()) if (!skip?.has(t.id)) for (const h of t.heard) map.set(low(h), t.term)
   if (!map.size) return { re: null, map }
   return { re: words([...map.keys()]), map }
 }
-export function fix(text) {
+// scope: a meeting's (scope below), whose other organizations and projects aren't written in.
+export function fix(text, scope = null) {
   if (!text) return text
-  matcher ||= build()
+  const k = scope?.key || ''
+  let matcher = matchers.get(k)
+  if (!matcher) { matcher = build(scope?.skip); matchers.set(k, matcher); if (matchers.size > 50) matchers.delete(matchers.keys().next().value) }
   if (!matcher.re) return text
   return String(text).replace(matcher.re, (m) => matcher.map.get(low(m)) ?? m)
 }
 
+// ---------- A meeting's tags ----------
+// An organization or a project (or product), by its kind: what a meeting's tags are.
+const TAGGED = new Set(['org', 'project'])
+const named = (t, names) => names.some((n) => low(n) === low(t.term) || (t.also || []).some((a) => low(a) === low(n)))
+// What a meeting's tags (names) leave out: with any, every organization and project memory has that
+// isn't one of them (skip, their ids), so their mishearings aren't written as them; null with none,
+// for everything as before. key: the same for the same tags, while memory doesn't change.
+export function scope(names = []) {
+  const ns = [...new Set([].concat(names || []).map((n) => clean(n, 60)).filter(Boolean))]
+  if (!ns.length) return null
+  const skip = new Set(load().filter((t) => TAGGED.has(t.kind) && !named(t, ns)).map((t) => t.id))
+  return { key: `${version}:${ns.map(low).sort().join('|')}`, skip, names: ns }
+}
+// The term memory has for a name (by its spelling or another way it's written), or null.
+export function termOf(name) { const t = find(clean(name, 60)); return t ? { id: t.id, term: t.term, kind: t.kind || null } : null }
+// The organizations and projects memory has, the ones in most meetings first: what a tag is
+// offered from.
+export const tagTerms = () => list().filter((t) => TAGGED.has(t.kind)).sort((a, b) => (b.meetings?.length || 0) - (a.meetings?.length || 0)).map((t) => ({ term: t.term, kind: t.kind }))
+// The organization an address's domain is (northwind.com, mail.northwind-traders.co.uk: Northwind
+// Traders), when memory has one by that name; else null.
+const squash = (s) => low(s).replace(/[^\p{L}\p{N}]/gu, '')
+export function orgOfDomain(domain) {
+  const parts = String(domain || '').toLowerCase().split('.').filter(Boolean)
+  if (parts.length < 2) return null
+  // The name before its ending: northwind of northwind.com, of mail.northwind.co.uk too.
+  const at = parts.length >= 3 && parts.at(-1).length === 2 && parts.at(-2).length <= 3 ? parts.length - 3 : parts.length - 2
+  const label = squash(parts[at])
+  if (label.length < 3) return null
+  const hit = (n) => { const x = squash(n); return x === label || (label.length >= 4 && x.startsWith(label)) || (x.length >= 4 && label.startsWith(x)) }
+  const t = list().find((x) => x.kind === 'org' && [x.term, ...(x.also || [])].some(hit))
+  return t ? t.term : null
+}
+
 // For the speech engine: the names to listen for, yours first, then the ones that come up most,
-// up to about `room` characters.
-export function hint(room = 300) {
+// up to about `room` characters. first: a meeting's tags, before them all.
+export function hint(room = 300, first = []) {
   const out = []
   let used = 0
-  for (const t of list()) {
-    if (used + t.term.length + 2 > room) break
-    out.push(t.term)
-    used += t.term.length + 2
+  const all = [...[].concat(first || []).map((n) => clean(n, 60)).filter(Boolean), ...list().map((t) => t.term)]
+  for (const n of all) {
+    if (out.some((x) => low(x) === low(n))) continue
+    if (used + n.length + 2 > room) break
+    out.push(n)
+    used += n.length + 2
   }
   return out.join(', ')
 }
 
 // For the model: About you (when it's on), then the names from memory that this text mentions
 // (or mishears, or writes another way), with their notes, and every one of yours that has a note.
-export function about(text, max = 40) {
+// tags: the meeting's, which come first, each with its note. An organization or a project that
+// isn't one of them is there only when it's said by name: not from a word that sounds like it, nor
+// for a note of yours alone.
+export function about(text, max = 40, { tags = [] } = {}) {
   const s = String(text || '').toLowerCase()
   const said = (w) => w && s.includes(low(w))
-  const pick = list().filter((t) => said(t.term) || t.heard.some(said) || (t.also || []).some(said) || (t.source === 'you' && t.note)).slice(0, max)
+  const ts = [].concat(tags || []).filter(Boolean)
+  const mine = (t) => ts.length > 0 && named(t, ts)
+  const away = (t) => TAGGED.has(t.kind) && !mine(t)
+  const pick = list().filter((t) => mine(t) || said(t.term) || (t.also || []).some(said) || (!away(t) && (t.heard.some(said) || (t.source === 'you' && t.note))))
+    .sort((a, b) => Number(mine(b)) - Number(mine(a))).slice(0, max)
   const me = persona()
   const names = pick.length ? `Names and terms from my meeting memory (spell them this way, and they may have been misheard as shown):\n${pick.map((t) => `- ${t.term}${t.note ? `: ${t.note}` : ''}${t.heard.length ? ` (heard as ${t.heard.slice(0, 4).map((h) => `"${h}"`).join(', ')})` : ''}`).join('\n')}` : ''
-  return [me && `About me, from my memory in Bridge AI:\n${me}`, names].filter(Boolean).join('\n\n')
+  // With tags: what the meeting is with or about, and that the rest of the background isn't, so an
+  // organization About you names isn't taken for part of it.
+  const keep = ts.length ? `This meeting is with or about ${ts.join(', ')}. Another organization, customer or project named in this background isn't part of it unless the meeting itself names it.` : ''
+  return [me && `About me, from my memory in Bridge AI:\n${me}`, names, keep].filter(Boolean).join('\n\n')
 }
 
 // ---------- About you ----------

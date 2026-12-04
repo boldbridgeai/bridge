@@ -1,7 +1,7 @@
-// Settings, by what you're doing (src/components/Settings.jsx): it opens on Your Features, a card
-// for each feature with its switch, a line on how it's doing and Open; then You, Agents & Models,
+// Settings, by what you're doing (src/components/Settings.jsx): it opens on You; then Agents & Models,
 // Meetings & Voice, Mail & Calendar (a Mac), Bots, Devices & Access, Notifications, Back Up & Move
-// (Account & Backup once accounts exist) and About & Updates, their names and tabs the same as the
+// (Account & Backup once accounts exist), Your Features (a card for each feature you can turn on or
+// off, with its switch, a line on how it's doing and Open) and About & Updates, their names and tabs the same as the
 // table every message that names a place takes them from (shared/places.js). Each section shows what
 // most people change first, and the rest under Advanced at its end (settings/Advanced.jsx): in every
 // section its essentials show, and Advanced is there, closed; opened, it stays open for that section
@@ -75,9 +75,9 @@ const TABBED = {
   'Meetings & Voice': TABS,
   'Devices & Access': ['Phone', 'Computers', 'Remote Access', 'Share Links'],
 }
-const SECTIONS = ['Your Features', 'You', 'Agents & Models', 'Meetings & Voice', ...(IS_MAC ? ['Mail & Calendar'] : []), 'Studio', 'Bots', 'Devices & Access', 'Notifications', 'Back Up & Move', 'About & Updates']
+const SECTIONS = ['You', 'Agents & Models', 'Meetings & Voice', ...(IS_MAC ? ['Mail & Calendar'] : []), 'Studio', 'Bots', 'Devices & Access', 'Notifications', 'Back Up & Move', 'Your Features', 'About & Updates']
 const FIRST = {
-  'Your Features': ['Home', 'Meetings', 'Meeting Insights', 'Answers in AI Assist', 'Dictation', 'Chief of Staff', 'Scheduled Routines', 'Phone', 'Remote Screen and Preview', 'Share Links', 'Notifications', 'Usage Across Every Provider', 'Bridge AI as an MCP Server', 'Beta', 'Live Meeting Board', 'Bots', 'Set up'],
+  'Your Features': ['Home', 'Meeting Insights', 'Answers in AI Assist', 'Scheduled Routines', 'Remote Screen and Preview', 'Share Links', 'Usage Across Every Provider', 'Bridge AI as an MCP Server', 'Beta', 'Live Meeting Board', 'Bots', 'Set up'],
   You: ['Home', 'Your name', 'Location', 'Layout', 'Enter Key', 'Color Mode', 'Theme', 'Text Size', 'Language'],
   Agents: ['Scheduled Routines', 'Default agent', 'Pick up unfinished work', 'Chief of Staff', 'Runs on', 'Helpers at once', 'Your Agents'],
   'Model Providers': ['Usage Across Every Provider', /model labs/i, /run locally/i],
@@ -103,7 +103,7 @@ const FIRST = {
 // its place with Advanced opened. Platform's own: Mail only on a Mac, Prepare for each meeting only
 // with a calendar (a Mac).
 const ALL = {
-  You: ['input|Your name', 'button|Simple', 'button|Everything', 'button|Smart', 'button|Always Sends', 'button|Enter Sends', 'button|Use my location', 'input|Search for a city', 'button|Light', 'button|Dark', 'button|Sync with system', 'button|Midnight', 'button|Custom', 'button|Copy', 'input|Paste a theme', 'button|Use', 'button|Small', 'button|Large', 'button|Comfortable', 'button|Compact', 'button|Geist', 'button|Rounded', 'input|Weather', 'input|Clock', 'input|Usage', 'input|Updates', 'input|Restart to apply', 'input|Setup', 'input|Notification sounds', 'select|Language', 'button|Reset appearance', 'input|Home'],
+  You: ['input|Your name', 'button|Simple', 'button|Everything', 'button|Smart', 'button|Always Sends', 'button|Enter Sends', 'button|Use my location', 'input|Search for a city', 'button|Light', 'button|Dark', 'button|Sync with system', 'button|Midnight', 'button|Custom', "button|Theme's", 'button|Blue', 'input|Any color', 'button|None', 'button|Sunset', 'button|Picture', 'select|Terminal font', 'select|Terminal text size', 'button|Export', 'button|Import', 'button|Small', 'button|Large', 'button|Comfortable', 'button|Compact', 'button|Geist', 'button|Rounded', 'input|Weather', 'input|Clock', 'input|Usage', 'input|Updates', 'input|Restart to apply', 'input|Setup', 'input|Notification sounds', 'select|Language', 'button|Reset appearance', 'input|Home'],
   Agents: ['input|Scheduled Routines', 'button|More agents', 'button|Refresh', 'button|Install', 'button|Copy the command', 'select|Chief of Staff runs on', 'select|Helpers at once', 'button|Off', 'button|On', 'select|Terminal app', 'button|Built in', 'button|herdr', 'input|Keep agents running when Bridge AI quits', 'input|Pick up unfinished work after an update, a crash or a restart'],
   'Model Providers': ['input|Usage Across Every Provider', 'input|Show more models (Qwen Code, DeepSeek, Kimi, GLM)', 'button|Anthropic', 'button|OpenAI', 'button|Azure OpenAI', 'button|AWS Bedrock', 'button|OpenRouter', 'button|Groq', 'button|Ollama', 'button|LM Studio', 'button|Deepgram', 'button|AssemblyAI', 'button|Another speech service', 'button|Cursor', 'button|GitHub Copilot', 'button|Jules'],
   'Which Model Does What': ['button|Model for Meeting notes', 'button|Model for Diagrams', 'button|Change'],
@@ -130,9 +130,10 @@ const ALL = {
 // since 3.22.0; Usage Across Every Provider, Answers in AI Assist, Speakers From the Call's Video,
 // Remote Screen and Preview and Share Links since 3.23.1). Each one's switch is first in its own
 // place too.
-// Your Features' cards in a browser: 16, and on a Mac Speakers From the Call's Video and Mail &
-// Calendar (Tidy What I Say's only in the desktop app, where it can hear the key from other apps).
-const CARDS = IS_MAC ? 18 : 16
+// Your Features' cards in a browser: 11, and on a Mac Speakers From the Call's Video too (Tidy What I
+// Say's only in the desktop app, where it can hear the key from other apps). Meetings, Dictation,
+// Chief of Staff, Phone, Mail & Calendar and Notifications have sections of their own, not cards.
+const CARDS = IS_MAC ? 12 : 11
 const BETAS = ['Live Meeting Board', 'Bots', 'Ask From Any App']
 const BETA_AT = { 'Live Meeting Board': 'Meetings', Bots: 'Bots', 'Ask From Any App': 'Ask From Any App' }
 // Out of beta: each an ordinary switch in its own place, by its data-setting, with no Beta mark (Tidy
@@ -204,7 +205,7 @@ try {
     ok(!hard.length, 'no string in the app names a place in Settings by hand (each takes {place} from where())', hard)
   }
 
-  // ---------- Your Features first, then each section: its essentials, Advanced closed; and nothing lost ----------
+  // ---------- You first, then each section: its essentials, Advanced closed; and nothing lost ----------
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: asWindow })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
@@ -212,7 +213,8 @@ try {
     await p.waitForSelector('.st-nav-item', { timeout: 8000 })
     const navs = (await p.locator('.st-nav-item > span:not(.st-chip)').allInnerTexts()).map((x) => x.trim())
     ok(JSON.stringify(navs) === JSON.stringify(SECTIONS), 'Settings\' sections, by what you\'re doing', navs)
-    ok((await p.locator('.st-nav-item.on').innerText()).trim() === 'Your Features' && (await p.locator('.st-head h3').innerText()).trim() === 'Your Features', 'Settings opens on Your Features')
+    ok((await p.locator('.st-nav-item.on').innerText()).trim() === 'You' && (await p.locator('.st-head h3').innerText()).trim() === 'You', 'Settings opens on You')
+    await nav(p, 'Your Features')
     ok(await p.locator('.st-nav-item', { hasText: 'Bots' }).locator('.st-chip.beta').count() === 1, 'Bots is marked Beta in the list, not hidden while it\'s off')
     // Your Features: a card for each feature, the betas too, each with its line and Open; a beta's
     // switch here is the one in its own place.
@@ -220,7 +222,7 @@ try {
     const cards = await p.locator('.ft-card').evaluateAll((l) => l.map((c) => ({ id: c.dataset.feature, name: c.querySelector('.ft-name b')?.innerText.trim(), status: c.querySelector('.ft-status')?.innerText.trim(), open: !!c.querySelector('.ft-open'), beta: !!c.querySelector('.st-chip.beta'), sw: !!c.querySelector('input[role="switch"]') })))
     const betaCards = cards.filter((c) => c.beta).map((c) => c.name)
     ok(cards.length >= CARDS && cards.every((c) => c.name && c.status && c.open) && JSON.stringify(betaCards) === JSON.stringify(BETAS) && cards.filter((c) => c.beta).every((c) => c.sw), 'Your Features: a card for each feature, each with a line on how it\'s doing and Open, every beta there and marked, with its switch', cards)
-    ok(cards.find((c) => c.id === 'remote-screen')?.status === 'See and control your other computers' && cards.every((c) => c.status !== 'Off') && cards.find((c) => c.id === 'dictation')?.sw && /^Hold .+ and talk$/.test(cards.find((c) => c.id === 'dictation')?.status || ''), 'and says how each is: Remote Screen, off, says what it is (its switch says it\'s off), Dictation is on with its key', cards.filter((c) => ['remote-screen', 'dictation'].includes(c.id)))
+    ok(cards.find((c) => c.id === 'remote-screen')?.status === 'See and control your other computers' && cards.every((c) => c.status !== 'Off') && !cards.some((c) => ['meetings', 'dictation', 'chief', 'phone', 'mail', 'notifications'].includes(c.id)), 'and says how each is: Remote Screen, off, says what it is (its switch says it\'s off); the parts with sections of their own have no card', cards.filter((c) => c.id === 'remote-screen'))
     // The ones out of beta: regular cards, each with its switch, as each starts.
     const card = (id) => cards.find((c) => c.id === id) || {}
     const sw = (id) => p.locator(`.ft-card[data-feature="${id}"] input[role="switch"]`)
@@ -371,7 +373,7 @@ try {
     ok(await lands('config', 'About & Updates', null, '[data-setting="config-file"]') && await isOpen(p) === true, 'the config file: About & Updates, under Advanced', await at())
     ok(await lands('backup', 'Back Up & Move', null, '[data-setting="backup"]'), 'Back Up & Move', await at())
     ok(await lands('ask-before-signing', 'Studio', null, '[data-setting="ask-before-signing"]') && await lands('signatures', 'Studio', null, '[data-setting="signatures"]') && await lands('studio', 'Studio', null, '[data-setting="signatures"]'), 'Ask Before Signing and Your Signatures: Studio', await at())
-    ok(await lands('setup', 'Your Features', null, '[data-setting="setup"]') && await lands('all', 'Your Features', null, '.ft-grid'), 'Set up, and Settings itself: Your Features', await at())
+    ok(await lands('setup', 'Your Features', null, '[data-setting="setup"]') && await lands('features', 'Your Features', null, '.ft-grid'), 'Set up, and Your Features itself', await at())
     await lands('meetings', 'Meetings & Voice', 'Meetings', '.st-meet')
     // The section in the list, with a tab showing: it stays; from another section: the first again.
     await p.locator('.st-tabs [role="tab"]', { hasText: 'Dictation' }).click()

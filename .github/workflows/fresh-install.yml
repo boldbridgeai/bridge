@@ -150,7 +150,9 @@ jobs:
             *) echo "The server on $BASE isn't the installed app's: $cmd"; exit 1 ;;
           esac
           pgrep -f "Bridge AI.app/Contents/MacOS/Bridge AI" >/dev/null || { echo "The app isn't running"; exit 1; }
-          api / | grep -q 'Bridge AI'
+          # (Saved, then read: grep -q stops at its first match, and curl writing on into a closed pipe
+          # fails the step under pipefail, as ubuntu-24.04 found.)
+          api / -o "$OUT/page.html" && grep -q 'Bridge AI' "$OUT/page.html"
           api /api/setup -o "$OUT/setup.json"
           api /api/config | jq -c '{version, setupDone, simple, platform}'
           sleep 10 # the window draws, and anything it asks macOS for shows
@@ -171,8 +173,9 @@ jobs:
           ls -la ~/.bridge-ai ~/.bridge-ai/logs 2>/dev/null || true
           bad=0
           # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
-          # counts. Any other log with something in it does.
-          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) grep -q -i -E 'error|fatal|exception|crash' "$f" && bad=1;; *) bad=1;; esac; done
+          # counts, not its line saying whether usage stats and crash reports are on. Any other log with
+          # something in it does.
+          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;; *) bad=1;; esac; done
           if grep -i -E 'error|fatal|exception' ~/.bridge-ai/host/host.log 2>/dev/null; then bad=1; fi
           if ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i -E 'bridge|electron'; then echo "It crashed"; bad=1; fi
           exit $bad
@@ -430,7 +433,9 @@ jobs:
           [ "$(jq -r .version "$OUT/version.json")" = "${TAG#v}" ] || { echo "That's not the version installed"; exit 1; }
           pid="$(jq -r .pid "$OUT/version.json")"
           readlink "/proc/$pid/exe" | grep -qF "$(dirname "$APPEXE")" || { echo "The server on $BASE isn't the installed app's"; ls -l "/proc/$pid/exe"; exit 1; }
-          api / | grep -q 'Bridge AI'
+          # (Saved, then read: grep -q stops at its first match, and curl writing on into a closed pipe
+          # fails the step under pipefail, as ubuntu-24.04 found.)
+          api / -o "$OUT/page.html" && grep -q 'Bridge AI' "$OUT/page.html"
           api /api/setup -o "$OUT/setup.json"
           api /api/config | jq -c '{version, setupDone, simple, platform}'
           sleep 10 # the window draws
@@ -450,8 +455,9 @@ jobs:
           ls -la ~/.bridge-ai ~/.bridge-ai/logs 2>/dev/null || true
           bad=0
           # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
-          # counts. Any other log with something in it does.
-          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) grep -q -i -E 'error|fatal|exception|crash' "$f" && bad=1;; *) bad=1;; esac; done
+          # counts, not its line saying whether usage stats and crash reports are on. Any other log with
+          # something in it does.
+          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;; *) bad=1;; esac; done
           if grep -i -E 'error|fatal|exception' ~/.bridge-ai/host/host.log 2>/dev/null; then bad=1; fi
           exit $bad
 
@@ -585,7 +591,9 @@ jobs:
           echo
           [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/version")" = 401 ] || { echo "Without its key, its server answers other programs"; exit 1; }
           [ "$(jq -r .version "$OUT/version.json")" = "${TAG#v}" ]
-          api / | grep -q 'Bridge AI'
+          # (Saved, then read: grep -q stops at its first match, and curl writing on into a closed pipe
+          # fails the step under pipefail, as ubuntu-24.04 found.)
+          api / -o "$OUT/page.html" && grep -q 'Bridge AI' "$OUT/page.html"
           api /api/setup -o "$OUT/setup.json"
           sleep 10
           pgrep -f -- '--type=renderer' >/dev/null || { echo "No window"; exit 1; }
@@ -598,8 +606,9 @@ jobs:
           ls -la "$HOMEDIR/.bridge-ai" "$HOMEDIR/.bridge-ai/logs" 2>/dev/null || true
           bad=0
           # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
-          # counts. Any other log with something in it does.
-          for f in "$HOMEDIR"/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) grep -q -i -E 'error|fatal|exception|crash' "$f" && bad=1;; *) bad=1;; esac; done
+          # counts, not its line saying whether usage stats and crash reports are on. Any other log with
+          # something in it does.
+          for f in "$HOMEDIR"/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;; *) bad=1;; esac; done
           if grep -i -E 'error|fatal|exception' "$HOMEDIR/.bridge-ai/host/host.log" 2>/dev/null; then bad=1; fi
           exit $bad
 
@@ -726,8 +735,8 @@ jobs:
           $data = Join-Path $HOME '.bridge-ai'
           Get-ChildItem $data -Force -ErrorAction SilentlyContinue | Format-Table Mode, Length, Name
           $bad = $false
-          # logs\server.log is what the server printed, kept for a crash report: only an error or a crash in it counts.
-          Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0 | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName; if ($_.Name -ne 'server.log' -or (Select-String -Path $_.FullName -Pattern 'error|fatal|exception|crash' -Quiet)) { $bad = $true } }
+          # logs\server.log is what the server printed, kept for a crash report: only an error or a crash in it counts, not its line saying whether usage stats and crash reports are on.
+          Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0 | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName; if ($_.Name -ne 'server.log' -or (Get-Content $_.FullName | Where-Object { $_ -notmatch 'crash reports are' } | Select-String -Pattern 'error|fatal|exception|crash' -Quiet)) { $bad = $true } }
           $host_log = Join-Path $data 'host\host.log'
           if ((Test-Path $host_log) -and (Select-String -Path $host_log -Pattern 'error|fatal|exception')) { Get-Content $host_log; $bad = $true }
           if ($bad) { exit 1 }

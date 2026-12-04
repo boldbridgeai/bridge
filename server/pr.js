@@ -107,8 +107,8 @@ export async function status(root, { refresh = false, branch = null } = {}) {
   return p
 }
 
-const AUTH = /gh auth login|not logged in|authentication|HTTP 401/i
-function ghError(err) {
+export const AUTH = /gh auth login|not logged in|authentication|HTTP 401/i
+export function ghError(err) {
   if (AUTH.test(err)) return "gh isn't signed in to GitHub"
   return err.split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300) || 'gh failed'
 }
@@ -136,7 +136,13 @@ const WRITERS = [['claude', 'haiku'], ['gemini'], ['gpt'], ['cursor'], ['copilot
 const PROMPT = `Write the title and description for a GitHub pull request from the commits and diff below.
 Reply with only the title on the first line (under 70 characters, no period at the end), then a blank line, then the description in GitHub Markdown: a sentence or two on what changed and why, then a short bullet list of the notable changes if there are several. Plain and specific. No preamble, no sign-off, no mention of AI or of any tool, and no "Generated with" or "Co-authored-by" lines.`
 
-export async function draft(root, { base, route = null, reply = null } = {}) {
+// closes: the issue the branch is for (issues.js), said at the end of the description ("Fixes #412"),
+// so merging it closes the issue.
+const closing = (d, closes) => (!closes || new RegExp(`#${closes}\\b`).test(`${d.title}\n${d.body}`) ? d : { ...d, body: `${String(d.body || '').trim()}\n\nFixes #${closes}`.trim() })
+export async function draft(root, { base, route = null, reply = null, closes = null } = {}) {
+  return closing(await drafted(root, { base, route, reply }), closes)
+}
+async function drafted(root, { base, route = null, reply = null } = {}) {
   const r = await repoInfo(root)
   if (!r) throw new Error("This folder isn't a git repository")
   if (!r.branch) throw new Error("You're not on a branch")

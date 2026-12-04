@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import Icon from '../Icon.jsx'
+import { t } from '../../i18n/index.js'
+import ToolDialog, { ToolPicker, JobTray, AskForm } from './ToolDialog.jsx'
+import { useTools, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
+import { MEDIA, asksFirst } from '../../tools.js'
+import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
+import './tools.css'
+
+// Mounted once (App.jsx), in every window with this computer's tools: a tool's form or the tools for
+// some files, from wherever they're asked for (toolsapi.js openTool, offerTools: a right-click,
+// ⌘K, the Tools page, Studio's Tools button, the desktop app's Dock); PDFs, pictures and documents
+// dropped anywhere in the window that nothing there takes (a message box, Studio's folders and a
+// meeting take their own; audio and video are Transcribe's: transcribehost.jsx), with a sign while
+// they're over it; a job for Chief of Staff (openAsk): its form, or Chief of Staff started on one
+// that asks nothing; and the tray of jobs run from this window.
+
+// A file of this device's, as a tool takes it: its path when the desktop app has one (so what's made
+// goes beside it), else the file itself, sent when it runs.
+const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
+const isMedia = (type, name) => /^(audio|video)\//.test(type || '') || MEDIA.includes(extOf(name))
+// What's dragged is for the tools: files of a kind that says it isn't audio or video (a folder, or a
+// file with no kind given, is Transcribe's to look at).
+const forTools = (dt) => [...(dt?.types || [])].includes('Files') && [...(dt?.items || [])].some((i) => i.kind === 'file' && i.type && !/^(audio|video)\//.test(i.type))
+
+export default function ToolHost() {
+  const cat = useTools()
+  const [open, setOpen] = useState(null) // { tool, files, door }, { ask, files, door } or { pick: files, door }
+  const [over, setOver] = useState(false)
+  const [inForm, setInForm] = useState(() => new Set()) // jobs a form is showing (not the tray)
+  const [note, setNote] = useState(null)
+  const say = (x) => { setNote(x); setTimeout(() => setNote((y) => (y === x ? null : y)), 4000) }
+
+  const start = useCallback(async (tool, files, door) => {
+    // Nothing to ask: it runs now (its job in the tray); else its form.
+    if (atOnce(tool) && (tool.files === 'none' || files.length) && toolsFor(cat, files).some((x) => x.id === tool.id || tool.files === 'none')) {
+      try { await runTool({ id: tool.id, files, door, machine: files.find((f) => f.machine)?.machine || null }) } catch (e) { say(`${e.message}${e.data?.fix ? ` ${e.data.fix}` : ''}`) }
+      return
+    }
+    setOpen({ tool, files, door })
+  }, [cat])
+
+  useEffect(() => {
+    const on = (e) => {
+      if (!cat) return
+      const d = e.detail || {}
+      const files = d.files || []
+      if (d.ask) {
+        const ask = d.ask === 'other' ? OTHER : cat.asks.find((x) => x.id === d.ask)
+        if (!ask) { say(t('Chief of Staff can\'t do that on this computer.')); return }
+        if (asksFirst(ask)) setOpen({ ask, files, door: d.door || 'page' })
+        else askChief(ask, {}).catch((x) => say(x.message))
+      } else if (d.id) {
+        const tool = cat.tools.find((x) => x.id === d.id)
+        if (!tool) { say(t('That tool can\'t run on this computer.')); return }
+        if (tool.link === 'transcribe') { pickToTranscribe(); return }
+        if (d.now) start(tool, files, d.door || 'page')
+        else setOpen({ tool, files, door: d.door || 'page' })
+      } else if (files.length) setOpen({ pick: files, door: d.door || 'menu' })
+    }
+    window.addEventListener('bridge-tool', on)
+    return () => window.removeEventListener('bridge-tool', on)
+  }, [cat, start])
+
+  // Dropped on the window: the tools for them.
+  useEffect(() => {
+    if (!cat) return undefined
+    let hide = null
+    const dragover = (e) => {
+      if (e.defaultPrevented || !forTools(e.dataTransfer)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+      setOver(true)
+      clearTimeout(hide)
+      hide = setTimeout(() => setOver(false), 250)
+    }
+    const drop = (e) => {
+      if (e.defaultPrevented || !forTools(e.dataTransfer)) return
+      e.preventDefault()
+      setOver(false)
+      const files = [...(e.dataTransfer.files || [])].filter((f) => !isMedia(f.type, f.name)).map(asFile)
+      if (files.length) setOpen({ pick: files, door: 'drop' })
+    }
+    window.addEventListener('dragover', dragover)
+    window.addEventListener('drop', drop)
+    return () => { window.removeEventListener('dragover', dragover); window.removeEventListener('drop', drop); clearTimeout(hide) }
+  }, [cat])
+
+  if (!cat) return null
+  const picked = async (row) => {
+    const files = open.pick
+    const door = open.door
+    setOpen(null)
+    if (row.kind === 'tool') return start(row.x, files, door)
+    // For Chief of Staff, this device's files are sent to the computer first, so it can read them;
+    // then the job's form, with them in it.
+    try {
+      const sent = await Promise.all(files.map(async (f) => (f.blob ? { ...f, ...(await sendUp(f.blob, f.machine || null)), full: null } : f)))
+      setOpen({ ask: row.kind === 'ask' ? row.x : OTHER, files: sent.map((f) => ({ ...f, full: f.full || f.file || f.upload })), door })
+    } catch (e) { say(e.message) }
+  }
+  return (
+    <>
+      {over && createPortal(<div className="tf-over tl-over" aria-hidden="true"><div><Icon name="toolbox" size={22} /><b>{t('Drop for tools')}</b><span className="small">{t('PDFs, pictures and documents')}</span></div></div>, document.body)}
+      {open?.tool && <ToolDialog cat={cat} tool={open.tool} files={open.files} door={open.door} onClose={() => setOpen(null)} onJob={(id) => setInForm((s) => new Set([...s, id]))} />}
+      {open?.ask && <AskForm cat={cat} ask={open.ask} files={open.files} onClose={() => setOpen(null)} />}
+      {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
+      <JobTray hidden={open?.tool ? inForm : new Set()} />
+      {note && createPortal(<div className="tl-toast" role="alert">{note}</div>, document.body)}
+    </>
+  )
+}

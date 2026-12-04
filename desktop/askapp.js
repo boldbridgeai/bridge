@@ -31,7 +31,7 @@
 // window in front by its number. A Mac asks for Screen Recording the first time (and macOS then wants
 // Bridge AI reopened), with the tile beside System Settings saying what to do.
 //
-// Reminders made from here ("Remind me to…", server/reminders.js) come back in the same window when
+// Reminders made from here ("Remind me to…", server/remindme.js) come back in the same window when
 // they're due: it asks the server every 20 seconds while the feature is on.
 const fs = require('node:fs')
 const path = require('node:path')

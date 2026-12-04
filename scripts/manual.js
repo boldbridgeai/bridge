@@ -74,7 +74,7 @@ function onlyWhen(x, trials) {
 
 function settingsPart({ places, settings, sections, trials }) {
   const out = ['## Settings', '',
-    'Settings opens with ⌘, (Ctrl+, on Windows and Linux), or from ⌘K (Ctrl+K), where typing a setting\'s name finds it and opens Settings at it. It opens on Your Features. On a phone it\'s a list of its sections, each opening full width.',
+    'Settings opens with ⌘, (Ctrl+, on Windows and Linux), or from ⌘K (Ctrl+K), where typing a setting\'s name finds it and opens Settings at it. It opens on You. On a phone it\'s a list of its sections, each opening full width.',
     'Each section below says what it\'s for, then each setting in it, with where it is and the words it\'s found by. Most sections show what people change first, with the rest under Advanced at its end.', '']
   const tabsOf = (sid) => Object.entries(places.TABS).filter(([, [s]]) => s === sid).map(([id, [, label]]) => ({ id, label }))
   const line = (x) => {

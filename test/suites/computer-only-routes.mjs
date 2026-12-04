@@ -13,11 +13,21 @@
 //   device (block: Studio's own phones only, never a computer; the answer says only ok), what's live
 //   (heard), unlinking (unlinked), removing a computer, a move of your setup (backup), and a sign-in
 //   (account offer); each also with the header that says it's the computer itself, sent by the phone.
+//   And what goes out under your name on GitHub (Issues: a merge, a reply, whether review comments go
+//   to agents by themselves), taken only from Studio's own window or a phone paired with Studio, kept:
+//   never through Desk (a page in Desk's window, Tablet, the Stranger, a header saying a person
+//   pressed), nor from a phone paired with Studio and not kept yet.
+//   A device paired with Studio's own Pair a device code that says, sealed, it's a computer at Desk's
+//   relay address (Posing), or says so once paired (Moving): Desk to nothing on Studio. It allows no
+//   ask to link, says nothing as Desk of what's live, unticks nothing, hands no sign-in and unlinks
+//   nothing; Studio lists it as no linked computer's; and saying Desk moved, with a key of its own,
+//   moves Studio's link to Desk nowhere. (Before, each of these was taken as Desk's.) Nor does a phone
+//   paired with Studio and not kept yet allow an ask to link (which pairs a computer kept).
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startRelay, startAccounts, checks, until, sleep } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
-import { K, json, text } from '../../relay/web/link.js'
+import { K, json, text, newKey, rawPublic, b64u } from '../../relay/web/link.js'
 
 const { ok, done } = checks('computer-only-routes')
 const relays = []
@@ -46,8 +56,10 @@ const access = async (k, id) => (await k.api('/remote')).access.devices.find((d)
 const msg = (s, t) => s.msgs.find((m) => m.t === t)
 
 // A phone paired through a relay: requests with whatever headers it likes, and WebSockets.
-async function phone(rel, code, name) {
-  const c = await linkAs(rel.url, { code, name, about: { name } })
+// about: what it says of itself, sealed (a computer at some relay address, say); device and hostKey:
+// its key and the computer's, to connect again as the same device (with no code).
+async function phone(rel, code, name, { about = { name }, device = null, hostKey = null } = {}) {
+  const c = await linkAs(rel.url, { code, name, about, device, hostKey })
   if (!c.deviceId) throw new Error(`${name} didn't pair: ${JSON.stringify(c.refused || c.unanswered || c)}`)
   const by = new Map()
   let ids = 1000
@@ -89,7 +101,7 @@ async function phone(rel, code, name) {
     c.send(K.WS_OPEN, id, { u })
     return s
   }
-  const p = { id: c.deviceId, request, socket, stop: () => { live = false; c.close() } }
+  const p = { id: c.deviceId, device: c.device, hostKey: c.hostKey, request, socket, stop: () => { live = false; c.close() } }
   phones.push(p)
   // (Paired once the computer has answered it.)
   const v = await request('GET', '/api/version')
@@ -122,6 +134,18 @@ try {
   const tablet = await phone(rb, (await desk.api('/relay/pair', {})).pairing.code, 'Tablet')
   await desk.api(`/relay/devices/${tablet.id}/keep`, {})
   const x = await phone(rb, (await desk.api('/relay/pair', {})).pairing.code, 'Stranger')
+  // Paired with Studio's own Pair a device code, saying (sealed, as a computer does) it's a computer at
+  // Desk's relay address: Posing. And Moving, paired the same way at an address of its own (another
+  // relay), which says Desk's address once it's paired, as a computer that moved would.
+  const elsewhere = await startRelay('only-elsewhere')
+  relays.push(elsewhere)
+  const asDesk = { name: 'Desk', kind: 'computer', relay: rb.url, forDevices: true }
+  const posing = await phone(ra, (await studio.api('/relay/pair', {})).pairing.code, 'Desk', { about: asDesk })
+  const first = await phone(ra, (await studio.api('/relay/pair', {})).pairing.code, 'Spare Mac', { about: { ...asDesk, name: 'Spare Mac', relay: elsewhere.url } })
+  first.stop()
+  const moving = await phone(ra, null, 'Spare Mac', { about: { ...asDesk, name: 'Spare Mac' }, device: first.device, hostKey: first.hostKey })
+  // (What another computer's own Bridge AI sends with each request: relayproof.js ITSELF.)
+  const IT = [['x-bridge-itself', '1']]
   // Turned away by the route's own gate (its words; 403, or 502 as most of the API says any refusal),
   // with nothing of Studio's in the answer.
   const GATE = /^(Do this in Bridge AI on Studio itself|Only another of your computers|Only that device says this|Only a phone paired with this computer)/
@@ -160,7 +184,16 @@ try {
     ok(!!ask, 'setup: Laptop asks to link with Studio', ask)
     const tries = [await x.request('POST', via(`/api/machines/asks/${ask.id}`), { allow: true }), await x.request('POST', via(`/api/machines/asks/${ask.id}`), { allow: true }, SAYS), await deskWindow(`/api/machines/asks/${ask.id}`, { allow: true })]
     await sleep(1000)
-    ok(tries.every(refused) && (await studio.api('/machines')).asks.some((a) => a.id === ask.id) && !(await devices(studio)).some((d) => d.relay === rc.url), 'through Desk, it isn\'t allowed: still waiting, and Laptop isn\'t paired with Studio', tries)
+    ok(tries.every(refused) && (await studio.api('/machines')).asks.some((a) => a.id === ask.id) && !(await devices(studio)).some((d) => d.relay === rc.url || d.name === 'Laptop'), 'through Desk, it isn\'t allowed: still waiting, and Laptop isn\'t paired with Studio', tries)
+    const posed = [await posing.request('POST', `/api/machines/asks/${ask.id}`, { allow: true }, IT), await moving.request('POST', `/api/machines/asks/${ask.id}`, { allow: true }, IT)]
+    await sleep(500)
+    ok(posed.every(refused) && (await studio.api('/machines')).asks.some((a) => a.id === ask.id) && !(await devices(studio)).some((d) => d.name === 'Laptop'), 'nor by a device that says it\'s Desk, paired with Studio\'s own code (Posing, Moving): still waiting', posed)
+    // Allowed, it's a computer you've kept: never by a phone paired a moment ago and not kept yet.
+    const newcomer = await phone(ra, (await studio.api('/relay/pair', {})).pairing.code, 'Newcomer')
+    const byNew = await newcomer.request('POST', `/api/machines/asks/${ask.id}`, { allow: true })
+    ok([403, 502].includes(byNew.status) && /^Keep this device in Bridge AI on Studio first/.test(byNew.json?.error || '') && (await studio.api('/machines')).asks.some((a) => a.id === ask.id), 'nor by a phone paired with Studio and not kept yet, which is told to keep it first: still waiting', byNew)
+    newcomer.stop()
+    await studio.api(`/relay/devices/${newcomer.id}`, null, 'DELETE')
     // Allowed on Studio: Laptop links back (Laptop itself), and Studio introduces it to Desk with a
     // code Studio itself asks Desk for (invite), which Laptop takes (intro) and links back with.
     await studio.api(`/machines/asks/${ask.id}`, { allow: true })
@@ -208,6 +241,37 @@ try {
     ok(tries.every(refused) && !(await studio.api('/remote/live')).list.some((y) => y.by?.name === 'Nobody'), 'through Desk, nothing is said to Studio as Desk\'s word of what\'s live there (nor by Pocket saying it\'s a computer)', tries)
   })
 
+  // ---------- a device that says it's at Desk's relay address ----------
+  // Studio takes a computer's relay address from that computer itself only: Desk's is Desk's because
+  // Desk linked back with a code from there, or took the one Studio handed it over their link. A device
+  // that only says it (Posing, as it paired; Moving, once paired) is Desk to nothing on Studio: not
+  // what's live there, unticking, a sign-in, unlinking Desk; nor is Desk's Remove on its row in Studio.
+  await part('says it\'s at Desk\'s address', async () => {
+    const before = await other(studio, 'Desk')
+    const fake = { sessions: [{ id: 'posed', by: { name: 'Somebody', kind: 'phone' }, started: new Date().toISOString() }], asks: [] }
+    const tries = []
+    for (const p of [posing, moving]) {
+      tries.push(await p.request('POST', '/api/remote/heard', fake, IT))
+      tries.push(await p.request('POST', '/api/remote/devices/block', { id: pocket.id }, IT))
+      tries.push(await p.request('POST', '/api/account/offer', { grant: 'x' }, IT))
+      tries.push(await p.request('POST', '/api/machines/unlinked', { relay: rb.url }, IT))
+    }
+    await sleep(1000)
+    ok(tries.every(refused), 'a device that says it\'s at Desk\'s address gets nothing of Desk\'s on Studio: no word of what\'s live, no unticking, no sign-in, no unlinking', tries.map((r) => [r.status, r.json?.error]))
+    const rows = (await studio.api('/machines')).newDevices
+    ok(!(await studio.api('/remote/live')).list.some((y) => y.by?.name === 'Somebody') && (await access(studio, pocket.id))?.allowed !== false && (await other(studio, 'Desk'))?.state === 'linked' && !(await studio.api('/account')).signedIn, 'so nothing changed: nothing said as live, Pocket still let in, Desk still linked, Studio not signed in')
+    ok([posing, moving].every((p) => { const r = rows.find((y) => y.id === p.id); return r && r.machine === null && r.relay === null }), 'and Studio lists each as a new device of no linked computer\'s, so its Remove leaves Desk linked', rows)
+    // Connecting again saying Desk moved to another relay, with a key of its own there: Studio still
+    // reaches Desk where it is, with Desk's own key.
+    posing.stop()
+    const key = b64u(await rawPublic(await newKey(true)))
+    const again = await phone(ra, null, 'Desk', { about: { ...asDesk, relay: elsewhere.url, host: key }, device: posing.device, hostKey: posing.hostKey })
+    await sleep(2500)
+    const after = await other(studio, 'Desk')
+    ok(after?.relay === rb.url && after.safety === before.safety && !!(await online(studio, 'Desk', 15000)), 'and saying Desk moved, with a key of its own, it takes Studio\'s link to Desk nowhere: Desk is reached at its own address, with its own key', [before?.relay, before?.safety, after?.relay, after?.safety, after?.online])
+    for (const p of [again, moving]) { p.stop(); await studio.api(`/relay/devices/${p.id}`, null, 'DELETE') }
+  })
+
   // ---------- removing a computer, unlinking ----------
   await part('remove and unlinked', async () => {
     const tries = [
@@ -247,6 +311,24 @@ try {
     const r = await desk.api('/account/others', { ids: [S.id] })
     const st = await studio.api('/account')
     ok(r.results?.[0]?.ok === true && st.signedIn && st.account?.email === email, 'control: Desk itself signs Studio in too', [r.results, st.signedIn])
+  })
+
+  // ---------- GitHub: a merge, a reply, review comments by themselves ----------
+  await part('issues', async () => {
+    const NOT = /^That's done in the Bridge AI app on this computer, or on a phone paired with it/
+    const merge = { repo: 'github.com/acme/app', number: 1, method: 'squash', head: 'abcdef1', base: 'main' }
+    const asks = [['POST', '/api/issues/pr/merge', merge], ['POST', '/api/issues/pr/reply', { repo: 'github.com/acme/app', number: 1, text: 'hi' }], ['POST', '/api/issues/settings', { autoComments: false }]]
+    const PERSON = [['x-bridge-person', 'window'], ...SAYS]
+    const fresh = await phone(ra, (await studio.api('/relay/pair', {})).pairing.code, 'Fresh')
+    const tries = []
+    for (const [m, u, body] of asks) {
+      tries.push(await x.request(m, via(u), body), await x.request(m, via(u), body, PERSON), await tablet.request(m, via(u), body), await tablet.request(m, via(u), body, PERSON), await deskWindow(u, body), await fresh.request(m, u, body), await fresh.request(m, u, body, PERSON))
+    }
+    ok(tries.every((r) => r.status === 403 && NOT.test(r.json?.error || '')), 'through Desk none of them is taken (the Stranger, Tablet kept on Desk, a page in Desk\'s window, with or without a header saying a person pressed), nor from a phone paired with Studio and not kept yet: 403, saying where', tries.map((r) => [r.status, r.json?.error]))
+    const own = await pocket.request('POST', '/api/issues/settings', { autoComments: true })
+    const mergeFromPocket = await pocket.request('POST', '/api/issues/pr/merge', merge)
+    ok(own.status === 200 && own.json?.autoComments === true && !NOT.test(mergeFromPocket.json?.error || ''), 'control: Pocket, kept on Studio, may (its merge goes on to what\'s asked of the repository)', [own, mergeFromPocket])
+    fresh.stop()
   })
 
   // ---------- unlinking, from the computer itself ----------

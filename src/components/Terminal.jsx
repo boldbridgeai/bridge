@@ -8,6 +8,7 @@ import { apply as applyList } from '../../shared/listdelta.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
 import { READABLE } from '../termReadable.js'
+import { termFont, termFamily } from '../termFont.js'
 import altArrows from '../altArrows.js'
 import FindBar from './FindBar.jsx'
 import termFinder from '../termFind.js'
@@ -128,12 +129,6 @@ function findRows(b, keep) {
   return Math.max(0, Math.min(want, b.length - 1))
 }
 
-// Text size from Appearance (one step smaller on a phone).
-const termFont = () => {
-  const n = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--term-font')) || 13
-  return window.innerWidth < 700 ? n - 2 : n
-}
-
 // shell: a plain shell rather than an agent (no input box to find, no agent's history to explain).
 export default function Terminal({ paneId, active, focusKey, onChat, shell = false }) {
   const hostRef = useRef(null)
@@ -213,7 +208,6 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
   }
 
   useEffect(() => {
-    const css = getComputedStyle(document.documentElement)
     const theme = () => {
       const c = getComputedStyle(document.documentElement)
       return { background: c.getPropertyValue('--term-bg').trim(), foreground: c.getPropertyValue('--term-fg').trim(), cursor: c.getPropertyValue('--term-fg').trim(), selectionBackground: c.getPropertyValue('--accent-soft').trim() || 'rgba(80,130,240,.3)' }
@@ -221,8 +215,8 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
     const term = new XTerm({
       convertEol: false,
       scrollback: MAX_LINES + 200,
-      fontSize: termFont(),
-      fontFamily: css.getPropertyValue('--font-mono').trim() || 'monospace',
+      fontSize: termFont(), // the terminal's text size in Appearance (termFont.js), one step smaller on a phone
+      fontFamily: termFamily(), // and its font
       theme: theme(),
       cursorStyle: 'bar',
       cursorBlink: true,
@@ -354,8 +348,11 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
 
     const ro = new ResizeObserver(() => layout())
     ro.observe(hostRef.current)
+    // Appearance changed: the theme's colors, and the terminal's size and font, at once.
     const applyTheme = () => {
       term.options.theme = theme()
+      const family = termFamily()
+      if (term.options.fontFamily !== family) { term.options.fontFamily = family; layout() }
       if (term.options.fontSize !== termFont()) { term.options.fontSize = termFont(); layout() }
     }
     const mo = new MutationObserver(applyTheme)

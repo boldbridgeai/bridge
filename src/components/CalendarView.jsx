@@ -4,6 +4,7 @@ import { usePersisted, useWidth } from './layout.jsx'
 import { api, usePoll } from '../api.js'
 import { CalendarSetup, joined } from './Agenda.jsx'
 import { PrepCard, InviteFiles, usePrep } from './meetings/prep.jsx'
+import { EarlyNotes } from './meetings/early.jsx'
 import { Guests, InviteText, CallLink, openPerson } from './meetings/invite.jsx'
 import AiAssist from './AiAssist.jsx'
 import { openToday } from './today.js'
@@ -17,7 +18,8 @@ import { t, tx, locale } from '../i18n/index.js'
 // the grids show your working hours at least, the rest shaded. Your answer to each invite shows as
 // Calendar has it. An event's panel shows it as Google Calendar and Outlook do, who's invited with
 // their replies and the invite's words, files and call, with the notes of a meeting already
-// recorded, and AI Assist's Prepare for this meeting for one coming up. It's read-only: nothing here
+// recorded (or your notes on it, written before it starts: early.jsx), and AI Assist's Prepare for this
+// meeting for one coming up. It's read-only: nothing here
 // adds, moves, changes or answers an event; that stays in your calendar app, where Open in Calendar
 // shows it (on this Mac).
 const DAY = 864e5
@@ -292,6 +294,8 @@ function EventDetail({ e, color, now, onClose, onOpenAgent }) {
         </div>
       )}
       {e.recorded && <RecordedNotes id={e.recorded.id} onOpen={() => openMeeting(e.recorded.id)} />}
+      {/* Your notes on it before it starts, the ones it opens with; one never recorded keeps them here. */}
+      {!e.recorded && !e.allDay && !e.canceled && (!past || e.notes) && <div className="cal-sec"><EarlyNotes event={e} onOpen={openMeeting} /></div>}
       {prepping && <div ref={prepRef}><PrepCard e={e} prep={p} invite={false} onOpenMeeting={openMeeting} onOpenMail={(id) => openToday('mail', { mailId: id })} /></div>}
     </div>
   )
@@ -412,7 +416,7 @@ function AgendaList({ days, events, tasks, colors, now, onSelect }) {
               <button key={e.id} className={`cal-agenda-ev ${evClass(e, now)}`} style={{ '--c': colors[calOf(e)] }} onClick={() => onSelect(e)}>
                 <span className="cal-agenda-time">{e.allDay ? t('All day') : fmtT(e.start)}</span>
                 <span className="cal-agenda-title" title={e.title}>{e.title}</span>
-                <span className="cal-agenda-marks">{e.recorded && <i className="tg-rec" aria-label={t('Recorded')} />}{e.join && <Icon name="video" size={11} />}</span>
+                <span className="cal-agenda-marks">{e.recorded && <i className="tg-rec" aria-label={t('Recorded')} />}{e.notes && !e.recorded && <span className="cal-notes-mark" role="img" aria-label={t('Your notes')} title={t('Your notes')}><Icon name="edit" size={11} /></span>}{e.join && <Icon name="video" size={11} />}</span>
               </button>
             ))}
             {todo.map((x) => (

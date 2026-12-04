@@ -1,7 +1,7 @@
 {
   "name": "bridge-ai-desktop",
   "productName": "Bridge AI",
-  "version": "3.23.2",
+  "version": "3.24.3",
   "description": "Bridge AI as a desktop app for macOS, Windows and Linux",
   "license": "Apache-2.0",
   "author": "Bold Bridge",
@@ -43,8 +43,12 @@
       "floatshare.js",
       "senders.js",
       "screenpick.js",
+      "look.js",
       "remote.js",
       "strain.js",
+      "footprint.js",
+      "menubar.js",
+      "tray/*.png",
       "apitoken.js",
       "windowauth.js",
       "serverflags.js",
@@ -84,6 +88,8 @@
         "NSAudioCaptureUsageDescription": "Bridge AI records a call's sound for the meeting notes you start, so the transcript has both sides.",
         "NSCalendarsFullAccessUsageDescription": "Bridge AI shows your schedule in Today and names meeting notes after their event. Your events stay on this Mac.",
         "NSCalendarsUsageDescription": "Bridge AI shows your schedule in Today and names meeting notes after their event. Your events stay on this Mac.",
+        "NSRemindersFullAccessUsageDescription": "Bridge AI adds your own to-dos from a meeting to the Reminders list you pick, and ticks them off in both places.",
+        "NSRemindersUsageDescription": "Bridge AI adds your own to-dos from a meeting to the Reminders list you pick, and ticks them off in both places.",
         "NSDesktopFolderUsageDescription": "Bridge AI shows your projects, lets your agents work in the folders you pick, and suggests files you saved for a meeting.",
         "NSDocumentsFolderUsageDescription": "Bridge AI shows your projects, lets your agents work in the folders you pick, and saves meeting notes where you choose.",
         "NSDownloadsFolderUsageDescription": "Bridge AI lets your agents work in the folders you pick, and suggests files you downloaded for a meeting, like a resume or a deck.",
@@ -103,6 +109,22 @@
             "LSHandlerRank": "Alternate",
             "LSItemContentTypes": [
               "public.movie"
+            ]
+          },
+          {
+            "CFBundleTypeName": "PDF for Bridge AI's tools",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "com.adobe.pdf"
+            ]
+          },
+          {
+            "CFBundleTypeName": "Picture for Bridge AI's tools",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.image"
             ]
           },
           {
@@ -207,12 +229,12 @@
     "uiohook-napi": "1.5.5"
   },
   "devDependencies": {
-    "electron": "^45.2.3",
+    "electron": "^45.3.3",
     "electron-builder": "^26.18.0"
   },
   "overrides": {
-    "minimatch@>=7.0.0 <11.0.1": "11.0.2",
-    "@isaacs/nonrecursive-glob-match": "1.0.2"
+    "minimatch@>=7.0.0 <11.0.9": "11.0.9",
+    "@isaacs/nonrecursive-glob-match": "1.1.0"
   },
   "homepage": "https://github.com/sahil1/bridge"
 }

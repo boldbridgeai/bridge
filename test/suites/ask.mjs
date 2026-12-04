@@ -768,11 +768,11 @@ await part('the server', async () => {
 })
 
 // ---------- What goes to an agent, the tools' hook, and what's counted ----------
-// server/askapp.js and reminders.js in this process (a data folder of their own).
+// server/askapp.js and remindme.js in this process (a data folder of their own).
 await part('tools and counts', async () => {
   process.env.BRIDGE_HOME = path.join(os.tmpdir(), `bridge-ask-${process.pid}`)
   const m = await import('../../server/askapp.js')
-  const { make: makeReminders } = await import('../../server/reminders.js')
+  const { make: makeReminders } = await import('../../server/remindme.js')
   const ch = (...c) => String.fromCharCode(...c)
   const BIDI = ch(0x202e) // turns text around
   const ISO = ch(0x2066) // and its kin

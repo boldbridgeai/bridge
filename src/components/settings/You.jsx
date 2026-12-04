@@ -9,11 +9,12 @@ import { enterKeyOf, modEnter } from '../../enter.js'
 
 // Settings › You: who you are and where (your name, your place, for the weather and the morning
 // brief), the layout and Home (home.on: on unless you turn it off; Bridge AI opens where you were
-// either way, and at Home when there's nowhere to go back to), the Enter Key (what Enter does in a
-// message box, src/enter.js, for every device that shows this computer, a phone with a keyboard too),
-// and how Bridge AI looks (Appearance: color mode, theme, text size, language; under Advanced,
-// density, the font, sharing a theme, the top bar). Under Advanced too: what Bridge AI is allowed on
-// this computer (Permissions).
+// either way, and at Home when there's nowhere to go back to), Bridge AI in the menu bar all day
+// (the desktop app's, desktop/menubar.js; desktop.menuBar: on unless you turn it off), the Enter Key
+// (what Enter does in a message box, src/enter.js, for every device that shows this computer, a phone
+// with a keyboard too), and how Bridge AI looks (Appearance: color mode, theme, text size, language;
+// under Advanced, density, the font, sharing a theme, the top bar). Under Advanced too: what Bridge AI
+// is allowed on this computer (Permissions).
 export default function You() {
   const { s, save, note } = useSettings()
   const [name, setName] = useState('')
@@ -54,6 +55,8 @@ export default function You() {
           <span><b>{t('Home')}</b> <span className="muted small">{t("What needs you, and what's coming up, a click away in the sidebar and the phone's first tab.")} <More>{t("What needs you on every computer, answered right there, then what's ready to look at and what's coming up, with Everything a click away. Bridge AI opens where you were, and at Home when there's nowhere to go back to: a new install, or a phone's first open.")}</More></span></span></label>
       </section>
 
+      <MenuBar on={eff.desktop?.menuBar !== false} save={(on) => save({ desktop: { menuBar: on } })} />
+
       <section className="st-sec" data-setting="enter-key">
         <Line label={t('Enter Key')} hint={t('Smart: Enter sends from the end, and makes a new line mid-message.')}
           title={t('In every message box: Smart sends with the caret at the end of what you wrote, and makes a new line where you went back to change something, so nothing goes half done. {keys} always sends, and Shift+Enter is always a new line. On a phone, with a keyboard connected to it.', { keys: modEnter() })}>
@@ -68,5 +71,22 @@ export default function You() {
       <Appearance />
       <Advanced order={40}><Permissions /></Advanced>
     </div>
+  )
+}
+
+// Bridge AI in the menu bar all day (desktop/menubar.js; the system tray on Windows and Linux): only
+// in the desktop app, where one can show (on Linux, where the desktop has a tray), as the app says.
+// Turned on or off, the app goes by it at once.
+function MenuBar({ on, save }) {
+  const [here, setHere] = useState(null)
+  useEffect(() => { Promise.resolve(window.bridgeApp?.menuBar?.()).then((v) => setHere(v || null), () => setHere(null)) }, [])
+  const [v, set] = useSwitch(on, async (x) => { const r = await save(x); if (r) window.bridgeApp?.menuBar?.({ look: true })?.catch?.(() => {}); return r })
+  if (!here?.can) return null
+  const mac = window.bridgeApp?.platform === 'darwin'
+  return (
+    <section className="st-sec" data-setting="menu-bar">
+      <label className="st-check"><input type="checkbox" checked={v} onChange={(e) => set(e.target.checked)} />
+        <span><b>{mac ? t('Menu Bar') : t('System Tray')}</b> <span className="muted small">{mac ? t('Your next meeting with Join and Take notes, what needs you, and Ask, from the menu bar all day.') : window.bridgeApp?.platform === 'win32' ? t('Your next meeting, what needs you, and Ask, from the system tray all day. Windows may keep it under ^ by the clock until you drag it out.') : t('Your next meeting, what needs you, and Ask, from the system tray all day.')} <More>{t("Bridge AI's sphere stays there while Bridge AI runs. Its menu has the meeting on now and the next one from your calendar (on a Mac), each with Join and Take notes; what needs you, each opening where it waits; Ask Chief of Staff; Start or Stop recording; and Open Bridge AI. On a Mac, a number beside it says how many need you. It goes by what Bridge AI already knows, and asks for nothing more while you're away. Off: it's gone, but for a meeting's time while it records there (on a Mac, as Settings › Meetings & Voice › The floating card says).")}</More></span></span></label>
+    </section>
   )
 }

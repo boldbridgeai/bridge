@@ -13,7 +13,7 @@ import ScreenView from './components/remote/ScreenView.jsx'
 import NotLetIn from './components/remote/NotLetIn.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import './styles.css'
-import { apply } from './appearance.js'
+import { apply, freshDesktop } from './appearance.js'
 import { loadLang } from './i18n/index.js'
 import { registerServiceWorker, reportPresence } from './pwa.js'
 import { countActiveTime } from './activeTime.js'
@@ -41,6 +41,8 @@ if (hud) document.documentElement.classList.add('is-hud')
 if (ask) document.documentElement.classList.add('is-ask')
 registerServiceWorker()
 if (!float && !hud && !ask && !remoteWin) { reportPresence(); countActiveTime() }
+// The Mac's desktop picture as the wallpaper: looked at again, once, a moment after the window opens.
+if (!float && !hud && !ask && !remoteWin) setTimeout(freshDesktop, 4000)
 // Messages the last page left on their way to an agent go now (sendbox.js).
 if (!float && !hud && !ask && !remoteWin) resumeSending()
 // Every window of the desktop app says what an update would lose in it (busy.js).

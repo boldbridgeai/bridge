@@ -22,10 +22,11 @@ run(['run', 'build'], REPO)
 console.log('Copying Bridge AI into the app...')
 fs.rmSync(OUT, { recursive: true, force: true })
 fs.mkdirSync(OUT, { recursive: true })
-// The server shares three files with the UI: the MCP server catalog, how a question is read off
-// an agent's screen, and the settings recommended for a plan and a task (Recommended Settings).
+// The server shares four files with the UI: the MCP server catalog, how a question is read off
+// an agent's screen, the settings recommended for a plan and a task (Recommended Settings), and
+// the list of Bridge AI's tools (src/tools.js) and the rules its local ones work by (src/textkit.js).
 // shared/ holds code the server and the phone apps both run (cloud agents).
-const COPY = ['server', 'shared', 'scripts', 'chief', 'relay', 'dist', 'src/components/settings/mcpCatalog.js', 'src/components/questionParse.js', 'src/recommended.js', 'package.json', 'package-lock.json', '.npmrc', 'config.example.json', 'LICENSE', 'NOTICE', 'README.md']
+const COPY = ['server', 'shared', 'scripts', 'chief', 'relay', 'dist', 'src/components/settings/mcpCatalog.js', 'src/components/questionParse.js', 'src/recommended.js', 'src/tools.js', 'src/textkit.js', 'package.json', 'package-lock.json', '.npmrc', 'config.example.json', 'LICENSE', 'NOTICE', 'README.md']
 // Only files git knows about: tracked, or new and not ignored (dist/ is built just above). So
 // nothing ignored, like your settings or a filled-in chief of staff note, rides along into the
 // app; the privacy check below looks at the rest.
@@ -84,11 +85,12 @@ run(['install', '--omit=dev', '--no-audit', '--no-fund'], OUT) // versions from 
 fs.rmSync(path.join(OUT, 'package-lock.json'), { force: true })
 
 // Packages that come one per OS and chip, of which npm installs only this machine's: sherpa-onnx
-// (Parakeet, server/asr-worker.js) and ccusage (plan usage). A Mac build makes an app for each chip,
+// (Parakeet, server/asr-worker.js), ccusage (plan usage) and sharp with its libvips (the picture
+// tools, server/tools/pictures.js). A Mac build makes an app for each chip,
 // so both chips' packages go in, each checked against package-lock.json; after-pack.js keeps each
 // app's own. A package of that shape that isn't on this list stops the build, so a new one can't
 // slip into the Intel app with only Apple Silicon's binary.
-const PER_CHIP = ['sherpa-onnx-darwin-{arch}', '@ccusage/ccusage-darwin-{arch}']
+const PER_CHIP = ['sherpa-onnx-darwin-{arch}', '@ccusage/ccusage-darwin-{arch}', '@img/sharp-darwin-{arch}', '@img/sharp-libvips-darwin-{arch}']
 const ARCHS = ['arm64', 'x64']
 // Every installed package's package.json under node_modules (scoped ones and nested ones too).
 const installed = (dir) => {

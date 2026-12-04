@@ -9,16 +9,23 @@ const relayPage = (() => { try { return window.parent !== window ? window.parent
 export const viaRelay = !!relayPage
 // In a tab of another Bridge AI window (an agent on another of your devices, shown there).
 export const embedded = (() => { try { return window.self !== window.top && !relayPage } catch { return true } })()
-// In the iPhone or Android app: the computers it's paired with ({ list, open, add, forget }).
-export const relayComputers = relayPage?.computers || null
+// The computers this phone has ({ list, open, add, forget, subscribe, waiting, sync, unskip }): in the
+// iPhone or Android app, every one it's paired with; in a phone's browser, once the relay page reaches
+// more than one computer (your other computers, each through its own relay), so it's asked each time.
+// null otherwise.
+export const phoneComputers = () => { try { return relayPage?.computers || null } catch { return null } }
+// ...and the relay page told your devices changed on the computer it shows, so one linked now comes to
+// the phone (through its own relay), and one unlinked goes, at once (none from before: it looks later).
+export const phoneDevicesChanged = () => { try { relayPage?.devicesChanged?.() } catch { /* not ours */ } }
 // ...and the app's own screens, from inside a computer's page: its start screen (pair or open a
 // computer) and its Cloud agents. The relay page offers them when it can (bridgeRelay.start and
 // .openCloud); until then, the same as its own screens do: the pairing screen's list of computers
 // (computers.add), and asking the app for Cloud agents (the iPhone app hears the relay page, the
 // frame above this one; Android's bridge is in every frame), when the app has them. null in a
-// browser, which has neither.
+// browser, which has neither (a relay page from before says it's in an app by its computers alone).
 export const phoneApp = (() => {
-  if (!relayComputers) return null
+  const relayComputers = phoneComputers()
+  if (!relayComputers || relayPage.app === false) return null
   let native = null
   try { native = window.parent.bridgeNative?.post ? window.parent.bridgeNative : null } catch { /* not ours */ }
   const android = typeof window.bridgeAndroid?.openBundled === 'function' ? window.bridgeAndroid : null
@@ -117,7 +124,7 @@ async function call(url, { asked = [], ...opts } = {}) {
   // again, once, the server says how to get back in (server/apiauth.js).
   if (res.status === 401 && data.code === 'apiKey') signedOut()
   if (res.status === 403) shutOut(url, data)
-  // From a phone, what this sends would go on to an AI provider you haven't allowed yet: the sheet
+  // From a phone, what this sends would go on to an AI provider you haven't allowed yet: the line
   // asks (aiconsent.js). Allow tells the computer it showed and sends this again (once for each
   // provider it goes to); Not Now sends nothing and throws, saying so (code 'consentDeclined').
   if (consentAsked(res.status, data, asked)) {
@@ -270,6 +277,13 @@ export const signsLive = {
 }
 const signsHeard = (list) => { signs = Array.isArray(list) ? list : []; signsTold() }
 
+// The models loading again now (event: loading, server/letgo.js), for "Loading the model…"
+// (ModelLoading.jsx): [{ kind, label }].
+let loadingNow = []
+const loadingSubs = new Set()
+export const modelsLoading = { get: () => loadingNow, subscribe: (fn) => { loadingSubs.add(fn); return () => loadingSubs.delete(fn) } }
+const loadingHeard = (list) => { loadingNow = Array.isArray(list) ? list : []; for (const f of loadingSubs) f(loadingNow) }
+
 // What the fleet's feed from this window's computer says it also sends (event: feed, server/index.js):
 // a word when your devices or what else waits on you changes (changed: ['machines', 'needs']), so
 // what looks at those looks then, and seldom meanwhile (Machines.jsx useMachines, NeedsYou.jsx).
@@ -306,7 +320,8 @@ export function useFleet() {
       es.addEventListener('counts', () => window.dispatchEvent(new Event('bridge-counts')))
       es.addEventListener('screen', (e) => { try { screensHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('sign', (e) => { try { signsHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
-      es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); timer = setTimeout(connect, 3000) }
+      es.addEventListener('loading', (e) => { try { loadingHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
+      es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); loadingHeard([]); timer = setTimeout(connect, 3000) }
     }
     connect()
     api('/fleet').then((f) => { if (!last) setFleet(f) }).catch(() => {})

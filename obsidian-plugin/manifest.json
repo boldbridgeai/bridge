@@ -1,0 +1,10 @@
+{
+  "id": "bridge-ai-sync",
+  "name": "Bridge AI Sync",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.7",
+  "description": "Your Bridge AI meetings, action items and dictations as notes, kept up to date as they're made, never touching what you write in them.",
+  "author": "Bold Bridge",
+  "authorUrl": "https://boldbridge.ai",
+  "isDesktopOnly": true
+}
