@@ -167,6 +167,8 @@ const SUITES = [
   { name: 'phone-parity', build: 'dist', browser: true, covers: [/^src\/App\.jsx$/, /^src\/components\/(PhoneTabs|Palette|Settings|Rail|Home|NeedsHome|Dock)\.jsx$/, /^src\/components\/phonetabs\.css$/, /^src\/styles\.css$/] },
   // The phone's tabs: one row that scrolls sideways with every place in it, each shown in its body.
   { name: 'phone-tabs', build: 'dist', browser: true, covers: [/^src\/components\/(PhoneTabs|Settings|Manual|History|NeedsYou|Icon)\.jsx$/, /^src\/components\/(phonetabs|needsyou|manual)\.css$/, /^src\/(App\.jsx|phoneBack\.js|appearance\.js|styles\.css)$/, /^src\/components\/bots\/bots\.js$/] },
+  // Back on a phone through the phone page: the apps' own Back, and the page loaded again (switching computers) never leaving Bridge AI's frame blank.
+  { name: 'phone-back', build: 'dist', browser: true, covers: [/^src\/(phoneBack|App)\.jsx?$/, /^relay\/web\/(shell|index)\./, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'phone-fresh', build: 'dist', browser: true, covers: [/^src\/(fresh|App|api)\.jsx?$/, /^src\/components\/TopNotes\.jsx$/, /^relay\/web\//, /^server\/index\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   // The phone page's service worker not getting there: Bridge AI opens with one that's active, or the page says why, with Try again.
   { name: 'phone-worker', build: 'dist', browser: true, covers: [/^relay\/web\/(shell|sw|index)\./, /^relay\/build\.js$/, /^test\/stand-ins\/relay\.mjs$/] },

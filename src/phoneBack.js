@@ -9,6 +9,13 @@
 // again (a tab that redirects), with nothing pressed since, is the step it's on, not a new one. The
 // page's own ways back (‹ Bots, ‹ Agents) say so first (backward), and going to the place just before
 // is then going back to it, as Back would, so Back afterwards doesn't show what was left.
+//
+// The iPhone app's swipe from the edge asks this page for Back itself (window.bridgePhoneBack,
+// through the phone page's bridgeBack in relay/web/shell.js) rather than going through the web
+// view's history: that also holds whatever the app showed before this page (another computer, the
+// demo, this page before it loaded again), and WebKit going back into those left Bridge AI's frame
+// blank, a black screen until the app was closed. So Back here goes no further than the step this
+// page opened at (first), and says whether it went.
 
 const KEY = 'bridgePhone'
 const OPENING = 1500 // what the window opens at, and what it moves to by itself as it does
@@ -24,6 +31,7 @@ let backAt = 0 // the last way back pressed in the page
 let timer = 0
 let steps = [] // each step's key, by its place in this page's history (n)
 let at = 0
+let first = 0 // the step this page opened at: Back from it isn't this page's to take
 const mine = (s) => (s && typeof s === 'object' && s[KEY] && typeof s[KEY].key === 'string' ? s[KEY] : null)
 const onInput = () => { inputAt = Date.now() }
 
@@ -58,11 +66,13 @@ export function start(h) {
   startedAt = Date.now()
   const s = mine(window.history.state)
   at = s && Number.isInteger(s.n) ? s.n : 0
+  first = at
   steps = []
   if (s) steps[at] = s.key
   window.addEventListener('popstate', arrive)
   window.addEventListener('pointerdown', onInput, true)
   window.addEventListener('keydown', onInput, true)
+  window.bridgePhoneBack = back
 }
 
 export function stop() {
@@ -72,6 +82,15 @@ export function stop() {
   window.removeEventListener('popstate', arrive)
   window.removeEventListener('pointerdown', onInput, true)
   window.removeEventListener('keydown', onInput, true)
+  if (window.bridgePhoneBack === back) delete window.bridgePhoneBack
+}
+
+// Back, as the iPhone app asks it: the step before, and true; false from the step this page opened
+// at, where the app does what it does at the first (nothing, or the start from the demo).
+export function back() {
+  if (!on || at <= first) return false
+  clearTimeout(timer)
+  try { window.history.back(); return true } catch { return false }
 }
 
 // A way back in the page pressed (‹ Bots, ‹ Agents): the change it makes goes back to the place
