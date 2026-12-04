@@ -7,6 +7,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -18,6 +19,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
 import android.webkit.ValueCallback
@@ -236,12 +238,14 @@ class MainActivity : Activity() {
     // app's own, so the page works as it does on the web. It runs with no computer behind it.
     private val bundled by lazy { WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build() }
     private var showingBundled = false
+    private var lastBundled: String? = null // the one the app opened last (the demo, CLOUD), or null for your computer's page
 
     private fun hasBundled(name: String) = runCatching { assets.list(name)?.contains("index.html") == true }.getOrDefault(false)
 
     private fun openBundled(name: String) {
         leavePage()
         showingBundled = true
+        lastBundled = name
         val w = web ?: makeWebView().also { web = it; setContentView(it) }
         offerBridge(w)
         w.loadUrl("https://$BUNDLED_HOST/assets/$name/index.html")
@@ -258,6 +262,7 @@ class MainActivity : Activity() {
         }
         leavePage()
         showingBundled = true
+        lastBundled = CLOUD
         val page = web ?: makeWebView().also { web = it; setContentView(it) }
         offerBridge(page)
         page.loadUrl(if (agent != null) "${CloudBridge.PAGE}?agent=${Uri.encode(agent)}" else CloudBridge.PAGE)
@@ -269,6 +274,18 @@ class MainActivity : Activity() {
         if (showingBundled || web == null) return
         web?.keepRunning = false
         AgentsService.stop(this)
+    }
+
+    // The page the app opened last, again: in a new WebView when the last one's renderer ended.
+    private fun restart() {
+        val b = lastBundled
+        val r = relay
+        when {
+            b == CLOUD -> openCloud(null)
+            b != null -> openBundled(b)
+            r != null -> openPage(r)
+            else -> showStart(null)
+        }
     }
 
     // Back from a bundled UI: to your computer's page, or the start screen.
@@ -333,6 +350,7 @@ class MainActivity : Activity() {
     // ---------- the page ----------
     private fun openPage(url: String) {
         showingBundled = false
+        lastBundled = null
         val w = web ?: makeWebView().also { web = it; setContentView(it) }
         offerBridge(w)
         w.loadUrl(url)
@@ -367,6 +385,29 @@ class MainActivity : Activity() {
             // Cloud agents' keys and requests, for the Cloud agents page's address only.
             CloudBridge.attach(this, CloudBridge(this@MainActivity, onKeys = { onCloudKeys() }))
             webViewClient = object : WebViewClient() {
+                // A page of its own (another computer's, a bundled UI, the phone page loaded again)
+                // starts the WebView's history afresh, so Back goes through the views in it and never
+                // into a page from before it: one whose computer and channel aren't the ones set up
+                // now, where Bridge AI's frame came back reloaded, or blank.
+                private var newPage = false
+
+                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                    newPage = true
+                }
+
+                // The page's renderer ended (Android ends it for memory, or it crashed): the page
+                // starts again in a new WebView, rather than the app closing with it, which is what
+                // a WebView does when this isn't handled.
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    if (view === web) {
+                        web = null
+                        restart()
+                    }
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
+                    return true
+                }
+
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     // Back can lead from a bundled UI to your computer's page, and the other way.
                     val host = Uri.parse(url ?: "").host
@@ -376,6 +417,11 @@ class MainActivity : Activity() {
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
+                    if (newPage) {
+                        newPage = false
+                        view.clearHistory()
+                        updateBack()
+                    }
                     val id = pendingAgent ?: return
                     pendingAgent = null
                     view.evaluateJavascript("window.bridgeOpenAgent && window.bridgeOpenAgent(${JSONObject.quote(id)})", null)

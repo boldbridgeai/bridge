@@ -664,7 +664,14 @@ function App() {
     if (!cloudOnly) return
     const back = () => setMobileAgent(null)
     window.addEventListener('popstate', back)
-    return () => window.removeEventListener('popstate', back)
+    // The iPhone app's swipe from the edge asks the page for Back (src/phoneBack.js): an agent open
+    // closes, as Back does; with none, it's the app's (to the start).
+    const phoneBack = () => { if (!window.history.state?.agent) return false; window.history.back(); return true }
+    window.bridgePhoneBack = phoneBack
+    return () => {
+      window.removeEventListener('popstate', back)
+      if (window.bridgePhoneBack === phoneBack) delete window.bridgePhoneBack
+    }
   }, [])
 
   // Clicking a notification (browser or the Mac app) opens the agent it was about.

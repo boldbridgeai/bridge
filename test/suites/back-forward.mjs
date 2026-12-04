@@ -365,6 +365,35 @@ try {
     ok(errors.length === 0, 'phone: no page errors', errors)
     await ctx.close()
   })
+  await part('phone, the iPhone app\'s swipe', async () => {
+    // (The iPhone app's swipe from the edge asks the page for Back, bridgePhoneBack, rather than
+    // going through the web view's history: each view before in turn, then nothing from the first,
+    // where the page stays. The demo runs Bridge AI at the top, as here.)
+    const { ctx, p, errors } = await open({ phone: true, store: { [`cc-bot-assist-${HI}`]: 'shut' } })
+    await p.locator('.tabbar').waitFor({ timeout: 20000 })
+    await sleep(1700)
+    const tab = () => p.evaluate(() => document.querySelector('.tabbar button[aria-current="true"]')?.textContent?.trim() || '')
+    const first = await tab()
+    const url = p.url()
+    await p.locator('.tabbar button', { hasText: 'Agents' }).click(); await settle()
+    await p.locator('.tabbar button', { hasText: 'More' }).click()
+    await p.locator('.m-more-row[data-id="bots"]').waitFor({ timeout: 8000 }); await settle()
+    await p.locator('.m-more-row[data-id="bots"]').click()
+    await p.locator('.bh[data-tab="bots"]').waitFor({ timeout: 8000 }); await settle()
+    const went = []
+    for (const want of ['More', 'Agents', first]) {
+      const said = await p.evaluate(() => window.bridgePhoneBack?.() ?? null)
+      const there = said === true && await until(async () => (await tab()) === want && (want !== 'More' || (await p.locator('.m-more-row').count()) > 0), 6000, 100)
+      went.push(there ? want : `${await tab()} (not ${want}, said ${said})`)
+      await settle()
+    }
+    ok(went.join(' | ') === `More | Agents | ${first}`, 'the iPhone app\'s swipe (bridgePhoneBack): from Bots, More, Agents, back to where it opened', went)
+    const atFirst = await p.evaluate(() => window.bridgePhoneBack?.() ?? null)
+    await sleep(800)
+    ok(atFirst === false && p.url() === url && (await tab()) === first, 'and from the first, nothing before: it says so, and the page stays', { atFirst, url: p.url() })
+    ok(errors.length === 0, 'phone: no page errors', errors)
+    await ctx.close()
+  })
   await part('phone, the way back in the page', async () => {
     // (‹ Bots on a bot's page, and a tab tapped again: back to the view before, as Back would be,
     // so Back afterwards doesn't show the bot again.)
