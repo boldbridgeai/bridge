@@ -111,7 +111,7 @@ function whySaid(r, c) {
     case 'nothing':
       if (r.detail === 'no-bots') return t('No bot is reached through {name} yet.', { name: c.name })
       if (r.detail === 'no-command') return t('{command} isn\'t one of {name}\'s commands, so Slack wouldn\'t send it.', { command: r.command || '', name: c.name })
-      return t('Not for any bot: it doesn\'t mention {app}, isn\'t a reply in a thread a bot answered in, and no bot answers there without a mention.', { app })
+      return t('Not for any bot: it doesn\'t mention {app}, and no bot takes it without a mention (a reply in a thread whose bot answers every reply there, or a channel a bot answers without a mention, if it mentions no one else).', { app })
     default: return r.rule || ''
   }
 }

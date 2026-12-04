@@ -722,6 +722,28 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-places button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink-2); font: 500 12.5px var(--font); }
 .mt-places button:hover { color: var(--ink); }
 .mt-places button.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); background: color-mix(in srgb, var(--accent) 12%, var(--pane)); color: var(--ink); }
+/* The tags to show only the meetings with (tags.jsx), under the folders: quieter than them, the
+   one picked as a folder is. */
+.mt-tagbar { display: flex; flex-wrap: wrap; gap: 6px; }
+.mt-tagbar button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-3); font: 12px var(--font); }
+.mt-tagbar button:hover { color: var(--ink); }
+.mt-tagbar button .muted { font-size: 11px; }
+.mt-tagbar button.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); background: color-mix(in srgb, var(--accent) 12%, var(--pane)); color: var(--ink); }
+/* A meeting's tags, at the top of its page (the line under its name has no room for them), as the
+   list's are: the tag opens the meetings with it, its × (on hover, or always on a touch screen)
+   takes it off. */
+.mt-tagrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mt-tag { display: inline-flex; align-items: center; flex: none; min-width: 0; max-width: 280px; height: 26px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-2); }
+.mt-tag:hover, .mt-tag:focus-within { border-color: var(--line-2); color: var(--ink); }
+.mt-tag-name { display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 100%; padding: 0 4px 0 10px; font: 12px var(--font); }
+.mt-tag-name > svg { flex: none; color: var(--ink-3); }
+.mt-tag-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-tag-x { display: inline-grid; place-items: center; flex: none; width: 24px; height: 100%; border-radius: 0 999px 999px 0; color: var(--ink-3); opacity: 0; }
+.mt-tag:hover .mt-tag-x, .mt-tag-x:focus-visible { opacity: 1; }
+.mt-tag-x:hover { color: var(--ink); }
+.mt-tagrow .mt-tag-add { height: 26px; margin: 0; padding: 0 10px; border-radius: 999px; font: 12px var(--font); }
+.mt-tagrow .mt-tag-in { width: 190px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; }
+@media (pointer: coarse) { .mt-tag-x { opacity: 1; } }
 .mt-folder-list { display: grid; gap: 2px; max-height: 240px; overflow: auto; }
 .mt-folder-opt { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--ink); font: 13px var(--font); text-align: left; }
 .mt-folder-opt:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 10%, var(--pane)); }
@@ -946,6 +968,10 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-meta > .mt-fromcal { color: var(--accent); }
 .mt-meta > .warn { color: var(--warning); }
 .mt-meta > .mt-inline { flex: 1 1 100%; width: auto; min-width: 0; height: 40px; margin: 0 0 0 8px; font-size: 16px; }
+.mt-meta > .mt-tag { height: auto; min-height: 40px; max-width: 100%; border: 0; border-radius: 8px; color: var(--ink-2); }
+.mt-meta > .mt-tag .mt-tag-name { min-width: 40px; min-height: 40px; padding: 4px 2px 4px 8px; font: 13px var(--font); }
+.mt-meta > .mt-tag .mt-tag-name > span { overflow: visible; overflow-wrap: anywhere; white-space: normal; text-align: left; }
+.mt-meta > .mt-tag .mt-tag-x { width: 40px; min-height: 40px; border-radius: 0 8px 8px 0; opacity: 1; }
 .app.narrow .mt-view .pane-head .seg { order: 5; flex: 1 0 100%; display: flex; padding: 3px; border-radius: 11px; }
 .app.narrow .mt-view .pane-head .seg button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; height: 44px; padding: 0 2px; border-radius: 8px; }
 .app.narrow .mt-view .pane-head .seg button span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; }
@@ -983,6 +1009,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .link-btn { display: inline-block; min-height: 40px; padding: 11px 0; margin: -11px 0; line-height: 18px; vertical-align: baseline; }
 .app.narrow .mt-view .mt-start-told summary { padding: 11px 0; line-height: 18px; }
 .app.narrow .mt-view .mt-places button { padding: 0 14px; font-size: 13.5px; }
+.app.narrow .mt-view .mt-tagbar button { height: auto; min-height: 40px; padding: 0 14px; font-size: 13.5px; }
 .app.narrow .mt-view .mt-suggest .chip { padding: 0 12px; font-size: 13px; }
 .app.narrow .mt-view .mt-from-chip { padding: 0 12px; font-size: 12.5px; }
 .app.narrow .mt-view :is(.mt-search, .mt-askbox input, .mt-start select, .mt-start-dir, .mt-tool select, .mt-sec input, .mt-line-note, .mt-pic input, .mt-attach-row input) { height: 40px; font-size: 16px; }

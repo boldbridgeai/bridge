@@ -9,7 +9,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
-import { transcript, earlier, replyDiffs, markUndone, preview, locate, imageFrom, written } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, locate, imageFrom, written, forget as forgetLog } from './transcripts.js'
+import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
 import { ttyHandler } from './tty.js'
 import { attachHandler } from './attach.js'
@@ -581,6 +582,9 @@ async function fleetView() {
   forgetExcept(new Set(f.agents.map((a) => a.paneId)))
   // Cloud agents you started from Bridge AI, in their own Cloud space.
   cloud.addTo(f, { isMuted: notify.isMuted })
+  // Whether each can move to another folder, and whether its conversation comes along (moveWhy).
+  // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
+  for (const a of f.agents) a.move = moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
   const rank = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
   f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
   f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
@@ -1691,7 +1695,7 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
 }))
 app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req.params.pane, req.params.id); screenUse.forget(req.params.id); pushFleet(); return { ok: true } }))
 // The message box's model menu: what the agent is on, and switching it (models.js).
-makeModels({ rt, cfg, findAgent, launchAgent, archiveWhere, archive, pushFleet: () => pushFleet() }).routes(app, wrap)
+makeModels({ rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet() }).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
 makeHandoff({ rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) }).routes(app, wrap)
 asks.routes(app, { wrap, findAgent, sendPrompt })
@@ -1959,9 +1963,42 @@ app.post('/api/agents/:pane/fork', wrap(async (req) => {
   pushFleet()
   return out
 }))
+// The same agent started again with something changed, in its conversation: on another model
+// (models.js), on another account, with its screen tools, in another folder. It stops first, so two
+// never write to one session, and is kept in Closed agents until it's back, so a failed start loses
+// nothing. Its name (and that you gave it one), its space and its place among the tabs, its model,
+// effort, how much it may do without asking and what it was started with besides (a chief of staff
+// thread's id) stay as they were, unless o says otherwise: cwd, account, model, access; fresh: in a
+// new conversation instead (its own stays in Closed agents). first: what's done before it stops
+// (its conversation copied to another folder), which leaves it as it was if it throws.
+async function restartAgent(a, o = {}) {
+  const f = await rt.fleet()
+  if ((f.panes || []).some((p) => p.tabId === a.tabId && p.paneId !== a.paneId)) throw new Error('This tab has other panes. Close them first.')
+  await o.first?.()
+  const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || adapter(a.kind).label
+  const place = (f.tabs || []).filter((t) => t.workspaceId === a.workspaceId).findIndex((t) => t.tabId === a.tabId)
+  const named = namedTabs.has(String(a.tabId))
+  const env = rt.envOf?.(a.paneId) || null
+  const access = 'access' in o ? o.access : rt.accessOf?.(a.paneId) || null
+  const model = o.model || forLaunch(a.kind, a.sessionId) || a.model || undefined // on the same model
+  await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
+  await rt.closeTab(a.tabId)
+  await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
+  // Its space goes with its last tab; open a new one by the same name then.
+  const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
+  const out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), account: o.account || a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
+  if (!o.fresh) archive.removeSession(a.sessionId)
+  // Back where its tab was, under the name you gave it.
+  const tab = ((await rt.fleet()).panes || []).find((p) => p.paneId === out.paneId)?.tabId
+  if (tab && still && place >= 0) await rt.moveTab(tab, place).catch(() => {})
+  if (tab && named) nameTab(tab)
+  pushFleet()
+  return out
+}
+
 // Continue on another account (when this one hits its limit, say): the same conversation,
 // restarted signed in as that account. Every account keeps its transcripts in your usual folder,
-// so the other one can resume it. The agent stops first, so two never write to one session.
+// so the other one can resume it.
 app.post('/api/agents/:pane/continue', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   const id = String(req.body?.account || '')
@@ -1971,22 +2008,66 @@ app.post('/api/agents/:pane/continue', wrap(async (req) => {
   // Code's working line stays up after "You've hit your weekly limit"): that's when it's wanted.
   const atLimit = () => { try { return !!transcript(a, 1).limit } catch { return false } }
   if (a.status === 'working' && !atLimit()) throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
-  if (((await rt.fleet()).panes || []).some((p) => p.tabId === a.tabId && p.paneId !== a.paneId)) throw new Error('This tab has other panes. Close them first.')
-  const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || adapter(a.kind).label
-  // Kept in Closed agents until it's back, so a failed restart loses nothing.
-  await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
-  await rt.closeTab(a.tabId)
-  await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
-  // Its space goes with its last tab; open a new one by the same name then.
-  const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-  const model = forLaunch(a.kind, a.sessionId) || a.model || undefined // on the same model
-  const out = await launchAgent({ kind: a.kind, cwd: a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, resume: a.sessionId, account: id, model, pinModel: !!model, effort: a.effort || undefined })
-  archive.removeSession(a.sessionId)
+  const out = await restartAgent(a, { account: id })
   counts.add('accounts.switched.manual')
   // Stopped by a usage limit: tell it to carry on, once it's ready on the new account.
   if (req.body?.nudge && out?.paneId) queue.add(out.paneId, 'Continue from where you stopped.')
   pushFleet()
   return out
+}))
+
+// ---------- Move to another folder ----------
+// Why an agent can't move to another folder (its tab's menu and its header's ⋯ don't offer it), or
+// null: Chief of Staff and its helpers (it keeps track of them where they are), a bot's agent (it
+// works in its bot's folders), one on its own branch (its folder was made for that branch), a plain
+// chat (no folder of yours), a cloud agent.
+function moveWhy(a) {
+  if (a.cloud) return 'A cloud agent works on its provider\'s computers, not in a folder here'
+  if (a.chief) return 'Chief of Staff works in its own folder'
+  if (a.helper) return 'Chief of Staff keeps track of its helpers where they are'
+  if (a.access) return 'A bot\'s agent works in its bot\'s folders'
+  if (a.worktree) return `It works on its own branch, ${a.worktree.branch}, in a folder made for that branch. Start a new agent in the other folder instead.`
+  if (a.plainChat) return 'A plain chat has no folder to move'
+  if (a.kind === 'shell' || !a.tabId) return 'Only an agent moves to another folder'
+  return null
+}
+// The same agent, started again in another folder (its files were moved there, say), in its
+// conversation and its tab's place (restartAgent). Claude Code keeps each folder's conversations
+// apart, so its log is copied to the new folder's first, the original kept as it was (movefolder.js);
+// Codex and Bridge AI's own chat find theirs from any folder (agents.js moves). Another agent's can't
+// come along: it says so, and fresh starts it there in a new conversation instead (its own kept in
+// Closed agents, for the old folder). Only a folder a launch from that device could start in (one
+// in your home folder that's there), as a launch is asked for (Full Access, with someone at this
+// computer while an agent has its screen), and not while it works or waits on you.
+app.post('/api/agents/:pane/folder', wrap(async (req) => {
+  const a = ((await fleetView()).agents || []).find((x) => x.paneId === req.params.pane)
+  if (!a) throw new Error(`No agent in pane ${req.params.pane}`)
+  const ad = adapter(a.kind)
+  const not = moveWhy(a)
+  if (not) throw Object.assign(new Error(not), { code: 'cantMove' })
+  const to = String(req.body?.cwd || '').trim()
+  if (!to) throw new Error('Which folder? Pick one to move it to')
+  const dir = await places.resolveDir(to)
+  if (path.resolve(dir) === path.resolve(a.cwd || '')) throw new Error('It\'s in that folder already')
+  if (a.status === 'working') throw Object.assign(new Error('It\'s working: move it when it\'s done, or stop it first'), { code: 'working' })
+  if (a.status === 'blocked') throw Object.assign(new Error('It\'s waiting on you: answer it first, then move it'), { code: 'blocked' })
+  if (a.kind !== 'chat' && !(await installed()).some((k) => k.kind === a.kind)) throw cantStart(a.kind)
+  // Nothing to take yet (no conversation so far), or one that can't come along: said, unless fresh.
+  const none = ad.resume ? !a.sessionId || written(a) === false : false
+  const fresh = req.body?.fresh === true || none
+  if (!fresh && !ad.moves) throw Object.assign(new Error(`${ad.label} keeps each folder's conversations apart, so this one can't come along to another folder. It can start fresh there: this conversation stays in History's Closed agents, for this folder.`), { code: 'fresh' })
+  if ((rt.accessOf?.(a.paneId) || null) === 'full') agentHold(req)
+  // Claude Code's log copied to the new folder's first; if it can't be, it stays where it is.
+  const first = !fresh && ad.moves === 'copy'
+    ? () => carryClaude({ sessionId: a.sessionId, from: a.cwd, to: dir }).catch((e) => { throw new Error(`Its conversation couldn't be copied to that folder, so it wasn't moved: ${e.message}`) })
+    : null
+  const out = await restartAgent(a, { cwd: dir, fresh, first })
+  // (One that never got as far as a conversation has none to keep in Closed agents.)
+  if (none && a.sessionId) archive.removeSession(a.sessionId)
+  if (a.sessionId) forgetLog(a.kind, a.sessionId)
+  projects.used(dir).catch(() => {})
+  pushFleet()
+  return { ...out, moved: true, cwd: dir, ...(fresh ? { fresh: true } : {}) }
 }))
 
 // ---------- Routines (recurring jobs, last run read from evidence) ----------
@@ -3173,6 +3254,9 @@ async function mentionsElsewhere(q, n, by = []) {
   }))
   return out
 }
+// What a meeting's tag is offered from: the tags on your meetings, the most used first, and the
+// organizations and projects meeting memory has (meetings.js allTags).
+app.get('/api/meetings/tags', wrap(() => ({ tags: meetings.allTags() })))
 app.get('/api/meetings/mentions', wrap(async (req) => {
   const q = String(req.query.q || '').slice(0, 200)
   const n = Math.min(30, Math.max(1, Number(req.query.n) || 8))
@@ -3184,19 +3268,35 @@ app.get('/api/meetings/mentions', wrap(async (req) => {
 }))
 // Picked: the file for the agent. machine: a meeting on another of your computers, whose words come
 // from there (forAgents with text) and are kept here (meetings.keepCopy), so an agent on this
-// computer can read it. One on an older Bridge AI, which can't give them: it says to update it.
+// computer can read it, with its pictures fetched from there too (a Bridge AI there from before they
+// came along gives the words on them only). One on an older Bridge AI still, which can't give its
+// words: it says to update it.
 app.post('/api/meetings/:id/for-agents', wrap(async (req) => {
   const from = req.body?.machine ? String(req.body.machine) : null
-  if (!from) return meetings.forAgents(req.params.id, { text: !!req.query.text })
+  if (!from) return meetings.forAgents(req.params.id, { text: !!req.query.text, pictures: !!req.query.pictures })
   const m = machines.list().find((x) => x.id === from && x.state === 'linked')
   if (!m) throw Object.assign(new Error('That computer isn\'t linked to this one any more'), { status: 404 })
   const update = () => Object.assign(new Error(`Update Bridge AI on ${m.name} to mention its meetings here`), { status: 409, code: 'update' })
   let r
-  try { r = await fromMachine(m, { method: 'POST', u: `/api/meetings/${encodeURIComponent(req.params.id)}/for-agents?text=1`, headers: onBehalf(req) }, 20000) } catch { throw Object.assign(new Error(`${m.name} isn't reachable`), { status: 503, code: 'offline' }) }
+  try { r = await fromMachine(m, { method: 'POST', u: `/api/meetings/${encodeURIComponent(req.params.id)}/for-agents?text=1&pictures=1`, headers: onBehalf(req) }, 20000) } catch { throw Object.assign(new Error(`${m.name} isn't reachable`), { status: 503, code: 'offline' }) }
   if (isOld(r)) throw update()
   if (r.status >= 400) throw Object.assign(new Error(r.j?.error || `${m.name} answered ${r.status}`), { status: r.status })
   if (typeof r.j?.text !== 'string') throw update()
-  return { ...(await meetings.keepCopy({ machine: m.id, id: req.params.id, title: r.j.title, text: r.j.text })), device: m.name }
+  // A picture's bytes from there, as the meeting's page gets them, up to 16 MB.
+  const get = async (cid) => {
+    const p = await machines.exchange(m.id, { u: `/api/meetings/${encodeURIComponent(req.params.id)}/captures/${encodeURIComponent(cid)}`, headers: onBehalf(req), ms: 20000 })
+    if (p.status !== 200) { p.cancel(); return null }
+    const all = []
+    let n = 0
+    for (let c = await p.next(); c; c = await p.next()) {
+      n += c.byteLength
+      if (n > 16 * 1024 * 1024) { p.cancel(); return null }
+      all.push(c)
+      p.took(c.byteLength)
+    }
+    return Buffer.concat(all)
+  }
+  return { ...(await meetings.keepCopy({ machine: m.id, id: req.params.id, title: r.j.title, text: r.j.text, pictures: r.j.pictures, get, device: m.name })), device: m.name }
 }))
 // With the live board on (a beta feature): what's on the meeting's board, kept or still suggested,
 // and how it's getting on (liveBoard), for the meeting's Board, its summary and the floating card.
@@ -3233,6 +3333,8 @@ app.patch('/api/meetings/:id', wrap((req) => {
   if (req.body?.kind) meetings.setKind(req.params.id, req.body.kind)
   if (req.body?.startedAt) meetings.setStart(req.params.id, req.body.startedAt)
   if (Array.isArray(req.body?.people)) meetings.setPeople(req.params.id, req.body.people)
+  // Its tags, yours: { add: [names], remove: [names] } (meetings.js setTags).
+  if (req.body?.tags && typeof req.body.tags === 'object') meetings.setTags(req.params.id, { add: [].concat(req.body.tags.add || []).map(String).slice(0, 12), remove: [].concat(req.body.tags.remove || []).map(String).slice(0, 50) })
   return meetings.get(req.params.id)
 }))
 app.put('/api/meetings/:id/notes', wrap((req) => meetings.setNotes(req.params.id, req.body?.text, req.body?.base)))
@@ -4073,7 +4175,12 @@ const onlyItself = (req) => { if (viaMachine(req) && !computerItself(req)) throw
 // app with Keep and Remove (Machines.jsx).
 // through: a phone that paired with the code another of your computers handed it (relay.js handCode).
 const newDevices = () => relay.status().devices.filter((d) => d.fresh).map(({ id, name, kind, relay: at, addedAt, through }) => ({ id, name, kind, relay: at, addedAt, machine: kind === 'computer' ? machines.list().find((m) => m.relay === at)?.id || null : null, ...(through ? { through: through.name || null } : {}) }))
-app.get('/api/machines', wrap(async (req) => ({ here: { ...machines.here(), about: { ...(await machines.about()), runtime: rt.name } }, machines: await Promise.all(machines.list({ for: req.headers['x-bridge-relay'] || null }).map(async (m) => ({ ...m, port: await pages.portFor(req, m.id) }))), machinePage: req.machinePage || null, strays: machines.strays(), asks: relay.status().asks, newDevices: newDevices(), canBeLinked: !!relay.relayUrl(), hostedAvailable: relay.status().hostedAvailable })))
+// itself: asked by another of your computers itself, linked here, the key this one reaches it with, so
+// it can tell which device of its this one is (machines.js confirm).
+app.get('/api/machines', wrap(async (req) => {
+  const asker = machines.ofDevice(computerItself(req))
+  return { here: { ...machines.here(), about: { ...(await machines.about()), runtime: rt.name } }, machines: await Promise.all(machines.list({ for: req.headers['x-bridge-relay'] || null }).map(async (m) => ({ ...m, port: await pages.portFor(req, m.id) }))), machinePage: req.machinePage || null, strays: machines.strays(), asks: relay.status().asks, newDevices: newDevices(), canBeLinked: !!relay.relayUrl(), hostedAvailable: relay.status().hostedAvailable, ...(asker ? { itself: machines.keyFor(asker.id) } : {}) }
+}))
 // This device's name, as your devices and phones show it: set here, or from one of your other
 // devices (through its link). '' goes back to the computer's own name.
 relay.useName(() => cfg.deviceName)
@@ -4099,7 +4206,8 @@ app.post('/api/machines', wrap((req) => {
   const via = ['back', 'intro'].includes(req.body?.via) && machine ? req.body.via : 'you'
   if (via === 'intro' && !relay.isKept(req.headers['x-bridge-relay'])) throw Object.assign(new Error(`Keep ${relay.deviceOf(req.headers['x-bridge-relay'])?.name || 'that device'} in Bridge AI on ${relay.thisName()} first`), { status: 403 })
   if (machine && (via === 'you' || !computerItself(req))) throw notItself()
-  return machines.add({ link: req.body?.link, name: req.body?.name, via })
+  // (Linking back: the computer asking, so its address here is its own once its code links: machines.js.)
+  return machines.add({ link: req.body?.link, name: req.body?.name, via, by: via === 'back' ? computerItself(req)?.id || null : null })
 }))
 app.post('/api/machines/ask', wrap((req) => { notByMachine(req); return machines.ask({ relay: req.body?.relay, name: req.body?.name }) }))
 // A code to link a computer with this one: made here, or for another of your computers itself, kept
@@ -4117,7 +4225,19 @@ app.post('/api/machines/unlinked', wrap((req) => {
 }))
 app.delete('/api/machines/:id', wrap((req) => { notByMachine(req); return machines.remove(req.params.id) }))
 // Allow (it's linked) or turn down a computer asking to link: here, or on a phone paired here.
-app.post('/api/machines/asks/:id', wrap((req) => { onlyItself(req); relay.answerAsk(req.params.id, !!req.body?.allow); return { asks: relay.status().asks } }))
+// Allowing pairs it as a computer you've kept, so it's allowed only by a device kept here itself (a
+// phone, or another of your computers itself, linked here: never one that only says it's at another's
+// address), never one paired a moment ago and not kept yet.
+app.post('/api/machines/asks/:id', wrap((req) => {
+  onlyItself(req)
+  const id = req.headers['x-bridge-relay']
+  if (req.body?.allow && id) {
+    if (viaMachine(req) && !machines.ofDevice(computerItself(req))) throw notItself()
+    if (!relay.isKept(id)) throw Object.assign(new Error(`Keep this device in Bridge AI on ${relay.thisName()} first (where it says it paired), or allow it there.`), { status: 403, code: 'keep' })
+  }
+  relay.answerAsk(req.params.id, !!req.body?.allow)
+  return { asks: relay.status().asks }
+}))
 // A project's app on one of your other computers, at an address of its own on this one
 // (devpreview.js ports): that computer is asked first whether it may (Remote Screen and Preview on
 // there, and the port one of its dev servers), so what's wrong is said here rather than as a blank
@@ -4431,21 +4551,10 @@ app.post('/api/agents/:pane/screen-tools', wrap(async (req) => {
   if (!adapter(a.kind).resume || !a.sessionId) throw new Error(`${label} can be started again with them once it has a conversation to resume.`)
   if (a.status === 'working') throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
   if (a.status === 'blocked') throw new Error('The agent is waiting on you. Answer it first, then try again.')
-  if (((await rt.fleet()).panes || []).some((p) => p.tabId === a.tabId && p.paneId !== a.paneId)) throw new Error('This tab has other panes. Close them first.')
-  const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || label
-  const env = rt.envOf?.(a.paneId) || null
   // (How much it may do without asking, as it was started: Edit freely, Full Access. Never a bot's.)
   const access = rt.accessOf?.(a.paneId) || (a.free ? 'full' : null)
   if (!screenTools.canHave(a.kind, access)) throw new Error(`${label} can't be given the screen tools.`)
-  // Kept in Closed agents until it's back, so a failed start loses nothing.
-  await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
-  await rt.closeTab(a.tabId)
-  await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
-  const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-  const model = forLaunch(a.kind, a.sessionId) || a.model || undefined
-  const out = await launchAgent({ kind: a.kind, cwd: a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, resume: a.sessionId, account: a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
-  archive.removeSession(a.sessionId)
-  pushFleet()
+  const out = await restartAgent(a, { access })
   return { ...out, restarted: true }
 }))
 // Another of your computers saying what's live there, and passing on its notification (from it
@@ -4775,11 +4884,11 @@ app.get('/api/account/brief', wrap(() => {
 }))
 // Handed a grant by another of your computers, over the link between them: signed in with it,
 // unless this one is signed in already or said not to be. It says so, here and on your phones.
-// That computer itself (for you there, or a device of its: Sign Them In Too), never a page or device
-// through it.
+// That computer itself (for you there, or a device of its: Sign Them In Too), linked with this one,
+// never a page or device through it, nor a device that only says it's a computer.
 app.post('/api/account/offer', wrap(async (req) => {
   const it = computerItself(req, { alone: false })
-  if (!it) throw Object.assign(new Error('Only another of your computers hands this one a sign-in'), { status: 403 })
+  if (!machines.ofDevice(it)) throw Object.assign(new Error('Only another of your computers hands this one a sign-in'), { status: 403 })
   const by = it.name || 'Another of your computers'
   const r = await account.redeem({ grant: req.body?.grant, by })
   if (r.ok) notify.send({ kind: 'machine', title: `${by} signed this computer in to Bold Bridge`, body: `As ${account.status().account?.email}. If you'd rather it weren't, sign it out in ${placeEn('account', { accounts: true })}.`, url: '/#settings/account', tag: 'account-followed' }).catch(() => {})
@@ -4803,7 +4912,8 @@ app.get('/api/diagnostics', wrap(async () => {
   }
 }))
 
-// Usage stats (counts.js): on unless you turn them off (sent once you've been told), and what would be sent, exactly. What a
+// Usage stats (counts.js): on unless you turn them off (sent once you've been told, or a day after a
+// server no window looks at says so in its log), and what would be sent, exactly. What a
 // report says about this computer and its setup, each as one of the public list's values.
 counts.configure(cfg, {
   about: async () => {
@@ -4834,6 +4944,8 @@ counts.configure(cfg, {
     }
   },
   save: (p) => afterChange(settings.patch(p)),
+  // A server no window looks at, told by a day passing: Bridge AI's relay hears it, as when the card shows.
+  told: () => relay.statsChanged(),
 })
 // A choice about usage stats or crash reports, made in one window: every window looks again (the
 // live feed's counts event), another computer's page of this one too, so its card goes there as
@@ -5988,7 +6100,7 @@ async function botView(b, { brief = false } = {}) {
   const routinesNow = await routines.list().catch(() => ({ routines: [] }))
   return {
     ...base, ...v,
-    settings: { fullAccess: b.fullAccess !== false, who: b.who, askers: b.askers, others: b.others, readsFrom: b.readsFrom, instructionsFile: b.instructionsFile, agent: b.agent, auto: b.auto, agentCopies: b.agentCopies, retention: b.retention, max: b.max, owner: b.owner, owners: b.owners, changes: b.changes, repo: b.repo, writesTo: b.writesTo, trustYou: b.trustYou, trusted: b.trusted, handsTo: b.handsTo, limits: b.limits, memory: b.memory, paused: b.paused, muted: b.muted, listen: b.listen, agentsStatus: b.agentsStatus, mcp: b.mcp, answerers: b.answerers, fallback: b.fallback, answerIn: b.answerIn, attachAuto: b.attachAuto, attachConfig: b.attachConfig },
+    settings: { fullAccess: b.fullAccess !== false, who: b.who, askers: b.askers, others: b.others, readsFrom: b.readsFrom, instructionsFile: b.instructionsFile, agent: b.agent, auto: b.auto, agentCopies: b.agentCopies, retention: b.retention, max: b.max, owner: b.owner, owners: b.owners, changes: b.changes, repo: b.repo, writesTo: b.writesTo, trustYou: b.trustYou, trusted: b.trusted, handsTo: b.handsTo, limits: b.limits, memory: b.memory, paused: b.paused, muted: b.muted, listen: b.listen, agentsStatus: b.agentsStatus, mcp: b.mcp, answerers: b.answerers, fallback: b.fallback, answerIn: b.answerIn, replies: b.replies, attachAuto: b.attachAuto, attachConfig: b.attachConfig },
     // (Its other bots, to hand a change to files to: each, and whether it changes files.)
     otherBots: botsStore.live().filter((x) => x.id !== b.id).map((x) => ({ id: x.id, name: x.name, description: x.description, edits: x.changes === 'edit', writesTo: x.writesTo })),
     carryOn: botsStore.CARRY_ON_MIN,
@@ -6367,6 +6479,8 @@ async function checkSettings(b, x, req) {
   if (x.fallback !== undefined) next.fallback = x.fallback !== false
   // Where a question at the top of a channel is answered: in the channel, or a thread of its own.
   if (x.answerIn !== undefined) next.answerIn = x.answerIn === 'channel' ? 'channel' : 'thread'
+  // A reply in its thread: only one that mentions it, or any (bots.js REPLIES).
+  if (x.replies !== undefined) next.replies = x.replies === 'thread' ? 'thread' : 'mention'
   // You in Slack, so its drafts come to your direct messages, and you may always ask.
   if (x.owner !== undefined) {
     if (x.owner && !/^[UW][A-Z0-9]{2,20}$/.test(String(x.owner.id || ''))) throw new Error('Pick yourself from your workspace\'s people')

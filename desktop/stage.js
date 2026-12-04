@@ -24,9 +24,9 @@ fs.rmSync(OUT, { recursive: true, force: true })
 fs.mkdirSync(OUT, { recursive: true })
 // The server shares four files with the UI: the MCP server catalog, how a question is read off
 // an agent's screen, the settings recommended for a plan and a task (Recommended Settings), and
-// the list of Bridge AI's tools (src/tools.js).
+// the list of Bridge AI's tools (src/tools.js) and the rules its local ones work by (src/textkit.js).
 // shared/ holds code the server and the phone apps both run (cloud agents).
-const COPY = ['server', 'shared', 'scripts', 'chief', 'relay', 'dist', 'src/components/settings/mcpCatalog.js', 'src/components/questionParse.js', 'src/recommended.js', 'src/tools.js', 'package.json', 'package-lock.json', '.npmrc', 'config.example.json', 'LICENSE', 'NOTICE', 'README.md']
+const COPY = ['server', 'shared', 'scripts', 'chief', 'relay', 'dist', 'src/components/settings/mcpCatalog.js', 'src/components/questionParse.js', 'src/recommended.js', 'src/tools.js', 'src/textkit.js', 'package.json', 'package-lock.json', '.npmrc', 'config.example.json', 'LICENSE', 'NOTICE', 'README.md']
 // Only files git knows about: tracked, or new and not ignored (dist/ is built just above). So
 // nothing ignored, like your settings or a filled-in chief of staff note, rides along into the
 // app; the privacy check below looks at the rest.

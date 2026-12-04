@@ -57,9 +57,22 @@ function sessionMeta(file) {
     if (!title && m.role === 'user') title = m.text.replace(/\s+/g, ' ').trim().slice(0, 120)
     if (title && cwd) break
   }
+  // A conversation moved to another folder goes on there (movefolder.js).
+  if (kind === 'claude') cwd = movedTo(file, st.size) || cwd
   const meta = { kind, sessionId: id, cwd, title, modified: st.mtimeMs }
   metaCache.set(file, { mtime: st.mtimeMs, meta })
   return meta
+}
+// Where a Claude Code log says it moved to, near its end ({ type: 'relocated', relocatedCwd }, the
+// line a move ends a copy with, as Claude Code ends one it moves itself), or null.
+function movedTo(file, size) {
+  let tail = ''
+  try { const fd = fs.openSync(file, 'r'); const n = Math.min(size, 256 * 1024); const buf = Buffer.alloc(n); fs.readSync(fd, buf, 0, n, size - n); fs.closeSync(fd); tail = buf.toString('utf8') } catch { return null }
+  for (const line of tail.split('\n').reverse()) {
+    if (!line.includes('"type":"relocated"')) continue
+    try { return JSON.parse(line).relocatedCwd || null } catch { /* cut off */ }
+  }
+  return null
 }
 
 function snippet(text, q) {
@@ -132,12 +145,16 @@ export async function search(q, { limit = 30 } = {}) {
     if (g.hits.length < 3) g.hits.push({ role: m.role, ts: m.ts, ...s })
     g.last = Math.max(g.last, Date.parse(m.ts) || 0)
   }
-  const results = []
+  // One conversation once, though one moved to another folder has a copy in each: the one it goes on in.
+  const bySid = new Map()
   for (const [file, g] of bySession) {
     const meta = sessionMeta(file)
     if (!meta?.sessionId) continue
-    results.push({ ...meta, cwd: meta.cwd || g.cwd, title: meta.title || g.hits[0].text.replace(/^…/, '').slice(0, 120), hits: g.hits, last: g.last || meta.modified })
+    const r = { ...meta, cwd: meta.cwd || g.cwd, title: meta.title || g.hits[0].text.replace(/^…/, '').slice(0, 120), hits: g.hits, last: g.last || meta.modified }
+    const key = `${meta.kind}:${meta.sessionId}`
+    if (!bySid.has(key) || bySid.get(key).modified < meta.modified) bySid.set(key, r)
   }
+  const results = [...bySid.values()]
   results.sort((a, b) => b.last - a.last)
   return { results: results.slice(0, limit), total: results.length }
 }

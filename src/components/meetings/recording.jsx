@@ -141,15 +141,33 @@ const pickedOf = (stream) => {
   return { surface: s.displaySurface || null, w: s.width || null, h: s.height || null }
 }
 
+// The screen locked, or the computer asleep, when Watch a screen was clicked (the desktop app says:
+// bridgeApp.screenHow, desktop/main.js screenAway): no app can take the screen then.
+const lockedNow = () => screenErr(t("The screen is locked, and no app can take it until it's unlocked. Unlock it, then click Watch a screen."))
+// It locked, or the computer slept (away), while a screen was being asked for, and none came: said as
+// that, not as nothing picked. picker: it was macOS's own picker that was open.
+const awayErr = (away, picker) => (picker
+  ? screenErr(away === 'asleep' ? t("The computer went to sleep while macOS's picker was open, so nothing was picked. Click Watch a screen to open it again.") : t("The screen locked while macOS's picker was open, so nothing was picked. Click Watch a screen to open it again."))
+  : screenErr(away === 'asleep' ? t('The computer went to sleep before Bridge AI could take the screen. Click Watch a screen to try again.') : t('The screen locked before Bridge AI could take it. Click Watch a screen to try again.')))
+// Whether a screen asked for now goes to a picker someone picks in: the browser's, the system's
+// dialog on Linux, or macOS's own (how: the desktop app's bridgeApp.screenHow); not the desktop app's
+// own answer (the whole main screen: a Mac before macOS 15 or once Remote Screen has taken the
+// screen, and Windows), where nothing is picked.
+const pickedIn = (how) => { const app = window.bridgeApp; return !app || app.platform === 'linux' || !!how?.picker }
+
 // getDisplayMedia said no (e): why, as far as can be told. In the desktop app, its own reason first
 // (desktop/screenpick.js): Electron passes on only "Invalid capture constraints", whatever it was.
-// Nothing picked (the picker closed, or Cancel there) is said too, as none. The app's reason goes
-// with it (app), for the log.
-async function whyNot(e) {
-  const said = window.bridgeApp?.screenWhy ? await Promise.resolve(window.bridgeApp.screenWhy()).catch(() => null) : null
-  return Object.assign(whyFrom(e, said), { app: said?.why || null })
+// Nothing picked (the picker closed, or Cancel there) is said too, as none, but only where there was
+// a picker to pick in; and the screen locking (or the computer sleeping) while it was asked for is
+// said as that (a: the try, with away when it did). The app's reason goes with it (app), for the log.
+async function whyNot(e, a = null) {
+  const app = window.bridgeApp
+  const said = app?.screenWhy ? await Promise.resolve(app.screenWhy(a?.asked || a?.at || 0)).catch(() => null) : null
+  const how = a ? await a.how : null
+  const err = a?.away && (!said?.why || said.why === 'locked') ? awayErr(a.away, app?.platform === 'darwin' && !!how?.picker) : whyFrom(e, said, how)
+  return Object.assign(err, { app: said?.why || null })
 }
-function whyFrom(e, said) {
+function whyFrom(e, said, how = null) {
   const app = window.bridgeApp
   const mac = app?.platform === 'darwin'
   switch (said?.why) {
@@ -164,6 +182,8 @@ function whyFrom(e, said) {
     case 'page': return screenErr(t('This window shows another of your computers. Watch a screen from a Bridge AI window on this computer.'))
     case 'frame': return screenErr(t("Watch a screen from Bridge AI's own window: this page is inside another one."))
     case 'gone': return screenErr(t('The page changed while the screen was asked for. Click Watch a screen to try again.'))
+    case 'locked': return lockedNow()
+    case 'slow': return screenErr(mac ? t("macOS didn't list this computer's screens in time, so there was none to watch. Click Watch a screen to try again.") : t("The system didn't list this computer's screens in time, so there was none to watch. Click Watch a screen to try again."))
     default: break
   }
   // The system isn't letting the browser (or the app) see the screen (macOS's picker says so too).
@@ -173,10 +193,12 @@ function whyFrom(e, said) {
   }
   // The capture didn't start in time: with macOS's picker in the desktop app, nothing picked in it
   // while it was asked (timedOut, above), else a screen that didn't start. Not "nothing picked".
-  if (timedOut(e)) return mac ? screenErr(t("macOS's picker hasn't given a screen. If it closed or you can't see it, click Watch a screen to open it again.")) : screenErr(t("Couldn't start watching the screen ({why}). Click Watch a screen to try again.", { why: e.message }))
+  if (timedOut(e)) return mac && how?.picker ? screenErr(t("macOS's picker hasn't given a screen. If it closed or you can't see it, click Watch a screen to open it again.")) : screenErr(t("Couldn't start watching the screen ({why}). Click Watch a screen to try again.", { why: e.message }))
   // Asked without a click (Safari says InvalidAccessError, Chromium InvalidStateError).
   if (e?.name === 'InvalidStateError' || e?.name === 'InvalidAccessError' || /activation|gesture/i.test(e?.message || '')) return screenErr(t('Click Watch a screen here: the picker opens only from a click in this window.'), 'click')
   if (e?.name === 'NotAllowedError' || e?.name === 'AbortError') {
+    // The desktop app's own answer has no picker: never "nothing was picked" there.
+    if (!pickedIn(how)) return screenErr(t("Bridge AI couldn't take the screen ({why}). Click Watch a screen to try again.", { why: e.message || e.name }))
     const text = !app ? t("Nothing was picked in the browser's picker. Click Watch a screen to pick the window or tab being shared.")
       : mac ? t("Nothing was picked in macOS's picker. Click Watch a screen to pick the window being shared.")
         : t('No screen was picked. Click Watch a screen to try again.')
@@ -202,8 +224,8 @@ export function MeetingsProvider({ children }) {
   const shown = useRef(null)
   const [screenNote, setNote] = useState(null) // { text, fix }
   const setScreenNote = (x) => setNote(x == null ? null : typeof x === 'string' ? { text: x, fix: null } : { text: x.message, fix: x.fix || null })
-  // A screen being picked (in macOS's or the browser's picker), shown once it takes a moment; pickNo:
-  // the pick under way, so Cancel lets it go.
+  // A screen being picked (in macOS's or the browser's picker; 'app': being taken by the desktop
+  // app itself), shown once it takes a moment; pickNo: the pick under way, so Cancel lets it go.
   const [picking, setPicking] = useState(false)
   const pickNo = useRef(0)
   const handle = useRef(null)
@@ -349,7 +371,8 @@ export function MeetingsProvider({ children }) {
     return true
   }
   // The screen or window to watch, in the browser's or macOS's own picker: { stream }, { error }
-  // saying why it can't be (whyNot; error.none: nothing was picked), or {} when Cancel let it go.
+  // saying why it can't be (whyNot; error.none: nothing was picked), {} when Cancel let it go, or
+  // { taken } when a later Watch a screen took its ask over (that one says how it goes).
   // For a video (Record the screen too): smooth, at most 1920 wide (the stills are no bigger), and
   // with its own sound where that can be the call's (a browser offers a tab's, the desktop app on
   // Windows what the computer plays) unless Bridge AI records the call's sound itself (call: a Mac).
@@ -361,17 +384,37 @@ export function MeetingsProvider({ children }) {
   // comes after its line (after no answer, or Cancel) writes another.
   const tries = useRef(0)
   const tryNow = useRef(null) // the try whose picker is up
+  // The screen locked, or the computer asleep (the desktop app says: bridgeApp.onScreenAway): away
+  // now ('locked', 'asleep' or null), n: how many times so far, last: the last way it went.
+  const away = useRef({ away: null, n: 0, last: null })
   const attempt = (from) => {
     const app = window.bridgeApp
     // Asked as the click is answered, not waited on: the picker needs the click's moment.
     const how = app?.screenHow ? Promise.resolve(app.screenHow()).catch(() => null) : Promise.resolve(null)
-    return { n: ++tries.current, from, at: Date.now(), mid: null, how, lines: 0, again: 0 }
+    const a = { n: ++tries.current, from, at: Date.now(), mid: null, how, via: null, lines: 0, again: 0, awayN: away.current.n, away: null }
+    how.then((h) => { a.via = h })
+    return a
   }
   const tell = (a, x) => {
     if (!a) return
     const more = ++a.lines > 1
-    a.how.then((how) => api('/meetings/screen-log', { method: 'POST', body: { n: a.n, from: a.from, via: !window.bridgeApp ? 'browser' : how?.picker ? 'macos-picker' : 'app', off: how?.off || null, meeting: a.mid || null, more, ...x } })).catch(() => {})
+    a.how.then((how) => api('/meetings/screen-log', { method: 'POST', body: { n: a.n, from: a.from, via: !window.bridgeApp ? 'browser' : how?.picker ? 'macos-picker' : 'app', off: how?.off || null, meeting: a.mid || null, more, ...(a.took ? { took: a.took } : {}), ...(a.away ? { away: a.away } : {}), ...x } })).catch(() => {})
   }
+  // The screen went away (locked, or the computer slept) since try a began: how ('locked' or
+  // 'asleep'), kept on it for what's said, or null.
+  const awaySince = (a) => {
+    const w = away.current
+    if (!a.away && (w.away || w.n !== a.awayN)) a.away = w.away || w.last || 'locked'
+    return a.away
+  }
+  // This page's ask for a screen still open (getDisplayMedia, not answered yet): { p, video, sound,
+  // n (the try it's for now), by (the try that asked), at, done }. Chromium takes a page's asks for a
+  // screen one at a time (user_media_client.cc, RequestQueue), so another asked for now would wait
+  // behind it, opening nothing until it ends (macOS's picker: Chromium's 10 s; the desktop app's own
+  // answer: desktop/screenpick.js). A Watch a screen while one is open (after Cancel, the minute's
+  // note, the screen locking) takes it over instead, when it asks for as much: what's picked in it
+  // is this try's.
+  const asking = useRef(null)
   const pick = async ({ video: filmIt = false, call = false, from = 'other' } = {}) => {
     const app = window.bridgeApp
     const a = attempt(from)
@@ -381,41 +424,74 @@ export function MeetingsProvider({ children }) {
     if (app && machineId) return no(screenErr(t('This window shows another of your computers. Watch a screen from a Bridge AI window on this computer.')))
     if (window.top !== window) return no(screenErr(t("Watch a screen from Bridge AI's own window: this page is inside another one.")))
     if (!navigator.mediaDevices?.getDisplayMedia) return no(screenErr(t('Watching a screen needs the desktop app, or a browser that can share one')))
+    // The screen locked, or the computer asleep, as far as this page has heard: asked again (the
+    // app looks again), and while it is, no picker is opened into it.
+    if (away.current.away) {
+      const h = await a.how
+      if (h?.away || (!h && away.current.away)) return no(lockedNow())
+      away.current = { ...away.current, away: null }
+    }
     const sound = filmIt && !call && (!app || app.platform === 'win32')
     const n = ++pickNo.current
     tryNow.current = a
-    const slow = setTimeout(() => { if (pickNo.current === n) setPicking(true) }, 400)
+    // ('app': the desktop app's own answer, where nothing is picked.)
+    const slow = setTimeout(() => { if (pickNo.current === n) setPicking(app && !pickedIn(a.via) ? 'app' : true) }, 400)
     // Nothing from the picker in a while: said on the meeting and the card, and Watch a screen
-    // there again. (Still answered later, it's watched: the wait is only what's shown.)
+    // there again. (Still answered later, it's watched: the wait is only what's shown.) Where
+    // nothing is picked (the desktop app's own answer), not said as a picker's.
     const late = setTimeout(() => {
       if (pickNo.current !== n) return
       setPicking(false)
-      const e = screenErr(app?.platform === 'darwin' ? t("macOS's picker hasn't given a screen. If it closed or you can't see it, click Watch a screen to open it again.") : t("No screen has been picked yet. If the picker closed or you can't see it, click Watch a screen to open it again."))
+      const e = awaySince(a) ? awayErr(a.away, app?.platform === 'darwin' && !!a.via?.picker)
+        : !pickedIn(a.via) ? screenErr(t("The screen hasn't come yet. Click Watch a screen to try again."))
+          : screenErr(app?.platform === 'darwin' ? t("macOS's picker hasn't given a screen. If it closed or you can't see it, click Watch a screen to open it again.") : t("No screen has been picked yet. If the picker closed or you can't see it, click Watch a screen to open it again."))
       a.late = e.message
       setScreenNote(e)
       chan.current?.postMessage({ type: 'error', text: e.message })
       tell(a, { end: 'unanswered', ms: Date.now() - a.at, again: a.again })
     }, pickWait())
-    const ask = () => navigator.mediaDevices.getDisplayMedia({ video: filmIt ? FULL_VIDEO : { frameRate: { ideal: 2, max: 5 } }, audio: sound, ...(sound ? { systemAudio: 'include' } : {}), selfBrowserSurface: 'exclude', surfaceSwitching: 'include' })
+    const ask = () => {
+      const was = asking.current
+      if (was && !was.done && !was.ending && was.sound === sound && (was.video || !filmIt)) {
+        if (was.n !== n) { a.took ||= was.by; was.n = n }
+        a.asked ||= was.at
+        return was
+      }
+      const x = { video: filmIt, sound, n, by: a.n, at: Date.now(), done: false }
+      x.p = navigator.mediaDevices.getDisplayMedia({ video: filmIt ? FULL_VIDEO : { frameRate: { ideal: 2, max: 5 } }, audio: sound, ...(sound ? { systemAudio: 'include' } : {}), selfBrowserSurface: 'exclude', surfaceSwitching: 'include' })
+      x.p.then(() => { x.done = true }, () => { x.done = true })
+      asking.current = x
+      a.asked = x.at
+      return x
+    }
     try {
       let stream = null
+      let x = null
       while (!stream) {
-        try { stream = await ask() } catch (e) {
+        x = ask()
+        try { stream = await x.p } catch (e) {
+          // Taken over by a later Watch a screen meanwhile: it's that one's to say.
+          if (x.n !== n) return { taken: true }
           // A pick slower than Chromium lets a capture start: asked again (above), not said as none.
-          if (app?.platform !== 'darwin' || !timedOut(e) || pickNo.current !== n || Date.now() - a.at >= pickWait()) throw e
+          // Not once the screen has locked or the computer slept since this try began: macOS's
+          // picker can't be used then, and none is opened into it.
+          if (app?.platform !== 'darwin' || !a.via?.picker || !timedOut(e) || pickNo.current !== n || Date.now() - a.at >= pickWait() || awaySince(a)) throw e
           a.again++
           await new Promise((r) => setTimeout(r, reaskMs()))
           if (pickNo.current !== n) return {}
         }
       }
+      // Taken over by a later Watch a screen meanwhile: it watches what was picked.
+      if (x.n !== n) return { taken: true }
       const ms = Date.now() - a.at
       // Cancelled, or asked again meanwhile: this one let go.
-      if (pickNo.current !== n) { stream.getTracks().forEach((x) => x.stop()); tell(a, { end: 'released', ms, again: a.again, ...pickedOf(stream) }); return {} }
+      if (pickNo.current !== n) { stream.getTracks().forEach((s) => s.stop()); tell(a, { end: 'released', ms, again: a.again, ...pickedOf(stream) }); return {} }
       Object.assign(a, { ms }, pickedOf(stream))
       return { stream, attempt: a }
     } catch (e) {
       if (pickNo.current !== n) return {}
-      const error = await whyNot(e)
+      awaySince(a)
+      const error = await whyNot(e, a)
       tell(a, { end: 'refused', why: `${e?.name || 'Error'}: ${e?.message || ''}`, app: error.app, said: error.message, ms: Date.now() - a.at, again: a.again })
       return { error }
     } finally {
@@ -424,13 +500,41 @@ export function MeetingsProvider({ children }) {
       if (pickNo.current === n) { setPicking(false); tryNow.current = null }
     }
   }
+  // Cancel: the screen being picked let go, at once. An ask the desktop app is still answering
+  // itself is ended there too (bridgeApp.screenCancel), so the next one isn't held behind it (and
+  // isn't taken over meanwhile: ending); one still open in a picker (macOS's, a browser's) is taken
+  // over by the next Watch a screen (asking, above).
   const cancelPick = () => {
     const a = tryNow.current
     pickNo.current++
     tryNow.current = null
     setPicking(false)
-    if (a) tell(a, { end: 'cancelled', ms: Date.now() - a.at })
+    if (!a) return
+    const x = asking.current
+    const end = window.bridgeApp?.screenCancel
+    if (end && x && !x.done) {
+      x.ending = true
+      Promise.resolve(end()).then((ended) => { if (!ended) x.ending = false }, () => { x.ending = false })
+    }
+    tell(a, { end: 'cancelled', ms: Date.now() - a.at })
   }
+  // The screen locking, or the computer going to sleep, and back (the desktop app says each,
+  // desktop/main.js screenAway): kept for what's said. A screen being picked as it goes isn't asked
+  // for again while it's away, and if none comes, that's what's said (awayErr), not nothing picked;
+  // one the desktop app was answering itself ends at once (desktop/screenpick.js says locked).
+  useEffect(() => {
+    const app = window.bridgeApp
+    if (!app?.onScreenAway) return
+    let heard = false
+    Promise.resolve(app.screenHow?.()).then((h) => { if (!heard && h) away.current = { away: h.away || null, n: Number(h.n) || 0, last: h.away || null } }, () => {})
+    const off = app.onScreenAway((v) => {
+      heard = true
+      const now = v?.away || null
+      away.current = { away: now, n: Number(v?.n) || away.current.n, last: now || away.current.last }
+      if (now && tryNow.current) awaySince(tryNow.current)
+    })
+    return () => { try { off?.() } catch { /* gone */ } }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const pickFirst = () => (video && canRecordScreen() ? pick({ video: true, from: 'start' }) : null)
   const letGo = (picking) => { picking?.then((r) => { if (!r.stream) return; r.stream.getTracks().forEach((x) => x.stop()); tell(r.attempt, { end: 'dropped', why: 'not needed: no recording to watch it for', ms: r.attempt?.ms }) }) }
   // The screen picked as recording started: watched and recorded, or why not, said on the meeting.
@@ -438,6 +542,7 @@ export function MeetingsProvider({ children }) {
     if (!picking) return
     const r = await picking
     if (r.attempt) r.attempt.mid = m.id
+    if (r.taken) return
     if (!r.stream) { setScreenNote(!r.error || r.error.none ? t("The screen isn't being recorded: none was picked. Watch a screen to pick one.") : r.error); return }
     if (!handle.current) { letGo(picking); return }
     await watchScreen({ id: m.id, stream: r.stream, video: true, call: m.call === 'on', attempt: r.attempt }).catch(setScreenNote)
@@ -845,8 +950,9 @@ export function ScreenButton({ m, small = true, toNote = false }) {
     if (!navigator.mediaDevices?.getDisplayMedia) return null
     if (m.picking) {
       const app = window.bridgeApp
-      const where = app?.platform === 'darwin' ? t("Pick the window or screen to watch in macOS's picker.") : app ? t("Pick the screen to watch in the system's picker.") : t("Pick the window or screen to watch in the browser's picker.")
-      return <><button type="button" className={`${cls} mt-picking-btn`} aria-disabled="true" aria-busy="true"><Icon name="screen" size={12} /> {t('Picking a screen…')}</button><span className="muted small mt-picking" role="status">{where} <button type="button" className="link-btn" onClick={m.cancelPick}>{t('Cancel')}</button></span></>
+      // (The desktop app's own answer has no picker: it takes the main screen itself.)
+      const where = m.picking === 'app' ? t('Bridge AI is taking the main screen.') : app?.platform === 'darwin' ? t("Pick the window or screen to watch in macOS's picker.") : app ? t("Pick the screen to watch in the system's picker.") : t("Pick the window or screen to watch in the browser's picker.")
+      return <><button type="button" className={`${cls} mt-picking-btn`} aria-disabled="true" aria-busy="true"><Icon name="screen" size={12} /> {m.picking === 'app' ? t('Taking the screen…') : t('Picking a screen…')}</button><span className="muted small mt-picking" role="status">{where} <button type="button" className="link-btn" onClick={m.cancelPick}>{t('Cancel')}</button></span></>
     }
     return <><button type="button" className={cls} onClick={() => run(() => m.watchScreen({ from: toNote ? 'menu' : 'bar' }))} title={t('Pick the window or screen being shared. A picture is kept each time it changes, for your notes.')}><Icon name="screen" size={12} /> {t('Watch a screen')}</button><ScreenWhy e={err} recording /></>
   }

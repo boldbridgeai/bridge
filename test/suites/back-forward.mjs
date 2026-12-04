@@ -168,19 +168,19 @@ try {
   await part('keys, mouse, browser', async () => {
     const { ctx, p, errors } = await open()
     await walk(p)
-    // Settings: two sections, a place each (it opens on Your Features).
+    // Settings: two sections, a place each (it opens on You).
     await p.keyboard.press('ControlOrMeta+Comma')
-    await at(p, 'Settings › Your Features'); await settle()
-    await p.locator('.st-nav-item', { has: p.locator('span', { hasText: /^You$/ }) }).click()
     await at(p, 'Settings › You'); await settle()
+    await p.locator('.st-nav-item', { has: p.locator('span', { hasText: /^Your Features$/ }) }).click()
+    await at(p, 'Settings › Your Features'); await settle()
     await p.keyboard.press(BACK)
-    ok(!!(await at(p, 'Settings › Your Features')), `${BACK}: back to Settings › Your Features`, await here(p))
+    ok(!!(await at(p, 'Settings › You')), `${BACK}: back to Settings › You`, await here(p))
     await p.keyboard.press(BACK)
     ok(!!(await at(p, LAST)), `${BACK} again: Settings closes, back at ${LAST_NAME}`, await here(p))
     await p.keyboard.press(FORWARD)
-    ok(!!(await at(p, 'Settings › Your Features')), `${FORWARD}: Settings opens again, at Your Features`, await here(p))
+    ok(!!(await at(p, 'Settings › You')), `${FORWARD}: Settings opens again, at You`, await here(p))
     await p.keyboard.press(FORWARD)
-    ok(!!(await at(p, 'Settings › You')), `${FORWARD} again: at You`, await here(p))
+    ok(!!(await at(p, 'Settings › Your Features')), `${FORWARD} again: at Your Features`, await here(p))
     // Meetings & Voice's tabs: a place each, too.
     await p.locator('.st-nav-item', { hasText: 'Meetings & Voice' }).click()
     await at(p, 'Settings › Meetings & Voice › Meetings'); await settle()
@@ -193,9 +193,9 @@ try {
     await p.keyboard.press(BACK)
     await at(p, 'Settings › Meetings & Voice › Meetings')
     await p.keyboard.press(BACK)
-    await at(p, 'Settings › You')
-    await p.keyboard.press(BACK)
     await at(p, 'Settings › Your Features')
+    await p.keyboard.press(BACK)
+    await at(p, 'Settings › You')
     await p.keyboard.press(BACK)
     await at(p, LAST)
     // Not while typing: ⌘K's box.

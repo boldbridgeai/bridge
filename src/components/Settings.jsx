@@ -31,12 +31,12 @@ import { sayPlace } from '../backForward.js'
 import { t, tx } from '../i18n/index.js'
 
 // One Settings window, Slack style: sections down the left, one scrolling panel on the right. It
-// opens on Your Features: each feature as a card, on or off, how it's doing, and Open, to its
-// section. The sections are by what you're doing, each in a few tabs where it has more than one
-// part (their names and the way to each are shared/places.js, which messages that send you here
-// read too): You; Agents & Models; Meetings & Voice; Mail & Calendar, where Bridge AI reads Apple
-// Mail (mac); Bots; Devices & Access; Notifications; Account & Backup (Back Up & Move until Bold
-// Bridge accounts exist, its Account tab theirs: accounts); About & Updates. A beta feature's
+// opens on You, the first. The sections are by what you're doing, each in a few tabs where it has
+// more than one part (their names and the way to each are shared/places.js, which messages that send
+// you here read too): You; Agents & Models; Meetings & Voice; Mail & Calendar, where Bridge AI reads
+// Apple Mail (mac); Bots; Devices & Access; Notifications; Account & Backup (Back Up & Move until
+// Bold Bridge accounts exist, its Account tab theirs: accounts); Your Features, each feature you can
+// turn on or off as a card, how it's doing, and Open, to its section; About & Updates. A beta feature's
 // section (beta) is always there, marked, with its switch at the top: nothing hides until it's on.
 // On a phone it's a phone's settings: the list of sections, each opening full width under a bar
 // with ‹ Settings (back to the list), its name, and the one close; tabs across the top, two rows of
@@ -45,7 +45,6 @@ import { t, tx } from '../i18n/index.js'
 // A section with tabs has no line under its name there (it would say the tabs again); the phone's
 // list of sections keeps it.
 export const SECTIONS = [
-  { id: 'features', label: tx('Your Features'), icon: 'grid', hint: tx('Each feature at a glance: on or off, how it\'s doing, and where to change it') },
   { id: 'you', label: tx('You'), icon: 'user', hint: tx('Your name and place, and how Bridge AI looks') },
   { id: 'agents-models', label: tx('Agents & Models'), icon: 'bot', hint: tx('Your agents, model providers, which model does what, and MCP servers'),
     tabs: [{ id: 'agents', label: tx('Agents') }, { id: 'providers', label: tx('Model Providers') }, { id: 'models', label: tx('Which Model Does What') }, { id: 'mcp', label: tx('MCP Servers') }] },
@@ -59,6 +58,7 @@ export const SECTIONS = [
   { id: 'notifications', label: tx('Notifications'), icon: 'bell', hint: tx('What you\'re told about, on which devices, and with what sound') },
   { id: 'account-backup', label: tx('Account & Backup'), icon: 'archive', hint: tx('Your Bold Bridge account, your meetings and dictations to a folder, and your setup to a file or another computer'),
     tabs: [{ id: 'account', label: tx('Account'), accounts: true }, { id: 'backup', label: tx('Back Up & Move') }] },
+  { id: 'features', label: tx('Your Features'), icon: 'grid', hint: tx('Each feature at a glance: on or off, how it\'s doing, and where to change it') },
   { id: 'about', label: tx('About & Updates'), icon: 'info', hint: tx('Version, updates, beta features, privacy, and reporting a problem') },
 ]
 // Account & Backup before Bold Bridge accounts exist: Back Up & Move alone, by that name.
@@ -80,7 +80,7 @@ const ALIAS = {
   'beta-usage-everywhere': 'usage-everywhere', 'beta-assist-answers': 'assist-answers', 'beta-call-video': 'call-video', 'beta-remote-screen': 'remote-screen-on', 'beta-share-links': 'share-links-on',
 }
 
-// section: where Settings opens. "all" is Settings itself: the list on a phone, Your Features on a
+// section: where Settings opens. "all" is Settings itself: the list on a phone, You (the first) on a
 // wider screen. A section's id opens it (on a phone with ‹ Settings back to the list), and so does
 // one setting's (search.js: "accounts", "cloud", "permissions", "commands", "topbar" and the rest),
 // which opens its section at it, with Advanced opened when it's in there (reveal). A tab's id opens

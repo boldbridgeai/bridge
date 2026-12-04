@@ -494,6 +494,8 @@ export function makeDiscord({ id = 'discord', file, say = () => {}, threads = ()
     const top = !dm && !inThread
     await hear({
       ts: d.id, channel: parent, thread, mention, dm, from, text, mentions: mentionsOf(d.mentions, me), ...(listen ? { via: 'listen' } : {}),
+      // (A role, @everyone or @here: someone else's too, as the desk weighs a reply without a mention.)
+      ...(d.mention_everyone || d.mention_roles?.length ? { elsewhere: true } : {}),
       place: dm ? { kind: 'dm', id: d.channel_id, name: null } : { kind: 'channel', id: parent, name: chans[parent]?.name || null, within: guilds[d.guild_id]?.name || null, ...(ch?.type === 12 ? { private: true } : {}) },
       at: d.timestamp || new Date().toISOString(),
       late,

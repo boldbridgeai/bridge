@@ -272,6 +272,26 @@ try {
   ok(!!(await until(() => reacted(f1.ts, 'eyes'), 8000)), '👀 on the reply too')
   await kit.api(`/bots/questions/${d2.id}`, { send: false })
 
+  // ---------- Replies in Threads ----------
+  // Every Reply (the tests' default, harness.mjs): a reply that mentions someone else and not it,
+  // a person or @here, is theirs. Only When Mentioned (everyone else's default, bots.js REPLIES):
+  // a reply there is for it only when it mentions it.
+  await slack.ask({ user: 'U0DANA', thread: q1.ts, text: '<@U0SAM> can you check the deck for the pricing slide? [answer Not for me.]' })
+  await slack.ask({ user: 'U0SAM', thread: q1.ts, text: '<!here> the pricing call moved to 3 [answer Not for me.]' })
+  await sleep(2500)
+  ok(!(await convs('b1', 'check the deck')).length && !(await convs('b1', 'pricing call moved')).length && !startsOf('check the deck').length, 'Every Reply: a reply in its thread that mentions someone else, or @here, isn\'t for it, and nothing of it is kept')
+  ok((await botOf()).settings.replies === 'thread', 'its Replies in Threads, as the tests start a bot')
+  await kit.api('/bots/b1/settings', { replies: 'mention' })
+  ok((await botOf()).settings.replies === 'mention', 'set to Only When Mentioned')
+  await slack.ask({ user: 'U0DANA', thread: q1.ts, text: 'What about nonprofits? [answer Nonprofits pay $20 a seat.]' })
+  await sleep(2500)
+  ok(!(await convs('b1', 'about nonprofits')).length && !startsOf('about nonprofits').length, 'Only When Mentioned: a reply in its own thread without a mention isn\'t for it')
+  await slack.ask({ user: 'U0DANA', thread: q1.ts, text: `${M} What about nonprofits, then? [answer Nonprofits pay $20 a seat.]` })
+  const dn = await draftOf('nonprofits, then')
+  ok(/^Nonprofits pay \$20 a seat\./.test(dn?.draft || '') && dn.conv === `C0LAUNCH:${q1.ts}`, 'one that mentions it is, in the same conversation', dn && { draft: dn.draft, conv: dn.conv })
+  await kit.api(`/bots/questions/${dn.id}`, { send: false })
+  await kit.api('/bots/b1/settings', { replies: 'thread' })
+
   // ---------- More while it's answering ----------
   const launched = await kit.api('/agents/launch', { kind: 'claude', cwd: LAUNCH, label: 'Launch checklist', newSpace: 'Launch', prompt: '[work 1] [file notes.md] Go through the launch checklist.' })
   const agent = await until(async () => { const a = (await kit.api('/fleet')).agents.find((x) => x.paneId === launched.paneId); return a?.sessionId && fs.existsSync(path.join(LAUNCH, 'notes.md')) && (a.status === 'done' || a.status === 'idle') ? a : null }, 30000)

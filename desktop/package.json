@@ -1,7 +1,7 @@
 {
   "name": "bridge-ai-desktop",
   "productName": "Bridge AI",
-  "version": "3.24.0",
+  "version": "3.24.3",
   "description": "Bridge AI as a desktop app for macOS, Windows and Linux",
   "license": "Apache-2.0",
   "author": "Bold Bridge",
@@ -232,8 +232,8 @@
     "electron-builder": "^26.18.0"
   },
   "overrides": {
-    "minimatch@>=7.0.0 <11.0.1": "11.0.2",
-    "@isaacs/nonrecursive-glob-match": "1.0.2"
+    "minimatch@>=7.0.0 <11.0.9": "11.0.9",
+    "@isaacs/nonrecursive-glob-match": "1.1.0"
   },
   "homepage": "https://github.com/sahil1/bridge"
 }

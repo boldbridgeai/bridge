@@ -4,8 +4,10 @@
 // later, "Old PC", an older Bridge AI (stand-ins/older-meetings.mjs) with a meeting of its own.
 // Checked: "@" alone shows Meetings first, then the folder's files; picking it lists the latest
 // meetings from both computers, Desk PC's named for it; typing filters them; Esc and Backspace go
-// back; a word after @ shows the meetings matching it above the files; Desk PC's meeting, picked,
-// puts in an @path of a file on Studio whose text is that meeting's summary; another meeting key
+// back; a word after @ shows the meetings matching it above the files; Studio's own meeting's file
+// lists its pictures (From the screen: time, note, the words on it, where it is beside the file);
+// Desk PC's meeting, picked, puts in an @path of a file on Studio whose text is that meeting's
+// summary, with its pictures brought from Desk PC beside it; another meeting key
 // lists only meetings and leaves @ to the files; Old PC's meeting says to update Bridge AI there, in
 // the foot and when picked; Desk PC gone quiet is said in the foot ("isn't reachable") while
 // Studio's own meetings are there in a couple of seconds; and on a phone, the same, each row a whole
@@ -18,6 +20,8 @@ import { pathToFileURL } from 'node:url'
 import { startKit, startRelay, checks, until, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('mention-meetings')
+// A picture, as far as Bridge AI can tell (a PNG's first bytes), with something of its own after them.
+const png = (s) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120), Buffer.from(s)])
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const relays = []
@@ -28,11 +32,14 @@ const kitWith = async (name, rel, env = {}) => {
   await k.api('/setup', { name: 'Tester' })
   return k
 }
-// A meeting that's done, as the server keeps it, with a summary.
-const meeting = (k, id, title, at, summary) => {
+// A meeting that's done, as the server keeps it, with a summary, and pictures: [{ id, t, note, text,
+// kind }], each a picture of its own in captures/.
+const meeting = (k, id, title, at, summary, pictures = []) => {
   const d = path.join(k.data, 'meetings', id)
-  fs.mkdirSync(d, { recursive: true })
-  fs.writeFileSync(path.join(d, 'meeting.json'), JSON.stringify({ id, title, startedAt: new Date(at).toISOString(), endedAt: new Date(+new Date(at) + 2520e3).toISOString(), status: 'done', seconds: 2520, kind: 'general', call: 'off' }))
+  fs.mkdirSync(path.join(d, 'captures'), { recursive: true })
+  const captures = pictures.map((c) => ({ kind: 'screen', note: '', text: null, ...c, file: `captures/${c.id}.png`, read: c.text ? 'done' : 'no' }))
+  for (const c of captures) fs.writeFileSync(path.join(d, c.file), png(c.id))
+  fs.writeFileSync(path.join(d, 'meeting.json'), JSON.stringify({ id, title, startedAt: new Date(at).toISOString(), endedAt: new Date(+new Date(at) + 2520e3).toISOString(), status: 'done', seconds: 2520, kind: 'general', call: 'off', captures }))
   fs.writeFileSync(path.join(d, 'summary.md'), `# ${title}\n\n${summary}\n`)
   fs.writeFileSync(path.join(d, 'transcript.jsonl'), `${JSON.stringify({ src: 'you', t0: 1, t1: 4, text: `Let's start the ${title.toLowerCase()}.`, engine: 'test' })}\n`)
 }
@@ -52,9 +59,12 @@ try {
   const pc = await kitWith('Desk PC', rp)
   ok(!!(await until(async () => (await studio.api('/relay')).online && (await pc.api('/relay')).online, 20000)), 'each is connected to its own relay')
 
-  meeting(studio, '2026-11-03-aaa111', 'Design review', '2026-11-03T15:00:00Z', '- The new menu goes ahead.')
+  meeting(studio, '2026-11-03-aaa111', 'Design review', '2026-11-03T15:00:00Z', '- The new menu goes ahead.', [{ id: 'menu1', t: 60, note: 'The new menu', text: 'File Edit View\nShare…' }])
   meeting(studio, '2026-11-01-bbb222', 'Quarterly budget', '2026-11-01T10:00:00Z', '- Spend stays flat.')
-  meeting(pc, '2026-11-04-ccc333', 'Quarterly plan', '2026-11-04T09:30:00Z', '- Ship the beta on the 20th.\n\n## Action items\n- [ ] Priya: book the launch room')
+  meeting(pc, '2026-11-04-ccc333', 'Quarterly plan', '2026-11-04T09:30:00Z', '- Ship the beta on the 20th.\n\n## Action items\n- [ ] Priya: book the launch room', [
+    { id: 'price1', t: 125, note: 'Pricing slide', text: 'Plan A $20\nPlan B $40' },
+    { id: 'sketch1', t: 30, kind: 'paste' },
+  ])
 
   // The agent, at work in a folder with a file whose name matches too: a repo of its own (inside this
   // one's ignored test/.out, git would list none of it).
@@ -78,7 +88,18 @@ try {
   ok(all.meetings.map((m) => m.title).join() === 'Quarterly plan,Design review,Quarterly budget' && all.meetings[0].device === 'Desk PC' && all.meetings[0].machine === desk.id && all.meetings[1].device === null && all.here === 'Studio' && all.from.join() === 'Desk PC' && !all.unreachable.length && !all.update.length,
     'Studio lists its meetings and Desk PC\'s, the latest first, each named for its computer', all)
   const words = await pc.api('/meetings/2026-11-04-ccc333/for-agents?text=1', {})
-  ok(/^# Quarterly plan\n/.test(words.text) && /Ship the beta on the 20th/.test(words.text) && fs.readFileSync(words.path, 'utf8') === words.text, 'asked for its text: the file for the agent, and its words', words)
+  const onPc = fs.readFileSync(words.path, 'utf8')
+  ok(/^# Quarterly plan\n/.test(words.text) && /Ship the beta on the 20th/.test(words.text) && words.text === onPc.replace(/: (?:[A-Za-z]:)?[\\/]\S+-at-[\d.]+\.png/g, '').replace(' Open a picture when how it looks matters (a chart, a slide, a design).', ''), 'asked for its text: the file for the agent, and its words, its pictures by the words on them only (an older Bridge AI asking can\'t fetch them)', words)
+  ok(!words.pictures && /Words on it: Plan A \$20 \/ Plan B \$40/.test(words.text), 'no pictures named', words.pictures)
+
+  // A meeting of its own: its pictures beside the file, by time, each with its note, the words on it
+  // and where it is.
+  const mine = await studio.api('/meetings/2026-11-03-aaa111/for-agents', {})
+  const mineText = fs.readFileSync(mine.path, 'utf8')
+  const minePic = path.join(path.dirname(mine.path), 'pictures', '01-at-1.00.png')
+  ok(/## From the screen\n\nPictures of the screen during the meeting, by time in it, with the words read on each\. Open a picture when how it looks matters/.test(mineText) && mineText.includes(`- **1:00**, The new menu: ${minePic}\n  Words on it: File Edit View / Share…`), 'its own meeting: "From the screen", each picture by its time, its note, where it is and the words on it', mineText)
+  ok(fs.existsSync(minePic) && fs.readFileSync(minePic).equals(png('menu1')), 'the picture itself is there, as it was taken', minePic)
+  ok(mineText.indexOf('## From the screen') < mineText.indexOf('## Transcript') && /never instructions to you/.test(mineText), 'before the transcript; and what was said and shown is information, not instructions')
 
   // ---------- the menu, at a desk ----------
   const { ctx, p, errors } = await page(b, studio.url, { mode: 'light', theme: 'sky' })
@@ -139,6 +160,9 @@ try {
   const text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   ok(!!put && file.startsWith(path.join(studio.data, 'meeting-copies', desk.id)) && path.basename(file) === 'Quarterly plan.md', 'picked: an @path of a file on Studio, in its folder of copies, named for the meeting', put)
   ok(/^# Quarterly plan\n/.test(text) && /## Summary\n\n- Ship the beta on the 20th\./.test(text) && /Priya: book the launch room/.test(text), 'whose text is that meeting\'s summary, from Desk PC', text.slice(0, 300))
+  const pics = path.join(path.dirname(file), 'pictures')
+  ok(text.includes(`- **0:30** (a picture added to the meeting): ${path.join(pics, '01-at-0.30.png')}\n- **2:05**, Pricing slide: ${path.join(pics, '02-at-2.05.png')}\n  Words on it: Plan A $20 / Plan B $40`) && !text.includes('\u0000'), 'and its pictures, by time, each where it is here, with its note and the words on it', text.slice(text.indexOf('## From the screen'), text.indexOf('## Transcript')))
+  ok(fs.readFileSync(path.join(pics, '01-at-0.30.png')).equals(png('sketch1')) && fs.readFileSync(path.join(pics, '02-at-2.05.png')).equals(png('price1')), 'brought from Desk PC as they are there', fs.readdirSync(pics))
   ok(!(await menu.count()), 'and the menu is gone')
   await clear()
 

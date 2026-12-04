@@ -8,6 +8,9 @@
 // name when that's taken, and in Downloads when its own folder can't be written, which it says. Its
 // work is done in a folder of its own in the system's temporary folder, removed after. Nothing goes
 // to a model, but the words of a document you Translate, which go to your AI Assist model.
+//
+// A local tool (Format JSON, Hash a File…) is worked out in the window as you type; it's here only
+// for a file (local.js). One that takes no file isn't run here: the window does it all.
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -18,6 +21,8 @@ import { TOOLS, ASKS, GROUPS, fits, extOf, PICTURES } from '../../src/tools.js'
 import * as pdf from './pdf.js'
 import * as pictures from './pictures.js'
 import * as text from './text.js'
+import * as local from './local.js'
+import { readable } from '../doctext.js'
 import { why, ToolError } from './why.js'
 
 const IS_MAC = process.platform === 'darwin'
@@ -28,6 +33,7 @@ const RUN = {
   'img-convert': pictures.convert, 'img-compress': pictures.compress, 'img-resize': pictures.resize, 'img-strip': pictures.strip,
   'img-cutout': pictures.cutout, 'img-faces': pictures.faces, 'img-watermark': pictures.watermark,
   'text-capture': text.capture, 'text-extract': text.extract, 'text-translate': text.translate, 'text-speak': text.speak,
+  words: local.words, json: local.json, 'csv-json': local.csvJson, hash: local.hash, diff: local.diff,
 }
 export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say']
 
@@ -92,6 +98,8 @@ async function shape(t) {
     note = m?.id ? { text: `The document's words go to ${m.label || 'your AI Assist model'} to be translated; the file stays here.` } : { text: m?.error || 'There\'s no model to translate with yet.', fix: 'Add one in Settings › Agents & Models › Model Providers.', blocked: true }
   }
   if (t.id === 'images-to-pdf' && !pictures.ok) takes = ['jpg', 'jpeg', 'png']
+  // Count Words: the documents Bridge AI can read here (a PDF's words need a Mac's reader).
+  if (t.id === 'words') takes = takes.filter((x) => ['txt', 'text', 'md', 'markdown'].includes(x) || readable(`x.${x}`))
   return { ...t, takes, opts, note }
 }
 export async function catalog() {
@@ -158,8 +166,8 @@ export function view(j) {
   if (!j) return null
   return {
     id: j.id, tool: j.tool, name: j.name, state: j.state, at: j.at, ended: j.ended || null, door: j.door,
-    total: j.total, done: j.done, fraction: j.fraction ?? null, notes: j.notes, text: j.text,
-    error: j.error, files: j.files.map((f) => f.name),
+    total: j.total, done: j.done, fraction: j.fraction ?? null, notes: j.notes, text: j.text, data: j.data ?? null,
+    error: j.error, files: j.files.map((f) => f.name), cut: !!j.cut,
     outputs: j.outputs.map((o, i) => ({ n: i, name: o.name, size: o.size, folder: o.folder || false, where: tilde(path.dirname(o.abs)), full: o.abs, root: o.loc?.root || null, path: o.loc?.path || null, url: `/api/tools/jobs/${j.id}/out/${i}` })),
   }
 }
@@ -186,13 +194,15 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
   const t = await toolOf(id)
   if (!t) throw why(TOOLS.some((x) => x.id === id) ? 'That tool can\'t run on this computer.' : 'There\'s no tool by that name.', null)
   if (t.link) throw why(`${t.name} opens in its own place in Bridge AI.`, null)
+  if (!RUN[t.id]) throw why(`${t.name} works in its form in Bridge AI, as you type or paste: it takes no file.`, null)
   if (t.note?.blocked) throw why(t.note.text, t.note.fix || null)
   if ((t.needs || []).includes('here') && !here) throw why(`${t.name} works at the computer itself.`, null)
   const files = await Promise.all((Array.isArray(inputs) ? inputs : []).slice(0, 500).map((x) => resolve(x, { here })))
   const names = files.map((f) => f.name)
   if (t.files === 'none' && files.length) throw why(`${t.name} takes no files.`, null)
   if (t.files !== 'none' && !files.length) throw why(`Pick ${t.files === 'join' ? 'the files' : 'a file'} for ${t.name}.`, null)
-  if (t.files === 'join' && files.length < (t.min || 1)) throw why(`${t.name} needs at least ${t.min} files.`, 'Add another.')
+  if (t.files === 'join' && files.length < (t.min || 1)) throw why(`${t.name} needs ${t.max === t.min ? '' : 'at least '}${t.min} files.`, 'Add another.')
+  if (t.max && files.length > t.max) throw why(`${t.name} takes ${t.max} files at a time.`, null)
   if (!fits(t, names, { takes: t.takes })) {
     const odd = files.find((f) => !t.takes?.includes(f.ext))
     throw why(t.files === 'one' && files.length > 1 ? `${t.name} takes one file at a time.` : `${t.name} can't take ${odd ? odd.name : 'these files'}${odd?.ext ? `: it takes ${kinds(t.takes)}` : ''}.`, null)
@@ -341,7 +351,9 @@ function context(j, t, opts, tmpDir, here) {
     step: () => { check(); j.done = Math.min(j.total, j.done + 1); j.fraction = null; deps.changed?.(view(j)) },
     progress: (f) => { j.fraction = Math.max(0, Math.min(1, f)); deps.changed?.(view(j)) },
     note: (s) => { j.notes.push(s) },
-    text: (s) => { j.text = String(s).slice(0, 20000) },
+    text: (s) => { j.text = String(s).slice(0, 20000); j.cut = String(s).length > 20000 },
+    // What a local tool found, as the form shows it (its counts, hashes, a comparison).
+    data: (x) => { j.data = x },
     save, folder, run,
     tmp: async () => tmpDir,
     helper: (args, o = {}) => run(helperBin(), args, o),

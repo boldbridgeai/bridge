@@ -5,7 +5,7 @@ import { api, cloudOnly, usePoll, onThisComputer } from '../api.js'
 import { t, locale } from '../i18n/index.js'
 import { findable, placeOf } from './settings/search.js'
 import { loadManual, findIn } from './manualData.js'
-import { useTools, selection, toolsFor, asksFor, openTool, askChief, atOnce, groupName, filesLabel, fits } from './tools/toolsapi.js'
+import { useTools, selection, toolsFor, asksFor, openTool, openAsk, atOnce, groupName, filesLabel, fits } from './tools/toolsapi.js'
 
 // A chief of staff's thread other than Main goes by its topic.
 const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} · ${a.title}` : t('Chief of Staff'))
@@ -17,7 +17,7 @@ const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} �
 // an agent's Files, the tools for them first, before anything's typed; typed, any tool or job by its
 // name, what it's also called or its group ("pdf", "pictures"), with its icon and group. A tool that
 // asks nothing runs at once on the files picked (its name said, no model), else its form opens; a
-// job opens Chief of Staff with it started.
+// job opens its form (with the folder picked in it), or Chief of Staff with it started.
 // Fuzzy, keyboard-first; full screen on the phone.
 function score(q, text) {
   if (!q) return 1
@@ -104,10 +104,10 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
     // Staff, once something is.
     if (cat) {
       const here = !(fleet?.down) && !cloudOnly
-      const fitting = sel0.length ? toolsFor(cat, sel0) : []
+      const fitting = sel0.length ? toolsFor(cat, sel0, { any: true }) : []
       const runIt = (x) => {
         if (x.link === 'transcribe') { openTool(x.id, [], 'palette'); return }
-        const files = x.files !== 'none' && fits(x, sel0.map((f) => f.name), x) ? sel0 : []
+        const files = x.files !== 'none' && !sel0.some((f) => f.dir) && fits(x, sel0.map((f) => f.name), x) ? sel0 : []
         openTool(x.id, files, 'palette', { now: atOnce(x) && (files.length > 0 || x.files === 'none') })
       }
       const toolItem = (x, group, score) => ({ id: `t:${x.id}`, group, label: t(x.name), sub: `${groupName(cat, x.group)} · ${fitting.includes(x) ? filesLabel(sel0) : t(x.about)}`, icon: x.icon, text: `${t(x.name)} ${x.name} ${x.words || ''} ${groupName(cat, x.group)} tool`, ...(score ? { score } : {}), run: () => runIt(x) })
@@ -115,7 +115,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
       if (ql && here) {
         for (const x of cat.tools) if (!(x.needs || []).includes('here') || onThisComputer()) out.push(toolItem(x, t('Tools')))
         const fitAsks = new Set(asksFor(cat, sel0).map((a) => a.id))
-        for (const a of cat.asks) out.push({ id: `k:${a.id}`, group: t('Ask Chief of Staff'), label: t(a.name), sub: `${groupName(cat, a.group)} · ${fitAsks.has(a.id) ? filesLabel(sel0) : t('Chief of Staff does it')}`, icon: a.icon, text: `${t(a.name)} ${a.name} ${a.words || ''} ${groupName(cat, a.group)} chief`, run: () => askChief(a, fitAsks.has(a.id) ? sel0 : []).catch(() => {}) })
+        for (const a of cat.asks) out.push({ id: `k:${a.id}`, group: t('Ask Chief of Staff'), label: t(a.name), sub: `${groupName(cat, a.group)} · ${fitAsks.has(a.id) ? filesLabel(sel0) : t('Chief of Staff does it')}`, icon: a.icon, text: `${t(a.name)} ${a.name} ${a.words || ''} ${groupName(cat, a.group)} chief`, run: () => openAsk(a.id, fitAsks.has(a.id) ? sel0 : [], 'palette') })
       }
     }
     for (const f of files) out.push({ id: `f:${f}`, group: active?.label ? t('Files in {name}', { name: active.label }) : t('Files in folder'), label: f.split('/').pop(), sub: f, icon: 'file', text: f, score: 30, run: () => onOpenFile(active.id, f) })

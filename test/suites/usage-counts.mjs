@@ -3,6 +3,9 @@
 // it, and so is every kind of agent; counts go in ranges; weeks are ISO weeks. Not offered with no
 // endpoint, nor with DO_NOT_TRACK=1. On as it starts, but nothing goes before the card that says so
 // has been on screen; that card shows after setup, OK keeping both on and Turn off turning both off.
+// A server no window looks at says so in its log as it starts, and sends once a day has passed (not
+// where a window has opened, nor with usage stats off by choice or BRIDGE_TELEMETRY=0). 3.22.1's No
+// thanks beside Bridge AI's relay, kept in a browser, is saved as usage counts off as that window opens.
 // Turned off: agents started, errors and tasks count for
 // nothing, nothing is written down and nothing is sent, and what would be sent is a week with no
 // counts. On: they're counted, What would be sent shows the week so far, and once the week is over
@@ -169,6 +172,8 @@ try {
     const f0 = await fresh.api('/counts')
     await new Promise((r) => setTimeout(r, 2500))
     ok(f0.available && f0.share === true && f0.notice === true && f0.told === false && !got.some((g) => g.path === '/v1/first'), 'on unless turned off: a new install shares usage stats, says so until you choose, and sends nothing before that\'s been on screen, not even its first report', { f0, got: got.map((g) => g.path) })
+    const cfg0 = JSON.parse(fs.readFileSync(path.join(fresh.data, 'config.json'), 'utf8'))
+    ok(/Usage stats are on\. Nothing is sent until a window of Bridge AI has said so, or a day has passed\. To turn them off: Settings › About & Updates, or BRIDGE_TELEMETRY=0/.test(fresh.log()) && Date.parse(cfg0.counts?.since) > 0 && cfg0.counts?.share === undefined, 'its log says so as it starts (for a server no window looks at), and when that began is kept, with no choice saved', { counts: cfg0.counts, log: fresh.log().split('\n').filter((l) => /are on\./.test(l)) })
     const shown = await fresh.api('/counts/shown', {})
     ok(shown.share === true && shown.told === true && shown.notice === true, 'once the card has been on screen, what\'s counted can go, and it still asks until you choose', shown)
     const pf = (await fresh.api('/counts/preview')).report
@@ -187,8 +192,43 @@ try {
     fresh.stop()
     const again = await kitWith('default-again', { BRIDGE_COUNTS_URL: URL_, BRIDGE_HOME: fresh.data })
     await new Promise((r) => setTimeout(r, 1500))
-    ok(got.filter((g) => g.path === '/v1/first').length === 1, 'started again: the first report isn\'t sent twice', got.map((g) => g.path))
+    ok(got.filter((g) => g.path === '/v1/first').length === 1 && !/Nothing is sent until/.test(again.log()), 'started again: the first report isn\'t sent twice, and its log has nothing more to say', got.map((g) => g.path))
     again.stop()
+    got.length = 0
+  }
+
+  // A server no window looks at (on its own, or in Docker): within its first day its log says usage
+  // stats and crash reports are on, and nothing goes; a day after it first did, with no window to
+  // show the card, they go (its first report, a crash's report by itself), and the card still shows
+  // in a window that opens until you choose. Not where a window of Bridge AI has opened (the card is
+  // its to show), nor with usage stats off by choice, nor with BRIDGE_TELEMETRY=0.
+  {
+    const BOTH = { BRIDGE_COUNTS_URL: URL_, BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/report` }
+    const crash = (k, message) => k.api('/ui-error', { where: 'Board', message, stack: `TypeError: ${message}\n    at Board (/x.js:1:1)`, url: '/' })
+    const reported = (message) => got.some((g) => { try { return g.path === '/v1/report' && JSON.parse(g.body).title.includes(message) } catch { return false } })
+    const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString()
+    const within = await kitWith('headless-day', BOTH, { setupDone: true, counts: { since: ago(1) } })
+    await crash(within, 'crashed within the day')
+    await new Promise((r) => setTimeout(r, 1500))
+    ok(/Usage stats and crash reports are on\. Nothing is sent until a window of Bridge AI has said so, or a day has passed\./.test(within.log()) && (await within.api('/counts')).told === false && !got.length, 'a server no window has opened, within its first day: its log says usage stats and crash reports are on, and nothing is sent', got.map((g) => g.path))
+    await within.api('/counts/window', { language: 'en' })
+    ok(!!JSON.parse(fs.readFileSync(path.join(within.data, 'config.json'), 'utf8')).counts?.window, 'a window of Bridge AI opening there is kept (the card is that window\'s to show)')
+    within.stop()
+    const headless = await kitWith('headless', BOTH, { setupDone: true, counts: { since: ago(48) } })
+    await crash(headless, 'crashed on a server no window looks at')
+    const went = await until(() => reported('crashed on a server no window looks at') && got.some((g) => g.path === '/v1/first'), 6000)
+    const h = await headless.api('/counts')
+    ok(!!went && h.told === true && h.notice === true && !/Nothing is sent until/.test(headless.log()), 'a day after it first had them on, with no window: a crash\'s report and its first report go, its log has nothing more to say, and a window opening would still show the card until you choose', { got: got.map((g) => g.path), h })
+    headless.stop()
+    got.length = 0
+    const windowed = await kitWith('headless-windowed', BOTH, { setupDone: true, counts: { since: ago(48), window: '2026-01-01' } })
+    const chose = await kitWith('headless-off', BOTH, { setupDone: true, counts: { since: ago(48), share: false } })
+    const env0 = await kitWith('headless-env', { ...BOTH, BRIDGE_TELEMETRY: '0' }, { setupDone: true, counts: { since: ago(48) } })
+    for (const k of [windowed, chose, env0]) await crash(k, `crashed on ${k.dir}`)
+    await new Promise((r) => setTimeout(r, 2000))
+    const st = await Promise.all([windowed, chose, env0].map((k) => k.api('/counts')))
+    ok(!got.length && st.every((s) => !s.told) && [windowed, chose, env0].every((k) => !/Nothing is sent until/.test(k.log())), 'not where a window has opened, nor with usage stats off by choice (crash reports left on by default wait for the card), nor with BRIDGE_TELEMETRY=0: nothing is sent, and no line in the log', { got: got.map((g) => g.path), st: st.map((s) => [s.share, s.told]) })
+    for (const k of [windowed, chose, env0]) k.stop()
     got.length = 0
     keepFirsts = false
   }
@@ -332,6 +372,19 @@ try {
     await c2.close()
     await c3.close()
     ko.stop()
+    // 3.22.1's offer beside Bridge AI's relay, declined with No thanks (kept in that browser only): a
+    // no, saved as one (usage counts off, a choice) as the window opens, with no card saying they're on.
+    const kd = await kitWith('card-declined', { BRIDGE_COUNTS_URL: URL_, ...CRASH }, { name: 'Priya Raman' })
+    await kd.api('/setup', { name: 'Priya Raman' })
+    const { ctx: c4, p: p4 } = await page(b, kd.url, { store: { 'cc-stats-offer-declined': 1 } })
+    await p4.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
+    const declined = await until(async () => { const s = await kd.api('/counts'); return s.share === false && !s.notice && s }, 8000)
+    await p4.waitForTimeout(1200)
+    const kept4 = JSON.parse(fs.readFileSync(path.join(kd.data, 'config.json'), 'utf8')).counts || {}
+    const left = await p4.evaluate(() => localStorage.getItem('cc-stats-offer-declined'))
+    ok(!!declined && kept4.share === false && !kept4.shown && await p4.locator('.stats-notice').count() === 0 && left === null, '3.22.1\'s No thanks, kept in a browser, is saved as usage counts off (a choice) as the window opens: no card, and nothing left in the browser', { declined, kept4, left })
+    await c4.close()
+    kd.stop()
   }
 
   // ---------- In the app: Settings › About & Updates ----------

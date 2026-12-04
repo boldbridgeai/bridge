@@ -194,7 +194,8 @@ try {
   ok(m.summaryModel === 'openai:gpt-6.2-sol' && !m.summaryError && JSON.stringify(oa.asked) === '["gpt-6.2-sol"]' && /Written by gpt-6\.2-sol/.test(m.summary), 'meeting notes on it: written by OpenAI\'s current model, the retired one never asked', { model: m.summaryModel, asked: oa.asked, error: m.summaryError })
   let last = (await jobOf('notes')).last
   ok(last?.model === 'openai:gpt-6.2-sol' && last.passed?.[0]?.id === 'openai:gpt-old-test' && /^OpenAI retired gpt-old-test on 1 January 2026, so GPT-6\.2 Sol, its current model, answers in its place/.test(last.passed[0].why), 'the job\'s last run says which answered, and why', last)
-  const line = usage().find((x) => x.route === 'openai' && x.model === 'gpt-6.2-sol' && x.instead === 'openai:gpt-old-test')
+  // The usage log is appended after the answer, never awaited by it (usagelog.js), so it's waited for.
+  const line = await until(() => usage().find((x) => x.route === 'openai' && x.model === 'gpt-6.2-sol' && x.instead === 'openai:gpt-old-test'), 5000, 100)
   ok(line && /OpenAI retired gpt-old-test/.test(line.why), 'and the usage log, as the model that answered, for the retired one', usage().slice(-2))
 
   // 2. A model the provider says it doesn't know (404): its current model, then remembered.

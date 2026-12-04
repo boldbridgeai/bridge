@@ -13,6 +13,7 @@ import { openMeeting, useMeetings } from './meetings/recording.jsx'
 import { Dialog } from './meetings/tools.jsx'
 import { whiteboards } from './whiteboard/links.js'
 import { t, tn, tx } from '../i18n/index.js'
+import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
@@ -166,6 +167,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const [drag, setDrag] = useState(null) // { kind: 'ws'|'tab', id, ws, name, rowId }
   const [naming, setNaming] = useState(false) // the "New space" name box
   const [moving, setMoving] = useState(null) // a tab whose "Move to space" list is open
+  const [movingFolder, setMovingFolder] = useState(null) // the agent being moved to another folder, as it was then
   const [over, setOver] = useState(null) // { id, after }
   const [pending, setPending] = useState(null) // optimistic order of space ids until the server confirms
   // Record a meeting now, from beside Meetings (for the calendar event on now, if there is one).
@@ -542,6 +544,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                           { icon: 'copy', label: t('Copy folder path'), run: () => copy(cwd) },
                           { icon: 'terminal', label: t('Open in terminal app'), run: () => openInTerminal(r.id).catch((e) => window.alert(e.message)) },
                           onOpenInHerdr && { icon: 'external', label: t('Open in Herdr view'), run: () => onOpenInHerdr(r.id) },
+                          r.kind === 'agent' && r.agent.move && { icon: 'folder-open', label: t('Move to another folder…'), run: () => setMovingFolder(r.agent) },
                           r.kind === 'agent' && { icon: r.agent.muted ? 'bell' : 'bell-off', label: r.agent.muted ? t('Unmute notifications') : t('Mute notifications'),
                             run: () => act(() => api(`/agents/${encodeURIComponent(r.id)}/mute`, { method: 'POST', body: { muted: !r.agent.muted } }), r.agent.muted ? t('Notifications back on') : t('Muted until you unmute it')) },
                           tab && '-',
@@ -574,6 +577,17 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         </div>}
       </div>
       {flash && <div className="rail-flash" role="status">{flash}</div>}
+      {/* (As it is now while it's listed; as it was once it stops, to say how the move went.) */}
+      {movingFolder && (
+        <MoveFolder agent={fleet?.agents?.find((a) => a.paneId === movingFolder.paneId) || movingFolder} onClose={() => setMovingFolder(null)}
+          onMoved={(out, to) => {
+            const was = movingFolder.paneId
+            setMovingFolder(null)
+            // Open where it was, once the pane that takes its place is listed.
+            if (selected === was) setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: out.paneId, replace: was } })), 1200)
+            setFlash(out.fresh ? t('Started fresh in {folder}', { folder: shortPath(to) }) : t('Moved to {folder}', { folder: shortPath(to) }))
+          }} />
+      )}
     </nav>
   )
 }

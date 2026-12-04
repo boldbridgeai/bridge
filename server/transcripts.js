@@ -19,14 +19,19 @@ function claudeFile(sessionId, cwd) {
   const direct = path.join(root, cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`)
   if (fs.existsSync(direct)) return direct
   // The agent may have changed directory after starting; scan project dirs. A Claude Code that has
-  // never saved a session has no projects folder yet: no transcript, not an error.
+  // never saved a session has no projects folder yet: no transcript, not an error. One moved to
+  // another folder is in both (the old folder's copy as it was then, movefolder.js): the newest is
+  // where it goes on.
   let dirs = []
   try { dirs = fs.readdirSync(root) } catch { return null }
+  let found = null
   for (const dir of dirs) {
     const p = path.join(root, dir, `${sessionId}.jsonl`)
-    if (fs.existsSync(p)) return p
+    let at
+    try { at = fs.statSync(p).mtimeMs } catch { continue }
+    if (!found || at > found.at) found = { p, at }
   }
-  return null
+  return found?.p || null
 }
 
 // After you edit or rewind a message, Codex carries on in a new file named
@@ -69,6 +74,9 @@ function codexFileExact(sessionId) {
   }
   return walk(root, 0)
 }
+
+// A conversation that goes on in another folder now (movefolder.js): looked for again, where it is.
+export const forget = (kind, sessionId) => { pathCache.delete(`${kind}:${sessionId}`) }
 
 export function locate(kind, sessionId, cwd) {
   if (kind === 'codex') return codexFile(sessionId) // checks for newer forks each time (cached underneath)

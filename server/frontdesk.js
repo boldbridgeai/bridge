@@ -1121,6 +1121,12 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // isn't for it, and nothing of it is kept.
     const followUp = !m.mention && !m.dm && !listen && !m.try && !m.consult && !m.steer
     if (followUp && !(c?.answered && Date.now() - Date.parse(c.last) < IDLE_DAYS * 86400000)) return
+    // And only where its Replies say so: by default a reply there must mention it too. A reply that
+    // mentions someone else and not it is for them, as is such a message in a channel it answers
+    // without a mention (bots.js REPLIES).
+    const elsewhere = !!m.elsewhere || (Array.isArray(m.mentions) && m.mentions.length > 0)
+    if (followUp && (bot.replies !== 'thread' || elsewhere)) return
+    if (listen && elsewhere) return
     const why = refusal(bot, m.from)
     // A channel it answers in without a mention: only people who may ask are heard; the rest of the
     // channel goes by, kept nowhere.
@@ -4602,7 +4608,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     cleared: (id) => bots.get(id)?.st.cleared || null,
     // Its latest changes outside its conversations, the newest first (apply() above).
     changes: (id) => [...(bots.get(id)?.st.changes || [])].reverse().map(({ prev, ...e }) => e), // eslint-disable-line no-unused-vars
-    // Whether it's answering in that thread now, for its channel to keep track of its replies.
+    // Whether it's answering in that thread now, for its channel to keep track of its replies (and
+    // for a shared connection, which bot a mention there goes to). Whether a reply without a mention
+    // is for it, its Replies say (hear above).
     follows: (id, channel, thread) => { const st = bots.get(id)?.st; const c = st?.convs.get(convKey(st, channel, thread)); return !!(c?.answered && !c.handedTo && Date.now() - Date.parse(c.last) < IDLE_DAYS * 86400000) },
     // Whether it answers in that channel without a mention.
     listens: (id, channel) => (botOf(id)?.listen || []).some((x) => x.id === channel),
@@ -4621,7 +4629,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     info(id) {
       const bot = botOf(id)
       if (!bot) return {}
-      return { name: bot.name, owner: bot.owner, you: ownerName(bot), description: bot.description, paused: bot.paused, computer: computer() }
+      return { name: bot.name, owner: bot.owner, you: ownerName(bot), description: bot.description, paused: bot.paused, computer: computer(), replies: bot.replies }
     },
     has: (id) => bots.has(id),
     channel: (id) => bots.get(id)?.channel || null,
