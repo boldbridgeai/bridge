@@ -190,7 +190,7 @@ try {
 
   // ---------- Its connection turned down ----------
   // (Socket Mode turned off for the app: every bot on it needs you. The sidebar's Bots and the
-  // phone's More › Bots open at Connections, where the card says why, not at Sessions, where
+  // phone's Bots tab open at Connections, where the card says why, not at Sessions, where
   // nothing waits.)
   await part('turned down', async () => {
     await slack.linkoff({ app: 'A1' })
@@ -204,15 +204,17 @@ try {
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
     const x = await page(b, kit.url, { mode: 'dark', phone: true })
-    await x.p.locator('.tabbar button', { hasText: 'More' }).click({ timeout: 20000 })
-    await x.p.locator('.m-more-row[data-id="bots"]').click()
-    ok(await shown(x.p, '[data-setting="phone-bots"][data-tab="connections"]'), 'a phone\'s More › Bots too', await x.p.locator('[data-setting="phone-bots"]').getAttribute('data-tab').catch(() => null))
+    // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+    await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click({ timeout: 20000 })
+    await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+    ok(await shown(x.p, '[data-setting="phone-bots"][data-tab="connections"]'), 'a phone\'s Bots tab too', await x.p.locator('[data-setting="phone-bots"]').getAttribute('data-tab').catch(() => null))
     ok(x.errors.length === 0, 'a phone: no page errors', x.errors)
     await x.ctx.close()
     // (In German, Verbindungen and its count fit inside its tab, with room at its edge.)
     const de = await page(b, kit.url, { mode: 'dark', phone: true, store: { 'cc-lang': 'de' } })
-    await de.p.locator('.tabbar button', { hasText: 'Mehr' }).click({ timeout: 20000 })
-    await de.p.locator('.m-more-row[data-id="bots"]').click()
+    // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+    await de.p.locator('.tabbar [role="tab"][data-tab="bots"]').click({ timeout: 20000 })
+    await de.p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
     await de.p.locator('[data-setting="phone-bots"] .bh-tabs [data-tab="connections"] .bt-count').waitFor({ timeout: 10000 })
     const tabs = await de.p.locator('[data-setting="phone-bots"] .bh-tabs button').evaluateAll((l) => l.map((x) => { const r = x.getBoundingClientRect(); const k = [...x.children].map((c) => c.getBoundingClientRect()); return { tab: x.dataset.tab, room: Math.round(Math.min(Math.min(...k.map((c) => c.left)) - r.left, r.right - Math.max(...k.map((c) => c.right)))) } }))
     ok(tabs.every((x) => x.room >= 6), 'German, a phone: each of Bots\' tabs holds its name and count, with room at its edges', tabs)

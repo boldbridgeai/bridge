@@ -16,7 +16,7 @@
 //   The one form: its files (in order, add more from the same folder), its options, Run; how far
 //   it's got; what it made (Open, its folder, Download) or why not (a wrong password), and Back.
 //   Your Features' Tools card, turned off and on: no row, no tools in ⌘K, the page says how to turn
-//   it on. On a phone, 390 px wide: More › Tools, nothing wider than the screen, each icon a target
+//   it on. On a phone, 390 px wide: its Tools tab, nothing wider than the screen, each icon a target
 //   big enough, a tool's form from a tile with a file from the phone.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -466,12 +466,11 @@ try {
 
   await part('on a phone', async () => {
     const ph = await page(b, kit.url, { phone: true, mode: 'light' })
-    await ph.p.locator('.tabbar button', { hasText: 'More' }).click({ timeout: 20000 })
-    await ph.p.locator('.m-more-row[data-id="tools"]').click({ timeout: 10000 })
+    await ph.p.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 20000 })
     await ph.p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 })
     const wide = await ph.p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
     const small = await ph.p.locator('.tl-tile').evaluateAll((l) => l.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 40 || r.height < 40 }).length)
-    ok(!wide && small === 0, 'More › Tools: nothing wider than the screen, each icon a target big enough', { wide, small })
+    ok(!wide && small === 0, 'its Tools tab: nothing wider than the screen, each icon a target big enough', { wide, small })
     await shot(ph.p, `${tag}tools-phone`)
     await ph.p.locator('.tl-tile[data-tool="img-convert"]').tap()
     const dlg = ph.p.locator('.tl-dialog[data-tool="img-convert"]')

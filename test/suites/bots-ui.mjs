@@ -28,7 +28,7 @@
 //     in the sidebar's Spaces; typing is Step in), Stop on a turn at work, End session, and Open it now
 //     for one whose pane closed.
 //   Old places (the overview, a connection's Routing, Connections) go to their tab; Settings › Bots is
-//   the switch and Open Bots. Light and dark, a computer and a phone (More › Bots, each tab and a
+//   the switch and Open Bots. Light and dark, a computer and a phone (its Bots tab, each tab and a
 //   session fitting the screen).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -509,9 +509,10 @@ try {
   for (const mode of ['light', 'dark']) {
     await part(`a phone, ${mode}`, async () => {
       const x = await page(b, kit.url, { mode, phone: true, before: noServiceWorker, store: { [`cc-session-view-${sB.id}`]: 'thread' } })
-      await x.p.locator('.tabbar button', { hasText: 'More' }).click({ timeout: 20000 })
-      await x.p.locator('.m-more-row[data-id="bots"]').click()
-      ok(await shown(x.p, '[data-setting="phone-bots"]'), `${mode}, a phone: More › Bots`)
+      // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+      await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click({ timeout: 20000 })
+      await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+      ok(await shown(x.p, '[data-setting="phone-bots"]'), `${mode}, a phone: its Bots tab`)
       for (const tb of ['connections', 'bots', 'sessions']) {
         await x.p.locator(`[data-setting="phone-bots"] .bh-tabs [data-tab="${tb}"]`).click()
         ok(await shown(x.p, `[data-setting="phone-bots"][data-tab="${tb}"] .bh-body > *`), `${mode}, a phone: ${tb}`)
@@ -578,9 +579,9 @@ try {
       }
       const home = async (tb) => {
         if (phone) {
-          await p.locator('.tabbar button', { hasText: 'More' }).click({ timeout: 20000 })
-          await p.locator('.tabbar button', { hasText: 'More' }).click()
-          await p.locator('.m-more-row[data-id="bots"]').click()
+          // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+          await p.locator('.tabbar [role="tab"][data-tab="bots"]').click({ timeout: 20000 })
+          await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
         } else await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
         await p.locator(`.bh-tabs [data-tab="${tb}"]`).click()
         await p.locator(`.bh[data-tab="${tb}"] .bh-body > *`).first().waitFor({ timeout: 10000 })

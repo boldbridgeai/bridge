@@ -5,7 +5,7 @@
 //   Help at it. Settings › Agents & Models › Agents has Tidy Long Sessions While Idle, on, and it
 //   saves off. Memory's Pointers (Pointers.jsx): none yet, said; one added (a file, with what you call
 //   it), pinned, let bots use, kept from an agent's, and deleted; an agent's says so until it's kept.
-//   On 375 and 430 px phones: More › Help opens the manual full screen, its topics as a list, a topic
+//   On 375 and 430 px phones: the Help tab opens the manual in its body, its topics as a list, a topic
 //   full width under ‹ Help and back; ⌘K's search offers Help; Memory's Pointers card in the Meetings
 //   tab, adding one there too. Nothing wider than the phone, cut off or smaller than a 40 px target.
 import fs from 'node:fs'
@@ -115,11 +115,10 @@ try {
       const ph = await page(b, kit.url, { mode, phone: true, before: noServiceWorker })
       pages.push(ph)
       await ph.p.setViewportSize({ width: w, height: 844 })
-      await ph.p.locator('.tabbar button', { hasText: 'More' }).click()
-      await ph.p.locator('.m-more-row[data-id="help"]').click()
+      await ph.p.locator('.tabbar [role="tab"][data-tab="help"]').click()
       const m = ph.p.locator('.modal.manual.phone')
       await m.locator('.mn-topic').first().waitFor({ timeout: 10000 })
-      ok((await m.locator('.st-bar h3').innerText()) === 'Help' && (await m.locator('.mn-topic').count()) > 10, `${w} px: More › Help, the manual full screen, its topics as a list`)
+      ok((await m.locator('.st-bar h3').innerText()) === 'Help' && (await m.locator('.mn-topic').count()) > 10, `${w} px: the Help tab, the manual in its body, its topics as a list`)
       let faults = await phoneFaults(ph.p, '.modal.manual.phone')
       ok(!Object.keys(faults).length, `${w} px: the list fits, every target whole`, faults)
       await m.locator('.mn-topic', { hasText: 'On your phone' }).click()
@@ -133,7 +132,6 @@ try {
       await shot(ph.p, `${tag}manual-phone-${w}-${mode}`)
       await m.locator('.st-back').click()
       ok(!!(await until(async () => (await m.locator('.mn-topic').count()) > 10, 3000)), `${w} px: ‹ Help, back to the list`)
-      await m.locator('button[aria-label="Close Help"]').click()
       // Memory's Pointers, in the Meetings tab.
       await ph.p.locator('.tabbar button', { hasText: 'Meetings' }).click()
       await ph.p.locator('.m-meetings .mt-view .pane-head .seg button[data-view="memory"]').click()

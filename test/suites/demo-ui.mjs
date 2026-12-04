@@ -7,7 +7,7 @@
 // agents by project, and the Linux workstation offline with what it last said. In dark, a narrower
 // window: a Home card's line under its title cut short ends in "…"; the agents' replies with their
 // lists drawn as lists, and a code block's "- " lines left as code. On a phone: Home is a tab, and
-// Tools is in More.
+// so is Tools.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -141,21 +141,20 @@ try {
     await ctx.close()
   }
 
-  // On a phone: Home is the first tab, and Tools is in More.
+  // On a phone: Home is the first tab, and Tools has a tab of its own.
   {
     const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1&m=studio`, { mic: false, phone: true })
     await p.locator('.aic-card button', { hasText: /^Allow$/ }).tap({ timeout: 10000 }).catch(() => {})
-    const tabs = await p.locator('.tabbar button').allInnerTexts().catch(() => [])
-    ok(/(^|\n)Home$/.test(tabs[0]?.trim() || '') && tabs.some((x) => /More/.test(x)), 'on a phone, Home is the first tab', tabs)
+    const tabs = await p.locator('.tabbar [role="tab"] .tab-label').allInnerTexts().catch(() => [])
+    ok(tabs[0]?.trim() === 'Home' && tabs.includes('Tools') && !tabs.includes('More'), 'on a phone, Home is the first tab, Tools one of them, and no More', tabs)
     await p.locator('.tabbar button', { hasText: 'Home' }).tap()
     ok(!!(await until(async () => /things need you/.test(await p.locator('.hm-title').innerText().catch(() => '')), 6000)), 'and shows what needs you', await p.locator('.hm').innerText().catch(() => ''))
     const wide = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     ok(wide <= 1, "Home fits the phone's width", wide)
     await shot(p, `${tag}demo-phone-home`)
-    await p.locator('.tabbar button', { hasText: 'More' }).tap()
-    await p.getByText('Tools', { exact: true }).first().tap()
+    await p.locator('.tabbar [role="tab"][data-tab="tools"]').tap()
     const tl = p.locator('.tl-page')
-    ok(!!(await until(async () => /Merge PDFs/.test(await tl.innerText().catch(() => '')), 6000)), 'More › Tools lists the tools', await tl.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Merge PDFs/.test(await tl.innerText().catch(() => '')), 6000)), 'its Tools tab lists the tools', await tl.innerText().catch(() => ''))
     ok((await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, "Tools fits the phone's width")
     await shot(p, `${tag}demo-phone-tools`)
     ok(errors.length === 0, 'phone: no page errors', errors)

@@ -875,7 +875,7 @@ try {
     await ph.p.keyboard.type('Whiteboards')
     await ph.p.keyboard.press('Enter')
     await ph.p.waitForSelector('.sd-home .wb-home', { timeout: 15000 })
-    ok((await ph.p.locator('.tabbar button.on').innerText()).trim() === 'More', 'on a phone, ⌘K\'s Whiteboards opens Studio at your whiteboards, in More')
+    ok((await ph.p.locator('.tabbar button.on').innerText()).trim() === 'Studio', 'on a phone, ⌘K\'s Whiteboards opens Studio at your whiteboards, in its tab')
     await ph.p.locator('.wb-card', { hasText: board }).locator('.wb-thumb').click()
     await ph.p.waitForSelector('.excalidraw canvas', { timeout: 30000 })
     const fits = () => ph.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && [...document.querySelectorAll('.wb-view .pane-head *, .wb-shapes *, .wb-settings *')].every((e) => { const r = e.getBoundingClientRect(); return !r.width || (r.left >= -1 && r.right <= window.innerWidth + 1) }))

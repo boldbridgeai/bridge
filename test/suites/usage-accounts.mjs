@@ -431,8 +431,8 @@ try {
   }
 
   // ---------- Usage on a phone, as the desktop's chip has it ----------
-  // The phone's top bar has no room for the usage chip, so More has a row of its own for Usage, with
-  // the chip's account color and figure, and Usage starts with what the chip says, in words (a phone
+  // The phone's top bar has no room for the usage chip, so Usage has a tab of its own, and Usage
+  // starts with what the chip says, with its account color and figure, in words (a phone
   // has no hover): where new agents start, the figure that matters, that limit and when it resets,
   // every other limit; then the chip's account menu under it, to see each account's and model's
   // limits and switch where new agents start. As the owner's plan had it: Main with no 5-hour window,
@@ -475,29 +475,21 @@ try {
       await w.ctx.close()
       return said
     }
-    // The phone's More, and Usage's row in it: its name, what's under it, and the figure at its end.
+    // The phone's Usage tab: its name.
     const more = async (p) => {
-      await p.locator('.tabbar button', { hasText: 'More' }).click()
-      await p.locator('.tabbar button', { hasText: 'More' }).click()
-      const row = p.locator('.m-more-row', { hasText: /^Usage/ })
+      const row = p.locator('.tabbar [role="tab"][data-tab="usage"]')
       await row.waitFor({ timeout: 10000 })
-      await until(() => row.locator('.m-more-side .usage-tight, .m-more-side .muted').count(), 10000)
-      return {
-        row,
-        name: await text(row.locator('.m-more-text b')), hint: await text(row.locator('.m-more-text span')), side: await text(row.locator('.m-more-side')),
-        level: await attr(row.locator('.m-more-side .u-pct'), 'class'),
-        dot: (await row.locator('.m-more-side .acct-dot').count()) ? await bg(row.locator('.m-more-side .acct-dot')) : null,
-      }
+      return { row, name: await text(row.locator('.tab-label')) }
     }
-    // Usage on the phone, opened from its row: what its first card says.
+    // Usage on the phone, opened from its tab: what its first card says.
     const usageNow = async (p, r) => {
       await r.row.click()
-      const now = p.locator('.m-more-view .ustats > .usage-now')
+      const now = p.locator('.m-place .ustats > .usage-now')
       await now.waitFor({ timeout: 15000 })
       const fig = now.locator('.usage-now-head .u-pct')
       return {
         now,
-        tab: (await p.locator('.tabbar button.on').innerText()).trim(), back: await p.locator('.m-more-view > .m-view-back', { hasText: 'More' }).isVisible(),
+        tab: (await p.locator('.tabbar button.on').innerText()).trim(), back: await p.locator('.m-place > .m-view-back').count() > 0,
         who: await text(now.locator('.usage-now-who small')), acct: await text(now.locator('.usage-now-acct')),
         figure: await text(now.locator('.usage-now-head > :is(.usage-tight, .muted)')), level: await attr(fig, 'class'),
         lines: (await now.locator('.usage-now-says').allInnerTexts()).flatMap((x) => x.split('\n')).map((x) => x.trim()).filter(Boolean),
@@ -507,7 +499,7 @@ try {
     const whole = async (p, width) => {
       await p.setViewportSize({ width, height: 7000 })
       await sleep(600)
-      const f = await phoneFaults(p, '.m-more-view')
+      const f = await phoneFaults(p, '.m-place')
       await p.setViewportSize({ width, height: 860 })
       await sleep(300)
       return f
@@ -525,13 +517,12 @@ try {
       await p.waitForSelector('.tabbar button', { timeout: 15000 })
       const r = await more(p)
       const blue = await series(p, 1) // Main's color
-      ok(r.name === 'Usage' && r.hint === 'Plans, limits and history' && r.side === '29% wk' && /t-warning/.test(r.level || '') && r.dot === blue,
-        `${t}: More has a row of its own for Usage, ending in the chip's figure (29% wk, in the warning's color) and Main's color`, r)
+      ok(r.name === 'Usage', `${t}: Usage has a tab of its own`, r)
+      await r.row.scrollIntoViewIfNeeded()
       const rb = await r.row.boundingBox()
-      ok(rb.height >= 44 && rb.x >= 0 && rb.x + rb.width <= width, `${t}: the row is a whole target, within the screen`, rb)
-      await shot(p, `${tag}phone-usage-more-${look.mode}-${width}`)
+      ok(rb.height >= 44 && rb.x >= 0 && rb.x + rb.width <= width, `${t}: its tab a whole target, within the screen`, rb)
       const u = await usageNow(p, r)
-      ok(u.tab === 'More' && u.back, `${t}: it opens Usage in More, with Back to More (not through Today)`, u)
+      ok(u.tab === 'Usage' && !u.back, `${t}: it opens Usage in its tab (not through Today)`, u)
       ok(u.who === 'New Claude agents start on' && u.acct === 'Main' && u.figure === '29% wk' && (u.level || '') === (owner.level || '-'),
         `${t}: Usage starts with where new agents start (Main) and the chip's figure, in its color`, u)
       ok(u.lines.join('\n') === owner.lines.slice(1, -1).join('\n'), `${t}: then the chip's hover in words: the week's limit and when it resets, the Fable week's`, { phone: u.lines, chip: owner.lines })
@@ -581,8 +572,8 @@ try {
       const u = await usageNow(p, r)
       // The chip's figure (or why there's none), past its account's name.
       const fig = chip.text.replace(/^Main /, '')
-      ok(r.side === fig && u.figure === fig && (r.level || '') === (chip.level || '') && (u.level || '') === (chip.level || ''), `${t}: More's row and Usage say what the chip does (${fig}), in its color`, { chip, row: r, usage: u })
-      if (c.o.off) ok(!u.lines.length && /Turn on/.test(await p.locator('.m-more-view .usage-off').innerText().catch(() => '')), `${t}: plan usage off, with the card under it saying why and Turn on`, u)
+      ok(u.figure === fig && (u.level || '') === (chip.level || ''), `${t}: Usage says what the chip does (${fig}), in its color`, { chip, usage: u })
+      if (c.o.off) ok(!u.lines.length && /Turn on/.test(await p.locator('.m-place .usage-off').innerText().catch(() => '')), `${t}: plan usage off, with the card under it saying why and Turn on`, u)
       else ok(u.lines.filter((x) => !/^Auto starts/.test(x)).join('\n') === chip.lines.slice(1, -1).join('\n'), `${t}: the chip's hover, in words`, { phone: u.lines, chip: chip.lines })
       await u.now.locator('button.usage-now-head').click()
       const menu = u.now.locator('.acct-pop.inline')
