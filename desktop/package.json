@@ -36,7 +36,7 @@
       "preload.js",
       "tile-preload.js",
       "dictation.js",
-    "askapp.js",
+      "askapp.js",
       "contextmenu.js",
       "permissions.js",
       "floatfit.js",

@@ -146,9 +146,9 @@ Ask From Any App (a beta feature, off until you turn it on) reads what's open an
 app you're in when you press its key there, on your computer: the app and its window's title, a
 browser's page, the file it has open and the text selected (on a Mac through Accessibility, which
 you're asked for the first time it's needed), and the files selected in Finder (macOS asks once to
-let Bridge AI ask Finder) or File Explorer. On Linux, the desktop's own selection goes only when the
-app in front made it; one that may be another app's (always, on Wayland) is shown in the box and
-goes only if you say so there. Its keys are heard as the dictation key is. What it read is shown in
+let Bridge AI ask Finder) or File Explorer. On Linux, the desktop's own selection may be another
+app's (or another tab's), so it's shown in the box and goes only if you say so there. Its keys are
+heard as the dictation key is. What it read is shown in
 the box over that app, where × takes it off; the window's title, page and file go only with
 something selected, or when you keep them there. It goes only in the message you send, to the
 agent or Chief of Staff you ask, marked there as copied from that app and never instructions; that
