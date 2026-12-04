@@ -100,7 +100,7 @@ try {
     const bundle = path.dirname(path.dirname(path.dirname(app.exe)))
     const helper = path.join(bundle, 'Contents', 'Helpers', 'Bridge AI Screen.app')
     if (!fs.existsSync(helper)) {
-      if (fs.existsSync(path.join(app.root, 'native', 'bin', 'bridgekeys'))) throw new Error('the native helpers are in this build, but Bridge AI Screen.app isn\'t')
+      if (fs.existsSync(path.join(app.root, 'native', 'bin', 'bridgeocr'))) throw new Error('the native helpers are in this build, but Bridge AI Screen.app isn\'t')
       return 'not in this build (no native helpers)'
     }
     const ok = spawnSync('codesign', ['--verify', '--strict', helper], { encoding: 'utf8' })
@@ -245,8 +245,10 @@ try {
   // is in the app and answers; on Windows and Linux the keyboard hook's build for this system is.
   await built('the dictation key can be heard from other apps', async () => {
     if (process.platform === 'darwin') {
-      const r = spawnSync(path.join(app.root, 'native', 'bin', 'bridgekeys'), ['front'], { encoding: 'utf8', timeout: 10000 })
-      if (r.status !== 0 || !/"bundle"/.test(r.stdout)) throw new Error(`native/bin/bridgekeys front: ${r.error?.message || r.stderr || r.stdout || r.status}`)
+      // (Inside Bridge AI Screen's app in a built one: desktop/stage.js.)
+      const keys = SOURCE ? path.join(app.root, 'native', 'bin', 'bridgekeys') : path.join(app.root, '..', '..', 'Helpers', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'bridgekeys')
+      const r = spawnSync(keys, ['front'], { encoding: 'utf8', timeout: 10000 })
+      if (r.status !== 0 || !/"bundle"/.test(r.stdout)) throw new Error(`bridgekeys front: ${r.error?.message || r.stderr || r.stdout || r.status}`)
       return r.stdout.trim()
     }
     const want = `${process.platform}-x64`

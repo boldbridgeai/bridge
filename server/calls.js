@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
-import { ROOT, IS_MAC } from './paths.js'
+import { IS_MAC, screenTool } from './paths.js'
 import { execTool } from './screenhelper.js'
 
 // The apps calls happen in, by bundle ID. A browser's helper processes carry its ID plus more.
@@ -26,7 +26,7 @@ const START_MS = Number(process.env.BRIDGE_CALL_START_MS || 3000)
 const END_MS = Number(process.env.BRIDGE_CALL_END_MS || 8000)
 
 export const watchBin = () => {
-  const f = process.env.BRIDGE_CALLWATCH || path.join(ROOT, 'native', 'bin', 'callwatch')
+  const f = process.env.BRIDGE_CALLWATCH || screenTool('callwatch')
   return (IS_MAC || process.env.BRIDGE_CALLWATCH) && fs.existsSync(f) ? f : null
 }
 

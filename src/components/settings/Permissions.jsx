@@ -14,6 +14,42 @@ import { t } from '../../i18n/index.js'
 // nothing: each is looked at without asking, and the folders aren't looked at until you click.
 const ORDER = Object.keys(KINDS)
 
+// Handing the screen and the keyboard over (a Mac's desktop app: desktop/owngrants.js): while Bridge AI
+// itself still has Screen Recording, Accessibility or Input Monitoring that Bridge AI Screen hasn't,
+// Allow for each (macOS's own question for Bridge AI Screen, then System Settings); and one a profile
+// on this Mac keeps on Bridge AI, said. Gone once there's nothing left to hand over.
+const HANDED = { screen: 'Screen Recording', accessibility: 'Accessibility', listen: 'Input Monitoring' }
+function Handover() {
+  const app = desktopApp()
+  const [h, setH] = useState(null)
+  const [asked, setAsked] = useState({})
+  useEffect(() => {
+    if (!app?.screenHandover) return undefined
+    let live = true
+    app.screenHandover().then((v) => { if (live) setH(v) }, () => {})
+    const off = app.onScreenHandover?.((v) => { if (live) setH((x) => ({ ...(x || {}), ...v })) })
+    return () => { live = false; off?.() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const pending = h?.pending || []
+  const managed = h?.managed || []
+  if (!pending.length && !managed.length) return null
+  const ask = (k) => { setAsked((a) => ({ ...a, [k]: true })); Promise.resolve(app.screenHandoverAsk(k)).catch(() => {}) }
+  return (
+    <div className="perm-handover" data-handover={pending.join(',')}>
+      {pending.length > 0 && <>
+        <b>{t('Hand the screen and keyboard to Bridge AI Screen')}</b>
+        <p>{t("Bridge AI's screen and keyboard features now run in Bridge AI Screen, a helper app inside Bridge AI, so the agents you run can't use them. Until you allow it, they keep using what you allowed Bridge AI, which agents can use too. Once it's allowed, Bridge AI takes its own off.")}</p>
+        {h?.helper?.why && <p className="muted">{h.helper.why}</p>}
+        <div className="perm-handover-acts">
+          {pending.map((k) => <button key={k} type="button" className="btn small" onClick={() => ask(k)}>{asked[k] ? t('Allow {what} again', { what: t(HANDED[k]) }) : t('Allow {what}', { what: t(HANDED[k]) })}</button>)}
+        </div>
+        {Object.keys(asked).length > 0 && <p className="muted">{t('In System Settings, turn on Bridge AI Screen. This card goes once it is.')}</p>}
+      </>}
+      {managed.length > 0 && <p>{t("A profile on this Mac allows {what} to Bridge AI, so agents can use it too. Ask whoever manages this Mac to allow it to Bridge AI Screen instead.", { what: managed.map((k) => t(HANDED[k])).join(', ') })}</p>}
+    </div>
+  )
+}
+
 export default function Permissions() {
   const { data } = usePoll('/fix/list', 60000)
   const { data: fix } = useFix()
@@ -50,6 +86,7 @@ export default function Permissions() {
       <p className="muted small">{here
         ? t('Each is asked for the first time something needs it; nothing here asks until you click.')
         : t('What Bridge AI may use on {device}, and whether it\'s allowed there. A permission is allowed on the computer it\'s for.', { device: device || t('that computer') })}</p>
+      {here && app && <Handover />}
       {/* A restart asked for here comes back here (src/permissions.js). */}
       <SettingsAt.Provider value="permissions">
         <div className="perm-list">

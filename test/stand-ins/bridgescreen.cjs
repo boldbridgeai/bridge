@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // A stand-in for Bridge AI Screen (native/bridgescreen.swift), speaking its words (one JSON object a
 // line each way) for the tests of desktop/screenhelper.js and server/screenhelper.js on any computer:
-// ready, status, ask, spawn (a tool from BRIDGESCREEN_TOOLS, run with Node when it's a .cjs), in, eof,
-// kill, ping. What it's asked goes in BRIDGESCREEN_LOG when that's set. BRIDGESCREEN_STANDIN:
+// hello first (the app's line naming this process; nothing is said before it), then ready, status,
+// ask, spawn (a tool from BRIDGESCREEN_TOOLS, run with Node when it's a .cjs), in, eof, kill, ping. What it's asked goes in BRIDGESCREEN_LOG when that's set. BRIDGESCREEN_STANDIN:
 //   crash     exits 1 at once, saying nothing
 //   parent    says {"t":"error","error":"parent"} and exits 2, as a release build does to a stranger
 //   not-own   says {"t":"error","error":"not-own"} and exits 3
@@ -21,7 +21,7 @@ if (mode === 'not-own') { say({ t: 'error', error: 'not-own' }); process.exit(3)
 const TOOLS = new Set(['bridgekeys', 'callwatch', 'bridgecapture'])
 const on = () => new Set(String(process.env.BRIDGESCREEN_TEST_STATUS || '').split(',').filter(Boolean))
 const children = new Map()
-if (mode !== 'silent') say({ t: 'ready', pid: process.pid, own: true, how: 'already', version: 'stand-in' })
+let greeted = false
 let buf = ''
 process.stdin.on('data', (d) => {
   buf += d
@@ -31,6 +31,12 @@ process.stdin.on('data', (d) => {
     let m
     try { m = JSON.parse(line) } catch { say({ t: 'bad', why: 'not JSON' }); continue }
     log(m)
+    if (!greeted) {
+      if (m.t !== 'hello' || m.pid !== process.pid) { say({ t: 'error', error: 'hello' }); process.exit(5) }
+      greeted = true
+      if (mode !== 'silent') say({ t: 'ready', pid: process.pid, own: true, how: 'already', version: 'stand-in' })
+      continue
+    }
     const ch = Number(m.ch)
     if (m.t === 'ping') say({ t: 'pong', n: m.n ?? null })
     else if (m.t === 'status') { const s = on(); say({ t: 'status', screen: s.has('screen'), accessibility: s.has('accessibility'), listen: s.has('listen'), post: s.has('post') }) } else if (m.t === 'ask') say({ t: 'asked', what: m.what, allowed: on().has(m.what) })

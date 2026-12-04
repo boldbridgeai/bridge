@@ -83,7 +83,7 @@ function displayFor(screens, displays, primary) {
 // views this screen, so the capture page takes it (main.js: macOS's picker for Watch a screen isn't
 // used after that, until the app restarts). powerMonitor: Electron's, for whether the screen is
 // locked (none in tests: then it isn't known, as on Linux).
-function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null }) {
+function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null, mayStream = () => false }) {
   const MAC = platform === 'darwin'
   // A Mac's screen, through Bridge AI Screen (screenhelper.js): never Chromium's capture in this app.
   const H = MAC && helper ? helper : null
@@ -126,7 +126,14 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   // until macOS has been asked in this run.
   let helperScreen = null
   let askedHelper = false
-  const lookHelper = async () => { const v = await H.status({ fresh: true }).catch(() => null); helperScreen = v ? !!v.screen : null; return helperScreen }
+  // (Handing over, Bridge AI's own Screen Recording counts until Bridge AI Screen has it: its
+  // bridgecapture runs as the app's own then, screenhelper.js.)
+  const lookHelper = async () => {
+    const st = await H.status({ fresh: true }).catch(() => null)
+    const a = await H.allowed(['screen']).catch(() => null)
+    helperScreen = a?.any ? true : st ? false : null
+    return helperScreen
+  }
   const permission = () => {
     if (!MAC) return 'ok'
     if (H) return helperScreen ? 'ok' : askedHelper ? 'denied' : 'ask'
@@ -239,25 +246,35 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     }).filter(Boolean).slice(0, 12)
   }
 
-  // ---------- a Mac's screen, as pictures from Bridge AI Screen ----------
-  // The capture page (and Watch a screen on macOS 14) asks for a screen or window (bridge:remote-stream,
-  // with the size and rate it wants); bridgecapture stream takes it, as Bridge AI Screen's, and each
-  // picture goes to that page (bridge:remote-frame), which draws it into a stream of its own. At most
-  // two on their way to a page at once: a slower page gets the newest, never a queue. It stops when the
-  // page lets it go (bridge:remote-stream-stop), when that page goes, or when it ends (the screen
+  // ---------- a Mac's screen, as video from Bridge AI Screen ----------
+  // The capture page asks for a screen or window (bridge:remote-stream, with the size and rate it wants,
+  // and whether it can decode H.264); bridgecapture stream takes it, as Bridge AI Screen's (or, handing
+  // over, as the app's own: screenhelper.js), and what it sends goes to that page (bridge:remote-frame):
+  // H.264 from the Mac's own encoder (its settings, then its frames, which the page decodes with
+  // WebCodecs), or JPEG pictures where that can't be had. Only the capture window, and only while a
+  // session needs it (need-capture, a session going on), may ask; or a page main.js lets
+  // (mayStream: Watch a screen on macOS 14, in the window recording a meeting). A page that falls
+  // behind: a JPEG is replaced by the newest; H.264's frames wait (up to 30), past that the ones until the
+  // next key frame are dropped and one asked for. It stops when the page lets it go
+  // (bridge:remote-stream-stop), when that page goes or loads afresh, or when it ends (the screen
   // locked, the window closed: bridge:remote-frame-end, with why).
-  const streams = new Map() // sid -> { child, wc, out, inflight, latest }
-  const FRAME_MAX = 16 * 1024 * 1024
+  const streams = new Map() // sid -> { child, wc, inflight, latest, skipping }
+  const FRAME_MAX = 32 * 1024 * 1024
+  const MAX_WAITING = 30
+  let neededAt = 0 // the server's last need-capture
+  const liveCapture = (wc) => !!capture && !capture.isDestroyed() && wc === capture.webContents && (seen || Date.now() - neededAt < 120_000)
   function streamStart(wc, o = {}) {
     if (!H) return Promise.resolve({ error: 'unavailable' })
     const id = String(o.id || '')
     if (!/^(screen|window):\d+$/.test(id)) return Promise.resolve({ error: 'bad' })
     const n = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d))
+    const codec = o.codec === 'jpeg' ? 'jpeg' : 'h264'
     const sid = `s${Math.random().toString(36).slice(2, 10)}`
-    const child = H.spawn('bridgecapture', ['stream', id, String(n(o.w, 16, 7680, 1920)), String(n(o.h, 16, 4320, 1200)), String(n(o.fps, 1, 60, 15)), String(n(o.quality, 10, 100, 75))])
-    const st = { child, wc, inflight: 0, latest: null, ended: false }
+    const child = H.spawn('bridgecapture', ['stream', id, String(n(o.w, 16, 7680, 1920)), String(n(o.h, 16, 4320, 1200)), String(n(o.fps, 1, 60, 30)), String(n(o.quality, 10, 100, 75)), codec])
+    const st = { child, wc, inflight: 0, latest: null, skipping: false, ended: false }
     streams.set(sid, st)
-    const send = (f) => { st.inflight++; try { wc.send('bridge:remote-frame', { sid, w: f.w, h: f.h, data: f.data }) } catch { stop(sid) } }
+    const send = (m) => { st.inflight++; try { wc.send('bridge:remote-frame', { sid, ...m }) } catch { stop(sid) } }
+    const askKey = () => { try { child.stdin.write('key\n') } catch { /* gone */ } }
     const gone = () => end(null)
     const end = (why) => {
       if (st.ended) return
@@ -268,16 +285,33 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       try { if (!wc.isDestroyed()) wc.send('bridge:remote-frame-end', { sid, why: why || null }) } catch { /* gone */ }
     }
     st.end = end
+    st.next = () => {
+      if (st.latest && st.inflight < 2) { const f = st.latest; st.latest = null; send(f) }
+    }
+    const take = (kind, b) => {
+      if (kind === 1 && b.length >= 8) {
+        const f = { kind: 'jpeg', w: b.readUInt32BE(0), h: b.readUInt32BE(4), data: Buffer.from(b.subarray(8)) }
+        if (st.inflight < 2) send(f); else st.latest = f
+      } else if (kind === 2 && b.length >= 9) {
+        const len = b[8]
+        send({ kind: 'config', w: b.readUInt32BE(0), h: b.readUInt32BE(4), codec: b.subarray(9, 9 + len).toString('latin1'), description: Buffer.from(b.subarray(9 + len)) })
+      } else if (kind === 3 && b.length >= 9) {
+        const key = b[0] === 1
+        if (st.skipping && !key) return
+        if (!key && st.inflight > MAX_WAITING) { st.skipping = true; askKey(); return }
+        st.skipping = false
+        send({ kind: 'chunk', key, ts: Number(b.readBigUInt64BE(1)), data: Buffer.from(b.subarray(9)) })
+      }
+    }
     let buf = Buffer.alloc(0)
     child.stdout.on('data', (d) => {
       buf = buf.length ? Buffer.concat([buf, d]) : d
-      while (buf.length >= 4) {
+      while (buf.length >= 5) {
         const len = buf.readUInt32BE(0)
-        if (len < 8 || len > FRAME_MAX) return end('a picture that made no sense')
+        if (len < 1 || len > FRAME_MAX) return end('a picture that made no sense')
         if (buf.length < 4 + len) break
-        const f = { w: buf.readUInt32BE(4), h: buf.readUInt32BE(8), data: Buffer.from(buf.subarray(12, 4 + len)) }
+        take(buf[4], buf.subarray(5, 4 + len))
         buf = buf.subarray(4 + len)
-        if (st.inflight < 2) send(f); else st.latest = f
       }
     })
     let said = ''
@@ -292,7 +326,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
           said = said.slice(i + 1)
           let j = null
           try { j = JSON.parse(line) } catch { continue }
-          if (j.ready) { clearTimeout(t); answer({ sid, w: Number(j.w) || 0, h: Number(j.h) || 0 }) } else if (j.error) {
+          if (j.ready) { clearTimeout(t); answer({ sid, w: Number(j.w) || 0, h: Number(j.h) || 0, codec: j.codec === 'h264' ? 'h264' : 'jpeg' }) } else if (j.error) {
             if (j.error === 'not-allowed') helperScreen = false
             clearTimeout(t)
             answer({ error: j.error, why: String(j.why || '').slice(0, 200) || null })
@@ -307,16 +341,20 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       wc.on?.('did-navigate', gone)
     })
   }
-  // The page drew one: the newest waiting goes next.
+  // The page took one: the newest waiting goes next.
   function frameDone(sid) {
     const st = streams.get(sid)
     if (!st) return
     st.inflight = Math.max(0, st.inflight - 1)
-    if (st.latest && st.inflight < 2) { const f = st.latest; st.latest = null; st.inflight++; try { st.wc.send('bridge:remote-frame', { sid, w: f.w, h: f.h, data: f.data }) } catch { stop(sid) } }
+    st.next()
   }
   function stop(sid) { streams.get(sid)?.end?.(null) }
   if (H && ipc) {
-    ipc.handle('bridge:remote-stream', (e, o) => streamStart(e.sender, o && typeof o === 'object' ? o : {}))
+    ipc.handle('bridge:remote-stream', (e, o) => {
+      const opts = o && typeof o === 'object' ? o : {}
+      if (!liveCapture(e.sender) && !mayStream(e.sender, opts)) return { error: 'refused', why: 'Only the capture window takes the screen, while someone looks.' }
+      return streamStart(e.sender, opts)
+    })
     ipc.handle('bridge:remote-stream-stop', (e, sid) => { const st = streams.get(String(sid)); if (st && st.wc === e.sender) stop(String(sid)); return true })
     ipc.on('bridge:remote-frame-done', (e, sid) => { const st = streams.get(String(sid)); if (st && st.wc === e.sender) frameDone(String(sid)) })
   }
@@ -510,7 +548,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
 
   function onEvent(ev) {
     if (!ev || typeof ev.t !== 'string') return
-    if (ev.t === 'need-capture') needCapture({ fresh: ev.fresh === true, token: typeof ev.token === 'string' ? ev.token : '' })
+    if (ev.t === 'need-capture') { neededAt = Date.now(); needCapture({ fresh: ev.fresh === true, token: typeof ev.token === 'string' ? ev.token : '' }) }
     else if (ev.t === 'reopen') setTimeout(restart, 500) // (the server tells the device first)
     else if (ev.t === 'allow-screen') { if (MAC) allowScreen() }
     else if (ev.t === 'capture-idle') captureIdle()

@@ -27,14 +27,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, execFile } from 'node:child_process'
-import { ROOT, IS_MAC, IS_WIN } from './paths.js'
+import { IS_MAC, IS_WIN, screenTool } from './paths.js'
 import { which } from './agents.js'
 import { keyFor, WIN_EXTENDED, MODIFIERS } from '../shared/remote.js'
 import { spawnTool, execTool, via as screenVia, NOT_CONNECTED } from './screenhelper.js'
 
 const TEST_INPUT = process.env.BRIDGE_TEST_INPUT || ''
 const TEST_CLIP = process.env.BRIDGE_TEST_CLIPBOARD || ''
-const HELPER = process.env.BRIDGE_KEYS || path.join(ROOT, 'native', 'bin', 'bridgekeys')
+const HELPER = process.env.BRIDGE_KEYS || screenTool('bridgekeys')
 const wayland = () => !!process.env.WAYLAND_DISPLAY && process.env.XDG_SESSION_TYPE !== 'x11'
 const x11 = () => !!process.env.DISPLAY
 
@@ -46,7 +46,7 @@ let access = { at: 0, allowed: null }
 export async function status({ fresh = false } = {}) {
   if (TEST_INPUT) return { can: true, via: 'test', allowed: true }
   if (IS_MAC) {
-    if (!fs.existsSync(HELPER)) return { can: false, via: 'bridgekeys', why: "native/bin/bridgekeys isn't in this build (it needs Xcode's command line tools)" }
+    if (!fs.existsSync(HELPER)) return { can: false, via: 'bridgekeys', why: "bridgekeys isn't in this build (it needs Xcode's command line tools)" }
     if (screenVia() === 'none') return { can: false, via: 'bridgekeys', why: NOT_CONNECTED }
     if (fresh || Date.now() - access.at > 10000) access = { at: Date.now(), allowed: await askHelper(['control-access']).then((j) => !!j?.allowed, () => null) }
     return { can: true, via: 'bridgekeys', asks: 'accessibility', allowed: access.allowed }

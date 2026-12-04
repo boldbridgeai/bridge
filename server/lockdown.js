@@ -6,9 +6,15 @@
 // code running inside the server, with its keys. So, on Electron's Node (the built app):
 //   - those global folders are made again with HOME (USERPROFILE on Windows) and NODE_PATH empty,
 //     then HOME put back for everything else (the agents and terminals the server starts);
-//   - anything require() or import resolves to outside app-root is refused, with why.
+//   - anything require() or import resolves to outside app-root is refused, with why;
+//   - each file of its own code is held, as it loads, to the copy's list as it was built
+//     (app-root.list, which the app hands over from its own archive: BRIDGE_ROOT_LIST, a file, and
+//     BRIDGE_ROOT_LIST_SHA256, its hash, which the file must have): one changed since, or not on the
+//     list, is refused. The app checks the whole copy before it starts the server; this keeps a file
+//     changed after that (the server loads some of its code only when it's first needed) from loading.
 // From source (Node itself) nothing here applies.
 import Module from 'node:module'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -55,8 +61,52 @@ export function onlyFrom(root) {
   }
 }
 
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex')
+const changed = (rel, why) => Object.assign(new Error(`Bridge AI's server loads only its own code as it was built: ${rel} ${why}`), { code: 'ERR_BRIDGE_CHANGED' })
+// Each file under root loaded from here on (require() or import) held to the list (listText: its
+// lines, "<sha256 or bin>\t<chip>\t<path>", as desktop/rootlist.js makes them). Programs ("bin") are
+// held to the app's signature instead (codesig.js, and macOS as it loads them).
+export function heldTo(root, listText) {
+  const want = new Map()
+  for (const line of String(listText).split('\n')) { const [hash, , rel] = line.split('\t'); if (rel) want.set(rel, hash) }
+  const check = (url, source) => {
+    if (typeof url !== 'string' || !url.startsWith('file:')) return
+    let f = fileURLToPath(url)
+    try { f = fs.realpathSync(f) } catch { /* as given */ }
+    if (!inside(root, f)) return
+    const rel = path.relative(root, f).split(path.sep).join('/')
+    const w = want.get(rel)
+    if (!w) throw changed(rel, 'isn\'t on the list of its files')
+    if (w === 'bin') return
+    const disk = () => fs.readFileSync(f)
+    let ok
+    if (source == null) ok = sha256(disk()) === w
+    else if (typeof source === 'string') {
+      const b = Buffer.from(source)
+      ok = sha256(b) === w || sha256(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), b])) === w
+    } else ok = sha256(Buffer.from(source.buffer ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength) : source)) === w
+    if (!ok) throw changed(rel, 'has changed since it was built')
+  }
+  if (typeof Module.registerHooks !== 'function') throw changed('(all of it)', 'can\'t be checked as it loads on this Node')
+  Module.registerHooks({
+    load(url, context, next) {
+      const r = next(url, context)
+      if (r?.format !== 'builtin') check(url, r?.source)
+      return r
+    },
+  })
+  return want.size
+}
+// The list the app handed over, if it's the one it says (its SHA-256): its text, else it throws.
+export function listFrom(file, sha) {
+  const text = fs.readFileSync(file, 'utf8')
+  if (sha256(text) !== sha) throw changed('app-root.list', 'isn\'t the one the app handed over')
+  return text
+}
+
 if (process.versions.electron && !globalThis[KEY]) {
   globalThis[KEY] = true
   noGlobalFolders()
   onlyFrom(ROOT)
+  if (process.env.BRIDGE_ROOT_LIST) heldTo(ROOT, listFrom(process.env.BRIDGE_ROOT_LIST, process.env.BRIDGE_ROOT_LIST_SHA256 || ''))
 }

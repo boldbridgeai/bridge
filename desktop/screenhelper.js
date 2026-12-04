@@ -1,36 +1,48 @@
 // Bridge AI Screen (native/bridgescreen.swift), from the app's side: the helper app inside Bridge AI
-// that alone holds Screen Recording, Accessibility and Input Monitoring on a Mac, so agents (which run
-// as Bridge AI's, never as its) can't see the screen or press keys with what you allowed. Everything
-// in Bridge AI that sees the screen or presses keys goes through it: the dictation key's paste and Fn
+// that holds Screen Recording, Accessibility and Input Monitoring on a Mac, so agents (which run as
+// Bridge AI's, never as its) can't see the screen or press keys with what you allowed. Everything in
+// Bridge AI that sees the screen or presses keys goes through it: the dictation key's paste and Fn
 // (dictation.js), Remote Screen and Preview and @screen (remote.js, and the server's remoteinput.js),
 // Watch a screen on macOS 14 (screenpick.js), a call's names from its window (server/calls.js), and
 // Extract Text's part of the screen (server/tools/text.js).
 //
 // The app starts it (main.js), and only the app talks to it: over the pipes it was started with,
-// which nothing else has. It answers only the app that started it, as macOS has it running (a build
-// for release: native/bridgescreen.swift). The server the app starts reaches it through the app, on a
-// pipe of its own (fd 4, BRIDGE_SCREEN_FD: relay below, server/screenhelper.js), for the tools it
-// runs; nothing else does.
+// which nothing else has, its first line naming the process it started ({ t: 'hello', pid }). It
+// answers only the app that started it, as macOS has it running (native/bridgescreen.swift). The
+// server the app starts reaches it through the app, on a pipe of its own (fd 4, BRIDGE_SCREEN_FD:
+// relay below, server/screenhelper.js), for the few things it runs, each checked here; nothing else
+// does.
 //
-// create({ bin, spawn, platform }): bin() is the helper's executable (inside its app), or null where
-// there's none (another system, a build without Xcode's tools). Then:
-//   spawn(tool, args)        a tool of Bridge AI's run as Bridge AI Screen's: a child process's shape
-//                            (stdin, stdout, stderr, pid, kill, 'spawn', 'exit', 'close', 'error')
+// Handing over (owngrants.js): until Bridge AI Screen holds a permission, a Mac that had allowed it to
+// Bridge AI itself (every version before this one asked as Bridge AI) keeps using that, so nothing
+// stops working before someone has allowed Bridge AI Screen: a tool that needs it is run by the app
+// itself then (route: 'own'). Once Bridge AI Screen holds it, Bridge AI's own is taken off and the tool
+// is always Bridge AI Screen's.
+//
+// create({ bin, spawn, platform, own, toolFile }): bin() is the helper's executable (inside its app),
+// or null where there's none (another system, a build without Xcode's tools). own() says what macOS
+// lets Bridge AI itself do now ({ screen, accessibility, listen, post }, looked at without asking: the
+// hand-over); toolFile(name) is a tool's file, for running it as the app's own then. Then:
+//   spawn(tool, args)        a tool of Bridge AI's: a child process's shape (stdin, stdout, stderr,
+//                            pid, kill, 'spawn', 'exit', 'close', 'error'), run as Bridge AI Screen's
+//                            (or, handing over, as the app's own)
 //   run(tool, args, opts)    the same, waited for: { code, signal, stdout, stderr, error }
 //   status({ fresh })        what macOS lets it do, without asking: { screen, accessibility, listen, post }
+//   allowed(kinds)           whether a run needing any of those can go now: { helper, own, any }
 //   ask(what)                macOS's own question ('screen', 'accessibility', 'listen', 'post'), named
 //                            Bridge AI Screen
-//   state()                  { ready, pid, how, error, why }: error 'missing' (no helper in this build),
-//                            'not-own' (macOS wouldn't let it be its own; it doesn't run then), 'parent'
-//                            (it didn't take this app as Bridge AI), 'crashed', 'failed'
-//   relay(socket)            the server's pipe: what it asks passed on, under channels of the app's own
-//   restart()                ended and started again (a permission turned on takes effect so)
+//   state()                  { ready, pid, how, error, why }: error 'missing', 'not-own', 'parent',
+//                            'hello', 'changed', 'not-in-app', 'crashed', 'failed' (WHY)
+//   relay(socket, { controlOn })  the server's pipe: what it asks checked (relayAllows) and passed on
+//   restart()                ended and started again
 // It's started when first needed and again after it ends (not more than 3 times in a minute; then
 // said, and tried again on the next use after that minute).
 const { EventEmitter } = require('node:events')
 const { PassThrough, Writable } = require('node:stream')
 const { StringDecoder } = require('node:string_decoder')
 const { spawn: spawnReal } = require('node:child_process')
+const os = require('node:os')
+const path = require('node:path')
 
 const TOOLS = new Set(['bridgekeys', 'callwatch', 'bridgecapture', 'screencapture'])
 const SIGNALS = new Set(['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGKILL'])
@@ -42,8 +54,65 @@ const WHY = {
   missing: 'Bridge AI Screen isn\'t in this build of Bridge AI (it needs Xcode\'s command line tools to build).',
   'not-own': 'macOS didn\'t let Bridge AI Screen run apart from Bridge AI, so it doesn\'t run: seeing the screen and pressing keys are off.',
   parent: 'Bridge AI Screen didn\'t take this copy of Bridge AI as its own app.',
+  hello: 'Bridge AI Screen didn\'t hear from this copy of Bridge AI as it started.',
+  changed: 'Bridge AI Screen\'s files have changed since it was built, so it doesn\'t run. Install Bridge AI again.',
+  'not-in-app': 'Bridge AI Screen runs only from inside Bridge AI.',
+  second: 'A second copy of Bridge AI (one with a data folder or port of its own) doesn\'t see the screen or press keys: only your usual one does.',
   crashed: 'Bridge AI Screen stopped by itself, more than once in a minute.',
   failed: 'Bridge AI Screen didn\'t start.',
+}
+const ERRORS = new Set(Object.keys(WHY))
+
+// What a tool's run needs macOS to allow, by its first argument: any one of them will do. (null:
+// nothing; it's run as Bridge AI Screen's all the same.)
+function needs(tool, args = []) {
+  const a = String(args[0] || '')
+  if (tool === 'bridgecapture' || tool === 'screencapture') return ['screen']
+  if (tool === 'callwatch') return a === 'windows' ? ['accessibility', 'screen'] : ['screen', 'shot', 'faces'].includes(a) ? ['screen'] : null
+  if (tool === 'bridgekeys') return ['paste', 'selection', 'control', 'control-access'].includes(a) ? ['accessibility', 'post'] : ['modifier', 'listen-access'].includes(a) ? ['listen', 'accessibility'] : null
+  return null
+}
+// Where a run goes: 'helper', or 'own' (handing over: Bridge AI Screen hasn't that yet, and Bridge AI
+// itself still has). Asking macOS (screen-ask, listen-ask) is always Bridge AI Screen's.
+function routeFor(tool, args, helperHas, ownHas) {
+  const need = needs(tool, args)
+  if (!need || ['screen-ask', 'listen-ask'].includes(String(args[0]))) return 'helper'
+  if (need.some((k) => helperHas?.[k])) return 'helper'
+  return need.some((k) => ownHas?.[k]) ? 'own' : 'helper'
+}
+
+// ---------- what the server may ask for ----------
+// The call apps whose windows callwatch may look at for the server (server/calls.js APPS, the same
+// ids: screen-helper's test holds them to each other).
+const CALL_APPS = new Set(['us.zoom.xos', 'com.microsoft.teams2', 'com.microsoft.teams', 'com.apple.FaceTime', 'com.tinyspeck.slackmacgap', 'com.cisco.webexmeetingsapp', 'Cisco-Systems.Spark', 'com.hnc.Discord', 'com.skype.skype', 'net.whatsapp.WhatsApp', 'ru.keepcoder.Telegram', 'com.amazon.Amazon-Chime', 'co.around.Around', 'com.gather.Gather', 'com.loom.desktop', 'com.google.Chrome', 'com.microsoft.edgemac', 'com.apple.Safari', 'com.apple.WebKit', 'org.mozilla.firefox', 'company.thebrowser.Browser', 'com.brave.Browser', 'com.vivaldi.Vivaldi', 'com.operasoftware.Opera', 'com.openai.atlas'])
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// What the server may run through the app: exactly what its features run, nothing else.
+//   callwatch     windows <call apps>, screen, screen-ask, shot <file> <call apps> (the file one of the
+//                 server's own in the temporary folder), faces <n> <gap> <call apps>
+//   bridgekeys    control and control-access, and control only while "Let my other devices control
+//                 this computer" is on here (controlOn: the app's own word, remote.js)
+//   screencapture the picker (-i -x) into a file in a job folder of the tools' own
+//   bridgecapture never (only the app's own capture window takes the screen)
+// { ok } or { ok: false, why }.
+function relayAllows(tool, args, { controlOn = () => false, tmp = os.tmpdir() } = {}) {
+  const a = Array.isArray(args) ? args.map(String) : []
+  const no = (why) => ({ ok: false, why })
+  const apps = (list) => list.length > 0 && list.length <= 10 && list.every((x) => CALL_APPS.has(x))
+  const T = esc(path.resolve(tmp))
+  if (tool === 'callwatch') {
+    if (a[0] === 'screen' || a[0] === 'screen-ask') return a.length === 1 ? { ok: true } : no('callwatch screen takes nothing more')
+    if (a[0] === 'windows') return apps(a.slice(1)) ? { ok: true } : no('callwatch windows: call apps only')
+    if (a[0] === 'shot') return new RegExp(`^${T}/bridge-call-\\d{1,10}-\\d{10,16}\\.png$`).test(a[1] || '') && apps(a.slice(2)) ? { ok: true } : no('callwatch shot: a call app\'s window, into a file of the server\'s own')
+    if (a[0] === 'faces') return /^\d{1,2}$/.test(a[1] || '') && Number(a[1]) >= 1 && Number(a[1]) <= 12 && /^\d{1,4}$/.test(a[2] || '') && Number(a[2]) <= 2000 && apps(a.slice(3)) ? { ok: true } : no('callwatch faces: a few pictures of a call app\'s window')
+    return no('not something the server runs')
+  }
+  if (tool === 'bridgekeys') {
+    if (a.length === 1 && a[0] === 'control-access') return { ok: true }
+    if (a.length === 1 && a[0] === 'control') return controlOn() ? { ok: true } : no('control from your devices is off on this computer')
+    return no('not something the server runs')
+  }
+  if (tool === 'screencapture') return a.length === 3 && a[0] === '-i' && a[1] === '-x' && new RegExp(`^${T}/bridge-tool-[A-Za-z0-9]{6}/screen\\.png$`).test(a[2]) ? { ok: true } : no('screencapture: the picker only, into a tool\'s own file')
+  return no(tool === 'bridgecapture' ? 'the server never takes the screen' : 'not one of the tools')
 }
 
 // What the helper does with a child's channel, for a child process's shape. What's written to it (or
@@ -54,6 +123,8 @@ function childOf(sendNow, ch, tool) {
   const send = (m) => { if (waiting) waiting.push(m); else sendNow(m) }
   c.opened = () => { const w = waiting || []; waiting = null; for (const m of w) sendNow(m) }
   c.dropped = () => { waiting = [] }
+  // (What waited, handed to whoever runs it instead: wrapOwn.)
+  c.takeWaiting = () => { const w = waiting || []; waiting = null; return w }
   c.stdout = new PassThrough()
   c.stderr = new PassThrough()
   c.pid = undefined
@@ -68,7 +139,7 @@ function childOf(sendNow, ch, tool) {
   c.stdin.on('error', () => {})
   c.kill = (sig = 'SIGTERM') => {
     const s = typeof sig === 'number' ? { 15: 'SIGTERM', 2: 'SIGINT', 1: 'SIGHUP', 9: 'SIGKILL' }[sig] : sig
-    if (!SIGNALS.has(s) || c.exitCode !== null || c.signalCode !== null) return false
+    if (!SIGNALS.has(s) || c.exitCode !== null || c.signalCode !== null || c.ended) return false
     c.killed = true
     send({ t: 'kill', ch, sig: s })
     return true
@@ -91,8 +162,30 @@ function childOf(sendNow, ch, tool) {
   }
   return c
 }
+// A real child process (the app's own run, handing over) behind the same shape.
+function wrapOwn(c, p) {
+  c.via = 'own'
+  p.stdout?.on('data', (d) => { try { c.stdout.write(d) } catch { /* ended */ } })
+  p.stderr?.on('data', (d) => { try { c.stderr.write(d) } catch { /* ended */ } })
+  p.stdin?.on('error', () => {})
+  const write = (chunk) => { try { p.stdin.write(chunk) } catch { /* gone */ } }
+  const end = () => { try { p.stdin.end() } catch { /* gone */ } }
+  const kill = (sig) => { if (c.ended) return false; c.killed = true; try { return p.kill(sig) } catch { return false } }
+  // (What was written, closed or asked before it started goes to it now, in order.)
+  for (const m of c.takeWaiting()) {
+    if (m.t === 'in') write(Buffer.from(m.b, 'base64'))
+    else if (m.t === 'eof') end()
+    else if (m.t === 'kill') kill(m.sig)
+  }
+  c.stdin._write = (chunk, _enc, cb) => { write(chunk); cb() }
+  c.stdin._final = (cb) => { end(); cb() }
+  c.kill = (sig = 'SIGTERM') => kill(sig)
+  p.on('spawn', () => { c.pid = p.pid; c.emit('spawn') })
+  p.on('error', (e) => c.end(null, null, e))
+  p.on('close', (code, signal) => c.end(code, signal))
+}
 
-function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS } = {}) {
+function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null } = {}) {
   let proc = null
   let ready = null // a promise of the helper's ready line, while one runs or starts
   let info = { ready: false, pid: null, how: null, error: null }
@@ -116,7 +209,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   function onLine(m, p) {
     if (!m || typeof m.t !== 'string') return
     if (m.t === 'ready') { info = { ready: true, pid: Number(m.pid) || p.pid, how: String(m.how || ''), error: null }; p.onReady?.(true); return }
-    if (m.t === 'error') { info = { ...info, ready: false, error: ['not-own', 'parent'].includes(m.error) ? m.error : 'failed' }; p.onReady?.(false); return }
+    if (m.t === 'error') { info = { ...info, ready: false, error: ERRORS.has(m.error) ? m.error : 'failed' }; p.onReady?.(false); return }
     if (m.t === 'status') { const v = { screen: !!m.screen, accessibility: !!m.accessibility, listen: !!m.listen, post: !!m.post }; statusSaid = { at: now(), v }; settle('status', v); return }
     if (m.t === 'asked') { statusSaid.at = 0; settle(`asked:${m.what}`, typeof m.allowed === 'boolean' ? m.allowed : null); return }
     if (m.t === 'pong') { settle(`pong:${m.n}`, true); return }
@@ -132,7 +225,8 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   function start() {
     if (platform !== 'darwin') { info = { ...info, error: 'missing' }; return Promise.resolve(false) }
     if (ready) return ready
-    const file = bin()
+    let file = null
+    try { file = bin() } catch (e) { if (e?.code && ERRORS.has(e.code)) { info = { ready: false, pid: null, how: null, error: e.code }; return Promise.resolve(false) } }
     if (!file) { info = { ready: false, pid: null, how: null, error: 'missing' }; return Promise.resolve(false) }
     while (starts.length && now() - starts[0] > 60_000) starts.shift()
     if (starts.length >= 3) { info = { ...info, ready: false, error: info.error || 'crashed' }; return Promise.resolve(false) }
@@ -146,6 +240,9 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       t.unref?.()
       p.onReady = (ok) => { clearTimeout(t); p.onReady = null; resolve(ok) }
     })
+    // The process the app started as Bridge AI Screen, named first (the helper answers nothing before).
+    if (Number.isInteger(p.pid)) send({ t: 'hello', pid: p.pid })
+    else p.once?.('spawn', () => send({ t: 'hello', pid: p.pid }))
     const dec = new StringDecoder('utf8')
     let buf = ''
     p.stdout.on('data', (d) => {
@@ -168,6 +265,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     if (proc !== p) return
     proc = null
     ready = null
+    statusSaid = { at: 0, v: null } // (another one's answers are its own)
     p.onReady?.(false)
     info = { ready: false, pid: null, how: null, error: error || info.error }
     for (const c of children.values()) c.end(null, 'SIGHUP')
@@ -175,15 +273,33 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     for (const key of [...waits.keys()]) settle(key, null)
   }
 
-  // A tool as a child process: its spawn waits for the helper to be ready.
+  // What Bridge AI Screen and Bridge AI itself may do now, for where a run goes (routeFor).
+  async function routeOf(tool, args) {
+    const need = needs(tool, args)
+    if (!need) return 'helper'
+    const mine = (() => { try { return own() || null } catch { return null } })()
+    if (!mine || !need.some((k) => mine[k])) return 'helper'
+    const h = await status().catch(() => null)
+    return routeFor(tool, args, h, mine)
+  }
+  // A tool as a child process: its start waits for where it goes (and for the helper to be ready).
   function spawnTool(tool, args = []) {
     const ch = nextCh++
     const c = childOf(send, ch, tool)
     c.ch = ch
     if (!TOOLS.has(tool) || !Array.isArray(args)) { setImmediate(() => c.end(null, null, Object.assign(new Error(`${tool} isn't run through Bridge AI Screen`), { code: 'EHELPER' }))); return c }
-    start().then((ok) => {
+    routeOf(tool, args).then(async (route) => {
+      if (c.ended) return
+      const file = route === 'own' ? toolFile(tool) : null
+      if (route === 'own' && file) {
+        let p
+        try { p = spawn(file, args.map(String), { stdio: ['pipe', 'pipe', 'pipe'] }) } catch (e) { return c.end(null, null, e) }
+        return wrapOwn(c, p)
+      }
+      const ok = await start()
       if (c.ended) return
       if (!ok) return c.end(null, null, Object.assign(new Error(WHY[info.error] || WHY.failed), { code: 'EHELPER', helper: info.error }))
+      c.via = 'helper'
       children.set(ch, c)
       send({ t: 'spawn', ch, tool, args: args.map(String) })
       c.opened()
@@ -208,7 +324,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       c.on('close', (code, signal) => {
         clearTimeout(t)
         const as = (list) => (encoding === 'buffer' ? Buffer.concat(list) : Buffer.concat(list).toString(encoding))
-        resolve({ code, signal, stdout: as(out), stderr: as(err), error })
+        resolve({ code, signal, stdout: as(out), stderr: as(err), error, via: c.via || null })
       })
       if (input != null) c.stdin.end(input)
       else c.stdin.end()
@@ -219,6 +335,16 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     if (!(await start())) return null
     send({ t: 'status' })
     return waitFor('status', 5000)
+  }
+  // Whether a run needing any of kinds can go now: as Bridge AI Screen's, or (handing over) as the
+  // app's own. { helper, own, any }.
+  async function allowed(kinds) {
+    const h = await status().catch(() => null)
+    let mine = null
+    try { mine = own() } catch { /* none */ }
+    const helper = !!h && kinds.some((k) => h[k])
+    const ownHas = !!mine && kinds.some((k) => mine[k])
+    return { helper, own: ownHas, any: helper || ownHas }
   }
   async function ask(what) {
     if (!WHAT.has(what) || !(await start())) return null
@@ -240,12 +366,12 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   }
 
   // ---------- the server's pipe ----------
-  // One JSON object a line each way, as the helper's own, for the tools the server runs (callwatch's
-  // looks at a call's window, bridgekeys for control from your devices, screencapture for Extract
-  // Text): spawn, in, eof, kill, status and ask, each passed on under a channel of the app's own, so
-  // the server's channels and the app's never meet. Anything else is refused. When the pipe closes
-  // (the server ended), whatever it started is stopped.
-  function relay(sock) {
+  // One JSON object a line each way, as the helper's own, for what the server runs (relayAllows: a
+  // call's windows and names, control from your devices, Extract Text's picker): spawn, in, eof, kill,
+  // status and ask, each passed on under a channel of the app's own, so the server's channels and the
+  // app's never meet. Anything else is refused. When the pipe closes (the server ended), whatever it
+  // started is stopped.
+  function relay(sock, { controlOn = () => false, tmp = os.tmpdir() } = {}) {
     const mine = new Map() // the server's ch -> the child here
     const reply = (m) => { if (!sock.destroyed) try { sock.write(`${JSON.stringify(m)}\n`) } catch { /* gone */ } }
     const dec = new StringDecoder('utf8')
@@ -256,8 +382,10 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       const chOk = Number.isInteger(ch) && ch > 0 && ch < 2 ** 31
       if (m.t === 'spawn') {
         if (!chOk || mine.has(ch)) return reply({ t: 'spawn-error', ch, error: 'that channel is in use' })
-        if (!TOOLS.has(m.tool) || !Array.isArray(m.args) || m.args.length > 64 || !m.args.every((a) => typeof a === 'string' && a.length <= 4096)) return reply({ t: 'spawn-error', ch, error: 'refused' })
-        const c = spawnTool(m.tool, m.args)
+        const args = Array.isArray(m.args) && m.args.length <= 64 && m.args.every((a) => typeof a === 'string' && a.length <= 4096) ? m.args : null
+        const allowed = args && TOOLS.has(m.tool) ? relayAllows(m.tool, args, { controlOn, tmp }) : { ok: false, why: 'refused' }
+        if (!allowed.ok) return reply({ t: 'spawn-error', ch, error: allowed.why })
+        const c = spawnTool(m.tool, args)
         mine.set(ch, c)
         c.on('spawn', () => reply({ t: 'spawned', ch, pid: c.pid }))
         c.stdout.on('data', (d) => reply({ t: 'out', ch, b: d.toString('base64') }))
@@ -275,7 +403,8 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       if (m.t === 'eof') { const c = chOk && mine.get(ch); if (c) c.stdin.end(); return }
       if (m.t === 'kill') { const c = chOk && mine.get(ch); if (c) c.kill(SIGNALS.has(m.sig) ? m.sig : 'SIGTERM'); return }
       if (m.t === 'status') { const v = await status({ fresh: m.fresh === true }); return reply({ t: 'status', n: m.n ?? null, ...(v || { error: info.error || 'failed' }) }) }
-      if (m.t === 'ask') { const v = await ask(String(m.what)); return reply({ t: 'asked', n: m.n ?? null, what: m.what, allowed: v }) }
+      // (Only Screen Recording, for a meeting's Allow: the rest are asked from the app's own windows.)
+      if (m.t === 'ask') { const v = m.what === 'screen' ? await ask('screen') : null; return reply({ t: 'asked', n: m.n ?? null, what: m.what, allowed: v }) }
       if (m.t === 'state') return reply({ t: 'state', n: m.n ?? null, ...state() })
       reply({ t: 'bad', why: 'unknown' })
     }
@@ -296,7 +425,14 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   }
 
   const state = () => ({ ...info, why: info.error ? WHY[info.error] || WHY.failed : null })
-  return { start, spawn: spawnTool, run, status, ask, state, relay, stop, restart, ready: () => info.ready }
+  return { start, spawn: spawnTool, run, status, allowed, ask, state, relay, stop, restart, ready: () => info.ready }
 }
 
-module.exports = { create, TOOLS, WHY, childOf }
+// A tool's file: inside Bridge AI Screen's app in the built Mac app (Contents/Helpers/Bridge AI
+// Screen.app/Contents/MacOS), else the clone's native/bin.
+function toolFile(name, { packaged, execPath = process.execPath, root }) {
+  if (packaged) return path.join(path.dirname(execPath), '..', 'Helpers', 'Bridge AI Screen.app', 'Contents', 'MacOS', name)
+  return path.join(root, 'native', 'bin', name)
+}
+
+module.exports = { create, TOOLS, WHY, CALL_APPS, childOf, needs, routeFor, relayAllows, toolFile }

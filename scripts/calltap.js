@@ -14,7 +14,8 @@
 // native/bridgecapture.swift) and Bridge AI Screen.app (native/bridgescreen.swift with
 // native/bridgescreen.plist: the app of its own that holds Screen Recording, Accessibility and Input
 // Monitoring, and runs bridgekeys, callwatch's looks at windows and bridgecapture, so agents, which
-// Bridge AI starts, never have those).
+// Bridge AI starts, never have those). Those three go inside its app too (Contents/MacOS), under its
+// seal, each signed with its name as its identifier: the helper runs them only from there.
 // Needs Xcode's command line tools (xcode-select --install). Elsewhere, or
 // without them, meetings record your mic only, don't notice calls, and use what's on a screen or in
 // a PDF as pictures and links only, the dictation key from other apps is tapped, not held, and
@@ -35,6 +36,8 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null
+// Bridge AI Screen's own tools, built with it (--only bridgescreen builds them too) and put inside it.
+const SCREEN_TOOLS = ['bridgekeys', 'callwatch', 'bridgecapture']
 const out = path.resolve(process.argv.slice(2).find((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--only') || path.join(ROOT, 'native', 'bin'))
 const strict = process.argv.includes('--strict')
 const release = process.argv.includes('--release')
@@ -51,10 +54,18 @@ function screenApp(bin) {
   fs.mkdirSync(path.join(app, 'Contents', 'MacOS'), { recursive: true })
   fs.copyFileSync(path.join(ROOT, 'native', 'bridgescreen.plist'), path.join(app, 'Contents', 'Info.plist'))
   fs.renameSync(bin, path.join(app, 'Contents', 'MacOS', 'Bridge AI Screen'))
+  for (const t of SCREEN_TOOLS) {
+    const from = path.join(out, t)
+    if (!fs.existsSync(from)) { console.warn(`${SCREEN_APP}: no ${t} to put in it`); continue }
+    const to = path.join(app, 'Contents', 'MacOS', t)
+    fs.copyFileSync(from, to)
+    fs.chmodSync(to, 0o755)
+    if (spawnSync('codesign', ['--force', '--sign', '-', '--options', 'runtime', '--identifier', t, to], { stdio: 'inherit' }).status !== 0) { console.warn(`${t}: couldn't sign it ad hoc`); failed = true }
+  }
   const r = spawnSync('codesign', ['--force', '--sign', '-', '--options', 'runtime', app], { stdio: 'inherit' })
   if (r.status !== 0) { console.warn(`${SCREEN_APP}: couldn't sign it ad hoc`); failed = true } else console.log(`bridgescreen: built ${app}`)
 }
-for (const [name, macos, flags = [], optional = false] of TOOLS.filter(([n]) => !only || n === only)) {
+for (const [name, macos, flags = [], optional = false] of TOOLS.filter(([n]) => !only || n === only || (only === 'bridgescreen' && SCREEN_TOOLS.includes(n)))) {
   const src = path.join(ROOT, 'native', `${name}.swift`)
   const parts = []
   for (const arch of ['arm64', 'x86_64']) {

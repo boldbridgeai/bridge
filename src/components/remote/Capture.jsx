@@ -85,7 +85,7 @@ async function streamOf(source) {
   }
   // Its own pixels, its shape kept exactly (a box of another shape would letterbox the picture).
   const size = captureSize(source.w, source.h)
-  if (canHelperStream()) return helperStream(source.id, { w: size.w, h: size.h, fps: 15 })
+  if (canHelperStream()) return helperStream(source.id, { w: size.w, h: size.h, fps: 30 })
   return navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: source.id, maxWidth: size.w, maxHeight: size.h, maxFrameRate: 30 } } })
 }
 // The source's stream, tried once more a moment later when it fails, unless the screen is locked

@@ -47,7 +47,8 @@ for (const f of fs.readdirSync(path.join(OUT, 'dist', 'assets'))) if (f.endsWith
 // tools; without it, meetings record the mic only.
 // Bridge AI Screen.app (native/bridgescreen.swift), built with them, isn't part of the copy: it goes in
 // the app's own Contents/Helpers (after-pack.js), an app of its own that macOS asks about apart from
-// Bridge AI. Kept here (build/helpers) until then.
+// Bridge AI. Kept here (build/helpers) until then. Its tools (bridgekeys, callwatch, bridgecapture) are
+// inside it, under its seal, and only there: the copies calltap.js left beside it go.
 const HELPERS = path.join(__dirname, 'build', 'helpers')
 fs.rmSync(HELPERS, { recursive: true, force: true })
 if (process.platform === 'darwin') {
@@ -56,6 +57,7 @@ if (process.platform === 'darwin') {
   if (fs.existsSync(screenApp)) {
     fs.mkdirSync(HELPERS, { recursive: true })
     fs.renameSync(screenApp, path.join(HELPERS, 'Bridge AI Screen.app'))
+    for (const t of ['bridgekeys', 'callwatch', 'bridgecapture']) fs.rmSync(path.join(OUT, 'native', 'bin', t), { force: true })
   } else console.warn('Bridge AI Screen.app wasn\'t built: this app will have no way to see the screen or press keys (Remote Screen, @screen, pasting where you\'re typing, Fn as the dictation key, a call\'s names)')
 }
 

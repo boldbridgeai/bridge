@@ -18,6 +18,12 @@ export const IS_MAC = process.platform === 'darwin'
 // Electron act as Node is dropped from our own environment so programs we start (an agent opening
 // VS Code, say) don't inherit it.
 export const IN_APP = !!process.versions.electron
+// Inside the Mac app (its copy, …/Bridge AI.app/Contents/Resources/app-root).
+export const IN_MAC_APP = IS_MAC && /\.app[\\/]Contents[\\/]Resources[\\/]app-root$/.test(ROOT)
+// Bridge AI Screen's own tools (bridgekeys, callwatch, bridgecapture): in the Mac app they're inside
+// its app (Contents/Helpers/Bridge AI Screen.app/Contents/MacOS), under its seal, and nowhere else;
+// from source, native/bin (scripts/calltap.js).
+export const screenTool = (name) => (IN_MAC_APP ? path.join(ROOT, '..', '..', 'Helpers', 'Bridge AI Screen.app', 'Contents', 'MacOS', name) : path.join(ROOT, 'native', 'bin', name))
 if (IN_APP) delete process.env.ELECTRON_RUN_AS_NODE
 export const NODE = { bin: process.execPath, env: IN_APP ? { ELECTRON_RUN_AS_NODE: '1' } : {} }
 // What a process of the server's own on the app's Node starts with, as the server does

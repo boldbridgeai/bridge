@@ -20,12 +20,14 @@ const own = !machine && location.protocol === 'http:' && location.hostname === '
 const MAC = process.platform === 'darwin'
 const MAC14 = MAC && Number(String(process.getSystemVersion?.() || '0').split('.')[0]) < 15
 const screenStream = MAC ? {
-  stream: (o) => ipcRenderer.invoke('bridge:remote-stream', { id: String(o?.id || ''), w: Number(o?.w) || 0, h: Number(o?.h) || 0, fps: Number(o?.fps) || 0, quality: Number(o?.quality) || 0 }),
+  stream: (o) => ipcRenderer.invoke('bridge:remote-stream', { id: String(o?.id || ''), w: Number(o?.w) || 0, h: Number(o?.h) || 0, fps: Number(o?.fps) || 0, quality: Number(o?.quality) || 0, codec: o?.codec === 'jpeg' ? 'jpeg' : 'h264' }),
   stopStream: (sid) => ipcRenderer.invoke('bridge:remote-stream-stop', String(sid)),
   frameDone: (sid) => ipcRenderer.send('bridge:remote-frame-done', String(sid)),
-  // Each picture of that stream (fn({ w, h, data })), and its end (onEnd(why)). Returns the way to stop hearing them.
+  // Each message of that stream (fn({ kind: 'jpeg', w, h, data } | { kind: 'config', w, h, codec,
+  // description } | { kind: 'chunk', key, ts, data })), and its end (onEnd(why)). Returns the way to
+  // stop hearing them.
   onFrame: (sid, fn, onEnd) => {
-    const frame = (_e, m) => { if (m?.sid === sid) { try { fn({ w: m.w, h: m.h, data: m.data }) } catch { /* the page's */ } } }
+    const frame = (_e, m) => { if (m?.sid === sid) { try { fn({ kind: m.kind, w: m.w, h: m.h, data: m.data, codec: m.codec, description: m.description, key: m.key, ts: m.ts }) } catch { /* the page's */ } } }
     const end = (_e, m) => { if (m?.sid === sid) { try { onEnd?.(m.why ?? null) } catch { /* the page's */ } } }
     ipcRenderer.on('bridge:remote-frame', frame)
     ipcRenderer.on('bridge:remote-frame-end', end)
@@ -85,6 +87,19 @@ if (!own) {
   },
   // Watch a screen takes the main screen from Bridge AI Screen (macOS 14: no picker of macOS's own).
   screenByHelper: MAC14,
+  // Handing over to Bridge AI Screen (a Mac: desktop/owngrants.js): what's still Bridge AI's, what a
+  // profile keeps on it, Bridge AI Screen's own state; Allow for one ('screen', 'accessibility',
+  // 'listen'); and each change, as it comes (fn(state)), with the way to stop hearing it.
+  ...(MAC ? {
+    screenHandover: () => ipcRenderer.invoke('bridge:screen-handover'),
+    screenHandoverAsk: (kind) => ipcRenderer.invoke('bridge:screen-handover-ask', String(kind)),
+    onScreenHandover: (fn) => {
+      if (typeof fn !== 'function') return () => {}
+      const heard = (_e, v) => { try { fn(v) } catch { /* the page's */ } }
+      ipcRenderer.on('bridge:screen-handover', heard)
+      return () => ipcRenderer.removeListener('bridge:screen-handover', heard)
+    },
+  } : {}),
   // What the app itself asks the system for (desktop/permissions.js): the microphone, Accessibility,
   // notifications. Its question first, else System Settings and the tile; whether it's on, without
   // asking; and an answer that doesn't take, forgotten and asked again.

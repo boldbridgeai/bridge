@@ -296,9 +296,9 @@ const BUNDLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 // perms: the app's permissions (permissions.js), which ask for Accessibility the same way everywhere.
 // onStatus(view): what Settings is told, each time the key is set (main.js keeps what it needs).
 // fnUsage(): what macOS does when 🌐 is pressed (System Settings › Keyboard), for the Fn key's note.
-const openBundle = (bundle) => new Promise((resolve) => execFile('open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
+const openBundle = (bundle) => new Promise((resolve) => execFile('/usr/bin/open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
 const byPath = (u) => { try { const m = /^\/m\/([A-Za-z0-9_-]{1,20})\//.exec(new URL(u).pathname); return m ? { kind: 'machine', machine: m[1] } : { kind: 'own', machine: null } } catch { return null } }
-function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, trusted = () => true, pageOf = byPath, sentFrom = (e) => pageOf(e?.senderFrame?.url || ''), openApp = openBundle, perms = null, onStatus = null, fnUsage = readFnUsage, screen: helper = null }) {
+function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, trusted = () => true, pageOf = byPath, sentFrom = (e) => pageOf(e?.senderFrame?.url || ''), openApp = openBundle, perms = null, onStatus = null, fnUsage = readFnUsage, screen: helper = null, tool = null }) {
   const { BrowserWindow, globalShortcut, screen, ipcMain, clipboard, shell } = electron
   const IS_MAC = process.platform === 'darwin'
   let lib = null
@@ -319,7 +319,8 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
   let ready = false
   let esc = false
   let keyboard = false // the dictation window has the keyboard, for its words to be edited
-  const helperBin = () => process.env.BRIDGE_KEYS || path.join(ROOT, 'native', 'bin', 'bridgekeys')
+  // (Inside Bridge AI Screen's app in the built Mac app: main.js screenTool.)
+  const helperBin = () => process.env.BRIDGE_KEYS || (tool ? tool('bridgekeys') : path.join(ROOT, 'native', 'bin', 'bridgekeys'))
   // bridgekeys for what needs a permission: as Bridge AI Screen's on a Mac (helper.spawn), else as before.
   const permitted = (bin, args, opts) => (IS_MAC && helper ? helper.spawn('bridgekeys', args) : spawn(bin, args, opts))
   const readSettings = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'config.json'), 'utf8')).dictation || {} } catch { return {} } }
@@ -524,7 +525,8 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
   // moment before each paste and whenever it's asked about); elsewhere nothing to allow. Without the
   // helper (a build without it, or not given one), never.
   let axNow = false
-  const lookAx = async () => { if (IS_MAC) axNow = !!(await helper?.status({ fresh: true }).catch(() => null))?.accessibility; return axNow }
+  // (Handing over, Bridge AI's own Accessibility counts until Bridge AI Screen has it: screenhelper.js.)
+  const lookAx = async () => { if (IS_MAC) axNow = !!(await helper?.allowed(['accessibility', 'post']).catch(() => null))?.any; return axNow }
   const allowedNow = () => !IS_MAC || axNow
   const pasteStatus = () => ({ ...pz, allowed: !!pz.can && (pz.asks !== 'accessibility' || allowedNow()) })
   // back: pasted from the card (the words edited there, Accessibility allowed while they waited, or
@@ -756,7 +758,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
 const FN_USAGE = ['none', 'input', 'emoji', 'dictation']
 function readFnUsage() {
   if (process.platform !== 'darwin') return Promise.resolve(null)
-  return new Promise((resolve) => execFile('defaults', ['read', 'com.apple.HIToolbox', 'AppleFnUsageType'], { timeout: 3000 }, (err, out) => resolve(err ? null : FN_USAGE[Number(String(out).trim())] || null)))
+  return new Promise((resolve) => execFile('/usr/bin/defaults', ['read', 'com.apple.HIToolbox', 'AppleFnUsageType'], { timeout: 3000 }, (err, out) => resolve(err ? null : FN_USAGE[Number(String(out).trim())] || null)))
 }
 
 // The helper goes with the app (it watches for that), and the shortcuts with will-quit (main.js).

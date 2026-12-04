@@ -12,12 +12,13 @@
 //     w and h in pixels; bounds in points on the whole desktop, as the system places displays.
 //   bridgecapture thumbs <px>
 //     a small still of each screen, inside px x px: [{"id":"screen:…","data":"data:image/jpeg;base64,…"}]
-//   bridgecapture stream <id> <max width> <max height> <fps> <quality 1-100>
-//     the screen or window, its shape kept, no bigger than asked, at most fps a second, each picture a
-//     JPEG only when something changed. On stdout, one after another: 4 bytes (big-endian) of length L,
-//     then L bytes: 4 bytes of width, 4 of height, the JPEG. On stderr, a JSON line: {"ready":true,
-//     "w":…,"h":…} once it's started, {"error":"…"} when it can't or stops (the screen locked, the
-//     window closed), then it exits 4. Stops when stdin closes, on SIGTERM, or when its parent goes.
+//   bridgecapture stream <id> <max width> <max height> <fps> <quality 1-100> [h264|jpeg]
+//     the screen or window, its shape kept, no bigger than asked, at most fps a second, a picture only
+//     when something changed: H.264 from the Mac's own encoder (VideoToolbox, hardware), or JPEG
+//     pictures where that can't be had or when asked (below: "a live picture" for what's on stdout).
+//     On stderr, a JSON line: {"ready":true,"w":…,"h":…,"codec":"h264"|"jpeg"} once it's started,
+//     {"error":"…"} when it can't or stops (the screen locked, the window closed), then it exits 4.
+//     Stops when stdin closes, on SIGTERM, or when its parent goes.
 // --test, with any of them: made-up screens and pictures, without ScreenCaptureKit or any permission
 // (the tests' own; it never looks at the screen then).
 //   swiftc -O -target arm64-apple-macos14.0 native/bridgecapture.swift -o native/bin/bridgecapture
@@ -138,17 +139,98 @@ func thumbs(_ px: Int) async {
 }
 
 // ---------- a live picture ----------
-var lastFrame = Data()
+// Each message on stdout: 4 bytes (big-endian) of length L, then L bytes, the first its kind:
+//   1 JPEG     4 bytes of width, 4 of height, the JPEG
+//   2 H.264's settings (before the first picture, and again whenever they change): 4 bytes of width,
+//              4 of height, 1 byte of the codec's name's length, the name (avc1.PPCCLL, as WebCodecs
+//              takes it), then the avcC record (its description)
+//   3 H.264    1 byte: 1 for a key frame, 8 bytes of time (microseconds), the frame (AVCC: each NAL
+//              unit after 4 bytes of its length)
+// A line "key" on stdin: the next picture is a key frame (a viewer that dropped some starts again).
+func message(_ kind: UInt8, _ body: Data) {
+  var head = Data(count: 5)
+  head.withUnsafeMutableBytes { p in
+    p.storeBytes(of: UInt32(1 + body.count).bigEndian, toByteOffset: 0, as: UInt32.self)
+    p.storeBytes(of: kind, toByteOffset: 4, as: UInt8.self)
+  }
+  if !writeAll(1, head + body) { exit(0) } // nobody reading
+}
+func be32(_ v: Int) -> Data { var x = UInt32(v).bigEndian; return Data(bytes: &x, count: 4) }
+func be64(_ v: UInt64) -> Data { var x = v.bigEndian; return Data(bytes: &x, count: 8) }
 func frame(_ img: CGImage, _ quality: Double) {
   guard let data = jpeg(img, quality) else { return }
-  var head = Data(count: 12)
-  head.withUnsafeMutableBytes { p in
-    p.storeBytes(of: UInt32(8 + data.count).bigEndian, toByteOffset: 0, as: UInt32.self)
-    p.storeBytes(of: UInt32(img.width).bigEndian, toByteOffset: 4, as: UInt32.self)
-    p.storeBytes(of: UInt32(img.height).bigEndian, toByteOffset: 8, as: UInt32.self)
-  }
-  if !writeAll(1, head + data) { exit(0) } // nobody reading
+  message(1, be32(img.width) + be32(img.height) + data)
 }
+var lastFrame = Data()
+
+// H.264 through VideoToolbox, on the Mac's own (hardware) encoder: for the stream between this Mac's
+// helper and the page that sends it on, so as good as the picture is, at up to the rate asked.
+final class Encoder {
+  let session: VTCompressionSession
+  let w: Int, h: Int
+  var forceKey = true
+  var said: Data? // the avcC last sent
+  let start = DispatchTime.now().uptimeNanoseconds
+  init?(w: Int, h: Int, fps: Int) {
+    var s: VTCompressionSession?
+    let spec = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true] as CFDictionary
+    guard VTCompressionSessionCreate(allocator: nil, width: Int32(w), height: Int32(h), codecType: kCMVideoCodecType_H264, encoderSpecification: spec, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &s) == noErr, let session = s else { return nil }
+    self.session = session
+    self.w = w
+    self.h = h
+    let bits = min(40_000_000, max(4_000_000, w * h * 4))
+    let props: [CFString: Any] = [
+      kVTCompressionPropertyKey_RealTime: true,
+      kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_AutoLevel,
+      kVTCompressionPropertyKey_AllowFrameReordering: false,
+      kVTCompressionPropertyKey_AverageBitRate: bits,
+      kVTCompressionPropertyKey_ExpectedFrameRate: fps,
+      kVTCompressionPropertyKey_MaxKeyFrameInterval: fps * 4,
+      kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 4,
+    ]
+    for (k, v) in props { VTSessionSetProperty(session, key: k, value: v as CFTypeRef) }
+    if VTCompressionSessionPrepareToEncodeFrames(session) != noErr { VTCompressionSessionInvalidate(session); return nil }
+  }
+  func encode(_ pixels: CVPixelBuffer) {
+    let us = (DispatchTime.now().uptimeNanoseconds - start) / 1000
+    let pts = CMTime(value: CMTimeValue(us), timescale: 1_000_000)
+    let opts: CFDictionary? = forceKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
+    forceKey = false
+    VTCompressionSessionEncodeFrame(session, imageBuffer: pixels, presentationTimeStamp: pts, duration: .invalid, frameProperties: opts, infoFlagsOut: nil) { [weak self] status, _, sb in
+      guard status == noErr, let sb = sb, let self = self else { return }
+      self.emit(sb, us)
+    }
+  }
+  func emit(_ sb: CMSampleBuffer, _ us: UInt64) {
+    let notSync = ((CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[CFString: Any]])?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false
+    let key = !notSync
+    if let fd = CMSampleBufferGetFormatDescription(sb),
+       let atoms = CMFormatDescriptionGetExtension(fd, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any],
+       let avcC = atoms["avcC"] as? Data, avcC.count > 4, avcC != said {
+      said = avcC
+      let codec = String(format: "avc1.%02x%02x%02x", avcC[avcC.startIndex + 1], avcC[avcC.startIndex + 2], avcC[avcC.startIndex + 3])
+      let name = Data(codec.utf8)
+      message(2, be32(w) + be32(h) + Data([UInt8(name.count)]) + name + avcC)
+    }
+    guard let block = CMSampleBufferGetDataBuffer(sb) else { return }
+    let len = CMBlockBufferGetDataLength(block)
+    var data = Data(count: len)
+    let ok = data.withUnsafeMutableBytes { p in CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: len, destination: p.baseAddress!) == kCMBlockBufferNoErr }
+    if ok { message(3, Data([key ? 1 : 0]) + be64(us) + data) }
+  }
+}
+// The first size this Mac's encoder takes, of what's asked and then smaller (4K-wide, then 1920),
+// or nil (then JPEG).
+func encoderFor(_ w: Int, _ h: Int, _ fps: Int) -> Encoder? {
+  for (mw, mh) in [(w, h), (3840, 2160), (1920, 1200)] {
+    let (ew, eh) = fit(w, h, mw, mh)
+    if let e = Encoder(w: ew, h: eh, fps: fps) { return e }
+  }
+  return nil
+}
+var encoder: Encoder?
+var useH264 = true
+
 final class Sink: NSObject, SCStreamOutput, SCStreamDelegate {
   let quality: Double
   init(quality: Double) { self.quality = quality }
@@ -157,6 +239,7 @@ final class Sink: NSObject, SCStreamOutput, SCStreamDelegate {
           let infos = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
           let raw = infos.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
           let pixels = CMSampleBufferGetImageBuffer(sb) else { return }
+    if let e = encoder { e.encode(pixels); return }
     var img: CGImage?
     VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &img)
     if let img = img { frame(img, quality) }
@@ -168,14 +251,44 @@ final class Sink: NSObject, SCStreamOutput, SCStreamDelegate {
 }
 var running: SCStream?
 var sink: Sink?
+// A made-up screen for the tests (and for measuring): text-like lines that scroll, a box that moves.
+func fakePixels(_ w: Int, _ h: Int, _ n: Int) -> CVPixelBuffer? {
+  var pb: CVPixelBuffer?
+  let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferCGImageCompatibilityKey: true, kCVPixelBufferCGBitmapContextCompatibilityKey: true] as CFDictionary
+  guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, attrs, &pb) == kCVReturnSuccess, let p = pb else { return nil }
+  CVPixelBufferLockBaseAddress(p, [])
+  defer { CVPixelBufferUnlockBaseAddress(p, []) }
+  guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(p), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(p), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+  ctx.setFillColor(NSColor(white: 0.97, alpha: 1).cgColor)
+  ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+  ctx.setFillColor(NSColor(white: 0.25, alpha: 1).cgColor)
+  let line = max(8, h / 60)
+  for i in 0..<(h / line) {
+    let y = (i * line + n * 2) % h
+    let len = (w / 3) + ((i * 97) % (w / 2))
+    ctx.fill(CGRect(x: w / 20, y: y, width: len, height: max(2, line / 3)))
+  }
+  ctx.setFillColor(NSColor(hue: CGFloat(n % 60) / 60, saturation: 0.7, brightness: 0.8, alpha: 1).cgColor)
+  ctx.fill(CGRect(x: (n * 13) % max(1, w - 200), y: h / 3, width: 200, height: 120))
+  return p
+}
 func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Double) async {
   if test {
-    let (w, h) = fit(1280, 800, min(maxW, 640), min(maxH, 640))
-    note(["ready": true, "w": w, "h": h])
+    // (Made up at the size asked, up to a 4K screen's: 3840 x 2400.)
+    let (w, h) = fit(3840, 2400, maxW, maxH)
+    encoder = useH264 ? encoderFor(w, h, fps) : nil
+    note(["ready": true, "w": encoder?.w ?? w, "h": encoder?.h ?? h, "codec": encoder == nil ? "jpeg" : "h264"])
     var n = 0
-    let t = DispatchSource.makeTimerSource(queue: .global())
+    let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "bridgecapture.test"))
     t.schedule(deadline: .now(), repeating: 1 / Double(max(1, fps)))
-    t.setEventHandler { n += 1; if let img = fakePicture(w, h, n) { frame(img, quality) } }
+    t.setEventHandler {
+      n += 1
+      if let e = encoder { if let p = fakePixels(e.w, e.h, n) { e.encode(p) } } else if let p = fakePixels(w, h, n) {
+        var img: CGImage?
+        VTCreateCGImageFromCVPixelBuffer(p, options: nil, imageOut: &img)
+        if let img = img { frame(img, quality) }
+      }
+    }
     t.resume()
     timers.append(t)
     return
@@ -196,21 +309,24 @@ func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Doubl
       note(["error": "gone", "why": "no such screen or window"])
       exit(4)
     }
-    let (w, h) = fit(size.0, size.1, maxW, maxH)
+    var (w, h) = fit(size.0, size.1, maxW, maxH)
+    encoder = useH264 ? encoderFor(w, h, fps) : nil
+    if let e = encoder { (w, h) = (e.w, e.h) }
     let cfg = SCStreamConfiguration()
     cfg.width = w
     cfg.height = h
     cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(1, min(60, fps))))
-    cfg.pixelFormat = kCVPixelFormatType_32BGRA
+    // (The encoder's own kind of picture, so nothing is converted on the way; JPEG wants RGB.)
+    cfg.pixelFormat = encoder != nil ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA
     cfg.showsCursor = true
-    cfg.queueDepth = 4
+    cfg.queueDepth = 5
     let s = SCStream(filter: filter, configuration: cfg, delegate: nil)
     let k = Sink(quality: quality)
     try s.addStreamOutput(k, type: .screen, sampleHandlerQueue: DispatchQueue(label: "bridgecapture.frames"))
     try await s.startCapture()
     running = s
     sink = k
-    note(["ready": true, "w": w, "h": h])
+    note(["ready": true, "w": w, "h": h, "codec": encoder == nil ? "jpeg" : "h264"])
   } catch {
     note(["error": "failed", "why": String(describing: error).prefix(200)])
     exit(4)
@@ -243,12 +359,20 @@ Task {
   case "thumbs": await thumbs(num(1, 320)); exit(0)
   default:
     guard args.count >= 2 else { exit(2) }
+    useH264 = args.count < 7 || args[6] != "jpeg"
     await stream(args[1], max(16, min(num(2, 1920), 7680)), max(16, min(num(3, 1200), 4320)), max(1, min(num(4, 15), 60)), Double(max(10, min(num(5, 70), 100))) / 100)
-    // Until stdin closes (the helper lets it go) or it's stopped.
+    // Until stdin closes (the helper lets it go) or it's stopped; "key" asks for a key frame.
     DispatchQueue.global().async {
+      var buf = ""
       while true {
         let d = FileHandle.standardInput.availableData
         if d.isEmpty { exit(0) }
+        buf += String(decoding: d, as: UTF8.self)
+        while let nl = buf.firstIndex(of: "\n") {
+          let line = buf[..<nl]
+          buf = String(buf[buf.index(after: nl)...])
+          if line == "key" { encoder?.forceKey = true }
+        }
       }
     }
   }

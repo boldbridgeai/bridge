@@ -24,6 +24,8 @@
 //                                             not dictation after all. The key still does what it does
 //                                             in the app in front (a listen-only tap can't keep it), so
 //                                             for Fn, "Press 🌐 key to" is best set to Do Nothing.
+//   bridgekeys own-access                     {"screen":…,"accessibility":…,"post":…,"listen":…}: what
+//                                             macOS lets the app that started it do, only looked at
 //   bridgekeys listen-access                  whether macOS lets this app listen to keys (Input
 //                                             Monitoring or Accessibility), without asking:
 //     {"allowed":true}
@@ -415,6 +417,10 @@ var lastLocalAt: Int64 = 0
 var controlTap: CFMachPort?
 func mayControl() -> Bool { AXIsProcessTrusted() || CGPreflightPostEventAccess() }
 if args.count >= 2 && args[1] == "control-access" { say("{\"allowed\":\(mayControl())}"); exit(0) }
+// What macOS lets whoever started this do, without asking anything: Bridge AI runs this itself, so
+// the answer is Bridge AI's own (desktop/owngrants.js keeps all four off it once Bridge AI Screen
+// holds them).
+if args.count >= 2 && args[1] == "own-access" { say("{\"screen\":\(CGPreflightScreenCaptureAccess()),\"accessibility\":\(AXIsProcessTrusted()),\"post\":\(CGPreflightPostEventAccess()),\"listen\":\(CGPreflightListenEventAccess())}"); exit(0) }
 func control() -> Never {
   if !mayControl() { say("{\"error\":\"accessibility\"}"); exit(1) }
   let source = CGEventSource(stateID: .privateState)
@@ -515,7 +521,7 @@ func control() -> Never {
 if args.count >= 2 && args[1] == "control" { control() }
 
 guard args.count >= 4, args[1] == "hotkey", let code = UInt32(args[2]), let mods = UInt32(args[3]) else {
-  FileHandle.standardError.write("usage: bridgekeys hotkey <keycode> <modifiers> | bridgekeys modifier fn|ralt | bridgekeys listen-access | bridgekeys listen-ask | bridgekeys front | bridgekeys paste [--pid <pid>] | bridgekeys control-access | bridgekeys control\n".data(using: .utf8)!)
+  FileHandle.standardError.write("usage: bridgekeys hotkey <keycode> <modifiers> | bridgekeys modifier fn|ralt | bridgekeys listen-access | bridgekeys listen-ask | bridgekeys front | bridgekeys paste [--pid <pid>] | bridgekeys control-access | bridgekeys own-access | bridgekeys control\n".data(using: .utf8)!)
   exit(2)
 }
 // An app with no Dock icon or menu, so the key's events reach it.
