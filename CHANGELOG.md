@@ -2,6 +2,18 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.24.3
+
+Bots answer a reply in their thread only when it mentions them, and never a message that mentions someone else. On Linux, running the installer again to update opens Bridge AI again afterwards.
+
+### Changes
+
+- **Bots answer in a thread only when mentioned**: a reply in a thread a bot answered in is for it only when it mentions the bot, so people can talk there without it answering. A message that mentions someone else and not the bot (a person, a group, a role, @here or @everyone) is never for it, in a thread or in a channel it answers without a mention. Replies in Threads, under Answer In in a bot's Set Up, brings back Every Reply. In Slack, Discord and Teams, and through a shared connection.
+
+### Fixes
+
+- On Linux, running the installer again to update could leave Bridge AI closed: it opened the new version while the old one was still closing. It waits for the old one to close now.
+
 ## 3.24.2
 
 Tools ask for what they need in a form, and fourteen text and data jobs run at once with no model; Chief of Staff does file jobs once you say OK; an agent moves to another folder, keeping its conversation; meetings take tags, so a meeting keeps to its customer or project and draws on earlier ones with it; a meeting mentioned to an agent brings its pictures of the screen; Settings opens on You, and Your Features keeps only what you can turn on or off; Watch a screen no longer sticks after a lock or sleep; and a security fix for linked computers.
