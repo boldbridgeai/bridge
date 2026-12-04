@@ -408,7 +408,10 @@ when you set one at that computer, is kept there only as a salted scrypt hash in
 password you type on the device looking goes to that computer over the end-to-end encrypted link to
 be checked, and is never kept, logged or sent anywhere else. On a Mac, macOS asks about Screen
 Recording for Bridge AI Screen the first time one of your devices looks, and about Accessibility for
-it when you turn control on; never when you install. While a session lasts, the device looking can ask for a small still of each of
+it when you turn control on; never when you install. A Mac that allowed these to Bridge AI itself
+before keeps using that until Bridge AI Screen has them (Bridge AI then takes its own off). On a Mac
+the screen is made into video (H.264) by the Mac's own encoder, on that computer, before it goes over
+the encrypted link, and isn't kept. While a session lasts, the device looking can ask for a small still of each of
 that computer's screens, to pick one; they go over the same encrypted link and aren't kept. Unless
 you turn it off at that computer, your other devices are told when a session starts, when control is
 taken and when Ask Here First is waiting: a notification to the devices that get that computer's
