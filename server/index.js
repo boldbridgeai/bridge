@@ -2810,8 +2810,9 @@ meetings.setHelpers({
   ownOf: (job) => modelJobs.listOf(cfg, job), ran: (job, r) => modelJobs.ran(job, r),
   // How much a model on this computer takes at a time, and how long it takes here.
   context: (id) => chatModels.contextOf(id), tokens: chatModels.tokensOf, estimate: (id, text, out) => chatModels.estimate(id, text, out),
-  // A look at the call's window, when Screen Recording allows it (calls.js).
-  canLook: () => calls.screen(), look: (app) => calls.shot(app),
+  // The words on the call's window, when Screen Recording allows it (calls.js: read on this Mac, no
+  // picture kept anywhere).
+  canLook: () => calls.screen(), look: (app) => calls.words(app),
   // Whose mouth moves on the call's video (calls.js faces; sights.js says who that is).
   faces: (app) => calls.faces(app),
 })

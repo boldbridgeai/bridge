@@ -30,7 +30,9 @@ export const NODE = { bin: process.execPath, env: IN_APP ? { ELECTRON_RUN_AS_NOD
 // (desktop/serverflags.js): SIGUSR1 opening no inspector, and lockdown.js before anything of it, so it
 // loads nothing from outside the app's copy. The terminal host (runtime/hostlink.js) starts with them;
 // a fork takes the server's own (Node passes them on, as long as no execArgv is given in its place).
-export const OWN_NODE_FLAGS = IN_APP ? ['--disable-sigusr1', '--import', pathToFileURL(path.join(ROOT, 'server', 'lockdown.js')).href] : []
+// The very lockdown the server was started with (the app's checked bytes, a data: URL), never the
+// file as it is now.
+export const OWN_NODE_FLAGS = IN_APP ? ['--disable-sigusr1', '--import', (() => { const i = process.execArgv.indexOf('--import'); const v = i >= 0 ? String(process.execArgv[i + 1] || '') : ''; return v.startsWith('data:text/javascript') ? v : pathToFileURL(path.join(ROOT, 'server', 'lockdown.js')).href })()] : []
 
 export const expand = (p) => (typeof p === 'string' && p.startsWith('~') ? path.join(HOME, p.slice(1)) : p)
 export const dataFile = (...parts) => path.join(DATA, ...parts)

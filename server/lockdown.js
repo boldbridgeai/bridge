@@ -8,19 +8,29 @@
 //     then HOME put back for everything else (the agents and terminals the server starts);
 //   - anything require() or import resolves to outside app-root is refused, with why;
 //   - each file of its own code is held, as it loads, to the copy's list as it was built
-//     (app-root.list, which the app hands over from its own archive: BRIDGE_ROOT_LIST, a file, and
-//     BRIDGE_ROOT_LIST_SHA256, its hash, which the file must have): one changed since, or not on the
-//     list, is refused. The app checks the whole copy before it starts the server; this keeps a file
+//     (app-root.list, which the app hands over from its own archive on a pipe of the server's own,
+//     BRIDGE_ROOT_FD, with BRIDGE_ROOT_LIST_SHA256, its hash): one changed since, or not on the list,
+//     is refused. The app checks the whole copy before it starts the server; this keeps a file
 //     changed after that (the server loads some of its code only when it's first needed) from loading.
+//     The processes the server starts on the app's Node (the terminal host, workers) take the list
+//     from a file of the server's own (BRIDGE_ROOT_LIST, in a folder only you can open, made each
+//     start), held to the same hash.
+//   - in the Mac app, a server or process of its own without the list doesn't run at all.
+// The app runs this from the bytes it checked against the list (desktop/serverflags.js lockdownOf), so
+// this file changed on disk is never the one that runs: __BRIDGE_ROOT__ is then the copy's folder.
 // From source (Node itself) nothing here applies.
 import Module from 'node:module'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const KEY = Symbol.for('bridge-ai.server-lockdown')
-const ROOT = (() => { const r = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); try { return fs.realpathSync(r) } catch { return r } })()
+// eslint-disable-next-line no-undef
+const ROOT = (() => { const r = typeof __BRIDGE_ROOT__ === 'string' ? __BRIDGE_ROOT__ : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); try { return fs.realpathSync(r) } catch { return r } })()
+// Inside the built Mac app (Bridge AI.app/Contents/Resources/app-root): the list is a must there.
+export const inMacApp = (root) => process.platform === 'darwin' && /\.app[\\/]Contents[\\/]Resources[\\/]app-root$/.test(root)
 
 // Whether file is inside root (both real paths).
 export function inside(root, file) {
@@ -104,9 +114,38 @@ export function listFrom(file, sha) {
   return text
 }
 
+// The list the app handed this server on its pipe (fd), if it's the one it says: its text.
+export function listOnFd(fd, sha) {
+  const text = fs.readFileSync(fd, 'utf8')
+  if (sha256(text) !== sha) throw changed('app-root.list', 'isn\'t the one the app handed over')
+  return text
+}
+// The list kept for the processes this server starts (the terminal host, workers): a file in a folder
+// of its own, made for this start, only you can open. Its path, or null.
+export function keepForChildren(text) {
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-root-'))
+    fs.chmodSync(dir, 0o700)
+    const f = path.join(dir, 'app-root.list')
+    fs.writeFileSync(f, text, { mode: 0o600, flag: 'wx' })
+    return f
+  } catch { return null }
+}
+
 if (process.versions.electron && !globalThis[KEY]) {
   globalThis[KEY] = true
   noGlobalFolders()
   onlyFrom(ROOT)
-  if (process.env.BRIDGE_ROOT_LIST) heldTo(ROOT, listFrom(process.env.BRIDGE_ROOT_LIST, process.env.BRIDGE_ROOT_LIST_SHA256 || ''))
+  const sha = process.env.BRIDGE_ROOT_LIST_SHA256 || ''
+  const fd = process.env.BRIDGE_ROOT_FD
+  delete process.env.BRIDGE_ROOT_FD
+  let text = null
+  if (fd && /^\d+$/.test(fd)) {
+    text = listOnFd(Number(fd), sha)
+    const kept = keepForChildren(text)
+    if (kept) process.env.BRIDGE_ROOT_LIST = kept
+    else delete process.env.BRIDGE_ROOT_LIST
+  } else if (process.env.BRIDGE_ROOT_LIST) text = listFrom(process.env.BRIDGE_ROOT_LIST, sha)
+  if (text != null) heldTo(ROOT, text)
+  else if (inMacApp(ROOT)) throw changed('app-root.list', 'wasn\'t handed over, so nothing of the server\'s is loaded')
 }

@@ -93,6 +93,7 @@ if (!own) {
   ...(MAC ? {
     screenHandover: () => ipcRenderer.invoke('bridge:screen-handover'),
     screenHandoverAsk: (kind) => ipcRenderer.invoke('bridge:screen-handover-ask', String(kind)),
+    screenRestart: () => ipcRenderer.invoke('bridge:screen-restart'),
     onScreenHandover: (fn) => {
       if (typeof fn !== 'function') return () => {}
       const heard = (_e, v) => { try { fn(v) } catch { /* the page's */ } }
@@ -121,7 +122,10 @@ if (!own) {
   testNotification: () => ipcRenderer.invoke('bridge:notify-test'),
   // Meetings: the main window says when it's recording (so closing it hides it instead), and the
   // floating card fits its size, hides, takes notes for a call and opens things in the main window.
-  recording: (on) => ipcRenderer.invoke('bridge:recording', !!on),
+  // (With the call apps it records, by name: what the server may then read off their windows.)
+  recording: (on, o) => ipcRenderer.invoke('bridge:recording', !!on, o && Array.isArray(o.apps) ? { apps: o.apps.map(String) } : null),
+  // About to ask the server which meeting a call is (its window's title): let it read the titles.
+  callLook: (app) => ipcRenderer.invoke('bridge:call-look', typeof app === 'string' ? app : null),
   floatSize: (w, h, low) => ipcRenderer.send('bridge:float-size', w, h, low),
   floatResize: (edge) => ipcRenderer.send('bridge:float-resize', typeof edge === 'string' ? edge : null),
   // The page's zoom (⌘+ and ⌘− in the main window zoom the card too): what's left of the screen,

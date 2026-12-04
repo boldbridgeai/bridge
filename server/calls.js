@@ -122,7 +122,8 @@ export function windowTitles(app) {
     execTool('callwatch', ['windows', ...ids], { direct: bin, timeout: 3000, maxBuffer: 256 * 1024 }, (err, out) => {
       let titles = []
       try { titles = (JSON.parse(String(out || '').trim().split('\n')[0]).windows || []).map((w) => String(w.title || '').slice(0, 300)).filter(Boolean).slice(0, 20) } catch { /* an older callwatch, or none */ }
-      seenTitles.set(app, { at: Date.now(), titles })
+      // (Not kept when it didn't run: in the Mac app, the app lets it only when one of its windows asks.)
+      if (!err) seenTitles.set(app, { at: Date.now(), titles })
       resolve(titles)
     })
   })
@@ -138,10 +139,10 @@ export function windowTitles(app) {
 // whether Bridge AI has restarted since it asked for that.
 export const started = new Date().toISOString()
 // (Each look at a window, and Screen Recording, is Bridge AI Screen's in the Mac app: screenhelper.js.)
-const once = (args, ms = 5000) => new Promise((resolve) => {
+const once = (args, ms = 5000, maxBuffer = 64 * 1024) => new Promise((resolve) => {
   const bin = watchBin()
   if (!bin) return resolve(null)
-  execTool('callwatch', args, { direct: bin, timeout: ms, maxBuffer: 64 * 1024 }, (err, out) => {
+  execTool('callwatch', args, { direct: bin, timeout: ms, maxBuffer }, (err, out) => {
     try { resolve(JSON.parse(String(out || '').trim().split('\n')[0])) } catch { resolve(null) }
   })
 })
@@ -158,7 +159,8 @@ export async function screenAsk() {
   screenSaid = { at: Date.now(), allowed: typeof r?.allowed === 'boolean' ? r.allowed : null }
   return screenSaid.allowed
 }
-// A picture of the call app's window, as a PNG buffer, or null (not allowed, no window on screen).
+// The words on the call app's window, or null (not allowed, no window on screen): a picture of it
+// read on this Mac by callwatch itself, which hands over only the words (no picture is written).
 // capturing(): one is being taken, or was a moment ago. macOS counts it as the screen being
 // recorded, as a share is, so the desktop app (which moves the floating card out of a share) is told
 // it's Bridge AI's own (/api/calls); callwatch sharing's word trails it by a second and a half.
@@ -166,15 +168,14 @@ let shooting = 0
 let shotAt = 0
 const SHOT_TAIL_MS = 3000
 export const capturing = () => shooting > 0 || Date.now() - shotAt < SHOT_TAIL_MS
-export async function shot(app) {
+export async function words(app) {
   const ids = APPS.filter(([, a]) => a === app).map(([id]) => id)
   if (!ids.length || !watchBin()) return null
-  const file = path.join(os.tmpdir(), `bridge-call-${process.pid}-${Date.now()}.png`)
   shooting++
   let r
-  try { r = await once(['shot', file, ...ids], 10_000) } finally { shooting--; shotAt = Date.now() }
+  try { r = await once(['words', ...ids], 10_000, 256 * 1024) } finally { shooting--; shotAt = Date.now() }
   if (r?.error === 'not-allowed') screenSaid = { at: Date.now(), allowed: false }
-  try { return r?.ok ? await fs.promises.readFile(file) : null } catch { return null } finally { fs.promises.rm(file, { force: true }).catch(() => {}) }
+  return r?.ok && typeof r.text === 'string' ? r.text : null
 }
 
 // The faces on the call's video and how each mouth moved, over a burst of pictures of its window

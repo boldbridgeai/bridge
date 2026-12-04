@@ -26,6 +26,7 @@
 //                                             for Fn, "Press 🌐 key to" is best set to Do Nothing.
 //   bridgekeys own-access                     {"screen":…,"accessibility":…,"post":…,"listen":…}: what
 //                                             macOS lets the app that started it do, only looked at
+//                                             (never asked), once "go" comes on its stdin
 //   bridgekeys listen-access                  whether macOS lets this app listen to keys (Input
 //                                             Monitoring or Accessibility), without asking:
 //     {"allowed":true}
@@ -420,7 +421,13 @@ if args.count >= 2 && args[1] == "control-access" { say("{\"allowed\":\(mayContr
 // What macOS lets whoever started this do, without asking anything: Bridge AI runs this itself, so
 // the answer is Bridge AI's own (desktop/owngrants.js keeps all four off it once Bridge AI Screen
 // holds them).
-if args.count >= 2 && args[1] == "own-access" { say("{\"screen\":\(CGPreflightScreenCaptureAccess()),\"accessibility\":\(AXIsProcessTrusted()),\"post\":\(CGPreflightPostEventAccess()),\"listen\":\(CGPreflightListenEventAccess())}"); exit(0) }
+// (Only once the app that started it has checked this very process is bridgekeys as built, and says
+// go on stdin: what it says decides what Bridge AI takes off itself.)
+if args.count >= 2 && args[1] == "own-access" {
+  guard readLine() == "go" else { exit(2) }
+  say("{\"screen\":\(CGPreflightScreenCaptureAccess()),\"accessibility\":\(AXIsProcessTrusted()),\"post\":\(CGPreflightPostEventAccess()),\"listen\":\(CGPreflightListenEventAccess())}")
+  exit(0)
+}
 func control() -> Never {
   if !mayControl() { say("{\"error\":\"accessibility\"}"); exit(1) }
   let source = CGEventSource(stateID: .privateState)

@@ -14,6 +14,7 @@ import { t, locale } from '../../i18n/index.js'
 import { Among, useCallEvents, MeetingName } from './cardparts.jsx'
 import { where as placeIn } from '../settings/search.js'
 import './meetings.css'
+import { callEvent } from './callevent.js'
 
 // The top bar's pill says a long title in short, not cut off by the pill (the whole is in its tooltip).
 const shortTitle = (s, n = 24) => { const x = String(s || '').trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x }
@@ -97,7 +98,7 @@ const when = () => new Date().toLocaleString(locale(), { weekday: 'short', hour:
 // Not waited on for long: a calendar slow to read shouldn't hold up taking notes, which then
 // start without its name.
 export async function eventNow(app) {
-  const d = await Promise.race([api(`/calls/event${app ? `?app=${encodeURIComponent(app)}` : ''}`).catch(() => null), new Promise((r) => setTimeout(() => r(null), 4000))])
+  const d = await Promise.race([callEvent(app).catch(() => null), new Promise((r) => setTimeout(() => r(null), 4000))])
   return d?.event || null
 }
 // The mic, or why not within ms: one that never answers (macOS asking somewhere out of sight, a
@@ -284,7 +285,7 @@ export function MeetingsProvider({ children }) {
       onGap: (ms) => setRec((r) => (r ? { ...r, missed: (r.missed || 0) + ms, missedAt: Date.now() } : r)),
       onStream: (src, s) => { if (src === 'you') film.current?.mic(s) },
     })
-    setRec({ id: m.id, title: m.title, startedAt: Date.now() - from * 1000, at: Date.now(), paused: false, pausedMs: 0, call: m.call === 'on' ? 'on' : m.callWhy || null })
+    setRec({ id: m.id, title: m.title, startedAt: Date.now() - from * 1000, at: Date.now(), paused: false, pausedMs: 0, call: m.call === 'on' ? 'on' : m.callWhy || null, apps: Array.isArray(m.callApps) ? m.callApps : [] })
     openMeeting(m.id)
     return m.id
   }
@@ -767,7 +768,7 @@ export function MeetingsProvider({ children }) {
   // In the desktop app, closing the window mid-meeting hides it instead, so the recording goes on.
   // On a phone the screen stays on while it records: locked, the phone stops the mic.
   useEffect(() => {
-    window.bridgeApp?.recording?.(!!rec)
+    window.bridgeApp?.recording?.(!!rec, { apps: rec?.apps || [] })
     window.bridgeNative?.post?.({ type: 'recording', on: !!rec })
     window.bridgeAndroid?.recording?.(!!rec)
     if (!rec) return

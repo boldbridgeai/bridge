@@ -48,11 +48,14 @@ const log = []
 // it: desktop/serverflags.js. From source: this checkout's server on this Node, as before.)
 const serverFlags = createRequire(import.meta.url)('../desktop/serverflags.js')
 const { SERVER_NODE_FLAGS } = serverFlags
-const server = spawn(app.exe, SOURCE ? [...SERVER_NODE_FLAGS, path.join(app.root, 'server', 'index.js')] : serverFlags.serverArgs(app.root), {
+// (The built copy's list, as the app hands it over on fd 5, and lockdown.js from its checked bytes.)
+const listText = SOURCE ? null : fs.readFileSync(path.join(ROOT, 'desktop', 'app-root.list'), 'utf8')
+const server = spawn(app.exe, SOURCE ? [...SERVER_NODE_FLAGS, path.join(app.root, 'server', 'index.js')] : serverFlags.serverArgs(app.root, { lockdown: serverFlags.lockdownOf(app.root, listText) }), {
   cwd: app.root,
-  env: SOURCE ? { ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) } : serverFlags.serverEnv({ ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) }),
-  stdio: ['ignore', 'pipe', 'pipe'],
+  env: SOURCE ? { ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) } : { ...serverFlags.serverEnv({ ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) }), BRIDGE_ROOT_FD: String(serverFlags.ROOT_FD), BRIDGE_ROOT_LIST_SHA256: serverFlags.sha256(listText) },
+  stdio: ['ignore', 'pipe', 'pipe', ...(SOURCE ? [] : ['ignore', 'ignore', 'pipe'])],
 })
+if (!SOURCE) { server.stdio[serverFlags.ROOT_FD].on('error', () => {}); server.stdio[serverFlags.ROOT_FD].end(listText) }
 server.stdout.on('data', (d) => log.push(String(d)))
 server.stderr.on('data', (d) => log.push(String(d)))
 

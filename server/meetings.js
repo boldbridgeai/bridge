@@ -2468,8 +2468,23 @@ export async function glance(id, buf, { auto = false } = {}) {
   let text = ''
   try {
     fs.writeFileSync(file, buf)
-    text = (await doctext.textOf(file, 2000)).replace(/\s+/g, ' ').trim()
+    text = await doctext.textOf(file, 2000)
   } catch { return { kept: false } } finally { glancing = false; fs.rmSync(file, { force: true }) }
+  return keepGlance(id, at, text, was)
+}
+// The words already read off the call's window (calls.js words: callwatch reads them on this Mac and
+// hands over only the words), kept as a page's picture's are.
+export function glanceWords(id, text, { auto = false } = {}) {
+  const m = meta(id)
+  if (!auto) pageLook.set(id, Date.now())
+  if (cfg.meetings?.nameSpeakers === false || m.status !== 'recording' || typeof text !== 'string') return { kept: false }
+  const was = lastGlance.get(id) || (() => { const g = glances(id); return { text: g.at(-1)?.text || '', n: g.length } })()
+  lastGlance.set(id, was)
+  if (was.n >= GLANCES) return { kept: false, stop: 'enough' }
+  return keepGlance(id, nowIn(id, m) ?? 0, text, was)
+}
+function keepGlance(id, at, raw, was) {
+  const text = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 2000)
   if (!text || text === was.text) return { kept: false }
   fs.appendFileSync(glancesFile(id), `${JSON.stringify({ t: round(at), text })}\n`)
   lastGlance.set(id, { text, n: was.n + 1 })
@@ -2497,8 +2512,8 @@ export async function lookAround(now = Date.now()) {
       if (now - k.at < 4000 || (k.stretch === stretch && now - k.at < 15_000)) continue
       if (!(await helpers.canLook?.())) return
       looked.set(m.id, { stretch, at: now })
-      const buf = await helpers.look(m.callApps[0]).catch(() => null)
-      if (buf) await glance(m.id, buf, { auto: true }).catch(() => {})
+      const words = await helpers.look(m.callApps[0]).catch(() => null)
+      if (words) glanceWords(m.id, words, { auto: true })
     }
   } finally { lookingNow = false }
 }

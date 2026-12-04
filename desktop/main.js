@@ -133,20 +133,38 @@ async function checkRoot() {
 const SCREEN_HELPER = IS_MAC_APP ? (app.isPackaged
   ? path.join(path.dirname(process.execPath), '..', 'Helpers', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')
   : path.join(ROOT, 'native', 'bin', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')) : null
-// A second copy (a data folder or port of its own: BRIDGE_HOME, BRIDGE_PORT, startgate.js) never
-// starts it: only your usual one sees the screen or presses keys.
-const SECOND_COPY = app.isPackaged && IS_MAC_APP && !!(process.env.BRIDGE_HOME || process.env.BRIDGE_PORT)
+// A second copy never starts it: only your usual one sees the screen or presses keys. A second copy
+// is one with a data folder or port of its own (BRIDGE_HOME, BRIDGE_PORT: startgate.js), or one
+// whose home isn't your account's own (HOME or CFFIXED_USER_HOME set to another folder, which gives
+// it another data folder and Electron profile): your home as macOS's user database says
+// (os.userInfo, never the environment).
+const ACCOUNT_HOME = (() => { try { return os.userInfo().homedir || null } catch { return null } })()
+const SECOND_COPY = app.isPackaged && IS_MAC_APP && screenHelper.secondCopy({ env: process.env, home: ACCOUNT_HOME, userData: (() => { try { return app.getPath('userData') } catch { return '' } })() })
 // A tool of Bridge AI Screen's, by its file (inside its app when built).
 const screenTool = (name) => screenHelper.toolFile(name, { packaged: app.isPackaged, root: ROOT })
+// Bridge AI Screen and its tools as built with this app: signed as the app is (its Developer ID team,
+// or its own certificate's leaf), each under its own identifier. Checked before it's started (its
+// app, and its seal) and again by its process once it's running, before it's told anything; and
+// bridgekeys own-access by its process before it answers. A build signed ad hoc, or from source, has
+// nothing to hold them to (codeReq null).
+const screenReq = (ident) => { const r = codeReq(); return r && ident ? `identifier "${ident}" and ${r}` : null }
+async function verifyScreen({ file, pid }) {
+  if (!BUNDLED) return true
+  const req = screenReq(screenHelperId())
+  if (!req) return true
+  return codesig.holds(file ? SCREEN_APP : String(pid), req, { waits: [20000, 60000] })
+}
 const bridgeScreen = screenHelper.create({
   bin: () => {
     if (SECOND_COPY) throw Object.assign(new Error('second copy'), { code: 'second' })
     return SCREEN_HELPER && rootOk && fs.existsSync(SCREEN_HELPER) ? path.resolve(SCREEN_HELPER) : null
   },
-  // Handing over (owngrants.js): what macOS lets Bridge AI itself do still, and the tool's file to run
-  // as the app's own until Bridge AI Screen has it.
-  own: () => (SECOND_COPY ? null : ownSaid.v),
+  // Handing over (owngrants.js): what macOS lets Bridge AI itself do still and may be used meanwhile
+  // (never one already handed over), and the tool's file to run as the app's own until then.
+  own: () => (SECOND_COPY ? null : ownUsable()),
   toolFile: screenTool,
+  verify: verifyScreen,
+  onTrouble: (st) => screenTrouble(st),
 })
 // What macOS lets Bridge AI itself do now (looked at without asking): Screen Recording and
 // Accessibility from Electron, posting and listening to keys from bridgekeys run as the app's own
@@ -256,6 +274,15 @@ let startedServer = false
 // A meeting recording in the window: closing it hides it instead, so the recording goes on.
 let recording = false
 let recorder = null // the webContents of the window recording a meeting (bridge:recording)
+let recordingApps = [] // the call apps it records, by name (none said: any call app)
+let callLookAt = { at: 0, app: null } // the app's own window asked which meeting a call is (bridge:call-look)
+// What the server may look at on a call app's window, through Bridge AI Screen (screenhelper.js
+// relayAllows): the words on it and its faces only while one of the app's windows records a meeting
+// with that app; its windows' titles then too, or for 20 seconds after one of its windows asked.
+const callLooks = {
+  recording: (ids) => !!recorder && !recorder.isDestroyed() && ids.every((id) => screenHelper.CALL_APPS.has(id) && (!recordingApps.length || recordingApps.includes(screenHelper.CALL_APPS.get(id)))),
+  titles: (ids) => callLooks.recording(ids) || (Date.now() - callLookAt.at < 20_000 && ids.every((id) => screenHelper.CALL_APPS.has(id) && (!callLookAt.app || screenHelper.CALL_APPS.get(id) === callLookAt.app))),
+}
 let screenPick = null // what the app answers a page asking for a screen (screenpick.js)
 // Watch a screen on macOS 15 and later: macOS's own picker, until a screen has been taken here
 // another way (screenWay: screenpick.js install, which gives it up for the rest of this run).
@@ -296,10 +323,10 @@ const NODE_BIN = (() => {
   return fs.existsSync(helper) ? path.resolve(helper) : process.execPath
 })()
 
-// false: not started, as the app's own copy isn't as built (checkRoot, checked again for each start
-// unless it just was), and the main window says so.
+// false: not started, as the app's own copy isn't as built (checkRoot, checked again for each start),
+// or its list or lockdown.js can't be handed over as built, and the main window says so.
 async function startServer() {
-  if (BUNDLED && (!rootOk || Date.now() - rootAt > 10000) && !(await checkRoot())) {
+  if (BUNDLED && !(await checkRoot())) {
     if (win && !win.isDestroyed()) win.loadURL(splash(CHANGED())).catch(() => {})
     tryLater('wasn\'t started: its own files didn\'t check out')
     return false
@@ -309,8 +336,23 @@ async function startServer() {
   // Built app: run the bundled server on Electron's Node. It keeps running when the window
   // closes, like `npm start`, so agents carry on; quit it from the Bridge AI menu.
   // (With SIGUSR1 kept from opening Node's inspector: serverflags.js.)
+  // (The copy's list, from the app's own archive, and lockdown.js from its bytes as checked against
+  // it: serverflags.js. Either not as built, and no server starts.)
+  let listText = null
+  let lockdown = null
+  if (BUNDLED) {
+    try {
+      listText = fs.readFileSync(path.join(__dirname, 'app-root.list'), 'utf8')
+      lockdown = serverFlags.lockdownOf(ROOT, listText)
+    } catch (e) {
+      desktopLog(`The server wasn't started: ${e.message}`)
+      if (win && !win.isDestroyed()) win.loadURL(splash(CHANGED())).catch(() => {})
+      tryLater('wasn\'t started: its list of its own files, or lockdown.js, didn\'t check out')
+      return false
+    }
+  }
   const [cmd, args] = BUNDLED
-    ? [NODE_BIN, serverFlags.serverArgs(ROOT)]
+    ? [NODE_BIN, serverFlags.serverArgs(ROOT, { lockdown })]
     : [process.platform === 'win32' ? 'node.exe' : 'node', ['scripts/start.js', ...(DEV ? ['dev'] : [])]]
   if (BUNDLED) env.ELECTRON_RUN_AS_NODE = '1'
   // The app's keys (above), on the server's fd 3, with a secret for this start only. From source (npm
@@ -327,27 +369,22 @@ async function startServer() {
   // passes on (screenhelper.js relay). Only the server this app started has it.
   const screenPipe = BUNDLED && IS_MAC
   if (screenPipe) env.BRIDGE_SCREEN_FD = '4'
-  // The copy's list, from the app's own archive, for the server to hold each file of its own code to
-  // as it loads it (server/lockdown.js): a copy of it in the data folder, and its SHA-256 beside it in
-  // the server's environment, which a copy changed since doesn't match.
+  // The copy's list, for the server to hold each file of its own code to as it loads it
+  // (server/lockdown.js): on a pipe of its own (fd 5), never a file, with its SHA-256 in the server's
+  // environment. A Mac app's server without it doesn't run.
   delete env.BRIDGE_ROOT_LIST
+  delete env.BRIDGE_ROOT_FD
   delete env.BRIDGE_ROOT_LIST_SHA256
   if (BUNDLED) {
-    try {
-      const listText = fs.readFileSync(path.join(__dirname, 'app-root.list'), 'utf8')
-      const listFile = path.join(DATA, 'cache', 'app-root.list')
-      fs.mkdirSync(path.dirname(listFile), { recursive: true })
-      fs.writeFileSync(`${listFile}.${process.pid}.tmp`, listText, { mode: 0o600 })
-      fs.renameSync(`${listFile}.${process.pid}.tmp`, listFile)
-      env.BRIDGE_ROOT_LIST = listFile
-      env.BRIDGE_ROOT_LIST_SHA256 = crypto.createHash('sha256').update(listText).digest('hex')
-    } catch (e) { desktopLog(`The server's list of its own files couldn't be handed over: ${e.message}`) }
+    env.BRIDGE_ROOT_FD = String(serverFlags.ROOT_FD)
+    env.BRIDGE_ROOT_LIST_SHA256 = serverFlags.sha256(listText)
   }
   // What it prints goes in logs/server.log, for a crash report's last lines.
   const log = crashes.serverLog(DATA)
-  const child = require('node:child_process').spawn(cmd, args, { cwd: ROOT, env, detached: true, stdio: ['ignore', log, log, ...(BUNDLED ? ['pipe'] : []), ...(screenPipe ? ['pipe'] : [])], windowsHide: true })
+  const child = require('node:child_process').spawn(cmd, args, { cwd: ROOT, env, detached: true, stdio: ['ignore', log, log, ...(BUNDLED ? ['pipe', screenPipe ? 'pipe' : 'ignore', 'pipe'] : [])], windowsHide: true })
   if (BUNDLED) { try { child.stdio[3].on('error', () => {}); child.stdio[3].end(given) } catch { /* it reads none, and the windows can't sign */ } }
-  if (screenPipe && child.stdio[4]) { child.stdio[4].on('error', () => {}); bridgeScreen.relay(child.stdio[4], { controlOn: () => !!remote?.controlOn() }) }
+  if (BUNDLED) { try { child.stdio[serverFlags.ROOT_FD].on('error', () => {}); child.stdio[serverFlags.ROOT_FD].end(listText) } catch { /* it reads none, and doesn't run */ } }
+  if (screenPipe && child.stdio[4]) { child.stdio[4].on('error', () => {}); bridgeScreen.relay(child.stdio[4], { controlOn: () => !!remote?.controlOn(), looks: callLooks }) }
   // (What Bridge AI itself is allowed, looked at again as each server starts: owngrants.js.)
   setTimeout(() => keepOwnGrantsOff({ full: true }), 2000)
   if (typeof log === 'number') try { fs.closeSync(log) } catch { /* the server has its own copy */ }
@@ -909,67 +946,121 @@ function onFixAsk(a) {
 // Every program an agent starts runs as Bridge AI's (as one started in Terminal runs as Terminal's),
 // so whatever Bridge AI itself has, the agent has. Bridge AI Screen holds them for Bridge AI's own
 // features (screenhelper.js). Every version before this one asked for them as Bridge AI, so a Mac that
-// allowed them keeps them on Bridge AI until Bridge AI Screen has them, and its features keep working
+// allowed them keeps each on Bridge AI until Bridge AI Screen has it, and its features keep working
 // meanwhile on a Mac nobody is at; a card (Settings › Permissions) and a notification ask for Bridge AI
-// Screen. Once it has one, Bridge AI's own is taken off (tccutil, by its own bundle id: no password, no
-// other app touched), and taken off again whenever it comes back on. All of it decided from what macOS
-// says each time, looked at every 15 seconds (posting and listening to keys, which only a program run
-// as the app can say, each minute), as each server starts, and whenever you come back to a window.
-// owngrants.js has the steps; nothing is ever turned on. Each change is said (a notification,
-// logs/desktop.log); a profile's (MDM) that can't be taken off, once.
+// Screen. Once Bridge AI Screen has been seen holding one, or you chose Allow for it on the card, it's
+// handed for good, kept sealed (appstate.js, which no other program can write): from then on Bridge
+// AI's own is taken off at every look (tccutil, by its own bundle id: no password, no other app
+// touched), whether Bridge AI Screen answers or not and whether Bridge AI's own could be read or not,
+// and the app's own is never used for it again. Looked at every 15 seconds (posting and listening to
+// keys, which only a program run as the app can say, each minute), as each server starts, and
+// whenever you come back to a window. owngrants.js has the steps; nothing is ever turned on. Each
+// change is said (a notification, logs/desktop.log); a profile's (MDM) that can't be taken off, once.
+// Said too, plainly: something keeps stopping Bridge AI Screen (screenTrouble), and a hand-over still
+// waiting for you a day on.
 const ownGrants = require('./owngrants.js')
-const OWN_SAID = path.join(app.getPath('userData'), 'own-grants.json') // (which profile's were said already: only that)
-const ownSeen = { pending: new Set(), moved: new Set(), managed: new Set((() => { try { return JSON.parse(fs.readFileSync(OWN_SAID, 'utf8')).managed || [] } catch { return [] } })()) }
+const appStateLib = require('./appstate.js')
+let appStateIs = null
+// The app's own sealed state (appstate.js): only once its copy is as built, as its keys are.
+const appState = () => {
+  if (appStateIs || !BUNDLED || !rootOk) return appStateIs
+  const profile = (() => { try { return fs.realpathSync(DATA) } catch { return path.resolve(DATA) } })()
+  appStateIs = appStateLib.stateAt(path.join(app.getPath('userData'), 'app-state'), electron.safeStorage, { profile })
+  // (One that doesn't open: every one handed, control off, until it's written again.)
+  if (appStateIs.damaged) { appStateIs.set('handed', { screen: Date.now(), accessibility: Date.now(), listen: Date.now() }); appStateIs.set('control', false); desktopLog('The app\'s own sealed state didn\'t open: Screen Recording, Accessibility and Input Monitoring are taken off Bridge AI itself, and control from your devices is off until turned on here again.') }
+  return appStateIs
+}
+const GROUP_KINDS = { screen: ['screen'], accessibility: ['accessibility', 'post'], listen: ['listen'] }
+const handedNow = () => { const st = appState(); if (st?.damaged) return 'all'; const h = st?.get('handed'); return h && typeof h === 'object' ? { ...h } : {} }
+// What of Bridge AI's own its features may use meanwhile: what macOS says it has, never one handed.
+function ownUsable() {
+  const v = ownSaid.v || {}
+  const h = handedNow()
+  const out = {}
+  for (const [g, kinds] of Object.entries(GROUP_KINDS)) for (const k of kinds) out[k] = h !== 'all' && !h[g] && v[k] === true
+  return out
+}
 let ownLooking = false
 let ownFullAt = 0
-let handover = { pending: [], managed: [], at: 0 }
-// What macOS lets Bridge AI itself do now, without asking: Screen Recording and Accessibility as
-// Electron says; posting and listening to keys as bridgekeys says, run as the app's own (own-access).
+let handover = { pending: [], managed: [], lost: [], helperDown: false, stuck: false, since: null, at: 0 }
+const ownSeen = ownGrants.newSeen()
+// bridgekeys own-access, run as the app's own, checked by its process before it's told to answer
+// (owngrants.js ownAccess): what macOS lets Bridge AI post and listen to, or null (taken as maybe on).
+const ownAccess = () => ownGrants.ownAccess({ file: screenTool('bridgekeys'), verify: BUNDLED ? (pid) => { const req = screenReq('bridgekeys'); return req ? codesig.holds(String(pid), req, { waits: [8000] }) : true } : null })
 async function ownNow({ full = false } = {}) {
-  const v = { screen: systemPreferences.getMediaAccessStatus('screen') === 'granted', accessibility: !!systemPreferences.isTrustedAccessibilityClient(false), post: !!ownSaid.v?.post, listen: !!ownSaid.v?.listen }
+  const v = { screen: systemPreferences.getMediaAccessStatus('screen') === 'granted', accessibility: !!systemPreferences.isTrustedAccessibilityClient(false), post: ownSaid.v ? ownSaid.v.post : null, listen: ownSaid.v ? ownSaid.v.listen : null }
   if (full || Date.now() - ownFullAt > 60000) {
     ownFullAt = Date.now()
-    const out = await new Promise((resolve) => execFile(screenTool('bridgekeys'), ['own-access'], { timeout: 5000 }, (err, o) => resolve(err ? null : String(o))))
-    let j = null
-    try { j = JSON.parse(String(out || '').trim().split('\n').pop()) } catch { /* none here */ }
-    if (j) { v.post = !!j.post; v.listen = !!j.listen; v.screen ||= !!j.screen; v.accessibility ||= !!j.accessibility }
+    const j = await ownAccess()
+    if (j) { v.post = !!j.post; v.listen = !!j.listen; v.screen ||= !!j.screen; v.accessibility ||= !!j.accessibility } else { v.post = null; v.listen = null }
   }
   ownSaid.v = v
   ownSaid.at = Date.now()
   return v
+}
+// Said in a notification (and the log), which opens Settings › Permissions, where the card is.
+function sayHandover(x) {
+  desktopLog(x.log)
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title: x.title, body: x.body })
+  n.on('click', () => tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'permissions' } }))`, true).catch(() => {}))
+  n.show()
+}
+const tellHandover = () => { for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send('bridge:screen-handover', handoverNow()) } catch { /* gone */ } } }
+const handoverNow = () => ({ ...handover, trouble: IS_MAC ? bridgeScreen.state().trouble : null, helper: IS_MAC ? bridgeScreen.state() : null })
+// Something other than the app stopped Bridge AI Screen, or it couldn't start: said, never passed
+// over (the card says it too). A notification the first time, then at most once an hour.
+let troubleSaidAt = 0
+function screenTrouble(st) {
+  if (!IS_MAC || !BUNDLED || SECOND_COPY) return
+  const t = st?.trouble
+  if (!t) return
+  desktopLog(`Bridge AI Screen: ${t.said} (${t.n} time${t.n === 1 ? '' : 's'} in ten minutes)`)
+  tellHandover()
+  if (Date.now() - troubleSaidAt < 60 * 60_000) return
+  troubleSaidAt = Date.now()
+  sayHandover({ title: t.n > 1 ? 'Something keeps stopping Bridge AI Screen' : 'Bridge AI Screen stopped', body: `${t.said} Bridge AI's screen and keyboard features need it.`, log: `Said: ${t.said}` })
 }
 async function keepOwnGrantsOff({ full = false } = {}) {
   if (!IS_MAC || !BUNDLED || SECOND_COPY || ownLooking) return
   ownLooking = true
   try {
     await ownNow({ full })
+    const st = appState()
+    const seenManaged = st?.get('managedSaid')
+    if (Array.isArray(seenManaged)) for (const g of seenManaged) ownSeen.managed.add(g)
     const r = await ownGrants.check({
       id: bundleId(),
       own: (o) => ownNow(o || {}),
       helper: () => bridgeScreen.status({ fresh: true }),
       tccutil: (args) => new Promise((resolve) => execFile('/usr/bin/tccutil', args, { timeout: 10000 }, (err) => resolve(!err))),
+      handed: handedNow,
+      hand: (g) => { const h = handedNow(); if (h !== 'all' && !h[g]) st?.set('handed', { ...h, [g]: Date.now() }) },
       seen: ownSeen,
     })
-    const was = JSON.stringify(handover.pending) + JSON.stringify(handover.managed)
-    handover = { pending: r.pending, managed: r.managed, at: Date.now() }
-    for (const x of r.said) {
-      desktopLog(x.log)
-      if (!Notification.isSupported()) continue
-      const n = new Notification({ title: x.title, body: x.body })
-      // (The card that asks, in Settings › Permissions.)
-      n.on('click', () => tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'permissions' } }))`, true).catch(() => {}))
-      n.show()
-    }
-    if (r.said.some((x) => x.kind === 'managed')) try { fs.writeFileSync(OWN_SAID, `${JSON.stringify({ managed: [...ownSeen.managed] })}\n`) } catch { /* said again next run */ }
-    if (was !== JSON.stringify(handover.pending) + JSON.stringify(handover.managed)) for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send('bridge:screen-handover', handover) } catch { /* gone */ } }
+    // Waiting for you: since when (sealed), and a day on, said once a run.
+    let since = st?.get('pendingSince') || null
+    if (r.pending.length && !since) { since = Date.now(); st?.set('pendingSince', since) } else if (!r.pending.length && since) { since = null; st?.set('pendingSince', undefined) }
+    const stuck = !!since && Date.now() - since > 24 * 60 * 60_000
+    const was = JSON.stringify([handover.pending, handover.managed, handover.lost, handover.helperDown, handover.stuck])
+    handover = { pending: r.pending, managed: r.managed, lost: r.lost, helperDown: r.helperDown, stuck, since, at: Date.now() }
+    for (const x of r.said) sayHandover(x)
+    if (stuck && !ownSeen.stuck) { ownSeen.stuck = true; sayHandover({ title: 'Bridge AI Screen still isn\'t allowed', body: 'Bridge AI has been waiting a day for you to allow Bridge AI Screen. Until then, agents can use what you allowed Bridge AI.', log: `The hand-over to Bridge AI Screen has waited since ${new Date(since).toISOString()} (${r.pending.join(', ')}).` }) }
+    if (r.said.some((x) => x.kind === 'managed')) st?.set('managedSaid', [...ownSeen.managed])
+    if (was !== JSON.stringify([handover.pending, handover.managed, handover.lost, handover.helperDown, handover.stuck])) tellHandover()
   } catch (e) { desktopLog(`Couldn't look at what Bridge AI itself is allowed: ${e.message}`) } finally { ownLooking = false }
 }
-// The card's: what's still Bridge AI's (pending), what a profile keeps on it (managed), and Bridge AI
-// Screen's own state; and Allow, which asks for Bridge AI Screen (macOS's own question, then System
+// The card's: what's still Bridge AI's (pending), what a profile keeps on it (managed), what Bridge AI
+// Screen lost (lost), something stopping it (trouble), and waiting a day on (stuck); and Allow, which
+// hands that one over for good and asks for Bridge AI Screen (macOS's own question, then System
 // Settings with the tile).
-ipc.handle('bridge:screen-handover', (e) => (fromApp(e) && IS_MAC ? { ...handover, helper: bridgeScreen.state() } : null))
+ipc.handle('bridge:screen-handover', (e) => (fromApp(e) && IS_MAC ? handoverNow() : null))
 ipc.handle('bridge:screen-handover-ask', async (e, kind) => {
   if (!fromApp(e) || !IS_MAC || !['screen', 'accessibility', 'listen'].includes(kind)) return null
+  // (You chose to: Bridge AI's own goes now, whether Bridge AI Screen gets it or not.)
+  const st = appState()
+  const h = handedNow()
+  if (st && h !== 'all' && !h[kind]) st.set('handed', { ...h, [kind]: Date.now() })
   const allowed = await bridgeScreen.ask(kind).catch(() => null)
   if (!allowed) {
     const pane = { screen: 'Privacy_ScreenCapture', accessibility: 'Privacy_Accessibility', listen: 'Privacy_ListenEvent' }[kind]
@@ -979,6 +1070,8 @@ ipc.handle('bridge:screen-handover-ask', async (e, kind) => {
   setTimeout(() => keepOwnGrantsOff({ full: true }), 1500)
   return allowed ? 'ok' : 'asked'
 })
+// Try again, from the card when something stopped Bridge AI Screen.
+ipc.handle('bridge:screen-restart', async (e) => (fromApp(e) && IS_MAC ? bridgeScreen.restart().then((ok) => { tellHandover(); return ok }) : null))
 // ---------- Remote Screen and Preview (remote.js) ----------
 // The capture page's screens and windows (macOS asks about Screen Recording the first time, when
 // someone looks), and "Let my other devices control this computer" turned on here: on a Mac, macOS's
@@ -1652,11 +1745,19 @@ ipc.handle('bridge:float-open', async (e, { meeting, meetings, paneId, event, bo
 })
 // Which window records: closing the main one mid-meeting hides it instead (recording), and the
 // floating card's Watch screen goes to the one recording (recorder), whichever that is.
-ipc.handle('bridge:recording', (e, on) => {
+// With it, the call apps that meeting records (their names, as the server's: Teams, Zoom), for
+// what the server may look at on a call's window (callLooks).
+ipc.handle('bridge:recording', (e, on, o) => {
   if (!fromApp(e)) return true
-  if (on) recorder = e.sender
-  else if (recorder === e.sender) recorder = null
+  if (on) { recorder = e.sender; recordingApps = Array.isArray(o?.apps) ? o.apps.filter((x) => typeof x === 'string' && x.length < 40).slice(0, 10) : [] } else if (recorder === e.sender) { recorder = null; recordingApps = [] }
   if (e.sender === win?.webContents) recording = !!on
+  return true
+})
+// Which meeting a call is (the call's prompt, Meetings): the app's own window asks the server, which
+// reads the call app's window titles; the app lets it for 20 seconds after its own window says so.
+ipc.handle('bridge:call-look', (e, appName) => {
+  if (!fromApp(e)) return false
+  callLookAt = { at: Date.now(), app: typeof appName === 'string' && appName.length < 40 ? appName : null }
   return true
 })
 // Why the app just said no to a screen this page asked for (screenpick.js), for it to say. since:
@@ -1881,6 +1982,9 @@ app.whenReady().then(async () => {
     taken: () => { if (!IS_MAC) noPicker('remote') },
     // Whether the screen is locked (a device waits for it to be unlocked: no app may take it then).
     powerMonitor,
+    // Control from your devices as this app keeps it, sealed (appstate.js): turned on only from its
+    // own window, so nothing else can turn on the keys the server may press. (Built Mac app.)
+    controlKept: IS_MAC && BUNDLED ? { get: () => appState()?.get('control'), set: (on) => appState()?.set('control', !!on) } : null,
   })
   // How hard the computer is pushed (strain.js: macOS's thermal state, the CPU speed limit), told to
   // the server, so a meeting recording does less of its own work while it's hot, and says so.
