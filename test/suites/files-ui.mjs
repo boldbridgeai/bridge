@@ -26,8 +26,8 @@
 //   and New on the home (a new file in the folder shown); Assist's panel; macOS asking about a folder
 //   you open (said, with nothing frozen meanwhile) and one it was refused (said, with how to allow
 //   it); Laptop's files from Desk, through the link; Folders' old places (a tab, a link, the phone's
-//   More) landing in Studio's home at the folder; and on a phone, one column at a time, with Studio
-//   the one entry in More.
+//   old More) landing in Studio's home at the folder; and on a phone, one column at a time, with
+//   Studio's tab the one place for your files.
 // Pictures in light and dark and at a phone's width are in test/.out/shots (files-ui-*): icons at
 // three sizes, the list and groups at 1440 and 390 px wide in each.
 import fs from 'node:fs'
@@ -773,7 +773,7 @@ try {
     // Six folders down, long names: the one you're in shows whole at the bar's end, the ones above
     // cut to fit (the bar showed its start, the folder you're in out of sight past its right edge).
     for (const width of [1440, 950]) {
-      const o = await page(b, desk.url, { width, store: { 'cc-mtab': 'more', 'cc-more-view': 'view:studio', 'cc-ws': { tabs: ['view:studio'], active: 'view:studio', side: null, split: false, group: 'main' }, 'cc-fx-view': 'list', 'cc-fx-where:here': { root: 'home', path: DEEP } } })
+      const o = await page(b, desk.url, { width, store: { 'cc-mtab': 'studio', 'cc-ws': { tabs: ['view:studio'], active: 'view:studio', side: null, split: false, group: 'main' }, 'cc-fx-view': 'list', 'cc-fx-where:here': { root: 'home', path: DEEP } } })
       await o.p.locator('.fx-row[data-name="leaf.txt"]').waitFor({ timeout: 15000 })
       await sleep(300)
       const at = await o.p.locator('.fx-path').evaluate((nav) => {
@@ -811,11 +811,11 @@ try {
   await part('a phone', async () => {
     const ph = await page(b, desk.url, { phone: true, store: { 'cc-fx-where:here': { root: 'home', path: '' }, 'cc-fx-view': 'list' } })
     const q = ph.p
-    await q.locator('.tabbar button', { hasText: 'More' }).click()
-    const more = await q.locator('.m-more-row').evaluateAll((els) => els.map((e) => e.dataset.id))
-    ok(more.includes('studio') && !more.includes('files') && !(await q.locator('.m-more-row', { hasText: /^Folders/ }).count()), 'on a phone, More has Studio, one entry for your files, and no Folders row', more)
-    await q.locator('.m-more-row[data-id="studio"]').click()
-    ok(await q.locator('.fx.narrow .fx-row[data-name="Projects"]').waitFor({ timeout: 15000 }).then(() => true, () => false), 'More › Studio: your home folder in one column, where it was')
+    await q.locator('.tabbar [role="tab"]').first().waitFor({ timeout: 20000 })
+    const tabs = await q.locator('.tabbar [role="tab"]').evaluateAll((els) => els.map((e) => e.dataset.tab))
+    ok(tabs.includes('studio') && !tabs.includes('files') && !(await q.locator('.tabbar .tab-label', { hasText: /^Folders/ }).count()), 'on a phone, a Studio tab, one place for your files, and no Folders tab', tabs)
+    await q.locator('.tabbar [role="tab"][data-tab="studio"]').click()
+    ok(await q.locator('.fx.narrow .fx-row[data-name="Projects"]').waitFor({ timeout: 15000 }).then(() => true, () => false), 'the Studio tab: your home folder in one column, where it was')
     const tall = await q.locator('.fx-row[data-name="Projects"]').evaluate((e) => Math.round(e.getBoundingClientRect().height))
     ok(tall >= 44, `a row is a whole target (${tall} px)`)
     await q.locator('.fx-row[data-name="Projects"]').click()
@@ -839,9 +839,9 @@ try {
     await q.locator('.fx-ql button[aria-label="Close"]').click()
     ok(!ph.errors.length, 'no page errors on the phone', ph.errors.slice(0, 3))
     await ph.p.context().close()
-    // And in dark, a phone left at More's old Folders row: Studio there, at the folder it was in.
+    // And in dark, a phone left at the old More's Folders row: the Studio tab, at the folder it was in.
     const dk = await page(b, desk.url, { phone: true, mode: 'dark', store: { 'cc-mtab': 'more', 'cc-more-view': 'view:files', 'cc-fx-where:here': { root: 'home', path: 'Projects/site' }, 'cc-fx-view': 'list' } })
-    ok(await dk.p.locator('.m-more-view .fx.sd-home .fx-row[data-name="notes.md"]').waitFor({ timeout: 15000 }).then(() => true, () => false) && await dk.p.evaluate(() => JSON.parse(localStorage.getItem('cc-more-view'))) === 'view:studio', 'a phone left at More\'s Folders: Studio, at the folder it was in')
+    ok(await dk.p.locator('.m-place .fx.sd-home .fx-row[data-name="notes.md"]').waitFor({ timeout: 15000 }).then(() => true, () => false) && await dk.p.evaluate(() => JSON.parse(localStorage.getItem('cc-mtab'))) === 'studio', 'a phone left at the old More\'s Folders: the Studio tab, at the folder it was in')
     await shot(dk.p, `${tag}files-ui-phone-dark`)
     ok(!dk.errors.length, 'no page errors on the phone in dark', dk.errors.slice(0, 3))
     await dk.p.context().close()
@@ -854,7 +854,8 @@ try {
         const at = `${mode}-${phone ? 390 : 1440}`
         const o = await page(b, desk.url, { mode, phone, store: { 'cc-fx-view': 'icons', 'cc-fx-where:here': { root: 'home', path: 'Docs' }, 'cc-fx-folders': {}, 'cc-fx-look': { group: false, icon: 64, text: 13 } } })
         const q = o.p
-        if (phone) { await q.locator('.tabbar button', { hasText: 'More' }).click(); await q.locator('.m-more-row[data-id="studio"]').click() } else await q.locator('.rail-nav-btn', { hasText: 'Studio' }).click()
+        if (phone) await q.locator('.tabbar [role="tab"][data-tab="studio"]').click()
+        else await q.locator('.rail-nav-btn', { hasText: 'Studio' }).click()
         await q.locator('.fx-tile[data-name="Plan.docx"]').waitFor({ timeout: 15000 })
         const opts = q.locator('.fx-vo')
         for (const size of [48, 96, 176]) {

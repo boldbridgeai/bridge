@@ -7,8 +7,9 @@
 // answers each on its own device; an answer for a question that has moved on is refused and nothing
 // is typed; Yes goes in once; finished work follows, and Clear takes it off until it has something
 // new. In the app: the top bar's chip counts both devices and opens the inbox; Yes, More answers…
-// and Yes to all answer agents on the other device; at phone width it's the whole screen, nothing
-// wider than the phone; and a phone notification's link opens it at its agent. Last, when you were
+// and Yes to all answer agents on the other device; on a phone it's the Needs You tab, the body between
+// the top bar and the tabs, nothing wider than the phone; and a phone notification's link opens it at
+// its agent. Last, when you were
 // last on an agent (its chat opened, not a reconnect; a message typed to another in its project), and
 // without Home a wait quiet for days left out of the chip, the devices menu and the title, folded in
 // the inbox.
@@ -256,11 +257,13 @@ try {
     const ph = await page(b, a.url, { phone: true, mode: 'light', theme: 'sky', before: noServiceWorker })
     await ph.p.setViewportSize({ width: w, height: 760 })
     await ph.p.locator('.top-right .needs-chip').click({ timeout: 20000 })
-    const pp = ph.p.locator('.ny-panel.phone')
+    const pp = ph.p.locator('.m-body > .ny-panel.phone.in-tab')
     await pp.waitFor({ timeout: 10000 })
     const box = await pp.boundingBox()
+    const bar = await ph.p.locator('.tabbar').boundingBox()
     const wide = await ph.p.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('.ny-panel *')].map((e) => e.getBoundingClientRect().right)))
-    ok(box && box.width <= w + 0.5 && box.height >= 700 && wide <= w + 1, `${w} px phone: the inbox is the whole screen, nothing wider than the phone`, { box, wide })
+    const on = await ph.p.locator('.tabbar [role="tab"][aria-selected="true"]').getAttribute('data-tab').catch(() => null)
+    ok(box && Math.abs(box.width - w) <= 0.5 && Math.abs(box.y + box.height - bar.y) <= 1 && box.height >= 400 && wide <= w + 1 && on === 'needs', `${w} px phone: the chip opens the Needs You tab, the inbox its body down to the tabs, nothing wider than the phone`, { box, bar, wide, on })
     ok((await pp.locator('.ny-item', { hasText: 'npm run lint' }).locator('.ny-device').innerText()).includes('Desk'), `${w} px: with the device`)
     await shot(ph.p, `${tag}needs-you-phone-${w}`)
     ok(ph.errors.length === 0, `${w} px: no page errors`, ph.errors)

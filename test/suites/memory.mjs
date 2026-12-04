@@ -19,8 +19,8 @@
 // the one tidying dictation are given it (the names, for tidying); yours once you write it; off,
 // neither is, and Chief of Staff's copy is gone.
 //
-// In the app, light and dark at 1440: nothing of Memory in the sidebar, wide or folded down, nor in
-// the phone's More. Meetings' Memory tab, a page in Meetings: what came up in meetings and the names
+// In the app, light and dark at 1440: nothing of Memory in the sidebar, wide or folded down, nor a
+// tab of its own on a phone. Meetings' Memory tab, a page in Meetings: what came up in meetings and the names
 // you added, the one only said in a dictation left out, the collections and the search at the top
 // with About You (made from all of memory, it says) beside them, their counts; All memory and back,
 // the counts following; a search that finds nothing here saying all of memory has it, with the way
@@ -36,7 +36,7 @@
 // keeping its own Meetings at Memory and collection as the window goes from one to the other; Desk
 // away, said, with Try again. On 375 and 430 px phones in the Meetings tab, Meetings' and
 // Dictations': nothing wider than the phone, every target whole, and still Memory after a reload; a
-// phone left at More's old Memory row lands there too.
+// phone left at the old More's Memory row lands there too.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, changeAnswer, noServiceWorker, OUT, ROOT } from '../lib/harness.mjs'
@@ -512,10 +512,9 @@ try {
     const ph = await page(b, kit.url, { mode, phone: true, before: async (ctx) => { await noServiceWorker(ctx); await long(ctx) } })
     pages.push(ph)
     await ph.p.setViewportSize({ width: w, height: 844 })
-    // Not in More.
-    await ph.p.locator('.tabbar button', { hasText: 'More' }).click()
-    await ph.p.locator('.m-more-row').first().waitFor({ timeout: 8000 })
-    ok(!(await ph.p.locator('.m-more-row[data-id="memory"]').count()) && !(await ph.p.locator('.m-more-row', { hasText: /^Memory/ }).count()), `${w} px: nothing of Memory in More`)
+    // Not a tab of its own.
+    await ph.p.locator('.tabbar [role="tab"]').first().waitFor({ timeout: 8000 })
+    ok(!(await ph.p.locator('.tabbar [role="tab"][data-tab="memory"]').count()) && !(await ph.p.locator('.tabbar .tab-label', { hasText: /^Memory/ }).count()), `${w} px: no tab of Memory's own`)
     // Meetings' Memory.
     await ph.p.locator('.tabbar button', { hasText: 'Meetings' }).click()
     await ph.p.locator('.m-meetings .mt-view .pane-head .seg button[data-view="memory"]').click()
@@ -554,7 +553,7 @@ try {
     ok(!Object.keys(faults).length, `${w} px: it fits too, Dictations' header with it`, faults)
     ok(!real(ph.errors).length, `${w} px: no page errors`, ph.errors)
   }
-  // A phone left at More's old Memory row: the Meetings tab at Memory, all of it.
+  // A phone left at the old More's old Memory row: the Meetings tab at Memory, all of it.
   const old = await page(b, kit.url, { phone: true, store: { 'cc-mtab': 'more', 'cc-more-view': 'view:memory', 'cc-meet-tab': 'list' }, before: noServiceWorker })
   pages.push(old)
   ok(!!(await until(async () => (await old.p.locator('.tabbar button.on').innerText().catch(() => '')).trim() === 'Meetings' && (await scope(old.p.locator('.m-meetings .mm-page'))) === 'all', 10000)), 'a phone left at More\'s old Memory row: the Meetings tab at Memory, all of it')

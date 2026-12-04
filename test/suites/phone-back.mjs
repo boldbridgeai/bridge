@@ -60,11 +60,11 @@ try {
     return { href, hidden: f.hidden, app: !!f.contentDocument?.querySelector('.tabbar') }
   }).catch((e) => ({ error: e.message }))
   const opened = () => until(async () => { const x = await frameNow(); return x.app && !x.hidden && x.href !== 'about:blank' ? x : null }, 30000, 200)
-  // Where the phone is: its tab, and in More, whether it's More's list.
-  const where = () => frame()?.evaluate(() => document.querySelector('.tabbar button[aria-current="true"]')?.textContent?.trim() || '').catch(() => '') ?? ''
+  // Where the phone is: its tab.
+  const where = () => frame()?.evaluate(() => document.querySelector('.tabbar [role="tab"][aria-selected="true"] .tab-label')?.textContent?.trim() || '').catch(() => '') ?? ''
   const there = (want, ms = 8000) => until(async () => (await where()) === want, ms, 100)
   const settle = () => sleep(450) // a place is a step once it has stayed a moment
-  const go = async (tab) => { await frame().locator('.tabbar button', { hasText: tab }).click(); await there(tab); await settle() }
+  const go = async (tab) => { await frame().locator('.tabbar [role="tab"]', { has: frame().locator('.tab-label', { hasText: new RegExp(`^${tab}$`) }) }).click(); await there(tab); await settle() }
   const length = () => p.evaluate(() => history.length)
   const appBack = () => p.evaluate(() => window.bridgeBack?.() ?? null)
 
@@ -77,7 +77,7 @@ try {
   const start = await where()
 
   // ---------- the apps' own Back (the iPhone app's swipe asks it) ----------
-  for (const tab of ['Agents', 'Meetings', 'More']) await go(tab)
+  for (const tab of ['Agents', 'Meetings', 'Today']) await go(tab)
   const went = []
   for (const want of ['Meetings', 'Agents', start]) {
     const said = await appBack()
@@ -105,11 +105,11 @@ try {
   // The iPhone app opening the page afresh (switching computers, starting again), at an address of
   // its own each time, as a new page; a browser or the Android app switching computers in the page
   // (location.replace); Add a computer, then back to this one (the page loads again in place). Bridge
-  // AI opens again where it was (More's list); ‹ More from a view in it goes back to where it opened;
+  // AI opens again where it was (the Agents tab's board); ‹ Agents from a view in it goes back to where it opened;
   // Back goes through the views since, and on into what the page showed before. (WebKit, in a page
   // loaded again in place, took Bridge AI's frame to a blank page going back to where it had opened
   // there, by ‹ as by Back.)
-  const moreList = async () => { await go('More'); if (!(await frame().locator('.m-more-row').count())) await go('More') }
+  const agentsBoard = async () => { await go('Agents'); if (await frame().locator('.m-view-back').count()) await go('Agents') }
   const shows = (ms = 10000) => until(async () => { const y = await frameNow(); return y.app && !y.hidden && y.href !== 'about:blank' ? y : null }, ms, 200)
   const cases = [
     { how: 'the iPhone app opening the page afresh (switching computers, starting again)', load: (k) => p.goto(`${relay.url}/?load=${k}`), app: true },
@@ -120,9 +120,9 @@ try {
     } },
   ]
   for (const [i, c] of cases.entries()) {
-    // (Views before, so there's something from before to go back into; More's list last, where it opens again.)
-    await go('Agents')
-    await moreList()
+    // (Views before, so there's something from before to go back into; the Agents tab's board last, where it opens again.)
+    await go('Meetings')
+    await agentsBoard()
     await c.load(i + 1)
     if (!(await opened())) { ok(false, `${c.how}: Bridge AI opens`, await phoneSaw(p)); continue }
     await sleep(1700)
@@ -132,15 +132,15 @@ try {
       ok(addr.page === `${relay.url}/` && !/load=/.test(addr.frame.href || ''), `${c.how}: the page takes its address of its own back off, and Bridge AI isn't given it`, addr)
     }
     await frame().evaluate(() => { window.__same = true })
-    // ‹ More, from a view in More, back to where it opened.
-    await frame().locator('.m-more-row[data-id="usage"]').click()
+    // ‹ Agents, from a view in the Agents tab (New), back to where it opened.
+    await frame().locator('.m-acts button[aria-label="Start something new"]').click()
     await frame().locator('.m-view-back').waitFor({ timeout: 8000 }); await settle()
     await frame().locator('.m-view-back').click()
-    await settle() // (it goes back once the list has stayed a moment)
-    const listed = await until(async () => (await shows(500)) && (await frame()?.locator('.m-more-row').count().catch(() => 0)) > 0, 10000, 200)
+    await settle() // (it goes back once the board has stayed a moment)
+    const listed = await until(async () => (await shows(500)) && (await frame()?.locator('.m-body .pane.board').count().catch(() => 0)) > 0 && !(await frame()?.locator('.m-view-back').count().catch(() => 1)), 10000, 200)
     const same = !!(await frame()?.evaluate(() => window.__same === true).catch(() => false))
-    ok(!!listed && (!c.app || same), `${c.how}: ‹ More from a view in More, back to where it opened: More's list${c.app ? ', Bridge AI as it was' : ''}, the frame never blank`, { home, listed, same, frame: await frameNow() })
-    for (const tab of ['Meetings', 'More']) await go(tab)
+    ok(!!listed && (!c.app || same), `${c.how}: ‹ Agents from a view in the Agents tab, back to where it opened: its board${c.app ? ', Bridge AI as it was' : ''}, the frame never blank`, { home, listed, same, frame: await frameNow() })
+    for (const tab of ['Meetings', 'Agents']) await go(tab)
     const seen = []
     if (c.app) {
       // The iPhone app's swipe: the apps' Back, through the views since, and nothing from the first.

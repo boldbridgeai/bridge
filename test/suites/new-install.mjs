@@ -334,7 +334,7 @@ try {
     const t = phone ? 'phone' : 'desktop'
     const { ctx, p, errors } = await open(LOOKS[1][1], { phone })
     // The first window, with nowhere to go back to: Home.
-    ok(!!(await until(async () => (phone ? /Home/.test(await p.locator('.tabbar button[aria-current="true"]').innerText().catch(() => '')) : true) && await p.locator('.hm').first().isVisible().catch(() => false), 15000)), `${t}: a new install opens at Home, as there's nowhere to go back to`)
+    ok(!!(await until(async () => (phone ? /Home/.test(await p.locator('.tabbar [role="tab"][aria-selected="true"]').innerText().catch(() => '')) : true) && await p.locator('.hm').first().isVisible().catch(() => false), 15000)), `${t}: a new install opens at Home, as there's nowhere to go back to`)
     await p.waitForTimeout(1500)
     if (phone) { await p.click('.tabbar button:has-text("Agents")'); await p.waitForTimeout(400); if (await p.$('.m-view-back')) { await p.click('.tabbar button:has-text("Agents")'); await p.waitForTimeout(400) } }
     await p.locator('[data-tour="new-agent"]:visible, button[aria-label="Start something new"]:visible').first().click()

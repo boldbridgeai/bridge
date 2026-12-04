@@ -1,13 +1,13 @@
-// Back on a phone: each place the phone's layout shows (its tab, and in it the view More shows, the
-// agent the Agents tab has open, the meeting Meetings has open, Home or Everything) is an entry in
-// the browser's history, so the system's Back (the Android app's, the browser's, an iPhone's swipe
-// in the app) shows the place before, and leaves Bridge AI only from the first. A computer's layout
-// has its own Back and Forward (backForward.js), which this leaves alone.
+// Back on a phone: each place the phone's layout shows (its tab, and in it the view Studio or Bots
+// shows, the agent the Agents tab has open, the meeting Meetings has open, Home or Everything) is an
+// entry in the browser's history, so the system's Back (the Android app's, the browser's, an iPhone's
+// swipe in the app) shows the place before, and leaves Bridge AI only from the first. A computer's
+// layout has its own Back and Forward (backForward.js), which this leaves alone.
 //
 // App.jsx says what's on screen (seen) and shows a place again (show). A place that stays a moment
 // is a step. What the window opens at, and what moves by itself as it opens or as a place is shown
 // again (a tab that redirects), with nothing pressed since, is the step it's on, not a new one. The
-// page's own ways back (‹ Bots, ‹ More) say so first (backward), and going to the place just before
+// page's own ways back (‹ Bots, ‹ Agents) say so first (backward), and going to the place just before
 // is then going back to it, as Back would, so Back afterwards doesn't show what was left.
 //
 // The iPhone app's swipe from the edge asks this page for Back itself (window.bridgePhoneBack,
@@ -93,7 +93,7 @@ export function back() {
   try { window.history.back(); return true } catch { return false }
 }
 
-// A way back in the page pressed (‹ Bots, ‹ More): the change it makes goes back to the place
+// A way back in the page pressed (‹ Bots, ‹ Agents): the change it makes goes back to the place
 // before, when that's where it leads.
 export function backward() { backAt = Date.now() }
 

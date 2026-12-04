@@ -658,8 +658,7 @@ try {
   // ---------- A phone ----------
   const ph = await page(b, kit.url, { phone: true })
   pages.push(ph)
-  await ph.p.locator('nav.tabbar button', { hasText: 'More' }).first().click({ timeout: 20000 })
-  await ph.p.locator('button, .m-more-row', { hasText: 'Studio' }).first().click({ timeout: 10000 })
+  await ph.p.locator('.tabbar [role="tab"][data-tab="studio"]').click({ timeout: 20000 })
   await ph.p.waitForSelector('.sd-home', { timeout: 15000 })
   await until(async () => (await ph.p.locator('.sd-files-row', { hasText: 'report.docx' }).count()) > 0, 10000)
   await sleep(400)

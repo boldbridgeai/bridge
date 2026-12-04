@@ -350,8 +350,9 @@ try {
     for (const mode of ['light', 'dark']) {
       await part(`a phone, ${mode}`, async () => {
         const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
-        await p.locator('.tabbar button', { hasText: 'More' }).click()
-        await p.locator('.m-more-row[data-id="bots"]').click()
+        // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
         await p.locator('[data-setting="phone-bots"] .bh-tabs [data-tab="bots"]').click()
         ok(await shown(p, `[data-setting="phone-bots"] .bo-card[data-bot="${HI}"]`), `${mode}, a phone: Bots`)
         await sleep(400)

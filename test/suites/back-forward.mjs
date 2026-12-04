@@ -8,7 +8,7 @@
 // the desktop app asks (its mouse buttons on Windows, a swipe on a Mac). Each place comes back as it
 // was: the agent's view, Meetings' tab, the meeting back in Meetings' tab, the folder, a long folder
 // at its scroll. Held or right-clicked, ‹ and › list the places that way, and one picked is shown. A
-// tab closed is passed over. On a phone, no ‹ and ›: its tabs and views (More's, a bot's page) are
+// tab closed is passed over. On a phone, no ‹ and ›: its tabs and views (Studio's and Bots', a bot's page) are
 // steps in the browser's history, so Back (the Android app's, an iPhone's swipe, the browser's) shows
 // each view before and leaves only from the first, and the page's own ways back go back. Out of beta, a switch for it saved off from before changes
 // nothing, and Beta Features has no Back and Forward, Tab Groups, Recommended Settings or Files.
@@ -319,42 +319,42 @@ try {
   // ---------- a phone: the system's Back ----------
   // (No ‹ and › on a phone: its tabs and views are each a step in the browser's history, so Back,
   // the Android app's and an iPhone's swipe in the app, which go through it, shows the view before,
-  // and leaves Bridge AI only from the first. With Bots on: Agents, More, Bots, a bot, then Back.)
+  // and leaves Bridge AI only from the first. With Bots on: Agents, Studio, Bots, a bot, then Back.)
   await kit.api('/settings', { trials: { 'slack-bot': true } }, 'PATCH')
   const HI = (await kit.api('/bots', { name: 'Hiring', description: 'Answers hiring questions' })).id
   await part('phone', async () => {
     const { ctx, p, errors } = await open({ phone: true, store: { [`cc-bot-assist-${HI}`]: 'shut' } })
     await p.locator('.tabbar').waitFor({ timeout: 20000 })
     ok((await p.locator('.nav-btn').count()) === 0, 'a phone: no ‹ and › in its top bar (its tabs are its way around)')
-    // Where the phone is: its tab, and in More, the view it shows.
+    // Where the phone is: its tab, and in Bots, the view it shows.
     const where = () => p.evaluate(() => {
       const shown = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 }
-      const tab = document.querySelector('.tabbar button[aria-current="true"]')?.textContent?.trim() || ''
-      if (tab !== 'More') return tab
-      if (shown('.bp .bp-name')) return `More › Bots › ${document.querySelector('.bp .bp-name').textContent.trim()}`
-      if (shown('.bh[data-tab]')) return `More › Bots › ${document.querySelector('.bh[data-tab]').dataset.tab}`
-      if (shown('.m-more-row')) return 'More'
-      return 'More › ?'
+      const tab = document.querySelector('.tabbar [role="tab"][aria-selected="true"] .tab-label')?.textContent?.trim() || ''
+      if (tab !== 'Bots') return tab
+      if (shown('.bp .bp-name')) return `Bots › ${document.querySelector('.bp .bp-name').textContent.trim()}`
+      if (shown('.bh[data-tab]')) return `Bots › ${document.querySelector('.bh[data-tab]').dataset.tab}`
+      return 'Bots › ?'
     })
     const there = (want, ms = 8000) => until(async () => (await where()) === want, ms, 100)
+    const tab = (id) => p.locator(`.tabbar [role="tab"][data-tab="${id}"]`)
     await sleep(1700) // (what it opens at is the first step)
     const first = await where()
     const went = [first]
-    await p.locator('.tabbar button', { hasText: 'Agents' }).click()
+    await tab('agents').click()
     await there('Agents'); await settle(); went.push(await where())
-    await p.locator('.tabbar button', { hasText: 'More' }).click()
-    await there('More'); await settle(); went.push(await where())
-    await p.locator('.m-more-row[data-id="bots"]').click()
-    await there('More › Bots › bots'); await settle(); went.push(await where())
+    await tab('studio').click()
+    await there('Studio'); await settle(); went.push(await where())
+    await tab('bots').click()
+    await there('Bots › bots'); await settle(); went.push(await where())
     await p.locator(`.bh .bo-card[data-bot="${HI}"]`).click()
-    await there('More › Bots › Hiring'); await settle(); went.push(await where())
-    ok(went.join(' | ') === `${first} | Agents | More | More › Bots › bots | More › Bots › Hiring`, 'a phone: Agents, More, Bots, Hiring', went)
+    await there('Bots › Hiring'); await settle(); went.push(await where())
+    ok(went.join(' | ') === `${first} | Agents | Studio | Bots › bots | Bots › Hiring`, 'a phone: Agents, Studio, Bots, Hiring', went)
     const back = []
-    for (const want of ['More › Bots › bots', 'More', 'Agents', first]) {
+    for (const want of ['Bots › bots', 'Studio', 'Agents', first]) {
       await p.goBack()
       back.push(await there(want) ? want : `${await where()} (not ${want})`)
     }
-    ok(back.join(' | ') === `More › Bots › bots | More | Agents | ${first}`, 'Back: each view before, in turn, back to where it opened', back)
+    ok(back.join(' | ') === `Bots › bots | Studio | Agents | ${first}`, 'Back: each view before, in turn, back to where it opened', back)
     await p.goForward()
     ok(!!(await there('Agents')), 'Forward: the next again', await where())
     await p.goBack()
@@ -372,22 +372,22 @@ try {
     const { ctx, p, errors } = await open({ phone: true, store: { [`cc-bot-assist-${HI}`]: 'shut' } })
     await p.locator('.tabbar').waitFor({ timeout: 20000 })
     await sleep(1700)
-    const tab = () => p.evaluate(() => document.querySelector('.tabbar button[aria-current="true"]')?.textContent?.trim() || '')
+    const tab = () => p.evaluate(() => document.querySelector('.tabbar [role="tab"][aria-selected="true"] .tab-label')?.textContent?.trim() || '')
     const first = await tab()
     const url = p.url()
-    await p.locator('.tabbar button', { hasText: 'Agents' }).click(); await settle()
-    await p.locator('.tabbar button', { hasText: 'More' }).click()
-    await p.locator('.m-more-row[data-id="bots"]').waitFor({ timeout: 8000 }); await settle()
-    await p.locator('.m-more-row[data-id="bots"]').click()
+    await p.locator('.tabbar [role="tab"][data-tab="agents"]').click(); await settle()
+    await p.locator('.tabbar [role="tab"][data-tab="studio"]').click()
+    await p.locator('.sd-home').waitFor({ timeout: 8000 }); await settle()
+    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
     await p.locator('.bh[data-tab="bots"]').waitFor({ timeout: 8000 }); await settle()
     const went = []
-    for (const want of ['More', 'Agents', first]) {
+    for (const want of ['Studio', 'Agents', first]) {
       const said = await p.evaluate(() => window.bridgePhoneBack?.() ?? null)
-      const there = said === true && await until(async () => (await tab()) === want && (want !== 'More' || (await p.locator('.m-more-row').count()) > 0), 6000, 100)
+      const there = said === true && await until(async () => (await tab()) === want, 6000, 100)
       went.push(there ? want : `${await tab()} (not ${want}, said ${said})`)
       await settle()
     }
-    ok(went.join(' | ') === `More | Agents | ${first}`, 'the iPhone app\'s swipe (bridgePhoneBack): from Bots, More, Agents, back to where it opened', went)
+    ok(went.join(' | ') === `Studio | Agents | ${first}`, 'the iPhone app\'s swipe (bridgePhoneBack): from Bots, Studio, Agents, back to where it opened', went)
     const atFirst = await p.evaluate(() => window.bridgePhoneBack?.() ?? null)
     await sleep(800)
     ok(atFirst === false && p.url() === url && (await tab()) === first, 'and from the first, nothing before: it says so, and the page stays', { atFirst, url: p.url() })
@@ -400,9 +400,9 @@ try {
     const { ctx, p, errors } = await open({ phone: true, store: { [`cc-bot-assist-${HI}`]: 'shut' } })
     await p.locator('.tabbar').waitFor({ timeout: 20000 })
     await sleep(1700)
-    await p.locator('.tabbar button', { hasText: 'More' }).click()
-    await p.locator('.m-more-row[data-id="bots"]').waitFor({ timeout: 8000 }); await settle()
-    await p.locator('.m-more-row[data-id="bots"]').click()
+    await p.locator('.tabbar [role="tab"][data-tab="agents"]').click()
+    await p.locator('.m-body .pane.board').waitFor({ timeout: 8000 }); await settle()
+    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
     await p.locator(`.bh .bo-card[data-bot="${HI}"]`).waitFor({ timeout: 10000 }); await settle()
     await p.locator(`.bh .bo-card[data-bot="${HI}"]`).click()
     await p.locator('.bp .bp-name').waitFor({ timeout: 10000 }); await settle()
@@ -411,7 +411,7 @@ try {
     await p.locator('.bh[data-tab="bots"]').waitFor({ timeout: 8000 }); await settle()
     ok(!(await p.locator('.bp .bp-name').count()) && (await p.evaluate(() => history.length)) === depth, '‹ Bots: Bots again, as Back, with no step added', { depth, now: await p.evaluate(() => history.length) })
     await p.goBack()
-    ok(!!(await until(async () => (await p.locator('.m-more-row').count()) > 0, 8000)), 'and Back from there: More, not the bot again')
+    ok(!!(await until(async () => (await p.locator('.tabbar [role="tab"][data-tab="agents"]').getAttribute('aria-selected')) === 'true', 8000)) && !(await p.locator('.bp .bp-name').count()), 'and Back from there: the Agents tab before it, not the bot again')
     ok(errors.length === 0, 'phone: no page errors', errors)
     await ctx.close()
   })

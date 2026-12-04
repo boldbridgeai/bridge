@@ -242,7 +242,7 @@ try {
   for (const mode of ['light', 'dark']) {
     const ph = await page(b, kit.url, { mode, phone: true })
     pages.push(ph)
-    await ph.p.waitForSelector('.m-tabs, .rail-nav-btn, .m-more-row', { timeout: 20000 }).catch(() => {})
+    await ph.p.waitForSelector('.m-tabs, .rail-nav-btn, .tabbar [role="tab"]', { timeout: 20000 }).catch(() => {})
     const c = byName.mac
     if (await open(ph.p, c)) {
       const off = await settle(async () => offSpots(await canvas(ph.p).screenshot(), c))
