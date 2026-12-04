@@ -724,7 +724,7 @@ try {
   ask('n2@1', 9, 'question', 'Which of the three onboarding layouts should I keep for the first-run screens, now that pairing a phone comes first and the permissions screen moved to the end of the flow?', { title: 'onboarding', project: 'app', branch: 'first-run-layouts' }, { machine: deskId, qid: 'b2' })
   ask('n3@1', 14, 'question', 'Should the preview server use port 5173 or 8080? 5173 is taken by the docs site.', { title: 'preview', project: 'docs', kind: 'codex', kindLabel: 'Codex' }, { machine: 'travel-laptop' })
   ask('n4@1', 40, 'failed', 'npm ERR! code ELIFECYCLE: the build failed in packages/web after the type check found 14 errors in the new settings pages', { title: 'build', project: 'web' }, { machine: 'lab-mini' })
-  ask('n5@1', 65, 'failed', 'The tests timed out after 10 minutes.', { title: 'tests', project: 'tests' })
+  ask('n5@1', 65, 'failed', 'The tests timed out after 10 minutes.', { title: 'Run the checkout end-to-end tests against staging', project: 'tests', branch: 'release-candidate-checks' })
   const btask = (id, m, status, title, more = {}, machine = null) => busy.push({ id: `task:${id}`, kind: 'task', group: status === 'waiting' ? 'needs' : status === 'done' ? 'ready' : 'coming', at: minAgo(m), task: { id, title, status, added: new Date(Date.now() - m * 6e4).toLocaleDateString('en-CA'), due: null, ...more }, chief: null, ...on(machine) })
   btask('w1', 20, 'waiting', 'Send the revised quote for the annual plan to the customer before their budget meeting closes', { needs: 'Which of the two price sheets goes with it: the one with the volume discount, or the one without?' })
   btask('w2', 120, 'waiting', 'Book the venue for the offsite', { needs: 'Which week suits you?' }, deskId)
