@@ -350,7 +350,8 @@ else {
   const rel = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'calltap.js'), rb, '--only', 'bridgescreen', '--strict', '--release'], { encoding: 'utf8' })
   const relExe = path.join(rb, 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')
   const said = fs.existsSync(relExe) ? spawnSync(relExe, [], { input: '{"t":"spawn","ch":1,"tool":"bridgekeys","args":["control"]}\n', encoding: 'utf8', timeout: 10000, env: { ...process.env, BRIDGESCREEN_TOOLS: TOOLS, BRIDGESCREEN_TEST_STATUS: 'screen', BRIDGESCREEN_TEST_OWN: 'exec' } }) : null
-  ok(rel.status === 0 && said?.status === 2 && said.stdout.trim() === '{"t":"error","error":"parent"}', 'built for release, it answers only the Bridge AI app: this test (a program that isn\'t) gets "parent", and nothing is run', { rel: rel.status, said: said?.stdout, code: said?.status })
+  const saidJ = (() => { try { return JSON.parse(said?.stdout || '') } catch { return null } })()
+  ok(rel.status === 0 && said?.status === 2 && saidJ?.t === 'error' && saidJ.error === 'parent' && said.stdout.trim().split('\n').length === 1, 'built for release, it answers only the Bridge AI app: this test (a program that isn\'t) gets "parent", and nothing is run', { rel: rel.status, said: said?.stdout, code: said?.status })
   const strs = fs.existsSync(relExe) ? spawnSync('strings', [relExe], { encoding: 'utf8' }).stdout : ''
   const testStrs = fs.existsSync(exe) ? spawnSync('strings', [exe], { encoding: 'utf8' }).stdout : ''
   ok(/BRIDGESCREEN_TOOLS/.test(testStrs) && !/BRIDGESCREEN_TOOLS|BRIDGESCREEN_TEST_STATUS|BRIDGESCREEN_TEST_OWN/.test(strs) && /responsibility_spawnattrs_setdisclaim/.test(strs), 'the release build has none of the test build\'s ways in (another folder of tools, made-up answers): they aren\'t in it', { release: (strs.match(/BRIDGESCREEN_\w+/g) || []) })
