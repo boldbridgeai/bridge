@@ -62,7 +62,9 @@ install_linux() {
     if [ -n "${BRIDGE_FILE:-}" ]; then cp "$BRIDGE_FILE" "$FILE"
     else say "Downloading Bridge AI..."; get --progress-bar "$(url_for Bridge-AI-linux-amd64.deb)" -o "$FILE" || fail "couldn't download the .deb"; check_sum "$FILE" Bridge-AI-linux-amd64.deb
     fi
-    pkill -TERM -x bridge-ai 2>/dev/null && sleep 1 || true
+    # (Closed, and gone before the new one opens: one still closing would take the new one's place and
+    # leave nothing open, as ubuntu-24.04 found. Up to 15 seconds, as on a Mac.)
+    if pkill -TERM -x bridge-ai 2>/dev/null; then i=0; while pgrep -x bridge-ai >/dev/null 2>&1 && [ "$i" -lt 30 ]; do sleep 0.5; i=$((i + 1)); done; fi
     if [ -n "$SUDO" ]; then say "Installing (this asks for your password)..."; else say "Installing..."; fi
     # Not from this script's input: run as `curl ... | sh`, that's the rest of the script, which a
     # package's setup questions would read as answers. (sudo asks for the password on the terminal.)
@@ -80,7 +82,7 @@ install_linux() {
     chmod +x "$NEW/Bridge-AI.AppImage"
     (cd "$NEW" && ./Bridge-AI.AppImage --appimage-extract >/dev/null) && [ -x "$NEW/squashfs-root/bridge-ai" ] || fail "the download looks damaged; run the installer again"
     # Updating: close the running app (up to 3.5.0, the AppImage itself), and put the new one in its place.
-    pkill -TERM -f "$DIR/(app/|Bridge-AI\.AppImage)" 2>/dev/null && sleep 1 || true
+    if pkill -TERM -f "$DIR/(app/|Bridge-AI\.AppImage)" 2>/dev/null; then i=0; while pgrep -f "$DIR/(app/|Bridge-AI\.AppImage)" >/dev/null 2>&1 && [ "$i" -lt 30 ]; do sleep 0.5; i=$((i + 1)); done; fi
     rm -rf "$DIR/app" "$DIR/Bridge-AI.AppImage"
     mv "$NEW/squashfs-root" "$DIR/app"; rm -rf "$NEW"
     ln -sf "$DIR/app/bridge-ai" "$BIN"
