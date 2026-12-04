@@ -47,7 +47,7 @@ function ScreenAllow({ recording, className }) {
   const a = useAllowCall('screen', { recording, started: data?.started, onAsked: refresh })
   if (data?.allowed !== false || data?.picker !== false) return null
   const s = allowSteps('screen', a, { link: true })
-  return <span className={`mt-video-allow small ${className}`} role="status">{t('Recording the screen needs Bridge AI turned on under System Settings › Privacy & Security › Screen & System Audio Recording, in Screen Recording.')}{s.say} {s.acts}</span>
+  return <span className={`mt-video-allow small ${className}`} role="status">{t('Recording the screen needs Bridge AI Screen turned on under System Settings › Privacy & Security › Screen & System Audio Recording, in Screen Recording.')}{s.say} {s.acts}</span>
 }
 
 // While the screen is recorded: how big the video is so far, about how big an hour of it comes to,

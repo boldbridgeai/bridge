@@ -14,11 +14,12 @@ const IS_WIN = process.platform === 'win32'
 
 // ---------- Capture Text (a Mac, at the computer) ----------
 // macOS's own picker of a part of the screen (screencapture -i: drag, or Esc to stop), its words
-// read, and copied.
+// read, and copied. In the Mac app the picker runs as Bridge AI Screen's (server/screenhelper.js),
+// which holds Screen Recording; Bridge AI itself never does.
 export async function capture(ctx) {
   if (!ctx.here) throw why('Capture Text works at the computer itself, where you can drag over the screen.', null)
   const shot = path.join(await ctx.tmp(), 'screen.png')
-  await ctx.run(process.env.BRIDGE_SCREENCAPTURE || '/usr/sbin/screencapture', ['-i', '-x', shot], { timeout: 5 * 60_000, okCodes: [0, 1] })
+  await ctx.run(process.env.BRIDGE_SCREENCAPTURE || '/usr/sbin/screencapture', ['-i', '-x', shot], { timeout: 5 * 60_000, okCodes: [0, 1], tool: 'screencapture' })
   if (!fs.existsSync(shot)) { ctx.note('Nothing was captured.'); return }
   const words = JSON.parse(await ctx.helper(['text', shot])).pages.join('\n').trim()
   if (!words) { ctx.note('No words could be read in that part of the screen.'); return }

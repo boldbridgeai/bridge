@@ -97,9 +97,9 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
 
   const label = t(k.label || 'Privacy & Security')
   const win = p.win
-  // Who macOS lists: the desktop app for what it asks itself, else whatever runs the server (the
-  // app, or the terminal it was started from).
-  const name = k.app && desktopApp() ? 'Bridge AI' : fix?.app?.name || (fix?.app?.desktop ? 'Bridge AI' : null)
+  // Who macOS lists: the desktop app for what it asks itself (Bridge AI Screen, on a Mac, for what that
+  // holds), else whatever runs the server (the app, or the terminal it was started from).
+  const name = k.helper && p.mac !== false && desktopApp()?.platform === 'darwin' ? 'Bridge AI Screen' : k.app && desktopApp() ? 'Bridge AI' : fix?.app?.name || (fix?.app?.desktop ? 'Bridge AI' : null)
   const who = name || t('the terminal you started Bridge AI from')
   const device = p.device || t('that computer')
   const place = win ? t('Windows Settings › Privacy & security › {label}', { label }) : t('System Settings › Privacy & Security › {label}', { label })

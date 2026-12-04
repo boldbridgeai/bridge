@@ -9,6 +9,12 @@
 // No is said with null: Electron 45 throws at {} for a video that was asked for (and the page hears
 // only "Invalid capture constraints" either way), so why is kept here, for the page that asked.
 // Everything it uses comes in (create's options), so the tests stand in for Electron.
+// On a Mac with Bridge AI Screen (helper: screenhelper.js), Bridge AI itself never takes the screen:
+// macOS's own picker on macOS 15 and later (Electron answers that, and needs no Screen Recording), and
+// before it the page takes the main screen from Bridge AI Screen (src/components/remote/helperStream.js,
+// bridgeApp.screenByHelper), never through here. Anything that still asks here is answered no
+// ('helper'), with no list of screens asked of macOS as Bridge AI (which would ask about Screen
+// Recording for Bridge AI itself, which agents run as).
 //
 // Every ask is answered, and soon. Chromium takes a page's asks for a screen one at a time (one queue
 // for each page: third_party/blink/renderer/modules/mediastream/user_media_client.cc, RequestQueue),
@@ -32,8 +38,9 @@ const LIST_MS = 8000
 
 // away(): 'locked' or 'asleep' while no screen can be taken (main.js, from Electron's powerMonitor),
 // else null. listMs: how long the screens' list is waited for.
-function create({ desktopCapturer, systemPreferences, permits, platform = process.platform, now = Date.now, away = () => null, listMs = LIST_MS }) {
+function create({ desktopCapturer, systemPreferences, permits, platform = process.platform, now = Date.now, away = () => null, listMs = LIST_MS, helper = null }) {
   const MAC = platform === 'darwin'
+  const HELPER = MAC && !!helper
   // macOS's word on Screen Recording, without asking: 'ok', 'restricted' or 'off' (macOS says denied
   // until it has asked, so not asked yet is off too).
   const access = () => {
@@ -77,6 +84,7 @@ function create({ desktopCapturer, systemPreferences, permits, platform = proces
     else if (req.frame.parent) no('frame')
     else if (!permits('display-capture', { url: req.frame.url })) no('page')
     else if (away()) no('locked')
+    else if (HELPER) no('helper')
     if (done) return finished
     // (One left from this window's page before it navigated went with that page.)
     if (id != null) { open.get(id)?.('gone', false); open.set(id, end) }

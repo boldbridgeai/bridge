@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Bridge AI Screen (Contents/Helpers/Bridge AI Screen.app, native/bridgescreen.swift), the helper app
+     that alone holds Screen Recording, Accessibility and Input Monitoring: signed with the hardened
+     runtime and none of the exceptions the rest of the app has (sign.js), whatever certificate signs
+     it, even ad hoc. No JIT, no code from outside its own signature (library validation stays on: it
+     loads only macOS's own frameworks), no Apple Events to other apps, no debugger, no DYLD_
+     variables. What it may see and press is only what you allow it in System Settings. -->
+<plist version="1.0">
+<dict/>
+</plist>

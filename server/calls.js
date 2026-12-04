@@ -2,12 +2,13 @@
 // so meeting notes can offer to start when a call does and to stop when it ends, like Granola.
 // A call app has to keep the mic for a few seconds to count (a quick device check isn't a call),
 // and has to let go of it for a few more to count as ended (a blip isn't the end).
-import { spawn, execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { ROOT, IS_MAC } from './paths.js'
+import { execTool } from './screenhelper.js'
 
 // The apps calls happen in, by bundle ID. A browser's helper processes carry its ID plus more.
 const APPS = [
@@ -107,8 +108,8 @@ export function stop() {
 process.once('exit', () => { if (proc) try { proc.kill('SIGTERM') } catch { /* gone */ } })
 
 // The titles of a call app's windows, which say which meeting it is (Teams names the meeting in its
-// window's title; a browser, the tab in front): when macOS already lets Bridge AI read them, through
-// Accessibility (which dictation's typing uses) or Screen Recording. It never asks. [] when it can't,
+// window's title; a browser, the tab in front): when macOS already lets Bridge AI Screen read them,
+// through Accessibility (which dictation's typing uses) or Screen Recording. It never asks. [] when it can't,
 // or off a Mac. Kept a few seconds, as each window asks.
 const seenTitles = new Map() // app -> { at, titles }
 export function windowTitles(app) {
@@ -118,7 +119,7 @@ export function windowTitles(app) {
   const was = seenTitles.get(app)
   if (was && Date.now() - was.at < 5000) return Promise.resolve(was.titles)
   return new Promise((resolve) => {
-    execFile(bin, ['windows', ...ids], { timeout: 3000, maxBuffer: 256 * 1024 }, (err, out) => {
+    execTool('callwatch', ['windows', ...ids], { direct: bin, timeout: 3000, maxBuffer: 256 * 1024 }, (err, out) => {
       let titles = []
       try { titles = (JSON.parse(String(out || '').trim().split('\n')[0]).windows || []).map((w) => String(w.title || '').slice(0, 300)).filter(Boolean).slice(0, 20) } catch { /* an older callwatch, or none */ }
       seenTitles.set(app, { at: Date.now(), titles })
@@ -127,19 +128,20 @@ export function windowTitles(app) {
   })
 }
 
-// Screen Recording, which lets Bridge AI look at the call's window as people talk and read the
-// names it shows (who's talking, captions), to put names on the transcript. screen(): whether
-// macOS allows it, never asking (null off a Mac, or with no callwatch), kept for a moment as each
-// look asks; fresh: looked at now (you came back to the window, from System Settings). macOS
-// applies a switch turned on there once Bridge AI restarts, which restarts this server too, so
-// its first look after one is always its own. screenAsk(): the same, asking macOS the first time
-// (its own window), for Allow on a meeting. started: when this server started, so a page can tell
+// Screen Recording (Bridge AI Screen's), which lets Bridge AI look at the call's window as people
+// talk and read the names it shows (who's talking, captions), to put names on the transcript.
+// screen(): whether macOS allows it, never asking (null off a Mac, or with no callwatch), kept for a
+// moment as each look asks; fresh: looked at now (you came back to the window, from System
+// Settings). Each look is a callwatch of its own, so a switch turned on there counts from the next
+// one. screenAsk(): the same, asking macOS the first time (its own window, naming Bridge AI
+// Screen), for Allow on a meeting. started: when this server started, so a page can tell
 // whether Bridge AI has restarted since it asked for that.
 export const started = new Date().toISOString()
+// (Each look at a window, and Screen Recording, is Bridge AI Screen's in the Mac app: screenhelper.js.)
 const once = (args, ms = 5000) => new Promise((resolve) => {
   const bin = watchBin()
   if (!bin) return resolve(null)
-  execFile(bin, args, { timeout: ms, maxBuffer: 64 * 1024 }, (err, out) => {
+  execTool('callwatch', args, { direct: bin, timeout: ms, maxBuffer: 64 * 1024 }, (err, out) => {
     try { resolve(JSON.parse(String(out || '').trim().split('\n')[0])) } catch { resolve(null) }
   })
 })

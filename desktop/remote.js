@@ -3,9 +3,14 @@
 // event: remote):
 //   need-capture / capture-idle  the capture page (src/components/remote/Capture.jsx, ?remote=capture,
 //                                with the token the server gave for it: its only way in) in a
-//                                window that never shows: it takes the screen (desktopCapturer's
-//                                sources, asked of macOS the first time someone looks, never before) and
-//                                sends it peer-to-peer, or as pictures over the link
+//                                window that never shows: it takes the screen and sends it
+//                                peer-to-peer, or as pictures over the link. On a Mac the screen is
+//                                Bridge AI Screen's to take (native/bridgecapture, run by the helper
+//                                app that alone holds Screen Recording: screenhelper.js), its
+//                                pictures handed to the page (stream, below), and macOS is asked
+//                                about it the first time someone looks, never before; Bridge AI
+//                                itself, which agents run as, never records the screen. Elsewhere,
+//                                desktopCapturer's sources, as before.
 //   sessions                     the badge: a small window over everything, while anyone sees this
 //                                screen, saying who, with Stop (?remote=badge)
 //   page-start/-input/-stop      a project's app for a phone, drawn in a window off screen, its pictures
@@ -78,8 +83,10 @@ function displayFor(screens, displays, primary) {
 // views this screen, so the capture page takes it (main.js: macOS's picker for Watch a screen isn't
 // used after that, until the app restarts). powerMonitor: Electron's, for whether the screen is
 // locked (none in tests: then it isn't known, as on Linux).
-function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS }) {
+function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null }) {
   const MAC = platform === 'darwin'
+  // A Mac's screen, through Bridge AI Screen (screenhelper.js): never Chromium's capture in this app.
+  const H = MAC && helper ? helper : null
   let capture = null
   let badge = null
   let control = false
@@ -115,8 +122,14 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   // ---------- what can be seen ----------
   // macOS's word on Screen Recording, without asking: 'ok', 'ask' or 'denied'. (macOS says denied
   // until it's been asked, so only an answer after a look counts as no.)
+  // On a Mac, Bridge AI Screen's: as it said last (looked at again with each list of screens), 'ask'
+  // until macOS has been asked in this run.
+  let helperScreen = null
+  let askedHelper = false
+  const lookHelper = async () => { const v = await H.status({ fresh: true }).catch(() => null); helperScreen = v ? !!v.screen : null; return helperScreen }
   const permission = () => {
     if (!MAC) return 'ok'
+    if (H) return helperScreen ? 'ok' : askedHelper ? 'denied' : 'ask'
     const s = systemPreferences.getMediaAccessStatus('screen')
     return s === 'granted' ? 'ok' : s === 'restricted' ? 'restricted' : s === 'not-determined' ? 'ask' : 'denied'
   }
@@ -137,6 +150,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   // later when there are none at first. None at all: why, as far as can be told (none: 'reopen' when
   // Screen Recording was turned on since this app started), and what getSources said.
   async function sources() {
+    if (H) return helperSources()
     const get = async (type) => (await Promise.race([
       desktopCapturer.getSources({ types: [type], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false }),
       new Promise((_, no) => setTimeout(() => no(new Error(`${MAC ? 'macOS' : 'The system'} didn't list the ${type === 'screen' ? 'screens' : 'windows'} within ${Math.round(listMs / 1000)} seconds`)), listMs)),
@@ -173,9 +187,49 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     const word = lockWord()
     return { sources: out.slice(0, 40), permission: now, ...(none ? { none, ...(problem ? { problem } : {}) } : {}), ...(word ? { lock: word } : {}) }
   }
+  // A Mac's, from Bridge AI Screen (bridgecapture list): the same shape, each screen named and placed
+  // by its display, as above. macOS is asked about Screen Recording (for Bridge AI Screen, in a window
+  // of its own) the first time someone looks in this run, as it was before; nothing waits on the answer.
+  async function helperSources() {
+    const allowed = await lookHelper()
+    if (allowed === false && !askedHelper) { askedHelper = true; H.ask('screen').then((v) => { if (v) helperScreen = true }, () => {}) }
+    lookAgain()
+    const word = lockWord()
+    const lockOf = word ? { lock: word } : {}
+    // No helper to ask (a build without it, or it couldn't start as its own): said, with why.
+    if (allowed === null) return { sources: [], permission: 'denied', none: 'none', problem: (H.state().why || 'Bridge AI Screen isn\'t running').slice(0, 200), ...lockOf }
+    if (!allowed) return { sources: [], permission: permission(), none: 'none', ...lockOf }
+    let list = null
+    let problem = null
+    for (const wait of [0, 400, 1200]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait))
+      const r = await H.run('bridgecapture', ['list'], { timeout: listMs, maxBuffer: 1024 * 1024 })
+      try { list = JSON.parse(r.stdout) } catch { list = null }
+      if (list?.error === 'not-allowed') { helperScreen = false; return { sources: [], permission: permission(), none: 'none', ...lockOf } }
+      problem = list?.error ? String(list.why || list.error) : r.error ? r.error.message : r.code ? `bridgecapture exited ${r.code}` : null
+      if (list?.screens?.length) break
+    }
+    const screens = (list?.screens || []).filter((x) => /^screen:\d+$/.test(String(x.id)))
+    const windows = (list?.windows || []).filter((x) => /^window:\d+$/.test(String(x.id)) && !OWN_TITLES.test(x.name || ''))
+    const displays = screen.getAllDisplays()
+    const primary = screen.getPrimaryDisplay()
+    const shown = displayFor(screens, displays, primary)
+    const out = screens.map((x) => {
+      const { d = null, name = '' } = shown.get(x) || {}
+      return { id: x.id, name: name || 'Screen', kind: 'screen', w: Math.round(Number(x.w)) || 0, h: Math.round(Number(x.h)) || 0, primary: d ? d.id === primary.id : !!x.primary, scale: d ? d.scaleFactor : Number(x.scale) || null, bounds: d ? { ...d.bounds } : x.bounds || null }
+    })
+    for (const x of windows) out.push({ id: x.id, name: String(x.name || x.app || 'Window').slice(0, 80), kind: 'window', w: 0, h: 0, primary: false, scale: null, bounds: null })
+    return { sources: out.slice(0, 40), permission: 'ok', ...(screens.length ? {} : { none: 'none', ...(problem ? { problem: problem.slice(0, 200) } : {}) }), ...lockOf }
+  }
   // A small still of each screen, for the viewer's Which screen? (asked only during a session, once
   // the guardrails let it in: server/remote.js): JPEG, inside 320 x 320, its shape kept.
   async function thumbs() {
+    if (H) {
+      const r = await H.run('bridgecapture', ['thumbs', '320'], { timeout: listMs, maxBuffer: 8 * 1024 * 1024 })
+      let list = []
+      try { list = JSON.parse(r.stdout) } catch { return [] }
+      return Array.isArray(list) ? list.filter((x) => /^screen:\d+$/.test(String(x?.id)) && /^data:image\/jpeg;base64,/.test(String(x?.data))).slice(0, 12) : []
+    }
     let list = []
     try { list = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 320, height: 320 }, fetchWindowIcons: false }) } catch { return [] }
     return list.map((s) => {
@@ -183,6 +237,88 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       if (!img || img.isEmpty?.()) return null
       return { id: s.id, data: `data:image/jpeg;base64,${img.toJPEG(70).toString('base64')}` }
     }).filter(Boolean).slice(0, 12)
+  }
+
+  // ---------- a Mac's screen, as pictures from Bridge AI Screen ----------
+  // The capture page (and Watch a screen on macOS 14) asks for a screen or window (bridge:remote-stream,
+  // with the size and rate it wants); bridgecapture stream takes it, as Bridge AI Screen's, and each
+  // picture goes to that page (bridge:remote-frame), which draws it into a stream of its own. At most
+  // two on their way to a page at once: a slower page gets the newest, never a queue. It stops when the
+  // page lets it go (bridge:remote-stream-stop), when that page goes, or when it ends (the screen
+  // locked, the window closed: bridge:remote-frame-end, with why).
+  const streams = new Map() // sid -> { child, wc, out, inflight, latest }
+  const FRAME_MAX = 16 * 1024 * 1024
+  function streamStart(wc, o = {}) {
+    if (!H) return Promise.resolve({ error: 'unavailable' })
+    const id = String(o.id || '')
+    if (!/^(screen|window):\d+$/.test(id)) return Promise.resolve({ error: 'bad' })
+    const n = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d))
+    const sid = `s${Math.random().toString(36).slice(2, 10)}`
+    const child = H.spawn('bridgecapture', ['stream', id, String(n(o.w, 16, 7680, 1920)), String(n(o.h, 16, 4320, 1200)), String(n(o.fps, 1, 60, 15)), String(n(o.quality, 10, 100, 75))])
+    const st = { child, wc, inflight: 0, latest: null, ended: false }
+    streams.set(sid, st)
+    const send = (f) => { st.inflight++; try { wc.send('bridge:remote-frame', { sid, w: f.w, h: f.h, data: f.data }) } catch { stop(sid) } }
+    const gone = () => end(null)
+    const end = (why) => {
+      if (st.ended) return
+      st.ended = true
+      streams.delete(sid)
+      try { wc.removeListener?.('destroyed', gone); wc.removeListener?.('did-navigate', gone) } catch { /* gone */ }
+      try { child.kill('SIGTERM') } catch { /* gone */ }
+      try { if (!wc.isDestroyed()) wc.send('bridge:remote-frame-end', { sid, why: why || null }) } catch { /* gone */ }
+    }
+    st.end = end
+    let buf = Buffer.alloc(0)
+    child.stdout.on('data', (d) => {
+      buf = buf.length ? Buffer.concat([buf, d]) : d
+      while (buf.length >= 4) {
+        const len = buf.readUInt32BE(0)
+        if (len < 8 || len > FRAME_MAX) return end('a picture that made no sense')
+        if (buf.length < 4 + len) break
+        const f = { w: buf.readUInt32BE(4), h: buf.readUInt32BE(8), data: Buffer.from(buf.subarray(12, 4 + len)) }
+        buf = buf.subarray(4 + len)
+        if (st.inflight < 2) send(f); else st.latest = f
+      }
+    })
+    let said = ''
+    return new Promise((resolve) => {
+      let answered = false
+      const answer = (v) => { if (!answered) { answered = true; resolve(v) } }
+      const t = setTimeout(() => { answer({ error: 'slow', why: `${MAC ? 'macOS' : 'The system'} didn't start the screen within ${Math.round(listMs / 1000)} seconds` }); end('slow') }, listMs)
+      child.stderr.on('data', (d) => {
+        said += d
+        for (let i = said.indexOf('\n'); i >= 0; i = said.indexOf('\n')) {
+          const line = said.slice(0, i)
+          said = said.slice(i + 1)
+          let j = null
+          try { j = JSON.parse(line) } catch { continue }
+          if (j.ready) { clearTimeout(t); answer({ sid, w: Number(j.w) || 0, h: Number(j.h) || 0 }) } else if (j.error) {
+            if (j.error === 'not-allowed') helperScreen = false
+            clearTimeout(t)
+            answer({ error: j.error, why: String(j.why || '').slice(0, 200) || null })
+            end(j.error)
+          }
+        }
+      })
+      child.on('error', (e) => { clearTimeout(t); answer({ error: 'failed', why: String(e?.message || e).slice(0, 200) }); end('failed') })
+      child.on('close', () => { clearTimeout(t); answer({ error: 'failed', why: 'bridgecapture stopped' }); end(null) })
+      // (Its page gone or loaded afresh: no one to draw it.)
+      wc.on?.('destroyed', gone)
+      wc.on?.('did-navigate', gone)
+    })
+  }
+  // The page drew one: the newest waiting goes next.
+  function frameDone(sid) {
+    const st = streams.get(sid)
+    if (!st) return
+    st.inflight = Math.max(0, st.inflight - 1)
+    if (st.latest && st.inflight < 2) { const f = st.latest; st.latest = null; st.inflight++; try { st.wc.send('bridge:remote-frame', { sid, w: f.w, h: f.h, data: f.data }) } catch { stop(sid) } }
+  }
+  function stop(sid) { streams.get(sid)?.end?.(null) }
+  if (H && ipc) {
+    ipc.handle('bridge:remote-stream', (e, o) => streamStart(e.sender, o && typeof o === 'object' ? o : {}))
+    ipc.handle('bridge:remote-stream-stop', (e, sid) => { const st = streams.get(String(sid)); if (st && st.wc === e.sender) stop(String(sid)); return true })
+    ipc.on('bridge:remote-frame-done', (e, sid) => { const st = streams.get(String(sid)); if (st && st.wc === e.sender) frameDone(String(sid)) })
   }
 
   // ---------- the capture page ----------
@@ -387,7 +523,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     else if (ev.t === 'page-stop') pageStop(ev)
     else if (ev.t === 'lock?') { const n = lock.n; lookAgain(); if (lock.n === n) tellLock() }
   }
-  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), controlOn: () => control, setControl: (on) => { control = !!on }, windows: () => [capture, badge, ...views.values()].filter(Boolean), locked: () => lock.locked }
+  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), controlOn: () => control, setControl: (on) => { control = !!on }, windows: () => [capture, badge, ...views.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size }
 }
 
 module.exports = { create, fitWindow, displayFor }

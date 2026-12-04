@@ -386,7 +386,7 @@ export default function Hud() {
     if (now?.paste?.asks === 'accessibility' && !now.paste.allowed) {
       await askAccess()
       if (g !== press0.current) return
-      setDone(t('Turn on Bridge AI under Accessibility when macOS asks, and it pastes from next time.'))
+      setDone(t('Turn on Bridge AI Screen under Accessibility when macOS asks, and it pastes from next time.'))
       later(6000)
     } else if (g === press0.current) { setDone(t('From next time, it\'s pasted where you\'re typing.')); later(2500) }
   }

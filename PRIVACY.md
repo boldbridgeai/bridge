@@ -94,7 +94,7 @@ they're never sent anywhere, not to your other devices either, and Forget voices
 
 Speakers from the call's video (on a Mac, on unless you turn it off in Settings › Meetings & Voice ›
 Meetings) takes a few pictures of the call's window while someone talks, only once you've allowed
-Screen Recording for Bridge AI (as names from the call need; it never asks for it itself), and
+Screen Recording for Bridge AI Screen (as names from the call need; it never asks for it itself), and
 reads them on your Mac with Apple's Vision: where the faces are, how much each mouth moved and the
 names under them. The pictures stay in memory and are never written to disk; only those numbers and
 names are kept, in that meeting's folder (`sights.jsonl`), and they go with it when it's deleted.
@@ -113,15 +113,16 @@ let go; on Windows and Linux a keyboard hook runs only while the key is held, an
 Shift and the Windows key are let go too (a few seconds at most), to hear them let go, and ignores
 every other key. If you pick one key on its own instead (Fn or the right ⌥ on a Mac, Right Alt on
 Windows and Linux), it can't be registered that way, so Bridge AI listens to the keyboard while
-that's your key: on a Mac with a listen-only event tap (macOS asks to allow Input Monitoring), on
+that's your key: on a Mac with a listen-only event tap (macOS asks to allow Input Monitoring for Bridge AI Screen), on
 Windows and Linux with the keyboard hook. It looks for that key going down and up, and only notes
 that some other key was pressed while it's held (which cancels); it never records which key, or
 anything you type.
 Nothing is pasted into other apps unless you pick "Where I'm typing" there. Then, after you let go
 of the key, the text is put on the clipboard for a moment (marked so clipboard managers skip it on a
 Mac), ⌘V or Ctrl+V is pressed in the app you were in, and what you had copied is put back; on
-Wayland it's typed in by wtype instead. On a Mac pressing ⌘V needs Accessibility, which you're asked
-for when you pick it, and Bridge AI uses it for that paste only.
+Wayland it's typed in by wtype instead. On a Mac pressing ⌘V needs Accessibility for Bridge AI Screen
+(the helper app inside Bridge AI that holds it, so your agents don't), which you're asked for when
+you pick it, and Bridge AI uses it for that paste only.
 Edit by voice (a Mac, off until you turn it on) reads the text you have selected in that app as you
 let go of the key, through Accessibility (asking the app for its selection; ⌘C only in an app that
 can't say, with what you had copied put back). That text and what you said go to the model you pick
@@ -406,8 +407,8 @@ why (the last 100) in `~/.bridge-ai/remote.json`, readable by you only, shown in
 when you set one at that computer, is kept there only as a salted scrypt hash in that same file: the
 password you type on the device looking goes to that computer over the end-to-end encrypted link to
 be checked, and is never kept, logged or sent anywhere else. On a Mac, macOS asks about Screen
-Recording the first time one of your devices looks, and about Accessibility when you turn control on;
-never when you install. While a session lasts, the device looking can ask for a small still of each of
+Recording for Bridge AI Screen the first time one of your devices looks, and about Accessibility for
+it when you turn control on; never when you install. While a session lasts, the device looking can ask for a small still of each of
 that computer's screens, to pick one; they go over the same encrypted link and aren't kept. Unless
 you turn it off at that computer, your other devices are told when a session starts, when control is
 taken and when Ask Here First is waiting: a notification to the devices that get that computer's
@@ -432,10 +433,13 @@ what was on the screen nor what it typed. Your devices are told as for a session
 and what for. The screen tools of each agent Bridge AI starts carry a key of that agent's own, in
 `~/.bridge-ai/screen-use/`, readable by you only: while it has the screen, a random one for that
 grant alone, no use once it ends; the file goes once that agent is gone. A program running as you
-can read that file while a grant lasts, as it can Bridge AI's own key. `@screen` gates Bridge AI's
-own screen tools only: a program an agent starts is a child of Bridge AI, and on a Mac runs with the
-permissions macOS gave Bridge AI (Accessibility, Screen Recording), as a program you start in
-Terminal runs with Terminal's.
+can read that file while a grant lasts, as it can Bridge AI's own key. On a Mac, a program an agent
+starts runs with the permissions macOS gave Bridge AI, as a program you start in Terminal runs with
+Terminal's, and Screen Recording, Accessibility and Input Monitoring aren't among them: they're Bridge
+AI Screen's, the helper app inside Bridge AI that sees the screen and presses keys for Bridge AI's
+own features only. So `@screen` is the only way an agent sees or uses the screen. Bridge AI clears
+what was allowed to it itself before (the first time this version runs), and again if one is turned
+on for it later.
 
 Studio, in the sidebar, also shows your home folder, your cloud drives and this computer's drives,
 read-only, to you and to your own linked computers and paired phones over that same encrypted link. Bridge AI's own folder and your keys' folders (`~/.ssh`,

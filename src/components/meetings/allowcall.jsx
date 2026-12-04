@@ -80,7 +80,7 @@ export function useAllowCall(what, { recording = false, started = null, opened: 
       setOpened(false)
       if (what === 'screen') {
         await api('/calls/screen', { method: 'POST' })
-        setSaid(t('macOS asks again: answer its window, or turn on Bridge AI in Screen Recording.'))
+        setSaid(t('macOS asks again: answer its window, or turn on Bridge AI Screen in Screen Recording.'))
         onAsked?.()
       } else setSaid(access ? t('macOS asks again in a moment: answer its window, and the call\'s sound comes in.') : t('macOS asks again the next time a call is recorded.'))
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
@@ -103,7 +103,7 @@ export function allowSteps(what, a, { link = false } = {}) {
   else if (a.stage === 'restarted') {
     say = `${what === 'screen'
       ? t("Still off since Bridge AI restarted. macOS can keep an answer that shows as on and doesn't take (one from an earlier version of the app, say).")
-      : t("Still no sound since Bridge AI restarted. macOS can keep an answer that shows as on and doesn't take (one from an earlier version of the app, say).")}${a.canReset ? '' : ` ${t('In System Settings, remove Bridge AI from {list} with −, then turn it on again.', { list })}`}`
+      : t("Still no sound since Bridge AI restarted. macOS can keep an answer that shows as on and doesn't take (one from an earlier version of the app, say).")}${a.canReset ? '' : ` ${what === 'screen' ? t('In System Settings, remove Bridge AI Screen from {list} with −, then turn it on again.', { list }) : t('In System Settings, remove Bridge AI from {list} with −, then turn it on again.', { list })}`}`
     if (a.canReset) acts = <button type="button" className="btn small primary" disabled={a.busy} onClick={a.reset}><Icon name="refresh" size={12} className={a.busy ? 'spin' : ''} /> {t('Reset and ask again')}</button>
   } else if (a.stage === 'opened') {
     say = what === 'screen'

@@ -42,6 +42,8 @@
       "floatshare.js",
       "senders.js",
       "screenpick.js",
+      "screenhelper.js",
+      "owngrants.js",
       "look.js",
       "remote.js",
       "strain.js",

@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { spawnTool } from '../screenhelper.js'
 import { TOOLS, ASKS, GROUPS, fits, extOf, PICTURES } from '../../src/tools.js'
 import * as pdf from './pdf.js'
 import * as pictures from './pictures.js'
@@ -324,17 +325,18 @@ function context(j, t, opts, tmpDir, here) {
     throw why('There are too many folders with that name already.', null)
   }
   // A program, with no shell; stopped with the job. Settles with what it printed, or throws what it
-  // said (bridgetools says one plain sentence).
-  const run = (bin, args, { input = null, timeout = 10 * 60_000, okCodes = [0], env = null } = {}) => new Promise((resolve, reject) => {
+  // said (bridgetools says one plain sentence). tool: one that sees the screen (screencapture), run
+  // as Bridge AI Screen's in the Mac app (screenhelper.js), never as Bridge AI's.
+  const run = (bin, args, { input = null, timeout = 10 * 60_000, okCodes = [0], env = null, tool = null } = {}) => new Promise((resolve, reject) => {
     check()
-    const p = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: env ? { ...process.env, ...env } : process.env })
+    const p = tool ? spawnTool(tool, args, { direct: bin }) : spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: env ? { ...process.env, ...env } : process.env })
     let out = '', err = ''
     const timer = setTimeout(() => { p.kill() }, timeout)
     const onAbort = () => { try { p.kill() } catch { /* gone */ } }
     signal.addEventListener('abort', onAbort, { once: true })
     p.stdout.on('data', (b) => { out += b; if (out.length > 64e6) p.kill() })
     p.stderr.on('data', (b) => { err = (err + b).slice(-4000) })
-    p.on('error', (e) => { clearTimeout(timer); reject(why(`${path.basename(bin)} couldn't start here: ${e.code === 'ENOENT' ? 'it isn\'t on this computer' : plain(e)}.`, null)) })
+    p.on('error', (e) => { clearTimeout(timer); reject(why(e.code === 'EHELPER' ? e.message : `${path.basename(bin)} couldn't start here: ${e.code === 'ENOENT' ? 'it isn\'t on this computer' : plain(e)}.`, null)) })
     p.on('close', (code) => {
       clearTimeout(timer)
       signal.removeEventListener('abort', onAbort)

@@ -91,6 +91,33 @@ try {
     }
     return by
   })
+  // Bridge AI Screen (Contents/Helpers/Bridge AI Screen.app: desktop/after-pack.js, sign.js), the helper
+  // app that alone holds Screen Recording, Accessibility and Input Monitoring: in a Mac app built with
+  // the native helpers, its own app (the app's bundle id with .screen), signed as the app is (the same
+  // certificate, or ad hoc), always with the hardened runtime, and with none of the app's exceptions
+  // (no JIT, no library from elsewhere, no Apple Events).
+  if (process.platform === 'darwin') await built('Bridge AI Screen is its own app, signed tight', async () => {
+    const bundle = path.dirname(path.dirname(path.dirname(app.exe)))
+    const helper = path.join(bundle, 'Contents', 'Helpers', 'Bridge AI Screen.app')
+    if (!fs.existsSync(helper)) {
+      if (fs.existsSync(path.join(app.root, 'native', 'bin', 'bridgekeys'))) throw new Error('the native helpers are in this build, but Bridge AI Screen.app isn\'t')
+      return 'not in this build (no native helpers)'
+    }
+    const ok = spawnSync('codesign', ['--verify', '--strict', helper], { encoding: 'utf8' })
+    if (ok.status !== 0) throw new Error(ok.stderr.trim())
+    const d = spawnSync('codesign', ['-d', '-vv', '-r-', helper], { encoding: 'utf8' })
+    const shown = `${d.stderr}\n${d.stdout}`
+    const appShown = (() => { const x = spawnSync('codesign', ['-d', '-vv', '-r-', bundle], { encoding: 'utf8' }); return `${x.stderr}\n${x.stdout}` })()
+    const appId = /Identifier=(\S+)/.exec(appShown)?.[1]
+    if (/Identifier=(\S+)/.exec(shown)?.[1] !== `${appId}.screen`) throw new Error(`its identifier isn't ${appId}.screen: ${(/Identifier=.*/.exec(shown) || [''])[0]}`)
+    if (!/flags=0x[0-9a-f]*\(.*runtime.*\)/.test(shown)) throw new Error(`not signed with the hardened runtime: ${(/flags=.*/.exec(shown) || [''])[0]}`)
+    const leaf = (t) => /certificate leaf = H"([0-9a-f]{40})"/.exec(t)?.[1] || /Authority=(.+)/.exec(t)?.[1] || 'ad hoc'
+    if (leaf(shown) !== leaf(appShown)) throw new Error(`signed by ${leaf(shown)}, the app by ${leaf(appShown)}`)
+    const ent = spawnSync('codesign', ['-d', '--entitlements', '-', '--xml', helper], { encoding: 'utf8' }).stdout || ''
+    const extra = ['allow-jit', 'allow-unsigned-executable-memory', 'disable-library-validation', 'allow-dyld-environment-variables', 'get-task-allow', 'automation.apple-events', 'disable-executable-page-protection'].filter((k) => ent.includes(k))
+    if (extra.length) throw new Error(`it has exceptions it mustn't: ${extra.join(', ')}`)
+    return `${appId}.screen, hardened, ${leaf(shown) === 'ad hoc' ? 'ad hoc' : 'the app\'s certificate'}`
+  })
   // Electron's fuses (desktop/package.json electronFuses): Node's own options (NODE_OPTIONS) and its
   // inspector (--inspect) are off for the app and anything run on it; running as Node stays on, as
   // the server runs that way.

@@ -4,7 +4,9 @@
 //   a Mac          native/bridgekeys control: CGEvents, which need Accessibility, the same
 //                  permission pasting where you're typing needs (asked when you turn control on,
 //                  never before). It also watches for someone at this Mac (a listen-only event tap,
-//                  which Accessibility covers), so remote input waits while they use it.
+//                  which Accessibility covers), so remote input waits while they use it. In the Mac
+//                  app it runs as Bridge AI Screen's (screenhelper.js), which holds Accessibility;
+//                  Bridge AI, which agents run as, doesn't.
 //   Windows        SendInput, from a small PowerShell helper (Windows' own; nothing to install). It
 //                  watches the same way, with low-level hooks that tell injected input from a
 //                  person's. uiohook-napi, which pastes there, presses keys only, not the mouse.
@@ -28,6 +30,7 @@ import { spawn, execFile } from 'node:child_process'
 import { ROOT, IS_MAC, IS_WIN } from './paths.js'
 import { which } from './agents.js'
 import { keyFor, WIN_EXTENDED, MODIFIERS } from '../shared/remote.js'
+import { spawnTool, execTool, via as screenVia, NOT_CONNECTED } from './screenhelper.js'
 
 const TEST_INPUT = process.env.BRIDGE_TEST_INPUT || ''
 const TEST_CLIP = process.env.BRIDGE_TEST_CLIPBOARD || ''
@@ -44,6 +47,7 @@ export async function status({ fresh = false } = {}) {
   if (TEST_INPUT) return { can: true, via: 'test', allowed: true }
   if (IS_MAC) {
     if (!fs.existsSync(HELPER)) return { can: false, via: 'bridgekeys', why: "native/bin/bridgekeys isn't in this build (it needs Xcode's command line tools)" }
+    if (screenVia() === 'none') return { can: false, via: 'bridgekeys', why: NOT_CONNECTED }
     if (fresh || Date.now() - access.at > 10000) access = { at: Date.now(), allowed: await askHelper(['control-access']).then((j) => !!j?.allowed, () => null) }
     return { can: true, via: 'bridgekeys', asks: 'accessibility', allowed: access.allowed }
   }
@@ -53,7 +57,7 @@ export async function status({ fresh = false } = {}) {
   if (!(await findXdotool())) return { can: false, via: 'xdotool', why: 'Install xdotool to control this computer from your other devices (sudo apt install xdotool, or your system\'s package), then turn this on again.' }
   return { can: true, via: 'xdotool', allowed: true }
 }
-const askHelper = (args) => new Promise((resolve, reject) => execFile(HELPER, args, { timeout: 8000 }, (err, out) => {
+const askHelper = (args) => new Promise((resolve, reject) => execTool('bridgekeys', args, { direct: HELPER, timeout: 8000 }, (err, out) => {
   try { resolve(JSON.parse(String(out).trim().split('\n').pop())) } catch { reject(err || new Error('no answer')) }
 }))
 
@@ -69,7 +73,7 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     return { x: Math.round(r.x + ev.x * Math.max(1, r.width - 1)), y: Math.round(r.y + ev.y * Math.max(1, r.height - 1)) }
   }
   const os = TEST_INPUT ? 'test' : IS_MAC ? 'mac' : IS_WIN ? 'windows' : 'linux'
-  const out = os === 'test' ? testWriter(onLocal, onWatch) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError, {}, onWatch) : os === 'windows' ? powershellWriter(onLocal, onError, onWatch) : xdotoolWriter(onLocal, onError, onWatch)
+  const out = os === 'test' ? testWriter(onLocal, onWatch) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError, { tool: 'bridgekeys' }, onWatch) : os === 'windows' ? powershellWriter(onLocal, onError, onWatch) : xdotoolWriter(onLocal, onError, onWatch)
   // One action, in that system's own words.
   const word = (ev, b) => {
     if (ev.t === 'move') return { t: 'move', ...at(ev, b) }
@@ -126,8 +130,9 @@ function helperWriter(bin, args, onLocal, onError, opts = {}, onWatch = () => {}
   let p = null
   let buf = ''
   let dead = false
+  const { tool = null, ...more } = opts
   const begin = () => {
-    p = spawn(bin, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, ...opts })
+    p = tool ? spawnTool(tool, args, { direct: bin, stdio: ['pipe', 'pipe', 'ignore'] }) : spawn(bin, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, ...more })
     p.stdout.on('data', (d) => {
       buf += d
       for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {

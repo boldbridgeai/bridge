@@ -28,6 +28,7 @@ const os = require('node:os')
 const path = require('node:path')
 const crashes = require('./crashes.js')
 const apiToken = require('./apitoken.js')
+const screenHelper = require('./screenhelper.js')
 const { floatWindow, zoomOf, floatResizer, fitWhileResizing } = require('./floatfit.js')
 
 // Where Bridge AI's code is: inside the app when built, the repo next to this folder from source
@@ -116,6 +117,20 @@ async function checkRoot() {
   }
   return r.ok
 }
+// Bridge AI Screen (screenhelper.js, native/bridgescreen.swift): on a Mac, the helper app that alone
+// holds Screen Recording, Accessibility and Input Monitoring, so the agents Bridge AI starts (which
+// run as Bridge AI's, as a Terminal's programs run as Terminal's) never have them. Everything here
+// that sees the screen or presses keys goes through it; the server reaches it through this app (fd 4,
+// relay). Inside the built app (Contents/Helpers/Bridge AI Screen.app); from source, the one
+// scripts/calltap.js built into native/bin. Started only once the app's copy is as built: the tools
+// it runs are the copy's.
+const SCREEN_HELPER = IS_MAC_APP ? (app.isPackaged
+  ? path.join(path.dirname(process.execPath), '..', 'Helpers', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')
+  : path.join(ROOT, 'native', 'bin', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')) : null
+const bridgeScreen = screenHelper.create({ bin: () => (SCREEN_HELPER && rootOk && fs.existsSync(SCREEN_HELPER) ? path.resolve(SCREEN_HELPER) : null) })
+// Its bundle id: the app's own with .screen after it (native/bridgescreen.plist, desktop/after-pack.js).
+const screenHelperId = () => { const id = BUNDLE ? bundleId() : null; return id ? `${id}.screen` : null }
+const SCREEN_APP = SCREEN_HELPER ? path.resolve(SCREEN_HELPER, '..', '..', '..') : null
 // Code from the app's copy (app-root, outside its archive): only once the copy is as built.
 const rootImport = (rel) => (rootOk ? import(require('node:url').pathToFileURL(path.join(ROOT, rel)).href) : Promise.reject(new Error('Bridge AI\'s own files aren\'t as built')))
 const CHANGED = () => {
@@ -280,12 +295,19 @@ async function startServer() {
   const given = BUNDLED ? appKeys().forStart({ code: codeReq() }) : null
   delete env.BRIDGE_WINDOW_FD
   delete env.BRIDGE_WINDOW_TOFU
+  delete env.BRIDGE_SCREEN_FD
   if (BUNDLED) env.BRIDGE_WINDOW_FD = '3'
   else env.BRIDGE_WINDOW_TOFU = '1'
+  // Bridge AI Screen, for the tools the server runs that see the screen or press keys (a call's
+  // window, control from your devices, Extract Text's picker): its own pipe, fd 4, which this app
+  // passes on (screenhelper.js relay). Only the server this app started has it.
+  const screenPipe = BUNDLED && IS_MAC
+  if (screenPipe) env.BRIDGE_SCREEN_FD = '4'
   // What it prints goes in logs/server.log, for a crash report's last lines.
   const log = crashes.serverLog(DATA)
-  const child = require('node:child_process').spawn(cmd, args, { cwd: ROOT, env, detached: true, stdio: ['ignore', log, log, ...(BUNDLED ? ['pipe'] : [])], windowsHide: true })
+  const child = require('node:child_process').spawn(cmd, args, { cwd: ROOT, env, detached: true, stdio: ['ignore', log, log, ...(BUNDLED ? ['pipe'] : []), ...(screenPipe ? ['pipe'] : [])], windowsHide: true })
   if (BUNDLED) { try { child.stdio[3].on('error', () => {}); child.stdio[3].end(given) } catch { /* it reads none, and the windows can't sign */ } }
+  if (screenPipe && child.stdio[4]) { child.stdio[4].on('error', () => {}); bridgeScreen.relay(child.stdio[4]) }
   if (typeof log === 'number') try { fs.closeSync(log) } catch { /* the server has its own copy */ }
   // Same pid file as `npm start`, so `npm run stop` and "Quit and Stop Agents" both find it.
   if (BUNDLED) try { fs.mkdirSync(path.dirname(PID), { recursive: true }); fs.writeFileSync(PID, String(child.pid)) } catch { /* not fatal */ }
@@ -693,14 +715,17 @@ const TILE_STEPS = {
   microphone: { text: `Turn on ${APP_NAME} in the list above` },
   automation: { text: `Under ${APP_NAME}, turn on Finder` },
   notifications: { text: `Turn on Allow notifications for ${APP_NAME}` },
-  // Dictation's "Where I'm typing" (dictation.js): listed already, by macOS's own question.
-  accessibility: { text: `Turn on ${APP_NAME} in the list above` },
+  // Dictation's "Where I'm typing" (dictation.js), control from your devices: Bridge AI Screen's,
+  // listed already, by macOS's own question (screen: the helper's own tile).
+  accessibility: { screen: true, text: 'Turn on Bridge AI Screen in the list above' },
   // A call's sound for meeting notes: listed once a recording has asked.
   audio: { text: `Under System Audio Recording Only, turn on ${APP_NAME}` },
-  // This screen, seen from another of your devices (remote.js): listed once it has looked.
-  screen: { text: `Under Screen & System Audio Recording, turn on ${APP_NAME}, then Quit & Reopen` },
-  // Fn or the right ⌥ as the dictation key (dictation.js): listed already, by macOS's own question.
-  'input-monitoring': { text: `Turn on ${APP_NAME} in the list above` },
+  // This screen, seen from another of your devices (remote.js), and a call's names: Bridge AI
+  // Screen's, listed once it has asked, or dragged in.
+  screen: { screen: true, drag: true, text: 'Under Screen & System Audio Recording, turn on Bridge AI Screen (or drag it into the list)' },
+  // Fn or the right ⌥ as the dictation key (dictation.js): Bridge AI Screen's, listed already, by
+  // macOS's own question.
+  'input-monitoring': { screen: true, text: 'Turn on Bridge AI Screen in the list above' },
 }
 let tile = null // { win, pane, timer, poll, icon }
 function closeTile() {
@@ -712,7 +737,7 @@ function closeTile() {
 // Access on yet? The server answers for the folders it reads; the app asks macOS for the mic and
 // Accessibility (without asking you).
 async function tileDone(pane) {
-  if (pane === 'screen') return systemPreferences.getMediaAccessStatus('screen') === 'granted'
+  if (pane === 'screen') { const on = !!(await bridgeScreen.status({ fresh: true }))?.screen; if (on) reportPerms(); return on }
   if (perms.kinds().includes(pane)) { const s = await perms.status(pane); if (s === 'ok') reportPerms(); return s === 'ok' }
   try {
     const r = await fetch(`${URL_BASE}/api/fix/check?pane=${encodeURIComponent(pane)}`, { signal: AbortSignal.timeout(20000) })
@@ -723,10 +748,14 @@ async function tileDone(pane) {
 async function showTile(pane) {
   const step = TILE_STEPS[pane]
   if (!IS_MAC || !BUNDLE || !step) return false
+  // Bridge AI Screen's own (its app, its name), for what it holds; Bridge AI's for the rest.
+  const which = step.screen ? SCREEN_APP : BUNDLE
+  const name = step.screen ? 'Bridge AI Screen' : APP_NAME
+  if (!which || !fs.existsSync(which)) return false
   closeTile()
   let icon = null
-  try { icon = await nativeImage.createThumbnailFromPath(BUNDLE, { width: 128, height: 128 }) } catch { /* below */ }
-  if (!icon || icon.isEmpty()) icon = await app.getFileIcon(BUNDLE, { size: 'normal' }).catch(() => null)
+  try { icon = await nativeImage.createThumbnailFromPath(which, { width: 128, height: 128 }) } catch { /* below */ }
+  if (!icon || icon.isEmpty()) icon = await app.getFileIcon(which, { size: 'normal' }).catch(() => null)
   if (!icon || icon.isEmpty()) return false
   const W = 440, H = 96
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -756,8 +785,8 @@ async function showTile(pane) {
     button { -webkit-app-region: no-drag; flex: none; width: 26px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: var(--ink2); font-size: 17px; line-height: 1; cursor: pointer; }
     button:hover { background: var(--line); color: var(--ink); }
   </style></head><body><div class="tile">
-    <img class="icon" id="icon" src="${icon.resize({ width: 112, height: 112 }).toDataURL()}" alt="${esc(APP_NAME)}" draggable="${step.drag ? 'true' : 'false'}" title="${step.drag ? `Drag ${esc(APP_NAME)} into the list` : ''}">
-    <div class="text"><b>${esc(APP_NAME)}</b><span>${esc(step.text)}</span></div>
+    <img class="icon" id="icon" src="${icon.resize({ width: 112, height: 112 }).toDataURL()}" alt="${esc(name)}" draggable="${step.drag ? 'true' : 'false'}" title="${step.drag ? `Drag ${esc(name)} into the list` : ''}">
+    <div class="text"><b>${esc(name)}</b><span>${esc(step.text)}</span></div>
     <button id="x" aria-label="Close" title="Close">×</button>
   </div><script>
     document.getElementById('icon').addEventListener('dragstart', (e) => { e.preventDefault(); window.tile.drag() })
@@ -766,7 +795,7 @@ async function showTile(pane) {
   </script></body></html>`
   w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
   w.once('ready-to-show', () => w.showInactive())
-  const t = { win: w, pane, icon: icon.resize({ width: 64, height: 64 }) }
+  const t = { win: w, pane, file: which, icon: icon.resize({ width: 64, height: 64 }) }
   t.timer = setTimeout(closeTile, 5 * 60 * 1000)
   // Gently, only while the tile is up.
   t.poll = setInterval(async () => { if (tile === t && await tileDone(pane) && tile === t) closeTile() }, 2500)
@@ -779,7 +808,7 @@ ipc.handle('bridge:fix-tile-close', (e) => { if (fromApp(e)) closeTile(); return
 // Only the tile may start the drag, and only of the app itself.
 ipc.on('bridge:tile-drag', (e) => {
   if (!tile || e.sender !== tile.win.webContents || !TILE_STEPS[tile.pane]?.drag) return
-  e.sender.startDrag({ file: BUNDLE, icon: tile.icon })
+  e.sender.startDrag({ file: tile.file || BUNDLE, icon: tile.icon })
 })
 ipc.on('bridge:tile-close', (e) => { if (tile && e.sender === tile.win.webContents) closeTile() })
 // ---------- Permissions the app itself asks for (permissions.js) ----------
@@ -792,20 +821,18 @@ const perms = permissions.create({
   openExternal: (u) => shell.openExternal(u),
   tccutil: (args) => new Promise((resolve) => execFile('/usr/bin/tccutil', args, { timeout: 10000 }, () => resolve())),
   bundleId: () => (BUNDLE ? bundleId() : null),
+  // Accessibility and Input Monitoring: Bridge AI Screen's (asked for, looked at and reset for it).
+  helperId: () => screenHelperId(),
+  helper: IS_MAC ? bridgeScreen : null,
   showTile: (kind) => showTile(kind),
   paste: () => canPaste,
   // ...or for "Let my other devices control this computer" (Remote Screen and Preview, remote.js).
   control: () => !!remote?.controlOn(),
   lone: () => loneKey,
-  // Whether macOS lets the app listen to keys, asked of native/bridgekeys (it can only look, or ask).
-  listen: IS_MAC ? { access: () => listenAsk('listen-access'), ask: () => listenAsk('listen-ask') } : null,
   onChange: () => reportPerms(),
 })
 let canPaste = false // pasting where you're typing can work here (dictation.js says, each time the key is set)
 let loneKey = false // a lone key (Fn, the right ⌥) is the dictation key, so Input Monitoring is asked about
-const listenAsk = (cmd) => new Promise((resolve) => (!rootOk ? resolve(null) : execFile(process.env.BRIDGE_KEYS || path.join(ROOT, 'native', 'bin', 'bridgekeys'), [cmd], { timeout: 10000 }, (err, out) => {
-  try { resolve(!!JSON.parse(String(out).trim().split('\n').pop()).allowed) } catch { resolve(false) }
-})))
 ipc.handle('bridge:perm', async (e, { op, kind } = {}) => {
   if (!fromApp(e)) return null
   if (op === 'kinds') return perms.kinds()
@@ -836,6 +863,36 @@ function onFixAsk(a) {
   const ask = { pane: a.pane, folder: typeof a.folder === 'string' ? a.folder : null, from: typeof a.from === 'string' ? a.from : null, at: Date.now() }
   tellMain(`window.__bridgePermAsk = ${JSON.stringify(ask)}; window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'permissions' } })); window.dispatchEvent(new CustomEvent('bridge-permission-ask'))`, true).catch(() => {})
 }
+// ---------- What Bridge AI itself never holds (a Mac) ----------
+// Screen Recording, Accessibility and Input Monitoring are Bridge AI Screen's: every program an agent
+// starts runs as Bridge AI's (as one started in Terminal runs as Terminal's), so whatever Bridge AI
+// itself had, the agent would. A Mac that allowed them to Bridge AI before (every version up to this
+// one asked for them as Bridge AI) has them taken off it, by its own bundle id (tccutil, which needs no
+// password and touches no other app), the first time this version runs; and again whenever one comes
+// back on, which only happens when someone turns it on in System Settings, as a program run under
+// Bridge AI asked for it (macOS names Bridge AI in that question). Each time is said (a notification,
+// logs/desktop.log). ownGrants.js has the steps; nothing is ever turned on.
+const ownGrants = require('./owngrants.js')
+const OWN_GRANTS = path.join(app.getPath('userData'), 'own-grants.json')
+let ownLooking = false
+async function keepOwnGrantsOff() {
+  if (!IS_MAC || !BUNDLED || ownLooking) return
+  ownLooking = true
+  try {
+    const r = await ownGrants.check({
+      id: bundleId(),
+      screen: () => systemPreferences.getMediaAccessStatus('screen') === 'granted',
+      accessibility: () => systemPreferences.isTrustedAccessibilityClient(false),
+      tccutil: (args) => new Promise((resolve) => execFile('/usr/bin/tccutil', args, { timeout: 10000 }, (err) => resolve(!err))),
+      file: OWN_GRANTS,
+      version: app.getVersion(),
+    })
+    if (r?.said) {
+      desktopLog(r.log)
+      if (Notification.isSupported()) new Notification({ title: r.title, body: r.body }).show()
+    }
+  } catch (e) { desktopLog(`Couldn't look at what Bridge AI itself is allowed: ${e.message}`) } finally { ownLooking = false }
+}
 // ---------- Remote Screen and Preview (remote.js) ----------
 // The capture page's screens and windows (macOS asks about Screen Recording the first time, when
 // someone looks), and "Let my other devices control this computer" turned on here: on a Mac, macOS's
@@ -852,7 +909,7 @@ ipc.handle('bridge:remote-control-ask', async (e) => {
   reportPerms()
   return r
 })
-ipc.handle('bridge:remote-control-access', (e) => (fromApp(e) ? (!IS_MAC || !!systemPreferences.isTrustedAccessibilityClient(false)) : null))
+ipc.handle('bridge:remote-control-access', async (e) => (fromApp(e) ? (!IS_MAC || !!(await bridgeScreen.status({ fresh: true }))?.accessibility) : null))
 // Another computer's screen in a window of its own, on the display the asking window is on, and
 // fitted to that screen's shape once the page knows it (remote.js view, fit).
 ipc.handle('bridge:remote-view', (e, o) => {
@@ -1697,7 +1754,7 @@ app.whenReady().then(async () => {
   // Screen Recording, which Remote Screen needed already): remote.js says when (taken).
   // Neither while the screen is locked or the computer asleep (screenAway): the app says no then, and
   // the page doesn't open macOS's picker into it, nor ask again until it's back (recording.jsx).
-  screenPick = screenpick.create({ desktopCapturer, systemPreferences, permits: pages.permits, away: () => screenAway.now })
+  screenPick = screenpick.create({ desktopCapturer, systemPreferences, permits: pages.permits, away: () => screenAway.now, helper: IS_MAC ? bridgeScreen : null })
   const askedBy = (f) => { try { return f ? electron.webContents.fromFrame(f)?.id ?? null : null } catch { return null } }
   screenWay = screenpick.install({ session: session.defaultSession, handler: (req, cb) => screenPick.handler(req, cb, askedBy(req.frame)), picker: MAC_PICKER })
   powerMonitor.on('lock-screen', () => screenAwayIs('locked', true))
@@ -1725,11 +1782,14 @@ app.whenReady().then(async () => {
   // Allow Screen Recording from a device: its page of System Settings here, with the tile.
   remote = remoteDesk.create({
     BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload: path.join(__dirname, 'preload.js'), fetch, keyFor: (c, os) => remoteShared?.keyFor(c, os) ?? null, sizes: viewSizes,
+    // On a Mac the screen is Bridge AI Screen's to take (bridgecapture), never Chromium's in this app.
+    helper: IS_MAC ? bridgeScreen : null, ipc,
     restart: () => { relaunching = true; app.relaunch(); app.quit() },
-    allowScreen: () => { shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture').catch(() => {}); showTile('screen').catch(() => {}) },
+    allowScreen: () => { bridgeScreen.ask('screen').catch(() => null); shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture').catch(() => {}); showTile('screen').catch(() => {}) },
     power: powerSaveBlocker,
     wake: () => { if (IS_MAC) execFile('/usr/bin/caffeinate', ['-u', '-t', '2'], { timeout: 5000 }, () => {}) },
-    taken: () => noPicker('remote'),
+    // (Chromium's capture, which macOS's picker trips over: off a Mac only, where there's no picker.)
+    taken: () => { if (!IS_MAC) noPicker('remote') },
     // Whether the screen is locked (a device waits for it to be unlocked: no app may take it then).
     powerMonitor,
   })
@@ -1761,11 +1821,16 @@ app.whenReady().then(async () => {
   const parts = { app, BrowserWindow, globalShortcut, screen, ipcMain: ipc, clipboard: electron.clipboard, systemPreferences, shell, nativeImage }
   // (Its helper is the copy's: only once the copy is as built, checkRoot.)
   if (rootOk) {
-    dictation.start({ electron: parts, ROOT, DATA, URL_BASE, preload: path.join(__dirname, 'preload.js'), isOurs: ours, askAccess: showTile, trusted: fromApp, pageOf: pages.of, sentFrom: pages.from, perms, onStatus })
+    dictation.start({ electron: parts, ROOT, DATA, URL_BASE, preload: path.join(__dirname, 'preload.js'), isOurs: ours, askAccess: showTile, trusted: fromApp, pageOf: pages.of, sentFrom: pages.from, perms, onStatus, screen: IS_MAC ? bridgeScreen : null })
       .catch((e) => console.error('dictation:', e.message))
   }
   // What the app is allowed: told once a minute (the server forgets it after three), and whenever you
   // come back to one of its windows (System Settings is where it changes).
   setInterval(reportPerms, 60000)
   app.on('browser-window-focus', () => reportPerms())
+  // Bridge AI itself holds none of what Bridge AI Screen does (ownGrants): looked at now, and again
+  // each minute and whenever you come back to a window.
+  keepOwnGrantsOff()
+  setInterval(keepOwnGrantsOff, 60000)
+  app.on('browser-window-focus', () => keepOwnGrantsOff())
 })

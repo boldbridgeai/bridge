@@ -13,6 +13,25 @@ const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron')
 // agent made, at /api/...), and the app checks each message too (senders.js guard).
 const machine = /^\/m\/([A-Za-z0-9_-]{1,20})\//.exec(location.pathname)?.[1] || null
 const own = !machine && location.protocol === 'http:' && location.hostname === '127.0.0.1' && !location.pathname.startsWith('/api/')
+// A Mac's screen is Bridge AI Screen's to take (desktop/remote.js stream), never Chromium's in this app:
+// its pictures come here, for the page to draw into a stream of its own (src/components/remote/
+// helperStream.js). Before macOS 15 there's no picker of macOS's own for Watch a screen either, so
+// that takes the main screen this way too (screenByHelper).
+const MAC = process.platform === 'darwin'
+const MAC14 = MAC && Number(String(process.getSystemVersion?.() || '0').split('.')[0]) < 15
+const screenStream = MAC ? {
+  stream: (o) => ipcRenderer.invoke('bridge:remote-stream', { id: String(o?.id || ''), w: Number(o?.w) || 0, h: Number(o?.h) || 0, fps: Number(o?.fps) || 0, quality: Number(o?.quality) || 0 }),
+  stopStream: (sid) => ipcRenderer.invoke('bridge:remote-stream-stop', String(sid)),
+  frameDone: (sid) => ipcRenderer.send('bridge:remote-frame-done', String(sid)),
+  // Each picture of that stream (fn({ w, h, data })), and its end (onEnd(why)). Returns the way to stop hearing them.
+  onFrame: (sid, fn, onEnd) => {
+    const frame = (_e, m) => { if (m?.sid === sid) { try { fn({ w: m.w, h: m.h, data: m.data }) } catch { /* the page's */ } } }
+    const end = (_e, m) => { if (m?.sid === sid) { try { onEnd?.(m.why ?? null) } catch { /* the page's */ } } }
+    ipcRenderer.on('bridge:remote-frame', frame)
+    ipcRenderer.on('bridge:remote-frame-end', end)
+    return () => { ipcRenderer.removeListener('bridge:remote-frame', frame); ipcRenderer.removeListener('bridge:remote-frame-end', end) }
+  },
+} : {}
 // What an update would lose in this window, asked by the app before it updates by itself while
 // you're away (main.js): the page answers (src/busy.js). No answer: null, which counts as busy.
 let busyAnswer = null
@@ -62,7 +81,10 @@ if (!own) {
     controlAccess: () => ipcRenderer.invoke('bridge:remote-control-access'),
     view: (o) => ipcRenderer.invoke('bridge:remote-view', o),
     fit: (o) => ipcRenderer.invoke('bridge:remote-fit', o),
+    ...screenStream,
   },
+  // Watch a screen takes the main screen from Bridge AI Screen (macOS 14: no picker of macOS's own).
+  screenByHelper: MAC14,
   // What the app itself asks the system for (desktop/permissions.js): the microphone, Accessibility,
   // notifications. Its question first, else System Settings and the tile; whether it's on, without
   // asking; and an answer that doesn't take, forgotten and asked again.

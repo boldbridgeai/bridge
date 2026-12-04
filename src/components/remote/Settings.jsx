@@ -209,7 +209,7 @@ function RemoteSettings({ c: ctl }) {
           : <p className="small rs-no"><Icon name="info" size={12} /> {sc.why}</p>}
         {data.os === 'mac' && here && sc.can && sc.permission === 'ask' && (
           <div className="st-row between">
-            <p className="muted small">{asked === 'asked' ? t('macOS asked: turn on Bridge AI under Screen & System Audio Recording, then open Bridge AI again.') : t('macOS asks about Screen Recording the first time one of your devices looks. You can say yes now instead, so nobody has to be here then.')}</p>
+            <p className="muted small">{asked === 'asked' ? t('macOS asked: turn on Bridge AI Screen under Screen & System Audio Recording.') : t('macOS asks about Screen Recording the first time one of your devices looks. You can say yes now instead, so nobody has to be here then.')}</p>
             <button type="button" className="btn small" onClick={askScreen}>{t('Allow Screen Recording')}</button>
           </div>
         )}
@@ -247,7 +247,7 @@ function RemoteSettings({ c: ctl }) {
               {here && !needsPassword && !c.can && c.why && <p className="muted small"><Icon name="info" size={12} /> {c.why}</p>}
               {here && c.on && c.asks === 'accessibility' && c.allowed === false && (
                 <div className="st-row between">
-                  <p className="small">{t("macOS doesn't let Bridge AI control this Mac yet: turn on Bridge AI in System Settings › Privacy & Security › Accessibility.")}</p>
+                  <p className="small">{t("macOS doesn't let Bridge AI control this Mac yet: turn on Bridge AI Screen in System Settings › Privacy & Security › Accessibility.")}</p>
                   {desktop() && <button type="button" className="btn small" onClick={allowAx}>{t('Open Accessibility')}</button>}
                 </div>
               )}

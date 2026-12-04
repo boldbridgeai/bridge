@@ -45,7 +45,19 @@ for (const f of fs.readdirSync(path.join(OUT, 'dist', 'assets'))) if (f.endsWith
 
 // The call-sound helper for meeting notes (native/calltap.swift), built here on a Mac with Xcode's
 // tools; without it, meetings record the mic only.
-if (process.platform === 'darwin') spawnSync(process.execPath, [path.join(REPO, 'scripts', 'calltap.js'), path.join(OUT, 'native', 'bin'), '--release'], { stdio: 'inherit' })
+// Bridge AI Screen.app (native/bridgescreen.swift), built with them, isn't part of the copy: it goes in
+// the app's own Contents/Helpers (after-pack.js), an app of its own that macOS asks about apart from
+// Bridge AI. Kept here (build/helpers) until then.
+const HELPERS = path.join(__dirname, 'build', 'helpers')
+fs.rmSync(HELPERS, { recursive: true, force: true })
+if (process.platform === 'darwin') {
+  spawnSync(process.execPath, [path.join(REPO, 'scripts', 'calltap.js'), path.join(OUT, 'native', 'bin'), '--release'], { stdio: 'inherit' })
+  const screenApp = path.join(OUT, 'native', 'bin', 'Bridge AI Screen.app')
+  if (fs.existsSync(screenApp)) {
+    fs.mkdirSync(HELPERS, { recursive: true })
+    fs.renameSync(screenApp, path.join(HELPERS, 'Bridge AI Screen.app'))
+  } else console.warn('Bridge AI Screen.app wasn\'t built: this app will have no way to see the screen or press keys (Remote Screen, @screen, pasting where you\'re typing, Fn as the dictation key, a call\'s names)')
+}
 
 // The local model's runtime (server/llm.js): llama.cpp's llama-server, the pinned build for each chip
 // this app is made for (both on a Mac; x64 and Arm on Windows; x64 on Linux), fetched now and checked

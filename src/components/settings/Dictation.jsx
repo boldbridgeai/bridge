@@ -139,7 +139,7 @@ export default function Dictation() {
           )}
           {status?.needs === 'input-monitoring' && (
             <PermissionFix pane="input-monitoring" ask={askListen} onCheck={async () => { const st = await app?.dictateConfigure?.(d).catch(() => null); if (st) setStatus(st) }}>
-              <p className="small">{t('Holding {key} in other apps needs Input Monitoring, so Bridge AI can hear it. Until it\'s on, {other} works there.', { key: keyLabel(d.key, plat), other: keyLabel(status.fallback || dictationKey({}), plat) })}</p>
+              <p className="small">{t('Holding {key} in other apps needs Input Monitoring for Bridge AI Screen, so Bridge AI can hear it. Until it\'s on, {other} works there.', { key: keyLabel(d.key, plat), other: keyLabel(status.fallback || dictationKey({}), plat) })}</p>
             </PermissionFix>
           )}
           {d.key === 'Fn' && FN_DOES[status?.fnUsage] && (
@@ -159,7 +159,7 @@ export default function Dictation() {
           {needsAccess && (
             <div className="dict-paste-access">
               <PermissionFix pane="accessibility" ask={asking} onCheck={refresh}>
-                <p className="small">{t('Pasting needs Accessibility, so Bridge AI can press ⌘V in the app you\'re typing in. Until it\'s on, the small window shows what you said, to copy.')}</p>
+                <p className="small">{t('Pasting needs Accessibility for Bridge AI Screen, so Bridge AI can press ⌘V in the app you\'re typing in. Until it\'s on, the small window shows what you said, to copy.')}</p>
               </PermissionFix>
             </div>
           )}
@@ -191,7 +191,7 @@ export default function Dictation() {
               <span><b>{t('Edit by voice')}</b> <span className="muted small">{t('Select text in another app, hold {key} and say what to change.', { key: label })} <More>{t('With text selected in another app, hold {key} and say what to change ("make this shorter", "in Spanish"): the model you pick rewrites it, and it\'s put back in its place.', { key: label })}</More></span></span></label>
             {d.edit === true && <EditModel value={d.editModel || null} onPick={(m) => set({ editModel: m })} />}
             {d.edit === true && !needsAccess && status.edit.asks === 'accessibility' && !status.paste?.allowed && (
-              <PermissionFix pane="accessibility" ask={askEdit} onCheck={refresh}><p className="small">{t('Reading what you selected, and putting the new text in its place, need Accessibility.')}</p></PermissionFix>
+              <PermissionFix pane="accessibility" ask={askEdit} onCheck={refresh}><p className="small">{t('Reading what you selected, and putting the new text in its place, need Accessibility for Bridge AI Screen.')}</p></PermissionFix>
             )}
             </>}
             <Tidy d={d} set={set} />

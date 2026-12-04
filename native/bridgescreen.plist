@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Bridge AI Screen's Info.plist (native/bridgescreen.swift), put in its app as it's built
+     (scripts/calltap.js); desktop/after-pack.js gives it the app's version, its icon and, for a build
+     with a bundle id of its own (the smoke test's), that id with .screen after it. macOS lists it by
+     this name under Screen & System Audio Recording, Accessibility and Input Monitoring, apart from
+     Bridge AI, whose agents never have what's allowed here. No Dock icon, no menu bar. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>dev.bridge-ai.app.screen</string>
+  <key>CFBundleName</key>
+  <string>Bridge AI Screen</string>
+  <key>CFBundleDisplayName</key>
+  <string>Bridge AI Screen</string>
+  <key>CFBundleExecutable</key>
+  <string>Bridge AI Screen</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Bold Bridge</string>
+</dict>
+</plist>
