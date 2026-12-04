@@ -23,7 +23,12 @@ import './phonetabs.css'
 // tabs: [{ id, icon, label, count, rec, tour }], in order. on: the id of the one showing. onPick(id):
 // tapped, again too (a tab tapped again goes to its top). held: kept out of sight until the settings
 // say which tabs there are.
-const KEY = `bridge-tabbar-x${machineId ? `@${machineId}` : ''}`
+const KEY = `bridge-tabbar-at${machineId ? `@${machineId}` : ''}` // where the row is scrolled to, in tabs
+// One tab's width as drawn, the row's unit: where it's scrolled to is kept in tabs, so it stays put
+// when the tabs come out wider or narrower (the app's font loading, another text size).
+const unit = (sc) => sc.querySelector('[role="tab"]')?.getBoundingClientRect().width || 1
+// The app's font still on its way: the names' widths, and so the tabs', aren't the ones to go by yet.
+const fontsLoading = () => document.fonts?.status === 'loading'
 const MIN = 64 // no tab narrower: a thumb's width
 const PAD = 16 // room around a tab's name, 8 px each side
 const FADE = 24 // the faded edge, as wide as the CSS draws it
@@ -70,21 +75,22 @@ export default function PhoneTabs({ tabs, on, onPick, held = false }) {
     setEdge((e) => (e.l === now.l && e.r === now.r && e.dl === now.dl && e.dr === now.dr ? e : now))
   }, [])
 
-  // Where the row was, for this window: put back before it's first drawn, or as soon as it has its
-  // size (a page still being laid out has none to scroll), and again should WebKit drop it as it
-  // first draws the row (it can, a moment after). Not once a finger or a tab has moved it since.
-  const kept = useRef(null) // { x, until }
+  // Where the row was, for this window: put back before it's first drawn, as soon as it has its size
+  // (a page still being laid out has none to scroll), and again as its tabs take their width once
+  // the app's font is in. Not once a finger or a tab has moved it since.
+  const kept = useRef(null) // { at: in tabs, until }
   const putBack = useCallback(() => {
     const sc = row.current
     const k = kept.current
     if (!k || !sc || sc.scrollWidth <= sc.clientWidth) return false
     if (Date.now() > k.until) { kept.current = null; return false }
-    if (Math.abs(sc.scrollLeft - k.x) <= 1) return false
-    sc.scrollLeft = k.x
+    const x = k.at * unit(sc)
+    if (Math.abs(sc.scrollLeft - x) <= 1) return false
+    sc.scrollLeft = x
     return true
   }, [])
   useLayoutEffect(() => {
-    try { const x = Number(sessionStorage.getItem(KEY)); if (x > 0) kept.current = { x, until: Date.now() + 2500 } } catch { /* no storage */ }
+    try { const at = Number(sessionStorage.getItem(KEY)); if (at > 0) kept.current = { at, until: Date.now() + 3000 } } catch { /* no storage */ }
     putBack()
   }, [putBack])
   useLayoutEffect(() => { fit() }, [fit, ids, look.text, look.font])
@@ -102,8 +108,8 @@ export default function PhoneTabs({ tabs, on, onPick, held = false }) {
   }, [fit, see, putBack])
 
   const aim = useRef(null) // where the row is gliding to: { to, at }
-  // Once it stops: where it is kept, and a glide that stopped a pixel or two short of where it was
-  // going (one glide taking over from another can) put there.
+  // Once it stops: where it is kept, and a glide that stopped short of where it was going (one glide
+  // taking over from another can, in Chromium) put there.
   const saving = useRef(0)
   const onScroll = () => {
     if (!aim.current && putBack()) return
@@ -113,9 +119,9 @@ export default function PhoneTabs({ tabs, on, onPick, held = false }) {
       const sc = row.current
       if (!sc) return
       const a = aim.current
-      if (a && Math.abs(sc.scrollLeft - a.to) >= 0.5 && Math.abs(sc.scrollLeft - a.to) <= 4) sc.scrollLeft = a.to
+      if (a && Date.now() - a.at < 3000 && Math.abs(sc.scrollLeft - a.to) >= 0.5) sc.scrollLeft = a.to
       aim.current = null
-      try { sessionStorage.setItem(KEY, String(Math.round(sc.scrollLeft))) } catch { /* no storage */ }
+      try { sessionStorage.setItem(KEY, (sc.scrollLeft / unit(sc)).toFixed(3)) } catch { /* no storage */ }
     }, 150)
   }
   useEffect(() => () => clearTimeout(saving.current), [])
@@ -141,7 +147,8 @@ export default function PhoneTabs({ tabs, on, onPick, held = false }) {
   }, [])
   showRef.current = show
   const hand = () => { aim.current = null; kept.current = null }
-  useEffect(() => { if (w) { putBack(); show(on) } }, [on, ids, w, held, show, putBack])
+  // (Not while the app's font is on its way: it's brought into view once the tabs have their width.)
+  useEffect(() => { if (!w) return; putBack(); if (!fontsLoading()) show(on) }, [on, ids, w, held, show, putBack])
   useEffect(() => { see() }, [w, ids, tabs, see])
 
   // Arrow keys from one tab to the next (round from the last to the first), Home and End.
