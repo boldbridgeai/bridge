@@ -21,8 +21,8 @@
 //   one open whole (and as it was heard), Edit right there (Esc, ⌘↩ saves it, the names put right
 //   offered to meeting memory: Remember, Not now, Undo; light and dark), Copy, Paste again (the desktop app simulated; with no
 //   Accessibility yet, the way to allow it there, then pasted), Send to an agent, Delete and Undo; on a phone in the Meetings tab, with no Paste again
-//   and no Dictations row in More. Its old places open the tab: a tab kept from before, ⌘K, a link,
-//   Back, and on a phone the More view kept from before. Settings › Meetings & Voice:
+//   and no Dictations tab. Its old places open the tab: a tab kept from before, ⌘K, a link,
+//   Back, and on a phone the old More's view kept from before. Settings › Meetings & Voice:
 //   history off (nothing kept, and the view says so), 30 days, the recordings, Delete all.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -518,20 +518,18 @@ try {
     await first.locator('.dc-head').click()
     ok(await first.locator('button', { hasText: 'Copy' }).isVisible() && await first.locator('button', { hasText: 'Send to an agent' }).isVisible() && await first.locator('button', { hasText: /Paste again/ }).count() === 0, 'one open: Copy, Send, Delete, and no Paste again on a phone')
     await shots(p, 'dictations-phone')
-    // Tapping Meetings again: its meetings. And More has no Dictations row.
+    // Tapping Meetings again: its meetings. And no Dictations tab.
     await p.locator('.tabbar button', { hasText: 'Meetings' }).click()
     ok(!!(await until(async () => (await p.locator('.mt-view .pane-head .seg [aria-selected="true"]').innerText().catch(() => '')).trim() === 'Meetings' && await p.locator('.dc-view').count() === 0, 5000, 100)), 'a phone: Meetings tapped again shows its meetings')
-    await p.locator('.tabbar button', { hasText: 'More' }).click()
-    await p.locator('.m-more-row').first().waitFor({ timeout: 8000 }).catch(() => {})
-    const more = await p.locator('.m-more-row').evaluateAll((els) => els.map((e) => e.dataset.id))
-    ok(more.includes('studio') && !more.includes('files') && !more.includes('dictations') && /Studio/.test(await p.locator('.m-more-row[data-id="studio"]').innerText()), 'a phone: More has Studio and no Folders or Dictations row', more)
+    const tabs = await p.locator('.tabbar [role="tab"]').evaluateAll((els) => els.map((e) => e.dataset.tab))
+    ok(tabs.includes('studio') && !tabs.includes('files') && !tabs.includes('dictations') && /Studio/.test(await p.locator('.tabbar [role="tab"][data-tab="studio"]').innerText()), 'a phone: a Studio tab, and no Folders or Dictations tab', tabs)
     ok(real(errors).length === 0, 'no page errors on the phone', errors)
     await ctx.close()
   }
   {
     // A phone that had Dictations open in More (before 3.19): the Meetings tab at Dictations.
     const { ctx, p } = await view({ phone: true, store: { 'cc-mtab': 'more', 'cc-more-view': 'view:dictations' } })
-    ok(!!(await until(async () => (await p.locator('.tabbar button[aria-current="true"]').innerText().catch(() => '')).trim() === 'Meetings' && await p.locator('.dc-view .pane-head .seg [data-kind="meetings"]').isVisible().catch(() => false), 15000, 200)), 'a phone with Dictations kept open in More from before: the Meetings tab, at Dictations', await p.locator('main').innerText().catch(() => ''))
+    ok(!!(await until(async () => (await p.locator('.tabbar [role="tab"][aria-selected="true"]').innerText().catch(() => '')).trim() === 'Meetings' && await p.locator('.dc-view .pane-head .seg [data-kind="meetings"]').isVisible().catch(() => false), 15000, 200)), 'a phone with Dictations kept open in More from before: the Meetings tab, at Dictations', await p.locator('main').innerText().catch(() => ''))
     await ctx.close()
   }
   {

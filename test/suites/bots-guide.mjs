@@ -159,8 +159,9 @@ try {
     await part(`${mode}${phone ? ', a phone' : ''}`, async () => {
       const x = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
       if (phone) {
-        await x.p.locator('.tabbar button', { hasText: 'More' }).click({ timeout: 20000 })
-        await x.p.locator('.m-more-row[data-id="bots"]').click()
+        // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+        await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click({ timeout: 20000 })
+        await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
       } else await x.p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
       await x.p.locator('.bh-tabs [data-tab="bots"]').click()
       await x.p.locator('.bh .bo-card', { hasText: 'Pricing Desk' }).click()

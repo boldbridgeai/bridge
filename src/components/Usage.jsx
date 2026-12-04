@@ -309,11 +309,11 @@ function ProviderRow({ p, open, onToggle, best, isPrimary, onMakePrimary }) {
 }
 
 // Which agent the top bar's usage chip shows: this one, or a click puts it there. A phone's top bar
-// has no room for the chip, so there it's the agent its Usage starts with (and More's row shows).
+// has no room for the chip, so there it's the agent its Usage starts with.
 function TopBarPick({ on, onClick }) {
   const bar = useMedia('(min-width: 900px)') // the desktop's top bar (App.jsx's wide)
   const label = bar ? (on ? t('In top bar') : t('Show in top bar')) : on ? t('Shown first') : t('Show first')
-  const title = bar ? (on ? t('Shown in the top bar') : t('Show in the top bar')) : on ? t('Shown first in Usage, and on its row in More') : t('Show it first in Usage, and on its row in More')
+  const title = bar ? (on ? t('Shown in the top bar') : t('Show in the top bar')) : on ? t('Shown first in Usage') : t('Show it first in Usage')
   return (
     <button type="button" className={`top-pick ${on ? 'on' : ''}`} onClick={onClick} title={title} aria-pressed={on}>
       <Icon name="pin" size={12} /> {label}
@@ -557,7 +557,7 @@ function UsageOff() {
   }
   return (
     <div className="usage-off">
-      <p>{bar ? t('See how much of each plan is left (Claude, Codex and the others), here and in the top bar.') : t('See how much of each plan is left (Claude, Codex and the others), here and on Usage in More.')}</p>
+      <p>{bar ? t('See how much of each plan is left (Claude, Codex and the others), here and in the top bar.') : t('See how much of each plan is left (Claude, Codex and the others), here.')}</p>
       <p className="muted small">{t(USAGE_OFF_WHY)}</p>
       {err && <p className="error-text">{err}</p>}
       <button type="button" className="btn small" onClick={turnOn} disabled={busy}>{busy ? t('Reading your plans…') : t('Turn on')}</button>

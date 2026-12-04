@@ -721,13 +721,12 @@ try {
   await app.p.locator('.sd-focus-leave').click()
   ok(!!(await until(async () => !(await appFocused()) && JSON.stringify(await app.p.evaluate(() => window.__full)) === '[true,false,true,true,false]', 3000, 100)), 'Leave Focus: the window out of full screen as well', await app.p.evaluate(() => window.__full))
   ok(app.errors.length === 0, 'the desktop app: no page errors', app.errors)
-  // On a phone, 375 and 430 px: Studio from More, its home and a document fitting the screen.
+  // On a phone, 375 and 430 px: Studio's tab, its home and a document fitting the screen.
   for (const width of [375, 430]) {
     const ph = await page(b, kit.url, { phone: true })
     pages.push(ph)
     await ph.p.setViewportSize({ width, height: width === 375 ? 812 : 932 })
-    await ph.p.locator('nav.tabbar button', { hasText: 'More' }).first().click({ timeout: 20000 })
-    await ph.p.locator('button, .m-more-row', { hasText: 'Studio' }).first().click({ timeout: 10000 })
+    await ph.p.locator('.tabbar [role="tab"][data-tab="studio"]').click({ timeout: 20000 })
     await ph.p.waitForSelector('.sd-home', { timeout: 15000 })
     await until(async () => (await ph.p.locator('.sd-files-row', { hasText: 'notes.md' }).count()) > 0, 10000)
     await sleep(400)
@@ -735,7 +734,7 @@ try {
     ok(!Object.keys(f).length, `phone ${width}: Studio's home fits (nothing wider, past its edge or cut off; each control a whole 40 px target, each field 16 px)`, f)
     await shot(ph.p, `${tag}studio-home-phone-${width}`)
     await ph.p.locator('.sd-file-name', { hasText: 'notes.md' }).first().click()
-    ok(!!(await until(async () => /Notes/.test(await ph.p.locator('.sd-page .ProseMirror').innerText().catch(() => '')), 15000)), `phone ${width}: Studio in More, a document opened`)
+    ok(!!(await until(async () => /Notes/.test(await ph.p.locator('.sd-page .ProseMirror').innerText().catch(() => '')), 15000)), `phone ${width}: Studio's tab, a document opened`)
     await sleep(400)
     f = await phoneFaults(ph.p, '.sd-file')
     ok(!Object.keys(f).length && await ph.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `phone ${width}: a document fits, its toolbar wrapping rather than scrolling sideways, each button a whole 40 px target`, f)

@@ -7,7 +7,7 @@ import WebKit
 // for an address that's different for everyone, so Tunnel does that job here. With no computer,
 // the phone page can offer the demo instead, which is bundled in too (BundledUI), and Cloud agents:
 // agents on Cursor, Copilot, Jules or Claude with your own keys, kept by the app (CloudBridge).
-final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
+final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, UIGestureRecognizerDelegate {
     static let scheme = "bridge-app"
     private static let shell = URL(string: "bridge-app://app/_relay/shell")!
     // The launch screen's colour, light or dark as the phone is, until the page draws its own.
@@ -17,7 +17,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     private let tunnel = Tunnel()
     private let bundled = BundledUI()
     private let cloud = CloudBridge()
-    private var showingBundled = false
+    private var bundledName: String? // the bundled UI showing (BundledUI), or nil for the phone page
+    private var showingBundled: Bool { bundledName != nil }
     private let store = OfflineStore() // what the page keeps for when your computer is offline
 
     // The computer showing now, by its relay (from its pairing link). The others are in the Keychain.
@@ -44,14 +45,16 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         web.scrollView.backgroundColor = Self.background
         // The page lays itself out around the notch and the Home indicator (env(safe-area-inset-*)).
         web.scrollView.contentInsetAdjustmentBehavior = .never
-        // A swipe from the left edge is Back: the view before in Bridge AI, whose phone layout keeps
-        // each of its views a step in the page's history (src/phoneBack.js), as Android's Back is.
-        web.allowsBackForwardNavigationGestures = true
+        // A swipe from the left edge is Back, the app's own (backSwipe below), not WebKit's.
+        web.allowsBackForwardNavigationGestures = false
         #if DEBUG
         if #available(iOS 16.4, *) { web.isInspectable = true }
         #endif
         tunnel.web = web
         view = web
+        addBackSwipe()
+        // Back from the background with the page's process gone (iOS ends it for memory): it starts again.
+        NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
 
     override func viewDidLoad() {
@@ -68,7 +71,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     override var preferredStatusBarStyle: UIStatusBarStyle { .default }
 
     private func load(fragment: String?) {
-        showingBundled = false
+        bundledName = nil
         UIApplication.shared.isIdleTimerDisabled = false // a meeting recording in the page before ends with it
         let ucc = web.configuration.userContentController
         ucc.removeAllUserScripts()
@@ -90,17 +93,23 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
             (() => { const f = window.fetch; window.fetch = async function (input, init) { if (init && init.body instanceof Blob) init = { ...init, body: await init.body.arrayBuffer() }; return f.call(this, input, init) } })()
             """, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         logConsole(ucc)
+        // An address of its own each time (the page takes it back off), so WebKit loads it as a new
+        // page. The same address again (switching computers, say) would load it again in place, and
+        // Back to where Bridge AI opened there then took Bridge AI's frame to a blank page.
+        loads += 1
         var url = URLComponents(url: Self.shell, resolvingAgainstBaseURL: false)!
+        url.queryItems = [URLQueryItem(name: "load", value: String(loads))]
         url.fragment = fragment
         web.load(URLRequest(url: url.url!))
     }
+    private var loads = 0
 
     // A UI bundled in the app (BundledUI), in place of the phone page. It knows nothing of your
     // computers, and can only ask to go back to the start (bridgeNative.post({ type: 'home' })).
     // Cloud agents alone also gets its channel for keys and requests (CloudBridge).
     private func openBundled(_ name: String) {
         guard BundledUI.has(name) else { return }
-        showingBundled = true
+        bundledName = name
         UIApplication.shared.isIdleTimerDisabled = false
         let ucc = web.configuration.userContentController
         ucc.removeAllUserScripts()
@@ -322,6 +331,12 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
 
     // ---------- links, dialogs, camera and microphone ----------
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        // Back or Forward never loads another page in place of the one showing (what the app showed
+        // before it, kept in the web view's history): that page's computer, scripts and channels
+        // aren't the ones set up now. (A view in the page going back is within it, and isn't asked.)
+        if action.navigationType == .backForward, action.targetFrame?.isMainFrame != false {
+            return decisionHandler(.cancel)
+        }
         // Web links open in Safari; the app and its frames stay here.
         if let url = action.request.url, ["http", "https", "mailto", "tel"].contains(url.scheme ?? ""), action.targetFrame?.isMainFrame != false {
             UIApplication.shared.open(url)
@@ -340,9 +355,81 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         return nil
     }
 
+    // The page's process ended (iOS ends it for memory, most often while the app is in the
+    // background): the app starts again as it opens, with a new link to the computer and the
+    // computer's pairing as it is now. (Reloading what it showed ran the scripts from when the app
+    // last opened the page: after pairing there, with no pairing, so the pairing screen.)
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         UIApplication.shared.isIdleTimerDisabled = false
-        webView.reload()
+        restart()
+    }
+
+    private func restart() {
+        if let name = bundledName { openBundled(name) } else { load(fragment: nil) }
+    }
+
+    // (An ended process leaves the web view with no page at all, even when it wasn't told.)
+    @objc private func cameBack() {
+        if web.url == nil { restart() }
+    }
+
+    // ---------- Back: a swipe from the left edge ----------
+    // The view before in Bridge AI, whose phone layout keeps each of its views a step (src/phoneBack.js),
+    // asked of the page itself (bridgeBack in relay/web/shell.js), as Android's Back is. Not WebKit's
+    // own swipe, which goes back through everything this web view has shown: Bridge AI from the
+    // computer showing before a switch, the demo, the phone page before it loaded again. Back into
+    // those left Bridge AI's frame blank, a black screen until the app was closed. From the first
+    // view there's nothing before; from the demo's or Cloud agents' first, Back is to the start. A
+    // page that's gone (its process ended) starts again.
+    private let backArrow = UIImageView(image: UIImage(systemName: "chevron.backward.circle.fill"))
+    private var backArmed = false
+    private static let backFar: CGFloat = 72 // how far in from the edge a swipe goes back
+
+    private func addBackSwipe() {
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(backSwipe(_:)))
+        edge.edges = .left
+        edge.delegate = self
+        web.addGestureRecognizer(edge)
+        backArrow.frame = CGRect(x: 0, y: 0, width: 34, height: 34)
+        backArrow.tintColor = .secondaryLabel
+        backArrow.backgroundColor = .systemBackground
+        backArrow.layer.cornerRadius = 17
+        backArrow.clipsToBounds = true
+        backArrow.alpha = 0
+        backArrow.isUserInteractionEnabled = false
+        web.addSubview(backArrow)
+    }
+
+    // The page keeps its own touches meanwhile: the swipe only adds Back.
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    @objc private func backSwipe(_ g: UIScreenEdgePanGestureRecognizer) {
+        let dx = max(0, g.translation(in: web).x)
+        let far = dx >= Self.backFar
+        switch g.state {
+        case .began:
+            backArrow.center = CGPoint(x: -17, y: g.location(in: web).y)
+            web.bringSubviewToFront(backArrow)
+        case .changed:
+            backArrow.center.x = -17 + min(dx, Self.backFar) * 0.6
+            backArrow.alpha = min(1, dx / Self.backFar)
+            if far != backArmed {
+                backArmed = far
+                if far { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            }
+        default:
+            if g.state == .ended && (far || g.velocity(in: web).x > 800) { goBack() }
+            backArmed = false
+            UIView.animate(withDuration: 0.15) { self.backArrow.alpha = 0 }
+        }
+    }
+
+    private func goBack() {
+        web.evaluateJavaScript("(window.bridgeBack || window.bridgePhoneBack || (() => false))() === true") { [weak self] went, error in
+            guard let self else { return }
+            if let e = error as? WKError, e.code == .webContentProcessTerminated || e.code == .webViewInvalidated { return self.restart() }
+            if (went as? Bool) != true && self.showingBundled { self.load(fragment: nil) }
+        }
     }
 
     // Dialogs go over whatever is showing (the scanner, a file), or they'd never be answered.

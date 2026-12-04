@@ -32,7 +32,7 @@
 // and space (engaged.js); the inbox's items and Home's tasks with it. In the app, a mixed-age day:
 // every count the six that need you now, the order, the first three with why, the quiet ones folded
 // by project, opened, cleared; the inbox the same. Then loading, nothing at all, and a look that fails.
-// On a phone at 375 and 430: Home is the first tab and where it opens, Today is in More, Home and
+// On a phone at 375 and 430: Home is the first tab and where it opens, Today a tab too, Home and
 // Everything fit the phone with every control a whole 40 px target.
 // It holds on any day at any hour: BRIDGE_TEST_CLOCK ("Sat 00:30", "Sun 23:50", "16:05") runs this
 // test, both servers and every page from then (testClock in the harness).
@@ -1416,12 +1416,12 @@ try {
     await p.setViewportSize({ width, height: 860 })
     await p.waitForSelector('.tabbar button', { timeout: 20000 })
     // (The tabs are the usual ones until the page has its settings, a moment after it opens.)
-    const tabNames = async () => (await p.locator('.tabbar button').allInnerTexts()).map((x) => x.trim().split('\n').pop().trim())
+    const tabNames = async () => (await p.locator('.tabbar [role="tab"] .tab-label').allInnerTexts()).map((x) => x.trim())
     await until(async () => (await tabNames())[0] === 'Home', 10000)
     const tabs = await tabNames()
-    ok(tabs.join('|') === 'Home|Chief|Agents|Meetings|More', `phone ${width}: Home is the first tab, and Today isn't a tab`, tabs)
+    ok(tabs.slice(0, 5).join('|') === 'Home|Chief|Agents|Meetings|Today', `phone ${width}: Home is the first tab (Today one of the rest)`, tabs)
     const hm = p.locator('.hm')
-    ok(!!(await until(() => hm.isVisible(), 15000)) && (await p.locator('.tabbar button[aria-current="true"]').innerText()).includes('Home'), `phone ${width}: it opens at Home`)
+    ok(!!(await until(() => hm.isVisible(), 15000)) && (await p.locator('.tabbar [role="tab"][aria-selected="true"]').innerText()).includes('Home'), `phone ${width}: it opens at Home`)
     await until(async () => /need you|needs you/.test(await hm.innerText()) && /Coming Up/.test(await hm.innerText()), 10000)
     await p.waitForTimeout(800)
     let f = await phoneFaults(p, '.hm')
@@ -1436,9 +1436,8 @@ try {
     await shot(p, `${tag}home-everything-phone-${width}`)
     await ey.locator('button', { hasText: 'Home' }).first().click()
     ok(!!(await until(() => hm.isVisible(), 5000)), `phone ${width}: and back to Home`)
-    await p.locator('.tabbar button', { hasText: 'More' }).click()
-    await p.locator('.m-more-row', { hasText: 'Today' }).click()
-    ok(!!(await until(() => p.locator('.m-more-view .m-today').isVisible(), 6000)), `phone ${width}: Today is in More`)
+    await p.locator('.tabbar [role="tab"][data-tab="today"]').click()
+    ok(!!(await until(() => p.locator('.m-body > .m-today').isVisible(), 6000)), `phone ${width}: Today is a tab of its own`)
     ok(errors.length === 0, `phone ${width}: no page errors`, errors)
     await ctx.close()
   }
@@ -1469,7 +1468,7 @@ try {
     await until(async () => came && (await p.locator('.tabbar button').allInnerTexts())[0]?.includes('Home'), 15000)
     await p.waitForTimeout(1500)
     late.ms = 0
-    const on = await p.locator('.tabbar button[aria-current="true"]').innerText().catch(() => '')
+    const on = await p.locator('.tabbar [role="tab"][aria-selected="true"]').innerText().catch(() => '')
     ok(/Agents/.test(on) && !(await p.locator('.hm').isVisible()), 'a phone opened afresh, Agents tapped before its first answers came: it stays on Agents, not taken to Home', on)
     const seenTabs = await p.evaluate(() => window.__tabs)
     ok(seenTabs.length === 1 && /^Home/.test(seenTabs[0]), "and its tabs don't move under your finger as its settings come: one set, Home's among them, from when they're first seen", seenTabs)

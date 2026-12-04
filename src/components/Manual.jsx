@@ -8,13 +8,14 @@ import './manual.css'
 
 // Help: Bridge AI's manual (shared/manual.md, made from its README and the words in Settings, and
 // checked at each release), the same one Chief of Staff, your agents and your bots answer "how do
-// I…" from. ⌘K's Help opens it, and so does a question typed there (Palette.jsx); on a phone, More ›
-// Help. Its topics down the left (on a phone, a list, each opening full width under ‹ Help), a
+// I…" from. ⌘K's Help opens it, and so does a question typed there (Palette.jsx); on a phone, its
+// Help tab. Its topics down the left (on a phone, a list, each opening full width under ‹ Help), a
 // search over all of it, and a setting it names opens Settings at that setting. In English, as the
 // manual is.
-// at: a part to open at (its id, from ⌘K), or none.
-export default function Manual({ at = null, onClose }) {
-  const phone = useMedia('(max-width: 760px)')
+// at: a part to open at (its id, from ⌘K), or none. inline: the body of a phone's Help tab (App.jsx),
+// with no close. onAt(id): the topic it shows (null at the list), so the tab opens there again.
+export default function Manual({ at = null, onClose, inline = false, onAt }) {
+  const phone = useMedia('(max-width: 760px)') || inline
   const [m, setM] = useState(null)
   const [error, setError] = useState(null)
   const [q, setQ] = useState('')
@@ -33,10 +34,14 @@ export default function Manual({ at = null, onClose }) {
     if (part) { setList(false); setMark(part.level > 2 ? part : null) }
   }, [m, at])
   useEffect(() => {
+    if (inline) return undefined
     const onKey = (e) => { if (e.key === 'Escape' && !e.target.closest?.('input')) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, inline])
+  const onAtRef = useRef(onAt)
+  onAtRef.current = onAt
+  useEffect(() => { if (m) onAtRef.current?.(list ? null : topic) }, [m, list, topic])
   const cur = m?.topics.find((x) => x.id === topic) || m?.topics[0] || null
   const html = useMemo(() => (cur ? markdownHtml(shown(cur)) : ''), [cur])
   const hits = useMemo(() => (m && q.trim().length >= 2 ? findIn(m, q, 12) : []), [m, q])
@@ -99,25 +104,24 @@ export default function Manual({ at = null, onClose }) {
 
   if (phone) {
     const showList = list && !q.trim()
-    return (
-      <div className="modal-backdrop manual-backdrop phone">
-        <div className="modal manual phone" role="dialog" aria-label={t('Help')}>
-          <header className="st-bar">
-            {list ? <span /> : <button type="button" className="st-back" onClick={() => setList(true)} aria-label={t('Back to Help')}><Icon name="back" size={18} /><span>{t('Help')}</span></button>}
-            <h3>{list ? t('Help') : cur?.title}</h3>
-            <button type="button" className="win-btn st-close" onClick={onClose} aria-label={t('Close Help')}><Icon name="x" size={18} /></button>
-          </header>
-          {list ? (
-            <div className="mn-scroll">
-              <p className="muted small mn-lede">{t('Bridge AI\'s manual: how it works and where everything is. Chief of Staff, your agents and your bots answer "how do I…" from it too.')}</p>
-              {search}
-              {found || (showList && topics)}
-              {!m && content}
-            </div>
-          ) : content}
-        </div>
+    const sheet = (
+      <div className={`modal manual phone${inline ? ' in-tab' : ''}`} role={inline ? undefined : 'dialog'} aria-label={inline ? undefined : t('Help')}>
+        <header className="st-bar">
+          {list ? <span /> : <button type="button" className="st-back" onClick={() => setList(true)} aria-label={t('Back to Help')}><Icon name="back" size={18} /><span>{t('Help')}</span></button>}
+          <h3>{list ? t('Help') : cur?.title}</h3>
+          {inline ? <span /> : <button type="button" className="win-btn st-close" onClick={onClose} aria-label={t('Close Help')}><Icon name="x" size={18} /></button>}
+        </header>
+        {list ? (
+          <div className="mn-scroll">
+            <p className="muted small mn-lede">{t('Bridge AI\'s manual: how it works and where everything is. Chief of Staff, your agents and your bots answer "how do I…" from it too.')}</p>
+            {search}
+            {found || (showList && topics)}
+            {!m && content}
+          </div>
+        ) : content}
       </div>
     )
+    return inline ? sheet : <div className="modal-backdrop manual-backdrop phone">{sheet}</div>
   }
   return (
     <div className="modal-backdrop manual-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
