@@ -11,8 +11,9 @@
 //   Finder first; and the Permissions list answering at once with Desktop, Documents and Downloads
 //   acting like macOS's protected folders (scripts/tcc-sim.mjs), so opening it asks nothing.
 //   Settings › You › Permissions, with stand-ins for the desktop app (window.bridgeApp) and for
-//   the server's answers: macOS's question first, noticed with no click, stuck then Reset and ask
-//   again, Restart to apply and back to where you were, Windows, a browser, Linux; another device's
+//   the server's answers: macOS's question first, noticed with no click, handing the screen and
+//   keyboard over to Bridge AI Screen on a Mac (its card, Allow asking for Bridge AI Screen, one a
+//   profile keeps said, gone once done), stuck then Reset and ask again, Restart to apply and back to where you were, Windows, a browser, Linux; another device's
 //   page shown in this window (Ask that device, never this window's app); and a desktop app older
 //   than the page (Update Bridge AI, one click, and the top bar's Update for the app).
 import fs from 'node:fs'
@@ -283,7 +284,14 @@ try {
                 canReset: async (k) => k !== 'notifications',
               },
             }),
+            // Handing the screen and keyboard over to Bridge AI Screen (main.js keepOwnGrantsOff).
+            ...(a.handover ? {
+              screenHandover: async () => P.handover,
+              screenHandoverAsk: async (k) => { P.calls.push(`handover:${k}`); return 'asked' },
+              onScreenHandover: (fn) => { P.tell = fn; return () => { P.tell = null } },
+            } : {}),
           }
+          if (a.handover) P.handover = a.handover
         }, o.app || {})
       }
     },
@@ -310,6 +318,28 @@ try {
     ok(!!(await until(async () => (await calls(d.p)).includes('test-notification') && /Didn't see it\?/.test(await row(s, 'notifications').innerText()), 4000, 100)), 'notifications: a test one (the first is what macOS asks about), and the way to its page if it didn\'t show')
     ok(d.errors.length === 0, 'no page errors', d.errors)
     await d.ctx.close()
+  } catch (e) { ok(false, `crashed: ${String(e.message).split('\n')[0]}`) }
+  try {
+    // Handing over on a Mac: while Bridge AI itself still has what Bridge AI Screen hasn't, a card with
+    // Allow for each; one a profile keeps on Bridge AI, said; gone once there's nothing left.
+    const d = await open({ list: rows(ALL), app: { handover: { pending: ['screen', 'accessibility'], managed: [] } } })
+    const s = await settings(d.p)
+    const card = s.locator('.perm-handover')
+    ok(!!(await until(() => card.isVisible(), 6000, 100)) && /Hand the screen and keyboard to Bridge AI Screen/.test(await card.innerText()) && /keep using what you allowed Bridge AI/.test(await card.innerText()) && await card.locator('button').count() === 2, 'Bridge AI Screen not allowed yet: a card above the list saying so, with Allow for each still to hand over', await card.innerText().catch(() => ''))
+    await s.scrollIntoViewIfNeeded().catch(() => {}); await shot(d.p, `${tag}permissions-handover`)
+    await card.locator('button', { hasText: 'Allow Screen Recording' }).click()
+    ok(!!(await until(async () => (await calls(d.p)).includes('handover:screen') && /turn on Bridge AI Screen/.test(await card.innerText()), 4000, 100)) && await card.locator('button', { hasText: 'Allow Screen Recording again' }).isVisible(), 'Allow: asked for Bridge AI Screen (never Bridge AI), and what to do in System Settings', [await calls(d.p), await card.innerText()])
+    await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: ['screen'] }))
+    ok(!!(await until(async () => /A profile on this Mac allows Screen Recording to Bridge AI/.test(await card.innerText()) && await card.locator('button').count() === 0, 4000, 100)), 'one a profile keeps on Bridge AI: said, with who to ask', await card.innerText().catch(() => ''))
+    await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [] }))
+    ok(!!(await until(async () => await card.count() === 0, 4000, 100)), 'nothing left to hand over: the card is gone')
+    ok(d.errors.length === 0, 'no page errors', d.errors)
+    await d.ctx.close()
+    const none = await open({ list: rows(ALL), app: {} })
+    const s2 = await settings(none.p)
+    await s2.locator('.perm-row').first().waitFor({ timeout: 6000 }).catch(() => {})
+    ok(await s2.locator('.perm-handover').count() === 0, 'a desktop app with nothing to hand over (or before this version): no card')
+    await none.ctx.close()
   } catch (e) { ok(false, `crashed: ${String(e.message).split('\n')[0]}`) }
   try {
     // Stuck: turned on in System Settings, and macOS still says no. Then Reset and ask again.

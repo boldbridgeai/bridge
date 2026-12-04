@@ -192,7 +192,8 @@ const SUITES = [
   // refuses, the server's pipe through the app, the real helper built here (a test build and a release
   // build), the screen as pictures through it, Bridge AI's own permissions taken off, and the built
   // app's helper (after-pack, sign, stage, smoke, release).
-  { name: 'screen-helper', build: null, minutes: 3, covers: [/^native\/(bridgescreen|bridgecapture)\.(swift|plist)$/, /^desktop\/(screenhelper|owngrants|remote|screenpick|permissions|dictation|after-pack|sign|stage|main|preload)\.js$/, /^desktop\/entitlements\.screen\.mac\.plist$/, /^desktop\/package\.json$/, /^server\/(screenhelper|calls|remoteinput)\.js$/, /^server\/tools\/(index|text)\.js$/, /^scripts\/(calltap|smoke)\.js$/, /^\.github\/workflows\/release\.yml$/, /^test\/stand-ins\/bridgescreen\.cjs$/] },
+  { name: 'screen-helper', build: null, minutes: 3, covers: [/^native\/(bridgescreen|bridgecapture|bridgekeys)\.(swift|plist)$/, /^desktop\/(screenhelper|owngrants|remote|screenpick|permissions|dictation|after-pack|sign|stage|main|preload)\.js$/, /^desktop\/entitlements\.screen\.mac\.plist$/, /^desktop\/package\.json$/, /^server\/(screenhelper|calls|remoteinput|lockdown|paths)\.js$/, /^server\/tools\/(index|text)\.js$/, /^scripts\/(calltap|smoke)\.js$/, /^\.github\/workflows\/release\.yml$/, /^test\/stand-ins\/bridgescreen\.cjs$/] },
+  { name: 'screen-video', build: null, browser: true, minutes: 2, covers: [/^native\/bridgecapture\.swift$/, /^src\/components\/remote\/(helperStream\.js|Capture\.jsx)$/, /^desktop\/remote\.js$/, /^scripts\/calltap\.js$/] },
   { name: 'desktop-menu', build: null, covers: [/^desktop\/(contextmenu|main)\.js$/, /^desktop\/package\.json$/] },
   { name: 'float-window', build: null, covers: [/^desktop\/(floatfit|floatshare|main)\.js$/] },
   { name: 'class-names', build: null, covers: [/^src\/.*\.(jsx?|css)$/] },

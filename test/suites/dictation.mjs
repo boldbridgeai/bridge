@@ -522,6 +522,7 @@ else {
     spawn: (tool, args) => { viaScreen.push(`${tool} ${args[0]}`); return spawn(helper, args, { stdio: ['pipe', 'pipe', 'ignore'] }) },
     run: (tool, args, o = {}) => new Promise((resolve) => { viaScreen.push(`${tool} ${args[0]}`); execFile(helper, args, { timeout: o.timeout || 5000 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr, error })) }),
     status: async () => ({ screen: false, accessibility: allowed, listen: process.env.BRIDGEKEYS_LISTEN === 'yes', post: allowed }),
+    allowed: async (kinds) => { const any = kinds.some((k) => (k === 'listen' ? process.env.BRIDGEKEYS_LISTEN === 'yes' : allowed)); return { helper: any, own: false, any } },
     ask: async (what) => { asked.push(what); return what === 'accessibility' ? allowed : false },
   }
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')
