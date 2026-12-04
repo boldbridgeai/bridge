@@ -183,6 +183,12 @@ const SUITES = [
   { name: 'ai-consent', build: 'dist', browser: true, minutes: 10, covers: [/^server\/(aiconsent|chatmodels|consult|speech|modellist|meetprep|pr|botsetup|inbox|settings|insights|meetitems|frontdesk|index|counts)\.js$/, /^shared\/(aiproviders|places)\.js$/, /^src\/(aiconsent|api|counts|App)\.jsx?$/, /^src\/components\/(AiConsent\.jsx|aiconsent\.css|Console\.jsx|NeedsYou\.jsx|Settings\.jsx|NewCloudAgent\.jsx|CloudHome\.jsx)$/, /^src\/components\/settings\/(AiProviders|Phone|About|search)\.jsx?$/, /^src\/components\/files\/Assist\.jsx$/, /^src\/(standalone|demo|cloud)\//, /^PRIVACY\.md$/, /^test\/stand-ins\/(claude\.cjs|model\.mjs|relay\.mjs)$/, /^test\/lib\/linkclient\.mjs$/] },
   { name: 'herdr', build: null, covers: [/^server\/runtime\/(herdr[\w-]*|index)\.js$/, /^server\/(index|agents|chatagent)\.js$/] },
   { name: 'saves', build: null, covers: [/^server\/paths\.js$/] },
+  // Bridge AI Screen, the helper app that alone holds Screen Recording, Accessibility and Input
+  // Monitoring on a Mac (so agents, which run as Bridge AI's, never do): its words and what it
+  // refuses, the server's pipe through the app, the real helper built here (a test build and a release
+  // build), the screen as pictures through it, Bridge AI's own permissions taken off, and the built
+  // app's helper (after-pack, sign, stage, smoke, release).
+  { name: 'screen-helper', build: null, minutes: 3, covers: [/^native\/(bridgescreen|bridgecapture)\.(swift|plist)$/, /^desktop\/(screenhelper|owngrants|remote|screenpick|permissions|dictation|after-pack|sign|stage|main|preload)\.js$/, /^desktop\/entitlements\.screen\.mac\.plist$/, /^desktop\/package\.json$/, /^server\/(screenhelper|calls|remoteinput)\.js$/, /^server\/tools\/(index|text)\.js$/, /^scripts\/(calltap|smoke)\.js$/, /^\.github\/workflows\/release\.yml$/, /^test\/stand-ins\/bridgescreen\.cjs$/] },
   { name: 'desktop-menu', build: null, covers: [/^desktop\/(contextmenu|main)\.js$/, /^desktop\/package\.json$/] },
   { name: 'float-window', build: null, covers: [/^desktop\/(floatfit|floatshare|main)\.js$/] },
   { name: 'class-names', build: null, covers: [/^src\/.*\.(jsx?|css)$/] },

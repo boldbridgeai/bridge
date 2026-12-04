@@ -564,7 +564,7 @@ try {
     const text = () => row.innerText().catch(() => '')
     ok(!!(await until(async () => /Screen Recording puts the names/.test(await text()), 8000)) && await row.locator('button', { hasText: 'Allow' }).count() === 1, 'Screen Recording off: why, and Allow', await text())
     await row.locator('button', { hasText: 'Allow' }).click()
-    ok(!!(await until(async () => /Turn on Bridge AI under System Settings .* in Screen Recording/.test(await text()), 5000)) && /asked/.test(said('screen-asked')), 'Allow asks macOS, then says where to turn it on, with Open it', await text())
+    ok(!!(await until(async () => /Turn on Bridge AI Screen under System Settings .* in Screen Recording/.test(await text()), 5000)) && /asked/.test(said('screen-asked')), 'Allow asks macOS, then says where to turn it on, with Open it', await text())
     await row.locator('button', { hasText: 'Open it' }).click()
     ok(!!(await until(async () => /Already on there\? macOS applies it once Bridge AI restarts\./.test(await text()), 5000)) && await row.locator('button', { hasText: 'Restart Bridge AI' }).count() === 1, 'once it\'s open there: already on there? macOS applies it once Bridge AI restarts, with Restart Bridge AI', await text())
     await row.scrollIntoViewIfNeeded().catch(() => {})
@@ -585,7 +585,7 @@ try {
     await shot(p, `${tag}settings-ui-screen-reset`)
     const asks = said('screen-asked').split('\n').filter(Boolean).length
     await row.locator('button', { hasText: 'Reset and ask again' }).click()
-    ok(!!(await until(async () => /macOS asks again/.test(await text()), 5000)) && said('tcc.log').trim() === 'reset ScreenCapture dev.bridge-ai.test' && said('screen-asked').split('\n').filter(Boolean).length === asks + 1, 'Reset forgets macOS\'s answer for Screen Recording only (not the call\'s sound) and asks again', { text: await text(), tcc: said('tcc.log') })
+    ok(!!(await until(async () => /macOS asks again/.test(await text()), 5000)) && said('tcc.log').trim() === 'reset ScreenCapture dev.bridge-ai.test.screen' && said('screen-asked').split('\n').filter(Boolean).length === asks + 1, 'Reset forgets macOS\'s answer for Screen Recording only, Bridge AI Screen\'s (not the call\'s sound) and asks again', { text: await text(), tcc: said('tcc.log') })
     // Turned on, and back to the window: seen at once, not from what the server kept.
     fs.writeFileSync(path.join(kit.bin, 'callwatch.json'), JSON.stringify({ screen: true }))
     await p.evaluate(() => window.dispatchEvent(new Event('focus')))
