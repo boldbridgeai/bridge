@@ -31,7 +31,8 @@
 // And, for tests:
 //   POST /_test/say { user, text, channel?, dm?, app?, thread?, reply? }   someone writes: in a
 //        channel (#launch unless said; a thread by its id), or directly to a bot (app: D1 unless
-//        said); <@1001> in the text mentions D1; reply: the id of a message it replies to.
+//        said); <@1001> in the text mentions D1, <@&id> a role, @everyone or @here everyone (as
+//        Discord says them: mention_roles, mention_everyone); reply: the id of a message it replies to.
 //        Sent as MESSAGE_CREATE to each bot that can see it. { id, channel_id }
 //   POST /_test/edit { channel, id, text }, /_test/delete { channel, id }   changed, gone
 //   POST /_test/pin { channel, id }
@@ -234,7 +235,8 @@ const server = http.createServer(async (req, res) => {
       const ref = j.reply ? Object.values(messages).flat().find((x) => x.id === String(j.reply)) : null
       const m = {
         id: snow(), type: ref ? 19 : 0, channel_id: ch.id, guild, author: USERS[String(j.user)], content: String(j.text ?? ''), timestamp: new Date().toISOString(),
-        mentions: mentionsIn(j.text, guild), attachments: j.attachments || [], pinned: false,
+        mentions: mentionsIn(j.text, guild), mention_roles: [...String(j.text ?? '').matchAll(/<@&(\d+)>/g)].map((x) => x[1]), mention_everyone: /@(everyone|here)\b/.test(String(j.text ?? '')),
+        attachments: j.attachments || [], pinned: false,
         ...(ref ? { message_reference: { message_id: ref.id, channel_id: ref.channel_id }, referenced_message: wire(ref) } : {}),
         ...(j.webhook ? { webhook_id: '5555' } : {}),
       }
