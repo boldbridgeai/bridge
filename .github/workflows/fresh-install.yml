@@ -150,7 +150,9 @@ jobs:
             *) echo "The server on $BASE isn't the installed app's: $cmd"; exit 1 ;;
           esac
           pgrep -f "Bridge AI.app/Contents/MacOS/Bridge AI" >/dev/null || { echo "The app isn't running"; exit 1; }
-          api / | grep -q 'Bridge AI'
+          # (Saved, then read: grep -q stops at its first match, and curl writing on into a closed pipe
+          # fails the step under pipefail, as ubuntu-24.04 found.)
+          api / -o "$OUT/page.html" && grep -q 'Bridge AI' "$OUT/page.html"
           api /api/setup -o "$OUT/setup.json"
           api /api/config | jq -c '{version, setupDone, simple, platform}'
           sleep 10 # the window draws, and anything it asks macOS for shows
@@ -431,7 +433,9 @@ jobs:
           [ "$(jq -r .version "$OUT/version.json")" = "${TAG#v}" ] || { echo "That's not the version installed"; exit 1; }
           pid="$(jq -r .pid "$OUT/version.json")"
           readlink "/proc/$pid/exe" | grep -qF "$(dirname "$APPEXE")" || { echo "The server on $BASE isn't the installed app's"; ls -l "/proc/$pid/exe"; exit 1; }
-          api / | grep -q 'Bridge AI'
+          # (Saved, then read: grep -q stops at its first match, and curl writing on into a closed pipe
+          # fails the step under pipefail, as ubuntu-24.04 found.)
+          api / -o "$OUT/page.html" && grep -q 'Bridge AI' "$OUT/page.html"
           api /api/setup -o "$OUT/setup.json"
           api /api/config | jq -c '{version, setupDone, simple, platform}'
           sleep 10 # the window draws
@@ -587,7 +591,9 @@ jobs:
           echo
           [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/version")" = 401 ] || { echo "Without its key, its server answers other programs"; exit 1; }
           [ "$(jq -r .version "$OUT/version.json")" = "${TAG#v}" ]
-          api / | grep -q 'Bridge AI'
+          # (Saved, then read: grep -q stops at its first match, and curl writing on into a closed pipe
+          # fails the step under pipefail, as ubuntu-24.04 found.)
+          api / -o "$OUT/page.html" && grep -q 'Bridge AI' "$OUT/page.html"
           api /api/setup -o "$OUT/setup.json"
           sleep 10
           pgrep -f -- '--type=renderer' >/dev/null || { echo "No window"; exit 1; }
