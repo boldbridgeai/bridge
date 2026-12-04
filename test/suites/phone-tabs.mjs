@@ -5,8 +5,8 @@
 // tab (role tab, icon and name, 44 px or more), and each shows its place in the tab's body: Needs You,
 // History, Settings and Help too, in the page rather than over it. That it scrolls is plain to see at
 // 320, 375, 390 and 430 px, and with Appearance's largest text: the last tab in view is cut part way,
-// the edge with more past it fades, no name is cut short; the row starts 12 px or more in from the
-// left edge (the iPhone app's swipe back starts there), pans only sideways, keeps its overscroll to
+// the edge with more past it fades, no name is cut short; the row starts 20 px or more in from the
+// left edge (the iPhone app's own swipe back starts there), pans only sideways, keeps its overscroll to
 // itself, and the page never scrolls sideways. A count on Needs You and on Bots shows on its tab, and
 // a dot at the edge a tab with a count is scrolled out past. The tab showing is brought into view
 // whatever picked it (a link, ⌘K, a notification, the top bar's Settings, Back, the app opening at
@@ -123,7 +123,7 @@ try {
     const say = `${width} px${text === 'm' ? '' : ', the largest text'}`
     if (!(g.x === 0 && part > 0.25 && part < 0.75 && /more-r/.test(g.cls) && !/more-l/.test(g.cls) && /gradient/.test(g.mask))) fits.push({ say, x: g.x, edge: edge?.id, part, cls: g.cls, mask: g.mask })
     if (g.tabs.some((x) => x.cut)) fits.push({ say, cut: g.tabs.filter((x) => x.cut).map((x) => x.id) })
-    if (!(g.box.l >= 12 && g.touch === 'pan-x' && g.over === 'contain')) fits.push({ say, left: g.box.l, touch: g.touch, over: g.over })
+    if (!(g.box.l >= 20 && g.touch === 'pan-x' && g.over === 'contain')) fits.push({ say, left: g.box.l, touch: g.touch, over: g.over })
     // At the far end: the other edge fades, the last tab whole, and the page still doesn't scroll sideways.
     await p.evaluate(() => { const r = document.querySelector('.tabbar [role="tablist"]'); r.scrollLeft = r.scrollWidth })
     await sleep(300)
@@ -133,7 +133,7 @@ try {
     if (errors.length) fits.push({ say, errors })
     await ctx.close()
   }
-  ok(!fits.length, 'at 320, 375, 390 and 430 px, and with the largest text: the last tab in view cut part way, the edge with more past it faded (the other way at the end), no name cut short, the row 12 px or more in from the left edge, panning only sideways with its overscroll its own, and the page never scrolling sideways', fits)
+  ok(!fits.length, 'at 320, 375, 390 and 430 px, and with the largest text: the last tab in view cut part way, the edge with more past it faded (the other way at the end), no name cut short, the row 20 px or more in from the left edge, panning only sideways with its overscroll its own, and the page never scrolling sideways', fits)
 
   // ---------- a count out of view: a dot at that edge ----------
   {

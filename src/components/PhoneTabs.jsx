@@ -16,9 +16,9 @@ import './phonetabs.css'
 // whatever picked it (a tap, a link, ⌘K, a notification, Back, the app opening), and where the row
 // was scrolled to is kept for this window (sessionStorage), each computer it shows apart.
 //
-// It keeps clear of the iPhone app's swipe from the left edge (Back in the app, WKWebView's): the row
-// starts a little in from the screen's edge, it pans only sideways and its overscroll stays its own,
-// and the page itself never scrolls sideways. Arrow keys (and Home, End) move between the tabs;
+// It keeps clear of the iPhone app's swipe from the left edge (Back in the app, its own edge swipe):
+// the row starts 20 px in from the screen's edge (phonetabs.css), it pans only sideways and its
+// overscroll stays its own, and the page itself never scrolls sideways. Arrow keys (and Home, End) move between the tabs;
 // Enter or Space opens one, as a tap does.
 // tabs: [{ id, icon, label, count, rec, tour }], in order. on: the id of the one showing. onPick(id):
 // tapped, again too (a tab tapped again goes to its top). held: kept out of sight until the settings
