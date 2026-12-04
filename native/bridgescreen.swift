@@ -74,7 +74,7 @@ func writeAll(_ fd: Int32, _ data: Data) -> Bool {
   }
 }
 func say(_ obj: [String: Any]) {
-  guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return }
+  guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes, .sortedKeys]) else { return }
   outLock.lock()
   let ok = writeAll(1, data + Data([0x0a]))
   outLock.unlock()
