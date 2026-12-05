@@ -258,6 +258,45 @@ try {
   const LAPTOP = devs.find((d) => d.name === 'Laptop').id
   const POCKET = (await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Pocket'), 8000, 200)).id
   ok(devs.every((d) => d.allowed) && !devs.some((d) => d.fresh), 'paired before any guardrail: every device may connect')
+
+  // ---------- "Allow your other devices to control this Mac?", answered from a phone ----------
+  // The desktop app asks once (desktop/main.js askControl) and opens the question here, getting the
+  // phones paired with this computer then; a phone answers through the relay, proven, and the answer
+  // reaches the app on its own feed. Never a request without the relay's proof (a program here with
+  // Bridge AI's key), a device that isn't a phone, or a phone paired since.
+  await part('control from your devices answered from a phone paired before it was asked, never otherwise', async () => {
+    const ac = new AbortController()
+    const heard = []
+    fetch(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.25.0', authorization: `Bearer ${studio.key}` }, signal: ac.signal }).then(async (r) => {
+      const dec = new TextDecoder()
+      for await (const c of r.body) heard.push(dec.decode(c))
+    }).catch(() => {})
+    const answers = () => heard.join('').split('\n').filter((l) => l.startsWith('data: ') && l.includes('control-answer')).map((l) => { try { return JSON.parse(l.slice(6)) } catch { return null } }).filter(Boolean)
+    const none = await ph.request('POST', '/api/remote/control-answer', { on: true })
+    ok(none.status === 409, 'nothing asked: nothing to answer', none)
+    const q = await studio.api('/remote/control-question', { open: true })
+    const ids = (q.phones || []).map((x) => x.id)
+    ok(ids.includes(PHONE) && ids.includes(PHONE2) && !ids.includes(LAPTOP) && q.phones.every((x) => typeof x.key === 'string' && x.key.length > 20) && (await studio.api('/remote')).controlQuestion === true, 'asked: the app gets the phones paired with this computer now (each with its key, which it keeps), and the question shows on the phone', q)
+    // A program here, with Bridge AI's key, and no relay proof (or a made-up one): refused.
+    const forged = await raw(studio, 'POST', '/api/remote/control-answer', { headers: { authorization: `Bearer ${studio.key}` }, body: { on: true } })
+    const fakeProof = await raw(studio, 'POST', '/api/remote/control-answer', { headers: { authorization: `Bearer ${studio.key}`, 'x-bridge-relay': PHONE, 'x-bridge-relay-proof': 'x'.repeat(43) }, body: { on: true } })
+    await sleep(300)
+    ok([401, 403].includes(forged.status) && [401, 403].includes(fakeProof.status) && !answers().length, 'an answer made on this computer itself (Bridge AI\'s key, no relay proof or a made-up one) is refused, and the app hears nothing', { forged: forged.status, fakeProof: fakeProof.status })
+    // A phone paired after it was asked: refused.
+    const late = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Late Phone', about: { name: 'Late Phone' } }))
+    await until(async () => (await studio.api('/remote')).access.devices.some((d) => d.name === 'Late Phone'), 8000, 200)
+    const fromLate = await late.request('POST', '/api/remote/control-answer', { on: true })
+    await sleep(300)
+    ok([401, 403].includes(fromLate.status) && !answers().length, 'a phone paired since it was asked can\'t answer it (nothing reaches the app)', fromLate)
+    // A phone paired before: its answer goes to the app, with which phone (its id and key).
+    const fromPhone = await ph.request('POST', '/api/remote/control-answer', { on: true })
+    const got = await until(() => answers().find((a) => a.t === 'control-answer'), 5000, 100)
+    ok(fromPhone.status === 200 && got?.on === true && got.device?.id === PHONE && got.device.key === q.phones.find((x) => x.id === PHONE).key, 'a phone paired before it was asked: its answer, proven through the relay, goes to the app with that phone\'s id and key (which the app holds to the ones it kept)', { fromPhone, got })
+    await studio.api('/remote/control-question', { open: false })
+    ok((await studio.api('/remote')).controlQuestion === false, 'answered: the question closes')
+    late.close?.()
+    ac.abort()
+  })
   await studio.app('/remote/password', { password: PW })
   const idle = () => until(async () => !(await studio.api('/remote')).sessions.length, 6000, 100)
   const V = '/api/remote/view?source=screen:'

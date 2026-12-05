@@ -494,9 +494,22 @@ try {
   first.r.onEvent({ t: 'control', on: true })
   const kept = make(true)
   ok(off.r.controlOn() === false && !off.asked() && on.sets.join() === 'true,false' && on.r.controlOn() === false && kept.r.controlOn() === true, 'the server saying control is on never turns it on for the app; the app itself does (kept sealed), and the server saying it\'s off turns it off', { off: off.r.controlOn(), on: on.sets })
-  ok(first.r.controlOn() === false && first.asked() === 1 && !first.sets.length && first.r.serverSaysControl() === true, 'nothing kept yet (the first run that keeps it) and the server says on: off, and the app asks you once in a dialog of its own', { asked: first.asked(), sets: first.sets })
+  ok(first.r.controlOn() === false && first.asked() === 1 && !first.sets.length && first.r.serverSaysControl() === true, 'nothing kept yet (the first run that keeps it) and the server says on: off, and the app asks you once (here, or on a phone paired with this Mac)', { asked: first.asked(), sets: first.sets })
+  // The server saying it's off: off here, but never an answer recorded (the question stays the app's).
+  const offFirst = make(undefined)
+  offFirst.r.onEvent({ t: 'control', on: false })
+  ok(offFirst.r.controlOn() === false && !offFirst.sets.length && !offFirst.asked(), 'the server saying control is off (remote.json): off here, and never taken as the answer')
+  // A phone's answer, passed on by the server: to main.js, which holds it to the phones it kept.
+  const heardAnswer = []
+  const withAnswer = remoteLib.create({ BrowserWindow: class { }, nativeTheme: {}, URL_BASE: 'http://127.0.0.1:9', preload: '', fetch: async () => ({}), platform: 'darwin', keyFor: () => null, desktopCapturer: { getSources: async () => [] }, systemPreferences: { getMediaAccessStatus: () => 'granted', isTrustedAccessibilityClient: () => false }, screen: { getAllDisplays: () => [], getPrimaryDisplay: () => ({}) }, session: {}, controlKept: { get: () => undefined, set: () => {} }, onControlAnswer: (ev) => heardAnswer.push(ev) })
+  withAnswer.onEvent({ t: 'control-answer', on: true, device: { id: 'p1', key: 'k1' } })
+  ok(heardAnswer.length === 1 && heardAnswer[0].device.id === 'p1', 'a phone\'s answer goes to the app\'s own check, never straight to control')
+  const ask = require(path.join(ROOT, 'desktop', 'controlask.js'))
+  const asked = { since: 1, phones: ask.keepPhones([{ id: 'p1', key: 'k1' }, { id: 'p2', key: 'k2' }, { id: 'bad' }]) }
+  ok(asked.phones.length === 2 && ask.accepts(asked, { on: true, device: { id: 'p1', key: 'k1' } }) && ask.accepts(asked, { on: false, device: { id: 'p2', key: 'k2' } }) && !ask.accepts(asked, { on: true, device: { id: 'p3', key: 'k3' } }) && !ask.accepts(asked, { on: true, device: { id: 'p1', key: 'other' } }) && !ask.accepts(asked, { on: 'yes', device: { id: 'p1', key: 'k1' } }) && !ask.accepts(null, { on: true, device: { id: 'p1', key: 'k1' } }), 'the app takes a phone\'s answer only from one of the phones paired when it asked, by its id and key: never another (one paired since), another key, or with no question open')
+  ok(ask.QUESTION.buttons[0] === 'Turn It Off' && !/was on|keep it on/i.test(`${ask.QUESTION.message} ${ask.QUESTION.detail}`) && /phone paired with this Mac/.test(ask.QUESTION.detail), 'the question\'s words are neutral (nothing about how it was set), Turn It Off first')
   const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
-  ok(/dialog\.showMessageBox\(\{ type: 'question', buttons: \['Keep It On', 'Turn It Off'\]/.test(main) && /onControlAsk: \(\) => askControl\(\)/.test(main) && /controlKept: IS_MAC && BUNDLED && !SECOND_COPY \?/.test(main) && /return !st \|\| st\.damaged \? false : !st\.trusted \? false : st\.get\('control'\)/.test(main), 'in the app: asked in its own dialog, never by a page; a second copy keeps none; damaged or not yet checked, off')
+  ok(/dialog\.showMessageBox\(\{ type: 'question', message: Q\.message, detail: Q\.detail, buttons: Q\.buttons, defaultId: 0, cancelId: 0, signal: controlDialog\.signal \}\)/.test(main) && /onControlAsk: \(\) => askControl\(\)/.test(main) && /onControlAnswer: \(ev\) => phoneAnsweredControl\(ev\)/.test(main) && /if \(!controlAskLib\.accepts\(st\.get\('controlAsk'\), ev\)\)/.test(main) && /controlKept: IS_MAC && BUNDLED && !SECOND_COPY \?/.test(main) && /return !st \|\| st\.damaged \? false : !st\.trusted \? false : st\.get\('control'\)/.test(main) && /ipc\.handle\('bridge:control-answer', \(e, on\) => \{ if \(!fromApp\(e\)/.test(main), 'in the app: asked in its own dialog (Return turns it off, and it closes once answered elsewhere) or its own window, or answered from a phone it kept; a second copy keeps none; damaged or not yet checked, off')
 } catch (e) { ok(false, `remote.js control crashed: ${e.stack}`) }
 
 // ---------- the server's pipe, through the app ----------
