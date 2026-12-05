@@ -324,7 +324,8 @@ function askServerCalls() {
       const r = await fetch(`${URL_BASE}/api/calls`)
       const j = r.ok ? await r.json() : null
       const rec = j?.recording
-      serverSaid = { at: Date.now(), recording: rec && rec.status === 'recording' && typeof rec.id === 'string' ? { id: rec.id, callApps: Array.isArray(rec.callApps) ? rec.callApps.filter((x) => typeof x === 'string') : [] } : null, calls: Array.isArray(j?.calls) ? j.calls.filter((c) => c && !c.browser && typeof c.app === 'string').map((c) => c.app) : [] }
+      const cw = rec?.callWindow
+      serverSaid = { at: Date.now(), recording: rec && rec.status === 'recording' && typeof rec.id === 'string' ? { id: rec.id, callApps: Array.isArray(rec.callApps) ? rec.callApps.filter((x) => typeof x === 'string') : [], callWindow: cw && typeof cw.app === 'string' && Number.isInteger(cw.id) ? { app: cw.app, id: cw.id } : null } : null, calls: Array.isArray(j?.calls) ? j.calls.filter((c) => c && !c.browser && typeof c.app === 'string').map((c) => c.app) : [] }
     } catch { serverSaid = { at: Date.now(), recording: null, calls: [] } } finally { serverAsking = null }
   })()
   return serverAsking
@@ -335,13 +336,23 @@ const serverFresh = () => Date.now() - serverSaid.at < 6000
 const recordingConfirmed = () => !!recorder && !recorder.isDestroyed() && !!recorderMeeting && serverFresh() && serverSaid.recording?.id === recorderMeeting
 // What the server may look at on a call app's window, through Bridge AI Screen (screenhelper.js
 // relayAllows): the words on it and its faces only while that meeting records with that app as the
-// server found it (never a browser: its biggest window can be any tab); its windows' titles then too,
-// or for 20 seconds after one of the app's windows asked which meeting a call is, for a call app the
-// server found on a call now. Nothing of a call app it hasn't found.
-const callApp = (id) => (screenHelper.CALL_APPS.has(id) && !screenHelper.BROWSER_IDS.has(id) ? screenHelper.CALL_APPS.get(id) : null)
+// server found it (never with no call app: a meeting in a room); a browser (whose biggest window can
+// be any tab) only at its call's window, as the server's own detection picked it (calls.js
+// callWindow, which this app lets run only then too). Its windows' titles while it records too, or for
+// 20 seconds after one of the app's windows asked which meeting a call is, for a call app the server
+// found on a call now; never a browser's.
+const nameOf = (id) => (screenHelper.CALL_APPS.has(id) ? screenHelper.CALL_APPS.get(id) : null)
+const isBrowser = (id) => screenHelper.BROWSER_IDS.has(id)
 const callLooks = {
-  recording: (ids) => recordingConfirmed() && serverSaid.recording.callApps.length > 0 && ids.length > 0 && ids.every((id) => !!callApp(id) && serverSaid.recording.callApps.includes(callApp(id))),
-  titles: (ids) => callLooks.recording(ids) || (Date.now() - callLookAt.at < 20_000 && serverFresh() && ids.length > 0 && ids.every((id) => !!callApp(id) && serverSaid.calls.includes(callApp(id)) && (!callLookAt.app || callApp(id) === callLookAt.app))),
+  recording: (ids, { window = null } = {}) => {
+    if (!recordingConfirmed() || !ids.length) return false
+    const { callApps, callWindow } = serverSaid.recording
+    if (!callApps.length || !ids.every((id) => !!nameOf(id) && callApps.includes(nameOf(id)))) return false
+    if (!ids.some(isBrowser)) return true
+    return window != null && !!callWindow && window === callWindow.id && ids.every((id) => nameOf(id) === callWindow.app)
+  },
+  pick: (ids) => recordingConfirmed() && ids.length > 0 && serverSaid.recording.callApps.length > 0 && ids.every((id) => isBrowser(id) && serverSaid.recording.callApps.includes(nameOf(id))),
+  titles: (ids) => ids.length > 0 && !ids.some(isBrowser) && (callLooks.recording(ids) || (Date.now() - callLookAt.at < 20_000 && serverFresh() && ids.every((id) => !!nameOf(id) && serverSaid.calls.includes(nameOf(id)) && (!callLookAt.app || nameOf(id) === callLookAt.app)))),
 }
 let screenPick = null // what the app answers a page asking for a screen (screenpick.js)
 // Watch a screen on macOS 15 and later: macOS's own picker, until a screen has been taken here

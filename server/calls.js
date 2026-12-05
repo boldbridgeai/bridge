@@ -168,12 +168,33 @@ let shooting = 0
 let shotAt = 0
 const SHOT_TAIL_MS = 3000
 export const capturing = () => shooting > 0 || Date.now() - shotAt < SHOT_TAIL_MS
+// A call in a browser: which of its windows is the call (callwatch callwindow: the biggest whose tab
+// in front names a call service, read inside callwatch, its title never handed out), kept a few
+// seconds. Its words and faces come from that window only, never the biggest of the browser's (which
+// can be showing any tab); with none, none at all. picked(): the one picked, for the desktop app,
+// which lets the server look at a browser only at that window (main.js callLooks).
+let picked = null // { app, id, site, at }
+const PICK_MS = 10_000
+export const pickedWindow = () => (picked && Date.now() - picked.at < 3 * PICK_MS ? { app: picked.app, id: picked.id, site: picked.site } : null)
+export async function callWindow(app) {
+  if (!BROWSERS.has(app)) return null
+  if (picked?.app === app && Date.now() - picked.at < PICK_MS) return picked
+  const ids = APPS.filter(([, a]) => a === app).map(([id]) => id)
+  if (!ids.length || !watchBin()) return null
+  const r = await once(['callwindow', ...ids], 10_000)
+  picked = r?.ok && Number.isInteger(r.id) && r.id > 0 ? { app, id: r.id, site: typeof r.site === 'string' ? r.site.slice(0, 20) : null, at: Date.now() } : null
+  return picked
+}
+// (A browser's: its call's window, or nothing.)
+const windowOf = async (app) => { if (!BROWSERS.has(app)) return []; const w = await callWindow(app); return w ? ['--window', String(w.id)] : null }
 export async function words(app) {
   const ids = APPS.filter(([, a]) => a === app).map(([id]) => id)
   if (!ids.length || !watchBin()) return null
+  const win = await windowOf(app)
+  if (!win) return null
   shooting++
   let r
-  try { r = await once(['words', ...ids], 10_000, 256 * 1024) } finally { shooting--; shotAt = Date.now() }
+  try { r = await once(['words', ...win, ...ids], 10_000, 256 * 1024) } finally { shooting--; shotAt = Date.now() }
   if (r?.error === 'not-allowed') screenSaid = { at: Date.now(), allowed: false }
   return r?.ok && typeof r.text === 'string' ? r.text : null
 }
@@ -184,9 +205,11 @@ export async function words(app) {
 export async function faces(app, { frames = 6, gap = 160 } = {}) {
   const ids = APPS.filter(([, a]) => a === app).map(([id]) => id)
   if (!ids.length || !watchBin()) return null
+  const win = await windowOf(app)
+  if (!win) return null
   shooting++
   let r
-  try { r = await once(['faces', String(frames), String(gap), ...ids], 15_000) } finally { shooting--; shotAt = Date.now() }
+  try { r = await once(['faces', String(frames), String(gap), ...win, ...ids], 15_000) } finally { shooting--; shotAt = Date.now() }
   if (r?.error === 'not-allowed') screenSaid = { at: Date.now(), allowed: false }
   return r?.ok ? r : null
 }

@@ -70,7 +70,7 @@ const ERRORS = new Set(Object.keys(WHY))
 function needs(tool, args = []) {
   const a = String(args[0] || '')
   if (tool === 'bridgecapture' || tool === 'screencapture') return ['screen']
-  if (tool === 'callwatch') return a === 'windows' ? ['accessibility', 'screen'] : ['screen', 'words', 'faces'].includes(a) ? ['screen'] : null
+  if (tool === 'callwatch') return a === 'windows' ? ['accessibility', 'screen'] : ['screen', 'words', 'faces', 'callwindow'].includes(a) ? ['screen'] : null
   if (tool === 'bridgekeys') return ['paste', 'selection', 'control', 'control-access'].includes(a) ? ['accessibility', 'post'] : ['modifier', 'listen-access'].includes(a) ? ['listen', 'accessibility'] : null
   return null
 }
@@ -97,17 +97,21 @@ const CALL_APPS = new Map([
   ['com.operasoftware.Opera', 'Opera'], ['com.openai.atlas', 'ChatGPT Atlas'],
 ])
 // Of them, the browsers (server/calls.js BROWSERS, by name): their biggest window can be any tab, so
-// the server never looks at one (main.js callLooks).
+// the server looks at one only at its call's window, as its own detection picked it (main.js callLooks).
 const BROWSER_IDS = new Set([...CALL_APPS].filter(([, n]) => ['Chrome', 'Edge', 'Safari', 'Firefox', 'Arc', 'Brave', 'Vivaldi', 'Opera', 'ChatGPT Atlas'].includes(n)).map(([id]) => id))
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // What the server may run through the app: exactly what its features run, nothing else, and only
 // while the app itself knows they're wanted (looks: main.js, from the app's own windows).
 //   callwatch     screen, screen-ask: whether Screen Recording is on for Bridge AI Screen, and its question
-//                 words <call apps>, faces <n> <gap> <call apps>: the words on a call app's window, and
-//                 a short burst of its faces, read on this Mac (no picture comes out), only while a
-//                 meeting records with that call app (looks.recording)
+//                 words [--window <id>] <call apps>, faces <n> <gap> [--window <id>] <call apps>: the
+//                 words on a call app's window, and a short burst of its faces, read on this Mac (no
+//                 picture comes out), only while a meeting records with that call app (looks.recording);
+//                 a browser's, only its call's window as the server picked it (--window)
+//                 callwindow <a browser>: which of its windows is the call (no title comes out), while a
+//                 meeting records with it (looks.pick)
 //                 windows <call apps>: their windows' titles, while a meeting records with it or just
-//                 after the app's own window asked which meeting a call is (looks.titles)
+//                 after the app's own window asked which meeting a call is (looks.titles); never a
+//                 browser's
 //   bridgekeys    control and control-access, and control only while "Let my other devices control
 //                 this computer" is on here as turned on in the app's own window (controlOn)
 //   screencapture the picker (-i -x) into a file in a job folder of the tools' own
@@ -122,10 +126,19 @@ function relayAllows(tool, args, { controlOn = () => false, tmp = os.tmpdir(), l
   if (tool === 'callwatch') {
     if (a[0] === 'screen' || a[0] === 'screen-ask') return a.length === 1 ? { ok: true } : no('callwatch screen takes nothing more')
     if (a[0] === 'windows') return !apps(a.slice(1)) ? no('callwatch windows: call apps only') : may(looks.titles, a.slice(1)) ? { ok: true } : no('callwatch windows: only while a meeting records with that app, or the app asked')
-    if (a[0] === 'words') return !apps(a.slice(1)) ? no('callwatch words: a call app\'s window only') : may(looks.recording, a.slice(1)) ? { ok: true } : no('callwatch words: only while a meeting records with that app')
+    // (--window <id>: that window of theirs only.)
+    const win = (rest) => (rest[0] === '--window' ? (/^\d{1,10}$/.test(rest[1] || '') ? { window: Number(rest[1]), ids: rest.slice(2) } : null) : { window: null, ids: rest })
+    const seen = (fn, w) => { try { return !!fn?.(w.ids, { window: w.window }) } catch { return false } }
+    if (a[0] === 'callwindow') return !apps(a.slice(1)) ? no('callwatch callwindow: a call app only') : may(looks.pick, a.slice(1)) ? { ok: true } : no('callwatch callwindow: only a browser a meeting records with')
+    if (a[0] === 'words') {
+      const w = win(a.slice(1))
+      if (!w || !apps(w.ids)) return no('callwatch words: a call app\'s window only')
+      return seen(looks.recording, w) ? { ok: true } : no('callwatch words: only while a meeting records with that app (a browser: its call\'s window)')
+    }
     if (a[0] === 'faces') {
-      if (!(/^\d{1,2}$/.test(a[1] || '') && Number(a[1]) >= 1 && Number(a[1]) <= 12 && /^\d{1,4}$/.test(a[2] || '') && Number(a[2]) <= 2000 && apps(a.slice(3)))) return no('callwatch faces: a few pictures of a call app\'s window')
-      return may(looks.recording, a.slice(3)) ? { ok: true } : no('callwatch faces: only while a meeting records with that app')
+      const w = win(a.slice(3))
+      if (!(/^\d{1,2}$/.test(a[1] || '') && Number(a[1]) >= 1 && Number(a[1]) <= 12 && /^\d{1,4}$/.test(a[2] || '') && Number(a[2]) <= 2000 && w && apps(w.ids))) return no('callwatch faces: a few pictures of a call app\'s window')
+      return seen(looks.recording, w) ? { ok: true } : no('callwatch faces: only while a meeting records with that app (a browser: its call\'s window)')
     }
     return no('not something the server runs')
   }
