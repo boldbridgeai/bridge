@@ -626,10 +626,12 @@ export async function measure(start, { signal, skip = skipFor(start), onProgress
 }
 // The skipped folders in words: "Desktop and Documents (macOS asks first), Library (apps' own files)".
 const REASONS = { asks: 'macOS asks first', library: 'apps\' own files', private: 'apps\' private data', photos: 'the Photos library', cloud: 'a cloud drive', keys: 'it holds keys', disk: 'another disk', denied: 'not allowed in', unreadable: 'couldn\'t be read' }
+const and = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
 export const skippedLine = (list) => {
   const by = new Map()
   for (const s of list) { const l = by.get(s.reason) || []; l.push(s.path.split('/').pop()); by.set(s.reason, l) }
-  return [...by].map(([r, l]) => `${l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.join(', ')} (${REASONS[r] || r})`).join('; ')
+  const parts = [...by].map(([r, l]) => `${and(l.length > 3 ? [...l.slice(0, 3), `${l.length - 3} more`] : l)} (${REASONS[r] || r})`)
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`
 }
 export async function space(c) {
   const start = await folderOf(c.opts.folder, { fallback: HOME, here: c.here })

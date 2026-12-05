@@ -31,6 +31,9 @@ function when(iso) {
   const today = new Date().toDateString() === d.toDateString()
   return today ? d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) : d.toLocaleString(locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
+// A list in words: "A, B and C"; and lists of lists: "A and B (why), and C (why)".
+const and = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} ${t('and')} ${l.at(-1)}`)
+const andThen = (l) => (l.length < 2 ? l.join('') : l.length === 2 ? `${l[0]}, ${t('and')} ${l[1]}` : `${l.slice(0, -1).join(', ')}, ${t('and')} ${l.at(-1)}`)
 const RPM = (rpm) => (rpm == null ? null : rpm >= 6000 ? t('Excellent') : rpm >= 1000 ? t('Good') : rpm > 300 ? t('Fair') : t('Poor'))
 const rpmTone = (rpm) => (rpm == null ? '' : rpm >= 1000 ? 'good' : rpm > 300 ? '' : 'warn')
 const finder = (platform) => (platform === 'win32' ? t('Show in File Explorer') : platform === 'linux' ? t('Show in Files') : t('Show in Finder'))
@@ -287,8 +290,8 @@ function Space({ s, job, last, running, here, platform, folder, setFolder }) {
       )}
       {disk?.total > 0 && (
         <ul className="tl-legend" aria-label={t('Kinds')}>
-          {segs.map((x) => <li key={x.id} title={x.sub}><i className={`k-${x.id}`} /><span>{x.label}</span><span className="mono">{bytes(x.size)}</span></li>)}
-          <li><i className="k-free" /><span>{t('Free')}</span><span className="mono">{bytes(disk.free)}</span></li>
+          {segs.map((x) => <li key={x.id} title={x.sub}><i className={`k-${x.id}`} /><span>{x.label}</span><span className="tl-size">{bytes(x.size)}</span></li>)}
+          <li><i className="k-free" /><span>{t('Free')}</span><span className="tl-size">{bytes(disk.free)}</span></li>
         </ul>
       )}
       {running && (
@@ -320,19 +323,19 @@ function Space({ s, job, last, running, here, platform, folder, setFolder }) {
                 <button type="button" className="tl-folder" disabled={!k.kids?.length} onClick={() => setAt([...at, k.name])} title={k.kids?.length ? t('What\'s in {name}', { name: k.name }) : undefined}>
                   <Icon name={k.pkg ? 'file' : 'folder'} size={14} />
                   <span className="tl-folder-name">{k.name}</span>
-                  <span className="tl-folder-size mono">{bytes(k.size)}</span>
+                  <span className="tl-folder-size">{bytes(k.size)}</span>
                   <span className="tl-folder-bar" aria-hidden="true"><i style={{ width: `${(k.size / most) * 100}%` }} /></span>
                 </button>
                 {here && r.root && <button type="button" className="win-btn" onClick={() => reveal(k.path)} aria-label={`${finder(platform)}: ${k.name}`} title={finder(platform)}><Icon name="folder-open" size={14} /></button>}
               </li>
             ))}
-            {node?.own > 0 && <li className="tl-folder-own"><span className="tl-folder"><Icon name="file" size={14} /><span className="tl-folder-name muted">{t('Files here')}</span><span className="tl-folder-size mono">{bytes(node.own)}</span><span className="tl-folder-bar" aria-hidden="true"><i style={{ width: `${(node.own / most) * 100}%` }} /></span></span>{here && r.root && <span className="tl-folder-pad" />}</li>}
-            {node?.rest && <li className="tl-folder-own"><span className="tl-folder"><Icon name="folder" size={14} /><span className="tl-folder-name muted">{t('{n} smaller folders', { n: nf(node.rest.n) })}</span><span className="tl-folder-size mono">{bytes(node.rest.size)}</span><span /></span>{here && r.root && <span className="tl-folder-pad" />}</li>}
+            {node?.own > 0 && <li className="tl-folder-own"><span className="tl-folder"><Icon name="file" size={14} /><span className="tl-folder-name muted">{t('Files here')}</span><span className="tl-folder-size">{bytes(node.own)}</span><span className="tl-folder-bar" aria-hidden="true"><i style={{ width: `${(node.own / most) * 100}%` }} /></span></span>{here && r.root && <span className="tl-folder-pad" />}</li>}
+            {node?.rest && <li className="tl-folder-own"><span className="tl-folder"><Icon name="folder" size={14} /><span className="tl-folder-name muted">{t('{n} smaller folders', { n: nf(node.rest.n) })}</span><span className="tl-folder-size">{bytes(node.rest.size)}</span><span /></span>{here && r.root && <span className="tl-folder-pad" />}</li>}
             {!kids.length && !node?.own && <li className="muted small tl-empty">{t('Nothing in it takes any room.')}</li>}
           </ul>
           {skipped.length > 0 && (
             <p className="small tl-skipped muted" data-skipped={skipped.length}>
-              <Icon name="info" size={11} /> {t('Not measured: {list}.', { list: skipped.map(([reason, paths]) => `${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` ${t('and {n} more', { n: paths.length - 3 })}` : ''} (${t(REASON[reason] || reason)})`).join('; ') })} {here ? t('Pick one as the folder to measure it.') : t('One macOS asks about is measured from the computer itself.')}
+              <Icon name="info" size={11} /> {t('Not measured: {list}.', { list: andThen(skipped.map(([reason, paths]) => `${and(paths.length > 3 ? [...paths.slice(0, 3), t('{n} more', { n: paths.length - 3 })] : paths)} (${t(REASON[reason] || reason)})`)) })} {t('Pick one on the computer to measure it.')}
             </p>
           )}
           {r.partial && <p className="small tl-line warn"><Icon name="alert" size={12} /> <span>{t('It stopped before the end: there were too many files. Pick a folder inside it to measure that.')}</span></p>}

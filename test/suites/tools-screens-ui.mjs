@@ -173,7 +173,7 @@ try {
     const legend = await d.locator('.tl-legend li').allInnerTexts()
     ok(legend.length === 9 && /Developer\s*168 GB/.test(legend[0]) && /Free\s*382 GB/.test(legend.at(-1)) && /612 GB\s*of 994 GB used/.test(await d.locator('.tl-disk-sum').innerText()), 'its legend, each kind named with its size; how much is used of the disk', legend)
     const rows = await d.locator('.tl-folders > li[data-folder]').evaluateAll((l) => l.map((e) => e.dataset.folder))
-    ok(rows.join() === 'Projects,Movies,Pictures,Music,Applications' && /14 smaller folders/.test(await d.locator('.tl-folders').innerText()) && /Not measured: Desktop, Documents, Downloads \(macOS asks first\); Library \(apps' own files\)\./.test(await d.innerText()), 'the biggest folders, and what wasn\'t measured, said', rows)
+    ok(rows.join() === 'Projects,Movies,Pictures,Music,Applications' && /14 smaller folders/.test(await d.locator('.tl-folders').innerText()) && /Not measured: Desktop, Documents and Downloads \(macOS asks first\), and Library \(apps' own files\)\. Pick one on the computer to measure it\./.test(await d.innerText()), 'the biggest folders, and what wasn\'t measured, said', rows)
     ok(await d.locator('.tl-folders > li[data-folder] .win-btn').count() === 5, 'each with Show in Finder, on the computer')
     await shot(p, `${tag}tools-screens-space`)
     await d.locator('.tl-folders > li[data-folder="Projects"] .tl-folder').click()
@@ -272,6 +272,30 @@ try {
       await ph.ctx.close()
     })
   }
+
+  // ---------- A small phone: the sheet's last line ----------
+  await part('on a 375 px phone: the sheet scrolls to its last line', async () => {
+    const ph = await phone('light')
+    await ph.p.setViewportSize({ width: 375, height: 667 })
+    const d = await ph.openOn('space')
+    await d.locator('.tl-skipped').waitFor({ timeout: 5000 })
+    const f = ph.frame()
+    const at = await f.evaluate(() => {
+      const sheet = document.querySelector('.tl-screen')
+      sheet.scrollTop = sheet.scrollHeight
+      const box = sheet.getBoundingClientRect()
+      const bottom = Math.min(box.bottom, innerHeight)
+      const note = document.querySelector('.tl-skipped').getBoundingClientRect()
+      const foot = document.querySelector('.tl-screen .modal-foot').getBoundingClientRect()
+      return { scrolled: sheet.scrollHeight > sheet.clientHeight, note: Math.round(note.bottom), foot: Math.round(foot.bottom), bottom: Math.round(bottom), pad: parseFloat(getComputedStyle(sheet).paddingBottom), wide: document.documentElement.scrollWidth > innerWidth + 1 }
+    })
+    ok(at.scrolled && at.note <= at.bottom && at.foot <= at.bottom - 20 && at.pad >= 28 && !at.wide, 'scrolled to its end, the note\'s last line and the buttons under it are whole, with room below them (and the home indicator\'s, where there is one)', at)
+    const note = (await d.locator('.tl-skipped').innerText()).trim()
+    ok(note === 'Not measured: Desktop, Documents and Downloads (macOS asks first), and Library (apps\' own files). Pick one on the computer to measure it.', 'the note, in words, the same on the phone', note)
+    await ph.pic(`${tag}tools-screens-phone-375-bottom`)
+    ok(!ph.errors.length, 'no page errors', ph.errors)
+    await ph.ctx.close()
+  })
 
   // ---------- Measured again, in the folder picked ----------
   await part('measured again, on the computer and from the phone', async () => {

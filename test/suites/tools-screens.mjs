@@ -310,7 +310,8 @@ await part('a folder measured', async () => {
   ok(names[0] === 'Projects' && names.includes('Movies') && names.includes('Pictures') && !names.includes('Projects link') && (r.tree.kids || []).every((x, i, l) => !i || l[i - 1].size >= x.size), 'its biggest folders first, a link to a folder not followed (nothing counted twice)', names)
   const skipped = Object.fromEntries(r.skipped.map((x) => [x.path, x.reason]))
   ok(skipped.Documents === 'asks' && skipped.Desktop === 'asks' && skipped.Library === 'library' && skipped.CloudDrive === 'cloud' && skipped['.ssh'] === 'keys', 'left alone and named: what macOS asks about first, Library, a cloud drive, a folder of keys', skipped)
-  ok(m.skippedLine(r.skipped).includes('Desktop, Documents (macOS asks first)') || m.skippedLine(r.skipped).includes('Documents, Desktop (macOS asks first)'), 'said in words', m.skippedLine(r.skipped))
+  const line = m.skippedLine(r.skipped)
+  ok(/(Desktop and Documents|Documents and Desktop) \(macOS asks first\)/.test(line) && /Library \(apps' own files\)/.test(line) && /, and [^,]+ \([^)]+\)$/.test(line), 'said in words: each kind\'s folders, why, and the last after "and"', line)
   ok(prog.length >= 1 && prog.at(-1).frac === 1 && prog.at(-1).files === r.files, 'how far it\'s got, as it goes, to the end', prog.at(-1))
   // Picked, each is measured.
   const lib = await m.measure(path.join(S, 'Library'), { skip: m.skipFor(path.join(S, 'Library'), { lib: path.join(S, 'Library'), mac: true }) })
