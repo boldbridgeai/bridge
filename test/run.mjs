@@ -252,6 +252,10 @@ const SUITES = [
   // Your meeting notes, what Granola does that was left (meetnotes.js): notes before a meeting on its
   // calendar entry, your templates, your notes filled in from the transcript, History, and the
   // follow-up email in your voice, on a computer and a phone.
+  // Granola, what's left: your Granola history brought in through its MCP server (a stand-in Granola),
+  // and a meeting never lost to a crash, sleep or a full disk.
+  { name: 'granola-import', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(granola|meetings|signstore|index)\.js$/, /^src\/components\/meetings\/(granola|Meetings|meetings)\.(jsx|css)$/, /^test\/stand-ins\/(granola\.mjs|open\.cjs)$/] },
+  { name: 'meeting-safe', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(meetings|diskroom|index|calls)\.js$/, /^desktop\/(meetpower|main)\.js$/, /^src\/components\/meetings\/(recording|Meetings|FloatCard|recorder|meetings)\.(jsx?|css)$/, /^test\/lib\/harness\.mjs$/] },
   { name: 'meeting-notes', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(meetnotes|meetings|meetprep|mailassist|calendar|index)\.js$/, /^src\/components\/meetings\/(mynotes|early|followup|Meetings|meetings)\.(jsx|css)$/, /^src\/components\/(CalendarView|AiAssist)\.jsx$/, /^src\/components\/settings\/Meetings\.jsx$/, /^test\/stand-ins\/model\.mjs$/] },
   { name: 'meeting-tags', build: 'dist', browser: true, covers: [/^server\/(meetings|meetmemory|calendar|index)\.js$/, /^src\/components\/meetings\/(tags|Meetings)\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/components\/Icon\.jsx$/, /^src\/demo\/backend\.js$/, /^test\/stand-ins\/model\.mjs$/] },
   // Your own to-dos and Apple Reminders (todos.js, reminders.js), with a stand-in for its helper:
