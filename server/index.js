@@ -4,7 +4,7 @@
 // (appkeys.js).
 import { listed } from './lockdown.js'
 import { appKeys } from './appkeys.js'
-import { servePage } from './builtpage.js'
+import { servePage, noScriptsFromApi } from './builtpage.js'
 import * as frames from './frames.js'
 import express from 'express'
 import fs from 'node:fs'
@@ -411,6 +411,8 @@ app.use(auth.http)
 // Which Devices May Connect, for everything after this (letin.js).
 app.use(letIn.http)
 app.use(pages.http)
+// No script from this app's address but its own built ones (builtpage.js).
+noScriptsFromApi(app)
 // Each request timed, for how Bridge AI itself is doing (perf.js).
 app.use(perf.timing)
 // A change to a meeting or a call, from any window or a phone: the desktop app's card hears it now

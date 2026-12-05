@@ -9,8 +9,34 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
+// Scripts only from its own built files (/assets/ at the address it was asked at) and WebAssembly they
+// load; workers from them, its service worker and blobs they make. Through the relay, or shown by
+// another of your computers (/m/<id>/), where the page's own address isn't this server's to know, its
+// own origin ('self').
+const HOST = /^[A-Za-z0-9.-]+(:\d{1,5})?$|^\[[0-9A-Fa-f:.]+\](:\d{1,5})?$/
+export function pagePolicy(req) {
+  const host = String(req?.headers?.host || '')
+  const away = !!(req?.headers?.['x-bridge-relay'] || req?.headers?.['x-bridge-machine'])
+  const at = !away && HOST.test(host) ? `${req.protocol === 'https' ? 'https' : 'http'}://${host}` : null
+  const scripts = at ? `${at}/assets/` : "'self'"
+  const workers = at ? `${at}/assets/ ${at}/sw.js blob:` : "'self' blob:"
+  return `script-src ${scripts} 'wasm-unsafe-eval'; worker-src ${workers}; object-src 'none'; base-uri 'self'${req?.headers?.['x-bridge-relay'] ? '' : "; frame-ancestors 'self'"}`
+}
 export const PAGE_CSP = "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
-export const pageHeaders = (res) => { res.set({ 'Content-Security-Policy': res.req?.headers['x-bridge-relay'] ? PAGE_CSP : `${PAGE_CSP}; frame-ancestors 'self'`, 'X-Content-Type-Options': 'nosniff' }) }
+export const pageHeaders = (res) => { res.set({ 'Content-Security-Policy': pagePolicy(res.req), 'X-Content-Type-Options': 'nosniff' }) }
+// Never a script from this app's address but its own built ones: what's under /api/ that would be one
+// (a .js of yours from Files, Studio's versions, an agent's file) goes out as plain text. Not an
+// agent's site or a page shown in a sandbox (frames.js), whose scripts run there and nowhere else.
+const SCRIPT_TYPE = /^\s*(text|application)\/(x-)?(java|ecma|j|live)script\b|^\s*text\/(x-)?module\b/i
+const SANDBOXED = /^\/api\/(agents\/[^/]+\/site\/|frames\/)/
+export function noScriptsFromApi(app) {
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/api/') || SANDBOXED.test(req.path)) return next()
+    const set = res.setHeader.bind(res)
+    res.setHeader = (k, v) => set(k, String(k).toLowerCase() === 'content-type' && SCRIPT_TYPE.test(String(v)) ? 'text/plain; charset=utf-8' : v)
+    next()
+  })
+}
 // Built files carry a content hash in their name, so a browser keeps them for good and a reopen
 // loads them from its cache without asking. index.html is always checked, so an update shows up on
 // the next load. Never kept by the desktop app's own windows (Electron's user agent says BridgeAI/):
