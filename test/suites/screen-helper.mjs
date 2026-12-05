@@ -330,6 +330,15 @@ try {
   const serve = (lst) => new Promise((resolve) => { const a = express(); page.servePage(a, { dist, list: lst, serveStatic: express.static }); const s = a.listen(0, '127.0.0.1', () => resolve(s)) })
   const s1 = await serve(list)
   const u = `http://127.0.0.1:${s1.address().port}`
+  // The desktop app's own windows never keep it (no cache on disk to run a script from).
+  const appUa = { headers: { 'user-agent': 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/142 Electron/45.3.3 BridgeAI/3.25.0' } }
+  const appIdx = await fetch(`${u}/`, appUa)
+  const appJs = await fetch(`${u}/assets/a.js`, appUa)
+  const browserJs = await fetch(`${u}/assets/a.js`)
+  ok(appIdx.headers.get('cache-control') === 'no-store' && appJs.headers.get('cache-control') === 'no-store' && /immutable/.test(browserJs.headers.get('cache-control') || ''), 'the app\'s own windows are told never to keep the page or its scripts (a browser elsewhere keeps the built files, named by their hash)', { app: appJs.headers.get('cache-control'), browser: browserJs.headers.get('cache-control') })
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+  const prefs = ['main', 'dictation', 'floatfit', 'remote'].flatMap((f) => [...fs.readFileSync(path.join(ROOT, 'desktop', `${f}.js`), 'utf8').matchAll(/webPreferences: \{([^}]*)\}/g)].map((m) => m[1]))
+  ok(/if \(app\.isPackaged\) app\.commandLine\.appendSwitch\('disable-http-cache'\)/.test(mainSrc) && /session\.defaultSession\.clearCache\(\)/.test(mainSrc) && /session\.defaultSession\.clearCodeCaches\(\{\}\)/.test(mainSrc) && prefs.length >= 10 && prefs.every((x) => /v8CacheOptions: 'none'/.test(x)), 'the built app runs no script from a cache on disk: no HTTP cache, every window it opens with no code cache, both emptied as it starts', prefs.length)
   const idx = await fetch(`${u}/`)
   const idxText = await idx.text()
   const js = await fetch(`${u}/assets/a.js`)

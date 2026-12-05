@@ -54,6 +54,11 @@ const PID = path.join(DATA, 'cache', 'server.pid')
 const serverFlags = require('./serverflags.js')
 // The smoke test's own Mac build (startgate.js, by its bundle id): its server gets its BRIDGE_ settings.
 const SMOKE_BUILD = app.isPackaged && require('./startgate.js').smokeBuild(require('./startgate.js').bundleId())
+// The built app's windows never run a script from a cache on disk (Chromium's HTTP cache and V8's code
+// cache are in its profile, which any program running as you can write): no HTTP cache at all, and
+// each window made with no code cache (v8CacheOptions), each emptied as the app starts. The page comes
+// from its server as the build listed it each time (server/builtpage.js).
+if (app.isPackaged) app.commandLine.appendSwitch('disable-http-cache')
 // The app's own code-signing requirement (codesig.js), once: what each program in its copy is held
 // to, and what the server holds its signing helper to (on the pipe, with the keys). Read from the app
 // as it runs (its pid), not from its files on disk, which could be changed under it.
@@ -573,7 +578,7 @@ async function createWindow() {
     ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 17 } } : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
     show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
   })
   if (b.maximized) win.maximize()
   win.once('ready-to-show', () => win.show())
@@ -702,7 +707,7 @@ ipc.handle('bridge:popout', (e, { paneId, title, machine } = {}) => {
     ...(IS_MAC ? {} : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
     show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
   })
   w.once('ready-to-show', () => w.show())
   w.webContents.setWindowOpenHandler(openLink(w))
@@ -742,7 +747,7 @@ ipc.handle('bridge:open-machine', (e, { id = null, agent = null, pass = '', scre
     ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 17 } } : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
     show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
   })
   w.once('ready-to-show', () => w.show())
   w.webContents.setWindowOpenHandler(openLink(w))
@@ -883,7 +888,7 @@ async function showTile(pane) {
     width: W, height: H, x: Math.round(area.x + (area.width - W) / 2), y: Math.round(area.y + area.height - H - 28),
     frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
     skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: `${APP_NAME}: allow access`,
-    webPreferences: { preload: path.join(__dirname, 'tile-preload.js'), contextIsolation: true, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'tile-preload.js'), contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
   })
   w.setAlwaysOnTop(true, 'floating')
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
@@ -1990,6 +1995,7 @@ function shuttingDown() {
 }
 
 app.whenReady().then(async () => {
+  if (BUNDLED) { session.defaultSession.clearCache().catch(() => {}); session.defaultSession.clearCodeCaches({}).catch(() => {}) }
   powerMonitor.on('shutdown', shuttingDown) // macOS, Linux
   // Voice notes need the mic; allow it for the app's own page only, asked by the page itself and not
   // by a frame in it (a project's app in Preview, another device's agent) nor a window showing another

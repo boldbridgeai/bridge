@@ -431,7 +431,7 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
         // On a Mac it never takes the keyboard from the app you're in, even when clicked, but while
         // you edit its words (takeKeys).
         ...(IS_MAC ? { focusable: false } : {}),
-        webPreferences: { preload, contextIsolation: true, sandbox: true },
+        webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
       })
       // Over the others, on every desktop and over full-screen apps, as the meeting card is.
       hud.setAlwaysOnTop(true, 'floating')

@@ -386,7 +386,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       if (!fresh) { if (token && token !== capture.token) { capture.token = token; capture.loadURL(pageAt(token)).catch(() => {}) } return }
       try { capture.destroy() } catch { /* gone */ }
     }
-    const w = new BrowserWindow({ show: false, width: 480, height: 320, title: 'Bridge AI screen sharing', skipTaskbar: true, webPreferences: { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false } })
+    const w = new BrowserWindow({ show: false, width: 480, height: 320, title: 'Bridge AI screen sharing', skipTaskbar: true, webPreferences: { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false, v8CacheOptions: 'none' } })
     capture = w
     w.token = token
     keepUp(true)
@@ -435,7 +435,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true,
       alwaysOnTop: true, show: false, hasShadow: true, title: 'Bridge AI is being viewed',
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1e25' : '#ffffff',
-      webPreferences: { preload, contextIsolation: true, sandbox: true },
+      webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
     badge.setAlwaysOnTop(true, 'screen-saver')
     try { badge.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not here */ }
@@ -452,7 +452,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     const ses = session.fromPartition('persist:bridge-preview')
     // It asks for nothing (no mic, no camera, no notifications): it's shown on a phone.
     ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false))
-    const win = new BrowserWindow({ show: false, width: w, height: h, useContentSize: true, webPreferences: { offscreen: true, session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } })
+    const win = new BrowserWindow({ show: false, width: w, height: h, useContentSize: true, webPreferences: { offscreen: true, session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, v8CacheOptions: 'none' } })
     const p = { win, port, w, h, latest: null, sent: 0, timer: null, busy: false, rate: Math.max(1, Math.min(10, Number(rate) || 2)) }
     pages.set(sid, p)
     const wc = win.webContents
@@ -527,7 +527,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 17 } } : { autoHideMenuBar: true }),
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
       show: false,
-      webPreferences: { preload, contextIsolation: true, sandbox: true },
+      webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
     w.userSized = !!kept
     // A resize of your own (not the fit below): kept, and the window isn't fitted again.
