@@ -1069,7 +1069,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             {phone && <p className="muted hm-date">{date}</p>}
             {phone && <h1 className="hm-big">{t('Home')}</h1>}
             {/* Until the list has come (or when it can't), no count: "Nothing needs you" would be a guess. */}
-            {!data ? (!phone && <h2>{t('Home')}</h2>) : <NeedCount list={needing} devices={devices} quiet={quietHere} />}
+            {/* (On a phone, under the large Home, only when something needs you: Now and Needs You say the rest.) */}
+            {!data ? (!phone && <h2>{t('Home')}</h2>) : (!phone || needing.length > 0) && <NeedCount list={needing} devices={devices} quiet={quietHere} />}
             {!phone && <p className="muted">{date}{data && <><span className="hm-sep"> · </span><span className="hm-where">{where}</span></>}</p>}
           </div>
           <div className="hm-acts">
