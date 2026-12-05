@@ -2,16 +2,38 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.25.0-rc.1
+
+The release candidate of 3.25.0, for Early Access before it goes to everyone. On a Mac, agents no longer get the screen, the keyboard or the mouse through Bridge AI's permissions: a separate app inside Bridge AI, Bridge AI Screen, holds Screen Recording, Accessibility and Input Monitoring, and only Bridge AI's own features use it. Remote Screen sends the Mac's screen as video from its own encoder. Ask From Any App, a Beta Feature, answers over whatever app you're in. Bridge AI's repository and Docker image moved to boldbridgeai.
+
+### What's new
+
+- **Bridge AI Screen** (Mac): Screen Recording, Accessibility and Input Monitoring belong to Bridge AI Screen, a separate app inside Bridge AI, so the agents Bridge AI starts no longer have them. Remote Screen, @screen, Speakers From the Call's Video, dictation's paste and hold-to-talk, Extract Text, Watch a screen and Ask From Any App go through it.
+  - After the update, a card in Settings › You › Permissions and a notification ask you to allow Bridge AI Screen. Until you do, these features keep working as before; once you have, Bridge AI gives up its own permissions.
+  - If something keeps stopping Bridge AI Screen, the card says so, with Try Again.
+- **Control from your other devices, asked once** (Mac): a Mac where control from your phone or another computer was on asks once whether to keep it on, at the Mac or from a phone already paired with it. Viewing keeps working, and control stays off until it's answered.
+- **Remote Screen as video**: the Mac's own encoder sends the screen as video, up to 30 frames a second at its full size, with less data than before.
+- **Ask From Any App** (Beta Features, Mac): ⇧⌘J over the app you're in asks Bridge AI, with what's selected going along, and the answer comes back to paste or copy.
+- **A new address**: the repository is github.com/boldbridgeai/bridge, and the Docker image is ghcr.io/boldbridgeai/bridge. ghcr.io/sahil1/bridge gets no new versions, so change the image in your docker-compose.yml. Old links and update checks follow the move.
+
+### Fixes
+
+- Try again on a big PDF whose parts stopped coming carries on in the same document.
+- On a phone, Settings or Help opened as the page first loads stays open instead of switching to Home.
+- Speakers From the Call's Video in a call in a browser reads only that call's window, only while a meeting you started in Bridge AI records.
+
 ## 3.24.4
 
-An agent's or Chief of Staff's reply shows its lists as lists, and a card on Home that's cut short ends in "…". The demo on boldbridge.ai opens on Home and has Tools, as the app does.
+The phone's tabs are one row that scrolls sideways, with every place in it, and Back on the phone no longer leaves a black screen. An agent's or Chief of Staff's reply shows its lists as lists, and a card on Home that's cut short ends in "…". The demo on boldbridge.ai opens on Home and has Tools, as the app does.
 
 ### Changes
 
+- **The phone's tabs in one row**: the bottom bar is one row of tabs that scrolls sideways, with every place in it. More is gone, and Needs You, History, Settings and Help open in their tab.
 - **Lists in replies**: an agent's or Chief of Staff's reply shows its lists as bulleted or numbered lists, nested ones too, instead of lines starting with "-". What's in a code block stays as it was written.
 
 ### Fixes
 
+- On the phone, Back after switching computers no longer leaves a black screen. The Android app opens its page again if Android ends it, instead of closing; the iPhone app's own swipe from the left edge comes with its next version.
 - A card on Home whose line under its title is too long for it ends in "…" instead of a cut-off letter.
 - The demo on boldbridge.ai opens on Home and has Tools and Scheduled Routines, as Bridge AI on a computer does. On a computer, its card about AI providers says "your computer" instead of "this phone".
 
