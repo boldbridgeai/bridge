@@ -1101,7 +1101,8 @@ const carriesOn = (m) => m.status === 'done' && !!m.interrupted && !m.interrupte
 function carryOnHere(id) {
   cutHere.delete(id)
   const m = meta(id)
-  try { reopen(id, { callApps: m.callApps || [] }) } catch (e) { console.log(`"${m.title}" couldn't carry on by itself: ${e.message}`); return id }
+  // (The call's sound again only where it was being recorded.)
+  try { reopen(id, { call: m.call === 'on', callApps: m.callApps || [] }) } catch (e) { console.log(`"${m.title}" couldn't carry on by itself: ${e.message}`); return id }
   patchMeta(id, { carriedOn: { at: iso(), cut: m.interrupted.at } })
   console.log(`"${m.title}" was cut short when Bridge AI's server stopped; the page recording it carried it on.`)
   return id

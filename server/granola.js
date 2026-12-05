@@ -244,6 +244,8 @@ export async function signIn({ open = true } = {}) {
 export function cancelSignIn() { finishSignIn(null); return status() }
 // The browser on this computer (open, explorer.exe, xdg-open), whichever device asked.
 function openHere(url) {
+  // (Not in a test on Windows, which has no stand-in for it: there the test follows the address.)
+  if (IS_WIN && process.env.BRIDGE_FIX_DRYRUN) return
   const [bin, args] = IS_MAC ? ['open', [url]] : IS_WIN ? ['explorer.exe', [url]] : ['xdg-open', [url]]
   execFile(bin, args, { timeout: 15000 }, () => {})
 }
@@ -300,6 +302,11 @@ class Session {
     }
     return this
   }
+  async hello() {
+    const r = await this.rpc('initialize', hello())
+    this.version = r?.protocolVersion || PROTOCOL
+    await this.rpc('notifications/initialized', null, { notify: true })
+  }
   has(name) { return this.tools.has(name) }
   // What a tool takes: only the arguments its schema names, when it names them.
   fit(name, args) {
@@ -332,7 +339,8 @@ class Session {
     for (let tries = 0; ; tries++) {
       let r
       try { r = await this.rpc('tools/call', { name, arguments: this.fit(name, args) }) } catch (e) {
-        if (e.code === 'auth' && tries === 0) { this.token = await refresh(); continue }
+        // (Turned down: the token refreshed, and a session of its own begun with it.)
+        if (e.code === 'auth' && tries === 0) { this.token = await refresh(); this.id = null; await this.hello(); continue }
         // A limit that lifts soon is waited out; a longer one is said.
         if (e.code === 'limit' && tries < 3 && e.retryAfter && e.retryAfter <= WAIT_LIMIT_S) { await sleep(e.retryAfter * 1000); continue }
         throw e

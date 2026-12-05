@@ -10,8 +10,8 @@ import './meetings.css'
 // that it's kept here, Sign In (Granola's sign-in opens in the browser on the computer, whichever
 // device you're on), Bring In and how it's going, and how the last one went, with the meetings that
 // couldn't come, by name. Opened from Meetings' ⋯, the empty list's link, or anywhere with
-// openGranola(); shown by itself while a Bring In runs and once it's done, until put away, on every
-// device (the phone too).
+// openGranola(); shown by itself while a Bring In runs and once it's done, until put away (or for two
+// days), on every device (the phone too).
 export const openGranola = () => window.dispatchEvent(new CustomEvent('bridge-open-granola'))
 const SEEN = 'cc-granola-seen' // the last Bring In put away on this device (its start)
 const dateOf = (iso) => new Date(iso).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' })
@@ -41,7 +41,8 @@ export function GranolaPanel({ open, onClose }) {
   const was = useRef(doneN)
   useEffect(() => { if (doneN !== was.current) refetch('/meetings'); was.current = doneN }, [doneN])
   const run = s?.import
-  const fresh = !!run?.startedAt && run.startedAt !== seen && run.state !== 'idle'
+  // (How the last one went stays until put away here, or for two days.)
+  const fresh = !!run?.startedAt && run.startedAt !== seen && run.state !== 'idle' && Date.now() - Date.parse(run.endedAt || run.startedAt) < 2 * 864e5
   if (!s || (!open && !going(s) && !fresh)) return null
   const act = (what, fn) => async () => { setBusy(what); setErr(null); try { await fn(); await refresh() } catch (e) { setErr(e.message) } finally { setBusy(null) } }
   const signIn = act('sign-in', () => api('/granola/sign-in', { method: 'POST', body: {} }))
@@ -96,7 +97,7 @@ function Going({ s, onStop, busy }) {
   const r = s.import
   const todo = Math.max(0, r.found - r.skipped)
   const text = r.state === 'listing' ? t('Finding your Granola meetings: {n} so far…', { n: r.found })
-    : t('Bringing in your Granola meetings: {done} of {n}…', { done: r.done + r.failed.length, n: todo })
+    : t('Bringing in your Granola meetings: {done} of {n}…', { done: r.done + r.failedCount, n: todo })
   const pct = r.state === 'bringing' && todo ? Math.round(((r.done + r.failedCount) / todo) * 100) : null
   return (
     <div className="gr-row" role="status">

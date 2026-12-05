@@ -2,7 +2,8 @@
 // with a stand-in speech service and model (stand-ins/model.mjs), in the browser named by
 // BRIDGE_TEST_BROWSER.
 //   Written as it records: the sound on disk as it comes (a WAV here, with no ffmpeg on the kit's
-//   PATH), whatever happens next.
+//   PATH; and as Opus, each page flushed, in a kit of its own where this computer has ffmpeg),
+//   whatever happens next.
 //   A crash: Bridge AI killed mid-meeting (SIGKILL to the kit's own server, nothing else), what was
 //   being said still unheard: opened again, the meeting is stopped where it had got to, its WAV's
 //   header made right, cut short and said; Recover transcribes what was recorded after its last line
@@ -115,6 +116,34 @@ try {
     await api(`/meetings/${C.id}/stop`, {})
     x = await settled(C.id, (m) => m.transcript.length >= 2)
     ok(!!x && x.transcript[1].t0 >= x.transcript[0].t1 && (await api('/meetings')).meetings.filter((m) => m.title === 'Design review').length === 1, 'one meeting, its lines in order', x && x.transcript.map((l) => [l.t0, l.text]))
+  })
+
+  // ---------- Opus, with ffmpeg ----------
+  // (Where this computer has ffmpeg: a kit of its own with it on its PATH, so its meetings record as
+  // Opus, each page flushed as it's made; killed, the file has what was said, and Recover reads it.)
+  await part('a crash with ffmpeg (Opus)', async () => {
+    const FF = ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'].find((f) => fs.existsSync(f))
+    if (!FF) { skip('a crash while it records as Opus, and Recover reading it', 'no ffmpeg on this computer'); return }
+    const k2 = await startKit('meeting-safe-opus', { env: ({ bin }) => { fs.symlinkSync(FF, path.join(bin, 'ffmpeg')); return {} } })
+    try {
+      await k2.api('/setup', { name: 'Tester' })
+      await k2.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
+      await k2.api('/settings', { meetings: { engine: 'openai', model: 'openai:gpt-5', autoSummary: false, cleanup: false, autoSave: false } }, 'PATCH')
+      const O = await k2.api('/meetings', { title: 'Opus call', call: false })
+      const put = async (buf) => { for (let o = 0; o < buf.length; o += RATE * 2) await fetch(`${k2.url}/api/meetings/${O.id}/audio?src=you&seq=${seq++}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: buf.subarray(o, o + RATE * 2) }) }
+      await put(Buffer.concat([pcm(0.5), pcm(2, true), pcm(1.5)]))
+      await until(async () => (await k2.api(`/meetings/${O.id}`)).transcript.length >= 1, 15000)
+      await put(pcm(3, true))
+      const ogg = path.join(k2.data, 'meetings', O.id, 'audio-you.ogg')
+      const grown = await until(() => (fs.existsSync(ogg) && fs.statSync(ogg).size > 2000 ? fs.statSync(ogg).size : null), 5000, 100)
+      ok(!!grown, 'recording as Opus, its pages are on disk as they\'re made', grown)
+      await k2.crash()
+      const x = await k2.api(`/meetings/${O.id}`)
+      ok(x.interrupted && x.transcript.length === 1 && fs.statSync(ogg).size >= grown, 'killed: cut short, with all of its Opus kept', { size: fs.statSync(ogg).size, lines: x.transcript.length })
+      await k2.api(`/meetings/${O.id}/recover`, {})
+      const y = await until(async () => { const m = await k2.api(`/meetings/${O.id}`); return m.status === 'done' && m.interrupted?.recovered ? m : null }, 30000, 200)
+      ok(!!y && y.transcript.length === 2 && y.interrupted.recovered.lines === 1, 'Recover reads the Opus file kept, and hears what was after its last line', y && y.transcript.map((l) => [l.t0, l.text]))
+    } finally { k2.stop() }
   })
 
   // ---------- Sleep ----------
