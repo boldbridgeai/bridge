@@ -46,6 +46,8 @@ import { FollowUp } from './followup.jsx'
 import { EarlyNotes } from './early.jsx'
 import { TodosView } from './todos.jsx'
 import { TagChips, TagFilter, askTag, takeTag } from './tags.jsx'
+import { GranolaPanel, useGranolaOpen, openGranola, ImportedFrom } from './granola.jsx'
+import { diskLowWords, diskStopWords, sleptWords, napsWords, awakeWords } from './safe.js'
 
 // The meeting pages: the list of meetings, and one meeting with your notes beside its transcript, the
 // summary, questions about it, and its action items for the Chief of Staff. The recording itself is
@@ -120,6 +122,9 @@ function QuietCall({ access }) {
 function MicMeter({ label }) { return <Meter lit={useBars('you')} label={label} /> }
 function RecTime({ rec }) { return <b className="mt-rectime"><Tick text={clock(useElapsed(rec))} /></b> }
 
+// A sleep while it records, said while it's asleep and for 20 minutes after it woke.
+const sleptNow = (n) => (n && (!n.to || Date.now() - Date.parse(n.to) < 20 * 60e3) ? n : null)
+
 // The controls while this meeting records. The call's level comes from the server (data.levels).
 // AI Assist's Suggest what to ask is in the meeting's header, with the rest of what AI Assist does.
 function RecordingBar({ id, data }) {
@@ -129,6 +134,8 @@ function RecordingBar({ id, data }) {
   if (m?.rec?.id !== id) return null
   const r = m.rec
   const call = data?.call === 'on' ? 'on' : r.call
+  // The computer's last sleep while it records, said for a while after it woke (sleptNow).
+  const slept = sleptNow(data?.slept)
   return (
     <div className={`mt-recbar${r.paused ? ' paused' : ''}`} role="group" aria-label={t('Recording')}>
       <span className="rec-dot" aria-hidden="true" />
@@ -137,6 +144,8 @@ function RecordingBar({ id, data }) {
       <MicMeter label={t('You')} />
       {call === 'on' ? <Meter level={data?.levels?.them} label={t('Call')} /> : <span className="mt-nocall muted small" title={data?.callError || call || ''}>{t('Your mic only')}</span>}
       {m.screen && <span className="mt-watching small" title={t('A picture is kept each time {name} changes', { name: m.screen.label })}><Icon name="eye" size={12} /> {m.screen.label}</span>}
+      {/* The computer kept awake for it (the desktop app): said in a word that takes no room, the whole of it on hover. */}
+      {data?.keptAwake && !r.paused && <span className="mt-awake" role="img" aria-label={t('Kept awake')} title={awakeWords()}><Icon name="sun" size={13} /></span>}
       <VideoChip m={m} />
       {data?.sections?.length > 0 && <span className="mt-watching small" title={t("The part of the meeting it's in now")}><Icon name="flag" size={12} /> {data.sections[data.sections.length - 1].title}</span>}
       <span className="mt-grow" />
@@ -152,7 +161,9 @@ function RecordingBar({ id, data }) {
       {r.trouble && <p className="mt-trouble small" role="status">{r.trouble}</p>}
       {data?.strain?.hot && <p className="mt-trouble small mt-strain" role="status"><Icon name="gauge" size={12} /> {strainWords(data.strain, { video: !!m.screen?.video?.light })}</p>}
       {m.screenNote && <p className="mt-trouble small mt-screen-note" role="status"><ScreenWhy e={m.screenNote} recording className="" role={null} /> <button type="button" className="link-btn" onClick={m.clearScreenNote}>{t('OK')}</button></p>}
-      {r.missed > 0 && <p className="mt-trouble small mt-missed" role="status">{phone ? t('Not recorded: {time}, while the phone was locked or another app was in front. It carried on after.', { time: span(r.missed) }) : t('Not recorded: {time}, while the computer was asleep or the mic was taken. It carried on after.', { time: span(r.missed) })}</p>}
+      {data?.disk?.low && <p className="mt-trouble small mt-disk" role="status"><Icon name="alert" size={12} /> {diskLowWords(data.disk)}</p>}
+      {slept && <p className="mt-trouble small mt-slept" role="status"><Icon name="moon" size={12} /> {sleptWords(slept)}</p>}
+      {r.missed > 0 && !slept && <p className="mt-trouble small mt-missed" role="status">{phone ? t('Not recorded: {time}, while the phone was locked or another app was in front. It carried on after.', { time: span(r.missed) }) : t('Not recorded: {time}, while the computer was asleep or the mic was taken. It carried on after.', { time: span(r.missed) })}</p>}
       {phone && !r.missed && <p className="mt-hint-call muted small">{t('Keep Bridge AI in front while it records: a phone stops the mic of an app in the background.')}</p>}
       {data?.callError && <p className="mt-trouble small" role="status">{data.callError} {t('Your mic still records.')}</p>}
       {call === 'on' && !m.screen && <AskScreen />}
@@ -162,11 +173,28 @@ function RecordingBar({ id, data }) {
 }
 
 
+// A meeting Bridge AI closed in the middle of (server meetings.js recover): what was kept, then
+// Recover (meetings.js recoverCut: what was recorded after its last line transcribed from the sound
+// kept, then its notes written), how that's going or went, and Resume recording.
+function Interrupted({ data, canResume, busy, onResume, onRecover }) {
+  const x = data.interrupted
+  const recovering = !!x.recovering && !x.recovered
+  return (
+    <p className="mt-interrupted small" role="status">
+      <Icon name="alert" size={12} /> <span>{t('Recording stopped when Bridge AI closed at {time}. What was recorded until then is kept.', { time: timeOf(x.at) })}</span>
+      {recovering ? <span className="muted"> {t('Recovering: transcribing what was recorded after its last line…')}</span>
+        : x.recovered ? <span className="muted"> {x.recovered.lines === 1 ? t('Recovered: 1 more line from what was recorded.') : t('Recovered: {n} more lines from what was recorded.', { n: x.recovered.lines })}</span>
+          : <> <button type="button" className="link-btn mt-recover" onClick={onRecover} disabled={busy === 'recover'} title={t('Transcribe what was recorded after its last line, then write its notes')}>{busy === 'recover' ? t('Recovering…') : t('Recover')}</button></>}
+      {canResume && !recovering && <> <button type="button" className="link-btn" onClick={onResume} disabled={busy === 'resume'}>{t('Resume recording')}</button></>}
+    </p>
+  )
+}
+
 // A meeting recording in another window, or on the computer seen from a phone: Pause (or Resume) and
 // Stop here too, as the floating card and the menu bar have them. The window recording it follows
 // (recording.jsx: it stops or pauses its mic once the server says so).
 // The computer under strain is said here too (from a phone, say): what it's doing less of.
-function Elsewhere({ id, paused, strain, onDone, onMsg }) {
+function Elsewhere({ id, paused, strain, disk, slept, awake, onDone, onMsg }) {
   const [busy, setBusy] = useState(null)
   const go = (op) => async () => {
     setBusy(op)
@@ -174,12 +202,14 @@ function Elsewhere({ id, paused, strain, onDone, onMsg }) {
   }
   return (
     <div className="mt-elsewhere" role="group" aria-label={t('Recording')}>
-      <span className="muted small">{t('This meeting is recording in another window.')}</span>
+      <span className="muted small">{t('This meeting is recording in another window.')}{awake && !paused ? ` ${t('Its computer stays awake while it records.')}` : ''}</span>
       {paused
         ? <button type="button" className="btn small" disabled={!!busy} onClick={go('resume')}><Icon name="mic" size={13} /> {t('Resume')}</button>
         : <button type="button" className="btn small" disabled={!!busy} onClick={go('pause')}><Icon name="pause" size={13} /> {t('Pause')}</button>}
       <button type="button" className="btn small danger-soft" disabled={!!busy} onClick={go('stop')}><Icon name="stop" size={13} /> {t('Stop')}</button>
       {strain?.hot && <p className="mt-trouble small mt-strain" role="status"><Icon name="gauge" size={12} /> {strainWords(strain)}</p>}
+      {disk?.low && <p className="mt-trouble small mt-disk" role="status"><Icon name="alert" size={12} /> {diskLowWords(disk)}</p>}
+      {slept && <p className="mt-trouble small mt-slept" role="status"><Icon name="moon" size={12} /> {sleptWords(slept)}</p>}
     </div>
   )
 }
@@ -343,6 +373,10 @@ export function MeetingsHome({ onOpen }) {
   const { sel, toggle } = selection
   const menu = useMeetingMenu({ list: all, onOpen: (id) => onOpen?.(id), onGone: () => selection.clear() })
   const n = all.length - archivedN
+  // Bring In From Granola (granola.jsx): opened from ⋯ here, the empty list or anywhere (openGranola).
+  const [granola, setGranola] = useGranolaOpen()
+  const [more, setMore] = useState(false)
+  useEffect(() => { if (granola) { setTab('list'); setKind('meetings') } }, [granola]) // eslint-disable-line react-hooks/exhaustive-deps
   // The first time (no meetings yet): the setup, until Done or Later.
   const [setupDone, setSetupDone] = useState(() => { try { return localStorage.getItem(SETUP) === '1' } catch { return false } })
   const first = data && !all.length && !setupDone && !m?.rec
@@ -369,6 +403,10 @@ export function MeetingsHome({ onOpen }) {
         {!m?.rec && <VideoChoice m={m} hint={false} />}
         {!m?.rec && tab === 'list' && <TranscribeButton compact={narrow} />}
         {!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})}><Icon name="mic" size={13} /> {t('Start recording')}</button>}
+        <span className="menu-anchor">
+          <button type="button" className="win-btn mt-home-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('More')}><Icon name="more" size={14} /></button>
+          {more && <Menu onClose={() => setMore(false)} items={[{ icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) }]} />}
+        </span>
       </PaneHeader>
     {tab === 'memory' ? <Memory from="meetings" /> : <div className="mt-home">
       {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => { setTab('insights'); setPerson(null) }} />}
@@ -378,6 +416,7 @@ export function MeetingsHome({ onOpen }) {
       {tab === 'list' && <>
       {first ? <MeetingsSetup onDone={doneSetup} /> : <SpeechSetup recording={!!m?.rec} />}
       <FilesPanel />
+      <GranolaPanel open={granola} onClose={() => setGranola(false)} />
       {!m?.rec && <VideoAllow m={m} className="mt-video-allow-home" />}
       {next && !m?.rec && (
         <div className="mt-next">
@@ -397,6 +436,7 @@ export function MeetingsHome({ onOpen }) {
           <p><b>{t('Record a meeting, get notes you can act on.')}</b></p>
           <p className="muted small">{t("Your mic and the call's sound, turned into a transcript as you talk, then a summary with decisions and action items. Write your own notes alongside if you like; they shape the summary.")}</p>
           <p className="muted small">{touch ? t('Or transcribe a recording on this device: tap Transcribe a file.') : t('Or transcribe a recording you have: drop audio or video here, or use Transcribe a file.')}</p>
+          {!granola && <p className="muted small">{t('Coming from Granola?')} <button type="button" className="link-btn" onClick={openGranola}>{t('Bring In From Granola')}</button></p>}
         </div>
       )}
       {n > 0 && (
@@ -1451,10 +1491,16 @@ export function MeetingPage({ id, onBack }) {
         <RecordingBar id={id} data={data} />
         {!combined && (recording || Date.now() - Date.parse(data.startedAt) < 36 * 3600e3) && <SinceLastTime path={`/meetings/${encodeURIComponent(id)}/since`} onOpen={(mid) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: mid } }))} />}
         {(data.status === 'recording' || data.status === 'paused') && <SpeechSetup recording />}
-        {!live && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} onDone={refresh} onMsg={setMsg} />}
+        {!live && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} disk={data.disk} slept={sleptNow(data.slept)} awake={!!data.keptAwake} onDone={refresh} onMsg={setMsg} />}
         {canResume && recent && phone && <div className="mt-resume-row">{resumeBtn}</div>}
-        {/* Bridge AI closed while it recorded (server meetings.js recover): said here until it carries on. */}
-        {done && data.interrupted && <p className="mt-interrupted small" role="status"><Icon name="alert" size={12} /> <span>{t('Recording stopped when Bridge AI closed at {time}. What was recorded until then is kept.', { time: timeOf(data.interrupted.at) })}</span>{canResume && ' '}{canResume && <button type="button" className="link-btn" onClick={resumeRec} disabled={busy === 'resume'}>{t('Resume recording')}</button>}</p>}
+        {/* Bridge AI closed while it recorded (server meetings.js recover): said here, with Recover (what was
+            recorded after its last line transcribed, then its notes) and Resume recording. */}
+        {data.interrupted && (done || data.interrupted.recovering) && <Interrupted data={data} canResume={canResume} busy={busy} onResume={resumeRec} onRecover={() => act('recover', () => api(`/meetings/${encodeURIComponent(id)}/recover`, { method: 'POST' }))} />}
+        {data.carriedOn && !recording && <p className="mt-interrupted mt-carried small muted" role="note"><Icon name="refresh" size={12} /> <span>{t('Bridge AI stopped at {time} while this recorded, and it carried on as soon as it was back.', { time: timeOf(data.carriedOn.cut) })}</span></p>}
+        {/* Stopped by itself as the disk filled up, and the computer's sleeps while it recorded. */}
+        {data.diskStop && !recording && <p className="mt-interrupted mt-diskstop small" role="status"><Icon name="alert" size={12} /> <span>{diskStopWords(data.diskStop)}</span></p>}
+        {!recording && (data.sleeps || []).length > 0 && <p className="mt-slept small muted" role="note"><Icon name="moon" size={12} /> <span>{napsWords(data.sleeps)}</span></p>}
+        {!combined && <ImportedFrom data={data} />}
         {!combined && <MergeHint data={data} onMerged={merged} onMsg={setMsg} />}
         {!combined && <Merged data={data} onDone={refresh} onMsg={setMsg} />}
         {micErr && <MicFix stale={micErr.stale} onClose={() => setMicErr(null)} onAllowed={resumeRec} />}
