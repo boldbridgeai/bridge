@@ -76,6 +76,9 @@ export const SETTINGS = {
   // Your notes in Obsidian (obsidian.js, dictnotes.js).
   'obsidian-sync': ['meetings', 'Bridge AI Sync for Obsidian'],
   'dictation-notes': ['dictation', 'Save dictations as Markdown'],
+  // A style for each app and Words and Snippets (shared/dictation/styles.js, snippets.js).
+  'dictation-words': ['dictation', 'Words and Snippets'],
+  'app-styles': ['dictation', 'A Style for Each App'],
 }
 
 // Places outside Settings a message names, as names from the top: Bots' tabs (the sidebar's Bots,

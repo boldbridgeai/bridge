@@ -40,6 +40,7 @@ import * as accounts from './accounts.js'
 import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
+import { styleFor as appStyle, DEFAULT_APPS as APP_STYLES } from '../shared/dictation/styles.js'
 import * as livewords from './livewords.js'
 import * as voicespeak from './voicespeak.js'
 import * as fixes from './fixes.js'
@@ -2668,16 +2669,34 @@ app.post('/api/dictation/tidy/warm', wrap(async (req) => {
 }))
 app.post('/api/dictation/tidy', async (req, res) => {
   try {
+    const into = typeof req.body?.app === 'string' ? req.body.app.slice(0, 80) : null
+    const bundle = typeof req.body?.bundle === 'string' ? req.body.bundle.slice(0, 200) : null
+    // The style for that app (A Style for Each App: shared/dictation/styles.js). Word for word: never
+    // given to a model, the words given back as they came.
+    const style = appStyle({ name: into, bundle }, cfg.dictation)
+    if (style === 'exact') return res.json({ text: String(req.body?.text || '').trim(), exact: true })
     const model = await tidyModel()
     if (!model) return res.status(409).json({ error: 'There\'s no model to tidy with yet', code: 'no-model', local: await tidyLocal() })
-    const into = typeof req.body?.app === 'string' ? req.body.app.slice(0, 80) : null
     // The local model still loading (started as the key went down, after a while unused): 2 s more.
     const more = llm.isOurs(model) && llm.loading() ? 2000 : 0
     // With About you on (Memory), the names in it, so they come out spelled right.
-    const out = await dictation.tidy({ text: req.body?.text, app: into, model, reply: (id, msgs, o) => chatModels.reply(id, msgs, { ...o, feature: 'dictation' }), more, names: meetMemory.personaNames() })
-    res.json({ ...out, model, by: tidyLabel(model) })
+    const out = await dictation.tidy({ text: req.body?.text, app: into, style, model, reply: (id, msgs, o) => chatModels.reply(id, msgs, { ...o, feature: 'dictation' }), more, names: meetMemory.personaNames() })
+    res.json({ ...out, model, by: tidyLabel(model), ...(style ? { style } : {}) })
   } catch (e) { res.status(e.status || 502).json({ error: e.message, code: e.code || 'failed' }) }
 })
+// A Style for Each App, in Settings: whether this computer can tell which app you're dictating into
+// (a Mac: the desktop app has its bundle ID from Bridge AI Screen's helper, with no question asked;
+// not Windows or Linux yet, where it's not shown), the defaults, and the apps you dictated into
+// lately (from Dictation History), to add one.
+app.get('/api/dictation/apps', wrap(async () => ({
+  can: (await machine().catch(() => ({ platform: process.platform }))).platform === 'darwin',
+  defaults: APP_STYLES,
+  recent: await dictations.recentApps().catch(() => []),
+})))
+// Words and Snippets, in Settings: the words Bridge AI gets wrong, as you've put them right (meeting
+// memory's names with how each is misheard; added, changed and taken out through its own routes),
+// beside the snippets (dictation.snippets, in your settings).
+app.get('/api/dictation/fixes', wrap(() => ({ words: dictation.fixes() })))
 // Your dictations, kept on this computer (dictations.js): listed and searched, one whole, what
 // became of it, deleted (and put back, for Undo), all of them deleted, a recording kept and played,
 // an app's icon. An agent named by its pane only is named from the fleet.

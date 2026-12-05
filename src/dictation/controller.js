@@ -6,7 +6,8 @@
 // The sound is 16 kHz PCM from the page (src/audio/pcm.js), sent once as a WAV to /api/transcribe,
 // which turns it into text on the computer (server/voice.js); from a phone it goes there over the
 // relay's end-to-end encrypted link like every other request. The text is tidied
-// (shared/dictation/clean.js, with the names the computer knows) and put where you were: the message
+// (shared/dictation/clean.js, with the names the computer knows), its snippets typed out
+// (shared/dictation/snippets.js) and put where you were: the message
 // box (at its cursor), a terminal tab (typed, without Enter), any other field; with nothing focused,
 // the message box of the agent on screen. Another device's agent in a tab here (RemoteAgent.jsx):
 // handed to its page, which puts them where they'd have gone had they been said there (take), never
@@ -22,6 +23,8 @@ import { api, apiUrl, settingsChanged, viaRelay, embedded, machineId } from '../
 import { store } from '../components/layout.jsx'
 import { startPcm, microphone, wav, RATE, micRefused, micBlocked } from '../audio/pcm.js'
 import { clean, makeNames } from '../../shared/dictation/clean.js'
+import { styleFor, casualEnd } from '../../shared/dictation/styles.js'
+import { wholeSnippet, expandSnippets } from '../../shared/dictation/snippets.js'
 import { defaultKey, keyLabel } from '../../shared/dictation/keys.js'
 import { t } from '../i18n/index.js'
 import { where } from '../components/settings/search.js'
@@ -75,7 +78,7 @@ export const dictationKey = (c) => (c?.key && (c.key !== 'Fn' || fnHeard(c)) ? c
 export const listeningHint = (mode, label) => (mode === 'free' ? t("Listening… press {key} or Enter when you're done", { key: label }) : t('Talking… let go to add it · Esc cancels'))
 
 // Settings › Voice & Meetings › Dictation, from /api/config: { on, key, cleanup, atFiles, to, background,
-// history, keepFor, keepAudio, liveWords, tidy }.
+// history, keepFor, keepAudio, liveWords, tidy, styles, apps, snippets }.
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
 export const settings = () => cfg
@@ -472,14 +475,22 @@ async function transcribe(id) {
     }
     if (!res.ok) throw Object.assign(new Error(data.error || t('Transcription failed')), { said: data.error })
     const w = await words()
-    const text = clean(data.text, { cleanup: cfg.cleanup !== false, atFiles: cfg.atFiles !== false, sentence: target?.sentence !== false, names: w?.names, heard: w?.heard })
+    // The style for the app it goes into (A Style for Each App): word for word (exact) adds no
+    // capital or full stop, and isn't tidied.
+    const style = styleOf(target)
+    const text = clean(data.text, { cleanup: cfg.cleanup !== false, atFiles: cfg.atFiles !== false, sentence: target?.sentence !== false && style !== 'exact', names: w?.names, heard: w?.heard })
     if (seq !== id) return
     if (!text) { set({ phase: 'idle', note: t('No speech detected') }); return }
-    const tidy = tidyFor(target) ? await tidyWords(text, target) : null
+    // A snippet's phrase said on its own: its text, as it is, with nothing to tidy.
+    const whole = wholeSnippet(text, cfg.snippets)
+    const tidy = whole == null && tidyFor(target) ? await tidyWords(text, target) : null
     if (seq !== id) return
-    const out = tidy?.text || text
+    // Casual's end, then each snippet said among other words typed out (after tidying: the model
+    // sees only the phrase).
+    const typed = (s) => expandSnippets(style === 'casual' ? casualEnd(s) : s, cfg.snippets)
+    const out = whole ?? typed(tidy?.text || text)
     // by: what tidied it; said: what you said, when tidying changed it.
-    const said = tidy?.text && tidy.text !== text ? text : null
+    const said = tidy?.text && tidy.text !== text ? typed(text) : null
     const tidied = tidy?.text ? { by: tidy.by || '', ...(said ? { said } : {}) } : tidy ? { untidied: tidy } : {}
     lastAudio = null
     const at = Date.now()
@@ -511,14 +522,22 @@ async function transcribe(id) {
 // (it was turned off meanwhile).
 const TIDY_WAIT = 12_000
 // (Not for an ask from another app, src/ask/Ask.jsx: it goes to an agent, not into the app.)
-export const tidyFor = (target) => cfg.tidy === true && target?.kind === 'hud' && !target.window && !target.anywhere
+// (Nor for an app whose style is word for word: A Style for Each App, below.)
+const fromApp = (target) => target?.kind === 'hud' && !target.window && !target.anywhere
+export const tidyFor = (target) => cfg.tidy === true && fromApp(target) && styleOf(target) !== 'exact'
+// ---------- A style for each app (shared/dictation/styles.js) ----------
+// The dictation window's words, by the app they go into (the one in front when the key went down):
+// formal, casual, exact (word for word) or none. Never inside Bridge AI, where nothing is tidied.
+export const styleOf = (target) => (fromApp(target) ? styleFor(target.app, cfg) : null)
 async function tidyWords(text, target) {
   set({ tidying: true })
   const stop = new AbortController()
   const timer = setTimeout(() => stop.abort(), TIDY_WAIT)
   try {
-    const r = await fetch(apiUrl('/dictation/tidy'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, app: target.app?.name || null }), signal: stop.signal })
+    const r = await fetch(apiUrl('/dictation/tidy'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, app: target.app?.name || null, bundle: target.app?.bundle || null }), signal: stop.signal })
     const j = await r.json().catch(() => ({}))
+    // (Word for word there, as the server has it: not tidied, nothing to say.)
+    if (r.ok && j.exact) return null
     if (r.ok && j.text) return { text: j.text, by: j.by || null }
     if (r.status === 404 && (j.off || j.trial)) return null
     return { code: j.code || 'failed', error: j.error || `HTTP ${r.status}`, local: j.local || null }
