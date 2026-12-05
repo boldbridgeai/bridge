@@ -40,6 +40,8 @@
 //                        (up, down and their bytes) and the bytes of the page's files (page), and
 //                        each of the phone page's own files asked for (asked: its path, when, and
 //                        how it was answered)
+// BRIDGE_TEST_NO_COOP=1: the phone page without its Cross-Origin-Opener-Policy (startRelay's coop:
+// false), for a browser whose test driver can't follow a page sent with it from one site to another.
 import http from 'node:http'
 import { createECDH } from 'node:crypto'
 import { WebSocketServer } from 'ws'
@@ -110,6 +112,7 @@ const ctx = {
   getTags(ws) { return ws.tags },
 }
 const worker = await import('../../relay/worker.js')
+const noCoop = process.env.BRIDGE_TEST_NO_COOP === '1'
 const hub = new worker.Hub(ctx, {})
 const env = { HOST_TOKEN: token, HUB: { idFromName: () => 'hub', get: () => hub } }
 const shareEnv = { ...env, HOST_TOKEN: undefined, SHARE_HOST: '1' }
@@ -223,7 +226,9 @@ async function serve(req, res, e, at) {
   sent.page += body.byteLength
   // A file of the page, over the phone's network: there and back, and its bytes.
   await later(net.ms * 2 + (net.kbps ? (body.byteLength * 8) / net.kbps : 0) + resent(false))
-  res.writeHead(r.status, Object.fromEntries(r.headers))
+  const headers = Object.fromEntries(r.headers)
+  if (noCoop) delete headers['cross-origin-opener-policy']
+  res.writeHead(r.status, headers)
   res.end(body)
 }
 

@@ -18,7 +18,10 @@
 // the middle so each one's end shows, a long press giving the whole name, the lock files hidden;
 // light and dark. On a computer: the deck's title cut in the middle with the whole name as its
 // tooltip, typed in and saved with its photos kept, the version list saying how many it keeps, the
-// Word file's photo from its computer, and the 1.1 GB deck's message with Download.
+// Word file's photo from its computer, and the 1.1 GB deck's message with Download; the PDF's parts
+// not coming, before it opens and on a page further on once it has, said with Try again, which asks
+// for them again for the same document, with no page errors (pdf.js 6.5's worker reported one when a
+// new document was opened instead).
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -433,6 +436,19 @@ try {
   await p.locator('.sd-pdf-cover button', { hasText: 'Try again' }).click()
   const again = await until(() => p.evaluate(() => { const c = document.querySelector('.sd-pdf .page[data-page-number="1"] canvas'); return c && c.width > 0 }), 30000, 150)
   ok(!!again && !(await p.locator('.sd-pdf-cover[role="alert"]').count()), 'Try again, once they come: its first page drawn')
+  // Open, a page further on whose parts stop coming: said the same way, and Try again asks for them
+  // for the document as it is (its pages as they were, not opened again).
+  await p.evaluate(() => { document.querySelector('.sd-pdf .page[data-page-number="1"]').dataset.kept = '1' })
+  fail.ranges = true
+  await p.locator('.sd-pdf-page').fill('20')
+  await p.locator('.sd-pdf-page').press('Enter')
+  const later = await p.locator('.sd-pdf-cover[role="alert"]').innerText({ timeout: 30000 }).catch(() => '')
+  ok(/Couldn't show this PDF/.test(later) && /the connection dropped/.test(later) && await p.locator('.sd-pdf-cover button', { hasText: 'Try again' }).count() === 1, 'open, a page further on whose parts stop coming: said the same way, with Try again', later)
+  fail.ranges = false
+  await p.locator('.sd-pdf-cover button', { hasText: 'Try again' }).click()
+  const page20 = await until(() => p.evaluate(() => { const c = document.querySelector('.sd-pdf .page[data-page-number="20"] canvas'); return c && c.width > 0 }), 30000, 150)
+  const asWas = await p.evaluate(() => document.querySelector('.sd-pdf .page[data-page-number="1"]')?.dataset.kept === '1')
+  ok(!!page20 && asWas && !(await p.locator('.sd-pdf-cover[role="alert"]').count()), 'Try again there: page 20 drawn, in the document as it was (not opened again)', { page20, asWas })
   ok(!dk.errors.length, 'no page errors on the computer', dk.errors.slice(0, 3))
 } catch (err) {
   ok(false, `crashed: ${err.stack}`)
