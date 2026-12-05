@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Icon from '../../Icon.jsx'
 import { t } from '../../../i18n/index.js'
 import { textOf, rawUrl } from '../files.js'
+import { useFrameUrl } from '../../../frameurl.js'
 
 // A page (HTML, the kind of thing Claude makes as an artifact: a dashboard, a prototype, a report),
 // its code beside it drawn as it'd be, live as you type. The page runs in a sandbox with its own
@@ -12,6 +13,8 @@ export default function PageEditor({ file, data, onDirty, onStats, handle, readO
   const [html, setHtml] = useState(textOf(data))
   const [show, setShow] = useState(() => (phone() ? 'page' : 'both')) // both | code | page
   const [shown, setShown] = useState(html) // what's drawn: the code a moment after typing stops
+  // (Drawn from an address of its own, so its scripts run in its sandbox: frameurl.js.)
+  const frameUrl = useFrameUrl(show !== 'code' ? shown : null)
   useEffect(() => { setHtml(textOf(data)); setShown(textOf(data)) }, [data])
   useEffect(() => { const id = setTimeout(() => setShown(html), 400); return () => clearTimeout(id) }, [html])
   const lines = html.split('\n').length
@@ -30,7 +33,7 @@ export default function PageEditor({ file, data, onDirty, onStats, handle, readO
       </div>
       <div className={`sd-page-cols show-${show}`}>
         {show !== 'page' && <textarea className="sd-code" value={html} readOnly={readOnly} spellCheck={false} onChange={(e) => { setHtml(e.target.value); onDirty(true) }} aria-label={t('The page, in HTML')} placeholder={'<!doctype html>'} />}
-        {show !== 'code' && <iframe className="sd-page-view" title={file.name} sandbox="allow-scripts allow-forms allow-modals allow-popups" srcDoc={shown} />}
+        {show !== 'code' && (frameUrl ? <iframe className="sd-page-view" title={file.name} sandbox="allow-scripts allow-forms allow-modals allow-popups" src={frameUrl} /> : <div className="sd-page-view" aria-busy="true" />)}
       </div>
     </div>
   )

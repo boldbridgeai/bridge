@@ -5,6 +5,7 @@
 import { listed } from './lockdown.js'
 import { appKeys } from './appkeys.js'
 import { servePage } from './builtpage.js'
+import * as frames from './frames.js'
 import express from 'express'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -1286,6 +1287,19 @@ app.get('/api/agents/:pane/site/*rest', async (req, res) => {
     if (res.headersSent) return res.destroy()
     res.status(404).json({ error: err.message })
   }
+})
+
+// HTML a page shows in a sandbox (a draft in Files, a Studio page: frames.js), from an address of its
+// own: handed over by the page (POST, which the guard lets in as any of the app's), read by the frame
+// with the frames' key in its address (its sandbox carries no cookie), answered in a sandbox of its own.
+app.post('/api/frames', (req, res) => {
+  try { res.json({ url: `/api/frames/~${auth.frameKey()}/${frames.put(req.body?.html)}` }) } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
+})
+app.get('/api/frames/:id', (req, res) => {
+  const html = frames.get(req.params.id)
+  if (html == null) return res.status(404).type('text/plain').send('Not found')
+  res.set({ 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': frames.FRAME_CSP })
+  res.send(html)
 })
 
 // ---------- Copies between your devices, and from your phone (transfers.js) ----------

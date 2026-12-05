@@ -49,6 +49,8 @@ import { cookieName, cookieValue, agentKeyOf, same } from './apitoken.js'
 import { placeEn } from '../shared/places.js'
 
 const SITE = /^(\/m\/[A-Za-z0-9_-]{1,20})?\/api\/agents\/([^/]+)\/site\/~([A-Za-z0-9_-]{16,64})\//
+// HTML a page hands over to show in a sandbox (frames.js): read by its address, with a key of its own.
+const FRAME = /^\/api\/frames\/~([A-Za-z0-9_-]{16,64})\/([A-Za-z0-9_-]{16,64})$/
 const CODE_MS = 2 * 60_000
 const COOKIE_DAYS = 400 // as long as browsers keep one
 const PUBLIC_API = new Set(['/api/health', '/api/window/proof'])
@@ -93,6 +95,7 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
   const SYNC_READ = /^\/api\/sync\/(meetings(\/[\w-]+(\/pictures\/[^/]+)?)?|dictations\/\d{4}-\d{2}-\d{2})$/
   const sync = (req) => !!syncKey && ((req.method === 'GET' && SYNC_READ.test(req.path)) || (req.method === 'POST' && req.path === '/api/sync/status')) && syncKey(bearer(req))
   const siteKey = (pane) => crypto.createHmac('sha256', token()).update(`site\n${pane}`).digest('base64url').slice(0, 32)
+  const frameKey = () => crypto.createHmac('sha256', token()).update('frames').digest('base64url').slice(0, 32)
 
   const isPublic = (req) => (req.method === 'GET' || req.method === 'HEAD') && (PUBLIC_API.has(req.path) || builtFile(ui(), req.path))
   // A page to show, not something a page fetches (as machinepages.js reads it).
@@ -148,6 +151,12 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
       req.url = req.url.replace(`/site/~${site[3]}/`, '/site/')
       return next()
     }
+    const frame = (req.method === 'GET' || req.method === 'HEAD') && FRAME.exec(req.path)
+    if (frame) {
+      if (!same(frame[1], frameKey())) return res.status(404).json({ error: 'Not found' })
+      req.url = req.url.replace(`/frames/~${frame[1]}/`, '/frames/')
+      return next()
+    }
     if (allowed(req) || isPublic(req)) return next()
     if (agents(req)) { req.byAgent = true; return next() }
     if (sync(req)) { req.bySync = true; return next() }
@@ -160,7 +169,7 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
   }
   // A WebSocket: a page's carries the cookie; a program's (bridge-ai attach) the key.
   const upgrade = (req) => allowed(req)
-  return { http, upgrade, link, allowed, siteKey, NAME }
+  return { http, upgrade, link, allowed, siteKey, frameKey, NAME }
 }
 
 const PAGE_STYLE = `:root{color-scheme:light dark;--bg:#eef0f3;--pane:#fff;--ink:#1d2330;--muted:#5b6475;--line:#d9dde5;--accent:#3b6fd8}
