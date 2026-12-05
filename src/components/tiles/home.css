@@ -152,7 +152,7 @@ button.ht-n:hover { color: var(--accent); }
 .ht.start .home-sub { display: none; }
 .ht.start .home-box { margin: 0; }
 .ht.start:not(.h2) .home-under, .ht.start:not(.h2) .home-title { display: none; }
-.ht.start .home-box { padding: 6px 8px 6px 12px; border-radius: 14px; }
+.ht.start .home-box { padding: 6px 8px 6px 12px; border-radius: 14px; box-shadow: none; }
 .ht.start .home-box textarea { min-height: 24px; padding: 2px 0; font-size: 13.5px; }
 .ht.start .home-chips { margin-top: 4px; }
 /* One row in a tile one cell high: the box, the agent and Start. */
