@@ -238,7 +238,7 @@ try {
     const m = await until(async () => (await kit.api('/machines')).machines.find((x) => x.name === 'Desk' && x.online && x.port), 30000, 300)
     ok(!!m, 'Studio is linked with Desk, which has a port of its own on Studio')
     const pane = (await kit.api('/panes')).panes[0]?.paneId || 'w1:p1'
-    const wins = [['main', '/'], ['agent', `/?window=${encodeURIComponent(pane)}`], ['card', '/?float=1'], ['dictation', '/?dictate=1'], ['desk', `http://127.0.0.1:${m?.port}/m/${m?.id}/`]]
+    const wins = [['main', '/'], ['agent', `/?window=${encodeURIComponent(pane)}`], ['card', '/?float=1'], ['dictation', '/?dictate=1'], ['ask', '/?anywhere=1'], ['desk', `http://127.0.0.1:${m?.port}/m/${m?.id}/`]]
     const { _electron } = await import('playwright-core')
     const env = { ...process.env, KIT_URL: kit.url, KIT_DATA: kit.data, PAGES: JSON.stringify(wins) }
     delete env.ELECTRON_RUN_AS_NODE
@@ -257,7 +257,7 @@ try {
     }, `/m/${m?.id}/api/config`)
     let seen = null
     await until(async () => { seen = await look(); return Object.keys(seen).length === wins.length && Object.values(seen).every((s) => s.app && s.api === 200) }, 40000, 500)
-    ok(!!seen && Object.keys(seen).length === wins.length && Object.values(seen).every((s) => s.app && s.api === 200), 'the desktop app\'s windows: the main window, an agent\'s own, the floating card, the dictation pill and another computer\'s each open the app and reach their API', seen)
+    ok(!!seen && Object.keys(seen).length === wins.length && Object.values(seen).every((s) => s.app && s.api === 200), 'the desktop app\'s windows: the main window, an agent\'s own, the floating card, the dictation pill, Ask From Any App\'s and another computer\'s each open the app and reach their API', seen)
   }
 } catch (e) {
   ok(false, `crashed: ${e.message}`)

@@ -12,6 +12,7 @@ require('./startgate.js').check({
   data: process.env.BRIDGE_HOME || require('node:path').join(require('node:os').homedir(), '.bridge-ai'),
 })
 const dictation = require('./dictation.js')
+const askApp = require('./askapp.js')
 const contextMenu = require('./contextmenu.js')
 const permissions = require('./permissions.js')
 const remoteDesk = require('./remote.js')
@@ -794,14 +795,18 @@ const perms = permissions.create({
   bundleId: () => (BUNDLE ? bundleId() : null),
   showTile: (kind) => showTile(kind),
   paste: () => canPaste,
-  // ...or for "Let my other devices control this computer" (Remote Screen and Preview, remote.js).
+  // ...or for "Let my other devices control this computer" (Remote Screen and Preview, remote.js),
+  // or for what's selected in the app you ask from (Ask From Any App, askapp.js).
   control: () => !!remote?.controlOn(),
+  anywhere: () => askOn,
   lone: () => loneKey,
   // Whether macOS lets the app listen to keys, asked of native/bridgekeys (it can only look, or ask).
   listen: IS_MAC ? { access: () => listenAsk('listen-access'), ask: () => listenAsk('listen-ask') } : null,
   onChange: () => reportPerms(),
 })
 let canPaste = false // pasting where you're typing can work here (dictation.js says, each time the key is set)
+let askOn = false // Ask From Any App is on here, with what's selected read through Accessibility (askapp.js)
+let askPanel = null // ...and its window, once it's started (askapp.js)
 let loneKey = false // a lone key (Fn, the right ⌥) is the dictation key, so Input Monitoring is asked about
 const listenAsk = (cmd) => new Promise((resolve) => (!rootOk ? resolve(null) : execFile(process.env.BRIDGE_KEYS || path.join(ROOT, 'native', 'bin', 'bridgekeys'), [cmd], { timeout: 10000 }, (err, out) => {
   try { resolve(!!JSON.parse(String(out).trim().split('\n').pop()).allowed) } catch { resolve(false) }
@@ -1753,7 +1758,8 @@ app.whenReady().then(async () => {
   if (toTools.length) toolsOpened()
   // The dictation key from any app (dictation.js): the main window, an agent's own window and
   // another device's window take it as their own when they're in front.
-  const ours = (w) => w === win || [...pops.values(), ...machineWins.values()].includes(w)
+  // (Ask From Any App's window too: the key held while you type in it fills its box.)
+  const ours = (w) => w === win || [...pops.values(), ...machineWins.values()].includes(w) || !!askPanel?.isPanel(w)
   // Each time the key is set: whether pasting can work and whether a lone key is picked, which is
   // what Accessibility and Input Monitoring are asked for.
   const onStatus = (v) => { canPaste = !!v?.paste?.can; loneKey = !!v?.lone && /^(Fn|RightAlt)$/.test(v.key || ''); reportPerms() }
@@ -1763,6 +1769,19 @@ app.whenReady().then(async () => {
   if (rootOk) {
     dictation.start({ electron: parts, ROOT, DATA, URL_BASE, preload: path.join(__dirname, 'preload.js'), isOurs: ours, askAccess: showTile, trusted: fromApp, pageOf: pages.of, sentFrom: pages.from, perms, onStatus })
       .catch((e) => console.error('dictation:', e.message))
+    // Ask From Any App (askapp.js, a Beta Feature): its keys and window. Its answer's Open shows the
+    // agent that answered in the main window.
+    askApp.start({
+      electron: { ...parts, desktopCapturer }, ROOT, DATA, URL_BASE, preload: path.join(__dirname, 'preload.js'), trusted: fromApp, perms, askAccess: showTile,
+      openAgent: (paneId) => tellMain(paneId ? `window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: ${JSON.stringify(paneId)} } }))` : '0', true).catch(() => {}),
+      // (The app's own asks, with its windows' MAC: the server takes the reminders due from it alone.)
+      api: (p, o = {}) => {
+        const u = `${URL_BASE}/api${p}`
+        const mac = serverProven() ? windowAuth.windowHeader(appKeys().window, o.method || 'GET', u, { at: `127.0.0.1:${SERVER_PORT}`, body: '' }) : null
+        return fetch(u, { ...o, headers: { ...(o.headers || {}), ...(mac ? { 'X-Bridge-Window': mac } : {}) }, signal: AbortSignal.timeout(10000) })
+      },
+      onStatus: (v) => { askOn = !!v?.on && !!v?.cap?.text; reportPerms() },
+    }).then((a) => { askPanel = a }, (e) => console.error('ask:', e.message))
   }
   // What the app is allowed: told once a minute (the server forgets it after three), and whenever you
   // come back to one of its windows (System Settings is where it changes).

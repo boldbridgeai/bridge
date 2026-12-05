@@ -18,8 +18,10 @@
 // older one it's left out and meetings use whisper.cpp or a service.
 //   node scripts/calltap.js [out-dir] [--only name] [--release]
 // --release (desktop/stage.js, for the app): bridgesign gives its key and asks for Touch ID only for
-// a program signed with its own certificate (Bridge AI). Without it (a build of your own from a
-// clone), it's built with BRIDGESIGN_ANY_PARENT, so the server run from the clone can use it.
+// a program signed with its own certificate (Bridge AI), and bridgekeys pastes and reads what's
+// selected only for Bridge AI itself, with no test mode. Without it (a build of your own from a
+// clone), they're built with BRIDGESIGN_ANY_PARENT, BRIDGEKEYS_ANY_PARENT and BRIDGEKEYS_TEST, so the
+// app and tests run from the clone can use them.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -34,7 +36,7 @@ if (process.platform !== 'darwin') { console.log('calltap: macOS only, skipped')
 fs.mkdirSync(out, { recursive: true })
 let failed = false
 // [name, oldest macOS it runs on, extra swiftc flags, optional (its build failing isn't a failure)]
-const TOOLS = [['calltap', '14.2'], ['callwatch', '14.0'], ['bridgeocr', '14.0'], ['bridgespeech', '14.0', ['-parse-as-library'], true], ['bridgecal', '14.0'], ['bridgereminders', '14.0'], ['bridgekeys', '14.0'], ['bridgetools', '14.0'], ['bridgesign', '14.0', ['-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(ROOT, 'native', 'bridgesign.plist'), ...(release ? [] : ['-D', 'BRIDGESIGN_ANY_PARENT'])]]]
+const TOOLS = [['calltap', '14.2'], ['callwatch', '14.0'], ['bridgeocr', '14.0'], ['bridgespeech', '14.0', ['-parse-as-library'], true], ['bridgecal', '14.0'], ['bridgereminders', '14.0'], ['bridgekeys', '14.0', release ? [] : ['-D', 'BRIDGEKEYS_TEST', '-D', 'BRIDGEKEYS_ANY_PARENT']], ['bridgetools', '14.0'], ['bridgesign', '14.0', ['-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(ROOT, 'native', 'bridgesign.plist'), ...(release ? [] : ['-D', 'BRIDGESIGN_ANY_PARENT'])]]]
 for (const [name, macos, flags = [], optional = false] of TOOLS.filter(([n]) => !only || n === only)) {
   const src = path.join(ROOT, 'native', `${name}.swift`)
   const parts = []

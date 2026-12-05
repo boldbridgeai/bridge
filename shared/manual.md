@@ -651,6 +651,14 @@ Its Dictation tab:
 - [Dictation History](#setting-dictation-history): Settings › Meetings & Voice › Dictation › Dictation History. Found by: history keep recordings delete dictations.
 - [Save dictations as Markdown](#setting-dictation-notes): Settings › Meetings & Voice › Dictation › Save dictations as Markdown. Found by: markdown obsidian notes daily note folder dictations.
 
+Its Ask From Any App tab:
+
+- [Ask From Any App](#setting-beta-ask-anywhere): Settings › Meetings & Voice › Ask From Any App. Found by: beta ask any app shortcut command shift j key hold talk type selected selection chief of staff agent screenshot picture remind reminder.
+- [Keys](#setting-ask-keys): Settings › Meetings & Voice › Ask From Any App › Keys. With the beta feature Ask From Any App on (Settings › About & Updates › Beta Features). Found by: ask key shortcut hold talk type command shift j fn right option.
+- [What Goes Along](#setting-ask-goes): Settings › Meetings & Voice › Ask From Any App › What Goes Along. With the beta feature Ask From Any App on (Settings › About & Updates › Beta Features). Found by: selected selection text files finder explorer page window title accessibility picture screenshot screen recording.
+- [Mail too](#setting-ask-mail): Settings › Meetings & Voice › Ask From Any App › Mail too. With the beta feature Ask From Any App on (Settings › About & Updates › Beta Features). Found by: mail outlook messages read open ask.
+- [Your Reminders](#setting-ask-reminders): Settings › Meetings & Voice › Ask From Any App › Your Reminders. With the beta feature Ask From Any App on (Settings › About & Updates › Beta Features). Found by: reminders remind me later due done time.
+
 Its Speech Models tab:
 
 - [Speech Model](#setting-speech-model): Settings › Meetings & Voice › Speech Models › Speech Model. Found by: speech to text model parakeet whisper transcribe download voice notes listening.
@@ -760,7 +768,7 @@ Version, updates, beta features, privacy, and reporting a problem.
 - [What Bridge AI Uses](#setting-what-uses): Settings › About & Updates › What Bridge AI Uses. Found by: memory ram processor cpu energy battery resources slow fan hot performance footprint.
 - [Let models go when idle](#setting-let-go): Settings › About & Updates › Let models go when idle. Found by: unload free memory idle local model speech parakeet natural voice keep loaded.
 - [Do less on battery](#setting-battery-lighter): Settings › About & Updates › Do less on battery. Found by: battery power saving low power background laptop.
-- [Beta Features](#setting-beta): Settings › About & Updates › Beta Features. Found by: beta trials live meeting board slack bots.
+- [Beta Features](#setting-beta): Settings › About & Updates › Beta Features. Found by: beta trials live meeting board slack bots ask any app.
 - [Usage Counts](#setting-usage-counts): Settings › About & Updates › Usage Counts. Found by: telemetry analytics anonymous share privacy.
 - [Crash Reports](#setting-crash-reports): Settings › About & Updates › Crash Reports. Found by: crash reports send privacy.
 - [Privacy](#setting-privacy): Settings › About & Updates › Privacy. Found by: privacy usage counts crash reports what is sent.
@@ -778,3 +786,4 @@ New parts of Bridge AI that ship hidden until you turn them on, in Settings › 
 
 - **Live Meeting Board**: A whiteboard of the meeting, kept by AI Assist while it records. While a meeting records, AI Assist keeps a whiteboard of it from what's said: what's decided, a timeline with owners and dates, who does what and the questions still open, each a suggestion you keep or discard. In any call app or a room, with the model that writes your notes, one on this computer too.
 - **Bots**: Your own bots in Slack, Discord and Microsoft Teams. Your own bots in Slack, Discord and Microsoft Teams, each a Claude Code session in a folder you give it that remembers every thread, with a Chief that hands each question to the right one. People you choose ask them, a push waits for your OK, and everything they do is kept in their record. From this computer, never through Bold Bridge.
+- **Ask From Any App**: A key in any app to ask Chief of Staff or an agent about what's selected there. In any app, tap ⇧⌘J (Ctrl+Shift+J) for a box to type in, or hold it and talk. What's selected there goes along, shown first, and the answer comes back over the app, to paste or copy. Say an agent's name first to ask it; otherwise it goes to Chief of Staff. "Remind me to…" makes a reminder. In the desktop app.

@@ -115,6 +115,13 @@ export const SETTINGS = [
     ['dictation-history', tx('Dictation History'), 'history keep recordings delete dictations', { near: 'dictation' }],
     ['dictation-notes', tx('Save dictations as Markdown'), 'markdown obsidian notes daily note folder dictations', { near: 'dictation' }],
   ]),
+  ...at('ask', [
+    ['beta-ask-anywhere', tx('Ask From Any App'), 'beta ask any app shortcut command shift j key hold talk type selected selection chief of staff agent screenshot picture remind reminder'],
+    ['ask-keys', tx('Keys'), 'ask key shortcut hold talk type command shift j fn right option', { when: 'ask-anywhere', near: 'beta-ask-anywhere' }],
+    ['ask-goes', tx('What Goes Along'), 'selected selection text files finder explorer page window title accessibility picture screenshot screen recording', { when: 'ask-anywhere', near: 'beta-ask-anywhere' }],
+    ['ask-mail', tx('Mail too'), 'mail outlook messages read open ask', { when: 'ask-anywhere', near: 'beta-ask-anywhere' }],
+    ['ask-reminders', tx('Your Reminders'), 'reminders remind me later due done time', { when: 'ask-anywhere', near: 'beta-ask-anywhere' }],
+  ]),
   ...at('voice', [
     ['speech-model', tx('Speech Model'), 'speech to text model parakeet whisper transcribe download voice notes listening'],
     ['whisper', tx('Whisper, for other languages'), 'whisper whisper.cpp languages', { near: 'speech-model' }],
@@ -189,7 +196,7 @@ export const SETTINGS = [
     ['what-uses', tx('What Bridge AI Uses'), 'memory ram processor cpu energy battery resources slow fan hot performance footprint'],
     ['let-go', tx('Let models go when idle'), 'unload free memory idle local model speech parakeet natural voice keep loaded', { near: 'what-uses' }],
     ['battery-lighter', tx('Do less on battery'), 'battery power saving low power background laptop', { near: 'what-uses' }],
-    ['beta', tx('Beta Features'), 'beta trials live meeting board slack bots'],
+    ['beta', tx('Beta Features'), 'beta trials live meeting board slack bots ask any app'],
     ['usage-counts', tx('Usage Counts'), 'telemetry analytics anonymous share privacy', { near: 'privacy' }],
     ['crash-reports', tx('Crash Reports'), 'crash reports send privacy', { near: 'privacy' }],
     ['privacy', tx('Privacy'), 'privacy usage counts crash reports what is sent'],
