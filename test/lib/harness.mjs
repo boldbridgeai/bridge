@@ -722,7 +722,7 @@ export const windowFetch = (secret) => (url, init = {}) => fetch(url, { ...init,
 // The phone page (relay/web) on its way to Bridge AI, for a test to say how far it got when Bridge AI
 // didn't open in it: phoneNotes(ctx) before the page opens notes, from its start (ms), when its
 // service worker took it over, each request the worker handed it to send to the computer (Bridge
-// AI's own page first), each address its frame was given and each load there; phoneSaw(page) adds
+// AI's own page first), each address its frame was given (by src) and each load there; phoneSaw(page) adds
 // what's there now: the worker's state (registered: whether the browser has its registration at
 // all), the frame's address, which screen the page shows, and from the relay stand-in, which of the
 // page's own files were asked for, how long ago and how they were answered (asked: whether the
@@ -750,7 +750,10 @@ export async function phoneSaw(p) {
   const saw = await p.evaluate(async () => {
     const r = await navigator.serviceWorker?.getRegistration().catch(() => null)
     const shown = ['pair', 'wait', 'home', 'away', 'bar'].filter((id) => document.getElementById(id) && !document.getElementById(id).hidden).map((id) => `${id}: ${document.getElementById(id).innerText.trim().slice(0, 80)}`)
-    return { worker: { registered: !!r, controls: !!navigator.serviceWorker?.controller, active: r?.active?.state || null, installing: r?.installing?.state || null, waiting: r?.waiting?.state || null }, frame: document.getElementById('app')?.getAttribute('src') ?? null, shown, notes: window.__phoneNotes || null }
+    const f = document.getElementById('app')
+    let at = null
+    try { at = f?.contentWindow?.location.href ?? null } catch { at = f?.getAttribute('src') ?? null }
+    return { worker: { registered: !!r, controls: !!navigator.serviceWorker?.controller, active: r?.active?.state || null, installing: r?.installing?.state || null, waiting: r?.waiting?.state || null }, frame: at, shown, notes: window.__phoneNotes || null }
   }).catch((e) => e.message)
   // (Asked here, not by the page, whose worker would take the request to the computer.)
   const asked = await fetch(new URL('/_test/state', p.url())).then((x) => x.json()).then((j) => (j.asked || []).slice(-8).map((a) => `${a.p} ${Date.now() - a.at} ms ago: ${a.status ?? 'unanswered'}${a.ms != null ? ` in ${a.ms} ms` : ''}`), () => null)
@@ -835,7 +838,8 @@ export const phoneFaults = (p, ...scopes) => p.evaluate((scopes) => {
     const r = e.getBoundingClientRect()
     if (Math.round(r.height) < 40 || Math.round(r.width) < 40) out.small.push(`${name(e)} ${Math.round(r.width)}x${Math.round(r.height)}`)
     const at = document.elementFromPoint((s.left + s.right) / 2, (s.top + s.bottom) / 2)
-    if (at && at !== e && !e.contains(at) && !at.contains(e)) out.covered.push(`${name(e)} under ${name(at)}`)
+    // (Under any part of a phone's tabs is under the tabs: named as the row of them.)
+    if (at && at !== e && !e.contains(at) && !at.contains(e)) out.covered.push(`${name(e)} under ${name(e.closest('nav.tabbar') ? at : at.closest('nav.tabbar') || at)}`)
     if (e.matches('input:not([type=checkbox], [type=radio]), select, textarea') && parseFloat(getComputedStyle(e).fontSize) < 16) out.zooms.push(`${name(e)} ${getComputedStyle(e).fontSize}`)
   }
   for (const e of scope.querySelectorAll('*')) {

@@ -12,7 +12,7 @@ import './bots-page.css'
 // Bots' pages in the main area, each in a tab of its own (App.jsx), in one module that loads when
 // the first of them opens: Bots itself (BotsHome.jsx: Connections, Bots, Sessions), a session
 // (SessionView.jsx: its Thread and Live), and a bot's page here (view:bot:<id>, from Bots, Needs You,
-// a session or the phone's More › Bots): its name and how it stands, its tabs (Overview, Settings,
+// a session or the phone's Bots tab): its name and how it stands, its tabs (Overview, Settings,
 // Memory, Activity), and AI Assist's chat beside them (BotChat.jsx), to set it up or change it in
 // words. A draft is its chat alone, with what AI Assist proposed and Create; a new one (view:bot:new)
 // a chat that asks what it should do. On a phone the chat takes the page while it's open.

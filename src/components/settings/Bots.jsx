@@ -2464,7 +2464,7 @@ export function DeletedBot({ d, reload }) {
 }
 
 // Settings › Bots: the beta feature's switch, and Open Bots. Everything else about your bots is in
-// Bots itself (the sidebar's Bots, the phone's More › Bots): its Connections, Bots and Sessions.
+// Bots itself (the sidebar's Bots, the phone's Bots tab): its Connections, Bots and Sessions.
 // Settings › Bots: the beta feature's switch, marked Beta, and Open Bots, where everything of theirs
 // is (the sidebar's Bots: its connections, its bots, and every conversation they're having).
 export default function Bots({ onClose }) {

@@ -282,8 +282,7 @@ try {
       const shape = phone ? 'phone' : 'computer'
       const { ctx, p, errors } = await page(b, kit.url, { mode: phone ? 'dark' : 'light', theme: 'sky', phone })
       if (phone) {
-        await p.locator('.tabbar button', { hasText: 'More' }).click({ timeout: 20000 })
-        await p.locator('.m-more-row[data-id="history"]').click({ timeout: 10000 })
+        await p.locator('.tabbar [role="tab"][data-tab="history"]').click({ timeout: 20000 })
       } else {
         await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
         await p.keyboard.press('ControlOrMeta+Shift+KeyF')

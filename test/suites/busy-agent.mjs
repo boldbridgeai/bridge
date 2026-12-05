@@ -55,7 +55,8 @@ try {
     const map = await until(async () => { const t = await row.locator('.am-subs').innerText().catch(() => ''); return /Watch the build/.test(t) && t }, 20000, 300)
     ok(!!map, `${at}: and so does the agent map`, map || await row.innerText().catch(() => ''))
     await shot(p, `${tag}busy-subagents-map-${mode}-${w}`)
-    await p.locator('.m-view-back').click()
+    // (The map is a tab of its own: back to Agents.)
+    await p.locator('.tabbar [role="tab"][data-tab="agents"]').click()
   }
   // Then it finishes.
   await until(async () => (await agentOf(inv.paneId))?.subagents?.running === 0, 30000, 500)

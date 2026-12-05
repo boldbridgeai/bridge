@@ -6,7 +6,7 @@ import { t } from '../../i18n/index.js'
 import { useTools, groupName, openTool, openAsk, fits, filesLabel } from './toolsapi.js'
 import './tools.css'
 
-// The Tools page (the sidebar's Tools, ⌘K's Tools, the phone's More › Tools): everything Bridge AI
+// The Tools page (the sidebar's Tools, ⌘K's Tools, the phone's Tools tab): everything Bridge AI
 // does to files and text, and the jobs Chief of Staff does for you, as icons in their groups, quiet:
 // a name under each, what it does on hover. A tool opens its form; a job marked with Chief of
 // Staff's helm opens its own (what it will do, what it needs), or Chief of Staff with it started

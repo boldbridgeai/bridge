@@ -138,7 +138,7 @@ const usageTab = async (pg) => {
   await pg.locator('.usage-card button', { hasText: 'Stats, patterns and history' }).first().click()
   // (If it never comes: what the window shows then.)
   await pg.locator('.ustats').first().waitFor({ timeout: 15000 }).catch(async (e) => {
-    const seen = await pg.evaluate(() => (document.querySelector('.dock, .m-today, .m-more, main')?.innerText || '').replace(/\s+/g, ' ').slice(0, 300)).catch((x) => x.message)
+    const seen = await pg.evaluate(() => (document.querySelector('.dock, .m-today, .m-place, main')?.innerText || '').replace(/\s+/g, ' ').slice(0, 300)).catch((x) => x.message)
     throw new Error(`${e.message.split('\n')[0]} (the window then: ${seen})`)
   })
 }

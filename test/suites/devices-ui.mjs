@@ -455,8 +455,7 @@ try {
     ok(!!(await until(async () => /camera wasn't allowed/.test(await sheet.innerText().catch(() => '')), 5000, 100)), 'the camera turned down: it says so, and what to do instead', await sheet.innerText().catch(() => ''))
     await sheet.getByRole('button', { name: 'Cancel' }).click()
     ok(!!(await until(async () => !(await sheet.count()), 3000, 100)), 'and Cancel closes it')
-    await cam.p.locator('button[aria-label="Close settings"]').first().click()
-    // The phone's menu: Scan QR code pairs this browser with the computer whose code it is, by opening
+    // The phone's menu (over Settings, its tab): Scan QR code pairs this browser with the computer whose code it is, by opening
     // its link as the phone's camera would, and the relay page there asks first. Read here with a
     // BarcodeDetector, as Chrome on Android has.
     await cam.p.evaluate((link) => {

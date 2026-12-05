@@ -239,7 +239,7 @@ try {
   ok(!errors.length, 'no page errors on the phone', errors.slice(0, 3))
 
   // ---------- Files on a phone: the names ----------
-  const DECKS = { 'cc-mtab': 'more', 'cc-more-view': 'view:studio', 'cc-fx-where:here': { root: 'home', path: 'Decks' }, 'cc-fx-view': 'list' }
+  const DECKS = { 'cc-mtab': 'studio', 'cc-fx-where:here': { root: 'home', path: 'Decks' }, 'cc-fx-view': 'list' }
   for (const mode of ['light', 'dark']) {
     const ph = await page(b, kit.url, { phone: true, mode, store: DECKS })
     contexts.push(ph.ctx)

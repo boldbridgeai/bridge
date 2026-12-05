@@ -618,10 +618,6 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .app.narrow .composer-wrap { padding: 6px 10px 10px; }
 .app.narrow .msg.user .msg-text { max-width: 90%; }
 .app.narrow .tile-foot { padding-bottom: 9px; }
-.tabbar { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); background: var(--pane); padding-bottom: env(safe-area-inset-bottom); }
-.tabbar button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 6px; font-size: 11px; color: var(--ink-3); font-weight: 500; }
-.tabbar button.on { color: var(--accent); }
-.tab-icon { position: relative; }
 .badge { position: absolute; top: -4px; right: -9px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--needs-fill); color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; padding: 0 4px; }
 .badge.rec { min-width: 9px; width: 9px; height: 9px; padding: 0; top: -1px; right: -4px; background: #e34948; box-shadow: 0 0 0 2px var(--pane); }
 @media (max-width: 420px) {
@@ -659,6 +655,12 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .md-table th, .md-table td { overflow-wrap: normal; word-break: normal; min-width: 7ch; }
 .md-table th { background: var(--pane-2); font-weight: 600; }
 .md-table td { font-variant-numeric: tabular-nums; }
+/* A reply's lists (chatmd.js): in the reply's own type, bullets and numbers in the margin, a list
+   inside an item a step in. */
+.md-list { margin: 0; padding-left: 1.5em; }
+.md-list li + li, .md-list .md-list { margin-top: 3px; }
+.md-list li::marker { color: var(--ink-3); }
+.md-list .md-list { padding-left: 1.3em; }
 
 /* ============ Header hardening: controls never compress, titles truncate ============ */
 .pane-extras > *, .win-controls, .seg, .state-tag { flex-shrink: 0; }
@@ -1361,9 +1363,6 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 @media (max-width: 899px) {
   html, body { background: var(--pane); overscroll-behavior: none; }
   .app.narrow { position: fixed; inset: 0; height: auto; }
-  /* Labels sit just above the home indicator, like a native tab bar, instead of a full 34px pad. */
-  .app.narrow .tabbar { padding-bottom: max(4px, calc(env(safe-area-inset-bottom) - 14px)); }
-  .app.narrow .tabbar button { padding: 8px 0 4px; }
 }
 
 /* ---------- Sidebar v2: folding spaces, paths, menus, hover cards ---------- */
@@ -2571,6 +2570,10 @@ button.ue-row:hover { background: var(--pane-2); }
 .st-back:active { background: var(--accent-soft); }
 .st-bar .st-close { justify-self: end; width: 44px; height: 44px; border-radius: 10px; color: var(--ink-2); }
 .modal.settings.phone .st-scroll { flex: 1; min-height: 0; padding: 14px 16px calc(24px + env(safe-area-inset-bottom)); }
+/* As a phone's Settings tab (App.jsx): its body, under the top bar and over the tabs, which keep
+   clear of the home indicator themselves. */
+.modal.settings.phone.in-tab { flex: 1; min-height: 0; height: auto; border: 0; border-radius: 0; box-shadow: none; }
+.modal.settings.phone.in-tab .st-scroll { padding-bottom: 24px; }
 /* Every field at 16px or more: iOS zooms into a smaller one as it's tapped, and the page stays zoomed. */
 .modal.settings.phone :is(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea) { font-size: 16px; }
 .st-list .m-more-text span { white-space: normal; overflow: visible; line-height: 1.35; }
@@ -2885,7 +2888,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .app.narrow .acct-pop .acct-left .u-bar { display: none; }
 .app.narrow .acct-pop.top { position: fixed; top: calc(50px + var(--safe-top) + 6px); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); width: auto; max-height: calc(100dvh - 50px - var(--safe-top) - 84px); }
 /* In the page, under what opened it (the phone's Usage), rather than over it. */
-.acct-pop.inline { position: static; width: auto; max-height: none; overflow: visible; padding: 6px 0 0; border-width: 1px 0 0; border-radius: 0; background: none; box-shadow: none; animation: none; }
+.acct-pop.inline { position: static; width: auto; max-height: none; overflow: visible; padding: 6px 0 0; border-width: 1px 0 0; border-radius: 0; background: none; box-shadow: none; }
 /* Phone: each row a whole target (the model picker's are bigger still), a long name on more lines
    rather than cut, and Set as default a line of its own under its account. */
 .app.narrow .acct-pop .acct-item { min-height: 44px; }
@@ -2982,10 +2985,6 @@ button.ue-row:hover { background: var(--pane-2); }
 .usage-now-says { margin: 0; padding: 0 0 0 34px; list-style: none; display: grid; gap: 2px; font-size: 12.5px; line-height: 1.4; color: var(--ink-3); }
 ul.usage-now-says li:first-child { color: var(--ink-2); }
 .usage-now > .acct-pop { margin-top: 4px; }
-/* The phone's More: Usage's row ends with the account's color and the figure, as the chip does. */
-.m-more-side { flex: none; display: inline-flex; align-items: center; font-size: 13.5px; color: var(--ink-2); }
-.usage-glance { display: inline-flex; align-items: center; gap: 6px; }
-.usage-glance small { color: var(--ink-3); font-size: 11.5px; }
 /* A figure running low: on the warning's or the critical color, in the text's own color, so a
    small number stays easy to read on any theme's chip (the colors as text are too faint on a light
    frame, Sky's or Sand's). */
@@ -3018,7 +3017,7 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .app.narrow .acct-u-head > :is(.acct-left, .prov-status) { grid-row: 2; grid-column: 1; justify-self: start; text-align: left; }
 .app.narrow .acct-u-head > .caret { grid-row: 1 / span 2; grid-column: 2; }
 .app.narrow .prov-name.grp { flex-wrap: wrap; row-gap: 0; }
-/* And every control in it (its view in More, Today's Usage tab and card) a whole 40 px target, its
+/* And every control in it (a phone's Usage tab, Today's Usage tab and card) a whole 40 px target, its
    menus 16 px (iOS zooms into smaller), as Every Provider's are. */
 .app.narrow :is(.ustats, .usage-card) :is(.seg button, .icon-btn) { min-height: 40px; min-width: 40px; justify-content: center; }
 .app.narrow :is(.ustats, .usage-card) :is(.top-pick, .ghost-btn, .btn.small, .link, button.us-row, .acct-auto) { min-height: 40px; }
@@ -3135,6 +3134,9 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .lightbox-bar span { margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* History: search every conversation, closed agents */
 .modal.history { width: min(760px, calc(100vw - 32px)); max-height: min(80vh, 820px); display: flex; flex-direction: column; }
+/* As a phone's History tab (App.jsx): its body. */
+.modal.history.in-tab { width: auto; max-height: none; flex: 1; min-height: 0; border: 0; border-radius: 0; box-shadow: none; padding: 12px 14px 0; }
+.modal.history.in-tab .hist-list { flex: 1; padding-bottom: 16px; }
 .hist-search { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 12px; height: 38px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink-3); }
 .hist-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; }
 .hist-list { overflow: auto; min-height: 0; display: grid; gap: 6px; align-content: start; padding-bottom: 4px; }
@@ -3561,7 +3563,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .m-view-back { justify-self: start; margin: 6px 8px 0; }
 .m-acts { display: inline-flex; gap: 6px; }
 
-/* The phone's More tab (More.jsx): one row per place, each a whole thumb's width and height. */
+/* A list of places, a whole thumb's width and height each (a phone's Settings, Settings.jsx). */
 .m-more-list { list-style: none; margin: 0; padding: 0; display: grid; border-radius: 12px; background: var(--pane); border: 1px solid var(--line); overflow: hidden; }
 .m-more-list li + li { border-top: 1px solid var(--line); }
 .m-more-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 9px 14px; text-align: left; color: var(--ink); }
@@ -3570,13 +3572,13 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .m-more-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .m-more-text b { font-size: 15px; font-weight: 600; }
 .m-more-text span { font-size: 12.5px; color: var(--ink-3); overflow-wrap: anywhere; } /* on two lines rather than cut off */
-.m-more-count { position: static; flex: none; }
-/* A place opened from More fills the tab under Back to the list, a whole 40px target (a whiteboard
-   has its own way back, so it's alone there). */
-.m-view.m-more-view { display: flex; flex-direction: column; }
-.m-more-view > :last-child { flex: 1; min-height: 0; }
-.m-more-view > .pane { border-radius: 0; border-width: 1px 0 0; box-shadow: none; }
-.m-more-view > .m-view-back { flex: none; align-self: flex-start; min-height: 40px; }
+/* A phone's tab that is a place of its own (App.jsx: Studio, Tools, Terminals, the agent map, Bots,
+   Usage, Today) fills it; a bot or a session in Bots under ‹ Bots, a whole 40px target. */
+.m-view.m-place { display: flex; flex-direction: column; }
+.m-place > :last-child { flex: 1; min-height: 0; }
+.m-place > .pane { border-radius: 0; border-width: 0; box-shadow: none; }
+.m-place > .m-view-back + .pane { border-top-width: 1px; }
+.m-place > .m-view-back { flex: none; align-self: flex-start; min-height: 40px; }
 
 /* First run (Onboarding.jsx): a dialog in two steps, like T3 Code's. */
 .wiz-back { place-items: center; padding: 4vh 16px; }

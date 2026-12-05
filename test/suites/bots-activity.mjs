@@ -41,13 +41,14 @@ const traceLines = () => fs.readFileSync(path.join(TRACE, `${month}.jsonl`), 'ut
 const events = () => traceLines().map((l) => JSON.parse(l))
 const raw = (p) => fetch(`${kit.url}/api${p}`).then(async (r) => ({ status: r.status, type: r.headers.get('content-type'), name: r.headers.get('content-disposition'), text: await r.text() }))
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
-// Bots (the sidebar's, a phone's More › Bots) at its Bots tab, and a bot's page from its card: by its
+// Bots (the sidebar's, a phone's Bots tab) at its Bots tab, and a bot's page from its card: by its
 // name, or the first.
 const openBots = async (p) => {
   await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
   if (await p.locator('.tabbar').count()) {
-    await p.locator('.tabbar button', { hasText: 'More' }).click()
-    await p.locator('.m-more-row[data-id="bots"]').click()
+    // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
   } else await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
   await p.locator('.bh-tabs [data-tab="bots"]').click()
 }
