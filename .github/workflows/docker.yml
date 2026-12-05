@@ -1,5 +1,5 @@
 # Builds the Docker image (the server only, for an always-on machine) for amd64 and arm64, checks
-# that it starts, and pushes it to ghcr.io/sahil1/bridge.
+# that it starts, and pushes it to ghcr.io/boldbridgeai/bridge.
 #   Pushing a tag v<version> (npm run release does this) pushes <version>, <major>.<minor> and
 #   latest; a pre-release's (v3.13.0-beta.1) pushes only <version>. It runs apart from release.yml,
 #   so a problem here never holds up the desktop release. Started at a tag instead
@@ -64,7 +64,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/sahil1/bridge
+          images: ghcr.io/boldbridgeai/bridge
           flavor: |
             latest=${{ contains(github.ref_name, '-') && 'false' || 'auto' }}
           tags: |
@@ -77,7 +77,7 @@ jobs:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           echo "$TAGS"
-          [ "$(printf '%s\n' "$TAGS" | sed '/^$/d' | sort -u)" = "ghcr.io/sahil1/bridge:${GITHUB_REF_NAME#v}" ] || { echo "::error::A pre-release would get more than its own tag"; exit 1; }
+          [ "$(printf '%s\n' "$TAGS" | sed '/^$/d' | sort -u)" = "ghcr.io/boldbridgeai/bridge:${GITHUB_REF_NAME#v}" ] || { echo "::error::A pre-release would get more than its own tag"; exit 1; }
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: startsWith(github.ref, 'refs/tags/v')

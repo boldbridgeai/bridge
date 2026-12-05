@@ -72,7 +72,7 @@ async function writeWhole(file, data) {
   }
 }
 
-export const empty = (more = {}) => ({ type: 'excalidraw', version: 2, source: 'https://github.com/sahil1/bridge', elements: [], appState: { viewBackgroundColor: '#ffffff', gridSize: 20 }, files: {}, ...more })
+export const empty = (more = {}) => ({ type: 'excalidraw', version: 2, source: 'https://github.com/boldbridgeai/bridge', elements: [], appState: { viewBackgroundColor: '#ffffff', gridSize: 20 }, files: {}, ...more })
 
 // What can be handed over to draw: Mermaid, a draw.io file, a diagram spec (JSON with nodes), or
 // an Excalidraw file as it is.

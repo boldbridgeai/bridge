@@ -21,8 +21,8 @@ The answers for each Play Console form, true to the code as of 2.3.0. The steps 
 - **Category**: Productivity (Tools also fits). Play has no developer-tools category.
 - **Tags**: up to five from Play's list; the ones closest to developer tools and remote access.
 - **Contact email**: required and shown publicly. Use an address you're happy to publish.
-- **Website**: https://github.com/sahil1/bridge
-- **Privacy policy**: https://github.com/sahil1/bridge/blob/main/PRIVACY.md
+- **Website**: https://github.com/boldbridgeai/bridge
+- **Privacy policy**: https://github.com/boldbridgeai/bridge/blob/main/PRIVACY.md
 
 ## App content
 

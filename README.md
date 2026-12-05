@@ -6,7 +6,7 @@ It runs on your computer. Meetings and dictation are transcribed there, your age
 
 [![Watch the video](site/poster.jpg)](https://boldbridge.ai/)
 
-**[Download](https://boldbridge.ai/#install)** for Mac, Windows or Linux, and the [Android app](#android) · **[Open the demo](https://boldbridge.ai/demo/)**, with sample agents and meetings · [All releases](https://github.com/sahil1/bridge/releases/latest)
+**[Download](https://boldbridge.ai/#install)** for Mac, Windows or Linux, and the [Android app](#android) · **[Open the demo](https://boldbridge.ai/demo/)**, with sample agents and meetings · [All releases](https://github.com/boldbridgeai/bridge/releases/latest)
 
 **For everyone**
 
@@ -33,36 +33,36 @@ The app needs nothing else installed: no Node, no clone. Bridge AI finds the age
 Paste this in Terminal:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sahil1/bridge/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/boldbridgeai/bridge/main/install.sh | sh
 ```
 
 It downloads the app for your Mac (Apple Silicon or Intel, macOS 14 Sonoma or later), checks it against the release's checksums, puts it in Applications and opens it, in a few seconds. Run it again to update. On macOS 13 Ventura it installs Bridge AI 3.7.1, the last version for it, and says so.
 
-Prefer a download? Get `Bridge-AI-mac-arm64.dmg` (Apple Silicon) or `Bridge-AI-mac-x64.dmg` (Intel) from [Releases](https://github.com/sahil1/bridge/releases/latest) and drag Bridge AI to Applications. It's signed and notarized by Apple, so it opens without a warning.
+Prefer a download? Get `Bridge-AI-mac-arm64.dmg` (Apple Silicon) or `Bridge-AI-mac-x64.dmg` (Intel) from [Releases](https://github.com/boldbridgeai/bridge/releases/latest) and drag Bridge AI to Applications. It's signed and notarized by Apple, so it opens without a warning.
 
 ### Windows
 
 Paste this in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/sahil1/bridge/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/boldbridgeai/bridge/main/install.ps1 | iex
 ```
 
-It installs Bridge AI for your user (no admin needed), adds it to the Start menu and opens it. Run it again to update. Or download `Bridge-AI-win-x64.exe` from [Releases](https://github.com/sahil1/bridge/releases/latest); it isn't signed yet, so SmartScreen may ask first: **More info › Run anyway**.
+It installs Bridge AI for your user (no admin needed), adds it to the Start menu and opens it. Run it again to update. Or download `Bridge-AI-win-x64.exe` from [Releases](https://github.com/boldbridgeai/bridge/releases/latest); it isn't signed yet, so SmartScreen may ask first: **More info › Run anyway**.
 
 ### Linux
 
 The same command as macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sahil1/bridge/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/boldbridgeai/bridge/main/install.sh | sh
 ```
 
-On Debian and Ubuntu it installs the `.deb` (it asks for your password); elsewhere, or without sudo, it unpacks the AppImage into `~/.local/share/bridge-ai` (no FUSE needed) with a menu entry and a `bridge-ai` command. 64-bit Intel/AMD only for now. Both files are also on the [Releases](https://github.com/sahil1/bridge/releases/latest) page.
+On Debian and Ubuntu it installs the `.deb` (it asks for your password); elsewhere, or without sudo, it unpacks the AppImage into `~/.local/share/bridge-ai` (no FUSE needed) with a menu entry and a `bridge-ai` command. 64-bit Intel/AMD only for now. Both files are also on the [Releases](https://github.com/boldbridgeai/bridge/releases/latest) page.
 
 ### Android
 
-The phone app, for Bridge AI on your computer: on your phone, download [`Bridge-AI-android.apk`](https://github.com/sahil1/bridge/releases/latest/download/Bridge-AI-android.apk), then:
+The phone app, for Bridge AI on your computer: on your phone, download [`Bridge-AI-android.apk`](https://github.com/boldbridgeai/bridge/releases/latest/download/Bridge-AI-android.apk), then:
 
 1. Allow installs from your browser or Files: when Android says it can't install apps from this source, tap **Settings** and turn on **Allow from this source**.
 2. Open `Bridge-AI-android.apk` and tap **Install**.
@@ -84,7 +84,7 @@ Your settings, meeting notes and the rest stay in `~/.bridge-ai` in case you ins
 You need [Node.js](https://nodejs.org) 20 or newer and at least one agent CLI installed (for example [Claude Code](https://docs.claude.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex)).
 
 ```bash
-git clone https://github.com/sahil1/bridge.git
+git clone https://github.com/boldbridgeai/bridge.git
 cd bridge
 npm start
 ```
@@ -515,7 +515,7 @@ Install Bridge AI as above. In **Settings › Devices & Access** set up the rela
 
 ```bash
 mkdir bridge-ai && cd bridge-ai
-curl -fsSLO https://raw.githubusercontent.com/sahil1/bridge/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/boldbridgeai/bridge/main/docker-compose.yml
 docker compose up -d
 docker compose exec bridge bridge-ai relay setup   # once: your relay, with a Cloudflare API token
 docker compose exec bridge bridge-ai pair          # shows a QR code: scan it with your phone

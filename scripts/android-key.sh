@@ -18,7 +18,7 @@
 #       DIR/password.txt, with no Keychain and no GitHub. CI signs its check builds with one.
 set -euo pipefail
 
-REPO=sahil1/bridge
+REPO=boldbridgeai/bridge
 SERVICE="Bridge AI Android release key"
 ALIAS=bridge-ai
 DIR="$HOME/Library/Application Support/Bridge AI Release"

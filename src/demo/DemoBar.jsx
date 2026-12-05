@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { goMachine } from '../components/Machines.jsx'
 
-const SITE = 'https://github.com/sahil1/bridge'
+const SITE = 'https://github.com/boldbridgeai/bridge'
 
 // The phone apps' way back to their start screen, to pair a real computer (null in a browser).
 const toStart = window.bridgeAndroid?.home ? () => window.bridgeAndroid.home()

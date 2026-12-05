@@ -37,7 +37,7 @@ const go = () => {
 // stops as that installer does when something goes wrong, its last line what that file says:
 // install.sh with an error, install.ps1 (Windows) saying why and returning without one.
 const fails = path.join(bin, 'update-fails.txt')
-const update = /sahil1\/bridge\/v[\d.]+\/install\.(sh|ps1)/.exec(cmd)
+const update = /boldbridgeai\/bridge\/v[\d.]+\/install\.(sh|ps1)/.exec(cmd)
 if (update && fs.existsSync(fails)) {
   say(`(A test: this stands in for ${cmd})`)
   const line = `Bridge AI install: ${fs.readFileSync(fails, 'utf8').trim()}`

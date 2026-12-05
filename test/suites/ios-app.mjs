@@ -85,7 +85,7 @@ try {
   // ---------- The start screen (relay/web, which the app serves) ----------
   const page = read(ROOT, 'relay', 'web', 'index.html')
   const pair = page.split('<section id="pair"')[1]?.split('</section>')[0] || ''
-  ok(/<a [^>]*href="https:\/\/github\.com\/sahil1\/bridge\/blob\/main\/PRIVACY\.md"/.test(pair) && exists(ROOT, 'PRIVACY.md'), 'the first screen links to the privacy policy (App Review 5.1.1: in the app, easy to find)')
+  ok(/<a [^>]*href="https:\/\/github\.com\/boldbridgeai\/bridge\/blob\/main\/PRIVACY\.md"/.test(pair) && exists(ROOT, 'PRIVACY.md'), 'the first screen links to the privacy policy (App Review 5.1.1: in the app, easy to find)')
   const section = /Settings › ([^<]+)<\/b>/.exec(pair)?.[1]
   const button = /click <b>([^<]+)<\/b>/.exec(pair)?.[1]
   const sections = [...read(ROOT, 'src', 'components', 'Settings.jsx').matchAll(/label: tx\('([^']+)'\)/g)].map((x) => x[1])
