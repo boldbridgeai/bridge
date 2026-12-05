@@ -110,12 +110,16 @@ ok(await press(w, { triggeredByAccelerator: false, metaKey: false }) && await pr
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'package.json'), 'utf8'))
 const files = new Set(pkg.build.files)
 const loaded = (f) => [...fs.readFileSync(path.join(ROOT, 'desktop', f), 'utf8').matchAll(/require\('\.\/([\w.-]+\.js)'\)/g)].map((x) => x[1])
-const missing = [...new Set([...loaded('main.js'), ...loaded('dictation.js')])].filter((f) => !files.has(f))
-ok(missing.length === 0, 'every file main.js loads is in the built app', missing)
+// (What those load too, and so on: main.js and the windows' preloads, as the app starts them.)
+const reach = new Set()
+const walk = (f) => { if (reach.has(f)) return; reach.add(f); if (fs.existsSync(path.join(ROOT, 'desktop', f))) for (const x of loaded(f)) walk(x) }
+for (const f of ['main.js', 'preload.js', 'tile-preload.js']) walk(f)
+const missing = [...reach].filter((f) => !files.has(f))
+ok(missing.length === 0 && reach.has('dictation.js'), 'every file main.js loads, and the files those load, is in the built app', missing)
 const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
 // Its menu bar: View › Reload is the item above.
 ok(/contextMenu\.pageFirst\(\{ label: 'Reload', accelerator: 'CmdOrCtrl\+R' \}, \(\) => win\?\.webContents\.reload\(\)\)/.test(main) && (main.match(/accelerator: 'CmdOrCtrl\+R'/g) || []).length === 1, 'the app\'s View › Reload is that item, and nothing else in its menu has ⌘R')
 const ready = main.slice(main.indexOf('app.whenReady()'))
 ok(ready.indexOf('contextMenu.attach(') > 0 && ready.indexOf('contextMenu.attach(') < ready.indexOf('createWindow()'), 'the app sets the menu up before its first window opens')
 
-done()
+process.exit(done().fail ? 1 : 0)

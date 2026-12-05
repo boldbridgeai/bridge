@@ -195,6 +195,7 @@ const SUITES = [
   { name: 'screen-helper', build: null, minutes: 3, covers: [/^native\/(bridgescreen|bridgecapture|bridgekeys|callwatch)\.(swift|plist)$/, /^desktop\/(screenhelper|owngrants|appstate|serverflags|heldroot|controlask|floatfit|remote|screenpick|permissions|dictation|after-pack|sign|stage|main|preload)\.js$/, /^src\/components\/meetings\/callevent\.js$/, /^desktop\/entitlements\.screen\.mac\.plist$/, /^desktop\/package\.json$/, /^server\/(screenhelper|calls|remoteinput|lockdown|paths|builtpage|files)\.js$/, /^server\/tools\/(index|text)\.js$/, /^scripts\/(calltap|smoke)\.js$/, /^\.github\/workflows\/release\.yml$/, /^test\/stand-ins\/bridgescreen\.cjs$/] },
   { name: 'screen-video', build: null, browser: true, minutes: 2, covers: [/^native\/bridgecapture\.swift$/, /^src\/components\/remote\/(helperStream\.js|Capture\.jsx)$/, /^desktop\/remote\.js$/, /^scripts\/calltap\.js$/] },
   { name: 'desktop-menu', build: null, covers: [/^desktop\/(contextmenu|main)\.js$/, /^desktop\/package\.json$/] },
+  { name: 'packed-start', build: null, covers: [/^desktop\/[\w-]+\.js$/, /^desktop\/package\.json$/, /^test\/stand-ins\/packed-main\.cjs$/] },
   { name: 'float-window', build: null, covers: [/^desktop\/(floatfit|floatshare|main)\.js$/] },
   { name: 'class-names', build: null, covers: [/^src\/.*\.(jsx?|css)$/] },
   // Enter in a message box: the rule (src/enter.js), and that every box that sends on Enter takes it from there.
@@ -459,7 +460,10 @@ const runOne = (j, attempt) => new Promise((resolve) => {
       const at = /^FAIL ([\w-]+ )?crashed: /.test(l) && lines.slice(i + 1, i + 40).join('\n').match(/test[\\/]suites[\\/]([\w-]+\.mjs:\d+)/)?.[1]
       return [at ? l.replace(/crashed: /, `crashed at ${at}: `) : l]
     })
-    resolve({ ok: code === 0, ms: Date.now() - t0, line: last.replace(/^[\w-]+: /, ''), fails, log })
+    // (A test that says one of its checks failed has failed, however it ended: desktop-menu once
+    // ended without an error, and its check of the files the built app has read as ok.)
+    const saidFailed = /: \d+ passed, [1-9]\d* failed/.test(last)
+    resolve({ ok: code === 0 && !saidFailed, ms: Date.now() - t0, line: last.replace(/^[\w-]+: /, ''), fails, log })
   })
 })
 

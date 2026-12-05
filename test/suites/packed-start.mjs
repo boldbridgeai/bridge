@@ -1,0 +1,100 @@
+// The desktop app's main process as the built app starts it, which only a packaged build could show
+// before (scripts/smoke.js): here on this Node with Electron stood in for (test/stand-ins/
+// packed-main.cjs), packaged, from a folder that holds only what the build puts in the app
+// (desktop/package.json's files, as app.asar has them), with its copy of Bridge AI changed by a byte
+// in its server since it was built, as the smoke test's changed copy is. On each platform (a Mac or
+// Linux here also starts it as each of the others; nothing it asks for is started, so nothing here
+// is used):
+//   - main.js runs from those files alone: nothing it loads is left out of the app;
+//   - its profile is under its data folder (BRIDGE_HOME), and it gets as far as Electron's ready;
+//   - it says its own files aren't as built in logs/desktop.log, naming the file, and in its window;
+//   - no server (no server.pid, no program from its copy) and no keys (no signing-keys).
+// And as the app starts, what it waits for before its copy is checked (checkRoot): only letting its
+// windows in with the key and clearing old service workers, the copy checked before any window opens.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { checks, until, sleep, ROOT, TEST, OUT, freePort } from '../lib/harness.mjs'
+
+const { ok, done } = checks('packed-start')
+const require = createRequire(import.meta.url)
+const rootList = require(path.join(ROOT, 'desktop', 'rootlist.js'))
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'package.json'), 'utf8'))
+const DIR = path.join(OUT, 'packed-start')
+fs.rmSync(DIR, { recursive: true, force: true })
+
+// The app's resources as the build makes them: app (app.asar's files: desktop/package.json's files)
+// and app-root (its copy of Bridge AI, here a server of one file), its list in the app, made as
+// stage.js makes it, then a byte of the server changed.
+async function packed(res) {
+  const app = path.join(res, 'app')
+  fs.mkdirSync(app, { recursive: true })
+  for (const f of pkg.build.files) {
+    if (f.startsWith('!')) continue
+    const glob = /^([\w-]+)\/\*\.(\w+)$/.exec(f)
+    if (glob) {
+      fs.mkdirSync(path.join(app, glob[1]), { recursive: true })
+      for (const x of fs.readdirSync(path.join(ROOT, 'desktop', glob[1]))) if (x.endsWith(`.${glob[2]}`)) fs.copyFileSync(path.join(ROOT, 'desktop', glob[1], x), path.join(app, glob[1], x))
+      continue
+    }
+    if (fs.existsSync(path.join(ROOT, 'desktop', f))) fs.copyFileSync(path.join(ROOT, 'desktop', f), path.join(app, f))
+  }
+  const root = path.join(res, 'app-root')
+  fs.mkdirSync(path.join(root, 'server'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'server', 'index.js'), '// the server\n')
+  fs.writeFileSync(path.join(app, 'app-root.list'), await rootList.make(root))
+  fs.writeFileSync(path.join(root, 'server', 'index.js'), '// thy server\n')
+  return path.join(app, 'main.js')
+}
+
+// Started as the built app is: no switches, no BRIDGE_ setting but its data folder and port (startgate.js).
+async function start(platform) {
+  const res = path.join(DIR, platform, 'Resources')
+  const data = path.join(DIR, platform, 'data')
+  const out = path.join(DIR, platform, 'got.json')
+  const main = await packed(res)
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BRIDGE_|ELECTRON_|NODE_OPTIONS$|NODE_USE_ENV_PROXY$)/.test(k) && !/^(http|https|all|no)_proxy$/i.test(k)))
+  Object.assign(env, { BRIDGE_HOME: data, BRIDGE_PORT: String(await freePort()), BRIDGE_TELEMETRY: '0', PACKED_OUT: out, PACKED_RES: res, PACKED_PLATFORM: platform })
+  const t0 = Date.now()
+  const child = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'packed-main.cjs'), main], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+  let err = ''
+  child.stderr.on('data', (d) => { err = (err + d).slice(-2000) })
+  const read = () => { try { return JSON.parse(fs.readFileSync(out, 'utf8')) } catch { return null } }
+  const said = () => { try { return fs.readFileSync(path.join(data, 'logs', 'desktop.log'), 'utf8') } catch { return '' } }
+  const page = (g) => (g?.pages || []).map((u) => { try { return decodeURIComponent(u.slice(u.indexOf(',') + 1)) } catch { return u } }).find((h) => /own files have changed since it was built/.test(h)) || null
+  let saidAt = null
+  await until(() => {
+    const g = read()
+    if (!saidAt && /own files aren't as they were built/.test(said())) saidAt = Date.now()
+    return child.exitCode != null || g?.error && !g.loaded || g?.exit || (saidAt && page(g))
+  }, 20000, 100)
+  await sleep(300)
+  const got = read() || {}
+  if (child.exitCode == null) { child.kill('SIGKILL'); await new Promise((r) => (child.exitCode != null || child.signalCode ? r() : child.once('exit', r))) }
+  return { got, log: said(), page: page(got), ms: saidAt ? saidAt - t0 : null, data, stderr: err }
+}
+
+const platforms = process.platform === 'win32' ? ['win32'] : [process.platform, ...['darwin', 'linux', 'win32'].filter((p) => p !== process.platform)]
+for (const pl of platforms) {
+  const r = await start(pl)
+  const g = r.got
+  ok(g.loaded === true && !(g.error && !g.loaded), `${pl}: main.js runs from only the files the built app has (desktop/package.json's files): nothing it loads is left out`, { error: g.error, stderr: r.stderr.slice(-600) })
+  ok(g.userData === path.join(r.data, 'desktop') && g.ready === true, `${pl}: its profile is under its data folder (BRIDGE_HOME), and it gets as far as Electron's ready`, { userData: g.userData, ready: g.ready, exit: g.exit })
+  const line = r.log.split('\n').find((l) => /own files aren't as they were built/.test(l)) || ''
+  ok(line.includes('server/index.js') && r.ms != null && r.ms < 15000, `${pl}: its copy changed since it was built: it says so in logs/desktop.log at once, naming the file (${r.ms} ms)`, { log: r.log.slice(-600), error: g.error })
+  ok(!!r.page && r.page.includes('server/index.js'), `${pl}: ...and in its window`, { pages: (g.pages || []).map((p) => p.slice(0, 120)), error: g.error })
+  const fromCopy = (g.programs || []).filter((p) => p.includes('app-root'))
+  ok(!fs.existsSync(path.join(r.data, 'cache', 'server.pid')) && !fs.existsSync(path.join(r.data, 'desktop', 'signing-keys')) && !fromCopy.length, `${pl}: no server and no keys: no server.pid, no signing-keys, no program from its copy`, { fromCopy, programs: g.programs })
+}
+
+// As the app starts (app.whenReady in main.js): what it waits for before its copy is checked.
+const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+const ready = main.slice(main.indexOf('app.whenReady().then(async () => {'))
+const beforeRoot = ready.slice(0, ready.indexOf('await checkRoot()')).split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+const awaited = [...beforeRoot.matchAll(/await ([\w.]+)\(/g)].map((m) => m[1])
+ok(ready.indexOf('await checkRoot()') > 0 && awaited.join() === 'letInWindows,session.defaultSession.clearStorageData' && ready.indexOf('await checkRoot()') < ready.indexOf('createWindow()') && ready.indexOf('await checkRoot()') < ready.indexOf('windowsSendSecret()'), 'as the app starts it waits only to let its windows in and clear old service workers before its copy is checked (checkRoot), and checks it before any window opens', awaited)
+
+fs.rmSync(DIR, { recursive: true, force: true })
+process.exit(done().fail ? 1 : 0)
