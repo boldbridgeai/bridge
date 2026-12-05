@@ -3736,6 +3736,13 @@ tools.configure({
   counted: (id, door, phone) => { counts.toolRan(id, door); if (phone) counts.add('tools.phone') },
   failed: () => counts.add('fail.tool'),
   changed: () => toolsChanged(),
+  // The screens (tools/machine.js): what they found, kept here; the folders What's Using Space
+  // leaves alone unless picked (those macOS asks about, cloud drives, the ones that hold keys); the
+  // drives by name; this computer's name, on the phone.
+  kept: () => path.join(DATA, 'tools-kept.json'),
+  guardOf: explorer.guardOf, cloudOf: explorer.cloudOf, mayLook: projects.mayLook, noteAsked: projects.noteAsked, drives: explorer.drives,
+  keptOut: () => [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(os.homedir(), d))],
+  name: () => relay.thisName(),
 })
 const toolsOff = featureOff('tools')
 app.get('/api/tools', toolsOff, wrap(async () => tools.catalog()))
@@ -3754,6 +3761,12 @@ app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
   res.json(tools.get(req.params.id))
 })
 app.post('/api/tools/jobs/:id/stop', toolsOff, wrap((req) => tools.stop(req.params.id)))
+// A tool with a screen of its own (Network Speed, What's Using Space, Battery Health, Disk Speed):
+// what it found last, kept here, and how the run now is going, for this computer's window and a
+// phone alike. ?folder: the one picked (What's Using Space, Disk Speed), for its disk.
+app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
+  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req) })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+})
 // A file a job made, to the device that asked (the phone's Save, a browser's Download).
 app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
   const o = tools.outFile(req.params.id, req.params.n)

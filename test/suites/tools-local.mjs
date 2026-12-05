@@ -195,7 +195,7 @@ try {
     const c = await app.api('/tools')
     const local = c.tools.filter((x) => x.local).map((x) => x.id)
     ok(['words', 'case', 'links', 'qr', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json'].every((id) => local.includes(id)), 'every local tool, on every computer (nothing they need is the Mac\'s)', local)
-    ok(c.asks.map((a) => a.id).join() === 'rename,duplicates,zip,unzip,space,battery,disk-speed,net-speed,eject,login-items,wifi', 'the jobs that stay with Chief of Staff, Zip and Unzip as two', c.asks.map((a) => a.id))
+    ok(c.asks.map((a) => a.id).join() === 'rename,duplicates,zip,unzip,eject,login-items,wifi', 'the jobs that stay with Chief of Staff, Zip and Unzip as two (What\'s Using Space, Battery Health, Disk Speed and Network Speed are tools with screens of their own now)', c.asks.map((a) => a.id))
     ok(TOOLS.filter((x) => x.local).every((x) => SCHEMA.counters[`tools.run.${x.id}`]) && SCHEMA.counters['tools.ask.unzip'] && ['words', 'json', 'hash'].every((id) => SCHEMA.counters[`tools.ask.${id}`]), 'each one counted under its own name on the public list, the old names kept for what versions before this one send')
   })
 

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<BatteryReport xmlns="http://schemas.microsoft.com/battery/2012">
+  <ReportInformation><ReportVersion>1</ReportVersion><LocalScanTime>2026-12-05T09:41:00</LocalScanTime></ReportInformation>
+  <SystemInformation><ComputerName>TEST-PC</ComputerName></SystemInformation>
+  <Batteries>
+    <Battery>
+      <Id>TEST BATTERY</Id>
+      <Manufacturer>TEST</Manufacturer>
+      <SerialNumber>0000</SerialNumber>
+      <Chemistry>LION</Chemistry>
+      <LongTerm>1</LongTerm>
+      <RelativeCapacity>0</RelativeCapacity>
+      <DesignCapacity>57000</DesignCapacity>
+      <FullChargeCapacity>42750</FullChargeCapacity>
+      <CycleCount>431</CycleCount>
+    </Battery>
+  </Batteries>
+  <RecentUsage>
+    <UsageEntry Timestamp="2026-12-05T08:00:00Z" LocalTimestamp="2026-12-05T08:00:00" Duration="PT1H" Ac="0" EntryType="Active" ChargeCapacity="40000" Discharge="1000" FullChargeCapacity="42750" IsNextOnBattery="0" />
+    <UsageEntry Timestamp="2026-12-05T09:00:00Z" LocalTimestamp="2026-12-05T09:00:00" Duration="PT40M" Ac="1" EntryType="Active" ChargeCapacity="21375" Discharge="0" FullChargeCapacity="42750" IsNextOnBattery="0" />
+  </RecentUsage>
+</BatteryReport>
