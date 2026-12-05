@@ -498,10 +498,10 @@ export function make(h) {
   // through gh's search: for a widget on Home. Each with its repo as your agents' repos name it, so
   // Merge and Fix the Checks find it where your agents work. { gh, prs, signIn?, error? }
   const searched = new Map() // which -> { at, data }
-  async function searchPrs(which = 'review') {
+  async function searchPrs(which = 'review', { refresh = false } = {}) {
     if (!(await ghPath())) return { gh: false, prs: [] }
     const hit = searched.get(which)
-    if (hit && Date.now() - hit.at < 60_000) return hit.data
+    if (!refresh && hit && Date.now() - hit.at < 60_000) return hit.data
     const x = await gh(['search', 'prs', which === 'mine' ? '--author=@me' : '--review-requested=@me', '--state=open', '--limit', '30', '--json', 'number,title,repository,url,author,updatedAt,isDraft'])
     let data
     if (!x.ok) data = { gh: true, prs: [], error: ghError(x.err), signIn: AUTH.test(x.err) }

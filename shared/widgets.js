@@ -28,7 +28,7 @@ export const COLORS = ['blue', 'indigo', 'purple', 'red', 'orange', 'pink', 'gre
 // Bridge AI's own icons a widget may have (src/components/Icon.jsx draws them).
 export const ICONS = ['issue', 'git-merge', 'branch', 'list', 'bar-chart', 'trend', 'gauge', 'bell', 'calendar', 'mic', 'file', 'doc', 'image', 'type', 'link', 'phone', 'screen', 'repeat', 'sparkle', 'helm', 'terminal', 'layers', 'mail', 'grid', 'star', 'user', 'users', 'archive', 'search', 'keyboard', 'bot', 'chat', 'home', 'clock', 'check', 'alert', 'flag', 'folder', 'toolbox', 'cloud', 'sun', 'bulb', 'tag']
 // The longest each string may be.
-export const LIMITS = { title: 28, from: 240, prompt: 600, label: 14, schedule: 60, arg: 80, cell: 60, text: 400 }
+export const LIMITS = { title: 28, from: 240, prompt: 600, label: 14, schedule: 60, arg: 80, cell: 120, text: 400 }
 
 // What a widget can read: Bridge AI's own (what it reads itself, with no model) or an MCP server
 // you added. Each with what it reads in words (shown before you add one, and on its tile's menu),

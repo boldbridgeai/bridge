@@ -125,7 +125,7 @@ export function WidgetBody({ w, data, d = {}, preview = false, setNote, onRetry 
       <ul className="ht-list">
         {rows.slice(0, 6).map((r, i) => (
           <li key={r.key || i} className={`ht-row${i >= 1 ? ' if-h2' : ''}${i >= 3 ? ' if-h3' : ''}`}>
-            <span className="ht-row-t"><span>{plain(cell(r, 'title') || '')}</span>{cell(r, 'meta') && <small className="muted">{plain(cell(r, 'meta'))}</small>}</span>
+            <span className="ht-row-t"><span>{cell(r, 'title') || ''}</span>{cell(r, 'meta') && <small className="muted">{cell(r, 'meta')}</small>}</span>
             {cell(r, 'badge') && <span className={`ht-tone${/fail|bad|error|late|overdue/i.test(cell(r, 'badge')) ? ' bad' : /pass|ready|done|ok/i.test(cell(r, 'badge')) ? ' good' : ''}`}>{cell(r, 'badge')}</span>}
             {rowButtons.length > 0 && <span className="ht-row-b if-roomy">{rowButtons.map((b) => <button key={b.label} type="button" className="btn small" disabled={preview || busy || (b.does === 'open' && !link(r))} onClick={() => press(b, r)} title={b.asks ? t('Asks first') : undefined}>{b.label}</button>)}</span>}
           </li>
@@ -138,7 +138,7 @@ export function WidgetBody({ w, data, d = {}, preview = false, setNote, onRetry 
     <>
       {ask && <Ask text={ask.text} yes={ask.yes} busy={busy} onYes={yes} onNo={() => setAsk(null)} />}
       {failed}
-      <div className={d.old ? 'hw-old' : ''}>{inside}</div>
+      <div className={`hw-in${d.old ? ' hw-old' : ''}`}>{inside}</div>
       {/* An Agent widget always says when it last ran and what that cost (or when it first runs). */}
       <p className={`hw-foot${w.kind === 'agent' ? '' : ' if-h2'}`}><span className="hw-kind">{t(KIND[w.kind])}</span>{w.kind === 'agent' ? (ran || t('First run: {when}', { when: w.refresh?.schedule || '' })) : d.old ? t('Old: from {when}', { when: when(d.at) }) : refreshWords(w)}</p>
     </>

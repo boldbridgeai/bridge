@@ -104,7 +104,7 @@ export function reasonOf(e) {
   const c = e?.code || ''
   const m = String(e?.message || e || '')
   if (c === 'missing' || c === 'noGh' || /isn't installed|not there|no such server|isn't set up/i.test(m)) return 'missing'
-  if (c === 'signedOut' || c === 'ghSignIn' || /sign(ed)? ?in|signed out|auth/i.test(m)) return 'signedout'
+  if (c === 'signedOut' || c === 'ghSignIn' || /\bsign(ed)? ?in\b|signed out|\bnot logged in|\bgh auth login\b|\b401\b/i.test(m)) return 'signedout'
   if (c === 'timeout' || e?.name === 'TimeoutError' || /timed? ?out/i.test(m)) return 'timedout'
   return 'other'
 }
@@ -165,7 +165,8 @@ const day = 864e5
 const when = (iso) => { const t = Date.parse(iso || ''); return t ? new Date(t).toISOString() : null }
 const money = (n) => (n == null ? null : `$${n >= 100 ? Math.round(n) : n.toFixed(2)}`)
 const tokens = (n) => (!n ? null : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n))
-export async function readSource(h, source, args = {}) {
+// fresh: Try again, past what's kept for a moment (gh's answers).
+export async function readSource(h, source, args = {}, { fresh = false } = {}) {
   switch (source) {
     case 'agents': {
       const f = await h.fleet()
@@ -188,7 +189,7 @@ export async function readSource(h, source, args = {}) {
       return { number: events.length, rows: events.map((e) => ({ key: e.id, title: e.title, start: when(e.start), people: e.attendeeCount ? String(e.attendeeCount) : null, join: e.join || null })) }
     }
     case 'pull-requests': {
-      const r = await h.prs(args.which || 'review')
+      const r = await h.prs(args.which || 'review', { fresh })
       if (r.gh === false) throw failure("GitHub's gh tool isn't installed", 'missing')
       if (r.signIn) throw failure("gh isn't signed in", 'signedOut')
       if (r.error && !(r.prs || []).length) throw failure(r.error, 'other')
@@ -197,7 +198,7 @@ export async function readSource(h, source, args = {}) {
       return { number: prs.length, rows: prs.map((p) => ({ key: p.key || `${p.repo}#${p.number}`, title: p.title, repo: p.slug || p.repo, number: `#${p.number}`, checks: !p.checks ? null : p.checks.fail ? 'Failing' : p.checks.pending ? 'Running' : p.checks.pass ? 'Passed' : null, author: p.author || null, branch: p.branch || null, url: p.url })) }
     }
     case 'issues': {
-      const r = await h.issues()
+      const r = await h.issues({ fresh })
       if (r.gh === false) throw failure("GitHub's gh tool isn't installed", 'missing')
       if (r.signIn) throw failure("gh isn't signed in", 'signedOut')
       const repo = String(args.repo || '').toLowerCase()
@@ -251,7 +252,7 @@ export async function dataOf(h, w, { force = false, counted = () => {} } = {}) {
   const fresh = last?.okAt && Date.now() - Date.parse(last.at) < every && !force
   if (!fresh) {
     if (!reading.has(w.id)) {
-      reading.set(w.id, inTime(readSource(h, w.reads.source, w.reads.args), READ_MS)
+      reading.set(w.id, inTime(readSource(h, w.reads.source, w.reads.args, { fresh: force }), READ_MS)
         .then((raw) => noteData(w.id, cleanData(w.reads.source, raw)))
         .catch((e) => { const reason = reasonOf(e); counted(reason); return noteFailed(w.id, reason, e.message) })
         .finally(() => reading.delete(w.id)))

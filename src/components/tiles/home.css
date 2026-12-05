@@ -69,7 +69,6 @@ button.ht-n:hover { color: var(--accent); }
 .ht.narrow .ht-n { font-size: 13px; }
 /* What shows at which size: by its real width (roomy at 370 px, wide at 560) and by rows. */
 .ht:not(.h2) .if-h2, .ht:not(.h3) .if-h3, .ht:not(.roomy) .if-roomy, .ht:not(.wide) .if-wide { display: none !important; }
-.ht.preview .if-h2, .ht.preview .if-h3 { display: revert; }
 
 /* A tile's menu (…). */
 .ht-menu { position: relative; flex: none; }
@@ -213,6 +212,7 @@ button.ht-n:hover { color: var(--accent); }
 .htl.over .htl-drop { border-color: var(--accent); color: var(--accent); }
 
 /* A widget: its view, a footer saying its kind and when it reads (an Agent's: when it ran, what it cost). */
+.hw-in { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .hw-text { margin: 0; color: var(--ink-2); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
 .hw-foot { display: flex; align-items: center; gap: 8px; margin: auto 0 0; color: var(--ink-3); font-size: 12px; min-width: 0; }
 .hw-kind { flex: none; font-size: 10.5px; font-weight: 500; border-radius: 6px; padding: 0 6px; color: var(--ink-2); border: 1px solid var(--line-2); }

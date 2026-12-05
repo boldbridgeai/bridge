@@ -4886,8 +4886,8 @@ const widgetRead = {
     const to = new Date(Date.now() + (days - 1) * 864e5).toLocaleDateString('en-CA')
     return ((await calendar.range(from, to)).events || []).filter((e) => !e.allDay && Date.parse(e.end) > Date.now())
   },
-  prs: (which) => (which === 'agents' ? issues.agentPrs() : issues.searchPrs(which)),
-  issues: () => issues.list(),
+  prs: (which, { fresh = false } = {}) => (which === 'agents' ? issues.agentPrs({ refresh: fresh }) : issues.searchPrs(which, { refresh: fresh })),
+  issues: ({ fresh = false } = {}) => issues.list({ refresh: fresh }),
   usage: async (days) => {
     if (!featureOn('usage-everywhere')) throw Object.assign(new Error(`Usage Across Every Provider is turned off. Turn it on in ${placeEn('usage-everywhere')}.`), { code: 'missing' })
     const w = await weekOf(days)

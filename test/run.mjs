@@ -129,7 +129,25 @@ const SUITES = [
   { name: 'accounts-ui', build: 'dist', browser: true, covers: [/^src\/components\/(AccountMenu|Usage|UsageStats|Trackers|Dock|ModelChip|AddAccount)\.jsx$/, /^src\/components\/settings\/(Providers\.jsx|providers\.css)$/, /^src\/App\.jsx$/, /^src\/styles\.css$/, /^server\/(accounts|feeds)\.js$/] },
   { name: 'i18n-ui', build: 'dist', browser: true, covers: [/^src\/i18n\//, /^scripts\/i18n\.js$/], uses: ['src/main.jsx', 'src/components/Settings.jsx'] },
   { name: 'needs-you', build: 'dist', browser: true, covers: [/^server\/(needsyou|notify|machines|index|engaged)\.js$/, /^shared\/focus\.js$/, /^src\/components\/(NeedsYou|Question|Machines)\.jsx$/, /^src\/components\/(needsyou\.css|questionParse\.js)$/, /^src\/(App\.jsx|pwa\.js)$/, /^test\/stand-ins\/claude\.cjs$/] },
-  { name: 'home', build: 'dist', browser: true, covers: [/^server\/(home|needsyou|chieftasks|machines|boards|meetwork|index|engaged)\.js$/, /^shared\/(focus|homelayout)\.js$/, /^src\/components\/(NeedsHome|NeedsYou|Rail|AgentMap)\.jsx$/, /^src\/components\/needshome\.css$/, /^src\/(App\.jsx|trials\.js)$/, /^test\/stand-ins\/(claude\.cjs|relay\.mjs)$/] },
+  { name: 'home', build: 'dist', browser: true, covers: [/^server\/(home|needsyou|chieftasks|machines|boards|meetwork|index|engaged)\.js$/, /^shared\/(focus|homelayout)\.js$/, /^src\/components\/(NeedsHome|NeedsYou|Rail|AgentMap)\.jsx$/, /^src\/components\/tiles\//, /^src\/components\/needshome\.css$/, /^src\/(App\.jsx|trials\.js)$/, /^test\/stand-ins\/(claude\.cjs|relay\.mjs)$/] },
+  // Home's tiles (shared/homelayout.js, tiles/Grid.jsx): the layout with no server (defaults, a kept
+  // one made whole, one from before tiles carried over, tiles adding themselves once, the grid's
+  // columns); then drag, resize, the keyboard, hide and add in the app, packed densely, at five widths,
+  // kept per computer and per phone; and the sidebar's pins.
+  { name: 'home-tiles', build: 'dist', browser: true, minutes: 6, covers: [/^shared\/homelayout\.js$/, /^server\/(home|index)\.js$/, /^src\/components\/tiles\/(Grid|tiles|parts)\.jsx?$/, /^src\/components\/tiles\/home\.css$/, /^src\/components\/(NeedsHome|Rail|Home)\.jsx$/, /^src\/App\.jsx$/] },
+  // Widgets you make (shared/widgets.js, server/widgets.js, tiles/Widgets.jsx): the schema fuzzed, made
+  // from a sentence with a stand-in model, read through a stand-in gh, each failure said, an Agent
+  // widget's routine, a Button that asks; Make Your Own in the app.
+  { name: 'home-widgets', build: 'dist', browser: true, minutes: 6, covers: [/^shared\/widgets\.js$/, /^server\/(widgets|routines|issues|botmcp|index)\.js$/, /^src\/components\/tiles\/(Widgets\.jsx|plain\.js)$/, /^test\/stand-ins\/(model\.mjs|gh\.cjs)$/] },
+  // The Now tile (shared/now.js): each of the four, the order between them, in the app.
+  { name: 'home-now', build: 'dist', browser: true, minutes: 4, covers: [/^shared\/now\.js$/, /^server\/(index|meetings)\.js$/, /^src\/components\/tiles\/parts\.jsx$/] },
+  // Appearance's Home's Tiles (solid or glass, the veil's contrast over each wallpaper in light and
+  // dark) and Density's columns; Your Features gone, its switches in tiles' menus and their places.
+  { name: 'appearance-home', build: 'dist', browser: true, minutes: 5, covers: [/^src\/(appearance|colors|wallpaper)\.js$/, /^src\/components\/(Appearance|Settings)\.jsx$/, /^src\/components\/settings\/(You|Agents|search)\.jsx?$/, /^shared\/places\.js$/, /^src\/components\/tiles\/home\.css$/] },
+  // Home on the phone, in WebKit as the iPhone app: two across, press and hold, resize, the top, the
+  // tab bar's count and recording dot, the last tile clear of the bar, solid with Reduce Transparency,
+  // and the owner's phone checks (plain text, field sizes, no pill on what wraps, nothing cut at 320).
+  { name: 'home-phone', build: 'dist', browser: true, minutes: 5, covers: [/^src\/components\/tiles\//, /^src\/components\/(NeedsHome|PhoneTabs)\.jsx$/, /^src\/components\/phonetabs\.css$/, /^src\/App\.jsx$/] },
   { name: 'agent-map', build: 'dist', browser: true, covers: [/^server\/(agentmap|machines|needsyou|subagents|index)\.js$/, /^shared\/cloud\/follow\.js$/, /^src\/components\/(AgentMap|Machines|Board)\.jsx$/, /^src\/components\/agentmap\.css$/, /^src\/App\.jsx$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'devices-ui', build: 'dist', browser: true, covers: [/^src\/components\/(Machines|OnboardingPhone)\.jsx$/, /^src\/components\/settings\/(Relay|Phone)\.jsx$/, /^server\/(machines|relay)\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   // How long the phone takes to open Bridge AI and get back to it: alone, as perf, so what it measures
