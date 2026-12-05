@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.25.0-rc.1
+## 3.25.0-rc.2
 
 The release candidate of 3.25.0, for Early Access before it goes to everyone. On a Mac, agents no longer get the screen, the keyboard or the mouse through Bridge AI's permissions: a separate app inside Bridge AI, Bridge AI Screen, holds Screen Recording, Accessibility and Input Monitoring, and only Bridge AI's own features use it. Remote Screen sends the Mac's screen as video from its own encoder. Ask From Any App, a Beta Feature, answers over whatever app you're in. Bridge AI's repository and Docker image moved to boldbridgeai.
 
@@ -21,6 +21,8 @@ The release candidate of 3.25.0, for Early Access before it goes to everyone. On
 - Try again on a big PDF whose parts stopped coming carries on in the same document.
 - On a phone, Settings or Help opened as the page first loads stays open instead of switching to Home.
 - Speakers From the Call's Video in a call in a browser reads only that call's window, only while a meeting you started in Bridge AI records.
+- A reminder from Ask From Any App says its time in your language, and the messages about Mac permissions name Bridge AI Screen where it's the app to turn on.
+- Every language has every word of the app again, those of 3.24.1–3.24.4 included.
 
 ## 3.24.4
 
