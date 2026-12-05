@@ -201,7 +201,8 @@ export async function summary(dir) {
   const c = await readConfig(co.top, co.root)
   if (!c.found) return null
   const ok = okOf(co.root, c.digest)
-  return { ...shown(c), ok, changed: !!load().ok[co.root] && !!c.digest && !ok }
+  const shell = c.scripts ? await shellFor() : {}
+  return { ...shown(c), ok, changed: !!load().ok[co.root] && !!c.digest && !ok, canRun: !shell.why, why: shell.why || null }
 }
 const shown = (c) => ({ files: c.files, problems: c.problems, setup: c.setup, archive: c.archive, actions: c.actions.map(({ id, name, command, default: d, cwd }) => ({ id, name, command, default: d, cwd })), runMode: c.runMode, digest: c.digest, scripts: c.scripts })
 // A person OK'd the scripts they were shown (digest): kept for this repository until they change.

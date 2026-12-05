@@ -58,7 +58,9 @@ export function ConductorScripts({ info, at, onOk, open: startOpen = false, titl
             {info.changed ? <b>{t("They've changed since you OK'd them. ")}</b> : null}
             {t("These come from the repository, so they're code: nothing of it runs until you OK it. They run as your own commands in the worktree, with none of Bridge AI's keys, and each worktree gets ten ports of its own (CONDUCTOR_PORT and the nine after it) and the CONDUCTOR_* variables.")}
           </p>
-          {info.canOk === false
+          {info.canRun === false
+            ? <p className="small cd-where">{info.why}</p>
+            : info.canOk === false
             ? <p className="small cd-where">{WHERE_OK()}</p>
             : <div className="cd-ask-acts"><button type="button" className="btn small primary" onClick={ok} disabled={busy}><Icon name="check" size={12} /> {busy ? t('OK…') : t('OK, run them')}</button></div>}
           {err && <p className="error-text" role="alert">{err}</p>}
@@ -184,7 +186,7 @@ export function ConductorSpaces({ phone = false, onOpen }) {
   return (
     <div className={`cd-spaces ${phone ? 'phone' : ''}`} data-area="conductor-spaces">
       <button type="button" className="cd-spaces-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <Icon name="chevron" size={10} className={`caret ${open ? 'rot90' : ''}`} />
+        <Icon name="chevron" size={10} className="caret" />
         <span>{t("Conductor's worktrees")}</span><span className="ws-count">{list.length}</span>
       </button>
       {open && (
