@@ -4,6 +4,7 @@ import { hostApi } from '../api.js'
 import { ago, onFor, goMachine } from './Machines.jsx'
 import { t, tx } from '../i18n/index.js'
 import { whyNot } from './machineWhy.js'
+import { plainOf } from '../../shared/excerpt.js'
 import './agentmap.css'
 
 // The agent map: what's running on which of your computers (server/agentmap.js), and in the
@@ -58,7 +59,7 @@ export function useAgentMap(on = true) {
 }
 
 function Row({ a, d, off, hl, onOpen, onShow, from }) {
-  const doing = a.asking || a.doing?.tool || a.doing?.text || null
+  const doing = plainOf(a.asking) || a.doing?.tool || plainOf(a.doing?.text) || null
   const run = secs(a.since)
   const id = `am-${d.id || 'here'}-${a.paneId}`
   return (

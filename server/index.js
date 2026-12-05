@@ -4109,7 +4109,7 @@ app.get('/api/brief', wrap(async (req) => {
 notify.use(push.channel)
 notify.useRuntime(rt)
 // A finished agent whose last words name a video or a sound in its folder: its notification opens it.
-notify.useLastFile((a) => { try { return mediaNamed(preview(a)?.text || '', a.cwd) } catch { return null } })
+notify.useLastFile((a) => { try { return mediaNamed(preview(a, { raw: true })?.said || '', a.cwd) } catch { return null } })
 // This computer itself, not a phone (through the relay, or through Tailscale).
 const fromHere = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req) && /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(req.headers.host || '')
 // Quotas: checked every 10 minutes while a notification channel is on.
