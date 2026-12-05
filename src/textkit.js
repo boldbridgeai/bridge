@@ -703,7 +703,7 @@ export function unified(c, { names = ['first', 'second'], around = 3 } = {}) {
 // bytes in UTF-8; what's invisible or isn't a plain space; and letters from another alphabet that
 // look like Latin ones (a Cyrillic а in an English word).
 const NAMES = {
-  0x09: 'Tab', 0x0a: 'Line break (LF)', 0x0d: 'Carriage return (CR)', 0x20: 'Space', 0xa0: 'No-break space', 0xad: 'Soft hyphen',
+  0x09: 'Tab', 0x0a: 'Line break (LF)', 0x0d: 'Carriage return (CR)', 0x20: tx('Space character'), 0xa0: 'No-break space', 0xad: 'Soft hyphen',
   0x034f: 'Combining grapheme joiner', 0x061c: 'Arabic letter mark', 0x115f: 'Hangul choseong filler', 0x1160: 'Hangul jungseong filler', 0x180e: 'Mongolian vowel separator',
   0x2000: 'En quad', 0x2001: 'Em quad', 0x2002: 'En space', 0x2003: 'Em space', 0x2004: 'Three-per-em space', 0x2005: 'Four-per-em space', 0x2006: 'Six-per-em space', 0x2007: 'Figure space', 0x2008: 'Punctuation space', 0x2009: 'Thin space', 0x200a: 'Hair space',
   0x200b: 'Zero width space', 0x200c: 'Zero width non-joiner', 0x200d: 'Zero width joiner', 0x200e: 'Left-to-right mark', 0x200f: 'Right-to-left mark',

@@ -301,7 +301,7 @@ function Regex({ f, onClose }) {
 }
 
 // ---------- Inspect Characters ----------
-const KINDS = { letter: tx('Letter'), mark: tx('Accent or mark'), digit: tx('Digit'), number: tx('Number'), punctuation: tx('Punctuation'), symbol: tx('Symbol'), emoji: tx('Emoji'), space: tx('Space'), control: tx('Control character'), format: tx('Invisible character'), private: tx('Private-use character'), unassigned: tx('Not a character Unicode has given a meaning'), broken: tx('Half of a character') }
+const KINDS = { letter: tx('Letter of another alphabet'), mark: tx('Accent or mark'), digit: tx('Digit'), number: tx('Number'), punctuation: tx('Punctuation'), symbol: tx('Symbol'), emoji: tx('Emoji'), space: tx('Space character'), control: tx('Control character'), format: tx('Invisible character'), private: tx('Private-use character'), unassigned: tx('Not a character Unicode has given a meaning'), broken: tx('Half of a character') }
 const what = (p) => p.name ? t(p.name) : p.kind === 'letter' && p.script ? t('{script} letter', { script: p.script }) : p.kind === 'mark' && p.script ? t('{script} mark', { script: p.script }) : t(KINDS[p.kind])
 const ROWS = 400
 function Chars({ r, cut }) {
@@ -312,7 +312,7 @@ function Chars({ r, cut }) {
       <Line>{t('{c} characters, {p} code points, {b} bytes in UTF-8.', { c: num(r.characters), p: num(r.points), b: num(r.bytes) })}{r.scripts.length ? ` ${t('Alphabets: {list}.', { list: r.scripts.join(', ') })}` : ''}</Line>
       {cut && <Line>{t('Only the first {n} characters were looked at.', { n: num(100000) })}</Line>}
       {r.hidden.length > 0 && <Line warn><Icon name="alert" size={12} /> {t('{n} invisible: {list}.', { n: num(r.hidden.length), list: r.hidden.slice(0, 6).map((h) => t('{name} at {at}', { name: t(h.name || KINDS[h.kind]), at: num(h.at) })).join('; ') + (r.hidden.length > 6 ? '…' : '') })}</Line>}
-      {r.spaces.length > 0 && <Line warn>{r.spaces.length === 1 ? t('1 space that isn\'t a plain one: {list}.', { list: t(r.spaces[0].name || 'Space') }) : t('{n} spaces that aren\'t plain ones: {list}.', { n: num(r.spaces.length), list: [...new Set(r.spaces.map((h) => t(h.name || 'Space')))].slice(0, 4).join(', ') })}</Line>}
+      {r.spaces.length > 0 && <Line warn>{r.spaces.length === 1 ? t('1 space that isn\'t a plain one: {list}.', { list: t(r.spaces[0].name || KINDS.space) }) : t('{n} spaces that aren\'t plain ones: {list}.', { n: num(r.spaces.length), list: [...new Set(r.spaces.map((h) => t(h.name || KINDS.space)))].slice(0, 4).join(', ') })}</Line>}
       {r.mixed.length > 0 && <Line warn>{t('Words with letters from two alphabets that look alike: {list}.', { list: r.mixed.slice(0, 5).join(', ') })}</Line>}
       {!r.hidden.length && !r.spaces.length && !r.mixed.length && r.characters > 0 && <Line><Icon name="check" size={12} className="tl-ok" /> {t('Nothing invisible or look-alike in it.')}</Line>}
       {r.hidden.length > 0 && <div className="tl-acts"><CopyBtn text={r.clean} label={t('Copy without the invisible ones')} /></div>}
