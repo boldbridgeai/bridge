@@ -24,7 +24,8 @@ const IS_WIN = process.platform === 'win32'
 const HOME = os.homedir()
 const under = (p, dir) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep)
 const tilde = (p) => (under(p, HOME) ? `~${p.slice(HOME.length)}` : p)
-const untilde = (p) => String(p || '').trim().replace(/^~(?=$|[\\/])/, HOME)
+// A folder as typed: ~ for home, and one with no / at its start is in the home folder too.
+const untilde = (p) => { const s = String(p || '').trim().replace(/^~(?=$|[\\/])/, HOME); return !s || path.isAbsolute(s) ? s : path.join(HOME, s) }
 
 // What the server gives it (index.js): where results are kept (kept), the folders macOS asks about
 // (guardOf, mayLook, noteAsked), the cloud drives (cloudOf), the folders Bridge AI keeps out of
@@ -99,6 +100,9 @@ export const nearlyFull = (disk, more = 0) => disk.free - more < Math.max(disk.t
 async function folderOf(raw, { fallback, here }) {
   const typed = String(raw || '').trim()
   const abs = path.resolve(typed ? untilde(typed) : fallback)
+  // (From another device, one macOS asks about is refused by its path alone: nothing in it is
+  // looked at, so its question never comes up with nobody there.)
+  try { deps.notFromAfar?.(abs, { here }) } catch (e) { throw why(e.message, null) }
   let real
   try { real = await fsp.realpath(abs) } catch { throw why(`There's no folder at ${tilde(abs)}.`, 'Pick another folder.') }
   const st = await fsp.stat(real).catch(() => null)
@@ -361,7 +365,7 @@ export async function battery(c) {
     }
   } else if (IS_WIN || process.env.BRIDGE_POWERCFG) {
     const file = path.join(await c.tmp(), 'battery.xml')
-    await runProg(c, process.env.BRIDGE_POWERCFG || 'powercfg.exe', ['/batteryreport', '/xml', '/output', file], { timeout: 60_000 }).catch(() => '')
+    await runProg(c, process.env.BRIDGE_POWERCFG || 'powercfg.exe', ['/batteryreport', '/output', file, '/xml'], { timeout: 60_000 }).catch(() => '')
     r = parsePowercfg(await fsp.readFile(file, 'utf8').catch(() => ''))
   } else {
     for (const d of linuxBatteries()) {
@@ -562,8 +566,8 @@ export async function measure(start, { signal, skip = skipFor(start), onProgress
     at = rel(dir)
     tell()
     const subs = []
+    const files = []
     for (const e of ents) {
-      if (signal?.aborted) return
       entries++
       const full = path.join(dir, e.name)
       if (e.isSymbolicLink()) continue
@@ -571,18 +575,22 @@ export async function measure(start, { signal, skip = skipFor(start), onProgress
         const reason = skip(full)
         if (reason) { if (reason !== 'system') skipped.set(rel(full), reason); continue }
         subs.push(e.name)
-        continue
-      }
-      if (!e.isFile()) continue
-      let st
-      try { st = await fsp.lstat(full) } catch { continue }
-      if (st.nlink > 1) { const k = `${st.dev}:${st.ino}`; if (seen.has(k)) continue; seen.add(k) }
-      // (The room it takes: a cloud drive's stand-in takes none.)
-      const bytes = IS_WIN || st.blocks == null ? st.size : st.blocks * 512
-      kinds[kindOf(e.name, inDev, inApp)] += bytes
-      root.size += bytes; root.files++
-      for (const n of chain) { n.size += bytes; n.files++ }
-      ;(chain.at(-1) || root).own += bytes
+      } else if (e.isFile()) files.push(e.name)
+    }
+    // Its files, a few dozen at a time.
+    for (let i = 0; i < files.length; i += 64) {
+      if (signal?.aborted) return
+      const sts = await Promise.all(files.slice(i, i + 64).map((n) => fsp.lstat(path.join(dir, n)).catch(() => null)))
+      sts.forEach((st, k) => {
+        if (!st) return
+        if (st.nlink > 1) { const key = `${st.dev}:${st.ino}`; if (seen.has(key)) return; seen.add(key) }
+        // (The room it takes: a cloud drive's stand-in takes none.)
+        const bytes = IS_WIN || st.blocks == null ? st.size : st.blocks * 512
+        kinds[kindOf(files[i + k], inDev, inApp)] += bytes
+        root.size += bytes; root.files++
+        for (const n of chain) { n.size += bytes; n.files++ }
+        ;(chain.at(-1) || root).own += bytes
+      })
     }
     if (dir === start) tops = subs.length
     for (const name of subs) {
@@ -660,6 +668,13 @@ export async function info(id, { folder, here = true } = {}) {
   if (id === 'net-speed') return { via: netVia() }
   if (id === 'space' || id === 'disk-speed') {
     const fallback = id === 'space' ? HOME : os.tmpdir()
+    // Typed, a folder macOS asks about isn't looked at before it runs (its question would come up
+    // as you type): on the computer, it's said that macOS will ask; from another device, refused.
+    const abs = String(folder || '').trim() ? path.resolve(untilde(folder)) : null
+    if (abs && deps.guardOf?.(abs) && !deps.mayLook?.(abs)) {
+      try { deps.notFromAfar?.(abs, { here }) } catch (e) { return { error: e.message, folder: tilde(abs), home: tilde(fallback) } }
+      return { folder: tilde(abs), home: tilde(fallback), disk: null, asks: true, ...(id === 'disk-speed' ? { size: sizeOf(), full: false } : {}) }
+    }
     const dir = await folderOf(folder, { fallback, here }).catch((e) => ({ error: e.message }))
     if (dir.error) return { error: dir.error, folder: String(folder || ''), home: tilde(fallback) }
     const disk = await diskOf(dir).catch(() => null)

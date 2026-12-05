@@ -126,7 +126,8 @@ export default function MachineTool({ cat, tool, door = 'page', onClose }) {
     : tool.id === 'space' ? (last ? t('Measure Again') : t('Measure'))
       : tool.id === 'battery' ? t('Read Again')
         : (last ? t('Test Again') : t('Start Test'))
-  const blocked = tool.id === 'disk-speed' && s?.full
+  // (Not while the folder typed can't be used, or the disk's nearly full: said beside it.)
+  const blocked = !!s?.error || (tool.id === 'disk-speed' && s?.full)
   const why = err || (failed && failed.state === 'failed' ? failed.error : null)
 
   return createPortal(
@@ -236,8 +237,9 @@ function DiskSpeed({ s, job, last, kept, running, folder, setFolder, opts, setOp
         <div className="tl-screen-form">
           <FolderField f={{ id: 'folder', label: 'Folder', placeholder: 'The computer\'s temporary folder', title: s.home }} value={folder} set={setFolder} />
           <Buttons o={size} v={opts.size} set={(x) => setOpts((o) => ({ ...o, size: x }))} />
-          {s.error && <p className="small tl-line warn"><Icon name="alert" size={12} /> {s.error}</p>}
-          {s.disk && !s.error && <p className={`small tl-line${s.full ? ' warn' : ' muted'}`}>{s.full ? <><Icon name="alert" size={12} /> {t('{disk} is nearly full ({free} free of {total}), so Disk Speed won\'t write its test file on it.', { disk: s.disk.name || t('This disk'), free: bytes(s.disk.free), total: bytes(s.disk.total) })}</> : t('{disk}: {free} free of {total}', { disk: s.disk.name || t('This disk'), free: bytes(s.disk.free), total: bytes(s.disk.total) })}</p>}
+          {s.error && <p className="small tl-line warn"><Icon name="alert" size={12} /> <span>{s.error}</span></p>}
+          {s.asks && <p className="small tl-line muted"><Icon name="info" size={12} /> <span>{t('macOS asks before Bridge AI writes in {folder}: Start Test, and choose Allow.', { folder: s.folder })}</span></p>}
+          {s.disk && !s.error && <p className={`small tl-line${s.full ? ' warn' : ' muted'}`}>{s.full ? <><Icon name="alert" size={12} /> <span>{t('{disk} is nearly full ({free} free of {total}), so Disk Speed won\'t write its test file on it.', { disk: s.disk.name || t('This disk'), free: bytes(s.disk.free), total: bytes(s.disk.total) })}</span></> : t('{disk}: {free} free of {total}', { disk: s.disk.name || t('This disk'), free: bytes(s.disk.free), total: bytes(s.disk.total) })}</p>}
         </div>
       )}
     </div>
@@ -298,7 +300,8 @@ function Space({ s, job, last, running, here, platform, folder, setFolder }) {
       {!running && (
         <div className="tl-screen-form">
           <FolderField f={{ id: 'folder', label: 'Folder', placeholder: 'Your home folder (~)' }} value={folder} set={setFolder} />
-          {s.error && <p className="small tl-line warn"><Icon name="alert" size={12} /> {s.error}</p>}
+          {s.error && <p className="small tl-line warn"><Icon name="alert" size={12} /> <span>{s.error}</span></p>}
+          {s.asks && <p className="small tl-line muted"><Icon name="info" size={12} /> <span>{t('macOS asks before Bridge AI reads {folder}: Measure, and choose Allow.', { folder: s.folder })}</span></p>}
         </div>
       )}
       {r && (
@@ -332,7 +335,7 @@ function Space({ s, job, last, running, here, platform, folder, setFolder }) {
               <Icon name="info" size={11} /> {t('Not measured: {list}.', { list: skipped.map(([reason, paths]) => `${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` ${t('and {n} more', { n: paths.length - 3 })}` : ''} (${t(REASON[reason] || reason)})`).join('; ') })} {here ? t('Pick one as the folder to measure it.') : t('One macOS asks about is measured from the computer itself.')}
             </p>
           )}
-          {r.partial && <p className="small tl-line warn"><Icon name="alert" size={12} /> {t('It stopped before the end: there were too many files. Pick a folder inside it to measure that.')}</p>}
+          {r.partial && <p className="small tl-line warn"><Icon name="alert" size={12} /> <span>{t('It stopped before the end: there were too many files. Pick a folder inside it to measure that.')}</span></p>}
           {!here && <p className="muted small">{t('{action} works on the computer itself.', { action: finder(platform) })}</p>}
         </section>
       )}

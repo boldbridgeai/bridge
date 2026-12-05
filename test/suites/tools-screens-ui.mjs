@@ -20,7 +20,7 @@
 //   Show in Finder (read-only), a folder macOS would ask about refused with why.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, noServiceWorker, TEST } from '../lib/harness.mjs'
 import { startSpeedtest } from '../stand-ins/speedtest.mjs'
 
 const { ok, skip, done } = checks('tools-screens-ui')
@@ -152,7 +152,7 @@ try {
   await part('Disk Speed', async () => {
     const d = await open(p, 'disk-speed')
     ok((await dial(d)).num === '3,270' && /Write\s*2,810 MB\/s/.test(await d.innerText()), 'the last run: read on the dial, write beside it')
-    await d.locator('#tl-folder').fill('~/Scratch')
+    await d.locator('#tl-folder').fill('Scratch')
     await d.locator('.tl-seg button', { hasText: '512 MB' }).click()
     await until(async () => /: [\d.,]+ \w+ free of 994 GB/.test(await d.innerText()), 5000, 150)
     ok(/free of 994 GB/.test(await d.innerText()), 'the folder\'s disk and its room, before it starts', await d.locator('.tl-screen-form').innerText())
@@ -229,7 +229,8 @@ try {
   // Through the relay as the phone app opens it (its page stood in for, as app-ui does): the
   // computer hears the tools' requests as a phone's.
   const phone = async (mode) => {
-    const ph = await page(b, kit.url, { phone: true, mode })
+    // (No service worker: what it fetched would pass by the header below.)
+    const ph = await page(b, kit.url, { phone: true, mode, before: noServiceWorker })
     await ph.ctx.route('**/api/tools/**', (r) => r.continue({ headers: { ...r.request().headers(), 'x-bridge-relay': 'phone-test' } }))
     await ph.p.evaluate(() => {
       window.bridgeRelay = {
@@ -297,10 +298,11 @@ try {
     if (IS_MAC) {
       await s.locator('#tl-folder').fill('~/Documents')
       await s.locator('h3').click()
-      await s.locator('.btn.primary').click()
-      const err = s.locator('.tl-error')
-      ok(await err.waitFor({ timeout: 6000 }).then(() => true, () => false) && /macOS hasn't let Bridge AI into Documents/.test(await err.innerText()), 'a folder macOS would ask about first, from the phone: refused, with why (nobody at the computer to answer)', await err.innerText().catch(() => ''))
+      const said = s.locator('.tl-screen-form .tl-line.warn')
+      ok(await said.waitFor({ timeout: 6000 }).then(() => true, () => false) && /macOS hasn't let Bridge AI into Documents/.test(await said.innerText()) && await s.locator('.btn.primary').isDisabled(), 'a folder macOS would ask about first, from the phone: said why beside it (nobody at the computer to answer), and Measure can\'t be pressed', await said.innerText().catch(() => ''))
       await ph.pic(`${tag}tools-screens-phone-space-refused`)
+      const r = await fetch(`${kit.url}/api/tools/run`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bridge-relay': 'phone-test' }, body: JSON.stringify({ tool: 'space', opts: { folder: '~/Documents' }, wait: 5000 }) }).then((x) => x.json())
+      ok(r.state === 'failed' && /macOS hasn't let Bridge AI into Documents/.test(r.error?.why) && !(await kit.api('/tools/screen/space')).kept.some((k) => k.folder === '~/Documents'), 'and asked for anyway from a phone: refused by the computer, nothing in it read', r.error)
     } else skip('a folder macOS asks about, from the phone', 'only a Mac asks')
     ok(!ph.errors.length, 'no page errors on the phone', ph.errors)
     await ph.ctx.close()

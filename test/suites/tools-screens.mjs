@@ -349,6 +349,10 @@ await part('What\'s Using Space, run', env({ BRIDGE_TOOLS_STATFS: JSON.stringify
   ok(none?.said && /There's no folder at/.test(none.message), 'a folder that isn\'t there: said', none?.message)
   const info = await m.info('space', { folder: S })
   ok(info.folder.endsWith('space') && info.disk.total === 20e6 && !info.error, 'before it runs: the disk of the folder typed', info)
+  // A folder macOS asks about, typed: not looked at before it runs; from a phone, refused.
+  const asks = await m.info('space', { folder: path.join(S, 'Desktop') })
+  const far2 = await m.info('space', { folder: path.join(S, 'Documents'), here: false })
+  ok(asks.asks === true && asks.disk === null && !asks.error && /macOS hasn't let Bridge AI into Documents/.test(far2.error || ''), 'a folder macOS asks about, typed: nothing in it looked at before it runs (macOS will ask then); from a phone, refused', { asks, far2 })
   const bad = await m.info('disk-speed', { folder: path.join(S, 'nowhere') })
   ok(/There's no folder at/.test(bad.error), 'a folder typed that isn\'t there: said beside it', bad)
 }))

@@ -183,6 +183,8 @@
 .tl-runs { margin: 0; padding-top: 9px; border-top: 1px solid var(--line); line-height: 1.5; }
 .tl-runs .icon { vertical-align: -1px; }
 .tl-screen-form { display: grid; gap: 8px; }
+.tl-screen .tl-line { flex-wrap: nowrap; align-items: flex-start; gap: 6px; }
+.tl-screen .tl-line .icon { align-self: flex-start; margin-top: 2px; }
 .tl-screen .modal-foot .tl-where { display: inline-flex; align-items: flex-start; gap: 5px; }
 .tl-screen .modal-foot .tl-where .icon { flex: none; margin-top: 2px; }
 

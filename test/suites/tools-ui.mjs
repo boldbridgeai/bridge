@@ -219,10 +219,10 @@ try {
 
   await part('a job for Chief of Staff', async () => {
     await p.locator('.rail-nav-btn', { hasText: 'Tools' }).click()
-    const sent = p.waitForRequest((r) => /\/api\/agents\/[^/]+\/prompt$/.test(r.url()) && /battery/.test(r.postData() || ''), { timeout: 30000 }).catch(() => null)
-    await p.locator('.tl-tile[data-ask="battery"]').click()
+    const sent = p.waitForRequest((r) => /\/api\/agents\/[^/]+\/prompt$/.test(r.url()) && /start when I log in/.test(r.postData() || ''), { timeout: 30000 }).catch(() => null)
+    await p.locator('.tl-tile[data-ask="login-items"]').click()
     const req = await sent
-    ok(!!req && JSON.parse(req.postData()).text === 'How healthy is this computer\'s battery? Its condition, how many charge cycles it\'s had and how much it holds compared with new.', 'one that needs nothing: Chief of Staff starts on it at once (started first when it isn\'t running)', req?.postData())
+    ok(!!req && JSON.parse(req.postData()).text === 'List the apps and background items that start when I log in to this computer, with what each one is. Don\'t change anything.', 'one that needs nothing: Chief of Staff starts on it at once (started first when it isn\'t running)', req?.postData())
     await p.waitForSelector('.console', { timeout: 20000 })
     // One that needs something: its form, the folder from the ones there, how to name them.
     await p.locator('.rail-nav-btn', { hasText: 'Tools' }).click()
@@ -435,7 +435,7 @@ try {
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'features' } })))
     const c = p.locator('.ft-card[data-feature="tools"]')
     await c.waitFor({ timeout: 10000 })
-    const line = await until(async () => { const x = await c.locator('.ft-status').innerText(); return /\d+ tools, 11 Chief of Staff jobs/.test(x) && x }, 8000)
+    const line = await until(async () => { const x = await c.locator('.ft-status').innerText(); return /\d+ tools, 7 Chief of Staff jobs/.test(x) && x }, 8000)
     ok(!!line && await c.locator('input[role="switch"]').isChecked(), 'a card for Tools: on, with how many it has here', await c.innerText())
     await c.locator('input[role="switch"]').uncheck()
     ok(!!(await until(async () => (await kit.api('/config')).features.tools === false, 5000)), 'its switch turns Tools off, saved')
