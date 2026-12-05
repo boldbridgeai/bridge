@@ -4,13 +4,18 @@
 // Chromium (what Electron is) and WebKit. Made-up frames only (bridgecapture --test: it never looks
 // at the screen, and nothing asks macOS anything).
 //   - bridgecapture at 4K (3840 x 2400) and 30 a second: its settings (avcC) first, a key frame first,
-//     the frames in time, about 30 a second, and "key" on its stdin bringing a key frame next.
+//     the frames in time, about 30 a second (Chromium's run), and "key" on its stdin bringing a key
+//     frame next.
 //   - In the page, with the app's side stood in for (bridgeApp.remote: the same messages main.js
-//     hands it): those frames decoded, at 4K, into the stream's track, and
-//     each one taken (frameDone); a page whose browser can't decode it asks for JPEG pictures instead,
-//     which it draws; a decoder that refuses the stream after all brings JPEG pictures on the same
-//     track; stopping the track lets the stream go.
-// Printed (not checked): how fast each browser decodes them.
+//     hands it): those frames decoded, at 4K, into the stream's track, about 30 a second in Chromium,
+//     and each one taken (frameDone); a page whose browser can't decode it asks for JPEG pictures
+//     instead, which it draws; a decoder that refuses the stream after all brings JPEG pictures on the
+//     same track; stopping the track lets the stream go.
+// How fast is Chromium's run to check; WebKit's checks it all works, at 4K, and prints how fast. Only
+// the app's own Chromium decodes this stream (Remote Screen's capture page and Watch a screen, in
+// Electron): the phone's app never does (it sees a screen by WebRTC, or the relay's pictures), so
+// WebKit's speed here says nothing about the app. And WebKit's run on CI is on GitHub's macOS
+// runners, virtual Macs whose encoder runs in software, about 11 a second at 4K.
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -19,7 +24,8 @@ import { ROOT, OUT, IS_MAC, checks, until, sleep, browser } from '../lib/harness
 
 const { ok, skip, done } = checks('screen-video')
 // (A folder for each browser: Chromium's and WebKit's runs go at once.)
-const DIR = path.join(OUT, `screen-video-${process.env.BRIDGE_TEST_BROWSER === 'webkit' ? 'webkit' : 'chromium'}`)
+const WEBKIT = process.env.BRIDGE_TEST_BROWSER === 'webkit'
+const DIR = path.join(OUT, `screen-video-${WEBKIT ? 'webkit' : 'chromium'}`)
 fs.rmSync(DIR, { recursive: true, force: true })
 fs.mkdirSync(DIR, { recursive: true })
 
@@ -69,7 +75,7 @@ else {
     const fps = chunks.length / ((chunks.at(-1)?.at - chunks[0]?.at) / 1000 || 1)
     const bytes = chunks.reduce((n, c) => n + c.data.length, 0)
     ok(ready?.codec === 'h264' && ready.w === 3840 && ready.h === 2400 && /^avc1\.64/.test(cfg?.codec || '') && cfg.w === 3840 && run.msgs[0].kind === 'config' && chunks[0]?.key && chunks.every((c, i) => !i || c.ts > chunks[i - 1].ts), 'bridgecapture: H.264 from the Mac\'s own encoder at 4K, its settings first, a key frame first, the frames in time', { ready, codec: cfg?.codec, n: chunks.length })
-    ok(fps > 20, `about 30 a second at 4K (${fps.toFixed(1)})`, fps)
+    if (!WEBKIT) ok(fps > 20, `about 30 a second at 4K (${fps.toFixed(1)})`, fps)
     ok(chunks.some((c) => c.key && c.at >= asked && c.at - asked < 500) && asked > t0, '"key" on its stdin: a key frame next', chunks.filter((c) => c.key).map((c) => c.at - asked))
     console.log(`bridgecapture --test 4K: ${fps.toFixed(1)} fps, ${((bytes * 8) / 3 / 1e6).toFixed(2)} Mbps (made-up frames, which compress far better than a real screen)`)
     const jpg = await take(['stream', 'screen:1', '640', '400', '10', '75', 'jpeg'], 1200)
@@ -147,10 +153,13 @@ window.__ready = true
         const due = start + ((all[Math.min(i + 3, all.length - 1)].at - all[0].at))
         if (due > Date.now()) await sleep(due - Date.now())
       }
-      await until(() => p.evaluate(() => window.__shown >= 20), 8000, 100)
+      // (WebKit: frames on the track, at 4K, rather than how many: see the top.)
+      const enough = WEBKIT ? 1 : 20
+      await until(() => p.evaluate((n) => window.__shown >= n, enough), 8000, 100)
+      await until(() => p.evaluate((n) => window.__done >= n, all.length), 5000, 100)
       const got = await p.evaluate(() => ({ shown: window.__shown, done: window.__done, w: window.__size[0], h: window.__size[1], asked: window.__asked, decErr: window.__decErr || null }))
       const secs = (Date.now() - start) / 1000
-      ok(got.w === 3840 && got.h === 2400 && got.shown >= 20 && got.done === all.length && got.asked.codec === 'h264' && !errs.length, `${which}: the Mac's H.264 decoded in the page (WebCodecs), at 4K, into the stream's track${info.generator ? ' (frames straight into a track of its own)' : ' (drawn into a canvas)'}; each message taken`, { got, info, errs })
+      ok(got.w === 3840 && got.h === 2400 && got.shown >= enough && got.done === all.length && got.asked.codec === 'h264' && !got.decErr && !errs.length, `${which}: the Mac's H.264 decoded in the page (WebCodecs), at 4K, into the stream's track${info.generator ? ' (frames straight into a track of its own)' : ' (drawn into a canvas)'}${WEBKIT ? '' : ', about 30 a second'}; each message taken`, { got, info, errs })
       console.log(`${which}: ${got.shown} of ${chunks.length} frames shown in ${secs.toFixed(1)} s (${(got.shown / secs).toFixed(1)} a second) at 4K, ${info.generator ? 'MediaStreamTrackGenerator' : 'canvas'}`)
     } else {
       const pics = jpg.msgs.slice(0, 5)
