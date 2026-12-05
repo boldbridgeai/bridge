@@ -189,9 +189,27 @@ const heldRoot = require('./heldroot.js')
 const rootHeld = () => {
   if (!BUNDLED) return true
   if (heldRoot.isHeld()) return true
-  try { return heldRoot.hold(ROOT, fs.readFileSync(path.join(__dirname, 'app-root.list'), 'utf8')) } catch { return false }
+  try { return heldRoot.hold(ROOT, fs.readFileSync(path.join(__dirname, 'app-root.list'), 'utf8'), { also: [path.join(process.resourcesPath, 'app.asar'), path.join(process.resourcesPath, 'app.asar.unpacked')] }) } catch { return false }
 }
 const rootImport = (rel) => (rootOk && rootHeld() ? import(require('node:url').pathToFileURL(path.join(ROOT, rel)).href) : Promise.reject(new Error('Bridge AI\'s own files aren\'t as built')))
+// The smoke test's own build only (scripts/smoke.js; startgate.js lets its BRIDGE_ settings in, no
+// release's): the check above inside Electron's own main process, with shared/autoupdate.js's listed
+// hash made wrong, as if the file had changed since: it must be refused, and another file loaded.
+if (SMOKE_BUILD && process.env.BRIDGE_SMOKE_HELD) {
+  const out = {}
+  try {
+    const list = fs.readFileSync(path.join(__dirname, 'app-root.list'), 'utf8').split('\n').map((l) => (l.split('\t')[2] === 'shared/autoupdate.js' ? l.replace(/^[0-9a-f]{64}/, '0'.repeat(64)) : l)).join('\n')
+    out.held = heldRoot.hold(ROOT, list, { also: [path.join(process.resourcesPath, 'app.asar'), path.join(process.resourcesPath, 'app.asar.unpacked')] })
+  } catch (e) { out.error = e.message }
+  app.whenReady().then(async () => {
+    // (Straight from the copy, not rootImport: this runs before the app has checked it.)
+    const imp = (rel) => { const u = require('node:url').pathToFileURL(path.join(ROOT, rel)).href; return import(u).then(() => 'loaded', (e) => e.code || e.message) }
+    out.changed = await imp(path.join('shared', 'autoupdate.js'))
+    out.other = await imp(path.join('shared', 'places.js'))
+    try { fs.writeFileSync(process.env.BRIDGE_SMOKE_HELD, JSON.stringify(out)) } catch { /* said by its absence */ }
+    app.exit(0)
+  })
+}
 const CHANGED = () => {
   const what = [...(rootWhy?.changed || []), ...(rootWhy?.added || []), ...(rootWhy?.missing || [])]
   return `Bridge AI's own files have changed since it was built${what.length ? ` (${what.slice(0, 2).map((f) => `<code>${f.replace(/[<>&]/g, '')}</code>`).join(', ')}${what.length > 2 ? `, and ${what.length - 2} more` : ''})` : ''}, so it won't start its server or open your keys.<br>Install Bridge AI again, then open it.`

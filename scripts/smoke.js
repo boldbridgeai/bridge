@@ -227,6 +227,17 @@ try {
     bytes[at] = bytes[at] === 0x78 ? 0x79 : 0x78
     fs.writeFileSync(file, bytes)
   }, 'server/index.js'))
+  // The app's main process holds what it imports of its copy to the list in its own archive as it
+  // loads it, inside Electron itself (desktop/heldroot.js): in the smoke test's own build, a file whose
+  // listed hash is made wrong (as if it had changed since) is refused, another loaded.
+  if (!SOURCE && gui && marked) await step('the main process refuses a file of its copy that changed since it was built', async () => {
+    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-smoke-held-')), 'held.json')
+    await launchOnce(app.exe, ['--use-mock-keychain'], { BRIDGE_SMOKE_HELD: out }, { wait: 30000, until: () => fs.existsSync(out) })
+    let j = null
+    try { j = JSON.parse(fs.readFileSync(out, 'utf8')) } catch { /* below */ }
+    if (!(j?.held === true && j.changed === 'ERR_BRIDGE_CHANGED' && j.other === 'loaded')) throw new Error(JSON.stringify(j))
+    return 'shared/autoupdate.js, its listed hash made wrong, refused; shared/places.js loaded'
+  })
   // ...and one with its signing helper swapped for another program (signed ad hoc, as anyone can):
   // it isn't signed as the app is (desktop/codesig.js). Only where the app is signed with a certificate.
   const signedBy = process.platform === 'darwin' && !SOURCE ? /Authority=/.test(spawnSync('codesign', ['-d', '-vv', path.dirname(path.dirname(path.dirname(app.exe)))], { encoding: 'utf8' }).stderr) : false

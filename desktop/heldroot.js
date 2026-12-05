@@ -4,8 +4,12 @@
 // each file's SHA-256 as it was built. One changed since, or not on the list, isn't loaded (it
 // throws), so a file written into app-root never runs as the app. The same check the server makes on
 // its own code (server/lockdown.js heldTo); this one is in the archive, so it can't be changed either.
-// hold(root, listText): installs the check (Node's module hooks, for import and require alike); true
-// once it's in, false where this Node has no hooks (then nothing of app-root is loaded: rootImport).
+// Anything else loaded once it's in must be the app's own archive's (also: app.asar and what's
+// unpacked beside it, which Electron's integrity check and the signature cover): a file from anywhere
+// else isn't loaded either.
+// hold(root, listText, { also }): installs the check (Node's module hooks, for import and require
+// alike); true once it's in, false where this Node has no hooks (then nothing of app-root is loaded:
+// rootImport).
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,8 +18,11 @@ const { fileURLToPath } = require('node:url')
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex')
 const changed = (rel, why) => Object.assign(new Error(`Bridge AI loads only its own code as it was built: ${rel} ${why}`), { code: 'ERR_BRIDGE_CHANGED' })
 
-function checker(root, listText) {
-  const real = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()
+const realOf = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+const within = (dir, f) => { const rel = path.relative(dir, f); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel) }
+function checker(root, listText, { also = [] } = {}) {
+  const real = realOf(root)
+  const ours = also.map((d) => path.resolve(d))
   const want = new Map()
   for (const line of String(listText).split('\n')) { const [hash, , rel] = line.split('\t'); if (rel) want.set(rel, hash) }
   return (url, source) => {
@@ -23,7 +30,10 @@ function checker(root, listText) {
     let f = fileURLToPath(url)
     try { f = fs.realpathSync(f) } catch { /* as given */ }
     const rel = path.relative(real, f)
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      if (ours.some((d) => f === d || within(d, f) || within(realOf(d), f))) return
+      throw changed(f, 'isn\'t Bridge AI\'s own (neither its archive nor its copy)')
+    }
     const key = rel.split(path.sep).join('/')
     const w = want.get(key)
     if (!w || w === 'bin') throw changed(key, w ? 'is a program, which the main process never loads' : 'isn\'t on the list of its files')
@@ -33,10 +43,10 @@ function checker(root, listText) {
 }
 
 let held = false
-function hold(root, listText, Module = require('node:module')) {
+function hold(root, listText, { also = [], Module = require('node:module') } = {}) {
   if (held) return true
   if (typeof Module.registerHooks !== 'function') return false
-  const check = checker(root, listText)
+  const check = checker(root, listText, { also })
   Module.registerHooks({
     load(url, context, next) {
       const r = next(url, context)

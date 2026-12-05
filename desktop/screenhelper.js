@@ -329,7 +329,12 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       if (verify && reverifyMs) {
         const tick = setInterval(async () => {
           if (proc !== p) return clearInterval(tick)
-          if (!(await Promise.resolve(verify({ pid: p.pid })).catch(() => false)) && proc === p) { info = { ...info, error: 'unsigned' }; try { p.kill('SIGKILL') } catch { /* gone */ } }
+          // (One that doesn't hold, or no answer in time, is asked once more a moment later before
+          // it's stopped: macOS can be slow to answer, as just after an update.)
+          const holds = () => Promise.resolve(verify({ pid: p.pid })).catch(() => false)
+          if (await holds() || proc !== p) return
+          await new Promise((r) => setTimeout(r, Math.min(5000, reverifyMs)))
+          if (proc === p && !(await holds()) && proc === p) { info = { ...info, error: 'unsigned' }; try { p.kill('SIGKILL') } catch { /* gone */ } }
         }, reverifyMs)
         tick.unref?.()
       }
