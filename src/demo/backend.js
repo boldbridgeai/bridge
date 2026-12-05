@@ -1427,7 +1427,7 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/relay', () => ({ configured: false, computer: 'Studio Mac', url: null, online: false, error: null, busy: null, loginUrl: null, method: null, account: null, needsUpdate: false, devices: [], pairing: null, awake: false, canAwake: false, here: null }))
   for (const what of ['deploy', 'update', 'pair', 'awake', 'forget']) on('POST', `/relay/${what}`, () => needs('Pairing a phone'))
   on('DELETE', '/relay/devices/:id', () => needs('Pairing a phone'))
-  on('GET', '/updates', () => ({ current: version, latest: version, available: false, url: 'https://github.com/sahil1/bridge/releases', notes: '', checkedAt: iso(), error: null, how: null, command: null }))
+  on('GET', '/updates', () => ({ current: version, latest: version, available: false, url: 'https://github.com/boldbridgeai/bridge/releases', notes: '', checkedAt: iso(), error: null, how: null, command: null }))
   on('POST', '/updates/install', () => needs('Updating'))
   // What Bridge AI Uses (Settings › About & Updates, server/footprint.js), as a computer left open
   // since the morning: speech to text loaded, the local model let go of before lunch.

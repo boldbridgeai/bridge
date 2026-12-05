@@ -95,7 +95,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sahil1/bridge.git"
+    "url": "https://github.com/boldbridgeai/bridge.git"
   },
   "engines": {
     "node": ">=20"

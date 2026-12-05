@@ -23,7 +23,7 @@ import { compare, isPre, isNightly, RELEASE_VERSION } from '../shared/version.js
 import { rolloutOf } from '../shared/rollout.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const REPO = 'sahil1/bridge'
+const REPO = 'boldbridgeai/bridge'
 
 // ---------- what each step works out (pure, for the tests) ----------
 

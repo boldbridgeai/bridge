@@ -27,7 +27,7 @@ Only the latest release gets security fixes. Bridge AI tells you when a newer ve
 - Installs and updates check each download against the release's `SHA256SUMS.txt`. Every release file also has a build attestation from GitHub Actions, so you can check where it was built:
 
   ```sh
-  gh attestation verify Bridge-AI-mac-arm64.dmg --repo sahil1/bridge
+  gh attestation verify Bridge-AI-mac-arm64.dmg --repo boldbridgeai/bridge
   ```
 
 - The Android app (`Bridge-AI-android.apk`) is signed with the project's release key, the same for every version. Android installs an update over it only when it's signed with that key, so an APK from anyone else can't replace yours.

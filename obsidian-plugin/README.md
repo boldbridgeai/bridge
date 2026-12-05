@@ -50,7 +50,7 @@ It says why, in the status bar (click it) and in this plugin's settings:
 
 ## Building it
 
-This plugin lives in the [Bridge AI repository](https://github.com/sahil1/bridge) (`obsidian-plugin/`), beside the code it shares with Bridge AI's own Markdown export (`shared/notesync.js`).
+This plugin lives in the [Bridge AI repository](https://github.com/boldbridgeai/bridge) (`obsidian-plugin/`), beside the code it shares with Bridge AI's own Markdown export (`shared/notesync.js`).
 
 ```bash
 npm ci

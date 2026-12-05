@@ -5,7 +5,7 @@
 // link from the text as the person left it, and writes the text itself when the server can't.
 import { SECRETS, GENERIC_USER, HOME_PATH, ALLOW_EMAIL, EMAIL, TAILNET, GENERIC_TAILNET } from './private.js'
 
-export const REPO = 'sahil1/bridge'
+export const REPO = 'boldbridgeai/bridge'
 // GitHub turns away a link much longer than 8 KB (414), so a report longer than this goes on the
 // clipboard instead, to paste into the page the shorter link opens.
 export const MAX_URL = 8000

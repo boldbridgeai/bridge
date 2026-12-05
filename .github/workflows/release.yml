@@ -239,7 +239,7 @@ jobs:
     needs: [test, build, android]
     runs-on: ubuntu-latest
     # Writes the release, and signs where each download was built (GitHub's build provenance:
-    # gh attestation verify <file> --repo sahil1/bridge). A nightly's notes read the pull requests
+    # gh attestation verify <file> --repo boldbridgeai/bridge). A nightly's notes read the pull requests
     # merged since the last one.
     permissions:
       contents: write

@@ -5,7 +5,7 @@
 # refuses on your computer: a release GitHub doesn't have, a draft, a percentage that isn't a whole
 # number from 0 to 100; the run fails, saying why.
 #   Actions › Rollout › Run workflow, or
-#   gh workflow run rollout.yml --repo sahil1/bridge --ref main -f version=3.20.0 -f percent=50
+#   gh workflow run rollout.yml --repo boldbridgeai/bridge --ref main -f version=3.20.0 -f percent=50
 # Bold Bridge's admin view starts it (Promote, Pause) with a token that can only start workflows, so
 # what changes a release is always this file and the repo's own script (CONTRIBUTING.md).
 name: Rollout

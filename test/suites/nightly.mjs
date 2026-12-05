@@ -154,7 +154,7 @@ ok(counts.channelOf({ channel: 'nightly' }).channel === 'nightly' && counts.chan
 
 // ---------- a server ----------
 const hub = { list: [] }
-const rel = (tag, o = {}) => ({ tag_name: tag, html_url: `https://github.com/sahil1/bridge/releases/tag/${tag}`, prerelease: !!o.pre, draft: false, body: 'Notes\n\n<!-- macOS 14.0 or later -->\n', published_at: new Date(Date.now() - 8 * 3600e3).toISOString() })
+const rel = (tag, o = {}) => ({ tag_name: tag, html_url: `https://github.com/boldbridgeai/bridge/releases/tag/${tag}`, prerelease: !!o.pre, draft: false, body: 'Notes\n\n<!-- macOS 14.0 or later -->\n', published_at: new Date(Date.now() - 8 * 3600e3).toISOString() })
 const gh = http.createServer((req, res) => {
   const at = new URL(req.url, 'http://x').pathname
   const out = at.endsWith('/releases/latest') ? hub.list.find((x) => !x.prerelease) : at.endsWith('/releases') ? hub.list : null
@@ -165,7 +165,7 @@ const ghPort = await freePort()
 await new Promise((r) => gh.listen(ghPort, '127.0.0.1', r))
 const kits = []
 const kitAs = async (name, how) => {
-  const k = await startKit(`nightly-${name}`, { env: { BRIDGE_RELEASES_API: `http://127.0.0.1:${ghPort}/repos/sahil1/bridge/releases/latest`, BRIDGE_INSTALL_HOW: how, BRIDGE_MACHINE: JSON.stringify({ platform: 'darwin', arch: 'arm64', os: '15.5', docker: false }) } })
+  const k = await startKit(`nightly-${name}`, { env: { BRIDGE_RELEASES_API: `http://127.0.0.1:${ghPort}/repos/boldbridgeai/bridge/releases/latest`, BRIDGE_INSTALL_HOW: how, BRIDGE_MACHINE: JSON.stringify({ platform: 'darwin', arch: 'arm64', os: '15.5', docker: false }) } })
   kits.push(k)
   await k.api('/setup', { name: 'Tester' })
   return k

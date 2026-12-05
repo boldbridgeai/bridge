@@ -44,7 +44,7 @@ ok(wrote.status === 0 && /^- \*\*/m.test(RELEASE_NOTES), 'a release\'s notes, as
 
 // GitHub, stood in for: its list of releases (newest first) and its latest (the newest that isn't a
 // pre-release).
-const rel = (tag, o = {}) => ({ tag_name: tag, html_url: `https://github.com/sahil1/bridge/releases/tag/${tag}`, prerelease: !!o.pre, draft: false, body: o.body || 'Notes\n\n<!-- macOS 14.0 or later -->\n', published_at: new Date(Date.now() - 30 * HOUR).toISOString() })
+const rel = (tag, o = {}) => ({ tag_name: tag, html_url: `https://github.com/boldbridgeai/bridge/releases/tag/${tag}`, prerelease: !!o.pre, draft: false, body: o.body || 'Notes\n\n<!-- macOS 14.0 or later -->\n', published_at: new Date(Date.now() - 30 * HOUR).toISOString() })
 const LIST = [rel('v99.1.0-nightly.20261116.7', { pre: true, body: NIGHTLY_NOTES }), rel('v99.1.0-beta.2', { pre: true, body: RELEASE_NOTES }), rel('v99.0.0', { body: RELEASE_NOTES }), rel('v98.0.0')]
 const gh = http.createServer((req, res) => {
   const at = new URL(req.url, 'http://x').pathname
@@ -56,7 +56,7 @@ const ghPort = await freePort()
 await new Promise((r) => gh.listen(ghPort, '127.0.0.1', r))
 const kits = []
 const kitAs = async (name, how) => {
-  const k = await startKit(`channel-${name}`, { env: { BRIDGE_RELEASES_API: `http://127.0.0.1:${ghPort}/repos/sahil1/bridge/releases/latest`, BRIDGE_INSTALL_HOW: how, BRIDGE_MACHINE: JSON.stringify({ platform: 'darwin', arch: 'arm64', os: '15.5', docker: how === 'docker' }) } })
+  const k = await startKit(`channel-${name}`, { env: { BRIDGE_RELEASES_API: `http://127.0.0.1:${ghPort}/repos/boldbridgeai/bridge/releases/latest`, BRIDGE_INSTALL_HOW: how, BRIDGE_MACHINE: JSON.stringify({ platform: 'darwin', arch: 'arm64', os: '15.5', docker: how === 'docker' }) } })
   kits.push(k)
   await k.api('/setup', { name: 'Tester' })
   return k

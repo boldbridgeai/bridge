@@ -307,7 +307,7 @@ const codeOf = ({ id = crypto.randomBytes(6).toString('hex'), days = 30, private
   const release = (args, more = {}) => { const x = spawnSync(process.execPath, [path.join(repo, 'scripts', 'release.js'), ...args], { cwd: repo, env: { ...renv, ...more }, encoding: 'utf8' }); return { status: x.status, out: `${x.stdout}${x.stderr}` } }
   version('99.1.0-beta.1', 'A beta: the new thing, to try.')
   let r = release(['--dry-run'])
-  ok(r.status === 0 && /A pre-release, for Early Access/.test(r.out) && /never becomes the latest release, the website's download or Docker's latest \(only ghcr\.io\/sahil1\/bridge:99\.1\.0-beta\.1\)/.test(r.out) && /Dry run: nothing pushed\./.test(r.out), 'npm run release -- --dry-run, at 99.1.0-beta.1: a pre-release for Early Access, never the latest release, the website\'s download or Docker\'s latest', r.out)
+  ok(r.status === 0 && /A pre-release, for Early Access/.test(r.out) && /never becomes the latest release, the website's download or Docker's latest \(only ghcr\.io\/boldbridgeai\/bridge:99\.1\.0-beta\.1\)/.test(r.out) && /Dry run: nothing pushed\./.test(r.out), 'npm run release -- --dry-run, at 99.1.0-beta.1: a pre-release for Early Access, never the latest release, the website\'s download or Docker\'s latest', r.out)
   ok(/A beta: the new thing, to try\.\n\nThis is a pre-release, for testers/.test(r.out) && !git('ls-remote', '--tags', 'origin').stdout.trim(), 'its notes say what it is after its changes, and nothing is pushed', r.out)
   const notesAt = path.join(dir, 'notes.md')
   r = release(['--notes', notesAt], { GITHUB_REF_NAME: 'v99.1.0-beta.1' })
@@ -375,10 +375,10 @@ const tailAt = notes.indexOf('The Mac app needs macOS')
 const body = (tailAt > 1000 ? `${notes.slice(0, 600).trimEnd()}\n\n${notes.slice(tailAt)}` : notes).replace(/\n*<!-- rollout: \d+ -->\n?/g, '\n')
 // /same/...: a release the same version as this server (run from a clone), for the desktop app's own update.
 const current = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version
-const srv = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ tag_name: req.url.startsWith('/same/') ? `v${current}` : 'v99.0.0', html_url: 'https://github.com/sahil1/bridge/releases/tag/v99.0.0', body })) })
+const srv = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ tag_name: req.url.startsWith('/same/') ? `v${current}` : 'v99.0.0', html_url: 'https://github.com/boldbridgeai/bridge/releases/tag/v99.0.0', body })) })
 const port = await freePort()
 await new Promise((r) => srv.listen(port, '127.0.0.1', r))
-const API = `http://127.0.0.1:${port}/repos/sahil1/bridge/releases/latest`
+const API = `http://127.0.0.1:${port}/repos/boldbridgeai/bridge/releases/latest`
 const kits = []
 const kitOn = async (name, version, api = API) => {
   const k = await startKit(`updates-${name}`, { env: { BRIDGE_RELEASES_API: api, BRIDGE_MACHINE: JSON.stringify({ platform: 'darwin', arch: 'arm64', os: version, docker: false }) } })
@@ -403,7 +403,7 @@ try {
   ok(n.available === true && !n.held, 'a Mac on 14.6: offered as usual', n)
   // The desktop app behind a server run from a clone, on the 13.6 Mac: the newest release is this
   // server's own version, so the server isn't held back, but the app (1.0.0) is.
-  const clone = await kitOn('mac13same', '13.6', `http://127.0.0.1:${port}/same/repos/sahil1/bridge/releases/latest`)
+  const clone = await kitOn('mac13same', '13.6', `http://127.0.0.1:${port}/same/repos/boldbridgeai/bridge/releases/latest`)
   const c = await clone.api('/updates?refresh=1')
   ok(c.latest === current && !c.held && !c.available && c.below?.macos === '14' && c.below?.have === '13.6' && c.appUpdate === false, 'a clone\'s server on 13.6: nothing newer for it, and the app\'s own update held back (needs macOS 14)', c)
   {
@@ -450,7 +450,7 @@ try {
     await shot(p, `${tag}updates-held-about`)
     ok(!!about && await p.locator('.st-body button', { hasText: /Update to/ }).count() === 0, 'About & Updates: no Update button')
     const star = p.locator('.st-body a', { hasText: 'Star Bridge AI on GitHub' })
-    ok(await star.count() === 1 && await star.getAttribute('href') === 'https://github.com/sahil1/bridge' && await star.getAttribute('target') === '_blank', 'About & Updates: one plain link to star Bridge AI on GitHub')
+    ok(await star.count() === 1 && await star.getAttribute('href') === 'https://github.com/boldbridgeai/bridge' && await star.getAttribute('target') === '_blank', 'About & Updates: one plain link to star Bridge AI on GitHub')
     ok(cut(errors).length === 0, 'desktop: no page errors', errors)
     await ctx.close()
   }
@@ -474,12 +474,12 @@ try {
   // The desktop app on a Mac (stood in for: BRIDGE_INSTALL_HOW), GitHub's latest release a stand-in
   // the test changes, and the installer the tests' stand-in (nothing installs). The desktop app's
   // side is said by the test, as the app says it (POST /api/updates/auto).
-  const rel = { tag_name: 'v99.0.0', html_url: 'https://github.com/sahil1/bridge/releases/tag/v99.0.0', body, published_at: new Date(Date.now() - 30 * HOUR).toISOString(), prerelease: false }
+  const rel = { tag_name: 'v99.0.0', html_url: 'https://github.com/boldbridgeai/bridge/releases/tag/v99.0.0', body, published_at: new Date(Date.now() - 30 * HOUR).toISOString(), prerelease: false }
   let ghDown = false
   gh = http.createServer((req, res) => { res.writeHead(ghDown ? 503 : 200, { 'content-type': 'application/json' }); res.end(ghDown ? '{}' : JSON.stringify(rel)) })
   const ghPort = await freePort()
   await new Promise((r) => gh.listen(ghPort, '127.0.0.1', r))
-  const GH = `http://127.0.0.1:${ghPort}/repos/sahil1/bridge/releases/latest`
+  const GH = `http://127.0.0.1:${ghPort}/repos/boldbridgeai/bridge/releases/latest`
   const appKit = async (name, os) => {
     const k = await startKit(`updates-${name}`, { env: { BRIDGE_RELEASES_API: GH, BRIDGE_INSTALL_HOW: 'app', BRIDGE_MACHINE: JSON.stringify({ platform: 'darwin', arch: 'arm64', os, docker: false }) } })
     kits.push(k)
@@ -492,7 +492,7 @@ try {
   const auto = async (refresh = true) => { if (refresh) await a.api('/updates?refresh=1'); return a.api('/updates/auto') }
   const say = (why) => a.api('/updates/auto', { why })
   const go = () => a.api('/updates/install', { auto: true })
-  const installs = () => { try { return fs.readFileSync(path.join(a.bin, 'installs.log'), 'utf8').split('\n').filter((l) => /sahil1\/bridge\/v99\.0\.0\/install\.(sh|ps1)/.test(l)).length } catch { return 0 } }
+  const installs = () => { try { return fs.readFileSync(path.join(a.bin, 'installs.log'), 'utf8').split('\n').filter((l) => /boldbridgeai\/bridge\/v99\.0\.0\/install\.(sh|ps1)/.test(l)).length } catch { return 0 } }
   let v = await auto()
   ok(v.on === true && v.release === true && same(v.why, []) && v.desktop === null && v.ready === false, 'by itself: on to start with; a release out 30 hours, nothing running, but not yet: the desktop app hasn\'t said it\'s the time', v)
   v = await say(['here'])
@@ -706,7 +706,7 @@ try {
     const { privateKey: service } = crypto.generateKeyPairSync('ed25519')
     const KEY = publicOf(service)
     const accountCode = (id, o = {}) => codeOf({ id, privateKey: service, ...o })
-    const rel2 = (tag, o = {}) => ({ tag_name: tag, html_url: `https://github.com/sahil1/bridge/releases/tag/${tag}`, body: `${body}${o.rollout != null ? `\n<!-- rollout: ${o.rollout} -->\n` : ''}`, published_at: new Date(Date.now() - (o.age ?? 30) * HOUR).toISOString(), prerelease: !!o.pre, draft: !!o.draft })
+    const rel2 = (tag, o = {}) => ({ tag_name: tag, html_url: `https://github.com/boldbridgeai/bridge/releases/tag/${tag}`, body: `${body}${o.rollout != null ? `\n<!-- rollout: ${o.rollout} -->\n` : ''}`, published_at: new Date(Date.now() - (o.age ?? 30) * HOUR).toISOString(), prerelease: !!o.pre, draft: !!o.draft })
     const hub = { list: [] }
     ghc = http.createServer((req, res) => {
       const at = new URL(req.url, 'http://x').pathname
@@ -717,7 +717,7 @@ try {
     const ghcPort = await freePort()
     await new Promise((r) => ghc.listen(ghcPort, '127.0.0.1', r))
     const chKit = async (name, { how = 'app', bucket } = {}) => {
-      const k = await startKit(`updates-${name}`, { env: { BRIDGE_RELEASES_API: `http://127.0.0.1:${ghcPort}/repos/sahil1/bridge/releases/latest`, BRIDGE_INSTALL_HOW: how, BRIDGE_ACCOUNTS_KEY: KEY, BRIDGE_MACHINE: JSON.stringify({ platform: 'darwin', arch: 'arm64', os: '14.6', docker: how === 'docker' }) }, config: bucket != null ? { updates: { bucket } } : {} })
+      const k = await startKit(`updates-${name}`, { env: { BRIDGE_RELEASES_API: `http://127.0.0.1:${ghcPort}/repos/boldbridgeai/bridge/releases/latest`, BRIDGE_INSTALL_HOW: how, BRIDGE_ACCOUNTS_KEY: KEY, BRIDGE_MACHINE: JSON.stringify({ platform: 'darwin', arch: 'arm64', os: '14.6', docker: how === 'docker' }) }, config: bucket != null ? { updates: { bucket } } : {} })
       kits.push(k)
       await k.api('/setup', { name: 'Tester' })
       return k

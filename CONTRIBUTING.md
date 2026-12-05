@@ -140,7 +140,7 @@ For the project's owner, or a fork's: what `npm run release` puts out, and who i
   package.json files, give it a `## 3.13.0-beta.1` section in CHANGELOG.md (a few lines is enough),
   and `npm run release`. GitHub marks it a pre-release, so it's never the latest release: not the
   website's download, not the installers' default, not Docker's `latest` or `3.13` (only
-  `ghcr.io/sahil1/bridge:3.13.0-beta.1`), and the phone apps' store builds are made by hand as
+  `ghcr.io/boldbridgeai/bridge:3.13.0-beta.1`), and the phone apps' store builds are made by hand as
   always. Only computers on Early Access are offered it, and they install it by themselves while
   you're away as they would any release. The next ones are `-beta.2`, `-rc.1`.
 - **Promoting a beta.** Set the version to `3.13.0`, with its full CHANGELOG section (and a rollout

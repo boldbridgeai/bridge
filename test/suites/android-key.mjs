@@ -64,7 +64,7 @@ process.exit(1)`)
   node('gh', `
 const file = path.join(dir, 'gh.json'), conf = JSON.parse(fs.readFileSync(file, 'utf8'))
 if (a[0] === 'auth' && a[1] === 'status') { log({ cmd: 'auth status' }); process.exit(conf.signedIn ? 0 : 1) }
-if (a[0] === 'api') { log({ cmd: 'api', path: a[1], jq: get('--jq') }); process.stdout.write(a[1] === 'repos/sahil1/bridge' && get('--jq') === '.permissions.admin' ? String(conf.admin) + '\\n' : '{}\\n'); process.exit(0) }
+if (a[0] === 'api') { log({ cmd: 'api', path: a[1], jq: get('--jq') }); process.stdout.write(a[1] === 'repos/boldbridgeai/bridge' && get('--jq') === '.permissions.admin' ? String(conf.admin) + '\\n' : '{}\\n'); process.exit(0) }
 if (a[0] === 'secret' && a[1] === 'list') { log({ cmd: 'secret list', repo: get('--repo') }); process.stdout.write(conf.secrets.map((n) => n + '\\n').join('')); process.exit(0) }
 if (a[0] === 'secret' && a[1] === 'set') {
   const value = fs.readFileSync(0, 'utf8')
@@ -166,13 +166,13 @@ else {
       ok(!!item && kr.opens && kr.alias === 'bridge-ai' && kr.bits === 4096 && kr.years30, `its password is in the Keychain as "${SERVICE}" (account bridge-ai), and opens it`, item && { label: item.label, opens: kr.opens })
       const sets = t.asked().filter((x) => x.cmd === 'secret set')
       const by = Object.fromEntries(sets.map((x) => [x.name, x]))
-      ok(sets.length === 3 && SECRETS.every((n) => by[n]?.repo === 'sahil1/bridge'), 'it sets the three GitHub secrets on sahil1/bridge', sets.map((x) => `${x.name} ${x.repo}`))
+      ok(sets.length === 3 && SECRETS.every((n) => by[n]?.repo === 'boldbridgeai/bridge'), 'it sets the three GitHub secrets on boldbridgeai/bridge', sets.map((x) => `${x.name} ${x.repo}`))
       ok(!!by.BRIDGE_ANDROID_P12 && Buffer.from(by.BRIDGE_ANDROID_P12.value, 'base64').equals(fs.readFileSync(t.key)) && !/\s/.test(by.BRIDGE_ANDROID_P12.value), 'BRIDGE_ANDROID_P12 is the keystore itself, in base64 on one line')
       ok(by.BRIDGE_ANDROID_PASSWORD?.value === item?.pw && by.BRIDGE_ANDROID_ALIAS?.value === 'bridge-ai', 'BRIDGE_ANDROID_PASSWORD its password, BRIDGE_ANDROID_ALIAS bridge-ai')
       ok(sets.length === 3 && sets.every((x) => x.body === undefined), 'each sent to gh on its standard input, not its command line')
       ok(!!kr.fingerprint && real.stdout.includes(kr.fingerprint) && /Back it up/.test(real.stdout) && /password manager/.test(real.stdout), 'it shows the certificate\'s SHA-256 and says to back up the file and its password', real.stdout)
       const version = JSON.parse(read('package.json')).version
-      ok(real.stdout.includes(`gh workflow run android-apk.yml --repo sahil1/bridge -f tag=v${version}`), 'and how to add the APK to a release already out, this checkout\'s', real.stdout.slice(-300))
+      ok(real.stdout.includes(`gh workflow run android-apk.yml --repo boldbridgeai/bridge -f tag=v${version}`), 'and how to add the APK to a release already out, this checkout\'s', real.stdout.slice(-300))
       ok(!!item?.pw && !text.includes(item.pw), 'and never shows the password')
 
       const kept = sha(t.key)

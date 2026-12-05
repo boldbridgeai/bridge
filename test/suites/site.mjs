@@ -13,7 +13,7 @@ import { ROOT, checks, until, browser, freePort } from '../lib/harness.mjs'
 
 const { ok, done } = checks('site')
 const SITE = path.join(ROOT, 'site')
-const APK = 'https://github.com/sahil1/bridge/releases/latest/download/Bridge-AI-android.apk'
+const APK = 'https://github.com/boldbridgeai/bridge/releases/latest/download/Bridge-AI-android.apk'
 const NEW = 'https://boldbridge.ai/'
 const TYPES = { '.html': 'text/html', '.jpg': 'image/jpeg' }
 

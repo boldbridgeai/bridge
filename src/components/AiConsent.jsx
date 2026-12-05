@@ -23,7 +23,7 @@ import './aiconsent.css'
 
 // Bridge AI's privacy policy, at its part about this (the App Store and Google Play listings link
 // the same file).
-export const PRIVACY_URL = 'https://github.com/sahil1/bridge/blob/main/PRIVACY.md#ai-providers-and-your-phone'
+export const PRIVACY_URL = 'https://github.com/boldbridgeai/bridge/blob/main/PRIVACY.md#ai-providers-and-your-phone'
 // Each provider's own privacy policy, where it's known.
 const POLICY = {
   anthropic: 'https://www.anthropic.com/legal/privacy',

@@ -6,7 +6,7 @@
 # workflow, so this then starts the two a pushed tag would, at the tag: the release (release.yml:
 # every test, the builds, then the release published) and the Docker image (docker.yml).
 #   Actions › Release start › Run workflow (on main), or
-#   gh workflow run release-start.yml --repo sahil1/bridge --ref main
+#   gh workflow run release-start.yml --repo boldbridgeai/bridge --ref main
 # Bold Bridge's admin view starts it (Release) with a token that can only start workflows, and sends
 # the version it showed, so main moving on meanwhile releases nothing it didn't name.
 name: Release start

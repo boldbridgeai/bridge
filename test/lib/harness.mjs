@@ -120,7 +120,7 @@ let releases = null
 function releasesStandIn() {
   releases ||= new Promise((resolve, reject) => {
     const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version
-    const release = { tag_name: `v${version}`, name: `v${version}`, html_url: `https://github.com/sahil1/bridge/releases/tag/v${version}`, body: '', draft: false, prerelease: false }
+    const release = { tag_name: `v${version}`, name: `v${version}`, html_url: `https://github.com/boldbridgeai/bridge/releases/tag/v${version}`, body: '', draft: false, prerelease: false }
     const s = http.createServer((req, res) => {
       const p = new URL(req.url, 'http://x').pathname
       const json = p.endsWith('/releases/latest') ? release : p.endsWith('/releases') ? [release] : null
@@ -128,7 +128,7 @@ function releasesStandIn() {
       res.end(JSON.stringify(json || { message: 'Not Found' }))
     })
     s.on('error', reject)
-    s.listen(0, '127.0.0.1', () => { s.unref(); resolve(`http://127.0.0.1:${s.address().port}/repos/sahil1/bridge/releases/latest`) })
+    s.listen(0, '127.0.0.1', () => { s.unref(); resolve(`http://127.0.0.1:${s.address().port}/repos/boldbridgeai/bridge/releases/latest`) })
   })
   return releases
 }
