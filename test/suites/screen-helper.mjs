@@ -55,7 +55,7 @@ const TOOLS = path.join(DIR, 'tools')
 fs.mkdirSync(TOOLS)
 const scripts = {
   bridgekeys: `const a = process.argv.slice(2); console.log('args: ' + a.join(' ')); if (a[0] === 'wait') { process.stdin.on('end', () => process.exit(0)); process.stdin.resume(); setInterval(() => {}, 1000); return } let b = ''; process.stdin.on('data', (d) => { b += d; for (let i = b.indexOf('\\n'); i >= 0; i = b.indexOf('\\n')) { console.log('got ' + b.slice(0, i)); b = b.slice(i + 1) } }); process.stdin.on('end', () => { process.stderr.write('bye\\n'); process.exit(3) })`,
-  callwatch: `const a = process.argv.slice(2); if (a[0] === 'screen') console.log('{"allowed":true}'); else if (a[0] === 'env') console.log(JSON.stringify(process.env)); else console.log('{"input":[]}')`,
+  callwatch: `const a = process.argv.slice(2); if (a[0] === 'screen') console.log('{"allowed":true}'); else if (a[0] === 'env') console.log(JSON.stringify(process.env)); else if (a[0] === 'stdin') console.log(JSON.stringify({ socket: require('node:fs').fstatSync(0).isSocket() })); else console.log('{"input":[]}')`,
 }
 for (const [name, src] of Object.entries(scripts)) {
   fs.writeFileSync(path.join(TOOLS, `${name}.cjs`), src)
@@ -640,6 +640,8 @@ else {
     const envOut = await h.run('callwatch', ['env'])
     let toolEnv = {}
     try { toolEnv = JSON.parse(envOut.stdout) } catch { /* below */ }
+    const stdinKind = await h.run('callwatch', ['stdin'])
+    ok(/"socket":true/.test(stdinKind.stdout), 'a tool\'s stdin is a socket pair with the helper (so bridgekeys can check, by the socket, that Bridge AI Screen started it)', stdinKind.stdout)
     ok(toolEnv.PATH === '/usr/bin:/bin:/usr/sbin:/sbin' && toolEnv.HOME === process.env.HOME && !('SCREEN_HELPER_TEST_SECRET' in toolEnv) && !('BRIDGESCREEN_TOOLS' in toolEnv) && !Object.keys(toolEnv).some((k) => k.startsWith('BRIDGE')), 'a tool gets where you are and the language, nothing else of the app\'s environment', Object.keys(toolEnv))
     const long = h.spawn('bridgekeys', ['wait'])
     await until(() => long.pid, 5000, 50)
@@ -1046,6 +1048,10 @@ try {
   ok(/serverEnv\(\{ \.\.\.process\.env, PATH: USER_PATH \}/.test(main), 'the server still gets your PATH (for the agents)')
   ok(/const SECOND_COPY = app\.isPackaged && IS_MAC_APP && screenHelper\.secondCopy\(/.test(main) && /if \(SECOND_COPY\) throw/.test(main) && /code: 'second'/.test(main), 'a second copy (a data folder or port of its own) never starts Bridge AI Screen')
   ok(/spawnFn: permitted/.test(src('desktop/dictation.js')) && /helper\.run\('bridgekeys', args/.test(src('desktop/dictation.js')), 'the app\'s own bridgekeys runs that need a permission (paste, the selection, Fn) go through the helper')
+  // Ask From Any App (askapp.js): what reads another app, presses keys or takes a window's picture,
+  // through Bridge AI Screen too, never as Bridge AI.
+  const ask = src('desktop/askapp.js')
+  ok(/const keys = \(args, o = \{\}\) => \(IS_MAC && helper \? helper\.run\('bridgekeys', args/.test(ask) && !/run\(helperBin\(\), \[/.test(ask) && /dict\.helperSource\(\{ bin: helperBin\(\), [^)]*spawnFn: permitted/.test(ask) && /dict\.helperPaste\(\{ bin: helperBin\(\), text, pid: now\.pid, spawnFn: permitted \}\)/.test(ask) && /helper\.spawn\('bridgecapture', \['stream', `window:\$\{Math\.trunc\(id\)\}`/.test(ask) && /if \(IS_MAC && helper\) return windowPicture\(c\.window\)/.test(ask) && !/isTrustedAccessibilityClient\(true\)/.test(ask) && /helper\.ask\('screen'\)/.test(ask) && /helper: IS_MAC \? bridgeScreen : null, tool: screenTool,/.test(main) && JSON.stringify(lib.needs('bridgekeys', ['context'])) === '["accessibility","post"]', 'Ask From Any App: what\'s in front and selected, the paste, its keys and the window\'s picture through Bridge AI Screen on a Mac, never asked for as Bridge AI')
   ok(!/execFile\(bin,/.test(src('server/calls.js')) && /execTool\('callwatch'/.test(src('server/calls.js')) && /tool: 'bridgekeys'/.test(src('server/remoteinput.js')) && /execTool\('bridgekeys'/.test(src('server/remoteinput.js')) && /tool: 'screencapture'/.test(src('server/tools/text.js')), 'the server\'s (a call\'s window, control from your devices, Extract Text\'s picker) too')
   ok(/screenTool\('callwatch'\)/.test(src('server/calls.js')) && /screenTool\('bridgekeys'\)/.test(src('server/remoteinput.js')) && /Helpers', 'Bridge AI Screen\.app', 'Contents', 'MacOS'/.test(src('server/paths.js')) && /for \(const t of \['bridgekeys', 'callwatch', 'bridgecapture'\]\) fs\.rmSync\(path\.join\(OUT, 'native', 'bin', t\)/.test(src('desktop/stage.js')), 'the three tools are only inside Bridge AI Screen\'s app in the built one: the server and the app run them from there, and the copy has none')
   ok(/liveCapture\(e\.sender\) && !mayStream\(e\.sender, opts\)/.test(src('desktop/remote.js')) && /mayStream: \(wc, o\) => IS_MAC && wc === recorder && recordingConfirmed\(\)/.test(main) && /const recordingConfirmed = \(\) => !!recorder && !recorder\.isDestroyed\(\) && !!recorderMeeting && serverFresh\(\) && serverSaid\.recording\?\.id === recorderMeeting/.test(main), 'only the capture window while a session needs it (or the window recording a meeting the server says is recording, for Watch a screen on macOS 14) may take the screen')
