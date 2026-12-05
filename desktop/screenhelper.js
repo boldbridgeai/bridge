@@ -71,7 +71,7 @@ function needs(tool, args = []) {
   const a = String(args[0] || '')
   if (tool === 'bridgecapture' || tool === 'screencapture') return ['screen']
   if (tool === 'callwatch') return a === 'windows' ? ['accessibility', 'screen'] : ['screen', 'words', 'faces', 'callwindow'].includes(a) ? ['screen'] : null
-  if (tool === 'bridgekeys') return ['paste', 'selection', 'control', 'control-access'].includes(a) ? ['accessibility', 'post'] : ['modifier', 'listen-access'].includes(a) ? ['listen', 'accessibility'] : null
+  if (tool === 'bridgekeys') return ['paste', 'selection', 'context', 'control', 'control-access'].includes(a) ? ['accessibility', 'post'] : ['modifier', 'listen-access'].includes(a) ? ['listen', 'accessibility'] : null
   return null
 }
 // Where a run goes: 'helper', or 'own' (handing over: Bridge AI Screen hasn't that yet, and Bridge AI

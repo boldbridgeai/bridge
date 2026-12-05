@@ -421,7 +421,9 @@ func signalName(_ n: Int32) -> String { SIGNALS.first { $0.value == n }?.key ?? 
 // then let go; or killed, unrun.
 func startChecked(_ file: String, _ tool: String, _ args: [String]) -> (Child?, String?) {
   var inP: [Int32] = [-1, -1], outP: [Int32] = [-1, -1], errP: [Int32] = [-1, -1]
-  guard pipe(&inP) == 0, pipe(&outP) == 0, pipe(&errP) == 0 else { return (nil, "no pipes") }
+  // (Its stdin a socket pair, not a pipe: bridgekeys checks who's at the other end by the socket's
+  // audit token, which is this helper, the program around it.)
+  guard socketpair(AF_UNIX, SOCK_STREAM, 0, &inP) == 0, pipe(&outP) == 0, pipe(&errP) == 0 else { return (nil, "no pipes") }
   for fd in [inP[1], outP[0], errP[0]] { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
   var attr: posix_spawnattr_t?
   posix_spawnattr_init(&attr)
