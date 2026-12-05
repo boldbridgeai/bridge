@@ -45,6 +45,8 @@
       "screenpick.js",
       "screenhelper.js",
       "owngrants.js",
+      "appstate.js",
+      "controlask.js",
       "look.js",
       "remote.js",
       "strain.js",
@@ -58,6 +60,7 @@
       "startgate.js",
       "rootlist.js",
       "codesig.js",
+      "heldroot.js",
       "app-root.list",
       "package.json",
       "!node_modules/uiohook-napi/{libuiohook,src,binding.gyp}{,/**}"
