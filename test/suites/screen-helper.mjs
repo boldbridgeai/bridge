@@ -373,6 +373,8 @@ try {
   // Through the relay, its own origin.
   const relayCsp = page.pagePolicy({ headers: { host: 'x', 'x-bridge-relay': 'd1' }, protocol: 'http' })
   const machineCsp = page.pagePolicy({ headers: { host: '127.0.0.1:9', 'x-bridge-machine': 'Laptop' }, protocol: 'http' })
+  const underM = page.pagePolicy({ headers: { host: '127.0.0.1:9' }, protocol: 'http', originalUrl: '/m/desk/' })
+  ok(/script-src 'self'/.test(underM), 'another computer\'s page here at /m/<id>/ (its scripts under that path): its own origin', underM)
   ok(/script-src 'self' 'wasm-unsafe-eval'/.test(relayCsp) && !/frame-ancestors/.test(relayCsp) && /script-src 'self' 'wasm-unsafe-eval'/.test(machineCsp), 'through the relay, or shown by another of your computers (its address not this server\'s to know): its own origin, and the relay\'s page may frame it', { relayCsp, machineCsp })
   // A script of yours under /api/ goes out as plain text; an agent's site and a sandboxed frame keep theirs.
   const a2 = express()

@@ -16,7 +16,7 @@ import path from 'node:path'
 const HOST = /^[A-Za-z0-9.-]+(:\d{1,5})?$|^\[[0-9A-Fa-f:.]+\](:\d{1,5})?$/
 export function pagePolicy(req) {
   const host = String(req?.headers?.host || '')
-  const away = !!(req?.headers?.['x-bridge-relay'] || req?.headers?.['x-bridge-machine'])
+  const away = !!(req?.headers?.['x-bridge-relay'] || req?.headers?.['x-bridge-machine'] || /^\/m\/[^/]+\//.test(String(req?.originalUrl || req?.url || '')))
   const at = !away && HOST.test(host) ? `${req.protocol === 'https' ? 'https' : 'http'}://${host}` : null
   const scripts = at ? `${at}/assets/` : "'self'"
   const workers = at ? `${at}/assets/ ${at}/sw.js blob:` : "'self' blob:"
