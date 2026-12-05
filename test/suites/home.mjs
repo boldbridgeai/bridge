@@ -144,26 +144,16 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   for (const x of again.pins()) again.pin(x.id, false)
   await sleep(700)
 
-  // How Home's sections are arranged (Edit Home, shared/homelayout.js): this computer's first and
-  // the others last by default; a kept one made whole (known sections, each once, one added since
-  // in its place); one for the computer's window and one for phones, kept when Bridge AI starts
-  // again; Reset is the default; anything else is refused with why.
+  // How Home's tiles are arranged is home-tiles' to test (shared/homelayout.js); here, that it's kept
+  // for the computer's window and for phones, and anything else refused with why.
   const L = await import('../../shared/homelayout.js')
-  const DEF = 'waiting,ready,coming,chief,away'
-  ok(L.SECTIONS.join() === DEF && L.arrange(null).order.join() === DEF && !L.arrange(null).hidden.length, 'by default: Waiting on You, Ready to Look At, Coming Up, Chief of Staff\'s Tasks, and On Other Computers last', L.arrange(null))
-  const odd = L.arrange({ order: ['away', 'nope', 'ready', 'away', 'waiting', 'coming'], hidden: ['coming', 'nope', 'coming'] })
-  ok(odd.order.join() === 'away,ready,waiting,coming,chief' && odd.hidden.join() === 'coming', 'a kept one made whole: unknown and repeated ones out, one it never named (added since) after the one before it by default', odd)
-  ok(L.reorder(['waiting', 'ready', 'coming', 'chief', 'away'], ['chief', 'waiting', 'ready', 'away']).join() === 'chief,waiting,ready,coming,away', 'moving the shown ones: a hidden one stays after the one it was after')
-  ok(again.layouts().computer.order.join() === DEF && again.layouts().phone.order.join() === DEF, 'never arranged: the default for both', again.layouts())
-  again.layout('computer', { order: ['coming', 'waiting', 'ready', 'chief', 'away'], hidden: ['ready'] })
-  ok(again.layouts().computer.order[0] === 'coming' && again.layouts().computer.hidden.join() === 'ready' && again.layouts().phone.order.join() === DEF, "the computer's window arranged: the phone's untouched", again.layouts())
-  again.layout('phone', { order: ['chief', 'waiting', 'ready', 'coming', 'away'], hidden: [] })
+  again.layout('computer', { tiles: ['coming', 'needs', 'now'], hidden: ['ready'] })
+  ok(again.layouts().computer.tiles.join() === 'coming,needs,now' && again.layouts().computer.hidden.join() === 'ready' && again.layouts().phone.tiles.join() !== 'coming,needs,now', "the computer's window arranged: the phone's untouched", again.layouts())
   await sleep(700)
   const later = homeJs.make({ waiting: { items: async () => [] }, tasks: { list: () => ({ items: [] }) }, meetings: { list: () => [] }, unsent: () => [], boards: { list: async () => ({ boards: [] }) }, chief: async () => null })
-  ok(later.layouts().computer.order[0] === 'coming' && later.layouts().computer.hidden.join() === 'ready' && later.layouts().phone.order[0] === 'chief', 'each kept when Bridge AI starts again', later.layouts())
+  ok(later.layouts().computer.tiles.join() === 'coming,needs,now', 'kept when Bridge AI starts again', later.layouts())
   later.layout('computer', { reset: true })
-  later.layout('phone', { order: L.SECTIONS, hidden: [] })
-  ok(later.layouts().computer.order.join() === DEF && !later.layouts().computer.hidden.length && later.layouts().phone.order.join() === DEF, 'Reset, or the first order again: the default', later.layouts())
+  ok(L.isDefault(later.layouts().computer) || L.isDefault(later.layouts().computer, true), 'Reset: the Home it started with', later.layouts())
   const refused = (() => { try { later.layout('watch', {}); return null } catch (e) { return e } })()
   ok(/computer or phone/.test(refused?.message || ''), 'an arrangement for something else is refused, with why', refused?.message)
   await sleep(700)
@@ -278,6 +268,11 @@ try {
   const rc = await startRelay('home-desk')
   relays.push(ra, rc)
   const a = await kitWith('Studio', ra, { home: undefined }) // (as Bridge AI starts: on)
+  // Home's five lists as tiles, each in its place (a new install's Home has only Needs You of them,
+  // the rest adding themselves as each first has something: home-tiles' to test).
+  const FIVE = ['now', 'needs', 'ready', 'coming', 'chief', 'away', 'start', 'tools']
+  await a.api('/home-layout', { for: 'computer', tiles: FIVE })
+  await a.api('/home-layout', { for: 'phone', tiles: FIVE })
   const c = await kitWith('Desk', rc, { home: { on: false } })
   await until(async () => (await a.api('/relay')).online && (await c.api('/relay')).online, 20000)
   const pair = (await a.api('/relay/pair', {})).pairing
@@ -347,11 +342,11 @@ try {
     ok(!!(await until(() => hm.isVisible(), 20000)), 'desktop: it opens at Home')
     ok(await p.locator('.work.maxed .hm').isVisible(), 'full size, as the Agent Map opens')
     // This computer's things first: what needs you on Studio, and Desk's as a line of its own.
-    await until(async () => /2 things need you/.test(await hm.innerText()) && /On Other Computers/.test(await hm.innerText()), 15000)
+    await until(async () => /2 things need you/.test(await hm.innerText()) && /Your Other Computers/.test(await hm.innerText()), 15000)
     const text = await hm.innerText()
     ok(/2 things need you/.test(text) && /On Studio, this computer/.test(text) && (await hm.locator('select.hm-device').inputValue()) === 'this', 'this computer first: the two things that need you on Studio', text.slice(0, 300))
     const awayLine = hm.locator('.hm-away-row', { hasText: 'Desk' })
-    ok(/1 more on another computer/.test(await hm.locator('.hm-away h3').innerText()) && /1 needs you/.test(await awayLine.innerText()) && !/Book the venue/.test(await hm.locator('.hm-sec[aria-label="Waiting on You"]').innerText()), "Desk's as one line under them, not among them", await hm.locator('.hm-away').innerText().catch(() => ''))
+    ok(/1 more on another computer/.test(await hm.locator('.hm-away-head').innerText()) && /1 needs you/.test(await awayLine.innerText()) && !/Book the venue/.test(await hm.locator('.hm-sec[aria-label="Needs You"]').innerText()), "Desk's as one line under them, not among them", await hm.locator('.hm-away').innerText().catch(() => ''))
     ok(await p.locator('.rail-nav-btn.rail-home').isVisible() && (await p.locator('.rail-home .mc-needs').innerText().catch(() => '')).trim() === '2', 'the sidebar has Home first, counting what needs you on this computer', await p.locator('.rail-nav').innerText())
     const pill = p.locator('.topbar .needs-chip')
     ok(/^2\s*need you/.test((await pill.innerText()).trim()) && /1 more on another computer/.test(await pill.getAttribute('title')) && (await p.locator('.mc-chip .mc-needs').innerText().catch(() => '')).trim() === '1', "the top bar's chip counts this computer's two and says there's one more, the devices menu's chip Desk's one", [await pill.innerText(), await pill.getAttribute('title'), await p.locator('.mc-chip').innerText()])
@@ -384,7 +379,7 @@ try {
     ok(/npm run deploy/.test(await ask.innerText().catch(() => '')) && await ask.locator('button', { hasText: 'Yes' }).isVisible() && await ask.locator('button', { hasText: 'No' }).isVisible(), 'the agent asking, with Yes and No right there', await ask.innerText().catch(() => ''))
     const ready = hm.locator('.hm-sec[aria-label="Ready to Look At"]')
     const coming = hm.locator('.hm-sec[aria-label="Coming Up"]')
-    const chiefSec = hm.locator('.hm-sec[aria-label="Chief of Staff\'s Tasks"]')
+    const chiefSec = hm.locator('.hm-sec[aria-label="Chief of Staff"]')
     const meetRow = ready.locator('.hm-item', { hasText: 'Acme renewal sync' })
     // (Its notes are two days old: under Older than a day, folded until you open it.)
     ok(/Older than a day\s*1/.test(await ready.innerText()) && !(await meetRow.count()), 'what is older than a day is folded away, with how many', await ready.innerText())
@@ -394,11 +389,7 @@ try {
     ok(!!brief && /^TODAY/m.test(brief) && inAbout(brief) && /SOW draft/.test(brief) && /Pricing v3/.test(brief), 'coming up, today: the next meeting, how soon, its brief from the last in the series and the files in its invite', await coming.innerText())
     ok(/On it\s+Draft the offsite agenda/.test(await chiefSec.innerText()), "the task Chief of Staff is on, under its tasks (it names no day, so it isn't under Coming Up)", await chiefSec.innerText())
     await shot(p, `${tag}home-desktop`)
-    // A filter by kind, and by device.
-    await hm.locator('.hm-kinds .fchip', { hasText: 'Chief of Staff' }).click()
-    const chiefOnly = await hm.locator('.hm-sec[aria-label="Waiting on You"]').innerText()
-    ok(/Send Priya the revised quote/.test(chiefOnly) && /Book the venue/.test(chiefOnly) && !/npm run deploy/.test(chiefOnly) && !/Acme renewal sync|Auth flow v2/.test(await hm.innerText()), 'Chief of Staff alone: its tasks on both computers, nothing else', chiefOnly)
-    await hm.locator('.hm-kinds .fchip', { hasText: 'Chief of Staff' }).click()
+    // A filter by device (each kind is a tile of its own now).
     await hm.locator('select.hm-device').selectOption({ label: 'Desk' })
     const deskOnly = await hm.innerText()
     ok(/Book the venue/.test(deskOnly) && !/Send Priya the revised quote/.test(deskOnly) && !/npm run deploy/.test(deskOnly), 'Desk alone: only what is on Desk', deskOnly.slice(0, 400))
@@ -588,7 +579,7 @@ try {
   // What the count's details say: how many on each computer (an offline one said), and by kind.
   const tipRight = (x) => /You can answer 6 of 8 now; the rest wait for their computer to be back/.test(x) && /Studio\s*3/.test(x) && /Desk\s*2/.test(x) && /Travel Laptop\s*1/.test(x) && /Lab Mini\s*· offline\s*2/.test(x)
     && /Permissions\s*1/.test(x) && /Questions\s*2/.test(x) && /Failed\s*2/.test(x) && /Chief of Staff tasks\s*3/.test(x)
-  const loaded = async (hm) => until(async () => { const x = await hm.innerText().catch(() => ''); return /roadmap/.test(x) && /Board prep/.test(x) && /to do, with no day set/.test(x) && /Waiting on You\s*4/.test(x) }, 20000)
+  const loaded = async (hm) => until(async () => { const x = await hm.innerText().catch(() => ''); return /roadmap/.test(x) && /Board prep/.test(x) && /to do, with no day set/.test(x) && /(^|\s)4\s+Needs You/.test(x) }, 20000)
   const said0 = (sub) => said.find((x) => x.startsWith(sub.replace(/…$/, '')))
   // A summary ends at a word: all of a sentence, or whole words and "…".
   const atWord = (sub) => { const s = said0(sub); const body = sub.replace(/…$/, ''); return !!s && body.length < s.length && (sub.endsWith('…') ? /[\s,;:.-]/.test(s[body.length]) : /\s/.test(s[body.length]) && /[.!?]$/.test(body)) }
@@ -602,10 +593,10 @@ try {
     await shot(p, `${tag}home-morning-1440`)
     const ready = hm.locator('.hm-sec[aria-label="Ready to Look At"]')
     const coming = hm.locator('.hm-sec[aria-label="Coming Up"]')
-    const chiefSec = hm.locator('.hm-sec[aria-label="Chief of Staff\'s Tasks"]')
+    const chiefSec = hm.locator('.hm-sec[aria-label="Chief of Staff"]')
     // Headings that say what's under them, in that order; Coming Up a day at a time, in time order.
-    const heads = (await hm.locator('.hm-sec h3').allInnerTexts()).map((x) => x.split('\n')[0].replace(/\d+$/, '').trim())
-    ok(heads.join('|') === "Waiting on You|Ready to Look At|Coming Up|Chief of Staff's Tasks", 'a morning: the sections, by name', heads)
+    const heads = (await hm.locator('.ht-grid > [data-tile] .ht-n').allInnerTexts()).map((x) => x.trim()).filter((x) => ['Needs You', 'Ready to Look At', 'Coming Up', 'Chief of Staff'].includes(x))
+    ok(heads.join('|') === 'Needs You|Ready to Look At|Coming Up|Chief of Staff', 'a morning: the tiles, by name, in their order', heads)
     const dayHeads = await coming.locator('h4').allInnerTexts()
     ok(dayHeads[0] === 'TODAY' && dayHeads[1] === 'TOMORROW' && dayHeads.length >= 3 && new RegExp(`\\b${flightsOn.getDate()}\\b`).test(dayHeads.at(-1)), 'Coming Up: today, tomorrow, then each day after, in order', dayHeads)
     // (Today's meetings come with the calendar's answer, which can be a moment behind Home's.)
@@ -691,7 +682,7 @@ try {
     const ready = hm.locator('.hm-sec[aria-label="Ready to Look At"]')
     await ready.locator('.hm-more-btn').click()
     await ready.locator('.hm-fold').click()
-    await hm.locator('.hm-sec[aria-label="Chief of Staff\'s Tasks"] .hm-fold').click()
+    await hm.locator('.hm-sec[aria-label="Chief of Staff"] .hm-fold').click()
     const row = ready.locator('.hm-item').filter({ has: p.locator('.hm-item-l1 b', { hasText: /^roadmap$/ }) }).first()
     await row.locator('.hm-item-main').click()
     await row.locator('button', { hasText: 'Reply' }).click()
@@ -813,7 +804,7 @@ try {
     ok(cut.every((x) => x.ends), `${width}: a card's line under its title, cut short, ends in "…"`, cut.filter((x) => !x.ends))
     const head = await hm.locator('.hm-title h2').innerText()
     const ring = await ringOf(p)
-    ok(/^8 things need you/.test(head) && /Waiting on You\s*8/.test(await hm.locator('.hm-sec[aria-label="Waiting on You"] h3').innerText()) && ring.fill === 75 && ring.said === '6 of 8 you can answer now', `${width}: the heading counts all 8, as Waiting on You does, its ring three quarters full (6 on computers that are on)`, [head, ring])
+    ok(/^8 things need you/.test(head) && (await hm.locator('[data-tile=\"needs\"] .gi-b').innerText().catch(() => '')).trim() === '8' && ring.fill === 75 && ring.said === '6 of 8 you can answer now', `${width}: the heading counts all 8, as Waiting on You does, its ring three quarters full (6 on computers that are on)`, [head, ring])
     await shot(p, `${tag}home-busy-${width}-${mode}`)
     if (width === 1440) {
       // Pointed at: what's in the count, on each computer and by kind.
@@ -850,7 +841,7 @@ try {
     await until(async () => (await hm.locator('.hm-away-row').count()) === 3, 20000)
     await p.waitForTimeout(600)
     const lines = await hm.locator('.hm-away-line').allInnerTexts()
-    ok(/^3 things need you/.test(await hm.locator('.hm-title h2').innerText()) && /Waiting on You\s*3/.test(await hm.locator('.hm-sec[aria-label="Waiting on You"] h3').innerText()) && !/port 5173/.test(await hm.locator('.hm-sec[aria-label="Waiting on You"]').innerText()), "a busy day, this computer first: the heading and Waiting on You count Studio's three", await hm.locator('.hm-title h2').innerText())
+    ok(/^3 things need you/.test(await hm.locator('.hm-title h2').innerText()) && (await hm.locator('[data-tile=\"needs\"] .gi-b').innerText().catch(() => '')).trim() === '3' && !/port 5173/.test(await hm.locator('.hm-sec[aria-label="Needs You"]').innerText()), "a busy day, this computer first: the heading and Waiting on You count Studio's three", await hm.locator('.hm-title h2').innerText())
     ok(/Desk/.test(lines[0]) && /2 need you/.test(lines[0]) && /Travel Laptop/.test(lines[1]) && /1 needs you/.test(lines[1]) && /Lab Mini/.test(lines[2]) && /offline/.test(lines[2]), 'a line for each other computer, in their order, saying what needs you there', lines)
     ok(/update Bridge AI on it/.test(await hm.locator('.hm-away-row', { hasText: 'Travel Laptop' }).innerText()) && !(await hm.locator('.hm-partial').count()), "the older one's line says it sends only what needs you, and there's no note about it at the top", await hm.locator('.hm-away').innerText())
     ok(!!(await until(async () => /^3\s*need you/.test((await p.locator('.topbar .needs-chip').innerText().catch(() => '')).trim()) && (await p.locator('.mc-chip .mc-needs').innerText().catch(() => '')).trim() === '3', 8000)), "the top bar's chip counts Studio's three, the devices menu's chip the three on the others that are on", [await p.locator('.topbar .needs-chip').innerText().catch(() => ''), await p.locator('.mc-chip').innerText().catch(() => '')])
@@ -865,7 +856,7 @@ try {
     const { ctx, p, errors } = await pageAt(b, a.url, { mode: 'light', theme: 'sky', width: 1440, height: 1400, store: ALL, before: busyDay })
     const hm = p.locator('.hm')
     await busyLoaded(hm)
-    const waiting = hm.locator('.hm-sec[aria-label="Waiting on You"]')
+    const waiting = hm.locator('.hm-sec[aria-label="Needs You"]')
     const cards = () => waiting.locator('.ny-item').evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')))
     const first = await cards()
     ok(/^Permission/.test(first[0]) && /^Question/.test(first[1]) && /^Failed/.test(first[3]) && /^Chief of Staff task/.test(first.at(-1)) && (await hm.locator('select.hm-sort').inputValue()) === 'needs', 'needs you first, to start with: permissions, questions, failed runs, then the tasks waiting on you', first)
@@ -909,13 +900,13 @@ try {
     ok(/Meeting notes/.test(await card.innerText()) && /3 action items not handed on yet/.test(await card.innerText()) && await card.locator('button', { hasText: 'To Chief of Staff' }).isVisible() && await card.locator('button', { hasText: 'Open' }).isVisible() && (await card.locator('.hm-pin').getAttribute('aria-pressed')) === 'true', 'its card: what it is, its buttons, and a pin that shows it is pinned', await card.innerText())
     ok(!!(await until(async () => (await a.api('/home')).pins?.some((x) => x.id === 'here|meeting:bm1'), 5000)), 'kept on the computer', (await a.api('/home')).pins)
     // A to-do folded away, pinned: out of the fold and at the top.
-    await hm.locator('.hm-sec[aria-label="Chief of Staff\'s Tasks"] .hm-fold').click()
+    await hm.locator('.hm-sec[aria-label="Chief of Staff"] .hm-fold').click()
     const todoRow = hm.locator('.hm-trow', { hasText: 'Look into compliance vendors' })
     await todoRow.hover()
     await todoRow.locator('.hm-pin').click()
     ok(!!(await until(async () => /Look into compliance vendors/.test(await pinned.innerText()), 6000)), 'a to-do with no day, pinned, is at the top', await pinned.innerText())
     // A question waiting on you, pinned from its card.
-    await hm.locator('.hm-sec[aria-label="Waiting on You"] .ny-item', { hasText: 'port 5173' }).locator('.hm-pin').click()
+    await hm.locator('.hm-sec[aria-label="Needs You"] .ny-item', { hasText: 'port 5173' }).locator('.hm-pin').click()
     await a.api('/home-pins', { id: 'here|board:bb3', on: true })
     // (Shown pinned at once, saved a moment later: a reload before then cuts the saving off.)
     await until(async () => { const ids = ((await a.api('/home')).pins || []).map((x) => x.id); return ids.includes(`${deskId}|task:c2`) && ids.includes('travel-laptop|agent:n3@1') }, 5000)
@@ -953,14 +944,14 @@ try {
     const off = await aligned(p)
     ok(!off.length, `phone ${width}: every notice and section lines up with the header`, off)
     await shot(p, `${tag}home-busy-phone-${width}`)
-    await hm.locator('.hm-sec[aria-label="Chief of Staff\'s Tasks"] .hm-fold').click()
+    await hm.locator('.hm-sec[aria-label="Chief of Staff"] .hm-fold').click()
     const f = await phoneFaults(p, '.hm')
     // A tap on the count shows what's in it; a tap elsewhere puts it away.
     await hm.locator('.hm-title').evaluate((e) => e.scrollIntoView({ block: 'start' }))
     await hm.locator('.hm-count').tap()
     ok(!!(await until(async () => tipRight(await tip(p).innerText().catch(() => '')), 4000)) && (await ringOf(p)).fill === 75, `phone ${width}: a tap on the count shows what's in it`, await tip(p).innerText().catch(() => ''))
     await shot(p, `${tag}home-busy-phone-${width}-count`)
-    await hm.locator('.hm-sec[aria-label="Waiting on You"] h3').tap()
+    await hm.locator('.hm-sec[aria-label="Needs You"] h3').tap()
     ok(!!(await until(async () => !(await tip(p).count()), 3000)), `phone ${width}: and a tap elsewhere puts it away`)
     ok(!Object.keys(f).length, `a busy day, phone ${width}: it fits (nothing wider, past its edge or cut off; every control, the pins too, a whole 40 px target)`, f)
     await p.setViewportSize({ width, height: 5200 })
@@ -971,274 +962,9 @@ try {
   }
   for (const id of ['here|meeting:bm1', `${deskId}|task:c2`, 'travel-laptop|agent:n3@1', 'here|board:bb3']) await a.api('/home-pins', { id, on: false })
 
-  // ---------- Edit Home: arranged as an iPhone's home screen is ----------
-  // The same busy day, this computer first. By default this computer's sections come first and On
-  // Other Computers last. Edit Home (Edit in the header, ⌘K, a long press on a section's name on a
-  // phone): the sections wiggle (still and outlined with Reduce Motion), dragged with a mouse or a
-  // finger, or moved with Move Up and Move Down from the keyboard; − hides one (Waiting on You asked
-  // once more), + brings it back; Done or Esc leaves, Reset puts the first order back. Kept on the
-  // computer, after a reload, and a phone's apart from the computer's window. Hidden, what needs you
-  // is still counted, and said where it was.
-  const LAYOUT = ['waiting', 'ready', 'coming', 'chief', 'away']
-  const NAMES = { waiting: 'Waiting on You', ready: 'Ready to Look At', coming: 'Coming Up', chief: "Chief of Staff's Tasks", away: 'On Other Computers' }
-  const kept = async (which) => (await a.api('/home')).layouts?.[which]
-  const sections = (p) => p.locator('.hm-secs .hm-sec').evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')))
-  const tiles = (p) => p.locator('.hm-edit ol.hm-arrange > .hm-tile').evaluateAll((xs) => xs.map((x) => x.dataset.sec))
-  const hiddenTiles = (p) => p.locator('.hm-edit .hm-hidden .hm-tile').evaluateAll((xs) => xs.map((x) => x.dataset.sec))
-  const tile = (p, id) => p.locator(`.hm-edit .hm-tile[data-sec="${id}"]`)
-  // (The tiles wiggle, so a click doesn't wait for one to keep still.)
-  const tap = (l) => l.click({ force: true })
-  const centre = async (l) => { const r = await l.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }
-  // A finger on the screen: in Chromium its own touch events, as a phone's screen sends them; in
-  // WebKit, which Playwright gives no touch to hold or drag with, the pointer events a finger makes.
-  const finger = async (p, ctx, pts, hold = 0) => {
-    if (which === 'chromium') {
-      const cdp = await ctx.newCDPSession(p)
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pts[0]] })
-      await p.waitForTimeout(hold)
-      for (const pt of pts.slice(1)) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [pt] }); await p.waitForTimeout(16) }
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      await cdp.detach()
-      return
-    }
-    await p.evaluate(async ({ pts, hold }) => {
-      const target = document.elementFromPoint(pts[0].x, pts[0].y)
-      const send = (type, { x, y }) => target.dispatchEvent(new PointerEvent(type, { pointerId: 21, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, bubbles: true, cancelable: true }))
-      send('pointerdown', pts[0])
-      await new Promise((r) => setTimeout(r, hold))
-      for (const pt of pts.slice(1)) { send('pointermove', pt); await new Promise((r) => setTimeout(r, 16)) }
-      send('pointerup', pts.at(-1))
-    }, { pts, hold })
-  }
-  // The busy day, with a save of the arrangement that fails on cue, and on cue Home's list read before
-  // a save that comes after the one read after it (behind: { held }, read once the server answered).
-  let failLayout = false
-  let behind = null
-  const arrangeDay = async (c2) => {
-    await busyDay(c2)
-    await c2.route(/\/api\/home-layout$/, (r) => (failLayout ? r.fulfill({ status: 500, json: { error: 'the disk is full' } }) : r.fallback()))
-    await c2.route(/\/api\/home(\?|$)/, async (r) => {
-      const l = behind
-      if (!l || l.got || !r.request().url().includes('live=1')) return r.fallback()
-      l.got = r.request()
-      const real = await (await r.fetch()).json()
-      l.read = true
-      await l.held
-      await r.fulfill({ json: { ...real, items: busy, devices: busyDevs } }).catch(() => {})
-    })
-  }
-  // From the middle of one tile to just above another, in steps.
-  const dragPath = async (p, from, to) => {
-    const s = await centre(tile(p, from).locator('.hm-tile-in'))
-    const r = await tile(p, to).locator('.hm-tile-in').boundingBox()
-    const end = { x: s.x, y: r.y + 4 }
-    return [s, ...Array.from({ length: 10 }, (_, i) => ({ x: s.x, y: Math.round(s.y + ((end.y - s.y) * (i + 1)) / 10) }))]
-  }
-  ok(JSON.stringify(await kept('computer')) === JSON.stringify({ order: LAYOUT, hidden: [] }) && JSON.stringify(await kept('phone')) === JSON.stringify({ order: LAYOUT, hidden: [] }), 'never arranged: the default, for the computer and for phones', (await a.api('/home')).layouts)
-  {
-    const { ctx, p, errors } = await pageAt(b, a.url, { mode: 'light', theme: 'sky', width: 1440, height: 1200, before: arrangeDay })
-    const hm = p.locator('.hm')
-    await until(async () => (await hm.locator('.hm-away-row').count()) === 3, 20000)
-    await p.waitForTimeout(400)
-    // This computer first: everything about it, then the others, last on the page too.
-    const first = await sections(p)
-    const lowest = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.hm-secs .hm-sec:not(.hm-away)')].map((x) => x.getBoundingClientRect().bottom)))
-    const awayTop = (await hm.locator('.hm-away').boundingBox()).y
-    ok(first.join('|') === LAYOUT.map((id) => NAMES[id]).join('|') && awayTop >= lowest, 'by default, this computer first: Waiting on You, Ready to Look At, Coming Up and Chief of Staff\'s Tasks, then On Other Computers last, below them all', [first, awayTop, lowest])
-    // Edit in the header: Edit Home, its tiles wiggling, the keyboard on Done.
-    const edit = hm.locator('.hm-edit-btn')
-    ok(await edit.isVisible() && (await edit.getAttribute('aria-label')) === 'Edit Home', 'a computer has Edit in Home\'s header')
-    await edit.click()
-    const ed = hm.locator('.hm-edit')
-    ok(!!(await until(() => ed.isVisible(), 4000)) && (await tiles(p)).join('|') === LAYOUT.join('|') && (await p.evaluate(() => document.activeElement?.innerText.trim())) === 'Done', 'Edit opens Edit Home: a tile for each section in its order, the keyboard on Done', await tiles(p))
-    const wiggle = await tile(p, 'waiting').locator('.hm-tile-in').evaluate((e) => getComputedStyle(e).animationName)
-    ok(wiggle === 'hm-wiggle', 'the tiles wiggle gently', wiggle)
-    ok(/1 needs you|3 need you/.test(await tile(p, 'waiting').innerText()) && /3 other computers|need you there/.test(await tile(p, 'away').innerText()), 'each tile says what\'s in it', [await tile(p, 'waiting').innerText(), await tile(p, 'away').innerText()])
-    await shot(p, `${tag}home-edit-1440-light`)
-    // Home's list asked for just before a change, and answered after the one read after it was
-    // saved, doesn't undo it (− then + at once now and then left Coming Up hidden).
-    const held = Promise.withResolvers()
-    behind = { held: held.promise }
-    await until(() => behind.read, 15000, 50)
-    const fresh = p.waitForResponse(async (r) => /\/api\/home\?live=1$/.test(r.url()) && !!(await r.json().catch(() => null))?.layouts?.computer?.hidden?.includes('coming')).catch(() => null)
-    await tap(tile(p, 'coming').locator('.hm-tile-badge'))
-    await fresh
-    held.resolve()
-    await behind.got?.response().catch(() => null)
-    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-    behind = null
-    ok((await hiddenTiles(p)).join() === 'coming', "a change in Edit Home stays, though a list asked for before it comes after", await hiddenTiles(p))
-    if ((await hiddenTiles(p)).includes('coming')) await tap(tile(p, 'coming').locator('.hm-tile-badge.plus'))
-    await until(async () => !(await kept('computer'))?.hidden.length, 4000)
-    // Done leaves, the keyboard back on Edit; Esc leaves too.
-    await hm.locator('.hm-done').click()
-    ok(!!(await until(async () => !(await ed.count()) && (await p.evaluate(() => document.activeElement?.classList.contains('hm-edit-btn'))), 4000)), 'Done leaves Edit Home, the keyboard back on Edit')
-    await edit.click()
-    await ed.waitFor({ timeout: 4000 })
-    await p.keyboard.press('Escape')
-    ok(!!(await until(async () => !(await ed.count()) && await p.locator('.work.maxed .hm').isVisible(), 4000)), 'Esc leaves it too (and Home stays full size)')
-    // ⌘K's Edit Home: from Home, and from another view (Home opens in it).
-    const cmdK = async () => { await p.keyboard.press('ControlOrMeta+K'); await p.locator('.palette input').fill('Edit Home'); await p.locator('.pal-item[data-id="a:edithome"]').click() }
-    await cmdK()
-    ok(!!(await until(() => ed.isVisible(), 4000)), '⌘K\'s Edit Home, with Home open')
-    await p.keyboard.press('Escape')
-    await hm.locator('.hm-every').click()
-    await p.locator('.ey').waitFor({ timeout: 8000 })
-    await cmdK()
-    ok(!!(await until(() => p.locator('.hm-edit').isVisible(), 6000)), 'and from another view: Home opens in Edit Home')
-    // Dragged with a mouse: Coming Up to the top.
-    const from = await centre(tile(p, 'coming').locator('.hm-tile-in'))
-    const over = (await tile(p, 'waiting').locator('.hm-tile-in').boundingBox()).y + 4
-    await p.mouse.move(from.x, from.y)
-    await p.mouse.down()
-    await p.mouse.move(from.x, from.y - 20, { steps: 3 })
-    await p.mouse.move(from.x, over, { steps: 10 })
-    ok(await tile(p, 'coming').evaluate((e) => e.classList.contains('dragging')), 'a tile dragged with the mouse follows it')
-    await shot(p, `${tag}home-edit-dragging`)
-    await p.mouse.up()
-    const dragged = ['coming', 'waiting', 'ready', 'chief', 'away']
-    ok(!!(await until(async () => (await tiles(p)).join() === dragged.join() && (await kept('computer'))?.order.join() === dragged.join(), 5000)), 'dragged with a mouse to the top: there, and kept on the computer', [await tiles(p), await kept('computer')])
-    // The keyboard: Move Up, and the focus stays with it.
-    await tile(p, 'chief').locator('.hm-tile-up').focus()
-    await p.keyboard.press('Enter')
-    const keyed = ['coming', 'waiting', 'chief', 'ready', 'away']
-    ok(!!(await until(async () => (await tiles(p)).join() === keyed.join(), 4000)) && (await p.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === "Move Chief of Staff's Tasks up" && /Chief of Staff's Tasks moved: 3 of 5/.test(await hm.locator('.hm-said').innerText()), 'Move Up from the keyboard: it moves, the focus stays on it, and a screen reader hears where it went', [await tiles(p), await p.evaluate(() => document.activeElement?.getAttribute('aria-label')), await hm.locator('.hm-said').innerText()])
-    await tile(p, 'coming').locator('.hm-tile-down').focus()
-    await p.keyboard.press('Enter')
-    ok(!!(await until(async () => (await tiles(p)).join() === 'waiting,coming,chief,ready,away', 4000)) && (await p.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Move Coming Up down', 'and Move Down', await tiles(p))
-    ok(await tile(p, 'waiting').locator('.hm-tile-up').isDisabled() && await tile(p, 'away').locator('.hm-tile-down').isDisabled(), 'the first can\'t go up, nor the last down')
-    // − hides one, + brings it back where it was.
-    await tap(tile(p, 'coming').locator('.hm-tile-badge'))
-    ok(!!(await until(async () => (await tiles(p)).join() === 'waiting,chief,ready,away' && (await hiddenTiles(p)).join() === 'coming', 4000)), '− hides Coming Up: under Hidden', [await tiles(p), await hiddenTiles(p)])
-    await tap(tile(p, 'coming').locator('.hm-tile-badge.plus'))
-    ok(!!(await until(async () => (await tiles(p)).join() === 'waiting,coming,chief,ready,away' && !(await hiddenTiles(p)).length, 4000)), '+ brings it back, where it was', await tiles(p))
-    // Waiting on You is asked once more; Cancel keeps it.
-    await tap(tile(p, 'waiting').locator('.hm-tile-badge'))
-    const sure = tile(p, 'waiting').locator('.hm-tile-sure')
-    ok(/Hide Waiting on You\? What needs you still counts/.test(await sure.innerText().catch(() => '')) && (await tiles(p))[0] === 'waiting', 'hiding Waiting on You is asked once more', await sure.innerText().catch(() => ''))
-    await tap(sure.locator('button', { hasText: 'Cancel' }))
-    ok(!(await sure.count()) && (await tiles(p))[0] === 'waiting', 'Cancel keeps it')
-    await tap(tile(p, 'waiting').locator('.hm-tile-badge'))
-    await tap(sure.locator('button', { hasText: 'Hide' }))
-    await tap(tile(p, 'away').locator('.hm-tile-badge'))
-    ok(!!(await until(async () => (await hiddenTiles(p)).join() === 'waiting,away' && (await kept('computer'))?.hidden.join() === 'waiting,away', 5000)), 'Hide: Waiting on You is hidden, and so is On Other Computers', [await hiddenTiles(p), await kept('computer')])
-    await shot(p, `${tag}home-edit-hidden`)
-    await hm.locator('.hm-done').click()
-    // Hidden, still counted: the heading, the top bar's chip and the sidebar's Home say 3, and
-    // where Waiting on You was, how many need you.
-    const hid = hm.locator('.hm-hid')
-    await until(() => hid.first().isVisible(), 4000)
-    const notes = await hid.allInnerTexts()
-    ok(/Waiting on You is hidden: 3 need you\./.test(notes[0]) && /On Other Computers is hidden: 5 need you there\./.test(notes[1]) && !(await hm.locator('.hm-sec[aria-label="Waiting on You"]').count()), 'hidden: where each was, how many need you there', notes)
-    ok(/^3 things need you/.test(await hm.locator('.hm-title h2').innerText()) && /^3\s*need you/.test((await p.locator('.topbar .needs-chip').innerText()).trim()) && (await p.locator('.rail-home .mc-needs').innerText()).trim() === '3', 'and nothing hidden from the counts: the heading, the top bar\'s chip and the sidebar\'s Home still say 3', [await hm.locator('.hm-title h2').innerText(), await p.locator('.topbar .needs-chip').innerText()])
-    ok(/Hidden from Home: Waiting on You and On Other Computers\./.test(await hm.locator('.hm-hidden-foot').innerText()), 'and at the foot, what is hidden, with Edit Home', await hm.locator('.hm-hidden-foot').innerText().catch(() => ''))
-    ok((await sections(p)).join('|') === "Coming Up|Chief of Staff's Tasks|Ready to Look At", 'the rest in the order arranged', await sections(p))
-    await shot(p, `${tag}home-arranged-hidden`)
-    // Kept after a reload.
-    await p.reload()
-    await until(async () => (await hm.locator('.hm-hid').count()) === 2, 20000)
-    ok((await sections(p)).join('|') === "Coming Up|Chief of Staff's Tasks|Ready to Look At" && (await hm.locator('.hm-hid').count()) === 2, 'after a reload, arranged as it was', await sections(p))
-    // Show it, where it's said, brings it back in its place.
-    await hm.locator('.hm-hid', { hasText: 'Waiting on You' }).locator('button', { hasText: 'Show it' }).click()
-    ok(!!(await until(async () => (await sections(p))[0] === 'Waiting on You' && (await kept('computer'))?.hidden.join() === 'away', 5000)), 'Show it brings Waiting on You back, in its place', await sections(p))
-    // A change that can't be saved goes back, and says why.
-    failLayout = true
-    await hm.locator('.hm-hidden-foot button', { hasText: 'Edit Home' }).click()
-    await tap(tile(p, 'chief').locator('.hm-tile-badge'))
-    ok(!!(await until(async () => /Couldn't save how Home is arranged: the disk is full/.test(await hm.locator('.hm-toast').innerText().catch(() => '')) && !(await hiddenTiles(p)).includes('chief'), 6000)), "a change that can't be saved goes back, and says why", [await hm.locator('.hm-toast').innerText().catch(() => ''), await hiddenTiles(p)])
-    failLayout = false
-    // Reset: the first order, nothing hidden.
-    await tap(hm.locator('.hm-reset'))
-    ok(!!(await until(async () => (await tiles(p)).join() === LAYOUT.join() && !(await hiddenTiles(p)).length && JSON.stringify(await kept('computer')) === JSON.stringify({ order: LAYOUT, hidden: [] }), 5000)) && await hm.locator('.hm-reset').isDisabled(), 'Reset puts the first order back, nothing hidden, and is done', [await tiles(p), await kept('computer')])
-    // Arranged once more, for the phone to see it doesn't share it.
-    await tile(p, 'ready').locator('.hm-tile-up').focus()
-    await p.keyboard.press('Enter')
-    await until(async () => (await kept('computer'))?.order[0] === 'ready', 5000)
-    await p.keyboard.press('Escape')
-    // (A reload cuts off what the page was asking, which WebKit reports as an error.)
-    ok(errors.filter((e) => !/due to access control checks/.test(e)).length === 0, 'Edit Home: no page errors', errors)
-    await ctx.close()
-  }
-  {
-    // Dark, and with Reduce Motion: still, with a clear outline instead. Edit waits for the
-    // computer's arrangement (Home's list held back here), so it opens as it was left.
-    let letHome
-    const held = new Promise((r) => { letHome = r })
-    const { ctx, p, errors } = await pageAt(b, a.url, { mode: 'dark', theme: 'midnight', width: 1440, height: 1000, before: async (c2) => { await busyDay(c2); await c2.route(/\/api\/home(\?|$)/, async (r) => { await held; await r.fallback() }) } })
-    await p.emulateMedia({ reducedMotion: 'reduce' })
-    await p.locator('.hm-edit-btn').waitFor({ timeout: 20000 })
-    ok(await p.locator('.hm-edit-btn').isDisabled(), 'Edit waits until Home has the computer\'s arrangement')
-    letHome()
-    await p.locator('.hm-edit-btn').click({ timeout: 20000 })
-    await p.locator('.hm-edit').waitFor({ timeout: 4000 })
-    const still = await tile(p, 'ready').locator('.hm-tile-in').evaluate((e) => { const c = getComputedStyle(e); return { anim: c.animationName, outline: c.outlineStyle } })
-    const order = await tiles(p)
-    ok(still.anim === 'none' && still.outline === 'dashed' && order[0] === 'ready', 'Reduce Motion: no wiggle, a clear outline instead (and the computer\'s order as it was left)', { ...still, order })
-    await shot(p, `${tag}home-edit-1440-dark-reduced`)
-    await p.emulateMedia({ reducedMotion: 'no-preference' })
-    await p.waitForTimeout(400)
-    await shot(p, `${tag}home-edit-1440-dark`)
-    ok(errors.length === 0, 'Edit Home, dark: no page errors', errors)
-    await ctx.close()
-  }
-  // A phone: a long press on a section's name (a tap or a scroll isn't one), a finger to drag, its
-  // own arrangement apart from the computer's window; it fits at 375 and 430, light and dark.
-  for (const width of [375, 430]) {
-    const { ctx, p, errors } = await pageAt(b, a.url, { phone: true, mode: width === 430 ? 'dark' : 'light', theme: width === 430 ? 'midnight' : 'sky', before: busyDay })
-    await p.setViewportSize({ width, height: 860 })
-    const hm = p.locator('.hm')
-    await until(async () => (await hm.locator('.hm-away-row').count()) === 3, 20000)
-    await p.waitForTimeout(400)
-    ok(!(await hm.locator('.hm-edit-btn').count()), `phone ${width}: no Edit button (a long press instead)`)
-    if (width === 375) ok((await sections(p)).join('|') === LAYOUT.map((id) => NAMES[id]).join('|'), 'phone: its own arrangement, the default, though the computer\'s was changed', await sections(p))
-    const name = hm.locator('.hm-sec[aria-label="Ready to Look At"] h3')
-    await name.scrollIntoViewIfNeeded()
-    const head = await centre(name)
-    await finger(p, ctx, [head], 120)
-    await p.waitForTimeout(600)
-    ok(!(await hm.locator('.hm-edit').count()), `phone ${width}: a tap on a section's name isn't a long press`)
-    await finger(p, ctx, [head, { x: head.x, y: head.y - 20 }, { x: head.x, y: head.y - 40 }], 80)
-    await p.waitForTimeout(600)
-    ok(!(await hm.locator('.hm-edit').count()), `phone ${width}: nor is a finger scrolling`)
-    await name.scrollIntoViewIfNeeded()
-    const head2 = await centre(name)
-    await finger(p, ctx, [head2], 700)
-    ok(!!(await until(() => hm.locator('.hm-edit').isVisible(), 4000)), `phone ${width}: a long press on a section's name opens Edit Home`)
-    const wiggle = await tile(p, 'ready').locator('.hm-tile-in').evaluate((e) => getComputedStyle(e).animationName)
-    ok(wiggle === 'hm-wiggle-narrow', `phone ${width}: wiggling`, wiggle)
-    if (width === 375) {
-      // A finger drags Chief of Staff's Tasks to the top: the phone's arrangement, not the computer's.
-      await finger(p, ctx, await dragPath(p, 'chief', 'waiting'), 0)
-      const phoneOrder = ['chief', 'waiting', 'ready', 'coming', 'away']
-      ok(!!(await until(async () => (await tiles(p)).join() === phoneOrder.join() && (await kept('phone'))?.order.join() === phoneOrder.join(), 5000)) && (await kept('computer'))?.order[0] === 'ready', 'a finger drags Chief of Staff\'s Tasks to the top: kept for phones, the computer\'s window as it was', [await tiles(p), await kept('phone'), await kept('computer')])
-    }
-    // Everything out: one hidden, Waiting on You asked once more.
-    await tap(tile(p, 'coming').locator('.hm-tile-badge'))
-    await tap(tile(p, 'waiting').locator('.hm-tile-badge'))
-    await p.waitForTimeout(400)
-    const f = await phoneFaults(p, '.hm')
-    ok(!Object.keys(f).length, `phone ${width}: Edit Home fits, every control a whole 40 px target, the badges too`, f)
-    await shot(p, `${tag}home-edit-phone-${width}`)
-    await tap(tile(p, 'waiting').locator('.hm-tile-sure button', { hasText: 'Cancel' }))
-    await tap(hm.locator('.hm-done'))
-    ok(!!(await until(async () => !(await hm.locator('.hm-edit').count()) && !(await sections(p)).includes('Coming Up'), 4000)), `phone ${width}: Done, arranged`, await sections(p))
-    await shot(p, `${tag}home-arranged-phone-${width}`)
-    if (width === 375) {
-      await p.reload()
-      await until(async () => (await hm.locator('.hm-away-row').count()) === 3, 20000)
-      ok((await sections(p))[0] === "Chief of Staff's Tasks" && !(await sections(p)).includes('Coming Up'), 'phone: kept after a reload', await sections(p))
-      // ⌘K's Edit Home is in the phone's search too.
-      await p.locator('.search-btn').click()
-      await p.locator('.palette input').fill('Edit Home')
-      await p.locator('.pal-item[data-id="a:edithome"]').click()
-      ok(!!(await until(() => hm.locator('.hm-edit').isVisible(), 4000)), "phone: search's Edit Home opens it")
-      await tap(tile(p, 'coming').locator('.hm-tile-badge.plus'))
-      await until(async () => !(await kept('phone'))?.hidden.length, 4000)
-    }
-    ok(errors.filter((e) => !/due to access control checks/.test(e)).length === 0, `Edit Home, phone ${width}: no page errors`, errors)
-    await ctx.close()
-  }
-  for (const w of ['computer', 'phone']) await a.api('/home-layout', { for: w, reset: true })
+  // ---------- Edit Home ----------
+  // Tiles you drag and resize (shared/homelayout.js, tiles/Grid.jsx): home-tiles tests arranging them,
+  // and home-phone a phone's press and hold.
 
   // ---------- what needs you now, and what has gone quiet ----------
   // A mixed-age day on Studio and Desk, by the test's clock: waits of minutes, an hour and days, a
@@ -1289,11 +1015,11 @@ try {
     const hm = p.locator('.hm')
     ok(!!(await mixLoaded(hm)), `a mixed-age day, ${mode}: Home opens with it`, await hm.innerText().catch(() => ''))
     await p.waitForTimeout(800)
-    const waiting = hm.locator('.hm-sec[aria-label="Waiting on You"]')
+    const waiting = hm.locator('.hm-sec[aria-label="Needs You"]')
     const order = await labels(waiting.locator('.hm-grid > .ny-item'))
     if (mode === 'light') {
       // What needs you now, on Studio: six, and the five gone quiet only where they're folded.
-      ok(/^6 things need you/.test(await hm.locator('.hm-title h2').innerText()) && /Waiting on You\s*6/.test(await waiting.locator('h3').innerText()), 'the heading and Waiting on You count the six that need you now, not the five quiet for days', [await hm.locator('.hm-title h2').innerText(), await waiting.locator('h3').innerText()])
+      ok(/^6 things need you/.test(await hm.locator('.hm-title h2').innerText()) && (await hm.locator('[data-tile=\"needs\"] .gi-b').innerText().catch(() => '')).trim() === '6', 'the heading and Waiting on You count the six that need you now, not the five quiet for days', [await hm.locator('.hm-title h2').innerText(), await waiting.locator('h3').innerText()])
       ok(order.join('|') === 'Permission: deploy|Question: Chief of Staff · Launch|Question: billing|Failed: web|Chief of Staff task: Send Priya the revised quote|Chief of Staff task: Draft the Q1 budget', 'in order: what stops an agent and is fresh first (a permission just asked, a question 25 min old, one a day and a half old in a project you were in 50 min ago), then the run that failed 40 min ago, the task you replied to, the one from yesterday', order)
       const tops = await labels(waiting.locator('.ny-item.top'))
       const whys = await waiting.locator('.ny-item.top .ny-why').allInnerTexts()
@@ -1364,7 +1090,7 @@ try {
     const tab = (await p.locator('.tabbar button', { hasText: 'Home' }).locator('.badge').innerText().catch(() => '')).trim()
     ok(tab === '6' && /^6 things need you/.test(await hm.locator('.hm-title h2').innerText()) && /^6$/.test((await p.locator('.top-right .needs-chip').innerText()).trim().split(/\s/)[0]), `phone ${width}: the Home tab, the heading and the chip count the six`, [tab, await hm.locator('.hm-title h2').innerText()])
     await shot(p, `${tag}home-mixed-phone-${width}`)
-    const waiting = hm.locator('.hm-sec[aria-label="Waiting on You"]')
+    const waiting = hm.locator('.hm-sec[aria-label="Needs You"]')
     await waiting.locator('.ny-fold').click()
     await waiting.locator('.ny-qrow', { hasText: 'docs' }).locator('.ny-qmain').click()
     await p.waitForTimeout(400)

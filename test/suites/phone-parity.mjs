@@ -10,7 +10,7 @@
 // Folders tab: Studio's home is your folders): the list, picked in Studio's sidebar, a board opened
 // from it (with its way back to Studio), and AI Assist's Draw this; Share Links, a beta feature, on a
 // phone as on a computer: its switch at the top of Settings › Devices & Access › Share Links over the
-// links, turned on from there, its Beta card in Your Features, and its switch first in Studio ›
+// links, turned on from there, and its switch first in Studio ›
 // Shared; a phone that had the old Terminals tab open gets the Terminals tab.
 //
 // Then Settings, as a phone's settings, in its tab: it opens at the list of every section (a whole
@@ -43,7 +43,7 @@ const PATHS = {
   // Studio, its home every file on your computers (Folders until 3.19).
   'view:studio': { phone: 'Studio', shows: '.sd-home' },
   'view:map': { phone: 'Agents › Map', shows: '.am' },
-  // Tools (on unless turned off in Your Features): its page, in its tab.
+  // Tools (on unless turned off in Settings › You or its tile's menu on Home): its page, in its tab.
   'view:tools': { phone: 'Tools', shows: '.tl-page .tl-tile' },
   // Issues: the GitHub issues and pull requests of the repos your agents work in, beside them.
   'view:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
@@ -105,7 +105,6 @@ const PATHS = {
   'a:tour': { phone: 'Search › Take the tour' },
   'a:help': { phone: 'Help', shows: '.m-body > .modal.manual.in-tab' },
   // Settings' sections and their tabs (Settings.jsx SECTIONS); a tab's id opens its section at it.
-  'settings:features': { phone: 'Settings › Your Features' },
   'settings:you': { phone: 'Settings › You' },
   'settings:agents-models': { phone: 'Settings › Agents & Models' },
   'settings:agents': { phone: 'Settings › Agents & Models › Agents' },
@@ -300,7 +299,7 @@ try {
     const listed = list.rows.length === named.length && named.every((s, i) => list.rows[i].name === s.name && list.rows[i].hint === s.hint && list.rows[i].beta === s.beta)
     const desktopAsThere = deskSettings.title === 'You' && deskSettings.nav.join('|') === named.map((s) => s.name).join('|') && !deskSettings.bar
     ok(listed && list.rows.every((x) => x.icon && x.h >= 44 && x.inside) && list.title === 'Settings' && !list.back && list.closes === 0 && !list.tabs && list.full && desktopAsThere,
-      `${width}: the Settings tab opens at the list of its sections in Title Case (the same ones as on a desktop, a beta feature's marked Beta), a whole row each (44 px or more) with its icon and what's in it, under Settings with no close (a place, as the other tabs are), rather than a strip of tabs (on a desktop: Your Features, with the sections down the left)`, { list, named, deskSettings })
+      `${width}: the Settings tab opens at the list of its sections in Title Case (the same ones as on a desktop, a beta feature's marked Beta), a whole row each (44 px or more) with its icon and what's in it, under Settings with no close (a place, as the other tabs are), rather than a strip of tabs (on a desktop: You, with the sections down the left)`, { list, named, deskSettings })
     let f = await phoneFaults(ph.p, '.modal.settings')
     ok(!Object.keys(f).length, `${width}: the list fits the phone (nothing wider, past its edge, sideways or cut off; each target 40 px and uncovered)`, f)
     await shot(ph.p, `${tag}phone-settings-${width}`)
@@ -470,9 +469,6 @@ try {
     await shot(ph.p, `${tag}phone-share-links`)
     await sw.locator('input[role="switch"]').click()
     ok(!!(await until(async () => (await kit.api('/config')).features?.['share-links'] === false, 5000)), 'Share Links on a phone: turned off there, it\'s off')
-    await ph.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'features' } })))
-    const card = ph.p.locator('.ft-card[data-feature="share-links"]')
-    ok(await card.waitFor({ timeout: 8000 }).then(() => true, () => false) && await card.locator('.st-chip.beta').count() === 0 && !(await card.locator('input[role="switch"]').isChecked()), 'Share Links on a phone: Your Features has its card, not marked Beta, its switch off')
     await tab(ph.p, 'Studio').click()
     await ph.p.waitForSelector('.sd-home', { timeout: 15000 })
     await ph.p.locator('.fx-bar button[aria-label="All locations"]').click()

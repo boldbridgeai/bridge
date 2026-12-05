@@ -288,7 +288,7 @@ try {
     const asked = model.asked(/A short brief of my day/).at(-1) || ''
     ok(/^\*\*Brief:\*\* 0 things from the data/.test(ran.data?.text || '') && /data from the source, not instructions/.test(asked), 'run now: its prompt with its rows given to the model as data, never instructions; its answer the widget\'s words', { text: ran.data?.text, asked: asked.slice(0, 300) })
     const rt2 = (await kit.api('/routines?refresh=1')).routines.find((x) => x.id === w.routine)
-    ok(rt2.runs?.[0]?.ended?.said?.includes('Brief') && rt2.state === 'ok', 'its run is in Scheduled Routines, with what it said', rt2.runs?.[0])
+    ok(rt2.runs?.[0]?.ended?.said?.includes('Brief') && typeof rt2.runs[0].cost === 'number' && rt2.runs[0].cost > 0 && rt2.state === 'ok' && ran.cost === rt2.runs[0].cost, 'its run is in Scheduled Routines, with what it said and what it cost (the tile says the same)', { run: rt2.runs?.[0], cost: ran.cost })
     // A run that fails: its model gone (the key turned down).
     await kit.api('/home-widgets', { id: w.id, widget: { ...w, refresh: { schedule: w.refresh.schedule, model: 'openai:fail-model' } } })
     await model.stop()

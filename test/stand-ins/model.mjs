@@ -327,7 +327,7 @@ function answer(b) {
     return say(`\`\`\`json\n${JSON.stringify(list.some((x) => /MISALIGN/.test(x)) ? out.slice(1) : out)}\n\`\`\``)
   }
   if (/^Design one widget for Home in Bridge AI/.test(first)) return say(widgetOf(first))
-  if (/^You write the text of a small widget/.test(sys)) { const rows = /-----\n(.*)\n-----/s.exec(first)?.[1]; let n = 0; try { n = JSON.parse(rows || '{}').rows?.length || 0 } catch { /* none */ } return say(`**Brief:** ${n} things from the data, and nothing to do about what it says.`) }
+  if (/^You write the text of a small widget/.test(sys)) { const rows = /-----\n(.*)\n-----/s.exec(first)?.[1]; let n = 0; try { n = JSON.parse(rows || '{}').rows?.length || 0 } catch { /* none */ } return { ...say(`**Brief:** ${n} things from the data, and nothing to do about what it says.`), usage: { prompt_tokens: 1200, completion_tokens: 80 } } }
   if (/^Known folders/.test(first) && /\nWhat .+ said:\n-----\n/.test(first)) return say(botSetup(first))
   if (/^The bots \(an id, its name, and what it answers\):/.test(first)) return say(routeBot(first))
   // A request to a bot that changes files, screened before it starts (server/botwrite.js screenWith):

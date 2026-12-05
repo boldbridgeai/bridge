@@ -171,8 +171,8 @@ try {
     // Settings: two sections, a place each (it opens on You).
     await p.keyboard.press('ControlOrMeta+Comma')
     await at(p, 'Settings › You'); await settle()
-    await p.locator('.st-nav-item', { has: p.locator('span', { hasText: /^Your Features$/ }) }).click()
-    await at(p, 'Settings › Your Features'); await settle()
+    await p.locator('.st-nav-item', { has: p.locator('span', { hasText: /^Notifications$/ }) }).click()
+    await at(p, 'Settings › Notifications'); await settle()
     await p.keyboard.press(BACK)
     ok(!!(await at(p, 'Settings › You')), `${BACK}: back to Settings › You`, await here(p))
     await p.keyboard.press(BACK)
@@ -180,7 +180,7 @@ try {
     await p.keyboard.press(FORWARD)
     ok(!!(await at(p, 'Settings › You')), `${FORWARD}: Settings opens again, at You`, await here(p))
     await p.keyboard.press(FORWARD)
-    ok(!!(await at(p, 'Settings › Your Features')), `${FORWARD} again: at Your Features`, await here(p))
+    ok(!!(await at(p, 'Settings › Notifications')), `${FORWARD} again: at Notifications`, await here(p))
     // Meetings & Voice's tabs: a place each, too.
     await p.locator('.st-nav-item', { hasText: 'Meetings & Voice' }).click()
     await at(p, 'Settings › Meetings & Voice › Meetings'); await settle()
@@ -193,7 +193,7 @@ try {
     await p.keyboard.press(BACK)
     await at(p, 'Settings › Meetings & Voice › Meetings')
     await p.keyboard.press(BACK)
-    await at(p, 'Settings › Your Features')
+    await at(p, 'Settings › Notifications')
     await p.keyboard.press(BACK)
     await at(p, 'Settings › You')
     await p.keyboard.press(BACK)

@@ -297,3 +297,9 @@ button.ht-n:hover { color: var(--accent); }
 .hd-del { color: var(--ink-3); }
 .hd-plus:hover, .hd-del:hover { border-color: var(--ink-3); }
 .hd-file { justify-self: start; display: inline-flex; align-items: center; gap: 5px; }
+
+/* On a phone, every field and select is 16 px, so iOS doesn't zoom into it, and so are the words
+   around it, so it doesn't stand out from them. */
+.hm.phone .hm-bar, .hm.phone .ht form, .hm.phone .ht label:has(input) { font-size: 16px; }
+.hm.phone .hm-bar .btn, .hm.phone .hm-pick select { height: 38px; font-size: 16px; }
+.hm.phone .ht input:not([type="checkbox"]), .hm.phone .ht textarea, .hm.phone .ht select { font-size: 16px; }

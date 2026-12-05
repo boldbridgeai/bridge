@@ -13,7 +13,9 @@ import { follow } from '../../shared/cloud/follow.js'
 import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
 import { pageConsent, pageGate, NOT_CONSENT } from '../standalone/consent.js'
 import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.js'
-import { arrange, FOR } from '../../shared/homelayout.js'
+import { whole, FOR } from '../../shared/homelayout.js'
+import { nowOf } from '../../shared/now.js'
+import { clean as cleanWidget, cleanData, whatItDoes } from '../../shared/widgets.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -84,7 +86,7 @@ export function createDemo({ everything = true } = {}) {
     prompts: all ? [{ id: 'pr1', name: 'Review before commit', text: 'Review your changes as a senior engineer would: bugs first, then naming and tests. Fix what you find.', used: 3, createdAt: iso() }] : [],
     archive: all ? F.archive().items : [],
     cfg: { ...F.CONFIG, simple: !all }, // a new install starts on the simple layout
-    home: { pins: {}, layouts: {} }, // what you pinned to the top of Home, and how you arranged it (this tab only)
+    home: { pins: {}, layouts: {}, widgets: [] }, // what you pinned to the top of Home, how you arranged its tiles and the widgets you made (this tab only)
     seq: 100,
     next: 100,
   }
@@ -530,7 +532,7 @@ export function createDemo({ everything = true } = {}) {
   const on = (method, pattern, fn) => routes.push([method, new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), fn])
 
   on('GET', '/fleet', () => fleet())
-  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, features: F.FEATURES, alertSounds: S.cfg.alertSounds !== false, enterKey: S.cfg.enterKey || 'smart' }))
+  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, features: F.FEATURES, trials: { 'home-widgets': true }, alertSounds: S.cfg.alertSounds !== false, enterKey: S.cfg.enterKey || 'smart' }))
   on('POST', '/alerts/sound', ({ body }) => { S.cfg.alertSounds = body?.on !== false; return { on: S.cfg.alertSounds } })
   on('GET', '/runtime-theme', () => ({}))
   on('GET', '/version', () => ({ version, build: 'demo', bundled: false }))
@@ -1311,8 +1313,55 @@ export function createDemo({ everything = true } = {}) {
       items.push({ ...where, id: `meeting:${m.id}`, kind: 'meeting', group: m.summary && (left > 0 || fresh) ? 'ready' : null, meeting: { id: m.id, title: m.title, startedAt: m.startedAt, status: m.status, summarizing: false, hasSummary: !!m.summary, chief: null }, unsent: left, at: m.endedAt || m.startedAt })
     }
     const pins = Object.entries(S.home.pins).sort((a, b) => b[1] - a[1]).map(([id, at]) => ({ id, at }))
-    return { items, devices: devices().map((d, n) => ({ ...d, os: 'mac', ...(n ? {} : { here: true }) })), pins, layouts: Object.fromEntries(FOR.map((k) => [k, arrange(S.home.layouts[k])])), outside: [], slack: [], folders: [], letIn: [] }
+    const has = ['ready', 'coming', 'chief', 'issues', 'agents', 'away', 'meetings', 'usage']
+    const cal = F.calendar()
+    const waits = items.filter((i) => i.group === 'needs')
+    const now = nowOf({ events: [...cal.today, ...cal.tomorrow], waits, working: [...S.agents.values()].filter((a) => a.status === 'working' && !a.chief).map((a) => ({ title: a.title, project: a.project })), calendar: 'ok' })
+    return { items, devices: devices().map((d, n) => ({ ...d, os: 'mac', ...(n ? {} : { here: true }) })), pins, layouts: homeLayouts(has), now, outside: [], slack: [], folders: [], letIn: [] }
   })
+  // Home's tiles as a computer that's been used has them (shared/homelayout.js), each tile with
+  // something here on it, and the widgets made in this tab.
+  const widgetIds = () => Object.fromEntries(S.home.widgets.map((w) => [`w:${w.id}`, { view: w.view, size: w.size }]))
+  const homeLayouts = (has = []) => Object.fromEntries(FOR.map((k) => { const a = whole(S.home.layouts[k], { has, widgets: widgetIds() }); S.home.layouts[k] = { tiles: a.tiles, size: a.size, hidden: a.hidden, sidebar: a.sidebar }; return [k, S.home.layouts[k]] }))
+  // Your to-dos (server/todos.js): the ones that are yours in this week's meetings, made up; Plan my
+  // day places them, and nothing is written anywhere.
+  const todayKey = () => new Date().toLocaleDateString('en-CA')
+  const myTodos = () => { const m = S.meetings.find((x) => x.summary) || S.meetings[0]; return !m ? [] : [{ meeting: { id: m.id, title: m.title, startedAt: m.startedAt }, key: 'demo-1', text: 'You: send Acme the order form', what: 'Send Acme the order form', title: 'Send Acme the order form', due: todayKey(), done: false }, { meeting: { id: m.id, title: m.title, startedAt: m.startedAt }, key: 'demo-2', text: 'You: board pack to Priya by Friday', what: 'Board pack to Priya', title: 'Board pack to Priya', due: null, done: false }] }
+  on('GET', '/todos', () => ({ available: false, access: null, asked: null, on: false, list: null, device: HERE.name, open: myTodos(), done: [], plan: null, sync: null, today: todayKey() }))
+  on('POST', '/todos/plan', () => ({ items: [], open: myTodos().length, left: myTodos().length, day: todayKey() }))
+  // This Week: what models cost, made up.
+  on('GET', '/home-week', () => ({ total: 14.2, tokens: 4_200_000, priced: true, providers: [{ label: 'Anthropic', cost: 9.1, tokens: 2_600_000, priced: true }, { label: 'OpenAI', cost: 3.4, tokens: 1_100_000, priced: true }, { label: 'Google', cost: 1.7, tokens: 500_000, priced: true }], days: [1.2, 2.4, 1.8, 3.1, 2.2, 1.4, 2.1] }))
+  // Widgets you make: the demo has no model, so a ready-made widget close to your words, said so, with
+  // sample data as its data (server/widgets.js makes one with your model and reads your own).
+  const DEMO_WIDGETS = [
+    [/review|pull|merge|\bprs?\b/i, { title: 'Waiting on my review', icon: 'git-merge', color: 'blue', kind: 'live', view: 'list', size: [2, 2], reads: { source: 'pull-requests', args: { which: 'review' } }, refresh: { every: 5 }, fields: { title: 'title', meta: 'repo', badge: 'checks' }, buttons: [{ label: 'Review', does: 'open' }, { label: 'Merge', does: 'merge' }] },
+      { rows: [{ key: 'github.com/acme/app#412', title: '#412 Add tile view to Home', repo: 'acme/app', checks: 'Passed', url: 'https://github.com/acme/app/pull/412' }, { key: 'github.com/acme/web#409', title: '#409 Fix relay retry', repo: 'acme/web', checks: 'Failing', url: 'https://github.com/acme/web/pull/409' }] }],
+    [/brief|morning|my day/i, { title: 'Morning brief', icon: 'sun', color: 'orange', kind: 'agent', view: 'text', size: [2, 2], refresh: { schedule: 'weekdays at 8:00' }, prompt: 'A short brief of my day: my meetings and what my agents finished.' }, { text: 'Three meetings, the longest at 2:30. Two agents finished overnight and #412 is ready to merge.' }],
+    [/button|prep|press/i, { title: 'Prep me', icon: 'sparkle', color: 'purple', kind: 'button', view: 'button', size: [1, 1], prompt: 'Prep me for my next meeting' }, null],
+    [/cost|spen|usage|token/i, { title: 'Models this week', icon: 'bar-chart', color: 'indigo', kind: 'live', view: 'number', size: [1, 1], reads: { source: 'usage', args: { days: '7' } }, refresh: { every: 60 } }, { number: '$14.20', label: 'across 3 providers', series: [1.2, 2.4, 1.8, 3.1, 2.2, 1.4, 2.1] }],
+    [/./, { title: 'Agents waiting', icon: 'bot', color: 'teal', kind: 'live', view: 'list', size: [2, 1], reads: { source: 'agents', args: { only: 'waiting' } }, refresh: { every: 2 }, fields: { title: 'title', meta: 'project' } }, { rows: [{ title: 'Deploy', project: 'shop' }] }],
+  ]
+  const demoWidget = (words) => { const [, w, sample] = DEMO_WIDGETS.find(([re]) => re.test(words)); return { widget: cleanWidget({ ...w, from: words }), sample: cleanData(w.reads?.source, sample || {}) } }
+  on('GET', '/home-widgets', () => ({ widgets: S.home.widgets.map((w) => ({ ...w, data: w.data, at: w.kind === 'agent' ? iso(Date.now() - 3 * 3600e3) : iso(Date.now() - 60e3), error: null, old: false, cost: w.kind === 'agent' ? 0.012 : null })), mcp: ['linear', 'sentry'] }))
+  on('POST', '/home-widgets/make', ({ body }) => {
+    const words = String(body?.words || '').trim() || fail('Say what you want on Home')
+    const base = body?.base ? cleanWidget(body.base) : null
+    const r = base ? { widget: cleanWidget({ ...base, ...(/bigger/i.test(words) ? { size: [3, 2] } : {}), reads: base.reads && /only (\S+)/i.test(words) ? { ...base.reads, args: { ...base.reads.args, repo: /only (\S+)/i.exec(words)[1] } } : base.reads, from: `${base.from}; then: ${words}` }), sample: demoWidget(base.from).sample } : demoWidget(words)
+    return { ...r, model: { id: 'demo', label: 'a ready-made widget in the demo' }, cost: null, does: whatItDoes(r.widget) }
+  })
+  on('POST', '/home-widgets/check', ({ body }) => { const w = cleanWidget(body?.widget) || fail("That file isn't a widget Bridge AI can draw"); return { widget: w, does: whatItDoes(w) } })
+  on('POST', '/home-widgets', ({ body }) => {
+    const w = cleanWidget(body?.widget) || fail("That isn't a widget Bridge AI can draw")
+    const was = S.home.widgets.find((x) => x.id === body?.id)
+    const id = was?.id || `${w.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'widget'}-${Math.random().toString(16).slice(2, 8)}`
+    const data = demoWidget(w.from || w.title).sample
+    const kept = { id, ...w, data }
+    S.home.widgets = [...S.home.widgets.filter((x) => x.id !== id), kept]
+    return { widget: kept }
+  })
+  on('POST', '/home-widgets/:id/refresh', ({ p }) => { const w = S.home.widgets.find((x) => x.id === p.id) || fail('No such widget'); return { ...w, at: iso(), error: null, old: false } })
+  on('POST', '/home-widgets/:id/press', () => fail("In the demo there's no Chief of Staff to send it to: in Bridge AI, it would get these words."))
+  on('DELETE', '/home-widgets/:id', ({ p }) => { S.home.widgets = S.home.widgets.filter((x) => x.id !== p.id); for (const k of FOR) if (S.home.layouts[k]?.tiles) S.home.layouts[k].tiles = S.home.layouts[k].tiles.filter((x) => x !== `w:${p.id}`); return ok })
   on('POST', '/home-pins', ({ body }) => {
     const id = String(body?.id || '').trim().slice(0, 300) || fail('Say which one to pin')
     if (body?.on !== false) S.home.pins[id] = Date.now()
@@ -1321,9 +1370,10 @@ export function createDemo({ everything = true } = {}) {
   })
   on('POST', '/home-layout', ({ body }) => {
     if (!FOR.includes(body?.for)) fail('Say which Home to arrange: computer or phone')
+    const was = S.home.layouts[body.for] || {}
     if (body.reset) delete S.home.layouts[body.for]
-    else S.home.layouts[body.for] = arrange({ order: body.order, hidden: body.hidden })
-    return { layouts: Object.fromEntries(FOR.map((k) => [k, arrange(S.home.layouts[k])])) }
+    else S.home.layouts[body.for] = { tiles: body.tiles || was.tiles, size: body.size || was.size, hidden: body.hidden || was.hidden, sidebar: body.sidebar || was.sidebar }
+    return { layouts: homeLayouts() }
   })
   // The agent map (server/agentmap.js): this computer's agents as they run here, the Studio Mac's,
   // and what the Linux workstation said before it went offline.

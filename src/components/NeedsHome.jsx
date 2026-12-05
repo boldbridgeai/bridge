@@ -708,6 +708,21 @@ function QuietThere(props) {
   return <QuietFold {...props} open={open} setOpen={setOpen} />
 }
 
+// An Agent widget's run that failed (as a routine's does): what happened, Try again, and its routine.
+function WidgetFailed({ it, onRetry }) {
+  return (
+    <article className="ny-item hm-card k-widget" aria-label={t('{name} couldn\'t run', { name: it.widget.title })}>
+      <div className="ny-top"><StatusDot status="unknown" size={8} /><span className="ny-kind">{t('Widget')}</span>{it.at && <span className="ny-age">{ago(it.at)}</span>}</div>
+      <p className="ny-text">{t('{name} couldn\'t run: {why}', { name: it.widget.title, why: it.text })}</p>
+      <div className="ny-acts">
+        <button type="button" className="ghost-btn" onClick={() => openSettings('scheduled-routines')}><Icon name="repeat" size={12} /> {t('Scheduled Routines')}</button>
+        <span className="ny-grow" />
+        <button type="button" className="ghost-btn strong" onClick={onRetry}><Icon name="refresh" size={12} /> {t('Try again')}</button>
+      </div>
+    </article>
+  )
+}
+
 // Home itself: tiles you arrange (Grid.jsx), calm by default. phone: the phone's Home tab. onOpen(item):
 // an agent wherever it runs; onOpenMeeting, onOpenBoard, onOpenChief: the rest, here or on their own
 // device; onEverything, onCalendar; onView(id): a place (view:…); onMeetingsTab(tab); fleet: this
@@ -872,7 +887,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   // A card for each: the inbox's own for an agent waiting (with its own id: Clear and the answers
   // take it), a task's, or the one for anything else that's pinned. quiet: one opened in the quiet
   // fold, which Clear can take off the list whatever it is.
-  const card = (it, quiet = false) => (it.group === 'needs' && it.kind === 'task' ? <TaskWaiting key={it.uid} it={it} top={top.has(it.uid)} onOpenChief={onOpenChief} onGone={onGone} setNote={setNote} pin={pinOf(it)} />
+  const card = (it, quiet = false) => (it.kind === 'widget' ? <WidgetFailed key={it.uid} it={it} onRetry={() => api(`/home-widgets/${encodeURIComponent(it.widget.id)}/refresh`, { method: 'POST' }).then(() => { wd.refresh(); refresh() }, (e) => setNote({ text: e.message }))} />
+    : it.group === 'needs' && it.kind === 'task' ? <TaskWaiting key={it.uid} it={it} top={top.has(it.uid)} onOpenChief={onOpenChief} onGone={onGone} setNote={setNote} pin={pinOf(it)} />
     : it.group === 'needs' ? <NeedsItem key={it.uid} it={{ ...it, id: it.nid || it.id }} top={top.has(it.uid)} quiet={quiet} onOpen={onOpen} onGone={(x, said) => onGone(it, said)} setNote={setNote} pin={pinOf(it)} />
       : <ItemCard key={it.uid} it={it} phone={phone} onRead={() => markRead(it.uid)} h={h} pin={pinOf(it)} />)
   const cards = (list) => <div className="hm-grid">{list.map((it) => card(it))}</div>
