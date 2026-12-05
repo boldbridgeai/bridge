@@ -182,7 +182,7 @@ export default function PreviewView({ agent, onSendToAgent }) {
           <div className="viewer-empty preview-empty">
             <Icon name="play" size={24} />
             <p><b>{t('No server is running from this folder.')}</b></p>
-            <p className="muted small">{data.commands?.length || data.conductor?.actions?.length ? t('Start one the way this project does:') : t("This project doesn't have a start script Bridge AI recognizes. Start its server in a terminal (or ask the agent to), and it shows up here.")}</p>
+            <p className="muted small">{data.commands?.length || (data.conductor?.actions?.length && !data.conductor.needsOk && data.conductor.canRun) ? t('Start one the way this project does:') : t("This project doesn't have a start script Bridge AI recognizes. Start its server in a terminal (or ask the agent to), and it shows up here.")}</p>
             <div className="pv-starts"><ConductorStarts c={data.conductor} pane={pane} onStarted={() => { setCdBusy(Date.now()); setWaiting({ since: Date.now(), known: list.map((s) => s.port) }); refresh() }} /></div>
             <Starters />
           </div>

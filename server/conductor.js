@@ -129,7 +129,7 @@ function scriptsOf(raw, rel, problems, legacy) {
     }
     if (typeof s.run === 'string') out.run = s.run
     else if (isTable(s.run)) {
-      out.run = {}
+      out.run = Object.create(null) // (an action's id is whatever the file says, __proto__ too)
       for (const [id, a] of Object.entries(s.run)) { const x = actionOf(id, a, said); if (x) out.run[id] = x }
     } else if (s.run !== undefined) said('scripts.run should be a command, or a table of named actions')
     if (!legacy && s.run_mode !== undefined) { if (typeof s.run_mode === 'string') out.runMode = s.run_mode; else said('scripts.run_mode should be "concurrent" or "nonconcurrent"') }
@@ -378,6 +378,7 @@ export async function prepare(folder, { base } = {}) {
 export async function setup(folder) {
   const p = await prepare(folder)
   if (!p.found || !p.config.setup) return null
+  if (p.folder === p.root) throw Object.assign(new Error('A setup script runs in a new worktree, not in the repository\'s own checkout'), { status: 400 })
   if (!p.ok) throw Object.assign(new Error('OK this repository\'s Conductor scripts first'), { code: 'needsOk', status: 403 })
   const r = await begin({ folder: p.folder, root: p.root, id: 'setup', kind: 'setup', name: 'Setup', script: p.config.setup, cwd: p.folder, vars: p.vars })
   const st = states.get(p.folder)

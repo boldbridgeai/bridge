@@ -55,7 +55,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
   const [models, setModels] = useState(null)
   const [repo, setRepo] = useState(null)
   const [own, setOwn] = useState(false)
-  const [cdTick, setCdTick] = useState(0) // its Conductor scripts OK'd: asked again
+  const [cdTick, setCdTick] = useState(0) // its Conductor scripts OK'd: asked again (its own branch left as picked)
+  const ownOf = useRef(null) // the project whose remembered choice own was set from
   const [cdOpen, setCdOpen] = useState(false)
   const [effort, setEffort] = useState(null) // the effort chip's pick for this message (null: as suggested)
   const box = useRef(null)
@@ -75,7 +76,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
   useEffect(() => {
     setRepo(null)
     if (!project) return
-    api(`/repo?dir=${encodeURIComponent(project.path)}`).then((r) => { setRepo(r.repo ? r : null); if (!cdTick) setOwn(!!r.own) }).catch(() => {})
+    const at = project.path
+    api(`/repo?dir=${encodeURIComponent(at)}`).then((r) => { setRepo(r.repo ? r : null); if (ownOf.current !== at) setOwn(!!r.own); ownOf.current = at }).catch(() => {})
   }, [project?.path, cdTick]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (autoFocus) box.current?.focus() }, [autoFocus, project?.path])
 

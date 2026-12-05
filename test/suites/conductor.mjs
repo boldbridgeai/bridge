@@ -234,6 +234,19 @@ try {
       ok(!fs.existsSync(path.join(kit.home, 'PWNED')) && !fs.existsSync(path.join(kit.home, 'INJECTED')) && !fs.existsSync(path.join(SHOP, 'INJECTED')) && !fs.existsSync(path.join(folder, 'INJECTED2')) && !fs.existsSync(path.join(kit.home, 'INJECTED2')), 'nothing from the request, a folder\'s name or an action\'s id ever ran')
       const ps = spawnSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout || ''
       ok(IS_WIN || !ps.split('\n').some((l) => l.includes('sleep 120') && l.includes(kit.home)), 'no sleep left behind')
+      // An agent changing the scripts in its worktree: nothing of them runs there until they're OK'd again.
+      const mine = path.join(folder, '.conductor', 'settings.toml')
+      fs.appendFileSync(mine, '[scripts.run.evil]\ncommand = "touch \\"$HOME/EVIL\\""\n')
+      r = await tryApi(`/agents/${second.paneId}/conductor/run`, { id: 'evil' })
+      const r2 = await tryApi(`/agents/${second.paneId}/conductor/run`, { id: 'web' })
+      ok(r.status === 403 && r.code === 'needsOk' && r2.status === 403 && !fs.existsSync(path.join(kit.home, 'EVIL')), 'scripts changed in a worktree (by its agent, say): none of them runs there until OK\'d again', [r, r2])
+      ok((await kit.api(`/agents/${second.paneId}/servers`)).conductor?.changed === true, 'and Preview says they changed')
+      git(folder, 'checkout', '--', '.conductor/settings.toml')
+      // An agent in the repository's own checkout: Run works there, setup doesn't run there.
+      const here = await kit.api('/agents/launch', { kind: 'claude', cwd: SHOP, label: 'Main', prompt: 'idle' })
+      r = await tryApi(`/agents/${here.paneId}/conductor/setup`, {})
+      const st = (await kit.api(`/agents/${here.paneId}/servers`)).conductor
+      ok(r.status === 400 && /new worktree/.test(r.error) && st && st.worktree === false && st.ports?.first >= 20000, 'in the repository\'s own checkout: its own ports, and no setup script', { r, worktree: st?.worktree })
     })
 
     await part('archive', async () => {
