@@ -288,7 +288,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
   const optLine = (o) => `${o.id} (${o.type === 'choice' ? `one of ${o.choices.map(([v]) => `"${v}"`).join(', ')}` : o.type === 'check' ? 'true or false' : o.type === 'number' ? 'a number' : o.type === 'pages' ? 'pages, like "1-3, 5"' : o.type === 'lines' ? 'text, one item a line' : 'text'}${o.default !== undefined && o.default !== '' ? `, default ${JSON.stringify(o.default)}` : ''}${o.required ? ', needed' : ''}${o.when ? `, when ${Object.entries(o.when).map(([k, v]) => `${k} is ${JSON.stringify(v)}`).join(' and ')}` : ''})`
   async function usable() { return (await tools.catalog()).tools.filter((t) => !t.link && t.files !== 'none' && !NOT_HERE.has(t.id) && !t.note?.blocked) }
   async function tool({ action = 'run', tool: id, files: addrs = [], options = {} }) {
-    if (!tools || !toolsOn()) throw why(`Tools are turned off in Bridge AI. The user can turn them on in ${placeEn('features')}.`)
+    if (!tools || !toolsOn()) throw why(`Tools are turned off in Bridge AI. The user can turn them on in ${placeEn('tools')}.`)
     const list = await usable()
     if (action === 'list' || !id) {
       const lines = list.map((t) => `${t.id}: ${t.name}. ${t.about} Takes ${t.files === 'join' ? (t.max === t.min ? `${t.min} files` : `${t.min || 1} or more files, made into one`) : t.files === 'one' ? 'one file' : 'one or more files, each on its own'} (${t.takes.includes('*') ? 'any kind' : t.takes.join(', ')}).${t.opts?.length ? ` Options: ${t.opts.map(optLine).join('; ')}.` : ''}`)

@@ -80,6 +80,24 @@ export const alphaFor = (ink, under, from, need = 4.5) => {
 // fill too, with its quiet text still the quieter one (no more than 0.84 of its ink). The veil does
 // most of it, so more of the picture's own colors show than under the frame's color alone. Without
 // a wallpaper, the color as it is (tint 1).
+// Home's tiles as glass over the wallpaper (Appearance › Home's Tiles): Home's pane is the wallpaper
+// (the same blurred-once copy the frame has) under a veil of Home's own colour, and each tile is the
+// pane's colour at `glass` over that. The least veil, then the most see-through tile, that keep every
+// kind of text (the quietest, --ink-3, too) 4.5:1 or more over the picture's lightest and darkest
+// parts: Home's heading on the veil, and a tile's words on the tile. Drawn once: no backdrop-filter.
+export const GLASS = [0.55, 0.62, 0.7, 0.78, 0.86, 0.94, 1]
+export const INKS = { light: ['#12151b', '#4a5263', '#666c7a'], dark: ['#e9ebf0', '#a9b0bf', '#8a92a3'] }
+export function homeGlass(wall, dark) {
+  const [pane, , , bg] = PANES[dark ? 'dark' : 'light']
+  const inks = INKS[dark ? 'dark' : 'light']
+  const reads = (under) => inks.every((i) => contrast(i, under) >= 4.6)
+  for (let v = 20; v <= 100; v += 4) {
+    const unders = [wall.light, wall.dark].map((p) => mixed(p, bg, v / 100))
+    if (!unders.every(reads)) continue
+    for (const glass of GLASS) if (unders.every((u) => reads(mixed(u, pane, glass)))) return { veil: v / 100, glass, veilColor: bg }
+  }
+  return { veil: 1, glass: 1, veilColor: bg }
+}
 export const FRAME_TINTS = [0.3, 0.45, 0.6, 0.75, 0.9, 1]
 export function frameLook(chrome, wall = null) {
   const lightFrame = luminance(chrome) > 0.4

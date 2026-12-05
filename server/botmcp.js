@@ -491,3 +491,19 @@ export function usedOf(calls, servers = []) {
   }
   return [...out.values()]
 }
+
+// One of a server's tools that only reads (its readOnlyHint), called for a widget on Home
+// (widgets.js): what it said, as text. One that isn't there, or could change something, isn't called.
+export async function readTool(name, tool, input = '') {
+  const raw = claudeServers()[name]
+  if (!raw) throw Object.assign(new Error(`There's no MCP server called ${String(name).slice(0, 60)} here`), { code: 'missing' })
+  const r = await toolsOf(name, raw)
+  if (!r.tools) throw Object.assign(new Error(`${name} didn't answer: ${r.problem || 'no tools'}`), { code: /sign-in|401/.test(r.problem || '') ? 'signedOut' : 'other' })
+  const t = r.tools.find((x) => x.name === tool)
+  if (!t) throw Object.assign(new Error(`${name} has no tool called ${String(tool).slice(0, 60)}`), { code: 'missing' })
+  if (!t.readOnly) throw Object.assign(new Error(`${name}'s ${tool} could change something, so a widget doesn't call it`), { code: 'other' })
+  let args = {}
+  const s = String(input || '').trim()
+  if (s) { try { const j = JSON.parse(s); if (j && typeof j === 'object' && !Array.isArray(j)) args = j } catch { const key = Object.keys(t.schema?.properties || {})[0]; if (key) args = { [key]: s } } }
+  return callTool(name, raw, tool, args)
+}

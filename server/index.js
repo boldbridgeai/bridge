@@ -181,7 +181,12 @@ import * as needsYou from './needsyou.js'
 import * as agentMap from './agentmap.js'
 import * as home from './home.js'
 import * as engagedJs from './engaged.js'
-import { blocking, isQuiet } from '../shared/focus.js'
+import { blocking, isQuiet, compare as needsOrder } from '../shared/focus.js'
+import { nowOf } from '../shared/now.js'
+import { TILE } from '../shared/homelayout.js'
+import { whatItDoes, clean as cleanWidget } from '../shared/widgets.js'
+import * as widgets from './widgets.js'
+import { costOf } from './prices.js'
 import { placeEn } from '../shared/places.js'
 import * as pointers from './pointers.js'
 import * as manual from './manual.js'
@@ -821,7 +826,7 @@ const rootOf = async (pane) => {
 // everyone; Studio, Sign PDFs, Comments and @bridge, Make a Sheet, Back and Forward, Tab Groups,
 // Files (Folders, now Studio's home) and Recommended Settings, part of the app since 3.19.0. Those
 // out of beta since (3.22.0, 3.23.1) are read as their own settings (FEATURES, below).
-const TRIALS = ['meeting-board', 'slack-bot', 'ask-anywhere']
+const TRIALS = ['meeting-board', 'slack-bot', 'ask-anywhere', 'home-widgets']
 const trialOn = (id) => cfg.trials?.[id] === true
 const trialOff = (id, label) => (req, res, next) => (trialOn(id) ? next() : res.status(404).json({ error: `${label} is a beta feature. Turn it on in ${placeEn('beta')}.`, trial: id }))
 
@@ -852,8 +857,9 @@ const FEATURES = {
   'call-video': { on: () => IS_MAC && cfg.meetings?.callVideo !== false, label: 'Speakers From the Call\'s Video', place: 'call-video' },
   'remote-screen': { on: remoteOn, label: 'Remote Screen and Preview', place: 'remote-screen-on' },
   'share-links': { on: () => cfg.shareLinks?.on !== false, label: 'Share Links', place: 'share-links-on' },
-  // Tools (server/tools/): on unless you turn it off in Your Features (a new file each time, nothing sent).
-  tools: { on: () => cfg.tools?.on !== false, label: 'Tools', place: 'features' },
+  // Tools (server/tools/): on unless you turn it off (Settings › You, or its tile's menu on Home; a new
+  // file each time, nothing sent).
+  tools: { on: () => cfg.tools?.on !== false, label: 'Tools', place: 'tools' },
 }
 const featureOn = (id) => FEATURES[id].on()
 const featureOff = (id) => (req, res, next) => (featureOn(id) ? next() : res.status(404).json({ error: `${FEATURES[id].label} is turned off. Turn it on in ${placeEn(FEATURES[id].place)}.`, off: id }))
@@ -2150,7 +2156,7 @@ app.post('/api/routines/:id/run', wrap(async (req) => {
   if (!def) throw new Error('No such routine')
   try {
     const out = await startRoutine(def)
-    routines.noteLaunch(def.id, out.paneId)
+    routines.noteLaunch(def.id, out.paneId, 'hand', out.run || {})
     return out
   } catch (e) { if (featureOn('routines')) routines.noteFailed(def.id, e.message); throw e }
 }))
@@ -2158,6 +2164,14 @@ app.post('/api/routines/:id/run', wrap(async (req) => {
 // each time), or its command to the Chief of Staff, started first if it isn't running.
 async function startRoutine(def) {
   counts.add('routines.run')
+  // An Agent widget's run (widgets.js): its prompt on its model, its answer the widget's words. What
+  // it said and what it cost go with the run.
+  if (def.to === 'widget') {
+    const w = widgets.get(def.widget)
+    if (!w) throw new Error('Its widget on Home was deleted')
+    const r = await widgets.runAgent(widgetRead, w)
+    return { paneId: null, run: { ended: { at: new Date().toISOString(), said: String(r.said || '').slice(0, 300) }, ...(r.cost != null ? { cost: r.cost } : {}) } }
+  }
   // A bot's scheduled post: put to the bot, answered and posted in its channel (frontdesk.js).
   if (def.to === 'bot') {
     if (!botsOn()) throw new Error(`Bots is off: turn it on in ${placeEn('bots')}`)
@@ -3717,7 +3731,7 @@ app.get('/api/upload/raw', (req, res) => {
 // run them here, the same way. A file is given as a root and its path (as Files and Studio know it),
 // one sent from a device (/api/upload), or a path on this computer. Each run is a job, said in the
 // live feed (changed: tools) as it moves, and what it made can come to the device that asked. Off
-// in Your Features: no tool runs, and none is offered.
+// in Settings › You (or its tile's menu on Home): no tool runs, and none is offered.
 const atComputer = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req)
 let toolsTold = 0
 const toolsChanged = () => {
@@ -4490,6 +4504,12 @@ const PHONE_GATES = [
   [/^POST \/api\/bots\/([^/]+)\/(try|sessions)$/, (req, m) => botGoes(decodeURIComponent(m[1]))],
   [/^POST \/api\/bots\/sessions\/[^/]+\/steer$/, () => kindGoes('claude', null, 'bot')],
   [/^POST \/api\/bots\/(assist|quick|[^/]+\/assist)$/, async () => (cfg.studio?.model ? { provider: aiConsent.ofModel(cfg.studio.model), feature: 'bot' } : jobGoes('assist', 'bot'))],
+  // Home's widgets: one made from your words, an Agent one kept (its routine) or run now, a button
+  // that sends Chief of Staff its words.
+  [/^POST \/api\/home-widgets\/make$/, () => jobGoes('tidy', 'widgets')],
+  [/^POST \/api\/home-widgets$/, (req) => (req.body?.widget?.kind === 'agent' ? jobGoes('tidy', 'widgets') : null)],
+  [/^POST \/api\/home-widgets\/([^/]+)\/refresh$/, (req, m) => (widgets.get(decodeURIComponent(m[1]))?.kind === 'agent' ? jobGoes('tidy', 'widgets') : null)],
+  [/^POST \/api\/home-widgets\/[^/]+\/press$/, () => chiefGoes()],
   // Cloud agents this computer runs: one started, a message to one.
   [/^POST \/api\/cloud\/launch$/, (req) => ({ provider: aiConsent.ofCloud(req.body?.provider), feature: 'cloud' })],
   [/^POST \/api\/cloud\/agents\/([^/]+)\/send$/, (req, m) => paneGoes(decodeURIComponent(m[1]))],
@@ -4776,22 +4796,127 @@ app.post('/api/needs-you/clear', wrap((req) => waiting.clear(req.body?.id)))
 // thing across them all (home.tidy): the same task on two of them is one.
 // (Chief of Staff's tasks as you're shown them: a meeting's action item by its words, meetitems.js.)
 const homeTasks = { list: () => { const l = meetItems.shown(chiefTasks.list()); return { ...l, items: l.items.map((x) => (x.shown ? { ...x, title: x.shown } : x)) } } }
-const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) => meetWork.unsent(id), boards, chief: async () => mainChief(await fleetView())?.paneId || null, engaged, reminders: remindMe })
+// (Whether this computer had been used when Home became tiles: meetings or tasks here.)
+const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) => meetWork.unsent(id), boards, chief: async () => mainChief(await fleetView())?.paneId || null, engaged, reminders: remindMe,
+  used: () => meetings.list().length > 0 || (chiefTasks.list().items || []).length > 0 })
+// ---------- Home's tiles (shared/homelayout.js), its Now tile (shared/now.js) and widgets (widgets.js) ----------
+// Which tiles have something now, each adding itself to Home once: what's ready to look at, coming up
+// (a task or reminder with a day, a meeting on the calendar), Chief of Staff's tasks, your to-dos (a
+// minute apart), an issue assigned to you (looked for in the background, at most every ten minutes),
+// an agent, another computer, a meeting, what models cost.
+const homeHas = { issues: false, issuesAt: 0, todos: false, todosAt: 0, usage: false, usageAt: 0 }
+function tilesThatHave(items) {
+  const now = Date.now()
+  if (now - homeHas.issuesAt > 10 * 60e3) { homeHas.issuesAt = now; issues.list().then((r) => { homeHas.issues = (r.issues || []).some((i) => i.assigned) }, () => {}) }
+  if (now - homeHas.todosAt > 60e3) { homeHas.todosAt = now; try { homeHas.todos = todos.openCount() > 0 } catch { /* none */ } }
+  if (now - homeHas.usageAt > 10 * 60e3) { homeHas.usageAt = now; usagelog.since(new Date(now - 7 * 864e5)).then((l) => { homeHas.usage = (l || []).length > 0 }, () => {}) }
+  const agents = (lastFleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
+  const cal = calendar.cached()
+  const has = []
+  if (items.some((i) => i.group === 'ready')) has.push('ready')
+  if (items.some((i) => i.group === 'coming' && (i.task?.due || i.kind === 'reminder')) || [...(cal?.today || []), ...(cal?.tomorrow || [])].some((e) => !e.allDay && Date.parse(e.end) > now)) has.push('coming')
+  if (items.some((i) => i.kind === 'task')) has.push('chief')
+  if (homeHas.todos) has.push('todos')
+  if (homeHas.issues) has.push('issues')
+  if (agents.length) has.push('agents')
+  if (machines.list().some((m) => m.state === 'linked')) has.push('away')
+  if (meetings.list().some((m) => !m.archived)) has.push('meetings')
+  if (homeHas.usage || agents.length) has.push('usage')
+  return has
+}
+// The Now tile's answer (shared/now.js), from what this computer has: a meeting recording, today's and
+// tomorrow's calendar as last read for the app (never a read of its own, so it asks macOS nothing),
+// what waits on you in focus order, the agents at work.
+function homeNow(items) {
+  const list = meetings.list()
+  const rec = list.find((m) => m.status === 'recording' || m.status === 'paused')
+  const cal = calendar.cached()
+  const waits = items.filter((i) => i.group === 'needs').sort(needsOrder())
+  const working = (lastFleet?.agents || []).filter((a) => a.status === 'working' && !a.shellTab && !a.chief)
+  let said = null
+  if (rec) { try { said = meetings.lastSaid(rec.id) } catch { /* not yet */ } }
+  return nowOf({ recording: rec ? { ...rec, said } : null, events: cal ? [...(cal.today || []), ...(cal.tomorrow || [])] : [], waits, working, calendar: !IS_MAC ? 'none' : cal ? 'ok' : calendar.state() })
+}
+// An Agent widget whose last run failed (and hasn't run since) waits on you, as Home's other failed runs do.
+function widgetsFailed() {
+  return widgets.list().filter((w) => w.kind === 'agent').map((w) => ({ w, l: widgets.lastOf(w.id) })).filter(({ l }) => l?.error && (!l.okAt || Date.parse(l.error.at) > Date.parse(l.okAt)))
+    .map(({ w, l }) => ({ id: `widget:${w.id}`, kind: 'widget', group: 'needs', type: 'failed', text: l.error.says, widget: { id: w.id, title: w.title, routine: w.routine }, at: l.error.at, since: l.error.at }))
+}
+// What makes and runs widgets: the model for quick jobs (Models for Each Task's Titles and tidy-ups),
+// what each run cost where the price is known, and what each source reads here.
+const widgetModel = {
+  pick: async (text) => { const m = await pickFor('tidy', { text }); return { id: m.id, label: m.label } },
+  reply: replyFor('tidy'),
+  cost: (id, usage) => { if (!usage) return null; const [route, ...rest] = String(id || '').split(':'); return costOf(route, rest.join(':'), usage) },
+}
+async function weekOf(days = 7) {
+  const u = await everywhere({ days: days <= 7 ? 7 : 30 })
+  const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - (days - 1))
+  const since = from.toLocaleDateString('en-CA')
+  const rows = (u.rows || []).filter((r) => r[0] >= since)
+  const label = (id) => (u.sources || []).find((x) => x.id === id)?.label || id
+  const by = new Map()
+  const daily = new Map()
+  let total = 0, priced = 0, tokens = 0
+  for (const r of rows) {
+    const c = typeof r[7] === 'number' ? r[7] : null
+    const x = by.get(r[1]) || { label: label(r[1]), cost: 0, tokens: 0, priced: false }
+    x.tokens += r[4] || 0; tokens += r[4] || 0
+    if (c != null) { x.cost += c; x.priced = true; total += c; priced++ }
+    by.set(r[1], x)
+    daily.set(r[0], (daily.get(r[0]) || 0) + (c || 0))
+  }
+  const days7 = []
+  for (let i = days - 1; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days7.push(daily.get(d.toLocaleDateString('en-CA')) || 0) }
+  const providers = [...by.values()].sort((a, b) => b.cost - a.cost || b.tokens - a.tokens)
+  return { total, tokens, priced: priced > 0, providers, days: days7 }
+}
+const money = (n) => `$${n >= 100 ? Math.round(n) : n.toFixed(2)}`
+const tokenWords = (n) => (!n ? null : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M tokens` : n >= 1e3 ? `${Math.round(n / 1e3)}K tokens` : `${n} tokens`)
+const widgetRead = {
+  ...widgetModel,
+  fleet: async () => lastFleet || fleetView(),
+  needs: async () => (await homeList.items()).filter((i) => i.group === 'needs'),
+  meetings: async () => meetings.list().map((m) => ({ ...m, items: null })),
+  calendar: async (days) => {
+    const c = calendar.cached()
+    if (!c) return null
+    if (days <= 2) return [...(c.today || []), ...(days > 1 ? c.tomorrow || [] : [])].filter((e) => !e.allDay && Date.parse(e.end) > Date.now())
+    const from = new Date().toLocaleDateString('en-CA')
+    const to = new Date(Date.now() + (days - 1) * 864e5).toLocaleDateString('en-CA')
+    return ((await calendar.range(from, to)).events || []).filter((e) => !e.allDay && Date.parse(e.end) > Date.now())
+  },
+  prs: (which) => (which === 'agents' ? issues.agentPrs() : issues.searchPrs(which)),
+  issues: () => issues.list(),
+  usage: async (days) => {
+    if (!featureOn('usage-everywhere')) throw Object.assign(new Error(`Usage Across Every Provider is turned off. Turn it on in ${placeEn('usage-everywhere')}.`), { code: 'missing' })
+    const w = await weekOf(days)
+    return { number: money(w.total), label: w.priced ? `across ${w.providers.length} providers` : 'no prices known for these models', series: w.days, rows: w.providers.map((x) => ({ key: x.label, provider: x.label, cost: x.priced ? money(x.cost) : null, tokens: tokenWords(x.tokens) })) }
+  },
+  files: async () => studio.recentFiles(),
+  todos: () => todos.view(),
+  routines: () => routines.list(),
+  mcp: (server, tool, input) => botMcp.readTool(server, tool, input),
+}
+// A widget's read failing is counted by why (source missing, signed out, timed out, other).
+const widgetCounted = (reason) => counts.add(`home.failed.${['missing', 'signedout', 'timedout'].includes(reason) ? reason : 'other'}`)
 app.get('/api/home', featureOff('home'), wrap(async (req) => {
   await machines.fresh({ maxAge: req.query.live ? 2500 : 8000 })
   const name = relay.thisName()
-  const mine = (await homeList.items()).map((i) => ({ ...i, machine: null, device: name, online: true }))
+  const mine = [...await homeList.items(), ...widgetsFailed()].map((i) => ({ ...i, machine: null, device: name, online: true }))
   const linked = machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked')
   const there = linked.flatMap((m) => {
     const own = Array.isArray(m.home)
     const from = own ? m.home : (Array.isArray(m.needs) ? m.needs : needsYou.fromAgents(m.agents)).map(home.fromNeeds)
     return from.map((i) => ({ ...i, machine: m.id, device: m.name, online: !!m.online, asOf: m.at, old: !own && !Array.isArray(m.needs) }))
   })
+  const items = home.tidy([...mine, ...there])
   return {
-    items: home.tidy([...mine, ...there]),
+    items,
     devices: [{ id: null, name, os: machines.OS, online: true, here: true }, ...linked.map((m) => ({ id: m.id, name: m.name, os: m.os, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.home), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
     pins: homeList.pins(),
-    layouts: homeList.layouts(),
+    layouts: homeList.layouts({ device: req.headers['x-bridge-relay'] || null, has: tilesThatHave(items), widgets: widgets.forLayout() }),
+    now: homeNow(items),
     // What other apps ask of you here, the bots' answers and the devices waiting to be let in, as in Needs You.
     outside: outside.waiting().map((x) => ({ ...x, change: outsideView(x) })),
     slack: desk.waiting(),
@@ -4801,9 +4926,106 @@ app.get('/api/home', featureOff('home'), wrap(async (req) => {
 }))
 // Pin one to the top of Home, or unpin it: kept here, for every page and phone this computer serves.
 app.post('/api/home-pins', featureOff('home'), wrap((req) => homeList.pin(req.body?.id, req.body?.on !== false)))
-// How Home's sections are arranged (Edit Home), for this computer's window or for phones: kept here
-// as pins are. reset: back to the default.
-app.post('/api/home-layout', featureOff('home'), wrap((req) => homeList.layout(req.body?.for, { order: req.body?.order, hidden: req.body?.hidden, reset: req.body?.reset === true })))
+// How Home's tiles are arranged (Edit Home), for this computer's window or a phone (each its own, by
+// the phone asking): kept here as pins are. reset: back to the Home it started with. Which built-in
+// tiles were added, hidden and resized is counted (never a widget's words).
+app.post('/api/home-layout', featureOff('home'), wrap((req) => {
+  const b = req.body || {}
+  const device = req.headers['x-bridge-relay'] || null
+  const ws = widgets.forLayout()
+  const was = homeList.layouts({ device, widgets: ws })[b.for] || null
+  const out = homeList.layout(b.for, { tiles: b.tiles, size: b.size, hidden: b.hidden, sidebar: b.sidebar, reset: b.reset === true }, { device, widgets: ws })
+  const now = out.layouts[b.for]
+  if (was && now) {
+    const names = []
+    for (const id of now.tiles) if (TILE[id] && !was.tiles.includes(id)) names.push(`home.tile.added.${id}`)
+    for (const id of was.tiles) if (TILE[id] && !now.tiles.includes(id)) names.push(`home.tile.hidden.${id}`)
+    for (const id of now.tiles) if (TILE[id] && JSON.stringify(now.size[id] || null) !== JSON.stringify(was.size[id] || null) && now.size[id]) names.push(`home.tile.resized.${id}`)
+    for (const n of names.slice(0, 20)) counts.add(n).catch(() => {})
+  }
+  return out
+}))
+// The tiles' own: This Week (what your models cost, from Usage Across Every Provider).
+app.get('/api/home-week', featureOff('home'), featureOff('usage-everywhere'), wrap(() => weekOf(7)))
+// Widgets you make (widgets.js). Each with what it last read (a Live one reads again once that's
+// older than its refresh; force: Try again), and the MCP servers you added, for Add.
+app.get('/api/home-widgets', featureOff('home'), wrap(async () => {
+  const list = widgets.list()
+  const out = await Promise.all(list.map(async (w) => ({ ...w, ...(await widgets.dataOf(widgetRead, w, { counted: widgetCounted })) })))
+  let mcp = []
+  try { mcp = botMcp.names().slice(0, 30) } catch { /* none */ }
+  return { widgets: out, mcp }
+}))
+app.post('/api/home-widgets/:id/refresh', featureOff('home'), wrap(async (req) => {
+  const w = widgets.get(req.params.id)
+  if (!w) throw Object.assign(new Error('No such widget'), { status: 404 })
+  if (w.kind === 'agent') {
+    if (!w.routine) throw new Error('Its Scheduled Routine is gone: change the widget to make it again')
+    const def = routines.readDefs().find((d) => d.id === w.routine)
+    if (!def) throw new Error('Its Scheduled Routine is gone: change the widget to make it again')
+    try { const out = await startRoutine(def); routines.noteLaunch(def.id, null, 'hand', out.run || {}) } catch (e) { routines.noteFailed(def.id, e.message); throw e }
+  }
+  return { ...w, ...(await widgets.dataOf(widgetRead, widgets.get(w.id), { force: true, counted: widgetCounted })) }
+}))
+// Make one from your words (a Beta Feature until it's been tried with a real model): the model for
+// quick jobs, given what you said and the catalogue of sources, never your data. base: the widget
+// to change, with what's wrong with it in words.
+app.post('/api/home-widgets/make', featureOff('home'), trialOff('home-widgets', 'Widgets You Make'), wrap(async (req) => {
+  const r = await widgets.make(widgetModel, { words: req.body?.words, base: req.body?.base || null })
+  Promise.all([`home.made.kind.${r.widget.kind}`, `home.made.view.${r.widget.view}`].map((n) => counts.add(n))).catch(() => {})
+  return { ...r, does: whatItDoes(r.widget) }
+}))
+// A widget from a file (or one shared with you): checked, and what it reads and what its buttons do
+// said, before it's added; nothing is kept.
+app.post('/api/home-widgets/check', featureOff('home'), wrap((req) => {
+  const w = cleanWidget(req.body?.widget)
+  if (!w) throw Object.assign(new Error("That file isn't a widget Bridge AI can draw"), { status: 400 })
+  return { widget: w, does: whatItDoes(w) }
+}))
+// Keep one (Add to Home, or Save after changing it). An Agent widget's Scheduled Routine is made (or
+// changed) with it, so it runs at its time; with Scheduled Routines off, it can't be kept, and says so.
+app.post('/api/home-widgets', featureOff('home'), wrap(async (req) => {
+  const id = typeof req.body?.id === 'string' ? req.body.id : null
+  const was = id ? widgets.get(id) : null
+  if (id && !was) throw Object.assign(new Error('No such widget'), { status: 404 })
+  const w = cleanWidget(req.body?.widget)
+  if (!w) throw Object.assign(new Error("That isn't a widget Bridge AI can draw"), { status: 400 })
+  let routine = was?.routine || null
+  if (w.kind === 'agent') {
+    if (!featureOn('routines')) throw Object.assign(new Error(`An Agent widget runs as a Scheduled Routine, and Scheduled Routines is turned off. Turn it on in ${placeEn('scheduled-routines')}.`), { status: 400 })
+    const kept = widgets.keep(w, { id: was?.id || null, routine })
+    const def = routine && routines.readDefs().find((d) => d.id === routine)
+    if (def) routines.update(routine, { name: `Widget: ${w.title}`, command: w.prompt, schedule: w.refresh.schedule })
+    else routine = (await routines.add({ name: `Widget: ${w.title}`, command: w.prompt, to: 'widget', widget: kept.id, schedule: w.refresh.schedule, auto: true })).id
+    const out = widgets.keep(w, { id: kept.id, routine })
+    if (!was) Promise.all([`home.added.kind.${w.kind}`, `home.added.view.${w.view}`].map((n) => counts.add(n))).catch(() => {})
+    return { widget: out }
+  }
+  if (routine) { try { routines.remove(routine) } catch { /* gone */ } routine = null }
+  const out = widgets.keep(w, { id: was?.id || null, routine: null })
+  if (!was) Promise.all([`home.added.kind.${w.kind}`, `home.added.view.${w.view}`].map((n) => counts.add(n))).catch(() => {})
+  return { widget: out }
+}))
+app.delete('/api/home-widgets/:id', featureOff('home'), wrap((req) => {
+  const w = widgets.remove(req.params.id)
+  if (w?.routine) { try { routines.remove(w.routine) } catch { /* gone */ } }
+  homeList.dropTile(`w:${req.params.id}`)
+  return { ok: true }
+}))
+// A widget's button that sends its words to Chief of Staff, pressed (and said yes to, as each such
+// button asks first): started first if it isn't running, as a routine's command is.
+app.post('/api/home-widgets/:id/press', featureOff('home'), wrap(async (req) => {
+  const w = widgets.get(req.params.id)
+  if (!w) throw Object.assign(new Error('No such widget'), { status: 404 })
+  const b = w.buttons[Number(req.body?.button) || 0]
+  if (!b || b.does !== 'chief') throw Object.assign(new Error('That button sends nothing to Chief of Staff'), { status: 400 })
+  const mate = mainChief(await fleetView())
+  if (mate) { const r = await tellChief(b.prompt); if (!r.sent) throw new Error(r.error || 'Chief of Staff didn\'t take it'); return { ...r, paneId: mate.paneId } }
+  const out = await startChief()
+  queue.add(out.paneId, b.prompt)
+  pushFleet()
+  return { ...out, queued: true }
+}))
 app.post('/api/relay/deploy', wrap((req) => { onComputer(req); return relay.deploy({ method: req.body?.method, token: req.body?.token, account: req.body?.account }) }))
 app.post('/api/relay/update', wrap((req) => { onComputer(req); return relay.update() }))
 // review: the code for a computer set up for others to try (bridge-ai pair --review; relay.js).

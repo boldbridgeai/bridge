@@ -494,6 +494,30 @@ export function make(h) {
     return { gh: true, prs, ...(error ? { error: error.error, signIn: lists.some((x) => x.signIn) } : {}) }
   }
 
+  // Pull requests waiting on your review (which: 'review'), or yours (which: 'mine'), across GitHub,
+  // through gh's search: for a widget on Home. Each with its repo as your agents' repos name it, so
+  // Merge and Fix the Checks find it where your agents work. { gh, prs, signIn?, error? }
+  const searched = new Map() // which -> { at, data }
+  async function searchPrs(which = 'review') {
+    if (!(await ghPath())) return { gh: false, prs: [] }
+    const hit = searched.get(which)
+    if (hit && Date.now() - hit.at < 60_000) return hit.data
+    const x = await gh(['search', 'prs', which === 'mine' ? '--author=@me' : '--review-requested=@me', '--state=open', '--limit', '30', '--json', 'number,title,repository,url,author,updatedAt,isDraft'])
+    let data
+    if (!x.ok) data = { gh: true, prs: [], error: ghError(x.err), signIn: AUTH.test(x.err) }
+    else {
+      const prs = (json(x) || []).map((p) => {
+        const slug = clean(p.repository?.nameWithOwner || '').slice(0, 200)
+        const host = (() => { try { return new URL(githubUrl(p.url) || 'https://github.com').host.toLowerCase() } catch { return 'github.com' } })()
+        const repo = slug ? `${host}/${slug}`.toLowerCase() : ''
+        return { key: `${repo}#${p.number}`, repo, slug, number: p.number, title: clean(p.title).replace(/\n/g, ' ').slice(0, 300), url: githubUrl(p.url), author: LOGIN.test(p.author?.login || '') ? p.author.login : null, draft: !!p.isDraft, state: 'OPEN', updatedAt: p.updatedAt || null }
+      }).filter((p) => p.repo && Number.isInteger(p.number))
+      data = { gh: true, prs }
+    }
+    searched.set(which, { at: Date.now(), data })
+    return data
+  }
+
   // One pull request, fresh, with each check, the reviews and comments, and how it can be merged.
   async function repoFor(key) {
     const k = String(key || '').toLowerCase()
@@ -873,7 +897,7 @@ export function make(h) {
     return { autoComments: autoOn() }
   }
 
-  return { list, browse, pick, start, closesFor, agentPrs, detail, sendComments, replyDraft, reply, fixChecks, merge, tick, startWatching, settings }
+  return { list, browse, pick, start, closesFor, agentPrs, searchPrs, detail, sendComments, replyDraft, reply, fixChecks, merge, tick, startWatching, settings }
 }
 
 // The routes. person(req): who pressed (index.js): 'window' (this computer's own app window, its

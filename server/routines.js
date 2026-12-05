@@ -187,7 +187,7 @@ function withSchedule(r, runs) {
   const when = scheduleOf(r)
   const now = new Date()
   const upcoming = next(when, { from: now, since: r.since, n: 3 }).map((d) => d.toISOString())
-  const lastRun = runs.find((x) => x.slot || x.paneId || x.error || x.missed) || null
+  const lastRun = runs.find((x) => x.slot || x.paneId || x.error || x.missed || x.ended) || null
   let { state, note } = r
   if (r.auto) {
     if (r.paused) { state = 'paused'; note = null } else if (lastRun?.error) { state = 'error'; note = `Didn't run ${ago(lastRun.slot || lastRun.at)}: ${lastRun.error}` } else if (lastRun?.missed) { state = 'missed'; note = `Missed ${ago(lastRun.slot)}: ${lastRun.why}` } else { state = 'ok'; note = null }
@@ -228,7 +228,8 @@ function noteRun(id, run) {
   if (run.paneId) following = true
   invalidate()
 }
-export const noteLaunch = (id, paneId, how = 'hand') => noteRun(id, { at: new Date().toISOString(), how, paneId })
+// more: what a run that's over as it starts says (an Agent widget's: ended, with what it said, and cost).
+export const noteLaunch = (id, paneId, how = 'hand', more = {}) => noteRun(id, { at: new Date().toISOString(), how, paneId, ...more })
 export const noteFailed = (id, error, how = 'hand') => noteRun(id, { at: new Date().toISOString(), how, error })
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'routine'
@@ -246,9 +247,23 @@ function scheduleFrom(text) {
 // post one of your bots makes in a channel (bot: its id, channel: { id, name }), answered as a
 // question from you and posted there (frontdesk.js), waiting for you first unless it may go
 // without asking.
-export async function add({ name, command, cwd, every, workspace, detail, kind, to, schedule, auto, bot, channel }) {
+export async function add({ name, command, cwd, every, workspace, detail, kind, to, schedule, auto, bot, channel, widget }) {
   name = String(name || '').trim()
   command = String(command || '').trim()
+  // An Agent widget on Home (widgets.js): its prompt run on its model at its time, its answer the
+  // widget's words. Changed and deleted with the widget.
+  if (to === 'widget') {
+    if (!name || !command || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(String(widget || ''))) throw new Error('Which widget, and its prompt?')
+    if (!scheduled) throw Object.assign(new Error(OFF), { status: 400 })
+    const defs = readDefs()
+    let id = slug(name)
+    while (defs.some((d) => d.id === id)) id += '-2'
+    const def = { id, name: name.slice(0, 120), detail: detail || '', every: every || 'day', cwd: '', workspace: '', command: command.slice(0, 4000), detect: {}, to: 'widget', widget: String(widget) }
+    if (schedule) Object.assign(def, clean(scheduleFrom(schedule)), { auto: auto !== false })
+    writeDefs([...defs, def])
+    invalidate()
+    return def
+  }
   if (!name || !command) throw new Error(to === 'bot' ? 'Say what to post' : 'A routine needs a name and a command')
   if (schedule && !scheduled) throw Object.assign(new Error(OFF), { status: 400 })
   if (to === 'bot') {
@@ -287,7 +302,7 @@ export function update(id, patch) {
   for (const k of allowed) if (patch[k] !== undefined) defs[i][k] = String(patch[k])
   if ((patch.schedule !== undefined || patch.auto !== undefined || patch.paused !== undefined || patch.to !== undefined || patch.kind !== undefined) && !scheduled) throw Object.assign(new Error(OFF), { status: 400 })
   // (A bot's post stays one: its bot and channel, not a folder or an agent.)
-  const bot = defs[i].to === 'bot'
+  const bot = defs[i].to === 'bot' || defs[i].to === 'widget'
   if (bot) defs[i].cwd = ''
   if (patch.kind !== undefined && !bot) { if (patch.kind) defs[i].kind = String(patch.kind).slice(0, 40); else delete defs[i].kind }
   if (patch.to !== undefined && !bot) { if (patch.to === 'chief') { defs[i].to = 'chief'; defs[i].cwd = '' } else delete defs[i].to }
@@ -347,7 +362,7 @@ export async function tick({ start, live = () => null, told = () => {}, on = tru
       }
       try {
         const out = await start(def)
-        noteRun(def.id, { ...run, paneId: out?.paneId || null })
+        noteRun(def.id, { ...run, paneId: out?.paneId || null, ...(out?.run || {}) })
       } catch (e) {
         const failed = { ...run, error: e.message }
         noteRun(def.id, failed)
@@ -405,6 +420,8 @@ export function checkBrought(r, { bots = null } = {}) {
   const name = String(r.name || '').trim().slice(0, 120)
   const command = String(r.command || '').trim()
   if (!name || !command) return { why: 'a routine needs a name and a command' }
+  // An Agent widget's runs go with its widget, which another computer doesn't have.
+  if (r.to === 'widget') return { why: 'it runs a widget on Home, which stays on its own computer' }
   let def
   if (r.to === 'bot') {
     const to = bots ? bots[r.bot] : r.bot

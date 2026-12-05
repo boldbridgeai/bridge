@@ -7,7 +7,6 @@
 // Account & Backup is called Back Up & Move until Bold Bridge accounts exist (its Account tab is
 // theirs, so it's then the only tab, and not said).
 export const SECTIONS = {
-  features: 'Your Features',
   you: 'You',
   'agents-models': 'Agents & Models',
   'meetings-voice': 'Meetings & Voice',
@@ -61,6 +60,8 @@ export const SETTINGS = {
   'ask-before-signing': ['studio', 'Ask Before Signing'],
   // Out of Beta Features in 3.22.0, each in its own place.
   home: ['you', 'Home'],
+  tools: ['you', 'Tools'],
+  setup: ['agents', 'Set up'],
   'scheduled-routines': ['agents', 'Scheduled Routines'],
   'meeting-insights': ['meetings', 'Meeting Insights'],
   tidy: ['dictation', 'Tidy what I say'],

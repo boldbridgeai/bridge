@@ -142,7 +142,11 @@ function HoverCard({ row, rect, git, preview }) {
 // them; a red dot while a meeting records.
 // With Home on (unless you turn it off), Home is the first row, with what needs you on every device (needs).
 // Dictations are a tab of Meetings (Meetings.jsx), so Meetings is marked while they show.
-export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpen, onOpenInHerdr, onOpenFiles, onNewAgent, onNewTerminal, onHistory, onMeetings, recording, needs = 0 }) {
+// pinned: with Home on, the places pinned back to the sidebar from their tiles' menus (Studio, Tools,
+// Bots, Your Other Computers): the sidebar is Home, Chief of Staff, Meetings and your spaces, and the
+// rest are tiles on Home, in ⌘K, or pinned back. With Home off (null), every place has its row.
+export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpen, onOpenInHerdr, onOpenFiles, onNewAgent, onNewTerminal, onHistory, onMeetings, recording, needs = 0, pinned = null }) {
+  const sideHas = (id) => !pinned || pinned.includes(id)
   // Studio, where there's a computer to keep files on (not the demo or the phone apps' Cloud agents):
   // its home is every file on your computers. Whiteboards are one of Studio's kinds and Folders its
   // home, so neither has a row of its own.
@@ -311,9 +315,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         <button className={`mini-nav ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} aria-label={t('New')} title={t('New')}><Icon name="edit" size={15} /></button>
         {!fleet?.down && <button className={`mini-nav ${chiefOn ? 'on' : ''}`} data-tour="chief" onClick={goChief} disabled={launching} aria-label={t('Chief of Staff')} title={`${t('Chief of Staff')}\n${chiefWhat}`}><Icon name="helm" size={15} />{(chief?.status === 'blocked' || threads.some((a) => a.status === 'blocked')) && <span className="mini-needs" />}</button>}
         <button className={`mini-nav ${String(selected || '').startsWith('view:meeting') ? 'on' : ''}`} onClick={() => onMeetings?.()} aria-label={recording ? t('Meetings (recording)') : t('Meetings')} title={t('Meetings')}><Icon name="mic" size={15} />{recording && <span className="rec-dot mini-rec" />}</button>
-        {whiteboards && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><Icon name="layers" size={15} /></button>}
-        {tools && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><Icon name="toolbox" size={15} /></button>}
-        <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>
+        {whiteboards && sideHas('studio') && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><Icon name="layers" size={15} /></button>}
+        {tools && sideHas('tools') && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><Icon name="toolbox" size={15} /></button>}
+        {sideHas('bots') && <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>}
         <div className="rail-mini">
           {groups.filter((g) => rowsOf(g).length).map((g) => (
             <div key={g.id} className="mini-ws">
@@ -400,20 +404,20 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             </Dialog>
           )}
           {meetingsOpen && <Quiet name="Meetings list"><RailMeetings selected={selected} onOpen={openMeeting} /></Quiet>}
-          {whiteboards && (
+          {whiteboards && sideHas('studio') && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')}><Icon name="layers" size={14} /> {t('Studio')}</button>
             </div>
           )}
-          {tools && (
+          {tools && sideHas('tools') && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')}><Icon name="toolbox" size={14} /> {t('Tools')}</button>
             </div>
           )}
-          <Quiet name="Devices"><RailMachines /></Quiet>
+          {sideHas('away') && <Quiet name="Devices"><RailMachines /></Quiet>}
         </div>
         {/* Bots (a beta feature): one row, opening its Connections, Bots and Sessions, and + for a new one. */}
-        <Quiet name="Bots"><RailBots selected={selected} onOpen={onOpen} /></Quiet>
+        {sideHas('bots') && <Quiet name="Bots"><RailBots selected={selected} onOpen={onOpen} /></Quiet>}
         <div className="rail-head rail-spaces-head">
           <button type="button" className="rail-sec" onClick={() => setSpacesOpen(!spacesOpen)} {...fold(spacesOpen, t('Spaces'))}>
             <Icon name="chevron" size={10} className={`caret ${spacesOpen ? 'rot90' : ''}`} />

@@ -40,7 +40,8 @@ function Pop({ open, onClose, children, className = '' }) {
   return <div ref={ref} className={`home-pop ${className}`} role="menu">{children}</div>
 }
 
-export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
+// tile: Home's Start an Agent tile (tiles/), the same box in a tile: its question small, one line to type in.
+export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile = false }) {
   const { data: pj, refresh: reloadProjects } = usePoll('/projects', 60_000)
   const projects = pj?.projects || []
   const [kinds, setKinds] = useState(null)
@@ -110,9 +111,9 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
   const name = project?.name?.split('/').pop()
   const addKey = <button type="button" className="link-btn" onClick={() => openSettings('providers')}>{t('add an API key')}</button>
   return (
-    <section className="pane home" data-area="home" aria-label={t('Start something new')}>
+    <section className={tile ? 'home in-tile' : 'pane home'} data-area={tile ? undefined : 'home'} aria-label={t('Start something new')}>
       <div className="home-center">
-        <h1 className="home-title">
+        <h1 className={`home-title${tile ? ' small' : ''}`}>
           {project ? tn('What should we build in {project}?', { project: (
             <span className="home-proj">
               <button type="button" className="home-proj-btn" onClick={() => setOpen(open === 'project' ? null : 'project')} aria-haspopup="menu" aria-expanded={open === 'project'} title={project.short}>{name}</button>
@@ -136,7 +137,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
 
         <form className="home-box" onSubmit={go}>
           <EnterAt show={enter.mid}>
-            <textarea ref={box} rows={3} value={text} onChange={(e) => { setText(e.target.value); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
+            <textarea ref={box} rows={tile ? 1 : 3} value={text} onChange={(e) => { setText(e.target.value); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
               onKeyDown={enter.onKeyDown} {...enter.box} aria-label={t('Your message')} />
           </EnterAt>
           <div className="home-chips">

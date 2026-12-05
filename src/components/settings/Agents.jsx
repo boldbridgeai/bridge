@@ -9,6 +9,7 @@ import { More, reveal } from './Advanced.jsx'
 import { useSettings, useSwitch, SaveNote, DefaultAgent, ChiefOfStaff, AgentsAdvanced } from './General.jsx'
 import { RecommendCard, StartsWith, useRecommended } from '../Recommended.jsx'
 import { t } from '../../i18n/index.js'
+import SetupAll from '../SetupAll.jsx'
 
 // Settings › Agents & Models › Agents: the default agent and its model, picking up unfinished work, the
 // Chief of Staff (its agent, its helpers, and the models it can consult), Scheduled Routines (what
@@ -18,7 +19,7 @@ import { t } from '../../i18n/index.js'
 // tab you can watch) or start it. Their own sign-in, from here (SignIn.jsx); the others sign in the
 // first time they open. Under Claude Code (Recommended Settings): what's recommended for your plan,
 // and what it starts with. Under Advanced: plan usage, Command History, the terminal, where agents
-// run (General.jsx).
+// run (General.jsx). Then Set up: what Bridge AI uses besides your agents (SetupAll.jsx).
 
 export default function Agents({ onOpenAgent }) {
   const { s, save, note } = useSettings()
@@ -129,6 +130,8 @@ export default function Agents({ onOpenAgent }) {
         })}
       </ul>
       </section>
+      {/* Set up: what Bridge AI uses besides your agents (Your Features' until 3.26). */}
+      <div data-setting="setup"><SetupAll onOpen={onOpenAgent} /></div>
       <AgentsAdvanced s={s} save={save} />
     </div>
   )

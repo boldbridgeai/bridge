@@ -14,20 +14,20 @@ import { placePath } from '../../../shared/places.js'
 const at = (section, list) => list.map(([id, label, keywords = '', o = {}]) => ({ section, id, label, keywords, ...o }))
 
 export const SETTINGS = [
-  ...at('features', [
-    ['setup', tx('Set up'), 'setup install node homebrew developer tools speech model calendar mail full disk'],
-  ]),
   ...at('you', [
     ['name', tx('Your name'), 'first name call me morning brief'],
     ['location', tx('Location'), 'city weather morning brief place where'],
     ['layout', tx('Layout'), 'simple everything panels today board'],
-    ['home', tx('Home'), 'home where bridge ai opens needs you start page open where you were'],
+    ['home', tx('Home'), 'home where bridge ai opens needs you start page open where you were tiles'],
+    ['tools', tx('Tools'), 'tools pdf pictures text translate compress merge your features'],
+    ['beta-home-widgets', tx('Widgets You Make'), 'beta widgets home make your own sentence live agent button'],
     ['menu-bar', tx('Menu Bar'), 'menu bar system tray tray taskbar notification area icon next meeting join take notes needs you ask chief of staff start recording hide', { when: 'desktop', near: 'home' }],
     ['enter-key', tx('Enter Key'), 'enter return key send new line line break message box smart command ctrl shift typing'],
     ['color-mode', tx('Color Mode'), 'dark light system mode appearance'],
     ['theme', tx('Theme'), 'theme colors accent frame appearance'],
     ['accent', tx('Accent'), 'accent color colour own custom any links buttons'],
     ['wallpaper', tx('Wallpaper'), 'wallpaper background picture photo image desktop see-through translucent sidebar blur'],
+    ['home-tiles', tx("Home's Tiles"), 'home tiles solid glass see-through translucent wallpaper'],
     ['text-size', tx('Text Size'), 'text size zoom bigger smaller'],
     ['language', tx('Language'), 'language translate'],
     ['density', tx('Density'), 'compact comfortable'],
@@ -38,6 +38,7 @@ export const SETTINGS = [
     ['permissions', tx('Permissions'), 'allow access microphone accessibility calendars reminders full disk files automation notifications privacy macos', { near: 'name' }],
   ]),
   ...at('agents', [
+    ['setup', tx('Set up'), 'setup install node homebrew developer tools speech model calendar mail full disk your features'],
     ['default-agent', tx('Default agent'), 'claude codex gemini new agents chats routines'],
     ['default-model', tx('Default model'), 'model opus sonnet gpt flag', { near: 'default-agent' }],
     ['resume-work', tx('Pick up unfinished work after an update, a crash or a restart'), 'resume continue crash restart update', { near: 'default-agent' }],

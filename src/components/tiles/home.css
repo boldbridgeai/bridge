@@ -1,0 +1,299 @@
+/* Home's tiles (Grid.jsx, parts.jsx, Widgets.jsx): calm by default. Colour lives in the app icons and
+   the accent on primary buttons; everything else is neutral, and state is a small dot, never a
+   coloured card. Home sits on its own pane colour under every theme; with Glass (Appearance › Home's
+   Tiles) the wallpaper shows through, behind a veil worked out to keep words 4.5:1 (colors.js
+   homeGlass), drawn once: no backdrop-filter, nothing drawn again while Home sits idle. */
+.hm { background: var(--bg); }
+.hm .hm-in { max-width: 1400px; }
+/* (Home fills its pane, however little is on it.) */
+.pane.view-pane:has(> .hm) { flex: 1; }
+:root[data-home-tiles="glass"] .hm.glass { background: linear-gradient(var(--home-veil), var(--home-veil)), var(--wall-img) center / cover no-repeat; }
+
+/* An app-style icon: a white glyph on a gradient squircle, a count as a badge on it. */
+.gi { position: relative; flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: #fff;
+  background: linear-gradient(160deg, var(--g1, #6aa5ff), var(--g2, #2a5fe4)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -1px 0 rgba(0, 0, 0, .08), 0 1px 2px rgba(16, 24, 40, .2); }
+.gi .icon { stroke-width: 2.1; }
+.gi-b { position: absolute; top: -6px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--critical-fill); color: #fff; font: 700 10.5px/18px var(--font); font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--pane); white-space: nowrap; }
+[data-c="blue"] { --g1: #6aa5ff; --g2: #2a5fe4; }
+[data-c="indigo"] { --g1: #9497ff; --g2: #4a4ed6; }
+[data-c="purple"] { --g1: #bb95ff; --g2: #7246de; }
+[data-c="red"] { --g1: #ff8494; --g2: #de3450; }
+[data-c="orange"] { --g1: #ffb963; --g2: #ee6614; }
+[data-c="pink"] { --g1: #ff9bce; --g2: #de4a98; }
+[data-c="green"] { --g1: #5ae0a2; --g2: #129c5e; }
+[data-c="teal"] { --g1: #5adfee; --g2: #0a90a6; }
+[data-c="gray"] { --g1: #bcc3ce; --g2: #6d7586; }
+
+/* The head: Add and Edit Home beside the count; on a phone the date over a large Home, which shrinks
+   into the bar as Home scrolls, with Add and Edit as round buttons. */
+.hm-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hm-acts .btn { height: 30px; gap: 5px; margin: 0; }
+.hm-acts .btn.round { min-width: 40px; height: 40px; padding: 0 12px; border-radius: 20px; }
+.hm.phone .hm-head { position: sticky; top: -14px; z-index: 5; margin: -14px -12px 12px; padding: 10px 12px 8px; background: var(--bg); flex-direction: column-reverse; align-items: stretch; gap: 2px; }
+.hm.phone .hm-acts { justify-content: flex-end; }
+.hm.phone .hm-head.scrolled { flex-direction: row; align-items: center; }
+.hm.phone .hm-head.scrolled .hm-title h2 { display: none; }
+:root[data-home-tiles="glass"] .hm.phone.glass .hm-head { background: linear-gradient(var(--home-veil), var(--home-veil)), var(--wall-img) center / cover no-repeat; }
+.hm-date { margin: 0; font-size: 13px; }
+.hm-big { margin: 2px 0 4px; font-size: 32px; line-height: 1.1; font-weight: 750; letter-spacing: -.03em; transition: font-size .2s ease; }
+.hm-head.scrolled .hm-big { font-size: 19px; }
+.hm-head.scrolled .hm-date { display: none; }
+.hm.phone .hm-title h2 { font-size: 15px; font-weight: 600; }
+.hm-hint { margin: 0 0 12px; padding: 9px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); color: var(--ink-2); font-size: 12.5px; line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) { .hm-big { transition: none; } }
+
+/* The grid: as many columns as fit (--cols), rows of --rh, packed densely so resizing never leaves a hole. */
+.ht-wrap { position: relative; --cols: 4; --rh: 132px; --gap: 18px; }
+.ht-grid, .ht-cells { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: var(--rh); gap: var(--gap); }
+.ht-grid { grid-auto-flow: row dense; position: relative; }
+.ht-cells { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ht-cells i { border-radius: 20px; background: color-mix(in srgb, var(--pane) 40%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent); }
+.ht-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+
+/* A tile: its head, then what's in it, which scrolls when it's more than the tile holds. */
+.ht { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 14px 16px; border-radius: 20px; overflow: hidden;
+  background: var(--pane); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ink); font-size: 13.5px; line-height: 1.45; }
+:root[data-home-tiles="glass"] .hm.glass .ht { background: var(--home-glass); border-color: color-mix(in srgb, var(--pane) 60%, transparent); }
+.ht-h { display: flex; align-items: center; gap: 10px; min-width: 0; flex: none; }
+.ht-n { min-width: 0; flex: 0 1 auto; font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+button.ht-n { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+button.ht-n:hover { color: var(--accent); }
+.ht-grow { flex: 1; }
+.ht-r { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
+.ht-count { font-variant-numeric: tabular-nums; color: var(--ink-2); font-weight: 600; }
+.ht-beta { flex: none; font-size: 10.5px; font-weight: 500; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 6px; padding: 0 5px; white-space: nowrap; }
+.ht-mine { flex: none; display: inline-grid; place-items: center; color: var(--ink-3); }
+.ht-b { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ht.narrow { padding: 12px; gap: 8px; }
+.ht.narrow .ht-h { gap: 8px; }
+.ht.narrow .ht-n { font-size: 13px; }
+/* What shows at which size: by its real width (roomy at 370 px, wide at 560) and by rows. */
+.ht:not(.h2) .if-h2, .ht:not(.h3) .if-h3, .ht:not(.roomy) .if-roomy, .ht:not(.wide) .if-wide { display: none !important; }
+.ht.preview .if-h2, .ht.preview .if-h3 { display: revert; }
+
+/* A tile's menu (…). */
+.ht-menu { position: relative; flex: none; }
+.ht-more { display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-3); cursor: pointer; }
+.ht-more:hover, .ht-more[aria-expanded="true"] { background: var(--pane-3); color: var(--ink); }
+.ht-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ht-pop { position: absolute; z-index: 40; top: calc(100% + 4px); right: -6px; min-width: 220px; max-width: min(300px, calc(100vw - 24px)); padding: 5px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--root-pane, var(--pane)); box-shadow: var(--shadow-lg); display: grid; gap: 1px; }
+.ht-pop button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 5px 9px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.ht-pop button span:first-of-type { flex: 1; }
+.ht-pop button .icon { color: var(--ink-3); flex: none; }
+.ht-pop button:hover:not(:disabled), .ht-pop button:focus-visible { background: var(--pane-3); outline: none; }
+.ht-pop button:disabled { color: var(--ink-3); cursor: default; }
+.ht-pop button.danger { color: var(--critical); }
+.ht-pop hr { width: auto; margin: 3px 4px; border: 0; border-top: 1px solid var(--line); }
+.ht-pop-note { margin: 4px 9px; color: var(--ink-3); font-size: 12px; }
+.ht-pop-sw { flex: none; width: 26px; height: 15px; border-radius: 8px; background: var(--pane-3); box-shadow: inset 0 0 0 1px var(--line-2); position: relative; }
+.ht-pop-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--pane); box-shadow: 0 1px 2px rgba(16, 24, 40, .3); }
+.ht-pop-sw.on { background: var(--accent-fill); }
+.ht-pop-sw.on::after { left: 13px; }
+
+/* An app's tile in one cell: its icon at the top, then its name and one line; its menu in the corner,
+   so nothing sits beside the name. */
+.ht.ht-app { gap: 2px; }
+.ht.ht-app .ht-h { display: contents; }
+.ht.ht-app .gi { width: 44px; height: 44px; border-radius: 12px; margin-bottom: auto; }
+.ht.ht-app .gi .icon { width: 22px; height: 22px; stroke-width: 1.9; }
+.ht.ht-app .ht-menu { position: absolute; top: 10px; right: 12px; }
+.ht.ht-app .ht-r, .ht.ht-app .ht-grow, .ht.ht-app .ht-beta { display: none; }
+.ht.ht-app .ht-b { flex: none; overflow: visible; }
+.ht-line { margin: 0; color: var(--ink-3); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.ht.ht-app .ht-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Rows, as in the tiles' lists: words that end where they're cut, state as a small dot. */
+.ht-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ht-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.ht-row:first-child { padding-top: 0; border-top: 0; }
+.ht-row-t { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.ht-row-t > span, .ht-row-t > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ht-row-t:hover > span { color: var(--accent); }
+.ht-agents .ht-row-t { display: flex; align-items: center; gap: 8px; }
+.ht-row-b { flex: none; display: inline-flex; gap: 6px; }
+.ht-tone { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ht-tone.good::before, .ht-tone.bad::before, .ht-tone.warn::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+.ht-tone.bad::before { background: var(--critical); }
+.ht-tone.warn::before { background: var(--warning); }
+.ht-tick { display: grid; place-items: center; width: 22px; height: 22px; flex: none; }
+.ht-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: auto; }
+.ht-none { margin: 0; color: var(--ink-3); font-size: 12.5px; }
+.ht-more-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ht-more-link:hover { color: var(--accent); }
+.ht-big { font: 650 30px/1.05 var(--font); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.ht:not(.h2) .ht-big { font-size: 24px; }
+.ht-big-s { margin: 0; color: var(--ink-2); }
+.ht-big-s b { color: var(--ink); font-size: 20px; font-variant-numeric: tabular-nums; }
+.ht-skel { display: grid; gap: 8px; }
+.ht-skel i { display: block; height: 12px; border-radius: 6px; background: var(--pane-3); }
+.ht-skel i + i { width: 60%; }
+.ht-failed { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); font-size: 12.5px; }
+.ht-failed p { margin: 0; display: flex; gap: 6px; align-items: flex-start; }
+.ht-failed .icon { flex: none; margin-top: 2px; color: var(--critical); }
+.ht-failed .link-btn { justify-self: start; }
+.ht-off { display: grid; gap: 2px; }
+.ht-off p { margin: 0; }
+.ht-off .link-btn { justify-self: start; }
+.ht-ask { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--pane-2); }
+.ht-ask p { margin: 0; font-size: 13px; line-height: 1.45; }
+.ht-ask-b { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* Home's lists inside their tiles: one column of cards, and the rows as they were. */
+.ht .hm-sec { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.ht .hm-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.ht.wide .hm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ht .hm-clear-read { align-self: flex-start; }
+.ht .hm-away-head { margin: 0 0 6px; padding: 0; border: 0; background: none; }
+.hm-helpers { margin: 0 0 6px; color: var(--ink-2); }
+
+/* Start an Agent: Home.jsx's box, small. */
+.ht.start .home.in-tile { display: block; min-height: 0; padding: 0; background: none; }
+.ht.start .home-center { max-width: none; margin: 0; padding: 0; }
+.ht.start .home-title.small { margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--ink-2); text-align: left; }
+.ht.start .home-sub { display: none; }
+.ht.start .home-box { margin: 0; }
+.ht.start:not(.h2) .home-under, .ht.start:not(.h2) .home-title { display: none; }
+.ht.start .home-box { padding: 6px 8px 6px 12px; border-radius: 14px; }
+.ht.start .home-box textarea { min-height: 24px; padding: 2px 0; font-size: 13.5px; }
+.ht.start .home-chips { margin-top: 4px; }
+/* One row in a tile one cell high: the box, the agent and Start. */
+.ht.start:not(.h2) .home-box { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; }
+.ht.start:not(.h2) .home-box > :first-child { flex: 1; min-width: 0; }
+.ht.start:not(.h2) .home-chips { margin: 0; flex: none; flex-wrap: nowrap; }
+.ht.start:not(.h2) .home-chips > :not(:first-child):not(.home-send):not(.home-grow) { display: none; }
+.ht.ht-app .ht-n { align-self: stretch; text-align: left; }
+
+/* Ask Chief of Staff: one line to type in (a field, which never wraps). */
+.ht-ask-pill { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 4px 0 12px; border-radius: 19px; border: 1px solid var(--line-2); background: var(--pane-2); margin-top: 6px; }
+.ht-ask-pill input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; outline: none; }
+.ht-send { display: grid; place-items: center; width: 30px; height: 30px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); cursor: pointer; }
+.ht-send:disabled { background: var(--pane-3); color: var(--ink-3); cursor: default; }
+
+/* Now: what follows your day. */
+.hn { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
+.hn-eyebrow { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 12.5px; font-weight: 500; }
+.hn-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--idle); }
+.hn-dot.rec { background: var(--critical); }
+.hn-dot.soon, .hn-dot.waits { background: var(--warning); }
+.hn-dot.calm { background: var(--good); }
+.hn-eyebrow.live .hn-dot { animation: hn-pulse 1.6s ease-in-out infinite; }
+@keyframes hn-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--critical) 18%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .hn-eyebrow.live .hn-dot { animation: none; } }
+.hn-t { font-size: 20px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
+.ht:not(.h2) .hn-t { font-size: 16px; }
+.hn-said { margin: 0; color: var(--ink-2); font-style: italic; overflow-wrap: anywhere; }
+.hn-s { margin: 0; display: grid; gap: 2px; }
+.hn-ppl { margin: 0; }
+.hn-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+.hn-stop { color: var(--critical); }
+.hn-prep { min-height: 0; overflow: auto; }
+.hn-stuck .ny-item { box-shadow: none; }
+
+/* This Week, a number with a bar for each day, and the providers. */
+.hw { display: grid; gap: 4px; }
+.hw-num { display: flex; align-items: flex-end; gap: 14px; min-width: 0; }
+.hw-num.chart { flex-wrap: wrap; }
+.hw-bars { display: flex; align-items: flex-end; gap: 4px; height: 30px; flex: 1; min-width: 40px; }
+.ht.h2 .hw-bars { height: 48px; }
+.hw-bars i { flex: 1; min-height: 3px; border-radius: 3px 3px 1px 1px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.hw-bars i:last-child { background: color-mix(in srgb, var(--ink) 50%, transparent); }
+.hw-label { flex-basis: 100%; }
+.hw-legend { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; }
+.hw-legend li { display: flex; justify-content: space-between; gap: 10px; color: var(--ink-2); }
+.hw-legend b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.hw p { margin: 0; }
+
+/* Tools: its groups, and a place to drop files. */
+.htl { display: grid; gap: 8px; height: 100%; align-content: start; }
+.htl-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.htl-chip { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); font: inherit; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.htl-chip:hover { border-color: var(--line-2); }
+.htl-chip .icon { color: var(--ink-3); flex: none; }
+.htl-drop { margin-top: auto; padding: 10px; border: 1.5px dashed var(--line-2); border-radius: 12px; color: var(--ink-3); font-size: 12.5px; text-align: center; }
+.htl.over .htl-drop { border-color: var(--accent); color: var(--accent); }
+
+/* A widget: its view, a footer saying its kind and when it reads (an Agent's: when it ran, what it cost). */
+.hw-text { margin: 0; color: var(--ink-2); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+.hw-foot { display: flex; align-items: center; gap: 8px; margin: auto 0 0; color: var(--ink-3); font-size: 12px; min-width: 0; }
+.hw-kind { flex: none; font-size: 10.5px; font-weight: 500; border-radius: 6px; padding: 0 6px; color: var(--ink-2); border: 1px solid var(--line-2); }
+.hw-old { opacity: .62; }
+.hw-big { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; min-height: 38px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: inherit; font-weight: 500; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.hw-big:hover:not(:disabled) { border-color: var(--ink-3); }
+.hw-big .icon { flex: none; color: var(--ink-3); }
+.ht.wdg.k-button { gap: 6px; }
+.ht.wdg.k-button .hw-foot { display: none; }
+
+/* The dashed tile at the end: Make a Widget (or Add to Home). */
+.ht-make { display: grid; place-items: center; align-content: center; gap: 6px; padding: 8px; border-radius: 20px; border: 1.5px dashed color-mix(in srgb, var(--ink) 18%, transparent); background: none; color: var(--ink-3); font: inherit; font-size: 13px; text-align: center; cursor: pointer; }
+.ht-make:hover, .ht-make:focus-visible { border-color: color-mix(in srgb, var(--ink) 38%, transparent); color: var(--ink); }
+
+/* Edit Home: × to take a tile off, a corner to resize it, the cells showing faintly. */
+.ht-wrap.editing .ht { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ht-wrap.editing .ht > .ht-h, .ht-wrap.editing .ht > .ht-b { pointer-events: none; }
+.ht-wrap.editing .ht:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ht-x { position: absolute; top: 4px; left: 4px; z-index: 3; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 74%, transparent); color: var(--pane); cursor: pointer; box-shadow: 0 2px 6px rgba(16, 24, 40, .25); }
+.ht-x .icon { stroke-width: 2.6; }
+.ht-rz { position: absolute; right: 0; bottom: 0; z-index: 3; width: 34px; height: 34px; cursor: nwse-resize; touch-action: none; }
+.ht-rz::before { content: ""; position: absolute; right: 10px; bottom: 10px; width: 12px; height: 12px; border-right: 2.5px solid color-mix(in srgb, var(--ink) 40%, transparent); border-bottom: 2.5px solid color-mix(in srgb, var(--ink) 40%, transparent); border-bottom-right-radius: 8px; }
+.ht-rz:hover::before { border-color: var(--accent); }
+.ht-sz { position: absolute; left: 50%; top: 50%; z-index: 4; transform: translate(-50%, -50%); padding: 4px 10px; border-radius: 9px; background: var(--ink); color: var(--bg); font: 600 13px var(--font-mono); opacity: 0; pointer-events: none; transition: opacity .15s; }
+.ht.resizing .ht-sz { opacity: 1; }
+.ht-band { position: absolute; z-index: 6; pointer-events: none; border-radius: 20px; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.ht.dragging { opacity: .2; }
+.ht-float { position: fixed; z-index: 1000; margin: 0; pointer-events: none; transform: scale(1.03) rotate(-1deg); box-shadow: 0 28px 60px -18px rgba(16, 24, 40, .5); }
+@media (prefers-reduced-motion: reduce) { .ht-float { transform: none; } .ht-wrap.editing .ht { animation: none; } .ht-sz { transition: none; } }
+
+/* Compact (Appearance › Density): more tiles, a little tighter. */
+.hm.compact .ht { padding: 11px 12px; gap: 8px; border-radius: 16px; font-size: 12.5px; }
+.hm.compact .ht-n { font-size: 13px; }
+.hm.compact .ht .gi { width: 24px; height: 24px; border-radius: 7px; }
+.hm.compact .ht.ht-app .gi { width: 38px; height: 38px; border-radius: 11px; }
+.hm.compact .ht-cells i, .hm.compact .ht-make, .hm.compact .ht-band { border-radius: 16px; }
+
+/* On a phone: two across, the last tile clear of the tab bar. */
+.ht-wrap.phone .ht { border-radius: 18px; padding: 12px; }
+.hm.phone { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+.ht-wrap.phone .ht-make { border-radius: 18px; }
+
+/* Add to Home, and Make Your Own: a panel from the side (a sheet from the bottom on a phone). */
+.hd-back { position: fixed; inset: 0; z-index: 90; display: flex; justify-content: flex-end; background: rgba(16, 24, 40, .18); }
+.hd { display: flex; flex-direction: column; width: min(460px, 100%); height: 100%; background: var(--root-pane, var(--pane)); border-left: 1px solid var(--line-2); box-shadow: -20px 0 50px -20px rgba(16, 24, 40, .35); color: var(--root-ink, var(--ink)); animation: hd-in .28s cubic-bezier(.2, .9, .3, 1); }
+@keyframes hd-in { from { transform: translateX(30px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .hd { animation: none; } }
+.hd-back.phone { align-items: flex-end; }
+.hd-back.phone .hd { width: 100%; height: min(92vh, 100%); border-left: 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+.hd-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.hd-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 18px 24px; display: grid; gap: 22px; align-content: start; }
+.hd-make { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: var(--pane-2); border: 1px solid var(--line); }
+.hd-l { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; align-items: center; }
+.hd-l .gi { width: 34px; height: 34px; border-radius: 10px; }
+.hd-l b { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.hd-l small { color: var(--ink-2); font-size: 12px; }
+.hd-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.hd-in textarea, .hd-in input { width: 100%; min-height: 36px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 13px/1.45 var(--font); resize: none; }
+.hd-back.phone .hd-in textarea, .hd-back.phone .hd-in input { font-size: 16px; }
+.hd-sugg { flex-wrap: wrap; }
+.hd-sugg .fchip { white-space: normal; text-align: left; border: 1px solid var(--line-2); border-radius: 10px; background: var(--pane); height: auto; min-height: 28px; padding: 4px 10px; }
+.hd-status { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink-2); font-size: 12.5px; }
+.spin-s { width: 13px; height: 13px; flex: none; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: spin-s .8s linear infinite; }
+@keyframes spin-s { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin-s { animation-duration: 2.4s; } }
+.hd-shimmer { height: 120px; border-radius: 14px; background: var(--pane-3); }
+.hw-prev { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: var(--rh); gap: var(--gap); padding: 14px; border-radius: 16px; background: var(--bg); }
+.hd-how { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 5px 10px; margin: 0; font-size: 12.5px; }
+.hd-how dt { color: var(--ink-3); }
+.hd-how dd { margin: 0; overflow-wrap: anywhere; }
+.hd-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.hd-sec { display: grid; gap: 8px; }
+.hd-sec h4 { margin: 0; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+.hd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.hd-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2); }
+.hd-row .gi { width: 30px; height: 30px; border-radius: 9px; }
+.hd-row-t { display: grid; min-width: 0; }
+.hd-row-t b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.hd-row-t small { color: var(--ink-3); font-size: 11.5px; overflow-wrap: anywhere; }
+.hd-row-b { display: flex; gap: 6px; }
+.hd-plus, .hd-del { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); cursor: pointer; }
+.hd-del { color: var(--ink-3); }
+.hd-plus:hover, .hd-del:hover { border-color: var(--ink-3); }
+.hd-file { justify-self: start; display: inline-flex; align-items: center; gap: 5px; }

@@ -727,7 +727,8 @@ export async function reply(id, messages, { signal, tools, system = SYSTEM, json
   usagelog.record({ id: use, feature, usage, ms: Date.now() - started, instead: instead || (gone ? { of: id, why: retiredWhy(gone) } : null) })
   // The usage counts, when they're shared: the model's family, how it was reached, what asked.
   counts.answered(use, feature, usage?.model, usage).catch(() => {})
-  return gone ? { ...r, retired: gone } : r
+  // (What it used goes back too, for a job that says what a run cost: a widget's.)
+  return gone ? { ...r, usage, retired: gone } : { ...r, usage }
 }
 
 // ---------- Retired models ----------
