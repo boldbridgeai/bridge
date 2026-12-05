@@ -57,7 +57,9 @@ export default defineConfig(({ mode }) => {
     // iPhone app) keeps one that failed (the computer out of reach for a moment) as failed for as
     // long as the page is open, so that view could never open again without a reload. Its files load
     // as they're found instead; the views are fetched ahead anyway (src/lazy.jsx).
-    build: { ...(entry ? { outDir: `dist-${mode}`, emptyOutDir: true, sourcemap: false } : { sourcemap: true }), modulePreload: { resolveDependencies: (file, deps, { hostType }) => (hostType === 'html' ? deps : []) } },
+    // (A script the page loads by its URL, like the audio worklet, stays a file of its own: never put
+    // in the page as a data: URL, which the page's script policy doesn't run: server/builtpage.js.)
+    build: { ...(entry ? { outDir: `dist-${mode}`, emptyOutDir: true, sourcemap: false } : { sourcemap: true }), assetsInlineLimit: (file) => (/\.[cm]?js$/.test(file) ? false : undefined), modulePreload: { resolveDependencies: (file, deps, { hostType }) => (hostType === 'html' ? deps : []) } },
     server: { host: '127.0.0.1', port: port + 1, strictPort: true, proxy: { '/api': { target: `http://127.0.0.1:${port}`, ws: true } } },
   }
 })

@@ -354,7 +354,14 @@ try {
   ok(/servePage\(app, \{ dist, list: listed\(\), serveStatic: express\.static \}\)/.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')) && !/express\.static\(dist/.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')), 'the server serves the page only that way')
   // The built page has no inline script for the policy to stop.
   const built = path.join(ROOT, 'dist', 'index.html')
-  if (fs.existsSync(built)) { const html = fs.readFileSync(built, 'utf8'); ok(![...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].some((m) => !/\bsrc=/.test(m[1]) || m[2].trim()), 'the built page has no inline script') }
+  if (fs.existsSync(built)) {
+    const html = fs.readFileSync(built, 'utf8')
+    ok(![...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].some((m) => !/\bsrc=/.test(m[1]) || m[2].trim()), 'the built page has no inline script')
+    // A script it loads by its URL (the audio worklet) is a built file of its own, never a blob or data: URL.
+    const assets = fs.readdirSync(path.join(ROOT, 'dist', 'assets'))
+    const pcm = fs.readFileSync(path.join(ROOT, 'src', 'audio', 'pcm.js'), 'utf8')
+    ok(assets.some((f) => /^pcm-worklet-[\w-]+\.js$/.test(f)) && /new URL\('\.\/pcm-worklet\.js', import\.meta\.url\)/.test(pcm) && !/createObjectURL/.test(pcm) && !assets.filter((f) => f.endsWith('.js')).some((f) => fs.readFileSync(path.join(ROOT, 'dist', 'assets', f), 'utf8').includes('data:text/javascript;base64,Ly8gVGhlIGF1ZGlvIHdvcmtsZXQ')), 'the audio worklet is a built file of its own, as the page\'s script policy wants (never a blob or a data: URL)')
+  }
 } catch (e) { ok(false, `the page as built crashed: ${e.stack}`) }
 
 // ---------- the server's code as it loads, every kind ----------
