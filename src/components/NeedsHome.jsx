@@ -938,6 +938,7 @@ export default function NeedsHome({ phone = false, calendar = false, onOpen, onO
   // This computer, all of them, or one of the others (this one picked by its name is this one; one
   // no longer linked is this one again).
   const device = !multi || picked === SHOWN ? 'this' : picked === 'all' || devices.some((d) => (d.id || 'here') === picked) ? picked : 'this'
+  const deviceChoices = [['this', t('This computer')], ['all', t('All devices')], ...devices.filter((d) => (d.id || 'here') !== SHOWN).map((d) => [d.id || 'here', d.online ? d.name : t('{name} (offline)', { name: d.name })])]
   const focus = multi && device === 'this'
   // The calendar is the computer this window shows (the page asks it).
   const events = cal.events.map((e) => ({ id: `cal:${e.id}`, uid: `${SHOWN}|cal:${e.id}`, kind: 'meeting', group: 'coming', event: e, machine: machineId || null, online: true, device: here?.name || devices[0]?.name, at: e.start }))
@@ -1189,6 +1190,7 @@ export default function NeedsHome({ phone = false, calendar = false, onOpen, onO
                       <select className="hm-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort')}>
                         {SORTS.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}
                       </select>
+                      <span className="pick-face" aria-hidden="true">{t(SORTS.find(([id]) => id === sort)?.[1] || '')}</span>
                       <Icon name="down" size={12} />
                     </label>
                   )}
@@ -1196,10 +1198,9 @@ export default function NeedsHome({ phone = false, calendar = false, onOpen, onO
                     <label className="hm-pick" title={t('Device')}>
                       <Icon name="laptop" size={13} />
                       <select className="hm-device" value={device} onChange={(e) => setDevice(e.target.value)} aria-label={t('Device')}>
-                        <option value="this">{t('This computer')}</option>
-                        <option value="all">{t('All devices')}</option>
-                        {devices.filter((d) => (d.id || 'here') !== SHOWN).map((d) => <option key={d.id || 'here'} value={d.id || 'here'}>{d.online ? d.name : t('{name} (offline)', { name: d.name })}</option>)}
+                        {deviceChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                       </select>
+                      <span className="pick-face" aria-hidden="true">{deviceChoices.find(([id]) => id === device)?.[1]}</span>
                       <Icon name="down" size={12} />
                     </label>
                   )}

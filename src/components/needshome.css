@@ -308,8 +308,12 @@
 .hm.phone .hm-links a { min-height: 40px; }
 .hm.phone .hm-every { height: 40px; margin-top: 0; }
 .hm.phone .hm-tools { flex: 1 1 100%; margin-left: 0; }
-.hm.phone .hm-pick { flex: 1 1 0; }
+/* Side by side, or one under the other where the two don't fit with their words whole (320 px). */
+.hm.phone .hm-tools { flex-wrap: wrap; }
+.hm.phone .hm-pick { flex: 1 1 150px; }
 .hm.phone .hm-pick select { width: 100%; max-width: none; height: 40px; font-size: 16px; }
+/* Its words at the row's size (12.5 px, as on a computer), though it's 16 px (styles.css .pick-face). */
+.hm.phone .hm-pick { --face-l: 28px; --face-r: 26px; --face-size: 12.5px; }
 .hm.phone .hm-kinds { gap: 2px 4px; }
 .hm.phone .hm-sec h3 { flex-wrap: wrap; row-gap: 0; }
 /* A section's name is held for Edit Home: not picked up as words to copy. */
