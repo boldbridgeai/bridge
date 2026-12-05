@@ -567,8 +567,8 @@ try {
   await open('dash.html')
   const code = p.locator('.sd-code')
   await code.waitFor({ timeout: 15000 })
-  await code.fill('<!doctype html><title>Dash</title><h1 id="h">Revenue</h1>')
-  ok(!!(await until(async () => /Revenue/.test(await p.locator('.sd-page-view').getAttribute('srcdoc').catch(() => '')), 5000)), 'a page is drawn as you type it')
+  await code.fill('<!doctype html><title>Dash</title><h1 id="h">Revenue</h1><script>document.title = "ran"</script>')
+  ok(!!(await until(async () => /Revenue/.test(await p.frameLocator('iframe.sd-page-view').locator('#h').innerText({ timeout: 1000 }).catch(() => '')), 8000)) && !!(await until(async () => (await p.frameLocator('iframe.sd-page-view').locator('title').innerText({ timeout: 1000 }).catch(() => '')) === 'ran', 5000)) && /^\/api\/frames\/~/.test(new URL(await p.locator('iframe.sd-page-view').getAttribute('src'), kit.url).pathname), 'a page is drawn as you type it, its own scripts running (from an address of its own, in its sandbox, not under the app\'s script policy)')
   ok(!!(await until(async () => { const x = await p.locator('.sd-status').innerText(); return /HTML page/.test(x) && /Unsaved changes/.test(x) }, 5000)) && !(await bare(p)).length, 'its status line: an HTML page, with unsaved changes; no bare controls', { status: await p.locator('.sd-status').innerText(), bare: await bare(p) })
   // Left with them unsaved (another file opened here): saved as it goes, as a document is (a page,
   // a sheet or a deck, which don't save themselves, lost them without a word).

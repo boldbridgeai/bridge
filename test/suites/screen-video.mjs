@@ -18,7 +18,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import { ROOT, OUT, IS_MAC, checks, until, sleep, browser } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('screen-video')
-const DIR = path.join(OUT, 'screen-video')
+// (A folder for each browser: Chromium's and WebKit's runs go at once.)
+const DIR = path.join(OUT, `screen-video-${process.env.BRIDGE_TEST_BROWSER === 'webkit' ? 'webkit' : 'chromium'}`)
 fs.rmSync(DIR, { recursive: true, force: true })
 fs.mkdirSync(DIR, { recursive: true })
 
