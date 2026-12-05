@@ -472,7 +472,8 @@ try {
           if (sub === '/api/fix/check') return r.fulfill({ json: { state: u.searchParams.get('pane') === 'microphone' && !micOn ? 'denied' : 'ok' } })
           if (sub === '/api/fix/ask-here') { asks.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ json: { told: true } }) }
           if (sub === '/api/events') return r.abort()
-          return r.fulfill({ response: await r.fetch({ url: `${kit.url}${sub}${u.search}` }) })
+          // (As another computer is asked through /m/: x-bridge-machine, which its page's policy goes by.)
+          return r.fulfill({ response: await r.fetch({ url: `${kit.url}${sub}${u.search}`, headers: { ...r.request().headers(), 'x-bridge-machine': 'This Mac' } }) })
         }))
         // What preload.js gives another device's page: windows only. This computer's permission
         // calls are put there anyway, to show the page never reaches for them.
