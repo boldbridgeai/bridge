@@ -333,8 +333,10 @@ try {
     await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: ['screen'] }))
     ok(!!(await until(async () => /A profile on this Mac allows Screen Recording to Bridge AI/.test(await card.innerText()) && await card.locator('button').count() === 0, 4000, 100)), 'one a profile keeps on Bridge AI: said, with who to ask', await card.innerText().catch(() => ''))
     // Something keeps stopping Bridge AI Screen: said plainly, with Try Again.
-    await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], trouble: { why: 'stopped', n: 3, said: 'Something other than Bridge AI stopped Bridge AI Screen.' } }))
+    await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], trouble: { why: 'stopped', n: 3, said: 'Something other than Bridge AI stopped Bridge AI Screen.', history: [{ at: Date.now(), why: 'stopped', said: 'Something other than Bridge AI stopped Bridge AI Screen.' }, { at: Date.now() - 60e3, why: 'unsigned', said: 'Bridge AI Screen isn\'t the one built with this Bridge AI.' }] } }))
     ok(!!(await until(async () => /Something keeps stopping Bridge AI Screen/.test(await card.innerText()) && /Something other than Bridge AI stopped/.test(await card.innerText()), 4000, 100)), 'something keeps stopping Bridge AI Screen: said on the card', await card.innerText().catch(() => ''))
+    await card.locator('button', { hasText: 'Show Details' }).click()
+    ok(!!(await until(async () => (await card.locator('.perm-handover-log li').count()) === 2 && /isn't the one built with this Bridge AI/.test(await card.innerText()), 4000, 100)), 'Show Details: what stopped it lately, each time, newest first', await card.innerText().catch(() => ''))
     await card.locator('button', { hasText: 'Try Again' }).click()
     ok(!!(await until(async () => (await calls(d.p)).includes('restart-screen'), 3000, 100)), 'Try Again starts it again')
     // Handed over, and Bridge AI Screen no longer has it: Allow again, and never Bridge AI's own.

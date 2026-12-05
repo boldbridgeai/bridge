@@ -167,6 +167,8 @@ try {
   const callsSrc = fs.readFileSync(path.join(ROOT, 'server', 'calls.js'), 'utf8')
   const pairs = [...callsSrc.slice(callsSrc.indexOf('const APPS = ['), callsSrc.indexOf(']\nexport const BROWSERS')).matchAll(/\['([^']+)', '([^']+)'\]/g)].map((m) => [m[1], m[2]])
   const ids = pairs.map((x) => x[0])
+  const browsers = [...(/export const BROWSERS = new Set\(\[([^\]]+)\]/.exec(callsSrc)?.[1] || '').matchAll(/'([^']+)'/g)].map((m) => m[1])
+  ok(browsers.length > 5 && [...lib.BROWSER_IDS].every((x) => browsers.includes(lib.CALL_APPS.get(x))) && pairs.filter(([, n]) => browsers.includes(n)).every(([x]) => lib.BROWSER_IDS.has(x)), 'the browsers the app never lets the server look at are exactly the server\'s', browsers)
   ok(ids.length > 10 && ids.length === lib.CALL_APPS.size && pairs.every(([x, n]) => lib.CALL_APPS.get(x) === n), 'the call apps the app allows are exactly the server\'s, by the same names', { server: ids.length, app: lib.CALL_APPS.size })
 } catch (e) { ok(false, `routing and the server's allow-list crashed: ${e.stack}`) }
 if (IS_WIN) skip('handing over, with a stand-in helper', 'its stand-in is a shell script here')
@@ -243,6 +245,136 @@ else {
   } catch (e) { ok(false, `checking Bridge AI Screen crashed: ${e.stack}`) }
 }
 
+// ---------- Bridge AI Screen: hello only after its process is checked, checked again, and the kept state ----------
+if (IS_WIN) skip('Bridge AI Screen\'s hello, its checks again, and the kept state', 'its stand-in is a shell script here')
+else {
+  try {
+    const logf = path.join(DIR, 'hello.log')
+    fs.rmSync(logf, { force: true })
+    process.env.BRIDGESCREEN_LOG = logf
+    const order = []
+    const refused = lib.create({ bin: () => standInBin(), platform: 'darwin', verify: async (o) => { order.push(o.file ? 'file' : 'pid'); return !!o.file } })
+    ok(await refused.start() === false && refused.state().error === 'unsigned', 'its process not as built', refused.state())
+    await sleep(200)
+    const heard = fs.existsSync(logf) ? fs.readFileSync(logf, 'utf8') : ''
+    ok(order.join() === 'file,pid,pid' && !/"hello"/.test(heard), 'its file checked, then its running process (once more after a moment), and only then the hello: one that isn\'t as built never gets it', { order, heard })
+    // Checked again while it runs: no longer as built, stopped, and said.
+    let good = true
+    const trouble = []
+    const again = lib.create({ bin: () => standInBin(), platform: 'darwin', verify: async () => good, reverifyMs: 300, onTrouble: (st) => trouble.push(st.trouble.why) })
+    ok(await again.start() === true, 'as built: started')
+    const pid = again.state().pid
+    good = false
+    ok(!!(await until(() => !alive(pid), 3000, 50)) && !!(await until(() => trouble.includes('unsigned'), 3000, 50)), 'checked again every few minutes (here, at once): its process no longer as built, it\'s stopped and that\'s said', trouble)
+    // The app's kept state, through it (BRIDGESCREEN_TEST_KEPT: a file, as the real one's test build).
+    const keptFile = path.join(DIR, 'kept.txt')
+    fs.rmSync(keptFile, { force: true })
+    process.env.BRIDGESCREEN_TEST_KEPT = keptFile
+    const h = lib.create({ bin: () => standInBin(), platform: 'darwin' })
+    const none = await h.kept()
+    const stored = await h.keep('{"n":1}')
+    const back = await h.kept()
+    ok(none?.v === null && stored === true && back?.v === '{"n":1}' && (await lib.create({ bin: () => null, platform: 'darwin' }).kept()) === null, 'the app\'s state kept with Bridge AI Screen and read back; none kept, null; no Bridge AI Screen, out of reach (null)', { none, stored, back })
+    h.stop()
+    delete process.env.BRIDGESCREEN_TEST_KEPT
+    // None in this build: trouble only when the app says so (main.js: once something's been handed).
+    const said = []
+    await lib.create({ bin: () => null, platform: 'darwin', onTrouble: (st) => said.push(st.trouble), quiet: () => false }).start()
+    ok(said[0]?.why === 'missing' && said[0].history?.[0]?.why === 'missing' && /isn't in this build/.test(said[0].history[0].said), 'none in the build once something\'s been handed: said, with what happened lately (Show Details)', said)
+    const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+    ok(/quiet: \(why\) => why === 'second' \|\| \(why === 'missing' && !anyHanded\(\)\)/.test(main) && /troubleSaidAt\.get\(t\.why\)/.test(main) && /waits: file \? \[20000, 60000\] : \[8000\]/.test(main), 'in the app: none in the build said once something\'s handed; each cause said the first time, then at most hourly; its process checked within its 10 seconds')
+  } catch (e) { ok(false, `the hello and the kept state crashed: ${e.stack}`) } finally { process.env.BRIDGESCREEN_LOG = path.join(DIR, 'standin.log'); delete process.env.BRIDGESCREEN_TEST_KEPT }
+}
+
+// ---------- the main process loads nothing of app-root unchecked (heldroot.js) ----------
+try {
+  const root = path.join(DIR, 'hr-root')
+  fs.rmSync(root, { recursive: true, force: true })
+  fs.mkdirSync(path.join(root, 'shared', 'dictation'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module"}\n')
+  for (const [f, t] of [['shared/a.js', "import { b } from './dictation/b.js'\nexport const a = b + 1\n"], ['shared/dictation/b.js', 'export const b = 1\n'], ['shared/c.js', 'export const c = 3\n'], ['shared/d.js', 'export const d = 4\n']]) fs.writeFileSync(path.join(root, f), t)
+  const prog = path.join(DIR, 'hr-run.cjs')
+  fs.writeFileSync(prog, `const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { pathToFileURL } = require('node:url')
+const root = ${JSON.stringify(root)}
+const h = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex')
+const list = ['shared/a.js', 'shared/dictation/b.js', 'shared/c.js', 'package.json'].map((f) => h(f) + '\\t-\\t' + f).join('\\n') + '\\n'
+const held = require(${JSON.stringify(path.join(ROOT, 'desktop', 'heldroot.js'))})
+const out = { held: held.hold(root, list) }
+fs.writeFileSync(path.join(root, 'shared', 'c.js'), 'export const c = 666\\n')
+const imp = (f) => import(pathToFileURL(path.join(root, f)).href).then((m) => Object.values(m)[0], (e) => e.code)
+;(async () => { out.a = await imp('shared/a.js'); out.c = await imp('shared/c.js'); out.d = await imp('shared/d.js'); console.log(JSON.stringify(out)) })()
+`)
+  const r = spawnSync(process.execPath, [prog], { encoding: 'utf8' })
+  let j = null
+  try { j = JSON.parse(r.stdout.trim().split('\n').pop()) } catch { /* below */ }
+  ok(j?.held === true && j.a === 2 && j.c === 'ERR_BRIDGE_CHANGED' && j.d === 'ERR_BRIDGE_CHANGED', 'the main process\'s imports from app-root (and what they import) held to the list in the app\'s own archive: as built, loaded; changed after the app\'s check, or not listed, not', { j, err: r.stderr.slice(-300) })
+  const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+  const dict = fs.readFileSync(path.join(ROOT, 'desktop', 'dictation.js'), 'utf8')
+  ok(/const rootImport = \(rel\) => \(rootOk && rootHeld\(\) \?/.test(main) && (main.match(/import\(require\('node:url'\)\.pathToFileURL\(path\.join\(ROOT/g) || []).length === 1 && /importShared: BUNDLED \? rootImport : null/.test(main) && /importShared \? importShared\(path\.join\('shared', 'dictation', f\)\)/.test(dict) && !/import\(/.test(fs.readFileSync(path.join(ROOT, 'desktop', 'preload.js'), 'utf8')), 'every import the app makes of app-root goes through it (rootImport, dictation\'s), and the preload imports nothing')
+} catch (e) { ok(false, `heldroot crashed: ${e.stack}`) }
+
+// ---------- the page as built, with its script policy (server/builtpage.js) ----------
+try {
+  const page = await import(path.join(ROOT, 'server', 'builtpage.js'))
+  const express = require(path.join(ROOT, 'node_modules', 'express'))
+  const root = path.join(DIR, 'bp-root')
+  const dist = path.join(root, 'dist')
+  fs.rmSync(root, { recursive: true, force: true })
+  fs.mkdirSync(path.join(dist, 'assets'), { recursive: true })
+  fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><script type="module" src="./assets/a.js"></script>')
+  fs.writeFileSync(path.join(dist, 'assets', 'a.js'), 'console.log(1)')
+  fs.writeFileSync(path.join(dist, 'assets', 'extra.js'), 'console.log(2)')
+  const h = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex')
+  const hashes = new Map(['dist/index.html', 'dist/assets/a.js'].map((f) => [f, h(f)]))
+  const list = { root: fs.realpathSync(root), hashOf: (rel) => hashes.get(rel) || null }
+  const serve = (lst) => new Promise((resolve) => { const a = express(); page.servePage(a, { dist, list: lst, serveStatic: express.static }); const s = a.listen(0, '127.0.0.1', () => resolve(s)) })
+  const s1 = await serve(list)
+  const u = `http://127.0.0.1:${s1.address().port}`
+  const idx = await fetch(`${u}/`)
+  const idxText = await idx.text()
+  const js = await fetch(`${u}/assets/a.js`)
+  const jsText = await js.text()
+  const extra = await fetch(`${u}/assets/extra.js`)
+  fs.writeFileSync(path.join(dist, 'assets', 'a.js'), 'alert("changed")')
+  const changed = await fetch(`${u}/assets/a.js`)
+  const changedText = await changed.text()
+  fs.writeFileSync(path.join(dist, 'index.html'), '<script>alert(1)</script>')
+  const idx2 = await fetch(`${u}/somewhere`)
+  s1.close()
+  const csp = idx.headers.get('content-security-policy') || ''
+  ok(idx.status === 200 && /assets\/a\.js/.test(idxText) && js.status === 200 && jsText === 'console.log(1)' && extra.status === 500 && changed.status === 500 && !/changed"/.test(changedText) && /Install Bridge AI again/.test(changedText) && idx2.status === 500, 'in the built app the page is only ever the bytes the build listed: as built, sent; changed since or not listed (a script, index.html), never sent, and it says to install again', { idx: idx.status, js: js.status, extra: extra.status, changed: changed.status, idx2: idx2.status })
+  ok(/script-src 'self' 'wasm-unsafe-eval'/.test(csp) && /worker-src 'self' blob:/.test(csp) && /object-src 'none'/.test(csp) && /frame-ancestors 'self'/.test(csp) && !/unsafe-inline|unsafe-eval'/.test(csp.replace("'wasm-unsafe-eval'", '')), 'the page runs only its own built scripts: no inline script, no eval, no plugins, not framed by another site', csp)
+  fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><p>from source</p>')
+  const s2 = await serve(null)
+  const u2 = `http://127.0.0.1:${s2.address().port}`
+  const src = await fetch(`${u2}/x`)
+  const srcText = await src.text()
+  s2.close()
+  ok(src.status === 200 && /from source/.test(srcText) && /script-src 'self'/.test(src.headers.get('content-security-policy') || ''), 'from source (no list): the files as they are, with the same policy')
+  ok(/servePage\(app, \{ dist, list: listed\(\), serveStatic: express\.static \}\)/.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')) && !/express\.static\(dist/.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')), 'the server serves the page only that way')
+  // The built page has no inline script for the policy to stop.
+  const built = path.join(ROOT, 'dist', 'index.html')
+  if (fs.existsSync(built)) { const html = fs.readFileSync(built, 'utf8'); ok(![...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].some((m) => !/\bsrc=/.test(m[1]) || m[2].trim()), 'the built page has no inline script') }
+} catch (e) { ok(false, `the page as built crashed: ${e.stack}`) }
+
+// ---------- the server's code as it loads, every kind ----------
+try {
+  // Workers run from a text (eval) aren't files lockdown.js can see: Node's own modules only.
+  const serverFiles = (function list(d) { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === 'node_modules' ? [] : list(path.join(d, e.name))) : /\.[cm]?js$/.test(e.name) ? [path.join(d, e.name)] : [])) })(path.join(ROOT, 'server'))
+  const evals = []
+  for (const f of serverFiles) {
+    const t = fs.readFileSync(f, 'utf8')
+    for (const m of t.matchAll(/new Worker\((\w+),\s*\{[^}]*eval:\s*true/g)) {
+      const body = new RegExp(`const ${m[1]} = \`([\\s\\S]*?)\``).exec(t)?.[1] ?? null
+      evals.push({ file: path.relative(ROOT, f), name: m[1], body })
+    }
+  }
+  const builtinsOnly = (b) => b != null && !/\bimport\b/.test(b) && [...b.matchAll(/require\(\s*'([^']+)'\s*\)/g)].every((x) => x[1].startsWith('node:'))
+  ok(evals.length >= 1 && evals.every((x) => builtinsOnly(x.body)), 'every worker the server runs from a text (eval) uses Node\'s own modules only, never a file of its own', evals.map((x) => `${x.file} ${x.name}`))
+  const lockSrc = fs.readFileSync(path.join(ROOT, 'server', 'lockdown.js'), 'utf8')
+  ok(/if \(w === 'bin'\) \{ if \(!programOk\(f\)\) throw changed\(rel, 'isn\\'t signed as the app is'\); return \}/.test(lockSrc) && /spawnSync\('\/usr\/bin\/codesign', \['--verify', '--strict', '-R', `=\$\{req\}`, f\]/.test(lockSrc) && /if \(codeReq\(\)\) env\.BRIDGE_CODE_REQ = codeReq\(\)/.test(fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')), 'a native addon of the server\'s held to the app\'s own signature as it loads (the page\'s WebAssembly is in the list, sent only as built)')
+} catch (e) { ok(false, `the server's code check crashed: ${e.stack}`) }
+
 // ---------- a second copy (screenhelper.js secondCopy) ----------
 try {
   const home = os.userInfo().homedir
@@ -258,8 +390,9 @@ try {
   const make = (kept) => {
     let v = kept
     const sets = []
-    const r = remoteLib.create({ BrowserWindow: class { }, nativeTheme: {}, URL_BASE: 'http://127.0.0.1:9', preload: '', fetch: async () => ({}), platform: 'darwin', keyFor: () => null, desktopCapturer: { getSources: async () => [] }, systemPreferences: { getMediaAccessStatus: () => 'granted', isTrustedAccessibilityClient: () => false }, screen: { getAllDisplays: () => [], getPrimaryDisplay: () => ({}) }, session: {}, controlKept: { get: () => v, set: (on) => { v = on; sets.push(on) } } })
-    return { r, sets, now: () => v }
+    let asked = 0
+    const r = remoteLib.create({ BrowserWindow: class { }, nativeTheme: {}, URL_BASE: 'http://127.0.0.1:9', preload: '', fetch: async () => ({}), platform: 'darwin', keyFor: () => null, desktopCapturer: { getSources: async () => [] }, systemPreferences: { getMediaAccessStatus: () => 'granted', isTrustedAccessibilityClient: () => false }, screen: { getAllDisplays: () => [], getPrimaryDisplay: () => ({}) }, session: {}, controlKept: { get: () => v, set: (on) => { v = on; sets.push(on) } }, onControlAsk: () => { asked++ } })
+    return { r, sets, asked: () => asked, now: () => v }
   }
   const off = make(false)
   off.r.onEvent({ t: 'control', on: true })
@@ -268,10 +401,11 @@ try {
   on.r.onEvent({ t: 'control', on: false })
   const first = make(undefined)
   first.r.onEvent({ t: 'control', on: true })
-  first.r.onEvent({ t: 'control', on: false })
-  first.r.onEvent({ t: 'control', on: true })
   const kept = make(true)
-  ok(off.r.controlOn() === false && on.sets.join() === 'true,false' && on.r.controlOn() === false && first.sets.join() === 'true,false' && first.r.controlOn() === false && kept.r.controlOn() === true, 'the server saying control is on doesn\'t turn it on for the app; the app\'s own window does (kept sealed), and the server saying it\'s off turns it off; with nothing kept yet (the first run that keeps it), the server\'s word is taken once', { off: off.r.controlOn(), on: on.sets, first: first.sets })
+  ok(off.r.controlOn() === false && !off.asked() && on.sets.join() === 'true,false' && on.r.controlOn() === false && kept.r.controlOn() === true, 'the server saying control is on never turns it on for the app; the app itself does (kept sealed), and the server saying it\'s off turns it off', { off: off.r.controlOn(), on: on.sets })
+  ok(first.r.controlOn() === false && first.asked() === 1 && !first.sets.length && first.r.serverSaysControl() === true, 'nothing kept yet (the first run that keeps it) and the server says on: off, and the app asks you once in a dialog of its own', { asked: first.asked(), sets: first.sets })
+  const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+  ok(/dialog\.showMessageBox\(\{ type: 'question', buttons: \['Keep It On', 'Turn It Off'\]/.test(main) && /onControlAsk: \(\) => askControl\(\)/.test(main) && /controlKept: IS_MAC && BUNDLED && !SECOND_COPY \?/.test(main) && /return !st \|\| st\.damaged \? false : !st\.trusted \? false : st\.get\('control'\)/.test(main), 'in the app: asked in its own dialog, never by a page; a second copy keeps none; damaged or not yet checked, off')
 } catch (e) { ok(false, `remote.js control crashed: ${e.stack}`) }
 
 // ---------- the server's pipe, through the app ----------
@@ -420,6 +554,12 @@ else {
     ], { wait: 1500 })
     const errs = no.lines.filter((x) => x.t === 'spawn-error').map((x) => x.ch).join()
     ok(no.lines[0]?.t === 'ready' && errs === '1,2,3,4,5,6,7' && no.lines.some((x) => x.t === 'bad' && /JSON/.test(x.why)) && no.lines.some((x) => x.t === 'bad' && /unknown/.test(x.why)) && !no.lines.some((x) => x.t === 'spawned'), 'the helper itself refuses: any other program or a path, macOS\'s screencapture but as the picker you drag on (no whole screen, no window, no clipboard, a file named whole), arguments that aren\'t text, and what isn\'t its words', no.lines)
+    // The app's kept state, through the real helper's test build (a file of the test's, never a keychain).
+    const kf = path.join(DIR, 'real-kept.txt')
+    fs.rmSync(kf, { force: true })
+    const kr = await raw((p) => [{ t: 'hello', pid: p.pid }, { t: 'kept' }, { t: 'keep', v: '{"n":2}' }, { t: 'kept' }, { t: 'keep', v: 'x'.repeat(9000) }], { wait: 1500, env: { ...process.env, BRIDGESCREEN_TEST_KEPT: kf } })
+    const kl = kr.lines.filter((x) => x.t === 'kept' || x.t === 'stored')
+    ok(kl.length === 4 && kl[0].v === null && kl[1].ok === true && kl[2].v === '{"n":2}' && kl[3].ok === false && fs.readFileSync(kf, 'utf8') === '{"n":2}', 'the real helper keeps the app\'s state and gives it back (8 KB at most); its test build in a file, its release build in a keychain item of its own', kl)
     // Who it answers: the app at the other end of its own pipes, named first.
     const file = path.join(DIR, 'stdin.txt')
     fs.writeFileSync(file, '{"t":"hello","pid":1}\n{"t":"ping","n":1}\n')
@@ -561,7 +701,7 @@ else {
   ok(rel.status === 0 && said?.status === 2 && saidJ?.t === 'error' && saidJ.error === 'parent' && said.stdout.trim().split('\n').length === 1, 'built for release, it answers only the Bridge AI app: this test (a program that isn\'t, at the other end of its pipes) gets "parent", and nothing is run', { rel: rel.status, said: said?.stdout, code: said?.status })
   const strs = fs.existsSync(relExe) ? spawnSync('strings', [relExe], { encoding: 'utf8' }).stdout : ''
   const testStrs = fs.existsSync(path.join(DIR, 'bin', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')) ? spawnSync('strings', [path.join(DIR, 'bin', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')], { encoding: 'utf8' }).stdout : ''
-  ok(/BRIDGESCREEN_TOOLS/.test(testStrs) && !/BRIDGESCREEN_TOOLS|BRIDGESCREEN_TEST_STATUS|BRIDGESCREEN_TEST_OWN|BRIDGESCREEN_TEST_PIN/.test(strs) && /responsibility_spawnattrs_setdisclaim/.test(strs) && /LOCAL_PEERTOKEN|getsockopt/.test(strs + spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout), 'the release build has none of the test build\'s ways in (another folder of tools, made-up answers, no pinning): they aren\'t in it', { release: (strs.match(/BRIDGESCREEN_\w+/g) || []) })
+  ok(/BRIDGESCREEN_TOOLS/.test(testStrs) && !/BRIDGESCREEN_TOOLS|BRIDGESCREEN_TEST_STATUS|BRIDGESCREEN_TEST_OWN|BRIDGESCREEN_TEST_PIN|BRIDGESCREEN_TEST_KEPT/.test(strs) && /SecItemCopyMatching/.test(spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout) && /responsibility_spawnattrs_setdisclaim/.test(strs) && /LOCAL_PEERTOKEN|getsockopt/.test(strs + spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout), 'the release build has none of the test build\'s ways in (another folder of tools, made-up answers, no pinning): they aren\'t in it', { release: (strs.match(/BRIDGESCREEN_\w+/g) || []) })
   const relApp = lib.create({ bin: () => relExe, platform: 'darwin' })
   ok(await relApp.start() === false && relApp.state().error === 'parent', 'and the app says so, rather than run anything as Bridge AI', relApp.state())
 }
@@ -630,29 +770,62 @@ try {
   ok(good?.post === true && good.accessibility === true && Number.isInteger(checked[0]) && bad === null && none === null && slow === null, 'own-access: checked by its running process, then told to answer; not as built, not there or no answer in time: null (maybe on)', { good, bad, none, slow })
 } catch (e) { ok(false, `owngrants crashed: ${e.stack}`) }
 
-// ---------- the app's own sealed state (appstate.js) ----------
+// ---------- the app's own sealed state (appstate.js), checked with Bridge AI Screen's copy ----------
 try {
   const st = require(path.join(ROOT, 'desktop', 'appstate.js'))
   // A stand-in for safeStorage: sealed with a key no other program here has.
   const key = crypto.randomBytes(32)
   const safe = { isEncryptionAvailable: () => true, encryptString: (t) => { const iv = crypto.randomBytes(12); const c = crypto.createCipheriv('aes-256-gcm', key, iv); const b = Buffer.concat([c.update(t, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), b]) }, decryptString: (b) => { const d = crypto.createDecipheriv('aes-256-gcm', key, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8') } }
+  // Bridge AI Screen's copy (its keychain item, here a string), or out of reach.
+  const keeper = (init = null) => { const k = { v: init, reach: true, kept: async () => (k.reach ? { v: k.v } : null), keep: async (v) => { if (!k.reach) return false; k.v = v; return true } }; return k }
   const f = path.join(DIR, 'app-state')
-  fs.rmSync(f, { force: true })
-  const a = st.stateAt(f, safe, { profile: '/p' })
+  const o = { profile: '/p', userData: '/ud' }
+  const fresh = () => fs.rmSync(f, { force: true })
+  fresh()
+  let k = keeper()
+  const a = st.stateAt(f, safe, o)
+  ok(await a.confirm(k) === 'ok' && a.trusted && !a.damaged && typeof k.v === 'string', 'a new install (none kept, in the file or with Bridge AI Screen): a new start, kept in both')
   a.set('handed', { screen: 1 })
   a.set('control', true)
-  const b = st.stateAt(f, safe, { profile: '/p' })
-  ok(!a.damaged && b.get('handed')?.screen === 1 && b.get('control') === true && b.get('nothing') === undefined && !fs.readFileSync(f, 'utf8').includes('handed'), 'kept from one run to the next, sealed (not readable as it lies)')
+  await sleep(50)
+  const b = st.stateAt(f, safe, o)
+  ok(b.get('handed')?.screen === 1 && b.get('control') === true && !b.trusted && !fs.readFileSync(f, 'utf8').includes('handed') && JSON.parse(k.v).handed.screen === 1, 'kept from one run to the next, sealed in the file (not readable as it lies) and with Bridge AI Screen; not trusted until checked with it this run')
+  ok(await b.confirm(k) === 'ok' && b.trusted, 'checked: the two agree')
+  // An older copy of the file put back: Bridge AI Screen's is newer, so it's what counts.
+  const older = fs.readFileSync(f)
+  b.set('handed', { screen: 1, accessibility: 2 })
+  await sleep(50)
+  fs.writeFileSync(f, older)
+  const c = st.stateAt(f, safe, o)
+  ok(await c.confirm(k) === 'ok' && c.get('handed')?.accessibility === 2 && !c.damaged, 'an older copy of the file put back: Bridge AI Screen\'s newer one counts, so nothing handed is forgotten', c.get('handed'))
+  // The file taken away, Bridge AI Screen's there: it's what counts.
+  fresh()
+  const d = st.stateAt(f, safe, o)
+  ok(await d.confirm(k) === 'ok' && d.get('handed')?.accessibility === 2, 'the file taken away: Bridge AI Screen\'s copy brings it back')
+  // Bridge AI Screen's copy taken away while the file's there: damaged (all handed, control off).
+  const k2 = keeper()
+  const e = st.stateAt(f, safe, o)
+  ok(await e.confirm(k2) === 'damaged' && e.damaged && Object.keys(e.get('handed')).length === 3 && e.get('control') === false, 'on an install that kept one, Bridge AI Screen\'s copy gone: damaged, every one taken as handed and control off', e.get('handed'))
+  // One written by another program, or for another data folder or profile: damaged.
   fs.writeFileSync(f, JSON.stringify({ handed: {}, control: true }))
-  const c = st.stateAt(f, safe, { profile: '/p' })
-  ok(c.damaged && c.get('control') === undefined, 'one written by another program (not sealed with the app\'s key): damaged, taken as nothing kept, and the safe answer taken', c.damaged)
-  a.set('x', 1)
-  const d = st.stateAt(f, safe, { profile: '/other' })
-  ok(d.damaged, 'sealed for another data folder: damaged')
-  fs.rmSync(f, { force: true })
-  ok(!st.stateAt(f, safe, { profile: '/p' }).damaged, 'none there: a new start')
+  const g = st.stateAt(f, safe, o)
+  ok(g.damaged && g.get('control') === undefined, 'a file another program wrote (not sealed with the app\'s key): damaged')
+  fresh()
+  const h0 = st.stateAt(f, safe, o)
+  await h0.confirm(keeper())
+  h0.set('x', 1)
+  ok(st.stateAt(f, safe, { profile: '/other', userData: '/ud' }).damaged && st.stateAt(f, safe, { profile: '/p', userData: '/other' }).damaged, 'sealed for another data folder, or another app profile: damaged')
+  // Out of reach: not trusted, and main.js takes it as damaged after a while.
+  const k3 = keeper()
+  k3.reach = false
+  const i = st.stateAt(f, safe, o)
+  ok(await i.confirm(k3) === 'unknown' && !i.trusted, 'Bridge AI Screen out of reach: not checked (main.js then answers only the safe way, and after two minutes takes it as damaged)')
+  i.damage()
+  ok(i.damaged && Object.keys(i.get('handed')).length === 3 && i.get('control') === false, 'taken as damaged: every one handed, control off')
+  // Put together: handed only grows; control off if either says off unless Bridge AI Screen's is newer.
+  ok(JSON.stringify(st.joinHanded({ screen: 5 }, { accessibility: 3, screen: 2 })) === JSON.stringify({ screen: 2, accessibility: 3 }), 'what\'s been handed, put together, only grows')
   const src = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
-  ok(/if \(appStateIs\.damaged\) \{ appStateIs\.set\('handed', \{ screen: Date\.now\(\), accessibility: Date\.now\(\), listen: Date\.now\(\) \}\); appStateIs\.set\('control', false\)/.test(src) && /controlKept: IS_MAC && BUNDLED \? \{ get: \(\) => appState\(\)\?\.get\('control'\)/.test(src), 'in the app: a damaged one hands every permission over and turns control off; control from your devices is the app\'s own, kept sealed')
+  ok(/if \(appStateIs \|\| !BUNDLED \|\| !IS_MAC \|\| SECOND_COPY \|\| !rootOk\) return appStateIs/.test(src) && /if \(SECOND_COPY \|\| !rootOk\) return 'all'/.test(src) && /if \(!st \|\| st\.damaged \|\| \(forRoute && !st\.trusted\)\) return 'all'/.test(src) && /Date\.now\(\) - APP_STARTED > 2 \* 60_000/.test(src) && /userData: app\.getPath\('userData'\)/.test(src), 'in the app: a second copy never makes or writes one; its copy not as built or no state, all handed; not checked yet, no app\'s-own run; out of reach two minutes, damaged; sealed for this data folder and profile')
 } catch (e) { ok(false, `appstate crashed: ${e.stack}`) }
 
 // ---------- the server's own code, held to the build's list as it loads (server/lockdown.js) ----------
@@ -769,11 +942,11 @@ try {
   ok(/spawnFn: permitted/.test(src('desktop/dictation.js')) && /helper\.run\('bridgekeys', args/.test(src('desktop/dictation.js')), 'the app\'s own bridgekeys runs that need a permission (paste, the selection, Fn) go through the helper')
   ok(!/execFile\(bin,/.test(src('server/calls.js')) && /execTool\('callwatch'/.test(src('server/calls.js')) && /tool: 'bridgekeys'/.test(src('server/remoteinput.js')) && /execTool\('bridgekeys'/.test(src('server/remoteinput.js')) && /tool: 'screencapture'/.test(src('server/tools/text.js')), 'the server\'s (a call\'s window, control from your devices, Extract Text\'s picker) too')
   ok(/screenTool\('callwatch'\)/.test(src('server/calls.js')) && /screenTool\('bridgekeys'\)/.test(src('server/remoteinput.js')) && /Helpers', 'Bridge AI Screen\.app', 'Contents', 'MacOS'/.test(src('server/paths.js')) && /for \(const t of \['bridgekeys', 'callwatch', 'bridgecapture'\]\) fs\.rmSync\(path\.join\(OUT, 'native', 'bin', t\)/.test(src('desktop/stage.js')), 'the three tools are only inside Bridge AI Screen\'s app in the built one: the server and the app run them from there, and the copy has none')
-  ok(/liveCapture\(e\.sender\) && !mayStream\(e\.sender, opts\)/.test(src('desktop/remote.js')) && /mayStream: \(wc, o\) => IS_MAC && !!recorder && wc === recorder && !wc\.isDestroyed\(\)/.test(main), 'only the capture window while a session needs it (or the window recording a meeting, for Watch a screen on macOS 14) may take the screen')
+  ok(/liveCapture\(e\.sender\) && !mayStream\(e\.sender, opts\)/.test(src('desktop/remote.js')) && /mayStream: \(wc, o\) => IS_MAC && wc === recorder && recordingConfirmed\(\)/.test(main) && /const recordingConfirmed = \(\) => !!recorder && !recorder\.isDestroyed\(\) && !!recorderMeeting && serverFresh\(\) && serverSaid\.recording\?\.id === recorderMeeting/.test(main), 'only the capture window while a session needs it (or the window recording a meeting the server says is recording, for Watch a screen on macOS 14) may take the screen')
   ok(/env\.BRIDGE_ROOT_LIST_SHA256 = serverFlags\.sha256\(listText\)/.test(main) && /listText = fs\.readFileSync\(path\.join\(__dirname, 'app-root\.list'\)/.test(main) && /child\.stdio\[serverFlags\.ROOT_FD\]\.end\(listText\)/.test(main), 'the server is handed the build\'s list from the app\'s own archive, with its hash, to hold its code to as it loads')
   ok(/verify: verifyScreen,/.test(main) && /identifier "\$\{ident\}" and \$\{r\}/.test(main) && /codesig\.holds\(file \? SCREEN_APP : String\(pid\), req/.test(main) && /screenReq\('bridgekeys'\)/.test(main), 'the app checks Bridge AI Screen (its app, then its running process) and own-access (its running process) against its own signature, by identifier', null)
   ok(/own: \(\) => \(SECOND_COPY \? null : ownUsable\(\)\)/.test(main) && /h !== 'all' && !h\[g\] && v\[k\] === true/.test(main) && /onTrouble: \(st\) => screenTrouble\(st\)/.test(main) && /Something keeps stopping Bridge AI Screen/.test(main) && /Bridge AI Screen still isn\\'t allowed/.test(main), 'the app never runs a handed one as its own, and says when something keeps stopping Bridge AI Screen or the hand-over has waited a day')
-  ok(/looks: callLooks/.test(main) && /recording: \(ids\) => !!recorder && !recorder\.isDestroyed\(\)/.test(main) && /Date\.now\(\) - callLookAt\.at < 20_000/.test(main) && /ipc\.handle\('bridge:call-look'/.test(main) && /callLook: \(app\) =>/.test(src('desktop/preload.js')) && /window\.bridgeApp\?\.callLook\?\./.test(src('src/components/meetings/callevent.js')), 'what the server may look at on a call\'s window is the app\'s to say: while one of its windows records with that app, or just asked which meeting a call is')
+  ok(/looks: callLooks/.test(main) && /recording: \(ids\) => recordingConfirmed\(\) && serverSaid\.recording\.callApps\.length > 0 && ids\.length > 0/.test(main) && /!screenHelper\.BROWSER_IDS\.has\(id\)/.test(main) && /serverSaid\.calls\.includes\(callApp\(id\)\)/.test(main) && /Date\.now\(\) - callLookAt\.at < 20_000/.test(main) && /recording: \(on, o\) => ipcRenderer\.invoke\('bridge:recording', !!on, o && typeof o\.id === 'string' \? \{ id: o\.id \} : null\)/.test(src('desktop/preload.js')) && /ipc\.handle\('bridge:call-look'/.test(main) && /callLook: \(app\) =>/.test(src('desktop/preload.js')) && /window\.bridgeApp\?\.callLook\?\./.test(src('src/components/meetings/callevent.js')), 'what the server may look at on a call\'s window is the app\'s to say: only while the server (its own checked code) says the meeting one of the app\'s windows records is recording with that call app as it found it, or the app\'s window just asked about a call it found; never a browser, never with no call app; the screen too, only for that meeting')
 } catch (e) { ok(false, `the app's own checks crashed: ${e.stack}`) }
 
 // ---------- the built app ----------
