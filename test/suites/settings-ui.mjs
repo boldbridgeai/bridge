@@ -69,7 +69,7 @@ const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 
 // What each section shows first (not under Advanced); for a section with tabs, each of its tabs.
-const TABS = ['Meetings', 'Dictation', 'Speech Models', 'Spoken Answers']
+const TABS = ['Meetings', 'Dictation', 'Ask From Any App', 'Speech Models', 'Spoken Answers']
 const TABBED = {
   'Agents & Models': ['Agents', 'Model Providers', 'Which Model Does What', 'MCP Servers'],
   'Meetings & Voice': TABS,
@@ -85,6 +85,7 @@ const FIRST = {
   'Speech Models': ['Speech Model'],
   'Spoken Answers': ['Voice'],
   Dictation: ['Talk to your agents'],
+  'Ask From Any App': ['Ask From Any App', /beta/i],
   Meetings: ['Live Meeting Board', 'Transcribe with', 'Language', 'Names and terms', 'Notes are written by', 'Write the summary when a meeting ends', 'Clean up the transcript when a meeting ends', 'Name who spoke on the call', ...(IS_MAC ? ["Speakers From the Call's Video", 'Prepare for each meeting'] : []), 'Answers in AI Assist', 'Answer questions raised in a meeting', 'Record the other side of calls', 'Notice calls', 'Meeting Insights', 'Save every meeting as Markdown'],
   'Mail & Calendar': ['How You Write', 'Learn it again now and then', 'Working days', 'Working hours', 'Read-Only'],
   Bots: ['Bots', /beta/i, 'Open Bots'],
@@ -108,6 +109,7 @@ const ALL = {
   'Which Model Does What': ['button|Model for Meeting notes', 'button|Model for Diagrams', 'button|Change'],
   'Speech Models': ['button|Download'],
   'Spoken Answers': ['select|Voice', 'select|Speed', 'button|Test'],
+  'Ask From Any App': ['input|Ask From Any App'],
   Dictation: ['input|Talk to your agents', 'button|Change', 'input|Light cleanup', 'input|Mention files by saying them', 'input|Show the words as you talk', 'input|Keep a history of what you dictate', 'input|30 days', 'input|1 year', 'input|Always', 'input|Keep the recordings too', 'button|Delete all dictations'],
   Meetings: ['input|Live Meeting Board', 'input|Answer questions raised in a meeting', 'input|Meeting Insights', 'input|On this computer', 'input|OpenAI', 'input|Groq', 'input|Deepgram', 'input|AssemblyAI', 'input|Another OpenAI-style service', 'button|Speech models', 'select|Meeting language', 'button|Open Memory', 'input|More words to listen for', 'input|Record the other side of calls', 'button|Change it', 'input|Write the summary when a meeting ends', 'input|Clean up the transcript when a meeting ends', 'input|Suggest what to ask, in every meeting', 'select|How often AI Assist suggests something', ...(IS_MAC ? ['input|Prepare for each meeting', "input|Speakers From the Call's Video"] : []), 'input|Name who spoke on the call', 'textarea|Your own instructions for every summary', 'input|Tell voices apart in a room', 'input|Tell voices apart on a call', 'input|Learn my voice', 'input|Remember voices you name', 'select|The key that mentions a meeting', 'input|Notice calls', 'input|Stop by itself when the call ends', 'select|What to save', 'input|Folder', 'input|Subfolders', 'input|File name', 'input|Front matter', 'input|Your mic, as', 'input|The call, as', 'input|Keep saved notes up to date', 'input|Save every meeting as Markdown'],
   'Mail & Calendar': ['input|Learn it again now and then', 'button|Mon', 'button|Sun', 'input|From', 'input|To', 'select|Kept clear around meetings', 'select|Around a meeting somewhere else', 'select|How many times to offer'],
@@ -128,12 +130,12 @@ const ALL = {
 // since 3.22.0; Usage Across Every Provider, Answers in AI Assist, Speakers From the Call's Video,
 // Remote Screen and Preview and Share Links since 3.23.1). Each one's switch is first in its own
 // place too.
-// Your Features' cards in a browser: 10, and on a Mac Speakers From the Call's Video too (Tidy What I
+// Your Features' cards in a browser: 11, and on a Mac Speakers From the Call's Video too (Tidy What I
 // Say's only in the desktop app, where it can hear the key from other apps). Meetings, Dictation,
 // Chief of Staff, Phone, Mail & Calendar and Notifications have sections of their own, not cards.
-const CARDS = IS_MAC ? 11 : 10
-const BETAS = ['Live Meeting Board', 'Bots']
-const BETA_AT = { 'Live Meeting Board': 'Meetings', Bots: 'Bots' }
+const CARDS = IS_MAC ? 12 : 11
+const BETAS = ['Live Meeting Board', 'Bots', 'Ask From Any App']
+const BETA_AT = { 'Live Meeting Board': 'Meetings', Bots: 'Bots', 'Ask From Any App': 'Ask From Any App' }
 // Out of beta: each an ordinary switch in its own place, by its data-setting, with no Beta mark (Tidy
 // what I say only in the desktop app, where the key works from other apps: dictation-cleanup has it;
 // Speakers From the Call's Video only where the computer is a Mac).
@@ -192,7 +194,7 @@ try {
     const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'Settings.jsx'), 'utf8')
     const block = /export const SECTIONS = \[([\s\S]*?)\n\]/.exec(src)[1]
     const sections = [...block.matchAll(/^ {2}\{ id: '([\w-]+)', label: tx\('([^']+)'\)/gm)].map((m) => [m[1], m[2]])
-    const tabs = [...block.matchAll(/\{ id: '([\w-]+)', label: tx\('([^']+)'\)(?:, accounts: true)? \}/g)].map((m) => [m[1], m[2]])
+    const tabs = [...block.matchAll(/\{ id: '([\w-]+)', label: tx\('([^']+)'\)(?:, (?:accounts|desktop): true)? \}/g)].map((m) => [m[1], m[2]])
     const off = [...sections.filter(([id, l]) => PLACE_SECTIONS[id] !== l), ...tabs.filter(([id, l]) => PLACE_TABS[id]?.[1] !== l)]
     ok(sections.length === Object.keys(PLACE_SECTIONS).length && tabs.length === Object.keys(PLACE_TABS).length && !off.length, 'Settings\' sections and tabs are the ones shared/places.js names, so a message that sends you somewhere names a place that is there', { off, sections, tabs })
     ok(placeEn('remote-devices') === 'Settings › Devices & Access › Remote Access › Which Devices May Connect' && placeEn('backup') === `Settings › ${NO_ACCOUNTS['account-backup']}` && placeEn('backup', { accounts: true }) === 'Settings › Account & Backup › Back Up & Move', 'and the way to a setting reads as Settings shows it, accounts or not', [placeEn('remote-devices'), placeEn('backup'), placeEn('backup', { accounts: true })])
@@ -281,7 +283,7 @@ try {
       if (FIRST[name]) ok(!want.length, `${name}: what most people change shows first`, { missing: want.map(String), shown: shown.slice(0, 600) })
       const has = await adv(p).count() && await adv(p).isVisible()
       if (TABBED[section]) ok(await p.locator('.st-head p').count() === 0, `${name}: no line under the section's name, where its tabs are`)
-      if (['Your Features', 'Which Model Does What', 'Speech Models', 'Spoken Answers', 'Computers', 'Remote Access', 'Share Links', 'Bots', 'MCP Servers', 'Studio'].includes(name)) ok(!has, `${name}: nothing under Advanced, so no Advanced`, { has })
+      if (['Your Features', 'Which Model Does What', 'Ask From Any App', 'Speech Models', 'Spoken Answers', 'Computers', 'Remote Access', 'Share Links', 'Bots', 'MCP Servers', 'Studio'].includes(name)) ok(!has, `${name}: nothing under Advanced, so no Advanced`, { has })
       else ok(has && (await isOpen(p)) === false, `${name}: the rest under Advanced, at the end, closed`, { has, open: await isOpen(p) })
       // A feature out of beta: its switch here, an ordinary one.
       for (const [id, at] of Object.entries(OUT_AT)) {

@@ -35,17 +35,18 @@ const TCC = { microphone: ['Microphone'], accessibility: ['Accessibility', 'Post
 // source it's Electron's, whose answers aren't Bridge AI's to forget). helperId(): Bridge AI Screen's,
 // or null. showTile(kind): the tile beside System Settings. paste(): whether pasting where you're
 // typing can work here (dictation.js), which is what Accessibility is for, with control() (Remote
-// Screen and Preview: your other devices may control this computer). lone(): a lone dictation key
-// (Fn, the right ⌥) is picked, which is all Input Monitoring is for. helper: Bridge AI Screen
-// ({ status(), ask(what) }: screenhelper.js), which macOS asks about for both (none: they're never
-// on). onChange(): something may have changed (main.js tells the server).
-function create({ platform = process.platform, systemPreferences, openExternal, tccutil, bundleId = () => null, helperId = () => null, showTile = async () => false, paste = () => false, control = () => false, lone = () => false, helper = null, onChange = () => {} }) {
+// Screen and Preview: your other devices may control this computer) and anywhere() (Ask From Any App
+// reads what's selected in the app you ask from, and pastes its answer there). lone(): a lone
+// dictation key (Fn, the right ⌥) is picked, which is all Input Monitoring is for. helper: Bridge AI
+// Screen ({ status(), ask(what) }: screenhelper.js), which macOS asks about for all of them (none:
+// they're never on). onChange(): something may have changed (main.js tells the server).
+function create({ platform = process.platform, systemPreferences, openExternal, tccutil, bundleId = () => null, helperId = () => null, showTile = async () => false, paste = () => false, control = () => false, anywhere = () => false, lone = () => false, helper = null, onChange = () => {} }) {
   const MAC = platform === 'darwin'
   const WIN = platform === 'win32'
   // macOS shows its Accessibility (and Input Monitoring) question once per run at most; after that, its page.
   let askedAx = false
   let askedListen = false
-  const kinds = () => (MAC ? ['microphone', ...(paste() || control() ? ['accessibility'] : []), ...(lone() && helper ? ['input-monitoring'] : []), 'notifications'] : WIN ? ['microphone', 'notifications'] : [])
+  const kinds = () => (MAC ? ['microphone', ...(paste() || control() || anywhere() ? ['accessibility'] : []), ...(lone() && helper ? ['input-monitoring'] : []), 'notifications'] : WIN ? ['microphone', 'notifications'] : [])
   // What Bridge AI Screen may do now, looked at without asking ({} without one).
   const said = async () => (helper ? (await Promise.resolve(helper.status({ fresh: true })).catch(() => null)) || {} : {})
   // Listening to keys is allowed with Input Monitoring, or Accessibility, which covers it.

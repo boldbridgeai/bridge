@@ -121,7 +121,7 @@ export default function Features({ onOpenAgent }) {
   const videoLine = features['call-video'] && screen?.allowed === false ? t('Waits for Screen Recording') : t('Who spoke, from the call\'s video')
 
   const betaLine = { 'slack-bot': botLine }
-  const betas = TRIALS.filter((x) => !x.mac || mac)
+  const betas = TRIALS.filter((x) => (!x.mac || mac) && !(x.desktop && conf.docker))
 
   const turn = async (id, patch, v) => {
     setMine((m) => ({ ...m, [id]: v }))

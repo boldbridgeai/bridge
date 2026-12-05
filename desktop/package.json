@@ -36,6 +36,7 @@
       "preload.js",
       "tile-preload.js",
       "dictation.js",
+      "askapp.js",
       "contextmenu.js",
       "permissions.js",
       "floatfit.js",
@@ -94,7 +95,7 @@
         "NSDesktopFolderUsageDescription": "Bridge AI shows your projects, lets your agents work in the folders you pick, and suggests files you saved for a meeting.",
         "NSDocumentsFolderUsageDescription": "Bridge AI shows your projects, lets your agents work in the folders you pick, and saves meeting notes where you choose.",
         "NSDownloadsFolderUsageDescription": "Bridge AI lets your agents work in the folders you pick, and suggests files you downloaded for a meeting, like a resume or a deck.",
-        "NSAppleEventsUsageDescription": "Bridge AI asks Finder to move a file you discard to the Trash.",
+        "NSAppleEventsUsageDescription": "Bridge AI asks Finder to move a file you discard to the Trash, and which files you selected when you ask about them.",
         "CFBundleDocumentTypes": [
           {
             "CFBundleTypeName": "Audio to transcribe",

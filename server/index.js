@@ -175,6 +175,8 @@ import { makeModels, forLaunch } from './models.js'
 import { planOf, recommend, suggestEffort, isEffort } from '../src/recommended.js'
 import { makeHandoff } from './handoff.js'
 import * as asks from './asks.js'
+import * as askApp from './askapp.js'
+import { make as makeRemindMe } from './remindme.js'
 import * as needsYou from './needsyou.js'
 import * as agentMap from './agentmap.js'
 import * as home from './home.js'
@@ -445,6 +447,8 @@ const jsonFor = (req) => (req.method === 'PUT' && /^\/api\/agents\/[^/]+\/file$/
   // A backup opened, or a move from another of your computers: a whole setup (backup.js).
   : req.method === 'POST' && /^\/api\/backup\/(open|incoming)$/.test(req.path) ? jsonBoard
   : req.method === 'POST' && /^\/api\/studio\/(new|picture)$/.test(req.path) ? jsonStudio
+  // An ask from another app with a picture of its window (askapp.js).
+  : req.method === 'POST' && req.path === '/api/ask' ? jsonStudio
   : req.method === 'POST' && req.path === '/api/studio/deck/ai' ? jsonDeckAi
   : jsonSmall)
 app.use((req, res, next) => jsonFor(req)(req, res, next))
@@ -504,7 +508,8 @@ const launchAgent = (o) => {
   const picked = o.account === 'auto' || accounts.has(kind, o.account) ? o.account : accounts.accountOf(kind, null, o.resume || o.fork)
   const model = o.model === 'default' ? null : o.model || modelFor(kind)
   return rt.launch({ ...o, model, effort: effortFor(kind, o) || undefined, account: accounts.resolve(kind, picked) || accounts.activeId(kind) })
-    .then((out) => { insights.noteLaunch(out?.paneId, o.prompt); if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') } return out },
+    // (Insights keeps your own words of its first message: noteAs, for one with more than them in it.)
+    .then((out) => { insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt); if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') } return out },
       (e) => { if (kind !== 'shell') counts.agentFailed('other'); throw e })
 }
 
@@ -816,7 +821,7 @@ const rootOf = async (pane) => {
 // everyone; Studio, Sign PDFs, Comments and @bridge, Make a Sheet, Back and Forward, Tab Groups,
 // Files (Folders, now Studio's home) and Recommended Settings, part of the app since 3.19.0. Those
 // out of beta since (3.22.0, 3.23.1) are read as their own settings (FEATURES, below).
-const TRIALS = ['meeting-board', 'slack-bot']
+const TRIALS = ['meeting-board', 'slack-bot', 'ask-anywhere']
 const trialOn = (id) => cfg.trials?.[id] === true
 const trialOff = (id, label) => (req, res, next) => (trialOn(id) ? next() : res.status(404).json({ error: `${label} is a beta feature. Turn it on in ${placeEn('beta')}.`, trial: id }))
 
@@ -1505,6 +1510,50 @@ app.post('/api/agents/:pane/prompt', wrap(async (req) => {
   })
 }))
 
+// ---------- Ask From Any App (askapp.js, a Beta Feature) ----------
+// A message from the desktop app's window over another app, as the message box sends one: typed in
+// now, or held while the agent works. said: your own words in it, all Insights keeps of it (never
+// what came along from the other app).
+async function promptPane(pane, text, said = text) {
+  const { agent, r } = await onPane(pane, async () => {
+    const agent = await findAgent(pane).catch(() => null)
+    if (!agent) throw Object.assign(new Error('That agent isn\'t running any more'), { status: 404 })
+    const why = holdFor(pane, agent, text)
+    if (!why) return { agent, r: await sendPrompt(pane, text, agent) }
+    const item = queue.add(pane, text)
+    pushFleet()
+    return { agent, r: { ok: true, queued: true, reason: why, id: item.id, position: queue.placeOf(pane, item.id) } }
+  })
+  insights.noteSent(pane, said)
+  if (agent) touched(pane, agent)
+  return r
+}
+// Your reminders ("Remind me to…", remindme.js; Apple Reminders is reminders.js): each looked at
+// every half a minute (BRIDGE_REMINDER_TICK_MS: a test's), your phones told when one comes due while
+// you're away from the computer (where the desktop app shows it instead), as for an agent that
+// needs you.
+// Home lists the ones with a time (home.js), looked at again as one changes.
+const remindMe = makeRemindMe({ notify: (note) => notify.send({ ...note, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }), ...(cfg.alertSounds === false ? { silent: true } : {}) }), onChange: () => homeList?.forget() })
+const REMINDER_TICK = Number(process.env.BRIDGE_REMINDER_TICK_MS) || 30_000
+// (Only while the Beta Feature is on: off, none comes due, and none is said.)
+setInterval(() => { if (trialOn('ask-anywhere')) remindMe.tick().catch((e) => console.log(`reminders: ${e.message}`)) }, REMINDER_TICK).unref()
+// Chief of Staff started for an ask: with it as its first message, or, a long one (a command line
+// has room for only so much, on Windows), held for it until its box is there.
+async function chiefFor({ prompt, said }) {
+  if (prompt.length <= 4000) return startChief({ prompt, said })
+  const out = await startChief()
+  if (!out.existing) { queue.add(out.paneId, prompt); pushFleet(); insights.noteSent(out.paneId, said) }
+  return out
+}
+// Its routes answer the desktop app's own window on this computer (windowkey.js), as @screen's and
+// signing's do: not another program holding Bridge AI's key (an agent), nor a page through the relay.
+askApp.routes(app, {
+  off: trialOff('ask-anywhere', 'Ask From Any App'), window: (req) => windowkey.fromWindow(req, atThisComputer(req)), fleet: () => fleetView(),
+  person: (req) => (windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()) || !!signPhoneOf(req),
+  accessOf: (a) => rt.accessOf?.(a.paneId) || (a.free ? 'full' : null),
+  prompt: promptPane, chief: chiefFor, chiefDir: CHIEF_DIR, reminders: remindMe, counts, mail: () => cfg.ask?.mail === true,
+})
+
 const ALLOWED_KEYS = /^(enter|esc|tab|up|down|left|right|space|backspace|delete|home|end|pageup|pagedown|ctrl\+[a-z\[\]]|alt\+[a-z]|shift\+tab|[0-9yn])$/
 app.post('/api/agents/:pane/keys', wrap(async (req) => {
   const keys = (req.body?.keys || []).map(String)
@@ -1519,14 +1568,15 @@ app.post('/api/agents/:pane/keys', wrap(async (req) => {
 }))
 
 app.post('/api/chief/launch', wrap(() => startChief()))
-async function startChief() {
+// prompt: its first message (an ask from another app, askapp.js), when it starts for one.
+async function startChief({ prompt, said } = {}) {
   const f = await fleetView()
   const existing = mainChief(f)
   if (existing) return { paneId: existing.paneId, existing: true }
   const kind = await chiefKind()
   // Next to its threads, if any are open.
   const home = f.agents.find((a) => a.chief)?.workspaceId
-  const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: 'Chief of Staff', workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', env: { BRIDGE_THREAD: 'main' } })
+  const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: 'Chief of Staff', workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', ...(prompt ? { prompt, noteAs: said ?? prompt } : {}), env: { BRIDGE_THREAD: 'main' } })
   counts.add('chief.started')
   counts.first('chief')
   pushFleet()
@@ -4726,7 +4776,7 @@ app.post('/api/needs-you/clear', wrap((req) => waiting.clear(req.body?.id)))
 // thing across them all (home.tidy): the same task on two of them is one.
 // (Chief of Staff's tasks as you're shown them: a meeting's action item by its words, meetitems.js.)
 const homeTasks = { list: () => { const l = meetItems.shown(chiefTasks.list()); return { ...l, items: l.items.map((x) => (x.shown ? { ...x, title: x.shown } : x)) } } }
-const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) => meetWork.unsent(id), boards, chief: async () => mainChief(await fleetView())?.paneId || null, engaged })
+const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) => meetWork.unsent(id), boards, chief: async () => mainChief(await fleetView())?.paneId || null, engaged, reminders: remindMe })
 app.get('/api/home', featureOff('home'), wrap(async (req) => {
   await machines.fresh({ maxAge: req.query.live ? 2500 : 8000 })
   const name = relay.thisName()
@@ -5189,6 +5239,9 @@ app.get('/api/config', (req, res) => res.json({
   defaultAgent: cfg.defaultAgent || 'claude', chiefKind: cfg.chief?.kind || 'claude', setupDone: !!cfg.setupDone, simple: !!cfg.simple,
   // Settings › Meetings & Voice › Dictation, Tidy What I Say as it is here (its default where unset).
   dictation: { ...(cfg.dictation || {}), tidy: featureOn('dictation-cleanup') },
+  // Settings › Meetings & Voice › Ask From Any App (askapp.js): its keys, and Mail's switch.
+  ask: cfg.ask || {},
+  docker: !!process.env.BRIDGE_DOCKER, // (no other app to ask from: Ask From Any App isn't offered)
   alertSounds: cfg.alertSounds !== false, // the speaker in the top bar
   enterKey: ['always', 'mod'].includes(cfg.enterKey) ? cfg.enterKey : 'smart', // Settings › You › Enter Key (src/enter.js)
   meetingKey: MEETING_KEYS.includes(cfg.meetings?.mentionKey) ? cfg.meetings.mentionKey : '@', // Settings › Voice & Meetings

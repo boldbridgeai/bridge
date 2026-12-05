@@ -510,7 +510,8 @@ async function transcribe(id) {
 // as you said them, the dictation window saying why (Tidy.jsx). null: not tidied, nothing to say
 // (it was turned off meanwhile).
 const TIDY_WAIT = 12_000
-export const tidyFor = (target) => cfg.tidy === true && target?.kind === 'hud' && !target.window
+// (Not for an ask from another app, src/ask/Ask.jsx: it goes to an agent, not into the app.)
+export const tidyFor = (target) => cfg.tidy === true && target?.kind === 'hud' && !target.window && !target.anywhere
 async function tidyWords(text, target) {
   set({ tidying: true })
   const stop = new AbortController()
@@ -582,7 +583,8 @@ function liveSender(id) {
 // to be kept; the recording only with "Keep the recordings too".
 const kept = new Map() // the words' time (result.at) -> its id, once kept (a promise)
 function keep(at, target, put, said, blob) {
-  if (cfg.history === false) return
+  // An ask from another app (src/ask/Ask.jsx) isn't a dictation: it's a message, in its agent's chat.
+  if (cfg.history === false || (target?.kind === 'hud' && target.anywhere)) return
   const body = { ...said, how: null }
   const tab = target?.id ? boxes.get(target.id) : null
   if (target?.kind === 'ask' || (target?.kind === 'frame' && target.ask)) { if (put) { body.how = 'sent'; body.agent = { id: target.id, chief: true } } } else if (target?.kind === 'hud') { if (target.app) body.app = target.app } else {

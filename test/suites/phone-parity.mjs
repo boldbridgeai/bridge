@@ -115,6 +115,9 @@ const PATHS = {
   'settings:meetings-voice': { phone: 'Settings › Meetings & Voice' },
   'settings:meetings': { phone: 'Settings › Meetings & Voice › Meetings' },
   'settings:dictation': { phone: 'Settings › Meetings & Voice › Dictation' },
+  // Ask From Any App (a Beta Feature of the desktop app's): its switch, keys and your reminders, there
+  // on a phone too, to turn on, and to tick off, put off or delete a reminder away from the computer.
+  'settings:ask': { phone: 'Settings › Meetings & Voice › Ask From Any App', shows: '.modal.settings .st-tabs [role="tab"]:has-text("Ask From Any App")' },
   'settings:voice': { phone: 'Settings › Meetings & Voice › Speech Models' },
   'settings:spoken': { phone: 'Settings › Meetings & Voice › Spoken Answers' },
   'settings:mail': { phone: 'Settings › Mail & Calendar', mac: true },

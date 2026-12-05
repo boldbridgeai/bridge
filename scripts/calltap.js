@@ -24,11 +24,13 @@
 // older one it's left out and meetings use whisper.cpp or a service.
 //   node scripts/calltap.js [out-dir] [--only name] [--release]
 // --release (desktop/stage.js, for the app): bridgesign gives its key and asks for Touch ID only for
-// a program signed with its own certificate (Bridge AI), and Bridge AI Screen answers only the Bridge
-// AI app that started it. Without it (a build of your own from a clone), they're built with
-// BRIDGESIGN_ANY_PARENT and BRIDGESCREEN_ANY_PARENT, so the server and app run from the clone (and the
-// tests) can use them. Bridge AI Screen.app is signed ad hoc here, with the hardened runtime, as an app
-// (the Mac app's build signs it again, with its certificate: desktop/sign.js).
+// a program signed with its own certificate (Bridge AI), Bridge AI Screen answers only the Bridge AI
+// app that started it, and bridgekeys pastes and reads what's selected only for Bridge AI (or Bridge
+// AI Screen, inside which it runs), with no test mode. Without it (a build of your own from a clone),
+// they're built with BRIDGESIGN_ANY_PARENT, BRIDGESCREEN_ANY_PARENT, BRIDGEKEYS_ANY_PARENT and
+// BRIDGEKEYS_TEST, so the server, app and tests run from the clone can use them. Bridge AI Screen.app
+// is signed ad hoc here, with the hardened runtime, as an app (the Mac app's build signs it again,
+// with its certificate: desktop/sign.js).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -45,7 +47,7 @@ if (process.platform !== 'darwin') { console.log('calltap: macOS only, skipped')
 fs.mkdirSync(out, { recursive: true })
 let failed = false
 // [name, oldest macOS it runs on, extra swiftc flags, optional (its build failing isn't a failure)]
-const TOOLS = [['calltap', '14.2'], ['callwatch', '14.0'], ['bridgeocr', '14.0'], ['bridgespeech', '14.0', ['-parse-as-library'], true], ['bridgecal', '14.0'], ['bridgereminders', '14.0'], ['bridgekeys', '14.0'], ['bridgetools', '14.0'], ['bridgecapture', '14.0'], ['bridgesign', '14.0', ['-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(ROOT, 'native', 'bridgesign.plist'), ...(release ? [] : ['-D', 'BRIDGESIGN_ANY_PARENT'])]], ['bridgescreen', '14.0', release ? [] : ['-D', 'BRIDGESCREEN_ANY_PARENT']]]
+const TOOLS = [['calltap', '14.2'], ['callwatch', '14.0'], ['bridgeocr', '14.0'], ['bridgespeech', '14.0', ['-parse-as-library'], true], ['bridgecal', '14.0'], ['bridgereminders', '14.0'], ['bridgekeys', '14.0', release ? [] : ['-D', 'BRIDGEKEYS_TEST', '-D', 'BRIDGEKEYS_ANY_PARENT']], ['bridgetools', '14.0'], ['bridgecapture', '14.0'], ['bridgesign', '14.0', ['-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(ROOT, 'native', 'bridgesign.plist'), ...(release ? [] : ['-D', 'BRIDGESIGN_ANY_PARENT'])]], ['bridgescreen', '14.0', release ? [] : ['-D', 'BRIDGESCREEN_ANY_PARENT']]]
 // Bridge AI Screen's app, around the bridgescreen just built (its Info.plist, native/bridgescreen.plist).
 const SCREEN_APP = 'Bridge AI Screen.app'
 function screenApp(bin) {

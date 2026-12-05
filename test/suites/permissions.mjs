@@ -86,6 +86,7 @@ try {
     const { p, log } = mac({ id: null })
     ok(await p.reset('microphone') === null && !p.canReset('microphone') && !log.length, 'from source (Electron\'s own app): nothing of Bridge AI\'s to reset, so no Reset offered', log)
     ok(!mac({ paste: false }).p.kinds().includes('accessibility'), 'Accessibility only where pasting where you\'re typing can work')
+    ok(create({ platform: 'darwin', systemPreferences: {}, openExternal: async () => {}, tccutil: async () => {}, anywhere: () => true }).kinds().includes('accessibility'), 'or where Ask From Any App reads what\'s selected in the app you ask from')
   }
   {
     const { p, log } = mac({ platform: 'win32', mic: 'denied' })

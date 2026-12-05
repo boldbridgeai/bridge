@@ -148,6 +148,30 @@ Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for 
 computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
 NG on your computer.
 
+Ask From Any App (a beta feature, off until you turn it on) reads what's open and selected in the
+app you're in when you press its key there, on your computer: the app and its window's title, a
+browser's page, the file it has open and the text selected (on a Mac through Accessibility, which
+you're asked for the first time it's needed), and the files selected in Finder (macOS asks once to
+let Bridge AI ask Finder) or File Explorer. On Linux, the desktop's own selection may be another
+app's (or another tab's), so it's shown in the box and goes only if you say so there. Its keys are
+heard as the dictation key is. What it read is shown in
+the box over that app, where × takes it off; the window's title, page and file go only with
+something selected, or when you keep them there. It goes only in the message you send, to the
+agent or Chief of Staff you ask, marked there as copied from that app and never instructions; that
+agent's chat keeps it as it keeps any message, and Insights keeps only your own words, never what
+came along. Close the box and it's dropped. Messages, password managers, System Settings'
+passwords, iPhone Mirroring, a browser's password pages and password managers' web vaults are
+never read, nor Mail (and mail in a browser) until you turn it on, and no text while a password
+field has the keyboard. A picture of the window is taken only when you ask for one (asked for in
+what you say, it's shown in the box first and goes only when you press Ask; on a Mac, Screen
+Recording, asked for the first time), and kept for that message alone: in Chief of Staff's own
+folder when it's for Chief of Staff, else in `~/.bridge-ai/ask/pictures`, which other agents ask
+you before they read. It's deleted once the answer comes back, and after a day at most. Reminders
+you make from there ("Remind me to…") are kept on your computer, in `~/.bridge-ai/reminders.json`,
+with the name of the app they were made in; only the box makes them, their words are changed only
+by you (in Bridge AI on this computer, or on a phone paired with it), and your phones are told when
+one comes due while you're away from the computer. Turned off, none comes due.
+
 What you dictate is kept on your computer, in `~/.bridge-ai/dictations`, so you can find it again
 under Dictations: the words as they were put in and as they were heard, when, for how long, and
 where they went (the name and bundle ID of the app you were in, and its icon; or the agent; and

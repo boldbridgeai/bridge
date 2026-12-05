@@ -29,6 +29,7 @@ export const TABS = {
   mcp: ['agents-models', 'MCP Servers'],
   meetings: ['meetings-voice', 'Meetings'],
   dictation: ['meetings-voice', 'Dictation'],
+  ask: ['meetings-voice', 'Ask From Any App'],
   voice: ['meetings-voice', 'Speech Models'],
   spoken: ['meetings-voice', 'Spoken Answers'],
   phone: ['devices', 'Phone'],
@@ -43,6 +44,7 @@ export const TABS = {
 // (The app knows every setting, from search.js; the server only these.)
 export const SETTINGS = {
   'remote-devices': ['remote', 'Which Devices May Connect'],
+  'beta-ask-anywhere': ['ask', 'Ask From Any App'],
   terminal: ['agents', 'Terminal app'],
   'keep-agents': ['agents', 'Keep agents running when Bridge AI quits'],
   'more-models': ['providers', 'More Models'],

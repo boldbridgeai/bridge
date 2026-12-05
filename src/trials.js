@@ -14,6 +14,9 @@ export const TRIALS = [
     hint: tx('While a meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, a timeline with owners and dates, who does what and the questions still open, each a suggestion you keep or discard. In any call app or a room, with the model that writes your notes, one on this computer too.') },
   { id: 'slack-bot', card: tx('Your own bots in Slack, Discord and Teams'), setting: 'bots-beta', label: tx('Bots'), short: tx('Your own bots in Slack, Discord and Microsoft Teams.'),
     hint: tx('Your own bots in Slack, Discord and Microsoft Teams, each a Claude Code session in a folder you give it that remembers every thread, with a Chief that hands each question to the right one. People you choose ask them, a push waits for your OK, and everything they do is kept in their record. From this computer, never through Bold Bridge.') },
+  // desktop: only where the desktop app can run (not in Docker): it's the app's keys and window.
+  { id: 'ask-anywhere', card: tx('Ask from any app, about what\'s in front of you'), setting: 'beta-ask-anywhere', desktop: true, label: tx('Ask From Any App'), short: tx('A key in any app to ask Chief of Staff or an agent about what\'s selected there.'),
+    hint: tx('In any app, tap ⇧⌘J (Ctrl+Shift+J) for a box to type in, or hold it and talk. What\'s selected there goes along, shown first, and the answer comes back over the app, to paste or copy. Say an agent\'s name first to ask it; otherwise it goes to Chief of Staff. "Remind me to…" makes a reminder. In the desktop app.') },
 ]
 
 // Whether a trial is on, from the config every part of the app shares (it's asked again when
