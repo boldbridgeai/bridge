@@ -202,7 +202,7 @@ if (SMOKE_BUILD && process.env.BRIDGE_SMOKE_HELD) {
     const list = fs.readFileSync(path.join(__dirname, 'app-root.list'), 'utf8').split('\n').map((l) => (l.split('\t')[2] === 'shared/autoupdate.js' ? l.replace(/^[0-9a-f]{64}/, '0'.repeat(64)) : l)).join('\n')
     out.held = heldRoot.hold(ROOT, list, { also: [path.join(process.resourcesPath, 'app.asar'), path.join(process.resourcesPath, 'app.asar.unpacked')] })
   } catch (e) { out.error = e.message }
-  app.whenReady().then(async () => {
+  app.once('ready', async () => {
     // (Straight from the copy, not rootImport: this runs before the app has checked it.)
     const imp = (rel) => { const u = require('node:url').pathToFileURL(path.join(ROOT, rel)).href; return import(u).then(() => 'loaded', (e) => e.code || e.message) }
     out.changed = await imp(path.join('shared', 'autoupdate.js'))
