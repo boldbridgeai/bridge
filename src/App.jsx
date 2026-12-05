@@ -854,15 +854,16 @@ function App() {
   const showPopped = (id) => { if (window.bridgeApp?.focusPopout) window.bridgeApp.focusPopout(id); else tell({ type: 'focus', paneId: id }) }
   const bringBack = (id) => { tell({ type: 'close', paneId: id }); setPopped((s) => { const n = new Set(s); n.delete(id); return n }) }
   const showCardRef = useRef(null)
-  // Any part of the app can open a section of Settings (a fix that lives there).
+  // Any part of the app can open a section of Settings (a fix that lives there). Opened before the
+  // page's first answers, it's where you are: they don't take you Home from it (picked, above).
   useEffect(() => {
-    const on = (e) => setSettings(e.detail?.section || 'all')
+    const on = (e) => { picked.current = true; setSettings(e.detail?.section || 'all') }
     window.addEventListener('bridge-open-settings', on)
     return () => window.removeEventListener('bridge-open-settings', on)
   }, [])
   // ...or Help, at a part of the manual (⌘K's answers to a question: Palette.jsx).
   useEffect(() => {
-    const on = (e) => { setSettings(null); setManual({ at: e.detail?.at || null }) }
+    const on = (e) => { picked.current = true; setSettings(null); setManual({ at: e.detail?.at || null }) }
     window.addEventListener('bridge-open-manual', on)
     return () => window.removeEventListener('bridge-open-manual', on)
   }, [])
@@ -917,8 +918,8 @@ function App() {
   // phone app's very first open, or a place that's gone (a closed agent, a meeting or a file deleted
   // since), which says nothing and shows Home. Nor once you've tapped, clicked or pressed a key here
   // before the page's first answers came, or something was opened meanwhile (an agent, a card, a
-  // Today tab: the desktop app's notification, say): you've picked where you are, or it was picked
-  // for you (picked, above). An agent a link names still comes after.
+  // Today tab: the desktop app's notification, say; Settings or Help): you've picked where you are, or
+  // it was picked for you (picked, above). An agent a link names still comes after.
   useEffect(() => {
     const on = (e) => { if (e.isTrusted) picked.current = true }
     window.addEventListener('pointerdown', on, true)

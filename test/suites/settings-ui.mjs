@@ -598,11 +598,21 @@ try {
 
   // ---------- A phone, dark ----------
   {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true, before: asWindow })
+    // (Its agents held back until Settings is open, as on a slow start: Settings, opened before the
+    // page's first answers, is where it stays once they come, not Home.)
+    const early = []
+    let letGo = false
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true, before: async (c) => { await asWindow(c); await c.route(/\/api\/(fleet|events)(\?|$)/, (r) => (letGo ? r.continue() : early.push(r))) } })
     await p.setViewportSize({ width: 375, height: 812 })
     await p.waitForSelector('.tabbar button', { timeout: 15000 })
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'meetings' } })))
     await p.locator('.modal.settings.phone .st-back').waitFor({ timeout: 8000 })
+    const came = p.waitForResponse((r) => /\/api\/fleet(\?|$)/.test(r.url()), { timeout: 8000 }).then(() => true, () => false)
+    letGo = true
+    for (const r of early.splice(0)) await r.continue().catch(() => {})
+    const fleetCame = await came
+    await sleep(600)
+    ok(fleetCame && await p.locator('.modal.settings.phone .st-back').isVisible(), 'a phone: Settings opened before the page\'s first answers stays open as they come (not taken Home)', { fleetCame })
     await settled(p)
     await advanced(p)
     await settled(p)
