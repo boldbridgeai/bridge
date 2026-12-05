@@ -11,6 +11,7 @@ import { useScreenAccess, useAllowCall, allowSteps, noteOpened } from './allowca
 import { joined } from '../Agenda.jsx'
 import { t, locale, tn } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
+import * as counts from '../../counts.js'
 import './meetings.css'
 
 // The floating card (desktop app, ?float=1): a small window over your other windows. While a
@@ -35,19 +36,23 @@ import './meetings.css'
 // While you share or record your screen on a Mac it isn't there: the meeting being recorded's card goes
 // to the menu bar by itself and comes back as it was after, and any other waits (desktop/floatshare.js).
 // Drag it from anywhere that isn't a button. Resize it by its edges and corners, as any window: its
-// width for every card, and open while recording its height too, which shows more of what's been
-// said; double-click an edge for its usual size. Kept on this computer.
+// width for every card, and its height for each that has something to read (open while recording,
+// which shows more of what's been said; AI Assist's suggestion under the slim bar; a meeting's prep),
+// each kept apart, so the slim bar stays slim; double-click an edge, or Usual size, for its usual
+// size. Kept on this computer. Its words wrap, and whatever doesn't fit scrolls inside it: AI
+// Assist's suggestion shows whole at any size.
 // The recording itself is in the main window; this one asks it over a BroadcastChannel, and asks
 // the desktop app (preload) to start notes for a call, to open things and to fit its size.
 const app = () => window.bridgeApp || {}
 const PIN = 'cc-float-pin'
 const pinned0 = () => { try { return localStorage.getItem(PIN) === '1' } catch { return false } }
-// The size you gave it, in the page's pixels: { w, h } (h: open while recording), within the
-// desktop app's limits (desktop/floatfit.js).
+// The size you gave it, in the page's pixels: { w, h, tip, soon } (w: every card's width; the
+// heights: h open while recording, tip the slim bar with AI Assist's suggestion under it, soon a
+// meeting about to start, with its prep), within the desktop app's limits (desktop/floatfit.js).
 const SIZE = 'cc-float-size'
 const LIMITS = { minW: 260, maxW: 720, minH: 120 }
 const size0 = () => { try { const v = JSON.parse(localStorage.getItem(SIZE)); return v && typeof v === 'object' ? v : {} } catch { return {} } }
-const keepSize = (v) => { try { if (v.w || v.h) localStorage.setItem(SIZE, JSON.stringify(v)); else localStorage.removeItem(SIZE) } catch { /* no storage */ } }
+const keepSize = (v) => { try { if (v.w || v.h || v.tip || v.soon) localStorage.setItem(SIZE, JSON.stringify(v)); else localStorage.removeItem(SIZE) } catch { /* no storage */ } }
 const GRIP = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize' }
 
 // Who's talked how much of everything said: your share, in percent (null before anyone has).
@@ -148,11 +153,13 @@ export default function FloatCard() {
   sizeNow.current = size
   const [resizing, setResizing] = useState(null) // the edge being dragged
   const edgeNow = useRef(null)
+  const tallNow = useRef(null) // which height an edge that resizes it up or down changes (tallKey, below)
   useEffect(() => {
     const z = () => {
       setZoom(app().zoom?.() || 1)
       const edge = edgeNow.current
-      if (edge) setSize((v) => ({ ...v, ...(/[ew]/.test(edge) ? { w: Math.round(innerWidth - 24) } : {}), ...(/[ns]/.test(edge) ? { h: Math.round(innerHeight - 24) } : {}) }))
+      const tall = tallNow.current
+      if (edge) setSize((v) => ({ ...v, ...(/[ew]/.test(edge) ? { w: Math.round(innerWidth - 24) } : {}), ...(/[ns]/.test(edge) && tall ? { [tall]: Math.round(innerHeight - 24) } : {}) }))
     }
     window.addEventListener('resize', z)
     return () => window.removeEventListener('resize', z)
@@ -174,6 +181,7 @@ export default function FloatCard() {
     setResizing(null)
     app().floatResize(null)
     keepSize(sizeNow.current)
+    counts.add('float.resized')
     // Let go off the card: it closes as it would have when the pointer left it.
     if (!card.current?.matches(':hover')) out()
   }
@@ -208,10 +216,11 @@ export default function FloatCard() {
   // The window fits the card (the desktop app makes it the card's size times its zoom). Open, what's
   // under the bar (a meeting's prep, before it starts) scrolls past what's left of the screen: the screen's height in the page's pixels
   // (its points over the zoom), less the desktop app's 8 points above and below the window, the 12
-  // pixels around the card and the rest of the card (its bar, AI Assist's suggestion). A fixed
-  // allowance for the rest asked for more than the screen when the suggestion took three lines,
-  // and zoomed, and the window was cut off at the bottom. However little room is left, it scrolls
-  // rather than run past the screen.
+  // pixels around the card and the rest of the card (its bar, its buttons). A fixed allowance for
+  // the rest asked for more than the screen when the suggestion took three lines, and zoomed, and
+  // the window was cut off at the bottom. However little room is left, it scrolls rather than run
+  // past the screen. AI Assist's suggestion, shown whole, scrolls the same way: in up to two fifths
+  // of that room when there's more under it, in all of it under the slim bar.
   // A reminder's menu, open over a card shorter than it (its prep still coming): the card at least
   // as tall as the menu reaches, so the window has room for it.
   useLayoutEffect(() => {
@@ -227,10 +236,15 @@ export default function FloatCard() {
     const el = card.current
     if (!el) return
     const fit = () => {
-      const more = el.querySelector('.fc-more, .fc-scroll')
-      if (more) {
-        const rest = el.getBoundingClientRect().height - more.getBoundingClientRect().height
-        el.style.setProperty('--fc-more-max', `${Math.max(40, Math.floor(((window.screen?.availHeight || 900) - 16) / zoom - 24 - rest))}px`)
+      const more = el.querySelector(':scope > .fc-more, :scope > .fc-scroll')
+      const tip = el.querySelector(':scope > .fc-tip')
+      if (more || tip) {
+        const h = (x) => (x ? x.getBoundingClientRect().height : 0)
+        const room = Math.floor(((window.screen?.availHeight || 900) - 16) / zoom - 24 - (h(el) - h(more) - h(tip)))
+        const tipMax = more ? Math.max(40, Math.floor(room * 0.4)) : Math.max(40, room)
+        if (tip) el.style.setProperty('--fc-tip-max', `${tipMax}px`)
+        // (The suggestion as tall as it's drawn now, rounded up, so the two never add up past the room.)
+        if (more) el.style.setProperty('--fc-more-max', `${Math.max(40, room - (tip ? Math.min(Math.ceil(h(tip)), tipMax) : 0))}px`)
       }
       const b = el.getBoundingClientRect()
       // Told when it changed (its size, or the zoom it's drawn at), and every two seconds besides, not
@@ -318,13 +332,17 @@ export default function FloatCard() {
 
   let body
   let open = true
+  let tallKey = null // which of the heights you gave it this card has (SIZE), or none: its height is what it shows
+  // Resized at all: Usual size puts it back (as a double-click on an edge does).
+  const resized = !!(size.w || size.h || size.tip || size.soon)
+  const usual = resized && <button type="button" className="fc-x fc-usual" onClick={usualSize} aria-label={t('Usual size')} title={t('Usual size')}><Icon name="shrink" size={12} /></button>
   if (r) {
     const paused = live?.rec?.id === r.id ? live.rec.paused : r.status === 'paused'
     // Recorded again after it ended (Resume recording): its time carries on from where it had got to.
     const secs = live?.rec?.id === r.id ? live.elapsed : r.resumedAt ? r.resumedFrom + (Date.now() - new Date(r.resumedAt).getTime()) / 1000 : (Date.now() - new Date(r.startedAt).getTime()) / 1000
     open = hover || (onHover && pinned) || !!r.callEnded
-    const tall = open && !!size.h
-    const recent = saidAll.slice(tall ? -40 : -3)
+    const tallOpen = open && !!size.h
+    const recent = saidAll.slice(tallOpen ? -40 : -3)
     const left = r.stopsAt ? Math.max(0, Math.round((new Date(r.stopsAt).getTime() - Date.now()) / 1000)) : null
     const share = shareAll
     const here = live?.rec?.id === r.id
@@ -333,6 +351,7 @@ export default function FloatCard() {
     const toEnd = end ? Math.round((end.getTime() - Date.now()) / 60000) : null
     const part = m?.sections?.length > 1 ? m.sections[m.sections.length - 1].title : null
     const tip = m?.assist ? [...(m.assistItems || [])].reverse().find((x) => x.state === 'new') : null
+    tallKey = open ? 'h' : tip ? 'tip' : null
     const info = [part, toEnd != null && (toEnd >= 0 ? t('Ends {time}, in {n} min', { time: end.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }), n: toEnd }) : t('{n} min past its end', { n: -toEnd })), m?.event?.attendees?.length ? t('{n} invited', { n: m.event.attendees.length }) : null].filter(Boolean).join(' · ')
     const call = m?.call === 'on'
     // The events on when it started, the one it's for among them: the arrows name it after the next.
@@ -431,6 +450,7 @@ export default function FloatCard() {
               <button type="button" className="fc-link" onClick={() => app().floatOpen?.({ meeting: r.id })}>{t('Open the meeting')}</button>
               <button type="button" className="fc-link" onClick={() => app().floatOpen?.({ meetings: true })}>{t('All meetings')}</button>
               <span className="fc-grow" />
+              {usual}
               {onHover && <button type="button" className={`fc-x${pinned ? ' on' : ''}`} onClick={pin} aria-pressed={pinned} aria-label={t('Pin it open')} title={pinned ? t('Pinned open. Click to open it on hover only') : t('Pin it open')}><Icon name="pin" size={12} /></button>}
               {toBar && <button type="button" className="fc-x" onClick={() => app().floatHide()} aria-label={t('Move to the menu bar')} title={t('Move to the menu bar, out of the way of a screen you share')}><Icon name="minimize" size={12} /></button>}
             </div>
@@ -468,6 +488,7 @@ export default function FloatCard() {
       </>
     )
   } else if (soon) {
+    tallKey = 'soon'
     const e = soon
     const dueI = due.indexOf(e)
     const left = Date.parse(e.start) - Date.now()
@@ -495,6 +516,7 @@ export default function FloatCard() {
     const items = [
       left > 0 && { icon: 'clock', label: left > 60e3 ? t('Remind me 1 min before') : t('Remind me when it starts'), hint: clockAt(left > 60e3 ? Date.parse(e.start) - 60e3 : e.start), run: snooze, cls: 'fc-later' },
       { icon: 'x', label: due.length > 1 ? t('Hide this one') : t('Hide until the next meeting'), run: hideIt, cls: 'fc-hide' },
+      resized && { icon: 'shrink', label: t('Usual size'), run: usualSize, cls: 'fc-usual' },
       '-',
       { icon: 'bell-off', label: t('Turn off meeting reminders…'), run: () => setOpts('off'), cls: 'fc-off' },
     ].filter(Boolean)
@@ -573,18 +595,20 @@ export default function FloatCard() {
     upAt.current = bar > (window.screen.availTop || 0) + window.screen.availHeight / 2
   }
   const up = upAt.current
-  // Its width, and open while recording its height, as you resized it (no taller than the screen).
-  const tallToo = !!(r && open)
+  // Its width, and its height for a card with something to read, as you resized it (no taller than
+  // the screen). While an edge is dragged, the height it changes stays the one it started with.
+  const tall = tallKey
+  if (!edgeNow.current) tallNow.current = tall
   const w = size.w ? Math.max(LIMITS.minW, Math.min(LIMITS.maxW, size.w)) : null
-  const h = tallToo && size.h ? Math.max(LIMITS.minH, Math.min(Math.floor(((window.screen?.availHeight || 900) - 16) / zoom - 24), size.h)) : null
+  const h = tall && size[tall] ? Math.max(LIMITS.minH, Math.min(Math.floor(((window.screen?.availHeight || 900) - 16) / zoom - 24), size[tall])) : null
   return (
     <div className="float-root">
-      <div ref={card} className={`float-card${r && !open ? ' slim' : ''}${up ? ' up' : ''}${dragging ? ' dragging' : ''}${h ? ' sized' : ''}${resizing ? ' resizing' : ''}`} onMouseEnter={enter} onMouseLeave={out} onFocus={enter} onBlur={blur}
+      <div ref={card} className={`float-card${r && !open ? ' slim' : ''}${tall ? ` t-${tall}` : ''}${up ? ' up' : ''}${dragging ? ' dragging' : ''}${h ? ' sized' : ''}${resizing ? ' resizing' : ''}`} onMouseEnter={enter} onMouseLeave={out} onFocus={enter} onBlur={blur}
         style={{ ...(w ? { '--fc-w': `${w}px` } : {}), ...(h ? { '--fc-h': `${h}px` } : {}), ...(resizing ? { cursor: GRIP[resizing] } : {}) }}
         onPointerDown={down} onPointerMove={move} onPointerUp={release} onPointerCancel={release}>
         {body}
         {err && <p className="error-text small fc-line">{err}</p>}
-        {canResize && ['e', 'w', ...(tallToo ? ['n', 's', 'ne', 'nw', 'se', 'sw'] : [])].map((g) => (
+        {canResize && ['e', 'w', ...(tall ? ['n', 's', 'ne', 'nw', 'se', 'sw'] : [])].map((g) => (
           <span key={g} className={`fc-grip ${g}`} aria-hidden="true" title={t('Drag to resize. Double-click for its usual size.')}
             onPointerDown={grab(g)} onPointerUp={letGo} onLostPointerCapture={letGo} onDoubleClick={usualSize} />
         ))}

@@ -21,6 +21,7 @@ services:
     environment:
       TZ: Etc/UTC             # your time zone, like Europe/Berlin or America/New_York
       # BRIDGE_HOST: 0.0.0.0  # only together with the ports lines below
+      # BRIDGE_TELEMETRY: "0" # usage stats and crash reports off (PRIVACY.md)
     volumes:
       - home:/home/bridge              # every agent's sign-in (~/.claude, ~/.codex, ~/.config...), git, gh and SSH settings
       - data:/home/bridge/.bridge-ai   # Bridge AI's data folder (BRIDGE_HOME): settings, tabs, relay, paired phones

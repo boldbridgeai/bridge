@@ -8,7 +8,7 @@ import { ago } from '../Machines.jsx'
 import AiAssist from '../AiAssist.jsx'
 import { AccessLine, MemoryAccess, FullAccessNote } from '../bots/Access.jsx'
 import { accessSaid, guardWhy } from '../bots/access.js'
-import { AnswerIn } from '../bots/Conversations.jsx'
+import { AnswerIn, ThreadReplies } from '../bots/Conversations.jsx'
 import BotFiles, { MadeFiles } from '../bots/BotFiles.jsx'
 import { useSettings } from './General.jsx'
 import { openBots, openConnection } from '../bots/bots.js'
@@ -337,7 +337,7 @@ export function Connect({ d, reload }) {
       <li><span>{t('Give it an app-level token: Basic Information › App-Level Tokens › Generate Token and Scopes, add the scope connections:write, then copy the token (it starts with xapp-).')}</span></li>
       <li><span>{t('Install it: Install App › Install to Workspace › Allow, then copy the Bot User OAuth Token (it starts with xoxb-).')}</span></li>
       <li><span>{t('Paste both below and Connect.')}</span></li>
-      <li><span>{t('Ask it: invite it to a channel (/invite @{bot}) and mention it there, send it a direct message, type {command}, or pick “{shortcut}” in a message\'s menu. A reply in a thread it answered in needs no mention.', { bot: d.bot?.name || d.name, command: d.command || t('its /command'), shortcut: d.shortcut || t('Ask about this') })}</span></li>
+      <li><span>{t('Ask it: invite it to a channel (/invite @{bot}) and mention it there, send it a direct message, type {command}, or pick “{shortcut}” in a message\'s menu. A reply in its thread needs a mention too, unless its Replies in Threads is set to Every Reply.', { bot: d.bot?.name || d.name, command: d.command || t('its /command'), shortcut: d.shortcut || t('Ask about this') })}</span></li>
     </ol>
   )
   const form = (
@@ -479,7 +479,7 @@ export function DiscordSetup({ d, save, reload, again, owner = true }) {
         <span>{t('Add it to your server: Add to Server, pick your server, then Authorize. It asks only to see channels and read their history, send messages, start threads and write in them, and react.')}</span>
         {s.invite ? <div className="st-row"><a className="btn small" href={s.invite} target="_blank" rel="noreferrer"><Icon name="external" size={12} /> {t('Add to Server')}</a></div> : <span className="muted small">{t('(The link is here once it\'s connected.)')}</span>}
       </li>
-      <li><span>{t('Ask it: mention @{bot} in a channel it can see, or send it a direct message. It answers in a thread it starts from the question; a reply in that thread needs no mention.', { bot: s.bot?.name || d.name })}</span></li>
+      <li><span>{t('Ask it: mention @{bot} in a channel it can see, or send it a direct message. It answers in a thread it starts from the question; a reply there needs a mention too, unless its Replies in Threads is set to Every Reply.', { bot: s.bot?.name || d.name })}</span></li>
     </ol>
   )
   const form = (
@@ -603,7 +603,7 @@ export function TeamsSetup({ d, save, reload, again, owner = true }) {
         <span>{t('Download its Teams app and add it to Teams: Apps › Manage your apps › Upload an app › Upload a custom app. Your Teams admin may need to allow custom apps first.')}</span>
         {s.app ? <div className="st-row"><Save className="btn small" href={apiUrl(`${apiOf(d)}/teams/app.zip`)} name={`${fileOf(d)}-teams.zip`}><Icon name="download" size={12} /> {t('Download the Teams app')}</Save></div> : <span className="muted small">{t('(Once it\'s connected.)')}</span>}
       </li>
-      <li><span>{t('Ask it: add it to a team or a group chat and mention @{bot}, or message it directly. A reply in a thread it answered in needs no mention.', { bot: d.name })}</span></li>
+      <li><span>{t('Ask it: add it to a team or a group chat and mention @{bot}, or message it directly. A reply in its thread needs a mention too, unless its Replies in Threads is set to Every Reply.', { bot: d.name })}</span></li>
     </ol>
   )
   return (
@@ -1581,6 +1581,7 @@ function BotSettings({ d, save, reload, onDelete, again, onTab }) {
             <MemoryAccess d={d} save={save} onTab={onTab} />
             <Replies d={d} save={save} />
             <AnswerIn d={d} save={save} />
+            <ThreadReplies d={d} save={save} />
             <Channels d={d} save={save} />
             <Scheduled d={d} reload={reload} />
             <Identity d={d} save={save} onDelete={onDelete} fields={false} />
@@ -2463,7 +2464,7 @@ export function DeletedBot({ d, reload }) {
 }
 
 // Settings › Bots: the beta feature's switch, and Open Bots. Everything else about your bots is in
-// Bots itself (the sidebar's Bots, the phone's More › Bots): its Connections, Bots and Sessions.
+// Bots itself (the sidebar's Bots, the phone's Bots tab): its Connections, Bots and Sessions.
 // Settings › Bots: the beta feature's switch, marked Beta, and Open Bots, where everything of theirs
 // is (the sidebar's Bots: its connections, its bots, and every conversation they're having).
 export default function Bots({ onClose }) {

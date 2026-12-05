@@ -26,18 +26,21 @@ function Marks({ e }) {
 }
 // tap: a phone's, where a tap opens it (there's no double-click), and a long press is the menu, its
 // heading the whole name (names.jsx: a phone's own long press doesn't always say it's one).
-const rowProps = (e, { sel, onSel, onOpen, onMenu, tap }) => ({
-  'data-path': e.path, 'data-name': e.name, 'aria-selected': sel === e.path,
-  ...(tap ? { onClick: () => onOpen(e), ...holdName(e.name, { onHold: (ev) => { onSel(e.path); onMenu(e, ev) } }) } : { onMouseDown: (ev) => { if (ev.button === 0) onSel(e.path) }, onDoubleClick: () => onOpen(e) }),
-  onContextMenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); onSel(e.path); onMenu(e, ev) },
+// picked: the others picked with sel (⌘-click, ⇧-click), shown picked too; onSel is told the click,
+// and { menu: true } for a right-click (which keeps them picked when it's on one of them).
+const rowProps = (e, { sel, picked, onSel, onOpen, onMenu, tap }) => ({
+  'data-path': e.path, 'data-name': e.name, 'aria-selected': sel === e.path || !!picked?.has(e.path),
+  ...(tap ? { onClick: () => onOpen(e), ...holdName(e.name, { onHold: (ev) => { onSel(e.path, { menu: true }); onMenu(e, ev) } }) } : { onMouseDown: (ev) => { if (ev.button === 0) onSel(e.path, ev) }, onDoubleClick: () => onOpen(e) }),
+  onContextMenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); onSel(e.path, { menu: true }); onMenu(e, ev) },
 })
+const isOn = (e, sel, picked) => sel === e.path || !!picked?.has(e.path)
 
 // ---------- List ----------
 // Date Created is a column while the list is sorted by it (as Finder's columns you add).
 const COLS = [['name', tx('Name')], ['mtime', tx('Date Modified')], ['btime', tx('Date Created')], ['size', tx('Size')], ['kind', tx('Kind')]]
 // entries: in the order shown; groups: the same in groups by kind ([{ kind, entries }]), or null.
 // glyphOf(e): the mark on a folder's icon (art.jsx).
-export function ListView({ entries, groups = null, sel, onSel, onOpen, onMenu, sort, onSort, where = false, label, tap = false, glyphOf = noGlyph }) {
+export function ListView({ entries, groups = null, sel, picked = null, onSel, onOpen, onMenu, sort, onSort, where = false, label, tap = false, glyphOf = noGlyph }) {
   const created = sort.by === 'btime'
   const cols = COLS.filter(([by]) => by !== 'btime' || created)
   const head = (by, name) => {
@@ -50,7 +53,7 @@ export function ListView({ entries, groups = null, sel, onSel, onOpen, onMenu, s
     )
   }
   const row = (e) => (
-    <div key={e.path} role="row" className={`fx-tr fx-row ${sel === e.path ? 'on' : ''} ${e.hidden ? 'hid' : ''}`} {...rowProps(e, { sel, onSel, onOpen, onMenu, tap })}>
+    <div key={e.path} role="row" className={`fx-tr fx-row ${isOn(e, sel, picked) ? 'on' : ''} ${e.hidden ? 'hid' : ''}`} {...rowProps(e, { sel, picked, onSel, onOpen, onMenu, tap })}>
       <span className="fx-td fx-c-name" role="gridcell">
         <EntryIcon e={e} glyph={glyphOf(e)} size={18} />
         <MidName name={e.name} className="fx-name" /><Marks e={e} />
@@ -80,9 +83,9 @@ export function ListView({ entries, groups = null, sel, onSel, onOpen, onMenu, s
 
 // ---------- Icons ----------
 // size: the icons' size in pixels (Finder's slider, 32 to 256).
-export function IconView({ entries, groups = null, sel, onSel, onOpen, onMenu, base, root, cloud, label, tap = false, size = 64, glyphOf = noGlyph }) {
+export function IconView({ entries, groups = null, sel, picked = null, onSel, onOpen, onMenu, base, root, cloud, label, tap = false, size = 64, glyphOf = noGlyph }) {
   const tile = (e) => (
-    <div key={e.path} role="option" className={`fx-tile ${sel === e.path ? 'on' : ''} ${e.hidden ? 'hid' : ''}`} {...rowProps(e, { sel, onSel, onOpen, onMenu, tap })} title={e.name}>
+    <div key={e.path} role="option" className={`fx-tile ${isOn(e, sel, picked) ? 'on' : ''} ${e.hidden ? 'hid' : ''}`} {...rowProps(e, { sel, picked, onSel, onOpen, onMenu, tap })} title={e.name}>
       <Thumb base={base} root={root} e={e} cloud={cloud} size={size} glyph={glyphOf(e)} />
       <TileName name={e.name} className="fx-tile-name" />
       <Marks e={e} />

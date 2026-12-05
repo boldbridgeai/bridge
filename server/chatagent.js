@@ -20,6 +20,7 @@ import { spawn } from 'node:child_process'
 import { DATA, dataFile, ensureDir } from './paths.js'
 import { models, describe, reply, canUseTools, SYSTEM } from './chatmodels.js'
 import { placeEn } from '../shared/places.js'
+import * as letGo from './letgo.js'
 
 const args = process.argv.slice(2)
 let sessionId = null
@@ -301,6 +302,11 @@ async function next(signal) {
     throw e
   }
 }
+// While it waits: thinking, or, while the local model loads again (it lets go of its memory when it's
+// been idle: letgo.js), saying so, so Chat shows "Loading the model…" rather than a silent wait.
+let waitingNow = false
+const waitLine = () => (/^bridge:/.test(String(model || '')) && letGo.loading().some((x) => x.kind === 'llm') ? `✻ Loading the model… (esc to interrupt) · ${describe(model)}` : `✻ Thinking… (esc to interrupt) · ${describe(model)}`)
+letGo.onChange(() => { if (waitingNow) status(waitLine()) })
 async function pump() {
   if (busy || !queue.length) return
   busy = true
@@ -314,8 +320,9 @@ async function pump() {
   ctrl = new AbortController()
   try {
     for (let steps = 1; ; steps++) {
-      status(`✻ Thinking… (esc to interrupt) · ${describe(model)}`)
-      const r = await next(ctrl.signal)
+      waitingNow = true
+      status(waitLine())
+      const r = await next(ctrl.signal).finally(() => { waitingNow = false })
       status('') // done before the answer shows in Chat, so it never looks still busy
       if (r.text) { said('assistant', r.text, { model }); say(r.text) }
       remember({ role: 'assistant', text: r.text || '', ...(r.calls.length && { calls: r.calls }) })

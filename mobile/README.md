@@ -76,6 +76,20 @@ Link a device has Scan QR code too: what the app scans goes back to that page, o
 as if pasted. Forget removes a computer from the phone, and removes
 the phone from that computer when it's the one showing.
 
+Pair with one computer and your other computers linked with it come to the app too, each through
+its own relay, so one being off doesn't stop the others; one you link later comes by itself, and one
+unlinked goes. The computer you paired with hands the page a one-time code from each, made for a key
+the page makes for that computer alone (`relay/web/shell.js` syncComputers), and each decides as it
+does for any phone (SECURITY.md). Until you keep the phone on the computer you paired with, or while
+one can't be reached that way, Your Computers says why, and the phone reaches it through the computer
+it's connected to meanwhile.
+
+- iPhone: each goes on the app's list with its own pairing, as one you added would (the page asks
+  the app with the messages it already takes: `relay`, `keep`, `name`), and the computer that handed
+  it says which in its own pairing.
+- Android and a phone's browser: each relay is a site of its own there, so the page keeps each one
+  beside its own pairing, and switching to one shows it in the same page, through its own relay.
+
 The app opens on the computer you used last. If that one isn't there, the start screen says so
 within a few seconds (offline since when, its relay not answering, or it not answering), never just
 "Connecting…", and lists your other computers with whether each is on (their relays say, before any
@@ -372,21 +386,25 @@ Apple gives.
 > (or take a photo to attach), the microphone when you first hold the mic button, record a voice note
 > or start a meeting.
 >
-> Sending to an AI provider is asked first, in the app (Guidelines 5.1.1(i) and 5.1.2(i)). To see it
-> in the demo: tap **Try the demo**, then **Chief** at the bottom (the Chief of Staff, on Claude
-> Code), type a message and tap Send. Before anything is sent, a sheet says who gets it (Anthropic,
-> through Claude Code), what is sent (the message and any files or photos attached), how (from the
-> phone to the user's computer, end-to-end encrypted, then to that provider under its own terms),
-> and links the privacy policy; **Allow** sends it, **Not Now** sends nothing and says so. Each
+> Sending to an AI provider is asked first, in the app (Guidelines 5.1.1(i) and 5.1.2(i)). To see it:
+> tap **Try the demo**. At its start, one card lists the AI providers its agents and AI Assist send
+> to (Anthropic for Claude Code, OpenAI for Codex and AI Assist, Google for Gemini CLI, and so on),
+> what is sent (the messages written and any files or photos attached, and the text AI Assist works
+> on), how (from the phone to the user's computer, end-to-end encrypted, then to each provider under
+> its own terms) and links each provider's privacy policy and ours; **Allow** or **Not Now**. After
+> Not Now, tap **Chief** at the bottom (the Chief of Staff, on Claude Code), type a message and tap
+> Send: before anything is sent, a line by the message box names who gets it ("Claude Code sends
+> this message to Anthropic"), with **Details** (what is sent, to whom, how, and the privacy
+> policies), **Allow**, which sends it, and **Not Now**, which sends nothing and says so. Each
 > provider is asked once. AI Assist asks the same way: tap **See everything** at the top, then
-> **Meetings**, open "Checkout launch sync" and ask a question in its Ask box (the sheet names
-> OpenAI, the model for AI Assist). Settings (the gear) › Devices & Access › Phone › AI Providers
-> lists what was allowed, with Take Back. In Cloud Agents the app asks before the first task to each
-> provider. The demo keeps its answers in memory only, so it asks again each time it's opened, and
-> its sheet adds that nothing is actually sent there. Every way the phone sends something to a
-> provider asks first, including a line typed into an agent's terminal view, an answer to an
-> agent's question, a routine run now and an agent's own handover; and the user's computer refuses
-> anything from the phone for a provider not allowed, or one it can't tell. The privacy policy's
+> **Meetings**, open "Checkout launch sync" and ask a question in its Ask box (the line names
+> OpenAI, the model for AI Assist). Settings (the gear) › About & Updates › AI Providers lists each
+> provider, what was allowed and when, with Take Back. In Cloud Agents the app asks as each
+> provider's key is added, or before its first task. The demo keeps its answers in memory only, so
+> it asks again each time it's opened, and says that nothing is actually sent there. Every way the
+> phone sends something to a provider asks first, including a line typed into an agent's terminal
+> view, an answer to an agent's question, a routine run now and an agent's own handover; and the
+> user's computer refuses anything from the phone for a provider not allowed, or one it can't tell. The privacy policy's
 > "AI providers and your phone" part says what each provider receives, how, what for, and that each
 > gives the same protection as the policy (https://github.com/boldbridgeai/bridge/blob/main/PRIVACY.md#ai-providers-and-your-phone).
 
@@ -402,9 +420,11 @@ one themselves.
   in WebKit, as a website does in a browser. The demo and Cloud Agents are in the app itself.
 - **Needs another device (2.1, 4.2.3)**: Try the demo and Cloud Agents work on the phone alone; the
   notes above and the video cover pairing.
-- **Third-party AI (5.1.1(i), 5.1.2(i))**: the first time anything from the phone would go to an AI
-  provider (an agent's, AI Assist's model, a speech service, a cloud agent), the app says what is
-  sent, to whom and how, links the privacy policy and the provider's, and asks: Allow or Not Now.
+- **Third-party AI (5.1.1(i), 5.1.2(i))**: when the phone first opens Bridge AI on a computer, one
+  card lists the AI providers that computer sends to (an agent's, AI Assist's model, a speech
+  service), says what is sent and how, links the privacy policy and each provider's, and asks: Allow
+  or Not Now. A provider not allowed then is asked about before anything first goes to it, by a line
+  by the message box naming it, with the same facts under Details: Allow or Not Now.
   Your computer refuses anything from a phone for a provider not allowed yet (`server/aiconsent.js`),
   so it's enforced, not only shown; the demo and Cloud Agents ask the same way. PRIVACY.md's "AI
   providers and your phone" says what's collected, how, what for, and who receives it, by provider.

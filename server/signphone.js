@@ -14,10 +14,12 @@
 //   screens show the same short code, so you can see the phone is answering the pad in front of
 //   you. Asks are limited (a few a minute, a few waiting at once), so a phone isn't flooded with
 //   notifications.
-// What comes back is strokes (points as a share of the phone's pad), never a picture: the pad here
-// draws them in its own ink, and nothing is kept until you keep it there.
+// What comes back is strokes (points as a share of the phone's pad), or what was typed there and the
+// style picked (shared/signtype.js), never a picture: the pad here draws them in its own ink, and
+// nothing is kept until you keep it there.
 import crypto from 'node:crypto'
 import { limiterBy } from './signhelper.js'
+import { TYPE_IDS, cleanTyped } from '../shared/signtype.js'
 
 // (BRIDGE_SIGN_PHONE_MS: shorter, for the tests that see one run out.)
 const MS = Math.max(3000, Number(process.env.BRIDGE_SIGN_PHONE_MS) || 2 * 60_000)
@@ -31,10 +33,11 @@ const pushes = limiterBy(4, 60_000) // notifications sent, a minute (more asks s
 const code = () => String(crypto.randomInt(0, 10000)).padStart(4, '0')
 const reqs = new Map() // id -> { id, nonce, what, doc, asker, askerName, targets, until, state, strokes, by, at, waiters }
 const err = (message, status, code) => Object.assign(new Error(message), { status, code })
-let helpers = { phones: () => [], admits: () => false, tell: () => {}, notify: async () => {}, computer: () => 'your computer' }
+let helpers = { phones: () => [], admits: () => false, tell: () => {}, notify: async () => {}, computer: () => 'your computer', you: () => '' }
 export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 
-const shownTo = (r) => ({ id: r.id, nonce: r.nonce, what: r.what, doc: r.doc, from: r.askerName, computer: helpers.computer(), until: r.until, state: r.state, code: r.code })
+// (name: the name Bridge AI knows you by, which the phone's Type starts from.)
+const shownTo = (r) => ({ id: r.id, nonce: r.nonce, what: r.what, doc: r.doc, from: r.askerName, computer: helpers.computer(), until: r.until, state: r.state, code: r.code, name: String(helpers.you() || '').slice(0, 60) })
 const same = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y) }
 const sweep = () => {
   for (const r of reqs.values()) {
@@ -42,7 +45,9 @@ const sweep = () => {
     if (r.state !== 'waiting' && Date.now() - r.at > KEEP_ENDED) reqs.delete(r.id)
   }
 }
-setInterval(sweep, 5000).unref()
+// (Only while there are any: nothing to sweep, nothing ticks.)
+let sweeping = null
+const sweepSoon = () => { if (sweeping) return; sweeping = setInterval(() => { sweep(); if (!reqs.size) { clearInterval(sweeping); sweeping = null } }, 5000); sweeping.unref?.() }
 function end(r, state, extra = {}) {
   if (r.state !== 'waiting') return
   Object.assign(r, { state, at: Date.now(), ...extra })
@@ -70,6 +75,7 @@ export async function ask({ asker, askerName, what = 'signature', doc = '', to =
   r.timer = setTimeout(() => end(r, 'expired'), MS)
   r.timer.unref?.()
   reqs.set(r.id, r)
+  sweepSoon()
   helpers.tell(r.targets)
   if (pushes(asker)) await helpers.notify(r, shownTo(r)).catch(() => {})
   return { id: r.id, pad: r.pad, code: r.code, until: r.until, to: can.map((p) => ({ id: p.id, name: p.name })) }
@@ -87,14 +93,14 @@ function forPhone(id, device) {
 }
 export const one = (id, device) => shownTo(forPhone(id, device))
 
-// The phone's answer: its strokes ({ w, h, strokes: [[[x, y, w], …], …] }), for that request, with
-// its nonce, once.
+// The phone's answer: its strokes ({ w, h, strokes: [[[x, y, w], …], …] }) or what it typed
+// ({ typed: { text, style } }), for that request, with its nonce, once.
 export function answer(id, device, { nonce, ink } = {}) {
   const r = forPhone(id, device)
   if (r.state !== 'waiting') throw err(r.state === 'answered' ? 'This was signed already' : r.state === 'expired' ? 'This request ran out of time' : 'This request was cancelled', 409, r.state)
   const n = Buffer.from(String(nonce || '')), want = Buffer.from(r.nonce)
   if (n.length !== want.length || !crypto.timingSafeEqual(n, want)) throw err('This answer isn\'t for this request', 409, 'nonce')
-  end(r, 'answered', { strokes: cleanInk(ink), by: device })
+  end(r, 'answered', { strokes: cleanInk(ink, r.what), by: device })
   return { ok: true }
 }
 // Cancelled on the phone, or by the pad that asked (its key).
@@ -118,8 +124,15 @@ export async function state(id, asker, pad, wait = 0) {
   return out
 }
 
-// Strokes as the phone sent them, checked: numbers in range, sizes kept.
-function cleanInk(ink) {
+// Strokes as the phone sent them, checked: numbers in range, sizes kept. Or typed: the words tidied
+// and only as long as a signature or initials may be, in one of the styles there are.
+function cleanInk(ink, what = 'signature') {
+  if (ink && typeof ink === 'object' && ink.typed) {
+    const text = cleanTyped(ink.typed?.text, what)
+    const style = TYPE_IDS.includes(ink.typed?.style) ? ink.typed.style : null
+    if (!text || !style) throw err('That isn\'t a signature: nothing was typed', 400, 'ink')
+    return { typed: { text, style } }
+  }
   const w = Number(ink?.w), h = Number(ink?.h)
   if (!(w > 20 && w < 10000 && h > 20 && h < 10000) || !Array.isArray(ink?.strokes)) throw err('That isn\'t a signature', 400, 'ink')
   let n = 0

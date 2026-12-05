@@ -6,17 +6,28 @@
 //   what you give it to an agent, a model or a speech service elsewhere is refused until that
 //   provider is allowed (409, code 'consent', naming it and what it's for), with nothing done first:
 //   the agent gets nothing, no task, no meeting, no model asked. Typing that isn't sent (no Enter),
-//   and a model on this computer, aren't asked about. Allowed from the phone (kept with when and the
-//   phone's name), it goes; asked once per provider, whichever way it's reached; another provider is
-//   still asked; taken back, refused again; settings sent the usual way can't allow one.
-//   The computer's own window: nothing refused, and no sheet.
-//   The phone page in the browser, through the relay: the sheet before the first message to an
-//   agent, naming Claude Code's provider and what goes; Not Now sends nothing and says so, the
-//   message kept in the box; Allow sends it; the next goes without asking; Settings › Devices &
-//   Access › Phone › AI Providers lists it, Take Back takes it out, and the phone asks again. On a
-//   phone's screen, the sheet's buttons and links are whole 40 px targets.
-//   The demo (dist-demo, no server): the sheet at the first message to a made-up agent and at AI
-//   Assist's first question, kept in memory only.
+//   and a model on this computer, aren't asked about. The providers this computer sends to, for the
+//   card at setup: its agent's and its models', not Ollama's. Allowed from the phone (kept with when
+//   and the phone's name), it goes; asked once per provider, whichever way it's reached; another
+//   provider is still asked; several allowed at once, as the card does; taken back, refused again;
+//   settings sent the usual way can't allow one.
+//   The computer's own window: nothing refused, and no card or line; ⌘K finds AI Providers in About &
+//   Updates, listing the providers with no Allow there.
+//   The phone page in the browser, through the relay: opened the first time, one card lists the
+//   providers (Anthropic through Claude Code, OpenAI through its API), what goes, how and their
+//   privacy policies; Not Now allows none and says so, and it isn't shown again on that phone. The
+//   first message then: a small line by the message box (nothing covered, the box free), Details
+//   saying what goes, Not Now sends nothing and says so, the message kept in the box; Allow sends it;
+//   the next goes without asking; Settings › About & Updates › AI Providers lists each provider,
+//   Take Back takes it out, and the phone asks again, by the line. Another phone's first time: Allow
+//   on the card lets both go, and nothing is asked after. On a phone's screen, the card's and the
+//   line's buttons and links are whole 40 px targets.
+//   The demo (dist-demo, no server): the card at its start, then the line at the first message to a
+//   made-up agent and at AI Assist's first question; Allow at the start, nothing asked after. Kept in
+//   memory only.
+//   Cloud Agents (dist-cloud, with a stand-in for the app and the made-up provider APIs): the card at
+//   a provider's setup (its key there, or added), the line at its first task with nothing sent until
+//   Allow, the OK kept on the phone, and Settings › Cloud Agents listing them.
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -30,6 +41,9 @@ const { ok, done } = checks('ai-consent')
 const newest = (d) => { let t = 0; const walk = (x) => { const st = fs.statSync(x); if (st.isDirectory()) { for (const e of fs.readdirSync(x)) walk(path.join(x, e)) } else t = Math.max(t, st.mtimeMs) }; walk(path.join(ROOT, d)); return t }
 const demoBuilt = (() => { try { return fs.statSync(path.join(ROOT, 'dist-demo', 'index.html')).mtimeMs } catch { return 0 } })()
 if (Math.max(newest('src'), newest('shared')) > demoBuilt) spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'demo:build'], { cwd: ROOT, stdio: 'ignore', shell: process.platform === 'win32' })
+// ...and Cloud Agents' (dist-cloud), the same way.
+const cloudBuilt = (() => { try { return fs.statSync(path.join(ROOT, 'dist-cloud', 'index.html')).mtimeMs } catch { return 0 } })()
+if (Math.max(newest('src'), newest('shared')) > cloudBuilt) spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'cloud:build'], { cwd: ROOT, stdio: 'ignore', shell: process.platform === 'win32' })
 const relay = await startRelay('ai-consent')
 const model = await startModel('ai-consent')
 const ollama = await startLocalModel('ai-consent', 'ollama', [{ name: 'llama3.2:3b', context: 131072, loaded: 8192, params: '3.2B' }])
@@ -46,6 +60,7 @@ const agentOf = async (paneId) => ((await kit.api('/fleet')).agents || []).find(
 const dir = path.join(kit.home, 'billing')
 fs.mkdirSync(dir, { recursive: true })
 let demo = null
+let cloudSite = null
 try {
   await kit.api('/setup', { name: 'Tester' })
   ok((await kit.api('/agents/catalog')).some((a) => a.kind === 'claude' && a.installed), 'the stand-in Claude Code is found')
@@ -129,6 +144,13 @@ try {
   ok(typing.status === 200, 'typing that isn\'t sent (no Enter) isn\'t refused', typing)
   const local = await ask('POST', '/api/consult', { who: 'local', prompt: 'Is this kept here?' })
   ok(local.status === 200 && !local.json?.code, 'a model on this computer (Ollama) is never asked about', local)
+  // The providers this computer sends to, for the card a phone shows once at setup: its agent's
+  // (Anthropic, through Claude Code) and its models' (OpenAI, through its API), each once; not
+  // Ollama, on this computer.
+  const uses = await ask('GET', '/api/ai-consent?uses=1')
+  const usesIds = (uses.json?.uses || []).map((x) => x.id)
+  ok(uses.status === 200 && uses.json.uses.some((x) => x.id === 'anthropic' && x.via.includes('Claude Code')) && uses.json.uses.some((x) => x.id === 'openai' && x.via.includes('the OpenAI API'))
+    && !usesIds.some((id) => /ollama/.test(id)) && new Set(usesIds).size === usesIds.length, 'the providers this computer sends to, for the card at setup: Anthropic through Claude Code, OpenAI through its API, each once, and not Ollama', uses.json)
 
   // Allowed from the phone: kept with when, from which device, through what.
   const allow = await ask('POST', '/api/ai-consent', { provider: { id: 'anthropic', name: 'Anthropic', via: 'Claude Code' }, feature: 'agent' })
@@ -152,6 +174,12 @@ try {
   ok(!back.allowed.some((x) => x.id === 'anthropic'), 'taken back on the computer')
   const again = await ask('POST', `/api/agents/${pane}/prompt`, { text: 'Phone message three' })
   ok(again.status === 409 && again.json?.consent?.provider?.id === 'anthropic', 'and the phone is asked again', again.json)
+  // Several at once, as the card at setup allows every one it lists.
+  const many = await ask('POST', '/api/ai-consent', { providers: [{ id: 'anthropic', name: 'Anthropic', via: ['Claude Code'] }, { id: 'openai', name: 'OpenAI', via: ['the OpenAI API'] }] })
+  ok(many.status === 200 && many.json.allowed.length === 2 && many.json.allowed.every((x) => x.device === 'Pocket' && x.via), 'several allowed at once, as the card at setup does: each kept, with the phone\'s name and through what', many.json)
+  for (const id of ['anthropic', 'openai']) await kit.api(`/ai-consent/${id}`, null, 'DELETE')
+  const bad = await ask('POST', '/api/ai-consent', { providers: [{ id: 'anthropic', name: 'Anthropic' }, { id: 'Not a provider!', name: 'x' }] })
+  ok(bad.status >= 400 && !(await kit.api('/ai-consent')).allowed.length, 'one among them that isn\'t a provider: none is allowed', bad)
   phone.close()
 
   // ---------- the computer's own window ----------
@@ -168,18 +196,30 @@ try {
     await p.locator('.composer textarea').fill('Desktop message')
     await p.locator('.composer-stack .send').click()
     ok(!!(await until(() => got().some((x) => x.text === 'Desktop message'), 30000, 300)), 'in the computer\'s window: the message goes')
-    ok(!(await p.locator('.aic-sheet').count()), 'with no sheet asking')
-    // Its Settings list shows here too.
-    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'phone' } })))
+    ok(!(await p.locator('.aic-card, .aic-line').count()), 'with no card or line asking, then or at the start')
+    // Its Settings: About & Updates › AI Providers, found with ⌘K, lists the providers this
+    // computer sends to, none allowed now, and no Allow here: the OK is the phone's to give.
+    await p.keyboard.press('ControlOrMeta+K')
+    await p.locator('.pal-input input').fill('AI Providers')
+    await p.waitForTimeout(400)
+    await p.keyboard.press('Enter')
     const sec = p.locator('[data-setting="ai-providers"]')
     await sec.waitFor({ timeout: 10000 }).catch(() => {})
-    ok(!!(await until(async () => /AI Providers[\s\S]*None yet/.test(await sec.innerText().catch(() => '')), 10000)), 'Settings › Devices & Access › Phone lists AI Providers on the computer too (none now)', await sec.innerText().catch(() => ''))
+    const tab = await p.locator('.modal.settings .st-head h3').innerText().catch(() => '')
+    const text = async () => (await sec.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    const listed = await until(async () => { const r = await text(); return /Anthropic/.test(r) && /OpenAI/.test(r) && r }, 10000) || await text()
+    ok(tab === 'About & Updates' && /AI Providers/.test(listed) && /Anthropic through Claude Code · not allowed: your phone asks/.test(listed) && /OpenAI through the OpenAI API · not allowed: your phone asks/.test(listed) && !(await sec.locator('button', { hasText: /^Allow$/ }).count()),
+      '⌘K finds AI Providers, in About & Updates: the providers this computer sends to, none allowed, with no Allow on the computer', listed)
     ok(errors.length === 0, 'no page errors on the computer', errors)
     await ctx.close()
   }
 
   // ---------- the phone page, through the relay ----------
-  {
+  // A phone opening Bridge AI here for the first time is asked once, up front, on one card that
+  // lists the providers this computer sends to. One not allowed then is asked about at its first
+  // use by a small line by the message box: nothing covered, nothing sent before Allow.
+  const norm = (x) => String(x || '').replace(/\s+/g, ' ')
+  const phonePage = async () => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(which === 'chromium' ? { isMobile: true } : {}), hasTouch: true, deviceScaleFactor: 2 })
     await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) } catch { /* no storage */ } })
     await phoneNotes(ctx)
@@ -191,78 +231,144 @@ try {
     const frame = () => p.frames().find((f) => f !== p.mainFrame() && f.url().startsWith(relay.url))
     const opened = await until(() => frame()?.locator('.tabbar button').count(), 40000)
     if (!opened) console.log('the phone page, as far as it got:', JSON.stringify({ frames: p.frames().map((f) => f.url()), page: await phoneSaw(p) }))
-    ok(!!opened, 'paired in the browser: the phone page shows Bridge AI from the computer')
-    if (!opened) throw new Error('the phone page didn\'t open Bridge AI')
-    const f = frame()
-    await f.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), ag.paneId)
-    const box = f.locator('.composer textarea')
-    await box.waitFor({ timeout: 20000 })
-    const sheet = f.locator('.aic-sheet')
-    const send = async (text) => { await box.fill(text); await f.locator('.composer-stack .send').click() }
+    return { ctx, p, errors, f: opened ? frame() : null }
+  }
+  // Each button and link a whole 40 px target, on the screen.
+  const targets = (loc) => loc.locator('button, a').evaluateAll((l) => l.map((e) => { const r = e.getBoundingClientRect(); return { t: e.innerText.trim(), h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 } }))
+  {
+    const { ctx, p, errors, f } = await phonePage()
+    ok(!!f, 'paired in the browser: the phone page shows Bridge AI from the computer')
+    if (!f) throw new Error('the phone page didn\'t open Bridge AI')
 
-    // The first message: the sheet, before anything goes.
-    await send('Browser message one')
-    await sheet.waitFor({ timeout: 15000 }).catch(() => {})
-    const says = (await sheet.innerText().catch(() => '')).replace(/\s+/g, ' ')
-    ok(/Send this to Anthropic\?/.test(says) && /Anthropic, through Claude Code/.test(says) && /The message you write, and the files and photos you attach to it/.test(says)
-      && /from this phone to your computer, end-to-end encrypted, and from your computer to Anthropic/.test(says) && /Nothing is sent to Anthropic/.test(says),
-    'the sheet, before the first message: who gets it (Anthropic, through Claude Code), what goes, and how', says)
-    const links = await sheet.locator('a').evaluateAll((l) => l.map((a) => ({ text: a.innerText.trim(), href: a.href })))
-    ok(links.some((l) => l.text === 'Privacy policy' && /PRIVACY\.md#ai-providers-and-your-phone$/.test(l.href)) && links.some((l) => /Anthropic's privacy policy/.test(l.text) && /anthropic\.com\/legal\/privacy/.test(l.href)), 'it links the privacy policy, and Anthropic\'s', links)
-    const sizes = await sheet.locator('button, a').evaluateAll((l) => l.map((e) => { const r = e.getBoundingClientRect(); return { t: e.innerText.trim(), h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 } }))
-    ok(sizes.length >= 4 && sizes.every((x) => x.h >= 40 && x.inside), 'on a phone, each button and link on it is a whole 40 px target on the screen', sizes)
+    // ---- At setup: one card ----
+    const card = f.locator('.aic-card')
+    await card.waitFor({ timeout: 15000 }).catch(() => {})
+    const says = norm(await card.innerText().catch(() => ''))
+    ok(/Allow these AI providers\?/.test(says) && /Anthropic Claude Code/.test(says) && /OpenAI the OpenAI API/.test(says) && !/Ollama/.test(says) && /What goes: the messages you write and the files and photos you attach/.test(says)
+      && /from this phone to your computer, end-to-end encrypted/.test(says) && /Nothing goes to them until you allow it/.test(says) && /Settings › About & Updates › AI Providers/.test(says),
+    'opened here for the first time: one card, up front, listing the providers this computer sends to (Anthropic through Claude Code, OpenAI through its API; not Ollama, on this computer), what goes, how, and where it\'s changed', says)
+    const links = await card.locator('a').evaluateAll((l) => l.map((a) => ({ text: a.innerText.trim(), label: a.getAttribute('aria-label') || '', href: a.href })))
+    ok(links.some((l) => /Anthropic's privacy policy/.test(l.label) && /anthropic\.com\/legal\/privacy/.test(l.href)) && links.some((l) => /OpenAI's privacy policy/.test(l.label) && /openai\.com\/policies\/privacy-policy/.test(l.href)) && links.some((l) => l.text === "Bridge AI's privacy policy" && /PRIVACY\.md#ai-providers-and-your-phone$/.test(l.href)),
+      'it links each one\'s privacy policy, and Bridge AI\'s', links)
+    const sizes = await targets(card)
+    ok(sizes.length >= 5 && sizes.every((x) => x.h >= 40 && x.inside), 'on a phone, each button and link on it is a whole 40 px target on the screen', sizes)
     ok((await f.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 1, 'nothing wider than the phone')
     await sleep(500) // (once it has faded in)
-    await shot(p, `${tag}ai-consent-sheet`)
+    await shot(p, `${tag}ai-consent-setup-card`)
+    ok(!(await kit.api('/ai-consent')).allowed.length, 'nothing is allowed while it asks')
+    // Not Now: none allowed, and said so.
+    await card.locator('button', { hasText: 'Not Now' }).click()
+    const said = f.locator('.aic-said')
+    await said.waitFor({ timeout: 5000 }).catch(() => {})
+    ok(/Nothing goes to them until you allow it\. You're asked again the first time something would go to one/.test(await said.innerText().catch(() => '')) && !(await card.count()) && !(await kit.api('/ai-consent')).allowed.length,
+      'Not Now: nothing allowed, and it says when it asks again', await said.innerText().catch(() => ''))
+    await said.locator('button').click().catch(() => {})
+    // Asked once on this device: opened again, no card.
+    const frameNow = () => p.frames().find((x) => x !== p.mainFrame() && x.url().startsWith(relay.url))
+    await f.evaluate(() => location.reload())
+    const back = await until(() => frameNow()?.locator('.tabbar button').count(), 40000)
+    const g = frameNow() || f
+    await sleep(4000)
+    ok(!!back && !(await g.locator('.aic-card').count()), 'opened again on this phone: no card, it was asked once', !!back)
+
+    // ---- At first use: the line ----
+    await g.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), ag.paneId)
+    const box = g.locator('.composer textarea')
+    await box.waitFor({ timeout: 20000 })
+    const line = g.locator('.aic-line')
+    const send = async (text) => { await box.fill(text); await g.locator('.composer-stack .send').click() }
+    await send('Browser message one')
+    await line.waitFor({ timeout: 15000 }).catch(() => {})
+    const lsays = norm(await line.innerText().catch(() => ''))
+    ok(/Claude Code sends this message to Anthropic\./.test(lsays) && /Not Now/.test(lsays) && /Allow/.test(lsays), 'the first message: a small line says Claude Code sends it to Anthropic, with Allow and Not Now', lsays)
+    ok(!(await g.locator('.aic-back, .aic-card, .aic-sheet').count()), 'not a sheet or a card: nothing is covered')
+    const by = await g.evaluate(() => {
+      const l = document.querySelector('.aic-line')?.getBoundingClientRect()
+      const c = document.querySelector('.composer-stack')?.getBoundingClientRect()
+      const t = document.querySelector('.composer textarea')?.getBoundingClientRect()
+      const at = t && document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2)
+      return l && c && { gap: Math.round(c.top - l.bottom), inside: l.left >= 0 && l.right <= innerWidth + 1 && l.top >= 0, box: at?.tagName || null }
+    })
+    ok(!!by && by.gap >= 0 && by.gap <= 16 && by.inside && by.box === 'TEXTAREA', 'it\'s by the message box, just above it, and the box is free to use', by)
+    const lsizes = await targets(line)
+    ok(lsizes.length >= 3 && lsizes.every((x) => x.h >= 40 && x.inside), 'on a phone, its buttons are whole 40 px targets', lsizes)
+    await sleep(500)
+    await shot(p, `${tag}ai-consent-line`)
     await sleep(800)
     ok(!got().some((x) => x.text === 'Browser message one'), 'nothing has gone while it asks')
-
-    // Not Now: nothing sent, said so, the message kept.
-    await sheet.locator('button', { hasText: 'Not Now' }).click()
-    const line = f.locator('.aic-said')
-    await line.waitFor({ timeout: 5000 }).catch(() => {})
-    ok(/Not sent\. You chose Not Now, so nothing went to Anthropic/.test(await line.innerText().catch(() => '')), 'Not Now: it says nothing was sent', await line.innerText().catch(() => ''))
+    // Details: what's sent, to whom, how, and the privacy policies.
+    await line.locator('button', { hasText: 'Details' }).click()
+    const more = norm(await line.innerText().catch(() => ''))
+    const llinks = await line.locator('a').evaluateAll((l) => l.map((a) => ({ text: a.innerText.trim(), href: a.href })))
+    ok(/The message you write, and the files and photos you attach to it/.test(more) && /Anthropic, through Claude Code, a third-party AI service outside Bridge AI/.test(more) && /end-to-end encrypted/.test(more)
+      && llinks.some((l) => /Anthropic's privacy policy/.test(l.text) && /anthropic\.com/.test(l.href)) && llinks.some((l) => l.text === 'Privacy policy'), 'Details: what\'s sent, who gets it and how, with the privacy policies', { more, llinks })
+    await shot(p, `${tag}ai-consent-line-details`)
+    // Not Now: nothing sent, said so where the line was, the message kept.
+    await line.locator('button', { hasText: 'Not Now' }).click()
+    const not = g.locator('.aic-said')
+    await not.waitFor({ timeout: 5000 }).catch(() => {})
+    ok(/Not sent\. You chose Not Now, so nothing went to Anthropic/.test(await not.innerText().catch(() => '')), 'Not Now: it says nothing was sent', await not.innerText().catch(() => ''))
     ok((await box.inputValue()) === 'Browser message one', 'and the message is still in the box', await box.inputValue())
     await sleep(1500)
     ok(!got().some((x) => x.text === 'Browser message one') && !(await kit.api('/ai-consent')).allowed.length, 'the agent got nothing, and nothing is allowed')
     await shot(p, `${tag}ai-consent-not-now`)
-
     // Again, and Allow: it goes, once.
-    await f.locator('.composer-stack .send').click()
-    await sheet.waitFor({ timeout: 15000 }).catch(() => {})
-    ok(await sheet.count() === 1, 'sent again, it asks again')
-    await sheet.locator('button', { hasText: 'Allow' }).click()
+    await g.locator('.composer-stack .send').click()
+    await line.waitFor({ timeout: 15000 }).catch(() => {})
+    ok(await line.count() === 1, 'sent again, it asks again')
+    await line.locator('button', { hasText: /^Allow$/ }).click()
     ok(!!(await until(() => got().filter((x) => x.text === 'Browser message one').length === 1, 30000, 300)), 'Allow: what was waiting goes, once')
     const list = (await kit.api('/ai-consent')).allowed
     ok(list.length === 1 && list[0].id === 'anthropic' && typeof list[0].device === 'string' && list[0].device.length > 0, 'the computer keeps the OK, with the device it came from', list)
-    await until(async () => !(await sheet.count()), 5000)
+    await until(async () => !(await line.count()), 5000)
     await sleep(2500)
     await send('Browser message two')
     ok(!!(await until(() => got().some((x) => x.text === 'Browser message two'), 30000, 300)), 'the next message goes')
-    ok(!(await sheet.count()), 'with nothing asked: once per provider')
+    ok(!(await line.count()), 'with nothing asked: once per provider')
 
-    // Settings › Devices & Access › Phone › AI Providers, on the phone: listed, and taken back.
-    await f.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'phone' } })))
-    const sec = f.locator('[data-setting="ai-providers"]')
+    // Settings › About & Updates › AI Providers, on the phone: listed, and taken back.
+    await g.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'ai-providers' } })))
+    const sec = g.locator('[data-setting="ai-providers"]')
     await sec.waitFor({ timeout: 15000 }).catch(() => {})
     await sec.scrollIntoViewIfNeeded().catch(() => {})
     // (The providers come a moment after the section: its heading and words first.)
-    const listed = (r) => /Anthropic/.test(r) && /through Claude Code/.test(r) && /allowed on/.test(r)
-    const rowNow = async () => (await sec.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    const listed = (r) => /Anthropic through Claude Code · allowed on .* · from /.test(r) && /OpenAI through the OpenAI API · not allowed: asked before anything goes to it/.test(r)
+    const rowNow = async () => norm(await sec.innerText().catch(() => ''))
     const row = (await until(async () => { const r = await rowNow(); return listed(r) && r }, 10000)) || await rowNow()
-    ok(listed(row),'Settings lists Anthropic: through Claude Code, the day it was allowed and from where', row)
+    ok(listed(row) && await sec.locator('.aip-allow').count() === 1, 'Settings lists each provider: Anthropic, through Claude Code, the day it was allowed and from where; OpenAI not allowed, with Allow on the phone', row)
     await shot(p, `${tag}ai-consent-settings`)
     await sec.locator('button', { hasText: 'Take Back' }).click()
     ok(!!(await until(async () => !(await kit.api('/ai-consent')).allowed.length, 10000)), 'Take Back: it\'s gone from the computer')
     await p.keyboard.press('Escape')
-    await f.evaluate(() => document.querySelector('.modal.settings .win-btn[aria-label="Close"], .settings .st-close')?.click())
-    await f.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), ag.paneId)
+    await g.evaluate(() => document.querySelector('.modal.settings .win-btn[aria-label="Close"], .settings .st-close')?.click())
+    await g.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), ag.paneId)
     await box.waitFor({ timeout: 20000 })
     await send('Browser message three')
-    await sheet.waitFor({ timeout: 15000 }).catch(() => {})
-    ok(await sheet.count() === 1, 'taken back, the phone asks again')
-    await sheet.locator('button', { hasText: 'Not Now' }).click()
+    await line.waitFor({ timeout: 15000 }).catch(() => {})
+    ok(await line.count() === 1 && !(await g.locator('.aic-card').count()), 'taken back, the phone asks again, by the line')
+    await line.locator('button', { hasText: 'Not Now' }).click()
     ok(errors.length === 0, 'no page errors on the phone', errors)
+    await ctx.close()
+  }
+  {
+    // Another phone, the first time: Allow on the card lets both go, and nothing is asked after.
+    const { ctx, p, errors, f } = await phonePage()
+    const card = f?.locator('.aic-card')
+    await card?.waitFor({ timeout: 15000 }).catch(() => {})
+    const says = norm(await card?.innerText().catch(() => ''))
+    ok(/Anthropic/.test(says) && /OpenAI/.test(says), 'another phone, opened here for the first time: the card, listing both', says)
+    await card.locator('button', { hasText: /^Allow$/ }).click()
+    const both = await until(async () => { const l = (await kit.api('/ai-consent')).allowed; return l.length === 2 && l }, 10000)
+    ok(!!both && both.some((x) => x.id === 'anthropic' && x.via === 'Claude Code') && both.some((x) => x.id === 'openai') && both.every((x) => x.device && Date.now() - Date.parse(x.at) < 60000), 'Allow: both kept on the computer, with when and the phone it came from', both || (await kit.api('/ai-consent')).allowed)
+    ok(!!(await until(async () => !(await f.locator('.aic-card, .aic-said').count()), 5000)), 'and the card goes, with nothing more to say')
+    await f.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), ag.paneId)
+    const box = f.locator('.composer textarea')
+    await box.waitFor({ timeout: 20000 })
+    await box.fill('Browser message four')
+    await f.locator('.composer-stack .send').click()
+    ok(!!(await until(() => got().some((x) => x.text === 'Browser message four'), 30000, 300)), 'a message then goes')
+    ok(!(await f.locator('.aic-line').count()), 'with nothing asked')
+    ok(errors.length === 0, 'no page errors on the other phone', errors)
     await ctx.close()
   }
 
@@ -277,58 +383,171 @@ try {
     fs.createReadStream(file).pipe(res)
   }).listen(port, '127.0.0.1')
   ok(fs.existsSync(path.join(DIR, 'index.html')), 'dist-demo is built (npm run demo:build)')
+  const demoCard = async (p) => {
+    const card = p.locator('.aic-card')
+    await card.waitFor({ timeout: 10000 }).catch(() => {})
+    return { card, says: norm(await card.innerText().catch(() => '')) }
+  }
   {
-    // As App Review's notes say: Try the demo, Chief, a message (the Chief of Staff, on Claude Code).
+    // As App Review's notes say: Try the demo. At its start, the card; then Chief, a message (the
+    // Chief of Staff, on Claude Code), asked about by the line after Not Now.
     const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1`, { phone: true, mic: false })
     await p.waitForSelector('.tabbar button', { timeout: 20000 })
+    const { card, says } = await demoCard(p)
+    ok(/Allow these AI providers\?/.test(says) && /Anthropic Claude Code/.test(says) && /OpenAI Codex, the OpenAI API/.test(says) && /This is the demo: nothing is actually sent/.test(says),
+      'the demo: at its start, the card, listing the providers of its agents (Claude Code, Codex) and of AI Assist, and that nothing is actually sent', says)
+    await sleep(500) // (once it has faded in)
+    await shot(p, `${tag}ai-consent-demo-card`)
+    await card.locator('button', { hasText: 'Not Now' }).click()
+    await p.locator('.aic-said button').click().catch(() => {})
     await p.locator('.tabbar button', { hasText: 'Chief' }).click()
     const box = p.locator('.composer textarea')
     await box.waitFor({ timeout: 20000 })
     await box.fill('What needs me today?')
     await p.locator('.composer-stack .send').click()
-    const sheet = p.locator('.aic-sheet')
-    await sheet.waitFor({ timeout: 10000 }).catch(() => {})
-    const says = (await sheet.innerText().catch(() => '')).replace(/\s+/g, ' ')
-    ok(/Send this to Anthropic\?/.test(says) && /Anthropic, through Claude Code/.test(says) && /The message you write/.test(says), 'the demo: the sheet at the first message to the made-up Chief of Staff, naming its provider and what goes', says)
-    await sleep(500) // (once it has faded in)
+    const line = p.locator('.aic-line')
+    await line.waitFor({ timeout: 10000 }).catch(() => {})
+    ok(/Claude Code sends this message to Anthropic\./.test(norm(await line.innerText().catch(() => ''))) && !(await p.locator('.aic-back').count()), 'then the first message to the made-up Chief of Staff: the line, naming its provider, nothing covered', await line.innerText().catch(() => ''))
+    await sleep(500)
     await shot(p, `${tag}ai-consent-demo-agent`)
-    await sheet.locator('button', { hasText: 'Not Now' }).click()
+    await line.locator('button', { hasText: 'Not Now' }).click()
     ok(/Not sent\. You chose Not Now, so nothing went to Anthropic/.test(await p.locator('.aic-said').innerText().catch(() => '')) && (await box.inputValue()) === 'What needs me today?', 'Not Now in the demo: nothing sent, said so, the message kept')
     await p.locator('.composer-stack .send').click()
-    await sheet.waitFor({ timeout: 10000 }).catch(() => {})
-    await sheet.locator('button', { hasText: 'Allow' }).click()
+    await line.waitFor({ timeout: 10000 }).catch(() => {})
+    await line.locator('button', { hasText: /^Allow$/ }).click()
     ok(!!(await until(async () => /What needs me today\?/.test(await p.locator('.console').innerText().catch(() => '')), 10000)), 'Allow: the message goes to the made-up Chief of Staff')
     await box.fill('And tomorrow?')
     await p.locator('.composer-stack .send').click()
     await sleep(800)
-    ok(!(await sheet.count()), 'the next message, nothing asked')
+    ok(!(await line.count()), 'the next message, nothing asked')
     // Settings lists it, as the demo keeps it.
-    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'phone' } })))
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'ai-providers' } })))
     const sec = p.locator('[data-setting="ai-providers"]')
     await sec.waitFor({ timeout: 10000 }).catch(() => {})
-    ok(/Anthropic/.test(await sec.innerText().catch(() => '')), 'the demo\'s Settings lists it', await sec.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Anthropic through Claude Code · allowed on/.test(norm(await sec.innerText().catch(() => ''))), 8000)), 'the demo\'s Settings lists it', await sec.innerText().catch(() => ''))
     ok(errors.length === 0, 'no page errors in the demo', errors)
     await ctx.close()
   }
   {
-    // AI Assist's first question about a meeting, in a fresh demo: kept in memory only, so asked.
+    // AI Assist's first question about a meeting, in a fresh demo (Not Now at its start): the line
+    // names OpenAI, the model AI Assist answers with, and what goes.
     const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1&m=studio`, { phone: true, mic: false })
     await p.waitForSelector('.tabbar button', { timeout: 20000 })
+    const { card } = await demoCard(p)
+    await card.locator('button', { hasText: 'Not Now' }).click().catch(() => {})
+    await p.locator('.aic-said button').click().catch(() => {})
     await p.locator('.tabbar button', { hasText: 'Meetings' }).click()
     await p.locator('.mt-row-open', { hasText: 'Checkout launch sync' }).click({ timeout: 10000 })
     const input = p.locator('.mt-askbox input')
     await input.waitFor({ timeout: 10000 })
     await input.fill('What did we decide?')
     await input.press('Enter')
-    const sheet = p.locator('.aic-sheet')
-    await sheet.waitFor({ timeout: 10000 }).catch(() => {})
-    const says = (await sheet.innerText().catch(() => '')).replace(/\s+/g, ' ')
-    ok(/Send this to OpenAI\?/.test(says) && /OpenAI, through the OpenAI API/.test(says) && /The meeting's transcript and your notes/.test(says), 'the demo: AI Assist\'s first question asks first, naming its model\'s provider and what goes (the meeting\'s transcript and your notes)', says)
-    await sleep(500) // (once it has faded in)
+    const line = p.locator('.aic-line')
+    await line.waitFor({ timeout: 10000 }).catch(() => {})
+    await line.locator('button', { hasText: 'Details' }).click().catch(() => {})
+    const says = norm(await line.innerText().catch(() => ''))
+    ok(/This goes to OpenAI, through the OpenAI API\./.test(says) && /The meeting's transcript and your notes/.test(says), 'the demo: AI Assist\'s first question, by the line, naming its model\'s provider and what goes (the meeting\'s transcript and your notes)', says)
+    await sleep(500)
     await shot(p, `${tag}ai-consent-demo-assist`)
-    await sheet.locator('button', { hasText: 'Allow' }).click()
+    await line.locator('button', { hasText: /^Allow$/ }).click()
     ok(!!(await until(async () => /this answer is made up/.test(await p.locator('.mt-ask').innerText().catch(() => '')), 10000)), 'Allow: AI Assist answers (made up, and saying so)')
     ok(errors.length === 0, 'no page errors in the demo', errors)
+    await ctx.close()
+  }
+  {
+    // Allow at the demo's start: nothing asked after.
+    const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1`, { phone: true, mic: false })
+    await p.waitForSelector('.tabbar button', { timeout: 20000 })
+    const { card } = await demoCard(p)
+    await card.locator('button', { hasText: /^Allow$/ }).click()
+    await p.locator('.tabbar button', { hasText: 'Chief' }).click()
+    const box = p.locator('.composer textarea')
+    await box.waitFor({ timeout: 20000 })
+    await box.fill('Anything urgent?')
+    await p.locator('.composer-stack .send').click()
+    ok(!!(await until(async () => /Anything urgent\?/.test(await p.locator('.console').innerText().catch(() => '')), 10000)) && !(await p.locator('.aic-line').count()), 'Allow at the demo\'s start: a message to the Chief of Staff goes with nothing asked')
+    ok(errors.length === 0, 'no page errors in the demo', errors)
+    await ctx.close()
+  }
+
+  // ---------- Cloud Agents on the phone (dist-cloud, with a stand-in for the app) ----------
+  // The app's side (src/cloud/native.js): keys, storage, and each request to a provider, which the
+  // stand-in hands to the made-up provider APIs the demo uses (src/demo/clouds.js).
+  const CDIR = path.join(ROOT, 'dist-cloud')
+  const cport = await freePort()
+  cloudSite = http.createServer((req, res) => {
+    const at = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+    let file = at === '/__clouds.js' ? path.join(ROOT, 'src', 'demo', 'clouds.js') : path.join(CDIR, at)
+    if (at !== '/__clouds.js' && (!file.startsWith(CDIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory())) file = path.join(CDIR, 'index.html')
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' })
+    fs.createReadStream(file).pipe(res)
+  }).listen(cport, '127.0.0.1')
+  ok(fs.existsSync(path.join(CDIR, 'index.html')), 'dist-cloud is built (npm run cloud:build)')
+  {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(which === 'chromium' ? { isMobile: true } : {}), hasTouch: true, deviceScaleFactor: 2 })
+    await ctx.addInitScript(() => {
+      try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) } catch { /* no storage */ }
+      const s = { keys: { cursor: { set: true, last4: 'test' } }, state: {}, rev: 0, sent: [] }
+      window.__app = s
+      const AUTH = { cursor: 'authorization', copilot: 'authorization', jules: 'x-goog-api-key', claude: 'x-api-key' }
+      let clouds = null
+      window.bridgeCloudStub = async (op, a = {}) => {
+        if (op === 'config') return { keys: s.keys, state: s.state, rev: s.rev, background: false }
+        if (op === 'setKey') { s.keys[a.slot] = { set: true, last4: String(a.key).slice(-4) }; return { keys: s.keys } }
+        if (op === 'removeKey') { delete s.keys[a.slot]; delete s.state[a.slot]; return { keys: s.keys } }
+        if (op === 'save') { s.state[a.provider] = a.state; s.rev++; return { rev: s.rev } }
+        if (op === 'load') return { state: s.state, rev: s.rev }
+        if (op === 'fetch') {
+          if ((a.method || 'GET') !== 'GET') s.sent.push({ provider: a.provider, method: a.method, url: a.url })
+          try {
+            clouds ||= (await import('/__clouds.js')).createClouds({ pace: 20 })
+            const key = AUTH[a.provider] || 'authorization'
+            const r = await clouds.fetch(a.url, { method: a.method, headers: { ...(a.headers || {}), [key]: key === 'authorization' ? 'Bearer test-key' : 'test-key' }, body: a.body })
+            return { status: r.status, headers: { 'content-type': 'application/json' }, body: await r.text() }
+          } catch (e) { s.errors = [...(s.errors || []), String(e?.message || e)]; return { status: 0, error: String(e?.message || e) } }
+        }
+        return {}
+      }
+    })
+    const p = await ctx.newPage()
+    const errors = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    await p.goto(`http://127.0.0.1:${cport}/`)
+    const card = p.locator('.aic-card')
+    await card.waitFor({ timeout: 15000 }).catch(() => {})
+    const says = norm(await card.innerText().catch(() => ''))
+    ok(/Allow Cursor\?/.test(says) && /Cursor cloud agents/.test(says) && /Tasks you give cloud agents go from this phone to Cursor, outside Bridge AI/.test(says) && /Nothing goes to Cursor until you allow it/.test(says) && /straight from this phone/.test(says) && /Settings › Cloud Agents/.test(says),
+      'Cloud Agents with a key for Cursor: the card, at its setup, naming Cursor and what goes, straight from this phone', says)
+    await sleep(500)
+    await shot(p, `${tag}ai-consent-cloud-card`)
+    await card.locator('button', { hasText: 'Not Now' }).click()
+    await p.locator('.aic-said button').click().catch(() => {})
+    // A task to Cursor: the line, and nothing goes until Allow.
+    await p.locator('.cl-new').click({ timeout: 15000 })
+    await p.locator('.na-pick input[aria-label="Repository"]').fill('acme/shop')
+    await p.locator('.na-field textarea').fill('Add a dark mode toggle')
+    await p.locator('.modal-foot .btn.primary').click()
+    const line = p.locator('.aic-line')
+    await line.waitFor({ timeout: 10000 }).catch(() => {})
+    ok(/This task goes to Cursor, through Cursor cloud agents\./.test(norm(await line.innerText().catch(() => ''))) && !(await p.evaluate(() => window.__app.sent.length)), 'then its first task: the line names Cursor, and nothing has gone', { line: await line.innerText().catch(() => ''), sent: await p.evaluate(() => window.__app.sent) })
+    await shot(p, `${tag}ai-consent-cloud-line`)
+    await line.locator('button', { hasText: /^Allow$/ }).click()
+    ok(!!(await until(() => p.evaluate(() => window.__app.sent.some((x) => x.provider === 'cursor')), 15000)), 'Allow: the task goes to Cursor', await p.evaluate(() => ({ sent: window.__app.sent, errors: window.__app.errors || [], said: document.querySelector('.modal .error-text')?.innerText || null })))
+    ok(!!(await until(() => p.evaluate(() => /consent/.test(window.__app.state.cursor || '')), 5000)), 'its OK kept with what\'s kept for Cursor on the phone')
+    // A key for Jules added: its setup, so the card asks about Google.
+    await p.evaluate(() => fetch('/api/cloud/keys/jules', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: 'jules-key' }) }))
+    await card.waitFor({ timeout: 10000 }).catch(() => {})
+    ok(/Allow Google\?/.test(norm(await card.innerText().catch(() => ''))) && /Jules/.test(await card.innerText().catch(() => '')), 'a key for Jules added: the card asks about Google, at its setup', await card.innerText().catch(() => ''))
+    await card.locator('button', { hasText: /^Allow$/ }).click()
+    const kept = await until(async () => { const r = await p.evaluate(() => fetch('/api/ai-consent').then((x) => x.json())); return r.allowed?.length === 2 && r.allowed }, 8000)
+    ok(!!kept && kept.some((x) => x.id === 'cursor') && kept.some((x) => x.id === 'google' && x.device === 'this phone'), 'Allow: kept on this phone', kept)
+    // Settings › Cloud Agents lists them, with Take Back.
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'cloud' } })))
+    const sec = p.locator('[data-setting="ai-providers"]')
+    await sec.waitFor({ timeout: 10000 }).catch(() => {})
+    const r = (await until(async () => { const x = norm(await sec.innerText().catch(() => '')); return /Google through/.test(x) && x }, 8000)) || norm(await sec.innerText().catch(() => ''))
+    ok(/Cursor through Cursor cloud agents · allowed on/.test(r) && /Google through Jules · allowed on/.test(r) && await sec.locator('button', { hasText: 'Take Back' }).count() === 2, 'Settings › Cloud Agents lists both, with Take Back', r)
+    ok(errors.length === 0, 'no page errors in Cloud Agents', errors)
     await ctx.close()
   }
 
@@ -354,6 +573,7 @@ try {
   ok(false, `the test ran to the end: ${e.message}`, e.stack)
 } finally {
   demo?.close()
+  cloudSite?.close()
   await b.close()
   kit.stop()
   relay.stop()

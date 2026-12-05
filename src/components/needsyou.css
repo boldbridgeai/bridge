@@ -12,6 +12,9 @@
 .ny-panel.phone { inset: 0; top: 0; right: 0; width: auto; max-width: none; max-height: none; border-radius: 0; border: 0; box-shadow: none; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .ny-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px 16px; border-bottom: 1px solid var(--line); flex: none; }
 .ny-panel.phone .ny-head { padding: 8px 12px; min-height: 52px; }
+/* As a phone's Needs You tab (App.jsx): its body, under the top bar and over the tabs. */
+.ny-panel.phone.in-tab { position: static; inset: auto; z-index: auto; flex: 1; min-height: 0; padding: 0; }
+.ny-panel.phone.in-tab .ny-head { padding-left: 16px; }
 .ny-head h2 { margin: 0; font-size: 15px; font-weight: 650; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .ny-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--needs-fill); color: #fff; font-size: 11.5px; font-weight: 700; display: inline-grid; place-items: center; }
 .ny-grow { flex: 1; min-width: 0; }
@@ -45,8 +48,12 @@
 .ny-text.said { font-weight: 450; color: var(--ink-2); }
 .ny-about { display: block; margin-top: 5px; padding: 5px 8px; border-radius: 7px; background: var(--term-bg); color: var(--term-fg); font: 12px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5.8em; overflow: hidden; }
 .ny-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 7px; font-size: 12px; color: var(--ink-2); min-width: 0; }
-.ny-agent { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ny-branch { display: inline-flex; align-items: center; gap: 3px; font-family: var(--font-mono); font-size: 11px; }
+/* The agent's name and its branch, each a block with its icon in line (not a flex box, whose text
+   can't end in "…"): cut short, one ends in "…" rather than mid-letter. */
+.ny-agent { display: inline-block; font-weight: 600; color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-agent > .icon { margin-right: 4px; vertical-align: -1px; }
+.ny-branch { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; }
+.ny-branch > .icon { margin-right: 3px; vertical-align: -1px; }
 .ny-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .ny-acts .ghost-btn.strong { color: var(--accent); font-weight: 600; }
 .ny-acts a.ghost-btn { text-decoration: none; }

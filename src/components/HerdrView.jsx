@@ -4,11 +4,12 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import '@xterm/xterm/css/xterm.css'
 import Icon from './Icon.jsx'
-import { usePersisted } from './layout.jsx'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
 import altArrows from '../altArrows.js'
 import { openSocket } from '../api.js'
+import { useAppearance, TEXT_SIZES, TERM_SIZES, termSizeOf } from '../appearance.js'
+import { termFont, termFamily } from '../termFont.js'
 import { t, tn, tx } from '../i18n/index.js'
 
 // One Dark, matching herdr's theme and Ghostty's default.
@@ -36,7 +37,13 @@ export default function HerdrView({ active, onViewHotkey, session: want }) {
   const soonRef = useRef(false) // reconnect at once (another session picked), not after a pause
   const [status, setStatus] = useState('idle')
   const [session, setSession] = useState(null)
-  const [fontSize, setFontSize] = usePersisted('cc-herdr-font', window.innerWidth < 700 ? 10 : 13)
+  // The terminal's size and font in Appearance (termFont.js), as every terminal has them: − and + here
+  // change that size.
+  const [look, saveLook] = useAppearance()
+  const fontSize = termFont()
+  const family = termFamily()
+  const base = termSizeOf(look.termSize) || (TEXT_SIZES.find((x) => x.id === look.text) || TEXT_SIZES[1]).term
+  const step = (d) => saveLook({ termSize: d < 0 ? [...TERM_SIZES].reverse().find((n) => n < base) || TERM_SIZES[0] : TERM_SIZES.find((n) => n > base) || TERM_SIZES.at(-1) })
   const [started, setStarted] = useState(false)
   const touch = window.matchMedia('(pointer: coarse)').matches
 
@@ -58,7 +65,7 @@ export default function HerdrView({ active, onViewHotkey, session: want }) {
   useEffect(() => {
     if (!started) return
     const term = new XTerm({
-      fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace',
+      fontFamily: family,
       fontSize,
       lineHeight: 1.0,
       allowProposedApi: true,
@@ -124,8 +131,9 @@ export default function HerdrView({ active, onViewHotkey, session: want }) {
     const term = termRef.current
     if (!term) return
     term.options.fontSize = fontSize
+    term.options.fontFamily = family
     try { fitRef.current.fit() } catch { /* hidden */ }
-  }, [fontSize])
+  }, [fontSize, family])
 
   useEffect(() => {
     if (!active || !termRef.current) return
@@ -154,9 +162,9 @@ export default function HerdrView({ active, onViewHotkey, session: want }) {
         </span>
         <span className="herdr-hint">{tn('Your herdr, live. Same keys: prefix {prefix}. {back} back to Command.', { prefix: <><kbd>ctrl</kbd>+<kbd>b</kbd></>, back: <><kbd>alt</kbd>+<kbd>1</kbd></> })}</span>
         <div className="herdr-tools">
-          <button className="win-btn" onClick={() => setFontSize(Math.max(8, fontSize - 1))} aria-label={t('Smaller text')} title={t('Smaller text')}><Icon name="minus" size={14} /></button>
+          <button className="win-btn" onClick={() => step(-1)} disabled={base <= TERM_SIZES[0]} aria-label={t('Smaller text')} title={t('Smaller text')}><Icon name="minus" size={14} /></button>
           <span className="font-size">{fontSize}</span>
-          <button className="win-btn" onClick={() => setFontSize(Math.min(22, fontSize + 1))} aria-label={t('Larger text')} title={t('Larger text')}><Icon name="plus" size={14} /></button>
+          <button className="win-btn" onClick={() => step(1)} disabled={base >= TERM_SIZES.at(-1)} aria-label={t('Larger text')} title={t('Larger text')}><Icon name="plus" size={14} /></button>
           <button className="win-btn" onClick={reconnect} aria-label={t('Reconnect')} title={t('Reconnect')}><Icon name="refresh" size={14} /></button>
         </div>
       </div>

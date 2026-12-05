@@ -24,8 +24,9 @@ project. Each Bridge AI with sharing on sends it one report per week, once the w
     layout, runtime, phone paired, how long installed, days used, time in use and time running,
     each a range), with `n`, how many reports said exactly that.
   - `counts`: one row per week, counter, range, OS and how long installed, with `n`. A week's
-    amounts (tokens, hours of meetings recorded, words dictated, time in each part of Bridge AI) go
-    here too, each with the range it was in (`tokenRanges`, `timeRanges`, `wordRanges`).
+    amounts (tokens, hours of meetings recorded, words dictated, time in each part of Bridge AI, hours
+    on battery, the week's peak memory) go here too, each with the range it was in (`tokenRanges`,
+    `timeRanges`, `wordRanges`, `memoryUseRanges`).
   - `totals`: one row per week and amount marked `total` (tokens, minutes of meetings and of
     speech, words dictated): the sum of the numbers reports gave, each rounded to two significant
     figures by Bridge AI and again here, and `reports`, how many gave one. A number over the most a

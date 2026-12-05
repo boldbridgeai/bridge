@@ -90,6 +90,9 @@ function save() {
 async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt }) {
   const a = adapter(kind)
   const PATH = await loginPath()
+  // Checked without blocking: macOS can hold a look into Desktop or Documents until you answer its
+  // permission prompt, and the rest of Bridge AI shouldn't wait for that.
+  const there = await fs.promises.access(cwd).then(() => true, () => false)
   let bin = null
   let args = []
   let reopened = false // its conversation, from its transcript
@@ -107,7 +110,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
       // conversation), after it on the command line, as a fresh start has its own.
       if (opening && a.promptArg) args = [...args, forCommandLine(opening)]
     } else if (hasLog) {
-      args = a.resume(sessionId)
+      args = a.resume(sessionId, { cwd: there ? cwd : undefined }) // (in its folder, while it's there)
       reopened = true
       // (Started again in its conversation with something to say: a bot's session's next turn, after
       // its pane was closed for being idle. Its folders and what it may do are as before: access.)
@@ -137,9 +140,6 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const direct = kept && !IS_WIN && !setup
   // (Through the login shell, the command is in the environment, never on its command line: spawn.js.)
   const [file, argv, runEnv = {}] = direct ? [(await which(bin, PATH)) || bin, args] : shellCommand(bin, args, setup, cwd, { before: IS_WIN && access === 'change' && bin ? noBackupRightsFirst() : null })
-  // Checked without blocking: macOS can hold a look into Desktop or Documents until you answer its
-  // permission prompt, and the rest of Bridge AI shouldn't wait for that.
-  const there = await fs.promises.access(cwd).then(() => true, () => false)
   // What a later server needs to show it, should it find the terminal before the saved layout does.
   const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label, ...(screen ? { screenTools: true } : {}) }
   const startEnv = kept
@@ -218,8 +218,9 @@ async function wire(p, from) {
   p.term.onTitleChange((t) => { p.title = t })
   watchModes(p.term)
   if (from?.screen) await new Promise((r) => p.term.write(from.screen, r))
-  p.proc.onData((d) => { if (p.setupPending && d.includes(SETUP_DONE)) p.setupPending = false; p.term.write(d); p.lastOutput = Date.now(); for (const c of p.clients) c.onData(d) })
+  p.proc.onData((d) => { if (p.setupPending && d.includes(SETUP_DONE)) p.setupPending = false; p.term.write(d); p.lastOutput = Date.now(); for (const c of p.clients) c.onData(d); activity?.() })
   p.proc.onExit(() => {
+    activity?.()
     for (const c of p.clients) c.onExit?.()
     if (panes.get(p.paneId) !== p) return
     if (stopping) { p.ended = true; return } // the computer is shutting down: kept, to reopen
@@ -408,6 +409,10 @@ function statusOf(p) {
 
 // Each terminal's own process and the folder it started in: what a dev server must have been
 // started by to be shown on your other devices (servers.js ownedBy).
+// Heard as any terminal prints or ends (index.js: the agents are looked at soon, when nobody's
+// watching and they're looked at seldom). Called for each piece of output: it must cost nothing.
+let activity = null
+export const onActivity = (fn) => { activity = fn }
 export const processes = () => [...panes.values()].filter((p) => p.proc?.pid).map((p) => ({ pid: p.proc.pid, cwd: p.cwd }))
 // A pane's process (a bot's session's agent, started as it is: its commands are below it).
 export const pidOf = (paneId) => panes.get(paneId)?.proc?.pid || null

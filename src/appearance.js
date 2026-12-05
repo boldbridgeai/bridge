@@ -1,9 +1,13 @@
 import { useSyncExternalStore } from 'react'
 import { store } from './components/layout.jsx'
 import { tx } from './i18n/index.js'
+import { textAccent, fillFor, frameLook, resolveLook, SOFT, BASE_FRAME } from './colors.js'
+import { readWall, hrefOf, keep, canDesktop, desktopWall, WALL_KEY, PICTURE_KEY } from './wallpaper.js'
+import { familyCss } from './termFont.js'
 
 // Appearance, Slack style: a color mode, a theme that tints the window frame (top bar, sidebar,
-// tab strip) and sets the accent, plus text size, density and font. Saved per browser.
+// tab strip) and sets the accent, an accent of your own over any theme, a wallpaper behind the frame,
+// plus text size, density and font, and the terminal's font and size. Saved per browser.
 
 export const KEY = 'cc-appearance'
 
@@ -41,62 +45,33 @@ export const FONTS = [
   { id: 'rounded', name: tx('Rounded'), css: 'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, sans-serif' },
 ]
 
-// Older builds kept only the color mode, under cc-theme.
-export const DEFAULTS = { mode: store.get('cc-theme', 'system'), theme: 'bridge', custom: { chrome: '#3f0e40', accent: '#1264a3' }, text: 'm', density: 'comfortable', font: 'geist' }
+// Accents to pick from in one click (any other is yours to pick too: Appearance.jsx).
+export const ACCENTS = ['#2f6fe0', '#c2410c', '#1f9d55', '#7c5fe6', '#d64550', '#0e7490']
+// The terminal's text: a size of its own (0: Appearance's text size, TEXT_SIZES' term), from 9 to 24;
+// these offered.
+export const TERM_SIZES = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24]
+export const termSizeOf = (n) => (Number.isInteger(n) && n >= 9 && n <= 24 ? n : 0)
+
+// Older builds kept only the color mode, under cc-theme. accent: yours, over any theme's (a color, or
+// { light, dark }), or null for the theme's own. wallpaper: wallpaper.js KINDS. termFont: a
+// monospace font's name ('' for Bridge AI's own, JetBrains Mono); termSize: TERM_SIZES, or 0.
+export const DEFAULTS = { mode: store.get('cc-theme', 'system'), theme: 'bridge', custom: { chrome: '#3f0e40', accent: '#1264a3' }, accent: null, wallpaper: 'none', text: 'm', density: 'comfortable', font: 'geist', termFont: '', termSize: 0 }
 
 export const load = () => ({ ...DEFAULTS, ...store.get(KEY, {}) })
 
 const darkMQ = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null
 export const isDark = (mode) => mode === 'dark' || (mode === 'system' && !!darkMQ?.matches)
 
-const rgb = (hex) => {
-  const h = hex.replace('#', '')
-  const f = h.length === 3 ? h.split('').map((c) => c + c).join('') : h
-  return [0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16))
-}
-export const luminance = (hex) => {
-  const [r, g, b] = rgb(hex).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-export const validHex = (s) => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(s || '').trim())
+// Contrast, as WCAG measures it: text 4.5:1 or more on what it's on. A theme's colors, and any accent
+// of yours, are kept as far as that allows, each moved toward black or white only until it reads
+// (colors.js).
+export { luminance, validHex, contrast, textAccent, fillFor } from './colors.js'
 
-// Contrast, as WCAG measures it: text 4.5:1 or more on what it's on. A theme's colors are kept as far
-// as that allows, each moved toward black or white only until it reads.
-export const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
-const hexOf = (c) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`
-const mixed = (a, b, t) => hexOf(rgb(a).map((v, i) => v * (1 - t) + rgb(b)[i] * t))
-const toward = (c, to, ok) => { for (let i = 0; i <= 100; i++) { const x = mixed(c, to, i / 100); if (ok(x)) return x } return to }
-// What text sits on (styles.css): pane, pane-2, pane-3 and the window behind them, light and dark.
-const PANES = { light: ['#ffffff', '#f6f7f9', '#eceef2', '#eef0f3'], dark: ['#16191f', '#1c2027', '#242932', '#0f1115'] }
-// How much accent its soft fill (a picked tab, a chip) has.
-const SOFT = { light: 0.11, dark: 0.16 }
-// Links and accented text: 4.5:1 on every pane, and on its own soft fill over the two lightest (4.6
-// here, as the browser's blend of that fill can round a little differently).
-export const textAccent = (c, dark) => {
-  const m = dark ? 'dark' : 'light'
-  return toward(c, dark ? '#ffffff' : '#000000', (x) => PANES[m].every((p, i) => contrast(x, p) >= 4.6 && (i > 1 || contrast(x, mixed(p, x, SOFT[m])) >= 4.6)))
-}
-// A filled control (a primary button, a badge, your message): its text 4.5:1 on it. White text, on
-// the color made darker as far as that takes; a very light color keeps dark text instead.
-export function fillFor(c) {
-  if (luminance(c) > 0.5 && contrast('#12151b', c) >= 4.5) return { fill: c, on: '#12151b' }
-  return { fill: toward(c, '#000000', (x) => contrast('#ffffff', x) >= 4.6), on: '#ffffff' }
-}
-// The frame's quiet text, ink at an alpha over the chrome: as see-through as still reads at 4.5:1,
-// on the frame's darkest (or lightest) fill too.
-const alphaFor = (ink, under, from) => { for (let a = from; a < 1; a += 0.02) if (contrast(mixed(under, ink, a), under) >= 4.5) return Math.round(a * 100) / 100; return 1 }
+// The colors a look resolves to in a mode: the frame (null: Bridge AI's own) and the accent (null:
+// Bridge AI's own); null for the plain Bridge look.
+export const resolve = (a, dark = isDark(a.mode)) => resolveLook(a, THEMES, dark)
 
-// The colors a theme resolves to in the current mode, or null for the plain Bridge look.
-export function resolve(a, dark = isDark(a.mode)) {
-  const t = a.theme === 'custom'
-    ? { chrome: [a.custom.chrome], accent: [a.custom.accent] }
-    : THEMES.find((x) => x.id === a.theme) || THEMES[0]
-  if (!t.chrome) return null
-  const pick = (pair) => (dark && pair[1]) || pair[0]
-  return { chrome: pick(t.chrome), accent: pick(t.accent) }
-}
-
-const FRAME_VARS = ['--chrome', '--chrome-ink', '--chrome-ink-2', '--chrome-ink-3', '--chrome-line', '--chrome-line-2', '--chrome-fill', '--chrome-fill-2', '--chrome-fill-3', '--accent', '--accent-fill', '--accent-soft', '--on-accent', '--user-bubble']
+const FRAME_VARS = ['--chrome', '--chrome-ink', '--chrome-ink-2', '--chrome-ink-3', '--chrome-line', '--chrome-line-2', '--chrome-fill', '--chrome-fill-2', '--chrome-fill-3', '--accent', '--accent-fill', '--accent-soft', '--on-accent', '--user-bubble', '--wall-img', '--wall-tint', '--wall-veil']
 
 export function apply(a = load()) {
   const root = document.documentElement
@@ -104,18 +79,20 @@ export function apply(a = load()) {
   if (a.mode === 'system') root.removeAttribute('data-theme')
   else root.setAttribute('data-theme', a.mode)
 
-  const c = resolve(a)
+  const dark = isDark(a.mode)
+  const c = resolve(a, dark)
+  // A wallpaper: under the frame, which is then its theme's color (or Bridge AI's own) laid over it.
+  const wall = readWall(a.wallpaper)
+  const chrome = c?.chrome || (wall ? BASE_FRAME[dark ? 'dark' : 'light'] : null)
   FRAME_VARS.forEach((v) => s.removeProperty(v))
-  if (c) {
-    const lightFrame = luminance(c.chrome) > 0.4
+  let shown = null
+  if (chrome) {
+    const look = frameLook(chrome, wall)
+    const { lightFrame, quiet } = look
     const ink = lightFrame ? '18 21 27' : '255 255 255'
-    const inkHex = lightFrame ? '#12151b' : '#ffffff'
-    // (Measured on the frame's selected row, its most inked fill.)
-    const under = mixed(c.chrome, inkHex, lightFrame ? 0.1 : 0.16)
-    const quiet = alphaFor(inkHex, under, lightFrame ? 0.52 : 0.6)
     root.setAttribute('data-chrome', lightFrame ? 'light' : 'dark')
-    s.setProperty('--chrome', c.chrome)
-    s.setProperty('--chrome-ink', inkHex)
+    s.setProperty('--chrome', chrome)
+    s.setProperty('--chrome-ink', look.ink)
     s.setProperty('--chrome-ink-2', `rgb(${ink} / ${Math.max(lightFrame ? 0.74 : 0.82, Math.min(1, quiet + 0.14))})`)
     s.setProperty('--chrome-ink-3', `rgb(${ink} / ${quiet})`)
     s.setProperty('--chrome-line', `rgb(${ink} / .1)`)
@@ -123,37 +100,41 @@ export function apply(a = load()) {
     s.setProperty('--chrome-fill', `rgb(${ink} / ${lightFrame ? 0.07 : 0.1})`)
     s.setProperty('--chrome-fill-2', `rgb(${ink} / ${lightFrame ? 0.05 : 0.07})`)
     s.setProperty('--chrome-fill-3', `rgb(${ink} / ${lightFrame ? 0.1 : 0.16})`)
-    const dark = isDark(a.mode)
+    if (wall) {
+      s.setProperty('--wall-img', `url("${hrefOf(wall)}")`)
+      s.setProperty('--wall-veil', `rgb(${look.veilColor === '#ffffff' ? '255 255 255' : '0 0 0'} / ${look.veil})`)
+      s.setProperty('--wall-tint', `color-mix(in srgb, ${chrome} ${Math.round(look.tint * 100)}%, transparent)`)
+      root.setAttribute('data-wall', wall.kind)
+    }
+    shown = look.shown
+  } else {
+    root.removeAttribute('data-chrome')
+  }
+  if (!wall) root.removeAttribute('data-wall')
+  if (c?.accent) {
     const accent = textAccent(c.accent, dark)
-    const { fill, on } = fillFor(c.accent)
+    const { fill, on } = fillFor(c.accent, dark)
     s.setProperty('--accent', accent)
     s.setProperty('--accent-fill', fill)
     s.setProperty('--accent-soft', `color-mix(in srgb, ${accent} ${(dark ? SOFT.dark : SOFT.light) * 100}%, transparent)`)
     s.setProperty('--on-accent', on)
     s.setProperty('--user-bubble', on === '#ffffff' && dark ? `color-mix(in srgb, ${fill} 88%, #000)` : fill)
-  } else {
-    root.removeAttribute('data-chrome')
   }
 
   const size = TEXT_SIZES.find((x) => x.id === a.text) || TEXT_SIZES[1]
   s.setProperty('--text-size', `${size.body}px`)
   s.setProperty('--chat-size', `${size.chat}px`)
   s.setProperty('--input-size', `${size.input}px`)
-  s.setProperty('--term-font', String(size.term))
+  // The terminal's: its own size, or the text size's; and its font (termFont.js).
+  s.setProperty('--term-font', String(termSizeOf(a.termSize) || size.term))
+  s.setProperty('--term-family', familyCss(a.termFont))
   root.setAttribute('data-text', size.id)
   root.setAttribute('data-density', a.density)
   s.setProperty('--font', (FONTS.find((x) => x.id === a.font) || FONTS[0]).css)
 
   // The browser's own toolbar color (PWA, Safari) follows the frame.
-  const frame = c?.chrome || (isDark(a.mode) ? '#0f1115' : '#eef0f3')
+  const frame = shown || BASE_FRAME[dark ? 'dark' : 'light']
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', frame))
-}
-
-// Theme strings you can paste to share a look: "bridge-theme:#3f0e40,#1264a3".
-export const themeString = (c) => `bridge-theme:${c.chrome},${c.accent}`
-export function parseThemeString(s) {
-  const m = String(s || '').trim().match(/^(?:bridge-theme:)?\s*(#[0-9a-f]{3,6})\s*,\s*(#[0-9a-f]{3,6})/i)
-  return m && validHex(m[1]) && validHex(m[2]) ? { chrome: m[1].toLowerCase(), accent: m[2].toLowerCase() } : null
 }
 
 // Re-resolve when the OS flips between light and dark (themes have a dark-mode frame).
@@ -173,11 +154,20 @@ export function useAppearance() {
   const a = useSyncExternalStore((fn) => { subs.add(fn); return () => subs.delete(fn) }, get)
   return [a, save]
 }
+// The Mac's desktop picture as the wallpaper: looked at again once as the app's window opens (it may
+// have changed since), and made again only if it did. Nothing is watched after that.
+export async function freshDesktop() {
+  if (get().wallpaper !== 'desktop' || !canDesktop()) return
+  try {
+    const rec = await desktopWall(readWall('desktop')?.src || null)
+    if (rec && get().wallpaper === 'desktop') { keep(rec); save({}) }
+  } catch { /* the copy kept stays; Appearance says why if there's none */ }
+}
 // Changed in another window of the app (the main one, while the floating card is open, say): here
-// too. Each window applies it once when it opens, and the card stays open for hours.
+// too, a wallpaper as well. Each window applies it once when it opens, and the card stays open for hours.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key !== KEY && e.key !== 'cc-theme' && e.key !== null) return
+    if (![KEY, 'cc-theme', WALL_KEY, PICTURE_KEY, null].includes(e.key)) return
     current = null
     apply(get())
     subs.forEach((fn) => fn())

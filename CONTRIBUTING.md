@@ -30,6 +30,7 @@ BRIDGE_HOME=/tmp/bridge-dev BRIDGE_RUNTIME=builtin npm start -- dev
 | `chief/` | Template for the chief of staff (copied into the data folder on start) |
 | `src/` | The React UI |
 | `desktop/` | The Electron app |
+| `obsidian-plugin/` | Bridge AI Sync, the Obsidian plugin: its own build and release ([obsidian-plugin/README.md](obsidian-plugin/README.md)), sharing `shared/notesync.js` with Save as Markdown |
 
 ## Add an agent
 

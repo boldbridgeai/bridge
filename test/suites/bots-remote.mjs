@@ -85,7 +85,7 @@ try {
   const phonePage = async ({ mode = 'light', theme = 'sky', ua = null, native = null, android = false } = {}) => {
     const code = (await desk.api('/relay/pair', {})).pairing.code
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(ua ? { userAgent: ua } : {}), isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2, acceptDownloads: true, colorScheme: mode })
-    await ctx.addInitScript((look) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ ...look, text: 'm' })) } catch { /* no storage */ } }, { mode, theme })
+    await ctx.addInitScript((look) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ ...look, text: 'm' })) } catch { /* no storage */ } }, { mode, theme })
     await phoneNotes(ctx)
     if (native) await ctx.addInitScript(native, new URL(rd.url).origin)
     if (android) await ctx.addInitScript(() => { if (window !== window.top) window.bridgeAndroid = {} })
@@ -260,12 +260,12 @@ try {
     ok(/Downloading Harbor-Desk\.bridge-bot\.json to this device\./.test(await sec('slack-export').innerText()), 'and says so', await sec('slack-export').innerText())
 
     // A test session: its session, opened on the phone, answered on Desk. From a phone, its answerer's
-    // provider is asked about first (the sheet, AiConsent.jsx), and allowed here as you would.
-    const sheet = f.locator('.aic-sheet')
-    const allowing = until(async () => { if (!(await sheet.count())) return false; const said = await sheet.innerText(); await sheet.locator('button', { hasText: 'Allow' }).click(); return said }, 25000, 150)
+    // provider is asked about first (the line at its first use, AiConsent.jsx), and allowed here as you would.
+    const line = f.locator('.aic-line')
+    const allowing = until(async () => { if (!(await line.count())) return false; const said = await line.innerText(); await line.locator('button', { hasText: /^Allow$/ }).click(); return said }, 25000, 150)
     const tried = await askOnce(f, 'What do seats cost? [answer Seats are $40 a month.]')
     const asked = await allowing
-    ok(/Send this to /.test(asked || ''), 'a test session on the phone: its answerer\'s provider is asked about first, and allowed', asked)
+    ok(/ (sends this|goes) /.test(asked || ''), 'a test session on the phone: its answerer\'s provider is asked about first, and allowed', asked)
     const draft = await until(async () => { const x = await answerIn(tried); return /\$40 a month/.test(x) && x }, 40000)
     ok(!!draft, 'a test session on the phone: its answer, from Desk', draft || await tried.innerText().catch(() => ''))
     // (Back to its page from the session: its bot, over the Thread.)
@@ -530,15 +530,13 @@ try {
     await exp.waitFor({ timeout: 10000 })
     ok(/The Android app can't save files yet\./.test(await exp.innerText()) && !(await exp.locator('button, a').count()), 'the Android app: Export says it can\'t save files there yet, instead of a button that does nothing', await exp.innerText())
     // Its Back goes back in the page (the app's WebView, as phone-apps checks): Bridge AI in the
-    // relay's frame keeps each view a step, so More, Bots and a bot come back in turn.
+    // relay's frame keeps each view a step, so Bots, a bot and the tab before come back in turn.
     const shown = (sel) => f.evaluate((s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length > 0), sel)
-    await f.locator('.tabbar button', { hasText: 'More' }).click() // (More again: its list)
+    const tab = (id) => f.locator(`.tabbar [role="tab"][data-tab="${id}"]`)
+    await tab('agents').click()
     await sleep(500)
-    await f.locator('.tabbar button', { hasText: 'Agents' }).click()
-    await sleep(500)
-    await f.locator('.tabbar button', { hasText: 'More' }).click()
-    await f.locator('.m-more-row[data-id="bots"]').waitFor({ timeout: 8000 }); await sleep(500)
-    await f.locator('.m-more-row[data-id="bots"]').click()
+    await tab('bots').click()
+    await tab('bots').click() // (again: its top)
     await f.locator('.bh .bo-card', { hasText: 'Harbor Desk' }).first().waitFor({ timeout: 10000 }); await sleep(500)
     await f.locator('.bh .bo-card', { hasText: 'Harbor Desk' }).first().click()
     await f.locator('.bp').first().waitFor({ timeout: 10000 }); await sleep(500)
@@ -548,9 +546,7 @@ try {
     await back()
     ok(!!(await until(async () => (await shown('.bh[data-tab]')) && !(await shown('.bp')), 8000)), 'the Android app\'s Back, through the relay: from a bot back to Bots')
     await back()
-    ok(!!(await until(() => shown('.m-more-row'), 8000)), 'and again: More')
-    await back()
-    ok(!!(await until(async () => /Agents/.test(await f.locator('.tabbar button[aria-current="true"]').innerText().catch(() => '')), 8000)), 'and again: the Agents tab')
+    ok(!!(await until(async () => (await tab('agents').getAttribute('aria-selected').catch(() => '')) === 'true', 8000)), 'and again: the Agents tab')
     ok(errors.length === 0, 'no page errors in the Android app', errors)
     await ctx.close()
   })

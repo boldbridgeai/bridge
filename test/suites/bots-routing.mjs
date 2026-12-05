@@ -134,6 +134,14 @@ try {
     ok(x.rule === 'name' && x.bot?.id === HI && x.then?.may === 'not-allowed', 'Sam naming Hiring, which he may not ask: to Hiring, and its polite no follows', x)
     x = await tryIt(C, { text: 'and the second round?', channel: 'C0PRIV', person: DANA, thread: HI, mention: false })
     ok(x.rule === 'thread' && x.bot?.id === HI, '4. a reply in a thread Hiring answered in: Hiring', x)
+    // (Hiring's Replies in Threads at Only When Mentioned, everyone's default but the tests': a reply
+    // there without a mention is no bot's; one that mentions the app is still Hiring's.)
+    await kit.api(`/bots/${HI}/settings`, { replies: 'mention' })
+    x = await tryIt(C, { text: 'and the second round?', channel: 'C0PRIV', person: DANA, thread: HI, mention: false })
+    ok(x.rule === 'nothing' && !x.bot, 'Hiring answering a thread\'s replies only when mentioned: a reply there without one is no bot\'s', x)
+    x = await tryIt(C, { text: 'and the second round?', channel: 'C0PRIV', person: DANA, thread: HI })
+    ok(x.rule === 'thread' && x.bot?.id === HI, 'and one that mentions the app is still Hiring\'s', x)
+    await kit.api(`/bots/${HI}/settings`, { replies: 'thread' })
     x = await tryIt(C, { text: 'and for schools?', dm: true, person: DANA })
     ok(x.rule === 'last' && x.bot?.id === PD, '5. a direct message with no name: Pricing Desk, the bot Dana asked last', x)
     await kit.api(`/bots/${HI}/settings`, { listen: [{ id: 'C0PRIV', name: 'secret-project' }] })
@@ -342,8 +350,9 @@ try {
     for (const mode of ['light', 'dark']) {
       await part(`a phone, ${mode}`, async () => {
         const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
-        await p.locator('.tabbar button', { hasText: 'More' }).click()
-        await p.locator('.m-more-row[data-id="bots"]').click()
+        // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
         await p.locator('[data-setting="phone-bots"] .bh-tabs [data-tab="bots"]').click()
         ok(await shown(p, `[data-setting="phone-bots"] .bo-card[data-bot="${HI}"]`), `${mode}, a phone: Bots`)
         await sleep(400)

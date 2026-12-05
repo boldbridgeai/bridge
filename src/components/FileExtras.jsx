@@ -111,16 +111,21 @@ export function Menu({ x, y, items, onClose, className = '', heading = null }) {
     const r = ref.current?.getBoundingClientRect()
     if (r) setPos({ left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) })
   }, [x, y])
+  // (Listened for once, as it opens: a listener put back as the window redraws, which Esc itself can
+  // make it do, misses the very key that made it.)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
-    const down = (e) => { if (!ref.current?.contains(e.target)) onClose() }
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    const close = () => closeRef.current()
+    const down = (e) => { if (!ref.current?.contains(e.target)) close() }
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }
     window.addEventListener('mousedown', down, true)
     window.addEventListener('keydown', key, true)
-    window.addEventListener('blur', onClose)
-    window.addEventListener('resize', onClose)
+    window.addEventListener('blur', close)
+    window.addEventListener('resize', close)
     ref.current?.querySelector('button:not(:disabled)')?.focus()
-    return () => { window.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose); window.removeEventListener('resize', onClose) }
-  }, [onClose])
+    return () => { window.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key, true); window.removeEventListener('blur', close); window.removeEventListener('resize', close) }
+  }, [])
   const onKey = (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
@@ -132,6 +137,7 @@ export function Menu({ x, y, items, onClose, className = '', heading = null }) {
     <div className={`ctx-menu ${className}`} ref={ref} role="menu" style={pos} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
       {heading && <div className="ctx-heading" title={heading}>{heading}</div>}
       {items.filter(Boolean).map((it, i) => (it === 'sep' ? <div key={i} className="ctx-sep" role="separator" />
+        : it.head ? <div key={i} className="ctx-section" role="presentation" title={it.head}>{it.head}</div>
         : <button key={i} role="menuitem" className={it.danger ? 'danger' : ''} disabled={!!it.disabled} title={it.title} onClick={() => { if (it.disabled) return; onClose(); it.run() }}>
             <Icon name={it.icon || 'dot'} size={13} /><span>{it.label}</span>{it.hint && <kbd>{it.hint}</kbd>}
           </button>))}
@@ -142,8 +148,9 @@ export function Menu({ x, y, items, onClose, className = '', heading = null }) {
 
 // What the menu offers for a file or folder. `act(op, entry)` does it.
 // send: another device is linked, so it can be sent there; copyHere: its label, when this is another
-// device's file in a computer's window (Copy to this computer).
-export function menuItems(entry, act, { onMention, send = false, copyHere = null, assist = null, share = false } = {}) {
+// device's file in a computer's window (Copy to this computer). tools(entry): the Tools part, the
+// tools for it (tools/toolsapi.js toolsMenuItems), after what opens it.
+export function menuItems(entry, act, { onMention, send = false, copyHere = null, assist = null, share = false, tools = null } = {}) {
   const dir = !!entry.dir
   const root = entry.path === ''
   return [
@@ -156,6 +163,7 @@ export function menuItems(entry, act, { onMention, send = false, copyHere = null
     !dir && onComputer && OPENABLE.test(entry.name) && { label: t('Open in its app'), icon: 'external', run: () => act('open', entry) },
     onComputer && { label: t(REVEAL), icon: 'folder-open', run: () => act('reveal', entry) },
     onMention && !root && { label: t('Mention to the agent'), icon: 'chat', run: () => onMention(entry.path) },
+    ...(tools && !root ? tools(entry) : []),
     'sep',
     copyHere && { label: copyHere, icon: 'download', run: () => act('copyHere', entry) },
     send && { label: t('Send to…'), icon: 'send', run: () => act('send', entry) },

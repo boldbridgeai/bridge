@@ -54,12 +54,18 @@ const shellBefore = shellNow.replace(/\n {2}if \(kind === K\.MOVE\)[^\n]*/, '').
 
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
+// The phone page is sent with Cross-Origin-Opener-Policy, and the phone pages here go from one
+// relay's address to another's. Playwright 1.65's WebKit can't follow a page sent with it from one
+// site to another (microsoft/playwright#44254, fixed after 1.65): an assertion in its driver ends the
+// test, or the page stops answering it. So in WebKit with Playwright 1.65, the relays here send the
+// page without that one header.
+const coop = which !== 'webkit' || !/^1\.65\./.test(JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', 'playwright-core', 'package.json'), 'utf8')).version)
 try {
   ok(shellBefore !== shellNow && !/K\.MOVE/.test(shellBefore) && !/move: \(m\)/.test(shellBefore), 'the phone page from before MOVE, for the older page below')
   acc = await startAccounts('relay-move')
   hr = await startHostedRelay('relay-move', {}, acc)
-  const ra = await startRelay('relay-move-own')
-  const rb = await startRelay('relay-move-laptop')
+  const ra = await startRelay('relay-move-own', { coop })
+  const rb = await startRelay('relay-move-laptop', { coop })
   relays.push(ra, rb)
   // Studio, on its own relay, with the Worker it deployed on Cloudflare noted (and its API token).
   const cf = { account: 'acct-1', accountName: 'Mine', script: 'bridge-0123456789', apiToken: 'not-a-real-token' }
@@ -235,7 +241,7 @@ try {
   ok(!!(await until(async () => { const m = await other(l, 'Studio'); return m?.relay === back.url && m.online && !m.error }, 40000, 300)), 'Studio on a relay again: Laptop finds it there with its new key, by itself', await other(l, 'Studio'))
 
   // ---------- A phone page as its computer stops using the relay ----------
-  const rc = await startRelay('relay-move-desk')
+  const rc = await startRelay('relay-move-desk', { coop })
   relays.push(rc)
   const desk = await startKit('relay-move-desk', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rc.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Desk' } } })
   kits.push(desk)

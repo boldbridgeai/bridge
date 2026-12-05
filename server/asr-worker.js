@@ -8,6 +8,8 @@
 //     to tell) is Whisper, its files { encoder, decoder, tokens }; else a NeMo transducer (Parakeet).
 //   { id, type: 'embed', voice: { key, file }, pcm: Int16Array, threads }
 //     -> { id, v: Float32Array or null (too short), ms }: how the voice sounds, for voices.js
+//   { id, type: 'load', model, threads } -> { id, loadMs }: the model loaded ahead of what's coming
+//     (a dictation while you talk), so that doesn't wait for it after.
 // BRIDGE_SHERPA (tests): a module to load instead of sherpa-onnx-node, with the same API.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -86,6 +88,12 @@ async function decode({ model, pcm, hotwords, threads }) {
   return { text: String(out?.text || '').trim(), ms: Date.now() - t0, loadMs, ...(model.whisper && out?.lang ? { lang: String(out.lang).replace(/[^\w-]/g, '').slice(0, 12) } : {}) }
 }
 
+async function load({ model, threads }) {
+  if (!sherpa) throw new Error(`sherpa-onnx doesn't load here: ${why(loadError)}`)
+  const { loadMs } = await recognizer(model, threads || 2)
+  return { loadMs }
+}
+
 // The speaker model (voices.js), loaded the first time and kept beside the recognizer.
 let voices = null // { file, ex }
 async function embed({ voice, pcm, threads }) {
@@ -108,7 +116,7 @@ let chain = Promise.resolve()
 process.on('message', (msg) => {
   if (msg?.type === 'probe') { process.send({ type: 'probe', ok: !!sherpa, error: sherpa ? null : why(loadError) }); return }
   if (msg?.type === 'unload') { loaded = null; return }
-  chain = chain.then(() => (msg?.type === 'embed' ? embed(msg) : decode(msg)).then(
+  chain = chain.then(() => (msg?.type === 'embed' ? embed(msg) : msg?.type === 'load' ? load(msg) : decode(msg)).then(
     (r) => process.send({ id: msg.id, ...r }),
     (e) => process.send({ id: msg.id, error: why(e) }),
   ))

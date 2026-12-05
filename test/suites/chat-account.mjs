@@ -215,7 +215,8 @@ try {
     const back = await until(() => agentOf((a) => a.sessionId === cx?.sessionId && a.paneId !== l.paneId), 30000, 500)
     const started = () => { try { return fs.readFileSync(path.join(kit.home, 'codex-started.log'), 'utf8').trim().split('\n').map((x) => JSON.parse(x)) } catch { return [] } }
     // The new pane is listed before its Codex has started (on Windows, a while before), so wait for that.
-    const resumed = await until(() => started().some((x) => x.join(' ') === `--model gpt-5-codex resume ${cx?.sessionId}`), 20000, 300)
+    // (In its folder, -C, so Codex never asks which folder to work in: agents.js resume.)
+    const resumed = await until(() => started().some((x) => x.join(' ') === `--model gpt-5-codex resume ${cx?.sessionId} -C ${dir}`), 20000, 300)
     ok(!!back && resumed, 'Codex restarts on gpt-5-codex, with the same conversation', { back, started: started() })
     const restarted = await carried(p, l.paneId, back?.paneId, 'Then the March ledger')
     ok(restarted.ok, "restarted: what was in its message box is in the new one's, and the window didn't load again", restarted)
@@ -281,8 +282,7 @@ try {
       const shape = phone ? 'phone' : 'computer'
       const { ctx, p, errors } = await page(b, kit.url, { mode: phone ? 'dark' : 'light', theme: 'sky', phone })
       if (phone) {
-        await p.locator('.tabbar button', { hasText: 'More' }).click({ timeout: 20000 })
-        await p.locator('.m-more-row[data-id="history"]').click({ timeout: 10000 })
+        await p.locator('.tabbar [role="tab"][data-tab="history"]').click({ timeout: 20000 })
       } else {
         await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
         await p.keyboard.press('ControlOrMeta+Shift+KeyF')

@@ -148,7 +148,7 @@ try {
   // it opens, for how chatty it is while you only look.
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2 })
   await ctx.addInitScript(() => {
-    try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })); localStorage.setItem('cc-term-dom', 'true') } catch { /* no storage */ }
+    try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })); localStorage.setItem('cc-term-dom', 'true') } catch { /* no storage */ }
     if (window === window.top) return
     const asks = window.__asks = []
     const f = window.fetch.bind(window)

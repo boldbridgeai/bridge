@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { api, viaRelay, machineId, cloudOnly, relayComputers } from './api.js'
+import { api, viaRelay, machineId, cloudOnly, phoneComputers } from './api.js'
 
 // Your computer moved to another relay (Bridge AI's, or your own Cloudflare's) while this phone was
 // away, and the phone reached it at the address it left: the computer stays connected there for two
@@ -59,6 +59,7 @@ async function ask() {
   const st = await api('/relay').catch(() => null)
   if (!st) return
   // Moved here from an address the app still lists: it lets go of that one.
+  const relayComputers = phoneComputers()
   if (st.left && relayComputers) {
     try { if (relayComputers.list().some((c) => c.relay === st.left && !c.current)) await relayComputers.forget(st.left) } catch { /* next time */ }
   }

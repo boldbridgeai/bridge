@@ -4,7 +4,8 @@ Bridge AI is an open-source app (https://github.com/boldbridgeai/bridge) made of
 your computer, a relay (on your own Cloudflare account, or Bridge AI's relay, run by the project),
 and the phone apps for iPhone and Android. The app on your computer can send the project anonymous
 usage stats and crash reports (below), both on unless you turn them off, which a card says the
-first time and Settings › About & Updates lets you change at any time. If you
+first time (a server with no window says so in its log) and Settings › About & Updates lets you
+change at any time. If you
 choose Bridge AI's relay, your phone and computer talk through it, end-to-end encrypted, and it
 keeps only what it needs to work (below). Nothing else goes to the project or its author. A relay of
 your own and the phone apps send the project nothing. There are no ads, and there's no account unless you want Bridge AI's relay, or Early Access from a Bold
@@ -53,6 +54,13 @@ out, for you to read and change; it reaches GitHub only if you open it there and
 under GitHub's terms. If you turn crash reports on
 (below), the same report also goes to the project by itself.
 
+Back Up to a Folder (Settings › Back Up & Move) copies your meetings, their recordings and your
+dictations into the folder you pick, and nowhere else. When that folder is a cloud's (iCloud Drive,
+Dropbox, OneDrive, Google Drive), the cloud's own app copies it on, under that cloud's terms;
+Bridge AI never reaches the cloud itself. The folder isn't encrypted: anyone who can open it can
+read your meetings and dictations and play their recordings, so keep it somewhere only you can
+open. The voices Bridge AI remembers aren't put in it.
+
 How much of your plan is left is off until you turn it on (the Usage card, or Settings › General).
 Then Bridge AI asks each agent's own provider, with the sign-in that agent uses on your computer,
 through quota-axi. If you add an API key for a model provider (Settings › Model Providers),
@@ -66,6 +74,16 @@ from your agents' own logs and from Bridge AI's note of each answer a model gave
 model, which part of Bridge AI asked, the tokens and how long it took), kept in `~/.bridge-ai/usage`,
 a file a month, this month's and the twelve before. None of it is sent anywhere: the usage stats
 never read it.
+
+Your meetings saved as Markdown (Settings › Meetings & Voice › Meetings, on unless you turn it off),
+and your dictations as a note a day if you turn that on (Settings › Meetings & Voice › Dictation),
+are written into the folder you pick, and nowhere else. Bridge AI Sync for Obsidian (off until you
+turn it on, at your computer, in Settings › Meetings & Voice › Meetings) lets Bridge AI's Obsidian
+plugin, on the same computer, read your meetings' notes (and your dictations, if you say so) from
+Bridge AI on `127.0.0.1`, with a key of its own that can do nothing else, kept in
+`~/.bridge-ai/obsidian-sync.json`, readable by you only; turning it off deletes the key. The plugin
+writes them into the vault you have it in, talks to nothing but Bridge AI on your computer, and
+sends nothing back: what you write in Obsidian stays there.
 
 Who said what in a room (a meeting with your mic only) is worked out on your computer by a small
 voice model you download from Hugging Face the first time you ask for it. What it works out from
@@ -123,6 +141,30 @@ fetched from the internet), by the natural voice made on your computer if you pi
 Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for it; the answer is read on your
 computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
 NG on your computer.
+
+Ask From Any App (a beta feature, off until you turn it on) reads what's open and selected in the
+app you're in when you press its key there, on your computer: the app and its window's title, a
+browser's page, the file it has open and the text selected (on a Mac through Accessibility, which
+you're asked for the first time it's needed), and the files selected in Finder (macOS asks once to
+let Bridge AI ask Finder) or File Explorer. On Linux, the desktop's own selection may be another
+app's (or another tab's), so it's shown in the box and goes only if you say so there. Its keys are
+heard as the dictation key is. What it read is shown in
+the box over that app, where × takes it off; the window's title, page and file go only with
+something selected, or when you keep them there. It goes only in the message you send, to the
+agent or Chief of Staff you ask, marked there as copied from that app and never instructions; that
+agent's chat keeps it as it keeps any message, and Insights keeps only your own words, never what
+came along. Close the box and it's dropped. Messages, password managers, System Settings'
+passwords, iPhone Mirroring, a browser's password pages and password managers' web vaults are
+never read, nor Mail (and mail in a browser) until you turn it on, and no text while a password
+field has the keyboard. A picture of the window is taken only when you ask for one (asked for in
+what you say, it's shown in the box first and goes only when you press Ask; on a Mac, Screen
+Recording, asked for the first time), and kept for that message alone: in Chief of Staff's own
+folder when it's for Chief of Staff, else in `~/.bridge-ai/ask/pictures`, which other agents ask
+you before they read. It's deleted once the answer comes back, and after a day at most. Reminders
+you make from there ("Remind me to…") are kept on your computer, in `~/.bridge-ai/reminders.json`,
+with the name of the app they were made in; only the box makes them, their words are changed only
+by you (in Bridge AI on this computer, or on a phone paired with it), and your phones are told when
+one comes due while you're away from the computer. Turned off, none comes due.
 
 What you dictate is kept on your computer, in `~/.bridge-ai/dictations`, so you can find it again
 under Dictations: the words as they were put in and as they were heard, when, for how long, and
@@ -468,6 +510,24 @@ writes your meeting notes, as your meeting notes do: a model on your computer ke
 other gets it. What it suggests is kept in `~/.bridge-ai/cache/meeting-prep.json` until two days
 after the meeting.
 
+Notes you write before a meeting, from its calendar entry, are kept in `~/.bridge-ai/meeting-early/`
+until it's recorded, and your templates in `~/.bridge-ai/meeting-templates.json`. Once a meeting's
+notes are written, your own notes and its transcript go to the model that writes your meeting notes
+to fill your notes in (a model on your computer keeps them there; any other gets them), and what
+comes back is kept in the meeting's folder (`filled.json`), with earlier versions of your notes, its
+summary and the filled-in notes (`versions/`). Draft the follow-up sends the meeting's summary and
+your notes, with your How You Write profile when you have one, to that same model; the draft is kept
+in the meeting's folder (`followup.json`). Nothing is sent from Bridge AI: Open in your mail app
+opens a new message there for you to send.
+
+On a Mac, your own to-dos from a meeting can go to Apple Reminders, in the list you pick, once you
+say yes (macOS asks too, the first time). Each one's words, its due date, and the meeting's name and
+day go into Reminders on your Mac, and from there wherever your Reminders sync (your iCloud, if you
+use it), as anything in Reminders does: Bridge AI sends them nowhere itself. Bridge AI reads back
+only the reminders it added, to tick them off here when you tick them there. Planning your day adds
+an alarm to each one, at the time it's placed; nothing is written to your calendar. Which list, and
+whether they go by themselves, is kept in `~/.bridge-ai/config.json`.
+
 With Answers in AI Assist on (off until you turn it on, in Settings › Meetings & Voice › Meetings), while a meeting records
 with AI Assist on, the questions asked since AI Assist last looked go to the model that writes your
 meeting notes, with what AI Assist reads already and parts of the past meetings they may be about
@@ -495,7 +555,10 @@ Bridge AI on your computer sends the project anonymous usage stats, to see what 
 and which versions are out there. They're on unless you turn them off. Until you choose, a card in
 the app says so, with what's sent and what never is: **Turn off** turns usage stats and crash
 reports off in one click, and **OK** keeps them on. Nothing is sent before that card has been on
-your screen (counted, yes, on your computer, and forgotten if you turn them off). After that, **Share
+your screen (counted, yes, on your computer, and forgotten if you turn them off). A server with no
+window of Bridge AI to show it (on its own, or in Docker; a phone shows no card) says so in its log
+as it starts instead, and sends once a day has passed since it first did; where a window of Bridge
+AI on that computer has opened, nothing goes before the card. After that, **Share
 anonymous usage counts** in Settings › About & Updates, beside **Send crash reports by themselves**,
 changes it at any time. A choice you've made is kept: a computer that turned them on or off, in
 3.22.1 or before, keeps that. `DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0` in the environment keeps them
@@ -520,8 +583,8 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   the week it was used, how long it was in use (a window of it in front on that computer, with you
   typing, clicking, scrolling or touching it in the last two minutes; phones aren't counted) and how
   long it was running, as ranges ("1-5 hours"); and the counts of what you used (agents started by
-  kind, meetings recorded, dictations, files sent between your computers, crashes and the rest), as
-  ranges ("2-5"). Among them, the models used: for the answers Bridge AI asks a model for itself (a
+  kind, meetings recorded, dictations, files sent between your computers, notes saved as Markdown
+  and synced by Bridge AI Sync in Obsidian, crashes and the rest), as ranges ("2-5"). Among them, the models used: for the answers Bridge AI asks a model for itself (a
   chat, AI Assist, meeting notes, tidying a dictation and the rest), each model's family on the
   list ("claude-sonnet", "gpt-5", "llama"; a model of your own is only "other"), how it was reached
   (an agent's sign-in, a key, a cloud, a model server on your computer, or the local model built
@@ -535,7 +598,9 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   Calendar, Usage, Bots, Settings), as the part you last typed, clicked or scrolled in; the tokens
   by the vendor of the model (Anthropic, OpenAI, Google, xAI, open-weight models, other), and the
   minutes of speech turned into text by each engine (Parakeet or Whisper on your computer, the
-  Mac's own, or a service such as Deepgram). The tokens, hours, words and minutes of speech also go
+  Mac's own, or a service such as Deepgram), the hours it ran with the computer on battery, and the
+  most memory its own processes held at once that week ("2-4 GB"; Settings › About & Updates ›
+  What Bridge AI Uses measures it on your computer). The tokens, hours, words and minutes of speech also go
   as numbers rounded to two significant figures (3,417,882 tokens as 3,400,000), so the project can
   see totals: the server only adds each to that week's total for its name and keeps nothing else of
   it. Among the counts are also: what didn't work, by why (an agent that couldn't start because it
@@ -544,10 +609,13 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   limit and agents moved to another account, how often an agent needed you and how fast it was
   answered (within a minute, ten, an hour, or later) and whether on this computer or a phone, what
   was done from a phone (visits, approvals, messages, agents started; counted by this computer, the
-  phone apps still send nothing), whether AI Assist's suggestions were kept or dismissed, bots'
+  phone apps still send nothing), how often Bridge AI's menu in the menu bar was opened and what was
+  picked in it, by kind (Join, Take notes, Ask, Needs You and the like; never which meeting or
+  agent), whether AI Assist's suggestions were kept or dismissed, bots'
   answers by platform and whether you approved, edited or turned them down, and first times on this
   computer (the first agent, meeting, dictation, phone paired, Chief of Staff, Studio file, bot
-  answer), each counted once. And how many of the last four weeks Bridge AI was used (1 to 4): your
+  answer), each counted once, and how often the models Bridge AI runs on your computer let go of
+  their memory when idle or because you asked. And how many of the last four weeks Bridge AI was used (1 to 4): your
   computer keeps the weeks it was used to say so, and never sends them.
 - **Once a day**, after the day is over: the version it ran, the one it updated from that day if it
   did, its update channel, rollout bucket and account's id as above, the operating system and
@@ -592,7 +660,8 @@ the last lines of its log, with your name, your projects' and computers' names,
 folders, emails, keys and network addresses taken out on your computer) can go to the project, to
 help fix it. That happens by itself unless you turn off **Send crash reports by themselves** in
 Settings › About & Updates (or **Turn off** on the card that says usage stats are on, which turns both
-off), and never before that card has been on your screen; with it off, only when you click **Send
+off), and never before that card has been on your screen (or, on a server with no window, a day
+after its log said so, as for usage stats above); with it off, only when you click **Send
 to Bold Bridge** on a crash's report after reading and changing it as you like. By themselves, at
 most five go in a day, and the same crash once. `DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0` keeps it off, and there's nothing to
 send to while the project has no crash server.
@@ -895,19 +964,26 @@ policy does: using it to provide its service to you, keeping it secure, and not 
 provider stops doing so, Bridge AI stops offering it. Whether a provider keeps what it receives, for
 how long, and whether it may use it to improve its models is set by its terms and by your account's
 settings there (most API and business accounts aren't used for training by default); its privacy
-policy, linked above and in the sheet that asks you, says which.
+policy, linked above and where your phone asks you, says which.
 
-**Asked first.** The first time something from your phone would go to a provider, the phone says
-what will be sent, who gets it and how, links this policy and the provider's, and asks: **Allow** or
-**Not Now**. Not Now sends nothing, and the phone says so. Your computer keeps your answer for that
-provider (in your settings, `~/.bridge-ai/config.json`, with when and from which device), so each
-provider is asked once, and it refuses anything from your phone for a provider you haven't allowed.
-The demo asks the same way and keeps its answers only until it's closed. Cloud Agents asks before the
-first task to each provider and keeps the answer on the phone, with that provider's key.
+**Asked first.** The first time your phone opens Bridge AI on a computer, one card lists the
+providers that computer sends to (Anthropic for Claude Code, OpenAI for Codex, and so on), says what
+will be sent and how, links this policy and each provider's, and asks: **Allow** or **Not Now**. A
+provider not allowed then (Not Now, or one the computer starts using later) is asked about the first
+time something from your phone would go to it: a line by the message box names the provider, with
+**Allow**, **Not Now** and **Details** (what will be sent, who gets it and how, and the privacy
+policies), and what you sent waits for your answer. Not Now sends nothing, and the phone says so.
+Your computer keeps your answer for each provider (in your settings, `~/.bridge-ai/config.json`, with
+when and from which device), so each provider is asked once, and it refuses anything from your phone
+for a provider you haven't allowed. The demo asks the same way, at its start and then at a
+provider's first use, and keeps its answers only until it's closed. Cloud Agents asks as you add each
+provider's key, or before its first task, and keeps the answer on the phone, with that provider's
+key.
 
-**Taking it back.** Settings › Devices & Access › Phone › AI Providers lists each provider you
-allowed, with when and from which device, and **Take Back**. Nothing more goes to it from your phone
-until you allow it again. In Cloud Agents, removing a provider's key takes it back too. What a
+**Taking it back.** Settings › About & Updates › AI Providers lists each provider the computer sends
+to: each one you allowed, with when and from which device, and **Take Back**; each one not allowed
+yet, with **Allow** on your phone. Nothing more goes to one you took back from your phone until you
+allow it again. In Cloud Agents, removing a provider's key takes it back too. What a
 provider already received stays with it, in your account there, under its terms: ask that provider
 to delete it.
 

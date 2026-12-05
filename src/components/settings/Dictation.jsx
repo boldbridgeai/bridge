@@ -9,7 +9,7 @@ import { pause, keysPlatform, dictationKey } from '../../dictation/controller.js
 import { TidyNeeds } from '../../dictation/Tidy.jsx'
 import { Advanced, More, Needs } from './Advanced.jsx'
 import { where } from './search.js'
-import { t, tx } from '../../i18n/index.js'
+import { t, tx, locale } from '../../i18n/index.js'
 import '../../dictation/dictation.css'
 
 // Settings › Meetings & Voice › Dictation (dictation/controller.js): on or off, the key, whether it works from
@@ -239,6 +239,7 @@ function History({ d, set, cleared, onClear }) {
           </div>
           <label className="st-check"><input type="checkbox" checked={d.keepAudio === true} onChange={(e) => set({ keepAudio: e.target.checked })} />
             <span><b>{t('Keep the recordings too')}</b> <span className="muted small">{t('To play back what you said. About 2 MB for each minute you talk.')}</span></span></label>
+          <DictationNotes on={d.saveNotes === true} set={set} />
         </>
       )}
       <div className="st-row">
@@ -246,6 +247,29 @@ function History({ d, set, cleared, onClear }) {
         {cleared && <span className="muted small" role="status">{cleared}</span>}
       </div>
     </section>
+  )
+}
+
+// Save dictations as Markdown (server/dictnotes.js): a note a day beside your meetings' notes, off
+// until you turn it on; where, when the last was written or why it couldn't be, and the notes left
+// as you changed them, with Write them again (yours kept beside each).
+function DictationNotes({ on, set }) {
+  const st = usePoll('/dictations/notes', 30_000, { enabled: on })
+  const [again, setAgain] = useState(null)
+  const d = st.data
+  const write = async () => { setAgain('…'); try { const r = await api('/dictations/notes/save', { method: 'POST' }); setAgain(r.error || t('Written again.')); st.refresh() } catch (e) { setAgain(e.message) } }
+  return (
+    <div data-setting="dictation-notes">
+      <label className="st-check"><input type="checkbox" checked={on} onChange={(e) => set({ saveNotes: e.target.checked })} />
+        <span><b>{t('Save them as Markdown too')}</b> <span className="muted small">{d?.folder ? t('A note a day in {folder}, for Obsidian or any notes app.', { folder: d.folder.replace(/^\/Users\/[^/]+|^\/home\/[^/]+/, '~') }) : t('A note a day in the Dictations folder beside your meetings\' notes, for Obsidian or any notes app.')} <More>{t("Each with the time and the app or agent it went to, written a few seconds after you dictate. What you write outside Bridge AI's part of a note stays. A day whose dictations are all deleted keeps its note, marked deleted.")}</More></span></span></label>
+      {on && d?.error && <p className="st-note warn"><Icon name="alert" size={13} /> {t("The last note couldn't be written: {error}", { error: d.error.why })}</p>}
+      {on && d?.last && !d.error && <p className="muted small">{t('Last written {when}.', { when: new Date(d.last.at).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}</p>}
+      {on && d?.held?.length > 0 && (
+        <p className="st-note"><Icon name="info" size={13} /> {d.held.length === 1 ? t("One day's note wasn't updated, because you changed it.") : t("{n} days' notes weren't updated, because you changed them.", { n: d.held.length })}
+          <button type="button" className="btn small" disabled={again === '…'} onClick={write}>{t('Write them again')}</button></p>
+      )}
+      {again && again !== '…' && <p className="muted small" role="status">{again}</p>}
+    </div>
   )
 }
 

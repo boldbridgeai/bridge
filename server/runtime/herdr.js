@@ -104,6 +104,9 @@ let kept = (() => { try { return JSON.parse(fs.readFileSync(KEPT, 'utf8')) } cat
 const saveKept = () => { try { writeFileAtomic(KEPT, JSON.stringify(kept), { mode: 0o600 }) } catch { /* read-only disk */ } }
 // (From launchNow, whose own `kept` says whether that agent is kept to its folders.)
 const keepAs = (paneId, v) => { kept[paneKey(paneId)] = v; saveKept() }
+// How much one Bridge AI started may do without asking, as it was started (Edit freely, Full Access,
+// a bot's), for starting it again so (index.js restartAgent); null for one it didn't start.
+export const accessOf = (paneId) => { const k = kept[paneKey(paneId)]; return k?.access || (k?.free ? 'full' : k?.edits ? 'edits' : null) }
 
 // session: the herdr session in view (the sidebar's session menu). When it isn't running, an
 // empty fleet that says so (down), so the last session's agents don't linger on screen.
@@ -147,6 +150,7 @@ async function readFleet() {
   for (const a of f.agents || []) {
     a.access = kept[paneKey(a.paneId)]?.access || null
     a.free = kept[paneKey(a.paneId)] ? !!kept[paneKey(a.paneId)].free : true
+    a.effort = kept[paneKey(a.paneId)]?.effort || null // (as it was started: herdr doesn't say)
     if (followed.has(paneKey(a.paneId))) a.sessionId = followed.get(paneKey(a.paneId))
     // herdr doesn't know which account an agent uses: the one it was started on from here.
     a.accountId = accountOf(a.kind, a.paneId, a.sessionId)
@@ -286,7 +290,7 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
   const kept = access === 'read' || access === 'change'
   const env = { ...(kept ? blanked(kind, { ...process.env, ...providerEnv() }) : {}), ...envFor(kind, account), ...extraEnv } // a second account's config folder, if one was picked
   const a = adapter(kind)
-  const resumed = fork && a.fork ? a.fork(fork, a.sessionId === 'assign' ? newSessionId() : undefined) : resume && a.resume ? a.resume(resume) : []
+  const resumed = fork && a.fork ? a.fork(fork, a.sessionId === 'assign' ? newSessionId() : undefined) : resume && a.resume ? a.resume(resume, { cwd }) : []
   const allowed = [...(access && a.access ? a.access(access, { dirs }) : []), ...(effort && a.effort ? a.effort(effort) : []), ...agentNote.flags({ kind, access, cwd })] // how much it may do without asking, how hard it thinks, and that it runs in Bridge AI (agentnote.js)
   const extra = [...allowed, ...(pinModel && model && a.model && a.herdr ? [...a.model(model), ...resumed] : resumed)]
   const setupError = setup ? await runSetup(setup) : null
@@ -308,7 +312,7 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
     // Its opening prompt is typed in once it's up, never on the line typed into your shell (which
     // would read it as your shell does: fish, say), whatever it holds.
     const later = a.builtin && !resume && opening ? opening : null
-    const args = a.builtin ? (resume ? a.resume(resume) : a.start({ sessionId: sid, prompt: later ? undefined : opening })) : [...(model && a.model ? a.model(model) : []), ...(extra.length ? extra : a.start({}))]
+    const args = a.builtin ? (resume ? a.resume(resume, { cwd }) : a.start({ sessionId: sid, prompt: later ? undefined : opening })) : [...(model && a.model ? a.model(model) : []), ...(extra.length ? extra : a.start({}))]
     await cli.paneSendText(paneId, quoteCommand(a.bin[0], args))
     await cli.paneSendKeys(paneId, ['enter'])
     if (a.builtin) { own[paneKey(paneId)] = { kind, sessionId: sid, cwd }; saveOwn() }
@@ -318,11 +322,12 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
   }
   if (space) { try { await cli.renameTabOfPane(out.paneId, label) } catch { /* default tab name */ } }
   notePane(out.paneId, kind, account)
-  if (access === 'read' || access === 'change' || access === 'owner') keepAs(out.paneId, { access, at: Date.now() })
+  const how = { ...(effort && a.effort ? { effort } : {}), at: Date.now() }
+  if (access === 'read' || access === 'change' || access === 'owner') keepAs(out.paneId, { access, ...how })
   // (Any other: whether it may work without asking first (Full Access), said in the fleet as free,
   // for a meeting's action item to wait for your OK before it goes to it, meetitems.js. An agent
   // Bridge AI didn't start, it can't know about: free too.)
-  else keepAs(out.paneId, { free: access === 'full', at: Date.now() })
+  else keepAs(out.paneId, { free: access === 'full', ...(access === 'edits' ? { edits: true } : {}), ...how })
   return setupError ? { ...out, setupError } : out
 }
 

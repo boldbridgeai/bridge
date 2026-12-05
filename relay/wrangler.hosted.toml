@@ -1,7 +1,6 @@
 # Bridge AI's hosted relay: the same Worker as everyone's own relay, with HOSTED on (HOSTED.md), on
 # boldbridge.app, a domain of its own. From the repo, on the project's Cloudflare account, once the
-# accounts service (account/README.md) is deployed:
-#   node relay/build.js relay/dist/worker.js
+# accounts service (account/README.md) is deployed (it builds relay/dist/worker.js first, [build]):
 #   npx wrangler@4.149.0 deploy -c relay/wrangler.hosted.toml
 name = "bridge-relay"
 main = "dist/worker.js"
@@ -17,6 +16,12 @@ routes = [
   # With SHARE_DOMAIN (below): one level below it, where Share Links show what they share.
   # { pattern = "*.<share domain>/*", zone_name = "<share domain>" },
 ]
+
+# Made again before every deploy, so what goes is the relay as it is here: dist/ isn't kept in git,
+# and a deploy without it sends whatever was built last (on 2 Dec 2026, the 13 Nov relay). Run from
+# the repo, as above; from anywhere else the build isn't found and nothing is deployed.
+[build]
+command = "node relay/build.js relay/dist/worker.js"
 
 # One Hub per computer, plus one that counts computers and accounts. SQLite-backed, so Workers Free
 # works too.

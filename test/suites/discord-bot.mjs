@@ -137,6 +137,11 @@ try {
     const d2 = await draftOf('500 seats')
     await kit.api(`/bots/questions/${encodeURIComponent(d2.id)}`, { send: true })
     ok(!!(await postedLike(/Same price at 500/)) && (await st()).posted.filter((x) => x.channel === q1.id).length === 2, 'answered in the same thread')
+    // One there that mentions a role or @everyone is theirs, whatever its Replies in Threads (bots.js REPLIES).
+    await dc.say({ user: '2001', thread: q1.id, text: '<@&7001> can someone check the 500-seat quote? [answer Not for me.]' })
+    await dc.say({ user: '2001', thread: q1.id, text: '@everyone the quote goes out at 5 [answer Not for me.]' })
+    await sleep(2500)
+    ok(!logOf('turns.log').some((x) => /500-seat quote|goes out at 5/.test(x.text)) && !(await needs()).some((x) => /500-seat quote|goes out at 5/.test(x.text)), 'a reply in its thread that mentions a role or @everyone isn\'t for it')
   })
 
   // ---------- Answer In: The Channel ----------

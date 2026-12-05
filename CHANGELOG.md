@@ -2,6 +2,83 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.24.4
+
+An agent's or Chief of Staff's reply shows its lists as lists, and a card on Home that's cut short ends in "…". The demo on boldbridge.ai opens on Home and has Tools, as the app does.
+
+### Changes
+
+- **Lists in replies**: an agent's or Chief of Staff's reply shows its lists as bulleted or numbered lists, nested ones too, instead of lines starting with "-". What's in a code block stays as it was written.
+
+### Fixes
+
+- A card on Home whose line under its title is too long for it ends in "…" instead of a cut-off letter.
+- The demo on boldbridge.ai opens on Home and has Tools and Scheduled Routines, as Bridge AI on a computer does. On a computer, its card about AI providers says "your computer" instead of "this phone".
+
+## 3.24.3
+
+Bots answer a reply in their thread only when it mentions them, and never a message that mentions someone else. On Linux, running the installer again to update opens Bridge AI again afterwards.
+
+### Changes
+
+- **Bots answer in a thread only when mentioned**: a reply in a thread a bot answered in is for it only when it mentions the bot, so people can talk there without it answering. A message that mentions someone else and not the bot (a person, a group, a role, @here or @everyone) is never for it, in a thread or in a channel it answers without a mention. Replies in Threads, under Answer In in a bot's Set Up, brings back Every Reply. In Slack, Discord and Teams, and through a shared connection.
+
+### Fixes
+
+- On Linux, running the installer again to update could leave Bridge AI closed: it opened the new version while the old one was still closing. It waits for the old one to close now.
+
+## 3.24.2
+
+Tools ask for what they need in a form, and fourteen text and data jobs run at once with no model; Chief of Staff does file jobs once you say OK; an agent moves to another folder, keeping its conversation; meetings take tags, so a meeting keeps to its customer or project and draws on earlier ones with it; a meeting mentioned to an agent brings its pictures of the screen; Settings opens on You, and Your Features keeps only what you can turn on or off; Watch a screen no longer sticks after a lock or sleep; and a security fix for linked computers.
+
+### What's new
+
+- **Tools ask for what they need**: a job that needs a folder, files or words (Rename Many Files, Find Duplicates, Zip Files, Unzip, What's Using Space and others) asks in a small form, with the folders to pick from as New Agent has them and Choose… in the desktop app, filled in from what you right-clicked, dropped or picked in ⌘K. Ask Chief of Staff sends the finished request; nothing is left to fill in.
+- **Instant tools, no model**: Count Words, Change Case, Clean Links, Make a QR Code, Format JSON, CSV ↔ JSON, Base64, Hash a File, New UUIDs, Convert a Timestamp, Compare Two Texts, Test a Regex, Inspect Characters and Placeholder Text work as you type, on the computer and on the phone. On a file, Format JSON and CSV ↔ JSON make a new file beside it, never over it.
+- **Chief of Staff does file jobs once you say OK**: Rename Many Files shows the old and new names and renames them after your OK, keeping a list so they can be put back; Eject All Disks lists the disks first. It never writes over a file or deletes one. Without your OK, it gives the command as before.
+- **Move an agent to another folder**: Move to another folder… (in the agent's ⋯ menu, its row's ⋯ in the sidebar and its tab's right-click menu, and on the phone) starts it again in the folder you pick, in the same space and tab, with its name, model and access. Claude Code, Codex and Any model keep the conversation: Claude Code's is copied to the new folder and the original stays where it was. Other agents can't take theirs along; they say so and offer to start fresh there, keeping the old conversation in Closed agents. Not for Chief of Staff, its helpers, bots' agents or an agent on its own branch.
+- **Meetings take tags**: who a meeting is with and what it's about, a customer, a project or a product. They come from the invite (the company in someone's address, when meeting memory knows it as an organization; never your own company, nor a gmail-type address), the meeting's name, the meeting before it in its calendar series and its summary, or you add them at the top of the meeting or with Add a tag… in its ⋯ menu; one you take off isn't added again by itself. With tags, its transcript doesn't write another customer's or project's name for a word that sounds like it, and AI Assist, the summary and Who spoke aren't told about them for such a word or for a note on them alone; AI Assist's answers from past meetings leave out meetings with another customer unless the question names it; and the summary, AI Assist and questions about the meeting get the summaries of the last three earlier meetings with the same tags. A tag opens the meetings with it, and the list has a row of tags to show only those.
+- **A meeting mentioned to an agent brings its pictures**: the agent's file for a meeting (@ in the message box) has the pictures of the screen and those you added, by time, each with its note, the words read on it and where it is, beside the file, so the agent can open the ones it needs. A meeting on another of your computers brings its pictures from there.
+
+### Changes
+
+- **Settings opens on You.** Your Features lists the features you can turn on or off, the betas and Set up. Meetings, Dictation, Chief of Staff, Phone, Mail & Calendar and Notifications are in their own sections, as before.
+- **Usage stats on a server with no window** (on its own, or in Docker): it says in its log as it starts that usage stats are on and how to turn them off, and sends nothing until a day has passed, or a window has shown the card. A No thanks given to 3.22.1's offer beside Bridge AI's relay is now saved as usage stats off.
+
+### Fixes
+
+- **Linked computers' addresses come from the computer itself**: a device paired with Pair a device's code could say it was another of your computers, at that computer's relay address, and be treated as that computer here: post live sessions in its name, untick a phone, hand this computer a sign-in, unlink it, allow a pending link request, or move this computer's link to it to another address. An address now counts only once that computer has shown it's its own, over its link with this one. Addresses saved before this version stay as they are. Allowing a computer's request to link now needs a device you've kept.
+- **Watch a screen after a lock, a sleep or another computer**: once the screen had locked, the computer had slept or another computer had viewed this one, pressing Watch a screen could open nothing and then say macOS's picker hadn't given a screen. Every request is now answered within seconds. While the screen is locked it says so and opens nothing; a lock or sleep while the picker is open is said, and the next press opens it again; Cancel ends the request, so the next press works. It mentions macOS's picker only when the picker opened.
+- Switching an agent's model, continuing on another account or giving it the screen tools keeps its tab's place, the name you gave it, its effort and how much it may do without asking.
+- Tools: Esc closes a tool's form and a right-click menu; Studio's Tools button gives Chief of Staff the file's full path; ⌘K no longer offers Chief of Staff's jobs for another computer's files; a finished job you've seen doesn't come back in the corner tray; forms fit the phone's screen.
+
+## 3.24.0
+
+Tools for PDFs, pictures and text on a Tools page and in ⌘K; your meeting notes, started before the meeting and filled in after, with templates and your to-dos in Apple Reminders; GitHub issues beside your agents, through to merging from your phone; your phone paired once reaching every computer you've linked; Bridge AI in the menu bar; backups of your meetings to a folder you pick; typed signatures; your own accent, wallpaper and terminal font; what Bridge AI uses, with models letting go of memory when idle.
+
+<!-- rollout: 10 -->
+
+### What's new
+
+- **Tools**: everyday jobs done on this computer, with no model and never over the original: PDFs (merge, split, compress, make searchable, add or remove a password, black out text, rotate, reorder, extract and delete pages, pictures to PDF), pictures (convert, compress, resize, remove location and details, remove the background, blur faces, watermark, many at once) and text (from the screen or a scan, translated keeping the layout, read aloud). On a Tools page of icons, in ⌘K (pick files and type), on a right-click in Files and Studio, by dropping a file, from Chief of Staff and the MCP server, and on the phone. Jobs Chief of Staff does for you, from renaming many files to network speed, are on the same page, each starting Chief of Staff on it. Some (making a PDF searchable, black out, text from the screen or a scan, removing a background, blurring faces) are on a Mac only.
+- **Your meeting notes**: write notes on a calendar event before it starts; the meeting opens with them, and after it each line you wrote is kept as you typed it, with what was said about it underneath from AI Assist. Templates (one-on-one, standup, interview, sales call, and your own), picked for a meeting or by its calendar title. Earlier versions of your notes and summary can be put back. AI Assist drafts the follow-up email in your voice, to copy or open in your mail app; nothing is sent.
+- **Your to-dos**: Meetings › To-dos lists your own action items with their due dates, and Plan my day fits them between your meetings without touching your calendar. On a Mac they can go to a Reminders list you pick, asked once, the first time; ticked in either place, they're ticked in both.
+- **From an issue to merged**: Issues, beside your agents and on the phone, lists the GitHub issues assigned to you in the repos your agents work in. Start an agent on one in a press, on its own branch. When its pull request's checks fail, Fix the checks gives the agent the failing logs. Review comments from people with write access go to the agent by themselves (others wait for your Send). Merge from the app or your phone, after a confirm that names the repo, branch and commit; an agent never merges. Needs the GitHub CLI, signed in.
+- **Your phone reaches every computer you've linked**: pair it with one and it pairs itself with the others, each through its own relay, with each computer still deciding what the phone may do there. A computer that's off or out of reach says why.
+- **Bridge AI in the menu bar** (the system tray on Windows and Linux): the meeting now and next with Join and Take notes, what needs you, Ask Chief of Staff, and recording. Settings › You › Menu Bar hides it.
+- **Back up to a folder**: your meetings with their notes, recordings and pictures, and your dictations, to a folder you pick (a drive, iCloud Drive, Dropbox, a network share), every day, every week or when you ask. A recording is copied once. Restore onto this computer or another, choosing what comes back; nothing newer is replaced unless you say so. The folder isn't encrypted, and voice prints stay out of it.
+- **Type your signature**: Type, beside Draw and Trackpad, for a signature or initials, in six styles, in dark blue or black, on the computer and on the phone. A typed one is kept and placed on a PDF as a drawn one is.
+- **Look and feel your way**: any accent colour, kept readable; a wallpaper behind the frame (one of ours, a picture of yours, or your Mac's desktop picture); a font and text size for terminals of their own; and your look saved to a file and opened from one.
+- **What Bridge AI uses** (Settings › About & Updates): its memory and processor now and today, in plain words, with Let go now and Stop the local model. Local models and speech let go of their memory after 5 minutes unused (a setting), and say "Loading the model…" when they come back. On battery, Bridge AI's own background work waits three times as long.
+- **Obsidian**: Save as Markdown keeps what you change in a note, marks a deleted meeting's note instead of leaving it as it was, links people and projects, and never writes a note twice. Dictations can be a note a day. Bridge AI Sync for Obsidian (Settings › Meetings) lets Bridge AI's plugin for Obsidian keep a vault up to date.
+
+### Fixes
+
+- The AI provider question on a phone is asked once, when it's set up, for the providers that computer uses, instead of as you send; a provider first used later gets a small line by the message box. Settings › About & Updates › AI Providers lists them, with Take Back.
+- The meeting card over your other apps resizes from its edges and remembers its size, and a long AI Assist suggestion shows whole.
+- Signing: "Draw more on the trackpad" no longer covers your signature, and a saved signature shows whole in its thumbnail.
+- With no window open and no agent working, Bridge AI uses about a sixth of the processor it did.
+
 ## 3.23.2
 
 Two security fixes. Update every computer you've linked: until both are on 3.23.2, linking, Block This Device, moving a backup and signing in between a 3.23.2 computer and an older one are refused.

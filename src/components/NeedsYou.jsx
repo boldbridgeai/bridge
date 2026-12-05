@@ -807,9 +807,11 @@ export function LetInItem({ it, onDone, setNote }) {
   )
 }
 
-// The inbox itself: a panel under the chip on a computer, the whole screen on a phone.
+// The inbox itself: a panel under the chip on a computer; on a phone, its Needs You tab (inline: the
+// tab's body, App.jsx), or the whole screen.
 // focus: { paneId, machine } to show first (from a notification).
-export function NeedsYouPanel({ data, refresh, phone = false, focus = null, onClose, onOpen }) {
+export function NeedsYouPanel({ data, refresh, phone: small = false, focus = null, onClose, onOpen, inline = false }) {
+  const phone = small || inline
   const [by, setBy] = useState(() => { try { return localStorage.getItem('cc-needs-sort') || 'urgent' } catch { return 'urgent' } })
   const [device, setDevice] = useState('all')
   const [gone, setGone] = useState({}) // item id -> when it was answered here (hidden until the list catches up)
@@ -819,12 +821,13 @@ export function NeedsYouPanel({ data, refresh, phone = false, focus = null, onCl
   const [quietOpen, setQuietOpen] = useState(false) // what has gone quiet, unfolded
   const box = useRef(null)
   useEffect(() => {
+    if (inline) return undefined
     const key = (e) => { if (e.key === 'Escape') onClose() }
     const down = (e) => { if (!phone && box.current && !box.current.contains(e.target) && !e.target.closest?.('.needs-chip')) onClose() }
     document.addEventListener('keydown', key)
     document.addEventListener('mousedown', down)
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', down) }
-  }, [onClose, phone])
+  }, [onClose, phone, inline])
   useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(null), 6000); return () => clearTimeout(id) }, [note])
   const pickSort = (v) => { setBy(v); try { localStorage.setItem('cc-needs-sort', v) } catch { /* no storage */ } }
   // An item by its device and its id: each device numbers its own panes, so two can have the same.
@@ -885,9 +888,9 @@ export function NeedsYouPanel({ data, refresh, phone = false, focus = null, onCl
   const quietFold = <QuietFold items={quiet} open={quietOpen} setOpen={setQuietOpen} uid={uid} multi={devices.length > 1} focus={focusId && quiet.some((i) => uid(i) === focusId) ? focusId : null} onClearAll={clearQuiet}
     card={(it) => <NeedsItem it={it} focused={uid(it) === focusId} quiet onOpen={onOpen} onGone={onGone} setNote={setNote} />} />
   return (
-    <div className={`ny-panel ${phone ? 'phone' : ''}`} ref={box} role="dialog" aria-label={t('Needs You')}>
+    <div className={`ny-panel${phone ? ' phone' : ''}${inline ? ' in-tab' : ''}`} ref={box} role={inline ? undefined : 'dialog'} aria-label={inline ? undefined : t('Needs You')}>
       <header className="ny-head">
-        {phone && <button type="button" className="win-btn" onClick={onClose} aria-label={t('Back')}><Icon name="back" size={18} /></button>}
+        {phone && !inline && <button type="button" className="win-btn" onClick={onClose} aria-label={t('Back')}><Icon name="back" size={18} /></button>}
         <h2>{t('Needs You')}{waiting > 0 && <span className="ny-count">{waiting}</span>}</h2>
         <span className="ny-grow" />
         <div className="ny-sort" role="radiogroup" aria-label={t('Order')}>

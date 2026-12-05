@@ -40,7 +40,12 @@
 //   claude --resume <id> [...]              the same conversation again (on another account, say):
 //                                           its log as it was, done working, its message box at
 //                                           the bottom under the conversation; what's typed to it
-//                                           goes in ~/claude-typed.log
+//                                           goes in ~/claude-typed.log. With CLAUDE_STAND_IN_RESUME=folder,
+//                                           as Claude Code finds one: only in the log of the folder it's
+//                                           started in (~/.claude/projects/<its real path, each character
+//                                           but a letter or digit a "-">), else it says "No conversation
+//                                           found with session ID: <id>" and ends; each one it takes up
+//                                           is noted in ~/claude-resumed.log ({ id, cwd, log })
 //   CLAUDE_STAND_IN=fresh claude [...]      waiting for its first message, the same way, and its
 //                                           arguments noted in ~/claude-started.log
 //   claude --session-id <id> "ask <command>"  asks for permission to run <command> (npm run deploy
@@ -226,6 +231,11 @@ const draw = (working, low = false) => {
 }
 // CLAUDE_STAND_IN_TYPED=1: whatever it's started as, what's typed to it goes in ~/claude-typed.log too.
 if (process.env.CLAUDE_STAND_IN_TYPED === '1' && !resumed && process.env.CLAUDE_STAND_IN !== 'fresh') process.stdin.on('data', (d) => fs.appendFileSync(path.join(os.homedir(), 'claude-typed.log'), d))
+if (resumed && process.env.CLAUDE_STAND_IN_RESUME === 'folder') {
+  const log = path.join(os.homedir(), '.claude', 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'), `${resumed}.jsonl`)
+  if (!fs.existsSync(log)) { process.stdout.write(`No conversation found with session ID: ${resumed}\r\n`); process.exit(1) }
+  fs.appendFileSync(path.join(os.homedir(), 'claude-resumed.log'), JSON.stringify({ id: resumed, cwd: process.cwd(), log }) + '\n')
+}
 if (resumed) {
   // What it's sent, written down: a Windows terminal doesn't show what a program hasn't read.
   process.stdin.on('data', (d) => fs.appendFileSync(path.join(os.homedir(), 'claude-typed.log'), d))

@@ -23,20 +23,21 @@
 //   before; a Claude Code too old for that starts no run, saying why. Settings › Bots opens Bots.
 //   AI Assist's chat takes Enter as every message box does (src/enter.js): the caret back in the
 //   words a new line, the hint saying ⌘⏎ sends, which it does.
-//   The pages in light and dark, on a computer and a phone (More › Bots).
+//   The pages in light and dark, on a computer and a phone (its Bots tab).
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { startKit, startSlack, startModel, startLocalModel, checks, until, sleep, browser, page, shot, phoneFaults, ROOT, TEST } from '../lib/harness.mjs'
 import { lookers, openSettings } from '../lib/bots.mjs'
 
-// Bots (the sidebar's, a phone's More › Bots) at its Bots tab; a bot's page from its card (a draft's
+// Bots (the sidebar's, a phone's Bots tab) at its Bots tab; a bot's page from its card (a draft's
 // from its chip); AI Assist's chat for a new bot, from New bot's three questions.
 const openBots = async (p) => {
   await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
   if (await p.locator('.tabbar').count()) {
-    await p.locator('.tabbar button', { hasText: 'More' }).click()
-    await p.locator('.m-more-row[data-id="bots"]').click()
+    // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
   } else await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
   await p.locator('.bh-tabs [data-tab="bots"]').click()
 }
@@ -495,7 +496,7 @@ try {
         await shot(x.p, `${tag}bots-setup-draft-${mode}`)
       } else {
         await openBots(x.p)
-        ok(await shown(x.p, '[data-setting="phone-bots"] [data-setting="bots-new"]'), `${label}: More › Bots, with New bot`)
+        ok(await shown(x.p, '[data-setting="phone-bots"] [data-setting="bots-new"]'), `${label}: its Bots tab, with New bot`)
         const rows = await until(async () => { const t = await x.p.locator('[data-setting="phone-bots"]').innerText(); return /Fallback Desk/.test(t) ? t : null }, 10000) || ''
         ok(/Pricing Desk/.test(rows) && /Docs Helper/.test(rows) && /draft/i.test(rows), `${label}: every bot, with how it stands`, rows)
         await sleep(300)

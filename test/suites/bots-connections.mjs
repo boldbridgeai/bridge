@@ -520,14 +520,15 @@ try {
       })
     }
 
-    // A phone: More › Bots › Connections, and a bot's page, at a phone's width.
+    // A phone: its Bots tab › Connections, and a bot's page, at a phone's width.
     for (const mode of ['light', 'dark']) {
       await part(`a phone, ${mode}`, async () => {
         const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
-        await p.locator('.tabbar button', { hasText: 'More' }).click()
-        await p.locator('.m-more-row[data-id="bots"]').click()
+        // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
         await p.locator('[data-setting="phone-bots"] .bh-tabs [data-tab="connections"]').click()
-        ok(await shown(p, '[data-setting="phone-bots"] [data-setting="bots-connections"] .cn-card'), `${mode}, a phone: More › Bots › Connections`)
+        ok(await shown(p, '[data-setting="phone-bots"] [data-setting="bots-connections"] .cn-card'), `${mode}, a phone: its Bots tab › Connections`)
         await sleep(400)
         // (What's only scrolled under the tab bar, as anything low on a long page is at first, isn't a fault.)
         let faults = await fits(p, '[data-setting="phone-bots"]')

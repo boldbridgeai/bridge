@@ -12,7 +12,8 @@ import { ADAPTERS } from '../../shared/cloud/index.js'
 import { follow } from '../../shared/cloud/follow.js'
 import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
 import { pageConsent, pageGate, NOT_CONSENT } from '../standalone/consent.js'
-import { ofAgent, ofModel, ofCloud } from '../../shared/aiproviders.js'
+import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.js'
+import { arrange, FOR } from '../../shared/homelayout.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -83,6 +84,7 @@ export function createDemo({ everything = true } = {}) {
     prompts: all ? [{ id: 'pr1', name: 'Review before commit', text: 'Review your changes as a senior engineer would: bugs first, then naming and tests. Fix what you find.', used: 3, createdAt: iso() }] : [],
     archive: all ? F.archive().items : [],
     cfg: { ...F.CONFIG, simple: !all }, // a new install starts on the simple layout
+    home: { pins: {}, layouts: {} }, // what you pinned to the top of Home, and how you arranged it (this tab only)
     seq: 100,
     next: 100,
   }
@@ -528,7 +530,7 @@ export function createDemo({ everything = true } = {}) {
   const on = (method, pattern, fn) => routes.push([method, new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), fn])
 
   on('GET', '/fleet', () => fleet())
-  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, alertSounds: S.cfg.alertSounds !== false, enterKey: S.cfg.enterKey || 'smart' }))
+  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, features: F.FEATURES, alertSounds: S.cfg.alertSounds !== false, enterKey: S.cfg.enterKey || 'smart' }))
   on('POST', '/alerts/sound', ({ body }) => { S.cfg.alertSounds = body?.on !== false; return { on: S.cfg.alertSounds } })
   on('GET', '/runtime-theme', () => ({}))
   on('GET', '/version', () => ({ version, build: 'demo', bundled: false }))
@@ -636,15 +638,20 @@ export function createDemo({ everything = true } = {}) {
   // A meeting's action items, none handed on yet: starting an agent or ticking one needs a computer.
   on('GET', '/meetings/since', () => ({ last: null }))
   on('GET', '/meetings/:id/since', () => ({ last: null }))
+  const workOf = (m) => {
+    const part = String(m.summary || '').split(/\n(?=##\s)/).find((x) => /^\s*##\s*Action items/i.test(x)) || ''
+    return [...part.matchAll(/^\s*[-*]\s*\[([ xX])\]\s*(.+)$/gm)].map((x, n) => ({ key: `demo${n}`, text: x[2].trim(), who: null, yours: /^you:/i.test(x[2].trim()), ticked: x[1] !== ' ', done: null, agent: null, chief: null, state: x[1] !== ' ' ? 'done' : 'open' }))
+  }
   on('GET', '/meetings/:id/work', ({ p }) => {
     const m = S.meetings.find((x) => x.id === p.id) || fail('No such meeting', 404)
-    const part = String(m.summary || '').split(/\n(?=##\s)/).find((x) => /^\s*##\s*Action items/i.test(x)) || ''
-    const items = [...part.matchAll(/^\s*[-*]\s*\[([ xX])\]\s*(.+)$/gm)].map((x, n) => ({ key: `demo${n}`, text: x[2].trim(), who: null, yours: /^you:/i.test(x[2].trim()), ticked: x[1] !== ' ', done: null, agent: null, chief: null, state: x[1] !== ' ' ? 'done' : 'open' }))
+    const items = workOf(m)
     return { items, counts: { all: items.length, done: items.filter((x) => x.ticked).length, needs: 0, working: 0, review: 0, open: items.filter((x) => !x.ticked).length, prs: 0, agents: 0, chief: 0 } }
   })
   on('GET', '/meetings/:id/work/:key', () => needs('Starting an agent from a meeting'))
   on('POST', '/meetings/:id/work/:key/agent', () => needs('Starting an agent from a meeting'))
   on('POST', '/meetings/:id/work/:key/done', () => needs('Ticking an action item'))
+  // Tags: the ones on the made-up meetings, to pick from.
+  on('GET', '/meetings/tags', () => ({ tags: [...new Set(S.meetings.flatMap((m) => (m.tags || []).map((x) => x.name)))].map((name) => ({ name, kind: null, meetings: S.meetings.filter((m) => (m.tags || []).some((x) => x.name === name)).length })) }))
   on('GET', '/meetings/:id', ({ p }) => S.meetings.find((m) => m.id === p.id) || fail('No such meeting', 404))
   on('POST', '/meetings', () => needs('Recording a meeting'))
   on('POST', '/meetings/:id/reopen', () => needs('Recording a meeting'))
@@ -657,6 +664,12 @@ export function createDemo({ everything = true } = {}) {
     if (m && body?.title) m.title = String(body.title).slice(0, 120)
     if (m && body?.archived != null) m.archived = !!body.archived
     if (m && body?.folder !== undefined) m.folder = String(body.folder || '').trim().slice(0, 60) || null
+    if (m && body?.tags) {
+      const gone = new Set([].concat(body.tags.remove || []).map((x) => String(x).toLowerCase()))
+      const kept = (m.tags || []).filter((x) => !gone.has(x.name.toLowerCase()))
+      for (const n of [].concat(body.tags.add || []).map((x) => String(x).trim().slice(0, 60)).filter(Boolean)) if (!kept.some((x) => x.name.toLowerCase() === n.toLowerCase())) kept.unshift({ name: n, kind: null, by: 'you' })
+      m.tags = kept.slice(0, 12)
+    }
     return ok
   })
   on('POST', '/meetings/:id/section', () => needs('Recording a meeting'))
@@ -1021,6 +1034,31 @@ export function createDemo({ everything = true } = {}) {
     return { title: label, body: `${label}.\n\nMade by an agent in Bridge AI. Tests pass.`, base: 'main' }
   })
   on('POST', '/agents/:pane/pr', () => needs('Opening a pull request'))
+  // Issues: a made-up repository's, with a pull request an agent made whose end-to-end check failed.
+  const DEMO_REPO = { key: 'github.com/acme/app', slug: 'acme/app', host: 'github.com', name: 'app' }
+  const demoPr = () => ({
+    key: `${DEMO_REPO.key}#418`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 418, title: 'Fix export on large decks', url: 'https://github.com/acme/app/pull/418', branch: 'issue-412-export-crashes-on-decks', base: 'main', draft: false, state: 'OPEN', head: 'a1b2c3d4e5f6',
+    checks: { pass: 2, fail: 1, pending: 0, skip: 0, list: [{ name: 'lint', state: 'pass', took: 38 }, { name: 'unit', state: 'pass', took: 120 }, { name: 'e2e · macOS', workflow: 'CI', state: 'fail', took: 412 }] },
+    review: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', adds: 84, dels: 21, files: 3, agent: { paneId: null, live: false, name: 'Codex', kind: 'codex', kindLabel: 'Codex' }, issue: { number: 412, title: 'Export crashes on decks over 200 slides' },
+    sent: [{ at: iso(Date.now() - 20 * 60000), n: 2, from: ['sam'], to: 'Codex' }], fix: null, merged: null,
+    comments: [{ id: 'l:1', kind: 'line', author: 'sam', trusted: true, path: 'src/export.js', line: 42, body: 'Stream the slides here: 200 of them don\'t fit in memory.', at: iso(Date.now() - 30 * 60000), sent: true }, { id: 'r:1', kind: 'review', state: 'COMMENTED', author: 'sam', trusted: true, body: 'And a test for a deck over 200 slides, please.', at: iso(Date.now() - 29 * 60000), sent: true }],
+    mergeWith: { methods: ['squash', 'merge'], default: 'squash', deletesBranch: false },
+  })
+  on('GET', '/issues', () => ({ gh: true, git: true, signIn: false, repos: [DEMO_REPO], at: iso(), issues: [
+    { key: `${DEMO_REPO.key}#412`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 412, title: 'Export crashes on decks over 200 slides', url: 'https://github.com/acme/app/issues/412', state: 'OPEN', labels: [{ name: 'bug', color: 'd73a4a' }], author: 'dana', updatedAt: iso(Date.now() - 3600e3), assigned: true, picked: false, work: { paneId: null, live: false, name: 'Codex', kind: 'codex', kindLabel: 'Codex', branch: 'issue-412-export-crashes-on-decks', pr: { key: `${DEMO_REPO.key}#418`, number: 418, state: 'OPEN' } } },
+    { key: `${DEMO_REPO.key}#409`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 409, title: 'Settings › Voice ignores dark mode', url: 'https://github.com/acme/app/issues/409', state: 'OPEN', labels: [{ name: 'bug', color: 'd73a4a' }], author: 'sam', updatedAt: iso(Date.now() - 86400e3), assigned: true, picked: false, work: null },
+    { key: `${DEMO_REPO.key}#405`, repo: DEMO_REPO.key, slug: DEMO_REPO.slug, number: 405, title: 'Show Linear issues here too', url: 'https://github.com/acme/app/issues/405', state: 'OPEN', labels: [{ name: 'enhancement', color: 'a2eeef' }], author: 'dana', updatedAt: iso(Date.now() - 3 * 86400e3), assigned: false, picked: true, work: null },
+  ] }))
+  on('GET', '/issues/prs', () => ({ gh: true, prs: [demoPr()] }))
+  on('GET', '/issues/pr', () => demoPr())
+  on('GET', '/issues/browse', () => ({ issues: [] }))
+  on('GET', '/issues/pr/reply', () => ({ text: 'Done: 1. the export streams slides now; 2. added a test with a 250-slide deck.', agent: 'Codex', n: 2, from: ['sam'] }))
+  on('POST', '/issues/start', () => needs('Starting an agent on an issue'))
+  on('POST', '/issues/pick', () => needs('Picking an issue'))
+  on('POST', '/issues/pr/fix', () => needs('Fix the checks'))
+  on('POST', '/issues/pr/comments', () => needs('Sending review comments'))
+  on('POST', '/issues/pr/reply', () => needs('Replying on GitHub'))
+  on('POST', '/issues/pr/merge', () => needs('Merging'))
   on('GET', '/agents/:pane/servers', ({ p }) => {
     const cwd = cwdOf(p.pane)
     const pkg = repoOf(cwd)?.work['package.json']
@@ -1159,6 +1197,16 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/insights', () => demoInsights())
   on('POST', '/chief/threads', () => needs('Starting a thread with the chief of staff'))
   on('GET', '/chief/tasks', () => ({ items: chiefTasks(), file: `${CHIEF_DIR}/state/tasks.md`, dir: CHIEF_DIR }))
+  // An answer to a task that waits on you (Home's Reply): to the chief of staff, about that task.
+  on('POST', '/chief/tasks/:id/reply', ({ p, body }) => {
+    const text = String(body?.text || '').trim().slice(0, 4000) || fail('Say what to tell the chief of staff')
+    const it = S.chiefTasks.find((x) => x.id === String(p.id)) || fail(`No task ${p.id} on the list`, 404)
+    const chief = [...S.agents.values()].find((a) => a.chief)
+    if (!chief || chief.question) fail("The chief of staff isn't running. Start it, then send this again.")
+    prompt(chief, `About task ${it.id}, "${it.title}"${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}`)
+    if (it.status === 'waiting') setTask(it.id, { status: 'doing' })
+    return { ok: true, sent: true, paneId: chief.paneId }
+  })
   on('POST', '/chief/tasks', ({ body }) => {
     const title = String(body?.title || '').replace(/\s+/g, ' ').trim().slice(0, 200) || fail('Say what the task is')
     const item = { id: String(Math.max(0, ...S.chiefTasks.map((x) => Number(x.id))) + 1), title, status: body?.status === 'doing' ? 'doing' : 'open', added: new Date().toLocaleDateString('en-CA'), from: body?.send ? 'you' : null }
@@ -1217,7 +1265,8 @@ export function createDemo({ everything = true } = {}) {
   // questions are answered from their own card, read from the screen as for real.
   const cleared = new Set()
   const base = (p) => String(p || '').split('/').filter(Boolean).pop() || null
-  on('GET', '/needs-you', () => {
+  const devices = () => [{ id: null, name: HERE.name, online: true }, ...(all ? [{ id: 'studio', name: 'Studio Mac', online: true }] : [])]
+  const needsYou = () => {
     const items = fleet().agents.filter((a) => (a.status === 'blocked' || a.status === 'done') && !cleared.has(`${a.paneId}@${a.seq}`)).map((a) => {
       const d = S.agents.get(a.paneId)
       const agent = { title: a.title, kind: a.kind, kindLabel: a.kindLabel, chief: !!a.chief, project: a.cloud ? base(a.cloud.repo) : a.chief ? null : base(a.worktree?.repo || a.cwd), branch: a.cloud?.branch || a.worktree?.branch || null, account: a.account || null, cloud: a.cloud?.label || null }
@@ -1230,9 +1279,52 @@ export function createDemo({ everything = true } = {}) {
       if (a.cloud?.failed) return { ...head, type: 'failed', text: a.cloud.error || null }
       return { ...head, type: 'review', text: (d ? preview(d)?.text : cloud.previews()[a.paneId]?.text) || null, pr: a.cloud?.prUrl || null }
     })
-    return { items, devices: [{ id: null, name: HERE.name, online: true }, ...(all ? [{ id: 'studio', name: 'Studio Mac', online: true }] : [])] }
-  })
+    return { items, devices: devices() }
+  }
+  on('GET', '/needs-you', () => needsYou())
   on('POST', '/needs-you/clear', ({ body }) => { cleared.add(String(body?.id || '')); return ok })
+  // Home (server/home.js): what needs you (the needs-you inbox's, and the chief of staff's tasks that
+  // wait on you), what's ready to look at (finished work, a task the chief finished with what came of
+  // it, a meeting's notes with action items not handed on) and the chief's other tasks, coming up.
+  // On the same made-up computer as the inbox's, so the two count alike. Pins and Edit Home's
+  // arrangement are kept in this tab.
+  const DAY = 864e5
+  const dayAt = (d) => (d ? new Date(`${d}T00:00:00`).toISOString() : null)
+  const within = (at, ms) => Date.now() - Date.parse(at || 0) < ms
+  on('GET', '/home', () => {
+    const where = { machine: all ? 'studio' : null, device: all ? 'Studio Mac' : HERE.name, online: true }
+    const items = needsYou().items.map((i) => ({ ...i, id: `agent:${i.id}`, nid: i.id, kind: 'agent', group: i.type === 'review' ? 'ready' : 'needs', at: i.since || null }))
+    const chiefPane = [...S.agents.values()].find((a) => a.chief)?.paneId || null
+    for (const x of chiefTasks()) {
+      const task = { id: x.id, title: x.title, status: x.status, needs: x.needs || null, outcome: x.outcome || null, link: x.link || null, from: x.from || null, added: x.added || null, done: x.done || null, due: null }
+      const it = { ...where, id: `task:${x.id}`, kind: 'task', chief: chiefPane }
+      if (x.status === 'done') {
+        if (within(dayAt(x.done), 2 * DAY)) items.push({ ...it, group: x.outcome || x.link ? 'ready' : null, task, at: dayAt(x.done) })
+        continue
+      }
+      const since = dayAt(x.added)
+      items.push({ ...it, group: x.status === 'waiting' ? 'needs' : 'coming', task: { ...task, changed: null }, at: since, since, seen: { changed: null, replied: null }, active: since })
+    }
+    for (const m of S.meetings.filter((x) => !x.archived && within(x.startedAt, 7 * DAY))) {
+      const left = m.summary ? workOf(m).filter((w) => !w.ticked).length : 0
+      const fresh = !!m.summary && within(m.endedAt || m.startedAt, DAY)
+      items.push({ ...where, id: `meeting:${m.id}`, kind: 'meeting', group: m.summary && (left > 0 || fresh) ? 'ready' : null, meeting: { id: m.id, title: m.title, startedAt: m.startedAt, status: m.status, summarizing: false, hasSummary: !!m.summary, chief: null }, unsent: left, at: m.endedAt || m.startedAt })
+    }
+    const pins = Object.entries(S.home.pins).sort((a, b) => b[1] - a[1]).map(([id, at]) => ({ id, at }))
+    return { items, devices: devices().map((d, n) => ({ ...d, os: 'mac', ...(n ? {} : { here: true }) })), pins, layouts: Object.fromEntries(FOR.map((k) => [k, arrange(S.home.layouts[k])])), outside: [], slack: [], folders: [], letIn: [] }
+  })
+  on('POST', '/home-pins', ({ body }) => {
+    const id = String(body?.id || '').trim().slice(0, 300) || fail('Say which one to pin')
+    if (body?.on !== false) S.home.pins[id] = Date.now()
+    else delete S.home.pins[id]
+    return { pins: Object.entries(S.home.pins).sort((a, b) => b[1] - a[1]).map(([k, at]) => ({ id: k, at })) }
+  })
+  on('POST', '/home-layout', ({ body }) => {
+    if (!FOR.includes(body?.for)) fail('Say which Home to arrange: computer or phone')
+    if (body.reset) delete S.home.layouts[body.for]
+    else S.home.layouts[body.for] = arrange({ order: body.order, hidden: body.hidden })
+    return { layouts: Object.fromEntries(FOR.map((k) => [k, arrange(S.home.layouts[k])])) }
+  })
   // The agent map (server/agentmap.js): this computer's agents as they run here, the Studio Mac's,
   // and what the Linux workstation said before it went offline.
   on('GET', '/agent-map', () => {
@@ -1318,6 +1410,12 @@ export function createDemo({ everything = true } = {}) {
   on('POST', '/voice/setup', () => needs('Voice notes', 'need'))
   on('POST', '/transcribe', () => needs('Voice notes', 'need'))
   on('POST', '/upload', () => needs('Attaching files'))
+  // Tools (server/tools/): the list as this made-up Mac has it. A tool's work is done on the
+  // computer, so running one says so; the instant ones work out text in the page, as for real.
+  on('GET', '/tools', () => F.tools({ laptop: !all }))
+  on('POST', '/tools/run', () => needs('Running a tool'))
+  on('GET', '/tools/jobs/:id', () => fail("That job isn't here any more", 404))
+  on('POST', '/tools/jobs/:id/stop', () => ok)
   on('GET', '/push/key', () => needs('Notifications', 'need'))
   on('GET', '/push/devices', () => [])
   on('POST', '/push/subscribe', () => needs('Notifications', 'need'))
@@ -1331,6 +1429,19 @@ export function createDemo({ everything = true } = {}) {
   on('DELETE', '/relay/devices/:id', () => needs('Pairing a phone'))
   on('GET', '/updates', () => ({ current: version, latest: version, available: false, url: 'https://github.com/boldbridgeai/bridge/releases', notes: '', checkedAt: iso(), error: null, how: null, command: null }))
   on('POST', '/updates/install', () => needs('Updating'))
+  // What Bridge AI Uses (Settings › About & Updates, server/footprint.js), as a computer left open
+  // since the morning: speech to text loaded, the local model let go of before lunch.
+  const today = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString() }
+  on('GET', '/footprint', () => ({
+    at: iso(), total: 2510, since: today(8, 2), windows: [], history: [],
+    parts: [{ kind: 'speech', mb: 1950, count: 1, cpu: 0, state: 'loaded', busy: false, model: 'Parakeet' }, { kind: 'bridge', mb: 410, count: 3, cpu: 0.4 }, { kind: 'host', mb: 120, count: 1, cpu: 0.1 }, { kind: 'helpers', mb: 30, count: 2, cpu: null }],
+    peak: { mb: 5320, at: today(10, 41), top: 'llm' }, gone: [{ kind: 'llm', mb: 2810, model: 'Gemma 4 E2B', at: today(11, 20) }],
+    cpu: { now: 0.5, today: { minutes: 3.1, avg: 0.4 } },
+    battery: { known: false, on: false, lighter: false, since: null, minutes: 0, avg: null },
+    letGo: { on: true, minutes: 5, minutesList: [1, 5, 10, 30, 60] }, measured: { cpu: true, app: false, battery: false },
+  }))
+  on('POST', '/footprint/let-go', () => needs('Letting a model go'))
+  on('POST', '/footprint/close-window', () => needs('Closing a window'))
   on('GET', '/diagnostics', () => ({ bridgeAi: version, install: 'the demo, in your browser', system: navigator.platform || 'browser', runtime: 'demo', agents: Object.keys(F.CAPS), phone: 'not set up', pushDevices: 0, setupDone: true, uptimeMinutes: Math.round(performance.now() / 6e4) }))
 
   // ---------- The plain terminal tab ----------
@@ -1376,18 +1487,25 @@ export function createDemo({ everything = true } = {}) {
   }, 1500)
 
   // Your OK before what you send goes to an AI provider, asked as Bridge AI on a computer asks it of
-  // a phone (src/standalone/consent.js): the first message to each of the demo's agents' providers
-  // (Anthropic for Claude Code, OpenAI for Codex, Google for Gemini CLI, OpenCode; the cloud agents'
-  // too), and AI Assist, which answers here as OpenAI's model would. Kept in memory only: the demo
-  // asks again each time it opens, and nothing is sent anywhere either way.
+  // a phone (src/standalone/consent.js): once at the start, for every provider the demo's agents
+  // and AI Assist send to (uses: Anthropic for Claude Code, OpenAI for Codex and AI Assist, which
+  // answers here as OpenAI's model would, Google for Gemini CLI, OpenCode; the cloud agents' too),
+  // and for one not allowed then, at its first use. Kept in memory only: the demo asks again each
+  // time it opens, and nothing is sent anywhere either way.
   const allowedAi = new Map()
-  const consent = pageConsent({ kept: { get: (id) => allowedAi.get(id) || null, set: (id, v) => allowedAi.set(id, v), del: (id) => allowedAi.delete(id), all: () => [...allowedAi] }, device: 'the demo' })
-  const aiGoes = pageGate({ agentOf: (pane) => S.agents.get(pane) || null, assist: 'openai:gpt-6.2-sol', ofAgent, ofModel, ofCloud })
+  const ASSIST = 'openai:gpt-6.2-sol'
+  const aiUses = () => groupUses([
+    ...[...S.agents.values()].map((a) => (a.kind === 'chat' ? ofModel(a.model || ASSIST) : ofAgent(a.kind))),
+    ofModel(ASSIST),
+    ...cloud.fleetAgents({ isMuted: () => false }).map((a) => ofCloud(/^cloud:([a-z]+):/.exec(a.paneId)?.[1])),
+  ])
+  const consent = pageConsent({ kept: { get: (id) => allowedAi.get(id) || null, set: (id, v) => allowedAi.set(id, v), del: (id) => allowedAi.delete(id), all: () => [...allowedAi] }, device: 'the demo', uses: aiUses })
+  const aiGoes = pageGate({ agentOf: (pane) => S.agents.get(pane) || null, assist: ASSIST, ofAgent, ofModel, ofCloud })
 
   return {
     async request({ method, path, query, body }) {
       const route = path.replace(/\/$/, '') || '/'
-      const said = consent.route(method, route, body)
+      const said = consent.route(method, route, body, query)
       if (said !== NOT_CONSENT) return said
       const goes = aiGoes(method, route, body)
       if (goes) consent.check(goes.provider, goes.feature)

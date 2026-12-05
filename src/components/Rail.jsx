@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon, { StatusDot } from './Icon.jsx'
 import { usePersisted } from './layout.jsx'
-import { api, usePoll, fmtRelative, openInTerminal } from '../api.js'
+import { api, usePoll, fmtRelative, openInTerminal, cloudOnly } from '../api.js'
 import { CloudMark, linkOf, whereOf } from './cloudBits.jsx'
 import SessionSwitcher from './Sessions.jsx'
 import RailMeetings from './meetings/RailMeetings.jsx'
@@ -13,6 +13,7 @@ import { openMeeting, useMeetings } from './meetings/recording.jsx'
 import { Dialog } from './meetings/tools.jsx'
 import { whiteboards } from './whiteboard/links.js'
 import { t, tn, tx } from '../i18n/index.js'
+import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
@@ -147,6 +148,8 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   // home, so neither has a row of its own.
   const inStudio = String(selected || '').startsWith('view:studio')
   const home = useFeature('home') // Settings › You › Home
+  // Tools (Your Features): its page, one row under Studio; not in the phone apps' Cloud agents.
+  const tools = useFeature('tools') && !cloudOnly
   const [launching, setLaunching] = useState(false)
   const [error, setError] = useState(null)
   const [closedWs, setClosedWs] = usePersisted('cc-rail-closed', {})
@@ -164,6 +167,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const [drag, setDrag] = useState(null) // { kind: 'ws'|'tab', id, ws, name, rowId }
   const [naming, setNaming] = useState(false) // the "New space" name box
   const [moving, setMoving] = useState(null) // a tab whose "Move to space" list is open
+  const [movingFolder, setMovingFolder] = useState(null) // the agent being moved to another folder, as it was then
   const [over, setOver] = useState(null) // { id, after }
   const [pending, setPending] = useState(null) // optimistic order of space ids until the server confirms
   // Record a meeting now, from beside Meetings (for the calendar event on now, if there is one).
@@ -308,6 +312,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         {!fleet?.down && <button className={`mini-nav ${chiefOn ? 'on' : ''}`} data-tour="chief" onClick={goChief} disabled={launching} aria-label={t('Chief of Staff')} title={`${t('Chief of Staff')}\n${chiefWhat}`}><Icon name="helm" size={15} />{(chief?.status === 'blocked' || threads.some((a) => a.status === 'blocked')) && <span className="mini-needs" />}</button>}
         <button className={`mini-nav ${String(selected || '').startsWith('view:meeting') ? 'on' : ''}`} onClick={() => onMeetings?.()} aria-label={recording ? t('Meetings (recording)') : t('Meetings')} title={t('Meetings')}><Icon name="mic" size={15} />{recording && <span className="rec-dot mini-rec" />}</button>
         {whiteboards && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><Icon name="layers" size={15} /></button>}
+        {tools && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><Icon name="toolbox" size={15} /></button>}
         <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-mini">
           {groups.filter((g) => rowsOf(g).length).map((g) => (
@@ -398,6 +403,11 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           {whiteboards && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')}><Icon name="layers" size={14} /> {t('Studio')}</button>
+            </div>
+          )}
+          {tools && (
+            <div className="rail-nav-row">
+              <button className={`rail-nav-btn ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')}><Icon name="toolbox" size={14} /> {t('Tools')}</button>
             </div>
           )}
           <Quiet name="Devices"><RailMachines /></Quiet>
@@ -534,6 +544,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                           { icon: 'copy', label: t('Copy folder path'), run: () => copy(cwd) },
                           { icon: 'terminal', label: t('Open in terminal app'), run: () => openInTerminal(r.id).catch((e) => window.alert(e.message)) },
                           onOpenInHerdr && { icon: 'external', label: t('Open in Herdr view'), run: () => onOpenInHerdr(r.id) },
+                          r.kind === 'agent' && r.agent.move && { icon: 'folder-open', label: t('Move to another folder…'), run: () => setMovingFolder(r.agent) },
                           r.kind === 'agent' && { icon: r.agent.muted ? 'bell' : 'bell-off', label: r.agent.muted ? t('Unmute notifications') : t('Mute notifications'),
                             run: () => act(() => api(`/agents/${encodeURIComponent(r.id)}/mute`, { method: 'POST', body: { muted: !r.agent.muted } }), r.agent.muted ? t('Notifications back on') : t('Muted until you unmute it')) },
                           tab && '-',
@@ -566,6 +577,17 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         </div>}
       </div>
       {flash && <div className="rail-flash" role="status">{flash}</div>}
+      {/* (As it is now while it's listed; as it was once it stops, to say how the move went.) */}
+      {movingFolder && (
+        <MoveFolder agent={fleet?.agents?.find((a) => a.paneId === movingFolder.paneId) || movingFolder} onClose={() => setMovingFolder(null)}
+          onMoved={(out, to) => {
+            const was = movingFolder.paneId
+            setMovingFolder(null)
+            // Open where it was, once the pane that takes its place is listed.
+            if (selected === was) setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: out.paneId, replace: was } })), 1200)
+            setFlash(out.fresh ? t('Started fresh in {folder}', { folder: shortPath(to) }) : t('Moved to {folder}', { folder: shortPath(to) }))
+          }} />
+      )}
     </nav>
   )
 }

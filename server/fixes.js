@@ -10,6 +10,7 @@ import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { IS_MAC, IS_WIN, HOME, ROOT, brewInstall } from './paths.js'
 import { loginPath, which } from './agents.js'
+import * as reminders from './reminders.js'
 
 const DRYRUN = process.env.BRIDGE_FIX_DRYRUN === '1'
 const SECURITY = 'x-apple.systempreferences:com.apple.preference.security'
@@ -22,6 +23,9 @@ const FOLDERS = ['Desktop', 'Documents', 'Downloads']
 const PANES = {
   'full-disk': { url: `${SECURITY}?Privacy_AllFiles`, label: 'Full Disk Access', restart: true, add: true, tcc: ['SystemPolicyAllFiles'] },
   calendars: { url: `${SECURITY}?Privacy_Calendars`, label: 'Calendars', tcc: ['Calendar'] },
+  // Your own to-dos in a Reminders list you pick (native/bridgereminders, todos.js): asked the first
+  // time one is added, never at setup.
+  reminders: { url: `${SECURITY}?Privacy_Reminders`, label: 'Reminders', tcc: ['Reminders'] },
   files: { url: `${SECURITY}?Privacy_FilesAndFolders`, label: 'Files & Folders', restart: true, tcc: FOLDERS.map((f) => `SystemPolicy${f}Folder`) },
   automation: { url: `${SECURITY}?Privacy_Automation`, label: 'Automation', tcc: ['AppleEvents'] },
   microphone: { url: `${SECURITY}?Privacy_Microphone`, label: 'Microphone', tcc: ['Microphone'], app: true },
@@ -117,6 +121,13 @@ export async function openSettings(pane) {
     if (said === 'granted') return { ok: true, state: 'ok' }
     if (!said && !DRYRUN && (await calendarAccess({ wait: 60000 })) === 'ok') return { ok: true, state: 'ok' }
   }
+  // Reminders the same way (its list has no + either): macOS's own question ("Bridge AI would like
+  // full access to your reminders") the first time, the list after a no.
+  if (pane === 'reminders' && reminders.available()) {
+    const said = await reminders.ask()
+    if (said === 'restricted') throw new Error('A profile on this Mac doesn\'t let apps use Reminders. Ask whoever manages it.')
+    if (said === 'granted') return { ok: true, state: 'ok' }
+  }
   // Automation the same way: a harmless question to Finder, which macOS asks you about the first
   // time ("Bridge AI wants access to control Finder"). Said yes: nothing to open.
   if (pane === 'automation' && (await askAutomation()) === 'ok') return { ok: true, state: 'ok' }
@@ -203,15 +214,16 @@ export const askedDone = () => { asked = null; return { ok: true } }
 // is here (its own: the mic, notifications); paste, pasting where you're typing can work (the app
 // says Accessibility applies); listen, a lone dictation key is picked (the app says Input Monitoring
 // applies); callSound, a call's sound can be recorded (native/calltap); trash,
-// macOS has /usr/bin/trash (15 and later), so the Trash doesn't go through Finder (Automation).
-export function rowsFor({ os, desktop = false, paste = false, listen = false, callSound = false, trash = false }) {
+// macOS has /usr/bin/trash (15 and later), so the Trash doesn't go through Finder (Automation);
+// reminders, Bridge AI has its Reminders helper here (native/bridgereminders).
+export function rowsFor({ os, desktop = false, paste = false, listen = false, callSound = false, trash = false, reminders: rem = false }) {
   if (os === 'win') return desktop ? ['microphone', 'notifications'] : []
   if (os !== 'mac') return []
   return [
     ...(desktop ? ['microphone'] : []),
     ...(desktop && paste ? ['accessibility'] : []),
     ...(desktop && listen ? ['input-monitoring'] : []),
-    'calendars', 'full-disk', 'files',
+    'calendars', ...(rem ? ['reminders'] : []), 'full-disk', 'files',
     ...(callSound ? ['audio'] : []),
     ...(trash ? [] : ['automation']),
     ...(desktop ? ['notifications'] : []),
@@ -230,13 +242,14 @@ export async function list({ callSound = false } = {}) {
     listen: !!fromApp?.states['input-monitoring'],
     callSound,
     trash: IS_MAC && await fs.promises.access('/usr/bin/trash').then(() => true, () => false),
+    reminders: reminders.available(),
   })
   const items = []
   for (const pane of rows) {
     const p = PANES[pane]
     let state = 'unknown'
     if (p.app) state = appSaid(pane) || 'unknown'
-    else if (pane === 'calendars' || pane === 'full-disk') state = (await check(pane).catch(() => ({ state: 'unknown' }))).state
+    else if (pane === 'calendars' || pane === 'full-disk' || pane === 'reminders') state = (await check(pane).catch(() => ({ state: 'unknown' }))).state
     else if (pane === 'automation') state = automationSaid || 'unknown'
     else if (pending.has(pane)) state = 'restart'
     items.push({ pane, label: p.label, state, restart: !!p.restart, app: !!p.app })
@@ -353,6 +366,10 @@ export async function check(pane, { folder } = {}) {
   else if (pane === 'calendars') {
     state = await calendarAccess()
     if (state === 'missing') state = 'unknown'
+  } else if (pane === 'reminders') {
+    // Never asked here: not asked yet is said so (ask), and Allow is what asks.
+    const said = await reminders.status({ fresh: true })
+    state = said === 'granted' ? 'ok' : said === 'denied' ? 'denied' : said === 'restricted' ? 'restricted' : said === 'unknown' ? 'ask' : 'unknown'
   } else {
     const t = target(pane, folder)
     if (t) {

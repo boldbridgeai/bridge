@@ -252,6 +252,10 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // a test of what your own asks may do as anyone's are tests that; a test of Full Access turns it
     // on (its settings, or this '0').
     BRIDGE_TEST_BOT_FULL_OFF: '1',
+    // And with Replies in Threads at Every Reply (Only When Mentioned for everyone else: bots.js
+    // REPLIES), so a test of what a thread's replies do needn't mention the bot in each; a test of
+    // that setting sets it (its settings, or this '').
+    BRIDGE_TEST_BOT_REPLIES: 'thread',
     BRIDGE_SUMMARY_RETRY_MS: '4000', BRIDGE_MODEL_RETRY_MS: '200',
     // No test ever runs a real installer or downloads Node.js: a stand-in installer runs instead
     // (stand-ins/installer.cjs, its commands in bin/installs.log), and nodejs.org is nowhere unless
@@ -359,14 +363,15 @@ export function devToolsStandIn(bin, { tools = false } = {}) {
 // linking devices with nothing leaving the machine. relayFile: what a kit's relay.json needs to use
 // it. freeze/thaw/drop: what a sleeping Mac or a changed network does to its connections. shareUrl:
 // the address its Share Links open at (the Worker beside a relay of your own), on a port of its own.
-export async function startRelay(name) {
+// coop: false sends the phone page without its Cross-Origin-Opener-Policy (relay-move says why).
+export async function startRelay(name, { coop = true } = {}) {
   const port = await freePort()
   const sharePort = await freePort()
   const token = `test-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`
   const log = path.join(OUT, 'kits', `${name}-relay-${port}.log`)
   fs.mkdirSync(path.dirname(log), { recursive: true })
   const out = fs.openSync(log, 'w')
-  const p = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'relay.mjs'), String(port), token, String(sharePort)], { stdio: ['ignore', out, out] })
+  const p = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'relay.mjs'), String(port), token, String(sharePort)], { stdio: ['ignore', out, out], env: { ...process.env, BRIDGE_TEST_NO_COOP: coop ? '' : '1' } })
   const url = `http://127.0.0.1:${port}`
   const shareUrl = `http://127.0.0.1:${sharePort}`
   if (!await until(async () => (await fetch(`${url}/_relay/health`)).ok && (await fetch(`${shareUrl}/_relay/health`)).ok, 15000, 150)) throw new Error(`the relay stand-in didn't start: ${fs.readFileSync(log, 'utf8').slice(-800)}`)
@@ -717,7 +722,7 @@ export const windowFetch = (secret) => (url, init = {}) => fetch(url, { ...init,
 // The phone page (relay/web) on its way to Bridge AI, for a test to say how far it got when Bridge AI
 // didn't open in it: phoneNotes(ctx) before the page opens notes, from its start (ms), when its
 // service worker took it over, each request the worker handed it to send to the computer (Bridge
-// AI's own page first), each address its frame was given and each load there; phoneSaw(page) adds
+// AI's own page first), each address its frame was given (by src) and each load there; phoneSaw(page) adds
 // what's there now: the worker's state (registered: whether the browser has its registration at
 // all), the frame's address, which screen the page shows, and from the relay stand-in, which of the
 // page's own files were asked for, how long ago and how they were answered (asked: whether the
@@ -745,7 +750,10 @@ export async function phoneSaw(p) {
   const saw = await p.evaluate(async () => {
     const r = await navigator.serviceWorker?.getRegistration().catch(() => null)
     const shown = ['pair', 'wait', 'home', 'away', 'bar'].filter((id) => document.getElementById(id) && !document.getElementById(id).hidden).map((id) => `${id}: ${document.getElementById(id).innerText.trim().slice(0, 80)}`)
-    return { worker: { registered: !!r, controls: !!navigator.serviceWorker?.controller, active: r?.active?.state || null, installing: r?.installing?.state || null, waiting: r?.waiting?.state || null }, frame: document.getElementById('app')?.getAttribute('src') ?? null, shown, notes: window.__phoneNotes || null }
+    const f = document.getElementById('app')
+    let at = null
+    try { at = f?.contentWindow?.location.href ?? null } catch { at = f?.getAttribute('src') ?? null }
+    return { worker: { registered: !!r, controls: !!navigator.serviceWorker?.controller, active: r?.active?.state || null, installing: r?.installing?.state || null, waiting: r?.waiting?.state || null }, frame: at, shown, notes: window.__phoneNotes || null }
   }).catch((e) => e.message)
   // (Asked here, not by the page, whose worker would take the request to the computer.)
   const asked = await fetch(new URL('/_test/state', p.url())).then((x) => x.json()).then((j) => (j.asked || []).slice(-8).map((a) => `${a.p} ${Date.now() - a.at} ms ago: ${a.status ?? 'unanswered'}${a.ms != null ? ` in ${a.ms} ms` : ''}`), () => null)
@@ -830,7 +838,8 @@ export const phoneFaults = (p, ...scopes) => p.evaluate((scopes) => {
     const r = e.getBoundingClientRect()
     if (Math.round(r.height) < 40 || Math.round(r.width) < 40) out.small.push(`${name(e)} ${Math.round(r.width)}x${Math.round(r.height)}`)
     const at = document.elementFromPoint((s.left + s.right) / 2, (s.top + s.bottom) / 2)
-    if (at && at !== e && !e.contains(at) && !at.contains(e)) out.covered.push(`${name(e)} under ${name(at)}`)
+    // (Under any part of a phone's tabs is under the tabs: named as the row of them.)
+    if (at && at !== e && !e.contains(at) && !at.contains(e)) out.covered.push(`${name(e)} under ${name(e.closest('nav.tabbar') ? at : at.closest('nav.tabbar') || at)}`)
     if (e.matches('input:not([type=checkbox], [type=radio]), select, textarea') && parseFloat(getComputedStyle(e).fontSize) < 16) out.zooms.push(`${name(e)} ${getComputedStyle(e).fontSize}`)
   }
   for (const e of scope.querySelectorAll('*')) {

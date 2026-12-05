@@ -107,7 +107,7 @@ try {
   ok(!dk.errors.length, 'no page errors on the computer', dk.errors.slice(0, 3))
 
   // ---------- on a phone ----------
-  const ph = await page(b, kit.url, { phone: true, before: noServiceWorker, store: { 'cc-mtab': 'more', 'cc-more-view': 'view:studio' } })
+  const ph = await page(b, kit.url, { phone: true, before: noServiceWorker, store: { 'cc-mtab': 'studio' } })
   contexts.push(ph.ctx)
   const q = ph.p
   await openHere(q, 'Notes/Phone note.md')

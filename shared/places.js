@@ -29,6 +29,7 @@ export const TABS = {
   mcp: ['agents-models', 'MCP Servers'],
   meetings: ['meetings-voice', 'Meetings'],
   dictation: ['meetings-voice', 'Dictation'],
+  ask: ['meetings-voice', 'Ask From Any App'],
   voice: ['meetings-voice', 'Speech Models'],
   spoken: ['meetings-voice', 'Spoken Answers'],
   phone: ['devices', 'Phone'],
@@ -43,6 +44,7 @@ export const TABS = {
 // (The app knows every setting, from search.js; the server only these.)
 export const SETTINGS = {
   'remote-devices': ['remote', 'Which Devices May Connect'],
+  'beta-ask-anywhere': ['ask', 'Ask From Any App'],
   terminal: ['agents', 'Terminal app'],
   'keep-agents': ['agents', 'Keep agents running when Bridge AI quits'],
   'more-models': ['providers', 'More Models'],
@@ -69,8 +71,11 @@ export const SETTINGS = {
   'call-video': ['meetings', "Speakers From the Call's Video"],
   'remote-screen-on': ['remote', 'Remote Screen and Preview'],
   'share-links-on': ['sharing', 'Share Links'],
-  // The AI providers a phone may send to (aiconsent.js).
-  'ai-providers': ['phone', 'AI Providers'],
+  // The AI providers a phone may send to (aiconsent.js), beside Privacy.
+  'ai-providers': ['about', 'AI Providers'],
+  // Your notes in Obsidian (obsidian.js, dictnotes.js).
+  'obsidian-sync': ['meetings', 'Bridge AI Sync for Obsidian'],
+  'dictation-notes': ['dictation', 'Save dictations as Markdown'],
 }
 
 // Places outside Settings a message names, as names from the top: Bots' tabs (the sidebar's Bots,

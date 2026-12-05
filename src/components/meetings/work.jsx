@@ -7,6 +7,7 @@ import { md } from './ask.jsx'
 import { t, locale } from '../../i18n/index.js'
 import { where as placeIn } from '../settings/search.js'
 import { runSaid } from './handon.js'
+import { RemindersAsk, RemindersRun, InReminders, toReminders, addedSaid } from './reminders.jsx'
 
 // A meeting's action items, each turned into work in one click: Start an agent (in the project
 // it's about, on its own branch, told what was said about it; you confirm the project first) or To
@@ -279,7 +280,9 @@ function StartAgent({ id, item, onStarted, onCancel }) {
 }
 
 // The action items under the summary's heading. heading: the section's own (it can be in another
-// language); fallback: the section as Markdown, until what became of them has loaded.
+// language); fallback: the section as Markdown, until what became of them has loaded. On a Mac, the
+// ones that are yours can go to Apple Reminders (reminders.jsx): asked once, over the list, the first
+// time; each one says where it is there, and ticking one here ticks it there.
 export function ActionItems({ id, heading, fallback, onMsg }) {
   const { data, refresh } = usePoll(`/meetings/${encodeURIComponent(id)}/work`, 8000)
   const [open, setOpen] = useState(null) // the item key being started
@@ -291,9 +294,18 @@ export function ActionItems({ id, heading, fallback, onMsg }) {
   const toChief = (x) => act(x.key, async () => { const r = await api(`/meetings/${encodeURIComponent(id)}/chief`, { method: 'POST', body: { items: [x.text] } }); refetch(`/meetings/${encodeURIComponent(id)}`); onMsg?.({ text: r.sent ? (r.queued ? t("Queued for Chief of Staff, after what it's doing now.") : t('Sent to Chief of Staff.')) : t("On Chief of Staff's task list. Start Chief of Staff and it picks it up.") }) })
   const tick = async (x, on) => {
     setTicks((m) => ({ ...m, [x.key]: on }))
-    try { await api(`/meetings/${encodeURIComponent(id)}/work/${x.key}/done`, { method: 'POST', body: { done: on } }); await refresh() } catch (e) { onMsg?.({ error: true, text: e.message }) }
+    try {
+      const r = await api(`/meetings/${encodeURIComponent(id)}/work/${x.key}/done`, { method: 'POST', body: { done: on } })
+      // Ticked here, and Reminders couldn't be told: said, not left unsaid.
+      if (r?.reminders?.error) onMsg?.({ error: true, text: on ? t("Ticked here. Reminders couldn't be changed: {error}", { error: r.reminders.error }) : t("Unticked here. Reminders couldn't be changed: {error}", { error: r.reminders.error }) })
+      await refresh()
+      refetch('/todos')
+    } catch (e) { onMsg?.({ error: true, text: e.message }) }
     setTicks((m) => { const n = { ...m }; delete n[x.key]; return n })
   }
+  const rem = data?.reminders
+  // To Reminders on one of yours: once it was asked (on a Mac, with the helper).
+  const toRem = (x) => act(x.key, async () => { const r = await toReminders(id, { keys: [x.key] }); onMsg?.({ text: addedSaid(r) }) })
   const copy = async (x) => { try { await navigator.clipboard.writeText(x.text); onMsg?.({ text: t('Copied.') }) } catch { onMsg?.({ error: true, text: t("Couldn't copy") }) } }
   // Where Chief of Staff put it, changed by you: taken back, sent on to the agent that waits for your
   // OK, its helper tried again.
@@ -307,6 +319,8 @@ export function ActionItems({ id, heading, fallback, onMsg }) {
     <>
       <div className="mt-summary md mt-items-head" dangerouslySetInnerHTML={{ __html: md(heading) }} />
       {data?.handOn?.run && <HandOn id={id} run={data.handOn.run} onMsg={onMsg} onDone={refresh} />}
+      {rem?.available && !rem.asked && rem.offer > 0 && <RemindersAsk id={id} r={rem} onMsg={onMsg} onDone={refresh} />}
+      {rem?.available && <RemindersRun id={id} r={rem} onMsg={onMsg} />}
       {!items ? <div className="mt-summary md" dangerouslySetInnerHTML={{ __html: md(fallback) }} /> : (
         <ul className="mt-items" aria-label={t('Action items')}>
           {items.map((x) => {
@@ -324,6 +338,7 @@ export function ActionItems({ id, heading, fallback, onMsg }) {
                 <div className="mt-item-main">
                   <div className="mt-item-text md" dangerouslySetInnerHTML={{ __html: md(visible(x.text)) }} />
                   {went && <div className="mt-item-went"><WentTo x={x} /></div>}
+                  {x.reminder && <div className="mt-item-went"><InReminders id={id} x={x} onMsg={onMsg} /></div>}
                   {asked && <Answer id={id} x={x} onMsg={onMsg} onSent={refresh} />}
                   {x.handed?.held && x.handed.brief && (
                     <details className="mt-start-told mt-held-told">
@@ -344,6 +359,7 @@ export function ActionItems({ id, heading, fallback, onMsg }) {
                     <div className="mt-item-acts">
                       <button type="button" className={`btn small${code || x.yours ? ' lead' : ''} mt-to-agent`} onClick={() => setOpen(x.key)}><Icon name="bot" size={12} /> {t('Start an agent')}</button>
                       <button type="button" className={`btn small${!code && !x.yours ? ' lead' : ''} mt-to-chief`} disabled={busy === x.key} onClick={() => toChief(x)}><Icon name="helm" size={12} /> {t('To Chief of Staff')}</button>
+                      {x.yours && !x.reminder && rem?.available && rem.asked && <button type="button" className="btn small mt-to-reminders" disabled={busy === x.key} onClick={() => toRem(x)}><Icon name="check" size={12} /> {t('To Reminders')}</button>}
                       <button type="button" className="ghost-btn" onClick={() => copy(x)} aria-label={t('Copy')} title={t('Copy')}><Icon name="copy" size={12} /></button>
                     </div>
                   )}

@@ -8,7 +8,8 @@
 // JSON for each load and each request to BRIDGE_SHERPA_LOG: { load: model folder, pid, decoding }
 // and { pid, seconds, hotwords }. A file called crash-once in the model's folder makes the next
 // request crash the process (then it's removed); crash-always, every request; slow, each one take
-// 90% of the sound's length.
+// 90% of the sound's length. BRIDGE_SHERPA_HOLD_MB: memory a recognizer holds once loaded, as a real
+// model does (written to, so it's resident); BRIDGE_SHERPA_LOAD_MS: how long loading one takes.
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -39,7 +40,18 @@ class OfflineRecognizer {
     this.whisper = w ? { language: w.language || '' } : null
     log({ load: path.basename(this.dir), decoding: config.decodingMethod, threads: config.modelConfig.numThreads, bpeVocab: !!config.modelConfig.bpeVocab, ...(w ? { whisper: w.language || 'auto' } : {}) })
   }
-  static async createAsync(config) { return new OfflineRecognizer(config) }
+  static async createAsync(config) {
+    if (Number(process.env.BRIDGE_SHERPA_LOAD_MS) > 0) await new Promise((r) => setTimeout(r, Number(process.env.BRIDGE_SHERPA_LOAD_MS)))
+    const r = new OfflineRecognizer(config)
+    // (Random, as a model's weights are: memory of one value macOS would compress, and not count.)
+    // (Touched every quarter of a second, as a model in use is: a Mac short of memory otherwise pages
+    // it out, and it stops counting.)
+    if (Number(process.env.BRIDGE_SHERPA_HOLD_MB) > 0) {
+      const b = r.held = require('node:crypto').randomFillSync(Buffer.allocUnsafe(Number(process.env.BRIDGE_SHERPA_HOLD_MB) * 1024 * 1024))
+      setInterval(() => { for (let i = 0; i < b.length; i += 4096) b[i] = (b[i] + 1) & 255 }, 250).unref()
+    }
+    return r
+  }
   createStream(hotwords) { return new OfflineStream(hotwords) }
   async decodeAsync(stream) {
     const once = path.join(this.dir, 'crash-once')

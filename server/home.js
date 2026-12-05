@@ -8,9 +8,11 @@
 // - Ready to look at: finished work (with its pull request), a meeting's notes and the action items
 //   not handed on yet, a whiteboard an agent drew or changed since you last looked at it, a task the
 //   Chief of Staff finished with what came of it.
-// - Coming up: the Chief of Staff's tasks, with the day each names if it names one (due). The
-//   calendar's part (the next meetings, the brief, the files in an invite) comes from the calendar
-//   the page already has; Home puts a task with a day among them, and the rest on its own list.
+// - Coming up: the Chief of Staff's tasks, with the day each names if it names one (due), and your
+//   reminders with a time ("Remind me to…", remindme.js), one that came due under today until
+//   it's ticked off. The calendar's part (the next meetings, the brief, the files in an invite)
+//   comes from the calendar the page already has; Home puts a task with a day and a reminder among
+//   them, and the rest of the tasks on their own list.
 //
 // One row per thing (tidy): the same task twice on the list (a meeting's action items handed on
 // again) or on two of your computers is one row, and so is a cloud agent seen from both.
@@ -102,8 +104,8 @@ export function tidy(items) {
 // waiting: needsyou.make's; tasks: chieftasks.makeTasks's; meetings: meetings.js; unsent(id): a
 // meeting's action items not handed on (meetwork.js); boards: boards.js; chief(): the Chief of
 // Staff's main pane, or null when it isn't running (a reply to a task goes there); engaged:
-// engaged.js's, for when you last replied to a task here.
-export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged = null }) {
+// engaged.js's, for when you last replied to a task here; reminders: remindme.js's.
+export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged = null, reminders = null }) {
   let kept = { boards: {}, pins: {}, layouts: {} }
   try {
     const d = JSON.parse(fs.readFileSync(FILE, 'utf8'))
@@ -169,10 +171,17 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
     })
   }
 
+  // Your reminders with a time, not ticked off yet: coming up, on their day (one that came due, today).
+  function reminderItems() {
+    let list = []
+    try { list = reminders?.all() || [] } catch { return [] }
+    return list.filter((r) => r.at && !r.done).slice(0, 24).map((r) => ({ id: `reminder:${r.id}`, kind: 'reminder', group: 'coming', reminder: { id: r.id, text: clip(r.text, 200), at: r.at, fired: r.fired || null }, at: iso(r.at) }))
+  }
+
   async function build() {
     const needs = await waiting.items().catch(() => [])
     const pane = await Promise.resolve().then(chief).catch(() => null)
-    return [...needs.map(fromNeeds), ...taskItems(pane), ...meetingItems(), ...await boardItems()]
+    return [...needs.map(fromNeeds), ...taskItems(pane), ...reminderItems(), ...meetingItems(), ...await boardItems()]
   }
   // Asked for by Home and your other devices at once: one look serves them for a moment.
   let last = { at: 0, items: null, p: null }

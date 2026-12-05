@@ -1,0 +1,55 @@
+/* Ask From Any App's window (?anywhere=1, Ask.jsx): transparent, the box is what shows, in the middle at
+   the top under the menu bar, with dictation's pill's look (its hairline ring, small shadow and
+   rounding: dictation.css's .dp). */
+html.is-ask, html.is-ask body, html.is-ask #root { background: transparent !important; overflow: hidden; }
+.ask-root { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; transition: opacity .14s; }
+.ask-root.leaving { opacity: 0; }
+.ask .dp-card { width: 440px; }
+.ask .grow, .ask-actions .grow, .ask-pic .grow { flex: 1; min-width: 0; }
+.ask-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.ask-mark.due { background: color-mix(in srgb, var(--warn, #d97706) 16%, transparent); color: var(--warn, #d97706); }
+.ask-who { font-weight: 600; font-size: 13px; }
+/* What's in front, on one line: the app, its window, what's selected; × takes it off. */
+.ask-ctx { display: flex; align-items: center; gap: 7px; margin: 0; min-height: 24px; color: var(--ink-2); }
+.ask-ctx .dp-x { width: 22px; height: 22px; margin-left: auto; }
+.ask-ctx-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-ctx.off { color: var(--ink-3); }
+.ask-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.ask-listening { display: grid; gap: 2px; }
+.ask-listening > .ask-ctx { padding: 6px 10px 0 14px; max-width: 380px; }
+/* The box to type in: as dictation's card's words, edited (dictation.css .hud-edit). */
+.ask-text { display: block; width: 100%; max-height: 180px; min-height: 44px; padding: 6px 8px; box-sizing: border-box; border: 1px solid var(--line-2); border-radius: 9px; background: var(--pane); color: var(--ink); font: 13.5px/1.45 var(--font); resize: none; overflow: auto; field-sizing: content; }
+.ask-text:is(:focus, :focus-visible) { outline: none; border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ask-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ask-to { margin: 0; }
+.ask-why { margin: 0; color: var(--ink-2); display: flex; align-items: center; gap: 6px; line-height: 1.4; flex-wrap: wrap; }
+.ask-why .link-btn { font-size: inherit; }
+.ask-pic { display: flex; align-items: center; gap: 9px; color: var(--ink-2); font-size: 12.5px; }
+.ask-pic img { flex: none; width: 56px; height: 36px; object-fit: cover; object-position: top; border-radius: 5px; box-shadow: 0 0 0 1px var(--line-2); }
+/* The answer, a reminder, a tool's result: the words, to read, select, paste or copy. */
+.ask-said { margin: 0; max-height: 260px; overflow: auto; line-height: 1.45; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-rem { flex: 1; min-width: 0; line-height: 1.4; white-space: normal; }
+.ask-wait .dp-what { padding-right: 4px; }
+.ask-menu { width: 260px; }
+
+/* Settings › Meetings & Voice › Ask From Any App: your reminders, one a line. */
+.ask-rems { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ask-rems li { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 2px 4px; border-radius: 8px; font-size: 13px; }
+.ask-rems li:hover { background: var(--pane-2); }
+.ask-rem-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-tick { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--line-2); color: transparent; }
+.ask-tick:hover { border-color: var(--good); color: var(--good); }
+.ask-late { color: var(--warn, #d97706); }
+.st-ask .st-row > span:first-child { min-width: 120px; font-size: 13px; }
+.st-ask .st-check { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; line-height: 1.45; cursor: pointer; }
+.st-ask .st-check input { margin-top: 3px; flex: none; }
+.st-ask .st-note { margin: 0; }
+.ask-mic { min-width: 30px; padding-inline: 8px; }
+.ask-mic.on { color: #fff; background: var(--rec, #e5484d); border-color: transparent; }
+/* The window's title and page, kept to go along with nothing selected; the desktop's selection on
+   Linux, which may be another app's, sent only when you say. */
+.ask-keep { flex: none; font-size: 12px; white-space: nowrap; }
+.ask-keep.on { color: var(--ink-2); text-decoration: none; }
+.ask-unsure { color: var(--ink-3); }
+.ask-full { color: var(--warning); }
+.ask-made { margin: -4px 0 0; }
