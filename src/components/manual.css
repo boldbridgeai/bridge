@@ -38,3 +38,6 @@
 .modal.manual.phone .mn-page { padding: 2px 16px calc(32px + env(safe-area-inset-bottom)); font-size: 15px; overflow-wrap: anywhere; }
 .modal.manual.phone .mn-page pre { white-space: pre-wrap; }
 .modal.manual.phone .mn-page a { display: inline-block; min-height: 24px; }
+/* As a phone's Help tab (App.jsx): its body, over the tabs, which keep clear of the home indicator. */
+.modal.manual.phone.in-tab { flex: 1; min-height: 0; height: auto; border: 0; border-radius: 0; box-shadow: none; }
+.modal.manual.phone.in-tab :is(.mn-scroll, .mn-page) { padding-bottom: 24px; }

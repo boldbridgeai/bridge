@@ -84,7 +84,7 @@ export function pageGate({ agentOf, assist, ofAgent, ofModel, ofCloud }) {
     if (/^\/routines\/[^/]+\/run$/.test(path)) return { provider: ofAgent('claude'), feature: 'agent' }
     if (path === '/agents/launch' || path === '/chats') return String(body?.prompt || '').trim() ? kindGoes(body?.kind || 'claude', body?.model) : null
     if ((m = /^\/agents\/[^/]+\/handoff$/.exec(path))) return body?.to ? kindGoes(String(body.to), body?.model) : null
-    if (path === '/chief/launch' || path === '/chief/threads' || (path === '/chief/tasks' && body?.send) || /^\/ideas\/[^/]+\/send$/.test(path)) return chief()
+    if (path === '/chief/launch' || path === '/chief/threads' || (path === '/chief/tasks' && body?.send) || /^\/chief\/tasks\/[^/]+\/reply$/.test(path) || /^\/ideas\/[^/]+\/send$/.test(path)) return chief()
     if (path === '/cloud/launch') return { provider: ofCloud(body?.provider), feature: 'cloud' }
     if ((m = /^\/cloud\/agents\/([^/]+)\/send$/.exec(path))) return paneGoes(decodeURIComponent(m[1]))
     // A meeting's live suggestions, turned on or asked for now (not off, nor how often).

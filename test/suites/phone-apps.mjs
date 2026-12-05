@@ -169,11 +169,18 @@ try {
   ok(/^This link pairs this browser on this phone with Studio/.test(chrome.intro) && chrome.go === 'Pair this browser' && chrome.box && !chrome.open && chrome.get === 'https://boldbridge.ai/#android', 'in Chrome on Android: the same, with the Android app', chrome)
   const theApp = await said(await open(link, { ua: 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36 BridgeAIApp/3.20.0' }))
   ok(!theApp.box && theApp.go === 'Pair' && /so it can use Bridge AI there/.test(theApp.intro), 'and in the apps, none of it', theApp)
-  // Back in each app goes through the page's history, where the phone layout keeps each of its views
-  // a step (back-forward checks the page's side): Android's Back while the page can go back, an
-  // iPhone's swipe from the edge.
+  // Back in each app goes back through the views of the page showing, where the phone layout keeps
+  // each a step (back-forward and phone-back check the page's side), and never into a page the app
+  // showed before it: Android's Back while the page can go back, its history starting afresh with
+  // each page; an iPhone's swipe from the edge, the app's own, asking the page (bridgeBack) rather
+  // than WebKit's, which went into those and left Bridge AI's frame blank.
   ok(/if \(w != null && w\.canGoBack\(\)\) w\.goBack\(\)/.test(main) && /web\?\.canGoBack\(\) == true/.test(main), 'Android: Back goes back in the page while it can, and leaves the app from its first view', null)
-  ok(/web\.allowsBackForwardNavigationGestures = true/.test(wvc), 'iPhone: a swipe from the edge goes back in the page', null)
+  ok(/override fun onPageStarted\([^)]*\) \{\s*newPage = true/.test(main) && /if \(newPage\) \{\s*newPage = false\s*view\.clearHistory\(\)/.test(main), 'Android: each page starts the WebView\'s history afresh, so Back never goes into a page from before it', null)
+  ok(/override fun onRenderProcessGone\([^)]*\): Boolean \{[\s\S]{0,300}restart\(\)[\s\S]{0,200}return true/.test(main), 'Android: the page\'s renderer ending starts the page again rather than closing the app', null)
+  ok(/web\.allowsBackForwardNavigationGestures = false/.test(wvc) && /UIScreenEdgePanGestureRecognizer/.test(wvc) && /window\.bridgeBack \|\| window\.bridgePhoneBack/.test(wvc) && /window\.bridgeBack = /.test(shell), 'iPhone: a swipe from the edge is the app\'s own, and asks the page for Back', null)
+  ok(/navigationType == \.backForward, action\.targetFrame\?\.isMainFrame != false \{\s*return decisionHandler\(\.cancel\)/.test(wvc), 'iPhone: Back or Forward never loads a page the app showed before in place of the one showing', null)
+  ok(/URLQueryItem\(name: "load"/.test(wvc) && /\[\?&\]load=/.test(shell), 'iPhone: the phone page is opened at an address of its own each time (a new page, not the same one again in place), and takes it back off', null)
+  ok(/func webViewWebContentProcessDidTerminate[\s\S]{0,200}restart\(\)/.test(wvc) && !/webView\.reload\(\)/.test(wvc) && /willEnterForegroundNotification/.test(wvc), 'iPhone: a page whose process ended starts again as the app opens, never left blank', null)
   ok(/case "pair"|url\.host == "pair"/.test(wvc) && /usePairingLink\(link\)/.test(wvc.slice(wvc.indexOf('func open(_ url: URL)'))), 'the iPhone app pairs from bridgeai://pair?link=… (Open the Bridge AI app), asking first as ever', null)
 
   ok(!errors.length, 'no page errors', errors)

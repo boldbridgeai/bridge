@@ -1,9 +1,13 @@
 // The demo build (dist-demo: npm run demo:build), served as files with no server behind it, the way
-// Try the demo and the website show it: Home, Meetings with its made-up meetings, search, folders and
-// the archive (kept in the tab), what needs a computer saying so instead of failing, and the
-// needs-you inbox with the made-up agent that waits on you, answered from its own card, and the agent
-// map with the made-up computers: the busy Studio Mac's agents by project, and the Linux workstation
-// offline with what it last said.
+// Try the demo and the website show it: its AI providers asked about as a computer says it, the
+// features a new install has on (the server's defaults, so the demo shows what the app does), New,
+// Meetings with its made-up meetings, search, folders and the archive (kept in the tab), what needs a
+// computer saying so instead of failing, Home with the made-up agent that waits on you, answered
+// from its own card, Tools, and the agent map with the made-up computers: the busy Studio Mac's
+// agents by project, and the Linux workstation offline with what it last said. In dark, a narrower
+// window: a Home card's line under its title cut short ends in "…"; the agents' replies with their
+// lists drawn as lists, and a code block's "- " lines left as code. On a phone: Home is a tab, and
+// so is Tools.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,9 +29,24 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 try {
   const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1&m=studio`, { mic: false })
   // At its start, the demo asks about the AI providers its made-up agents send to (ai-consent tests
-  // the asking): allowed, as a visitor would.
+  // the asking), on a computer as a computer would say it: from your computer, not "this phone".
+  const card = p.locator('.aic-card')
+  await card.waitFor({ timeout: 10000 }).catch(() => {})
+  const asked = await card.innerText().catch(() => '')
+  ok(/goes on to these companies/.test(asked) && /from your computer to the provider/.test(asked) && !/this phone/.test(asked), 'on a computer, the demo says what goes from your computer, not "this phone"', asked)
   await p.locator('.aic-card button', { hasText: /^Allow$/ }).click({ timeout: 10000 }).catch(() => {})
   ok(!!(await until(async () => !(await p.locator('.aic-card').count()), 4000)), 'the demo asks about its AI providers once, at its start, and Allow closes it')
+  // The features a new install has on, as the server's defaults have them (server/index.js
+  // FEATURES): read from how it reads each setting, "!== false" on unless turned off, "=== true" off
+  // until turned on, Tidy What I Say on where the local model fits (as it does a Studio Mac).
+  const src = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')
+  const from = src.indexOf('const FEATURES = {')
+  const remote = /const remoteOn = \(\) => (.+)/.exec(src)?.[1] || ''
+  const byDefault = (on) => { const x = on === 'remoteOn' ? remote : on; return /tidyFits/.test(x) ? true : /!== false/.test(x) ? true : /=== true/.test(x) ? false : `unknown: ${x}` }
+  const server = Object.fromEntries([...src.slice(from, src.indexOf('\n}\n', from)).matchAll(/^\s+'?([a-z-]+)'?: \{ on: (.+?), label:/gm)].map(([, id, on]) => [id, byDefault(on)]))
+  const demo = await p.evaluate(() => fetch('api/config').then((r) => r.json()).then((c) => c.features)).catch((e) => e.message)
+  const sorted = (o) => JSON.stringify(Object.keys(o || {}).sort().map((k) => [k, o[k]]))
+  ok(Object.keys(server).length >= 10 && sorted(server) === sorted(demo), "the demo's features are the server's defaults for a new install", { server, demo })
   await p.waitForTimeout(2500)
   await p.click('[data-tour="new-agent"]')
   ok(!!(await until(async () => /What should we build in acme-shop\?/.test(await p.innerText('.home-title')), 5000)), 'Home asks about a made-up project')
@@ -48,14 +67,29 @@ try {
   await p.click('.mt-row:has-text("Checkout launch sync")')
   ok(!!(await until(async () => /Ship the new checkout on Thursday/.test(await p.innerText('.mt-summary')), 5000)), 'a meeting shows its summary')
   await shot(p, `${tag}demo-meeting`)
-  // The needs-you inbox: the agent waiting on you, on the Studio Mac, with its question's own card.
+  // Home, from the top bar's chip: the agent waiting on you, on the Studio Mac, with its question's
+  // own card, and the chief of staff's task that waits on you.
   await p.locator('.top-right .needs-chip').click()
-  const ask = p.locator('.ny-panel .ny-item.t-question')
+  const hm = p.locator('.hm')
+  const ask = hm.locator('.ny-item.t-question')
   await ask.first().waitFor({ timeout: 5000 }).catch(() => {})
-  ok(await ask.count() === 1 && /Studio Mac/.test(await ask.innerText()), 'the needs-you inbox lists the agent waiting on you, on the Studio Mac', await p.locator('.ny-panel').innerText().catch(() => ''))
+  ok(await ask.count() === 1 && /Studio Mac/.test(await ask.innerText()) && /where should people land/.test(await ask.innerText()), 'Home lists the agent waiting on you, on the Studio Mac', await hm.innerText().catch(() => ''))
+  ok(/things need you/.test(await hm.locator('.hm-title').innerText().catch(() => '')) && /Should CSV export be in them/.test(await hm.innerText()), "and the chief of staff's task that waits on you", await hm.innerText().catch(() => ''))
   await ask.locator('button', { hasText: 'Answer here…' }).click()
   ok(!!(await until(async () => (await ask.locator('.qcard .q-opt').count()) > 1, 6000)), 'Answer here… shows its question with the choices it has')
-  await shot(p, `${tag}demo-needs-you`)
+  await shot(p, `${tag}demo-home`)
+  // Tools: every group, a tool's form, and what it does with a file saying it needs the computer.
+  await p.click('.rail-nav-btn:has-text("Tools")')
+  const tl = p.locator('.tl-page')
+  await tl.getByText('Compress PDF', { exact: true }).waitFor({ timeout: 6000 }).catch(() => {})
+  const groups = await tl.locator('h3, h4').allInnerTexts().catch(() => [])
+  ok(['PDF', 'Pictures', 'Text'].every((g) => groups.some((x) => x.trim().toLowerCase() === g.toLowerCase())) && /Merge PDFs/.test(await tl.innerText()) && /Make a QR Code/.test(await tl.innerText()), 'Tools lists its tools by group', groups)
+  await tl.getByText('Compress PDF', { exact: true }).click()
+  const form = p.locator('[role=dialog]').last()
+  await form.locator('input[type=file]').setInputFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') })
+  await form.locator('button', { hasText: /^Compress PDF$/ }).click()
+  ok(!!(await until(async () => /needs Bridge AI on your computer/.test(await form.innerText().catch(() => '')), 6000)), "a tool's form opens, and running it says it needs the computer", await form.innerText().catch(() => ''))
+  await shot(p, `${tag}demo-tools`)
   await p.keyboard.press('Escape')
   // The agent map, from ⌘K.
   await p.keyboard.press('ControlOrMeta+K')
@@ -71,11 +105,72 @@ try {
   ok(errors.length === 0, 'no page errors', errors)
   await ctx.close()
 
+  // Dark, in a narrower window: Home's cards, and the agents' replies.
+  {
+    const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1&m=studio`, { mic: false, mode: 'dark', theme: 'midnight', width: 1180, height: 820 })
+    await p.locator('.aic-card button', { hasText: /^Allow$/ }).click({ timeout: 10000 }).catch(() => {})
+    // A card's line under its title (the agent, its project and branch), cut short, ends in "…":
+    // each part a block, whose text can end in one, not a flex box, whose text can't.
+    const jules = p.locator('.hm .ny-item', { hasText: 'Jules has a plan' })
+    await jules.waitFor({ timeout: 15000 }).catch(() => {})
+    const cut = await jules.locator('.ny-meta > *').evaluateAll((l) => l.map((e) => { const s = getComputedStyle(e); return { text: e.innerText, cut: e.scrollWidth > e.clientWidth + 1, ends: s.textOverflow === 'ellipsis' && s.whiteSpace === 'nowrap' && !/flex|grid/.test(s.display) } })).catch((e) => e.message)
+    ok(Array.isArray(cut) && cut.some((x) => x.cut && /Stripe SDK/.test(x.text)) && cut.filter((x) => x.cut).every((x) => x.ends), 'a Home card\'s line under its title, cut short, ends in "…"', cut)
+    await shot(p, `${tag}demo-home-dark`)
+    // The agents' replies: a list of items, a numbered list, and a code block's "- " lines as code.
+    const say = p.locator('.msg.assistant .msg-text')
+    await p.click('.rail-nav-btn:has-text("Chief of Staff")')
+    await say.first().waitFor({ timeout: 6000 }).catch(() => {})
+    const items = await until(async () => { const x = await p.locator('.msg.assistant .msg-text ul.md-list > li').allInnerTexts(); return x.some((t) => t === 'Update README in docs-site.') ? x : null }, 8000, 200) || await p.locator('.msg.assistant .msg-text ul.md-list > li').allInnerTexts()
+    ok(items.some((x) => x === 'Refactor billing tests in billing-api.') && items.some((x) => x === 'Update README in docs-site.'), "a reply's list is a list (Chief of Staff's)", items)
+    ok(!(await say.allInnerTexts()).some((x) => /^- /m.test(x)), 'with no "- " left in the text')
+    await p.locator('[title*="Fix login redirect"][title*="~/code/acme-shop"]').first().click()
+    // (The open conversation's list: one kept in a pane that isn't showing has no words to read.)
+    const numbered = p.locator('.msg.assistant .msg-text ol.md-list:visible > li')
+    const said = async () => (await numbered.allTextContents().catch(() => [])).map((x) => x.trim())
+    await until(async () => /^afterSignIn\(\) in src\/auth\/redirect\.ts ignores/.test((await said())[0] || ''), 8000, 200)
+    const listed = await said()
+    ok(listed.length === 2 && /^afterSignIn\(\) in src\/auth\/redirect\.ts ignores/.test(listed[0]), 'a numbered list is numbered (Fix login redirect\'s)', { listed, all: (await p.locator('.msg.assistant .msg-text ol.md-list > li').allTextContents()).map((x) => x.trim().slice(0, 50)) })
+    await p.locator('[title*="Refactor billing tests"]').first().click()
+    const code = p.locator('.msg.assistant .msg-text pre.code', { hasText: 'ROUND_HALF_UP' })
+    await code.waitFor({ timeout: 6000 }).catch(() => {})
+    const lines = (await code.innerText().catch(() => '')).split('\n')
+    ok(lines.some((l) => l.startsWith('-    return (subtotal(lines) * rate)')) && lines.some((l) => l.startsWith('+    return')), "a code block's lines that start with \"- \" stay in the code", lines)
+    ok(!(await p.locator('.md-list li', { hasText: 'return (subtotal' }).count()) && (await p.locator('.md-list li', { hasText: 'A new test covers rounding' }).count()) === 1, 'and none of them is made a list item, while the reply\'s own list is one', await p.locator('.md-list li').allInnerTexts())
+    await shot(p, `${tag}demo-reply-lists-dark`)
+    ok(errors.length === 0, 'dark: no page errors', errors)
+    await ctx.close()
+  }
+
+  // On a phone: Home is the first tab, and Tools has a tab of its own.
+  {
+    const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1&m=studio`, { mic: false, phone: true })
+    await p.locator('.aic-card button', { hasText: /^Allow$/ }).tap({ timeout: 10000 }).catch(() => {})
+    const tabs = await p.locator('.tabbar [role="tab"] .tab-label').allInnerTexts().catch(() => [])
+    ok(tabs[0]?.trim() === 'Home' && tabs.includes('Tools') && !tabs.includes('More'), 'on a phone, Home is the first tab, Tools one of them, and no More', tabs)
+    await p.locator('.tabbar button', { hasText: 'Home' }).tap()
+    ok(!!(await until(async () => /things need you/.test(await p.locator('.hm-title').innerText().catch(() => '')), 6000)), 'and shows what needs you', await p.locator('.hm').innerText().catch(() => ''))
+    const wide = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    ok(wide <= 1, "Home fits the phone's width", wide)
+    await shot(p, `${tag}demo-phone-home`)
+    await p.locator('.tabbar [role="tab"][data-tab="tools"]').tap()
+    const tl = p.locator('.tl-page')
+    ok(!!(await until(async () => /Merge PDFs/.test(await tl.innerText().catch(() => '')), 6000)), 'its Tools tab lists the tools', await tl.innerText().catch(() => ''))
+    ok((await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, "Tools fits the phone's width")
+    await shot(p, `${tag}demo-phone-tools`)
+    ok(errors.length === 0, 'phone: no page errors', errors)
+    await ctx.close()
+  }
+
   // Try the demo in the phone apps (a bridgeNative to post to, as the iPhone app gives it): the
   // strip's Pair a computer, the only way back to the start screen, is whole on the screen of every
   // iPhone the app runs on, from the smallest to the largest; the largest keeps the website's link.
   for (const width of [375, 402, 440]) {
     const app = await page(b, `http://127.0.0.1:${port}/`, { width, height: 874, before: (c) => c.addInitScript(() => { window.bridgeNative = { platform: 'ios', post() {} } }) })
+    if (width === 402) {
+      // In the phone apps, the AI providers are asked about as a phone says it.
+      const said = await app.p.locator('.aic-card').innerText({ timeout: 10000 }).catch(() => '')
+      ok(/from this phone/.test(said), 'in the phone apps, the demo says what goes from this phone', said)
+    }
     const pair = app.p.locator('.demo-bar button', { hasText: 'Pair a computer' })
     await pair.waitFor({ timeout: 6000 }).catch(() => {})
     const box = await pair.boundingBox().catch(() => null)

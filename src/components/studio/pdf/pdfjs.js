@@ -49,9 +49,12 @@ export function openPdfAt(lib, url) {
 // wrong): it's locked with a password, asked of you.
 // (Each part asked for with Range here, so pdf.js never asks for the whole file first to see whether
 // it can ask for parts: through a phone's link, that alone sent megabytes before it stopped.) size:
-// the file's, from Studio's open. onFail(error): a part that didn't come (the file gone, its
+// the file's, from Studio's open. onFail(error, again): a part that didn't come (the file gone, its
 // computer or the phone's link down), after trying again: pdf.js has no way to hear of it, and would
-// wait for it for ever, the PDF "Opening…" or its page blank, so it's said instead.
+// wait for it for ever, the PDF "Opening…" or its page blank, so it's said instead. again() asks
+// once more for the parts that didn't come, and the same document goes on from where it was once
+// they do. (Opening it anew instead closed the one still waiting for them: pdf.js 6.5 ends that
+// wait with an error, and its worker then reports one of its own, "Worker was terminated".)
 export function openPdf(lib, data, { onPassword, onFail, url = null, size = 0 } = {}) {
   const ranged = url && size ? new Ranges(lib, url, size, onFail) : null
   const task = lib.getDocument({
@@ -63,13 +66,18 @@ export function openPdf(lib, data, { onPassword, onFail, url = null, size = 0 } 
 }
 const CHUNK = 65536
 // pdf.js's way in for a file read in parts by someone else: it asks for a range, this fetches it.
-// A part that doesn't come is asked for twice more (a phone's link drops for a moment), then said
-// (onFail), once: its error, with the server's words when it gave some, and what the fetch failed
-// with as `offline` (the link, not the file).
+// A part that doesn't come is asked for twice more (a phone's link drops for a moment), then kept
+// and said (onFail), once until again(): its error, with the server's words when it gave some, and
+// what the fetch failed with as `offline` (the link, not the file). Once pdf.js lets it go (abort:
+// the document closed), nothing more is fetched or handed to it; a part that comes as it closes,
+// after it stopped waiting for it, it throws on (no reader for it), so that one's dropped.
 function Ranges(lib, url, size, onFail) {
   const t = new lib.PDFDataRangeTransport(size, null)
-  let failed = false
+  const lost = new Map() // begin → end, of the parts that didn't come
+  let said = false
+  let ended = false
   const get = (begin, end, tries = 0) => {
+    if (ended) return
     fetch(url, { headers: { range: `bytes=${begin}-${end - 1}` }, credentials: 'same-origin' })
       .then(async (r) => {
         if (!r.ok) { const j = await r.json().catch(() => null); throw Object.assign(new Error(j?.error || `HTTP ${r.status}`), { status: r.status }) }
@@ -77,13 +85,22 @@ function Ranges(lib, url, size, onFail) {
         // The whole file, where a server answered without the range: the part asked for, from it.
         return r.status === 200 && b.length === size && end - begin < size ? b.subarray(begin, end) : b
       })
-      .then((b) => { if (!failed) t.onDataRange(begin, b) }, (e) => {
-        if (failed) return
+      .then((b) => { if (!ended) try { t.onDataRange(begin, b) } catch { /* closing: not waited for now */ } }, (e) => {
+        if (ended) return
         if (tries < 2 && !(e.status >= 400 && e.status < 500)) { setTimeout(() => get(begin, end, tries + 1), 700 * (tries + 1)); return }
-        failed = true
-        onFail?.(e.status ? e : Object.assign(e, { offline: true }))
+        lost.set(begin, end)
+        if (said) return
+        said = true
+        onFail?.(e.status ? e : Object.assign(e, { offline: true }), again)
       })
   }
+  const again = () => {
+    said = false
+    const parts = [...lost]
+    lost.clear()
+    for (const [begin, end] of parts) get(begin, end)
+  }
   t.requestDataRange = (begin, end) => get(begin, end)
+  t.abort = () => { ended = true; lost.clear() }
   return t
 }

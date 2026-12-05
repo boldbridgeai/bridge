@@ -153,14 +153,6 @@ export function UsageChip({ quota, primary, onUsage, onAddAccount }) {
   )
 }
 
-// Usage at a glance, as the chip is with the least room: the account's color and the one figure,
-// or why there's none. The phone's More has it on Usage's row.
-export function UsageGlance({ quota, primary }) {
-  const u = usageOf(quota, primary)
-  if (!u) return null
-  return <span className="usage-glance">{u.act && <AcctDot a={u.act} />}<Tight u={u} /></span>
-}
-
 // Usage on a phone, at the top of its Usage view: the phone's top bar keeps to what needs you now,
 // and a phone has no hover, so what the chip shows and says on hover is said here. Where new agents
 // start (the provider's mark, the account in its color, Auto's pick), the one figure, that limit in

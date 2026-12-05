@@ -32,6 +32,7 @@ import { useFeature } from '../trials.js'
 import { makeRoutine, fromMessage } from './routineDraft.js'
 import { sayPlace } from '../backForward.js'
 import { looksLikePath, hrefPath, BARE, tabPath, quickFind, ReplyPictures } from './FileLinks.jsx'
+import { chatBlocks } from '../chatmd.js'
 
 const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
@@ -73,7 +74,7 @@ function LinkSpan({ label, href, raw }) {
   return <button className="path-link words" onClick={() => openPath(p)} title={p}>{label}</button>
 }
 
-// Minimal, safe markdown: code fences, headings, **bold**, `code` and links to files. No HTML is injected.
+// Minimal, safe markdown: code fences, headings, tables, lists, **bold**, `code` and links to files. No HTML is injected.
 function Inline({ text }) {
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/).map((s, j) => {
     if (s.length > 2 && s.startsWith('`') && s.endsWith('`')) return <CodeSpan key={j} text={s.slice(1, -1)} />
@@ -99,22 +100,20 @@ function Table({ rows }) {
   )
 }
 
-// Split prose into runs of plain lines and markdown table blocks.
+// A list in a reply (chatmd.js), its items' words drawn as the rest of the reply's.
+function List({ list }) {
+  const items = list.items.map((it, i) => <li key={i}><Inline text={it.text} />{it.lists.map((l, j) => <List key={j} list={l} />)}</li>)
+  return list.ordered ? <ol className="md-list" start={list.start !== 1 ? list.start : undefined}>{items}</ol> : <ul className="md-list">{items}</ul>
+}
+
+// Prose as its lines, tables, lists and headings (chatmd.js), each line ended as it was.
 function Prose({ text }) {
-  const lines = text.split('\n')
-  const out = []
-  for (let i = 0; i < lines.length; i++) {
-    if (/^\s*\|.*\|\s*$/.test(lines[i]) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {
-      const rows = []
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++])
-      i--
-      out.push(<Table key={i} rows={rows} />)
-      continue
-    }
-    const h = lines[i].match(/^#{1,4}\s+(.*)/)
-    out.push(<Fragment key={i}>{h ? <strong className="md-h"><Inline text={h[1]} /></strong> : <Inline text={lines[i]} />}{i < lines.length - 1 ? '\n' : ''}</Fragment>)
-  }
-  return out
+  const blocks = chatBlocks(text)
+  return blocks.map((b, i) => {
+    if (b.type === 'table') return <Table key={i} rows={b.rows} />
+    if (b.type === 'list') return <List key={i} list={b.list} />
+    return <Fragment key={i}>{b.heading ? <strong className="md-h"><Inline text={b.text} /></strong> : <Inline text={b.text} />}{i < blocks.length - 1 ? '\n' : ''}</Fragment>
+  })
 }
 
 // Each run of prose is in a span: Safari doesn't mark Find's matches (find.js) in text that sits

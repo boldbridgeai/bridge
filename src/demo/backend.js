@@ -13,6 +13,7 @@ import { follow } from '../../shared/cloud/follow.js'
 import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
 import { pageConsent, pageGate, NOT_CONSENT } from '../standalone/consent.js'
 import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.js'
+import { arrange, FOR } from '../../shared/homelayout.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -83,6 +84,7 @@ export function createDemo({ everything = true } = {}) {
     prompts: all ? [{ id: 'pr1', name: 'Review before commit', text: 'Review your changes as a senior engineer would: bugs first, then naming and tests. Fix what you find.', used: 3, createdAt: iso() }] : [],
     archive: all ? F.archive().items : [],
     cfg: { ...F.CONFIG, simple: !all }, // a new install starts on the simple layout
+    home: { pins: {}, layouts: {} }, // what you pinned to the top of Home, and how you arranged it (this tab only)
     seq: 100,
     next: 100,
   }
@@ -528,7 +530,7 @@ export function createDemo({ everything = true } = {}) {
   const on = (method, pattern, fn) => routes.push([method, new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), fn])
 
   on('GET', '/fleet', () => fleet())
-  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, alertSounds: S.cfg.alertSounds !== false, enterKey: S.cfg.enterKey || 'smart' }))
+  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, features: F.FEATURES, alertSounds: S.cfg.alertSounds !== false, enterKey: S.cfg.enterKey || 'smart' }))
   on('POST', '/alerts/sound', ({ body }) => { S.cfg.alertSounds = body?.on !== false; return { on: S.cfg.alertSounds } })
   on('GET', '/runtime-theme', () => ({}))
   on('GET', '/version', () => ({ version, build: 'demo', bundled: false }))
@@ -636,10 +638,13 @@ export function createDemo({ everything = true } = {}) {
   // A meeting's action items, none handed on yet: starting an agent or ticking one needs a computer.
   on('GET', '/meetings/since', () => ({ last: null }))
   on('GET', '/meetings/:id/since', () => ({ last: null }))
+  const workOf = (m) => {
+    const part = String(m.summary || '').split(/\n(?=##\s)/).find((x) => /^\s*##\s*Action items/i.test(x)) || ''
+    return [...part.matchAll(/^\s*[-*]\s*\[([ xX])\]\s*(.+)$/gm)].map((x, n) => ({ key: `demo${n}`, text: x[2].trim(), who: null, yours: /^you:/i.test(x[2].trim()), ticked: x[1] !== ' ', done: null, agent: null, chief: null, state: x[1] !== ' ' ? 'done' : 'open' }))
+  }
   on('GET', '/meetings/:id/work', ({ p }) => {
     const m = S.meetings.find((x) => x.id === p.id) || fail('No such meeting', 404)
-    const part = String(m.summary || '').split(/\n(?=##\s)/).find((x) => /^\s*##\s*Action items/i.test(x)) || ''
-    const items = [...part.matchAll(/^\s*[-*]\s*\[([ xX])\]\s*(.+)$/gm)].map((x, n) => ({ key: `demo${n}`, text: x[2].trim(), who: null, yours: /^you:/i.test(x[2].trim()), ticked: x[1] !== ' ', done: null, agent: null, chief: null, state: x[1] !== ' ' ? 'done' : 'open' }))
+    const items = workOf(m)
     return { items, counts: { all: items.length, done: items.filter((x) => x.ticked).length, needs: 0, working: 0, review: 0, open: items.filter((x) => !x.ticked).length, prs: 0, agents: 0, chief: 0 } }
   })
   on('GET', '/meetings/:id/work/:key', () => needs('Starting an agent from a meeting'))
@@ -1192,6 +1197,16 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/insights', () => demoInsights())
   on('POST', '/chief/threads', () => needs('Starting a thread with the chief of staff'))
   on('GET', '/chief/tasks', () => ({ items: chiefTasks(), file: `${CHIEF_DIR}/state/tasks.md`, dir: CHIEF_DIR }))
+  // An answer to a task that waits on you (Home's Reply): to the chief of staff, about that task.
+  on('POST', '/chief/tasks/:id/reply', ({ p, body }) => {
+    const text = String(body?.text || '').trim().slice(0, 4000) || fail('Say what to tell the chief of staff')
+    const it = S.chiefTasks.find((x) => x.id === String(p.id)) || fail(`No task ${p.id} on the list`, 404)
+    const chief = [...S.agents.values()].find((a) => a.chief)
+    if (!chief || chief.question) fail("The chief of staff isn't running. Start it, then send this again.")
+    prompt(chief, `About task ${it.id}, "${it.title}"${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}`)
+    if (it.status === 'waiting') setTask(it.id, { status: 'doing' })
+    return { ok: true, sent: true, paneId: chief.paneId }
+  })
   on('POST', '/chief/tasks', ({ body }) => {
     const title = String(body?.title || '').replace(/\s+/g, ' ').trim().slice(0, 200) || fail('Say what the task is')
     const item = { id: String(Math.max(0, ...S.chiefTasks.map((x) => Number(x.id))) + 1), title, status: body?.status === 'doing' ? 'doing' : 'open', added: new Date().toLocaleDateString('en-CA'), from: body?.send ? 'you' : null }
@@ -1250,7 +1265,8 @@ export function createDemo({ everything = true } = {}) {
   // questions are answered from their own card, read from the screen as for real.
   const cleared = new Set()
   const base = (p) => String(p || '').split('/').filter(Boolean).pop() || null
-  on('GET', '/needs-you', () => {
+  const devices = () => [{ id: null, name: HERE.name, online: true }, ...(all ? [{ id: 'studio', name: 'Studio Mac', online: true }] : [])]
+  const needsYou = () => {
     const items = fleet().agents.filter((a) => (a.status === 'blocked' || a.status === 'done') && !cleared.has(`${a.paneId}@${a.seq}`)).map((a) => {
       const d = S.agents.get(a.paneId)
       const agent = { title: a.title, kind: a.kind, kindLabel: a.kindLabel, chief: !!a.chief, project: a.cloud ? base(a.cloud.repo) : a.chief ? null : base(a.worktree?.repo || a.cwd), branch: a.cloud?.branch || a.worktree?.branch || null, account: a.account || null, cloud: a.cloud?.label || null }
@@ -1263,9 +1279,52 @@ export function createDemo({ everything = true } = {}) {
       if (a.cloud?.failed) return { ...head, type: 'failed', text: a.cloud.error || null }
       return { ...head, type: 'review', text: (d ? preview(d)?.text : cloud.previews()[a.paneId]?.text) || null, pr: a.cloud?.prUrl || null }
     })
-    return { items, devices: [{ id: null, name: HERE.name, online: true }, ...(all ? [{ id: 'studio', name: 'Studio Mac', online: true }] : [])] }
-  })
+    return { items, devices: devices() }
+  }
+  on('GET', '/needs-you', () => needsYou())
   on('POST', '/needs-you/clear', ({ body }) => { cleared.add(String(body?.id || '')); return ok })
+  // Home (server/home.js): what needs you (the needs-you inbox's, and the chief of staff's tasks that
+  // wait on you), what's ready to look at (finished work, a task the chief finished with what came of
+  // it, a meeting's notes with action items not handed on) and the chief's other tasks, coming up.
+  // On the same made-up computer as the inbox's, so the two count alike. Pins and Edit Home's
+  // arrangement are kept in this tab.
+  const DAY = 864e5
+  const dayAt = (d) => (d ? new Date(`${d}T00:00:00`).toISOString() : null)
+  const within = (at, ms) => Date.now() - Date.parse(at || 0) < ms
+  on('GET', '/home', () => {
+    const where = { machine: all ? 'studio' : null, device: all ? 'Studio Mac' : HERE.name, online: true }
+    const items = needsYou().items.map((i) => ({ ...i, id: `agent:${i.id}`, nid: i.id, kind: 'agent', group: i.type === 'review' ? 'ready' : 'needs', at: i.since || null }))
+    const chiefPane = [...S.agents.values()].find((a) => a.chief)?.paneId || null
+    for (const x of chiefTasks()) {
+      const task = { id: x.id, title: x.title, status: x.status, needs: x.needs || null, outcome: x.outcome || null, link: x.link || null, from: x.from || null, added: x.added || null, done: x.done || null, due: null }
+      const it = { ...where, id: `task:${x.id}`, kind: 'task', chief: chiefPane }
+      if (x.status === 'done') {
+        if (within(dayAt(x.done), 2 * DAY)) items.push({ ...it, group: x.outcome || x.link ? 'ready' : null, task, at: dayAt(x.done) })
+        continue
+      }
+      const since = dayAt(x.added)
+      items.push({ ...it, group: x.status === 'waiting' ? 'needs' : 'coming', task: { ...task, changed: null }, at: since, since, seen: { changed: null, replied: null }, active: since })
+    }
+    for (const m of S.meetings.filter((x) => !x.archived && within(x.startedAt, 7 * DAY))) {
+      const left = m.summary ? workOf(m).filter((w) => !w.ticked).length : 0
+      const fresh = !!m.summary && within(m.endedAt || m.startedAt, DAY)
+      items.push({ ...where, id: `meeting:${m.id}`, kind: 'meeting', group: m.summary && (left > 0 || fresh) ? 'ready' : null, meeting: { id: m.id, title: m.title, startedAt: m.startedAt, status: m.status, summarizing: false, hasSummary: !!m.summary, chief: null }, unsent: left, at: m.endedAt || m.startedAt })
+    }
+    const pins = Object.entries(S.home.pins).sort((a, b) => b[1] - a[1]).map(([id, at]) => ({ id, at }))
+    return { items, devices: devices().map((d, n) => ({ ...d, os: 'mac', ...(n ? {} : { here: true }) })), pins, layouts: Object.fromEntries(FOR.map((k) => [k, arrange(S.home.layouts[k])])), outside: [], slack: [], folders: [], letIn: [] }
+  })
+  on('POST', '/home-pins', ({ body }) => {
+    const id = String(body?.id || '').trim().slice(0, 300) || fail('Say which one to pin')
+    if (body?.on !== false) S.home.pins[id] = Date.now()
+    else delete S.home.pins[id]
+    return { pins: Object.entries(S.home.pins).sort((a, b) => b[1] - a[1]).map(([k, at]) => ({ id: k, at })) }
+  })
+  on('POST', '/home-layout', ({ body }) => {
+    if (!FOR.includes(body?.for)) fail('Say which Home to arrange: computer or phone')
+    if (body.reset) delete S.home.layouts[body.for]
+    else S.home.layouts[body.for] = arrange({ order: body.order, hidden: body.hidden })
+    return { layouts: Object.fromEntries(FOR.map((k) => [k, arrange(S.home.layouts[k])])) }
+  })
   // The agent map (server/agentmap.js): this computer's agents as they run here, the Studio Mac's,
   // and what the Linux workstation said before it went offline.
   on('GET', '/agent-map', () => {
@@ -1351,6 +1410,12 @@ export function createDemo({ everything = true } = {}) {
   on('POST', '/voice/setup', () => needs('Voice notes', 'need'))
   on('POST', '/transcribe', () => needs('Voice notes', 'need'))
   on('POST', '/upload', () => needs('Attaching files'))
+  // Tools (server/tools/): the list as this made-up Mac has it. A tool's work is done on the
+  // computer, so running one says so; the instant ones work out text in the page, as for real.
+  on('GET', '/tools', () => F.tools({ laptop: !all }))
+  on('POST', '/tools/run', () => needs('Running a tool'))
+  on('GET', '/tools/jobs/:id', () => fail("That job isn't here any more", 404))
+  on('POST', '/tools/jobs/:id/stop', () => ok)
   on('GET', '/push/key', () => needs('Notifications', 'need'))
   on('GET', '/push/devices', () => [])
   on('POST', '/push/subscribe', () => needs('Notifications', 'need'))

@@ -12,7 +12,7 @@ import { t } from '../../i18n/index.js'
 import './bots-page.css'
 import './bots-home.css'
 
-// Bots (view:bots:<tab>; the sidebar's Bots, the phone's More › Bots): three tabs.
+// Bots (view:bots:<tab>; the sidebar's Bots, the phone's Bots tab): three tabs.
 //   Connections: the apps your bots are reached through, each a card (ConnectionCard.jsx).
 //   Bots: the Chiefs first, then the specialists, each a card opening its page; New bot asks three
 //     things (what it's for, its folder, which connection) and makes it, with everything else as

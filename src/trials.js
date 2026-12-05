@@ -2,7 +2,7 @@ import { usePoll } from './api.js'
 import { tx } from './i18n/index.js'
 
 // Beta features: new parts of Bridge AI, shipped hidden. Each stays out of sight (the sidebar, ⌘K,
-// the phone's More, the buttons that lead to it) until it's turned on, and turning it off hides it
+// the phone's tabs, the buttons that lead to it) until it's turned on, and turning it off hides it
 // again; what was made with it stays. Its switch is at the top of its own place in Settings, marked
 // Beta (setting: that switch's data-setting, search.js), and Settings › About & Updates › Beta
 // Features lists them all, each with the way to its place. The server says which are on (/config

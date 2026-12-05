@@ -78,13 +78,14 @@ export async function openSettings(p, section = 'slack-bot', ready = '.modal.set
   await p.locator(ready).first().waitFor({ timeout: 5000 })
 }
 
-// Bots (the sidebar's Bots row; a phone's More › Bots) at one of its tabs: connections, bots or
+// Bots (the sidebar's Bots row; a phone's Bots tab) at one of its tabs: connections, bots or
 // sessions. (Settings › Bots is the beta feature's switch and Open Bots: everything else is here.)
 export async function openBots(p, tab = 'bots') {
   await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
   if (await p.locator('.tabbar').count()) {
-    await p.locator('.tabbar button', { hasText: 'More' }).click()
-    await p.locator('.m-more-row[data-id="bots"]').click()
+    // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
+    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
   } else await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
   await p.locator(`.bh-tabs [data-tab="${tab}"]`).click()
   await p.locator(`.bh[data-tab="${tab}"] .bh-body > *`).first().waitFor({ timeout: 10000 })

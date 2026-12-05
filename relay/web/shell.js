@@ -35,6 +35,17 @@ const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfor
 const onAndroid = /Android/.test(navigator.userAgent)
 // The iPhone app; the Android app runs this same page, and says so in its user agent.
 const native = window.bridgeNative || null
+// The iPhone app opens this page at an address of its own each time (?load=…), so WebKit loads it as
+// a new page rather than the same one again in place: in a page loaded again in place, Back to where
+// Bridge AI had opened in it took Bridge AI's frame to a blank page, a black screen. The address is
+// put back as it was. This page loading itself again goes through the app the same way (reloadPage),
+// which also gives it the app's word as it is now: loaded again in place, it had the one from when
+// the app last opened it (no pairing yet, after pairing then), and showed the pairing screen.
+if (/[?&]load=/.test(location.search)) history.replaceState(history.state, '', location.pathname + location.hash)
+function reloadPage() {
+  if (native) native.post({ type: 'home' })
+  else location.reload()
+}
 const inApp = !!native || /BridgeAIApp\//.test(navigator.userAgent)
 const standalone = inApp || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
 // The relay: this page's own address, or in the iPhone app the one it was paired through. In a browser
@@ -168,7 +179,7 @@ function listOthers() {
       const b = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: computerName(c) })
       const st = c.relay === relay ? null : otherState(c.relay, 10000)
       if (st && 'online' in st && !st.asking) b.append(Object.assign(document.createElement('span'), { className: 'state', textContent: st.online ? ' · online' : st.online === false ? ` · offline${st.lastSeen ? ` since ${when(st.lastSeen)}` : ''}` : ' · can\'t reach its relay' }))
-      b.onclick = () => (c.relay === relay ? location.reload() : openComputer(c.relay))
+      b.onclick = () => (c.relay === relay ? reloadPage() : openComputer(c.relay))
       return b
     }))
   }
@@ -494,7 +505,7 @@ function addComputer() {
   abandon()
   awayBanner(false)
   appShown = false
-  $('app').src = 'about:blank'
+  frameTo('about:blank')
   linkOnly()
   $('pair').querySelector('h1').textContent = 'Add a computer'
   $('pair-err').hidden = true
@@ -1081,7 +1092,7 @@ async function refused(why) {
   paired = null
   code = null
   appShown = false
-  $('app').src = 'about:blank' // stop the app asking for things it can no longer get
+  frameTo('about:blank') // stop the app asking for things it can no longer get
   show('pair')
   $('pair-err').hidden = false
   $('pair-err').textContent = WHY[why] || why
@@ -1111,7 +1122,7 @@ async function removedThere(why) {
   code = null
   unchecked = false
   appShown = false
-  $('app').src = 'about:blank'
+  frameTo('about:blank')
   show('pair')
   $('pair-err').hidden = false
   $('pair-err').textContent = why || `This phone was removed on ${name}. To use it again, pair it with a new code from Pair a device there.`
@@ -1142,7 +1153,7 @@ async function moved(m) {
     awayBanner(false)
     bar(null)
     appShown = false
-    $('app').src = 'about:blank'
+    frameTo('about:blank')
     return movedAway(was)
   }
   const link = (() => { try { const l = new URL(String(m?.link || '')); return relayOrigin(l.href) === to && /[#&]pair=/.test(l.hash) ? l.href : null } catch { return null } })()
@@ -1158,7 +1169,7 @@ async function moved(m) {
   awayBanner(false)
   bar(null)
   appShown = false
-  $('app').src = 'about:blank'
+  frameTo('about:blank')
   waitScreen(`${name} moved to ${where}`, native ? 'Following it there…' : 'Following it there: pair this phone with it there, one tap.', false)
   const from = relay
   if (native) {
@@ -1185,7 +1196,7 @@ async function movedHere(to, link, name, m) {
   awayBanner(false)
   bar(null)
   appShown = false
-  $('app').src = 'about:blank'
+  frameTo('about:blank')
   waitScreen(`${name} moved to ${where}`, 'Following it there…', false)
   const was = relay
   const h = handedHere.find((x) => x.relay === was)
@@ -1603,7 +1614,7 @@ const computersApi = {
 window.bridgeRelay = {
   WebSocket: RelaySocket,
   activity,
-  unpair: async () => { await pairing.del(); await offline.clear(); location.reload() },
+  unpair: async () => { await pairing.del(); await offline.clear(); reloadPage() },
   // What this phone sent while the computer was offline, and how each is doing (offline.js).
   outbox: { list: offline.list, subscribe: offline.subscribe, dismiss: offline.dismiss },
   // The computers this phone has ({ relay, name, current, online, lastSeen, why, via }), for Bridge
@@ -1673,8 +1684,7 @@ async function fresh() {
 function reloadFrame() {
   stale = false
   if (!$('bar-go').hidden) bar(null)
-  const f = $('app')
-  try { f.contentWindow.location.reload() } catch { f.src = f.src } // eslint-disable-line no-self-assign
+  try { $('app').contentWindow.location.reload() } catch { frameTo(frameSrc || '/') }
 }
 // Bridge AI's own Reload (src/fresh.js), and this bar's: the frame again, or the whole page when the
 // computer updated the relay too (it does that after updating itself: server/relay.js), so this
@@ -1698,6 +1708,32 @@ document.addEventListener('visibilitychange', () => {
 })
 
 // ---------- the app ----------
+// What the frame shows, Bridge AI (from showApp) or nothing (about:blank), always in place of what it
+// showed: never a step of its own in the page's history. Back (the browser's, the Android app's)
+// goes through those too, and took the frame back to a blank page, or to Bridge AI as it was before
+// this page last loaded it (WebKit shows that blank too): a black screen until the app was closed.
+let frameSrc = null // what showApp last gave it
+function frameTo(url) {
+  const f = $('app')
+  const to = new URL(url, location.href).href
+  try { f.contentWindow.location.replace(to); return } catch { /* no page in it yet: by its address */ }
+  f.src = to
+}
+// ...and one left blank all the same while Bridge AI should be in it (Back to what the window showed
+// before this page loaded again: the computer showing before, the page before an update): Bridge AI
+// again, where it opens.
+const frameBlank = (f) => { try { return f.contentWindow.location.href === 'about:blank' } catch { return false } }
+
+// Back, as the iPhone app's swipe from the edge asks it, rather than WebKit going back through
+// everything the app showed before this page: a start screen in front of Bridge AI goes, as its
+// Back to it does, or else the view before in Bridge AI (src/phoneBack.js). True when it went back;
+// false from the first, where the app does what it does there.
+window.bridgeBack = () => {
+  if (!$('wait').hidden && !$('app-open').hidden) { $('app-open').click(); return true }
+  if (!appShown || $('app').hidden) return false
+  try { return $('app').contentWindow.bridgePhoneBack?.() === true } catch { return false }
+}
+
 function showApp() {
   if (workerSlow && worker) return slowScreen() // said so, until it comes (load) or the page is loaded afresh
   show(null)
@@ -1713,7 +1749,8 @@ function showApp() {
   const load = () => {
     if (!appShown || n !== shown) return
     if (workerSlow) { workerSlow = false; if (slowShown) { show(null); f.hidden = false; if (away) awayBanner() } }
-    f.src = src
+    frameSrc = src
+    frameTo(src)
   }
   if (worker) {
     const w = worker
@@ -1722,6 +1759,7 @@ function showApp() {
   } else load()
   // Match the app's background and bar colour around it (the notch and the Home indicator area).
   f.onload = () => {
+    if (appShown && n === shown && frameSrc && frameBlank(f)) return frameTo(frameSrc)
     try {
       const d = f.contentDocument
       d.documentElement.classList.toggle('bridge-saved', away)
@@ -1856,7 +1894,7 @@ function useApp(who) {
   $('use-app-get').href = onAndroid ? 'https://boldbridge.ai/#android' : 'https://boldbridge.ai/phone'
   $('use-app').hidden = false
 }
-$('pair-cancel').onclick = () => { history.replaceState(null, '', location.pathname + location.search); location.reload() }
+$('pair-cancel').onclick = () => { history.replaceState(null, '', location.pathname + location.search); reloadPage() }
 
 // The iPhone app: a relay from a pairing link. A different relay is a different computer.
 function setRelay(origin) {
