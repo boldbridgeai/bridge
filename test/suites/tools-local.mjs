@@ -150,6 +150,16 @@ await part('Inspect Characters', async () => {
   ok(fam && fam.parts.length === 5 && fam.parts[1].name === 'Zero width joiner', 'an emoji made of five code points is one character, each part named', fam?.parts.map((p) => p.hex))
   ok(kit.inspect('').characters === 0 && kit.inspect('x'.repeat(10000)).list.length === 3000, 'nothing; a long text: the first three thousand listed')
   ok(kit.inspect('नमस्ते‍दुनिया').hidden.length === 0, 'a joiner in Devanagari, which needs it, isn\'t taken out')
+  // Its words for what a character is are its own: none shares its English with another place, where
+  // a pack's word means something else (Letter, the paper size; Space, a space of agents).
+  const { strings } = await import('../../scripts/i18n.js')
+  const where = strings()
+  const KINDS = [...fs.readFileSync(path.join(ROOT, 'src', 'components', 'tools', 'Instant.jsx'), 'utf8').match(/const KINDS = \{([^\n]*)\}/)[1].matchAll(/tx\('([^']+)'\)/g)].map((m) => m[1])
+  const plain = kit.codePoint(0x20).name
+  const shared = [...KINDS, plain].filter((k) => [...(where.get(k) || [])].some((f) => !/^(components\/tools\/Instant\.jsx|textkit\.js)$/.test(f)))
+  ok(KINDS.length >= 12 && plain === 'Space character' && !shared.length, 'Inspect Characters\' kinds and the plain space: words of its own', { shared, plain })
+  const de = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'i18n', 'de.json'), 'utf8'))
+  ok(de[plain] === 'Leerzeichen' && de['Letter of another alphabet'] && de.Space === 'Bereich' && de.Letter === 'Letter', 'in German: a space is Leerzeichen, while a space of agents stays Bereich and the paper size Letter', { plain: de[plain], letter: de['Letter of another alphabet'] })
 })
 
 await part('Placeholder Text, Hashes, Regex', async () => {

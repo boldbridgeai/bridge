@@ -114,17 +114,21 @@ function tidy(s) {
     .replace(/^(?:to|that|about|for)\s+/i, '').replace(/^[\s,;:.-]+|[\s,;:-]+$/g, '').replace(/\s+([,.!?])/g, '$1').replace(/[.!]+$/, '').trim()
 }
 
-// When, said back: "in 20 minutes", "at 3:00 PM", "tomorrow at 9:00 AM", "Friday at 10:00 AM",
-// "on 12 Dec at 9:00 AM". locale: the page's.
-export function sayWhen(at, now = new Date(), locale = undefined) {
+// When, said back: "in 20 minutes", "today at 3:00 PM", "tomorrow at 9:00 AM", "Friday at 10:00 AM",
+// "on 12 Dec at 9:00 AM". locale: the language its times and days are written in (the page's).
+// say(phrase, values): each phrase in the page's language (src/ask/when.js passes the app's t(),
+// with these phrases listed for the packs); English as written here when not given.
+export const WHEN_PHRASES = ['in a minute', 'in {n} minutes', 'today at {time}', 'tomorrow at {time}', '{day} at {time}', 'on {date} at {time}']
+const english = (s, v = {}) => s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m))
+export function sayWhen(at, now = new Date(), locale = undefined, say = english) {
   const d = at instanceof Date ? at : new Date(at)
   if (!Number.isFinite(+d)) return ''
   const mins = Math.round((d - now) / 60e3)
-  if (mins > 0 && mins < 60) return mins === 1 ? 'in a minute' : `in ${mins} minutes`
+  if (mins > 0 && mins < 60) return mins === 1 ? say('in a minute', {}) : say('in {n} minutes', { n: mins })
   const time = d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
   const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5)
-  if (days === 0) return `at ${time}`
-  if (days === 1) return `tomorrow at ${time}`
-  if (days > 1 && days < 7) return `${d.toLocaleDateString(locale, { weekday: 'long' })} at ${time}`
-  return `on ${d.toLocaleDateString(locale, { day: 'numeric', month: 'short' })} at ${time}`
+  if (days === 0) return say('today at {time}', { time })
+  if (days === 1) return say('tomorrow at {time}', { time })
+  if (days > 1 && days < 7) return say('{day} at {time}', { day: d.toLocaleDateString(locale, { weekday: 'long' }), time })
+  return say('on {date} at {time}', { date: d.toLocaleDateString(locale, { day: 'numeric', month: 'short' }), time })
 }

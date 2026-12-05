@@ -185,7 +185,7 @@ try {
     await tell(p, { type: 'context', n: n6, context: { app: 'Safari', kind: 'browser', needs: 'accessibility' } })
     await tell(p, { type: 'type', n: n6 })
     await p.waitForSelector('.ask-why', { timeout: 8000 })
-    ok(/once Bridge AI has Accessibility/.test(await text(p, '.ask-box')), 'no Accessibility yet: said why, with Allow it', await text(p, '.ask-box'))
+    ok(/once Bridge AI Screen has Accessibility/.test(await text(p, '.ask-box')), 'no Accessibility yet: said why, with Allow it', await text(p, '.ask-box'))
     await p.locator('.ask-why button', { hasText: 'Allow it' }).click()
     ok(!!(await until(() => p.evaluate(() => window.__ask.allowed.includes('accessibility')), 3000, 100)), 'Allow it: asked of macOS then, not before')
     await p.locator('.ask-text').press('Escape')

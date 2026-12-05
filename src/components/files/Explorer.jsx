@@ -297,7 +297,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
     const isFolderHere = e.path === loc.path
     return [
       !isFolderHere && { label: openLabel(e) || t('Quick Look'), icon: e.dir ? 'folder-open' : 'eye', run: () => openEntry(e) },
-      !isFolderHere && !e.dir && openLabel(e) && { label: t('Quick Look'), icon: 'eye', hint: t('Space'), run: () => { setSel(e.path); setQl(true) } },
+      !isFolderHere && !e.dir && openLabel(e) && { label: t('Quick Look'), icon: 'eye', hint: t('Space bar'), run: () => { setSel(e.path); setQl(true) } },
       { label: t('Get Info'), icon: 'info', hint: '⌘I', run: () => setInfo(e) },
       !e.dir && studioOpens(e) && appOpens(e) && { label: t('Open in its app'), icon: 'external', run: () => openInApp(e) },
       here && { label: revealLabel, icon: 'folder-open', run: () => reveal(e) },

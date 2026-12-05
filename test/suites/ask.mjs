@@ -1,7 +1,8 @@
 // Ask From Any App, with no browser. Who an ask is for, from its words (shared/ask/route.js): an
 // agent by its name at the start (a comma or colon after it, or "ask … to"), Chief of Staff
 // otherwise, "Remind me to…" a reminder, a tool's name that tool, a picture only when plainly asked
-// for; when a reminder is for, from plain words (when.js); what kind of app it came from, which are
+// for; when a reminder is for, from plain words (when.js), and said back in the app's language (its
+// phrases listed for the packs, src/ask/when.js); what kind of app it came from, which are
 // never read (apps.js: password managers, authenticators, System Settings, iPhone Mirroring, a
 // browser's passwords and web vaults) and which are mail (webmail too), and which are terminals;
 // what can come along on each kind of computer (platform.js). The desktop app's side
@@ -37,7 +38,7 @@ import { ROOT, OUT, TEST, IS_MAC, IS_WIN, startKit, checks, until, sleep } from 
 
 const { ok, skip, done } = checks('ask')
 const { route, names, wantsPicture, isReminder } = await import('../../shared/ask/route.js')
-const { whenOf, sayWhen } = await import('../../shared/ask/when.js')
+const { whenOf, sayWhen, WHEN_PHRASES } = await import('../../shared/ask/when.js')
 const apps = await import('../../shared/ask/apps.js')
 const { askAnywhere, defaultShortcut } = await import('../../shared/ask/platform.js')
 const desk = createRequire(import.meta.url)('../../desktop/askapp.js')
@@ -106,6 +107,22 @@ await part('when', () => {
   for (const [said, want, rest] of cases) { const r = W(said); ok(+r.at === want && r.rest === rest, `when: "${said}"`, { at: r.at?.toString(), rest: r.rest }) }
   ok(W('buy milk').at === null && W('call 3 people').at === null && W('email sam at sam@example.com').at === null, 'no time said: none (not a number in the words, nor an address)')
   ok(sayWhen(new Date(+now + 20 * 60e3), now) === 'in 20 minutes' && /^tomorrow at 10:00/.test(sayWhen(new Date(at(1, 10)), now, 'en-US')) && /^Friday at 9:00/.test(sayWhen(new Date(at(4, 9)), now, 'en-US')), 'and said back in words')
+  ok(/^today at 3:00/.test(sayWhen(new Date(at(0, 15)), now, 'en-US')) && /^on Dec 12 at 9:00/.test(sayWhen(new Date(at(12, 9)), now, 'en-US')) && sayWhen(new Date(+now + 60e3), now) === 'in a minute', 'today, a day more than a week on, and a minute')
+  // In the app's language: each phrase through the page's t() (here a pack's words), its times and
+  // days in that language. Every phrase it says is one listed for the packs (src/ask/when.js), and
+  // every pack has each, its {placeholders} kept.
+  const heard = new Set()
+  const times = [+now + 60e3, +now + 20 * 60e3, at(0, 15), at(1, 10), at(4, 9), at(12, 9), at(-1, 9)]
+  for (const x of times) sayWhen(new Date(x), now, 'en-US', (k, v) => { heard.add(k); return k })
+  const listed = [...fs.readFileSync(path.join(ROOT, 'src', 'ask', 'when.js'), 'utf8').matchAll(/\btx\('([^']+)'\)/g)].map((m) => m[1])
+  ok([...heard].every((k) => WHEN_PHRASES.includes(k)) && WHEN_PHRASES.every((k) => heard.has(k)) && listed.length === WHEN_PHRASES.length && WHEN_PHRASES.every((k) => listed.includes(k)), 'every phrase it says back is listed for the packs (src/ask/when.js)', { heard: [...heard], listed })
+  const holes = (x) => [...String(x).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join()
+  const packs = fs.readdirSync(path.join(ROOT, 'src', 'i18n')).filter((f) => f.endsWith('.json')).map((f) => [f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'i18n', f), 'utf8'))])
+  const missing = packs.flatMap(([l, w]) => WHEN_PHRASES.filter((k) => !(typeof w[k] === 'string' && w[k].trim() && holes(w[k]) === holes(k))).map((k) => `${l}: ${k}`))
+  ok(packs.length > 0 && !missing.length, 'and every pack has each, its {placeholders} kept', missing)
+  const de = Object.fromEntries(packs).de
+  const inDe = (x) => sayWhen(new Date(x), now, 'de', (k, v) => (de?.[k] || k).replace(/\{(\w+)\}/g, (m, n) => (n in v ? String(v[n]) : m)))
+  ok(!!de && inDe(at(1, 10)) === 'morgen um 10:00' && inDe(at(4, 9)) === 'am Freitag um 9:00' && inDe(+now + 20 * 60e3) === 'in 20 Minuten', 'in German: morgen um 10:00, am Freitag um 9:00, in 20 Minuten', { tomorrow: inDe(at(1, 10)), friday: inDe(at(4, 9)), soon: inDe(+now + 20 * 60e3) })
 })
 
 // ---------- Apps ----------
