@@ -14,6 +14,63 @@ import { t } from '../../i18n/index.js'
 // nothing: each is looked at without asking, and the folders aren't looked at until you click.
 const ORDER = Object.keys(KINDS)
 
+// Handing the screen and the keyboard over (a Mac's desktop app: desktop/owngrants.js): while Bridge AI
+// itself still has Screen Recording, Accessibility or Input Monitoring that Bridge AI Screen hasn't,
+// Allow for each (which hands it over for good, then macOS's own question for Bridge AI Screen, then
+// System Settings), and how long that's been waiting once it's a day; one handed over that Bridge AI
+// Screen no longer has, Allow again; something stopping Bridge AI Screen, said, with Try Again; and one
+// a profile on this Mac keeps on Bridge AI, said. Gone once there's nothing left to say.
+const HANDED = { screen: 'Screen Recording', accessibility: 'Accessibility', listen: 'Input Monitoring' }
+const kindsIn = (v) => (Array.isArray(v) ? v.filter((k) => HANDED[k]) : [])
+function Handover() {
+  const app = desktopApp()
+  const [h, setH] = useState(null)
+  const [asked, setAsked] = useState({})
+  const [retrying, setRetrying] = useState(false)
+  const [details, setDetails] = useState(false)
+  useEffect(() => {
+    if (typeof app?.screenHandover !== 'function') return undefined
+    let live = true
+    Promise.resolve(app.screenHandover()).then((v) => { if (live && v && typeof v === 'object') setH(v) }, () => {})
+    const off = app.onScreenHandover?.((v) => { if (live && v && typeof v === 'object') setH((x) => ({ ...(x || {}), ...v })) })
+    return () => { live = false; if (typeof off === 'function') off() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const pending = kindsIn(h?.pending)
+  const lost = kindsIn(h?.lost).filter((k) => !pending.includes(k))
+  const managed = kindsIn(h?.managed)
+  const trouble = h?.trouble && typeof h.trouble.said === 'string' ? h.trouble : null
+  if (!pending.length && !lost.length && !managed.length && !trouble) return null
+  const ask = (k) => { setAsked((a) => ({ ...a, [k]: true })); Promise.resolve(app.screenHandoverAsk(k)).catch(() => {}) }
+  const allow = (k) => <button key={k} type="button" className="btn small" onClick={() => ask(k)}>{asked[k] ? t('Allow {what} again', { what: t(HANDED[k]) }) : t('Allow {what}', { what: t(HANDED[k]) })}</button>
+  const retry = () => { setRetrying(true); Promise.resolve(app.screenRestart?.()).catch(() => {}).finally(() => setRetrying(false)) }
+  return (
+    <div className="perm-handover" data-handover={pending.join(',')} data-lost={lost.join(',')} data-trouble={trouble ? trouble.why : ''}>
+      {trouble && <>
+        <b>{trouble.n > 1 ? t('Something keeps stopping Bridge AI Screen') : t('Bridge AI Screen stopped')}</b>
+        <p>{trouble.said} {t("Bridge AI's screen and keyboard features need it.")}</p>
+        <div className="perm-handover-acts">
+          <button type="button" className="btn small" disabled={retrying} onClick={retry}>{t('Try Again')}</button>
+          {Array.isArray(trouble.history) && trouble.history.length > 0 && <button type="button" className="btn small" aria-expanded={details} onClick={() => setDetails((d) => !d)}>{details ? t('Hide Details') : t('Show Details')}</button>}
+        </div>
+        {details && Array.isArray(trouble.history) && <ul className="perm-handover-log">{trouble.history.slice(0, 10).map((x, i) => <li key={i}><span className="muted">{new Date(x.at).toLocaleTimeString()}</span> {String(x.said || '')}</li>)}</ul>}
+      </>}
+      {pending.length > 0 && <>
+        <b>{t('Hand the screen and keyboard to Bridge AI Screen')}</b>
+        <p>{t("Bridge AI's screen and keyboard features now run in Bridge AI Screen, a helper app inside Bridge AI, so the agents you run can't use them. Until you allow it, they keep using what you allowed Bridge AI, which agents can use too. Once it's allowed, Bridge AI takes its own off.")}</p>
+        {h?.stuck && <p className="muted">{t('Waiting since {when}.', { when: new Date(h.since).toLocaleString() })}</p>}
+        <div className="perm-handover-acts">{pending.map(allow)}</div>
+        {Object.keys(asked).length > 0 && <p className="muted">{t('In System Settings, turn on Bridge AI Screen. This card goes once it is.')}</p>}
+      </>}
+      {lost.length > 0 && <>
+        <b>{t('Bridge AI Screen no longer has {what}', { what: lost.map((k) => t(HANDED[k])).join(', ') })}</b>
+        <p>{t("What needs it is off until you allow it again. Bridge AI doesn't use its own instead.")}</p>
+        <div className="perm-handover-acts">{lost.map(allow)}</div>
+      </>}
+      {managed.length > 0 && <p>{t("A profile on this Mac allows {what} to Bridge AI, so agents can use it too. Ask whoever manages this Mac to allow it to Bridge AI Screen instead.", { what: managed.map((k) => t(HANDED[k])).join(', ') })}</p>}
+    </div>
+  )
+}
+
 export default function Permissions() {
   const { data } = usePoll('/fix/list', 60000)
   const { data: fix } = useFix()
@@ -50,6 +107,7 @@ export default function Permissions() {
       <p className="muted small">{here
         ? t('Each is asked for the first time something needs it; nothing here asks until you click.')
         : t('What Bridge AI may use on {device}, and whether it\'s allowed there. A permission is allowed on the computer it\'s for.', { device: device || t('that computer') })}</p>
+      {here && app && <Handover />}
       {/* A restart asked for here comes back here (src/permissions.js). */}
       <SettingsAt.Provider value="permissions">
         <div className="perm-list">

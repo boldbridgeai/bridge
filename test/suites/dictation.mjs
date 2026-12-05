@@ -34,7 +34,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync, execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { ROOT, OUT, TEST, IS_MAC, IS_WIN, startKit, startModel, checks, until, sleep } from '../lib/harness.mjs'
 
@@ -453,6 +453,9 @@ const fakeClipboard = (init = {}) => {
 }
 // The desktop app's side, with a Mac simulated (Electron and the helper stood in for, so it runs on
 // any computer): what Settings is told, the Accessibility question, and the dictation window's paste.
+// On a Mac, what needs Accessibility or Input Monitoring goes through Bridge AI Screen
+// (desktop/screenhelper.js), stood in for here by an object of its shape that runs the stand-in
+// bridgekeys and says what macOS allows it: so whatever's asked is asked of it, never of Bridge AI.
 if (IS_WIN) skip('the desktop app pasting, a Mac simulated', 'its stand-in helper is a shell script')
 else {
   const bin = path.join(OUT, 'bin-dictation-paste')
@@ -507,8 +510,20 @@ else {
     app: { hide: () => { hidden++ }, focus: (o) => { stole.push(o) } },
     screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) },
     ipcMain: { handle: (n, fn) => { handlers[n] = fn }, on: (n, fn) => { handlers[n] = fn } },
-    systemPreferences: { isTrustedAccessibilityClient: (prompt) => { if (prompt) asked.push(prompt); return allowed } },
+    // (Bridge AI's own Accessibility is never looked at or asked for: it's Bridge AI Screen's.)
+    systemPreferences: { isTrustedAccessibilityClient: () => { ownAsked.push('ax'); return true } },
     shell: { openExternal: async (u) => { opened.push(u) } },
+  }
+  // Bridge AI Screen, stood in for: each tool it runs (bridgekeys and its first argument), what it
+  // allows, what it's asked.
+  const ownAsked = []
+  const viaScreen = []
+  const screenStandIn = {
+    spawn: (tool, args) => { viaScreen.push(`${tool} ${args[0]}`); return spawn(helper, args, { stdio: ['pipe', 'pipe', 'ignore'] }) },
+    run: (tool, args, o = {}) => new Promise((resolve) => { viaScreen.push(`${tool} ${args[0]}`); execFile(helper, args, { timeout: o.timeout || 5000 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr, error })) }),
+    status: async () => ({ screen: false, accessibility: allowed, listen: process.env.BRIDGEKEYS_LISTEN === 'yes', post: allowed }),
+    allowed: async (kinds) => { const any = kinds.some((k) => (k === 'listen' ? process.env.BRIDGEKEYS_LISTEN === 'yes' : allowed)); return { helper: any, own: false, any } },
+    ask: async (what) => { asked.push(what); return what === 'accessibility' ? allowed : false },
   }
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')
   const env = { BRIDGE_KEYS: process.env.BRIDGE_KEYS, BRIDGEKEYS_PRESS: process.env.BRIDGEKEYS_PRESS, BRIDGEKEYS_LOG: process.env.BRIDGEKEYS_LOG, BRIDGEKEYS_LISTEN: process.env.BRIDGEKEYS_LISTEN }
@@ -517,7 +532,7 @@ else {
   const me = { own: true }
   const brought = []
   try {
-    await desk.start({ electron, ROOT, DATA: data, URL_BASE: 'http://127.0.0.1:9', preload: '', isOurs: (w) => w === ours, tellMain: async () => {}, askAccess: (pane) => tiles.push(pane), trusted: (e) => e.own === true, pageOf: pages.of, sentFrom: pages.from, openApp: async (b) => { brought.push(b) }, fnUsage: async () => 'emoji' })
+    await desk.start({ electron, ROOT, DATA: data, URL_BASE: 'http://127.0.0.1:9', preload: '', isOurs: (w) => w === ours, tellMain: async () => {}, askAccess: (pane) => tiles.push(pane), trusted: (e) => e.own === true, pageOf: pages.of, sentFrom: pages.from, openApp: async (b) => { brought.push(b) }, fnUsage: async () => 'emoji', screen: screenStandIn })
   } finally {
     Object.defineProperty(process, 'platform', platform)
   }
@@ -526,7 +541,7 @@ else {
     ok(st.paste?.can && st.paste.via === 'bridgekeys' && st.paste.asks === 'accessibility' && st.paste.allowed === false && !asked.length && !tiles.length, 'a Mac (simulated): pasting can work and needs Accessibility, and nothing was asked when the app started', st.paste)
     ok(await call('bridge:paste-access', me) === 'denied' && !asked.length, 'whether it\'s allowed is looked up without asking')
     ok(await call('bridge:paste-ask', { own: false }) === null && !asked.length, 'a page that isn\'t the app\'s own can\'t make it ask')
-    ok(await call('bridge:paste-ask', me) === 'asked' && asked.length === 1 && tiles.join() === 'accessibility' && !opened.length, 'picked: macOS asks (it lists Bridge AI under Accessibility), and the tile says what to do', { asked, tiles, opened })
+    ok(await call('bridge:paste-ask', me) === 'asked' && asked.join() === 'accessibility' && tiles.join() === 'accessibility' && !opened.length && !ownAsked.length, 'picked: macOS asks Bridge AI Screen (it lists it under Accessibility), never Bridge AI itself, and the tile says what to do', { asked, tiles, opened, ownAsked })
     ok(await call('bridge:paste-ask', me) === 'asked' && asked.length === 1 && /Privacy_Accessibility$/.test(opened[0] || ''), 'Allow access again: System Settings at Accessibility, without macOS asking again', opened)
     // The key, pressed in TextEdit (the stand-in helper presses it): the dictation window, told which app.
     await until(() => hud?.shown, 5000, 50)
@@ -561,6 +576,7 @@ else {
     const r = await call('bridge:hud-paste', from, 'Hello there.')
     const p = pasted().at(-1)
     ok(r?.pasted && p?.text === 'Hello there.' && p.args.join(' ') === '--pid 4242', 'the text pasted by the helper, into the app the key was pressed in (TextEdit\'s pid)', { r, p })
+    ok(viaScreen.includes('bridgekeys paste'), 'pasting (⌘V, which needs Accessibility) runs as Bridge AI Screen\'s', viaScreen)
     ok((await call('bridge:hud-paste', me, 'not from the window'))?.error === 'off' && pasted().length === 1, 'only the dictation window can ask for a paste')
     // Paste again, from the list of dictations: into the app it was said in.
     ok((await call('bridge:dictate-repaste', { own: false }, { text: 'Again.', bundle: 'com.apple.TextEdit' }))?.error === 'off' && !brought.length, 'Paste again: only from the app\'s own page')
@@ -601,6 +617,7 @@ else {
     await until(() => hud.told.slice(toldE).some((js) => js.includes('"type":"up"')), 3000, 50)
     const got = await call('bridge:hud-selection', from)
     ok(ed.edit?.on && got?.text === 'teh draft' && pasted().some((x) => x.args.join(' ') === 'selection --pid 4242') && (await call('bridge:hud-selection', me)) === null, 'turned on: as the key\'s let go in TextEdit, what\'s selected there is read (asked of TextEdit, by its pid), for the dictation window only', { ed: ed.edit, got })
+    ok(viaScreen.includes('bridgekeys selection'), 'reading the selection (Accessibility) runs as Bridge AI Screen\'s too', viaScreen)
     delete process.env.BRIDGEKEYS_SELECTION
     await call('bridge:dictate-configure', me, { background: true, to: 'last' })
     // The key pressed with a window of the app's own in front: its page has it, as if pressed there.
@@ -691,6 +708,7 @@ else {
     const told2 = hud.told.length
     const fnOn = await call('bridge:dictate-configure', me, { background: true, to: 'last', key: 'Fn' })
     ok(fnOn.active && !fnOn.needs && !fnOn.fallback && !!(await until(() => hud.told.slice(told2).some((js) => js.includes('"type":"down"')), 3000, 50)), 'allowed: Fn is the key, and held in TextEdit it opens the dictation window', fnOn)
+    ok(viaScreen.includes('bridgekeys modifier') && !viaScreen.includes('bridgekeys hotkey') && !ownAsked.length, 'Fn held on its own (Input Monitoring) runs as Bridge AI Screen\'s; the usual key, which needs nothing, as before; Bridge AI\'s own Accessibility never looked at', { viaScreen, ownAsked })
   } catch (e) {
     ok(false, `the desktop app pasting crashed: ${e.stack}`)
   } finally {

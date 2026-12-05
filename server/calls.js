@@ -2,12 +2,13 @@
 // so meeting notes can offer to start when a call does and to stop when it ends, like Granola.
 // A call app has to keep the mic for a few seconds to count (a quick device check isn't a call),
 // and has to let go of it for a few more to count as ended (a blip isn't the end).
-import { spawn, execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
-import { ROOT, IS_MAC } from './paths.js'
+import { IS_MAC, screenTool } from './paths.js'
+import { execTool } from './screenhelper.js'
 
 // The apps calls happen in, by bundle ID. A browser's helper processes carry its ID plus more.
 const APPS = [
@@ -25,7 +26,7 @@ const START_MS = Number(process.env.BRIDGE_CALL_START_MS || 3000)
 const END_MS = Number(process.env.BRIDGE_CALL_END_MS || 8000)
 
 export const watchBin = () => {
-  const f = process.env.BRIDGE_CALLWATCH || path.join(ROOT, 'native', 'bin', 'callwatch')
+  const f = process.env.BRIDGE_CALLWATCH || screenTool('callwatch')
   return (IS_MAC || process.env.BRIDGE_CALLWATCH) && fs.existsSync(f) ? f : null
 }
 
@@ -107,8 +108,8 @@ export function stop() {
 process.once('exit', () => { if (proc) try { proc.kill('SIGTERM') } catch { /* gone */ } })
 
 // The titles of a call app's windows, which say which meeting it is (Teams names the meeting in its
-// window's title; a browser, the tab in front): when macOS already lets Bridge AI read them, through
-// Accessibility (which dictation's typing uses) or Screen Recording. It never asks. [] when it can't,
+// window's title; a browser, the tab in front): when macOS already lets Bridge AI Screen read them,
+// through Accessibility (which dictation's typing uses) or Screen Recording. It never asks. [] when it can't,
 // or off a Mac. Kept a few seconds, as each window asks.
 const seenTitles = new Map() // app -> { at, titles }
 export function windowTitles(app) {
@@ -118,28 +119,30 @@ export function windowTitles(app) {
   const was = seenTitles.get(app)
   if (was && Date.now() - was.at < 5000) return Promise.resolve(was.titles)
   return new Promise((resolve) => {
-    execFile(bin, ['windows', ...ids], { timeout: 3000, maxBuffer: 256 * 1024 }, (err, out) => {
+    execTool('callwatch', ['windows', ...ids], { direct: bin, timeout: 3000, maxBuffer: 256 * 1024 }, (err, out) => {
       let titles = []
       try { titles = (JSON.parse(String(out || '').trim().split('\n')[0]).windows || []).map((w) => String(w.title || '').slice(0, 300)).filter(Boolean).slice(0, 20) } catch { /* an older callwatch, or none */ }
-      seenTitles.set(app, { at: Date.now(), titles })
+      // (Not kept when it didn't run: in the Mac app, the app lets it only when one of its windows asks.)
+      if (!err) seenTitles.set(app, { at: Date.now(), titles })
       resolve(titles)
     })
   })
 }
 
-// Screen Recording, which lets Bridge AI look at the call's window as people talk and read the
-// names it shows (who's talking, captions), to put names on the transcript. screen(): whether
-// macOS allows it, never asking (null off a Mac, or with no callwatch), kept for a moment as each
-// look asks; fresh: looked at now (you came back to the window, from System Settings). macOS
-// applies a switch turned on there once Bridge AI restarts, which restarts this server too, so
-// its first look after one is always its own. screenAsk(): the same, asking macOS the first time
-// (its own window), for Allow on a meeting. started: when this server started, so a page can tell
+// Screen Recording (Bridge AI Screen's), which lets Bridge AI look at the call's window as people
+// talk and read the names it shows (who's talking, captions), to put names on the transcript.
+// screen(): whether macOS allows it, never asking (null off a Mac, or with no callwatch), kept for a
+// moment as each look asks; fresh: looked at now (you came back to the window, from System
+// Settings). Each look is a callwatch of its own, so a switch turned on there counts from the next
+// one. screenAsk(): the same, asking macOS the first time (its own window, naming Bridge AI
+// Screen), for Allow on a meeting. started: when this server started, so a page can tell
 // whether Bridge AI has restarted since it asked for that.
 export const started = new Date().toISOString()
-const once = (args, ms = 5000) => new Promise((resolve) => {
+// (Each look at a window, and Screen Recording, is Bridge AI Screen's in the Mac app: screenhelper.js.)
+const once = (args, ms = 5000, maxBuffer = 64 * 1024) => new Promise((resolve) => {
   const bin = watchBin()
   if (!bin) return resolve(null)
-  execFile(bin, args, { timeout: ms, maxBuffer: 64 * 1024 }, (err, out) => {
+  execTool('callwatch', args, { direct: bin, timeout: ms, maxBuffer }, (err, out) => {
     try { resolve(JSON.parse(String(out || '').trim().split('\n')[0])) } catch { resolve(null) }
   })
 })
@@ -156,7 +159,8 @@ export async function screenAsk() {
   screenSaid = { at: Date.now(), allowed: typeof r?.allowed === 'boolean' ? r.allowed : null }
   return screenSaid.allowed
 }
-// A picture of the call app's window, as a PNG buffer, or null (not allowed, no window on screen).
+// The words on the call app's window, or null (not allowed, no window on screen): a picture of it
+// read on this Mac by callwatch itself, which hands over only the words (no picture is written).
 // capturing(): one is being taken, or was a moment ago. macOS counts it as the screen being
 // recorded, as a share is, so the desktop app (which moves the floating card out of a share) is told
 // it's Bridge AI's own (/api/calls); callwatch sharing's word trails it by a second and a half.
@@ -164,15 +168,35 @@ let shooting = 0
 let shotAt = 0
 const SHOT_TAIL_MS = 3000
 export const capturing = () => shooting > 0 || Date.now() - shotAt < SHOT_TAIL_MS
-export async function shot(app) {
+// A call in a browser: which of its windows is the call (callwatch callwindow: the biggest whose tab
+// in front names a call service, read inside callwatch, its title never handed out), kept a few
+// seconds. Its words and faces come from that window only, never the biggest of the browser's (which
+// can be showing any tab); with none, none at all. picked(): the one picked, for the desktop app,
+// which lets the server look at a browser only at that window (main.js callLooks).
+let picked = null // { app, id, site, at }
+const PICK_MS = 10_000
+export const pickedWindow = () => (picked && Date.now() - picked.at < 3 * PICK_MS ? { app: picked.app, id: picked.id, site: picked.site } : null)
+export async function callWindow(app) {
+  if (!BROWSERS.has(app)) return null
+  if (picked?.app === app && Date.now() - picked.at < PICK_MS) return picked
   const ids = APPS.filter(([, a]) => a === app).map(([id]) => id)
   if (!ids.length || !watchBin()) return null
-  const file = path.join(os.tmpdir(), `bridge-call-${process.pid}-${Date.now()}.png`)
+  const r = await once(['callwindow', ...ids], 10_000)
+  picked = r?.ok && Number.isInteger(r.id) && r.id > 0 ? { app, id: r.id, site: typeof r.site === 'string' ? r.site.slice(0, 20) : null, at: Date.now() } : null
+  return picked
+}
+// (A browser's: its call's window, or nothing.)
+const windowOf = async (app) => { if (!BROWSERS.has(app)) return []; const w = await callWindow(app); return w ? ['--window', String(w.id)] : null }
+export async function words(app) {
+  const ids = APPS.filter(([, a]) => a === app).map(([id]) => id)
+  if (!ids.length || !watchBin()) return null
+  const win = await windowOf(app)
+  if (!win) return null
   shooting++
   let r
-  try { r = await once(['shot', file, ...ids], 10_000) } finally { shooting--; shotAt = Date.now() }
+  try { r = await once(['words', ...win, ...ids], 10_000, 256 * 1024) } finally { shooting--; shotAt = Date.now() }
   if (r?.error === 'not-allowed') screenSaid = { at: Date.now(), allowed: false }
-  try { return r?.ok ? await fs.promises.readFile(file) : null } catch { return null } finally { fs.promises.rm(file, { force: true }).catch(() => {}) }
+  return r?.ok && typeof r.text === 'string' ? r.text : null
 }
 
 // The faces on the call's video and how each mouth moved, over a burst of pictures of its window
@@ -181,9 +205,11 @@ export async function shot(app) {
 export async function faces(app, { frames = 6, gap = 160 } = {}) {
   const ids = APPS.filter(([, a]) => a === app).map(([id]) => id)
   if (!ids.length || !watchBin()) return null
+  const win = await windowOf(app)
+  if (!win) return null
   shooting++
   let r
-  try { r = await once(['faces', String(frames), String(gap), ...ids], 15_000) } finally { shooting--; shotAt = Date.now() }
+  try { r = await once(['faces', String(frames), String(gap), ...win, ...ids], 15_000) } finally { shooting--; shotAt = Date.now() }
   if (r?.error === 'not-allowed') screenSaid = { at: Date.now(), allowed: false }
   return r?.ok ? r : null
 }

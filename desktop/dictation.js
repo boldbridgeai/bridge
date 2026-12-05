@@ -28,6 +28,10 @@
 // for when you pick it), the keyboard hook's keyTap on Windows and X11, wtype on Wayland. Anything in
 // the way (Secure Input, no Accessibility yet, another app in front now) and it keeps the text, to
 // copy or send.
+// On a Mac, what needs a permission (pasting, reading the selection for edit by voice: Accessibility;
+// Fn or the right ⌥ held on its own: Input Monitoring) runs as Bridge AI Screen's (screen, from
+// main.js: desktop/screenhelper.js), the helper app that alone holds them, never as Bridge AI's,
+// which agents run as. The hotkey and the app in front need none, and run as before.
 // uiohook-napi comes built for each system (Node-API, so any Electron loads it): the app's build
 // doesn't rebuild it (package.json, npmRebuild) and keeps only the system's own (its files lists).
 const fs = require('node:fs')
@@ -309,10 +313,10 @@ const BUNDLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 // perms: the app's permissions (permissions.js), which ask for Accessibility the same way everywhere.
 // onStatus(view): what Settings is told, each time the key is set (main.js keeps what it needs).
 // fnUsage(): what macOS does when 🌐 is pressed (System Settings › Keyboard), for the Fn key's note.
-const openBundle = (bundle) => new Promise((resolve) => execFile('open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
+const openBundle = (bundle) => new Promise((resolve) => execFile('/usr/bin/open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
 const byPath = (u) => { try { const m = /^\/m\/([A-Za-z0-9_-]{1,20})\//.exec(new URL(u).pathname); return m ? { kind: 'machine', machine: m[1] } : { kind: 'own', machine: null } } catch { return null } }
-function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, trusted = () => true, pageOf = byPath, sentFrom = (e) => pageOf(e?.senderFrame?.url || ''), openApp = openBundle, perms = null, onStatus = null, fnUsage = readFnUsage }) {
-  const { BrowserWindow, globalShortcut, screen, ipcMain, clipboard, systemPreferences, shell } = electron
+function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, isOurs, askAccess, trusted = () => true, pageOf = byPath, sentFrom = (e) => pageOf(e?.senderFrame?.url || ''), openApp = openBundle, perms = null, onStatus = null, fnUsage = readFnUsage, screen: helper = null, tool = null }) {
+  const { BrowserWindow, globalShortcut, screen, ipcMain, clipboard, shell } = electron
   const IS_MAC = process.platform === 'darwin'
   let lib = null
   let facts = null
@@ -332,7 +336,10 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
   let ready = false
   let esc = false
   let keyboard = false // the dictation window has the keyboard, for its words to be edited
-  const helperBin = () => process.env.BRIDGE_KEYS || path.join(ROOT, 'native', 'bin', 'bridgekeys')
+  // (Inside Bridge AI Screen's app in the built Mac app: main.js screenTool.)
+  const helperBin = () => process.env.BRIDGE_KEYS || (tool ? tool('bridgekeys') : path.join(ROOT, 'native', 'bin', 'bridgekeys'))
+  // bridgekeys for what needs a permission: as Bridge AI Screen's on a Mac (helper.spawn), else as before.
+  const permitted = (bin, args, opts) => (IS_MAC && helper ? helper.spawn('bridgekeys', args) : spawn(bin, args, opts))
   const readSettings = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'config.json'), 'utf8')).dictation || {} } catch { return {} } }
 
   const say = (wc, detail) => { if (wc && !wc.isDestroyed()) wc.executeJavaScript(`window.dispatchEvent(new CustomEvent('bridge-dictate-key', { detail: ${JSON.stringify(detail)} }))`).catch(() => {}) }
@@ -441,7 +448,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
         // On a Mac it never takes the keyboard from the app you're in, even when clicked, but while
         // you edit its words (takeKeys).
         ...(IS_MAC ? { focusable: false } : {}),
-        webPreferences: { preload, contextIsolation: true, sandbox: true },
+        webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
       })
       // Over the others, on every desktop and over full-screen apps, as the meeting card is.
       hud.setAlwaysOnTop(true, 'floating')
@@ -531,12 +538,18 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
   ipcMain.handle('bridge:hud-keys', (e, on) => (fromHud(e) ? (on === true ? takeKeys() : giveKeys()) : false))
   ipcMain.handle('bridge:hud-copy', (e, text) => { if (!fromHud(e) || typeof text !== 'string') return false; clipboard.writeText(text.slice(0, 200_000)); return true })
   // ---------- Pasting where you're typing ----------
-  // Allowed now? Asked of macOS each time without asking you (Accessibility); elsewhere nothing to allow.
-  const allowedNow = () => !IS_MAC || !!systemPreferences?.isTrustedAccessibilityClient?.(false)
+  // Allowed now? Asked of macOS without asking you (Bridge AI Screen's Accessibility, looked at again a
+  // moment before each paste and whenever it's asked about); elsewhere nothing to allow. Without the
+  // helper (a build without it, or not given one), never.
+  let axNow = false
+  // (Handing over, Bridge AI's own Accessibility counts until Bridge AI Screen has it: screenhelper.js.)
+  const lookAx = async () => { if (IS_MAC) axNow = !!(await helper?.allowed(['accessibility', 'post']).catch(() => null))?.any; return axNow }
+  const allowedNow = () => !IS_MAC || axNow
   const pasteStatus = () => ({ ...pz, allowed: !!pz.can && (pz.asks !== 'accessibility' || allowedNow()) })
   // back: pasted from the card (the words edited there, Accessibility allowed while they waited, or
   // a paste that didn't go), so the window may have the keyboard, or another app be in front by now.
   async function pasteHere(text, { back = false } = {}) {
+    await lookAx()
     const p = pasteStatus()
     if (settings.to !== 'paste' || !p.can) return { error: 'off' }
     if (!p.allowed) return { error: 'accessibility' }
@@ -544,8 +557,8 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
     if (back) keyboard = false
     // The Mac's dictation window doesn't have the keyboard; the helper checks the app in front is
     // still the one the key was pressed in. From the card, that app is brought back to the front
-    // first, as Paste again does. macOS counts the helper's Accessibility as the app's (the app
-    // started it), so both answer alike; if they ever don't, the log says so.
+    // first, as Paste again does. It pastes as Bridge AI Screen's, whose Accessibility was just
+    // looked at; if macOS answers otherwise as it pastes, the log says so.
     if (p.via === 'bridgekeys') {
       let pid = front?.pid
       if (back) {
@@ -555,8 +568,8 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
         if (!now) return { error: 'moved' }
         pid = now.pid
       }
-      const r = await helperPaste({ bin: helperBin(), text, pid })
-      if (r.error === 'accessibility') console.error('dictation: macOS lets Bridge AI use Accessibility, but not its helper (bridgekeys)')
+      const r = await helperPaste({ bin: helperBin(), text, pid, spawnFn: permitted })
+      if (r.error === 'accessibility') console.error('dictation: macOS said Bridge AI Screen has Accessibility, then that its paste (bridgekeys) doesn\'t')
       return r
     }
     // Elsewhere it has it if it was clicked, and on Wayland it may have taken it when it showed:
@@ -574,28 +587,33 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
   const editOn = () => settings.edit === true && !!ev.can && pasteStatus().allowed
   function readSelection(pid) {
     return new Promise((resolve) => {
-      execFile(helperBin(), ['selection', ...(Number.isInteger(pid) && pid > 0 ? ['--pid', String(pid)] : [])], { timeout: 5000, maxBuffer: 1024 * 1024 }, (_err, out) => {
+      const said = (out) => {
         let j = null
         try { j = JSON.parse(String(out || '').trim().split('\n').pop()) } catch { /* below */ }
         resolve(j && typeof j.text === 'string' ? { text: j.text.slice(0, 20000) } : { error: j?.error || 'failed' })
-      })
+      }
+      const args = ['selection', ...(Number.isInteger(pid) && pid > 0 ? ['--pid', String(pid)] : [])]
+      if (IS_MAC && helper) return helper.run('bridgekeys', args, { timeout: 5000, maxBuffer: 1024 * 1024 }).then((r) => said(r.stdout))
+      execFile(helperBin(), args, { timeout: 5000, maxBuffer: 1024 * 1024 }, (_err, out) => said(out))
     })
   }
   ipcMain.handle('bridge:hud-selection', async (e) => (fromHud(e) && sel ? sel : null))
   ipcMain.handle('bridge:hud-paste', (e, text, o) => (fromHud(e) && typeof text === 'string' && text ? pasteHere(text.slice(0, 100_000), { back: o?.back === true }) : { error: 'off' }))
-  ipcMain.handle('bridge:paste-access', (e) => (trusted(e) ? (pasteStatus().allowed ? 'ok' : 'denied') : null))
+  ipcMain.handle('bridge:paste-access', async (e) => { if (!trusted(e)) return null; await lookAx(); return pasteStatus().allowed ? 'ok' : 'denied' })
   // Picking "Where I'm typing" on a Mac: the first time, macOS lists Bridge AI under Accessibility
   // (turned off) and asks in a window of its own, whose Open System Settings goes to that list; after
   // that (Allow access again), the list itself. The tile says what to do there, and goes once it's on.
   let askedMac = false
   ipcMain.handle('bridge:paste-ask', async (e) => {
     if (!trusted(e)) return null
+    await lookAx()
     const p = pasteStatus()
     if (!p.can) return 'no'
     if (p.allowed) return 'ok'
     const r = p.asks === 'accessibility' && perms ? await perms.ask('accessibility') : null
     if (r) return r === 'ok' ? 'ok' : 'asked'
-    if (!askedMac) { askedMac = true; systemPreferences.isTrustedAccessibilityClient(true) } else shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility').catch(() => {})
+    // (Bridge AI Screen asks, on a Mac: never Bridge AI itself, whose Accessibility agents would have.)
+    if (!askedMac) { askedMac = true; await helper?.ask('accessibility').catch(() => null) } else shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility').catch(() => {})
     askAccess?.('accessibility')
     return 'asked'
   })
@@ -615,6 +633,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
   }
   ipcMain.handle('bridge:dictate-repaste', async (e, { text, bundle } = {}) => {
     if (!trusted(e) || typeof text !== 'string' || !text) return { error: 'off' }
+    await lookAx()
     const p = pasteStatus()
     if (!p.can) return { error: 'off' }
     if (!p.allowed) return { error: 'accessibility' }
@@ -623,7 +642,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
       const which = typeof bundle === 'string' && BUNDLE.test(bundle) ? bundle : null
       if (which) await openApp(which); else electron.app?.hide?.()
       const now = await frontNow(which)
-      return now ? helperPaste({ bin: helperBin(), text: words, pid: now.pid }) : { error: 'moved' }
+      return now ? helperPaste({ bin: helperBin(), text: words, pid: now.pid, spawnFn: permitted }) : { error: 'moved' }
     }
     // Windows and Linux: Bridge AI's window steps aside, and the app beneath it gets the keys.
     BrowserWindow.getFocusedWindow()?.minimize()
@@ -672,7 +691,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
     if (g.via === 'bridgekeys' && lib.isLone(key)) {
       const r = await new Promise((resolve) => {
         const timer = setTimeout(() => resolve({ ready: true }), 3000)
-        const s = helperSource({ bin: helperBin(), lone: lib.macLone(key), ...handlers, onState: (j) => { clearTimeout(timer); resolve(j) }, onExit: () => { if (source === s) { source = null; status.active = false } } })
+        const s = helperSource({ bin: helperBin(), lone: lib.macLone(key), spawnFn: permitted, ...handlers, onState: (j) => { clearTimeout(timer); resolve(j) }, onExit: () => { if (source === s) { source = null; status.active = false } } })
         source = s
       })
       if (gen !== applying) return status
@@ -718,17 +737,18 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
 
   // What Settings and the dictation window are told: the key's status, and pasting's.
   const view = () => ({ ...status, paste: pasteStatus(), edit: { ...ev, on: editOn() } })
-  ipcMain.handle('bridge:dictate-status', () => view())
+  ipcMain.handle('bridge:dictate-status', async () => { await lookAx(); return view() })
   ipcMain.handle('bridge:dictate-configure', async (e, s) => {
     if (!s || typeof s !== 'object') return view()
     settings = { ...s }
-    if (lib) { await apply(); onStatus?.(view()) }
+    if (lib) { await lookAx(); await apply(); onStatus?.(view()) }
     return view()
   })
 
   // What this computer has, then the key as Settings has it.
   return (async () => {
-    const imp = (f) => import(pathToFileURL(path.join(ROOT, 'shared', 'dictation', f)).href)
+    // (The built app: through main.js's rootImport, held to the list in the app's own archive.)
+    const imp = (f) => (importShared ? importShared(path.join('shared', 'dictation', f)) : import(pathToFileURL(path.join(ROOT, 'shared', 'dictation', f)).href))
     const [keys, platform] = await Promise.all([imp('keys.js'), imp('platform.js')])
     lib = { ...keys, ...platform }
     facts = { platform: process.platform, arch: process.arch, desktop: true, electron: Number(String(process.versions.electron).split('.')[0]) }
@@ -756,7 +776,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
 const FN_USAGE = ['none', 'input', 'emoji', 'dictation']
 function readFnUsage() {
   if (process.platform !== 'darwin') return Promise.resolve(null)
-  return new Promise((resolve) => execFile('defaults', ['read', 'com.apple.HIToolbox', 'AppleFnUsageType'], { timeout: 3000 }, (err, out) => resolve(err ? null : FN_USAGE[Number(String(out).trim())] || null)))
+  return new Promise((resolve) => execFile('/usr/bin/defaults', ['read', 'com.apple.HIToolbox', 'AppleFnUsageType'], { timeout: 3000 }, (err, out) => resolve(err ? null : FN_USAGE[Number(String(out).trim())] || null)))
 }
 
 // The helper goes with the app (it watches for that), and the shortcuts with will-quit (main.js).

@@ -19,10 +19,18 @@
 //                                      without asking: {"allowed":true}
 //   callwatch screen-ask               the same, asking macOS the first time (its own window, from
 //                                      Allow on a meeting): {"allowed":false}
-//   callwatch shot <out.png> <bundle id>...   a picture of the biggest window those apps have on
-//                                      screen (the call's), for the names it shows as people talk.
-//                                      Never asks: {"ok":true} or {"error":"not-allowed"|"no-window"}
-//   callwatch faces <n> <gap ms> <bundle id>...   n pictures of that window, gap ms apart, read
+//   callwatch callwindow <bundle id>... which of a browser's windows on screen is a call: the biggest
+//                                      whose title (its tab in front) names a call service (Meet,
+//                                      Zoom, Teams, Webex, Whereby, Jitsi, a Slack huddle), read here
+//                                      and never handed out: {"ok":true,"id":123,"site":"meet"} or
+//                                      {"error":"not-allowed"|"no-window"}. Never asks.
+//   callwatch words [--window <id>] <bundle id>...   the words on the biggest window those apps have on screen
+//                                      (the call's), for the names it shows as people talk: a picture
+//                                      of it read on this Mac (Vision), kept in memory and never
+//                                      written anywhere; only the words come out. Never asks:
+//     {"ok":true,"text":"Priya Shah\nDan Ruiz"} or {"error":"not-allowed"|"no-window"}
+//                                      (that window only, with --window: a browser's call window)
+//   callwatch faces <n> <gap ms> [--window <id>] <bundle id>...   n pictures of that window, gap ms apart, read
 //                                      on this Mac for the faces on them and how open each mouth
 //                                      is, and the names on the tiles (faces(), below). Never asks.
 //   callwatch faces-files <png>...     the same for pictures already taken, to check it by.
@@ -118,29 +126,70 @@ func windowTitles(_ bundles: [String]) -> (by: String?, windows: [(bundle: Strin
   return (nil, [])
 }
 
-// The call's window, as a PNG at out: the biggest one on screen of those apps.
-func shot(_ out: String, _ bundles: [String]) -> String {
+// A picture of the call's window, in memory: the biggest one on screen of those apps, no wider than
+// maxWidth. nil when there's none (or no answer in 8 seconds).
+// The call's window among those apps' on screen: the one asked for (window: its id, which must be one
+// of theirs), else the biggest.
+func callWindowOf(_ content: SCShareableContent, _ bundles: [String], _ window: UInt32?) -> SCWindow? {
+  let wins = content.windows.filter { w in bundles.contains(w.owningApplication?.bundleIdentifier ?? "") && w.windowLayer == 0 && w.frame.width >= 320 && w.frame.height >= 200 }
+  if let id = window { return wins.first { $0.windowID == id } }
+  return wins.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
+}
+// A call service, by a browser window's title (the tab in front): its name, or nil.
+let CALL_SITES: [(String, NSRegularExpression)] = [
+  ("meet", #"(^|\s)meet\s*[-–—]|google meet|meet\.google\.com"#), ("zoom", #"zoom meeting|zoom webinar|zoom workplace|app\.zoom\.us"#),
+  ("teams", #"microsoft teams|teams\.microsoft\.com|teams\.live\.com"#), ("webex", #"webex"#), ("whereby", #"whereby"#),
+  ("jitsi", #"jitsi meet|meet\.jit\.si"#), ("slack", #"huddle"#),
+].compactMap { name, rx in (try? NSRegularExpression(pattern: rx, options: [.caseInsensitive])).map { (name, $0) } }
+func siteOf(_ title: String) -> String? {
+  let r = NSRange(title.startIndex..., in: title)
+  return CALL_SITES.first { $0.1.firstMatch(in: title, range: r) != nil }?.0
+}
+func callWindow(_ bundles: [String]) -> String {
   if !CGPreflightScreenCaptureAccess() { return "{\"error\":\"not-allowed\"}" }
   let done = DispatchSemaphore(value: 0)
   var said = "{\"error\":\"no-window\"}"
   Task.detached {
     defer { done.signal() }
     guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) else { return }
-    let wins = content.windows.filter { w in bundles.contains(w.owningApplication?.bundleIdentifier ?? "") && w.windowLayer == 0 && w.frame.width >= 320 && w.frame.height >= 200 }
-    guard let w = wins.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return }
-    let cfg = SCStreamConfiguration()
-    // Enough to read names on tiles; no bigger than 1600 wide.
-    let scale = min(2.0, 1600.0 / max(1.0, Double(w.frame.width)))
-    cfg.width = Int(Double(w.frame.width) * scale)
-    cfg.height = Int(Double(w.frame.height) * scale)
-    cfg.showsCursor = false
-    guard let img = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: w), configuration: cfg),
-          let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out) as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
-    CGImageDestinationAddImage(dest, img, nil)
-    if CGImageDestinationFinalize(dest) { said = "{\"ok\":true}" }
+    let calls = content.windows.filter { w in bundles.contains(w.owningApplication?.bundleIdentifier ?? "") && w.windowLayer == 0 && w.frame.width >= 320 && w.frame.height >= 200 && siteOf(w.title ?? "") != nil }
+    guard let w = calls.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return }
+    said = "{\"ok\":true,\"id\":\(w.windowID),\"site\":\(quote(siteOf(w.title ?? "") ?? ""))}"
   }
   _ = done.wait(timeout: .now() + 8)
   return said
+}
+
+func callWindowImage(_ bundles: [String], maxWidth: Double, window: UInt32? = nil) -> CGImage? {
+  let done = DispatchSemaphore(value: 0)
+  var got: CGImage? = nil
+  Task.detached {
+    defer { done.signal() }
+    guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) else { return }
+    guard let w = callWindowOf(content, bundles, window) else { return }
+    let cfg = SCStreamConfiguration()
+    let scale = min(2.0, maxWidth / max(1.0, Double(w.frame.width)))
+    cfg.width = Int(Double(w.frame.width) * scale)
+    cfg.height = Int(Double(w.frame.height) * scale)
+    cfg.showsCursor = false
+    got = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: w), configuration: cfg)
+  }
+  _ = done.wait(timeout: .now() + 8)
+  return got
+}
+
+// The words on the call's window (enough to read names on tiles: no wider than 1600), read on this
+// Mac; the picture stays in memory.
+func words(_ bundles: [String], window: UInt32? = nil) -> String {
+  if !CGPreflightScreenCaptureAccess() { return "{\"error\":\"not-allowed\"}" }
+  guard let img = callWindowImage(bundles, maxWidth: 1600, window: window) else { return "{\"error\":\"no-window\"}" }
+  let req = VNRecognizeTextRequest()
+  req.recognitionLevel = .accurate
+  req.usesLanguageCorrection = true
+  try? VNImageRequestHandler(cgImage: img, options: [:]).perform([req])
+  let lines = (req.results ?? []).prefix(400).compactMap { $0.topCandidates(1).first?.string }
+  guard let data = try? JSONSerialization.data(withJSONObject: ["ok": true, "text": String(lines.joined(separator: "\n").prefix(20000))]), let out = String(data: data, encoding: .utf8) else { return "{\"error\":\"unreadable\"}" }
+  return out
 }
 
 // Whose mouth moves on the call's video: `frames` pictures of the call's window, `gap` ms apart, each
@@ -150,15 +199,14 @@ func shot(_ out: String, _ bundles: [String]) -> String {
 // memory, nothing is written, and only the numbers and words come out:
 //   {"ok":true,"faces":[{"x":0.1,"y":0.2,"w":0.08,"h":0.12,"open":[0.01,0.06,...]}],"labels":[{"x":...,"text":"Priya Shah"}]}
 // x, y, w and h are shares of the window's width and height, from its top left.
-func faces(_ frames: Int, _ gap: Int, _ bundles: [String]) -> String {
+func faces(_ frames: Int, _ gap: Int, _ bundles: [String], window: UInt32? = nil) -> String {
   if !CGPreflightScreenCaptureAccess() { return "{\"error\":\"not-allowed\"}" }
   let done = DispatchSemaphore(value: 0)
   var shots: [CGImage] = []
   Task.detached {
     defer { done.signal() }
     guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) else { return }
-    let wins = content.windows.filter { w in bundles.contains(w.owningApplication?.bundleIdentifier ?? "") && w.windowLayer == 0 && w.frame.width >= 320 && w.frame.height >= 200 }
-    guard let w = wins.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return }
+    guard let w = callWindowOf(content, bundles, window) else { return }
     let cfg = SCStreamConfiguration()
     // Faces in a room's camera are small: up to twice the window's points, and 2400 wide.
     let scale = min(2.0, 2400.0 / max(1.0, Double(w.frame.width)))
@@ -220,13 +268,24 @@ signal(SIGPIPE, SIG_DFL) // stdout closed: the server has gone, so do we
 let args = CommandLine.arguments.dropFirst()
 if args.first == "screen" { print("{\"allowed\":\(CGPreflightScreenCaptureAccess())}"); exit(0) }
 if args.first == "screen-ask" { print("{\"allowed\":\(CGRequestScreenCaptureAccess())}"); exit(0) }
-if args.first == "shot", args.count >= 3 {
-  print(shot(Array(args)[1], Array(args.dropFirst(2))))
+// (--window <id>: that window of theirs only.)
+func windowArg(_ a: [String]) -> (UInt32?, [String]) {
+  if a.count >= 2, a[0] == "--window", let id = UInt32(a[1]) { return (id, Array(a.dropFirst(2))) }
+  return (nil, a)
+}
+if args.first == "callwindow", args.count >= 2 {
+  print(callWindow(Array(args.dropFirst())))
+  exit(0)
+}
+if args.first == "words", args.count >= 2 {
+  let (window, bundles) = windowArg(Array(args.dropFirst()))
+  print(words(bundles, window: window))
   exit(0)
 }
 if args.first == "faces", args.count >= 4 {
   let a = Array(args)
-  print(faces(max(1, min(12, Int(a[1]) ?? 6)), max(0, min(1000, Int(a[2]) ?? 160)), Array(a.dropFirst(3))))
+  let (window, bundles) = windowArg(Array(a.dropFirst(3)))
+  print(faces(max(1, min(12, Int(a[1]) ?? 6)), max(0, min(1000, Int(a[2]) ?? 160)), bundles, window: window))
   exit(0)
 }
 if args.first == "faces-files", args.count >= 2 {

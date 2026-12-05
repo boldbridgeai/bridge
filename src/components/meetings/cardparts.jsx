@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, refetch } from '../../api.js'
 import { t } from '../../i18n/index.js'
+import { callEvent } from './callevent.js'
 
 // Small things the floating card, the top bar's pill and a call's prompt share: going from one
 // meeting to another that's on at the same time, and a recording's name changed where it shows.
@@ -31,7 +32,7 @@ export function useCallEvents(at, app) {
     setI(0)
     if (!at) return
     let on = true
-    api(`/calls/event${app ? `?app=${encodeURIComponent(app)}` : ''}`).then((d) => on && setList(d?.event ? [d.event, ...(d.others || [])] : [])).catch(() => {})
+    callEvent(app).then((d) => on && setList(d?.event ? [d.event, ...(d.others || [])] : [])).catch(() => {})
     return () => { on = false }
   }, [at, app])
   const n = list.length

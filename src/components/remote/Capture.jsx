@@ -21,6 +21,7 @@
 import { useEffect, useState } from 'react'
 import { openSocket } from '../../api.js'
 import { packFrame, MAX_FRAME, PICTURE, captureSize, bitrateFor, sdpBitrate } from '../../../shared/remote.js'
+import { canHelperStream, helperStream } from './helperStream.js'
 
 const FAKE = new URLSearchParams(location.search).get('fake') === '1'
 // Its way in: the token the server gave the desktop app for this window (server/remote.js), good once.
@@ -64,8 +65,9 @@ async function thumbs() {
   if (FAKE) return FAKE_SOURCES.map((x) => { const c = fakeCanvas(x, 240); drawFake(c, x, 1); return { id: x.id, data: c.toDataURL('image/jpeg', 0.7) } })
   return (await window.bridgeApp?.remote?.thumbs?.().catch(() => null)) || []
 }
-// A stream of the source: the desktop app's screen or window (Electron's desktop capture), or the
-// tests' canvas, drawn on so something changes.
+// A stream of the source: the desktop app's screen or window (on a Mac, as Bridge AI Screen takes it,
+// helperStream.js; elsewhere Electron's desktop capture), or the tests' canvas, drawn on so something
+// changes.
 async function streamOf(source) {
   if (FAKE) {
     // (As macOS says it for a screen it won't give; a locked one ends one it gave.)
@@ -83,6 +85,7 @@ async function streamOf(source) {
   }
   // Its own pixels, its shape kept exactly (a box of another shape would letterbox the picture).
   const size = captureSize(source.w, source.h)
+  if (canHelperStream()) return helperStream(source.id, { w: size.w, h: size.h, fps: 30 })
   return navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: source.id, maxWidth: size.w, maxHeight: size.h, maxFrameRate: 30 } } })
 }
 // The source's stream, tried once more a moment later when it fails, unless the screen is locked
@@ -142,7 +145,7 @@ export default function Capture() {
     // A screen not taken, after a second try: why (in plain words, what the system said as detail),
     // and which screens there are now.
     const failed = (id, { error, r }) => {
-      send({ t: 'error', session: id, ...(r.permission && r.permission !== 'ok' ? { why: 'macOS hasn\'t allowed Bridge AI to record the screen here yet. Allow it at this computer in System Settings › Privacy & Security › Screen & System Audio Recording, then open Bridge AI again.' } : { code: 'capture', why: 'Bridge AI couldn\'t start showing this screen.', detail: String(error?.message || error || '').slice(0, 200) }) })
+      send({ t: 'error', session: id, ...(r.permission && r.permission !== 'ok' ? { why: 'macOS hasn\'t allowed Bridge AI Screen to record the screen here yet. Allow it at this computer in System Settings › Privacy & Security › Screen & System Audio Recording.' } : { code: 'capture', why: 'Bridge AI couldn\'t start showing this screen.', detail: String(error?.message || error || '').slice(0, 200) }) })
       send({ t: 'sources', sources: r.sources || [], permission: r.permission || null, p2p: typeof RTCPeerConnection === 'function' })
     }
     const stop = (id) => {

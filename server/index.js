@@ -2,8 +2,10 @@
 // starts the server with it, before this file). Then what the desktop app handed this server on its
 // pipe, read and the pipe closed before anything else here starts a program that could inherit it
 // (appkeys.js).
-import './lockdown.js'
+import { listed } from './lockdown.js'
 import { appKeys } from './appkeys.js'
+import { servePage, noScriptsFromApi } from './builtpage.js'
+import * as frames from './frames.js'
 import express from 'express'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -411,6 +413,8 @@ app.use(auth.http)
 // Which Devices May Connect, for everything after this (letin.js).
 app.use(letIn.http)
 app.use(pages.http)
+// No script from this app's address but its own built ones (builtpage.js).
+noScriptsFromApi(app)
 // Each request timed, for how Bridge AI itself is doing (perf.js).
 app.use(perf.timing)
 // A change to a meeting or a call, from any window or a phone: the desktop app's card hears it now
@@ -1290,6 +1294,19 @@ app.get('/api/agents/:pane/site/*rest', async (req, res) => {
     if (res.headersSent) return res.destroy()
     res.status(404).json({ error: err.message })
   }
+})
+
+// HTML a page shows in a sandbox (a draft in Files, a Studio page: frames.js), from an address of its
+// own: handed over by the page (POST, which the guard lets in as any of the app's), read by the frame
+// with the frames' key in its address (its sandbox carries no cookie), answered in a sandbox of its own.
+app.post('/api/frames', (req, res) => {
+  try { res.json({ url: `/api/frames/~${auth.frameKey()}/${frames.put(req.body?.html)}` }) } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
+})
+app.get('/api/frames/:id', (req, res) => {
+  const html = frames.get(req.params.id)
+  if (html == null) return res.status(404).type('text/plain').send('Not found')
+  res.set({ 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': frames.FRAME_CSP })
+  res.send(html)
 })
 
 // ---------- Copies between your devices, and from your phone (transfers.js) ----------
@@ -2860,8 +2877,9 @@ meetings.setHelpers({
   ownOf: (job) => modelJobs.listOf(cfg, job), ran: (job, r) => modelJobs.ran(job, r),
   // How much a model on this computer takes at a time, and how long it takes here.
   context: (id) => chatModels.contextOf(id), tokens: chatModels.tokensOf, estimate: (id, text, out) => chatModels.estimate(id, text, out),
-  // A look at the call's window, when Screen Recording allows it (calls.js).
-  canLook: () => calls.screen(), look: (app) => calls.shot(app),
+  // The words on the call's window, when Screen Recording allows it (calls.js: read on this Mac, no
+  // picture kept anywhere).
+  canLook: () => calls.screen(), look: (app) => calls.words(app),
   // Whose mouth moves on the call's video (calls.js faces; sights.js says who that is).
   faces: (app) => calls.faces(app),
 })
@@ -3202,7 +3220,7 @@ app.get('/api/calls', wrap(() => {
     menuBar: cfg.desktop?.menuBar !== false,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
-    recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id) },
+    recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id) },
   }
 }))
 // How hard the computer is pushed, from the desktop app (desktop/strain.js: the system's thermal
@@ -4519,7 +4537,34 @@ const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new 
 // never a program that only holds the key, nor a browser tab, which can't be told from one.
 const remoteWindow = (req) => { if (!signWindow(req)) throw Object.assign(new Error(`Do this in the Bridge AI app on ${relay.thisName()} itself.`), { status: 403, code: 'window' }) }
 const sayErr = (res, e) => res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
-app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req) }) } catch (e) { sayErr(res, e) } })
+app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
+// Control from your devices, as the desktop app keeps it (desktop/main.js askControl): when it was on
+// before the app kept it, the app asks once whether to allow it, here (its own dialog or window) or
+// from a phone paired with this computer before it asked, which it keeps, sealed, with the question:
+// it opens the question here (from this computer only) and gets those phones back. A phone's answer
+// comes through the relay, proven (relayproof.js: never a request a program here can make with
+// Bridge AI's key), from a phone, paired before it was asked; it's passed on to the app, which takes
+// it only from one of the phones it kept. Until it's answered, control stays off: viewing works.
+let controlQuestion = null // { since }
+const pairedPhones = (since) => (relay.status().devices || []).filter((d) => (d.kind || 'phone') === 'phone' && Date.parse(d.addedAt || '') <= since).map((d) => ({ id: d.id, key: relay.deviceOf(d.id)?.key || null })).filter((d) => d.key)
+app.post('/api/remote/control-question', (req, res) => {
+  if (!atThisComputer(req)) return res.status(403).json({ error: `Only Bridge AI on ${relay.thisName()} itself asks this.` })
+  if (req.body?.open !== true) { controlQuestion = null; return res.json({ ok: true }) }
+  // (Asked again, as the app starts: since the first time, never later.)
+  const asked = Number(req.body.since)
+  const since = Math.min(asked > 0 ? asked : Date.now(), controlQuestion?.since ?? Infinity)
+  controlQuestion = { since }
+  res.json({ since, phones: pairedPhones(since) })
+})
+app.post('/api/remote/control-answer', (req, res) => {
+  const id = provenDevice(req)
+  const d = id ? relay.deviceOf(id) : null
+  if (!d || (d.kind || 'phone') !== 'phone') return res.status(403).json({ error: `Answer this on ${relay.thisName()} itself, or from a phone paired with it.` })
+  if (!controlQuestion) return res.status(409).json({ error: 'There\'s nothing to answer now.' })
+  if (!(Date.parse(d.addedAt || '') <= controlQuestion.since)) return res.status(403).json({ error: 'Only a phone paired with this computer before it asked can answer this.' })
+  remote.tellDesktop({ t: 'control-answer', on: req.body?.on === true, device: { id: d.id, key: d.key } })
+  res.json({ ok: true })
+})
 app.post('/api/remote/control', async (req, res) => { try { remoteHere(req); if (req.body?.on === true) remoteWindow(req); res.json(await remote.setControl(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/sessions/:id/stop', (req, res) => { try { remoteHere(req); res.json({ ok: remote.stop(req.params.id) }) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/stop', (req, res) => { try { remoteHere(req); remote.stopAll(); res.json({ ok: true }) } catch (e) { sayErr(res, e) } })
@@ -7409,27 +7454,9 @@ meetings.setHelpers({
 // ---------- Static UI ----------
 
 const dist = UI_DIR
-// The page can't be put in a frame by another site (under its own buttons, to click for you). Not
-// through the relay: there the phone page frames it, and the iPhone app from an address of its own.
-const ownFrames = (res) => { if (!res.req?.headers['x-bridge-relay']) res.set({ 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Content-Type-Options': 'nosniff' }) }
-// Built files carry a content hash in their name, so the browser keeps them for good and a
-// reopen loads them from its cache without asking. index.html is always checked, so an update
-// shows up on the next load.
-app.use(express.static(dist, {
-  index: false,
-  setHeaders: (res, file) => {
-    res.setHeader('Cache-Control', file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache')
-    if (file.endsWith('.html')) ownFrames(res)
-  },
-}))
-app.get('/{*splat}', (req, res) => {
-  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Not found' })
-  res.setHeader('Cache-Control', 'no-cache')
-  ownFrames(res)
-  // From its folder (root): sendFile refuses a path with a dot folder in it, like the AppImage's
-  // /tmp/.mount_… or ~/.local, and the page was a 404 there.
-  res.sendFile('index.html', { root: dist })
-})
+// The page, as built: only its own scripts, never framed by another site, and in the built app only
+// the bytes the build listed (builtpage.js, with the list lockdown.js holds).
+servePage(app, { dist, list: listed(), serveStatic: express.static })
 // What couldn't be read of a request (express.json, above): one whose page went away as it was
 // sent (a window closed or reloaded) has no one to answer and isn't worth its stack in the log; one
 // too big or not JSON is told why, in JSON like every other answer here (it was a page of HTML,

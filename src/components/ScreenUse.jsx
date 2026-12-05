@@ -59,7 +59,7 @@ export async function fixScreen(st, pane, { note, restarted }) {
       await window.bridgeApp.permission.ask('accessibility').catch(() => null)
       return true
     }
-    if (fix === 'screen') { const r = await api('/calls/screen', { method: 'POST' }); note(r.allowed ? t('Screen Recording is allowed.') : t('macOS asked on this Mac: allow Bridge AI there, then pick Screen again.')); return true }
+    if (fix === 'screen') { const r = await api('/calls/screen', { method: 'POST' }); note(r.allowed ? t('Screen Recording is allowed.') : t('macOS asked on this Mac: allow Bridge AI Screen there, then pick Screen again.')); return true }
     if (fix === 'restart') {
       if (!window.confirm(t('Start this agent again with the screen tools?\n\nIt stops and starts again in the same conversation. Anything typed in its terminal and not sent is lost.'))) return false
       note(t('Starting it again with the screen tools…'))

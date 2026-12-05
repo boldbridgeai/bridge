@@ -341,7 +341,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // asks, and never once you quit the app here yourself, until it's opened here again), Allow
   // Screen Recording (System Settings, opened here for someone at this computer), Reopen Bridge AI here.
   const canOpen = () => !!conf.password && !conf.quit && typeof openApp === 'function' && !!openApp(false)
-  const permissionWhy = () => `macOS doesn't let Bridge AI record the screen on ${thisName()}. On ${thisName()}, turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording, then open Bridge AI again there.`
+  const permissionWhy = () => `macOS doesn't let Bridge AI record the screen on ${thisName()}. On ${thisName()}, turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording.`
   function screenStatus() {
     if (!trialOn()) return { can: false, code: 'trial', why: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('remote-screen-on')}.` }
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { can: false, code: 'noDisplay', why: `${thisName()} has no screen to show (Bridge AI runs there without a desktop, as on a server or in Docker).` }
@@ -1307,7 +1307,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       onWatch: (on) => { watching = on; onChange() },
       onError: (e) => {
         sinkError = e
-        for (const s of controlling()) if (s.viewer) tell(s.viewer, { t: 'error', code: e === 'accessibility' ? 'accessibility' : 'input', why: e === 'accessibility' ? `macOS doesn't let Bridge AI control ${thisName()}. On ${thisName()}, turn on Bridge AI in System Settings › Privacy & Security › Accessibility.` : `Control stopped on ${thisName()}: ${e}`, keep: true })
+        for (const s of controlling()) if (s.viewer) tell(s.viewer, { t: 'error', code: e === 'accessibility' ? 'accessibility' : 'input', why: e === 'accessibility' ? `macOS doesn't let Bridge AI control ${thisName()}. On ${thisName()}, turn on Bridge AI Screen in System Settings › Privacy & Security › Accessibility.` : `Control stopped on ${thisName()}: ${e}`, keep: true })
       },
     })
   }
@@ -1764,7 +1764,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // and not locked out, the password the same one, Ask Here First not turned on since.
   const stillGiven = (s, t) => trialOn() && controlOn() && mayGive(s) && !lockedFor(s) && t.pw === (conf.password?.at || null) && (!conf.askFirst || t.ask)
   const controlOffWhy = () => (!conf.password ? passwordFirst() : `${thisName()} doesn't let your other devices control it, so an agent can't be given its screen from here either. That's turned on at ${thisName()} itself, in ${placeEn('remote')}: "Let my other devices control this computer".`)
-  const axWhy = (here) => (here ? 'macOS doesn\'t let Bridge AI control this Mac yet. Allow it in System Settings › Privacy & Security › Accessibility.' : `macOS doesn't let Bridge AI control ${thisName()} yet: that's allowed at ${thisName()} itself, in System Settings › Privacy & Security › Accessibility.`)
+  const axWhy = (here) => (here ? 'macOS doesn\'t let Bridge AI control this Mac yet. Turn on Bridge AI Screen in System Settings › Privacy & Security › Accessibility.' : `macOS doesn't let Bridge AI control ${thisName()} yet: that's allowed at ${thisName()} itself, in System Settings › Privacy & Security › Accessibility.`)
 
   // What an agent's use of this screen needs that isn't so now: null, or { code, why, fix, never }.
   // fix: what one click does about it, at this computer only ('turn-on', 'accessibility', 'screen');
@@ -1787,7 +1787,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     }
     if (os === 'mac' && (st.allowed === false || sinkError === 'accessibility')) return { code: 'accessibility', why: axWhy(here), ...(here ? { fix: 'accessibility' } : {}) }
     const sc = screenStatus()
-    if (sc.code === 'screenPermission') return { code: 'screenPermission', why: here ? 'macOS doesn\'t let Bridge AI record this screen, so an agent couldn\'t see it. Allow it in System Settings › Privacy & Security › Screen & System Audio Recording.' : permissionWhy(), ...(here ? { fix: 'screen' } : {}) }
+    if (sc.code === 'screenPermission') return { code: 'screenPermission', why: here ? 'macOS doesn\'t let Bridge AI Screen record this screen, so an agent couldn\'t see it. Turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording.' : permissionWhy(), ...(here ? { fix: 'screen' } : {}) }
     if (!sc.can) return { code: sc.code, why: sc.why }
     return null
   }
@@ -2168,7 +2168,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return { ok: true }
   }
 
-  return { status, setControl, setPassword, clearPassword, setAskFirst, setDevice, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
+  return { tellDesktop: (ev) => toDesktop(ev), status, setControl, setPassword, clearPassword, setAskFirst, setDevice, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
     // An agent on this screen (@screen: screenuse.js).
     agentNeeds, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen }
 }

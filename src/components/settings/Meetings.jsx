@@ -132,7 +132,7 @@ function ScreenNames() {
     <div className="st-row st-screen-names">
       <span><b>{t('Names from the call')}</b> <span className="muted small">{data.allowed
         ? t('Screen Recording is on: the names your call shows go on the transcript. Only the words are kept, never the picture.')
-        : steps ? t('Turn on Bridge AI under System Settings › Privacy & Security › Screen & System Audio Recording, in Screen Recording.')
+        : steps ? t('Turn on Bridge AI Screen under System Settings › Privacy & Security › Screen & System Audio Recording, in Screen Recording.')
           : t('Screen Recording puts the names your call shows on the transcript. Only the words are kept, never the picture.')}{steps && s.say}</span>{err && <span className="error-text small"> {err}</span>}</span>
       {!data.allowed && (steps
         ? <span className="st-screen-acts">{s.acts}</span>

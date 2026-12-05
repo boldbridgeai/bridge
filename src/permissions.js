@@ -23,10 +23,13 @@ import { tx } from './i18n/index.js'
 //   reset  macOS files it under a name tccutil can forget (Reset and ask again)
 //   restart  what you allow reaches Bridge AI only once it restarts
 //   win    Windows asks about it too
+//   helper on a Mac it's Bridge AI Screen's, the helper app inside Bridge AI that alone sees the screen
+//          and presses keys (desktop/screenhelper.js): macOS lists it by that name, and agents, which
+//          run as Bridge AI, never have it
 export const KINDS = {
   microphone: { label: tx('Microphone'), why: tx('Voice notes, dictation and meeting notes.'), app: true, reset: true, win: true },
-  accessibility: { label: tx('Accessibility'), why: tx('Pasting what you dictate where you\'re typing.'), app: true, reset: true },
-  'input-monitoring': { label: tx('Input Monitoring'), why: tx('Fn or the right ⌥ held as the dictation key, from other apps.'), app: true, reset: true },
+  accessibility: { label: tx('Accessibility'), why: tx('Pasting what you dictate where you\'re typing.'), app: true, reset: true, helper: true },
+  'input-monitoring': { label: tx('Input Monitoring'), why: tx('Fn or the right ⌥ held as the dictation key, from other apps.'), app: true, reset: true, helper: true },
   calendars: { label: tx('Calendars'), why: tx('Your schedule in Today, and meeting notes named after their event.'), reset: true },
   reminders: { label: tx('Reminders'), why: tx('Your own to-dos from meetings, in the Reminders list you pick.'), reset: true },
   'full-disk': { label: tx('Full Disk Access'), why: tx('Reading Mail, for your inbox and for meeting notes.'), reset: true, restart: true },

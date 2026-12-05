@@ -1,0 +1,700 @@
+// bridgescreen: Bridge AI Screen, the only part of Bridge AI that macOS lets see the screen and use
+// the keyboard and mouse (Screen & System Audio Recording, Accessibility, Input Monitoring). It's an
+// app of its own inside Bridge AI (Contents/Helpers/Bridge AI Screen.app, bundle id
+// dev.bridge-ai.app.screen), so macOS lists it and asks about it apart from Bridge AI, and it runs as
+// its own "responsible process": macOS gives a program the permissions of the app responsible for
+// it, and every agent Bridge AI starts is Bridge AI's, not this helper's. So an agent (and anything it
+// starts: a script, a daemon, osascript) has none of what you allow here; only Bridge AI's own
+// features, which come through this helper, do.
+//
+// What it does: starts Bridge AI's own tools that need those permissions (bridgekeys, callwatch,
+// bridgecapture, which are inside this helper's own app, under its seal; and macOS's screencapture for
+// a part of the screen you drag out), as its own children, so macOS counts them as Bridge AI Screen's,
+// and passes what they read and write to the app over its stdin and stdout. Nothing else: it runs no
+// other program, opens no socket, and takes nothing from the command line.
+//
+// Who it answers: only the Bridge AI app that started it, over the pipes it was started with.
+//   - It makes itself its own responsible process as it starts (macOS's
+//     responsibility_spawnattrs_setdisclaim, which Chromium, Firefox, LLDB and Qt Creator use for the
+//     same reason): run again in place with that set (else as a child of its own). If macOS still
+//     doesn't count it as its own, it says {"t":"error","error":"not-own"} and exits, rather than run
+//     with Bridge AI's permissions.
+//   - Its stdin and stdout must be the two ends of local sockets with one and the same process at the
+//     other end (the kernel's LOCAL_PEERTOKEN), as the app's pipes to a program it starts are; a FIFO,
+//     a file or anyone else's socket is refused ({"t":"error","error":"parent"}). Built for release
+//     (scripts/calltap.js --release), that process must be the Bridge AI app itself, checked by its
+//     audit token: its code signature (its bundle id, the same certificate as this helper) and
+//     macOS having it running as that app, finished launching. A program running Bridge AI's own
+//     executable as Node (ELECTRON_RUN_AS_NODE, which the server needs) never is.
+//   - The app's first line names the process it started as this helper ({"t":"hello","pid":…});
+//     nothing is said or done before it, and it must come within 10 seconds. The app writes it only to
+//     the helper it started, so a program of another kind the app runs can't stand in for it.
+//   - Built for release, it runs only from inside Bridge AI (Contents/Helpers), checks its own app
+//     against its seal as it starts (its tools too), and pins each tool's code hash then; a tool is
+//     started suspended, its running code checked against that (its name, that hash, the helper's own
+//     certificate), and only then let go, so a file changed or swapped in between is never run.
+//   - It exits when the app goes, or when its stdin closes.
+//   A build of your own from a clone (no --release) leaves the check of the app out
+//   (BRIDGESCREEN_ANY_PARENT), as native/bridgesign's does, and may take the tools' folder from
+//   BRIDGESCREEN_TOOLS (the tests' stand-ins).
+//
+// Its words, one JSON object a line each way. Binary data is base64 ("b").
+//   hello     {"t":"hello","pid":…} first -> {"t":"ready","pid":…,"own":true,"how":"exec"|"child"|"already","version":"…"}
+//   status    -> {"t":"status","screen":…,"accessibility":…,"listen":…,"post":…}  (only looks)
+//   ask       {"t":"ask","what":"screen"|"accessibility"|"listen"|"post"} -> {"t":"asked","what":…,"allowed":…}
+//             macOS's own question, named Bridge AI Screen (the first time; then its answer)
+//   spawn     {"t":"spawn","ch":n,"tool":"bridgekeys"|"callwatch"|"bridgecapture"|"screencapture","args":[…]}
+//             -> {"t":"spawned","ch":n,"pid":p} or {"t":"spawn-error","ch":n,"error":"…"}
+//             then {"t":"out","ch":n,"b":…}, {"t":"err","ch":n,"b":…} and last {"t":"exit","ch":n,"code":c,"signal":s}
+//   in / eof  {"t":"in","ch":n,"b":…} to its stdin; {"t":"eof","ch":n} closes it
+//   kill      {"t":"kill","ch":n,"sig":"SIGTERM"|"SIGINT"|"SIGHUP"|"SIGKILL"}
+//   ping      {"t":"ping","n":…} -> {"t":"pong","n":…}
+//   kept      -> {"t":"kept","v":"…"|null}: what the app last kept here (its sealed state: the hand-over,
+//             control from your devices), so a copy of the app's own file put back can't undo it
+//   keep      {"t":"keep","v":"…"} (8 KB at most) -> {"t":"stored","ok":true|false}
+//             A release build keeps it in the login keychain, an item of Bridge AI Screen's own whose
+//             access list names only Bridge AI Screen for every right (helperOnlyAccess): no other
+//             program reads, changes or deletes it without macOS asking, and Bridge AI Screen answers
+//             only the Bridge AI app. A test build keeps it in a file
+//             (BRIDGESCREEN_TEST_KEPT) or for this run only, and never touches a keychain.
+// Anything it doesn't take: {"t":"bad","why":"…"}. screencapture is only ever the picker you drag
+// on (-i), into one file; the rest of macOS's screencapture (the whole screen, at once) isn't taken.
+//   swiftc -O -target arm64-apple-macos14.0 native/bridgescreen.swift -o "Bridge AI Screen"
+//   (scripts/calltap.js builds it for both chips and puts it in its app, with native/bridgescreen.plist)
+import AppKit
+import CryptoKit
+import Darwin
+import Foundation
+import Security
+
+let VERSION = "2"
+let TOOLS = ["bridgekeys", "callwatch", "bridgecapture"]
+let SCREENCAPTURE = "/usr/sbin/screencapture"
+let MAX_CHILDREN = 32
+let MAX_LINE = 4 * 1024 * 1024
+let env = ProcessInfo.processInfo.environment
+
+signal(SIGPIPE, SIG_IGN)
+
+// ---------- saying things ----------
+let outLock = NSLock()
+func writeAll(_ fd: Int32, _ data: Data) -> Bool {
+  data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+    guard var p = raw.baseAddress else { return true }
+    var left = raw.count
+    while left > 0 {
+      let n = write(fd, p, left)
+      if n < 0 { if errno == EINTR { continue }; return false }
+      p += n
+      left -= n
+    }
+    return true
+  }
+}
+func say(_ obj: [String: Any]) {
+  guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes, .sortedKeys]) else { return }
+  outLock.lock()
+  let ok = writeAll(1, data + Data([0x0a]))
+  outLock.unlock()
+  // Nobody reading: the app is gone.
+  if !ok { finish(0) }
+}
+func fail(_ error: String, _ code: Int32) -> Never {
+  say(["t": "error", "error": error])
+  exit(code)
+}
+
+// ---------- its own responsible process ----------
+// libquarantine's responsibility calls, looked up as the program runs (they're in every macOS since
+// 10.14, with no header in the SDK): who macOS counts as responsible for a process, and the spawn
+// setting that makes a new program its own.
+typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+typealias Responsible = @convention(c) (pid_t) -> pid_t
+let libquarantine = dlopen("/usr/lib/system/libquarantine.dylib", RTLD_NOW)
+let disclaimFn: Disclaim? = dlsym(libquarantine ?? dlopen(nil, RTLD_NOW), "responsibility_spawnattrs_setdisclaim").map { unsafeBitCast($0, to: Disclaim.self) }
+let responsibleFn: Responsible? = dlsym(libquarantine ?? dlopen(nil, RTLD_NOW), "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: Responsible.self) }
+func responsibleFor(_ pid: pid_t) -> pid_t? {
+  guard let f = responsibleFn else { return nil }
+  let r = f(pid)
+  return r > 0 ? r : nil
+}
+func isOwn() -> Bool {
+  #if BRIDGESCREEN_ANY_PARENT
+  // (The tests' macOS, where it counts as its own only once run again in place (exec), only as a
+  // child of its own (child), or never: BRIDGESCREEN_TEST_OWN.)
+  let stage = env["BRIDGESCREEN_STAGE"] ?? ""
+  switch env["BRIDGESCREEN_TEST_OWN"] {
+  case "never": return false
+  case "exec": return stage == "exec" || stage == "child"
+  case "child": return stage == "child"
+  default: break
+  }
+  #endif
+  return responsibleFor(getpid()) == getpid()
+}
+func cStrings(_ list: [String]) -> [UnsafeMutablePointer<CChar>?] { list.map { strdup($0) } + [nil] }
+// This program again, with what it was given (stdin, stdout and stderr; nothing else), its own
+// responsible process. exec: in place (the same process, so the app's pipes and its parent stay as
+// they are); otherwise a child, which this one waits for. Returns only when it couldn't.
+func respawn(exec inPlace: Bool, stage: String) -> pid_t? {
+  guard let disclaim = disclaimFn else { return nil }
+  var attr: posix_spawnattr_t?
+  posix_spawnattr_init(&attr)
+  defer { posix_spawnattr_destroy(&attr) }
+  var flags = Int32(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)
+  if inPlace { flags |= Int32(POSIX_SPAWN_SETEXEC) }
+  posix_spawnattr_setflags(&attr, Int16(flags))
+  var none = sigset_t()
+  sigemptyset(&none)
+  posix_spawnattr_setsigmask(&attr, &none)
+  var all = sigset_t()
+  sigfillset(&all)
+  posix_spawnattr_setsigdefault(&attr, &all)
+  if disclaim(&attr, 1) != 0 { return nil }
+  var acts: posix_spawn_file_actions_t?
+  posix_spawn_file_actions_init(&acts)
+  defer { posix_spawn_file_actions_destroy(&acts) }
+  for fd: Int32 in [0, 1, 2] { posix_spawn_file_actions_addinherit_np(&acts, fd) }
+  let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
+  var argv = cStrings([me])
+  var envp = cStrings(env.filter { $0.key != "BRIDGESCREEN_STAGE" }.map { "\($0.key)=\($0.value)" } + ["BRIDGESCREEN_STAGE=\(stage)"])
+  defer { for p in argv { free(p) }; for p in envp { free(p) } }
+  var pid: pid_t = 0
+  let r = posix_spawn(&pid, me, &acts, &attr, &argv, &envp)
+  return r == 0 ? pid : nil
+}
+// As it starts: "already" (macOS counts it as its own already), "exec" (run again in place), "child"
+// (a child of its own, its own, with this one passing on its exit). Never runs on as Bridge AI's.
+func becomeOwn() -> String {
+  let stage = env["BRIDGESCREEN_STAGE"] ?? ""
+  if isOwn() { return stage == "exec" ? "exec" : stage == "child" ? "child" : "already" }
+  if stage == "child" { fail("not-own", 3) }
+  if stage == "" { _ = respawn(exec: true, stage: "exec") } // returns only when it couldn't
+  // In place didn't make it its own here: a child that is, and this one waits for it, passing on
+  // what stops it and its exit.
+  guard let child = respawn(exec: false, stage: "child") else { fail("not-own", 3) }
+  for sig in [SIGTERM, SIGINT, SIGHUP] {
+    signal(sig, SIG_IGN)
+    let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+    src.setEventHandler { kill(child, sig) }
+    src.resume()
+    relayed.append(src)
+  }
+  // (The parent's own watch: it goes when the app does, and the child, which watches this one, too.)
+  let parent = getppid()
+  let watch = DispatchSource.makeTimerSource(queue: .main)
+  watch.schedule(deadline: .now() + 1, repeating: 1)
+  watch.setEventHandler { if getppid() != parent { kill(child, SIGTERM) } }
+  watch.resume()
+  relayed.append(watch)
+  DispatchQueue.global().async {
+    var status: Int32 = 0
+    while waitpid(child, &status, 0) < 0 && errno == EINTR {}
+    let sig = status & 0x7f
+    exit(sig == 0 ? (status >> 8) & 0xff : 128 + sig)
+  }
+  dispatchMain()
+}
+var relayed: [DispatchSourceProtocol] = []
+
+
+// ---------- who it answers ----------
+// This helper's own bundle id is the app's with ".screen" after it (dev.bridge-ai.app.screen; the
+// smoke test's build, dev.bridge-ai.smoke.screen): the app's is what's left.
+func appId() -> String? {
+  guard let mine = Bundle.main.bundleIdentifier, mine.hasSuffix(".screen") else { return nil }
+  return String(mine.dropLast(".screen".count))
+}
+func ownStatic() -> SecStaticCode? {
+  var me: SecCode?
+  guard SecCodeCopySelf([], &me) == errSecSuccess, let me = me else { return nil }
+  var st: SecStaticCode?
+  return SecCodeCopyStaticCode(me, [], &st) == errSecSuccess ? st : nil
+}
+// The certificate this helper is signed with (its leaf's SHA-1, as a code requirement takes it), or
+// nil when it's signed ad hoc (no certificate).
+func ownLeaf() -> String? {
+  guard let st = ownStatic() else { return nil }
+  var info: CFDictionary?
+  guard SecCodeCopySigningInformation(st, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+        let d = info as? [String: Any], let certs = d[kSecCodeInfoCertificates as String] as? [SecCertificate], let leaf = certs.first else { return nil }
+  return Insecure.SHA1.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02x", $0) }.joined()
+}
+// The app this helper is inside (…/Bridge AI.app for …/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app).
+func containingApp() -> URL? {
+  let b = Bundle.main.bundleURL.standardizedFileURL
+  let helpers = b.deletingLastPathComponent()
+  guard helpers.lastPathComponent == "Helpers", helpers.deletingLastPathComponent().lastPathComponent == "Contents" else { return nil }
+  return helpers.deletingLastPathComponent().deletingLastPathComponent()
+}
+func requirement(_ text: String) -> SecRequirement? {
+  var r: SecRequirement?
+  return SecRequirementCreateWithString(text as CFString, [], &r) == errSecSuccess ? r : nil
+}
+// Who is at the other end of fd, as the kernel says: its audit token (LOCAL_PEERTOKEN), only for a
+// local socket (a pipe, a FIFO or a file has no other end that can be asked). The app's pipes to a
+// program it starts are such sockets, with the app at the other end.
+func peerToken(_ fd: Int32) -> audit_token_t? {
+  var st = stat()
+  guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFSOCK else { return nil }
+  var family = sockaddr_storage()
+  var flen = socklen_t(MemoryLayout<sockaddr_storage>.size)
+  let local = withUnsafeMutablePointer(to: &family) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &flen) } }
+  guard local == 0, family.ss_family == sa_family_t(AF_UNIX) else { return nil }
+  var tok = audit_token_t()
+  var len = socklen_t(MemoryLayout<audit_token_t>.size)
+  return getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, &tok, &len) == 0 ? tok : nil
+}
+func pidOf(_ t: audit_token_t) -> pid_t { pid_t(bitPattern: t.val.5) }
+func same(_ a: audit_token_t, _ b: audit_token_t) -> Bool {
+  withUnsafeBytes(of: a) { x in withUnsafeBytes(of: b) { y in x.elementsEqual(y) } }
+}
+// The process holding that audit token, as code: by its token (pid and pid version together), so a
+// process that ended and whose pid came round again is never taken for it.
+func codeOf(_ t: audit_token_t) -> SecCode? {
+  var token = t
+  let data = Data(bytes: &token, count: MemoryLayout<audit_token_t>.size)
+  var code: SecCode?
+  return SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributeAudit: data] as CFDictionary, [], &code) == errSecSuccess ? code : nil
+}
+// Whether the process with that token is the Bridge AI app: its code signature holds and is the
+// app's (its bundle id, signed with this helper's own certificate; signed ad hoc, the app this helper
+// is inside, as signed), and macOS has it as that app, finished launching (a program that only runs
+// the app's executable never is).
+func isTheApp(_ t: audit_token_t) -> Bool {
+  let pid = pidOf(t)
+  guard pid > 1, let id = appId(), let code = codeOf(t) else { return false }
+  if let leaf = ownLeaf() {
+    guard let req = requirement("identifier \"\(id)\" and certificate leaf = H\"\(leaf)\"") else { return false }
+    if SecCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), req) != errSecSuccess { return false }
+  } else {
+    // Ad hoc: no certificate to hold it to, only the app this helper is inside, as signed (its
+    // designated requirement is its own code's hash).
+    guard let app = containingApp() else { return false }
+    var st: SecStaticCode?
+    guard SecStaticCodeCreateWithPath(app as CFURL, [], &st) == errSecSuccess, let st = st else { return false }
+    var dr: SecRequirement?
+    guard SecCodeCopyDesignatedRequirement(st, [], &dr) == errSecSuccess, let dr = dr else { return false }
+    if SecCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), dr) != errSecSuccess { return false }
+    guard let idReq = requirement("identifier \"\(id)\""), SecCodeCheckValidity(code, [], idReq) == errSecSuccess else { return false }
+  }
+  guard let running = NSRunningApplication(processIdentifier: pid) else { return false }
+  return running.bundleIdentifier == id && running.isFinishedLaunching
+}
+// Who it answers: the process at the other end of both its stdin and its stdout, the same one, and
+// (built for release) the Bridge AI app. A FIFO, a file, or a socket of anyone else's is refused, so a
+// program that starts this helper with ends of its own can't talk to it, even as a child of the app.
+func answering() -> audit_token_t? {
+  guard let a = peerToken(0), let b = peerToken(1), same(a, b) else { return nil }
+  #if BRIDGESCREEN_ANY_PARENT
+  return a
+  #else
+  return isTheApp(a) ? a : nil
+  #endif
+}
+// The app said, first of all, which process it started as this helper (its pid: this one, or, as
+// the child this one had to start to be its own, its parent, this same helper). Only the app writes
+// to this helper's stdin, and it writes that only to the helper it started: a program of another
+// kind the app started (whose stdin the app writes to as well) never gets that line with its own pid.
+func helloOk(_ m: [String: Any]) -> Bool {
+  guard m["t"] as? String == "hello", let pid = (m["pid"] as? NSNumber)?.int32Value else { return false }
+  if pid == getpid() { return true }
+  return env["BRIDGESCREEN_STAGE"] == "child" && pid == getppid() && parentIsMe()
+}
+// (As the child stage: its parent is this helper itself, its code as signed.)
+func parentIsMe() -> Bool {
+  guard let ms = ownStatic() else { return false }
+  var dr: SecRequirement?
+  var pcode: SecCode?
+  guard SecCodeCopyDesignatedRequirement(ms, [], &dr) == errSecSuccess, let dr = dr,
+        SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: NSNumber(value: getppid())] as CFDictionary, [], &pcode) == errSecSuccess, let pcode = pcode else { return false }
+  return SecCodeCheckValidity(pcode, SecCSFlags(rawValue: kSecCSStrictValidate), dr) == errSecSuccess
+}
+
+// ---------- the tools ----------
+// Bridge AI's own tools are inside this helper's app (Contents/MacOS: bridgekeys, callwatch,
+// bridgecapture), under its seal, signed with it (sign.js) and with its entitlements (none). Built for
+// release it runs only from inside Bridge AI (Contents/Helpers). The test build may take another
+// folder (BRIDGESCREEN_TOOLS: the tests' stand-ins).
+func toolsDir() -> URL {
+  #if BRIDGESCREEN_ANY_PARENT
+  if let d = env["BRIDGESCREEN_TOOLS"], !d.isEmpty { return URL(fileURLWithPath: d) }
+  #endif
+  return Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS")
+}
+// Each tool's code hash (cdhash) as this helper found it when it started, after checking its own app
+// still matches its seal (every file, the tools in it too): a tool is run only if the program it
+// becomes is that code, checked after it's started and before it runs (below). A file changed or put
+// in its place since is never run as Bridge AI Screen's. nil: not in this build.
+var pinned: [String: String] = [:]
+func cdhash(_ st: SecStaticCode) -> String? {
+  var info: CFDictionary?
+  guard SecCodeCopySigningInformation(st, [], &info) == errSecSuccess, let d = info as? [String: Any], let u = d[kSecCodeInfoUnique as String] as? Data else { return nil }
+  return u.map { String(format: "%02x", $0) }.joined()
+}
+func pinTools() -> String? {
+  var checkSeal = true
+  #if BRIDGESCREEN_ANY_PARENT
+  checkSeal = env["BRIDGESCREEN_TOOLS"] == nil
+  if env["BRIDGESCREEN_TOOLS"] != nil && env["BRIDGESCREEN_TEST_PIN"] != "1" { return nil } // (the stand-ins are scripts)
+  #else
+  if containingApp() == nil { return "not-in-app" }
+  #endif
+  if checkSeal, let me = ownStatic() {
+    let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
+    if SecStaticCodeCheckValidity(me, flags, nil) != errSecSuccess { return "changed" }
+  }
+  for name in TOOLS {
+    let url = toolsDir().appendingPathComponent(name)
+    var st: SecStaticCode?
+    guard FileManager.default.isExecutableFile(atPath: url.path), SecStaticCodeCreateWithPath(url as CFURL, [], &st) == errSecSuccess, let st = st else { continue }
+    if let h = cdhash(st) { pinned[name] = h }
+  }
+  return nil
+}
+var pinning = true
+// The requirement a started tool's code must meet: its name, the code pinned for it (and with a
+// certificate, this helper's own). macOS's screencapture: Apple's.
+func toolRequirement(_ name: String) -> SecRequirement? {
+  if name == "screencapture" { return requirement("anchor apple and identifier \"com.apple.screencapture\"") }
+  guard let h = pinned[name] else { return nil }
+  var text = "identifier \"\(name)\" and cdhash H\"\(h)\""
+  if let leaf = ownLeaf() { text += " and certificate leaf = H\"\(leaf)\"" }
+  return requirement(text)
+}
+// screencapture only as the picker you drag on: -i, with -x (no sound), -o (no window shadow) or -r
+// (not scaled) beside it, into one .png named last. Anything else (the whole screen at once, a window
+// by id, the clipboard) is refused.
+func screencaptureArgsOk(_ args: [String]) -> Bool {
+  guard args.count >= 2, args.contains("-i"), let file = args.last, file.hasPrefix("/"), file.lowercased().hasSuffix(".png"), !file.contains("\0") else { return false }
+  return args.dropLast().allSatisfy { ["-i", "-x", "-o", "-r"].contains($0) }
+}
+func resolveTool(_ name: String, _ args: [String]) -> (String?, String?) {
+  if name == "screencapture" {
+    if !screencaptureArgsOk(args) { return (nil, "screencapture is only the picker you drag on (-i), into one .png") }
+    return (SCREENCAPTURE, nil)
+  }
+  guard TOOLS.contains(name) else { return (nil, "not one of Bridge AI's tools") }
+  let path = toolsDir().appendingPathComponent(name).path
+  var isDir: ObjCBool = false
+  guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue, FileManager.default.isExecutableFile(atPath: path) else { return (nil, "\(name) isn't in this build") }
+  if pinning && pinned[name] == nil { return (nil, "\(name) isn't in this build") }
+  return (path, nil)
+}
+
+// ---------- the children ----------
+final class Child {
+  let ch: Int
+  var pid: pid_t = 0
+  var inFd: Int32 = -1, outFd: Int32 = -1, errFd: Int32 = -1
+  // Its stdin written on a queue of its own: a tool that's slow to read never holds up the rest
+  // (nor its own output, which it may be waiting to write).
+  let inQueue = DispatchQueue(label: "bridgescreen.in")
+  var outDone = false, errDone = false, exited = false, told = false
+  var status: Int32 = 0
+  var sources: [DispatchSourceProtocol] = []
+  init(ch: Int) { self.ch = ch }
+}
+let queue = DispatchQueue(label: "bridgescreen")
+var children: [Int: Child] = [:]
+// What a tool is started with: where you are and the language, nothing else of the app's.
+func childEnv() -> [String] {
+  var out = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+  for k in ["HOME", "TMPDIR", "LANG", "USER", "LOGNAME", "__CF_USER_TEXT_ENCODING"] { if let v = env[k] { out[k] = v } }
+  for (k, v) in env where k.hasPrefix("LC_") { out[k] = v }
+  return out.map { "\($0.key)=\($0.value)" }
+}
+// Once its output has all been said and it has exited: its exit, then it's forgotten.
+func maybeDone(_ c: Child) {
+  guard c.outDone && c.errDone && c.exited && !c.told else { return }
+  c.told = true
+  if c.inFd >= 0 { let fd = c.inFd; c.inFd = -1; c.inQueue.async { close(fd) } }
+  let sig = c.status & 0x7f
+  say(["t": "exit", "ch": c.ch, "code": sig == 0 ? Int((c.status >> 8) & 0xff) : NSNull(), "signal": sig == 0 ? NSNull() : signalName(sig)])
+  for s in c.sources { s.cancel() }
+  children[c.ch] = nil
+}
+let SIGNALS: [String: Int32] = ["SIGTERM": SIGTERM, "SIGINT": SIGINT, "SIGHUP": SIGHUP, "SIGKILL": SIGKILL]
+func signalName(_ n: Int32) -> String { SIGNALS.first { $0.value == n }?.key ?? "SIG\(n)" }
+// Started suspended (it runs nothing of its own yet), its running code checked against the tool's
+// requirement (by its pid, which can't be another's: it's this helper's child, not yet waited for),
+// then let go; or killed, unrun.
+func startChecked(_ file: String, _ tool: String, _ args: [String]) -> (Child?, String?) {
+  var inP: [Int32] = [-1, -1], outP: [Int32] = [-1, -1], errP: [Int32] = [-1, -1]
+  // (Its stdin a socket pair, not a pipe: bridgekeys checks who's at the other end by the socket's
+  // audit token, which is this helper, the program around it.)
+  guard socketpair(AF_UNIX, SOCK_STREAM, 0, &inP) == 0, pipe(&outP) == 0, pipe(&errP) == 0 else { return (nil, "no pipes") }
+  for fd in [inP[1], outP[0], errP[0]] { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
+  var attr: posix_spawnattr_t?
+  posix_spawnattr_init(&attr)
+  defer { posix_spawnattr_destroy(&attr) }
+  posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_START_SUSPENDED))
+  var none = sigset_t()
+  sigemptyset(&none)
+  posix_spawnattr_setsigmask(&attr, &none)
+  var all = sigset_t()
+  sigfillset(&all)
+  posix_spawnattr_setsigdefault(&attr, &all)
+  var acts: posix_spawn_file_actions_t?
+  posix_spawn_file_actions_init(&acts)
+  defer { posix_spawn_file_actions_destroy(&acts) }
+  posix_spawn_file_actions_adddup2(&acts, inP[0], 0)
+  posix_spawn_file_actions_adddup2(&acts, outP[1], 1)
+  posix_spawn_file_actions_adddup2(&acts, errP[1], 2)
+  posix_spawn_file_actions_addchdir_np(&acts, "/")
+  var argv = cStrings([file] + args)
+  var envp = cStrings(childEnv())
+  defer { for p in argv { free(p) }; for p in envp { free(p) } }
+  var pid: pid_t = 0
+  let r = posix_spawn(&pid, file, &acts, &attr, &argv, &envp)
+  for fd in [inP[0], outP[1], errP[1]] { close(fd) }
+  if r != 0 { for fd in [inP[1], outP[0], errP[0]] { close(fd) }; return (nil, "couldn't start \(tool): \(String(cString: strerror(r)))") }
+  var ok = !pinning
+  if pinning, let req = toolRequirement(tool) {
+    var code: SecCode?
+    if SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: NSNumber(value: pid)] as CFDictionary, [], &code) == errSecSuccess, let code = code {
+      ok = SecCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), req) == errSecSuccess
+    }
+  }
+  if !ok {
+    kill(pid, SIGKILL)
+    var st: Int32 = 0
+    while waitpid(pid, &st, 0) < 0 && errno == EINTR {}
+    for fd in [inP[1], outP[0], errP[0]] { close(fd) }
+    return (nil, "\(tool) isn't the program built with Bridge AI Screen")
+  }
+  let c = Child(ch: 0)
+  c.pid = pid
+  c.inFd = inP[1]
+  c.outFd = outP[0]
+  c.errFd = errP[0]
+  kill(pid, SIGCONT)
+  return (c, nil)
+}
+func spawnTool(_ ch: Int, _ tool: String, _ args: [String]) {
+  if children[ch] != nil { return say(["t": "spawn-error", "ch": ch, "error": "that channel is in use"]) }
+  if children.count >= MAX_CHILDREN { return say(["t": "spawn-error", "ch": ch, "error": "too many at once"]) }
+  if args.count > 64 || args.contains(where: { $0.utf8.count > 4096 || $0.contains("\0") }) { return say(["t": "spawn-error", "ch": ch, "error": "arguments too long"]) }
+  let (path, why) = resolveTool(tool, args)
+  guard let file = path else { return say(["t": "spawn-error", "ch": ch, "error": why ?? "refused"]) }
+  let (started, err) = startChecked(file, tool, args)
+  guard let s = started else { return say(["t": "spawn-error", "ch": ch, "error": err ?? "refused"]) }
+  let c = Child(ch: ch)
+  c.pid = s.pid; c.inFd = s.inFd; c.outFd = s.outFd; c.errFd = s.errFd
+  children[ch] = c
+  say(["t": "spawned", "ch": ch, "pid": Int(c.pid)])
+  for (fd, kind) in [(c.outFd, "out"), (c.errFd, "err")] {
+    let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+    var buf = [UInt8](repeating: 0, count: 65536)
+    src.setEventHandler {
+      let n = read(fd, &buf, buf.count)
+      if n > 0 { say(["t": kind, "ch": ch, "b": Data(buf[0..<n]).base64EncodedString()]); return }
+      if n < 0 && (errno == EINTR || errno == EAGAIN) { return }
+      src.cancel()
+      if kind == "out" { c.outDone = true } else { c.errDone = true }
+      maybeDone(c)
+    }
+    src.setCancelHandler { close(fd) }
+    src.resume()
+    c.sources.append(src)
+  }
+  let exitSrc = DispatchSource.makeProcessSource(identifier: c.pid, eventMask: .exit, queue: queue)
+  exitSrc.setEventHandler {
+    var st: Int32 = 0
+    var r: pid_t = -1
+    repeat { r = waitpid(c.pid, &st, WNOHANG) } while r < 0 && errno == EINTR
+    if r == 0 { return }
+    exitSrc.cancel()
+    c.status = st
+    c.exited = true
+    maybeDone(c)
+  }
+  exitSrc.resume()
+  c.sources.append(exitSrc)
+}
+// A signal to a tool: only while it hasn't been waited for (its pid is still this helper's child's).
+func signalChild(_ c: Child, _ sig: Int32) { if !c.exited && c.pid > 0 { kill(c.pid, sig) } }
+
+// ---------- what it's asked ----------
+func status() -> [String: Any] {
+  #if BRIDGESCREEN_ANY_PARENT
+  // (The tests' answers, so they never look at this Mac's own: BRIDGESCREEN_TEST_STATUS=screen,listen.)
+  if let s = env["BRIDGESCREEN_TEST_STATUS"] {
+    let on = Set(s.split(separator: ",").map(String.init))
+    return ["t": "status", "screen": on.contains("screen"), "accessibility": on.contains("accessibility"), "listen": on.contains("listen"), "post": on.contains("post")]
+  }
+  #endif
+  return ["t": "status", "screen": CGPreflightScreenCaptureAccess(), "accessibility": AXIsProcessTrusted(), "listen": CGPreflightListenEventAccess(), "post": CGPreflightPostEventAccess()]
+}
+func ask(_ what: String) -> Bool? {
+  #if BRIDGESCREEN_ANY_PARENT
+  if env["BRIDGESCREEN_TEST_STATUS"] != nil { return (status()[what] as? Bool) ?? false }
+  #endif
+  switch what {
+  case "screen": return CGRequestScreenCaptureAccess()
+  case "accessibility": return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+  case "listen": return CGRequestListenEventAccess()
+  case "post": return CGRequestPostEventAccess()
+  default: return nil
+  }
+}
+// ---------- the app's kept state ----------
+#if BRIDGESCREEN_ANY_PARENT
+var keptHere: String? = nil
+func keptState() -> String? {
+  if let f = env["BRIDGESCREEN_TEST_KEPT"] { return try? String(contentsOfFile: f, encoding: .utf8) }
+  return keptHere
+}
+func keepState(_ v: String) -> Bool {
+  if let f = env["BRIDGESCREEN_TEST_KEPT"] { return (try? v.write(toFile: f, atomically: true, encoding: .utf8)) != nil }
+  keptHere = v
+  return true
+}
+#else
+let keptService = "\(Bundle.main.bundleIdentifier ?? "dev.bridge-ai.app.screen").state"
+func keptQuery() -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keptService, kSecAttrAccount as String: "state"] }
+func keptState() -> String? {
+  var q = keptQuery()
+  q[kSecReturnData as String] = true
+  q[kSecMatchLimit as String] = kSecMatchLimitOne
+  var out: CFTypeRef?
+  guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+  return String(data: d, encoding: .utf8)
+}
+// Who may use the item: Bridge AI Screen alone, for every right (reading it, changing it, deleting it,
+// and changing who may), each entry of its access list made this program's only; any other program,
+// the `security` tool among them, is refused or has macOS ask you first. Made when the item is.
+func helperOnlyAccess() -> SecAccess? {
+  var me: SecTrustedApplication?
+  guard SecTrustedApplicationCreateFromPath(nil, &me) == errSecSuccess, let me = me else { return nil }
+  let mine = [me] as CFArray
+  let label = "Bridge AI's own state (Bridge AI Screen)" as CFString
+  var made: SecAccess?
+  guard SecAccessCreate(label, mine, &made) == errSecSuccess, let access = made else { return nil }
+  var list: CFArray?
+  guard SecAccessCopyACLList(access, &list) == errSecSuccess, let acls = list as? [SecACL] else { return nil }
+  for acl in acls {
+    var apps: CFArray?
+    var desc: CFString?
+    var prompt = SecKeychainPromptSelector()
+    guard SecACLCopyContents(acl, &apps, &desc, &prompt) == errSecSuccess else { return nil }
+    guard SecACLSetContents(acl, mine, desc ?? label, prompt) == errSecSuccess else { return nil }
+  }
+  var extra: SecACL?
+  guard SecACLCreateWithSimpleContents(access, mine, label, SecKeychainPromptSelector(), &extra) == errSecSuccess, let all = extra else { return nil }
+  let rights = [kSecACLAuthorizationDelete, kSecACLAuthorizationChangeACL, kSecACLAuthorizationChangeOwner, kSecACLAuthorizationDecrypt, kSecACLAuthorizationEncrypt] as CFArray
+  guard SecACLUpdateAuthorizations(all, rights) == errSecSuccess else { return nil }
+  return access
+}
+func keepState(_ v: String) -> Bool {
+  let data = Data(v.utf8)
+  if SecItemUpdate(keptQuery() as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecSuccess { return true }
+  guard let access = helperOnlyAccess() else { return false }
+  var add = keptQuery()
+  add[kSecValueData as String] = data
+  add[kSecAttrLabel as String] = "Bridge AI's own state (Bridge AI Screen)"
+  add[kSecAttrAccess as String] = access
+  return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+}
+#endif
+
+func handle(_ m: [String: Any]) {
+  let t = m["t"] as? String ?? ""
+  let ch = (m["ch"] as? NSNumber)?.intValue ?? 0
+  let chOk = ch > 0 && ch < Int(Int32.max)
+  switch t {
+  case "ping": say(["t": "pong", "n": m["n"] ?? NSNull()])
+  case "status": say(status())
+  case "kept": say(["t": "kept", "v": keptState() ?? NSNull()])
+  case "keep":
+    guard let v = m["v"] as? String, v.utf8.count <= 8192 else { return say(["t": "stored", "ok": false]) }
+    say(["t": "stored", "ok": keepState(v)])
+  case "ask":
+    let what = m["what"] as? String ?? ""
+    guard let allowed = ask(what) else { return say(["t": "bad", "why": "ask what?"]) }
+    say(["t": "asked", "what": what, "allowed": allowed])
+  case "spawn":
+    guard chOk, let tool = m["tool"] as? String else { return say(["t": "bad", "why": "spawn needs ch and tool"]) }
+    let args = (m["args"] as? [Any] ?? []).compactMap { $0 as? String }
+    if args.count != (m["args"] as? [Any] ?? []).count { return say(["t": "spawn-error", "ch": ch, "error": "arguments are text"]) }
+    spawnTool(ch, tool, args)
+  case "in":
+    guard chOk, let c = children[ch], let b = m["b"] as? String, let d = Data(base64Encoded: b) else { return }
+    let fd = c.inFd
+    c.inQueue.async { if fd >= 0 && !writeAll(fd, d) { close(fd) } }
+  case "eof":
+    guard chOk, let c = children[ch] else { return }
+    let fd = c.inFd
+    c.inFd = -1
+    c.inQueue.async { if fd >= 0 { close(fd) } }
+  case "kill":
+    guard chOk, let c = children[ch], let sig = SIGNALS[m["sig"] as? String ?? "SIGTERM"] else { return }
+    signalChild(c, sig)
+  case "hello": break
+  default: say(["t": "bad", "why": "unknown: \(t.prefix(40))"])
+  }
+}
+func finish(_ code: Int32) -> Never {
+  for c in children.values { signalChild(c, SIGTERM) }
+  exit(code)
+}
+
+// ---------- start ----------
+let how = becomeOwn()
+if !isOwn() { fail("not-own", 3) }
+guard let peer = answering() else { fail("parent", 2) }
+#if BRIDGESCREEN_ANY_PARENT
+pinning = env["BRIDGESCREEN_TOOLS"] == nil || env["BRIDGESCREEN_TEST_PIN"] == "1"
+#endif
+if pinning, let why = pinTools() { fail(why, 4) }
+let app = pidOf(peer)
+// Gone with the app: its exit (the process source), and in case that's missed, a look each second.
+let appGone = DispatchSource.makeProcessSource(identifier: app, eventMask: .exit, queue: queue)
+appGone.setEventHandler { finish(0) }
+appGone.resume()
+let appWatch = DispatchSource.makeTimerSource(queue: queue)
+appWatch.schedule(deadline: .now() + 1, repeating: 1)
+appWatch.setEventHandler { if kill(app, 0) != 0 { finish(0) } }
+appWatch.resume()
+for sig in [SIGTERM, SIGINT, SIGHUP] {
+  signal(sig, SIG_IGN)
+  let src = DispatchSource.makeSignalSource(signal: sig, queue: queue)
+  src.setEventHandler { finish(0) }
+  src.resume()
+  relayed.append(src)
+}
+// The app's hello first, within a few seconds; nothing is said or done before it.
+var greeted = false
+let helloWait = DispatchSource.makeTimerSource(queue: queue)
+helloWait.schedule(deadline: .now() + 10)
+helloWait.setEventHandler { if !greeted { fail("hello", 5) } }
+helloWait.resume()
+
+var pending = Data()
+FileHandle.standardInput.readabilityHandler = { fh in
+  let d = fh.availableData
+  if d.isEmpty { fh.readabilityHandler = nil }
+  queue.async {
+    if d.isEmpty { finish(0) }
+    pending.append(d)
+    while let nl = pending.firstIndex(of: 0x0a) {
+      let line = pending.subdata(in: pending.startIndex..<nl)
+      pending.removeSubrange(pending.startIndex...nl)
+      if line.isEmpty { continue }
+      guard let j = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
+        if !greeted { fail("hello", 5) }
+        say(["t": "bad", "why": "not JSON"]); continue
+      }
+      if !greeted {
+        guard helloOk(j) else { fail("hello", 5) }
+        greeted = true
+        helloWait.cancel()
+        say(["t": "ready", "pid": Int(getpid()), "own": true, "how": how, "version": VERSION])
+        continue
+      }
+      handle(j)
+    }
+    if pending.count > MAX_LINE { say(["t": "bad", "why": "line too long"]); pending.removeAll() }
+  }
+}
+dispatchMain()

@@ -18,13 +18,21 @@ export const IS_MAC = process.platform === 'darwin'
 // Electron act as Node is dropped from our own environment so programs we start (an agent opening
 // VS Code, say) don't inherit it.
 export const IN_APP = !!process.versions.electron
+// Inside the Mac app (its copy, …/Bridge AI.app/Contents/Resources/app-root).
+export const IN_MAC_APP = IS_MAC && /\.app[\\/]Contents[\\/]Resources[\\/]app-root$/.test(ROOT)
+// Bridge AI Screen's own tools (bridgekeys, callwatch, bridgecapture): in the Mac app they're inside
+// its app (Contents/Helpers/Bridge AI Screen.app/Contents/MacOS), under its seal, and nowhere else;
+// from source, native/bin (scripts/calltap.js).
+export const screenTool = (name) => (IN_MAC_APP ? path.join(ROOT, '..', '..', 'Helpers', 'Bridge AI Screen.app', 'Contents', 'MacOS', name) : path.join(ROOT, 'native', 'bin', name))
 if (IN_APP) delete process.env.ELECTRON_RUN_AS_NODE
 export const NODE = { bin: process.execPath, env: IN_APP ? { ELECTRON_RUN_AS_NODE: '1' } : {} }
 // What a process of the server's own on the app's Node starts with, as the server does
 // (desktop/serverflags.js): SIGUSR1 opening no inspector, and lockdown.js before anything of it, so it
 // loads nothing from outside the app's copy. The terminal host (runtime/hostlink.js) starts with them;
 // a fork takes the server's own (Node passes them on, as long as no execArgv is given in its place).
-export const OWN_NODE_FLAGS = IN_APP ? ['--disable-sigusr1', '--import', pathToFileURL(path.join(ROOT, 'server', 'lockdown.js')).href] : []
+// The very lockdown the server was started with (the app's checked bytes, a data: URL), never the
+// file as it is now.
+export const OWN_NODE_FLAGS = IN_APP ? ['--disable-sigusr1', '--import', (() => { const i = process.execArgv.indexOf('--import'); const v = i >= 0 ? String(process.execArgv[i + 1] || '') : ''; return v.startsWith('data:text/javascript') ? v : pathToFileURL(path.join(ROOT, 'server', 'lockdown.js')).href })()] : []
 
 export const expand = (p) => (typeof p === 'string' && p.startsWith('~') ? path.join(HOME, p.slice(1)) : p)
 export const dataFile = (...parts) => path.join(DATA, ...parts)

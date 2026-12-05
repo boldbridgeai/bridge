@@ -29,7 +29,8 @@ const PANES = {
   files: { url: `${SECURITY}?Privacy_FilesAndFolders`, label: 'Files & Folders', restart: true, tcc: FOLDERS.map((f) => `SystemPolicy${f}Folder`) },
   automation: { url: `${SECURITY}?Privacy_Automation`, label: 'Automation', tcc: ['AppleEvents'] },
   microphone: { url: `${SECURITY}?Privacy_Microphone`, label: 'Microphone', tcc: ['Microphone'], app: true },
-  // Pasting what you dictate where you're typing (desktop/dictation.js): pressing ⌘V there.
+  // Pasting what you dictate where you're typing (desktop/dictation.js): pressing ⌘V there. Bridge AI
+  // Screen's on a Mac (as Input Monitoring and Screen Recording are: SCREEN_SERVICES).
   accessibility: { url: `${SECURITY}?Privacy_Accessibility`, label: 'Accessibility', tcc: ['Accessibility', 'PostEvent'], app: true },
   // Fn or the right ⌥ held as the dictation key (desktop/dictation.js): hearing it from other apps.
   'input-monitoring': { url: `${SECURITY}?Privacy_ListenEvent`, label: 'Input Monitoring', tcc: ['ListenEvent'], app: true },
@@ -41,6 +42,8 @@ const PANES = {
   notifications: { url: 'x-apple.systempreferences:com.apple.Notifications-Settings.extension', label: 'Notifications', perApp: true, app: true },
   'internet-accounts': { url: 'x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension', label: 'Internet Accounts' },
 }
+// Bridge AI Screen's (desktop/screenhelper.js), never Bridge AI's own, on a Mac.
+export const SCREEN_SERVICES = new Set(['ScreenCapture', 'Accessibility', 'PostEvent', 'ListenEvent'])
 // Apps a button may open (Mail, to let it sync the first time).
 const APPS = { mail: 'Mail', calendar: 'Calendar' }
 
@@ -153,7 +156,10 @@ function askAutomation() {
 // macOS keeps an answer for each app (TCC) with the app's signature. One kept from a build signed
 // differently (up to 3.4.2 the app was signed ad hoc), or one that's gone wrong, can show as on in
 // System Settings and still block Bridge AI. tccutil forgets this app's answer, for this one thing
-// only, without a password; the next ask is macOS's own question again.
+// only, without a password; the next ask is macOS's own question again. Screen Recording,
+// Accessibility and Input Monitoring are Bridge AI Screen's (the helper app inside Bridge AI that
+// alone holds them, so agents never do: desktop/screenhelper.js), so theirs are forgotten for it, by
+// its bundle id (Bridge AI's with .screen after it).
 // BRIDGE_TCCUTIL: the tests' stand-in (in dry runs, without it, nothing runs). service: one of the
 // page's lists only (Screen & System Audio Recording's ScreenCapture or AudioCapture), so the other
 // stays as it is.
@@ -166,9 +172,10 @@ export async function reset(pane, { folder, service } = {}) {
   const services = pane === 'files' && FOLDERS.includes(folder) ? [`SystemPolicy${folder}Folder`] : p.tcc.includes(service) ? [service] : p.tcc
   const bin = process.env.BRIDGE_TCCUTIL || (DRYRUN ? null : '/usr/bin/tccutil')
   for (const s of services) {
-    if (!bin) { console.log(`[fix dry-run] tccutil reset ${s} ${id}`); continue }
+    const whose = SCREEN_SERVICES.has(s) ? `${id}.screen` : id
+    if (!bin) { console.log(`[fix dry-run] tccutil reset ${s} ${whose}`); continue }
     // A service an older macOS doesn't know (AudioCapture before 14.2) just says so.
-    await new Promise((resolve) => execFile(bin, ['reset', s, id], { timeout: 10000 }, () => resolve()))
+    await new Promise((resolve) => execFile(bin, ['reset', s, whose], { timeout: 10000 }, () => resolve()))
   }
   pending.delete(pane)
   if (pane === 'automation') automationSaid = null

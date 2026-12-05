@@ -93,7 +93,7 @@ function AskScreen() {
   return (
     <p className="mt-ask-screen small" role="status">
       <Icon name="users" size={12} /> <span><b>{t("Names for who's talking.")}</b> {steps
-        ? t('Turn on Bridge AI under System Settings › Privacy & Security › Screen & System Audio Recording, in Screen Recording.')
+        ? t('Turn on Bridge AI Screen under System Settings › Privacy & Security › Screen & System Audio Recording, in Screen Recording.')
         : t('Screen Recording lets Bridge AI read the names your call shows as people talk, to put them on the transcript. Only the words are kept, never the picture.')}{steps && s.say}{err && <span className="error-text"> {err}</span>}</span>
       {steps ? s.acts : <button type="button" className="btn small" onClick={allow}>{t('Allow')}</button>}
       {!a.sure && <button type="button" className="ghost-btn" onClick={later}>{t('Not now')}</button>}

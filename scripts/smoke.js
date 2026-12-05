@@ -48,11 +48,14 @@ const log = []
 // it: desktop/serverflags.js. From source: this checkout's server on this Node, as before.)
 const serverFlags = createRequire(import.meta.url)('../desktop/serverflags.js')
 const { SERVER_NODE_FLAGS } = serverFlags
-const server = spawn(app.exe, SOURCE ? [...SERVER_NODE_FLAGS, path.join(app.root, 'server', 'index.js')] : serverFlags.serverArgs(app.root), {
+// (The built copy's list, as the app hands it over on fd 5, and lockdown.js from its checked bytes.)
+const listText = SOURCE ? null : fs.readFileSync(path.join(ROOT, 'desktop', 'app-root.list'), 'utf8')
+const server = spawn(app.exe, SOURCE ? [...SERVER_NODE_FLAGS, path.join(app.root, 'server', 'index.js')] : serverFlags.serverArgs(app.root, { lockdown: serverFlags.lockdownOf(app.root, listText) }), {
   cwd: app.root,
-  env: SOURCE ? { ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) } : serverFlags.serverEnv({ ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) }),
-  stdio: ['ignore', 'pipe', 'pipe'],
+  env: SOURCE ? { ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) } : { ...serverFlags.serverEnv({ ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) }), BRIDGE_ROOT_FD: String(serverFlags.ROOT_FD), BRIDGE_ROOT_LIST_SHA256: serverFlags.sha256(listText) },
+  stdio: ['ignore', 'pipe', 'pipe', ...(SOURCE ? [] : ['ignore', 'ignore', 'pipe'])],
 })
+if (!SOURCE) { server.stdio[serverFlags.ROOT_FD].on('error', () => {}); server.stdio[serverFlags.ROOT_FD].end(listText) }
 server.stdout.on('data', (d) => log.push(String(d)))
 server.stderr.on('data', (d) => log.push(String(d)))
 
@@ -90,6 +93,33 @@ try {
       }
     }
     return by
+  })
+  // Bridge AI Screen (Contents/Helpers/Bridge AI Screen.app: desktop/after-pack.js, sign.js), the helper
+  // app that alone holds Screen Recording, Accessibility and Input Monitoring: in a Mac app built with
+  // the native helpers, its own app (the app's bundle id with .screen), signed as the app is (the same
+  // certificate, or ad hoc), always with the hardened runtime, and with none of the app's exceptions
+  // (no JIT, no library from elsewhere, no Apple Events).
+  if (process.platform === 'darwin') await built('Bridge AI Screen is its own app, signed tight', async () => {
+    const bundle = path.dirname(path.dirname(path.dirname(app.exe)))
+    const helper = path.join(bundle, 'Contents', 'Helpers', 'Bridge AI Screen.app')
+    if (!fs.existsSync(helper)) {
+      if (fs.existsSync(path.join(app.root, 'native', 'bin', 'bridgeocr'))) throw new Error('the native helpers are in this build, but Bridge AI Screen.app isn\'t')
+      return 'not in this build (no native helpers)'
+    }
+    const ok = spawnSync('codesign', ['--verify', '--strict', helper], { encoding: 'utf8' })
+    if (ok.status !== 0) throw new Error(ok.stderr.trim())
+    const d = spawnSync('codesign', ['-d', '-vv', '-r-', helper], { encoding: 'utf8' })
+    const shown = `${d.stderr}\n${d.stdout}`
+    const appShown = (() => { const x = spawnSync('codesign', ['-d', '-vv', '-r-', bundle], { encoding: 'utf8' }); return `${x.stderr}\n${x.stdout}` })()
+    const appId = /Identifier=(\S+)/.exec(appShown)?.[1]
+    if (/Identifier=(\S+)/.exec(shown)?.[1] !== `${appId}.screen`) throw new Error(`its identifier isn't ${appId}.screen: ${(/Identifier=.*/.exec(shown) || [''])[0]}`)
+    if (!/flags=0x[0-9a-f]*\(.*runtime.*\)/.test(shown)) throw new Error(`not signed with the hardened runtime: ${(/flags=.*/.exec(shown) || [''])[0]}`)
+    const leaf = (t) => /certificate leaf = H"([0-9a-f]{40})"/.exec(t)?.[1] || /Authority=(.+)/.exec(t)?.[1] || 'ad hoc'
+    if (leaf(shown) !== leaf(appShown)) throw new Error(`signed by ${leaf(shown)}, the app by ${leaf(appShown)}`)
+    const ent = spawnSync('codesign', ['-d', '--entitlements', '-', '--xml', helper], { encoding: 'utf8' }).stdout || ''
+    const extra = ['allow-jit', 'allow-unsigned-executable-memory', 'disable-library-validation', 'allow-dyld-environment-variables', 'get-task-allow', 'automation.apple-events', 'disable-executable-page-protection'].filter((k) => ent.includes(k))
+    if (extra.length) throw new Error(`it has exceptions it mustn't: ${extra.join(', ')}`)
+    return `${appId}.screen, hardened, ${leaf(shown) === 'ad hoc' ? 'ad hoc' : 'the app\'s certificate'}`
   })
   // Electron's fuses (desktop/package.json electronFuses): Node's own options (NODE_OPTIONS) and its
   // inspector (--inspect) are off for the app and anything run on it; running as Node stays on, as
@@ -197,6 +227,17 @@ try {
     bytes[at] = bytes[at] === 0x78 ? 0x79 : 0x78
     fs.writeFileSync(file, bytes)
   }, 'server/index.js'))
+  // The app's main process holds what it imports of its copy to the list in its own archive as it
+  // loads it, inside Electron itself (desktop/heldroot.js): in the smoke test's own build, a file whose
+  // listed hash is made wrong (as if it had changed since) is refused, another loaded.
+  if (!SOURCE && gui && marked) await step('the main process refuses a file of its copy that changed since it was built', async () => {
+    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-smoke-held-')), 'held.json')
+    await launchOnce(app.exe, ['--use-mock-keychain'], { BRIDGE_SMOKE_HELD: out }, { wait: 30000, until: () => fs.existsSync(out) })
+    let j = null
+    try { j = JSON.parse(fs.readFileSync(out, 'utf8')) } catch { /* below */ }
+    if (!(j?.held === true && j.changed === 'ERR_BRIDGE_CHANGED' && j.other === 'loaded')) throw new Error(JSON.stringify(j))
+    return 'shared/autoupdate.js, its listed hash made wrong, refused; shared/places.js loaded'
+  })
   // ...and one with its signing helper swapped for another program (signed ad hoc, as anyone can):
   // it isn't signed as the app is (desktop/codesig.js). Only where the app is signed with a certificate.
   const signedBy = process.platform === 'darwin' && !SOURCE ? /Authority=/.test(spawnSync('codesign', ['-d', '-vv', path.dirname(path.dirname(path.dirname(app.exe)))], { encoding: 'utf8' }).stderr) : false
@@ -218,8 +259,10 @@ try {
   // is in the app and answers; on Windows and Linux the keyboard hook's build for this system is.
   await built('the dictation key can be heard from other apps', async () => {
     if (process.platform === 'darwin') {
-      const r = spawnSync(path.join(app.root, 'native', 'bin', 'bridgekeys'), ['front'], { encoding: 'utf8', timeout: 10000 })
-      if (r.status !== 0 || !/"bundle"/.test(r.stdout)) throw new Error(`native/bin/bridgekeys front: ${r.error?.message || r.stderr || r.stdout || r.status}`)
+      // (Inside Bridge AI Screen's app in a built one: desktop/stage.js.)
+      const keys = SOURCE ? path.join(app.root, 'native', 'bin', 'bridgekeys') : path.join(app.root, '..', '..', 'Helpers', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'bridgekeys')
+      const r = spawnSync(keys, ['front'], { encoding: 'utf8', timeout: 10000 })
+      if (r.status !== 0 || !/"bundle"/.test(r.stdout)) throw new Error(`bridgekeys front: ${r.error?.message || r.stderr || r.stdout || r.status}`)
       return r.stdout.trim()
     }
     const want = `${process.platform}-x64`

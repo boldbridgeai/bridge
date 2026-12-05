@@ -23,6 +23,7 @@ import CopyButton from './CopyButton.jsx'
 import { copyText } from '../copy.js'
 import { Handle, usePersisted, useWidth } from './layout.jsx'
 import { api, usePoll, BASE, machineId } from '../api.js'
+import { useFrameUrl } from '../frameurl.js'
 import PermissionFix, { InstallFix, protectedFolder } from './PermissionFix.jsx'
 import { OfficeView, Menu, menuItems, NameDialog, fileOp, onComputer } from './FileExtras.jsx'
 import { useTools, toolsMenuItems, shareSelection, dropSelection } from './tools/toolsapi.js'
@@ -216,7 +217,12 @@ export function HtmlView({ pane, filePath, text, reload = 0, base = BASE }) {
   const dir = parentOf(filePath)
   const baseTag = `<base href="${siteUrl(pane, dir ? `${dir}/` : '', base, key)}">`
   const html = /<head[^>]*>/i.test(doc || '') ? doc.replace(/<head[^>]*>/i, (m) => m + baseTag) : baseTag + (doc || '')
-  return <iframe className="html-view" srcDoc={html} title={filePath} sandbox={SANDBOX} />
+  return <DraftFrame html={html} base={base} title={filePath} />
+}
+// The draft, from an address of its own (frameurl.js), so its scripts run in its sandbox.
+function DraftFrame({ html, base, title }) {
+  const url = useFrameUrl(html, base)
+  return url ? <iframe className="html-view" src={url} title={title} sandbox={SANDBOX} /> : <div className="html-view" aria-busy="true" />
 }
 
 // Edits you haven't saved, kept while you look at other files (until the page reloads).

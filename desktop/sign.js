@@ -14,6 +14,13 @@
 // Electron framework and Node modules (that certificate has no Apple team for macOS to match them
 // against). An ad hoc build doesn't: it couldn't load its own framework under it.
 //
+// Bridge AI Screen (Contents/Helpers/Bridge AI Screen.app: native/bridgescreen.swift), the helper app
+// that alone holds Screen Recording, Accessibility and Input Monitoring, is signed apart from the rest,
+// whichever way the app is: always with the hardened runtime, ad hoc too, and with
+// entitlements.screen.mac.plist (none of the rest's exceptions: no JIT, library validation on, no
+// Apple Events). Its permissions are only worth keeping from it what an agent could do, so nothing
+// else gets into it.
+//
 // Where the certificate comes from, first found: BRIDGE_SIGN_P12 (the .p12, base64) and
 // BRIDGE_SIGN_PASSWORD (GitHub Actions), a Developer ID in your login keychain (Xcode › Settings ›
 // Accounts › Manage Certificates makes one), or ~/.bridge-ai-signing/bridge-ai.p12 with its password
@@ -30,6 +37,10 @@ const path = require('node:path')
 
 const LOCAL = path.join(os.homedir(), '.bridge-ai-signing', 'bridge-ai.p12')
 const OWN = path.join(__dirname, 'entitlements.own.mac.plist')
+const SCREEN = path.join(__dirname, 'entitlements.screen.mac.plist')
+// Bridge AI Screen's app, and anything in it.
+const SCREEN_APP = `${path.sep}Contents${path.sep}Helpers${path.sep}Bridge AI Screen.app`
+const inScreenApp = (file) => String(file).includes(SCREEN_APP)
 const SERVICE = 'Bridge AI signing'
 const DEVELOPER_ID = /\b([0-9A-F]{40}) "(Developer ID Application: [^"]+)"/
 const security = (...args) => execFileSync('/usr/bin/security', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
@@ -85,21 +96,27 @@ async function withIdentity(use) {
   }
 }
 
+// Each file's options from electron-builder (per: the hardened runtime, the entitlements), plus extra;
+// Bridge AI Screen's own, always (above).
+const optionsFor = (per, extra = {}) => (file) => ({ ...(per ? per(file) : {}), ...extra, ...(inScreenApp(file) ? { hardenedRuntime: true, entitlements: SCREEN } : {}) })
+
 module.exports = async function sign(opts) {
   const { signAsync } = await import('@electron/osx-sign')
   const per = opts.optionsForFile
-  // Each file's options from electron-builder (the hardened runtime, the entitlements), plus these.
-  const withEach = (extra) => (file) => ({ ...(per ? per(file) : {}), ...extra })
+  const withEach = (extra) => optionsFor(per, extra)
   return withIdentity(async ({ kind, hash, name, keychain }) => {
     if (kind === 'ad-hoc') {
       console.log('  • signing ad hoc (no Bridge AI certificate here: node scripts/signing.js create makes one)')
       return signAsync({ ...opts, optionsForFile: withEach({ hardenedRuntime: false }) })
     }
     console.log(`  • signing with ${name}`)
-    if (kind === 'developer-id') return signAsync({ ...opts, identity: hash, ...(keychain ? { keychain } : {}) })
+    if (kind === 'developer-id') return signAsync({ ...opts, identity: hash, ...(keychain ? { keychain } : {}), optionsForFile: withEach({}) })
     // A self-signed certificate isn't one macOS trusts, so osx-sign is told not to check. No secure
     // timestamp either: that's Apple's server, over the network, and nothing here needs one.
     return signAsync({ ...opts, identity: hash, identityValidation: false, keychain, optionsForFile: withEach({ hardenedRuntime: true, entitlements: OWN, timestamp: 'none' }) })
   })
 }
 module.exports.withIdentity = withIdentity
+module.exports.inScreenApp = inScreenApp
+module.exports.optionsFor = optionsFor
+module.exports.SCREEN_ENTITLEMENTS = SCREEN

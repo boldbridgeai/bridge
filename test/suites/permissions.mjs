@@ -11,8 +11,9 @@
 //   Finder first; and the Permissions list answering at once with Desktop, Documents and Downloads
 //   acting like macOS's protected folders (scripts/tcc-sim.mjs), so opening it asks nothing.
 //   Settings › You › Permissions, with stand-ins for the desktop app (window.bridgeApp) and for
-//   the server's answers: macOS's question first, noticed with no click, stuck then Reset and ask
-//   again, Restart to apply and back to where you were, Windows, a browser, Linux; another device's
+//   the server's answers: macOS's question first, noticed with no click, handing the screen and
+//   keyboard over to Bridge AI Screen on a Mac (its card, Allow asking for Bridge AI Screen, one a
+//   profile keeps said, gone once done), stuck then Reset and ask again, Restart to apply and back to where you were, Windows, a browser, Linux; another device's
 //   page shown in this window (Ask that device, never this window's app); and a desktop app older
 //   than the page (Update Bridge AI, one click, and the top bar's Update for the app).
 import fs from 'node:fs'
@@ -30,18 +31,21 @@ const require = createRequire(import.meta.url)
 // ---------- The desktop app's side (desktop/permissions.js), macOS simulated ----------
 try {
   const { create } = require(path.join(ROOT, 'desktop', 'permissions.js'))
-  // macOS's answers: the mic's (granted, denied, not-determined), whether Accessibility is on, and
-  // what the person says when macOS asks. Everything asked of it is logged.
+  // macOS's answers: the mic's (granted, denied, not-determined), whether Accessibility is on for
+  // Bridge AI Screen (the helper app that holds it on a Mac: desktop/screenhelper.js, stood in for),
+  // and what the person says when macOS asks. Everything asked of either is logged; Bridge AI's own
+  // Accessibility is never looked at or asked for.
   const mac = ({ mic = 'not-determined', ax = false, says = 'granted', platform = 'darwin', id = 'dev.bridge-ai.app', paste = true } = {}) => {
     const log = []
     const st = { mic, ax }
     const sys = {
       getMediaAccessStatus: () => st.mic,
       askForMediaAccess: async () => { log.push('ask-mic'); if (st.mic === 'not-determined') st.mic = says; return st.mic === 'granted' },
-      isTrustedAccessibilityClient: (prompt) => { if (prompt) log.push('ask-ax'); return st.ax },
+      isTrustedAccessibilityClient: () => { log.push('own-ax'); return true },
     }
+    const helper = { status: async () => ({ accessibility: st.ax, listen: false }), ask: async (what) => { log.push(`ask-${what === 'accessibility' ? 'ax' : what}`); return what === 'accessibility' ? st.ax : false } }
     const p = create({
-      platform, systemPreferences: sys, bundleId: () => id, paste: () => paste,
+      platform, systemPreferences: sys, bundleId: () => id, helperId: () => (id ? `${id}.screen` : null), helper, paste: () => paste,
       openExternal: async (u) => { log.push(`open ${u}`) },
       showTile: async (k) => { log.push(`tile ${k}`); return true },
       tccutil: async (args) => { log.push(`tccutil ${args.join(' ')}`); if (args[1] === 'Microphone') st.mic = 'not-determined'; if (args[1] === 'Accessibility') st.ax = false },
@@ -62,12 +66,12 @@ try {
   }
   {
     const { p, log, st } = mac({ ax: false })
-    ok(p.status('accessibility') === 'ask', 'Accessibility, never asked: "not asked yet"')
+    ok(await p.status('accessibility') === 'ask', 'Accessibility, never asked: "not asked yet"')
     const first = await p.ask('accessibility')
     const second = await p.ask('accessibility')
-    ok(first === 'asked' && log[0] === 'ask-ax' && log[1] === 'tile accessibility' && second === 'opened' && log.includes('open x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'), 'Accessibility: macOS\'s prompt the first time (with the tile), its page after', log)
+    ok(first === 'asked' && log[0] === 'ask-ax' && log[1] === 'tile accessibility' && second === 'opened' && log.includes('open x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'), 'Accessibility: macOS\'s prompt the first time (for Bridge AI Screen, with the tile), its page after', log)
     st.ax = true
-    ok(p.status('accessibility') === 'ok' && await p.ask('accessibility') === 'ok', 'turned on: noticed without asking, and asking says it\'s on')
+    ok(await p.status('accessibility') === 'ok' && await p.ask('accessibility') === 'ok' && !log.includes('own-ax'), 'turned on: noticed without asking, and asking says it\'s on; Bridge AI\'s own Accessibility never looked at', log)
   }
   {
     const { p, log } = mac({ mic: 'granted' })
@@ -76,7 +80,7 @@ try {
     const ax = mac({ ax: true })
     await ax.p.ask('accessibility')
     const r2 = await ax.p.reset('accessibility')
-    ok(ax.log.includes('tccutil reset Accessibility dev.bridge-ai.app') && ax.log.includes('tccutil reset PostEvent dev.bridge-ai.app') && ax.log.at(-2) === 'ask-ax' && r2 === 'asked', 'and Accessibility: both its answers forgotten, and macOS\'s prompt again', ax.log)
+    ok(ax.log.includes('tccutil reset Accessibility dev.bridge-ai.app.screen') && ax.log.includes('tccutil reset PostEvent dev.bridge-ai.app.screen') && !ax.log.includes('tccutil reset Accessibility dev.bridge-ai.app') && ax.log.at(-2) === 'ask-ax' && r2 === 'asked', 'and Accessibility: both of Bridge AI Screen\'s answers forgotten (by its own bundle id), and macOS\'s prompt again', ax.log)
   }
   {
     const { p, log } = mac({ id: null })
@@ -98,10 +102,10 @@ try {
     let listening = false
     let trusted = false
     const log = []
-    const sys = { getMediaAccessStatus: () => 'granted', isTrustedAccessibilityClient: () => trusted }
+    const sys = { getMediaAccessStatus: () => 'granted', isTrustedAccessibilityClient: () => { log.push('own-ax'); return true } }
     const mk = (lone) => create({
-      platform: 'darwin', systemPreferences: sys, bundleId: () => 'dev.bridge-ai.app', lone: () => lone,
-      listen: { access: async () => listening, ask: async () => { log.push('listen-ask'); return listening } },
+      platform: 'darwin', systemPreferences: sys, bundleId: () => 'dev.bridge-ai.app', helperId: () => 'dev.bridge-ai.app.screen', lone: () => lone,
+      helper: { status: async () => ({ accessibility: trusted, listen: listening }), ask: async (what) => { log.push(what === 'listen' ? 'listen-ask' : `ask-${what}`); return what === 'listen' ? listening : trusted } },
       openExternal: async (u) => { log.push(`open ${u}`) }, showTile: async (k) => { log.push(`tile ${k}`) }, tccutil: async (args) => { log.push(`tccutil ${args.join(' ')}`) },
     })
     ok(!mk(false).kinds().includes('input-monitoring') && mk(true).kinds().includes('input-monitoring'), 'Input Monitoring only once Fn or the right ⌥ is the key')
@@ -115,7 +119,7 @@ try {
     listening = false
     log.length = 0
     await p.reset('input-monitoring')
-    ok(log[0] === 'tccutil reset ListenEvent dev.bridge-ai.app' && log[1] === 'listen-ask', 'Reset and ask again: its answer forgotten, and asked again', log)
+    ok(log[0] === 'tccutil reset ListenEvent dev.bridge-ai.app.screen' && log[1] === 'listen-ask', 'Reset and ask again: Bridge AI Screen\'s answer forgotten, and asked again', log)
     trusted = true
     ok(await mk(true).status('input-monitoring') === 'ok', 'Accessibility on (pasting where you\'re typing): nothing more to allow')
   }
@@ -281,7 +285,15 @@ try {
                 canReset: async (k) => k !== 'notifications',
               },
             }),
+            // Handing the screen and keyboard over to Bridge AI Screen (main.js keepOwnGrantsOff).
+            ...(a.handover ? {
+              screenHandover: async () => P.handover,
+              screenHandoverAsk: async (k) => { P.calls.push(`handover:${k}`); return 'asked' },
+              screenRestart: async () => { P.calls.push('restart-screen'); return true },
+              onScreenHandover: (fn) => { P.tell = fn; return () => { P.tell = null } },
+            } : {}),
           }
+          if (a.handover) P.handover = a.handover
         }, o.app || {})
       }
     },
@@ -310,12 +322,47 @@ try {
     await d.ctx.close()
   } catch (e) { ok(false, `crashed: ${String(e.message).split('\n')[0]}`) }
   try {
+    // Handing over on a Mac: while Bridge AI itself still has what Bridge AI Screen hasn't, a card with
+    // Allow for each; one a profile keeps on Bridge AI, said; gone once there's nothing left.
+    const d = await open({ list: rows(ALL), app: { handover: { pending: ['screen', 'accessibility'], managed: [] } } })
+    const s = await settings(d.p)
+    const card = s.locator('.perm-handover')
+    ok(!!(await until(() => card.isVisible(), 6000, 100)) && /Hand the screen and keyboard to Bridge AI Screen/.test(await card.innerText()) && /keep using what you allowed Bridge AI/.test(await card.innerText()) && await card.locator('button').count() === 2, 'Bridge AI Screen not allowed yet: a card above the list saying so, with Allow for each still to hand over', await card.innerText().catch(() => ''))
+    await s.scrollIntoViewIfNeeded().catch(() => {}); await shot(d.p, `${tag}permissions-handover`)
+    await card.locator('button', { hasText: 'Allow Screen Recording' }).click()
+    ok(!!(await until(async () => (await calls(d.p)).includes('handover:screen') && /turn on Bridge AI Screen/.test(await card.innerText()), 4000, 100)) && await card.locator('button', { hasText: 'Allow Screen Recording again' }).isVisible(), 'Allow: asked for Bridge AI Screen (never Bridge AI), and what to do in System Settings', [await calls(d.p), await card.innerText()])
+    await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: ['screen'] }))
+    ok(!!(await until(async () => /A profile on this Mac allows Screen Recording to Bridge AI/.test(await card.innerText()) && await card.locator('button').count() === 0, 4000, 100)), 'one a profile keeps on Bridge AI: said, with who to ask', await card.innerText().catch(() => ''))
+    // Something keeps stopping Bridge AI Screen: said plainly, with Try Again.
+    await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], trouble: { why: 'stopped', n: 3, said: 'Something other than Bridge AI stopped Bridge AI Screen.', history: [{ at: Date.now(), why: 'stopped', said: 'Something other than Bridge AI stopped Bridge AI Screen.' }, { at: Date.now() - 60e3, why: 'unsigned', said: 'Bridge AI Screen isn\'t the one built with this Bridge AI.' }] } }))
+    ok(!!(await until(async () => /Something keeps stopping Bridge AI Screen/.test(await card.innerText()) && /Something other than Bridge AI stopped/.test(await card.innerText()), 4000, 100)), 'something keeps stopping Bridge AI Screen: said on the card', await card.innerText().catch(() => ''))
+    await card.locator('button', { hasText: 'Show Details' }).click()
+    ok(!!(await until(async () => (await card.locator('.perm-handover-log li').count()) === 2 && /isn't the one built with this Bridge AI/.test(await card.innerText()), 4000, 100)), 'Show Details: what stopped it lately, each time, newest first', await card.innerText().catch(() => ''))
+    await card.locator('button', { hasText: 'Try Again' }).click()
+    ok(!!(await until(async () => (await calls(d.p)).includes('restart-screen'), 3000, 100)), 'Try Again starts it again')
+    // Handed over, and Bridge AI Screen no longer has it: Allow again, and never Bridge AI's own.
+    await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], trouble: null, lost: ['accessibility'] }))
+    ok(!!(await until(async () => /Bridge AI Screen no longer has Accessibility/.test(await card.innerText()) && /doesn't use its own instead/.test(await card.innerText()) && await card.locator('button', { hasText: 'Allow Accessibility' }).isVisible(), 4000, 100)), 'one handed over that Bridge AI Screen no longer has: said, with Allow, and Bridge AI doesn\'t use its own instead', await card.innerText().catch(() => ''))
+    // Waiting a day on: said, with since when.
+    await d.p.evaluate(() => window.__perm.tell({ pending: ['screen'], lost: [], stuck: true, since: Date.now() - 2 * 86400e3 }))
+    ok(!!(await until(async () => /Waiting since/.test(await card.innerText()), 4000, 100)), 'still waiting a day on: said, with since when', await card.innerText().catch(() => ''))
+    await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], lost: [], trouble: null, stuck: false }))
+    ok(!!(await until(async () => await card.count() === 0, 4000, 100)), 'nothing left to hand over or say: the card is gone')
+    ok(d.errors.length === 0, 'no page errors', d.errors)
+    await d.ctx.close()
+    const none = await open({ list: rows(ALL), app: {} })
+    const s2 = await settings(none.p)
+    await s2.locator('.perm-row').first().waitFor({ timeout: 6000 }).catch(() => {})
+    ok(await s2.locator('.perm-handover').count() === 0, 'a desktop app with nothing to hand over (or before this version): no card')
+    await none.ctx.close()
+  } catch (e) { ok(false, `crashed: ${String(e.message).split('\n')[0]}`) }
+  try {
     // Stuck: turned on in System Settings, and macOS still says no. Then Reset and ask again.
     const d = await open({ list: rows(ALL), app: { st: { accessibility: 'denied' }, stuck: true } })
     const s = await settings(d.p)
     const ax = row(s, 'accessibility')
     await ax.locator('button', { hasText: 'Allow' }).click()
-    ok(!!(await until(async () => /Turn on Bridge AI in the list/.test(await ax.innerText()), 4000, 100)) && (await calls(d.p)).includes('open:accessibility'), 'asked before: its page of System Settings, with the tile', [await calls(d.p), await ax.innerText()])
+    ok(!!(await until(async () => /Turn on Bridge AI Screen in the list/.test(await ax.innerText()), 4000, 100)) && (await calls(d.p)).includes('open:accessibility'), 'asked before: its page of System Settings, with the tile', [await calls(d.p), await ax.innerText()])
     await ax.locator('button', { hasText: 'I\'ve turned it on' }).click()
     ok(!!(await until(async () => /still off for Bridge AI/.test(await ax.innerText()) && await ax.locator('button', { hasText: 'Reset and ask again' }).isVisible(), 8000, 200)), 'said it\'s on, and a moment later it still isn\'t: Reset and ask again, with why', await ax.innerText())
     await s.scrollIntoViewIfNeeded().catch(() => {}); await shot(d.p, `${tag}permissions-stuck`)
@@ -425,7 +472,8 @@ try {
           if (sub === '/api/fix/check') return r.fulfill({ json: { state: u.searchParams.get('pane') === 'microphone' && !micOn ? 'denied' : 'ok' } })
           if (sub === '/api/fix/ask-here') { asks.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ json: { told: true } }) }
           if (sub === '/api/events') return r.abort()
-          return r.fulfill({ response: await r.fetch({ url: `${kit.url}${sub}${u.search}` }) })
+          // (As another computer is asked through /m/: x-bridge-machine, which its page's policy goes by.)
+          return r.fulfill({ response: await r.fetch({ url: `${kit.url}${sub}${u.search}`, headers: { ...r.request().headers(), 'x-bridge-machine': 'This Mac' } }) })
         }))
         // What preload.js gives another device's page: windows only. This computer's permission
         // calls are put there anyway, to show the page never reaches for them.

@@ -29,6 +29,7 @@ import { newer } from '../../../shared/version.js'
 import { SWAP, swapsKeys, RATE, ACCESS, LOCKED_WAIT_MINUTES, fitIn } from '../../../shared/remote.js'
 import { where } from '../settings/search.js'
 import { HandToAgent } from '../ScreenUse.jsx'
+import ControlQuestion from './ControlQuestion.jsx'
 import { heldHere } from '../screenWords.js'
 import './remote.css'
 
@@ -571,7 +572,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
         changed: t('The Remote Access Password changed on {name}. Connect again.', { name }),
         lost: t('The Bridge AI app on {name} stopped sharing its screen.', { name }),
         timeout: t("The password wasn't typed in time. Try again."),
-        screenPermission: t("macOS doesn't let Bridge AI record the screen on {name}. On {name}, turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording, then open Bridge AI again there.", { name }),
+        screenPermission: t("macOS doesn't let Bridge AI record the screen on {name}. On {name}, turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording.", { name }),
         reopen: t("Screen Recording was turned on for Bridge AI on {name} after it opened, and macOS lets it record only once it's reopened.", { name }),
         noScreens: t("macOS on {name} gave Bridge AI no screens to share. If it's asking there whether Bridge AI may record the screen, answer it there; if not, reopening Bridge AI there usually sorts it.", { name }),
         reopening: t('Bridge AI is reopening on {name}. Try again in a few seconds.', { name }),
@@ -615,7 +616,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
         reopen: t('Reopening Bridge AI on {name}…', { name }),
         open: t('Opening Bridge AI on {name}…', { name }),
         update: t('Updating Bridge AI on {name}…', { name }),
-        allow: t('System Settings is open on {name} at Screen & System Audio Recording. Waiting for someone there to turn on Bridge AI…', { name }),
+        allow: t('System Settings is open on {name} at Screen & System Audio Recording. Waiting for someone there to turn on Bridge AI Screen…', { name }),
       }
       return (
         <div className={`rs-card c-wait w-${wait.why}`} role="status">
@@ -742,6 +743,8 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
           <button type="button" className={phone ? 'win-btn rs-stop' : 'btn small rs-stop'} onClick={onClose} aria-label={t('Stop viewing')} title={t('Stop viewing')}><Icon name="x" size={phone ? 16 : 12} />{!phone && <span>{t('Stop viewing')}</span>}</button>
         </div>
       </header>
+      {/* That computer asking once whether your devices may control it (from this phone, if it was paired before it asked). */}
+      <ControlQuestion open={!!st?.controlQuestion} base={base} name={name} compact done={() => setSt((x) => (x ? { ...x, controlQuestion: false } : x))} />
       {(note || paused || agentHere || (live && ctl?.why && !allowed && !phone && !ctl?.idle)) && (
         <div className={`rs-note ${note?.bad ? 'bad' : ''}`} role="status">
           {agentHere ? <><Icon name="pause" size={12} /> <span>{heldHere(name)}</span></>

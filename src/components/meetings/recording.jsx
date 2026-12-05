@@ -8,11 +8,13 @@ import { recordVideo, canRecordScreen } from './videorec.js'
 import { VideoChoice, RECORD_SCREEN } from './video.jsx'
 import { store } from '../layout.jsx'
 import { useScreenAccess, useAllowCall, allowSteps } from './allowcall.jsx'
+import { helperStream } from '../remote/helperStream.js'
 import { cropKept } from './cropping.jsx'
 import { t, locale } from '../../i18n/index.js'
 import { Among, useCallEvents, MeetingName } from './cardparts.jsx'
 import { where as placeIn } from '../settings/search.js'
 import './meetings.css'
+import { callEvent } from './callevent.js'
 
 // The top bar's pill says a long title in short, not cut off by the pill (the whole is in its tooltip).
 const shortTitle = (s, n = 24) => { const x = String(s || '').trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x }
@@ -96,7 +98,7 @@ const when = () => new Date().toLocaleString(locale(), { weekday: 'short', hour:
 // Not waited on for long: a calendar slow to read shouldn't hold up taking notes, which then
 // start without its name.
 export async function eventNow(app) {
-  const d = await Promise.race([api(`/calls/event${app ? `?app=${encodeURIComponent(app)}` : ''}`).catch(() => null), new Promise((r) => setTimeout(() => r(null), 4000))])
+  const d = await Promise.race([callEvent(app).catch(() => null), new Promise((r) => setTimeout(() => r(null), 4000))])
   return d?.event || null
 }
 // The mic, or why not within ms: one that never answers (macOS asking somewhere out of sight, a
@@ -167,15 +169,28 @@ async function whyNot(e, a = null) {
   const err = a?.away && (!said?.why || said.why === 'locked') ? awayErr(a.away, app?.platform === 'darwin' && !!how?.picker) : whyFrom(e, said, how)
   return Object.assign(err, { app: said?.why || null })
 }
+// macOS 14 in the desktop app (bridgeApp.screenByHelper): no picker of macOS's own, so the main screen,
+// as Bridge AI Screen takes it (remote/helperStream.js), which needs Screen Recording for Bridge AI
+// Screen. A video (Record the screen too) smoother than the stills' few a second.
+async function helperMain(film) {
+  const r = await window.bridgeApp.remote.sources()
+  const all = (r?.sources || []).filter((x) => x.kind === 'screen')
+  const s = all.find((x) => x.primary) || all[0]
+  if (!s) {
+    const off = r?.permission && r.permission !== 'ok'
+    throw new DOMException(off ? "macOS isn't letting Bridge AI Screen see the screen (system)" : r?.problem || 'No screen to watch', off ? 'NotAllowedError' : 'NotFoundError')
+  }
+  return helperStream(s.id, { w: 1920, h: 1200, fps: film ? 15 : 2 })
+}
 function whyFrom(e, said, how = null) {
   const app = window.bridgeApp
   const mac = app?.platform === 'darwin'
   switch (said?.why) {
-    case 'off': return screenErr(t('Screen Recording is off for Bridge AI. Turn it on under System Settings › Privacy & Security › Screen & System Audio Recording, then watch a screen again.'), 'screen')
-    case 'restricted': return screenErr(t("A profile on this Mac turns off Screen Recording for Bridge AI, so it can't watch a screen here."))
+    case 'off': return screenErr(t('Screen Recording is off for Bridge AI Screen. Turn it on under System Settings › Privacy & Security › Screen & System Audio Recording, then watch a screen again.'), 'screen')
+    case 'restricted': return screenErr(t("A profile on this Mac turns off Screen Recording for Bridge AI Screen, so it can't watch a screen here."))
     case 'reopen': return screenErr(t('Screen Recording is on for Bridge AI, and macOS applies it once Bridge AI restarts.'), 'restart')
     case 'none':
-      if (mac) return screenErr(t("macOS lists no screen for Bridge AI to watch, though Screen Recording is on for it. macOS can keep an answer that shows as on and doesn't take."), 'reset')
+      if (mac) return screenErr(t("macOS lists no screen for Bridge AI Screen to watch, though Screen Recording is on for it. macOS can keep an answer that shows as on and doesn't take."), 'reset')
       // Linux asks which screen in a dialog of its own (Wayland): closed, there's none.
       return screenErr(app.platform === 'linux' ? t("No screen to watch: none was picked in the system's dialog, or none was found. Click Watch a screen to try again.") : t('Bridge AI found no screen to watch on this computer.'))
     case 'error': return screenErr(t("Couldn't list this computer's screens: {why}", { why: said.problem || e.message }))
@@ -188,7 +203,7 @@ function whyFrom(e, said, how = null) {
   }
   // The system isn't letting the browser (or the app) see the screen (macOS's picker says so too).
   if (e?.name === 'NotAllowedError' && /system/i.test(e.message)) {
-    if (mac) return screenErr(t('Screen Recording is off for Bridge AI. Turn it on under System Settings › Privacy & Security › Screen & System Audio Recording, then watch a screen again.'), 'screen')
+    if (mac) return screenErr(t('Screen Recording is off for Bridge AI Screen. Turn it on under System Settings › Privacy & Security › Screen & System Audio Recording, then watch a screen again.'), 'screen')
     return screenErr(app ? t("This computer isn't letting Bridge AI see the screen.") : t("macOS isn't letting this browser see the screen. Turn on your browser under System Settings › Privacy & Security › Screen & System Audio Recording, in Screen Recording, then try again."))
   }
   // The capture didn't start in time: with macOS's picker in the desktop app, nothing picked in it
@@ -458,7 +473,7 @@ export function MeetingsProvider({ children }) {
         return was
       }
       const x = { video: filmIt, sound, n, by: a.n, at: Date.now(), done: false }
-      x.p = navigator.mediaDevices.getDisplayMedia({ video: filmIt ? FULL_VIDEO : { frameRate: { ideal: 2, max: 5 } }, audio: sound, ...(sound ? { systemAudio: 'include' } : {}), selfBrowserSurface: 'exclude', surfaceSwitching: 'include' })
+      x.p = app?.screenByHelper ? helperMain(filmIt) : navigator.mediaDevices.getDisplayMedia({ video: filmIt ? FULL_VIDEO : { frameRate: { ideal: 2, max: 5 } }, audio: sound, ...(sound ? { systemAudio: 'include' } : {}), selfBrowserSurface: 'exclude', surfaceSwitching: 'include' })
       x.p.then(() => { x.done = true }, () => { x.done = true })
       asking.current = x
       a.asked = x.at
@@ -753,7 +768,7 @@ export function MeetingsProvider({ children }) {
   // In the desktop app, closing the window mid-meeting hides it instead, so the recording goes on.
   // On a phone the screen stays on while it records: locked, the phone stops the mic.
   useEffect(() => {
-    window.bridgeApp?.recording?.(!!rec)
+    window.bridgeApp?.recording?.(!!rec, { id: rec?.id })
     window.bridgeNative?.post?.({ type: 'recording', on: !!rec })
     window.bridgeAndroid?.recording?.(!!rec)
     if (!rec) return
@@ -982,7 +997,7 @@ function ScreenFix({ fix, recording }) {
   // ask again where it can, else what to do in System Settings.
   const stage = a.sure || a.said ? a.stage : fix === 'reset' ? (a.canReset ? 'restarted' : 'off') : 'opened'
   const s = allowSteps('screen', { ...a, stage }, { link: true })
-  const say = a.sure || a.said || a.err ? s.say : fix === 'reset' && !a.canReset ? <span className="ac-say"> {t('In System Settings, remove Bridge AI from {list} with −, then turn it on again.', { list: t('Screen Recording') })}</span> : null
+  const say = a.sure || a.said || a.err ? s.say : fix === 'reset' && !a.canReset ? <span className="ac-say"> {t('In System Settings, remove Bridge AI Screen from {list} with −, then turn it on again.', { list: t('Screen Recording') })}</span> : null
   return <>{say} {s.acts}</>
 }
 

@@ -4,6 +4,9 @@
 // page as bridgeApp.permission (preload.js), and the page shows them all one way
 // (src/permissions.js, src/components/PermissionFix.jsx). The rest (Calendars, Full Disk Access, the
 // folders, Automation) are the server's: it's the one reading them (server/fixes.js).
+// On a Mac, Accessibility and Input Monitoring are Bridge AI Screen's (desktop/screenhelper.js), the
+// helper app that alone presses keys and listens to them for Bridge AI: asked for, looked at and
+// forgotten for it (its bundle id, helperId), never for Bridge AI itself, which agents run as.
 //
 // For each, in this order:
 //   ask     the system's own question when there is one (macOS asks once: askForMediaAccess for the
@@ -29,23 +32,25 @@ const TCC = { microphone: ['Microphone'], accessibility: ['Accessibility', 'Post
 
 // platform: process.platform. systemPreferences: Electron's. openExternal(url): opens System Settings
 // (or Windows Settings). tccutil(args): runs /usr/bin/tccutil. bundleId(): this app's, or null (from
-// source it's Electron's, whose answers aren't Bridge AI's to forget). showTile(kind): the tile beside
-// System Settings. paste(): whether pasting where you're typing can work here (dictation.js), which
-// is what Accessibility is for, with control() (Remote Screen and Preview: your other devices may
-// control this computer) and anywhere() (Ask From Any App reads what's selected in the app you ask
-// from, and pastes its answer there). lone(): a lone dictation key (Fn, the right ⌥) is picked, which is all
-// Input Monitoring is for; listen: { access(), ask() } (native/bridgekeys listen-access and listen-ask:
-// whether macOS lets the app listen to keys, and asking it). onChange(): something may have changed
-// (main.js tells the server).
-function create({ platform = process.platform, systemPreferences, openExternal, tccutil, bundleId = () => null, showTile = async () => false, paste = () => false, control = () => false, anywhere = () => false, lone = () => false, listen = null, onChange = () => {} }) {
+// source it's Electron's, whose answers aren't Bridge AI's to forget). helperId(): Bridge AI Screen's,
+// or null. showTile(kind): the tile beside System Settings. paste(): whether pasting where you're
+// typing can work here (dictation.js), which is what Accessibility is for, with control() (Remote
+// Screen and Preview: your other devices may control this computer) and anywhere() (Ask From Any App
+// reads what's selected in the app you ask from, and pastes its answer there). lone(): a lone
+// dictation key (Fn, the right ⌥) is picked, which is all Input Monitoring is for. helper: Bridge AI
+// Screen ({ status(), ask(what) }: screenhelper.js), which macOS asks about for all of them (none:
+// they're never on). onChange(): something may have changed (main.js tells the server).
+function create({ platform = process.platform, systemPreferences, openExternal, tccutil, bundleId = () => null, helperId = () => null, showTile = async () => false, paste = () => false, control = () => false, anywhere = () => false, lone = () => false, helper = null, onChange = () => {} }) {
   const MAC = platform === 'darwin'
   const WIN = platform === 'win32'
   // macOS shows its Accessibility (and Input Monitoring) question once per run at most; after that, its page.
   let askedAx = false
   let askedListen = false
-  const kinds = () => (MAC ? ['microphone', ...(paste() || control() || anywhere() ? ['accessibility'] : []), ...(lone() && listen ? ['input-monitoring'] : []), 'notifications'] : WIN ? ['microphone', 'notifications'] : [])
+  const kinds = () => (MAC ? ['microphone', ...(paste() || control() || anywhere() ? ['accessibility'] : []), ...(lone() && helper ? ['input-monitoring'] : []), 'notifications'] : WIN ? ['microphone', 'notifications'] : [])
+  // What Bridge AI Screen may do now, looked at without asking ({} without one).
+  const said = async () => (helper ? (await Promise.resolve(helper.status({ fresh: true })).catch(() => null)) || {} : {})
   // Listening to keys is allowed with Input Monitoring, or Accessibility, which covers it.
-  const listening = async () => systemPreferences.isTrustedAccessibilityClient(false) || !!(await listen.access().catch(() => false))
+  const listening = async () => { const s = await said(); return !!(s.accessibility || s.listen) }
   const media = () => {
     const s = systemPreferences.getMediaAccessStatus('microphone')
     return s === 'granted' ? 'ok' : s === 'not-determined' ? 'ask' : s === 'restricted' ? 'restricted' : 'denied'
@@ -53,7 +58,7 @@ function create({ platform = process.platform, systemPreferences, openExternal, 
   function status(kind) {
     if (!kinds().includes(kind)) return null
     if (kind === 'microphone') return media()
-    if (kind === 'accessibility') return systemPreferences.isTrustedAccessibilityClient(false) ? 'ok' : askedAx ? 'denied' : 'ask'
+    if (kind === 'accessibility') return said().then((s) => (s.accessibility ? 'ok' : askedAx ? 'denied' : 'ask'))
     if (kind === 'input-monitoring') return listening().then((on) => (on ? 'ok' : askedListen ? 'denied' : 'ask'))
     return 'unknown' // notifications: neither system says whether they're on
   }
@@ -81,24 +86,27 @@ function create({ platform = process.platform, systemPreferences, openExternal, 
     }
     if (kind === 'input-monitoring' && !askedListen) {
       askedListen = true
-      // macOS lists Bridge AI under Input Monitoring and asks in a window of its own ("would like to
-      // receive keystrokes"), whose Open System Settings goes to that list.
-      if (await listen.ask().catch(() => false)) { onChange(); return 'ok' }
+      // macOS lists Bridge AI Screen under Input Monitoring and asks in a window of its own ("would
+      // like to receive keystrokes"), whose Open System Settings goes to that list.
+      if (await Promise.resolve(helper?.ask('listen')).catch(() => false)) { onChange(); return 'ok' }
       await showTile(kind)
       return 'asked'
     }
     if (kind === 'accessibility' && !askedAx) {
       askedAx = true
-      // macOS lists Bridge AI under Accessibility (turned off) and asks in a window of its own, whose
-      // Open System Settings goes to that list; the tile says what to do there.
-      systemPreferences.isTrustedAccessibilityClient(true)
+      // macOS lists Bridge AI Screen under Accessibility (turned off) and asks in a window of its own,
+      // whose Open System Settings goes to that list; the tile says what to do there. (Never Bridge AI
+      // itself: an agent would have it.)
+      if (helper) Promise.resolve(helper.ask('accessibility')).catch(() => null)
       await showTile(kind)
       return 'asked'
     }
     return open(kind)
   }
+  // Whose answer it is: Bridge AI Screen's for what it does (SCREEN_KINDS), Bridge AI's for the rest.
+  const idFor = (kind) => (!MAC ? null : SCREEN_KINDS.has(kind) ? helperId() : bundleId())
   async function reset(kind) {
-    const id = MAC ? bundleId() : null
+    const id = idFor(kind)
     if (!id || !TCC[kind]) return null
     // A service an older macOS doesn't know just says so; the rest are still forgotten.
     for (const s of TCC[kind]) await Promise.resolve(tccutil(['reset', s, id])).catch(() => {})
@@ -108,7 +116,13 @@ function create({ platform = process.platform, systemPreferences, openExternal, 
     return ask(kind)
   }
   const all = async () => Object.fromEntries(await Promise.all(kinds().map(async (k) => [k, await status(k)])))
-  return { kinds, status, ask, reset, open, all, canReset: (kind) => MAC && !!bundleId() && !!TCC[kind] }
+  return { kinds, status, ask, reset, open, all, canReset: (kind) => MAC && !!idFor(kind) && !!TCC[kind] }
 }
 
-module.exports = { create, TCC }
+// Bridge AI Screen's: what it asks for and holds, on a Mac.
+const SCREEN_KINDS = new Set(['accessibility', 'input-monitoring', 'screen'])
+// What Bridge AI itself must never hold on a Mac (tccutil's names), now that Bridge AI Screen does it:
+// anything an agent starts would have it. ownGrants() takes them off it (main.js).
+const SCREEN_SERVICES = ['ScreenCapture', 'Accessibility', 'PostEvent', 'ListenEvent']
+
+module.exports = { create, TCC, SCREEN_KINDS, SCREEN_SERVICES }

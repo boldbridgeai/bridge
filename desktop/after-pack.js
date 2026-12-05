@@ -6,6 +6,9 @@
 // The other chip's packages go too (stage.js put both chips' in for the two Mac apps: sherpa-onnx,
 // ccusage), so each app carries only the binaries it runs: any package that says it's for macOS on
 // one chip, and not this app's; and the other chip's llama-server (native/llama/darwin-<arch>).
+// And Bridge AI Screen (build/helpers, from stage.js) goes in Contents/Helpers, an app of its own
+// (screenApp): the app's version, its icon, and the app's bundle id with .screen after it, which is
+// what its own check of who started it, and macOS's list of what may record the screen, go by.
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -30,10 +33,40 @@ async function asListed(root, arch) {
   if (!r.ok) throw new Error(`The app's copy of Bridge AI isn't the one app-root.list lists (run desktop/stage.js again): ${JSON.stringify({ changed: r.changed.slice(0, 5), added: r.added.slice(0, 5), missing: r.missing.slice(0, 5) })}`)
 }
 
+// Bridge AI Screen.app into the Mac app (app: its path), as built by stage.js (from: build/helpers);
+// its Info.plist made the app's: id (the app's + .screen), version and icon. Returns where it went,
+// or null when there's none to put in (a Mac without Xcode's tools: said).
+function screenApp(app, { id, version, from = path.join(__dirname, 'build', 'helpers', 'Bridge AI Screen.app'), plutil = (args) => execFileSync('plutil', args) } = {}) {
+  const to = path.join(app, 'Contents', 'Helpers', 'Bridge AI Screen.app')
+  fs.rmSync(to, { recursive: true, force: true })
+  if (!fs.existsSync(path.join(from, 'Contents', 'MacOS', 'Bridge AI Screen'))) {
+    console.warn('  • no Bridge AI Screen.app to put in: seeing the screen and pressing keys will be off in this build')
+    return null
+  }
+  fs.mkdirSync(path.dirname(to), { recursive: true })
+  fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true })
+  // (A signature from its build here is no use: the app's signing signs it again, sign.js.)
+  fs.rmSync(path.join(to, 'Contents', '_CodeSignature'), { recursive: true, force: true })
+  const plist = path.join(to, 'Contents', 'Info.plist')
+  if (id) plutil(['-replace', 'CFBundleIdentifier', '-string', `${id}.screen`, plist])
+  if (version) { plutil(['-replace', 'CFBundleShortVersionString', '-string', String(version), plist]); plutil(['-replace', 'CFBundleVersion', '-string', String(version), plist]) }
+  const icon = path.join(app, 'Contents', 'Resources', 'icon.icns')
+  if (fs.existsSync(icon)) {
+    fs.mkdirSync(path.join(to, 'Contents', 'Resources'), { recursive: true })
+    fs.copyFileSync(icon, path.join(to, 'Contents', 'Resources', 'icon.icns'))
+    plutil(['-replace', 'CFBundleIconFile', '-string', 'icon.icns', plist])
+  }
+  return to
+}
+
 exports.default = async (ctx) => {
   const name = ctx.packager.appInfo.productFilename
   const arch = require('electron-builder').Arch[ctx.arch]
   if (ctx.electronPlatformName !== 'darwin') return asListed(path.join(ctx.appOutDir, 'resources', 'app-root'), arch)
+  // (The app's bundle id as its own Info.plist has it now: a build with an id of its own too.)
+  const mainPlist = path.join(ctx.appOutDir, `${name}.app`, 'Contents', 'Info.plist')
+  const id = execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', mainPlist], { encoding: 'utf8' }).trim()
+  screenApp(path.join(ctx.appOutDir, `${name}.app`), { id, version: ctx.packager.appInfo.version })
   otherChips(path.join(ctx.appOutDir, `${name}.app`, 'Contents', 'Resources', 'app-root', 'node_modules'), arch)
   for (const other of ['arm64', 'x64'].filter((a) => a !== arch)) fs.rmSync(path.join(ctx.appOutDir, `${name}.app`, 'Contents', 'Resources', 'app-root', 'native', 'llama', `darwin-${other}`), { recursive: true, force: true })
   const plist = path.join(ctx.appOutDir, `${name}.app`, 'Contents', 'Frameworks', `${name} Helper.app`, 'Contents', 'Info.plist')
@@ -41,3 +74,4 @@ exports.default = async (ctx) => {
   for (const [k, v] of reasons) execFileSync('plutil', ['-replace', k, '-string', String(v), plist])
   await asListed(path.join(ctx.appOutDir, `${name}.app`, 'Contents', 'Resources', 'app-root'), arch)
 }
+exports.screenApp = screenApp

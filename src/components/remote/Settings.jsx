@@ -24,6 +24,7 @@ import { where } from '../settings/search.js'
 import { ACCESS } from '../../../shared/remote.js'
 import { useRemote, remoteDo } from './remote.js'
 import { Sessions, whoOf } from './Here.jsx'
+import ControlQuestion from './ControlQuestion.jsx'
 
 const desktop = () => (window.bridgeApp?.desktop && window.bridgeApp.remote ? window.bridgeApp : null)
 const dayOf = (iso) => new Date(iso).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' })
@@ -209,7 +210,7 @@ function RemoteSettings({ c: ctl }) {
           : <p className="small rs-no"><Icon name="info" size={12} /> {sc.why}</p>}
         {data.os === 'mac' && here && sc.can && sc.permission === 'ask' && (
           <div className="st-row between">
-            <p className="muted small">{asked === 'asked' ? t('macOS asked: turn on Bridge AI under Screen & System Audio Recording, then open Bridge AI again.') : t('macOS asks about Screen Recording the first time one of your devices looks. You can say yes now instead, so nobody has to be here then.')}</p>
+            <p className="muted small">{asked === 'asked' ? t('macOS asked: turn on Bridge AI Screen under Screen & System Audio Recording.') : t('macOS asks about Screen Recording the first time one of your devices looks. You can say yes now instead, so nobody has to be here then.')}</p>
             <button type="button" className="btn small" onClick={askScreen}>{t('Allow Screen Recording')}</button>
           </div>
         )}
@@ -247,7 +248,7 @@ function RemoteSettings({ c: ctl }) {
               {here && !needsPassword && !c.can && c.why && <p className="muted small"><Icon name="info" size={12} /> {c.why}</p>}
               {here && c.on && c.asks === 'accessibility' && c.allowed === false && (
                 <div className="st-row between">
-                  <p className="small">{t("macOS doesn't let Bridge AI control this Mac yet: turn on Bridge AI in System Settings › Privacy & Security › Accessibility.")}</p>
+                  <p className="small">{t("macOS doesn't let Bridge AI control this Mac yet: turn on Bridge AI Screen in System Settings › Privacy & Security › Accessibility.")}</p>
                   {desktop() && <button type="button" className="btn small" onClick={allowAx}>{t('Open Accessibility')}</button>}
                 </div>
               )}
@@ -344,6 +345,7 @@ export function RemoteAccess() {
         hint={t("See your other computers' screens, and control them once each one allows it, from a computer or your phone, peer-to-peer where the network allows and through your relay where it doesn't, end-to-end encrypted either way. An agent's Preview on another computer shows its app here too. Turn it on on each computer you want to see, at that computer. A computer being seen says so, with Stop, and keeps a record.")}
         on={sw.on} set={sw.set} known={sw.known} err={sw.err} disabled={!c.here ? t('Turned on and off at the computer itself.') : null} />
       {!sw.on && <StaysOut />}
+      {c.on && data?.controlQuestion && <ControlQuestion open name={data.name} done={() => c.refresh()} />}
       {c.on && <RemoteSettings c={c} />}
       {!data && c.error && <p className="error-text small">{c.error.message === 'update' ? t('Bridge AI here is too old for this. Update it.') : c.error.message}</p>}
       <WhichDevices c={c} />

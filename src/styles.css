@@ -1584,6 +1584,12 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .perm-update > p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
 /* Settings › General › Permissions: one row each, its name and what for, whether it's on, one button. */
 .perm-list { display: grid; border: 1px solid var(--line); border-radius: 10px; background: var(--pane); }
+/* Handing the screen and keyboard to Bridge AI Screen (a Mac): above the list, until it's done. */
+.perm-handover { display: grid; gap: 8px; justify-items: start; margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--pane); }
+.perm-handover b { font-size: 13px; font-weight: 600; color: var(--ink); }
+.perm-handover p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); max-width: 46em; }
+.perm-handover-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.perm-handover-log { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
 .perm-row { display: grid; gap: 6px; padding: 10px 12px; min-width: 0; }
 .perm-row + .perm-row { border-top: 1px solid var(--line); }
 .perm-row-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }

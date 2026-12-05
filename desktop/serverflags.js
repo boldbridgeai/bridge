@@ -4,7 +4,11 @@
 //          the server's memory (the window secret, the signatures' key). Electron's fuses turn off
 //          --inspect and NODE_OPTIONS, but not that signal.
 //   args   ...and server/lockdown.js loaded before anything of the server's, so it loads nothing from
-//          outside its own copy (app-root).
+//          outside its own copy (app-root) and holds each file of its own to the build's list as it
+//          loads. The built app runs it from its bytes as just checked against that list (lockdownOf:
+//          a data: URL with them, never the file, which could change between the check and Node
+//          reading it), and hands the list over on a pipe of its own (fd 5, ROOT_FD), with its SHA-256
+//          in the environment.
 //   env    only what the server and what it starts (agents, terminals, bots) need, never the rest of
 //          what the app was started with: where you are (PATH, HOME, the user, the shell, the
 //          language, a temporary folder, the terminal), your SSH agent, a proxy you set and the
@@ -15,10 +19,24 @@
 //          would look for them outside app-root). A build made for the smoke test passes its BRIDGE_
 //          settings on too (its stand-in signing helper).
 const { pathToFileURL } = require('node:url')
+const crypto = require('node:crypto')
+const fs = require('node:fs')
 const path = require('node:path')
 
 const SERVER_NODE_FLAGS = ['--disable-sigusr1']
-const serverArgs = (root) => [...SERVER_NODE_FLAGS, '--import', pathToFileURL(path.join(root, 'server', 'lockdown.js')).href, path.join(root, 'server', 'index.js')]
+const ROOT_FD = 5
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex')
+// lockdown.js as the build listed it (listText: app-root.list, from the app's own archive), as a data:
+// URL of the bytes just checked, with the copy's folder (which it can't work out from a data: URL).
+// Throws when it isn't as built.
+function lockdownOf(root, listText) {
+  const want = String(listText || '').split('\n').map((l) => l.split('\t')).find((x) => x[2] === 'server/lockdown.js')?.[0]
+  const bytes = fs.readFileSync(path.join(root, 'server', 'lockdown.js'))
+  if (!want || sha256(bytes) !== want) throw Object.assign(new Error('server/lockdown.js isn\'t as it was built'), { code: 'ERR_BRIDGE_CHANGED' })
+  const real = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()
+  return `data:text/javascript;base64,${Buffer.concat([Buffer.from(`const __BRIDGE_ROOT__ = ${JSON.stringify(real)}\n`), bytes]).toString('base64')}`
+}
+const serverArgs = (root, { lockdown = null } = {}) => [...SERVER_NODE_FLAGS, '--import', lockdown || pathToFileURL(path.join(root, 'server', 'lockdown.js')).href, path.join(root, 'server', 'index.js')]
 
 const KEEP = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR', 'TERM', 'SSH_AUTH_SOCK', '__CF_USER_TEXT_ENCODING', 'ELECTRON_RUN_AS_NODE', 'BRIDGE_WINDOW_FD', 'BRIDGE_HOME', 'BRIDGE_PORT',
   // A "no" to usage stats and crash reports said for every program (DO_NOT_TRACK=1, BRIDGE_TELEMETRY=0)
@@ -50,4 +68,4 @@ function serverEnv(env = process.env, { platform = process.platform, smoke = fal
   return out
 }
 
-module.exports = { SERVER_NODE_FLAGS, serverArgs, serverEnv }
+module.exports = { SERVER_NODE_FLAGS, ROOT_FD, serverArgs, serverEnv, lockdownOf, sha256 }

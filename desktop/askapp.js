@@ -27,15 +27,19 @@
 // Never anything from Messages or a password manager (shared/ask/apps.js), nor Mail's until you
 // turn it on; no text while a password field has the keyboard.
 //
-// A picture of the window, only when asked for in the box: Electron's desktopCapturer, of the
-// window in front by its number. A Mac asks for Screen Recording the first time (and macOS then wants
-// Bridge AI reopened), with the tile beside System Settings saying what to do.
+// A picture of the window, only when asked for in the box, of the window in front by its number: on a
+// Mac taken by Bridge AI Screen (bridgecapture, one picture), which holds Screen Recording, so Bridge
+// AI itself never needs it (the agents it starts would have it too); macOS asks about Bridge AI Screen
+// the first time, with the tile beside System Settings saying what to do. Elsewhere, Electron's
+// desktopCapturer. On a Mac everything here that reads another app or presses keys (bridgekeys
+// front, context, selection, paste, and the keys) runs through Bridge AI Screen too (screenhelper.js),
+// as dictation's do, never as Bridge AI.
 //
 // Reminders made from here ("Remind me to…", server/remindme.js) come back in the same window when
 // they're due: it asks the server every 20 seconds while the feature is on.
 const fs = require('node:fs')
 const path = require('node:path')
-const { execFile } = require('node:child_process')
+const { execFile, spawn } = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 const dict = require('./dictation.js')
 const { zoomOf } = require('./floatfit.js')
@@ -54,7 +58,7 @@ const clip = (s, n) => (typeof s === 'string' ? s.slice(0, n) : null)
 // { error: 'automation' | 'failed' }.
 const FINDER = 'tell application "Finder"\nset out to ""\nrepeat with f in (get selection as alias list)\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out\nend tell'
 function finderFiles(runFn = execFile) {
-  return new Promise((resolve) => runFn('osascript', ['-e', FINDER], { timeout: 30000 }, (err, out, errOut) => {
+  return new Promise((resolve) => runFn('/usr/bin/osascript', ['-e', FINDER], { timeout: 30000 }, (err, out, errOut) => {
     if (err) return resolve({ error: /-1743|not authori[sz]ed|not allowed/i.test(`${err.message}\n${errOut || ''}`) ? 'automation' : 'failed' })
     resolve({ files: String(out || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 50) })
   }))
@@ -103,13 +107,18 @@ const answerText = (t) => String(t ?? '').replace(/\r\n?|[\u000B\u000C\u0085\u20
 // beside System Settings (main.js showTile); openAgent(paneId): the main window, at that agent (or
 // Chief of Staff's, when none is named); api(path, init): a request to the server, as the app makes
 // them (its key); openApp(bundle): brings an app to the front again (the tests stand in for it);
-// onStatus(view): told each time the keys are set (main.js, for what Accessibility is for). The
-// tests stand in for the rest: frontWin, frontX11, finder.
-const openBundle = (bundle) => new Promise((resolve) => execFile('open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
-function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, perms = null, askAccess = null, openAgent = null, api = null, openApp = openBundle, onStatus = null, frontWin = windowsFront, frontX11 = x11Front, finder = finderFiles, poll = 20000 }) {
+// onStatus(view): told each time the keys are set (main.js, for what Accessibility is for). helper:
+// Bridge AI Screen on a Mac (screenhelper.js: run, spawn, allowed, ask), tool(name): one of its tools'
+// files (bridgekeys). The tests stand in for the rest: frontWin, frontX11, finder.
+const openBundle = (bundle) => new Promise((resolve) => execFile('/usr/bin/open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
+function start({ electron, ROOT, DATA, URL_BASE, preload, helper = null, tool = null, trusted = () => true, perms = null, askAccess = null, openAgent = null, api = null, openApp = openBundle, onStatus = null, frontWin = windowsFront, frontX11 = x11Front, finder = finderFiles, poll = 20000 }) {
   const { BrowserWindow, globalShortcut, screen, ipcMain, clipboard, systemPreferences, shell, desktopCapturer } = electron
   const IS_MAC = process.platform === 'darwin'
-  const helperBin = () => process.env.BRIDGE_KEYS || path.join(ROOT, 'native', 'bin', 'bridgekeys')
+  const helperBin = () => process.env.BRIDGE_KEYS || (tool ? tool('bridgekeys') : path.join(ROOT, 'native', 'bin', 'bridgekeys'))
+  // bridgekeys, on a Mac through Bridge AI Screen (its route: Bridge AI's own only while that
+  // permission is still being handed over), never as Bridge AI: what it printed, or null.
+  const keys = (args, o = {}) => (IS_MAC && helper ? helper.run('bridgekeys', args, { timeout: o.timeout || 4000, input: '' }).then((r) => (r.error ? null : String(r.stdout || '')), () => null) : run(helperBin(), args, o))
+  const permitted = (bin, args, opts) => (IS_MAC && helper ? helper.spawn('bridgekeys', args) : spawn(bin, args, opts))
   const readConfig = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'config.json'), 'utf8')) } catch { return {} } }
   let lib = null
   let facts = null
@@ -147,7 +156,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
         ...place(), frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
         skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: 'Bridge AI ask',
         ...(IS_MAC ? { focusable: false } : {}),
-        webPreferences: { preload, contextIsolation: true, sandbox: true },
+        webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
       })
       win.setAlwaysOnTop(true, 'floating')
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
@@ -205,7 +214,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
   async function frontNow(bundle, ms = 1500) {
     const end = Date.now() + ms
     while (Date.now() < end) {
-      const j = lastJson(await run(helperBin(), ['front']))
+      const j = lastJson(await keys(['front']))
       if (j && Number.isInteger(j.pid) && j.pid !== process.pid && (!bundle || j.bundle === bundle)) return j
       await sleep(100)
     }
@@ -226,13 +235,13 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
     const out = { app: '', bundle: '', kind: 'none', title: '', document: null, url: null, text: null, files: [], needs: null }
     const mail = settings.mail === true
     if (IS_MAC && cap.app) {
-      const who = info?.pid > 0 ? info : lastJson(await run(helperBin(), ['front']))
+      const who = info?.pid > 0 ? info : lastJson(await keys(['front']))
       if (!who) return out
       Object.assign(out, { app: clip(who.app, 80) || '', bundle: BUNDLE.test(who.bundle || '') ? who.bundle : '', pid: who.pid })
       const can = appsLib().readable({ bundle: out.bundle, name: out.app }, { mail })
       out.kind = appsLib().kindOf({ bundle: out.bundle, name: out.app })
       if (!can.ok) return { ...out, [can.why === 'never' ? 'never' : 'mail']: true }
-      const j = lastJson(await run(helperBin(), ['context', '--no-copy', ...(who.pid > 0 ? ['--pid', String(who.pid)] : [])], { timeout: 3000 }))
+      const j = lastJson(await keys(['context', '--no-copy', ...(who.pid > 0 ? ['--pid', String(who.pid)] : [])], { timeout: 3000 }))
       if (!j) return out
       if (j.never) return { ...out, never: true }
       out.window = Number.isInteger(j.window) ? j.window : null
@@ -285,7 +294,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
       return { ...c, more: null, files: r.files || [] }
     }
     if (c.more === 'text' && IS_MAC) {
-      const j = lastJson(await run(helperBin(), ['selection', ...(c.pid > 0 ? ['--pid', String(c.pid)] : [])], { timeout: 5000 }))
+      const j = lastJson(await keys(['selection', ...(c.pid > 0 ? ['--pid', String(c.pid)] : [])], { timeout: 5000 }))
       return { ...c, more: null, text: typeof j?.text === 'string' ? clip(j.text, 20000) : null }
     }
     return { ...c, more: null }
@@ -355,7 +364,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
       return new Promise((resolve) => {
         let s = null
         const timer = setTimeout(() => resolve({ ok: true, s }), 3000)
-        s = dict.helperSource({ bin: helperBin(), ...(lib.isLone(accel) ? { lone: lib.macLone(accel) } : mk), ...handlers, onState: (j) => { clearTimeout(timer); resolve(j.ready ? { ok: true, s } : { error: j.error === 'taken' ? 'taken' : j.error || 'failed', by: j.by, s }) } })
+        s = dict.helperSource({ bin: helperBin(), ...(lib.isLone(accel) ? { lone: lib.macLone(accel) } : mk), spawnFn: permitted, ...handlers, onState: (j) => { clearTimeout(timer); resolve(j.ready ? { ok: true, s } : { error: j.error === 'taken' ? 'taken' : j.error || 'failed', by: j.by, s }) } })
       })
     }
     if (status.via === 'uiohook') {
@@ -411,7 +420,8 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
   function stopPolling() { clearInterval(pollTimer); pollTimer = null }
 
   // ---------- Pasting the answer, and a picture of the window ----------
-  const axAllowed = () => !IS_MAC || !!systemPreferences?.isTrustedAccessibilityClient?.(false)
+  // (Bridge AI Screen's Accessibility, or, while it's being handed over, Bridge AI's own: screenhelper.js.)
+  const axAllowed = async () => !IS_MAC || (helper ? !!(await helper.allowed(['accessibility', 'post']).catch(() => null))?.any : !!systemPreferences?.isTrustedAccessibilityClient?.(false))
   // Into the app it was asked from, and only that: on a Mac by its bundle ID (an app with none can't
   // be told from another, so nothing's pasted), its pid checked again by the helper just before it
   // presses ⌘V; on Windows and X11 by its window, looked at again just before Ctrl+V; on Wayland,
@@ -428,14 +438,14 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
     if (!text) return { error: 'failed' }
     const multi = text.includes('\n')
     if (cap.paste === 'bridgekeys') {
-      if (!axAllowed()) return { error: 'accessibility' }
+      if (!(await axAllowed())) return { error: 'accessibility' }
       if (!front?.bundle) return { error: 'unknown' }
       if (multi && !lines && lib.apps.isTerminal({ bundle: front.bundle, name: front.app })) return { error: 'terminal', app: front.app, lines: lineCount(text) }
       if (keyboard) await giveKeys()
       else await openApp(front.bundle)
       const now = await frontNow(front.bundle)
       if (!now) return { error: 'moved' }
-      return dict.helperPaste({ bin: helperBin(), text, pid: now.pid })
+      return dict.helperPaste({ bin: helperBin(), text, pid: now.pid, spawnFn: permitted })
     }
     if (cap.paste === 'wtype' && multi) return { error: 'lines', lines: lineCount(text) }
     const was = await Promise.resolve(ctx).catch(() => null)
@@ -457,38 +467,64 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
     return r?.error ? refused(r) : r
   }
   let askedScreen = false
-  const screenOk = () => !IS_MAC || systemPreferences.getMediaAccessStatus('screen') === 'granted'
+  const screenOk = async () => !IS_MAC || (helper ? !!(await helper.allowed(['screen']).catch(() => null))?.any : systemPreferences.getMediaAccessStatus('screen') === 'granted')
   async function picture() {
     if (!cap.picture) return { error: 'off' }
     const c = await Promise.resolve(ctx).catch(() => null)
     if (!c || c.never || c.mail) return { error: 'window' }
-    if (!screenOk()) {
-      // The first time, macOS's own question (it asks as Bridge AI first looks); after that, System
+    if (!(await screenOk())) {
+      // The first time, macOS's own question (Bridge AI Screen's, on a Mac); after that, System
       // Settings and the tile.
-      if (!askedScreen) { askedScreen = true; await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1, height: 1 } }).catch(() => []) } else await allow('screen')
+      if (!askedScreen) { askedScreen = true; if (IS_MAC && helper) await helper.ask('screen').catch(() => null); else await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1, height: 1 } }).catch(() => []) } else await allow('screen')
       return { error: 'screen' }
     }
     if (!Number.isFinite(c.window)) return { error: 'window' }
+    if (IS_MAC && helper) return windowPicture(c.window)
     const list = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1600, height: 1600 }, fetchWindowIcons: false }).catch(() => [])
     const s = list.find((x) => String(x.id).startsWith(`window:${c.window}:`))
     if (!s || s.thumbnail.isEmpty()) return { error: 'window' }
     const { width, height } = s.thumbnail.getSize()
     return { image: s.thumbnail.toDataURL(), width, height }
   }
+  // One picture of that window, from Bridge AI Screen (bridgecapture stream, JPEG: its first
+  // picture, and it's let go), no bigger than 1600 a side.
+  function windowPicture(id) {
+    return new Promise((resolve) => {
+      const c = helper.spawn('bridgecapture', ['stream', `window:${Math.trunc(id)}`, '1600', '1600', '2', '85', 'jpeg'])
+      let buf = Buffer.alloc(0)
+      let done = false
+      const end = (v) => { if (done) return; done = true; clearTimeout(t); try { c.stdin.end() } catch { /* gone */ } try { c.kill('SIGTERM') } catch { /* gone */ } resolve(v) }
+      const t = setTimeout(() => end({ error: 'window' }), 8000)
+      c.on('error', () => end({ error: 'window' }))
+      c.on('close', () => end({ error: 'window' }))
+      c.stdout.on('data', (d) => {
+        buf = Buffer.concat([buf, d])
+        while (buf.length >= 5) {
+          const len = buf.readUInt32BE(0)
+          if (len < 1 || len > 64 * 1024 * 1024) return end({ error: 'window' })
+          if (buf.length < 4 + len) return
+          const kind = buf[4]
+          const body = buf.subarray(5, 4 + len)
+          buf = buf.subarray(4 + len)
+          if (kind === 1 && body.length > 8) return end({ image: `data:image/jpeg;base64,${body.subarray(8).toString('base64')}`, width: body.readUInt32BE(0), height: body.readUInt32BE(4) })
+        }
+      })
+    })
+  }
   // What macOS asks about, when the box says what it's for: Accessibility (what's selected, and
   // pasting), Screen Recording (a picture), Automation (Finder's files).
   async function allow(what) {
     if (!IS_MAC) return null
     if (what === 'accessibility') {
-      if (axAllowed()) return 'ok'
+      if (await axAllowed()) return 'ok'
+      // (Asked for Bridge AI Screen, never Bridge AI: permissions.js.)
       const r = perms ? await perms.ask('accessibility') : null
       if (r) return r
-      systemPreferences.isTrustedAccessibilityClient(true)
       askAccess?.('accessibility')
       return 'asked'
     }
     if (what === 'screen') {
-      if (screenOk()) return 'ok'
+      if (await screenOk()) return 'ok'
       await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture').catch(() => {})
       askAccess?.('screen')
       return 'opened'
@@ -531,15 +567,19 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
     openAgent?.(typeof o?.paneId === 'string' ? o.paneId.slice(0, 200) : null)
     return true
   })
-  const view = () => ({ ...status, allowed: { accessibility: axAllowed(), screen: screenOk() } })
-  ipcMain.handle('bridge:ask-status', (e) => (fromPanel(e) || trusted(e) ? view() : null))
+  // (What's allowed, as last looked at: Bridge AI Screen's, asked each time the box or the app asks.)
+  let allowedNow = { accessibility: false, screen: false }
+  const lookAllowed = async () => { allowedNow = { accessibility: await axAllowed(), screen: await screenOk() }; return allowedNow }
+  const view = () => ({ ...status, allowed: { ...allowedNow } })
+  ipcMain.handle('bridge:ask-status', async (e) => (fromPanel(e) || trusted(e) ? (await lookAllowed(), view()) : null))
   // Settings saved a change (to config.json, by the server): looked at now, rather than when the
   // folder's watch says so; the keys as they are then.
   ipcMain.handle('bridge:ask-configure', async (e) => {
     if (!trusted(e)) return null
     clearTimeout(again)
     settings = fromConfig()
-    if (lib) { await apply(); onStatus?.(view()) }
+    if (lib) { await apply(); await lookAllowed(); onStatus?.(view()) }
+    await lookAllowed()
     return view()
   })
   // Settings changed anywhere (this window's Settings, another device's, a phone): looked at again.
@@ -564,6 +604,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, trusted = () => true, 
     cap = lib.askAnywhere(facts)
     settings = fromConfig()
     await apply()
+    await lookAllowed()
     onStatus?.(view())
     try { watching = fs.watch(DATA, (_ev, name) => { if (name === 'config.json') reread() }) } catch { /* looked at when Settings says */ }
     return { view, isPanel, stop: () => { for (const s of sources) s.stop(); stopPolling(); watching?.close() } }

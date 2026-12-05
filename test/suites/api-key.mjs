@@ -196,15 +196,16 @@ try {
     } finally { await cold.close() }
   }
   {
-    // An HTML preview, in its sandbox as Files shows it: its picture loads with the key in its
-    // address, and not without (the sandbox carries no cookie).
+    // An HTML preview, in its sandbox as Files shows it (a draft from an address of its own,
+    // server/frames.js): its picture loads with the key in its address, and not without (the
+    // sandbox carries no cookie).
     const { ctx, p } = await page(b, kit.url)
     const shell = (await kit.api('/fleet')).agents?.find((a) => a.tab === 'Terminal')?.paneId || (await kit.api('/panes')).panes.find((x) => x.tab === 'Terminal')?.paneId
     const { key } = await kit.api(`/agents/${encodeURIComponent(shell)}/site-key`)
     const tryFrame = (src) => p.evaluate((src) => new Promise((resolve) => {
       const f = document.createElement('iframe')
       f.setAttribute('sandbox', 'allow-scripts')
-      f.srcdoc = `<base href="${src}"><img src="pic.svg" onload="parent.postMessage('loaded','*')" onerror="parent.postMessage('failed','*')">`
+      fetch('/api/frames', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ html: `<base href="${src}"><img src="pic.svg" onload="parent.postMessage('loaded','*')" onerror="parent.postMessage('failed','*')">` }) }).then((r) => r.json()).then((r) => { f.src = r.url }, () => resolve('no frame'))
       const on = (e) => { if (e.source === f.contentWindow) { removeEventListener('message', on); f.remove(); resolve(e.data) } }
       addEventListener('message', on)
       document.body.append(f)

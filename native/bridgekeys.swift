@@ -24,6 +24,9 @@
 //                                             not dictation after all. The key still does what it does
 //                                             in the app in front (a listen-only tap can't keep it), so
 //                                             for Fn, "Press 🌐 key to" is best set to Do Nothing.
+//   bridgekeys own-access                     {"screen":…,"accessibility":…,"post":…,"listen":…}: what
+//                                             macOS lets the app that started it do, only looked at
+//                                             (never asked), once "go" comes on its stdin
 //   bridgekeys listen-access                  whether macOS lets this app listen to keys (Input
 //                                             Monitoring or Accessibility), without asking:
 //     {"allowed":true}
@@ -147,14 +150,17 @@ let testBuild = true
 let testBuild = false
 #endif
 if !testBuild && (args.contains("--test") || args.contains("--as") || (args.count >= 2 && args[1] == "board")) { say("{\"error\":\"test\"}"); exit(2) }
-// The .app this helper is inside (Contents/Resources/app-root/native/bin/bridgekeys).
-func appBundle() -> Bundle? {
-  guard var url = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
+// The apps this helper is inside, nearest first: in the Mac app, Bridge AI Screen (Contents/Helpers/
+// Bridge AI Screen.app/Contents/MacOS/bridgekeys), which runs it, then Bridge AI itself; from a
+// clone's build, the one around native/bin, if any.
+func appBundles() -> [Bundle] {
+  guard var url = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return [] }
+  var out: [Bundle] = []
   while url.path != "/" {
     url.deleteLastPathComponent()
-    if url.pathExtension == "app" { return Bundle(url: url) }
+    if url.pathExtension == "app", let b = Bundle(url: url) { out.append(b) }
   }
-  return nil
+  return out
 }
 // Every string a process was started with, its arguments and its environment (KERN_PROCARGS2, after
 // its own path), as macOS lets a process of the same user read them; nil when they can't be read.
@@ -205,7 +211,14 @@ func parentIsApp(server: Bool = false) -> Bool {
   #if BRIDGEKEYS_ANY_PARENT
   return true
   #else
-  guard let app = appBundle(), let id = app.bundleIdentifier, id.range(of: "^[A-Za-z0-9.-]+$", options: .regularExpression) != nil,
+  // Bridge AI Screen, the app around it that runs it (screenhelper.js, native/bridgescreen.swift: it
+  // started this one suspended, checked it by its code, and answers only the Bridge AI app), or else
+  // Bridge AI itself (while a permission is still being handed over, the app runs it as its own).
+  return appBundles().contains { parentIs($0, server: server) }
+  #endif
+}
+func parentIs(_ app: Bundle, server: Bool) -> Bool {
+  guard let id = app.bundleIdentifier, id.range(of: "^[A-Za-z0-9.-]+$", options: .regularExpression) != nil,
         let leaf = leafHash(), let peer = stdioPeer(), peer.pid == getppid() else { return false }
   let token = withUnsafeBytes(of: peer.token) { Data($0) }
   let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -223,7 +236,6 @@ func parentIsApp(server: Bool = false) -> Bool {
   if server, satisfies([kSecGuestAttributeAudit: token], "\(id).helper", leaf), startedAsNode(peer.pid) == true,
      pidIn("\(home)/.bridge-ai/cache/server.pid") == peer.pid { return satisfies([kSecGuestAttributeAudit: token], "\(id).helper", leaf) }
   return false
-  #endif
 }
 func onlyTheApp(server: Bool = false) { if !parentIsApp(server: server) { say("{\"error\":\"parent\"}"); exit(1) } }
 #if BRIDGEKEYS_TEST
@@ -671,6 +683,16 @@ var lastLocalAt: Int64 = 0
 var controlTap: CFMachPort?
 func mayControl() -> Bool { AXIsProcessTrusted() || CGPreflightPostEventAccess() }
 if args.count >= 2 && args[1] == "control-access" { say("{\"allowed\":\(mayControl())}"); exit(0) }
+// What macOS lets whoever started this do, without asking anything: Bridge AI runs this itself, so
+// the answer is Bridge AI's own (desktop/owngrants.js keeps all four off it once Bridge AI Screen
+// holds them).
+// (Only once the app that started it has checked this very process is bridgekeys as built, and says
+// go on stdin: what it says decides what Bridge AI takes off itself.)
+if args.count >= 2 && args[1] == "own-access" {
+  guard readLine() == "go" else { exit(2) }
+  say("{\"screen\":\(CGPreflightScreenCaptureAccess()),\"accessibility\":\(AXIsProcessTrusted()),\"post\":\(CGPreflightPostEventAccess()),\"listen\":\(CGPreflightListenEventAccess())}")
+  exit(0)
+}
 func control() -> Never {
   onlyTheApp(server: true)
   if !mayControl() { say("{\"error\":\"accessibility\"}"); exit(1) }
@@ -772,7 +794,7 @@ func control() -> Never {
 if args.count >= 2 && args[1] == "control" { control() }
 
 guard args.count >= 4, args[1] == "hotkey", let code = UInt32(args[2]), let mods = UInt32(args[3]) else {
-  FileHandle.standardError.write("usage: bridgekeys hotkey <keycode> <modifiers> | bridgekeys modifier fn|ralt | bridgekeys listen-access | bridgekeys listen-ask | bridgekeys front | bridgekeys context [--pid <pid>] | bridgekeys paste [--pid <pid>] | bridgekeys control-access | bridgekeys control\n".data(using: .utf8)!)
+  FileHandle.standardError.write("usage: bridgekeys hotkey <keycode> <modifiers> | bridgekeys modifier fn|ralt | bridgekeys listen-access | bridgekeys listen-ask | bridgekeys front | bridgekeys context [--pid <pid>] | bridgekeys paste [--pid <pid>] | bridgekeys control-access | bridgekeys own-access | bridgekeys control\n".data(using: .utf8)!)
   exit(2)
 }
 // An app with no Dock icon or menu, so the key's events reach it.

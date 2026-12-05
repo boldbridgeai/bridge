@@ -1731,7 +1731,7 @@ try {
       if (mode === 'dark') await shot(p, `${tag}remote-screen-view${sfx}`)
       await p.context().close()
       // macOS not letting Bridge AI record the screen there (the owner's case), as Studio says it.
-      const why = "macOS doesn't let Bridge AI record the screen on Studio. On Studio, turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording, then open Bridge AI again there."
+      const why = "macOS doesn't let Bridge AI record the screen on Studio. On Studio, turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording."
       // (No service worker, as in the desktop app: WebKit's test build doesn't route what one fetches,
       // so once the worker takes the page over Studio's real answer would come instead.)
       const q = await page(b, laptop.url, { mode, before: async (ctx) => { await noServiceWorker(ctx); await changeAnswer(ctx, /\/api\/remote\?sources=1/, (j) => ({ ...j, screen: { can: false, code: 'screenPermission', permission: 'denied', why } })) } })
@@ -1758,7 +1758,7 @@ try {
     const H = { t: 'hello', session: 'x1', name: 'Studio', os: 'mac', source: { kind: 'screen', id: 'fake-1', name: 'Test screen', w: 1280, h: 800 }, sources: [{ id: 'fake-1', name: 'Test screen', kind: 'screen', w: 1280, h: 800, primary: true }], p2p: null, rate: 2, control: { on: false, allowed: false, why: null } }
     const OLD_SOURCE = "Studio didn't say which screens it has. Try again in a moment."
     const OLD_CAPTURE = "The Bridge AI app on Studio didn't start sharing its screen. Try again; if it keeps happening, restart Bridge AI there."
-    const PERMISSION = "macOS doesn't let Bridge AI record the screen on Studio. On Studio, turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording, then open Bridge AI again there."
+    const PERMISSION = "macOS doesn't let Bridge AI record the screen on Studio. On Studio, turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording."
     for (const phone of [false, true]) {
       const sfx = phone ? '-phone' : ''
       let status = (j) => j
@@ -1844,7 +1844,7 @@ try {
       }, async () => {
         ok((await text('.rs-card.c-screenPermission p')) === PERMISSION && await button('Allow Screen Recording on Studio').isVisible(), 'Screen Recording turned down on Studio: said, with Allow Screen Recording on Studio', await text('.rs-card'))
         await button('Allow Screen Recording on Studio').click()
-        ok(await says('.rs-card.c-wait', /System Settings is open on Studio at Screen & System Audio Recording\. Waiting for someone there to turn on Bridge AI…/) && /fix=allow/.test(urls[0] || ''), 'Allow: System Settings opened there, and waited for', await text('.rs-card'))
+        ok(await says('.rs-card.c-wait', /System Settings is open on Studio at Screen & System Audio Recording\. Waiting for someone there to turn on Bridge AI Screen…/) && /fix=allow/.test(urls[0] || ''), 'Allow: System Settings opened there, and waited for', await text('.rs-card'))
       })
       // An older Bridge AI there (no version said): what it said, and Update Bridge AI there, which
       // fixes it (it reopens), beside Try again.
