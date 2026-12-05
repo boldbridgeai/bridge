@@ -1,0 +1,148 @@
+// Home's Now tile (shared/now.js; tiles/parts.jsx NowBody), in the browser named by BRIDGE_TEST_BROWSER.
+//   Without a server: what it shows is the first that holds of a meeting recording, a meeting within
+//   30 minutes (or on now), an agent stopped on you for more than 10 minutes (a question or a
+//   permission, not a failed run or one on a computer that's off), and a quiet hour (the next
+//   meeting, what's working, what waits); the edges (29 and 31 minutes, 9 and 11), a meeting declined,
+//   cancelled or all day left out, and the order between all four.
+//   In the app, worked out on the computer (/api/home's now): a quiet hour with Plan My Day (and, on a
+//   Mac with no calendar read, Connect a calendar, asking nothing); a meeting in 20 minutes from the
+//   calendar (a stand-in for Bridge AI's calendar helper, on a Mac), with who's coming, Prep Me,
+//   Record and Join; a meeting recording, with its time, the last thing said, Ask About It and Stop;
+//   an agent stopped on you, its question answered in the tile. Each changes what Now shows, never
+//   the order or size of the other tiles; the phone shows the same.
+import fs from 'node:fs'
+import path from 'node:path'
+import { startKit, checks, until, sleep, browser, page, shot, changeAnswer, IS_MAC, TEST } from '../lib/harness.mjs'
+import { nowOf, SOON, STUCK } from '../../shared/now.js'
+
+const { ok, done } = checks('home-now')
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+
+// ---------- what it shows (no server) ----------
+const at = Date.parse('2026-12-01T14:00:00')
+const iso = (ms) => new Date(at + ms).toISOString()
+const ev = (title, from, mins, more = {}) => ({ id: title, title, start: iso(from), end: iso(from + mins * 6e4), attendees: [{ name: 'Priya' }, { name: 'Alex' }], attendeeCount: 3, join: 'https://meet.example.com/x', ...more })
+const wait = (id, ms, type = 'question', more = {}) => ({ id, kind: 'agent', type, since: iso(-ms), online: true, ...more })
+const rec = { id: 'm1', title: 'Design review', startedAt: iso(-14 * 6e4), status: 'recording', said: { text: 'so tiles ship first', who: 'Priya' } }
+const soon = ev('Design review', 20 * 6e4, 30)
+ok(nowOf({ at, recording: rec, events: [soon], waits: [wait('a', 20 * 6e4)] }).show === 'recording', 'a meeting recording comes first, before one soon and an agent waiting')
+const s = nowOf({ at, events: [soon], waits: [wait('a', 20 * 6e4)] })
+ok(s.show === 'soon' && s.event.title === 'Design review' && s.event.people.join() === 'Priya,Alex' && s.event.count === 3 && s.event.join === 'https://meet.example.com/x' && !s.on, 'then a meeting within 30 minutes, with who\'s coming and how to join', s)
+ok(nowOf({ at, events: [ev('Standup', -5 * 6e4, 15)] }).on === true, 'one on now, not recording, is the meeting too')
+ok(nowOf({ at, events: [ev('Later', 29 * 6e4, 30)] }).show === 'soon' && nowOf({ at, events: [ev('Later', 31 * 6e4, 30)] }).show === 'quiet' && SOON === 30 * 6e4, 'within 30 minutes: 29 is, 31 isn\'t')
+ok(['declined', 'canceled', 'allDay'].every((k) => nowOf({ at, events: [ev('X', 10 * 6e4, 30, k === 'declined' ? { response: 'declined' } : { [k]: true })] }).show === 'quiet'), 'a meeting declined, cancelled or all day isn\'t one')
+const st = nowOf({ at, waits: [wait('agent:p1@1', 11 * 6e4, 'question', { machine: 'desk' })] })
+ok(st.show === 'stuck' && st.id === 'agent:p1@1' && st.machine === 'desk' && STUCK === 10 * 6e4, 'then an agent stopped on you for more than 10 minutes, by its id and computer', st)
+ok(nowOf({ at, waits: [wait('a', 9 * 6e4)] }).show === 'quiet' && nowOf({ at, waits: [wait('a', 30 * 6e4, 'failed')] }).show === 'quiet' && nowOf({ at, waits: [wait('a', 30 * 6e4, 'permission', { online: false })] }).show === 'quiet' && nowOf({ at, waits: [wait('a', 30 * 6e4, 'permission')] }).show === 'stuck', 'not for 9 minutes, a failed run or a computer that\'s off; a permission is')
+const q = nowOf({ at, events: [ev('1:1 with Alex', 3 * 3600e3, 30)], waits: [wait('a', 60e3)], working: [{ title: 'Deploy', project: 'shop' }, { title: 'Tests' }], calendar: 'ok' })
+ok(q.show === 'quiet' && q.next.title === '1:1 with Alex' && q.workingCount === 2 && q.working[0].title === 'Deploy' && q.waiting === 1, 'otherwise a quiet hour: the next meeting, what\'s working and what waits', q)
+ok(nowOf({ at, calendar: 'access' }).calendar === 'access', 'and whether there\'s a calendar to read')
+
+// ---------- in the app ----------
+const EVENTS = []
+const helper = (bin) => {
+  fs.writeFileSync(path.join(bin, 'bridgecal.cjs'), `const fs = require('node:fs'), path = require('node:path')
+const c = JSON.parse(fs.readFileSync(path.join(__dirname, 'bridgecal.json'), 'utf8'))
+const cmd = process.argv[2]
+if (cmd === 'events' && c.status === 'granted') { process.stdout.write(JSON.stringify(c.events)); process.exit(0) }
+process.stdout.write(c.status + '\\n')
+process.exit(cmd === 'events' ? 3 : 0)`)
+  fs.writeFileSync(path.join(bin, 'bridgecal'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'bridgecal.cjs')}" "$@"\n`, { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'bridgecal.json'), JSON.stringify({ status: 'granted', events: EVENTS }))
+  return path.join(bin, 'bridgecal')
+}
+const kit = await startKit('home-now', { config: { home: { on: true } }, env: ({ bin }) => ({ BRIDGE_CALASK: helper(bin) }) })
+const { b, which } = await browser()
+const tag = which === 'webkit' ? 'webkit-' : ''
+const nowText = (p) => p.locator('[data-tile="now"] .ht-b').innerText()
+// The other tiles there from the start, in order with their sizes (one that adds itself as it first has
+// something, Coming Up with a meeting on the calendar or Meetings with the first one, isn't the Now
+// tile moving anything).
+const FIRST = ['needs', 'start', 'tools']
+const others = (p) => p.$$eval('.ht-grid > [data-tile]', (xs, keep) => xs.filter((x) => keep.includes(x.dataset.tile)).map((x) => `${x.dataset.tile}:${x.style.gridColumn}/${x.style.gridRow}`).join(), FIRST)
+const setEvents = (list) => fs.writeFileSync(path.join(kit.bin, 'bridgecal.json'), JSON.stringify({ status: 'granted', events: list }))
+try {
+  await kit.api('/setup', { name: 'Tester' })
+  kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+  await kit.api('/agents/catalog')
+  const { ctx, p, errors } = await page(b, kit.url, { width: 1440, height: 1000 })
+  await p.waitForSelector('[data-tile="now"] [data-now]', { timeout: 20000 })
+  const before = await others(p)
+
+  await part('a quiet hour', async () => {
+    const text = await nowText(p)
+    ok(/A quiet hour/.test(text) && /Plan My Day/.test(text) && (!IS_MAC || /Connect a calendar/.test(text)), 'a quiet hour, with Plan My Day (and on a Mac with no calendar read, Connect a calendar: nothing asked)', text)
+    await p.click('[data-tile="now"] button:has-text("Plan My Day")')
+    await p.waitForSelector('.hm-toast', { timeout: 10000 })
+    ok(/No open to-dos to plan|to-dos? placed/.test(await p.textContent('.hm-toast')), 'Plan My Day plans the day, and says what came of it', await p.textContent('.hm-toast'))
+  })
+
+  await part('a meeting soon', async () => {
+    if (!IS_MAC) { ok(true, 'the calendar is a Mac\'s: a meeting soon is checked without a server off one'); return }
+    const t0 = Date.now()
+    setEvents([{ title: 'Design review', calendar: 'Work', start: new Date(t0 + 20 * 6e4).toISOString(), end: new Date(t0 + 50 * 6e4).toISOString(), allDay: false, canceled: false, uid: 'dr', response: 'accepted', url: 'https://meet.google.com/abc-defg-hij', notes: '', attendees: ['Priya Shah', 'Alex Kim'], emails: [] }])
+    await kit.api('/calendar?refresh=1')
+    await until(async () => /Design review/.test(await nowText(p)), 15000)
+    const text = await nowText(p)
+    ok(/In (19|20) min/.test(text) && /Design review/.test(text) && /With Priya Shah, Alex Kim/.test(text) && /Prep Me/.test(text) && /Record/.test(text) && /Join/.test(text), 'a meeting in 20 minutes: when, its title, who\'s coming, Prep Me, Record and Join', text)
+    ok(await p.$eval('[data-tile="now"] a.btn', (a) => a.href) === 'https://meet.google.com/abc-defg-hij', 'Join is the meeting\'s own link')
+    ok(await others(p) === before, 'Now changes what it shows, never the order or size of the other tiles')
+    await shot(p, `${tag}home-now-soon`)
+    setEvents([])
+    await kit.api('/calendar?refresh=1')
+  })
+
+  await part('a meeting recording', async () => {
+    const id = 'now-rec'
+    const d = path.join(kit.data, 'meetings', id)
+    fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(d, 'meeting.json'), JSON.stringify({ id, title: 'Pricing call', status: 'recording', kind: 'general', startedAt: new Date(Date.now() - 14 * 6e4).toISOString() }))
+    fs.writeFileSync(path.join(d, 'transcript.jsonl'), `${JSON.stringify({ t0: 1, t1: 3, text: 'Hello all', speaker: 'You' })}\n${JSON.stringify({ t0: 4, t1: 9, text: 'So **tiles** ship first, then widgets.', speaker: 'Priya' })}\n`)
+    await until(async () => /Pricing call/.test(await nowText(p)), 15000)
+    const text = await nowText(p)
+    ok(/Recording · 1[45] min/.test(text) && /So \*\*tiles\*\* ship first|tiles ship first/.test(text) && /Priya/.test(text) && /Ask About It/.test(text) && /Stop/.test(text), 'a meeting recording: its time, the last thing said and who said it, Ask About It and Stop', text)
+    ok(await others(p) === before, 'still the same tiles, in the same places')
+    await shot(p, `${tag}home-now-recording`)
+    await p.click('[data-tile="now"] button:has-text("Stop")')
+    ok(!!(await until(async () => !/Recording/.test(await nowText(p)), 20000)), 'Stop stops it, and Now moves on', await nowText(p))
+  })
+
+  await part('an agent stopped on you', async () => {
+    const dir = path.join(kit.home, 'code', 'shop')
+    fs.mkdirSync(dir, { recursive: true })
+    const a = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Deploy', newSpace: 'shop', prompt: 'ask npm run deploy' })
+    const item = await until(async () => (await kit.api('/home')).items.find((i) => i.kind === 'agent' && i.group === 'needs' && i.paneId === a.paneId), 30000)
+    ok(!!item, 'an agent asks for permission', item)
+    // Ten minutes is a long time to wait in a test: the computer's answer says it's been that long.
+    const ctx2 = await b.newContext({ viewport: { width: 1440, height: 1000 } })
+    await changeAnswer(ctx2, /\/api\/home(\?|$)/, (real) => ({ ...real, now: { show: 'stuck', id: item.id, machine: null }, items: real.items.map((i) => (i.id === item.id ? { ...i, since: new Date(Date.now() - 12 * 6e4).toISOString() } : i)) }))
+    await ctx2.addInitScript(() => { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) })
+    const p2 = await ctx2.newPage()
+    await p2.goto(kit.url)
+    await p2.waitForSelector('[data-tile="now"] [data-now="stuck"]', { timeout: 20000 })
+    const text = await p2.locator('[data-tile="now"] .ht-b').innerText()
+    ok(/Waiting on you for 1[12] min/.test(text) && /Yes/.test(text), 'an agent stopped on you: its question, answered right in Now', text)
+    await p2.locator('[data-tile="now"] button', { hasText: /^Yes/ }).first().click()
+    ok(!!(await until(async () => !(await kit.api('/home')).items.some((i) => i.id === item.id && i.group === 'needs'), 20000)), 'Yes answers it, there')
+    await ctx2.close()
+  })
+
+  await part('the phone', async () => {
+    const v = await page(b, kit.url, { phone: true })
+    await v.p.waitForSelector('[data-tile="now"] [data-now]', { timeout: 20000 })
+    const a = await kit.api('/home')
+    const shown = await v.p.$eval('[data-tile="now"] [data-now]', (x) => x.dataset.now)
+    ok(shown === a.now.show, 'the phone\'s Now shows what the computer says, as the computer\'s window does', [shown, a.now.show])
+    await v.ctx.close()
+  })
+  ok(!errors.filter((e) => !/access control checks/.test(e)).length, 'no page errors', errors)
+  await ctx.close()
+  void sleep
+} catch (e) {
+  ok(false, `crashed: ${e.stack}`)
+  console.log(kit.log().slice(-3000))
+} finally {
+  await b.close()
+  kit.stop()
+}
+process.exit(done().fail ? 1 : 0)
