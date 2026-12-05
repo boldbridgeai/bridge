@@ -372,7 +372,7 @@ export default function Ask() {
   )
   const picWhy = picNote && (
     <p className="ask-why small" role="status"><Icon name="info" size={12} /> {picNote === 'screen'
-      ? <>{t('A picture needs Screen Recording. Turn on Bridge AI there, then reopen it.')} <button type="button" className="link-btn" onClick={() => app().allow?.('screen')}>{t('Open System Settings')}</button></>
+      ? <>{t('A picture needs Screen Recording. Turn on Bridge AI Screen there, then reopen it.')} <button type="button" className="link-btn" onClick={() => app().allow?.('screen')}>{t('Open System Settings')}</button></>
       : t('Couldn\'t take a picture of that window.')}</p>
   )
   const toBtn = (
@@ -536,7 +536,7 @@ function Context({ ctx, on, onOff, allow, keep, onKeep, take, onTake }) {
         <p className="ask-ctx ask-unsure small"><span className="ask-ctx-t">{t('Your desktop\'s selection, maybe from another app: “{text}”', { text: clipText(ctx.unsure, 60) })}</span>
           <button type="button" className={`link-btn ask-keep${take ? ' on' : ''}`} aria-pressed={take} onClick={onTake}>{take ? t('It goes along') : t('Send it too')}</button></p>
       )}
-      {on && ctx.needs === 'accessibility' && <p className="ask-why small"><Icon name="info" size={12} /> {t('What you\'ve selected can go along once Bridge AI has Accessibility.')} <button type="button" className="link-btn" onClick={() => allow('accessibility')}>{t('Allow it')}</button></p>}
+      {on && ctx.needs === 'accessibility' && <p className="ask-why small"><Icon name="info" size={12} /> {t('What you\'ve selected can go along once Bridge AI Screen has Accessibility.')} <button type="button" className="link-btn" onClick={() => allow('accessibility')}>{t('Allow it')}</button></p>}
       {on && ctx.needs === 'automation' && <p className="ask-why small"><Icon name="info" size={12} /> {t('Finder\'s selected files go along once Bridge AI may ask Finder.')} <button type="button" className="link-btn" onClick={() => allow('automation')}>{t('Allow it')}</button></p>}
     </>
   )

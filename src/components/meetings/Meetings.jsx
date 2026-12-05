@@ -94,7 +94,7 @@ function AskScreen() {
     <p className="mt-ask-screen small" role="status">
       <Icon name="users" size={12} /> <span><b>{t("Names for who's talking.")}</b> {steps
         ? t('Turn on Bridge AI Screen under System Settings › Privacy & Security › Screen & System Audio Recording, in Screen Recording.')
-        : t('Screen Recording lets Bridge AI read the names your call shows as people talk, to put them on the transcript. Only the words are kept, never the picture.')}{steps && s.say}{err && <span className="error-text"> {err}</span>}</span>
+        : t('Screen Recording puts the names your call shows on the transcript. Only the words are kept, never the picture.')}{steps && s.say}{err && <span className="error-text"> {err}</span>}</span>
       {steps ? s.acts : <button type="button" className="btn small" onClick={allow}>{t('Allow')}</button>}
       {!a.sure && <button type="button" className="ghost-btn" onClick={later}>{t('Not now')}</button>}
     </p>
@@ -110,7 +110,7 @@ function QuietCall({ access }) {
   if (access === 'allowed') return <p className="mt-hint-call mt-quiet-call muted small" role="status">{t('No sound from the call.')} {t('macOS lets Bridge AI hear it, so nothing has played yet. If people are talking, check the call\'s sound plays on this Mac.')}</p>
   return (
     <p className="mt-hint-call mt-quiet-call muted small" role="status">
-      {t('No sound from the call yet. If one is playing and this stays quiet, turn on Bridge AI in System Audio Recording Only: the second list under System Settings › Privacy & Security › Screen & System Audio Recording. Bridge AI on in Screen Recording, the list above it, doesn\'t cover the sound.')}{s.say} {s.acts}
+      {t('No sound from the call yet. If one is playing and this stays quiet, turn on Bridge AI in System Audio Recording Only: the second list under System Settings › Privacy & Security › Screen & System Audio Recording. Bridge AI Screen on in Screen Recording, the list above it, doesn\'t cover the sound.')}{s.say} {s.acts}
     </p>
   )
 }

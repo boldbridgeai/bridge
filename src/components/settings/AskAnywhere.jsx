@@ -109,7 +109,7 @@ export default function AskAnywhere() {
             {keyNote('key') && <p className="st-note warn"><Icon name="alert" size={13} /> {keyNote('key')}</p>}
             {st?.needs?.key === 'input-monitoring' && (
               <PermissionFix pane="input-monitoring" ask={askListen} onCheck={refresh}>
-                <p className="small">{t('Holding {key} in other apps needs Input Monitoring, so Bridge AI can hear it. Until it\'s on, hold {other} instead.', { key: keyLabel(holdKey, plat), other: label })}</p>
+                <p className="small">{t('Holding {key} in other apps needs Input Monitoring for Bridge AI Screen, so Bridge AI can hear it. Until it\'s on, hold {other} instead.', { key: keyLabel(holdKey, plat), other: label })}</p>
               </PermissionFix>
             )}
             {said && <p className="st-note warn" role="status"><Icon name="alert" size={13} /> {said}</p>}

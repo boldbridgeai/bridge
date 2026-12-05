@@ -1471,7 +1471,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const reopen = desktopOpen() ? 'reopen' : null
     if (os === 'mac' && capture?.permission === 'ask') return { code: 'screenPermission', why: permissionWhy(), fix: reopen && 'allow' }
     if ((capture?.none || 'none') === 'reopen') return { code: 'reopen', why: `Screen Recording was turned on for Bridge AI on ${name} after it opened, and macOS lets it record only once it's reopened.`, fix: reopen }
-    if (os === 'mac') return { code: 'noScreens', why: `macOS on ${name} gave Bridge AI no screens to share. If it's asking there whether Bridge AI may record the screen, answer it there; if not, reopening Bridge AI there usually sorts it.`, fix: reopen }
+    if (os === 'mac') return { code: 'noScreens', why: `macOS on ${name} gave Bridge AI no screens to share. If it's asking there whether Bridge AI Screen may record the screen, answer it there; if not, reopening Bridge AI there usually sorts it.`, fix: reopen }
     return { code: 'source', why: `${name} gave Bridge AI no screens to share${capture?.problem ? `: ${capture.problem}` : ''}.`, fix: reopen }
   }
   // As a device from before fixes knows it: Reopen offered ({ reopen: true }), answered { t: 'reopen' }
