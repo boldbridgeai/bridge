@@ -46,6 +46,7 @@ import * as fixes from './fixes.js'
 import * as servers from './servers.js'
 import * as archive from './archive.js'
 import * as worktrees from './worktrees.js'
+import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
 import { search as searchSessions } from './search.js'
 import http from 'node:http'
@@ -302,7 +303,7 @@ const pages = machinePages.make({
 // it (not one in the home folder or Bridge AI's data folder), and never one of Bridge AI's own.
 const previewPorts = devPreview.ports({ machines, linked: () => machines.list().filter((m) => m.state === 'linked') })
 const isDevPort = async (port) => {
-  const panes = rt.processes ? rt.processes() : ((await rt.fleet().catch(() => null))?.panes || []).map((p) => ({ cwd: p.cwd }))
+  const panes = [...(rt.processes ? rt.processes() : ((await rt.fleet().catch(() => null))?.panes || []).map((p) => ({ cwd: p.cwd }))), ...conductor.processes()]
   return servers.ownedBy(port, panes.filter((p) => p.cwd), { exclude: [cfg.port, cfg.port + 1, ...pages.ports(), ...previewPorts.portsOpen()], never: [os.homedir()], noneIn: [DATA] })
 }
 // Your devices told when this screen is shared, and every window shown what's live here and on
@@ -503,14 +504,55 @@ const modelFor = (kind) => cfg.agents?.[kind]?.model || null
 // unless one is picked or the conversation it resumes or forks was on one that's still listed.
 // Auto, either way, is the account with the most left right now.
 // A model picked from the message box can be 'default': the agent's own, with no model given.
-const launchAgent = (o) => {
+// Conductor's setup, as it is (conductor.js): in a worktree of a repository with Conductor's settings
+// (one Bridge AI made, or conductorFolder: one of Conductor's added as a space), it starts with the
+// CONDUCTOR_* variables and that worktree's ten ports; and in one just made, once the repository's
+// scripts are OK'd, the setup script runs first, its first message held until it's done and the
+// agent told if it failed (conductorSetup).
+const launchAgent = async (o) => {
   const kind = o.kind || cfg.defaultAgent || 'claude'
   const picked = o.account === 'auto' || accounts.has(kind, o.account) ? o.account : accounts.accountOf(kind, null, o.resume || o.fork)
   const model = o.model === 'default' ? null : o.model || modelFor(kind)
-  return rt.launch({ ...o, model, effort: effortFor(kind, o) || undefined, account: accounts.resolve(kind, picked) || accounts.activeId(kind) })
+  const tree = kind === 'chat' ? null : o.conductorFolder || worktrees.folderOf(o.cwd)
+  const fresh = !!tree && worktrees.takeFresh(tree)
+  const cd = tree ? await conductor.prepare(tree, { base: worktrees.describe(tree)?.base }).catch((e) => { console.log(`Conductor: ${e.message}`); return null }) : null
+  const hold = !!(cd?.found && fresh && cd.ok && cd.config.setup)
+  if (cd?.found && fresh && cd.needsOk && cd.config.setup) conductor.markSetupWaiting(cd.folder)
+  return rt.launch({ ...o, ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: effortFor(kind, o) || undefined, account: accounts.resolve(kind, picked) || accounts.activeId(kind) })
     // (Insights keeps your own words of its first message: noteAs, for one with more than them in it.)
-    .then((out) => { insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt); if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') } return out },
-      (e) => { if (kind !== 'shell') counts.agentFailed('other'); throw e })
+    .then((out) => {
+      insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt)
+      if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') }
+      if (cd?.found && out) {
+        out.conductor = { files: cd.config.files, port: Number(cd.vars.CONDUCTOR_PORT), needsOk: !!cd.needsOk, problems: cd.config.problems.length, setup: hold ? 'running' : null }
+        if (hold) conductorSetup(out.paneId, cd.folder, { prompt: o.prompt })
+      }
+      return out
+    },
+    (e) => { if (kind !== 'shell') counts.agentFailed('other'); throw e })
+}
+// A worktree's Conductor setup script, with the agent there waiting: when it ends, the agent gets its
+// first message (prompt), with what went wrong before it when the script failed (its last lines), so
+// it isn't left to find out. Its output is in the agent's Preview tab meanwhile, and its header says
+// how it went. run: the script already started. late: the agent started before it ran (its scripts
+// weren't OK'd yet), so it's told it has now, however it went. quiet: run again by hand: nothing said.
+async function conductorSetup(paneId, folder, { prompt = '', run = null, late = false, quiet = false } = {}) {
+  let r = run
+  if (!r) { try { r = await conductor.setup(folder) } catch (e) { r = { done: Promise.resolve({ status: 'failed', error: e.message, log: '' }) } } }
+  pushFleet()
+  const x = r ? await r.done : null
+  pushFleet()
+  if (quiet) return
+  const failed = !!x && x.status !== 'done'
+  const how = !x ? '' : x.error ? `couldn't start: ${x.error}` : x.status === 'stopped' ? 'was stopped' : `failed${x.code != null ? ` (exit code ${x.code})` : x.signal ? ` (${x.signal})` : ''}`
+  const tail = failed ? conductor.tailOf(x, 2500) : ''
+  const note = failed
+    ? `${late ? 'This worktree\'s setup script (Conductor\'s, from the repository\'s settings) ran now, after you started, and' : 'Before you start: this worktree\'s setup script (Conductor\'s, from the repository\'s settings)'} ${how}.${tail ? ` Its last lines:\n\n${tail}` : ''}\n\nThe worktree may be missing what the script sets up (its dependencies, say). Check that first, or say what's missing.`
+    : late && x ? 'This worktree\'s setup script (Conductor\'s, from the repository\'s settings) has run now: it hadn\'t when you started.' : ''
+  const text = [note, String(prompt || '').trim()].filter(Boolean).join('\n\n')
+  if (!text) return
+  const agent = await findAgent(paneId).catch(() => null)
+  if (agent) await onPane(paneId, () => sendPrompt(paneId, text, agent)).catch((e) => console.log(`Conductor: couldn't tell ${paneId}: ${e.message}`))
 }
 
 // How hard it thinks (Recommended Settings): the level a task's effort chip picked (New, Home's
@@ -561,6 +603,8 @@ async function fleetView() {
     a.tabNumber = f.tabs.find((t) => t.tabId === a.tabId)?.number ?? 0
     // On its own branch: the repo and branch, since its folder is in the data folder.
     a.worktree = worktrees.describe(a.cwd)
+    // Conductor's setup there: running, failed, or waiting for your OK (conductor.js).
+    a.conductor = conductor.badge(a.cwd)
     a.muted = notify.isMuted(a.paneId)
     if (a.accountId && a.sessionId) accounts.noteSession(a.sessionId, a.accountId)
     // Seen live on the account it was started on: Usage's split by account (usagesplit.js).
@@ -1399,7 +1443,9 @@ app.delete('/api/transfers/in/:id', tx((req) => transfers.drop(req.params.id, se
 // The web servers running from the agent's folder, and the project's own ways to start one.
 app.get('/api/agents/:pane/servers', wrap(async (req) => {
   const root = await rootOf(req.params.pane)
-  return { servers: await servers.serversFor(root, { exclude: [cfg.port || 7420] }), commands: await servers.startCommands(root) }
+  // (And the repository's Conductor settings, when it has them: its Run actions, ports and setup.)
+  const [list, commands, cd] = await Promise.all([servers.serversFor(root, { exclude: [cfg.port || 7420] }), servers.startCommands(root), conductor.status(root).catch((e) => ({ error: e.message }))])
+  return { servers: list, commands, ...(cd ? { conductor: { ...cd, canOk: !!personOf(req, { look: true }) } } : {}) }
 }))
 // Start one of those commands (only those: nothing typed in from the page) in a terminal tab in
 // the agent's space, where you can watch it and stop it.
@@ -1414,6 +1460,70 @@ app.post('/api/agents/:pane/servers/start', wrap(async (req) => {
   return { ...out, openId: await openIdOf(out.paneId) }
 }))
 app.post('/api/agents/:pane/servers/:port/stop', wrap(async (req) => servers.stop(await rootOf(req.params.pane), req.params.port)))
+
+// ---------- Conductor's setup, as it is (conductor.js) ----------
+// A refusal answers 4xx with why (403 needsOk: OK the repository's scripts first).
+const cdWrap = (fn) => async (req, res) => {
+  try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
+}
+// The folder of an agent (or terminal) by its pane, never a path from the request.
+const paneFolder = async (pane) => {
+  const p = ((await rt.fleet()).panes || []).find((x) => x.paneId === String(pane))
+  if (!p?.cwd) throw Object.assign(new Error(`No pane ${String(pane).slice(0, 40)}`), { status: 404 })
+  return p.cwd
+}
+// One of the repository's Run actions (by its id; never a command from the request), in the agent's
+// worktree: its output in the Preview tab, where the app it serves shows up as any other.
+app.post('/api/agents/:pane/conductor/run', cdWrap(async (req) => {
+  const r = await conductor.act(await paneFolder(req.params.pane), String(req.body?.id || ''))
+  pushFleet()
+  return { ok: true, id: r.id, pid: r.pid }
+}))
+app.post('/api/agents/:pane/conductor/stop', cdWrap(async (req) => conductor.stop(await paneFolder(req.params.pane), String(req.body?.id || ''))))
+// The setup script again (or for the first time, once OK'd after its agent started: then the agent
+// is told it has run).
+app.post('/api/agents/:pane/conductor/setup', cdWrap(async (req) => {
+  const dir = await paneFolder(req.params.pane)
+  const late = !!conductor.badge(dir)?.waiting
+  const r = await conductor.setup(dir)
+  if (!r) throw Object.assign(new Error('This repository has no Conductor setup script'), { status: 400 })
+  conductorSetup(req.params.pane, dir, { run: r, late, quiet: !late })
+  return { ok: true, id: r.id }
+}))
+// OK this repository's Conductor scripts, as they were shown (digest): a person's press only (this
+// computer's app, or a phone paired with it), never an agent or a program holding the key, since a
+// cloned repository's scripts are code.
+app.post('/api/conductor/ok', cdWrap(async (req) => {
+  const who = personOf(req)
+  if (!who) throw Object.assign(new Error("A repository's Conductor scripts are OK'd in the Bridge AI app on this computer, or on a phone paired with it: not from a browser tab, another computer, a program or an agent."), { code: 'notPerson', status: 403 })
+  const dir = req.body?.pane ? await paneFolder(req.body.pane) : await places.resolveDir(String(req.body?.dir || ''))
+  const out = await conductor.approve(dir, String(req.body?.digest || ''), who)
+  pushFleet()
+  return out
+}))
+// Conductor's own worktrees of the repositories Bridge AI knows (your projects, and where your agents
+// work), not yet a space here: offered as spaces, where they are.
+async function conductorOffers() {
+  const f = await rt.fleet()
+  const busy = (f.panes || []).map((p) => path.resolve(p.cwd || ''))
+  const known = [...(await projects.list().catch(() => [])).filter((p) => projects.mayLook(p.path)).map((p) => p.path), ...(f.agents || []).filter((a) => a.cwd && !a.cloud).map((a) => worktrees.describe(a.cwd)?.repo || a.cwd)]
+  const list = await conductor.conductorTrees([...new Set(known)])
+  return list.filter((w) => !busy.some((b) => b === w.folder || b.startsWith(w.folder + path.sep)))
+}
+app.get('/api/conductor/worktrees', cdWrap(async () => ({ worktrees: (await conductorOffers()).map((w) => ({ ...w, short: w.folder.replace(os.homedir(), '~') })) })))
+// Add as space: a space named for it with an agent (or a terminal) in that folder, as it is: nothing
+// in it moved or changed. Only one of those offered (the folder is looked up, not taken from the request).
+app.post('/api/conductor/worktrees/add', cdWrap(async (req) => {
+  const b = req.body || {}
+  const w = (await conductorOffers()).find((x) => x.folder === path.resolve(String(b.folder || '')))
+  if (!w) throw Object.assign(new Error("That isn't one of Conductor's worktrees here, or it's a space already"), { status: 400 })
+  const kind = String(b.kind || cfg.defaultAgent || 'claude')
+  if (kind !== 'shell' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
+  const name = String(b.name || w.name).trim().slice(0, 60) || w.name
+  const out = await launchAgent({ kind, cwd: w.folder, label: kind === 'shell' ? `${name}: terminal`.slice(0, 60) : name, newSpace: name, conductorFolder: w.folder })
+  pushFleet()
+  return out
+}))
 
 app.post('/api/agents/:pane/focus', wrap(async (req) => {
   await rt.focusAgent(req.params.pane)
@@ -1845,7 +1955,10 @@ app.delete('/api/projects', wrap(async (req) => ({ projects: await projects.remo
 app.get('/api/repo', wrap(async (req) => {
   let dir
   try { dir = await places.resolveDir(req.query.dir) } catch { return { repo: null } }
-  return worktrees.info(dir, { branch: req.query.branch, label: req.query.label })
+  // (With the repository's Conductor scripts, when it has them: what a new worktree would run, and
+  // whether they're OK'd.)
+  const [info, cd] = await Promise.all([worktrees.info(dir, { branch: req.query.branch, label: req.query.label }), conductor.summary(dir).catch(() => null)])
+  return info.repo && cd ? { ...info, conductor: { ...cd, canOk: !!personOf(req, { look: true }) } } : info
 }))
 app.post('/api/agents/launch', wrap(async (req) => {
   const b = req.body || {}

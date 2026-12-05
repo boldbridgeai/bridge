@@ -8,6 +8,8 @@ import { EffortChip, launchEffort } from './Recommended.jsx'
 import { t, tn, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import { useEnter, EnterAt } from './EnterHint.jsx'
+import { ConductorScripts } from './Conductor.jsx'
+import { Dialog } from './meetings/tools.jsx'
 import './home.css'
 
 // Home: "What should we build in <project>?" and one message box, like starting a thread in T3
@@ -53,6 +55,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
   const [models, setModels] = useState(null)
   const [repo, setRepo] = useState(null)
   const [own, setOwn] = useState(false)
+  const [cdTick, setCdTick] = useState(0) // its Conductor scripts OK'd: asked again
+  const [cdOpen, setCdOpen] = useState(false)
   const [effort, setEffort] = useState(null) // the effort chip's pick for this message (null: as suggested)
   const box = useRef(null)
   const pickFolder = window.bridgeApp?.pickFolder
@@ -71,8 +75,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
   useEffect(() => {
     setRepo(null)
     if (!project) return
-    api(`/repo?dir=${encodeURIComponent(project.path)}`).then((r) => { setRepo(r.repo ? r : null); setOwn(!!r.own) }).catch(() => {})
-  }, [project?.path]) // eslint-disable-line react-hooks/exhaustive-deps
+    api(`/repo?dir=${encodeURIComponent(project.path)}`).then((r) => { setRepo(r.repo ? r : null); if (!cdTick) setOwn(!!r.own) }).catch(() => {})
+  }, [project?.path, cdTick]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (autoFocus) box.current?.focus() }, [autoFocus, project?.path])
 
   // The space it goes in: the one already working in this project, else a new one named for it.
@@ -195,6 +199,15 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
           <span className="home-grow" />
           <button type="button" className="link-btn home-more" onClick={() => onMore?.(project ? { mode: 'project', cwd: project.short, kind: kind === 'chat' ? undefined : kind } : { mode: 'chat' })}>{t('More options')}</button>
         </div>
+        {/* Its own branch in a repository with Conductor scripts nobody has OK'd: nothing of them runs until they are. */}
+        {project && repo?.conductor?.scripts && own && !repo.conductor.ok && (
+          <p className="small muted home-cd">{tn("{project} has Conductor scripts, which run in a new worktree once you've OK'd them. {review}", { project: name, review: <button type="button" className="link-btn" onClick={() => setCdOpen(true)}>{t('Review…')}</button> })}</p>
+        )}
+        {cdOpen && repo?.conductor && (
+          <Dialog title={t("Conductor's setup")} onClose={() => setCdOpen(false)}>
+            <ConductorScripts info={repo.conductor} at={{ dir: project.path }} open titled={false} onOk={() => { setCdOpen(false); setCdTick((n) => n + 1) }} />
+          </Dialog>
+        )}
         {err && <p className="error-text small home-err" role="alert">{err}</p>}
       </div>
     </section>

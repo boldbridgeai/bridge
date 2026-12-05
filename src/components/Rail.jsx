@@ -11,6 +11,7 @@ import { RailMachines } from './Machines.jsx'
 import { Quiet } from './ErrorBoundary.jsx'
 import { openMeeting, useMeetings } from './meetings/recording.jsx'
 import { Dialog } from './meetings/tools.jsx'
+import { ConductorSpaces } from './Conductor.jsx'
 import { whiteboards } from './whiteboard/links.js'
 import { t, tn, tx } from '../i18n/index.js'
 import MoveFolder from './MoveFolder.jsx'
@@ -574,6 +575,8 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
               <Icon name="plus" size={13} /> {t('Drop here for a new space')}
             </div>
           )}
+          {/* Conductor's worktrees of your repositories, offered as spaces (Conductor.jsx). */}
+          <Quiet name="Conductor's worktrees"><ConductorSpaces onOpen={(id) => onOpen(id)} /></Quiet>
         </div>}
       </div>
       {flash && <div className="rail-flash" role="status">{flash}</div>}

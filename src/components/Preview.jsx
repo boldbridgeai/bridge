@@ -1,6 +1,8 @@
 // The Preview tab: the app an agent's project serves, like an editor's built-in browser. Lists the
 // web servers running from the agent's folder; shows the one you pick, with an address bar. When
 // none is running, offers the project's own start commands, run in a terminal tab you can watch.
+// A repository with Conductor's settings has its Run actions here too, with their output, its
+// worktree's ports and how its setup went (Conductor.jsx).
 // An agent on another of your computers serves its app on that computer's localhost, never this
 // one's: its app is shown through the link (Remote Screen and Preview, server/devpreview.js).
 import { useEffect, useRef, useState } from 'react'
@@ -13,6 +15,7 @@ import { connect } from './remote/remote.js'
 import { t, tn } from '../i18n/index.js'
 import { ShareDialog } from './Share.jsx'
 import { useFeature } from '../trials.js'
+import { ConductorBar, ConductorStarts } from './Conductor.jsx'
 
 const enc = encodeURIComponent
 // On this computer the app is at localhost; from a phone (over Tailscale) it's this computer's
@@ -59,7 +62,11 @@ async function capture(el) {
 export default function PreviewView({ agent, onSendToAgent }) {
   const pane = agent.paneId
   const [waiting, setWaiting] = useState(null) // { since, known: [ports] } after Start
-  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/servers`, waiting ? 1500 : 5000)
+  // A Conductor action or setup just started, or its setup running: looked at more often meanwhile.
+  const [cdBusy, setCdBusy] = useState(0)
+  const [cdSetup, setCdSetup] = useState(false)
+  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/servers`, waiting || cdSetup || Date.now() - cdBusy < 60_000 ? 1500 : 5000)
+  useEffect(() => { setCdSetup(data?.conductor?.setupRun?.status === 'running') }, [data])
   const [picked, setPicked] = usePersisted(`cc-preview-port-${pane}`, null)
   const [address, setAddress] = useState('/')
   const [shown, setShown] = useState('/')
@@ -159,6 +166,7 @@ export default function PreviewView({ agent, onSendToAgent }) {
           <button className="win-btn" onClick={() => stop(current)} title={t('Stop this server')} aria-label={t('Stop this server')}><Icon name="stop" size={13} /></button>
         </>}
       </div>
+      {data?.conductor && <ConductorBar c={data.conductor} pane={pane} onChanged={() => { setCdBusy(Date.now()); refresh() }} />}
       {sharing && current && <ShareDialog what={{ kind: 'app', port: current.port, pane, name: current.title || current.program || t('Port {port}', { port: current.port }) }} onClose={() => setSharing(false)} />}
       {msg && (
         <div className={`preview-msg ${msg.bad ? 'bad' : ''}`} role="status">
@@ -174,7 +182,8 @@ export default function PreviewView({ agent, onSendToAgent }) {
           <div className="viewer-empty preview-empty">
             <Icon name="play" size={24} />
             <p><b>{t('No server is running from this folder.')}</b></p>
-            <p className="muted small">{data.commands?.length ? t('Start one the way this project does:') : t("This project doesn't have a start script Bridge AI recognizes. Start its server in a terminal (or ask the agent to), and it shows up here.")}</p>
+            <p className="muted small">{data.commands?.length || data.conductor?.actions?.length ? t('Start one the way this project does:') : t("This project doesn't have a start script Bridge AI recognizes. Start its server in a terminal (or ask the agent to), and it shows up here.")}</p>
+            <div className="pv-starts"><ConductorStarts c={data.conductor} pane={pane} onStarted={() => { setCdBusy(Date.now()); setWaiting({ since: Date.now(), known: list.map((s) => s.port) }); refresh() }} /></div>
             <Starters />
           </div>
         )}

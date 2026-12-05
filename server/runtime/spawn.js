@@ -71,6 +71,12 @@ export function shellCommand(bin, args, setup, dir, { before = null } = {}) {
   return run ? [shell, ['-l', '-c', LAUNCH], { BRIDGE_RUN: `unset BRIDGE_RUN; ${run}; exec ${shQuote(shell)} -l` }] : [shell, ['-l'], {}]
 }
 
+// A repository's own script (Conductor's setup, run and archive scripts: conductor.js), run as you'd
+// run it in a terminal: shell is { file, login } (zsh, as Conductor runs them, or bash or sh), and the
+// script is one argument after -c, so only that shell ever reads it, and nothing is added to it or
+// put around it. Its folder and environment are the caller's to give (never Bridge AI's own).
+export const scriptCommand = (shell, script) => [shell.file, [...(shell.login ? ['-l'] : []), '-c', String(script)]]
+
 // The same setup command where there's no terminal to show it in (herdr only starts an agent
 // at an idle shell prompt): run before the pane opens. Resolves its error, or null.
 export const runSetup = ({ command, cwd }) => new Promise((resolve) => {
