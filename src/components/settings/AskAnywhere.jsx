@@ -7,7 +7,7 @@ import { More } from './Advanced.jsx'
 import { BetaSwitch, useBeta } from './Beta.jsx'
 import { keyLabel, keyFromEvent, parseKey, keyString } from '../../../shared/dictation/keys.js'
 import { defaultShortcut, appShortcut } from '../../../shared/ask/platform.js'
-import { sayWhen } from '../../../shared/ask/when.js'
+import { whenSaid } from '../../ask/when.js'
 import { pause, keysPlatform, dictationKey } from '../../dictation/controller.js'
 import { t } from '../../i18n/index.js'
 import '../../ask/ask.css'
@@ -162,7 +162,7 @@ function Reminders() {
             <li key={r.id} data-reminder={r.id}>
               <button type="button" className="ask-tick" onClick={() => act(r.id, { method: 'PATCH', body: { done: true } })} aria-label={t('Done')} title={t('Done')}><Icon name="check" size={11} /></button>
               <span className="ask-rem-t" title={r.app ? t('Made in {app}', { app: r.app }) : undefined}>{r.text}</span>
-              <span className={`muted small${r.fired ? ' ask-late' : ''}`}>{r.at ? sayWhen(r.at, new Date()) : t('No time')}</span>
+              <span className={`muted small${r.fired ? ' ask-late' : ''}`}>{r.at ? whenSaid(r.at) : t('No time')}</span>
               <button type="button" className="link-btn small" onClick={() => act(r.id, { method: 'PATCH', body: { at: tomorrow() } })}>{t('Tomorrow')}</button>
               <button type="button" className="dp-x" onClick={() => act(r.id, { method: 'DELETE' })} aria-label={t('Delete')} title={t('Delete')}><Icon name="trash" size={12} /></button>
             </li>

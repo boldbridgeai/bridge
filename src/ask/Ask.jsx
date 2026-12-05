@@ -7,7 +7,7 @@ import { sentTo } from '../sendbox.js'
 import { useDictation, getState, configure, press, release, finish, cancel, dismiss, retry, targetFromFocus, keysPlatform } from '../dictation/controller.js'
 import { Morph, Listening, Working, Done } from '../dictation/Pill.jsx'
 import { route, wantsPicture } from '../../shared/ask/route.js'
-import { sayWhen } from '../../shared/ask/when.js'
+import { whenSaid } from './when.js'
 import '../dictation/dictation.css'
 import './ask.css'
 
@@ -44,8 +44,6 @@ const WHY = {
 const plain = (v) => String(v ?? '').replace(/\r\n?|[\u000B\u000C\u0085\u2028\u2029]/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\u200B-\u200D\u2060\uFEFF]/g, '').trim()
 const pasteKey = () => (keysPlatform() === 'darwin' ? '⌘V' : 'Ctrl+V')
 const clipText = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
-// When a reminder is, in words ("tomorrow at 9:00 AM").
-const whenSaid = (at) => (at ? sayWhen(at, new Date()) : '')
 const later = (mins) => new Date(Date.now() + mins * 60e3).toISOString()
 const at = (h, plusDays = 0) => { const d = new Date(); d.setDate(d.getDate() + plusDays); d.setHours(h, 0, 0, 0); return d.toISOString() }
 
