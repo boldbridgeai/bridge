@@ -298,7 +298,7 @@ const BUNDLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 // fnUsage(): what macOS does when 🌐 is pressed (System Settings › Keyboard), for the Fn key's note.
 const openBundle = (bundle) => new Promise((resolve) => execFile('/usr/bin/open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
 const byPath = (u) => { try { const m = /^\/m\/([A-Za-z0-9_-]{1,20})\//.exec(new URL(u).pathname); return m ? { kind: 'machine', machine: m[1] } : { kind: 'own', machine: null } } catch { return null } }
-function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, trusted = () => true, pageOf = byPath, sentFrom = (e) => pageOf(e?.senderFrame?.url || ''), openApp = openBundle, perms = null, onStatus = null, fnUsage = readFnUsage, screen: helper = null, tool = null }) {
+function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, isOurs, askAccess, trusted = () => true, pageOf = byPath, sentFrom = (e) => pageOf(e?.senderFrame?.url || ''), openApp = openBundle, perms = null, onStatus = null, fnUsage = readFnUsage, screen: helper = null, tool = null }) {
   const { BrowserWindow, globalShortcut, screen, ipcMain, clipboard, shell } = electron
   const IS_MAC = process.platform === 'darwin'
   let lib = null
@@ -730,7 +730,8 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, isOurs, askAccess, tru
 
   // What this computer has, then the key as Settings has it.
   return (async () => {
-    const imp = (f) => import(pathToFileURL(path.join(ROOT, 'shared', 'dictation', f)).href)
+    // (The built app: through main.js's rootImport, held to the list in the app's own archive.)
+    const imp = (f) => (importShared ? importShared(path.join('shared', 'dictation', f)) : import(pathToFileURL(path.join(ROOT, 'shared', 'dictation', f)).href))
     const [keys, platform] = await Promise.all([imp('keys.js'), imp('platform.js')])
     lib = { ...keys, ...platform }
     facts = { platform: process.platform, arch: process.arch, desktop: true, electron: Number(String(process.versions.electron).split('.')[0]) }

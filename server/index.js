@@ -2,8 +2,9 @@
 // starts the server with it, before this file). Then what the desktop app handed this server on its
 // pipe, read and the pipe closed before anything else here starts a program that could inherit it
 // (appkeys.js).
-import './lockdown.js'
+import { listed } from './lockdown.js'
 import { appKeys } from './appkeys.js'
+import { servePage } from './builtpage.js'
 import express from 'express'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -7357,27 +7358,9 @@ meetings.setHelpers({
 // ---------- Static UI ----------
 
 const dist = UI_DIR
-// The page can't be put in a frame by another site (under its own buttons, to click for you). Not
-// through the relay: there the phone page frames it, and the iPhone app from an address of its own.
-const ownFrames = (res) => { if (!res.req?.headers['x-bridge-relay']) res.set({ 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Content-Type-Options': 'nosniff' }) }
-// Built files carry a content hash in their name, so the browser keeps them for good and a
-// reopen loads them from its cache without asking. index.html is always checked, so an update
-// shows up on the next load.
-app.use(express.static(dist, {
-  index: false,
-  setHeaders: (res, file) => {
-    res.setHeader('Cache-Control', file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache')
-    if (file.endsWith('.html')) ownFrames(res)
-  },
-}))
-app.get('/{*splat}', (req, res) => {
-  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Not found' })
-  res.setHeader('Cache-Control', 'no-cache')
-  ownFrames(res)
-  // From its folder (root): sendFile refuses a path with a dot folder in it, like the AppImage's
-  // /tmp/.mount_… or ~/.local, and the page was a 404 there.
-  res.sendFile('index.html', { root: dist })
-})
+// The page, as built: only its own scripts, never framed by another site, and in the built app only
+// the bytes the build listed (builtpage.js, with the list lockdown.js holds).
+servePage(app, { dist, list: listed(), serveStatic: express.static })
 // What couldn't be read of a request (express.json, above): one whose page went away as it was
 // sent (a window closed or reloaded) has no one to answer and isn't worth its stack in the log; one
 // too big or not JSON is told why, in JSON like every other answer here (it was a page of HTML,

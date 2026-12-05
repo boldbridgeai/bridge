@@ -285,7 +285,7 @@ export function MeetingsProvider({ children }) {
       onGap: (ms) => setRec((r) => (r ? { ...r, missed: (r.missed || 0) + ms, missedAt: Date.now() } : r)),
       onStream: (src, s) => { if (src === 'you') film.current?.mic(s) },
     })
-    setRec({ id: m.id, title: m.title, startedAt: Date.now() - from * 1000, at: Date.now(), paused: false, pausedMs: 0, call: m.call === 'on' ? 'on' : m.callWhy || null, apps: Array.isArray(m.callApps) ? m.callApps : [] })
+    setRec({ id: m.id, title: m.title, startedAt: Date.now() - from * 1000, at: Date.now(), paused: false, pausedMs: 0, call: m.call === 'on' ? 'on' : m.callWhy || null })
     openMeeting(m.id)
     return m.id
   }
@@ -768,7 +768,7 @@ export function MeetingsProvider({ children }) {
   // In the desktop app, closing the window mid-meeting hides it instead, so the recording goes on.
   // On a phone the screen stays on while it records: locked, the phone stops the mic.
   useEffect(() => {
-    window.bridgeApp?.recording?.(!!rec, { apps: rec?.apps || [] })
+    window.bridgeApp?.recording?.(!!rec, { id: rec?.id })
     window.bridgeNative?.post?.({ type: 'recording', on: !!rec })
     window.bridgeAndroid?.recording?.(!!rec)
     if (!rec) return

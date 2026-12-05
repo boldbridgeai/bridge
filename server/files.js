@@ -179,6 +179,9 @@ export async function copyList(root, rel) {
 // A file's SHA-256, worked out off the server's main thread (a worker reads it as it goes), and
 // kept while the file doesn't change: what a copy is checked against where it lands.
 // Read as openread.js reads, without counting as opening it. signal: stops reading it.
+// (A worker run from this text, eval: Node's own modules only (node:), never a file of the server's:
+// lockdown.js holds the server's files to the build's list in each thread that starts with it, and
+// this text isn't a file it can see. screen-helper's test holds every such worker to that.)
 const HASHER = `
 const { parentPort, workerData } = require('node:worker_threads')
 const fs = require('node:fs')

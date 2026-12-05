@@ -20,6 +20,7 @@
 // this file changed on disk is never the one that runs: __BRIDGE_ROOT__ is then the copy's folder.
 // From source (Node itself) nothing here applies.
 import Module from 'node:module'
+import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -74,11 +75,25 @@ export function onlyFrom(root) {
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex')
 const changed = (rel, why) => Object.assign(new Error(`Bridge AI's server loads only its own code as it was built: ${rel} ${why}`), { code: 'ERR_BRIDGE_CHANGED' })
 // Each file under root loaded from here on (require() or import) held to the list (listText: its
-// lines, "<sha256 or bin>\t<chip>\t<path>", as desktop/rootlist.js makes them). Programs ("bin") are
-// held to the app's signature instead (codesig.js, and macOS as it loads them).
-export function heldTo(root, listText) {
+// lines, "<sha256 or bin>\t<chip>\t<path>", as desktop/rootlist.js makes them). Programs ("bin": a
+// native addon, .node) are held to the app's own signature as they load (req: the app's code-signing
+// requirement, BRIDGE_CODE_REQ; codesign), as the app checked them before it started the server; with
+// none (a build signed ad hoc), macOS's own check as it loads them is all. The list is kept for the
+// server's own use too (listed: the page it serves is sent only as these bytes, index.js).
+const LISTED = Symbol.for('bridge-ai.root-list')
+export const listed = () => globalThis[LISTED] || null
+export function heldTo(root, listText, { req = null } = {}) {
   const want = new Map()
   for (const line of String(listText).split('\n')) { const [hash, , rel] = line.split('\t'); if (rel) want.set(rel, hash) }
+  if (!globalThis[LISTED]) Object.defineProperty(globalThis, LISTED, { value: Object.freeze({ root, hashOf: (rel) => want.get(rel) || null }) })
+  const signed = new Map() // file -> true, checked once a run
+  const programOk = (f) => {
+    if (!req || process.platform !== 'darwin') return true
+    if (signed.has(f)) return signed.get(f)
+    const r = spawnSync('/usr/bin/codesign', ['--verify', '--strict', '-R', `=${req}`, f], { timeout: 60_000 })
+    signed.set(f, r.status === 0)
+    return r.status === 0
+  }
   const check = (url, source) => {
     if (typeof url !== 'string' || !url.startsWith('file:')) return
     let f = fileURLToPath(url)
@@ -87,7 +102,7 @@ export function heldTo(root, listText) {
     const rel = path.relative(root, f).split(path.sep).join('/')
     const w = want.get(rel)
     if (!w) throw changed(rel, 'isn\'t on the list of its files')
-    if (w === 'bin') return
+    if (w === 'bin') { if (!programOk(f)) throw changed(rel, 'isn\'t signed as the app is'); return }
     const disk = () => fs.readFileSync(f)
     let ok
     if (source == null) ok = sha256(disk()) === w
@@ -146,6 +161,6 @@ if (process.versions.electron && !globalThis[KEY]) {
     if (kept) process.env.BRIDGE_ROOT_LIST = kept
     else delete process.env.BRIDGE_ROOT_LIST
   } else if (process.env.BRIDGE_ROOT_LIST) text = listFrom(process.env.BRIDGE_ROOT_LIST, sha)
-  if (text != null) heldTo(ROOT, text)
+  if (text != null) heldTo(ROOT, text, { req: process.env.BRIDGE_CODE_REQ || null })
   else if (inMacApp(ROOT)) throw changed('app-root.list', 'wasn\'t handed over, so nothing of the server\'s is loaded')
 }

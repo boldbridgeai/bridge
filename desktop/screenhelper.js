@@ -96,6 +96,9 @@ const CALL_APPS = new Map([
   ['org.mozilla.firefox', 'Firefox'], ['company.thebrowser.Browser', 'Arc'], ['com.brave.Browser', 'Brave'], ['com.vivaldi.Vivaldi', 'Vivaldi'],
   ['com.operasoftware.Opera', 'Opera'], ['com.openai.atlas', 'ChatGPT Atlas'],
 ])
+// Of them, the browsers (server/calls.js BROWSERS, by name): their biggest window can be any tab, so
+// the server never looks at one (main.js callLooks).
+const BROWSER_IDS = new Set([...CALL_APPS].filter(([, n]) => ['Chrome', 'Edge', 'Safari', 'Firefox', 'Arc', 'Brave', 'Vivaldi', 'Opera', 'ChatGPT Atlas'].includes(n)).map(([id]) => id))
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // What the server may run through the app: exactly what its features run, nothing else, and only
 // while the app itself knows they're wanted (looks: main.js, from the app's own windows).
@@ -205,20 +208,24 @@ function wrapOwn(c, p) {
   p.on('close', (code, signal) => c.end(code, signal))
 }
 
-// verify({ file }) before it's started, and verify({ pid }) once it says it's ready, before it's told
-// anything else: whether that's Bridge AI Screen as built with this app (main.js: its code signature).
-// One that isn't is never used (unsigned). onTrouble(state): Bridge AI Screen stopped by something
-// other than this app, or not started (each time; state().trouble says how often lately).
-const NOT_TROUBLE = new Set(['missing', 'second'])
-function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null } = {}) {
+// verify({ file }) before it's started, and verify({ pid }) once it's running, before it's told
+// anything (even the hello, which binds it to this app), and again every few minutes while it runs
+// (reverifyMs): whether that's Bridge AI Screen as built with this app (main.js: its code signature).
+// One that isn't is never used, and is stopped (unsigned). onTrouble(state): Bridge AI Screen stopped
+// by something other than this app, or not started (each time; state().trouble says how often lately
+// and what, latest first). quiet(why): a reason that isn't trouble here (main.js: none in the build
+// while nothing's been handed to it; a second copy).
+function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null, quiet = (why) => why === 'missing' || why === 'second', reverifyMs = 5 * 60_000 } = {}) {
   let proc = null
   let stops = [] // when something other than this app stopped it, or it couldn't start (the last ten minutes)
   let trouble = null
+  let history = [] // the last few: { at, why }
   const troubled = (why) => {
-    if (NOT_TROUBLE.has(why)) return
+    if (quiet(why)) return
     stops = stops.filter((t) => now() - t < 10 * 60_000)
     stops.push(now())
     trouble = { at: now(), why: why || 'stopped', n: stops.length }
+    history = [{ at: now(), why: why || 'stopped' }, ...history].slice(0, 10)
     try { onTrouble?.(state()) } catch { /* said elsewhere */ }
   }
   let ready = null // a promise of the helper's ready line, while one runs or starts
@@ -247,6 +254,8 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     if (m.t === 'status') { const v = { screen: !!m.screen, accessibility: !!m.accessibility, listen: !!m.listen, post: !!m.post }; statusSaid = { at: now(), v }; settle('status', v); return }
     if (m.t === 'asked') { statusSaid.at = 0; settle(`asked:${m.what}`, typeof m.allowed === 'boolean' ? m.allowed : null); return }
     if (m.t === 'pong') { settle(`pong:${m.n}`, true); return }
+    if (m.t === 'kept') { settle('kept', typeof m.v === 'string' ? { v: m.v } : { v: null }); return }
+    if (m.t === 'stored') { settle('stored', m.ok === true); return }
     const c = children.get(Number(m.ch))
     if (!c) return
     if (m.t === 'spawned') { c.pid = Number(m.pid) || undefined; c.emit('spawn'); return }
@@ -262,7 +271,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     if (ready) return ready
     let file = null
     try { file = bin() } catch (e) { if (e?.code && ERRORS.has(e.code)) { info = { ready: false, pid: null, how: null, error: e.code }; return Promise.resolve(false) } }
-    if (!file) { info = { ready: false, pid: null, how: null, error: 'missing' }; return Promise.resolve(false) }
+    if (!file) { info = { ready: false, pid: null, how: null, error: 'missing' }; troubled('missing'); return Promise.resolve(false) }
     while (starts.length && now() - starts[0] > 60_000) starts.shift()
     if (starts.length >= 3) { info = { ...info, ready: false, error: 'crashed' }; return Promise.resolve(false) }
     starts.push(now())
@@ -277,14 +286,6 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       try { p = spawn(file, [], { stdio: ['pipe', 'pipe', 'ignore'] }) } catch { info = { ready: false, pid: null, how: null, error: 'failed' }; if (ready === mine) ready = null; troubled('failed'); return false }
       proc = p
       info = { ready: false, pid: null, how: null, error: null }
-      const said = new Promise((resolve) => {
-        const t = setTimeout(() => { if (!p.said) { info.error ||= 'failed'; resolve(false); try { p.kill() } catch { /* gone */ } } }, readyMs)
-        t.unref?.()
-        p.onReady = (ok) => { clearTimeout(t); p.onReady = null; resolve(ok) }
-      })
-      // The process the app started as Bridge AI Screen, named first (the helper answers nothing before).
-      if (Number.isInteger(p.pid)) send({ t: 'hello', pid: p.pid })
-      else p.once?.('spawn', () => send({ t: 'hello', pid: p.pid }))
       const dec = new StringDecoder('utf8')
       let buf = ''
       p.stdout.on('data', (d) => {
@@ -300,12 +301,37 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       p.stdin.on('error', () => {})
       p.on('error', () => { if (proc === p) gone(p, 'failed') })
       p.on('exit', (code) => { if (proc === p) gone(p, code === 0 && p.said ? 'stopped' : info.error || (p.said ? 'stopped' : 'crashed')) })
+      if (!Number.isInteger(p.pid)) await new Promise((resolve) => { p.once?.('spawn', resolve); p.once?.('error', resolve) })
+      if (proc !== p || !Number.isInteger(p.pid)) return false
+      // Its running process checked before it's told anything, the hello too (a file swapped in after
+      // the check of it never gets one). Once more after a moment when it doesn't hold: it may have
+      // been making itself its own just then.
+      if (verify) {
+        let okNow = await Promise.resolve(verify({ pid: p.pid })).catch(() => false)
+        if (!okNow && proc === p) { await new Promise((r) => setTimeout(r, 500)); okNow = proc === p && await Promise.resolve(verify({ pid: p.pid })).catch(() => false) }
+        if (!okNow) {
+          info = { ...info, error: 'unsigned' }
+          try { p.kill('SIGKILL') } catch { /* gone */ }
+          return false
+        }
+        if (proc !== p) return false
+      }
+      const said = new Promise((resolve) => {
+        if (proc !== p) return resolve(false)
+        const t = setTimeout(() => { if (!p.said) { info.error ||= 'failed'; resolve(false); try { p.kill() } catch { /* gone */ } } }, readyMs)
+        t.unref?.()
+        p.onReady = (ok) => { clearTimeout(t); p.onReady = null; resolve(ok) }
+      })
+      // The process the app started as Bridge AI Screen, named first (the helper answers nothing before).
+      send({ t: 'hello', pid: p.pid })
       if (!(await said)) return false
-      // The running process checked as well as its file (one swapped in between is never used).
-      if (verify && !(await Promise.resolve(verify({ pid: p.pid })).catch(() => false))) {
-        info = { ...info, error: 'unsigned' }
-        try { p.kill('SIGKILL') } catch { /* gone */ }
-        return false
+      // And again every few minutes while it runs: still the one built with this app.
+      if (verify && reverifyMs) {
+        const tick = setInterval(async () => {
+          if (proc !== p) return clearInterval(tick)
+          if (!(await Promise.resolve(verify({ pid: p.pid })).catch(() => false)) && proc === p) { info = { ...info, error: 'unsigned' }; try { p.kill('SIGKILL') } catch { /* gone */ } }
+        }, reverifyMs)
+        tick.unref?.()
       }
       if (proc !== p) return false
       info = p.said
@@ -401,6 +427,18 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     const ownHas = !!mine && kinds.some((k) => mine[k])
     return { helper, own: ownHas, any: helper || ownHas }
   }
+  // The app's kept state, held by Bridge AI Screen (in the keychain, as its own: native/bridgescreen.swift
+  // kept): { v } (v null when none is kept), or null when it can't be asked. keep(v): true once kept.
+  async function kept() {
+    if (!(await start())) return null
+    send({ t: 'kept' })
+    return waitFor('kept', 5000)
+  }
+  async function keep(v) {
+    if (typeof v !== 'string' || !(await start())) return false
+    send({ t: 'keep', v })
+    return (await waitFor('stored', 5000)) === true
+  }
   async function ask(what) {
     if (!WHAT.has(what) || !(await start())) return null
     send({ t: 'ask', what })
@@ -479,8 +517,8 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     sock.on('error', end)
   }
 
-  const state = () => ({ ...info, why: info.error ? WHY[info.error] || WHY.failed : null, trouble: trouble && now() - trouble.at < 10 * 60_000 ? { ...trouble, said: WHY[trouble.why] || WHY.failed } : null })
-  return { start, spawn: spawnTool, run, status, allowed, ask, state, relay, stop, restart, ready: () => info.ready }
+  const state = () => ({ ...info, why: info.error ? WHY[info.error] || WHY.failed : null, trouble: trouble && now() - trouble.at < 10 * 60_000 ? { ...trouble, said: WHY[trouble.why] || WHY.failed, history: history.map((x) => ({ ...x, said: WHY[x.why] || WHY.failed })) } : null })
+  return { start, spawn: spawnTool, run, status, allowed, ask, kept, keep, state, relay, stop, restart, ready: () => info.ready }
 }
 
 // Whether this run of the app is a second copy, which never starts Bridge AI Screen: one with a data
@@ -502,4 +540,4 @@ function toolFile(name, { packaged, execPath = process.execPath, root }) {
   return path.join(root, 'native', 'bin', name)
 }
 
-module.exports = { create, TOOLS, WHY, CALL_APPS, childOf, needs, routeFor, relayAllows, toolFile, secondCopy }
+module.exports = { create, TOOLS, WHY, CALL_APPS, BROWSER_IDS, childOf, needs, routeFor, relayAllows, toolFile, secondCopy }

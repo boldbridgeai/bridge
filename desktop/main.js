@@ -152,7 +152,7 @@ async function verifyScreen({ file, pid }) {
   if (!BUNDLED) return true
   const req = screenReq(screenHelperId())
   if (!req) return true
-  return codesig.holds(file ? SCREEN_APP : String(pid), req, { waits: [20000, 60000] })
+  return codesig.holds(file ? SCREEN_APP : String(pid), req, { waits: file ? [20000, 60000] : [8000] })
 }
 const bridgeScreen = screenHelper.create({
   bin: () => {
@@ -165,6 +165,8 @@ const bridgeScreen = screenHelper.create({
   toolFile: screenTool,
   verify: verifyScreen,
   onTrouble: (st) => screenTrouble(st),
+  // (None in this build is trouble only once something's been handed to it; a second copy never is.)
+  quiet: (why) => why === 'second' || (why === 'missing' && !anyHanded()),
 })
 // What macOS lets Bridge AI itself do now (looked at without asking): Screen Recording and
 // Accessibility from Electron, posting and listening to keys from bridgekeys run as the app's own
@@ -174,7 +176,17 @@ const ownSaid = { v: null, at: 0 }
 const screenHelperId = () => { const id = BUNDLE ? bundleId() : null; return id ? `${id}.screen` : null }
 const SCREEN_APP = SCREEN_HELPER ? path.resolve(SCREEN_HELPER, '..', '..', '..') : null
 // Code from the app's copy (app-root, outside its archive): only once the copy is as built.
-const rootImport = (rel) => (rootOk ? import(require('node:url').pathToFileURL(path.join(ROOT, rel)).href) : Promise.reject(new Error('Bridge AI\'s own files aren\'t as built')))
+// Built app: held as it loads to the list in the app's own archive (heldroot.js: each file's
+// SHA-256, checked against the bytes Node loads, and every file those import too), so a file written
+// into app-root after the copy was checked never runs as the app. With no such check on this Node,
+// nothing of app-root is loaded.
+const heldRoot = require('./heldroot.js')
+const rootHeld = () => {
+  if (!BUNDLED) return true
+  if (heldRoot.isHeld()) return true
+  try { return heldRoot.hold(ROOT, fs.readFileSync(path.join(__dirname, 'app-root.list'), 'utf8')) } catch { return false }
+}
+const rootImport = (rel) => (rootOk && rootHeld() ? import(require('node:url').pathToFileURL(path.join(ROOT, rel)).href) : Promise.reject(new Error('Bridge AI\'s own files aren\'t as built')))
 const CHANGED = () => {
   const what = [...(rootWhy?.changed || []), ...(rootWhy?.added || []), ...(rootWhy?.missing || [])]
   return `Bridge AI's own files have changed since it was built${what.length ? ` (${what.slice(0, 2).map((f) => `<code>${f.replace(/[<>&]/g, '')}</code>`).join(', ')}${what.length > 2 ? `, and ${what.length - 2} more` : ''})` : ''}, so it won't start its server or open your keys.<br>Install Bridge AI again, then open it.`
@@ -274,14 +286,39 @@ let startedServer = false
 // A meeting recording in the window: closing it hides it instead, so the recording goes on.
 let recording = false
 let recorder = null // the webContents of the window recording a meeting (bridge:recording)
-let recordingApps = [] // the call apps it records, by name (none said: any call app)
+let recorderMeeting = null // the meeting it says it records (its id), as the server confirms it
 let callLookAt = { at: 0, app: null } // the app's own window asked which meeting a call is (bridge:call-look)
+// What the server says now (its own code, checked as it loads: lockdown.js) of the meeting
+// recording, with the call apps it found on it (calls.js, its own detection), and the calls on now:
+// asked at most every 2 seconds, and only while one of the app's windows says it records or just
+// asked about a call. Never what a page says.
+let serverSaid = { at: 0, recording: null, calls: [] }
+let serverAsking = null
+function askServerCalls() {
+  if (serverAsking) return serverAsking
+  serverAsking = (async () => {
+    try {
+      const r = await fetch(`${URL_BASE}/api/calls`)
+      const j = r.ok ? await r.json() : null
+      const rec = j?.recording
+      serverSaid = { at: Date.now(), recording: rec && rec.status === 'recording' && typeof rec.id === 'string' ? { id: rec.id, callApps: Array.isArray(rec.callApps) ? rec.callApps.filter((x) => typeof x === 'string') : [] } : null, calls: Array.isArray(j?.calls) ? j.calls.filter((c) => c && !c.browser && typeof c.app === 'string').map((c) => c.app) : [] }
+    } catch { serverSaid = { at: Date.now(), recording: null, calls: [] } } finally { serverAsking = null }
+  })()
+  return serverAsking
+}
+setInterval(() => { if ((recorder && !recorder.isDestroyed()) || Date.now() - callLookAt.at < 20_000) askServerCalls().catch(() => {}) }, 2000).unref?.()
+const serverFresh = () => Date.now() - serverSaid.at < 6000
+// The meeting one of the app's own windows records, as the server says it's recording now.
+const recordingConfirmed = () => !!recorder && !recorder.isDestroyed() && !!recorderMeeting && serverFresh() && serverSaid.recording?.id === recorderMeeting
 // What the server may look at on a call app's window, through Bridge AI Screen (screenhelper.js
-// relayAllows): the words on it and its faces only while one of the app's windows records a meeting
-// with that app; its windows' titles then too, or for 20 seconds after one of its windows asked.
+// relayAllows): the words on it and its faces only while that meeting records with that app as the
+// server found it (never a browser: its biggest window can be any tab); its windows' titles then too,
+// or for 20 seconds after one of the app's windows asked which meeting a call is, for a call app the
+// server found on a call now. Nothing of a call app it hasn't found.
+const callApp = (id) => (screenHelper.CALL_APPS.has(id) && !screenHelper.BROWSER_IDS.has(id) ? screenHelper.CALL_APPS.get(id) : null)
 const callLooks = {
-  recording: (ids) => !!recorder && !recorder.isDestroyed() && ids.every((id) => screenHelper.CALL_APPS.has(id) && (!recordingApps.length || recordingApps.includes(screenHelper.CALL_APPS.get(id)))),
-  titles: (ids) => callLooks.recording(ids) || (Date.now() - callLookAt.at < 20_000 && ids.every((id) => screenHelper.CALL_APPS.has(id) && (!callLookAt.app || screenHelper.CALL_APPS.get(id) === callLookAt.app))),
+  recording: (ids) => recordingConfirmed() && serverSaid.recording.callApps.length > 0 && ids.length > 0 && ids.every((id) => !!callApp(id) && serverSaid.recording.callApps.includes(callApp(id))),
+  titles: (ids) => callLooks.recording(ids) || (Date.now() - callLookAt.at < 20_000 && serverFresh() && ids.length > 0 && ids.every((id) => !!callApp(id) && serverSaid.calls.includes(callApp(id)) && (!callLookAt.app || callApp(id) === callLookAt.app))),
 }
 let screenPick = null // what the app answers a page asking for a screen (screenpick.js)
 // Watch a screen on macOS 15 and later: macOS's own picker, until a screen has been taken here
@@ -375,9 +412,13 @@ async function startServer() {
   delete env.BRIDGE_ROOT_LIST
   delete env.BRIDGE_ROOT_FD
   delete env.BRIDGE_ROOT_LIST_SHA256
+  delete env.BRIDGE_CODE_REQ
   if (BUNDLED) {
     env.BRIDGE_ROOT_FD = String(serverFlags.ROOT_FD)
     env.BRIDGE_ROOT_LIST_SHA256 = serverFlags.sha256(listText)
+    // (The app's own code-signing requirement, which the native addons it loads are held to as they
+    // load: lockdown.js. Not a secret: it's in the app's signature.)
+    if (codeReq()) env.BRIDGE_CODE_REQ = codeReq()
   }
   // What it prints goes in logs/server.log, for a crash report's last lines.
   const log = crashes.serverLog(DATA)
@@ -961,24 +1002,58 @@ function onFixAsk(a) {
 const ownGrants = require('./owngrants.js')
 const appStateLib = require('./appstate.js')
 let appStateIs = null
-// The app's own sealed state (appstate.js): only once its copy is as built, as its keys are.
+// The app's own state (appstate.js), sealed, and checked with Bridge AI Screen's copy: the built Mac
+// app's usual copy only, once its copy is as built. A second copy never makes or writes one.
 const appState = () => {
-  if (appStateIs || !BUNDLED || !rootOk) return appStateIs
+  if (appStateIs || !BUNDLED || !IS_MAC || SECOND_COPY || !rootOk) return appStateIs
   const profile = (() => { try { return fs.realpathSync(DATA) } catch { return path.resolve(DATA) } })()
-  appStateIs = appStateLib.stateAt(path.join(app.getPath('userData'), 'app-state'), electron.safeStorage, { profile })
-  // (One that doesn't open: every one handed, control off, until it's written again.)
-  if (appStateIs.damaged) { appStateIs.set('handed', { screen: Date.now(), accessibility: Date.now(), listen: Date.now() }); appStateIs.set('control', false); desktopLog('The app\'s own sealed state didn\'t open: Screen Recording, Accessibility and Input Monitoring are taken off Bridge AI itself, and control from your devices is off until turned on here again.') }
+  appStateIs = appStateLib.stateAt(path.join(app.getPath('userData'), 'app-state'), electron.safeStorage, { profile, userData: app.getPath('userData') })
   return appStateIs
 }
+const APP_STARTED = Date.now()
+const stateKeeper = { kept: () => bridgeScreen.kept(), keep: (v) => bridgeScreen.keep(v) }
+// Checked with Bridge AI Screen's copy; out of reach for two minutes from the start with nothing
+// checked yet, it's taken as damaged (every one handed, control off).
+async function confirmState() {
+  const st = appState()
+  if (!st) return null
+  const was = st.damaged
+  const r = await st.confirm(stateKeeper)
+  if (r === 'unknown' && !st.trusted && Date.now() - APP_STARTED > 2 * 60_000 && !st.damaged) { st.damage(); desktopLog('Bridge AI Screen was out of reach for two minutes, so the app\'s own state couldn\'t be checked: Screen Recording, Accessibility and Input Monitoring are taken off Bridge AI itself, and control from your devices is off until turned on here again.') }
+  if (r === 'damaged' && !was) desktopLog('The app\'s own state wasn\'t as Bridge AI Screen kept it (taken away, or another copy put back): Screen Recording, Accessibility and Input Monitoring are taken off Bridge AI itself, and control from your devices is off until turned on here again.')
+  if (st.trusted && st.get('control') === undefined && remote?.serverSaysControl?.() === true) askControl()
+  return r
+}
 const GROUP_KINDS = { screen: ['screen'], accessibility: ['accessibility', 'post'], listen: ['listen'] }
-const handedNow = () => { const st = appState(); if (st?.damaged) return 'all'; const h = st?.get('handed'); return h && typeof h === 'object' ? { ...h } : {} }
+// What's been handed for good: 'all' wherever it can't be said (a second copy, its copy not as built,
+// no state, a damaged one); for where a run goes, 'all' too until it's been checked this run.
+const handedNow = ({ forRoute = false } = {}) => {
+  if (!IS_MAC || !BUNDLED) return {}
+  if (SECOND_COPY || !rootOk) return 'all'
+  const st = appState()
+  if (!st || st.damaged || (forRoute && !st.trusted)) return 'all'
+  const h = st.get('handed')
+  return h && typeof h === 'object' ? { ...h } : {}
+}
 // What of Bridge AI's own its features may use meanwhile: what macOS says it has, never one handed.
 function ownUsable() {
   const v = ownSaid.v || {}
-  const h = handedNow()
+  const h = handedNow({ forRoute: true })
   const out = {}
   for (const [g, kinds] of Object.entries(GROUP_KINDS)) for (const k of kinds) out[k] = h !== 'all' && !h[g] && v[k] === true
   return out
+}
+// Control from your devices as it was before the app kept it itself: asked once, in the app's own
+// dialog (never a page), whether to keep it on. Until then it's off.
+let controlAsked = false
+async function askControl() {
+  if (controlAsked || SECOND_COPY || !remote) return
+  controlAsked = true
+  const st = appState()
+  if (!st?.trusted || st.get('control') !== undefined) return
+  const r = await dialog.showMessageBox({ type: 'question', buttons: ['Keep It On', 'Turn It Off'], defaultId: 0, cancelId: 1, message: 'Keep control from your other devices on?', detail: 'It was on for this Mac. Bridge AI now keeps this setting itself, and needs you to say so once here. Until you do, your devices can see this screen but not click or type.' }).catch(() => ({ response: 1 }))
+  if (r.response === 0) remote.setControl(true)
+  else { remote.setControl(false); fetch(`${URL_BASE}/api/remote/control`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) }).catch(() => {}) }
 }
 let ownLooking = false
 let ownFullAt = 0
@@ -1009,22 +1084,25 @@ function sayHandover(x) {
 const tellHandover = () => { for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send('bridge:screen-handover', handoverNow()) } catch { /* gone */ } } }
 const handoverNow = () => ({ ...handover, trouble: IS_MAC ? bridgeScreen.state().trouble : null, helper: IS_MAC ? bridgeScreen.state() : null })
 // Something other than the app stopped Bridge AI Screen, or it couldn't start: said, never passed
-// over (the card says it too). A notification the first time, then at most once an hour.
-let troubleSaidAt = 0
+// over (the card says it too, with what happened lately: Show Details). A notification for each cause
+// the first time, then at most once an hour for that cause.
+const troubleSaidAt = new Map() // why -> when it was last said
+const anyHanded = () => { const st = appState(); const h = st?.get('handed'); return !!(st?.damaged || (h && typeof h === 'object' && Object.keys(h).length)) }
 function screenTrouble(st) {
   if (!IS_MAC || !BUNDLED || SECOND_COPY) return
   const t = st?.trouble
   if (!t) return
   desktopLog(`Bridge AI Screen: ${t.said} (${t.n} time${t.n === 1 ? '' : 's'} in ten minutes)`)
   tellHandover()
-  if (Date.now() - troubleSaidAt < 60 * 60_000) return
-  troubleSaidAt = Date.now()
+  if (Date.now() - (troubleSaidAt.get(t.why) || 0) < 60 * 60_000) return
+  troubleSaidAt.set(t.why, Date.now())
   sayHandover({ title: t.n > 1 ? 'Something keeps stopping Bridge AI Screen' : 'Bridge AI Screen stopped', body: `${t.said} Bridge AI's screen and keyboard features need it.`, log: `Said: ${t.said}` })
 }
 async function keepOwnGrantsOff({ full = false } = {}) {
   if (!IS_MAC || !BUNDLED || SECOND_COPY || ownLooking) return
   ownLooking = true
   try {
+    await confirmState()
     await ownNow({ full })
     const st = appState()
     const seenManaged = st?.get('managedSaid')
@@ -1745,19 +1823,19 @@ ipc.handle('bridge:float-open', async (e, { meeting, meetings, paneId, event, bo
 })
 // Which window records: closing the main one mid-meeting hides it instead (recording), and the
 // floating card's Watch screen goes to the one recording (recorder), whichever that is.
-// With it, the call apps that meeting records (their names, as the server's: Teams, Zoom), for
-// what the server may look at on a call's window (callLooks).
+// With it, the meeting it records (its id): what the app then asks the server about (serverSaid).
 ipc.handle('bridge:recording', (e, on, o) => {
   if (!fromApp(e)) return true
-  if (on) { recorder = e.sender; recordingApps = Array.isArray(o?.apps) ? o.apps.filter((x) => typeof x === 'string' && x.length < 40).slice(0, 10) : [] } else if (recorder === e.sender) { recorder = null; recordingApps = [] }
+  if (on) { recorder = e.sender; recorderMeeting = typeof o?.id === 'string' && o.id.length < 100 ? o.id : null; askServerCalls().catch(() => {}) } else if (recorder === e.sender) { recorder = null; recorderMeeting = null }
   if (e.sender === win?.webContents) recording = !!on
   return true
 })
 // Which meeting a call is (the call's prompt, Meetings): the app's own window asks the server, which
 // reads the call app's window titles; the app lets it for 20 seconds after its own window says so.
-ipc.handle('bridge:call-look', (e, appName) => {
+ipc.handle('bridge:call-look', async (e, appName) => {
   if (!fromApp(e)) return false
   callLookAt = { at: Date.now(), app: typeof appName === 'string' && appName.length < 40 ? appName : null }
+  await askServerCalls().catch(() => {})
   return true
 })
 // Why the app just said no to a screen this page asked for (screenpick.js), for it to say. since:
@@ -1973,7 +2051,7 @@ app.whenReady().then(async () => {
     helper: IS_MAC ? bridgeScreen : null, ipc,
     // (Watch a screen on macOS 14, which has no picker of macOS's own: the main screen, from the
     // window recording a meeting, while it records.)
-    mayStream: (wc, o) => IS_MAC && !!recorder && wc === recorder && !wc.isDestroyed() && /^screen:\d+$/.test(String(o.id)) && Number(o.fps || 0) <= 15,
+    mayStream: (wc, o) => IS_MAC && wc === recorder && recordingConfirmed() && /^screen:\d+$/.test(String(o.id)) && Number(o.fps || 0) <= 15,
     restart: () => { relaunching = true; app.relaunch(); app.quit() },
     allowScreen: () => { bridgeScreen.ask('screen').catch(() => null); shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture').catch(() => {}); showTile('screen').catch(() => {}) },
     power: powerSaveBlocker,
@@ -1984,7 +2062,8 @@ app.whenReady().then(async () => {
     powerMonitor,
     // Control from your devices as this app keeps it, sealed (appstate.js): turned on only from its
     // own window, so nothing else can turn on the keys the server may press. (Built Mac app.)
-    controlKept: IS_MAC && BUNDLED ? { get: () => appState()?.get('control'), set: (on) => appState()?.set('control', !!on) } : null,
+    controlKept: IS_MAC && BUNDLED && !SECOND_COPY ? { get: () => { const st = appState(); return !st || st.damaged ? false : !st.trusted ? false : st.get('control') }, set: (on) => appState()?.set('control', !!on) } : null,
+    onControlAsk: () => askControl(),
   })
   // How hard the computer is pushed (strain.js: macOS's thermal state, the CPU speed limit), told to
   // the server, so a meeting recording does less of its own work while it's hot, and says so.
@@ -2014,7 +2093,7 @@ app.whenReady().then(async () => {
   const parts = { app, BrowserWindow, globalShortcut, screen, ipcMain: ipc, clipboard: electron.clipboard, systemPreferences, shell, nativeImage }
   // (Its helper is the copy's: only once the copy is as built, checkRoot.)
   if (rootOk) {
-    dictation.start({ electron: parts, ROOT, DATA, URL_BASE, preload: path.join(__dirname, 'preload.js'), isOurs: ours, askAccess: showTile, trusted: fromApp, pageOf: pages.of, sentFrom: pages.from, perms, onStatus, screen: IS_MAC ? bridgeScreen : null, tool: screenTool })
+    dictation.start({ electron: parts, ROOT, importShared: BUNDLED ? rootImport : null, DATA, URL_BASE, preload: path.join(__dirname, 'preload.js'), isOurs: ours, askAccess: showTile, trusted: fromApp, pageOf: pages.of, sentFrom: pages.from, perms, onStatus, screen: IS_MAC ? bridgeScreen : null, tool: screenTool })
       .catch((e) => console.error('dictation:', e.message))
   }
   // What the app is allowed: told once a minute (the server forgets it after three), and whenever you

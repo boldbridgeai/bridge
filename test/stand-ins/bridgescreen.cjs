@@ -39,6 +39,8 @@ process.stdin.on('data', (d) => {
     }
     const ch = Number(m.ch)
     if (m.t === 'ping') say({ t: 'pong', n: m.n ?? null })
+    // The app's kept state: BRIDGESCREEN_TEST_KEPT (a file), as the real one's test build.
+    else if (m.t === 'kept') { let v = null; try { v = fs.readFileSync(process.env.BRIDGESCREEN_TEST_KEPT, 'utf8') } catch { /* none kept */ } say({ t: 'kept', v }) } else if (m.t === 'keep') { let ok = false; try { if (typeof m.v === 'string' && m.v.length <= 8192) { fs.writeFileSync(process.env.BRIDGESCREEN_TEST_KEPT, m.v); ok = true } } catch { /* not kept */ } say({ t: 'stored', ok }) }
     else if (m.t === 'status') { const s = on(); say({ t: 'status', screen: s.has('screen'), accessibility: s.has('accessibility'), listen: s.has('listen'), post: s.has('post') }) } else if (m.t === 'ask') say({ t: 'asked', what: m.what, allowed: on().has(m.what) })
     else if (m.t === 'spawn') {
       if (!TOOLS.has(m.tool)) { say({ t: 'spawn-error', ch, error: 'not one of Bridge AI\'s tools' }); continue }

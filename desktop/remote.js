@@ -83,7 +83,7 @@ function displayFor(screens, displays, primary) {
 // views this screen, so the capture page takes it (main.js: macOS's picker for Watch a screen isn't
 // used after that, until the app restarts). powerMonitor: Electron's, for whether the screen is
 // locked (none in tests: then it isn't known, as on Linux).
-function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null, mayStream = () => false, controlKept = null }) {
+function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null, mayStream = () => false, controlKept = null, onControlAsk = () => {} }) {
   const MAC = platform === 'darwin'
   // A Mac's screen, through Bridge AI Screen (screenhelper.js): never Chromium's capture in this app.
   const H = MAC && helper ? helper : null
@@ -91,10 +91,13 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   let badge = null
   // "Let my other devices control this computer", as this app keeps it (controlKept: main.js, sealed),
   // which is what it lets the server press keys for (screenhelper.js relayAllows): turned on only from
-  // the app's own window (setControl), off from there or when the server says it's off. With nothing
-  // kept yet (the first run that keeps it), the server's word is taken once.
-  let control = controlKept ? controlKept.get() === true : false
+  // the app itself (setControl: its own window, or its own dialog), off from there or when the server
+  // says it's off. The server saying it's on never turns it on: with nothing kept yet (the first run
+  // that keeps it), the app asks you once (onControlAsk), and until then it's off.
+  let control = false
+  let serverWord = null
   const keep = (on) => { control = !!on; try { controlKept?.set(!!on) } catch { /* this run */ } }
+  const controlNow = () => (controlKept ? controlKept.get() === true : control)
   const pages = new Map() // session -> { win, w, h, timer, latest, sent }
   const views = new Map() // another computer's screen: machine ('' for this one's own) -> BrowserWindow
 
@@ -558,7 +561,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     else if (ev.t === 'allow-screen') { if (MAC) allowScreen() }
     else if (ev.t === 'capture-idle') captureIdle()
     else if (ev.t === 'sessions') sessions(ev.list, ev.asks)
-    else if (ev.t === 'control') { if (!ev.on) keep(false); else if (!controlKept) control = true; else if (controlKept.get() === undefined) keep(true) }
+    else if (ev.t === 'control') { serverWord = !!ev.on; if (!ev.on) keep(false); else if (!controlKept) control = true; else if (controlKept.get() === undefined) onControlAsk() }
     else if (ev.t === 'page-start') pageStart(ev)
     else if (ev.t === 'page-input') pageInput(ev)
     else if (ev.t === 'page-resize') pageResize(ev)
@@ -566,7 +569,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     else if (ev.t === 'page-stop') pageStop(ev)
     else if (ev.t === 'lock?') { const n = lock.n; lookAgain(); if (lock.n === n) tellLock() }
   }
-  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), controlOn: () => control, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size }
+  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size }
 }
 
 module.exports = { create, fitWindow, displayFor }

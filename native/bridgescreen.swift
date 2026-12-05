@@ -49,6 +49,13 @@
 //   in / eof  {"t":"in","ch":n,"b":…} to its stdin; {"t":"eof","ch":n} closes it
 //   kill      {"t":"kill","ch":n,"sig":"SIGTERM"|"SIGINT"|"SIGHUP"|"SIGKILL"}
 //   ping      {"t":"ping","n":…} -> {"t":"pong","n":…}
+//   kept      -> {"t":"kept","v":"…"|null}: what the app last kept here (its sealed state: the hand-over,
+//             control from your devices), so a copy of the app's own file put back can't undo it
+//   keep      {"t":"keep","v":"…"} (8 KB at most) -> {"t":"stored","ok":true|false}
+//             A release build keeps it in the login keychain, an item of Bridge AI Screen's own
+//             (keychainState): no other program reads or changes it without macOS asking, and Bridge
+//             AI Screen answers only the Bridge AI app. A test build keeps it in a file
+//             (BRIDGESCREEN_TEST_KEPT) or for this run only, and never touches a keychain.
 // Anything it doesn't take: {"t":"bad","why":"…"}. screencapture is only ever the picker you drag
 // on (-i), into one file; the rest of macOS's screencapture (the whole screen, at once) isn't taken.
 //   swiftc -O -target arm64-apple-macos14.0 native/bridgescreen.swift -o "Bridge AI Screen"
@@ -528,6 +535,39 @@ func ask(_ what: String) -> Bool? {
   default: return nil
   }
 }
+// ---------- the app's kept state ----------
+#if BRIDGESCREEN_ANY_PARENT
+var keptHere: String? = nil
+func keptState() -> String? {
+  if let f = env["BRIDGESCREEN_TEST_KEPT"] { return try? String(contentsOfFile: f, encoding: .utf8) }
+  return keptHere
+}
+func keepState(_ v: String) -> Bool {
+  if let f = env["BRIDGESCREEN_TEST_KEPT"] { return (try? v.write(toFile: f, atomically: true, encoding: .utf8)) != nil }
+  keptHere = v
+  return true
+}
+#else
+let keptService = "\(Bundle.main.bundleIdentifier ?? "dev.bridge-ai.app.screen").state"
+func keptQuery() -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keptService, kSecAttrAccount as String: "state"] }
+func keptState() -> String? {
+  var q = keptQuery()
+  q[kSecReturnData as String] = true
+  q[kSecMatchLimit as String] = kSecMatchLimitOne
+  var out: CFTypeRef?
+  guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+  return String(data: d, encoding: .utf8)
+}
+func keepState(_ v: String) -> Bool {
+  let data = Data(v.utf8)
+  if SecItemUpdate(keptQuery() as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecSuccess { return true }
+  var add = keptQuery()
+  add[kSecValueData as String] = data
+  add[kSecAttrLabel as String] = "Bridge AI's own state (Bridge AI Screen)"
+  return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+}
+#endif
+
 func handle(_ m: [String: Any]) {
   let t = m["t"] as? String ?? ""
   let ch = (m["ch"] as? NSNumber)?.intValue ?? 0
@@ -535,6 +575,10 @@ func handle(_ m: [String: Any]) {
   switch t {
   case "ping": say(["t": "pong", "n": m["n"] ?? NSNull()])
   case "status": say(status())
+  case "kept": say(["t": "kept", "v": keptState() ?? NSNull()])
+  case "keep":
+    guard let v = m["v"] as? String, v.utf8.count <= 8192 else { return say(["t": "stored", "ok": false]) }
+    say(["t": "stored", "ok": keepState(v)])
   case "ask":
     let what = m["what"] as? String ?? ""
     guard let allowed = ask(what) else { return say(["t": "bad", "why": "ask what?"]) }

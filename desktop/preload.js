@@ -122,8 +122,9 @@ if (!own) {
   testNotification: () => ipcRenderer.invoke('bridge:notify-test'),
   // Meetings: the main window says when it's recording (so closing it hides it instead), and the
   // floating card fits its size, hides, takes notes for a call and opens things in the main window.
-  // (With the call apps it records, by name: what the server may then read off their windows.)
-  recording: (on, o) => ipcRenderer.invoke('bridge:recording', !!on, o && Array.isArray(o.apps) ? { apps: o.apps.map(String) } : null),
+  // (With the meeting it records: the app asks the server whether it is, before it lets anything
+  // look at the screen or a call's window for it.)
+  recording: (on, o) => ipcRenderer.invoke('bridge:recording', !!on, o && typeof o.id === 'string' ? { id: o.id } : null),
   // About to ask the server which meeting a call is (its window's title): let it read the titles.
   callLook: (app) => ipcRenderer.invoke('bridge:call-look', typeof app === 'string' ? app : null),
   floatSize: (w, h, low) => ipcRenderer.send('bridge:float-size', w, h, low),

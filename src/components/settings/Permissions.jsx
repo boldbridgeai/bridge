@@ -27,6 +27,7 @@ function Handover() {
   const [h, setH] = useState(null)
   const [asked, setAsked] = useState({})
   const [retrying, setRetrying] = useState(false)
+  const [details, setDetails] = useState(false)
   useEffect(() => {
     if (typeof app?.screenHandover !== 'function') return undefined
     let live = true
@@ -47,7 +48,11 @@ function Handover() {
       {trouble && <>
         <b>{trouble.n > 1 ? t('Something keeps stopping Bridge AI Screen') : t('Bridge AI Screen stopped')}</b>
         <p>{trouble.said} {t("Bridge AI's screen and keyboard features need it.")}</p>
-        <div className="perm-handover-acts"><button type="button" className="btn small" disabled={retrying} onClick={retry}>{t('Try Again')}</button></div>
+        <div className="perm-handover-acts">
+          <button type="button" className="btn small" disabled={retrying} onClick={retry}>{t('Try Again')}</button>
+          {Array.isArray(trouble.history) && trouble.history.length > 0 && <button type="button" className="btn small" aria-expanded={details} onClick={() => setDetails((d) => !d)}>{details ? t('Hide Details') : t('Show Details')}</button>}
+        </div>
+        {details && Array.isArray(trouble.history) && <ul className="perm-handover-log">{trouble.history.slice(0, 10).map((x, i) => <li key={i}><span className="muted">{new Date(x.at).toLocaleTimeString()}</span> {String(x.said || '')}</li>)}</ul>}
       </>}
       {pending.length > 0 && <>
         <b>{t('Hand the screen and keyboard to Bridge AI Screen')}</b>
