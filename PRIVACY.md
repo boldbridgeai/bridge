@@ -100,8 +100,8 @@ names under them. The pictures stay in memory and are never written to disk; onl
 names are kept, in that meeting's folder (`sights.jsonl`), and they go with it when it's deleted.
 With Screen Recording allowed, as someone talks Bridge AI also reads the words on the call's window
 (the names it shows) the same way, on your Mac with no picture written anywhere, and keeps only the
-words, in that meeting's folder. Neither happens unless one of Bridge AI's windows is recording a
-meeting with that call app.
+words, in that meeting's folder. Neither happens unless a meeting is recording with that call app,
+and never for a call in a browser, whose window can be showing any tab.
 
 Record the screen too (off until you tick it) keeps a video of the window or screen you pick while a
 meeting records, with the meeting's sound. It goes only to Bridge AI on your computer as it records,
