@@ -2,6 +2,19 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.24.4
+
+An agent's or Chief of Staff's reply shows its lists as lists, and a card on Home that's cut short ends in "…". The demo on boldbridge.ai opens on Home and has Tools, as the app does.
+
+### Changes
+
+- **Lists in replies**: an agent's or Chief of Staff's reply shows its lists as bulleted or numbered lists, nested ones too, instead of lines starting with "-". What's in a code block stays as it was written.
+
+### Fixes
+
+- A card on Home whose line under its title is too long for it ends in "…" instead of a cut-off letter.
+- The demo on boldbridge.ai opens on Home and has Tools and Scheduled Routines, as Bridge AI on a computer does. On a computer, its card about AI providers says "your computer" instead of "this phone".
+
 ## 3.24.3
 
 Bots answer a reply in their thread only when it mentions them, and never a message that mentions someone else. On Linux, running the installer again to update opens Bridge AI again afterwards.
