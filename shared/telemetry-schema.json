@@ -57,6 +57,11 @@
     "agents.started.goose": "Goose agents started",
     "agents.started.muse": "Muse Code agents started",
     "agents.started.crush": "Crush agents started",
+    "agents.started.kiro": "Kiro CLI agents started",
+    "agents.started.kimi": "Kimi Code agents started",
+    "agents.started.auggie": "Auggie agents started",
+    "agents.started.droid": "Droid agents started",
+    "agents.started.vibe": "Mistral Vibe agents started",
     "agents.started.chat": "Chats with any model started",
     "agents.started.other": "Other agents started",
     "agents.peak": "The most agents running at once",
@@ -712,7 +717,12 @@
     "aider",
     "goose",
     "muse",
-    "crush"
+    "crush",
+    "kiro",
+    "kimi",
+    "auggie",
+    "droid",
+    "vibe"
   ],
   "features": {
     "chief": {
@@ -732,6 +742,11 @@
         "goose",
         "muse",
         "crush",
+        "kiro",
+        "kimi",
+        "auggie",
+        "droid",
+        "vibe",
         "chat"
       ]
     },
@@ -752,6 +767,11 @@
         "goose",
         "muse",
         "crush",
+        "kiro",
+        "kimi",
+        "auggie",
+        "droid",
+        "vibe",
         "chat"
       ]
     },

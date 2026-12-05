@@ -98,6 +98,8 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   let reopened = false // its conversation, from its transcript
   let screen = false // started with its screen tools (screentools.js)
   if (kind !== 'shell') {
+    // (One of your own taken out of your settings since: nothing to start.)
+    if (a.gone) throw new Error(`${kind} isn't one of your agents any more`)
     bin = (await installed()).find((x) => x.kind === kind)?.path || a.bin[0]
     // Resume only a session that has a transcript (one that never got a message can't be resumed).
     let hasLog = false
@@ -109,6 +111,11 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
       // With a first message for the copy (the Slack Bot's question to a copy of an agent's
       // conversation), after it on the command line, as a fresh start has its own.
       if (opening && a.promptArg) args = [...args, forCommandLine(opening)]
+    } else if (resume && !sessionId && a.continues && !opening) {
+      // One that goes on by its own flag, with no id (agents.js continues: Kiro CLI, Kimi Code, Mistral
+      // Vibe, one of your own with resume words): its last conversation in its folder.
+      args = a.resume(null, { cwd })
+      reopened = true
     } else if (hasLog) {
       args = a.resume(sessionId, { cwd: there ? cwd : undefined }) // (in its folder, while it's there)
       reopened = true
