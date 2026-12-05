@@ -156,7 +156,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, helper = null, tool = 
         ...place(), frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
         skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: 'Bridge AI ask',
         ...(IS_MAC ? { focusable: false } : {}),
-        webPreferences: { preload, contextIsolation: true, sandbox: true },
+        webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
       })
       win.setAlwaysOnTop(true, 'floating')
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
