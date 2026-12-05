@@ -167,6 +167,10 @@ try {
   const callsSrc = fs.readFileSync(path.join(ROOT, 'server', 'calls.js'), 'utf8')
   const pairs = [...callsSrc.slice(callsSrc.indexOf('const APPS = ['), callsSrc.indexOf(']\nexport const BROWSERS')).matchAll(/\['([^']+)', '([^']+)'\]/g)].map((m) => [m[1], m[2]])
   const ids = pairs.map((x) => x[0])
+  // A browser: only its call's window, as the server's own detection picked it, while a meeting
+  // records with that browser as its call app (main.js callLooks: here, Chrome's window 77).
+  const chrome = { recording: (ids, o = {}) => ids.every((x) => lib.CALL_APPS.get(x) === 'Chrome') && o.window === 77, pick: (ids) => ids.every((x) => lib.CALL_APPS.get(x) === 'Chrome') }
+  ok(A('callwatch', ['callwindow', 'com.google.Chrome'], false, chrome) && A('callwatch', ['words', '--window', '77', 'com.google.Chrome'], false, chrome) && A('callwatch', ['faces', '6', '160', '--window', '77', 'com.google.Chrome'], false, chrome) && !A('callwatch', ['words', 'com.google.Chrome'], false, chrome) && !A('callwatch', ['words', '--window', '78', 'com.google.Chrome'], false, chrome) && !A('callwatch', ['words', '--window', 'x', 'com.google.Chrome'], false, chrome) && !A('callwatch', ['callwindow', 'com.google.Chrome']) && !A('callwatch', ['words', '--window', '77', 'com.apple.Safari'], false, chrome), 'a browser while a meeting records with it: which window is the call (no title), then the words and faces of that window only; never another window, never without one, never another browser', null)
   const browsers = [...(/export const BROWSERS = new Set\(\[([^\]]+)\]/.exec(callsSrc)?.[1] || '').matchAll(/'([^']+)'/g)].map((m) => m[1])
   ok(browsers.length > 5 && [...lib.BROWSER_IDS].every((x) => browsers.includes(lib.CALL_APPS.get(x))) && pairs.filter(([, n]) => browsers.includes(n)).every(([x]) => lib.BROWSER_IDS.has(x)), 'the browsers the app never lets the server look at are exactly the server\'s', browsers)
   ok(ids.length > 10 && ids.length === lib.CALL_APPS.size && pairs.every(([x, n]) => lib.CALL_APPS.get(x) === n), 'the call apps the app allows are exactly the server\'s, by the same names', { server: ids.length, app: lib.CALL_APPS.size })
@@ -266,6 +270,14 @@ else {
     const pid = again.state().pid
     good = false
     ok(!!(await until(() => !alive(pid), 3000, 50)) && !!(await until(() => trouble.includes('unsigned'), 3000, 50)), 'checked again every few minutes (here, at once): its process no longer as built, it\'s stopped and that\'s said', trouble)
+    // One that doesn't answer in time once (macOS slow just after an update) is asked again before it's stopped.
+    let blip = 0
+    const steady = lib.create({ bin: () => standInBin(), platform: 'darwin', verify: async (o) => (o.file || !blip++ ? true : blip !== 2), reverifyMs: 300 })
+    ok(await steady.start() === true, 'as built: started')
+    const sp = steady.state().pid
+    await sleep(1500)
+    ok(alive(sp) && steady.state().ready && blip >= 3, 'a check that fails once (no answer in time) is made again a moment later before anything is stopped', { blip, alive: alive(sp) })
+    steady.stop()
     // The app's kept state, through it (BRIDGESCREEN_TEST_KEPT: a file, as the real one's test build).
     const keptFile = path.join(DIR, 'kept.txt')
     fs.rmSync(keptFile, { force: true })
@@ -293,21 +305,26 @@ try {
   fs.mkdirSync(path.join(root, 'shared', 'dictation'), { recursive: true })
   fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module"}\n')
   for (const [f, t] of [['shared/a.js', "import { b } from './dictation/b.js'\nexport const a = b + 1\n"], ['shared/dictation/b.js', 'export const b = 1\n'], ['shared/c.js', 'export const c = 3\n'], ['shared/d.js', 'export const d = 4\n']]) fs.writeFileSync(path.join(root, f), t)
+  // (Beside it: the app's own archive, here a folder, and somewhere else.)
+  const asar = path.join(DIR, 'hr-asar')
+  const elsewhere = path.join(DIR, 'hr-elsewhere')
+  for (const d of [asar, elsewhere]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'package.json'), '{"type":"module"}\n'); fs.writeFileSync(path.join(d, 'm.js'), 'export const m = 7\n') }
   const prog = path.join(DIR, 'hr-run.cjs')
   fs.writeFileSync(prog, `const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { pathToFileURL } = require('node:url')
 const root = ${JSON.stringify(root)}
 const h = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex')
 const list = ['shared/a.js', 'shared/dictation/b.js', 'shared/c.js', 'package.json'].map((f) => h(f) + '\\t-\\t' + f).join('\\n') + '\\n'
 const held = require(${JSON.stringify(path.join(ROOT, 'desktop', 'heldroot.js'))})
-const out = { held: held.hold(root, list) }
+const out = { held: held.hold(root, list, { also: [${JSON.stringify(asar)}] }) }
 fs.writeFileSync(path.join(root, 'shared', 'c.js'), 'export const c = 666\\n')
 const imp = (f) => import(pathToFileURL(path.join(root, f)).href).then((m) => Object.values(m)[0], (e) => e.code)
-;(async () => { out.a = await imp('shared/a.js'); out.c = await imp('shared/c.js'); out.d = await imp('shared/d.js'); console.log(JSON.stringify(out)) })()
+const abs = (f) => import(pathToFileURL(f).href).then((m) => Object.values(m)[0], (e) => e.code)
+;(async () => { out.a = await imp('shared/a.js'); out.c = await imp('shared/c.js'); out.d = await imp('shared/d.js'); out.asar = await abs(${JSON.stringify(path.join(asar, 'm.js'))}); out.elsewhere = await abs(${JSON.stringify(path.join(elsewhere, 'm.js'))}); console.log(JSON.stringify(out)) })()
 `)
   const r = spawnSync(process.execPath, [prog], { encoding: 'utf8' })
   let j = null
   try { j = JSON.parse(r.stdout.trim().split('\n').pop()) } catch { /* below */ }
-  ok(j?.held === true && j.a === 2 && j.c === 'ERR_BRIDGE_CHANGED' && j.d === 'ERR_BRIDGE_CHANGED', 'the main process\'s imports from app-root (and what they import) held to the list in the app\'s own archive: as built, loaded; changed after the app\'s check, or not listed, not', { j, err: r.stderr.slice(-300) })
+  ok(j?.held === true && j.a === 2 && j.c === 'ERR_BRIDGE_CHANGED' && j.d === 'ERR_BRIDGE_CHANGED' && j.asar === 7 && j.elsewhere === 'ERR_BRIDGE_CHANGED', 'the main process\'s imports from app-root (and what they import) held to the list in the app\'s own archive: as built, loaded; changed after the app\'s check, or not listed, not; from the archive itself, loaded; from anywhere else, not', { j, err: r.stderr.slice(-300) })
   const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
   const dict = fs.readFileSync(path.join(ROOT, 'desktop', 'dictation.js'), 'utf8')
   ok(/const rootImport = \(rel\) => \(rootOk && rootHeld\(\) \?/.test(main) && (main.match(/import\(require\('node:url'\)\.pathToFileURL\(path\.join\(ROOT/g) || []).length === 1 && /importShared: BUNDLED \? rootImport : null/.test(main) && /importShared \? importShared\(path\.join\('shared', 'dictation', f\)\)/.test(dict) && !/import\(/.test(fs.readFileSync(path.join(ROOT, 'desktop', 'preload.js'), 'utf8')), 'every import the app makes of app-root goes through it (rootImport, dictation\'s), and the preload imports nothing')
@@ -352,14 +369,28 @@ try {
   s1.close()
   const csp = idx.headers.get('content-security-policy') || ''
   ok(idx.status === 200 && /assets\/a\.js/.test(idxText) && js.status === 200 && jsText === 'console.log(1)' && extra.status === 500 && changed.status === 500 && !/changed"/.test(changedText) && /Install Bridge AI again/.test(changedText) && idx2.status === 500, 'in the built app the page is only ever the bytes the build listed: as built, sent; changed since or not listed (a script, index.html), never sent, and it says to install again', { idx: idx.status, js: js.status, extra: extra.status, changed: changed.status, idx2: idx2.status })
-  ok(/script-src 'self' 'wasm-unsafe-eval'/.test(csp) && /worker-src 'self' blob:/.test(csp) && /object-src 'none'/.test(csp) && /frame-ancestors 'self'/.test(csp) && !/unsafe-inline|unsafe-eval'/.test(csp.replace("'wasm-unsafe-eval'", '')), 'the page runs only its own built scripts: no inline script, no eval, no plugins, not framed by another site', csp)
+  ok(new RegExp(`script-src ${u.replace(/[.]/g, '\\.')}/assets/ 'wasm-unsafe-eval'`).test(csp) && new RegExp(`worker-src ${u.replace(/[.]/g, '\\.')}/assets/ ${u.replace(/[.]/g, '\\.')}/sw\\.js blob:`).test(csp) && /object-src 'none'/.test(csp) && /frame-ancestors 'self'/.test(csp) && !/'self' 'wasm|unsafe-inline|unsafe-eval'/.test(csp.replace("'wasm-unsafe-eval'", '')), 'the page runs only its own built scripts, from /assets/ at its own address: no inline script, no eval, nothing else of this address (a file of yours under /api/), no plugins, not framed by another site', csp)
+  // Through the relay, its own origin.
+  const relayCsp = page.pagePolicy({ headers: { host: 'x', 'x-bridge-relay': 'd1' }, protocol: 'http' })
+  const machineCsp = page.pagePolicy({ headers: { host: '127.0.0.1:9', 'x-bridge-machine': 'Laptop' }, protocol: 'http' })
+  ok(/script-src 'self' 'wasm-unsafe-eval'/.test(relayCsp) && !/frame-ancestors/.test(relayCsp) && /script-src 'self' 'wasm-unsafe-eval'/.test(machineCsp), 'through the relay, or shown by another of your computers (its address not this server\'s to know): its own origin, and the relay\'s page may frame it', { relayCsp, machineCsp })
+  // A script of yours under /api/ goes out as plain text; an agent's site and a sandboxed frame keep theirs.
+  const a2 = express()
+  page.noScriptsFromApi(a2)
+  for (const p0 of ['/api/files/raw', '/api/studio/version', '/api/agents/p1/site/app.js', '/api/frames/abc']) a2.get(p0, (q, r) => r.type('.js').send('alert(1)'))
+  const s3 = await new Promise((resolve) => { const sv = a2.listen(0, '127.0.0.1', () => resolve(sv)) })
+  const u3 = `http://127.0.0.1:${s3.address().port}`
+  const types = {}
+  for (const p0 of ['/api/files/raw', '/api/studio/version', '/api/agents/p1/site/app.js', '/api/frames/abc']) types[p0] = (await fetch(`${u3}${p0}`)).headers.get('content-type')
+  s3.close()
+  ok(/^text\/plain/.test(types['/api/files/raw']) && /^text\/plain/.test(types['/api/studio/version']) && /javascript/.test(types['/api/agents/p1/site/app.js']) && /javascript/.test(types['/api/frames/abc']) && /noScriptsFromApi\(app\)/.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')), 'a .js of yours under /api/ (Files, Studio\'s versions) goes out as plain text, never a script of this address; an agent\'s site and a sandboxed frame keep theirs (their scripts run only in their sandbox)', types)
   fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><p>from source</p>')
   const s2 = await serve(null)
   const u2 = `http://127.0.0.1:${s2.address().port}`
   const src = await fetch(`${u2}/x`)
   const srcText = await src.text()
   s2.close()
-  ok(src.status === 200 && /from source/.test(srcText) && /script-src 'self'/.test(src.headers.get('content-security-policy') || ''), 'from source (no list): the files as they are, with the same policy')
+  ok(src.status === 200 && /from source/.test(srcText) && /script-src http:\/\/127\.0\.0\.1:\d+\/assets\//.test(src.headers.get('content-security-policy') || ''), 'from source (no list): the files as they are, with the same policy')
   ok(/servePage\(app, \{ dist, list: listed\(\), serveStatic: express\.static \}\)/.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')) && !/express\.static\(dist/.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')), 'the server serves the page only that way')
   // The built page has no inline script for the policy to stop.
   const built = path.join(ROOT, 'dist', 'index.html')
@@ -372,6 +403,50 @@ try {
     ok(assets.some((f) => /^pcm-worklet-[\w-]+\.js$/.test(f)) && /new URL\('\.\/pcm-worklet\.js', import\.meta\.url\)/.test(pcm) && !/createObjectURL/.test(pcm) && !assets.filter((f) => f.endsWith('.js')).some((f) => fs.readFileSync(path.join(ROOT, 'dist', 'assets', f), 'utf8').includes('data:text/javascript;base64,Ly8gVGhlIGF1ZGlvIHdvcmtsZXQ')), 'the audio worklet is a built file of its own, as the page\'s script policy wants (never a blob or a data: URL)')
   }
 } catch (e) { ok(false, `the page as built crashed: ${e.stack}`) }
+
+// ---------- a call in a browser: only its call's window (server/calls.js callWindow) ----------
+if (IS_WIN) skip('a call in a browser: its call\'s window only', 'its stand-in callwatch is a shell script here')
+else {
+  try {
+    // A stand-in callwatch: Screen Recording on; which window is the call as cw.json says; each run logged.
+    const bin = path.join(DIR, 'cw-bin')
+    fs.rmSync(bin, { recursive: true, force: true })
+    fs.mkdirSync(bin, { recursive: true })
+    fs.writeFileSync(path.join(bin, 'cw.cjs'), `const fs = require('node:fs'), path = require('node:path')
+const a = process.argv.slice(2)
+fs.appendFileSync(path.join(__dirname, 'runs.log'), a.join(' ') + '\\n')
+let cw = {}
+try { cw = JSON.parse(fs.readFileSync(path.join(__dirname, 'cw.json'), 'utf8')) } catch { /* none */ }
+const say = (o) => { process.stdout.write(JSON.stringify(o) + '\\n'); process.exit(0) }
+if (a[0] === 'callwindow') say(cw.window ? { ok: true, id: cw.window, site: 'meet' } : { error: 'no-window' })
+if (a[0] === 'words') say({ ok: true, text: 'Priya Shah' })
+if (a[0] === 'faces') say({ ok: true, faces: [], labels: [] })
+say({ error: 'what?' })
+`)
+    fs.writeFileSync(path.join(bin, 'callwatch'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'cw.cjs')}" "$@"\n`, { mode: 0o755 })
+    const prog = path.join(DIR, 'cw-run.mjs')
+    fs.writeFileSync(prog, `import fs from 'node:fs'
+const calls = await import(${JSON.stringify(path.join(ROOT, 'server', 'calls.js'))})
+const cw = (o) => fs.writeFileSync(${JSON.stringify(path.join(bin, 'cw.json'))}, JSON.stringify(o))
+const out = {}
+cw({})
+out.none = await calls.words('Chrome')
+cw({ window: 77 })
+out.words = await calls.words('Chrome')
+out.faces = !!(await calls.faces('Chrome'))
+out.picked = calls.pickedWindow()
+out.teams = await calls.words('Teams')
+console.log(JSON.stringify(out))
+process.exit(0)
+`)
+    const r = spawnSync(process.execPath, [prog], { encoding: 'utf8', env: { ...process.env, BRIDGE_CALLWATCH: path.join(bin, 'callwatch'), BRIDGE_SCREEN_FD: '' } })
+    let j = null
+    try { j = JSON.parse(r.stdout.trim().split('\n').pop()) } catch { /* below */ }
+    const runs = fs.readFileSync(path.join(bin, 'runs.log'), 'utf8').trim().split('\n')
+    ok(j?.none === null && j.words === 'Priya Shah' && j.faces && j.picked?.app === 'Chrome' && j.picked.id === 77 && j.teams === 'Priya Shah', 'a call in a browser: no call window there (no tab in front names a call service), nothing looked at; one there, its words and faces from that window only', { j, err: r.stderr.slice(-300) })
+    ok(runs[0].startsWith('callwindow com.google.Chrome') && runs.filter((x) => x.startsWith('words')).every((x, i) => (i === 0 ? /^words --window 77 com\.google\.Chrome/.test(x) : /^words us\.|^words com\.microsoft/.test(x))) && runs.some((x) => /^faces 6 160 --window 77 com\.google\.Chrome/.test(x)) && !runs.some((x) => /^words com\.google\.Chrome/.test(x)), 'never the browser\'s biggest window: always --window, the one picked; another call app as before', runs)
+  } catch (e) { ok(false, `a call in a browser crashed: ${e.stack}`) }
+}
 
 // ---------- the server's code as it loads, every kind ----------
 try {
@@ -962,7 +1037,7 @@ try {
   ok(/env\.BRIDGE_ROOT_LIST_SHA256 = serverFlags\.sha256\(listText\)/.test(main) && /listText = fs\.readFileSync\(path\.join\(__dirname, 'app-root\.list'\)/.test(main) && /child\.stdio\[serverFlags\.ROOT_FD\]\.end\(listText\)/.test(main), 'the server is handed the build\'s list from the app\'s own archive, with its hash, to hold its code to as it loads')
   ok(/verify: verifyScreen,/.test(main) && /identifier "\$\{ident\}" and \$\{r\}/.test(main) && /codesig\.holds\(file \? SCREEN_APP : String\(pid\), req/.test(main) && /screenReq\('bridgekeys'\)/.test(main), 'the app checks Bridge AI Screen (its app, then its running process) and own-access (its running process) against its own signature, by identifier', null)
   ok(/own: \(\) => \(SECOND_COPY \? null : ownUsable\(\)\)/.test(main) && /h !== 'all' && !h\[g\] && v\[k\] === true/.test(main) && /onTrouble: \(st\) => screenTrouble\(st\)/.test(main) && /Something keeps stopping Bridge AI Screen/.test(main) && /Bridge AI Screen still isn\\'t allowed/.test(main), 'the app never runs a handed one as its own, and says when something keeps stopping Bridge AI Screen or the hand-over has waited a day')
-  ok(/looks: callLooks/.test(main) && /recording: \(ids\) => recordingConfirmed\(\) && serverSaid\.recording\.callApps\.length > 0 && ids\.length > 0/.test(main) && /!screenHelper\.BROWSER_IDS\.has\(id\)/.test(main) && /serverSaid\.calls\.includes\(callApp\(id\)\)/.test(main) && /Date\.now\(\) - callLookAt\.at < 20_000/.test(main) && /recording: \(on, o\) => ipcRenderer\.invoke\('bridge:recording', !!on, o && typeof o\.id === 'string' \? \{ id: o\.id \} : null\)/.test(src('desktop/preload.js')) && /ipc\.handle\('bridge:call-look'/.test(main) && /callLook: \(app\) =>/.test(src('desktop/preload.js')) && /window\.bridgeApp\?\.callLook\?\./.test(src('src/components/meetings/callevent.js')), 'what the server may look at on a call\'s window is the app\'s to say: only while the server (its own checked code) says the meeting one of the app\'s windows records is recording with that call app as it found it, or the app\'s window just asked about a call it found; never a browser, never with no call app; the screen too, only for that meeting')
+  ok(/looks: callLooks/.test(main) && /if \(!callApps\.length \|\| !ids\.every\(\(id\) => !!nameOf\(id\) && callApps\.includes\(nameOf\(id\)\)\)\) return false/.test(main) && /return window != null && !!callWindow && window === callWindow\.id && ids\.every\(\(id\) => nameOf\(id\) === callWindow\.app\)/.test(main) && /pick: \(ids\) => recordingConfirmed\(\) && ids\.length > 0 && serverSaid\.recording\.callApps\.length > 0 && ids\.every\(\(id\) => isBrowser\(id\)/.test(main) && /titles: \(ids\) => ids\.length > 0 && !ids\.some\(isBrowser\)/.test(main) && /callWindow: cw && typeof cw\.app === 'string'/.test(main) && /Date\.now\(\) - callLookAt\.at < 20_000/.test(main) && /recording: \(on, o\) => ipcRenderer\.invoke\('bridge:recording', !!on, o && typeof o\.id === 'string' \? \{ id: o\.id \} : null\)/.test(src('desktop/preload.js')) && /ipc\.handle\('bridge:call-look'/.test(main) && /callLook: \(app\) =>/.test(src('desktop/preload.js')) && /window\.bridgeApp\?\.callLook\?\./.test(src('src/components/meetings/callevent.js')), 'what the server may look at on a call\'s window is the app\'s to say: only while the server (its own checked code) says the meeting one of the app\'s windows records is recording with that call app as it found it, or the app\'s window just asked about a call it found; never a browser, never with no call app; the screen too, only for that meeting')
 } catch (e) { ok(false, `the app's own checks crashed: ${e.stack}`) }
 
 // ---------- the built app ----------
