@@ -200,3 +200,10 @@ p.rs-locked { margin: 0; }
 .rs-hand-menu .menu-note { padding: 4px 9px 6px; font-size: 12px; margin: 0; }
 .rs-hand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .rs-view.phone .rs-hand-menu .menu-item { height: auto; min-height: 44px; }
+
+/* Asked once: may your other devices control this computer? (ControlQuestion.jsx) */
+.rs-question { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--pane); max-width: 46em; }
+.rs-question b { font-size: 13px; font-weight: 600; color: var(--ink); }
+.rs-question p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+.rs-question-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.rs-question.compact { margin: 8px; }

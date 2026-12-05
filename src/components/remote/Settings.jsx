@@ -24,6 +24,7 @@ import { where } from '../settings/search.js'
 import { ACCESS } from '../../../shared/remote.js'
 import { useRemote, remoteDo } from './remote.js'
 import { Sessions, whoOf } from './Here.jsx'
+import ControlQuestion from './ControlQuestion.jsx'
 
 const desktop = () => (window.bridgeApp?.desktop && window.bridgeApp.remote ? window.bridgeApp : null)
 const dayOf = (iso) => new Date(iso).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' })
@@ -344,6 +345,7 @@ export function RemoteAccess() {
         hint={t("See your other computers' screens, and control them once each one allows it, from a computer or your phone, peer-to-peer where the network allows and through your relay where it doesn't, end-to-end encrypted either way. An agent's Preview on another computer shows its app here too. Turn it on on each computer you want to see, at that computer. A computer being seen says so, with Stop, and keeps a record.")}
         on={sw.on} set={sw.set} known={sw.known} err={sw.err} disabled={!c.here ? t('Turned on and off at the computer itself.') : null} />
       {!sw.on && <StaysOut />}
+      {c.on && data?.controlQuestion && <ControlQuestion open name={data.name} done={() => c.refresh()} />}
       {c.on && <RemoteSettings c={c} />}
       {!data && c.error && <p className="error-text small">{c.error.message === 'update' ? t('Bridge AI here is too old for this. Update it.') : c.error.message}</p>}
       <WhichDevices c={c} />

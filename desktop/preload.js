@@ -81,6 +81,15 @@ if (!own) {
     thumbs: () => ipcRenderer.invoke('bridge:remote-thumbs'),
     controlAsk: () => ipcRenderer.invoke('bridge:remote-control-ask'),
     controlAccess: () => ipcRenderer.invoke('bridge:remote-control-access'),
+    // Control from your devices, when the app asks once whether to allow it (main.js askControl):
+    // whether it's waiting for an answer, the answer from this window, and told when it's answered.
+    controlAsked: () => ipcRenderer.invoke('bridge:control-asked'),
+    controlAnswer: (on) => ipcRenderer.invoke('bridge:control-answer', on === true),
+    onControlQuestion: (fn) => {
+      const heard = (_e, open) => fn(!!open)
+      ipcRenderer.on('bridge:control-question', heard)
+      return () => ipcRenderer.removeListener('bridge:control-question', heard)
+    },
     view: (o) => ipcRenderer.invoke('bridge:remote-view', o),
     fit: (o) => ipcRenderer.invoke('bridge:remote-fit', o),
     ...screenStream,

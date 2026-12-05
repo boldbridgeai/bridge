@@ -83,7 +83,7 @@ function displayFor(screens, displays, primary) {
 // views this screen, so the capture page takes it (main.js: macOS's picker for Watch a screen isn't
 // used after that, until the app restarts). powerMonitor: Electron's, for whether the screen is
 // locked (none in tests: then it isn't known, as on Linux).
-function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null, mayStream = () => false, controlKept = null, onControlAsk = () => {} }) {
+function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null, mayStream = () => false, controlKept = null, onControlAsk = () => {}, onControlAnswer = () => {} }) {
   const MAC = platform === 'darwin'
   // A Mac's screen, through Bridge AI Screen (screenhelper.js): never Chromium's capture in this app.
   const H = MAC && helper ? helper : null
@@ -561,7 +561,11 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     else if (ev.t === 'allow-screen') { if (MAC) allowScreen() }
     else if (ev.t === 'capture-idle') captureIdle()
     else if (ev.t === 'sessions') sessions(ev.list, ev.asks)
-    else if (ev.t === 'control') { serverWord = !!ev.on; if (!ev.on) keep(false); else if (!controlKept) control = true; else if (controlKept.get() === undefined) onControlAsk() }
+    // (The server saying it's off turns it off here, nothing kept: never an answer to the app's question.)
+    else if (ev.t === 'control') { serverWord = !!ev.on; if (!ev.on) { control = false; if (controlKept && controlKept.get() === true) keep(false) } else if (!controlKept) control = true; else if (controlKept.get() === undefined) onControlAsk() }
+    // A phone's answer to the app's question, passed on by the server (main.js takes it only from a
+    // phone it kept as it asked: controlask.js).
+    else if (ev.t === 'control-answer') onControlAnswer(ev)
     else if (ev.t === 'page-start') pageStart(ev)
     else if (ev.t === 'page-input') pageInput(ev)
     else if (ev.t === 'page-resize') pageResize(ev)

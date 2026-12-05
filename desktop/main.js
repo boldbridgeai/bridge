@@ -1055,7 +1055,7 @@ async function confirmState() {
   const r = await st.confirm(stateKeeper)
   if (r === 'unknown' && !st.trusted && Date.now() - APP_STARTED > 2 * 60_000 && !st.damaged) { st.damage(); desktopLog('Bridge AI Screen was out of reach for two minutes, so the app\'s own state couldn\'t be checked: Screen Recording, Accessibility and Input Monitoring are taken off Bridge AI itself, and control from your devices is off until turned on here again.') }
   if (r === 'damaged' && !was) desktopLog('The app\'s own state wasn\'t as Bridge AI Screen kept it (taken away, or another copy put back): Screen Recording, Accessibility and Input Monitoring are taken off Bridge AI itself, and control from your devices is off until turned on here again.')
-  if (st.trusted && st.get('control') === undefined && remote?.serverSaysControl?.() === true) askControl()
+  if (st.trusted && st.get('control') === undefined && (remote?.serverSaysControl?.() === true || st.get('controlAsk'))) askControl()
   return r
 }
 const GROUP_KINDS = { screen: ['screen'], accessibility: ['accessibility', 'post'], listen: ['listen'] }
@@ -1077,18 +1077,54 @@ function ownUsable() {
   for (const [g, kinds] of Object.entries(GROUP_KINDS)) for (const k of kinds) out[k] = h !== 'all' && !h[g] && v[k] === true
   return out
 }
-// Control from your devices as it was before the app kept it itself: asked once, in the app's own
-// dialog (never a page), whether to keep it on. Until then it's off.
-let controlAsked = false
+// Control from your devices, when it was on before the app kept it itself: asked once
+// (controlask.js), in the app's own dialog (Turn It Off unless you choose otherwise), in its own window
+// (Settings, bridge:control-answer) or on a phone paired with this Mac before it asked (the server
+// passes that phone's answer on, proven through the relay; taken only from a phone kept, sealed, with
+// the question). Until it's answered, control stays off: your devices can still see this screen.
+const controlAskLib = require('./controlask.js')
+let controlDialog = null // the dialog while it's up (an AbortController that closes it)
 async function askControl() {
-  if (controlAsked || SECOND_COPY || !remote) return
-  controlAsked = true
+  if (SECOND_COPY || !remote) return
   const st = appState()
   if (!st?.trusted || st.get('control') !== undefined) return
-  const r = await dialog.showMessageBox({ type: 'question', buttons: ['Keep It On', 'Turn It Off'], defaultId: 0, cancelId: 1, message: 'Keep control from your other devices on?', detail: 'It was on for this Mac. Bridge AI now keeps this setting itself, and needs you to say so once here. Until you do, your devices can see this screen but not click or type.' }).catch(() => ({ response: 1 }))
-  if (r.response === 0) remote.setControl(true)
-  else { remote.setControl(false); fetch(`${URL_BASE}/api/remote/control`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) }).catch(() => {}) }
+  let ask = st.get('controlAsk')
+  // Opened here, as the app asks: the phones paired with this computer now (only they may answer).
+  const r = await fetch(`${URL_BASE}/api/remote/control-question`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ open: true, since: ask?.since || Date.now() }) }).then((x) => (x.ok ? x.json() : null), () => null)
+  if (!ask) {
+    if (!r) return
+    ask = { since: r.since, phones: controlAskLib.keepPhones(r.phones) }
+    st.set('controlAsk', ask)
+  }
+  if (controlDialog || st.get('control') !== undefined) return
+  controlDialog = new AbortController()
+  const Q = controlAskLib.QUESTION
+  const said = await dialog.showMessageBox({ type: 'question', message: Q.message, detail: Q.detail, buttons: Q.buttons, defaultId: 0, cancelId: 0, signal: controlDialog.signal }).catch(() => null)
+  controlDialog = null
+  if (said && appState()?.get('control') === undefined) answerControl(said.response === 1, 'here')
 }
+// The answer, from here or a phone: kept, sealed; the question closed here and on the server; off,
+// the server told so too.
+function answerControl(on, how) {
+  const st = appState()
+  if (!st || st.get('control') !== undefined) return
+  st.set('controlAsk', undefined)
+  remote?.setControl(!!on)
+  controlDialog?.abort()
+  desktopLog(`Control from your devices: ${on ? 'allowed' : 'turned off'} (answered ${how}).`)
+  fetch(`${URL_BASE}/api/remote/control-question`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ open: false }) }).catch(() => {})
+  if (!on) fetch(`${URL_BASE}/api/remote/control`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) }).catch(() => {})
+  for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send('bridge:control-question', false) } catch { /* gone */ } }
+}
+// A phone's answer the server passed on (remote.js): only from one of the phones kept as it asked.
+function phoneAnsweredControl(ev) {
+  const st = appState()
+  if (!st?.trusted || st.get('control') !== undefined) return
+  if (!controlAskLib.accepts(st.get('controlAsk'), ev)) { desktopLog('An answer about control from your devices was refused: it wasn\'t from a phone paired with this Mac before Bridge AI asked.'); return }
+  answerControl(ev.on, 'on a paired phone')
+}
+ipc.handle('bridge:control-asked', (e) => (fromApp(e) ? appState()?.get('control') === undefined && !!appState()?.get('controlAsk') : false))
+ipc.handle('bridge:control-answer', (e, on) => { if (!fromApp(e) || typeof on !== 'boolean') return false; answerControl(on, 'in the app'); return true })
 let ownLooking = false
 let ownFullAt = 0
 let handover = { pending: [], managed: [], lost: [], helperDown: false, stuck: false, since: null, at: 0 }
@@ -2099,6 +2135,7 @@ app.whenReady().then(async () => {
     // own window, so nothing else can turn on the keys the server may press. (Built Mac app.)
     controlKept: IS_MAC && BUNDLED && !SECOND_COPY ? { get: () => { const st = appState(); return !st || st.damaged ? false : !st.trusted ? false : st.get('control') }, set: (on) => appState()?.set('control', !!on) } : null,
     onControlAsk: () => askControl(),
+    onControlAnswer: (ev) => phoneAnsweredControl(ev),
   })
   // How hard the computer is pushed (strain.js: macOS's thermal state, the CPU speed limit), told to
   // the server, so a meeting recording does less of its own work while it's hot, and says so.

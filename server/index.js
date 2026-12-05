@@ -4487,7 +4487,34 @@ const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new 
 // never a program that only holds the key, nor a browser tab, which can't be told from one.
 const remoteWindow = (req) => { if (!signWindow(req)) throw Object.assign(new Error(`Do this in the Bridge AI app on ${relay.thisName()} itself.`), { status: 403, code: 'window' }) }
 const sayErr = (res, e) => res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
-app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req) }) } catch (e) { sayErr(res, e) } })
+app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
+// Control from your devices, as the desktop app keeps it (desktop/main.js askControl): when it was on
+// before the app kept it, the app asks once whether to allow it, here (its own dialog or window) or
+// from a phone paired with this computer before it asked, which it keeps, sealed, with the question:
+// it opens the question here (from this computer only) and gets those phones back. A phone's answer
+// comes through the relay, proven (relayproof.js: never a request a program here can make with
+// Bridge AI's key), from a phone, paired before it was asked; it's passed on to the app, which takes
+// it only from one of the phones it kept. Until it's answered, control stays off: viewing works.
+let controlQuestion = null // { since }
+const pairedPhones = (since) => (relay.status().devices || []).filter((d) => (d.kind || 'phone') === 'phone' && Date.parse(d.addedAt || '') <= since).map((d) => ({ id: d.id, key: relay.deviceOf(d.id)?.key || null })).filter((d) => d.key)
+app.post('/api/remote/control-question', (req, res) => {
+  if (!atThisComputer(req)) return res.status(403).json({ error: `Only Bridge AI on ${relay.thisName()} itself asks this.` })
+  if (req.body?.open !== true) { controlQuestion = null; return res.json({ ok: true }) }
+  // (Asked again, as the app starts: since the first time, never later.)
+  const asked = Number(req.body.since)
+  const since = Math.min(asked > 0 ? asked : Date.now(), controlQuestion?.since ?? Infinity)
+  controlQuestion = { since }
+  res.json({ since, phones: pairedPhones(since) })
+})
+app.post('/api/remote/control-answer', (req, res) => {
+  const id = provenDevice(req)
+  const d = id ? relay.deviceOf(id) : null
+  if (!d || (d.kind || 'phone') !== 'phone') return res.status(403).json({ error: `Answer this on ${relay.thisName()} itself, or from a phone paired with it.` })
+  if (!controlQuestion) return res.status(409).json({ error: 'There\'s nothing to answer now.' })
+  if (!(Date.parse(d.addedAt || '') <= controlQuestion.since)) return res.status(403).json({ error: 'Only a phone paired with this computer before it asked can answer this.' })
+  remote.tellDesktop({ t: 'control-answer', on: req.body?.on === true, device: { id: d.id, key: d.key } })
+  res.json({ ok: true })
+})
 app.post('/api/remote/control', async (req, res) => { try { remoteHere(req); if (req.body?.on === true) remoteWindow(req); res.json(await remote.setControl(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/sessions/:id/stop', (req, res) => { try { remoteHere(req); res.json({ ok: remote.stop(req.params.id) }) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/stop', (req, res) => { try { remoteHere(req); remote.stopAll(); res.json({ ok: true }) } catch (e) { sayErr(res, e) } })
