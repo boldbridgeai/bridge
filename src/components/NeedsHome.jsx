@@ -22,27 +22,27 @@ import { plain } from './tiles/plain.js'
 import './needshome.css'
 import './tiles/home.css'
 
-// Home (home.on, on unless you turn it off in Settings › You): Needs you as a place of its own, on a
-// computer and a phone, where the app starts when there's nowhere to go back to (App.jsx). What needs you first, answered right there (Yes, No, the agent's own choices, Reply). Then
-// what's ready to look at (finished work and its pull request, a meeting's notes and the action
-// items not handed on, a whiteboard an agent drew, a task the Chief of Staff finished) as short
-// rows, newest first, the last day's few and the rest folded away. Beside it what's coming up, a day
-// at a time: the next meetings (with the brief and the files in the invite) and the tasks that name
-// a day; and the Chief of Staff's other tasks, the ones with no day folded away. From every linked
+// Home (home.on, on unless you turn it off in Settings › You): tiles you arrange (tiles/Grid.jsx,
+// shared/homelayout.js), on a computer and a phone, where the app starts when there's nowhere to go
+// back to (App.jsx). Among them Home's own lists, each a tile: Needs You (what needs you first,
+// answered right there: Yes, No, the agent's own choices, Reply), Ready to Look At (finished work and
+// its pull request, a meeting's notes and the action items not handed on, a whiteboard an agent drew,
+// a task the Chief of Staff finished, as short rows, newest first, the last day's few and the rest
+// folded away), Coming Up (a day at a time: the next meetings, with the brief and the files in the
+// invite, and the tasks that name a day), Chief of Staff (its helpers at work, its other tasks, the
+// ones with no day folded away, and Ask Chief of Staff) and Your Other Computers. From every linked
 // computer at once (server/home.js, by way of each one's summary, one row per thing), with a filter
-// by kind and by device, and one order for it all: what needs you first, newest, oldest, by computer
-// or by kind. Anything you pin goes to the top, as a card like the ones waiting on you, and stays
-// there until you unpin it. Everything opens every item on every computer, in lanes as the Agent
-// Map has them: by device, or by kind.
+// by device and one order for it all: what needs you first, newest, oldest, by computer or by kind.
+// Anything you pin goes to the top, over the tiles, as a card like the ones waiting on you, and stays
+// there until you unpin it. Everything opens every item on every computer, in lanes as the Agent Map
+// has them: by device, or by kind. The other tiles (Now, Your To-dos, Issues and the rest) are
+// tiles/parts.jsx's, and the widgets you make tiles/Widgets.jsx's.
 //
 // What needs you is in the order shared/focus.js gives it (how much it holds up, and how recently
 // you or it were on it), the first few said with why ("Blocking", "You were on this 12 min ago").
-// What has been quiet for 3 days or more is folded under Waiting on You by project and not counted,
-// here, in the top bar's chip, the badges or the window's title; pinned, it counts.
-//
-// The sections are in the order you arranged them (Edit Home, as an iPhone's home screen is
-// arranged): this computer's first by default, your other computers last. One you hid is still
-// counted, and what needs you in it is said where it was.
+// What has been quiet for 3 days or more is folded in Needs You by project and not counted, here, in
+// the top bar's chip, the badges or the window's title; pinned, it counts. A tile you take off Home
+// is still counted, and what needs you in it is said above the tiles.
 
 const KINDS = [['all', tx('All')], ['agent', tx('Agents')], ['meeting', tx('Meetings')], ['chief', tx('Chief of Staff')], ['board', tx('Whiteboards')]]
 // Chief of Staff's own questions count with its tasks.

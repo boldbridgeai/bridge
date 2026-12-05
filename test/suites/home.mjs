@@ -646,7 +646,7 @@ try {
     const git = ready.locator('.hm-item', { hasText: 'Done. I moved the release checklist' }).first()
     await git.locator('.hm-item-main').click()
     const clearRead = ready.locator('.hm-clear-read')
-    ok(/Clear read · 2/.test(await clearRead.innerText().catch(() => '')), "the two you've opened can be cleared at once", await ready.locator('h3').innerText())
+    ok(/Clear read · 2/.test(await clearRead.innerText().catch(() => '')), "the two you've opened can be cleared at once", await clearRead.innerText().catch(() => 'no Clear read'))
     const before = await ready.locator('ul.hm-ready').first().locator('.hm-item').count()
     await clearRead.click()
     ok(!!(await until(async () => await ready.locator('ul.hm-ready').first().locator('.hm-item').count() <= before - 2 && !(await ready.locator(`time[datetime="${extra[0].at}"], time[datetime="${extra[1].at}"]`).count()) && /Cleared 2/.test(await hm.locator('.hm-toast').innerText().catch(() => '')), 15000)), 'Clear read takes them off, and says so', await hm.locator('.hm-toast').innerText().catch(() => ''))
@@ -751,12 +751,12 @@ try {
     await c2.route(/\/api\/home-pins$/, (r) => (failPin ? r.fulfill({ status: 500, json: { error: 'the disk is full' } }) : r.fallback()))
   }
   const busyLoaded = (hm) => until(async () => { const x = await hm.innerText().catch(() => ''); return /Only what needs you, for now/.test(x) && /port 5173/.test(x) && /Weekly product review/.test(x) }, 20000)
-  // Every line about the page (a notice, the bar, the sections) starts and ends where the header does.
+  // Every line about the page (a notice, the bar, the pinned cards, the tiles) starts and ends where the header does.
   const aligned = (p) => p.evaluate(() => {
     const box = (e) => e.getBoundingClientRect()
     const head = box(document.querySelector('.hm-head'))
     const off = []
-    for (const e of document.querySelectorAll('.hm-notice, .hm-bar, .hm-grid, .hm-cols, .hm-toast')) {
+    for (const e of document.querySelectorAll('.hm-notice, .hm-bar, .ht-wrap, .hm-pinned > .hm-grid, .hm-toast')) {
       const r = box(e)
       if (!r.width) continue
       if (Math.abs(r.left - head.left) > 1 || r.right > head.right + 1) off.push(`${e.className}: ${Math.round(r.left)}..${Math.round(r.right)}, not ${Math.round(head.left)}..${Math.round(head.right)}`)
@@ -951,7 +951,7 @@ try {
     await hm.locator('.hm-count').tap()
     ok(!!(await until(async () => tipRight(await tip(p).innerText().catch(() => '')), 4000)) && (await ringOf(p)).fill === 75, `phone ${width}: a tap on the count shows what's in it`, await tip(p).innerText().catch(() => ''))
     await shot(p, `${tag}home-busy-phone-${width}-count`)
-    await hm.locator('.hm-sec[aria-label="Needs You"] h3').tap()
+    await hm.locator('[data-tile="needs"] .ht-n').tap()
     ok(!!(await until(async () => !(await tip(p).count()), 3000)), `phone ${width}: and a tap elsewhere puts it away`)
     ok(!Object.keys(f).length, `a busy day, phone ${width}: it fits (nothing wider, past its edge or cut off; every control, the pins too, a whole 40 px target)`, f)
     await p.setViewportSize({ width, height: 5200 })

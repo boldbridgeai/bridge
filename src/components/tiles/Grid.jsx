@@ -131,18 +131,21 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
   // Dragging: a tile (to move it), or its corner (to resize it). A finger that moves before the hold
   // is a scroll; one held still starts arranging (on a phone).
   const hold = useRef(null)
+  const held = useRef(false) // a long press just started arranging: the click that ends it is swallowed
   const cellW = () => (grid.current ? (grid.current.clientWidth - g.gap * (g.cols - 1)) / g.cols : g.colW)
   const down = (e, id) => {
     if (e.button > 0) return
-    if (e.target.closest('.ht-x, button:not(.ht-rz), a, input, textarea, select, [contenteditable="true"]') && !e.target.closest('.ht-rz')) return
+    held.current = false
     if (!editing) {
-      // A long press with a finger or a pen: Edit Home, as on a phone's home screen.
-      if (e.pointerType === 'mouse') return
+      // A long press with a finger or a pen, anywhere on a tile but in a field: Edit Home, as on a
+      // phone's home screen (the tap that ends it doesn't press what it was on).
+      if (e.pointerType === 'mouse' || e.target.closest('input, textarea, select, [contenteditable="true"]')) return
       const from = { x: e.clientX, y: e.clientY }
       clearTimeout(hold.current?.t)
-      hold.current = { from, t: setTimeout(() => { hold.current = null; onEdit(true, { press: true }); say(t('Arranging Home. Drag a tile to move it, or its corner to resize it.')) }, HOLD) }
+      hold.current = { from, t: setTimeout(() => { hold.current = null; held.current = true; onEdit(true, { press: true }); say(t('Arranging Home. Drag a tile to move it, or its corner to resize it.')) }, HOLD) }
       return
     }
+    if (e.target.closest('.ht-x')) return
     const el = e.currentTarget
     const r = el.getBoundingClientRect()
     const l = limitsOf(id)
@@ -262,6 +265,7 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
               tabIndex={editing ? 0 : undefined} aria-label={editing ? t('{name}, {w} by {h}', { name: nameOf(id), w: lk.w, h: lk.h }) : undefined}
               aria-roledescription={editing ? t('movable tile') : undefined}
               onKeyDown={(e) => onKey(e, id)} onPointerDown={(e) => down(e, id)}
+              onClickCapture={(e) => { if (held.current) { held.current = false; e.preventDefault(); e.stopPropagation() } }}
               onContextMenu={(e) => { if (hold.current || (editing && e.pointerType !== 'mouse')) e.preventDefault() }}>
               {x.head}
               <div className="ht-b">{x.body}</div>
