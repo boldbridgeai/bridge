@@ -52,9 +52,10 @@
 //   kept      -> {"t":"kept","v":"…"|null}: what the app last kept here (its sealed state: the hand-over,
 //             control from your devices), so a copy of the app's own file put back can't undo it
 //   keep      {"t":"keep","v":"…"} (8 KB at most) -> {"t":"stored","ok":true|false}
-//             A release build keeps it in the login keychain, an item of Bridge AI Screen's own
-//             (keychainState): no other program reads or changes it without macOS asking, and Bridge
-//             AI Screen answers only the Bridge AI app. A test build keeps it in a file
+//             A release build keeps it in the login keychain, an item of Bridge AI Screen's own whose
+//             access list names only Bridge AI Screen for every right (helperOnlyAccess): no other
+//             program reads, changes or deletes it without macOS asking, and Bridge AI Screen answers
+//             only the Bridge AI app. A test build keeps it in a file
 //             (BRIDGESCREEN_TEST_KEPT) or for this run only, and never touches a keychain.
 // Anything it doesn't take: {"t":"bad","why":"…"}. screencapture is only ever the picker you drag
 // on (-i), into one file; the rest of macOS's screencapture (the whole screen, at once) isn't taken.
@@ -558,12 +559,39 @@ func keptState() -> String? {
   guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
   return String(data: d, encoding: .utf8)
 }
+// Who may use the item: Bridge AI Screen alone, for every right (reading it, changing it, deleting it,
+// and changing who may), each entry of its access list made this program's only; any other program,
+// the `security` tool among them, is refused or has macOS ask you first. Made when the item is.
+func helperOnlyAccess() -> SecAccess? {
+  var me: SecTrustedApplication?
+  guard SecTrustedApplicationCreateFromPath(nil, &me) == errSecSuccess, let me = me else { return nil }
+  let mine = [me] as CFArray
+  let label = "Bridge AI's own state (Bridge AI Screen)" as CFString
+  var made: SecAccess?
+  guard SecAccessCreate(label, mine, &made) == errSecSuccess, let access = made else { return nil }
+  var list: CFArray?
+  guard SecAccessCopyACLList(access, &list) == errSecSuccess, let acls = list as? [SecACL] else { return nil }
+  for acl in acls {
+    var apps: CFArray?
+    var desc: CFString?
+    var prompt = SecKeychainPromptSelector()
+    guard SecACLCopyContents(acl, &apps, &desc, &prompt) == errSecSuccess else { return nil }
+    guard SecACLSetContents(acl, mine, desc ?? label, prompt) == errSecSuccess else { return nil }
+  }
+  var extra: SecACL?
+  guard SecACLCreateWithSimpleContents(access, mine, label, SecKeychainPromptSelector(), &extra) == errSecSuccess, let all = extra else { return nil }
+  let rights = [kSecACLAuthorizationDelete, kSecACLAuthorizationChangeACL, kSecACLAuthorizationChangeOwner, kSecACLAuthorizationDecrypt, kSecACLAuthorizationEncrypt] as CFArray
+  guard SecACLUpdateAuthorizations(all, rights) == errSecSuccess else { return nil }
+  return access
+}
 func keepState(_ v: String) -> Bool {
   let data = Data(v.utf8)
   if SecItemUpdate(keptQuery() as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecSuccess { return true }
+  guard let access = helperOnlyAccess() else { return false }
   var add = keptQuery()
   add[kSecValueData as String] = data
   add[kSecAttrLabel as String] = "Bridge AI's own state (Bridge AI Screen)"
+  add[kSecAttrAccess as String] = access
   return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
 }
 #endif
