@@ -69,6 +69,8 @@ export const SETTINGS = [
   ]),
   ...at('models', [
     ['models-agents', tx('Agents and the Chief of Staff'), 'which model default agent model chief of staff runs on'],
+    ['model-router', tx('Default Model Flow'), 'router model router fallback chain offline local model short lightweight tools fast model gemma'],
+    ['handoff-flow', tx('Autonomous Agent Handoff'), 'auto handoff automatic handoff sequence limits spend limit usage limit rate limit offline switch account autonomous workflow cooldown'],
     ['model-jobs', tx('Models for Each Task'), 'model task job meeting notes ai assist mail titles diagrams live fallback auto cloud first together groq openrouter fireworks cerebras hugging face'],
     ['models-elsewhere', tx('Speech and Dictation'), 'speech model parakeet whisper edit by voice tidy rewritten tidied'],
   ]),

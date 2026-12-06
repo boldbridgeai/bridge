@@ -80,6 +80,9 @@ export const SETTINGS = {
   // A style for each app and Words and Snippets (shared/dictation/styles.js, snippets.js).
   'dictation-words': ['dictation', 'Words and Snippets'],
   'app-styles': ['dictation', 'A Style for Each App'],
+  // Default Model Flow and Autonomous Agent Handoff (ModelRouter.jsx).
+  'model-router': ['models', 'Default Model Flow'],
+  'handoff-flow': ['models', 'Autonomous Agent Handoff'],
 }
 
 // Places outside Settings a message names, as names from the top: Bots' tabs (the sidebar's Bots,

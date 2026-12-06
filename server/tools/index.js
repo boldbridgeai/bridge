@@ -115,7 +115,7 @@ async function shape(t) {
     takes = takes.filter((x) => (x === 'pdf' ? hasHelper() : x === 'rtf' ? IS_MAC : true))
   }
   if (t.id === 'text-translate') {
-    const m = await deps.model?.pick?.('').catch((e) => ({ error: e.message })) || null
+    const m = await deps.model?.pick?.('', { short: true }).catch((e) => ({ error: e.message })) || null
     note = m?.id ? { text: `The document's words go to ${m.label || 'your AI Assist model'} to be translated; the file stays here.` } : { text: m?.error || 'There\'s no model to translate with yet.', fix: 'Add one in Settings › Agents & Models › Model Providers.', blocked: true }
   }
   if (t.id === 'images-to-pdf' && !pictures.ok) takes = ['jpg', 'jpeg', 'png']
@@ -412,7 +412,9 @@ const pbcopy = (text) => new Promise((resolve) => {
 // Before a run that needs one: the model a translation goes to, and the voices to read with.
 async function prepare(j, t) {
   if (t.id === 'text-translate') {
-    const m = await deps.model.pick('').catch((e) => { throw why(e.message, 'Add a model in Settings › Agents & Models › Model Providers.') })
+    const bytes = (j.files || []).reduce((n, f) => n + (f.size || 0), 0)
+    const tokens = Math.ceil(bytes / 3.2) + 500
+    const m = await deps.model.pick('', { tokens, short: bytes <= 24_000 }).catch((e) => { throw why(e.message, 'Add a model in Settings › Agents & Models › Model Providers.') })
     j.model = { id: m.id, label: m.label, reply: deps.model.reply }
   }
   if (t.id === 'text-speak') { j.voices = (await voices()).list; j.espeak = (await deps.espeak?.().catch(() => null)) || 'espeak-ng' }
