@@ -11,7 +11,14 @@
 // bridgecapture, which are inside this helper's own app, under its seal; and macOS's screencapture for
 // a part of the screen you drag out), as its own children, so macOS counts them as Bridge AI Screen's,
 // and passes what they read and write to the app over its stdin and stdout. Nothing else: it runs no
-// other program, opens no socket, and takes nothing from the command line.
+// other program, opens no socket, and takes nothing from the command line but --probe (below).
+//
+// A probe (--probe, which this helper starts of itself when the app asks: probe, diag): this program
+// again, a new process that is its own responsible process, which says what macOS lets Bridge AI
+// Screen do now and exits; it answers nobody and runs nothing. macOS gives a running app a permission
+// turned on in System Settings after it started only once it's started again (it says so: Quit &
+// Reopen), so the running helper can say no while the switch is on; a new process says what's so.
+// The app then starts the helper again by itself (desktop/screenhelper.js status).
 //
 // Who it answers: only the Bridge AI app that started it, over the pipes it was started with.
 //   - It makes itself its own responsible process as it starts (macOS's
@@ -39,8 +46,13 @@
 //   BRIDGESCREEN_TOOLS (the tests' stand-ins).
 //
 // Its words, one JSON object a line each way. Binary data is base64 ("b").
-//   hello     {"t":"hello","pid":…} first -> {"t":"ready","pid":…,"own":true,"how":"exec"|"child"|"already","version":"…"}
+//   hello     {"t":"hello","pid":…} first -> {"t":"ready","pid":…,"own":true,"how":"exec"|"child"|"already","version":"…",
+//             "responsible":…,"bundle":"…","id":"…","team":"…"} (who macOS counts as responsible, where it runs from, as what)
 //   status    -> {"t":"status","screen":…,"accessibility":…,"listen":…,"post":…}  (only looks)
+//   probe     -> {"t":"probe","screen":…,"accessibility":…,"listen":…,"post":…,"pid":…,"responsible":…,"how":…}: a new
+//             process's answer (--probe, above), or {"t":"probe","error":"…"}
+//   diag      -> {"t":"diag", its own ready fields, "status":{…} (its own look), "probe":{…} (a new process's), "errors":[…]
+//             (what it couldn't start lately)}, for Settings › Permissions › Diagnose Bridge AI Screen
 //   ask       {"t":"ask","what":"screen"|"accessibility"|"listen"|"post"} -> {"t":"asked","what":…,"allowed":…}
 //             macOS's own question, named Bridge AI Screen (the first time; then its answer)
 //   spawn     {"t":"spawn","ch":n,"tool":"bridgekeys"|"callwatch"|"bridgecapture"|"screencapture","args":[…]}
@@ -73,6 +85,7 @@ let SCREENCAPTURE = "/usr/sbin/screencapture"
 let MAX_CHILDREN = 32
 let MAX_LINE = 4 * 1024 * 1024
 let env = ProcessInfo.processInfo.environment
+let PROBE = CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--probe"
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -156,12 +169,64 @@ func respawn(exec inPlace: Bool, stage: String) -> pid_t? {
   defer { posix_spawn_file_actions_destroy(&acts) }
   for fd: Int32 in [0, 1, 2] { posix_spawn_file_actions_addinherit_np(&acts, fd) }
   let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
-  var argv = cStrings([me])
+  var argv = cStrings(PROBE ? [me, "--probe"] : [me])
   var envp = cStrings(env.filter { $0.key != "BRIDGESCREEN_STAGE" }.map { "\($0.key)=\($0.value)" } + ["BRIDGESCREEN_STAGE=\(stage)"])
   defer { for p in argv { free(p) }; for p in envp { free(p) } }
   var pid: pid_t = 0
   let r = posix_spawn(&pid, me, &acts, &attr, &argv, &envp)
   return r == 0 ? pid : nil
+}
+// A probe (--probe): this program again as a new process, its own responsible process (disclaimed
+// as it's started), its stdout read for its one line, within a few seconds. Its answer, or why not.
+func probeNow() -> [String: Any] {
+  guard let disclaim = disclaimFn else { return ["error": "macOS has no way here to start it as its own"] }
+  var fds: [Int32] = [0, 0]
+  guard pipe(&fds) == 0 else { return ["error": "no pipe"] }
+  var attr: posix_spawnattr_t?
+  posix_spawnattr_init(&attr)
+  defer { posix_spawnattr_destroy(&attr) }
+  posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+  var none = sigset_t()
+  sigemptyset(&none)
+  posix_spawnattr_setsigmask(&attr, &none)
+  var all = sigset_t()
+  sigfillset(&all)
+  posix_spawnattr_setsigdefault(&attr, &all)
+  if disclaim(&attr, 1) != 0 { close(fds[0]); close(fds[1]); return ["error": "couldn't start it as its own"] }
+  var acts: posix_spawn_file_actions_t?
+  posix_spawn_file_actions_init(&acts)
+  defer { posix_spawn_file_actions_destroy(&acts) }
+  posix_spawn_file_actions_addopen(&acts, 0, "/dev/null", O_RDONLY, 0)
+  posix_spawn_file_actions_adddup2(&acts, fds[1], 1)
+  posix_spawn_file_actions_addopen(&acts, 2, "/dev/null", O_WRONLY, 0)
+  let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
+  var argv = cStrings([me, "--probe"])
+  var envp = cStrings(env.filter { $0.key != "BRIDGESCREEN_STAGE" }.map { "\($0.key)=\($0.value)" })
+  defer { for p in argv { free(p) }; for p in envp { free(p) } }
+  var pid: pid_t = 0
+  let r = posix_spawn(&pid, me, &acts, &attr, &argv, &envp)
+  close(fds[1])
+  if r != 0 { close(fds[0]); return ["error": "couldn't start (\(r))"] }
+  var out = Data()
+  var buf = [UInt8](repeating: 0, count: 4096)
+  let end = Date().addingTimeInterval(4)
+  while out.count < 65536 {
+    let left = end.timeIntervalSinceNow
+    if left <= 0 { break }
+    var pfd = pollfd(fd: fds[0], events: Int16(POLLIN), revents: 0)
+    if poll(&pfd, 1, Int32(left * 1000)) <= 0 { break }
+    let n = read(fds[0], &buf, buf.count)
+    if n <= 0 { break }
+    out.append(contentsOf: buf[0..<n])
+  }
+  close(fds[0])
+  var st: Int32 = 0
+  if waitpid(pid, &st, WNOHANG) == 0 { kill(pid, SIGKILL); while waitpid(pid, &st, 0) < 0 && errno == EINTR {} }
+  guard let line = String(data: out, encoding: .utf8)?.split(separator: "\n").last,
+        let j = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return ["error": "it didn't answer"] }
+  var o = j
+  o.removeValue(forKey: "t")
+  return o
 }
 // As it starts: "already" (macOS counts it as its own already), "exec" (run again in place), "child"
 // (a child of its own, its own, with this one passing on its exit). Never runs on as Bridge AI's.
@@ -219,6 +284,28 @@ func ownLeaf() -> String? {
   guard SecCodeCopySigningInformation(st, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
         let d = info as? [String: Any], let certs = d[kSecCodeInfoCertificates as String] as? [SecCertificate], let leaf = certs.first else { return nil }
   return Insecure.SHA1.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02x", $0) }.joined()
+}
+// Its team, as its signature says (nil when signed ad hoc).
+func ownTeam() -> String? {
+  guard let st = ownStatic() else { return nil }
+  var info: CFDictionary?
+  guard SecCodeCopySigningInformation(st, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+        let d = info as? [String: Any] else { return nil }
+  return d[kSecCodeInfoTeamIdentifier as String] as? String
+}
+// Who it is, as macOS sees it: its pid, who macOS counts as responsible for it (itself, once it's its
+// own), how it became so, where it runs from, its bundle id and team.
+func identity(_ how: String) -> [String: Any] {
+  var o: [String: Any] = ["pid": Int(getpid()), "how": how, "bundle": Bundle.main.bundlePath, "id": Bundle.main.bundleIdentifier ?? "none"]
+  if let r = responsibleFor(getpid()) { o["responsible"] = Int(r) }
+  if let t = ownTeam() { o["team"] = t }
+  return o
+}
+// What it couldn't start lately (the last ten), for diag.
+var recentErrors: [String] = []
+func noteError(_ s: String) {
+  recentErrors.append("\(ISO8601DateFormatter().string(from: Date())) \(s.prefix(200))")
+  if recentErrors.count > 10 { recentErrors.removeFirst(recentErrors.count - 10) }
 }
 // The app this helper is inside (…/Bridge AI.app for …/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app).
 func containingApp() -> URL? {
@@ -476,9 +563,9 @@ func spawnTool(_ ch: Int, _ tool: String, _ args: [String]) {
   if children.count >= MAX_CHILDREN { return say(["t": "spawn-error", "ch": ch, "error": "too many at once"]) }
   if args.count > 64 || args.contains(where: { $0.utf8.count > 4096 || $0.contains("\0") }) { return say(["t": "spawn-error", "ch": ch, "error": "arguments too long"]) }
   let (path, why) = resolveTool(tool, args)
-  guard let file = path else { return say(["t": "spawn-error", "ch": ch, "error": why ?? "refused"]) }
+  guard let file = path else { noteError("\(tool): \(why ?? "refused")"); return say(["t": "spawn-error", "ch": ch, "error": why ?? "refused"]) }
   let (started, err) = startChecked(file, tool, args)
-  guard let s = started else { return say(["t": "spawn-error", "ch": ch, "error": err ?? "refused"]) }
+  guard let s = started else { noteError("\(tool): \(err ?? "refused")"); return say(["t": "spawn-error", "ch": ch, "error": err ?? "refused"]) }
   let c = Child(ch: ch)
   c.pid = s.pid; c.inFd = s.inFd; c.outFd = s.outFd; c.errFd = s.errFd
   children[ch] = c
@@ -516,11 +603,24 @@ func spawnTool(_ ch: Int, _ tool: String, _ args: [String]) {
 func signalChild(_ c: Child, _ sig: Int32) { if !c.exited && c.pid > 0 { kill(c.pid, sig) } }
 
 // ---------- what it's asked ----------
+#if BRIDGESCREEN_ANY_PARENT
+// (The tests' answers, so they never look at this Mac's own: BRIDGESCREEN_TEST_STATUS=screen,listen;
+// or BRIDGESCREEN_TEST_STATUS_FILE, read once a process, as a running app keeps macOS's first answer.)
+var testSeen: Set<String>? = nil
+func testStatus() -> Set<String>? {
+  if let s = testSeen { return s }
+  if let f = env["BRIDGESCREEN_TEST_STATUS_FILE"] {
+    let text = (try? String(contentsOfFile: f, encoding: .utf8)) ?? ""
+    testSeen = Set(text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ",").map(String.init))
+    return testSeen
+  }
+  if let s = env["BRIDGESCREEN_TEST_STATUS"] { return Set(s.split(separator: ",").map(String.init)) }
+  return nil
+}
+#endif
 func status() -> [String: Any] {
   #if BRIDGESCREEN_ANY_PARENT
-  // (The tests' answers, so they never look at this Mac's own: BRIDGESCREEN_TEST_STATUS=screen,listen.)
-  if let s = env["BRIDGESCREEN_TEST_STATUS"] {
-    let on = Set(s.split(separator: ",").map(String.init))
+  if let on = testStatus() {
     return ["t": "status", "screen": on.contains("screen"), "accessibility": on.contains("accessibility"), "listen": on.contains("listen"), "post": on.contains("post")]
   }
   #endif
@@ -528,7 +628,7 @@ func status() -> [String: Any] {
 }
 func ask(_ what: String) -> Bool? {
   #if BRIDGESCREEN_ANY_PARENT
-  if env["BRIDGESCREEN_TEST_STATUS"] != nil { return (status()[what] as? Bool) ?? false }
+  if testStatus() != nil { return (status()[what] as? Bool) ?? false }
   #endif
   switch what {
   case "screen": return CGRequestScreenCaptureAccess()
@@ -605,6 +705,24 @@ func handle(_ m: [String: Any]) {
   switch t {
   case "ping": say(["t": "pong", "n": m["n"] ?? NSNull()])
   case "status": say(status())
+  case "probe":
+    DispatchQueue.global().async {
+      var o = probeNow()
+      o["t"] = "probe"
+      queue.async { say(o) }
+    }
+  case "diag":
+    var o = identity(how)
+    var own = status()
+    own.removeValue(forKey: "t")
+    o["status"] = own
+    o["errors"] = recentErrors
+    o["version"] = VERSION
+    DispatchQueue.global().async {
+      o["probe"] = probeNow()
+      o["t"] = "diag"
+      queue.async { say(o) }
+    }
   case "kept": say(["t": "kept", "v": keptState() ?? NSNull()])
   case "keep":
     guard let v = m["v"] as? String, v.utf8.count <= 8192 else { return say(["t": "stored", "ok": false]) }
@@ -642,6 +760,14 @@ func finish(_ code: Int32) -> Never {
 // ---------- start ----------
 let how = becomeOwn()
 if !isOwn() { fail("not-own", 3) }
+// A probe: what macOS lets Bridge AI Screen do now, as a new process sees it, and who it is; then gone.
+if PROBE {
+  var o = status()
+  for (k, v) in identity(how) { o[k] = v }
+  o["t"] = "probe"
+  say(o)
+  exit(0)
+}
 guard let peer = answering() else { fail("parent", 2) }
 #if BRIDGESCREEN_ANY_PARENT
 pinning = env["BRIDGESCREEN_TOOLS"] == nil || env["BRIDGESCREEN_TEST_PIN"] == "1"
@@ -689,7 +815,11 @@ FileHandle.standardInput.readabilityHandler = { fh in
         guard helloOk(j) else { fail("hello", 5) }
         greeted = true
         helloWait.cancel()
-        say(["t": "ready", "pid": Int(getpid()), "own": true, "how": how, "version": VERSION])
+        var ready = identity(how)
+        ready["t"] = "ready"
+        ready["own"] = true
+        ready["version"] = VERSION
+        say(ready)
         continue
       }
       handle(j)

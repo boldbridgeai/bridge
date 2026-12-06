@@ -1,10 +1,10 @@
 // Usage stats: which of Bridge AI's features are on and get used, how long it's used, the computer
 // it runs on, and whether it crashed, as numbers in ranges, sent to the project to see what to build
-// and fix. On unless you turn it off (Settings › About & Updates, Share anonymous usage counts, or
-// the card a window shows the first time, StatsNotice.jsx, whose Turn off turns crash reports off
-// too). Nothing is sent before that card has been on screen (counts.shown), unless you turned it on
-// yourself, or no window has shown it for a day (a server on its own, or in Docker: A server no
-// window looks at, below). DO_NOT_TRACK=1 or BRIDGE_TELEMETRY=0 keeps it off, and with no endpoint
+// and fix. On unless you turn it off (Settings › About & Updates, Share anonymous usage counts,
+// where Details on the card a window shows the first time goes, StatsNotice.jsx, beside Send crash
+// reports by themselves). Nothing is sent before that card has been on screen (counts.shown),
+// unless you turned it on yourself, or no window has shown it for a day (a server on its own, or in
+// Docker: A server no window looks at, below). DO_NOT_TRACK=1 or BRIDGE_TELEMETRY=0 keeps it off, and with no endpoint
 // set it isn't offered. Turning it off stops it at once and forgets what wasn't sent yet. A choice
 // made (counts.share true or false) is kept, whatever the default.
 //

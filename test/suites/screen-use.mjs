@@ -45,7 +45,8 @@
 //     @screen in; with Remote Screen and Preview off it says so with Turn On, which turns it on; an
 //     agent started without the tools offers Start Again; sent, the agent's view says it's using the
 //     screen with Stop; on a phone, each row a whole 40 px with nothing covered; where the screen
-//     can't be used at all (no input helper in the build), no row.
+//     can't be used at all (no input helper in the build), no row with "@", and with "@screen" typed
+//     the row first, saying why it can't be had.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
@@ -942,6 +943,10 @@ try {
     await until(async () => (await p.locator('.mention-menu .slash-item').count()) > 1, 10000, 100)
     await sleep(800)
     ok(!(await p.locator('.mention-menu .slash-item.k-screen').count()), 'and none in the menu')
+    // Typed out, it's there first all the same, saying why it can't be had, rather than only files.
+    await box.pressSequentially('screen', { delay: 30 })
+    const first = await until(async () => { const e = p.locator('.mention-menu .slash-item').first(); return (await e.getAttribute('class'))?.includes('k-screen') && /isn't in this build/.test(await e.innerText()) && (await e.innerText()) }, 10000, 100)
+    ok(!!first && /Not available/.test(first), '"@screen" typed there: Screen first, saying why it can\'t be had', first || await p.locator('.mention-menu').innerText().catch(() => ''))
     await ctx.close()
     bare.stop()
   })

@@ -45,10 +45,12 @@ Add an entry to `AGENTS` in `server/agents.js`:
 - `resume` (optional): arguments to reopen a session by id after a restart.
 - `busy`: text on its screen while it's working (most show "esc to interrupt"). If it shows nothing like that, set `busyFromOutput: true` instead.
 - `herdr` (optional): herdr's name for it, when herdr can start it natively.
+- `caps.typeAhead`: set it when its docs or source say a message typed while it works is queued or taken in at its next step without stopping it. **Send now** then types the message in at once; without it, Send now holds it first in line until the agent is free.
+- `submit` (optional): how a message goes in, when its input needs more than a paste and Enter 120 ms later (see the comment at the top of `server/agents.js`).
 
-Start it from the **+** button, give it a task, and check the sidebar shows working, then finished, and that a question or permission prompt shows as waiting on you.
+Start it from the **+** button, give it a task, and check the sidebar shows working, then finished, and that a question or permission prompt shows as waiting on you. Then add it to `test/suites/agent-parity.mjs` (and `test/stand-ins/agent-tui.cjs`, as its screen looks and as it takes keys), which checks every agent the same way.
 
-To give it a chat view, teach `server/transcripts.js` where its transcripts live and how to parse them, then set `caps.chat: true`.
+Until it has a chat view of its own, its Chat is made from its terminal (`server/termchat.js`). To give it one, teach `server/otherlogs.js` where its transcripts live and how to parse them, then set `caps.chat: true`.
 
 ## Add a runtime
 

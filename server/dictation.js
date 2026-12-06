@@ -91,6 +91,17 @@ export function forget({ id, created, was } = {}) {
   return { ok: true }
 }
 
+// ---------- Words Bridge AI gets wrong (Settings › Meetings & Voice › Dictation › Words and Snippets) ----------
+// Meeting memory's names that have been misheard, each with how: the list Settings shows beside your
+// snippets, yours (put right by you) first. Changed through memory's own routes, so it's the same
+// list "Fix a word" and Remember it add to, used in meetings and dictation alike.
+export const FIXES_MAX = 500
+export function fixes() {
+  // only: nothing else is known of it (no note, kind, other spelling, meeting or dictation), so
+  // taking its mishearings out takes it out of memory too.
+  return memory.list().filter((t) => t.heard?.length).slice(0, FIXES_MAX).map((t) => ({ id: t.id, term: t.term, heard: [...t.heard], you: t.source === 'you', only: !t.note && !t.kind && !t.also?.length && !t.meetings?.length && !t.dictations?.length }))
+}
+
 // ---------- Edit by voice ----------
 // Select text in another app, hold the dictation key, say what to change: the text and what you said
 // go to the model you picked in Settings › Voice & Meetings (dictation.editModel), and its answer is pasted in
@@ -153,22 +164,27 @@ const TIDY_SYSTEM = [
   '<dictation>\ncan you send me the the I mean can you send the report by tomorrow\n</dictation>',
   'Can you send the report by tomorrow?',
 ].join('\n')
-// A style for each app comes later (Slack casual, Mail in full sentences): app is the name of the
-// app the words go into, and styleFor(app) the line the prompt adds for it. None yet, so it's tidied
-// the same everywhere.
-const STYLES = {}
-export const styleFor = (app) => STYLES[String(app || '').trim().toLowerCase()] || null
+// A style for each app (shared/dictation/styles.js styleFor): app is the name of the app the words go
+// into, style what it's written as there, and STYLE_LINES the line the prompt adds for it: Mail in
+// full sentences, Slack casual. Still their words either way (sameWords holds the answer to them):
+// a style changes punctuation, capitals and where sentences end, never the words. Word for word
+// (exact) never comes here (index.js answers it as it was said), nor does an app with no style,
+// which is tidied as before.
+export const STYLE_LINES = {
+  formal: 'This is writing, such as an email or a document: write it in full sentences, with capital letters, commas and full stops where they belong. Formal in its punctuation only: keep their words.',
+  casual: 'This is a chat message: keep it casual and light, as they said it. Keep their casual words and contractions, use few commas, and leave off the full stop at the end.',
+}
 // names: namesIn's lines for what was said, or none. often: the names this person says most (About
 // You, with Memory on), for their spelling only. Both come after what never changes, and names last,
 // so a model that keeps what it has read of a prompt reads only them again.
-export function tidyPrompt(text, { app = null, names = '', often = [] } = {}) {
-  const style = styleFor(app)
+export function tidyPrompt(text, { app = null, style: how = null, names = '', often = [] } = {}) {
+  const style = STYLE_LINES[how] || null
   // The fence can't be closed from inside: a tag in what was heard is taken out.
   const said = String(text || '').replace(/<\s*\/?\s*dictation\s*>/gi, ' ').replace(/[ \t]{2,}/g, ' ').trim()
   const system = [
     TIDY_SYSTEM,
     often.length ? `Names this person often says, spelled the way they write them (only for spelling; never add one that wasn't said): ${often.slice(0, 30).join(', ')}.` : null,
-    style ? `It's going into ${app}: ${style}` : null,
+    style ? `It's going into ${String(app || '').trim() || 'an app'}. ${style}` : null,
     names ? `${names}\nWhere one of these was said, or clearly misheard, write it as it's written here. They aren't part of the dictation: never add one that wasn't said.` : null,
   ]
   return { system: system.filter(Boolean).join('\n\n'), user: `<dictation>\n${said}\n</dictation>` }
@@ -217,12 +233,12 @@ export const TIDY_MAX = 4000
 // { text, ms }, or an error with its status and code: slow (past the budget), failed (the model's
 // own error), changed (not what was said), long. reply: chatmodels.js reply; ms: the budget, else
 // tidyBudget's and more.
-export async function tidy({ text, app = null, model, reply, ms = null, more = 0, names = [] }) {
+export async function tidy({ text, app = null, style = null, model, reply, ms = null, more = 0, names = [] }) {
   const said = String(text || '').trim()
   if (!said) throw Object.assign(new Error('Nothing was said'), { status: 400 })
   if (said.length > TIDY_MAX) throw Object.assign(new Error('That\'s more than tidying takes (4,000 characters)'), { status: 413, code: 'long' })
   const budget = ms ?? tidyBudget(model, wordsOf(said).length) + more
-  const { system, user } = tidyPrompt(said, { app, names: namesIn(said), often: names })
+  const { system, user } = tidyPrompt(said, { app, style, names: namesIn(said), often: names })
   const stop = new AbortController()
   const t0 = Date.now()
   let timer

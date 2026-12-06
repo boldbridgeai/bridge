@@ -42,7 +42,7 @@ const asksOf = (a = {}) => [
 // shown with its whole command) and settings are unticked until you tick them.
 function Plan({ plan, onApply, onCancel, busy, cancelLabel }) {
   const [parts, setParts] = useState(Object.fromEntries(PARTS().map(([k]) => [k, !(plan.optIn || []).includes(k)])))
-  const has = { bots: plan.bots.length, connections: plan.connections.length, routines: plan.routines.length, chief: plan.chief.length, mcp: plan.mcp.length, agents: plan.agents?.length || 0, settings: plan.settings.keys.length, signatures: plan.signatures?.length || 0 }
+  const has = { bots: plan.bots.length, connections: plan.connections.length, routines: plan.routines.length, chief: plan.chief.length, mcp: plan.mcp.length, agents: plan.agents?.length || 0, settings: plan.settings.keys.length + (plan.settings.words || 0), signatures: plan.signatures?.length || 0 }
   const box = (k, label) => (has[k] ? <label className="bk-part" data-part={k}><input type="checkbox" checked={parts[k]} onChange={(e) => setParts((p) => ({ ...p, [k]: e.target.checked }))} /> <b>{label}</b>{(plan.optIn || []).includes(k) && <span className="muted small"> · {k === 'signatures' ? t('off unless you tick it') : t('off unless you tick it: it runs things on this computer')}</span>}</label> : null)
   const sub = (text, bad = false) => <span className={`bk-sub ${bad ? 'is-bad' : ''}`}>{text}</span>
   return (
@@ -124,6 +124,8 @@ function Plan({ plan, onApply, onCancel, busy, cancelLabel }) {
           <ul className="bk-list small bk-values">
             {plan.settings.keys.map((k) => <li key={k} data-setting-key={k} className={plan.settings.changes.includes(k) ? '' : 'muted'}><code>{k}</code>: {plan.settings.values?.[k]}</li>)}
           </ul>
+          {/* Dictation's Words and Snippets: its snippets are in its settings, its words in Memory. */}
+          {plan.settings.words > 0 && <p className="muted small bk-list" data-plan="words">{plan.settings.words === 1 ? t('And a word Bridge AI gets wrong, with how it\'s misheard, added to Memory ({n} new here).', { n: plan.settings.newWords || 0 }) : t('And {n} words Bridge AI gets wrong, with how each is misheard, added to Memory ({m} new here).', { n: plan.settings.words, m: plan.settings.newWords || 0 })}</p>}
         </>
       )}
       {box('signatures', t('Your Signatures'))}
@@ -141,7 +143,7 @@ function Plan({ plan, onApply, onCancel, busy, cancelLabel }) {
 function Applied({ r, from, onStart, onAgain, busy }) {
   const n = (k) => r[k]?.length || 0
   const mcpOk = r.mcp?.filter((s) => s.ok).length || 0
-  const done = [[n('bots'), t('Bots')], [n('connections'), t('Connections')], [n('routines'), t('Routines')], [n('chief'), t('Chief of Staff')], [mcpOk, t('MCP Servers')], [n('agents'), t('Your Own Agents')], [n('settings'), t('Settings')], [r.signatures || 0, t('Your Signatures')]].filter(([k]) => k)
+  const done = [[n('bots'), t('Bots')], [n('connections'), t('Connections')], [n('routines'), t('Routines')], [n('chief'), t('Chief of Staff')], [mcpOk, t('MCP Servers')], [n('agents'), t('Your Own Agents')], [n('settings'), t('Settings')], [r.words || 0, t('Words')], [r.signatures || 0, t('Your Signatures')]].filter(([k]) => k)
   return (
     <div className="bk-plan" role="status">
       <p className="small"><Icon name="check" size={13} /> {done.length ? t('Added: {list}', { list: done.map(([k, l]) => `${l} ${k}`).join(' · ') }) : t('Nothing was added.')}</p>

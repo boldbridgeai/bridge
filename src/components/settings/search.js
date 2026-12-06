@@ -108,6 +108,8 @@ export const SETTINGS = [
   ]),
   ...at('dictation', [
     ['dictation', tx('Dictation'), 'dictation key talk hold fn background paste where typing'],
+    ['dictation-words', tx('Words and Snippets'), 'words snippets dictionary vocabulary misheard names spelling fix a word correction text expansion phrase shortcut address calendar link signature typed', { near: 'dictation' }],
+    ['app-styles', tx('A Style for Each App'), 'style styles app apps formal casual exact word for word tone slack mail messages outlook terminal code editor', { when: 'mac', near: 'dictation' }],
     ['dictation-more', tx('Cleanup and Mentions'), 'cleanup mentions dictation extras', { near: 'dictation' }],
     ['edit-by-voice', tx('Edit by voice'), 'rewrite selection voice edit', { when: 'desktop', near: 'dictation' }],
     ['tidy', tx('Tidy what I say'), 'tidy cleanup filler um false starts model local', { when: 'desktop', near: 'dictation' }],

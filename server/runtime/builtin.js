@@ -150,8 +150,8 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   // What a later server needs to show it, should it find the terminal before the saved layout does.
   const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label, ...(screen ? { screenTools: true } : {}) }
   const startEnv = kept
-    ? { ...keptEnv(kind, { ...process.env, ...providerEnv(), ...accounts.envFor(kind, account) }, env || {}), PATH: PATH || process.env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'en_US.UTF-8' }
-    : agentEnv(PATH, { ...providerEnv(), ...accounts.envFor(kind, account), ...env })
+    ? { ...keptEnv(kind, { ...process.env, ...providerEnv(), ...a.env, ...accounts.envFor(kind, account) }, env || {}), PATH: PATH || process.env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'en_US.UTF-8' }
+    : agentEnv(PATH, { ...providerEnv(), ...(kind !== 'shell' ? a.env : null), ...accounts.envFor(kind, account), ...env })
   const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...runEnv } }, meta)
   const p = {
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null,
@@ -178,15 +178,23 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
 
 // Agents that name their own session (Codex): find it in their transcript folder (later too
 // when a setup command runs first).
-function findSession(p, setup) {
+// (One that writes its log only once it's sent a message, Antigravity CLI: looked for again then,
+// lookForSession. Never one another agent of its kind has already.)
+function findSession(p, setup, at = [3000, 8000, 20000, 45000, ...(setup ? [90000, 180000, 300000, 600000] : [])]) {
   if (adapter(p.kind).sessionId !== 'discover' || p.sessionId) return
-  for (const ms of [3000, 8000, 20000, 45000, ...(setup ? [90000, 180000, 300000, 600000] : [])]) {
+  for (const ms of at) {
     setTimeout(() => {
       if (p.sessionId || panes.get(p.paneId) !== p) return
-      const sid = discoverSession(p.kind, p.cwd, p.startedAt)
+      const taken = new Set([...panes.values()].filter((x) => x !== p && x.kind === p.kind && x.sessionId).map((x) => x.sessionId))
+      const sid = discoverSession(p.kind, p.cwd, p.startedAt, taken)
       if (sid) { p.sessionId = sid; save() }
     }, ms)
   }
+}
+// A message just went in: an agent with no session found yet is looked at again.
+export function lookForSession(paneId) {
+  const p = panes.get(paneId)
+  if (p) findSession(p, false, [1500, 5000, 12000, 30000])
 }
 
 // The terminal host for this server: the one already running, or a new one. Null means run
@@ -223,6 +231,15 @@ async function openTerm(paneId, file, argv, opts, meta) {
 async function wire(p, from) {
   p.term = new Terminal({ cols: from?.cols || COLS, rows: from?.rows || ROWS, scrollback: SCROLLBACK, allowProposedApi: true })
   p.term.onTitleChange((t) => { p.title = t })
+  // An agent that says its own status (agents.js status 'osc7501': Antigravity CLI): OSC 7501's
+  // state=working|done|blocked|error, the fields after it each key=value, split by ':'.
+  if (adapter(p.kind).status === 'osc7501') {
+    p.term.parser.registerOscHandler(7501, (data) => {
+      const f = Object.fromEntries(String(data).split(':').map((x) => { const i = x.indexOf('='); return i < 0 ? [x, ''] : [x.slice(0, i), x.slice(i + 1)] }))
+      if (['working', 'done', 'blocked', 'error'].includes(f.state)) p.said = { state: f.state, at: Date.now() }
+      return true
+    })
+  }
   watchModes(p.term)
   if (from?.screen) await new Promise((r) => p.term.write(from.screen, r))
   p.proc.onData((d) => { if (p.setupPending && d.includes(SETUP_DONE)) p.setupPending = false; p.term.write(d); p.lastOutput = Date.now(); for (const c of p.clients) c.onData(d); activity?.() })
@@ -392,7 +409,11 @@ function statusOf(p) {
   if (p.kind === 'shell') return null
   const a = adapter(p.kind)
   const tail = screenText(p)
-  const busy = !!a.busy?.test(tail)
+  // (One whose working line is right over its box reads only its last lines for it, so what it
+  // printed above, a permission prompt answered, doesn't keep it "working": agents.js busyLines.)
+  const busy = !!a.busy?.test(a.busyLines ? tail.split('\n').slice(-a.busyLines).join('\n') : tail)
+  // (What it asks you is the last thing on its screen while it asks.)
+  const asks = !!a.asks?.test(tail.split('\n').slice(-4).join('\n'))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   const setup = knows(p.kind) && !p.pastSetup ? firstRun(p.kind, screenRows(p)) : null
   const key = setup ? `${setup.step} ${setup.url || ''} ${setup.code || ''}` : null
@@ -401,8 +422,10 @@ function statusOf(p) {
   if (setup?.step === 'login' && !p.signInCounted) { p.signInCounted = true; counts.agentFailed('signIn').catch(() => {}) }
   p.setup = setup // its keys follow the pointer, if you move it in the terminal
   let s = 'idle'
-  if (setup || ASKING.test(tail)) s = 'blocked'
-  else if (busy) { s = 'working'; p.pastSetup = true }
+  // What it says itself (OSC 7501), past its first-run screens: working, waiting on you, or done.
+  const said = !setup && p.said?.state
+  if (setup || (said ? said === 'blocked' : ASKING.test(tail) || asks)) s = 'blocked'
+  else if (said ? said === 'working' : busy) { s = 'working'; p.pastSetup = true }
   // No busy indicator to read: fall back to "output is streaming that you didn't type".
   else if (a.busyFromOutput && Date.now() - p.lastOutput < 1200 && Date.now() - p.lastInput > 1500 && Date.now() - p.startedAt > 4000) s = 'working'
   // In the middle of something (working, or waiting on you mid-turn): kept, for carryOn after a crash.

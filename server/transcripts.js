@@ -92,11 +92,15 @@ export function locate(kind, sessionId, cwd) {
   return file
 }
 
+// Whether Bridge AI reads this kind of agent's conversation from its own log (Claude Code, Codex, its
+// own chat, and otherlogs.js's). The others' Chat is made from their terminal (termchat.js).
+export const readsLog = (kind) => kind === 'claude' || kind === 'codex' || kind === 'chat' || !!OTHER[kind]
+
 // Whether an agent's conversation was ever written: true or false for an agent whose log Bridge AI
 // reads, null for one it can't tell. An agent closed before its first message (Claude Code is given
 // its session's id as it starts, and writes the log only then) has none to resume.
 export function written({ kind, sessionId, cwd }) {
-  if (kind !== 'claude' && kind !== 'codex' && kind !== 'chat' && !OTHER[kind]) return null
+  if (!readsLog(kind)) return null
   try { return !!locate(kind, String(sessionId || ''), String(cwd || '')) } catch { return null }
 }
 
@@ -774,15 +778,22 @@ function askStep(s, e) {
 // block said in a few words). Reads a small tail only. raw: with what it said as it said it, up to
 // 4,000 characters (said), for what reads its words rather than shows them (a file it names).
 // (Kept while its log stays as it is: kept(), above.)
+// An agent whose log isn't read or found (one but Claude Code, Codex and Bridge AI's own chat): its
+// Chat made from its terminal says it instead (termchat.js preview, given by index.js).
 const previews = kept(200)
-export function preview({ kind, sessionId, cwd }, { raw = false } = {}) {
-  if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat' && !OTHER[kind])) return null
+let elsewhere = null
+export const previewFrom = (fn) => { elsewhere = fn }
+export function preview(a, { raw = false } = {}) {
+  const { kind, sessionId, cwd } = a
+  const own = kind === 'claude' || kind === 'codex' || kind === 'chat'
+  const other = () => { if (own || !elsewhere || !a.paneId) return null; const p = elsewhere(a); if (!p) return null; const { said, ...out } = p; return raw ? { ...out, said } : out }
+  if (!sessionId || (!own && !OTHER[kind])) return other()
   const file = locate(kind, sessionId, cwd)
-  if (!file) return null
+  if (!file) return other()
   const make = () => previewOf(kind, sessionId, file)
   let p
-  if (OTHER[kind]) { try { p = previews(file, sessionId, kind, make) } catch { return null } } else p = previews(file, sessionId, kind, make)
-  if (!p) return null
+  if (OTHER[kind]) { try { p = previews(file, sessionId, kind, make) } catch { return other() } } else p = previews(file, sessionId, kind, make)
+  if (!p) return other()
   const { said, ...out } = p
   return raw ? { ...out, said } : out
 }
@@ -932,8 +943,9 @@ export function usedPaths({ kind, sessionId, cwd }) {
 
 // The session an agent started after `since` in `cwd`, for agents that name their own session
 // (Codex writes ~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl, cwd in the first line).
-export function discoverSession(kind, cwd, since) {
-  if (OTHER[kind]) { try { return OTHER[kind].discover(cwd, since) } catch { return null } }
+// taken: the sessions other agents have already (one whose log can't say its folder: Antigravity CLI's).
+export function discoverSession(kind, cwd, since, taken = new Set()) {
+  if (OTHER[kind]) { try { return OTHER[kind].discover(cwd, since, taken) } catch { return null } }
   if (kind !== 'codex') return null
   const root = path.join(HOME, '.codex', 'sessions')
   const days = [new Date(), new Date(Date.now() - 864e5)].map((d) => path.join(root, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')))

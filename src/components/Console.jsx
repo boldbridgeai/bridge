@@ -309,10 +309,12 @@ function UserText({ text, images = [], paneId }) {
 // "Running tests (32s)"), so you see progress between messages instead of a bare spinner.
 // eslint-disable-next-line no-control-regex
 const plainText = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').replace(/\r/g, '')
+// (Antigravity CLI's "esc to cancel" is a line of its own, under what it's doing: "Thinking... 12s".)
 function activityFrom(ansi) {
   const lines = plainText(ansi).split('\n').map((l) => l.trim()).filter(Boolean).slice(-16)
-  const status = [...lines].reverse().find((l) => /esc to (interrupt|cancel)|ctrl\+c to (interrupt|cancel)/i.test(l) || /^[✻✳✶✢✽·*]\s+[A-Z][\w'-]*…/.test(l))
-  if (!status) return null
+  const at = lines.findLastIndex((l) => /esc to (interrupt|cancel)|ctrl\+c to (interrupt|cancel)/i.test(l) || /^[✻✳✶✢✽·*]\s+[A-Z][\w'-]*…/.test(l))
+  if (at < 0) return null
+  const status = /^(esc|ctrl\+c) to (interrupt|cancel)$/i.test(lines[at]) && /(…|\.\.\.)\s*\(?\d+s\)?$/.test(lines[at - 1] || '') ? lines[at - 1] : lines[at]
   return status
     .replace(/^[^\p{L}\p{N}]+/u, '') // spinner glyphs
     .replace(/\s*[·•(]?\s*(esc|ctrl\+c) to (interrupt|cancel)\)?/i, '')
@@ -479,16 +481,39 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const nothing = data && (!data.supported || (!recent.length && !more && !isWorking(agent)))
   // A new agent still on its first-run screens (sign-in and so on): walk through them here.
   const firstRun = showsFirstRun(agent) && <FirstRunCard agent={agent} onOpenTerminal={onOpenTerminal} />
+  // Made from its terminal (server/termchat.js): an agent whose own log Bridge AI can't read. Said at
+  // the top, with the terminal a tap away; its replies are as the terminal showed them.
+  const termMade = !!data?.terminal || (!agent.caps?.chat && !agent.chief && !agent.cloud)
+  // (One with a log of its own, not found yet: Antigravity CLI's, until its first message.)
+  const kindName = agent.kindLabel || agent.kind
+  // (On a phone, only its first words, so it doesn't cover the chat.)
+  const termLead = agent.caps?.chat ? t('Replies show in the terminal until Bridge AI finds {name}\'s own log of this conversation.', { name: kindName }) : t('Replies show in the terminal.')
+  const termWhy = agent.caps?.chat ? t('Until then this chat has your messages and what its terminal showed after each.') : t('{name} keeps its conversation where Bridge AI doesn\'t read it, so this chat has your messages and what its terminal showed after each.', { name: kindName })
+  const termSays = `${termLead} ${termWhy}`
+  const termNote = termMade && (
+    <div className="chat-term-note" role="note">
+      <Icon name="terminal" size={13} />
+      <span>{termLead} <span className="term-why">{termWhy}</span></span>
+      <button type="button" className="btn small" onClick={onOpenTerminal}>{t('Open Terminal')}</button>
+    </div>
+  )
   if (nothing && !shownPending.length && !held.length && !sentNow.length && !shownOutbox.length) {
     if (firstRun) return <div className="chat-empty firstrun-wrap">{firstRun}</div>
     if (agent.status === 'blocked') return null // its question card, below, says what's needed
+    if (termMade) {
+      return (
+        <div className="chat-empty term-empty">
+          <Icon name="terminal" size={28} />
+          <p>{termSays}</p>
+          <button type="button" className="btn" onClick={onOpenTerminal}><Icon name="terminal" size={13} /> {t('Open Terminal')}</button>
+        </div>
+      )
+    }
     return (
       <div className="chat-empty">
         <Icon name={agent.chief ? 'helm' : 'chat'} size={28} />
-        <p>{agent.caps?.chat
-          ? agent.chief ? t('Tell it what you need. It sends the work to the right agent, starts new ones when nothing fits, and tells you when they finish.')
-            : !agent.sessionId && data && !data.supported ? t('No messages here yet. Once it has started a conversation, it shows up here; the terminal always has everything.') : t('No messages yet.')
-          : t("Chat isn't available for {name} yet. Use the terminal.", { name: agent.kindLabel || agent.kind })}</p>
+        <p>{agent.chief ? t('Tell it what you need. It sends the work to the right agent, starts new ones when nothing fits, and tells you when they finish.')
+          : !agent.sessionId && data && !data.supported ? t('No messages here yet. Once it has started a conversation, it shows up here; the terminal always has everything.') : t('No messages yet.')}</p>
       </div>
     )
   }
@@ -506,6 +531,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       {/* Find's bar, held at the top while the chat scrolls under it */}
       <div className="find-dock"><FindBar host={scrollRef} finder={finder.current} label={t('Find in this chat')} /></div>
       <div className="chat-col">
+        {termNote}
         {!data && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
         {error && <div className="error-text">{error}</div>}
         {more && (
@@ -524,9 +550,10 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
               : <div key={k} className={`chat-event ev-${m.status}`}><span className="ev-dot" /><span>{m.text}</span><time>{fmtTime(m.ts)}</time></div>
             : (
               <div key={k} className={`msg ${m.role} ${editingText && m.role === 'user' && m.text === editingText ? 'editing' : ''} ${fromPhone(m) ? 'from-phone' : ''}`}>
-                <div className="msg-text">{m.role === 'user' ? <UserText text={m.text} images={m.images} paneId={agent.paneId} /> : <><RichText text={m.text} /><ReplyPictures text={m.text} pane={agent.paneId} onOpen={onOpenFile} /></>}</div>
+                <div className="msg-text">{m.role === 'user' ? <UserText text={m.text} images={m.images} paneId={agent.paneId} /> : m.terminal ? <pre className="term-reply">{m.text}</pre> : <><RichText text={m.text} /><ReplyPictures text={m.text} pane={agent.paneId} onOpen={onOpenFile} /></>}</div>
                 <div className="msg-time">
                   {fmtTime(m.ts)}
+                  {m.terminal && m.role === 'assistant' && <span className="msg-from-term"><Icon name="terminal" size={11} /> {t('From its terminal')}</span>}
                   {fromPhone(m) && <span className="msg-sent"><Icon name="check" size={11} /> {t('Delivered from your phone')}</span>}
                   {m.role === 'user' && !m.mid && onEdit && i >= editFrom && <button className="msg-edit-btn" onClick={() => onEdit({ original: m.text, back: messages.slice(i).filter((x) => x.role === 'user' && !x.mid).length })}
                     aria-label={t('Edit this message')} title={t('Edit and resend: the agent goes back to this point')}><Icon name="edit" size={11} /> {t('Edit')}</button>}
@@ -812,8 +839,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     // While it works, or behind messages still waiting for it: your computer holds it and sends it
     // when the agent is free, in the order sent, each on its own and as written (typed in now, an
     // agent folds it in with whatever else is typed meanwhile, or takes it in where its chat doesn't
-    // show it). Send now interrupts the agent and sends this first, as soon as it's back at its
-    // prompt. Otherwise it's typed in now, unless the computer finds it busy after all and holds it.
+    // show it). Send now never stops what it's doing: an agent that takes messages while it works
+    // (typeAhead) has it typed in at once, any other has it first in line, sent the moment it's free
+    // (server/index.js steer). Otherwise it's typed in now, unless the computer finds it busy after
+    // all and holds it.
     const behind = queued.length > 0 || going.some((x) => x.way !== 'prompt' || x.answer?.queued)
     const way = now && agent.status === 'working' ? 'steer' : isWorking(agent) || behind ? 'queue' : 'prompt'
     const { sent } = sendMessage(agent.paneId, way, text, undefined, { typed: review ? null : 'message', screenNonce: screen.nonce })
@@ -822,7 +851,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     if (way !== 'prompt') unmirror()
     try {
       const r = await sent
-      if (way === 'steer') setFlash(t('Interrupted; sending your message'))
+      if (way === 'steer') setFlash(r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
       if (way === 'prompt' && r?.queued) unmirror()
       // Something covered the agent's input box; the server holds the message until it's back.
       if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))

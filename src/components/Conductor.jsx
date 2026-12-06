@@ -221,7 +221,7 @@ export function ConductorBar({ c, pane, onChanged }) {
   const outputs = [...(setupRun ? [{ key: 'setup', name: t('Setup'), r: setupRun }] : []), ...(c.runs || []).map((r) => ({ key: r.id, name: r.name, r }))]
   const shown = outputs.find((o) => o.key === show)
   return (
-    <div className="cd-bar-wrap" data-area="conductor">
+    <div className="cd-bar-wrap" data-area="agents">
       <div className="cd-bar" role="group" aria-label={t("Conductor's scripts")}>
         <span className="cd-bar-label" title={c.files.join(', ')}>{t('Conductor')}</span>
         {c.needsOk && c.scripts ? (
