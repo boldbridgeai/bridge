@@ -11,7 +11,7 @@
 //   onto more lines; no title or count cut short by a button beside it.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('home-phone')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -138,6 +138,198 @@ try {
     ok(!!(await until(async () => ((await layout()).size.needs || [])[1] === was[1] + 1, 8000)), 'a finger on its corner makes it a row taller', (await layout()).size)
     await p.click('.hm-done')
     await ctx.close()
+  })
+
+  await part('phone scrolling', async () => {
+    // Give the phone a second Needs You item (so Needs You overflows its tile body) and a full
+    // multi-screen tile grid so scrolling spans several screens at both 390 and 320 px.
+    await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Build', newSpace: 'shop', prompt: 'ask run migrations' })
+    await until(async () => (await kit.api('/home')).items.filter((i) => i.group === 'needs').length >= 2, 40000)
+    await kit.api('/home-layout', { for: 'phone', tiles: ['now', 'needs', 'ready', 'start', 'chief', 'todos', 'issues', 'usage', 'agents', 'meetings', 'tools', 'studio'] })
+
+    for (const width of [390, 320]) {
+      const { ctx, p, errors } = await page(b, kit.url, { phone: true })
+      if (width !== 390) await p.setViewportSize({ width, height: 700 })
+      await p.waitForSelector('.ht-grid [data-tile="studio"]', { timeout: 20000 })
+      await sleep(300)
+
+      const init = await p.evaluate(() => {
+        const hm = document.querySelector('.hm')
+        const bar = document.querySelector('.hm-bar-top')
+        const grid = document.querySelector('.ht-grid')
+        const needsB = document.querySelector('[data-tile="needs"] .ht-b')
+        const bodies = [...document.querySelectorAll('.hm .ht-b')]
+        return {
+          clientH: hm.clientHeight,
+          scrollH: hm.scrollHeight,
+          scrollW: hm.scrollWidth,
+          clientW: hm.clientWidth,
+          barH: Math.round(bar.getBoundingClientRect().height),
+          gridTop: Math.round(grid.getBoundingClientRect().top),
+          needsOverflow: needsB ? needsB.scrollHeight - needsB.clientHeight : 0,
+          allChain: bodies.length > 0 && bodies.every((x) => getComputedStyle(x).overscrollBehaviorY === 'auto'),
+        }
+      })
+      const maxScroll = init.scrollH - init.clientH
+      ok(init.scrollH > init.clientH * 2 && init.scrollW <= init.clientW + 1 && init.needsOverflow > 20 && init.allChain,
+        `${width}: Home spans multiple screens, never scrolls sideways, and tile bodies allow scroll chaining`, init)
+
+      // Smooth incremental scroll down across the sticky-header transition and back to top:
+      // scrollTop must never snap back, scrollHeight and header height must stay constant, and
+      // grid content must not jump.
+      const mid = Math.round(maxScroll / 2)
+      const targets = [0, 10, 20, 25, 30, 40, 48, 52, 60, 100, 200, mid, maxScroll, 200, 60, 40, 30, 24, 20, 10, 0]
+      const badSteps = []
+      let sawScrolledOn = false
+      let sawScrolledOff = false
+      for (let idx = 0; idx < targets.length; idx++) {
+        const target = targets[idx]
+        await p.evaluate((y) => { document.querySelector('.hm').scrollTop = y }, target)
+        await sleep(35)
+        const s = await p.evaluate(() => {
+          const hm = document.querySelector('.hm')
+          const bar = document.querySelector('.hm-bar-top')
+          const head = document.querySelector('.hm-head')
+          const grid = document.querySelector('.ht-grid')
+          const hmR = hm.getBoundingClientRect()
+          const barR = bar.getBoundingClientRect()
+          return {
+            actual: Math.round(hm.scrollTop),
+            scrollH: hm.scrollHeight,
+            barTopRel: Math.round(barR.top - hmR.top),
+            barH: Math.round(barR.height),
+            gridTop: Math.round(grid.getBoundingClientRect().top),
+            scrolled: head.classList.contains('scrolled') && bar.classList.contains('scrolled'),
+          }
+        })
+        if (target >= 52 && s.scrolled) sawScrolledOn = true
+        if (idx > 10 && target <= 24 && !s.scrolled) sawScrolledOff = true
+        const drift = Math.abs(s.actual - target)
+        const jump = Math.abs((s.gridTop + s.actual) - init.gridTop)
+        const hShift = Math.abs(s.scrollH - init.scrollH)
+        const barBad = Math.abs(s.barTopRel) > 1 || Math.abs(s.barH - init.barH) > 1
+        if (drift > 2 || jump > 2 || hShift > 1 || barBad) badSteps.push({ target, ...s, drift, jump, hShift })
+      }
+      ok(!badSteps.length && sawScrolledOn && sawScrolledOff,
+        `${width}: scrolling across sticky header transition (on and off) never traps, bounces or shifts layout`, { badSteps: badSteps.slice(0, 5), sawScrolledOn, sawScrolledOff })
+
+      // Touch/pointer gestures starting directly ON a tile must cancel long-press and never trip Edit Home:
+      // (a) releasing outside .ht-grid (e.g. finger drifting onto the sticky bar), (b) scrolling while finger is down.
+      await p.evaluate(() => {
+        const tile = document.querySelector('[data-tile="now"]')
+        const bar = document.querySelector('.hm-bar-top')
+        const tr = tile.getBoundingClientRect()
+        const br = bar.getBoundingClientRect()
+        tile.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 11, pointerType: 'touch', isPrimary: true, clientX: tr.left + 20, clientY: tr.top + 8, button: 0, buttons: 1 }))
+        bar.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 11, pointerType: 'touch', isPrimary: true, clientX: tr.left + 20, clientY: br.bottom - 2, button: 0, buttons: 1 }))
+        bar.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 11, pointerType: 'touch', isPrimary: true, clientX: tr.left + 20, clientY: br.bottom - 2, button: 0, buttons: 0 }))
+      })
+      await sleep(620)
+      const editAfterOutsideUp = !!(await p.$('.ht-wrap.editing'))
+      await p.evaluate(() => {
+        const tile = document.querySelector('[data-tile="now"]')
+        const hm = document.querySelector('.hm')
+        const tr = tile.getBoundingClientRect()
+        tile.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 12, pointerType: 'touch', isPrimary: true, clientX: tr.left + 30, clientY: tr.top + 30, button: 0, buttons: 1 }))
+        hm.scrollTop = 80
+      })
+      await sleep(620)
+      const editAfterScroll = !!(await p.$('.ht-wrap.editing'))
+      await p.evaluate(() => {
+        const tile = document.querySelector('[data-tile="now"]')
+        const tr = tile.getBoundingClientRect()
+        tile.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 12, pointerType: 'touch', isPrimary: true, clientX: tr.left + 30, clientY: tr.top + 30, button: 0, buttons: 0 }))
+        document.querySelector('.hm').scrollTop = 0
+      })
+      ok(!editAfterOutsideUp && !editAfterScroll, `${width}: finger releasing outside grid or scrolling on a tile cancels hold without entering Edit Home`, { editAfterOutsideUp, editAfterScroll })
+
+      if (which === 'chromium') {
+        const cdp = await ctx.newCDPSession(p)
+        const touchDrag = async (x1, y1, x2, y2, steps = 12, stepMs = 16) => {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: Math.round(x1), y: Math.round(y1) }] })
+          for (let i = 1; i <= steps; i++) {
+            const x = Math.round(x1 + ((x2 - x1) * i) / steps)
+            const y = Math.round(y1 + ((y2 - y1) * i) / steps)
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] })
+            await sleep(stepMs)
+          }
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+          await sleep(180)
+        }
+        // Slow continuous touch drag down from scrollTop=0 starting directly ON the Now tile across header transition.
+        await p.evaluate(() => { document.querySelector('.hm').scrollTop = 0 })
+        await sleep(100)
+        const nowR = await p.$eval('[data-tile="now"]', (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: nowR.x, y: nowR.y }] })
+        const dragTrace = []
+        for (let i = 1; i <= 16; i++) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: nowR.x, y: nowR.y - i * 8 }] })
+          await sleep(20)
+          dragTrace.push(await p.evaluate(() => Math.round(document.querySelector('.hm').scrollTop)))
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await sleep(200)
+        const afterSlow = await p.evaluate(() => ({ st: Math.round(document.querySelector('.hm').scrollTop), scrolled: document.querySelector('.hm-head').classList.contains('scrolled'), editing: !!document.querySelector('.ht-wrap.editing') }))
+        const monotonic = dragTrace.every((v, i) => i === 0 || v >= dragTrace[i - 1])
+        ok(monotonic && afterSlow.st >= 90 && afterSlow.scrolled && !afterSlow.editing,
+          `${width}: slow touch drag on a tile scrolls smoothly past sticky header without bouncing or entering Edit Home`, { dragTrace, afterSlow })
+
+        // Real touch swipes directly on the overflowing Needs You tile chain cleanly to Home (both up and down).
+        const centerNeeds = () => p.evaluate(() => {
+          const hm = document.querySelector('.hm')
+          const needs = document.querySelector('[data-tile="needs"]')
+          const hr = hm.getBoundingClientRect()
+          const nr = needs.getBoundingClientRect()
+          hm.scrollTop += Math.round((nr.top - hr.top) - (hm.clientHeight - nr.height) / 2)
+          needs.querySelector('.ht-b').scrollTop = 0
+        })
+        await centerNeeds()
+        await sleep(120)
+        const hmStart = await p.evaluate(() => Math.round(document.querySelector('.hm').scrollTop))
+        for (let k = 0; k < 4; k++) {
+          const r = await p.$eval('[data-tile="needs"] .ht-b', (el) => { const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, top: b.top, bottom: b.bottom } })
+          const vp = await p.evaluate(() => { const h = document.querySelector('.hm').getBoundingClientRect(); return { top: h.top + 60, bottom: h.bottom - 10 } })
+          if (r.top < vp.top || r.bottom > vp.bottom) break
+          await touchDrag(r.x, Math.min(r.bottom - 16, r.y + 45), r.x, Math.max(vp.top, r.y - 120))
+        }
+        const hmAfterUp = await p.evaluate(() => ({ st: Math.round(document.querySelector('.hm').scrollTop), editing: !!document.querySelector('.ht-wrap.editing') }))
+        // Now swipe DOWN directly on Needs You while its inner scrollTop is 0: Home must scroll UP immediately.
+        await centerNeeds()
+        await sleep(120)
+        const hmBeforeDown = await p.evaluate(() => Math.round(document.querySelector('.hm').scrollTop))
+        const nr2 = await p.$eval('[data-tile="needs"] .ht-b', (el) => { const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 } })
+        await touchDrag(nr2.x, nr2.y - 30, nr2.x, nr2.y + 150)
+        const hmAfterDown = await p.evaluate(() => ({ st: Math.round(document.querySelector('.hm').scrollTop), editing: !!document.querySelector('.ht-wrap.editing') }))
+        ok(hmAfterUp.st > hmStart + 80 && !hmAfterUp.editing && hmAfterDown.st < hmBeforeDown - 80 && !hmAfterDown.editing,
+          `${width}: touch swipes on overflowing Needs You tile chain to Home both down and up without sticking`, { hmStart, hmAfterUp, hmBeforeDown, hmAfterDown })
+
+        // Continuous touch swipes from top all the way to bottom and back to top.
+        await p.evaluate(() => { document.querySelector('.hm').scrollTop = 0 })
+        await sleep(100)
+        const midX = Math.round(width / 2)
+        for (let k = 0; k < 12; k++) {
+          const atBottom = await p.evaluate(() => { const h = document.querySelector('.hm'); return h.scrollTop >= h.scrollHeight - h.clientHeight - 4 })
+          if (atBottom) break
+          await touchDrag(midX, 560, midX, 160, 8, 12)
+        }
+        const reachedBottom = await p.evaluate(() => { const h = document.querySelector('.hm'); return { st: Math.round(h.scrollTop), max: Math.round(h.scrollHeight - h.clientHeight), editing: !!document.querySelector('.ht-wrap.editing') } })
+        for (let k = 0; k < 12; k++) {
+          const atTop = await p.evaluate(() => document.querySelector('.hm').scrollTop <= 4)
+          if (atTop) break
+          await touchDrag(midX, 180, midX, 580, 8, 12)
+        }
+        const backAtTop = await p.evaluate(() => ({ st: Math.round(document.querySelector('.hm').scrollTop), scrolled: document.querySelector('.hm-head').classList.contains('scrolled'), editing: !!document.querySelector('.ht-wrap.editing') }))
+        ok(reachedBottom.st >= reachedBottom.max - 20 && !reachedBottom.editing && backAtTop.st <= 4 && !backAtTop.scrolled && !backAtTop.editing,
+          `${width}: continuous touch swipes reach the bottom and return cleanly to the top`, { reachedBottom, backAtTop })
+      }
+
+      await p.evaluate(() => { document.querySelector('.hm').scrollTop = 300 })
+      await sleep(100)
+      const f = await phoneFaults(p, '.hm')
+      ok(!Object.keys(f).length, `${width}: no phone layout faults while scrolled`, f)
+      ok(!errors.filter((e) => !/access control checks/.test(e)).length, `${width}: no page errors during phone scrolling`, errors)
+      await ctx.close()
+    }
   })
 
   await part('reduce transparency', async () => {
