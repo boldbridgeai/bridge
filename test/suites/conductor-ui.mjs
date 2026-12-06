@@ -54,6 +54,23 @@ fs.mkdirSync(path.dirname(TOKYO), { recursive: true })
 git(SHOP, 'worktree', 'add', '-q', '-b', 'tokyo', TOKYO)
 git(SHOP, 'worktree', 'add', '-q', '-b', 'paris', path.join(SHOP, '.conductor', 'paris'))
 const scriptsRun = !IS_WIN || fs.existsSync('C:\\Program Files\\Git\\bin\\bash.exe')
+// A repository whose setup script is long (its last line far below its first), with an action whose
+// command has a character that turns text around (U+202E) in it, and a script it names.
+const LONG = path.join(kit.home, 'code', 'long')
+const LONG_SETTINGS = (first) => [
+  '[scripts]',
+  `setup = ${JSON.stringify(`${first}\n${'\n'.repeat(12)}echo the-last-line`)}`,
+  '[scripts.run.dev]',
+  `command = ${JSON.stringify('echo safe \u202Etxt.sh; ./dev.sh')}`,
+].join('\n') + '\n'
+fs.mkdirSync(LONG, { recursive: true })
+git(LONG, 'init', '-q', '-b', 'main')
+git(LONG, 'config', 'user.name', 'Tester')
+git(LONG, 'config', 'user.email', 'tester@example.com')
+write(path.join(LONG, '.conductor/settings.toml'), LONG_SETTINGS('npm install'))
+write(path.join(LONG, 'dev.sh'), 'echo dev\n')
+git(LONG, 'add', '-A')
+git(LONG, 'commit', '-q', '-m', 'First')
 
 // New, on its own branch, in shop: the note and Review…
 async function review(p) {
@@ -80,7 +97,7 @@ try {
     ok(/shop has Conductor scripts, which run in a new worktree once you've OK'd them/.test(said), 'its own branch in a repository with Conductor scripts: said under the box, with Review…', said)
     const text = await dlg.innerText()
     ok(/\.conductor\/settings\.toml/.test(text) && /Setup/.test(text) && /echo installing for \$CONDUCTOR_WORKSPACE_NAME/.test(text) && /Run/.test(text) && /serve/.test(text) && /echo tests pass/.test(text) && /Archive/.test(text) && /echo bye/.test(text), 'Review… shows what each would run, from which file', text)
-    ok(/nothing of it runs until you OK it/.test(text) && /none of Bridge AI's keys/.test(text) && /ten ports/.test(text), 'and how they run', text)
+    ok(/Your OK is for these command lines and the files they name directly/.test(text) && /What they run in turn .* runs as it is in the worktree/.test(text) && /none of Bridge AI's keys/.test(text) && /ten ports/.test(text), 'and what the OK covers, and how they run', text)
     ok(await dlg.locator('button', { hasText: 'OK, run them' }).count() === 0 && /can be OK'd in the Bridge AI app on this computer, or on a phone paired with it/.test(text), 'a browser tab can\'t OK them: it says where they can be, with no button that would fail', text)
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
@@ -159,6 +176,54 @@ try {
       await ctx.close()
     })
   }
+
+  // What's OK'd is what's shown: every line of a long script before OK, a character that turns text
+  // around shown as what it is, the version shown kept while the dialog is open (a change meanwhile
+  // said, and OK off), and what changed since the last OK shown line by line.
+  await part('what\'s OK\'d is what\'s shown', async () => {
+    const { ctx, p, errors } = await page(b, kit.url, { before: win })
+    const longAgent = await kit.api('/agents/launch', { kind: 'claude', cwd: LONG, label: 'Long', prompt: 'idle', ownBranch: true })
+    const wt = await until(async () => (await kit.api('/fleet')).agents.find((a) => a.paneId === longAgent.paneId)?.worktree?.folder, 15000)
+    await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), longAgent.paneId)
+    await p.locator('[role="tab"][title="Preview"]').first().click({ timeout: 15000 })
+    await p.locator('.cd-bar button', { hasText: 'Review' }).click({ timeout: 15000 })
+    const dlg = p.locator('.mt-dialog', { hasText: "Conductor's setup" })
+    await dlg.waitFor({ timeout: 5000 })
+    const okBtn = dlg.locator('.cd-ok-btn')
+    let text = await dlg.innerText()
+    ok(!/the-last-line/.test(text) && /Show 6 more lines/.test(text) && await okBtn.isDisabled() && /Show the rest of the long one above first/.test(text), 'a long script: shown in part with Show 6 more lines, and OK off until it\'s opened', text)
+    ok(await dlg.locator('.cd-mark', { hasText: '⟨U+202E⟩' }).count() === 1 && !text.includes('\u202E'), 'a character that turns text around: shown as what it is', text)
+    ok(/It runs \.\/dev\.sh, which says:/.test(text) && /echo dev/.test(text), 'and a file it names, with what it says', text)
+    await dlg.locator('.cd-more').click()
+    text = await dlg.innerText()
+    ok(/echo the-last-line/.test(text) && !(await okBtn.isDisabled()), 'opened: every line, and OK on', text)
+    await shot(p, `${tag}conductor-ok-long`)
+    // Changed while it's open: said, and OK off until what's there now is looked at.
+    write(path.join(wt, '.conductor/settings.toml'), LONG_SETTINGS('npm install --global something-else'))
+    ok(!!(await until(async () => (await dlg.locator('.cd-stale').count()) > 0, 15000)), 'a change while it\'s open: said', await dlg.innerText())
+    ok(await okBtn.isDisabled() && !/something-else/.test(await dlg.locator('.cd-list').innerText()), 'with OK off, and what was shown kept as it was', await dlg.innerText())
+    await shot(p, `${tag}conductor-ok-stale`)
+    await dlg.locator('.cd-stale button').click()
+    ok(/something-else/.test(await dlg.innerText()) && await okBtn.isDisabled(), 'Show what would run now: the new version, its long script to open again', await dlg.innerText())
+    await dlg.locator('.cd-more').click()
+    await okBtn.click()
+    ok(await dlg.waitFor({ state: 'detached', timeout: 10000 }).then(() => true, () => false), 'then OK')
+    // Changed since: what changed, line by line.
+    write(path.join(wt, '.conductor/settings.toml'), LONG_SETTINGS('npm ci'))
+    const bar = p.locator('.cd-bar')
+    ok(!!(await until(async () => /changed since you OK'd them/.test(await bar.innerText().catch(() => '')), 15000)), 'a change after the OK: Preview says so', await bar.innerText().catch(() => ''))
+    await bar.locator('button', { hasText: 'Review' }).click()
+    const dlg2 = p.locator('.mt-dialog', { hasText: "Conductor's setup" })
+    const changes = dlg2.locator('.cd-changes')
+    await changes.waitFor({ timeout: 5000 })
+    const del = await changes.locator('.cd-d-del').allInnerTexts()
+    const add = await changes.locator('.cd-d-add').allInnerTexts()
+    ok(del.some((x) => /npm install --global something-else/.test(x)) && add.some((x) => /^\+ npm ci/.test(x.trim())) && !del.concat(add).some((x) => /the-last-line/.test(x)), 'with what changed since, line by line', { del, add })
+    await shot(p, `${tag}conductor-ok-changes`)
+    await p.keyboard.press('Escape')
+    ok(errors.length === 0, 'no page errors', errors)
+    await ctx.close()
+  })
 
   for (const w of [390, 320]) {
     await part(`phone ${w}`, async () => {
