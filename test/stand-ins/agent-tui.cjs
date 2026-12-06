@@ -1,0 +1,274 @@
+// Stand-in for the agent CLIs that have no stand-in of their own (Antigravity CLI, Gemini CLI, Qwen
+// Code, Copilot CLI, Cursor Agent, OpenCode, Amp, Goose, Crush, Grok, Aider, Muse, Kiro CLI, Kimi
+// Code, Auggie, Droid, Mistral Vibe, and one of your own), put on PATH under each one's program
+// name: which it is comes from its file's name (agy.cjs; cursor-agent.cjs is Cursor Agent, any name
+// it doesn't know is one of your own). Each takes keys and draws its screen as that CLI does where
+// it matters to Bridge AI (PROFILES, from each one's docs and source as server/agents.js cites them):
+//   its screen   what you sent ("> …") and what it said ("✦ …" or "● …"), its working line while it
+//                works (with "esc to cancel" or "esc to interrupt"), its input box and the hints
+//                under it. Antigravity CLI: "esc to cancel" over its box while a turn runs, its
+//                status line ("Thinking... 3s"), "? for shortcuts" under it when it's idle, and its
+//                permission prompt ("Requesting permission for:" … "esc to cancel")
+//   keys         it turns bracketed paste on and takes a paste as one; an Enter that comes too soon
+//                after a paste is a new line (Gemini CLI's 40 ms, Antigravity CLI's 150 ms here) or
+//                is lost (Qwen Code's 500 ms, OpenCode's and Crush's 250 ms: a paste that hasn't
+//                landed); Alt+Enter a new line; Backspace; Esc stops a turn ("Request cancelled")
+//   while it works  what's sent waits in its own queue and goes when the turn ends ('queue': Gemini
+//                CLI, Antigravity CLI ("▸ … (alt+m to send immediately)"), Kimi Code), or is taken
+//                in at its next step ('steer': Qwen Code, Copilot CLI, OpenCode, Amp, Crush, Kiro
+//                CLI, Auggie): the turn goes on either way. The others ('interrupt') stop the turn
+//                and take the new one instead, losing the work: what Bridge AI must never cause
+//   its logs     the ones whose logs Bridge AI reads write them where and as each does (server/
+//                otherlogs.js): Gemini CLI's chats, Qwen Code's projects, Copilot CLI's
+//                session-state, Cursor Agent's agent-transcripts, and Antigravity CLI's transcript
+//                in brain/<conversation>/.system_generated/logs, made with its first message
+//   its status   Antigravity CLI with AGY_CLI_OSC7501=on says it in OSC 7501 (working, blocked, done),
+//                unless ~/agy-no-osc is there
+// Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
+// (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), anything else a second.
+// Each ends saying "Done: <message>". Its first message can come on its command line, as each CLI
+// takes one (-i, chat …, its last argument).
+// Logs, in its home: tui-started.log ({ kind, args, cwd }), tui-got.log ({ kind, cwd, text, how:
+// 'turn' | 'queued' | 'mid' }), tui-events.log ({ kind, ev: 'cancelled' | 'interrupted' |
+// 'answered', text }), tui-typed.log ({ kind, chunk, working }: what came in, as it came, and whether
+// it was working then).
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const crypto = require('node:crypto')
+
+const BIN = path.basename(__filename, '.cjs')
+const KIND = { 'cursor-agent': 'cursor', 'kiro-cli': 'kiro' }[BIN] || BIN
+const P = {
+  agy: { look: 'agy', paste: { newline: 150 }, busy: 'queue', log: 'agy', first: 'i' },
+  gemini: { look: 'ink', paste: { newline: 40 }, busy: 'queue', log: 'gemini', first: 'i' },
+  qwen: { look: 'ink', paste: { lost: 500 }, busy: 'steer', log: 'qwen', first: 'i' },
+  copilot: { look: 'plain', busy: 'steer', log: 'copilot' },
+  cursor: { look: 'plain', busy: 'interrupt', log: 'cursor' },
+  opencode: { look: 'plain', paste: { lost: 250 }, busy: 'steer' },
+  amp: { look: 'plain', busy: 'steer' },
+  crush: { look: 'plain', paste: { lost: 250 }, busy: 'steer' },
+  kiro: { look: 'plain', busy: 'steer', first: 'last' },
+  kimi: { look: 'plain', busy: 'queue' },
+  auggie: { look: 'plain', busy: 'steer', first: 'last' },
+  droid: { look: 'plain', busy: 'interrupt', first: 'last' },
+  vibe: { look: 'plain', busy: 'interrupt', first: 'last' },
+  grok: { look: 'plain', busy: 'interrupt' },
+  goose: { look: 'plain', busy: 'interrupt' },
+  aider: { look: 'plain', busy: 'interrupt' },
+  muse: { look: 'plain', busy: 'interrupt' },
+}[KIND] || { look: 'plain', busy: 'interrupt', own: true }
+
+const args = process.argv.slice(2)
+const HOME = os.homedir()
+const CWD = process.cwd()
+const note = (file, x) => fs.appendFileSync(path.join(HOME, file), `${JSON.stringify({ kind: KIND, ...x })}\n`)
+if (args.includes('--version')) { console.log(`${BIN} 1.0.0 (stand-in)`); process.exit(0) }
+note('tui-started.log', { args, cwd: CWD })
+// Its first message, where it takes one on its command line.
+const opening = P.first === 'i' ? (args.includes('-i') ? args[args.indexOf('-i') + 1] : null)
+  : P.first === 'last' ? (args.filter((a, i) => !a.startsWith('-') && a !== 'chat' && !['--model', '--mode'].includes(args[i - 1])).pop() || null) : null
+
+// ---------- its logs ----------
+const iso = () => new Date().toISOString()
+const sid = crypto.randomUUID()
+let logFile = null
+let last = null // the latest entry's id (Qwen Code links them)
+let step = 0
+function logStart() {
+  if (P.log === 'gemini') {
+    const d = path.join(HOME, '.gemini', 'tmp', crypto.createHash('sha256').update(path.resolve(CWD)).digest('hex'), 'chats')
+    fs.mkdirSync(d, { recursive: true })
+    logFile = path.join(d, `session-${iso().slice(0, 16).replace(/:/g, '-')}-${sid.slice(0, 8)}.jsonl`)
+    fs.writeFileSync(logFile, `${JSON.stringify({ sessionId: sid, projectHash: 'stand-in', startTime: iso() })}\n`)
+  } else if (P.log === 'qwen') {
+    const d = path.join(HOME, '.qwen', 'projects', path.resolve(CWD).replace(/[^a-zA-Z0-9]/g, '-'), 'chats')
+    fs.mkdirSync(d, { recursive: true })
+    logFile = path.join(d, `${sid}.jsonl`)
+    fs.writeFileSync(logFile, '')
+  } else if (P.log === 'copilot') {
+    const d = path.join(HOME, '.copilot', 'session-state', sid)
+    fs.mkdirSync(d, { recursive: true })
+    logFile = path.join(d, 'events.jsonl')
+    fs.writeFileSync(logFile, `${JSON.stringify({ type: 'session.start', data: { sessionId: sid, context: { cwd: CWD } }, timestamp: iso() })}\n`)
+  } else if (P.log === 'cursor') {
+    const d = path.join(HOME, '.cursor', 'projects', path.resolve(CWD).replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, ''), 'agent-transcripts', sid)
+    fs.mkdirSync(d, { recursive: true })
+    logFile = path.join(d, `${sid}.jsonl`)
+    fs.writeFileSync(logFile, '')
+  }
+}
+function logSaid(role, text) {
+  if (P.log === 'agy' && !logFile) {
+    // (Its conversation, and its transcript, begin with its first message.)
+    const d = path.join(HOME, '.gemini', 'antigravity-cli', 'brain', sid, '.system_generated', 'logs')
+    fs.mkdirSync(d, { recursive: true })
+    logFile = path.join(d, 'transcript.jsonl')
+  }
+  if (!logFile) return
+  const at = iso()
+  let e = null
+  if (P.log === 'gemini') e = { id: crypto.randomUUID(), type: role === 'user' ? 'user' : 'gemini', content: text, timestamp: at }
+  else if (P.log === 'qwen') { const id = crypto.randomUUID(); e = { uuid: id, parentUuid: last, sessionId: sid, type: role, timestamp: at, message: { role: role === 'user' ? 'user' : 'model', parts: [{ text }] } }; last = id }
+  else if (P.log === 'copilot') e = { type: role === 'user' ? 'user.message' : 'assistant.message', data: { content: text, ...(role === 'user' ? {} : { toolRequests: [] }) }, timestamp: at }
+  else if (P.log === 'cursor') e = role === 'user' ? { role: 'user', message: { content: [{ type: 'text', text: `<user_query>\n${text}\n</user_query>` }] } } : { role: 'assistant', message: { content: [{ type: 'text', text }] } }
+  else if (P.log === 'agy') {
+    e = role === 'user'
+      ? { step_index: step++, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: at, content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is ${at}.\n</ADDITIONAL_METADATA>` }
+      : { step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, content: text }
+  }
+  fs.appendFileSync(logFile, `${JSON.stringify(e)}\n`)
+}
+logStart()
+
+// ---------- its screen ----------
+const W = Math.max(40, Math.min(100, (process.stdout.columns || 100) - 2))
+const H = process.stdout.rows || 40
+const said = [] // lines of the conversation
+let box = '' // what's typed
+let working = null // { text, at, timer, ask? }
+const waiting = [] // its own queue: what was sent while it worked
+let asking = null // Antigravity CLI's permission prompt: { command, then }
+// (~/agy-no-osc there: it says nothing, as one started without AGY_CLI_OSC7501, read from its screen.)
+const osc = process.env.AGY_CLI_OSC7501 === 'on' && KIND === 'agy' && !fs.existsSync(path.join(HOME, 'agy-no-osc'))
+let stateSaid = null
+const tell = (state) => { if (osc && state !== stateSaid) { stateSaid = state; process.stdout.write(`\x1b]7501;state=${state}\x1b\\`) } }
+const pad = (s, n) => (s.length >= n ? s.slice(0, n) : s + ' '.repeat(n - s.length))
+const secs = () => Math.max(1, Math.round((Date.now() - working.at) / 1000))
+function draw() {
+  const lines = [...said]
+  if (asking) {
+    lines.push('', 'Requesting permission for:', asking.command, 'Run this command?', '  1. Yes, run command', '  2. Yes, and always allow', '  3. No, and tell Antigravity what to do', '> 4. No, cancel', '↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', 'esc to cancel')
+  } else {
+    if (working) {
+      if (P.look === 'agy') lines.push('', `Thinking... ${secs()}s`)
+      else if (P.look === 'ink') lines.push('', `⠋ Thinking… (esc to cancel, ${secs()}s)`)
+      else lines.push('', `⠋ Working… (${secs()}s · esc to interrupt)`)
+    }
+    if (P.look === 'agy') for (const q of waiting) lines.push(`▸ ${q.split('\n')[0]} (alt+m to send immediately)`)
+    if (P.look === 'agy' && working) lines.push('esc to cancel')
+    const typed = box.split('\n')
+    if (P.look === 'plain') {
+      lines.push('', '─'.repeat(W), ...typed.map((l, i) => `${i ? '  ' : '> '}${l}`), '─'.repeat(W), '  ? for shortcuts')
+    } else {
+      const hint = P.look === 'agy' ? 'Ask anything, @ for files, / for commands' : 'Type your message or @path/to/file'
+      lines.push(`╭${'─'.repeat(W - 2)}╮`, ...(box ? typed.map((l, i) => `│ ${pad(`${i ? '  ' : '> '}${l}`, W - 4)} │`) : [`│ ${pad(`>   ${hint}`, W - 4)} │`]), `╰${'─'.repeat(W - 2)}╯`)
+      lines.push(P.look === 'agy' ? '? for shortcuts · Gemini 3.5 Pro (stand-in)' : `${CWD.split(path.sep).pop()}   no sandbox   gemini-stand-in (100% context left)`)
+    }
+  }
+  const shown = lines.slice(-(H - 1))
+  process.stdout.write(`\x1b[2J\x1b[H${shown.join('\r\n')}`)
+}
+setInterval(() => { if (working) draw() }, 1000)
+
+// ---------- a turn ----------
+function begin(text, how) {
+  note('tui-got.log', { cwd: CWD, text, how })
+  said.push('', ...text.split('\n').map((l, i) => `${i ? '  ' : '> '}${l}`))
+  logSaid('user', text)
+  const m = /^ask (.+)$/.exec(text.trim())
+  if (m && KIND === 'agy') {
+    asking = { command: m[1] }
+    tell('blocked')
+    draw()
+    return
+  }
+  run(text)
+}
+function run(text) {
+  const b = /^busy (\d+(?:\.\d+)?)/.exec(text.trim())
+  const hold = /^hold\b/.test(text.trim())
+  const ms = b ? Number(b[1]) * 1000 : hold ? 3600 * 1000 : 1000
+  working = { text, at: Date.now() }
+  tell('working')
+  const end = () => { if (working?.text === text) finish(`Done: ${text.split('\n')[0]}`) }
+  working.timer = setTimeout(end, ms)
+  if (hold) {
+    const go = path.join(HOME, `tui-go-${KIND}`)
+    working.poll = setInterval(() => { if (fs.existsSync(go)) { fs.rmSync(go, { force: true }); clearInterval(working.poll); clearTimeout(working.timer); end() } }, 200)
+  }
+  draw()
+}
+function finish(reply) {
+  const was = working
+  clearTimeout(was?.timer); clearInterval(was?.poll)
+  working = null
+  said.push('', ...reply.split('\n').map((l, i) => `${i ? '  ' : P.look === 'plain' ? '● ' : '✦ '}${l}`))
+  logSaid('assistant', reply)
+  // Its own queue: what was sent while it worked goes now, as one.
+  if (waiting.length) { const next = waiting.splice(0).join('\n\n'); draw(); setTimeout(() => begin(next, 'queued'), 200); return }
+  tell('done')
+  draw()
+}
+function cancel(ev) {
+  if (!working) return
+  const was = working
+  clearTimeout(was.timer); clearInterval(was.poll)
+  working = null
+  note('tui-events.log', { ev, text: was.text })
+  said.push('', ev === 'cancelled' ? 'Request cancelled.' : 'Interrupted.')
+  tell('done')
+}
+function submit() {
+  const text = box.trim()
+  box = ''
+  if (!text) { draw(); return }
+  if (working) {
+    if (P.busy === 'queue') waiting.push(text)
+    else if (P.busy === 'steer') { note('tui-got.log', { cwd: CWD, text, how: 'mid' }); said.push('', `> ${text}`); logSaid('user', text) }
+    else { cancel('interrupted'); begin(text, 'turn'); return }
+    draw()
+    return
+  }
+  begin(text, 'turn')
+}
+
+// ---------- keys ----------
+let pasting = null
+let pastedAt = 0
+function key(k) {
+  if (asking) {
+    if (k === '1' || k === '2') { const a = asking; asking = null; note('tui-events.log', { ev: 'answered', text: a.command }); run(`ran ${a.command}`) } else if (k === '\x1b' || k === '4') { asking = null; note('tui-events.log', { ev: 'cancelled', text: 'permission' }); said.push('', 'Cancelled.'); tell('done') }
+    draw()
+    return
+  }
+  if (k === '\r') {
+    const since = Date.now() - pastedAt
+    if (P.paste?.newline && since < P.paste.newline) { box += '\n'; return }
+    if (P.paste?.lost && since < P.paste.lost) return
+    submit()
+    return
+  }
+  if (k === '\x1b\r' || k === '\n') { box += '\n'; return }
+  if (k === '\x7f' || k === '\b') { box = Array.from(box).slice(0, -1).join(''); return }
+  if (k === '\x1b') { if (working) cancel('cancelled'); return }
+  if (k === '\x03') { if (working) cancel('cancelled'); else box = ''; return }
+  if (k.length === 1 && k >= ' ') box += k
+}
+function take(chunk) {
+  let s = chunk
+  while (s.length) {
+    if (pasting != null) {
+      const end = s.indexOf('\x1b[201~')
+      if (end < 0) { pasting += s; s = '' } else { pasting += s.slice(0, end); s = s.slice(end + 6); box += pasting.replace(/\r\n?/g, '\n'); pasting = null; pastedAt = Date.now() }
+    } else if (s.startsWith('\x1b[200~')) { pasting = ''; s = s.slice(6) } else if (s.startsWith('\x1b\r')) { key('\x1b\r'); s = s.slice(2) } else if (s.startsWith('\x1b[') || s.startsWith('\x1bO')) {
+      const k = /^\x1b[[O][0-9;?]*[A-Za-z~]/.exec(s)
+      s = s.slice(k ? k[0].length : 2)
+    } else {
+      const [c] = s
+      s = s.slice(c.length)
+      key(c)
+    }
+  }
+}
+if (process.stdin.isTTY) process.stdin.setRawMode(true)
+process.stdin.setEncoding('utf8')
+process.stdout.write('\x1b[?2004h')
+process.stdin.on('data', (chunk) => {
+  fs.appendFileSync(path.join(HOME, 'tui-typed.log'), `${JSON.stringify({ kind: KIND, chunk, working: !!working })}\n`)
+  take(chunk)
+  draw()
+})
+said.push(KIND === 'agy' ? 'Antigravity CLI (stand-in)' : `${BIN} (stand-in)`)
+if (opening) begin(opening, 'turn')
+else { tell('done'); draw() }

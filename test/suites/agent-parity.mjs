@@ -1,0 +1,285 @@
+// Every built-in agent CLI, and one of your own, held to the same things, with stand-ins that take
+// keys and draw their screens as each CLI does where it matters (stand-ins/agent-tui.cjs; Claude
+// Code's and Codex's own, claude.cjs and codex.cjs), all at once on one computer:
+//   delivery: its first message (on its command line, or typed in once it's up) and a message from
+//     the message box each go into its terminal and are sent, once, as written, with the paste and
+//     the wait before Enter that CLI needs (one sent too soon after a paste is a new line or lost);
+//   Chat: from its own log where Bridge AI reads one (Claude Code, Codex, Gemini CLI, Qwen Code,
+//     Copilot CLI, Cursor Agent, Antigravity CLI, which writes its log only once it has a message),
+//     else made from its terminal: your messages and what it showed after each, said to be so,
+//     with the terminal a tap away; never an empty chat with no word of why;
+//   Send while it works: held by Bridge AI and sent once its turn is over, nothing typed into it
+//     meanwhile, the turn not stopped;
+//   Send now while it works: never Esc, never the turn stopped; an agent that takes a message while
+//     it works (caps.typeAhead, as its docs say) has it typed in then, any other has it first in line
+//     the moment it's free;
+//   Antigravity CLI's status: working, waiting on you at its permission prompt (which shows "esc to
+//     cancel" too) and done, from its own OSC 7501 reports and, without them, from its screen;
+//   @screen: typed in the message box, Screen is the menu's first row for every agent: Claude Code's
+//     and Codex's what it needs (Remote Screen and Preview, Turn On), any other's why it can't have it,
+//     never only files whose names match "screen";
+//   termchat.js's reading of a screen: replies between your messages, the box and hints left out.
+// In the browser named by BRIDGE_TEST_BROWSER (Chat and @screen); the rest through the API.
+import fs from 'node:fs'
+import path from 'node:path'
+import { startKit, checks, until, sleep, browser, page, shot, TEST, IS_WIN } from '../lib/harness.mjs'
+import { repliesFrom } from '../../server/termchat.js'
+
+const { ok, skip, done } = checks('agent-parity')
+if (IS_WIN) { skip('agent-parity', 'the stand-ins draw and read as POSIX terminals do'); process.exit(done().fail ? 1 : 0) }
+
+// Each agent: its kind, the program it's found as, whether Bridge AI reads its own log, and whether
+// it takes a message while it works (server/agents.js caps.typeAhead).
+const OWN = { kind: 'custom-helper-cli', name: 'Helper CLI', command: 'helper-cli --tui', firstMessage: 'type' }
+const ALL = [
+  { kind: 'claude', bin: 'claude', log: true, ahead: true },
+  { kind: 'codex', bin: 'codex', log: true, ahead: true },
+  { kind: 'gemini', bin: 'gemini', log: true, ahead: true },
+  { kind: 'agy', bin: 'agy', log: true, ahead: true },
+  { kind: 'qwen', bin: 'qwen', log: true, ahead: true },
+  { kind: 'copilot', bin: 'copilot', log: true, ahead: true },
+  { kind: 'cursor', bin: 'cursor-agent', log: true, ahead: false },
+  { kind: 'opencode', bin: 'opencode', log: false, ahead: true },
+  { kind: 'amp', bin: 'amp', log: false, ahead: true },
+  { kind: 'goose', bin: 'goose', log: false, ahead: false },
+  { kind: 'crush', bin: 'crush', log: false, ahead: true },
+  { kind: 'grok', bin: 'grok', log: false, ahead: false },
+  { kind: 'aider', bin: 'aider', log: false, ahead: false },
+  { kind: 'muse', bin: 'muse', log: false, ahead: false },
+  { kind: 'kiro', bin: 'kiro-cli', log: false, ahead: true },
+  { kind: 'kimi', bin: 'kimi', log: false, ahead: true },
+  { kind: 'auggie', bin: 'auggie', log: false, ahead: true },
+  { kind: 'droid', bin: 'droid', log: false, ahead: false },
+  { kind: 'vibe', bin: 'vibe', log: false, ahead: false },
+  { kind: OWN.kind, bin: 'helper-cli', log: false, ahead: false, own: true },
+]
+const enc = encodeURIComponent
+const short = (k) => k.replace(/^custom-/, '')
+
+const kit = await startKit('agent-parity', {
+  config: { moreModels: true, customAgents: [{ kind: OWN.kind, name: OWN.name, command: OWN.command, firstMessage: OWN.firstMessage }] },
+  // (@screen's row as on a computer whose screen can be used: no real one looked at or pressed.)
+  env: ({ home }) => ({ BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_INPUT: path.join(home, 'screen-input.log'), BRIDGE_TEST_SCREEN: 'fake' }),
+})
+const { b, which } = await browser()
+const tag = which === 'webkit' ? 'webkit-' : ''
+const tui = fs.readFileSync(path.join(TEST, 'stand-ins', 'agent-tui.cjs'), 'utf8')
+for (const a of ALL) if (a.kind !== 'claude' && a.kind !== 'codex') kit.program(a.bin, tui)
+kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+kit.program('codex', fs.readFileSync(path.join(TEST, 'stand-ins', 'codex.cjs'), 'utf8'))
+fs.mkdirSync(path.join(kit.home, '.codex'), { recursive: true })
+fs.writeFileSync(path.join(kit.home, '.codex', 'auth.json'), JSON.stringify({ tokens: { id_token: 'stand-in' } }))
+
+// What each stand-in took in, oldest first: { text, how }.
+const lines = (f) => { try { return fs.readFileSync(path.join(kit.home, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
+const gotBy = (a) => {
+  if (a.kind === 'claude') return lines('claude-got.log').filter((x) => x.session === a.sessionId).map(({ text, how }) => ({ text, how }))
+  if (a.kind === 'codex') return lines('codex-got.log').filter((x) => x.session === a.sessionId).map(({ text }) => ({ text, how: 'turn' }))
+  return lines('tui-got.log').filter((x) => x.kind === short(a.kind) && x.cwd === a.dir).map(({ text, how }) => ({ text, how }))
+}
+const eventsOf = (a) => lines('tui-events.log').filter((x) => x.kind === short(a.kind))
+// Esc pressed in it: a key on its own, as Bridge AI's Esc is sent.
+const escs = (a) => (a.kind === 'codex' ? lines('codex-typed.log').map((c) => ({ chunk: c })) : lines('tui-typed.log').filter((x) => x.kind === short(a.kind))).filter((x) => x.chunk === '\x1b').length
+// Typed into it while it was working (its stand-in says which), or at all.
+const typedWorking = (a, text) => lines('tui-typed.log').some((x) => x.kind === short(a.kind) && x.working && String(x.chunk).includes(text))
+const agentOf = async (paneId) => ((await kit.api('/fleet?all=1')).agents || []).find((x) => x.paneId === paneId)
+const queueOf = async (paneId) => (((await kit.api('/fleet?all=1')).queue || {})[paneId] || []).map((x) => x.text)
+const free = async (a) => {
+  const x = await until(async () => ['idle', 'done'].includes((await agentOf(a.paneId))?.status), 30000, 250)
+  await sleep(3300) // (past the 3 s after a message went in, when the server holds the next: index.js holdFor)
+  return x
+}
+const working = (a) => until(async () => (await agentOf(a.paneId))?.status === 'working', 15000, 150)
+// (Each with an id of its own, as the app gives each message: the same id is the same message.)
+let cids = 0
+const send = (a, text) => kit.api(`/agents/${enc(a.paneId)}/prompt`, { text, cid: `${a.kind}-${++cids}` }).catch((e) => ({ error: e.message }))
+const sendNow = (a, text) => kit.api(`/agents/${enc(a.paneId)}/steer`, { text, cid: `${a.kind}-${++cids}` }).catch((e) => ({ error: e.message }))
+const chat = (a) => kit.api(`/agents/${enc(a.paneId)}/transcript`).catch(() => ({ messages: [] }))
+const has = (msgs, role, re) => (msgs || []).some((m) => m.role === role && re.test(m.text || ''))
+
+// One agent, start to Send now. Its words: "Start <name>", "hello <name>", "busy 6", "second
+// <name>", "busy 6", "now <name>" (Claude Code's stand-in works on each for the next of its seconds).
+async function through(a) {
+  const n = short(a.kind)
+  const r = {}
+  a.dir = path.join(kit.home, 'work', n)
+  fs.mkdirSync(a.dir, { recursive: true })
+  const opening = a.kind === 'claude' ? 'busy 1 1 6 1 6 1 1' : `Start ${n}`
+  const out = await kit.api('/agents/launch', { kind: a.kind, cwd: a.dir, label: n, newSpace: n, prompt: opening }).catch((e) => ({ error: e.message }))
+  if (!out.paneId) { ok(false, `${n}: starts`, out); return r }
+  a.paneId = out.paneId
+  const first = await until(async () => { const y = await agentOf(a.paneId); a.sessionId = y?.sessionId || a.sessionId; return gotBy(a).find((x) => x.text === opening) }, 40000, 300)
+  r.first = !!first && gotBy(a).filter((x) => x.text === opening).length === 1
+  await free(a)
+  // A message from the message box.
+  const hello = `hello ${n}`
+  const s1 = await send(a, hello)
+  const h = await until(() => gotBy(a).find((x) => x.text === hello), 20000, 200)
+  r.delivered = !s1.error && !s1.queued && !!h && h.how === 'turn' && gotBy(a).filter((x) => x.text === hello).length === 1
+  r.deliveredWhy = { s1, got: gotBy(a) }
+  await free(a)
+  // Chat: from its own log, or from its terminal (looked at after the reply, while it's on screen).
+  const c = await until(async () => { const t = await chat(a); return has(t.messages, 'user', new RegExp(`^${hello}$`)) && t.messages.some((m) => m.role === 'assistant') && t }, 20000, 500) || await chat(a)
+  r.chat = { terminal: !!c.terminal, user: has(c.messages, 'user', new RegExp(`^${hello}$`)), reply: (c.messages || []).filter((m) => m.role === 'assistant').map((m) => m.text).slice(-2), opening: has(c.messages, 'user', new RegExp(`^${opening}$`)) }
+  // Send while it works: held, then sent once its turn is over.
+  await send(a, 'busy 6')
+  r.worked = !!(await working(a))
+  const second = `second ${n}`
+  const s2 = await send(a, second)
+  await sleep(1500)
+  const early = gotBy(a).some((x) => x.text === second)
+  const q2 = await until(() => gotBy(a).find((x) => x.text === second), 30000, 200)
+  r.queued = !!s2.queued && !early && !!q2 && q2.how === 'turn' && !eventsOf(a).length
+  r.queuedWhy = { s2, early, got: gotBy(a), events: eventsOf(a) }
+  await free(a)
+  // Send now while it works.
+  const escBefore = escs(a)
+  await send(a, 'busy 6')
+  r.workedAgain = !!(await working(a))
+  const now = `now ${n}`
+  const s3 = await sendNow(a, now)
+  // (Claude Code's and Codex's: taken while it works, as their stand-ins log it.)
+  const inNow = a.kind === 'claude' || a.kind === 'codex' ? await until(() => gotBy(a).some((x) => x.text.includes(now)), 8000, 150) : await until(() => typedWorking(a, now), 3000, 150)
+  const got3 = await until(() => gotBy(a).find((x) => x.text.includes(now)), 30000, 200)
+  await until(async () => ['idle', 'done'].includes((await agentOf(a.paneId))?.status), 30000, 250)
+  r.sendNow = {
+    answer: s3, typedWhileWorking: !!inNow || typedWorking(a, now), got: got3, escs: escs(a) - escBefore, events: eventsOf(a),
+    ok: r.workedAgain && !s3.error && escs(a) === escBefore && !eventsOf(a).some((e) => e.ev === 'cancelled' || e.ev === 'interrupted') && !!got3
+      && (a.ahead ? !s3.queued && !!inNow : !!s3.queued && s3.position === 1 && !typedWorking(a, now)),
+  }
+  await free(a)
+  return r
+}
+
+const kits = []
+try {
+  await kit.api('/setup', { name: 'Tester' })
+  const cat = await kit.api('/agents/catalog')
+  for (const a of ALL) ok(cat.some((x) => x.kind === a.kind && x.installed), `${a.kind}: found as ${a.bin}`, cat.find((x) => x.kind === a.kind))
+  ok(cat.every((x) => !!x.caps?.typeAhead === !!ALL.find((a) => a.kind === x.kind)?.ahead || !ALL.some((a) => a.kind === x.kind)), 'which take a message while they work (typeAhead) is as each one\'s docs say', cat.map((x) => [x.kind, !!x.caps?.typeAhead]))
+
+  // ---------- each one, all at once ----------
+  const results = await Promise.all(ALL.map((a) => through(a).catch((e) => ({ crashed: e.stack }))))
+  const matrix = []
+  ALL.forEach((a, i) => {
+    const r = results[i]
+    const n = a.own ? 'your own agent' : a.kind
+    if (r.crashed) { ok(false, `${n}: crashed`, r.crashed); return }
+    ok(r.first, `${n}: its first message goes in once (${['claude', 'codex', 'gemini', 'agy', 'qwen', 'kiro', 'auggie', 'droid', 'vibe'].includes(a.kind) ? 'on its command line' : 'typed in once it\'s up'})`, r)
+    ok(r.delivered, `${n}: a message from the message box goes into its terminal and is sent, once, as written`, r.deliveredWhy)
+    if (a.log) ok(!r.chat.terminal && r.chat.user && r.chat.reply.length > 0, `${n}: Chat from its own log, your message and its reply`, r.chat)
+    else ok(r.chat.terminal && r.chat.user && r.chat.reply.some((x) => x === `Done: hello ${short(a.kind)}`), `${n}: Chat made from its terminal, your message and its reply as the terminal showed it (no box, hints or marks)`, r.chat)
+    if (!a.log) ok(r.chat.opening, `${n}: and its first message`, r.chat)
+    ok(r.worked && r.queued, `${n}: Send while it works is held and sent once its turn is over, the turn not stopped`, r.queuedWhy)
+    ok(r.sendNow.ok, a.ahead ? `${n}: Send now types it in at once, as it takes messages while it works, with no Esc and nothing stopped` : `${n}: Send now holds it first in line and sends it once it's free, with no Esc and nothing stopped`, r.sendNow)
+    matrix.push(`${n.padEnd(15)} delivery ${r.delivered ? 'ok' : 'NO'} · chat ${a.log ? 'own log' : 'terminal'} ${(a.log ? !r.chat.terminal && r.chat.reply.length : r.chat.reply.length) ? 'ok' : 'NO'} · queue ${r.queued ? 'ok' : 'NO'} · send now ${a.ahead ? 'typed in' : 'first in line'} ${r.sendNow.ok ? 'ok' : 'NO'}`)
+  })
+  console.log(`\n${matrix.join('\n')}\n`)
+
+  // ---------- Antigravity CLI: its log, found once it has a message, and its status ----------
+  const agy = ALL.find((a) => a.kind === 'agy')
+  if (agy.paneId) {
+    const x = await agentOf(agy.paneId)
+    ok(!!x?.sessionId && fs.existsSync(path.join(kit.home, '.gemini', 'antigravity-cli', 'brain', x.sessionId, '.system_generated', 'logs', 'transcript.jsonl')), 'Antigravity CLI: its conversation found from the transcript it wrote with its first message', x?.sessionId)
+    await kit.api(`/agents/${enc(agy.paneId)}/prompt`, { text: 'ask npm run deploy' })
+    const asked = await until(async () => (await agentOf(agy.paneId))?.status === 'blocked', 10000, 200)
+    ok(!!asked, 'Antigravity CLI: at its permission prompt (which shows "esc to cancel" too) it waits on you, as it says itself', (await agentOf(agy.paneId))?.status)
+    await kit.api(`/agents/${enc(agy.paneId)}/keys`, { keys: ['1'] })
+    ok(!!(await until(async () => ['idle', 'done'].includes((await agentOf(agy.paneId))?.status), 15000, 200)), 'answered, it works and is done')
+    // Without its reports (started without them, as an older one), from its screen.
+    fs.writeFileSync(path.join(kit.home, 'agy-no-osc'), '')
+    const quiet = { kind: 'agy', bin: 'agy', dir: path.join(kit.home, 'work', 'agy-quiet') }
+    fs.mkdirSync(quiet.dir, { recursive: true })
+    quiet.paneId = (await kit.api('/agents/launch', { kind: 'agy', cwd: quiet.dir, label: 'agy quiet', newSpace: 'agy quiet' })).paneId
+    await until(async () => /for shortcuts/.test((await kit.api(`/agents/${enc(quiet.paneId)}/screen?lines=10`)).ansi || ''), 20000, 200)
+    await free(quiet)
+    await send(quiet, 'busy 3')
+    ok(!!(await working(quiet)), 'Antigravity CLI without its reports: working while "esc to cancel" is over its box')
+    ok(!!(await until(async () => ['idle', 'done'].includes((await agentOf(quiet.paneId))?.status), 15000, 200)), 'and done once it goes')
+    await free(quiet)
+    await send(quiet, 'ask rm -rf build')
+    ok(!!(await until(async () => (await agentOf(quiet.paneId))?.status === 'blocked', 10000, 200)), 'and at its permission prompt, waiting on you rather than working', (await agentOf(quiet.paneId))?.status)
+    await kit.api(`/agents/${enc(quiet.paneId)}/keys`, { keys: ['esc'] })
+    fs.rmSync(path.join(kit.home, 'agy-no-osc'), { force: true })
+  }
+
+  // ---------- Chat and @screen, in the app ----------
+  const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+  await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+  const rows = () => p.evaluate(() => [...document.querySelectorAll('.mention-menu .slash-item')].map((e) => ({ screen: e.classList.contains('k-screen'), label: e.querySelector('b').innerText.trim(), desc: e.querySelector('.slash-desc').innerText.trim(), badge: e.querySelector('.slash-badge')?.textContent.trim() || null })))
+  const viewNow = () => p.evaluate(() => document.querySelector('.console [role="tab"][aria-selected="true"]')?.innerText.trim() || '')
+  let shotTaken = false
+  for (const a of ALL) {
+    if (!a.paneId) continue
+    const n = a.own ? 'your own agent' : a.kind
+    await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), a.paneId)
+    const box = p.locator(`textarea[data-composer="${a.paneId}"]`)
+    await box.waitFor({ timeout: 20000 })
+    await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId, view: 'chat' } })), a.paneId)
+    if (a.log) {
+      const seen = await until(async () => { const t = await p.locator('.chat .msg.user .msg-text').allInnerTexts(); return t.some((x) => x.trim() === `hello ${short(a.kind)}`) && (await p.locator('.chat .msg.assistant').count()) > 0 }, 15000, 200)
+      ok(!!seen, `${n}: its Chat shows your message and its reply`, await p.locator('.chat').innerText().catch(() => ''))
+    } else {
+      const note = p.locator('.chat-term-note')
+      const seen = await until(async () => /Replies show in the terminal/.test(await note.innerText().catch(() => '')) && (await p.locator('.chat .msg.assistant .term-reply').allInnerTexts()).some((x) => x.trim() === `Done: hello ${short(a.kind)}`), 15000, 200)
+      ok(!!seen, `${n}: its Chat says replies show in the terminal, with your messages and what its terminal showed`, await p.locator('.chat').innerText().catch(() => ''))
+      if (!shotTaken) { await shot(p, `${tag}agent-parity-terminal-chat`); shotTaken = true }
+      await note.locator('button', { hasText: 'Open Terminal' }).click()
+      ok(!!(await until(async () => (await viewNow()) === 'Terminal', 5000, 100)), `${n}: Open Terminal there switches to its terminal`, await viewNow())
+    }
+    // @screen typed: Screen first.
+    await box.focus()
+    await box.fill('')
+    await box.pressSequentially('@screen', { delay: 25 })
+    const r = await until(async () => { const x = await rows(); return x[0]?.screen && x[0].badge && x }, 10000, 100) || await rows()
+    const want = a.kind === 'claude' || a.kind === 'codex' ? r[0]?.badge === 'Turn On' && /Remote Screen and Preview is off/.test(r[0].desc) : r[0]?.badge === 'Not available' && /only Claude Code and Codex agents can/.test(r[0].desc)
+    ok(!!r[0]?.screen && r[0].label === 'Screen' && want, `${n}: "@screen" typed, Screen is the first row, saying ${a.kind === 'claude' || a.kind === 'codex' ? 'what it needs' : 'why it can\'t have it'}`, r.slice(0, 3))
+    if (a.kind === 'agy') {
+      await shot(p, `${tag}agent-parity-screen-row`)
+      await box.press('Enter')
+      const said = await until(async () => { const t = await p.locator('.composer-stack .comp-note').innerText().catch(() => ''); return /only Claude Code and Codex agents can/.test(t) && t }, 5000, 100)
+      ok(!!said && (await box.inputValue()) === '@screen', 'picked where it can\'t be had: why is said under the box, and nothing goes in', { said, box: await box.inputValue() })
+    }
+    await box.fill('')
+    await p.keyboard.press('Escape')
+  }
+  ok(!errors.length, 'no page errors', errors)
+  await ctx.close()
+
+  // ---------- on a phone: Chat made from its terminal, and the terminal a tap away ----------
+  {
+    const a = ALL.find((x) => x.kind === 'opencode')
+    const v = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true })
+    await v.p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await v.p.evaluate((paneId) => { localStorage.setItem('cc-agent-views', JSON.stringify({ [paneId]: 'chat' })); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })) }, a.paneId)
+    const note = v.p.locator('.chat-term-note')
+    const seen = await until(async () => /Replies show in the terminal/.test(await note.innerText().catch(() => '')) && (await v.p.locator('.chat .msg.assistant .term-reply').count()) > 0, 15000, 200)
+    ok(!!seen, 'on a phone: its Chat says replies show in the terminal, with what its terminal showed', await v.p.locator('.chat').innerText().catch(() => ''))
+    const box = await note.boundingBox()
+    ok(!!box && box.x >= 0 && box.x + box.width <= 390 + 1, 'and the note fits the phone', box)
+    await shot(v.p, `${tag}agent-parity-terminal-chat-phone`)
+    await note.locator('button', { hasText: 'Open Terminal' }).tap()
+    ok(!!(await until(async () => (await v.p.evaluate(() => document.querySelector('.console [role="tab"][aria-selected="true"]')?.getAttribute('title') || '')) === 'Terminal', 5000, 100)), 'and Open Terminal there switches to its terminal')
+    ok(!v.errors.length, 'no page errors on the phone', v.errors)
+    await v.ctx.close()
+  }
+
+  // ---------- termchat.js on screens as agents draw them ----------
+  const gem = ['', '> fix the header', '', '✦ I changed header.css:', '  • padding 12px', '', '> and the footer', '', '⠋ Thinking… (esc to cancel, 3s)',
+    '╭────────────────────╮', '│ >   Type your message or @path/to/file │', '╰────────────────────╯', 'site   no sandbox   gemini (99% context left)'].join('\n')
+  const g = repliesFrom(gem, [{ id: 'a', text: 'fix the header' }, { id: 'b', text: 'and the footer' }])
+  ok(g.a === 'I changed header.css:\n• padding 12px' && !g.b, 'termchat: a reply between your messages, its mark off and its list kept; one still being worked on has none yet (its working line left out)', g)
+  const plainScreen = ['> yes', '● Done: yes', '', '> yes', '● Done again', '─────', '> ', '─────', '  ? for shortcuts'].join('\n')
+  const y = repliesFrom(plainScreen, [{ id: 'a', text: 'yes' }, { id: 'b', text: 'yes' }])
+  ok(y.a === 'Done: yes' && y.b === 'Done again', 'termchat: the same message twice, each with its own reply, the box and hints left out', y)
+  const gone = repliesFrom(['● something else', '> ', '  ? for shortcuts'].join('\n'), [{ id: 'a', text: 'scrolled away' }])
+  ok(!Object.keys(gone).length, 'termchat: a message no longer on screen gets no reply made up', gone)
+} catch (e) {
+  ok(false, `crashed: ${e.stack}`)
+  console.log(kit.log().slice(-2500))
+} finally {
+  for (const k of kits) k.stop()
+  kit.stop()
+  await b.close().catch(() => {})
+}
+process.exit(done().fail ? 1 : 0)
