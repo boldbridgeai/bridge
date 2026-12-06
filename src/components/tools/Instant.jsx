@@ -5,6 +5,8 @@ import { add as countUse } from '../../counts.js'
 import { download as saveHere, canDownload, iosApp } from '../../download.js'
 import { shows } from '../../tools.js'
 import * as kit from '../../textkit.js'
+import { calculate, EXAMPLES } from '../../calc.js'
+import { caps as appCaps, copySecret } from '../../phonetools/native.js'
 import { Field } from './fields.jsx'
 import { askChief } from './toolsapi.js'
 
@@ -332,6 +334,75 @@ function Chars({ r, cut }) {
   )
 }
 
+// ---------- Password Generator ----------
+// Made here with the device's secure random numbers (textkit.js password), kept nowhere: not saved,
+// not counted by what it is, never sent. Copied on a phone, the app puts it on this phone's clipboard
+// alone (never another device's) for 90 seconds; in the desktop app, it's taken off the clipboard
+// after 90 seconds if it's still what's there. New makes another.
+const CLEARS = 90
+async function copyPassword(text) {
+  const app = await appCaps()
+  if (app.copy) {
+    const r = await copySecret(text).catch(() => null)
+    if (r?.done) return t('Copied. It comes off the clipboard in {n} seconds and goes to none of your other devices.', { n: r.clears || CLEARS })
+  }
+  if (!(await copyText(text))) return t('Couldn\'t copy it here.')
+  // (Only where the clipboard can be read back, so something copied since is never cleared.)
+  if (window.bridgeApp?.desktop && navigator.clipboard?.readText) {
+    setTimeout(async () => { try { if ((await navigator.clipboard.readText()) === text) await navigator.clipboard.writeText('') } catch { /* can't look: left as it is */ } }, CLEARS * 1000)
+    return t('Copied. It comes off the clipboard in {n} seconds, unless you copy something else first.', { n: CLEARS })
+  }
+  return t('Copied. Once it\'s pasted, copy something else over it.')
+}
+function Password({ v, count }) {
+  const [list, setList] = useState(null)
+  const [seed, setSeed] = useState(0)
+  const [said, setSaid] = useState(null)
+  const counted = useRef(false)
+  const words = v.mode === 'words'
+  useEffect(() => { if (words && !list) import('../../effwords.js').then((m) => setList(m.default), () => setList([])) }, [words, list])
+  const r = useMemo(() => (words && !list ? null : kit.password({ ...v, list })), [v.mode, v.length, v.numbers, v.symbols, v.plain, v.words, v.separator, list, seed]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSaid(null) }, [r])
+  useEffect(() => { if (r?.text && count && !counted.current) { counted.current = true; countUse('tools.run.password') } }, [r, count])
+  if (!r) return <Line>{t('Getting the word list…')}</Line>
+  if (r.why) return <Bad why={t(r.why)} />
+  const bits = Math.round(r.bits)
+  return (
+    <div className="tl-found tl-pw">
+      <output className="tl-pw-text mono" aria-label={t('Password')} aria-live="polite">{r.text}</output>
+      <Line>{r.words ? t('{strength}: {n} words, about {bits} bits', { strength: t(kit.strength(r.bits)), n: r.words, bits }) : t('{strength}: {n} characters, about {bits} bits', { strength: t(kit.strength(r.bits)), n: r.length, bits })}</Line>
+      <div className="tl-acts">
+        <button type="button" className="btn small primary" onClick={async () => setSaid(await copyPassword(r.text))}><Icon name="copy" size={12} /> {t('Copy')}</button>
+        <button type="button" className="btn small" onClick={() => setSeed((x) => x + 1)}><Icon name="refresh" size={12} /> {t('New')}</button>
+      </div>
+      {said && <Line>{said}</Line>}
+    </div>
+  )
+}
+
+// ---------- Calculate and Convert ----------
+// A sum, a percentage or a unit, worked out as you type (src/calc.js); some to try while it's empty.
+function Calc({ text, r, set }) {
+  if (!text.trim()) {
+    return (
+      <div className="tl-found">
+        <Line>{t('Try one:')}</Line>
+        <div className="tl-acts tl-try">{EXAMPLES.map((x) => <button key={x} type="button" className="btn small" onClick={() => set(x)}>{x}</button>)}</div>
+      </div>
+    )
+  }
+  if (!r) return <Line>{t('Keep typing: a sum (12 × 4.5), a percentage (15% of 80) or a unit (5 km in miles).')}</Line>
+  if (r.why) return <Bad why={t(r.why, r)} />
+  const value = r.line.split(' = ').at(-1)
+  return (
+    <div className="tl-found tl-calc">
+      <output className="tl-calc-big" aria-live="polite">{r.id === 'percent' ? r.line : value}</output>
+      {r.id !== 'percent' && <Line>{r.line}</Line>}
+      <div className="tl-acts"><CopyBtn text={String(Number(r.value.toPrecision(12)))} /></div>
+    </div>
+  )
+}
+
 // ---------- A file's, from the computer ----------
 // What a local tool found in a file (its job's data), as the form shows it.
 export function Found({ job }) {
@@ -356,7 +427,7 @@ const JsonFile = ({ f }) => <Line><Icon name="check" size={12} className="tl-ok"
 
 // ---------- The form, with no file ----------
 // f: what's typed in its fields; v: its options. onChoose: a file instead (for one that takes them).
-export default function Instant({ tool, f, setF, v, setV, onChoose = null, onClose }) {
+export default function Instant({ tool, f, setF, v, setV, onChoose = null, onClose, count = true, where = null }) {
   const [calm, setCalm] = useState(f) // what's typed, once typing pauses (a long text is worked out less often)
   const [seed, setSeed] = useState(1)
   const counted = useRef(false)
@@ -390,17 +461,20 @@ export default function Instant({ tool, f, setF, v, setV, onChoose = null, onClo
       }
       case 'unicode': return text ? { r: kit.inspect(text.slice(0, 100_000)), cut: text.length > 100_000 } : null
       case 'lorem': return { text: kit.lorem(v.n, { classic: v.classic !== false, seed }) }
+      case 'calc': return text.trim() ? { calc: calculate(text, { locale: locale() }) } : null
       default: return null
     }
   }, [id, calm, v, seed])
   // (Counted once a form has made something.)
-  useEffect(() => { if (!counted.current && (r || (id === 'qr' && calm.text) || (id === 'base64' && calm.text) || (id === 'regex' && calm.pattern))) { counted.current = true; countUse(`tools.run.${id}`) } }, [r, calm]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (count && id !== 'password' && id !== 'calc' && !counted.current && (r || (id === 'qr' && calm.text) || (id === 'base64' && calm.text) || (id === 'regex' && calm.pattern))) { counted.current = true; countUse(`tools.run.${id}`) } }, [r, calm]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const result = (() => {
     const text = calm.text ?? ''
     if (id === 'qr') return <Qr text={text.trim()} />
     if (id === 'base64') return text ? <Base64 text={text} v={v} setV={setV} /> : null
     if (id === 'regex') return <Regex f={calm} onClose={onClose} />
+    if (id === 'password') return <Password v={v} count={count} />
+    if (id === 'calc') return <Calc text={f.text || ''} r={r?.calc || null} set={(x) => setF((s) => ({ ...s, text: x }))} />
     if (!r) return null
     if (r.why && id !== 'json' && id !== 'csv-json') return <Bad why={t(r.why, r)} />
     switch (id) {
@@ -419,13 +493,17 @@ export default function Instant({ tool, f, setF, v, setV, onChoose = null, onClo
     }
   })()
 
+  // (A password shows first, its choices under it.)
+  const first = id === 'password'
+  const shown = result && <div className="tl-result" role="status" aria-live="polite">{result}</div>
   return (
     <>
       {(tool.fields || []).map((o) => <Field key={o.id} o={o} v={f[o.id] ?? ''} set={(x) => setF((s) => ({ ...s, [o.id]: x }))} langs={[]} />)}
+      {first && shown}
       {(tool.opts || []).filter((o) => shows(o, v)).map((o) => <Field key={o.id} o={o} v={v[o.id]} set={(x) => setV((s) => ({ ...s, [o.id]: x }))} langs={[]} />)}
-      {result && <div className="tl-result" role="status" aria-live="polite">{result}</div>}
+      {!first && shown}
       <footer className="modal-foot">
-        <span className="muted small tl-where">{t('Worked out here, as you type: nothing is sent anywhere.')}</span>
+        <span className="muted small tl-where">{where || (id === 'password' ? t('Made here, and kept nowhere: never saved, never sent.') : t('Worked out here, as you type: nothing is sent anywhere.'))}</span>
         {onChoose && <button type="button" className="btn small" onClick={onChoose}><Icon name="file" size={12} /> {tool.files === 'join' ? t('Choose files…') : t('Choose a file…')}</button>}
         <button type="button" className="btn small primary" onClick={onClose}>{t('Done')}</button>
       </footer>

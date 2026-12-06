@@ -930,3 +930,38 @@ export function changesOnly(c, { around = 3, most = 3000 } = {}) {
   if (gap && !cut) rows.push({ t: 'gap', n: gap })
   return { ...c, rows, cut }
 }
+
+// ---------- Password Generator ----------
+// Made with the device's own secure random numbers (crypto.getRandomValues), each pick even across
+// what it picks from (no modulo bias), and kept nowhere. chars: letters, with numbers and symbols if
+// asked, and none that look alike (0 O 1 l I |) if asked, with at least one of each kind asked for;
+// words: a passphrase from a list (EFF's long list of 7,776, src/effwords.js), joined by a separator.
+// bits: how many guesses it would take, as a power of two, from what it was picked from.
+const LOOK_ALIKE = /[0O1lI|`'"]/g
+export const PASSWORD_SETS = { lower: 'abcdefghijkmnopqrstuvwxyz' + 'l', upper: 'ABCDEFGHJKLMNPQRSTUVWXYZ' + 'IO', digits: '0123456789', symbols: '!#$%&*+-=?@^_~.:,;/|()[]{}<>' }
+function pickIndex(n) {
+  // The largest multiple of n under 2^32: a number above it is drawn again.
+  const top = Math.floor(0x100000000 / n) * n
+  const b = new Uint32Array(1)
+  for (;;) { globalThis.crypto.getRandomValues(b); if (b[0] < top) return b[0] % n }
+}
+export function password({ mode = 'chars', length = 18, numbers = true, symbols = true, plain = false, words = 6, separator = '-', list = null } = {}) {
+  if (mode === 'words') {
+    const n = Math.max(3, Math.min(12, Math.floor(Number(words)) || 6))
+    if (!list?.length) return { why: tx('The word list isn\'t here yet.') }
+    const picked = Array.from({ length: n }, () => list[pickIndex(list.length)])
+    const text = picked.join(separator === 'space' ? ' ' : separator)
+    return { text, bits: n * Math.log2(list.length), length: text.length, words: n }
+  }
+  const len = Math.max(8, Math.min(64, Math.floor(Number(length)) || 18))
+  const clean = (s) => [...new Set(plain ? s.replace(LOOK_ALIKE, '') : s)].join('')
+  const sets = [clean(PASSWORD_SETS.lower), clean(PASSWORD_SETS.upper), numbers && clean(PASSWORD_SETS.digits), symbols && clean(PASSWORD_SETS.symbols)].filter(Boolean)
+  const all = sets.join('')
+  // One of each kind asked for, then the rest from all of them, shuffled (Fisher–Yates).
+  const out = sets.map((s) => s[pickIndex(s.length)])
+  while (out.length < len) out.push(all[pickIndex(all.length)])
+  for (let i = out.length - 1; i > 0; i--) { const j = pickIndex(i + 1); [out[i], out[j]] = [out[j], out[i]] }
+  return { text: out.join(''), bits: len * Math.log2(all.length), length: len }
+}
+// How strong, in words, from its bits.
+export const strength = (bits) => (bits >= 100 ? tx('Very strong') : bits >= 75 ? tx('Strong') : bits >= 50 ? tx('Fair') : tx('Weak'))

@@ -24,14 +24,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let url = connectionOptions.urlContexts.first?.url { controller.loadViewIfNeeded(); controller.open(url) }
         if let link = connectionOptions.userActivities.first(where: { $0.activityType == NSUserActivityTypeBrowsingWeb })?.webpageURL { controller.loadViewIfNeeded(); controller.openLink(link) }
         if connectionOptions.shortcutItem?.type == Self.cloud { controller.loadViewIfNeeded(); controller.openCloud() }
+        if connectionOptions.shortcutItem?.type == Self.tools { controller.loadViewIfNeeded(); controller.openTools() }
     }
 
-    // The Home Screen quick action (Info.plist): Cloud agents, paired or not.
+    // The Home Screen quick actions (Info.plist): Cloud agents and the phone's own tools, paired or not.
     private static let cloud = "dev.bridge-ai.phone.cloud"
+    private static let tools = "dev.bridge-ai.phone.tools"
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
-        let ok = shortcutItem.type == Self.cloud
-        if ok { (window?.rootViewController as? WebViewController)?.openCloud() }
-        completionHandler(ok)
+        let controller = window?.rootViewController as? WebViewController
+        switch shortcutItem.type {
+        case Self.cloud: controller?.openCloud()
+        case Self.tools: controller?.openTools()
+        default: return completionHandler(false)
+        }
+        completionHandler(true)
     }
 
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {

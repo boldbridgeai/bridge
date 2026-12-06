@@ -76,11 +76,12 @@ kotlin {
 }
 
 // Bridge AI's own UI, bundled in the app to run with no computer behind it: the demo (Try the demo
-// on the start screen) and Cloud agents (CloudBridge). Each is built from the repo's src/ with
-// `npm run <name>:build` into the app's assets, and served from
-// https://appassets.androidplatform.net/assets/<name>/ (MainActivity); Cloud agents from an address
-// of its own, cloud.appassets.androidplatform.net, so its storage is its own.
-val bundledUis = listOf("demo", "cloud")
+// on the start screen), Cloud agents (CloudBridge) and the phone's own tools (PhoneTools). Each is
+// built from the repo's src/ with `npm run <name>:build` into the app's assets, and served from
+// https://appassets.androidplatform.net/assets/<name>/ (MainActivity); Cloud agents and the tools
+// each from an address of its own (cloud., tools.appassets.androidplatform.net), so each one's
+// storage and channel to the app are its own.
+val bundledUis = listOf("demo", "cloud", "tools")
 
 abstract class BuildBundledUis : DefaultTask() {
     @get:Input abstract val names: ListProperty<String>
@@ -150,4 +151,11 @@ dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     // Cloud agents' background check, at most every 15 minutes while a key is saved (CloudCheck).
     implementation("androidx.work:work-runtime:2.10.5")
+    // The phone's own tools (PhoneTools), on the phone with nothing sent: ML Kit's document scanner
+    // (Scan Paper; its camera screen and model come with Google Play services), reading text with
+    // the Latin model inside the app (Extract Text, offline from the first minute), and Remove
+    // Background's subject segmentation (its model comes with Google Play services the first time).
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
 }

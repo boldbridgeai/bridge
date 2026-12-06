@@ -67,6 +67,40 @@ announced twice.
 
 Try the demo has made-up cloud agents too, one per provider.
 
+## Tools on the phone
+
+The start screen, paired or not, also offers **Tools on This iPhone** (This Phone on Android), and
+so does a long press on the app icon: the tools the phone does itself, with no computer and no
+network, so someone who finds the app can use it the same minute. Scan Paper; Merge PDFs, Split PDF,
+Extract Pages and Pictures to PDF; Convert, Compress and Resize Pictures and Remove Location &
+Details; Extract Text and Remove Background; Password Generator; Calculate and Convert; and the 14
+text and developer tools. What needs a computer (Translate, Make Searchable, Black Out Text,
+Transcribe, Read Aloud…) is listed after them, with Pair a Computer.
+
+It's a third bundled UI, `npm run tools:build` (`src/phonetools/`), on the computer's own manifests
+(`src/tools.js`) and forms. Most of the work is the page's own: the PDF tools on pdf-lib with the
+computer's code for pages (`shared/pdfpages.js`), the picture tools on a canvas, the text tools on
+`src/textkit.js`, sums and units on `src/calc.js`. The app does only what a page can't, through a
+channel of its own (`src/phonetools/native.js`):
+
+- iPhone (`PhoneTools.swift`, the `tools` message handler): VisionKit's document camera for Scan
+  Paper, Vision for Extract Text and Remove Background (iOS 17 and later), the share sheet to save,
+  and a password's copy on this iPhone only (never Universal Clipboard), gone after 90 seconds.
+- Android (`PhoneTools.kt`, `window.bridgeTools`): ML Kit's document scanner and subject
+  segmentation (with Google Play services) and its text recognition (inside the app); Android's Save
+  to for one file or a folder for several, the share sheet, and a password's copy marked sensitive,
+  cleared after 90 seconds. Android serves the page from
+  `https://tools.appassets.androidplatform.net/assets/tools/`, iPhone from `bridge-ui://tools/`.
+
+With a computer paired, the Tools tab lists the phone's own first (On this iPhone, Works offline),
+then the computer's, and a tool the phone can do runs on the phone. Bridge AI's frame reaches the
+app's tools through the phone page (`bridgeRelay.tools` in `relay/web/shell.js`), as the app answers
+its main frame alone. Files stay on the phone; nothing a tool does is sent anywhere. A tool only the
+app can do isn't offered in a phone's browser, or on a phone that can't (Remove Background before
+iOS 17, the scanner without Google Play services).
+
+Debug builds open it at once with `-open tools` (iPhone) or `--es open tools` (Android).
+
 ## Several computers
 
 Each computer running Bridge AI has its own relay and its own pairing, and one app can be paired
@@ -195,8 +229,8 @@ Simulators and emulators have no camera, so debug builds take the pairing link w
 - iPhone: `xcrun simctl launch booted dev.bridge-ai.phone -pair '<link>'`
 - Android: `adb shell "am start -n dev.bridgeai.phone/.MainActivity --es pair '<link>'"`
 
-They open the demo straight away with `-open demo` (iPhone) or `--es open demo` (Android), and
-Cloud agents with `open cloud`.
+They open the demo straight away with `-open demo` (iPhone) or `--es open demo` (Android),
+Cloud agents with `open cloud`, and the phone's own tools with `open tools`.
 
 To try Cloud agents without real keys, `npm run cloud:mocks` serves stand-in providers (the demo's,
 `src/demo/clouds.js`) on 127.0.0.1, ports 7701 to 7704, and debug builds use them when launched

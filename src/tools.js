@@ -35,6 +35,7 @@ export const GROUPS = [
   { id: 'files', label: tx('Files'), icon: 'folder', color: 'blue' },
   { id: 'computer', label: tx('This Mac'), win: tx('This PC'), linux: tx('This Computer'), icon: 'laptop', color: 'green' },
   { id: 'dev', label: tx('Developer'), icon: 'code', color: 'indigo' },
+  { id: 'security', label: tx('Security'), icon: 'shield', color: 'red' },
 ]
 export const groupLabel = (g, platform = 'darwin') => (platform === 'win32' ? g.win : platform === 'linux' ? g.linux : null) || g.label
 export const groupColor = (id) => GROUPS.find((g) => g.id === id)?.color || 'blue'
@@ -254,6 +255,21 @@ export const TOOLS = [
     fields: [{ id: 'text', type: 'paste', label: tx('CSV or JSON'), placeholder: tx('Paste a table (CSV) or JSON, or choose a file') }],
     opts: [
       { id: 'header', type: 'check', label: tx('The first row names the columns'), default: true },
+    ] },
+
+  // ---------- Security ----------
+  // Worked out in the window, on the computer and on the phone alike (src/textkit.js password), and
+  // never a job for Chief of Staff or an agent: a password made for you never reaches a model.
+  { id: 'password', group: 'security', icon: 'password', name: tx('Password Generator'), about: tx('A strong password or passphrase, made on this device and kept nowhere.'), local: true, files: 'none',
+    words: 'password generator passphrase random strong secure diceware passcode',
+    opts: [
+      { id: 'mode', type: 'choice', buttons: true, label: tx('Make'), choices: [['chars', tx('Characters')], ['words', tx('Words')]], default: 'chars' },
+      { id: 'length', type: 'number', label: tx('Length'), default: 18, min: 8, max: 64, when: { mode: 'chars' } },
+      { id: 'numbers', type: 'check', label: tx('Numbers'), default: true, when: { mode: 'chars' } },
+      { id: 'symbols', type: 'check', label: tx('Symbols'), default: true, when: { mode: 'chars' } },
+      { id: 'plain', type: 'check', label: tx('No look-alikes (0 O 1 l)'), default: false, when: { mode: 'chars' } },
+      { id: 'words', type: 'number', label: tx('Words'), default: 6, min: 3, max: 12, when: { mode: 'words' } },
+      { id: 'separator', type: 'choice', buttons: true, label: tx('Between them'), choices: [['-', tx('Dashes')], ['space', tx('Spaces')], ['.', tx('Dots')]], default: '-', when: { mode: 'words' } },
     ] },
 ]
 
