@@ -407,6 +407,21 @@ function replyText(text) {
   if (!m) return null
   try { return JSON.parse(m[1].trim()).map((r) => `> ${String(r.question || '').trim()}\n\n${String(r.answer || '').trim()}`).join('\n\n') } catch { return null }
 }
+// Bridge AI's own chat (chatagent.js) logs which model gave each answer: by, the label under it
+// ({ name, local }; a log from before has only the model's id); instead, when Auto went past a model
+// first, which and why ({ name, kind: 'limit'|'offline'|'error', resets }); failed, Bridge AI's
+// own words for an answer that couldn't be had (no model, every one failing).
+const LOCAL_ID = /^(ollama|lmstudio|bridge):/
+const clip = (v, n = 80) => String(v ?? '').slice(0, n)
+function answeredBy(p) {
+  if (p.bridge_error) return { failed: true }
+  const id = typeof p.model === 'string' ? p.model : ''
+  const by = p.by?.name ? { name: clip(p.by.name), local: !!p.by.local } : id ? { name: clip(id.split(':').slice(1).join(':') || id), local: LOCAL_ID.test(id) } : null
+  if (!by) return null
+  const i = p.instead
+  const instead = i?.name && ['limit', 'offline', 'error'].includes(i.kind) ? { name: clip(i.name), kind: i.kind, resets: i.resets ? clip(i.resets, 60) : null } : null
+  return { by, ...(p.auto && { auto: true }), ...(instead && { instead }) }
+}
 function codexMessages(entries) {
   const out = []
   const calls = new Map() // apply_patch call id -> its message
@@ -416,7 +431,7 @@ function codexMessages(entries) {
       let text = (p.content || []).map((c) => c.text || '').join('').trim()
       if (p.role === 'user') text = replyText(text) || text
       if (!text || text.startsWith('<environment_context>') || text.startsWith('<user_instructions>')) continue
-      out.push((p.role === 'user' && handover(text, e.timestamp)) || { role: p.role, text, ts: e.timestamp })
+      out.push((p.role === 'user' && handover(text, e.timestamp)) || { role: p.role, text, ts: e.timestamp, ...(p.role === 'assistant' && answeredBy(p)) })
     } else if (e.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'AgentMessage' && p.item.delivery === 'async') {
       const text = asyncText(p.item)
       if (text) out.push({ role: 'assistant', text, ts: e.timestamp, ...(p.item.questions?.length && { asked: true }) })

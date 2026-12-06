@@ -241,6 +241,9 @@ const SUITES = [
   { name: 'local-models', build: null, covers: [/^server\/(chatmodels|consult|meetings|insights|pr|providers|index)\.js$/, /^test\/stand-ins\/local-model\.mjs$/] },
   { name: 'model-lists', build: 'dist', browser: true, covers: [/^server\/(livemodels|chatmodels|consult|modellist|providers|meetings|agents|commands|prices|index)\.js$/, /^src\/components\/settings\/Providers\.jsx$/] },
   { name: 'model-jobs', build: 'dist', browser: true, covers: [/^server\/(modeljobs|modellist|botanswer|chatmodels|usagelog|meetings|meetprep|boards|signing|mailassist|pr|index)\.js$/, /^src\/components\/settings\/(Providers\.jsx|providers\.css|search\.js)$/, /^test\/stand-ins\/(model|local-model)\.mjs$/] },
+  // Auto in Bridge AI's own chat (chatagent.js, router.js autoOrder): its order, failing over at a
+  // limit and with no connection, the label under each reply, no model at all; on a computer and a phone.
+  { name: 'chat-auto', build: 'dist', browser: true, covers: [/^shared\/router\.js$/, /^server\/(chatagent|chatmodels|models|modellist|transcripts|index)\.js$/, /^src\/components\/(ModelChip|ModelFlyout|Home|NewAgent|Console)\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/(model|local-model)\.mjs$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'model-router', build: 'dist', browser: true, covers: [/^shared\/router\.js$/, /^server\/(autohandoff|modeljobs|modellist|meetings|handoff|transcripts|needsyou|fileinsights|backup|tools\/index|index)\.js$/, /^src\/components\/settings\/(ModelRouter\.jsx|Providers\.jsx|providers\.css|search\.js)$/, /^src\/components\/SetupAll\.jsx$/, /^test\/stand-ins\/(model|local-model|claude|codex)\.m?c?js$/] },
   { name: 'speech', build: null, covers: [/^server\/(speech|voice|asr|asr-worker|machine|meetmemory|meetings)\.js$/, /^test\/stand-ins\/(sherpa|whisper-cli)\.cjs$/] },
   // Bridge AI's tools (server/tools/, src/tools.js): each one's function on real files, every way in,

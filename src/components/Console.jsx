@@ -132,6 +132,25 @@ function MermaidBoard({ text }) {
   return <button type="button" className="btn small wb-open-mermaid" disabled={busy} onClick={() => { setBusy(true); boardFromMermaid(text, t('Diagram from a chat')).catch((e) => window.alert(e.message)).finally(() => setBusy(false)) }}><Icon name="shapes" size={12} /> {t('Open as a whiteboard')}</button>
 }
 
+// Under a reply in Bridge AI's own chat (server/chatagent.js): the model that gave it, and when
+// Auto went past your smartest one first, which and why, in a line of its own.
+function answeredBy(m) {
+  const name = m.by.local ? t('{model}, on this computer', { model: m.by.name }) : m.by.name
+  const i = m.instead
+  if (!i) return name
+  const why = i.kind === 'limit' ? (i.resets ? t("{model}'s limit is reached until {time}", { model: i.name, time: i.resets }) : t("{model}'s limit is reached", { model: i.name }))
+    : i.kind === 'offline' ? t("{model} couldn't be reached", { model: i.name }) : t("{model} couldn't answer", { model: i.name })
+  return t('Answered by {model}: {why}', { model: name, why })
+}
+function AnsweredBy({ m }) {
+  return (
+    <div className={`msg-by ${m.instead ? 'instead' : ''}`} data-model={m.by.name}>
+      <Icon name={m.instead ? 'repeat' : m.by.local ? 'laptop' : 'sparkle'} size={11} />
+      <span>{answeredBy(m)}</span>
+    </div>
+  )
+}
+
 function groupMessages(messages) {
   const out = []
   for (const m of messages) {
@@ -551,6 +570,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
             : (
               <div key={k} className={`msg ${m.role} ${editingText && m.role === 'user' && m.text === editingText ? 'editing' : ''} ${fromPhone(m) ? 'from-phone' : ''}`}>
                 <div className="msg-text">{m.role === 'user' ? <UserText text={m.text} images={m.images} paneId={agent.paneId} /> : m.terminal ? <pre className="term-reply">{m.text}</pre> : <><RichText text={m.text} /><ReplyPictures text={m.text} pane={agent.paneId} onOpen={onOpenFile} /></>}</div>
+                {m.role === 'assistant' && m.by && <AnsweredBy m={m} />}
                 <div className="msg-time">
                   {fmtTime(m.ts)}
                   {m.terminal && m.role === 'assistant' && <span className="msg-from-term"><Icon name="terminal" size={11} /> {t('From its terminal')}</span>}

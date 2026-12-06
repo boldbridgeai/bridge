@@ -100,6 +100,7 @@ try {
     ['POST', `/api/agents/${pane}/keys`, { keys: ['enter'] }, 'anthropic', 'agent', 'Enter, sending what\'s in the agent\'s box'],
     ['POST', '/api/agents/launch', { kind: 'claude', cwd: dir, label: 'Phone agent', prompt: 'Start on the refunds' }, 'anthropic', 'agent', 'a new agent started with something to do'],
     ['POST', '/api/agents/launch', { kind: 'chat', model: 'openai:gpt-5', cwd: dir, prompt: 'Hello there' }, 'openai', 'chat', 'a chat with a model (its own provider)'],
+    ['POST', '/api/agents/launch', { kind: 'chat', model: 'auto', cwd: dir, prompt: 'Hello Auto' }, 'openai', 'chat', 'a chat on Auto (each provider it may go to, the first in its order first)'],
     ['POST', '/api/chats', { kind: 'claude', prompt: 'A chat from the phone' }, 'anthropic', 'agent', 'a new chat'],
     ['POST', '/api/studio/ask', { agent: 'claude', text: 'Tidy this document' }, 'anthropic', 'studio', 'Ask an agent in Studio'],
     ['POST', `/api/agents/${pane}/handoff`, { to: 'codex' }, 'openai', 'agent', 'a handoff to another kind of agent (Codex: OpenAI)'],

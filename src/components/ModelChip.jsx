@@ -3,7 +3,7 @@ import Icon from './Icon.jsx'
 import { AgentIcon } from './settings/ProviderIcon.jsx'
 import { api, usePoll } from '../api.js'
 import { HandoffSection, HandoffPanel, useHandoff, useHandedNote } from './Handoff.jsx'
-import ModelFlyout, { groupChatModels, groupCliModels } from './ModelFlyout.jsx'
+import ModelFlyout, { groupChatModels, groupCliModels, autoSays } from './ModelFlyout.jsx'
 import { carryDraft } from './Composer.jsx'
 import { AcctName, Left, nameOf, slotsOf } from './AccountMenu.jsx'
 import { EFFORT_LABEL } from '../recommended.js'
@@ -258,6 +258,11 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
   const switches = data.mode === 'switch' || data.mode === 'restart'
   const defaultRow = data.canDefault && row('default', t('Default (recommended)'), restart ? t('{agent} picks, as when you start it yourself', { agent: data.label })
     : BEHIND.default ? t("{agent}'s default for your account, {name} now", { agent: data.label, name: modelLabel(BEHIND.default) }) : t("{agent}'s default for your account", { agent: data.label }), 'default', true)
+  // A chat's Auto: your smartest model first, the next at a limit or offline (chatagent.js).
+  const autoRow = data.kind === 'chat' && data.auto && row('auto', t('Auto'), autoSays(data.auto), 'auto', true)
+  // What's picked, when it isn't in the list (a model typed by name): its own row. (Auto has its own, first.)
+  const pickedRow = data.checked !== 'default' && !models.includes(data.checked) && data.checked !== current && !(autoRow && data.checked === 'auto')
+    && row(data.checked, modelLabel(data.checked, data.labels), modelLabel(data.checked, data.labels) !== data.checked ? data.checked : null, `pick:${data.checked}`)
   return (
     <div className="acct-pop model-pop" ref={ref} role="menu" tabIndex={-1} aria-label={switches ? t('{agent} model', { agent: data.label }) : data.label} onKeyDown={onKeyDown}>
       {data.mode === 'fixed' && <>
@@ -265,7 +270,7 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
         <p className="model-note muted">{data.current ? t('On {name}. {agent} picks its model when it starts.', { name: modelLabel(data.current, data.labels), agent: data.label }) : t('{agent} picks its model when it starts.', { agent: data.label })}</p>
       </>}
       {switches && <>
-      <div className="acct-sec" aria-hidden="true">{t('{agent} model', { agent: data.label })}</div>
+      <div className="acct-sec" aria-hidden="true">{data.kind === 'chat' ? t('Which model answers') : t('{agent} model', { agent: data.label })}</div>
       {blocked && <p className="model-note">{blocked}</p>}
       {useFlyout ? (
         <ModelFlyout
@@ -274,20 +279,20 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
           onSelect={onPick}
           disabled={!!blocked}
           verb={verb}
-          header={defaultRow}
+          header={defaultRow || autoRow}
           onSearch={data.kind === 'chat' ? (q) => api(`/chat/models?q=${encodeURIComponent(q)}`).then((r) => r.models || []) : null}
           ariaLabel={t('{agent} model', { agent: data.label })}
           footer={<>
             {current && row(current, modelLabel(current, data.labels), modelLabel(current, data.labels) !== current ? t('{model}, on now', { model: current }) : t('on now'), `now:${current}`)}
-            {data.checked !== 'default' && !models.includes(data.checked) && data.checked !== current && row(data.checked, modelLabel(data.checked, data.labels), modelLabel(data.checked, data.labels) !== data.checked ? data.checked : null, `pick:${data.checked}`)}
+            {pickedRow}
           </>}
         />
       ) : (
         <>
-          {defaultRow}
+          {defaultRow || autoRow}
           {models.map((m) => row(m, modelLabel(m, data.labels), (HINT[m] && t(HINT[m])) || (modelLabel(m, data.labels) !== m ? m : null)))}
           {current && row(current, modelLabel(current, data.labels), modelLabel(current, data.labels) !== current ? t('{model}, on now', { model: current }) : t('on now'), `now:${current}`)}
-          {data.checked !== 'default' && !models.includes(data.checked) && data.checked !== current && row(data.checked, modelLabel(data.checked, data.labels), modelLabel(data.checked, data.labels) !== data.checked ? data.checked : null, `pick:${data.checked}`)}
+          {pickedRow}
         </>
       )}
       <div className="acct-sep" role="separator" />

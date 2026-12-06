@@ -340,3 +340,39 @@ export function suggestHandoffSteps({ agents = [], accounts = [], models = [], l
   if (loc && isLocalModel(loc)) add({ kind: 'chat', account: null, model: loc })
   return out
 }
+
+// ---------- Auto in a chat (server/chatagent.js) ----------
+// The model a chat picks for itself, turn by turn: your smartest model first, and when it can't
+// answer (its limit, no connection, its provider failing) the next at once, a model on this
+// computer last. Only the models you reach now, so one on this computer is only there when it runs
+// here (chatmodels.js lists the local model built in once it's downloaded and fits this computer).
+export const AUTO = 'auto'
+const AUTO_VIA = { 'sign-in': 0, key: 1, cloud: 2 }
+// The order Auto tries them in: the models in your Default Model Flow first (chain: the ones you
+// reach now, in its order), then the rest: a sign-in (Claude's first), a key's usual model, a
+// cloud's, then a key's other models (so the next is another provider's before a second model of
+// one at its limit), and the models on this computer after every other (locals: the ones to try
+// first among those, the local model built in and the one picked in Settings). project: a chat in
+// a folder, which needs tools, which a sign-in's one-shot mode doesn't have. list: chatmodels.js
+// models(), [{ id, via, more?, builtin? }]; the same entries back, in order.
+export function autoOrder(list = [], { chain = [], project = false, locals = [] } = {}) {
+  const usable = (Array.isArray(list) ? list : []).filter((m) => m?.id && !(project && (m.via === 'sign-in' || String(m.id).startsWith('cli:'))))
+  const byId = new Map(usable.map((m) => [m.id, m]))
+  const rank = (m) => (m.id === 'cli:claude' ? -1 : (AUTO_VIA[m.via] ?? 1) + (m.more ? 3 : 0))
+  const away = usable.map((m, i) => ({ m, i })).filter((x) => !isLocalModel(x.m.id)).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).map((x) => x.m)
+  const first = (Array.isArray(locals) ? locals : []).filter(Boolean)
+  const at = (m) => { const i = first.indexOf(m.id); return i < 0 ? first.length + (m.builtin ? 1 : 0) : i }
+  const here = usable.map((m, i) => ({ m, i })).filter((x) => isLocalModel(x.m.id)).sort((a, b) => at(a.m) - at(b.m) || a.i - b.i).map((x) => x.m)
+  const own = (Array.isArray(chain) ? chain : []).map((id) => byId.get(id)).filter(Boolean)
+  return [...new Set([...own, ...away, ...here])]
+}
+
+// Why Auto went past a model, from what its call threw: { kind, resets }. kind: 'limit' (a usage,
+// spend or rate limit; resets as it said, "4am", when it did), 'offline' (it couldn't be reached)
+// or 'error' (anything else it said).
+export function autoWhy(e) {
+  const hit = detectLimitOrOffline(e?.said ? `${e.said} ${e.message || ''}` : e)
+  if (e?.status === 429 || e?.code === 'limit' || hit?.kind === 'limit') return { kind: 'limit', resets: hit?.resets || null }
+  if (e?.code === 'unreachable' || e?.code === 'offline' || hit?.kind === 'offline') return { kind: 'offline', resets: null }
+  return { kind: 'error', resets: null }
+}
