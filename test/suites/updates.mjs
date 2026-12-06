@@ -831,6 +831,63 @@ try {
       ok(cut(errors).length === 0, 'no page errors', errors)
       await ctx.close()
     }
+
+    // ---------- Failure reporting: post-stop install failure, relaunch failure, and live chip polling ----------
+    {
+      // 1. A manual update that fails mid-install after stopping the server (install-failed.json):
+      //    still reported after the user reopens Bridge AI.
+      hub.list = [rel2('v99.0.0')]
+      const fk = await chKit('fail-report', { bucket: 5 })
+      const udir = path.join(fk.data, 'cache', 'update')
+      fs.mkdirSync(udir, { recursive: true })
+      fs.writeFileSync(path.join(udir, 'install-failed.json'), `\uFEFF${JSON.stringify({ version: '99.0.0', at: Date.now(), line: "couldn't replace /Applications/Bridge AI.app" })}`)
+      let stFail = await fk.api('/updates?refresh=1')
+      ok(stFail.failed?.line === "couldn't replace /Applications/Bridge AI.app" && !stFail.failed?.auto, 'a manual update that failed after stopping the server (install-failed.json, BOM-safe) is reported on next start', stFail.failed)
+      fs.rmSync(path.join(udir, 'install-failed.json'), { force: true })
+
+      // 2. Clicking Update now in UpdateChip when the installer fails in the background: stops
+      //    spinning and displays the installer error with Try again instead of hanging forever.
+      fs.writeFileSync(path.join(fk.bin, 'update-fails.txt'), "couldn't download Bridge-AI-mac-arm64.zip")
+      {
+        const { ctx, p, errors } = await page(b, fk.url, { mode: 'light', theme: 'sky', before: desktop })
+        const chip = p.locator('.topbar .update-chip')
+        await chip.waitFor({ timeout: 15000 })
+        await chip.click()
+        await p.locator('.update-pop button', { hasText: 'Update now' }).click()
+        const shownErr = await until(async () => {
+          const txt = await p.locator('.update-pop').innerText().catch(() => '')
+          return /couldn't download Bridge-AI-mac-arm64\.zip/.test(txt) && /Try again/.test(txt) && txt
+        }, 12000, 300)
+        ok(!!shownErr, 'UpdateChip: when the installer fails after starting, it stops spinning and shows the reason with Try again', await p.locator('.update-pop').innerText().catch(() => ''))
+        ok(cut(errors).length === 0, 'UpdateChip failure polling: no page errors', errors)
+        await ctx.close()
+      }
+      fs.rmSync(path.join(fk.bin, 'update-fails.txt'), { force: true })
+
+      // 3. The update installed (now on current), but reopening Bridge AI failed (relaunch-failed.json,
+      //    with UTF-8 BOM as PowerShell 5.1 can write): shown in top bar chip and About & Updates, and cleared on Dismiss.
+      hub.list = [rel2(`v${current}`)]
+      fs.writeFileSync(path.join(udir, 'relaunch-failed.json'), `\uFEFF${JSON.stringify({ version: current, at: Date.now(), line: 'LSOpenURLsWithRole failed (-600)' })}`)
+      await fk.restart()
+      const rf = await fk.api('/updates?refresh=1')
+      ok(rf.available === false && rf.relaunchFailed?.version === current && rf.relaunchFailed?.line === 'LSOpenURLsWithRole failed (-600)', 'relaunch-failed.json (with UTF-8 BOM): exposed by /api/updates when no newer update is available', rf.relaunchFailed)
+      {
+        const { ctx, p, errors } = await page(b, fk.url, { mode: 'light', theme: 'sky', before: desktop })
+        const rchip = p.locator('.topbar .top-chip', { hasText: "Update didn't reopen" })
+        const chipUp = await rchip.waitFor({ timeout: 15000 }).then(() => true, () => false)
+        await rchip.click({ timeout: 3000 }).catch(() => {})
+        const popText = await until(async () => { const x = await p.locator('.update-pop').innerText().catch(() => ''); return /LSOpenURLsWithRole failed \(-600\)/.test(x) && x }, 5000)
+        ok(chipUp && !!popText, 'top bar shows Update didn\'t reopen with the reason when relaunch-failed.json is present', popText || await p.locator('.topbar').innerText().catch(() => ''))
+        await about(p)
+        const banner = await until(async () => { const x = await p.locator('.ab-relaunch-failed').innerText().catch(() => ''); return /LSOpenURLsWithRole failed \(-600\)/.test(x) && x }, 8000)
+        ok(!!banner, 'Settings › About & Updates shows the failed relaunch banner with Dismiss', banner)
+        await p.locator('.ab-relaunch-failed button', { hasText: 'Dismiss' }).click()
+        const gone = await until(async () => !(await p.locator('.ab-relaunch-failed').count()) && !(await rchip.count()), 8000)
+        ok(!!gone && !fs.existsSync(path.join(udir, 'relaunch-failed.json')), 'Dismiss clears relaunch-failed.json and removes both the Settings banner and top-bar chip')
+        ok(cut(errors).length === 0, 'relaunch failure UI: no page errors', errors)
+        await ctx.close()
+      }
+    }
   }
 } finally {
   for (const k of kits) k.stop()
@@ -893,6 +950,160 @@ else {
 
   r = run('12.7.6')
   ok(r.status !== 0 && /needs macOS 14 \(Sonoma\) or later, and this Mac has macOS 12\.7\.6/.test(r.out) && r.asked.length === 0, 'macOS 12: told it needs macOS 14, nothing downloaded', r.out)
+
+  // ---------- install.sh relaunch behavior on macOS and Linux, simulated ----------
+  {
+    const rdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-relaunch-sh-'))
+    const rbin = path.join(rdir, 'bin')
+    fs.mkdirSync(rbin)
+    // Fast mock sleep so retry/kill loops finish in milliseconds.
+    for (const t of ['mktemp', 'rm', 'mkdir', 'awk', 'cat', 'cp', 'mv', 'ln', 'chmod', 'grep', 'date', 'env', 'touch', 'nohup', 'id']) {
+      const at = ['/bin', '/usr/bin'].map((d) => path.join(d, t)).find((f) => fs.existsSync(f))
+      if (at) fs.symlinkSync(at, path.join(rbin, t))
+    }
+    const rsh = (name, src) => fs.writeFileSync(path.join(rbin, name), `#!/bin/sh\n${src}\n`, { mode: 0o755 })
+    rsh('sleep', 'exit 0')
+    rsh('sw_vers', 'echo 15.0')
+    rsh('sysctl', 'echo 1')
+    rsh('xattr', 'exit 0')
+    rsh('defaults', '[ -f "$2" ] && /bin/cat "$2" || echo ""')
+    rsh('ps', 'echo ""')
+    rsh('lsof', 'exit 1')
+    rsh('uname', 'case "$1" in -m) echo "${TEST_ARCH:-arm64}" ;; *) echo "${TEST_OS:-Darwin}" ;; esac')
+    // Mock ditto: unpacks a valid Bridge AI.app with Info.plist containing TEST_NEW_VER.
+    rsh('ditto', 'mkdir -p "$4/Bridge AI.app/Contents/MacOS"\necho "${TEST_NEW_VER:-3.25.0-rc.4}" > "$4/Bridge AI.app/Contents/Info.plist"\nexit 0')
+    rsh('osascript', 'echo "osascript $*" >> "$TEST_LOG"')
+    rsh('pkill', 'echo "pkill $*" >> "$TEST_LOG"\nif [ "$1" = "-KILL" ]; then rm -f "$TEST_STUCK"; fi\nexit 0')
+    rsh('pgrep', 'if [ -f "$TEST_STUCK" ] && [ "$1" = "-a" ]; then echo 99999; exit 0; fi\nif [ -f "$TEST_ALIVE" ] && [ "$1" != "-a" ]; then echo 88888; exit 0; fi\nexit 1')
+    rsh('open', `env > "$TEST_OPEN_ENV"
+n=0; [ -f "$TEST_OPEN_COUNT" ] && n="$(cat "$TEST_OPEN_COUNT")"
+n=$((n + 1)); echo "$n" > "$TEST_OPEN_COUNT"
+echo "open #$n $*" >> "$TEST_LOG"
+if [ "$TEST_OPEN_MODE" = "retry" ] && [ "$n" -eq 1 ]; then echo "LSOpenURLsWithRole() failed with error -600" >&2; exit 1; fi
+if [ "$TEST_OPEN_MODE" = "die" ]; then
+  mkdir -p "$BRIDGE_HOME/logs"
+  echo "2026-12-06T00:00:00.000Z Bridge AI doesn't start with BRIDGE_TEST_BAD: refused" >> "$BRIDGE_HOME/logs/desktop.log"
+  exit 0
+fi
+touch "$TEST_ALIVE"
+exit 0`)
+
+    const runMac = (name, extra = {}) => {
+      const caseDir = path.join(rdir, name)
+      const apps = path.join(caseDir, 'Apps')
+      const data = path.join(caseDir, 'data')
+      const zipFile = path.join(caseDir, 'bridge.zip')
+      const openEnv = path.join(caseDir, 'open.env')
+      const openCount = path.join(caseDir, 'open.count')
+      const tlog = path.join(caseDir, 'test.log')
+      const alive = path.join(caseDir, 'alive')
+      const stuck = path.join(caseDir, 'stuck')
+      fs.mkdirSync(path.join(apps, 'Bridge AI.app', 'Contents'), { recursive: true })
+      fs.writeFileSync(path.join(apps, 'Bridge AI.app', 'Contents', 'Info.plist'), '3.25.0-rc.3')
+      fs.mkdirSync(data, { recursive: true })
+      fs.writeFileSync(zipFile, 'fake-zip')
+      if (extra.stuck) fs.writeFileSync(stuck, '1')
+      const r = spawnSync('/bin/sh', [path.join(ROOT, 'install.sh')], {
+        encoding: 'utf8',
+        timeout: 30000,
+        env: {
+          PATH: rbin, HOME: caseDir, TMPDIR: caseDir,
+          BRIDGE_HOME: data, BRIDGE_PORT: '7420', BRIDGE_TELEMETRY: '0',
+          BRIDGE_VERSION: 'v3.25.0-rc.4', BRIDGE_APP_DIR: `${apps}/`, BRIDGE_ZIP: zipFile,
+          BRIDGE_ROOT_LIST: '/tmp/old-root/app-root.list', BRIDGE_ROOT_LIST_SHA256: 'a'.repeat(64), BRIDGE_CODE_REQ: 'anchor apple generic',
+          ELECTRON_RUN_AS_NODE: '1', ELECTRON_ENABLE_LOGGING: '1',
+          TEST_OPEN_ENV: openEnv, TEST_OPEN_COUNT: openCount, TEST_LOG: tlog, TEST_ALIVE: alive, TEST_STUCK: stuck,
+          ...(extra.env || {}),
+        },
+      })
+      const envMap = Object.fromEntries((fs.existsSync(openEnv) ? fs.readFileSync(openEnv, 'utf8') : '').split('\n').filter((l) => l.includes('=')).map((l) => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1)] }))
+      const logLines = fs.existsSync(tlog) ? fs.readFileSync(tlog, 'utf8').split('\n').filter(Boolean) : []
+      const marker = path.join(data, 'cache', 'update', 'relaunch-failed.json')
+      return { status: r.status, out: `${r.stdout}${r.stderr}`, envMap, logLines, tlog, marker: fs.existsSync(marker) ? JSON.parse(fs.readFileSync(marker, 'utf8')) : null, apps, data }
+    }
+
+    // 1. Healthy macOS update with leaked server/installer env vars AND trailing slash in BRIDGE_APP_DIR AND a stuck old process:
+    //    close_mac escalates SIGTERM -> SIGKILL, open receives a clean env (no BRIDGE_ROOT_*, BRIDGE_CODE_REQ, BRIDGE_VERSION,
+    //    BRIDGE_APP_DIR, BRIDGE_ZIP, ELECTRON_*), keeps BRIDGE_HOME/BRIDGE_PORT/BRIDGE_TELEMETRY, and succeeds cleanly.
+    const goodMac = runMac('mac-clean', { stuck: true })
+    ok(goodMac.status === 0 && /Opening it now\./.test(goodMac.out) && !goodMac.marker &&
+      !goodMac.envMap.BRIDGE_ROOT_LIST && !goodMac.envMap.BRIDGE_ROOT_LIST_SHA256 && !goodMac.envMap.BRIDGE_CODE_REQ &&
+      !goodMac.envMap.BRIDGE_VERSION && !goodMac.envMap.BRIDGE_APP_DIR && !goodMac.envMap.BRIDGE_ZIP &&
+      !goodMac.envMap.ELECTRON_RUN_AS_NODE && !goodMac.envMap.ELECTRON_ENABLE_LOGGING &&
+      goodMac.envMap.BRIDGE_HOME === goodMac.data && goodMac.envMap.BRIDGE_PORT === '7420' && goodMac.envMap.BRIDGE_TELEMETRY === '0',
+      'install.sh (macOS): cleans leaked server-lockdown & installer env vars before open, keeps BRIDGE_HOME/PORT/TELEMETRY, and succeeds', { status: goodMac.status, out: goodMac.out, env: goodMac.envMap })
+    ok(goodMac.logLines.some((l) => l.startsWith('pkill -TERM -a -f ')) && goodMac.logLines.some((l) => l.startsWith('pkill -KILL -a -f ')),
+      'install.sh (macOS): escalates SIGTERM to SIGKILL when an old process refuses to exit', goodMac.logLines)
+
+    // 2. Transient open failure (-600) on first try, succeeds on retry:
+    const retryMac = runMac('mac-retry', { env: { TEST_OPEN_MODE: 'retry' } })
+    ok(retryMac.status === 0 && !retryMac.marker && retryMac.logLines.filter((l) => l.startsWith('open #')).length === 2 && !/error|fail/i.test(retryMac.out),
+      'install.sh (macOS): retries open on transient LaunchServices failure and prints nothing alarming once retry succeeds', { status: retryMac.status, out: retryMac.out, logLines: retryMac.logLines })
+
+    // 3. New app dies immediately after open: detects failure, extracts desktop.log reason, writes relaunch-failed.json, alerts, and exits non-zero:
+    const dieMac = runMac('mac-die', { env: { TEST_OPEN_MODE: 'die' } })
+    const alertLine = await until(() => {
+      const lines = fs.existsSync(dieMac.tlog) ? fs.readFileSync(dieMac.tlog, 'utf8').split('\n').filter(Boolean) : []
+      return lines.find((l) => l.startsWith('osascript ') && /couldn't reopen/.test(l)) || false
+    }, 3000, 50)
+    ok(dieMac.status !== 0 && /Bridge AI install:.*couldn't reopen.*BRIDGE_TEST_BAD/.test(dieMac.out) &&
+      dieMac.marker?.version === '3.25.0-rc.4' && /BRIDGE_TEST_BAD/.test(dieMac.marker?.line || '') && !!alertLine,
+      'install.sh (macOS): detects when the reopened app exits immediately, records desktop.log reason in relaunch-failed.json, and alerts', { status: dieMac.status, out: dieMac.out, marker: dieMac.marker, alertLine, logLines: dieMac.logLines })
+
+    // 4. Linux AppImage reopen (simulated via uname=Linux, no apt-get): strips BRIDGE_* + proxy vars before nohup "$BIN",
+    //    and writes relaunch-failed.json if the newly started app exits immediately.
+    const linuxDir = path.join(rdir, 'linux-reopen')
+    const ldata = path.join(linuxDir, 'data')
+    const lenvOut = path.join(linuxDir, 'linux.env')
+    const fakeAppImage = path.join(linuxDir, 'Bridge-AI.AppImage')
+    fs.mkdirSync(ldata, { recursive: true })
+    fs.writeFileSync(fakeAppImage, `#!/bin/sh
+mkdir -p squashfs-root
+cat > squashfs-root/bridge-ai <<'EOF'
+#!/bin/sh
+env > "${lenvOut}"
+if [ "\${TEST_LINUX_DIE:-0}" = "1" ]; then
+  mkdir -p "\$BRIDGE_HOME/logs"
+  echo "2026-12-06T00:00:00.000Z Bridge AI refused on Linux" >> "\$BRIDGE_HOME/logs/desktop.log"
+  exit 1
+fi
+/bin/sleep 1.5
+EOF
+chmod +x squashfs-root/bridge-ai
+touch squashfs-root/dev.bridge-ai.app.desktop
+`, { mode: 0o755 })
+    const runLinux = (die) => {
+      fs.rmSync(lenvOut, { force: true })
+      fs.rmSync(path.join(ldata, 'cache', 'update', 'relaunch-failed.json'), { force: true })
+      const r = spawnSync('/bin/sh', [path.join(ROOT, 'install.sh')], {
+        encoding: 'utf8',
+        timeout: 30000,
+        env: {
+          PATH: rbin, HOME: linuxDir, TMPDIR: linuxDir, DISPLAY: ':99',
+          TEST_OS: 'Linux', TEST_ARCH: 'x86_64', TEST_LINUX_DIE: die ? '1' : '0',
+          BRIDGE_HOME: ldata, BRIDGE_PORT: '7420', BRIDGE_TELEMETRY: '0',
+          BRIDGE_FILE: fakeAppImage, BRIDGE_VERSION: 'v3.25.0-rc.4', BRIDGE_ROOT_LIST: '/tmp/old-list', BRIDGE_ROOT_LIST_SHA256: 'b'.repeat(64),
+          ELECTRON_RUN_AS_NODE: '1', http_proxy: 'http://p', NO_PROXY: 'localhost,127.0.0.1,::1',
+        },
+      })
+      const envMap = Object.fromEntries((fs.existsSync(lenvOut) ? fs.readFileSync(lenvOut, 'utf8') : '').split('\n').filter((l) => l.includes('=')).map((l) => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1)] }))
+      const marker = path.join(ldata, 'cache', 'update', 'relaunch-failed.json')
+      return { status: r.status, out: `${r.stdout}${r.stderr}`, envMap, marker: fs.existsSync(marker) ? JSON.parse(fs.readFileSync(marker, 'utf8')) : null }
+    }
+    // Give real /bin/sleep a short pause in the launched process; use a real short sleep for install.sh check on Linux.
+    rsh('sleep', '/bin/sleep 0.2')
+    const lxOk = runLinux(false)
+    ok(lxOk.status === 0 && /Opening it now\./.test(lxOk.out) && !lxOk.marker &&
+      !lxOk.envMap.BRIDGE_FILE && !lxOk.envMap.BRIDGE_VERSION && !lxOk.envMap.BRIDGE_ROOT_LIST && !lxOk.envMap.BRIDGE_ROOT_LIST_SHA256 &&
+      !lxOk.envMap.ELECTRON_RUN_AS_NODE && !lxOk.envMap.http_proxy && !lxOk.envMap.NO_PROXY &&
+      lxOk.envMap.BRIDGE_HOME === ldata && lxOk.envMap.BRIDGE_PORT === '7420' && lxOk.envMap.BRIDGE_TELEMETRY === '0',
+      'install.sh (Linux): strips BRIDGE_FILE, BRIDGE_VERSION, BRIDGE_ROOT_*, ELECTRON_* and proxy vars before reopening and confirms the app stayed alive', { status: lxOk.status, out: lxOk.out, env: lxOk.envMap })
+    const lxDie = runLinux(true)
+    ok(lxDie.status !== 0 && /Bridge AI install:.*couldn't reopen.*refused on Linux/.test(lxDie.out) && /refused on Linux/.test(lxDie.marker?.line || ''),
+      'install.sh (Linux): detects when the reopened app exits immediately and records desktop.log reason in relaunch-failed.json', { status: lxDie.status, out: lxDie.out, marker: lxDie.marker })
+
+    fs.rmSync(rdir, { recursive: true, force: true })
+  }
   fs.rmSync(dir, { recursive: true, force: true })
 }
 

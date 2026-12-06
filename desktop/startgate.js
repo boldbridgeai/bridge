@@ -13,11 +13,12 @@
 // that copy's server is at, which it proves itself at like any) and BRIDGE_TELEMETRY (a "no" to usage
 // stats and crash reports, which can only turn them off). The rest (another copy of the code,
 // development mode, the tests' stand-ins and dry runs, other helpers) are for a copy run from source.
-// The installers' own settings (install.sh, install.ps1: which version, which folder, don't open it)
-// are neither: the installer that updates the app opens the new version with them still set, as
-// macOS's open and Windows' Start-Process pass on what they were given, and in 3.22.0 refusing them
-// left an updated app closed until someone opened it. Nothing in the app reads them; they're taken
-// out of its environment before anything else, so nothing it starts sees them either.
+// The installers' own settings (install.sh, install.ps1: which version, which folder, don't open it,
+// a local archive or mirror) and the bundled server's own internal lockdown/pipe settings (which an
+// older server passed to the installer or to `open` before this release) are neither: macOS's open
+// and Windows' Start-Process pass on what they were given, and refusing them left an updated app
+// closed until someone opened it. Nothing in the app's main process reads them; they're taken out of
+// its environment before anything else, so nothing it starts sees them either.
 // A Mac build made for the smoke test (scripts/smokewindows.js drives the app through DevTools, with
 // the stand-in keychain) is let start with switches: it's the one with its own bundle id
 // (dev.bridge-ai.smoke), which its signature covers and which no release has. From source nothing is
@@ -30,7 +31,11 @@ const OS_ADDED = { darwin: [/^-psn_/, /^-NS[A-Za-z]/, /^-Apple[A-Za-z]/] }
 const ENV = ['ELECTRON_ENABLE_LOGGING', 'ELECTRON_LOG_FILE', 'NODE_USE_ENV_PROXY']
 const BRIDGE_OK = ['BRIDGE_HOME', 'BRIDGE_PORT', 'BRIDGE_TELEMETRY']
 // The installers' own (install.sh, install.ps1), which an update's reopen carries: dropped, not refused.
-const INSTALLER = ['BRIDGE_VERSION', 'BRIDGE_APP_DIR', 'BRIDGE_NO_OPEN']
+const INSTALLER = ['BRIDGE_VERSION', 'BRIDGE_APP_DIR', 'BRIDGE_NO_OPEN', 'BRIDGE_ZIP', 'BRIDGE_FILE', 'BRIDGE_EXE', 'BRIDGE_MACOS', 'BRIDGE_RELEASES']
+// The bundled server's own lockdown and pipe settings, never read by the app's main process (main.js
+// computes its own and clears them): dropped if an older server leaked them into an update's reopen.
+const SERVER_OWN = ['BRIDGE_ROOT_LIST', 'BRIDGE_ROOT_LIST_SHA256', 'BRIDGE_CODE_REQ', 'BRIDGE_ROOT_FD', 'BRIDGE_WINDOW_FD', 'BRIDGE_SCREEN_FD']
+const DROP = [...INSTALLER, ...SERVER_OWN]
 const LINUX_PROXY = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']
 
 // The arguments a built app refuses: every switch but what the system adds.
@@ -41,7 +46,7 @@ function given({ argv = [], platform = process.platform } = {}) {
 }
 // What's set in the environment that it refuses.
 const envGiven = (env = process.env, platform = process.platform) => Object.keys(env).filter((k) => env[k] != null && env[k] !== '' && (
-  ENV.includes(k) || (k.startsWith('BRIDGE_') && !BRIDGE_OK.includes(k) && !INSTALLER.includes(k)) || (platform === 'linux' && LINUX_PROXY.includes(k.toLowerCase()))
+  ENV.includes(k) || (k.startsWith('BRIDGE_') && !BRIDGE_OK.includes(k) && !DROP.includes(k)) || (platform === 'linux' && LINUX_PROXY.includes(k.toLowerCase()))
 )).sort()
 // This Mac app's bundle id, from its own Info.plist (in its signature); null elsewhere, or unread.
 function bundleId({ resources = process.resourcesPath, platform = process.platform } = {}) {
@@ -52,7 +57,7 @@ const smokeBuild = (id) => id === SMOKE_ID
 // main.js: quits at once when a built app is given any of them, unless it's the smoke test's build.
 function check({ app, data, argv = process.argv.slice(1), env = process.env, platform = process.platform, id = bundleId({ platform }) }) {
   if (!app.isPackaged || smokeBuild(id)) return []
-  for (const k of INSTALLER) delete env[k]
+  for (const k of DROP) delete env[k]
   const found = [...given({ argv, platform }).map((a) => a.replace(/=.*/s, '')), ...envGiven(env, platform)]
   if (!found.length) return []
   const line = `Bridge AI doesn't start with ${found.join(', ')}: started that way, another program could see or change what it does. Open it without ${found.length === 1 ? 'it' : 'them'}.`
@@ -62,4 +67,4 @@ function check({ app, data, argv = process.argv.slice(1), env = process.env, pla
   process.exit(1)
 }
 
-module.exports = { SMOKE_ID, ENV, BRIDGE_OK, INSTALLER, given, envGiven, bundleId, smokeBuild, check }
+module.exports = { SMOKE_ID, ENV, BRIDGE_OK, INSTALLER, SERVER_OWN, given, envGiven, bundleId, smokeBuild, check }

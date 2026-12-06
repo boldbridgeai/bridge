@@ -88,9 +88,10 @@ const News = ({ u }) => u.url ? <a className="small" href={u.url} target="_blank
 // The top bar's Update button: what's new and Update now, without going to Settings. A version this
 // Mac's macOS can't open (u.held) is said once instead, until OK. row: a row of the Status menu
 // (StatusMenu.jsx), its details opening under it.
-export default function UpdateChip({ u, onDetails, onDone, row = false }) {
+export default function UpdateChip({ u, onDetails, onDone, onRelaunchDismiss, row = false }) {
   const [open, setOpen] = useState(false)
   const [state, setState] = useState(null) // installing | { error }
+  const [dismissed, setDismissed] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
     if (!open) return
@@ -100,9 +101,58 @@ export default function UpdateChip({ u, onDetails, onDone, row = false }) {
     window.addEventListener('keydown', key)
     return () => { window.removeEventListener('mousedown', down); window.removeEventListener('keydown', key) }
   }, [open])
+  // While the installer runs in the background, watch for an early failure (e.g. download or checksum)
+  // so the card stops spinning and shows what went wrong with Try again.
+  useEffect(() => {
+    if (state !== 'installing') return
+    let live = true
+    const id = setInterval(async () => {
+      try {
+        const res = await api('/updates')
+        if (live && res?.failed) {
+          setState({ error: res.failed.line ? t("The last update didn't go through: {why}", { why: res.failed.line }) : t("The last update didn't go through: {why}", { why: t('the installer stopped') }) })
+        }
+      } catch { /* server closed for the update */ }
+    }, 2000)
+    return () => { live = false; clearInterval(id) }
+  }, [state])
   const install = async () => {
     setState('installing')
     try { await installUpdate(u) } catch (e) { setState({ error: e.message }) }
+  }
+  const dismissRelaunch = async () => {
+    setDismissed(true)
+    setOpen(false)
+    try { await api('/updates/relaunch-dismiss', { method: 'POST' }) } catch { /* cleared locally */ }
+    onRelaunchDismiss?.()
+  }
+  if (!u.available && !u.held) {
+    if (!u.relaunchFailed || dismissed) return null
+    const rf = u.relaunchFailed
+    const ver = versionName(rf.version || u.current)
+    return (
+      <div className="update-wrap" ref={ref}>
+        {row
+          ? <button type="button" className="status-row" onClick={() => setOpen((o) => !o)} aria-expanded={open}><Icon name="alert" size={14} /><span className="status-row-text">{t("Bridge AI didn't reopen after updating")}</span><Icon name="chevron" size={13} className="status-go" /></button>
+          : <button className="top-chip" onClick={() => setOpen((o) => !o)} aria-expanded={open} title={t("Bridge AI didn't reopen after updating")}>
+            <Icon name="alert" size={13} /><span className="pin-word">{t("Update didn't reopen")}</span>
+          </button>}
+        {open && (
+          <div className="update-pop" role="dialog" aria-label={t("Bridge AI didn't reopen after updating")}>
+            <div className="update-head"><b className="update-title">{t("Bridge AI didn't reopen after updating")}</b></div>
+            <p className="small update-why">
+              {rf.line
+                ? t("Bridge AI {version} was installed, but couldn't reopen by itself: {why}", { version: ver, why: rf.line })
+                : t("Bridge AI {version} was installed, but couldn't reopen by itself.", { version: ver })}
+            </p>
+            <div className="update-acts">
+              <button type="button" className="btn small primary" onClick={dismissRelaunch}>{t('OK')}</button>
+              <button type="button" className="link-btn small" onClick={() => { setOpen(false); onDetails() }}>{t('Update settings')}</button>
+            </div>
+          </div>
+        )}
+      </div>
+    )
   }
   const loud = overdue(u)
   const name = versionName(u.latest)
@@ -141,7 +191,7 @@ export default function UpdateChip({ u, onDetails, onDone, row = false }) {
           {state === 'installing'
             ? <p className="st-note ok small"><Icon name="refresh" size={12} className="spin" /> {t('Updating. Bridge AI closes and reopens by itself in a few seconds; your agents carry on.')}</p>
             : u.how === 'app' || u.forApp
-              ? <div className="update-acts"><button type="button" className="btn small primary" onClick={install}><Icon name="download" size={12} /> {u.failed ? t('Try again') : t('Update now')}</button><News u={u} /></div>
+              ? <div className="update-acts"><button type="button" className="btn small primary" onClick={install}><Icon name="download" size={12} /> {u.failed || state?.error ? t('Try again') : t('Update now')}</button><News u={u} /></div>
               : <div className="update-acts col"><p className="muted small">{u.how === 'source' ? t('Update your clone in a terminal:') : t('Update from a terminal:')}</p><code className="small">{u.command}</code><div className="update-acts"><CopyButton text={u.command} /><News u={u} /></div></div>}
           {state?.error && <p className="error-text small">{state.error}</p>}
           <div className="update-foot"><button type="button" className="link-btn small" onClick={() => { setOpen(false); onDetails() }}>{t('Update settings')}</button></div>

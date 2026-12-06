@@ -88,20 +88,47 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   const macProxy = startGate.envGiven({ HTTPS_PROXY: 'http://p', no_proxy: 'x' }, 'darwin')
   ok(bridge.join() === 'BRIDGE_CALLWATCH,BRIDGE_DEV,BRIDGE_FIX_DRYRUN,BRIDGE_KEYS,BRIDGE_ROOT,BRIDGE_SHERPA,BRIDGE_SIGNHELPER' && linuxProxy.length === 4 && !macProxy.length, 'every BRIDGE_ setting is refused but BRIDGE_HOME and BRIDGE_PORT (another copy, development mode, the tests\' stand-ins, other helpers); on Linux a proxy from the environment too, written any way', { bridge, linuxProxy, macProxy })
   ok(each.every(Boolean) && fine.every((a) => !startGate.given({ argv: a, platform: 'darwin' }).length) && winSlash.length === 1 && winPsn.length === 1 && env.join() === 'ELECTRON_ENABLE_LOGGING,ELECTRON_LOG_FILE,NODE_USE_ENV_PROXY' && !startGate.envGiven({ ELECTRON_ENABLE_LOGGING: '' }).length, 'a built app refuses every switch (a proxy, a net log, other name lookups, another profile, DevTools, the stand-in keychain, Node\'s inspector, one nobody has heard of) but what macOS adds, and Electron\'s logging or Node\'s proxy from the environment', { each, winSlash, winPsn, env })
-  // An update's reopen: the installer opens the new version with its own settings still set (macOS's
-  // open and Windows' Start-Process pass them on). In 3.22.0 they were refused and an updated app
-  // stayed closed. Now they're dropped from the environment, not refused, and a "no" to usage stats
-  // (BRIDGE_TELEMETRY) starts too. The installers open it without them as well.
-  const reopenEnv = { BRIDGE_VERSION: 'v3.22.1', BRIDGE_APP_DIR: '/Applications', BRIDGE_NO_OPEN: '', BRIDGE_TELEMETRY: '0', BRIDGE_HOME: '/tmp/x', PATH: '/usr/bin' }
+  // An update's reopen: the installer or an older server can carry installer settings (BRIDGE_VERSION,
+  // BRIDGE_APP_DIR, BRIDGE_ZIP, BRIDGE_FILE, BRIDGE_EXE) or the server's own lockdown/pipe settings
+  // (BRIDGE_ROOT_LIST, BRIDGE_ROOT_LIST_SHA256, BRIDGE_CODE_REQ). They're dropped from the environment
+  // before anything runs, not refused, while dangerous BRIDGE_ settings stay refused; and cleanAppEnv,
+  // install.sh (macOS and Linux) and install.ps1 strip them before opening the app.
+  const reopenEnv = {
+    BRIDGE_VERSION: 'v3.25.0-rc.4', BRIDGE_APP_DIR: '/Applications', BRIDGE_NO_OPEN: '', BRIDGE_ZIP: '/tmp/a.zip', BRIDGE_FILE: '/tmp/a.deb', BRIDGE_EXE: 'C:\\a.exe',
+    BRIDGE_ROOT_LIST: '/tmp/bridge-root-x/app-root.list', BRIDGE_ROOT_LIST_SHA256: 'a'.repeat(64), BRIDGE_CODE_REQ: 'anchor apple generic',
+    BRIDGE_ROOT_FD: '5', BRIDGE_WINDOW_FD: '3', BRIDGE_SCREEN_FD: '4',
+    BRIDGE_TELEMETRY: '0', BRIDGE_HOME: '/tmp/x', PATH: '/usr/bin',
+  }
   const reopenRefused = startGate.envGiven(reopenEnv, 'darwin')
   let exited = false
   const reopened = startGate.check({ app: { isPackaged: true, exit: () => { exited = true } }, data: os.tmpdir(), argv: ['-psn_0_1'], env: reopenEnv, platform: 'darwin', id: null })
-  ok(!reopenRefused.length && Array.isArray(reopened) && !reopened.length && !exited && !('BRIDGE_VERSION' in reopenEnv) && !('BRIDGE_APP_DIR' in reopenEnv) && reopenEnv.BRIDGE_TELEMETRY === '0' && reopenEnv.BRIDGE_HOME === '/tmp/x',
-    'reopened by an update with the installer\'s settings (BRIDGE_VERSION, BRIDGE_APP_DIR) it starts, and they\'re taken out of its environment; BRIDGE_TELEMETRY=0 starts too', { reopenRefused, reopenEnv })
+  ok(!reopenRefused.length && Array.isArray(reopened) && !reopened.length && !exited &&
+    !('BRIDGE_VERSION' in reopenEnv) && !('BRIDGE_APP_DIR' in reopenEnv) && !('BRIDGE_ZIP' in reopenEnv) &&
+    !('BRIDGE_ROOT_LIST' in reopenEnv) && !('BRIDGE_ROOT_LIST_SHA256' in reopenEnv) && !('BRIDGE_CODE_REQ' in reopenEnv) &&
+    reopenEnv.BRIDGE_TELEMETRY === '0' && reopenEnv.BRIDGE_HOME === '/tmp/x',
+    'reopened by an update with installer or server-lockdown settings (BRIDGE_VERSION, BRIDGE_APP_DIR, BRIDGE_ROOT_LIST, BRIDGE_ROOT_LIST_SHA256, BRIDGE_CODE_REQ) it starts, and they\'re taken out of its environment; BRIDGE_TELEMETRY=0 starts too', { reopenRefused, reopenEnv })
+  const { cleanAppEnv } = await import('../../server/paths.js')
+  const dirty = {
+    PATH: '/usr/bin', BRIDGE_HOME: '/tmp/h', BRIDGE_PORT: '7420', BRIDGE_TELEMETRY: '0',
+    BRIDGE_ROOT_LIST: '/tmp/list', BRIDGE_ROOT_LIST_SHA256: 'abc', BRIDGE_CODE_REQ: 'req', BRIDGE_DEV: '1', BRIDGE_VERSION: 'v3.25.0-rc.4',
+    ELECTRON_RUN_AS_NODE: '1', ELECTRON_ENABLE_LOGGING: '1', NODE_USE_ENV_PROXY: '1',
+    HTTPS_PROXY: 'http://p', NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1',
+  }
+  const cleanMac = cleanAppEnv(dirty, { BRIDGE_VERSION: 'v3.25.0-rc.4' }, { platform: 'darwin' })
+  const cleanLinux = cleanAppEnv(dirty, {}, { platform: 'linux' })
+  ok(cleanMac.BRIDGE_HOME === '/tmp/h' && cleanMac.BRIDGE_PORT === '7420' && cleanMac.BRIDGE_TELEMETRY === '0' && cleanMac.BRIDGE_VERSION === 'v3.25.0-rc.4' &&
+    cleanMac.HTTPS_PROXY === 'http://p' && !cleanMac.BRIDGE_ROOT_LIST && !cleanMac.BRIDGE_ROOT_LIST_SHA256 && !cleanMac.BRIDGE_CODE_REQ && !cleanMac.BRIDGE_DEV &&
+    !cleanMac.ELECTRON_RUN_AS_NODE && !cleanMac.ELECTRON_ENABLE_LOGGING && !cleanMac.NODE_USE_ENV_PROXY &&
+    !cleanLinux.HTTPS_PROXY && !cleanLinux.NO_PROXY && !cleanLinux.no_proxy && !cleanLinux.BRIDGE_ROOT_LIST && cleanLinux.BRIDGE_HOME === '/tmp/h',
+    'cleanAppEnv strips server-internal BRIDGE_* and ELECTRON_* settings before spawning the installer or app (and Linux proxy vars on Linux) while keeping BRIDGE_HOME, BRIDGE_PORT and BRIDGE_TELEMETRY', { cleanMac, cleanLinux })
   const sh = fs.readFileSync(path.join(ROOT, 'install.sh'), 'utf8')
   const ps1 = fs.readFileSync(path.join(ROOT, 'install.ps1'), 'utf8')
-  ok(/env -u BRIDGE_VERSION -u BRIDGE_APP_DIR -u BRIDGE_NO_OPEN open "\$DEST\/\$APP"/.test(sh) && !/^\s*open "\$DEST\/\$APP"/m.test(sh) && /Remove-Item Env:BRIDGE_VERSION, Env:BRIDGE_APP_DIR[^\n]*\n\s*Start-Process -FilePath \$app/.test(ps1),
-    'install.sh and install.ps1 open the app without their own settings')
+  const updSrc = fs.readFileSync(path.join(ROOT, 'server', 'updates.js'), 'utf8')
+  const fixSrc = fs.readFileSync(path.join(ROOT, 'server', 'fixes.js'), 'utf8')
+  ok(/\( clean_launch_env; open "\$DEST\/\$APP" \)/.test(sh) && /\( clean_launch_env linux; nohup "\$BIN"/.test(sh) && !/^\s*open "\$DEST\/\$APP"/m.test(sh) &&
+    /Clear-LaunchEnv[\s\S]*Start-Process -FilePath \$exe[\s\S]*Start-Process -FilePath \$app/.test(ps1) &&
+    /cleanAppEnv\(process\.env/.test(updSrc) && /cleanAppEnv\(process\.env\)/.test(fixSrc),
+    'install.sh (macOS and Linux), install.ps1, server/updates.js and server/fixes.js all clean the environment before opening the app')
   // Only the smoke test's own Mac build (its bundle id, in its signed Info.plist) is let through.
   const res = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-gate-plist-'))
   fs.mkdirSync(path.join(res, 'Resources'))
