@@ -46,8 +46,12 @@ Cloudflare's speed test at `speed.cloudflare.com` (downloads from its `__down` a
 bytes to its `__up`, as Cloudflare's own speed test makes them), under Cloudflare's terms. What goes
 is the test's data and the requests themselves, which show your IP address as any connection does;
 nothing of yours goes with them, and the numbers it finds are kept on your computer (and shown on
-your phone from there). What's Using Space, Battery Health and Disk Speed read your computer and
-send nothing; Disk Speed writes one test file in the folder you pick and deletes it after.
+your phone from there). After its test it also times a few requests to your relay's health check,
+when you have a relay, to say how quickly it answers. What's Using Space, Battery Health and Disk
+Speed read your computer and send nothing; Disk Speed writes one test file in the folder you pick
+and deletes it after. What's Using Space's Recommendations read only names, sizes and dates (and,
+on a Mac, when Spotlight says each app was last opened), never what a file says, and move nothing
+until you've seen every path and said OK; what you pick goes to the Trash, never deleted outright.
 
 When you install something from Bridge AI, it comes from where it's published, under that
 publisher's terms: Node.js from nodejs.org, a coding agent from its maker's own installer or from

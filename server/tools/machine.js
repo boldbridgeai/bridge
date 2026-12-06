@@ -8,7 +8,8 @@
 // deleted after (never on a disk that's nearly full). Nothing is sent anywhere but Network Speed's
 // test data: to Apple's servers through the Mac's own networkQuality, or elsewhere to Cloudflare's
 // speed test (speed.cloudflare.com's __down and __up, as Cloudflare's own speedtest uses them:
-// github.com/cloudflare/speedtest), which its screen says before it starts. What's Using Space only
+// github.com/cloudflare/speedtest), which its screen says before it starts, and after it a few
+// requests to your relay's health check, timed, when you have a relay. What's Using Space only
 // reads sizes, and never goes into a folder macOS would ask about first, unless it's the one you
 // picked: it says what it left out.
 import fs from 'node:fs'
@@ -36,7 +37,8 @@ export function configure(d) { deps = { ...deps, ...d } }
 
 // ---------- Kept results ----------
 // The last few of each, newest first: what the screen and the phone show before anything runs.
-const KEEP = { 'net-speed': 6, 'disk-speed': 6, battery: 1, space: 1 }
+// (Recommendations' last look, and what went to the Trash from it: space.js.)
+const KEEP = { 'net-speed': 6, 'disk-speed': 6, battery: 1, space: 1, 'space-recs': 1, 'space-freed': 30 }
 let kept = null
 function load() {
   if (kept) return kept
@@ -144,7 +146,51 @@ export function parseNetworkQuality(text) {
   const both = [num(j.dl_responsiveness), num(j.ul_responsiveness)].filter(Boolean)
   const rpm = num(j.responsiveness) ?? (both.length ? both.reduce((a, b) => a + b, 0) / both.length : null)
   if (down == null && up == null && rpm == null) return null
-  return { via: 'apple', down, up, rpm: rpm == null ? null : Math.round(rpm), latency: round(num(j.base_rtt), 1), iface: typeof j.interface_name === 'string' ? j.interface_name.slice(0, 20) : null }
+  return { via: 'apple', down, up, rpm: rpm == null ? null : Math.round(rpm), latency: round(num(j.base_rtt), 1), jitter: jitterOf(j.il_h2_req_resp), iface: typeof j.interface_name === 'string' ? j.interface_name.slice(0, 20) : null }
+}
+// Jitter: how much the time to answer moves from one request to the next, idle (the mean of the
+// differences, as Cloudflare's speed test works it out). null with fewer than three.
+export const jitterOf = (l) => { const s = (Array.isArray(l) ? l : []).map(Number).filter(Number.isFinite); if (s.length < 3) return null; let d = 0; for (let i = 1; i < s.length; i++) d += Math.abs(s[i] - s[i - 1]); return round(d / (s.length - 1), 1) }
+
+// ---------- Will calls be smooth? ----------
+// A video call in HD sends and takes about 3 Mbps each way (Zoom's, Meet's and Teams' own figures
+// are 1.5 to 3.8); under 1.5 even its smaller picture struggles. Delay past 100 ms is heard as
+// people talking over each other and past 250 ms makes a call hard (ITU-T G.114's 150 ms one way);
+// jitter past 30 ms makes the call's own buffer drop words. Responsiveness that's poor (300 RPM or
+// less: 200 ms or more under load) means a call stutters while something else uses the connection.
+// level: smooth, may (may stutter) or poor (will struggle); why: what holds it back, worst first.
+export function callsOf(r) {
+  if (!r || (r.up == null && r.down == null)) return null
+  let level = 0
+  const why = []
+  const one = (bad, x, worse, fair, w) => { if (x == null) return; const n = bad(x, worse) ? 2 : bad(x, fair) ? 1 : 0; if (n) { level = Math.max(level, n); why.push([n, w]) } }
+  const less = (x, y) => x < y, more = (x, y) => x > y
+  one(less, r.up, 1.5, 3, 'upload')
+  one(less, r.down, 1.5, 3, 'download')
+  one(more, r.latency, 250, 100, 'latency')
+  one(more, r.jitter, 60, 30, 'jitter')
+  if (r.rpm != null && r.rpm <= 300) { level = Math.max(level, 1); why.push([1, 'busy']) }
+  return { level: ['smooth', 'may', 'poor'][level], why: why.sort((a, b) => b[0] - a[0]).map((x) => x[1]) }
+}
+const CALL_WORDS = { upload: 'the upload is under what a video call sends', download: 'the download is under what a video call takes', latency: 'answers take long', jitter: 'answers come unevenly', busy: 'it slows down when the connection is busy' }
+export const callsLine = (c) => (!c ? '' : c.level === 'smooth' ? 'Calls will be smooth.' : `Calls ${c.level === 'poor' ? 'will struggle' : 'may stutter'}: ${c.why.map((w) => CALL_WORDS[w]).join(', ')}.`)
+
+// ---------- The relay ----------
+// How quickly your relay answers (what your phone's requests go through): five requests to its health
+// check, the middle one's time. null with no relay; { error } when it didn't answer.
+export async function relayTime(c) {
+  const url = deps.relay?.()
+  if (!url) return null
+  const times = []
+  for (let i = 0; i < 5 && !c.signal?.aborted; i++) {
+    const s = performance.now()
+    try {
+      const r = await fetch(`${url}/_relay/health`, { signal: AbortSignal.any([AbortSignal.timeout(5000), ...(c.signal ? [c.signal] : [])]), cache: 'no-store' })
+      await r.arrayBuffer()
+      if (r.ok) times.push(performance.now() - s)
+    } catch { /* one lost */ }
+  }
+  return times.length ? { ms: Math.round(median(times)) } : { error: true }
 }
 // In a line: "Download 412 Mbps, upload 38 Mbps, responsiveness Good (1,240 RPM), idle latency 21 ms."
 export function netLine(r) {
@@ -180,7 +226,7 @@ const serverMs = (r) => { const m = /dur=([\d.]+)/.exec(r.headers.get('server-ti
 async function viaCloudflare(c, { now = () => performance.now(), budget = { down: 10_000, up: 8_000 } } = {}) {
   const base = speedBase()
   const signal = c.signal
-  const r = { via: 'cloudflare', down: null, up: null, rpm: null, latency: null }
+  const r = { via: 'cloudflare', down: null, up: null, rpm: null, latency: null, jitter: null }
   const say = (phase, frac, extra = {}) => { c.progress(frac); c.data({ via: 'cloudflare', phase, ...r, ...extra }) }
   const get = async (bytes) => {
     const s = now()
@@ -199,6 +245,7 @@ async function viaCloudflare(c, { now = () => performance.now(), budget = { down
     const idle = []
     for (let i = 0; i < 8; i++) { idle.push(await ping()); say('latency', 0.02 + 0.08 * (i / 8)) }
     r.latency = round(median(idle), 1)
+    r.jitter = jitterOf(idle)
     // Download, with latency measured beside it while it loads the connection.
     const loaded = []
     let loading = true
@@ -263,9 +310,12 @@ export async function netSpeed(c, more = {}) {
   const via = netVia()
   c.data({ via, phase: 'starting' })
   const r = via === 'apple' ? await viaApple(c) : await viaCloudflare(c, more)
-  const result = { ...r, at: new Date().toISOString() }
+  c.data({ ...r, phase: 'relay' })
+  const relay = await relayTime(c)
+  if (c.signal?.aborted) throw why('Stopped.', null)
+  const result = { ...r, calls: callsOf(r), relay, at: new Date().toISOString() }
   c.data(result)
-  c.text(netLine(result))
+  c.text([netLine(result), callsLine(result.calls), relay?.ms != null ? `Your relay answers in ${relay.ms} ms.` : relay?.error ? 'Your relay didn\'t answer.' : ''].filter(Boolean).join(' '))
   keep('net-speed', result)
 }
 
@@ -274,7 +324,10 @@ export async function netSpeed(c, more = {}) {
 // charge now. A Mac's from its own report (system_profiler SPPowerDataType, the words System
 // Settings uses), with the battery's own registry (ioreg AppleSmartBattery) for what an older Mac's
 // report leaves out; Windows' from its battery report (powercfg /batteryreport /xml); Linux's from
-// the kernel's /sys/class/power_supply. A computer with no battery doesn't offer it at all.
+// the kernel's /sys/class/power_supply. A computer with no battery doesn't offer it at all. On a Mac,
+// with it: the charger's watts, the apps using the most power now (top's energy impact, by app) and
+// the batteries of AirPods, keyboards, trackpads and mice (Bluetooth's report, and the registry's
+// for what it leaves out), each read as the battery is: no question asked of macOS.
 const flag = (x) => x === true || String(x).toUpperCase() === 'TRUE' || x === 'Yes'
 const percent = (x) => { const m = /(\d+(?:\.\d+)?)\s*%?/.exec(String(x ?? '')); return m ? Number(m[1]) : null }
 // Worked out from what it holds, where the computer doesn't say (as macOS does at 80%).
@@ -296,6 +349,7 @@ export function parseSystemProfiler(json) {
     condition: typeof h.sppower_battery_health === 'string' ? h.sppower_battery_health : null,
     max: percent(h.sppower_battery_health_maximum_capacity), charge: charge == null ? null : Math.round(charge),
     charging: flag(ch.sppower_battery_is_charging ?? ac.sppower_battery_is_charging), plugged: flag(ac.sppower_battery_charger_connected), full: flag(ch.sppower_battery_fully_charged),
+    watts: num(ac.sppower_ac_charger_watts), charger: typeof ac.sppower_ac_charger_name === 'string' ? ac.sppower_ac_charger_name.slice(0, 60) : null,
   }
 }
 // ioreg -rn AppleSmartBattery: its keys at the top ("CycleCount" = 37) and in BatteryData
@@ -312,7 +366,74 @@ export function parseIoreg(text) {
   const cur = key('CurrentCapacity')
   // (Its charge: a percentage on Apple silicon, where MaxCapacity is 100; mAh of MaxCapacity on Intel.)
   const charge = cur != null && key('MaxCapacity') === 100 ? cur : cur != null && key('MaxCapacity') > 100 ? Math.round((cur / key('MaxCapacity')) * 100) : key('AppleRawCurrentCapacity') && full ? Math.round((key('AppleRawCurrentCapacity') / full) * 100) : null
-  return { source: 'mac', cycles: key('CycleCount'), condition: null, max, charge, charging: !!yes('IsCharging'), plugged: !!yes('ExternalConnected'), full: !!yes('FullyCharged') }
+  // (The charger: its watts and name, in AdapterDetails.)
+  const adapter = /"AdapterDetails" = \{([^}]*)\}/.exec(s)?.[1] || ''
+  const watts = num(/"Watts"=(\d+)/.exec(adapter)?.[1])
+  const charger = /"Name"="([^"]{1,60})"/.exec(adapter)?.[1] || null
+  return { source: 'mac', cycles: key('CycleCount'), condition: null, max, charge, charging: !!yes('IsCharging'), plugged: !!yes('ExternalConnected'), full: !!yes('FullyCharged'), watts, charger }
+}
+
+// top -l 2 -o power -stats pid,power,command: its second sample (the first has nothing to compare
+// with), each process's energy impact. [{ pid, power }].
+export function parseTopPower(text) {
+  const lines = String(text || '').split('\n')
+  const heads = lines.map((l, i) => (/^\s*PID\s+POWER\b/.test(l) ? i : -1)).filter((i) => i >= 0)
+  if (!heads.length) return []
+  const out = []
+  for (const l of lines.slice(heads.at(-1) + 1)) {
+    const m = /^\s*(\d+)\s+([\d.]+)\s/.exec(l)
+    if (m) out.push({ pid: Number(m[1]), power: Number(m[2]) })
+    else if (l.trim()) break
+  }
+  return out
+}
+// An app by its program's path: the first .app it's inside ("Google Chrome" for its helpers too),
+// or null for what isn't an app of yours (the system's own, a command).
+export const appOf = (p) => { const s = String(p || ''); if (/^\/(System|usr|bin|sbin|Library\/Apple)\//.test(s)) return null; const m = /\/([^/]+)\.app\//.exec(s); return m ? m[1] : null }
+// system_profiler SPBluetoothDataType -json: the devices connected now, each with its batteries
+// (main, or left, right and case for earbuds). [{ name, kind, main, left, right, case }].
+export function parseBluetooth(json) {
+  let j = json
+  if (typeof j === 'string') { try { j = JSON.parse(j) } catch { return [] } }
+  const out = []
+  for (const ctl of Array.isArray(j?.SPBluetoothDataType) ? j.SPBluetoothDataType : []) {
+    for (const entry of Array.isArray(ctl?.device_connected) ? ctl.device_connected : []) {
+      for (const [name, d] of Object.entries(entry || {})) {
+        const lv = (k) => percent(d?.[`device_batteryLevel${k}`])
+        const x = { name: String(name).slice(0, 60), kind: String(d?.device_minorType || '').toLowerCase() || null, main: lv('Main'), left: lv('Left'), right: lv('Right'), case: lv('Case') }
+        if ([x.main, x.left, x.right, x.case].some((v) => v != null)) out.push(x)
+      }
+    }
+  }
+  return out
+}
+// ioreg -r -k BatteryPercent -l: a keyboard's, trackpad's or mouse's own (its Product and
+// BatteryPercent), for one Bluetooth's report leaves out. [{ name, kind, main }].
+export function parseHidBatteries(text) {
+  const out = []
+  for (const block of String(text || '').split(/\n(?=\+-o )/)) {
+    const name = /"Product" = "([^"]{1,60})"/.exec(block)?.[1]
+    const pc = /"BatteryPercent" = (\d+)/.exec(block)?.[1]
+    if (name && pc != null) out.push({ name, kind: /keyboard/i.test(name) ? 'keyboard' : /trackpad/i.test(name) ? 'trackpad' : /mouse/i.test(name) ? 'mouse' : null, main: Math.min(100, Number(pc)) })
+  }
+  return out
+}
+// The apps using the most power now, the five biggest, each app's processes added up.
+async function powerApps(c) {
+  const top = await runProg(c, process.env.BRIDGE_TOP || '/usr/bin/top', ['-l', '2', '-s', '1', '-n', '15', '-o', 'power', '-stats', 'pid,power,command'], { timeout: 20_000 }).catch(() => '')
+  const rows = parseTopPower(top).filter((x) => x.power > 0)
+  if (!rows.length) return []
+  const ps = await runProg(c, process.env.BRIDGE_PS || '/bin/ps', ['-o', 'pid=,comm=', '-p', rows.map((x) => x.pid).join(',')], { timeout: 10_000, okCodes: [0, 1] }).catch(() => '')
+  const paths = new Map(String(ps).split('\n').map((l) => /^\s*(\d+)\s+(.+)$/.exec(l)).filter(Boolean).map((m) => [Number(m[1]), m[2].trim()]))
+  const by = new Map()
+  for (const x of rows) { const a = appOf(paths.get(x.pid)); if (a) by.set(a, (by.get(a) || 0) + x.power) }
+  return [...by].map(([name, power]) => ({ name, power: round(power, 1) })).sort((a, b) => b.power - a.power).slice(0, 5)
+}
+// The accessories' batteries: Bluetooth's report, then the registry's for the rest.
+async function accessories(c) {
+  const bt = parseBluetooth(await runProg(c, process.env.BRIDGE_SYSTEM_PROFILER || '/usr/sbin/system_profiler', ['SPBluetoothDataType', '-json'], { timeout: 30_000 }).catch(() => ''))
+  const hid = parseHidBatteries(await runProg(c, process.env.BRIDGE_IOREG || '/usr/sbin/ioreg', ['-r', '-k', 'BatteryPercent', '-l'], { timeout: 15_000 }).catch(() => ''))
+  return [...bt, ...hid.filter((h) => !bt.some((b) => b.name === h.name))].slice(0, 8)
 }
 // powercfg /batteryreport /xml: each battery's design and full charge capacity (mWh) and cycle
 // count; the charge now from the latest of its recent use.
@@ -363,6 +484,11 @@ export async function battery(c) {
       if (io) r = r ? { ...r, max: r.max ?? io.max, cycles: r.cycles ?? io.cycles, charge: r.charge ?? io.charge } : io
       if (r && r.condition == null) { r.condition = conditionOf(r.max); r.derived = true }
     }
+    if (r && r.watts == null && r.plugged) {
+      const io = parseIoreg(await runProg(c, process.env.BRIDGE_IOREG || '/usr/sbin/ioreg', ['-rn', 'AppleSmartBattery'], { timeout: 30_000 }).catch(() => ''))
+      if (io?.watts) { r.watts = io.watts; r.charger = r.charger || io.charger }
+    }
+    if (r) { const [apps, acc] = await Promise.all([powerApps(c), accessories(c)]); r.apps = apps; r.accessories = acc }
   } else if (IS_WIN || process.env.BRIDGE_POWERCFG) {
     const file = path.join(await c.tmp(), 'battery.xml')
     await runProg(c, process.env.BRIDGE_POWERCFG || 'powercfg.exe', ['/batteryreport', '/output', file, '/xml'], { timeout: 60_000 }).catch(() => '')
@@ -376,7 +502,13 @@ export async function battery(c) {
   if (!r || (r.max == null && r.cycles == null && r.charge == null)) throw why('This computer didn\'t say how its battery is.', 'Read it again in a moment.')
   const result = { ...r, at: new Date().toISOString() }
   c.data(result)
-  c.text([r.max != null && `Maximum capacity ${r.max}% of new`, r.condition && `condition ${r.condition}`, r.cycles != null && `${r.cycles} charge cycles`, r.charge != null && `charged to ${r.charge}%${r.charging ? ' and charging' : ''}`].filter(Boolean).join(', ') + '.')
+  const lv = (a) => [a.main != null && `${a.main}%`, a.left != null && `left ${a.left}%`, a.right != null && `right ${a.right}%`, a.case != null && `case ${a.case}%`].filter(Boolean).join(', ')
+  c.text([
+    [r.max != null && `Maximum capacity ${r.max}% of new`, r.condition && `condition ${r.condition}`, r.cycles != null && `${r.cycles} charge cycles`, r.charge != null && `charged to ${r.charge}%${r.charging ? ' and charging' : ''}`].filter(Boolean).join(', ') + '.',
+    r.plugged && r.watts ? `On a ${r.watts} W charger.` : '',
+    r.apps?.length ? `Using the most power now: ${r.apps.map((a) => a.name).join(', ')}.` : '',
+    r.accessories?.length ? `Accessories: ${r.accessories.map((a) => `${a.name} ${lv(a)}`).join('; ')}.` : '',
+  ].filter(Boolean).join(' '))
   keep('battery', result)
 }
 

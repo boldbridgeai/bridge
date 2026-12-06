@@ -337,8 +337,74 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 .tl-skipped { margin: 0; line-height: 1.5; }
 .tl-skipped .icon { vertical-align: -1px; }
 
+/* What each reading means and what to do (a calm line with its icon: colour only on the icon). */
+.tl-tip { display: flex; align-items: flex-start; gap: 9px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--pane-2); border: 1px solid var(--line); min-width: 0; }
+.tl-tip > .icon { flex: none; margin-top: 2px; color: var(--accent); }
+.tl-tip.warn > .icon { color: var(--warning); }
+.tl-tip.good > .icon { color: var(--good); }
+.tl-tip > span { flex: 1; display: grid; gap: 2px; min-width: 0; line-height: 1.45; }
+.tl-tip b { font-weight: 600; font-size: 13.5px; }
+.tl-tip > .btn { flex: none; align-self: center; }
+.tl-reading > .tl-tip, .tl-reading > .tl-kv-row, .tl-reading > .tl-power { grid-column: 1 / -1; }
+.tl-kv-row { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 18px; }
+.tl-kv-row > div, .tl-kv-row > div:first-child { padding-top: 7px; border-top: 1px solid var(--line); }
+.tl-sub { font-weight: 400; }
+.tl-power { display: grid; gap: 7px; min-width: 0; }
+.tl-folder-bar.warn i { background: var(--warning); }
+
+/* What's Using Space: Recommendations or Overview. */
+.tl-tabs { justify-self: start; margin: -2px 0 2px; }
+.tl-tabs button { min-width: 0; }
+.tl-recs { display: grid; gap: 12px; min-width: 0; }
+.tl-recs-group { display: grid; gap: 7px; min-width: 0; }
+.tl-recs-list { list-style: none; margin: 0; padding: 0; display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tl-recs-list > li { display: grid; border-top: 1px solid var(--line); min-width: 0; }
+.tl-recs-list > li:first-child { border-top: 0; }
+.tl-rec-row { display: flex; align-items: center; gap: 2px; padding-right: 4px; min-width: 0; }
+.tl-rec-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 48px; padding: 6px 6px 6px 12px; cursor: pointer; }
+.tl-rec-main input { margin: 0; width: 15px; height: 15px; accent-color: var(--accent); }
+.tl-rec-box { flex: none; display: grid; place-items: center; width: 16px; margin-left: 12px; margin-right: -8px; color: var(--ink-3); }
+.tl-rec-box + .tl-rec-main { grid-template-columns: minmax(0, 1fr) auto; }
+.tl-rec-name { display: grid; gap: 1px; min-width: 0; }
+.tl-rec-name b { font-weight: 550; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-rec-name .small { line-height: 1.35; }
+.tl-rec-size { font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.tl-rec-more .icon { transition: transform .15s ease; }
+.tl-rec-more[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.tl-rec-advice { margin: 0 12px 10px 38px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.tl-recs code, .tl-confirm code { font: 12px var(--mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.tl-paths { list-style: none; margin: 0 12px 10px 38px; padding: 6px 10px; display: grid; gap: 3px; border-radius: 8px; background: var(--pane-2); max-height: 220px; overflow: auto; }
+.tl-paths li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; font-size: 12px; }
+.tl-paths .tl-rec-size { font-size: 12px; font-weight: 400; color: var(--ink-2); }
+.tl-recs-none { margin: 0; line-height: 1.5; }
+.tl-recs-skipped { display: grid; gap: 8px; }
+.tl-recs-skipped .link-btn { font-size: inherit; }
+.tl-done { display: grid; gap: 8px; }
+.tl-done > p { display: flex; align-items: flex-start; gap: 8px; margin: 0; line-height: 1.45; }
+.tl-done > p > .icon { flex: none; margin-top: 3px; color: var(--good); }
+.tl-failed { margin: 4px 0 0; padding-left: 16px; display: grid; gap: 3px; font-size: 12.5px; }
+.tl-foot-acts { display: inline-flex; gap: 8px; flex: none; justify-content: flex-end; }
+.tl-screen .modal-foot .tl-where { flex: 1; min-width: 0; }
+/* The OK: every path that would go, the computer named, and Cancel first. */
+.tl-confirm { display: grid; gap: 10px; min-width: 0; }
+.tl-confirm h4 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.tl-confirm p { margin: 0; line-height: 1.45; }
+.tl-confirm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: min(46vh, 420px); overflow: auto; }
+.tl-confirm-list > li > div { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 0 2px 4px; }
+.tl-confirm-list .tl-paths { margin: 0; max-height: none; }
+.tl-confirm-acts { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.tl-confirm .btn.danger { background: var(--critical-fill, var(--critical)); border-color: transparent; color: #fff; }
+
 @media (max-width: 760px) {
   /* A phone's sheet scrolls to its last line, clear of the home indicator. */
+  .tl-rec-main { min-height: 56px; }
+  .tl-rec-more, .tl-confirm-acts .btn, .tl-confirm-acts .ghost-btn, .tl-foot-acts .btn, .tl-tabs button { min-height: 40px; }
+  .tl-rec-more { min-width: 40px; }
+  .tl-foot-acts { flex: 1 1 100%; flex-wrap: wrap; }
+  .tl-paths { margin-left: 12px; }
+  .tl-rec-advice { margin-left: 12px; }
+  .tl-tip { flex-wrap: wrap; }
+  .tl-tip > .btn { min-height: 40px; margin-left: 23px; }
   .modal.tl-screen { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
   .tl-screen .na-dir input { font-size: 16px; }
   .tl-reading { grid-template-columns: minmax(0, 1fr); }

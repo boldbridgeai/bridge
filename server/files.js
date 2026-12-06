@@ -473,7 +473,15 @@ export async function create(root, dirRel, name, { folder = false } = {}) {
 // To the Trash (Recycle Bin), so it can be put back; never deleted outright.
 export async function trash(root, rel) {
   const { real } = await inside(root, rel)
-  if (IS_MAC) {
+  await toTrash(real)
+  return { ok: true }
+}
+// A path, to the Trash: macOS's own trash (15 and later), else through Finder; the Recycle Bin; gio.
+// BRIDGE_TRASH (tests): a program that stands in for each, so no test reaches anyone's Trash.
+export async function toTrash(real) {
+  const own = process.env.BRIDGE_TRASH
+  if (own) await (/\.[cm]?js$/.test(own) ? run(process.execPath, [own, real]) : run(own, [real]))
+  else if (IS_MAC) {
     if (fs.existsSync('/usr/bin/trash')) await run('/usr/bin/trash', [real])
     // Older macOS: through Finder, which macOS asks you to allow once (Automation).
     else {

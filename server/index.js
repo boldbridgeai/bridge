@@ -4180,6 +4180,11 @@ tools.configure({
   guardOf: explorer.guardOf, cloudOf: explorer.cloudOf, mayLook: projects.mayLook, noteAsked: projects.noteAsked, drives: explorer.drives,
   keptOut: () => [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(os.homedir(), d))],
   name: () => relay.thisName(),
+  // Network Speed's relay, timed; Recommendations' iPhone backups (Full Disk Access, never asked
+  // for), and what goes to the Trash from it.
+  relay: () => relay.relayUrl(),
+  fullDisk: async () => !IS_MAC || (await fixes.check('full-disk')).state === 'ok',
+  trash: (abs) => files.toTrash(abs),
 })
 const toolsOff = featureOff('tools')
 app.get('/api/tools', toolsOff, wrap(async () => tools.catalog()))
@@ -4203,6 +4208,16 @@ app.post('/api/tools/jobs/:id/stop', toolsOff, wrap((req) => tools.stop(req.para
 // phone alike. ?folder: the one picked (What's Using Space, Disk Speed), for its disk.
 app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
   try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req) })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+})
+// What's Using Space's Recommendations, ticked and OK'd, to the Trash (tools/space.js): from this
+// computer's window or a phone, each path as the person saw it, and only one the last look found.
+app.post('/api/tools/space/trash', toolsOff, async (req, res) => {
+  try {
+    const b = req.body || {}
+    const r = await tools.spaceTrash({ at: String(b.at || ''), items: Array.isArray(b.items) ? b.items : [], here: atComputer(req) })
+    if (r.moved.length) counts.add('tools.space.trashed')
+    res.json(r)
+  } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null }) }
 })
 // A file a job made, to the device that asked (the phone's Save, a browser's Download).
 app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
