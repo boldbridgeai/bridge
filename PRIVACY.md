@@ -11,7 +11,7 @@ keeps only what it needs to work (below). Nothing else goes to the project or it
 your own and the phone apps send the project nothing. There are no ads, and there's no account unless you want Bridge AI's relay, or Early Access from a Bold
 Bridge account (below); anyone can pick Early Access in Settings › About & Updates without one.
 
-Last updated: November 2026.
+Last updated: December 2026.
 
 ## On your computer
 
@@ -37,6 +37,16 @@ the check asks for the list of recent releases, and an early-access code from yo
 account is checked on your computer and never sent), and usage stats and crash reports to the project unless you turn them off (below). Its fonts and icons are part of the app, so nothing is fetched to draw
 it. On Windows and Linux, the desktop app's spell check gets the dictionaries for your languages
 once, from Google, as Chrome does; nothing you type goes with them (a Mac uses its own).
+
+**Network Speed** (Tools) sends test data only when you press Start Test or Test Again, and its
+screen says where before it starts: on a Mac, through the Mac's own `networkQuality`, to Apple's
+servers for that test, under Apple's terms; on Windows and Linux (or a Mac without it), to
+Cloudflare's speed test at `speed.cloudflare.com` (downloads from its `__down` and uploads of filler
+bytes to its `__up`, as Cloudflare's own speed test makes them), under Cloudflare's terms. What goes
+is the test's data and the requests themselves, which show your IP address as any connection does;
+nothing of yours goes with them, and the numbers it finds are kept on your computer (and shown on
+your phone from there). What's Using Space, Battery Health and Disk Speed read your computer and
+send nothing; Disk Speed writes one test file in the folder you pick and deletes it after.
 
 When you install something from Bridge AI, it comes from where it's published, under that
 publisher's terms: Node.js from nodejs.org, a coding agent from its maker's own installer or from

@@ -1,0 +1,20 @@
+{
+  "base_rtt" : 21.333,
+  "dl_flows" : 12,
+  "dl_throughput" : 412345678,
+  "end_date" : "12/5/26, 9:41:20 AM",
+  "il_h2_req_resp" : [ 22, 21, 23 ],
+  "il_tcp_handshake_443" : [ 20, 21 ],
+  "il_tls_handshake" : [ 24, 25 ],
+  "interface_name" : "en0",
+  "lud_foreign_h2_req_resp" : [ 48, 51, 46 ],
+  "lud_foreign_tcp_handshake_443" : [ 45, 44 ],
+  "lud_foreign_tls_handshake" : [ 50, 52 ],
+  "lud_self_h2_req_resp" : [ 40, 42 ],
+  "os_version" : "Version 26.2 (Build 25C56)",
+  "responsiveness" : 1240.433,
+  "start_date" : "12/5/26, 9:41:01 AM",
+  "test_endpoint" : "nq.example.invalid",
+  "ul_flows" : 12,
+  "ul_throughput" : 38123456
+}
