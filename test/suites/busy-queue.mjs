@@ -9,7 +9,7 @@
 //   the same on a desktop (1440 px, light and dark), with one taken back (never sent) and one
 //   changed before it went (the change is what goes); Enter with the caret back in what's written
 //   (src/enter.js) a new line, in the message box while it works (not queued, the hint saying only
-//   ⌘⏎ interrupts and sends) and in the queued one being changed (the hint saying ⌘⏎ saves, which
+//   ⌘⏎ sends now) and in the queued one being changed (the hint saying ⌘⏎ saves, which
 //   it does);
 //   two sent at once to an agent that's free: one goes in and the other waits its turn (the
 //   second found the first still in the input box and cleared it);
@@ -74,13 +74,13 @@ try {
     const takenBack = await until(async () => same(await queueOf(ag.paneId), [msgs[0], msgs[2]]) && same((await bubbles(p)).map((x) => x.text), [msgs[0], msgs[2]]), 5000, 100)
     ok(!!takenBack, `desktop ${look.mode}: one taken back`, { computer: await queueOf(ag.paneId), chat: await bubbles(p) })
     // While it works, the caret back in what's written: Enter is a new line there (it isn't queued),
-    // and the hint says only ⌘⏎ interrupts and sends.
+    // and the hint says only ⌘⏎ sends now.
     const box = p.locator('.composer textarea')
     await box.fill('Look at the refunds too')
     for (let i = 0; i < 4; i++) await box.press('ArrowLeft')
     await box.press('Enter')
-    const busyHint = await until(async () => { const x = (await p.locator('.composer-stack .busy-hint').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Working( · \d+ queued)? · (⌘|Ctrl)⏎ interrupt and send$/.test(x) && x }, 4000, 100)
-    ok((await box.inputValue()) === 'Look at the refunds\n too' && (await bubbles(p)).length === 2 && !!busyHint, `desktop ${look.mode}: while it works, Enter with the caret back in the words is a new line, not queued, and the hint says ⌘⏎ interrupts and sends`, { box: await box.inputValue(), hint: await p.locator('.composer-stack .busy-hint').innerText().catch(() => '') })
+    const busyHint = await until(async () => { const x = (await p.locator('.composer-stack .busy-hint').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Working( · \d+ queued)? · (⌘|Ctrl)⏎ send now$/.test(x) && x }, 4000, 100)
+    ok((await box.inputValue()) === 'Look at the refunds\n too' && (await bubbles(p)).length === 2 && !!busyHint, `desktop ${look.mode}: while it works, Enter with the caret back in the words is a new line, not queued, and the hint says ⌘⏎ sends now`, { box: await box.inputValue(), hint: await p.locator('.composer-stack .busy-hint').innerText().catch(() => '') })
     await box.fill('')
     // Changing a queued one, Enter as in the box: with the caret back in it a new line (the hint
     // saying ⌘⏎ saves), and ⌘⏎ saves; Save does too.

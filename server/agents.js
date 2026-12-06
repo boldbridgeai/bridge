@@ -20,7 +20,14 @@
 //               conversation can't come along: it starts fresh there, if you say so.
 //   sessionId   'assign': Bridge picks the id and passes it in start(); 'discover': read it from
 //               the newest transcript file after launch (see transcripts.js)
-//   busy        screen text that means it's working (checked on the last lines)
+//   busy        screen text that means it's working (checked on the last lines; busyLines: only
+//               that many, for one whose working line is right over its box)
+//   asks        screen text that means it waits on you (a permission it asks for), where its own
+//               differs from the rest and would otherwise read as working (its busy text on it too);
+//               looked for in its last 4 lines, where it asks
+//   status      'osc7501': it says itself whether it works, waits on you or is done, in OSC 7501
+//               (runtime/builtin.js), which then goes before what its screen says
+//   env         variables it's started with, besides yours (Antigravity CLI's, to say its status)
 //   busyFromOutput  no such text: treat steady output you didn't type as working (built-in runtime)
 //   herdr       herdr's own name for this agent, when herdr can start and track it natively
 //   model(m)    arguments that pick a model (from your settings: agents.<kind>.model)
@@ -45,7 +52,11 @@
 //               [] for Gemini CLI, which signs in when it starts (index.js preselects Google)
 //   caps        chat: a transcript Bridge can render; subagents; commands: a "/" menu;
 //               questions: Claude-style pickers become clickable cards; inputBox: Bridge can
-//               see what's typed in its prompt and avoid merging messages
+//               see what's typed in its prompt and avoid merging messages; typeAhead: a message
+//               typed in while it works is taken without stopping what it's doing (it queues it,
+//               or takes it in at its next step, as its docs or source say), so Send now types it
+//               in at once; without it, Send now holds it first in line until the agent is free
+//               (never Esc: what it's doing is stopped only by Stop)
 //   submit      how a message goes in, where it differs from the rest (pasted, Enter 120 ms later):
 //               enterAfter, the wait before Enter, past the time the CLI takes an Enter as part of
 //               what was pasted (its source names it below); bracketed: pasted as one bracketed
@@ -258,21 +269,40 @@ export const AGENTS = [
   // Gemini CLI takes an Enter within 40 ms of a paste as a newline, and one within 30 ms of a key
   // (packages/cli/src/ui/components/InputPrompt.tsx, contexts/KeypressContext.tsx); the 40 ms end on
   // a timer, which runs late while it draws a long paste, so Enter waits longer.
-  { kind: 'gemini', label: 'Gemini CLI', install: { npm: '@google/gemini-cli', brew: 'gemini-cli' }, bin: ['gemini'], herdr: 'gemini', start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], access: (lvl) => (lvl === 'edits' ? ['--approval-mode', 'auto_edit'] : lvl === 'full' ? ['--approval-mode', 'yolo'] : []), login: [], caps: { chat: true }, submit: { enterAfter: 250 } },
+  // A message typed while it works waits in its own queue and goes when it's free (packages/cli/src/ui/
+  // hooks/useMessageQueue.ts): typeAhead.
+  { kind: 'gemini', label: 'Gemini CLI', install: { npm: '@google/gemini-cli', brew: 'gemini-cli' }, bin: ['gemini'], herdr: 'gemini', start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], access: (lvl) => (lvl === 'edits' ? ['--approval-mode', 'auto_edit'] : lvl === 'full' ? ['--approval-mode', 'yolo'] : []), login: [], caps: { chat: true, typeAhead: true }, submit: { enterAfter: 250 } },
   // Google's Antigravity CLI: what Google AI plans moved to when Gemini CLI stopped serving them (18
   // June 2026; Gemini CLI goes on for API keys and Code Assist licences). It signs in in the browser
-  // the first time it starts. Its conversations aren't read into Chat yet, so it's a terminal.
-  { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: [], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, busy: ESC_INTERRUPT, access: (lvl) => (lvl === 'edits' ? ['--mode', 'accept-edits'] : lvl === 'full' ? ['--dangerously-skip-permissions'] : []), caps: {} },
+  // the first time it starts. Chat from the transcript it writes for each conversation (otherlogs.js;
+  // antigravity.google/docs/hooks), found once it has one, and from its terminal until then
+  // (termchat.js); --conversation <id> opens one again (antigravity.google/docs/cli/conversations).
+  // Its status: "esc to cancel" right over its box while a turn runs (its last lines: busyLines),
+  // which its permission prompt shows too, at its foot (asks: "Run this command?", "↑/↓ Navigate ·
+  // tab Amend"; github.com/google-antigravity/antigravity-cli, issues 1492 and 1560), and its own
+  // OSC 7501 reports (working, blocked, done), which it sends with AGY_CLI_OSC7501=on (its
+  // changelog, 1.4.0). A message typed while it works waits in its queue ("▸ … (alt+m to send
+  // immediately)", issue 1804) until the turn ends, never stopping it: typeAhead. It takes a
+  // bracketed paste as one (Bubble Tea); how long it counts keys after a paste as part of it isn't
+  // said (changelog 1.1.14), so Enter waits 300 ms.
+  { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: [], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /Run this command\?|↑\/↓ Navigate · tab Amend/, status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: (lvl) => (lvl === 'edits' ? ['--mode', 'accept-edits'] : lvl === 'full' ? ['--dangerously-skip-permissions'] : []), caps: { chat: true, typeAhead: true }, submit: { bracketed: true, enterAfter: 300 } },
   { kind: 'grok', label: 'Grok', model: (m) => ['--model', m], models: [], install: { npm: '@vibe-kit/grok-cli' }, bin: ['grok'], herdr: 'grok', start: () => [], busy: ESC_INTERRUPT, caps: {} },
   { kind: 'cursor', label: 'Cursor Agent', model: (m) => ['--model', m], models: [], install: { unix: 'curl https://cursor.com/install -fsS | bash' }, bin: ['cursor-agent'], herdr: 'cursor', start: () => [], busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true } },
-  { kind: 'copilot', label: 'GitHub Copilot CLI', install: { unix: 'curl -fsSL https://gh.io/copilot-install | bash', win: 'winget install GitHub.Copilot', npm: '@github/copilot', brew: 'copilot-cli' }, bin: ['copilot'], start: () => [], busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true } },
+  // Copilot CLI takes a message sent while it works as steering, at its next step, without stopping
+  // (docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/steer-agents): typeAhead.
+  { kind: 'copilot', label: 'GitHub Copilot CLI', install: { unix: 'curl -fsSL https://gh.io/copilot-install | bash', win: 'winget install GitHub.Copilot', npm: '@github/copilot', brew: 'copilot-cli' }, bin: ['copilot'], start: () => [], busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true, typeAhead: true } },
   // OpenCode puts a paste in its box only after looking whether it's a file's path, and an Enter
-  // before then sends nothing (packages/tui/src/component/prompt/index.tsx, pasteInputText).
-  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: ESC_INTERRUPT, login: ['auth', 'login'], caps: {}, submit: { enterAfter: 300 } },
-  { kind: 'amp', label: 'Amp', install: { npm: '@sourcegraph/amp' }, bin: ['amp'], start: () => [], busy: ESC_INTERRUPT, login: ['login'], caps: {} },
+  // before then sends nothing (packages/tui/src/component/prompt/index.tsx, pasteInputText). A
+  // message sent while it works goes in before its next call to the model (its session inbox,
+  // packages/schema/src/session-inbox.ts): typeAhead.
+  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: ESC_INTERRUPT, login: ['auth', 'login'], caps: { typeAhead: true }, submit: { enterAfter: 300 } },
+  // Amp: Enter while it works steers it after its current step; Esc twice stops it
+  // (ampcode.com/docs/cli/keybindings): typeAhead.
+  { kind: 'amp', label: 'Amp', install: { npm: '@sourcegraph/amp' }, bin: ['amp'], start: () => [], busy: ESC_INTERRUPT, login: ['login'], caps: { typeAhead: true } },
   // Qwen Code drops an Enter within 500 ms of a paste on Windows and on Node.js before 20
-  // (packages/cli/src/ui/components/InputPrompt.tsx, its paste workaround).
-  { kind: 'qwen', label: 'Qwen Code', install: { npm: '@qwen-code/qwen-code' }, bin: ['qwen'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], caps: { chat: true }, submit: { enterAfter: 650 } },
+  // (packages/cli/src/ui/components/InputPrompt.tsx, its paste workaround). Enter while it works
+  // takes the message in at its next tool's end (docs/users/reference/keyboard-shortcuts.md): typeAhead.
+  { kind: 'qwen', label: 'Qwen Code', install: { npm: '@qwen-code/qwen-code' }, bin: ['qwen'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], caps: { chat: true, typeAhead: true }, submit: { enterAfter: 650 } },
   // Aider's /model switches its main model in place (aider.chat/docs/usage/commands.html). It asks
   // for bracketed paste only while its prompt waits, and a line break typed bare sends what's before
   // it (prompt_toolkit reads LF as Enter): so always bracketed, which prompt_toolkit reads either way.
@@ -280,8 +310,9 @@ export const AGENTS = [
   { kind: 'goose', label: 'Goose', install: { unix: 'curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash' }, bin: ['goose'], start: () => ['session'], busy: ESC_INTERRUPT, login: ['configure'], caps: {} },
   { kind: 'muse', label: 'Muse Code (Meta)', install: { unix: 'curl -fsSL https://dev.meta.ai/install.sh | bash' }, bin: ['muse'], start: () => [], busy: ESC_INTERRUPT, caps: {} },
   // Crush makes a long paste (over 10 lines) an attachment in the background, and an Enter before
-  // it's there sends nothing (internal/ui/model/ui.go, handlePasteMsg).
-  { kind: 'crush', label: 'Crush', install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, login: ['login'], caps: {}, submit: { enterAfter: 300 } },
+  // it's there sends nothing (internal/ui/model/ui.go, handlePasteMsg). What's sent while it works is
+  // queued and taken in at its next step (internal/agent/agent.go): typeAhead.
+  { kind: 'crush', label: 'Crush', install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, login: ['login'], caps: { typeAhead: true }, submit: { enterAfter: 300 } },
   // The ones below say how to go on with a folder's last conversation, but not by an id Bridge AI can
   // read: continues, so resume() takes no id, and a restart (built-in runtime) starts each again in
   // its folder's last conversation. No chat view yet: where they keep conversations isn't documented.
@@ -290,16 +321,19 @@ export const AGENTS = [
   // (kiro.dev/docs/reference/cli-commands: kiro-cli chat [OPTIONS] [INPUT], --resume, kiro-cli login;
   // macOS, Linux and Windows 11: kiro.dev/docs/getting-started/installation). Its options are
   // chat's, after it, so no model or access flags here.
-  { kind: 'kiro', label: 'Kiro CLI', install: { unix: 'curl -fsSL https://cli.kiro.dev/install | bash' }, bin: ['kiro-cli'], start: ({ prompt }) => ['chat', ...(prompt ? [prompt] : [])], promptArg: true, resume: () => ['chat', '--resume'], continues: true, busy: ESC_INTERRUPT, login: ['login'], caps: {} },
+  // A message sent while it works steers it at its next safe point (kiro.dev/docs/cli/chat/queue-steering): typeAhead.
+  { kind: 'kiro', label: 'Kiro CLI', install: { unix: 'curl -fsSL https://cli.kiro.dev/install | bash' }, bin: ['kiro-cli'], start: ({ prompt }) => ['chat', ...(prompt ? [prompt] : [])], promptArg: true, resume: () => ['chat', '--resume'], continues: true, busy: ESC_INTERRUPT, login: ['login'], caps: { typeAhead: true } },
   // Kimi Code (Moonshot AI; More Models, as Moonshot's models are: labs.js). Nothing on its command
   // line opens its screen with a first message (-p runs one and exits), so it's typed in; --continue,
   // the newest session in this folder; --model; kimi login, a device code
   // (moonshotai.github.io/kimi-code/en/reference/kimi-command; installers: its README).
-  { kind: 'kimi', label: 'Kimi Code', model: (m) => ['--model', m], models: [], install: { unix: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://code.kimi.com/kimi-code/install.ps1 | iex"' }, bin: ['kimi'], start: () => [], resume: () => ['--continue'], continues: true, busy: ESC_INTERRUPT, login: ['login'], caps: {} },
+  // Enter while it works queues the message (docs/en/reference/keyboard.md): typeAhead.
+  { kind: 'kimi', label: 'Kimi Code', model: (m) => ['--model', m], models: [], install: { unix: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://code.kimi.com/kimi-code/install.ps1 | iex"' }, bin: ['kimi'], start: () => [], resume: () => ['--continue'], continues: true, busy: ESC_INTERRUPT, login: ['login'], caps: { typeAhead: true } },
   // Auggie (Augment Code): its first instruction as its argument, still on its screen; --model;
   // auggie auth login (docs.augmentcode.com/cli/reference). Its --continue doesn't say it keeps to
-  // the folder, so a restart starts it fresh.
-  { kind: 'auggie', label: 'Auggie', model: (m) => ['--model', m], models: [], install: { npm: '@augmentcode/auggie' }, bin: ['auggie'], start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true, busy: ESC_INTERRUPT, login: ['auth', 'login'], caps: {} },
+  // the folder, so a restart starts it fresh. Enter while it works steers it, Esc stops it
+  // (docs.augmentcode.com/cli/interactive): typeAhead.
+  { kind: 'auggie', label: 'Auggie', model: (m) => ['--model', m], models: [], install: { npm: '@augmentcode/auggie' }, bin: ['auggie'], start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true, busy: ESC_INTERRUPT, login: ['auth', 'login'], caps: { typeAhead: true } },
   // Factory's Droid: droid "…" starts its screen with that first (docs.factory.com/droid-cli/cli-reference).
   // It signs in inside its screen (/login). Its --resume takes the last session anywhere, so a restart
   // starts it fresh.

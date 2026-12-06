@@ -40,6 +40,7 @@ const x11 = () => !!process.env.DISPLAY
 
 // ---------- what can work here ----------
 // { can, via, why, asks } now, and allowed (whether the system lets it press keys) when it asks.
+// later: it can't now, but can once something outside the build changes (the app connecting).
 let xdotool = null
 const findXdotool = async () => (xdotool ??= !!(await which('xdotool').catch(() => null)))
 let access = { at: 0, allowed: null }
@@ -47,8 +48,17 @@ export async function status({ fresh = false } = {}) {
   if (TEST_INPUT) return { can: true, via: 'test', allowed: true }
   if (IS_MAC) {
     if (!fs.existsSync(HELPER)) return { can: false, via: 'bridgekeys', why: "bridgekeys isn't in this build (it needs Xcode's command line tools)" }
-    if (screenVia() === 'none') return { can: false, via: 'bridgekeys', why: NOT_CONNECTED }
-    if (fresh || Date.now() - access.at > 10000) access = { at: Date.now(), allowed: await askHelper(['control-access']).then((j) => !!j?.allowed, () => null) }
+    // (Bridge AI Screen not connected: the app starts it, so it's said as what's needed, not never.)
+    if (screenVia() === 'none') return { can: false, via: 'bridgekeys', why: NOT_CONNECTED, later: true }
+    // (Asked of Bridge AI Screen, which can take a while to answer: what's waited for is at most a
+    // second and a half, unless fresh, and what it said last stands meanwhile. The @screen row
+    // waited for it as the message box's menu opened, which showed only files until then.)
+    if (fresh || Date.now() - access.at > 10000) {
+      const asking = access.asking || askHelper(['control-access']).then((j) => !!j?.allowed, () => null).then((allowed) => { access = { at: Date.now(), allowed }; return allowed })
+      access = { ...access, asking }
+      asking.finally(() => { if (access.asking === asking) delete access.asking })
+      await (fresh ? asking : Promise.race([asking, new Promise((r) => setTimeout(r, 1500))]))
+    }
     return { can: true, via: 'bridgekeys', asks: 'accessibility', allowed: access.allowed }
   }
   if (IS_WIN) return { can: true, via: 'sendinput', allowed: true }

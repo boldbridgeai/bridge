@@ -80,13 +80,16 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // one too old to say: told so, never given it.
   const unmarked = (who) => !!who && !who.person
   const unmarkedWhy = (who) => `${plain(who.dev?.name, 60) || 'That computer'} didn't say a person asked this (from its Bridge AI app's own window, or a phone paired with it). Use one of those, or update Bridge AI there.`
+  // Not offered (show: false) still says why (code, why): with @ alone the menu leaves the row out,
+  // but @screen typed out shows it with that, rather than only files whose names match.
   async function status(req, pane) {
     const a = await findAgent(pane).catch(() => null)
-    if (!may(a)) return { show: false }
+    if (!a) return { show: false }
+    if (!may(a)) return { show: false, code: 'tools', why: toolsWhy(a) }
     const who = asker(req)
     const here = !who && fromWindow(req)
     let need = await remote.agentNeeds(who)
-    if (need?.never) return { show: false }
+    if (need?.never) return { show: false, code: need.code, why: need.why }
     if (need?.code !== 'trial' && !a.screenTools) need = { code: 'tools', why: toolsWhy(a), ...(a.sessionId ? { fix: 'restart' } : {}) }
     if (!need && !who && !here) need = { code: 'window', why: windowWhy() }
     if (!need && unmarked(who)) need = { code: 'person', why: unmarkedWhy(who) }

@@ -170,6 +170,12 @@ export async function promptSafe(rt, paneId, text, agent) {
   return { ...(await typeIn(rt, paneId, text, agent)), cleared }
 }
 
+// Told of each message once it's typed in and sent (termchat.js keeps them, for the agents whose
+// Chat is made from their terminal).
+let typed = () => {}
+export const onTyped = (fn) => { typed = fn }
+const told = (paneId, text, agent) => { try { typed(paneId, text, agent) } catch { /* only told */ } }
+
 // Readers of an agent's input box, by its submit.box (agents.js).
 const BOX = { draft: draftIn, codex: codexBox }
 const SHOW_MS = 4000 // for a pasted message to show in the box
@@ -194,7 +200,7 @@ export async function typeIn(rt, paneId, text, agent) {
   const how = adapter(agent?.kind).submit || {}
   const read = BOX[how.box]
   const look = async () => { try { return read(await rt.read(paneId, 40)) } catch { return null } }
-  if (!read || (await look()) === null) { await rt.prompt(paneId, text, how); return { ok: true } }
+  if (!read || (await look()) === null) { await rt.prompt(paneId, text, how); told(paneId, text, agent); return { ok: true } }
   const name = adapter(agent.kind).label
   const at = Date.now()
   const r = await rt.prompt(paneId, text, { ...how, enter: !how.shown })
@@ -214,7 +220,7 @@ export async function typeIn(rt, paneId, text, agent) {
       covered = left === null ? covered || Date.now() : 0
       if (left === '' || (covered && Date.now() - covered >= 600)) break
     }
-    if (!left) return seen ? { ok: true, taken: true } : { ok: true }
+    if (!left) { told(paneId, text, agent); return seen ? { ok: true, taken: true } : { ok: true } }
     if (again) throw new NotTaken(name, true)
     await rt.input(paneId, [{ keys: ['enter'] }])
   }

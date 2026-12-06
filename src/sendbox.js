@@ -63,9 +63,9 @@ export function sentTo(r, name) {
 }
 
 // way: 'prompt' (typed in now, or held by the computer while the agent is busy), 'queue', or 'steer'
-// (interrupt it, and this goes first). typed: the box you typed it in, for History › Commands
-// (server/cmdhistory.js). { cid, sent }: sent settles with the computer's answer, or fails with its
-// refusal.
+// (Send now: never stopping it, typed in at once or first in line). typed: the box you typed it in,
+// for History › Commands (server/cmdhistory.js). { cid, sent }: sent settles with the computer's
+// answer, or fails with its refusal.
 // screenNonce: what the agent's computer gave for @screen in it (ScreenUse.jsx), sent with it and
 // never kept (a message sent again after a reload is asked for again).
 export function send(pane, way, text, cid = newCid(), { typed = null, screenNonce = null } = {}) {

@@ -756,11 +756,14 @@ export function createDemo({ everything = true } = {}) {
     return it
   })
   on('DELETE', '/agents/:pane/queue/:id', ({ p }) => { S.queue[p.pane] = (S.queue[p.pane] || []).filter((x) => x.id !== p.id); bump(); return ok })
+  // Send now: never stops what it's doing (as the server: index.js); here it goes first in line.
   on('POST', '/agents/:pane/steer', ({ p, body }) => {
-    const a = agent(p.pane)
-    interrupt(a)
-    setTimeout(() => prompt(a, String(body?.text || '').trim()), 600)
-    return { ...ok, steered: true }
+    agent(p.pane)
+    const text = String(body?.text || '').trim()
+    const item = { id: uid(), text, at: iso(), now: true, ...(body?.cid ? { cid: String(body.cid) } : {}) }
+    ;(S.queue[p.pane] ||= []).unshift(item)
+    bump()
+    return { ...item, now: true, queued: true, position: 1 }
   })
   on('POST', '/agents/:pane/keys', ({ p, body }) => { type(agent(p.pane), [{ keys: (body?.keys || []).map(String) }]); return ok })
   on('POST', '/panes/:pane/input', ({ p, body }) => {

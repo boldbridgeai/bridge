@@ -31,6 +31,9 @@ const http = require('node:http')
 const { spawn } = require('node:child_process')
 
 const args = process.argv.slice(2)
+// A new conversation's log: what you sent and what it said go in it too, as Codex writes them.
+let rollout = null
+const logged = (role, text) => { if (rollout) fs.appendFileSync(rollout, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload: { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] } }) + '\n') }
 const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')
 const auth = path.join(home, 'auth.json')
 const CODE = 'ABCD-12345'
@@ -134,7 +137,8 @@ if (process.stdin.isTTY) {
     const id = require('node:crypto').randomUUID()
     session = id
     fs.mkdirSync(day, { recursive: true })
-    fs.writeFileSync(path.join(day, `rollout-${now.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`), JSON.stringify({ timestamp: now.toISOString(), type: 'session_meta', payload: { id, timestamp: now.toISOString(), cwd: process.cwd(), originator: 'codex_cli_rs', cli_version: '0.160.0' } }) + '\n')
+    rollout = path.join(day, `rollout-${now.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`)
+    fs.writeFileSync(rollout, JSON.stringify({ timestamp: now.toISOString(), type: 'session_meta', payload: { id, timestamp: now.toISOString(), cwd: process.cwd(), originator: 'codex_cli_rs', cli_version: '0.160.0' } }) + '\n')
   }
   composer(session)
   return
@@ -160,7 +164,7 @@ console.log('codex-cli 0.160.0 (stand-in)')
 //     paste left off, as before a terminal has seen it asked for. Keys as they came in ~/codex-typed.log
 function composer(session) {
   const flag = (n) => fs.existsSync(path.join(os.homedir(), n))
-  const got = (text) => fs.appendFileSync(path.join(os.homedir(), 'codex-got.log'), JSON.stringify({ session, text }) + '\n')
+  const got = (text) => { fs.appendFileSync(path.join(os.homedir(), 'codex-got.log'), JSON.stringify({ session, text }) + '\n'); logged('user', text) }
   let box = '' // what's typed, with a placeholder for each long paste
   const pastes = new Map() // placeholder -> the paste
   let pending = '' // keys of a run not in the box yet
@@ -190,8 +194,10 @@ function composer(session) {
     mine.push(text)
     working = Date.now()
     clearTimeout(turn)
-    turn = setTimeout(() => { working = 0; said = `Done: ${text.split('\n')[0]}`; draw() }, 1500)
+    turn = setTimeout(() => { working = 0; said = `Done: ${text.split('\n')[0]}`; logged('assistant', said); draw() }, workFor(text))
   }
+  // "busy <s>" works <s> seconds (agent-parity: a message sent meanwhile); anything else 1.5.
+  const workFor = (text) => { const b = /^busy (\d+(?:\.\d+)?)/.exec(text.trim()); return b ? Number(b[1]) * 1000 : 1500 }
   const paste = (t) => {
     t = t.replace(/\r\n?/g, '\n')
     if ([...t].length > 1000) {

@@ -1775,7 +1775,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const name = thisName()
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { code: 'noDisplay', never: true, why: `${name} has no screen to use (Bridge AI runs there without a desktop).` }
     const st = await input.status()
-    if (!st.can) return { code: 'input', why: st.why, never: st.via !== 'xdotool' }
+    if (!st.can) return { code: 'input', why: st.why, never: st.via !== 'xdotool' && !st.later }
     if (!trialOn()) return { code: 'trial', why: here ? 'Remote Screen and Preview is off here. Turn it on to let an agent use this screen.' : `Remote Screen and Preview is off on ${name}. It's turned on at ${name} itself, in ${placeEn('remote-screen-on')}.`, ...(here ? { fix: 'turn-on' } : {}) }
     if (here && heldForAgent()) return { code: 'agentScreen', why: `An agent is using this screen now: only someone at ${name} gives another one the screen (use its mouse or keyboard first), or stop that one.` }
     if (!here) {
