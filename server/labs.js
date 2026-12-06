@@ -1,6 +1,6 @@
 import { placeEn } from '../shared/places.js'
-// More models, off to start with: Alibaba's Qwen (and Qwen Code), DeepSeek, Moonshot's Kimi, Zhipu's
-// GLM (Z.ai), and the like served by hosts like OpenRouter or run in Ollama (MiniMax, Hunyuan, ERNIE,
+// More models, off to start with: Alibaba's Qwen (and Qwen Code), DeepSeek, Moonshot's Kimi (and
+// Kimi Code), Zhipu's GLM (Z.ai), and the like served by hosts like OpenRouter or run in Ollama (MiniMax, Hunyuan, ERNIE,
 // ...). Left out everywhere (the agents to start, Settings › Model Providers, the models a chat,
 // a summary or a second opinion can use, usage) and their saved keys aren't handed to agents,
 // unless Settings › Model Providers › "Show more models" is on (moreModels; paths.js carries over the
@@ -9,7 +9,7 @@ let cfg = {}
 export const configure = (c) => { cfg = c || {} }
 export const moreOn = () => cfg.moreModels === true
 
-const AGENTS = new Set(['qwen'])
+const AGENTS = new Set(['qwen', 'kimi'])
 // Settings › Model Providers ids, and the names usage readings use.
 const PROVIDERS = new Set(['deepseek', 'moonshot', 'kimi', 'zai'])
 const MODEL = /qwen|qwq|deepseek|kimi|moonshot|(^|[^a-z])glm|zhipu|z-ai\/|minimax|hunyuan|ernie|baichuan|internlm|01-ai|(^|\/)yi-|doubao|stepfun/i

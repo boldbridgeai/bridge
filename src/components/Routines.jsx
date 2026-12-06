@@ -8,6 +8,7 @@ import { parse, tidy, toText, describe, next, EXAMPLE } from '../../shared/sched
 import { makeRoutine, nameFrom, shortDir } from './routineDraft.js'
 import { where } from './settings/search.js'
 import { t, tx, locale, tn } from '../i18n/index.js'
+import { plainOf } from '../../shared/excerpt.js'
 
 const EVERY = [['day', tx('Daily')], ['weekday', tx('Weekdays')], ['2d', tx('Every 2 days')], ['3d', tx('Every 3 days')], ['week', tx('Weekly')], ['2w', tx('Every 2 weeks')], ['month', tx('Monthly')]]
 const everyLabel = (e) => {
@@ -193,7 +194,7 @@ function RunList({ runs, onOpenAgent }) {
         return (
           <li key={`${x.at}-${i}`} className={tone}>
             <Icon name={icon} size={11} />
-            <span className="r-run-main">{words}{x.ended?.said && <q className="r-said">{x.ended.said}</q>}</span>
+            <span className="r-run-main">{words}{x.ended?.said && <q className="r-said">{plainOf(x.ended.said)}</q>}</span>
             {x.paneId && !x.ended?.closed && onOpenAgent && <button type="button" className="link-btn" onClick={() => onOpenAgent(x.paneId)}>{t('Open')}</button>}
           </li>
         )

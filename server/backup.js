@@ -11,7 +11,9 @@
 //     so there (from that computer, or a phone paired with it and kept there: never from this one
 //     through the link).
 //
-// What's in it: each bot (its settings, instructions and what it remembers: bots.js bundleOf, as a
+// What's in it: your own agents (Settings › Agents & Models › Agents › Your Own Agents: each as a
+// program and its arguments, checked here as Settings checks one, its whole command shown first),
+// each bot (its settings, instructions and what it remembers: bots.js bundleOf, as a
 // bot's own export, and what it keeps about each person it talks with, people.json, which its own
 // export leaves out), each connection with its tokens (connections.js; the fields each connector
 // keeps, TOKEN_FIELDS), your routines, the Chief of Staff's playbook, ledger and task list, each
@@ -34,8 +36,8 @@
 // whoever it names); each routine as one made here is (routines.js checkBrought),
 // its command, folder, agent and where it posts shown; each MCP server as Settings › MCP Servers
 // adds one (mcp.js), its whole command and its env's names shown, those that make a program run
-// more than it's asked flagged. From a file, routines and MCP servers (both run things on this
-// computer) are added only when you tick them.
+// more than it's asked flagged. From a file, routines, MCP servers and your own agents (they run
+// things on this computer) are added only when you tick them.
 //
 // One app can't be connected from two computers at once: Slack's Socket Mode would hand each of its
 // events to one of them, so each would see some questions and miss the rest. So nothing runs twice,
@@ -59,7 +61,9 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { dataFile, writeFileAtomic, ROOT, HOME, DATA } from './paths.js'
+import { dataFile, writeFileAtomic, ROOT, HOME, DATA, IS_WIN } from './paths.js'
+import { own as ownAgents, builtInNames } from './agents.js'
+import { checkOwn } from '../shared/ownagents.js'
 import * as store from './bots.js'
 import { rootSays } from './botattach.js'
 import * as conns from './connections.js'
@@ -171,7 +175,7 @@ export async function collect({ withSignatures = false } = {}) {
   for (const f of CHIEF_FILES) { try { chief[f] = fs.readFileSync(path.join(chiefState(), f), 'utf8') } catch { /* not made yet */ } }
   return {
     kind: KIND, v: 1, madeAt: new Date().toISOString(), from: h.computer?.() || 'another computer', app: VERSION,
-    bots, connections, routines: routines.readDefs(), chief, mcp: await mcp.userServersRaw(h.installed || (async () => [])), settings: settingsOf(settings.readUser()), words: wordsHere(),
+    bots, connections, routines: routines.readDefs(), chief, mcp: await mcp.userServersRaw(h.installed || (async () => [])), agents: ownAgents().agents, settings: settingsOf(settings.readUser()), words: wordsHere(),
     ...(withSignatures ? { signatures: await signatures.exportAll() } : {}),
   }
 }
@@ -219,7 +223,7 @@ export async function unseal(file, passphrase) {
 }
 const checked = (x) => {
   if (!x || typeof x !== 'object' || x.kind !== KIND) throw fail('That isn\'t a Bridge AI setup', 400, 'not-backup')
-  for (const k of ['bots', 'connections', 'routines', 'mcp', 'signatures']) if (!Array.isArray(x[k])) x[k] = []
+  for (const k of ['bots', 'connections', 'routines', 'mcp', 'agents', 'signatures']) if (!Array.isArray(x[k])) x[k] = []
   if (!x.chief || typeof x.chief !== 'object') x.chief = {}
   if (!x.settings || typeof x.settings !== 'object') x.settings = {}
   x.words = wordsOf(x.words)
@@ -299,6 +303,7 @@ export async function planOf(x, { kind = 'file', from = null } = {}) {
     const base = { name: clean(s.name, 64), kind: s.kind, agent: a?.label || clean(s.kind, 40), ...(v.error ? {} : { command: v.command ? [v.command, ...(v.args || [])].join(' ') : null, url: v.url, envKeys: v.envKeys, risky: v.risky }) }
     return { ...base, ...(v.error ? { skip: v.error } : !a ? { skip: 'that agent isn\'t on this computer' } : mcp.hasServer(s.kind, s.name) ? { skip: 'it has one by that name already' } : {}) }
   })
+  const owns = ownPlan(x.agents).map(({ def, ...a }) => a) // eslint-disable-line no-unused-vars
   const now = settings.readUser()
   const p = settingsOf(x.settings)
   const keys = Object.keys(p)
@@ -309,11 +314,30 @@ export async function planOf(x, { kind = 'file', from = null } = {}) {
   return {
     from: clean(from || x.from, 80), madeAt: x.madeAt || null, app: x.app || null, kind,
     // (From a file, what runs things on this computer, and its settings, are added only when you tick them.)
-    optIn: kind === 'file' ? ['routines', 'mcp', 'settings', 'signatures'] : [],
-    bots, connections, routines: rs, chief, mcp: servers,
+    optIn: kind === 'file' ? ['routines', 'mcp', 'agents', 'settings', 'signatures'] : [],
+    bots, connections, routines: rs, chief, mcp: servers, agents: owns,
     signatures: x.signatures.filter((y) => ['signature', 'initials'].includes(y?.kind)).slice(0, 40).map((y) => ({ kind: y.kind, name: clean(y.name, 60) })),
     settings: { keys, changes: keys.filter((k) => JSON.stringify(now[k]) !== JSON.stringify(p[k])), values: Object.fromEntries(keys.map((k) => [k, said(p[k])])), words: x.words.length, newWords },
   }
+}
+
+// Your own agents in it, each checked as Settings › Agents & Models › Agents checks one here (the
+// names here taken, and on this system), with its whole command; one that's here already, the same
+// name and command, or that can't be, says why (skip). def: what would be added, with a kind of its own here.
+function ownPlan(list) {
+  const here = ownAgents().agents
+  const names = [...builtInNames(), ...here.map((a) => a.name)]
+  const kinds = here.map((a) => a.kind)
+  return list.filter((a) => a && typeof a === 'object').slice(0, 50).map((a, i) => {
+    const base = { key: clean(a.kind, 48) || String(i), name: clean(a.name, 40) || 'An agent', command: clean(a.command, 600) }
+    if (here.some((y) => y.name.toLowerCase() === base.name.toLowerCase() && y.command === base.command)) return { ...base, skip: 'it\'s here already' }
+    try {
+      const def = checkOwn(a, { taken: names, kinds, win: IS_WIN })
+      names.push(def.name)
+      kinds.push(def.kind)
+      return { ...base, name: def.name, command: def.command, firstMessage: def.firstMessage, flag: def.flag, resume: def.resume, def }
+    } catch (e) { return { ...base, skip: e.message } }
+  })
 }
 
 // ---------- Applied here ----------
@@ -323,8 +347,8 @@ export async function planOf(x, { kind = 'file', from = null } = {}) {
 // applied by (a bot's folders are checked as Settings checks them, from where it's asked).
 // signaturesIn(): throws when your signatures may not be added from where it's applied (signing.js).
 export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore', kind = 'file', req = null, signaturesIn = null } = {}) {
-  const on = (k) => (kind === 'file' && ['routines', 'mcp', 'settings', 'signatures'].includes(k) ? parts[k] === true : parts[k] !== false)
-  const out = { bots: [], connections: [], routines: [], chief: [], mcp: [], settings: [], words: 0, signatures: 0, problems: [] }
+  const on = (k) => (kind === 'file' && ['routines', 'mcp', 'agents', 'settings', 'signatures'].includes(k) ? parts[k] === true : parts[k] !== false)
+  const out = { bots: [], connections: [], routines: [], chief: [], mcp: [], agents: [], settings: [], words: 0, signatures: 0, problems: [] }
   if (on('signatures') && x.signatures.length) {
     try {
       await signaturesIn?.()
@@ -345,6 +369,18 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
     for (const s of x.mcp) {
       const r = await mcp.addRaw(h.installed || (async () => []), s)
       out.mcp.push({ name: clean(s.name, 64), kind: s.kind, ok: r.ok, ...(r.ok ? {} : { error: r.error }) })
+    }
+  }
+  // (Your own agents before the routines and bots that may start one.)
+  if (on('agents') && x.agents.length) {
+    const plan = ownPlan(x.agents)
+    for (const a of plan.filter((y) => y.skip && y.skip !== 'it\'s here already')) out.problems.push(`Your agent ${a.name} wasn't added: ${a.skip}`)
+    const adding = plan.filter((y) => y.def)
+    if (adding.length) {
+      try {
+        h.saveOwnAgents([...ownAgents().agents, ...adding.map((y) => y.def)])
+        out.agents = adding.map((y) => ({ name: y.def.name, kind: y.def.kind }))
+      } catch (e) { out.problems.push(`Your own agents couldn't be added: ${e.message}`) }
     }
   }
   const map = {}

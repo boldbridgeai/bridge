@@ -19,7 +19,7 @@ import './backup.css'
 // and what's coming or paused: a file is made and opened on the computer itself. Exactly what goes
 // and what's left out is under Advanced.
 const PLATFORM = { slack: 'Slack', discord: 'Discord', teams: 'Microsoft Teams' }
-const PARTS = () => [['bots', t('Bots')], ['connections', t('Connections')], ['routines', t('Routines')], ['chief', t('Chief of Staff')], ['mcp', t('MCP Servers')], ['settings', t('Settings')], ['signatures', t('Your Signatures')]]
+const PARTS = () => [['bots', t('Bots')], ['connections', t('Connections')], ['routines', t('Routines')], ['chief', t('Chief of Staff')], ['mcp', t('MCP Servers')], ['agents', t('Your Own Agents')], ['settings', t('Settings')], ['signatures', t('Your Signatures')]]
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 // What a bot's file asks for that would let it act for you or say more than it's asked, in words.
 const asksOf = (a = {}) => [
@@ -38,11 +38,11 @@ const asksOf = (a = {}) => [
 // program run more than it's asked marked), each setting's value. What would let a bot act for you
 // (changes, your MCP servers, copies of your agents' conversations, saying what they're doing,
 // keeping what it learns) is shown as the file asks, and from a file it's off here until you turn it
-// on. From a file, routines and MCP servers (they run things on this computer) and settings are
-// unticked until you tick them.
+// on. From a file, routines, MCP servers and your own agents (they run things on this computer, each
+// shown with its whole command) and settings are unticked until you tick them.
 function Plan({ plan, onApply, onCancel, busy, cancelLabel }) {
   const [parts, setParts] = useState(Object.fromEntries(PARTS().map(([k]) => [k, !(plan.optIn || []).includes(k)])))
-  const has = { bots: plan.bots.length, connections: plan.connections.length, routines: plan.routines.length, chief: plan.chief.length, mcp: plan.mcp.length, settings: plan.settings.keys.length + (plan.settings.words || 0), signatures: plan.signatures?.length || 0 }
+  const has = { bots: plan.bots.length, connections: plan.connections.length, routines: plan.routines.length, chief: plan.chief.length, mcp: plan.mcp.length, agents: plan.agents?.length || 0, settings: plan.settings.keys.length + (plan.settings.words || 0), signatures: plan.signatures?.length || 0 }
   const box = (k, label) => (has[k] ? <label className="bk-part" data-part={k}><input type="checkbox" checked={parts[k]} onChange={(e) => setParts((p) => ({ ...p, [k]: e.target.checked }))} /> <b>{label}</b>{(plan.optIn || []).includes(k) && <span className="muted small"> · {k === 'signatures' ? t('off unless you tick it') : t('off unless you tick it: it runs things on this computer')}</span>}</label> : null)
   const sub = (text, bad = false) => <span className={`bk-sub ${bad ? 'is-bad' : ''}`}>{text}</span>
   return (
@@ -105,6 +105,18 @@ function Plan({ plan, onApply, onCancel, busy, cancelLabel }) {
           ))}
         </ul>
       )}
+      {box('agents', t('Your Own Agents'))}
+      {parts.agents && has.agents > 0 && (
+        <ul className="bk-list small">
+          {plan.agents.map((a) => (
+            <li key={a.key} className={a.skip ? 'muted' : ''} data-own-agent={a.name}>
+              {a.name}{a.skip ? ` · ${t('not added: {why}', { why: a.skip })}` : ''}
+              {sub(t('runs {command}', { command: a.command }))}
+              {!a.skip && a.resume && sub(t('resumes with {words}', { words: a.resume }))}
+            </li>
+          ))}
+        </ul>
+      )}
       {box('settings', t('Settings'))}
       {parts.settings && has.settings > 0 && (
         <>
@@ -131,7 +143,7 @@ function Plan({ plan, onApply, onCancel, busy, cancelLabel }) {
 function Applied({ r, from, onStart, onAgain, busy }) {
   const n = (k) => r[k]?.length || 0
   const mcpOk = r.mcp?.filter((s) => s.ok).length || 0
-  const done = [[n('bots'), t('Bots')], [n('connections'), t('Connections')], [n('routines'), t('Routines')], [n('chief'), t('Chief of Staff')], [mcpOk, t('MCP Servers')], [n('settings'), t('Settings')], [r.words || 0, t('Words')], [r.signatures || 0, t('Your Signatures')]].filter(([k]) => k)
+  const done = [[n('bots'), t('Bots')], [n('connections'), t('Connections')], [n('routines'), t('Routines')], [n('chief'), t('Chief of Staff')], [mcpOk, t('MCP Servers')], [n('agents'), t('Your Own Agents')], [n('settings'), t('Settings')], [r.words || 0, t('Words')], [r.signatures || 0, t('Your Signatures')]].filter(([k]) => k)
   return (
     <div className="bk-plan" role="status">
       <p className="small"><Icon name="check" size={13} /> {done.length ? t('Added: {list}', { list: done.map(([k, l]) => `${l} ${k}`).join(' · ') }) : t('Nothing was added.')}</p>
@@ -321,7 +333,7 @@ export default function BackUp() {
       <Advanced order={50}>
         <section className="st-sec bk" data-setting="backup-what">
           <h4>{t('What Goes')}</h4>
-          <p className="small"><b>{t('In it:')}</b> {t('your bots (their settings, instructions and what they remember); their connections, with their tokens; your routines; the Chief of Staff\'s playbook, ledger and task list; your agents\' MCP servers; and the settings that mean the same on another computer (your name and location, beta features, models picked for each job, Meetings and Dictation).')} {t('Your saved signatures and initials too, only when you tick them.')}</p>
+          <p className="small"><b>{t('In it:')}</b> {t('your bots (their settings, instructions and what they remember); their connections, with their tokens; your routines; the Chief of Staff\'s playbook, ledger and task list; your agents\' MCP servers; the agents you added yourself; and the settings that mean the same on another computer (your name and location, beta features, models picked for each job, Meetings and Dictation).')} {t('Your saved signatures and initials too, only when you tick them.')}</p>
           <p className="small muted"><b>{t('Left out:')}</b> {t('what\'s this computer\'s own (its name and keys, its relay, the phones and computers linked with it, your Bold Bridge sign-in, the agents\' and model providers\' sign-ins, its port, update channel and caches); meetings and recordings, and dictations, which Back Up to a Folder keeps (they\'re often gigabytes); and each bot\'s Activity, the files it made and drafts waiting.')}</p>
         </section>
         <section className="st-sec bk" data-setting="backup-folder-what">

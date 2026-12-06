@@ -8,6 +8,7 @@ import { useRecheck } from '../PermissionFix.jsx'
 import { More, reveal } from './Advanced.jsx'
 import { useSettings, useSwitch, SaveNote, DefaultAgent, ChiefOfStaff, AgentsAdvanced } from './General.jsx'
 import { RecommendCard, StartsWith, useRecommended } from '../Recommended.jsx'
+import OwnAgents from './OwnAgents.jsx'
 import { t } from '../../i18n/index.js'
 
 // Settings › Agents & Models › Agents: the default agent and its model, picking up unfinished work, the
@@ -17,8 +18,9 @@ import { t } from '../../i18n/index.js'
 // Bridge AI knows, whether it's installed and signed in, and one click to install it (in a terminal
 // tab you can watch) or start it. Their own sign-in, from here (SignIn.jsx); the others sign in the
 // first time they open. Under Claude Code (Recommended Settings): what's recommended for your plan,
-// and what it starts with. Under Advanced: plan usage, Command History, the terminal, where agents
-// run (General.jsx).
+// and what it starts with. Then Your Own Agents: any other agent CLI, added by its name and command
+// (OwnAgents.jsx). Under Advanced: plan usage, Command History, the terminal, where agents run
+// (General.jsx).
 
 export default function Agents({ onOpenAgent }) {
   const { s, save, note } = useSettings()
@@ -27,10 +29,13 @@ export default function Agents({ onOpenAgent }) {
   const [consult, setConsult] = useState(null)
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
+  const [own, setOwn] = useState({ problems: [] })
   const rec = useRecommended()
   const [routinesOn, setRoutines] = useSwitch(s?.effective?.routines?.on !== false, (on) => save({ routines: { on } }))
+  const loadOwn = () => api('/agents/own').then(setOwn).catch(() => setOwn({ problems: [] }))
   const load = () => {
     api('/agents/catalog').then(setList).catch((e) => setMsg({ error: e.message }))
+    loadOwn()
     api('/consult').then(setConsult).catch(() => setConsult([]))
     api('/subscriptions').then((r) => setSubs(Object.fromEntries((r || []).map((x) => [x.kind, x])))).catch(() => {})
   }
@@ -58,7 +63,9 @@ export default function Agents({ onOpenAgent }) {
   }
 
   if (!list || !s) return <div className="skeleton-rows"><div /><div /><div /></div>
-  const sorted = [...list].sort((a, b) => b.installed - a.installed)
+  // (Your own are in a list of their own, below.)
+  const sorted = list.filter((a) => !a.own).sort((a, b) => b.installed - a.installed)
+  const mine = list.filter((a) => a.own)
   return (
     <div className="st-sections st-agents-tab">
       <SaveNote note={note} />
@@ -129,6 +136,8 @@ export default function Agents({ onOpenAgent }) {
         })}
       </ul>
       </section>
+      <OwnAgents list={mine} names={[...list.map((a) => a.label), 'Shell', 'Any model']} problems={own.problems} herdr={own.herdr === true} win={own.win === true} busy={busy}
+        onChanged={() => { api('/agents/catalog').then(setList).catch((e) => setMsg({ error: e.message })); loadOwn() }} onStart={start} />
       <AgentsAdvanced s={s} save={save} />
     </div>
   )

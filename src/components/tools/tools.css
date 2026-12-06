@@ -156,3 +156,96 @@
 .app.narrow .sd-file .pane-head .sd-tools-btn { display: none; }
 /* A part of a right-click menu (Tools for 2 PDFs), under the menu's own heading. */
 .ctx-section { padding: 6px 10px 3px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--ink-3); max-width: 260px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+
+/* ---------- A tool with a screen of its own (MachineTool.jsx): a dial, a bar, a reading ---------- */
+.tl-screen { width: min(600px, 100%); }
+.tl-reading { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 12px 18px; align-items: center; min-width: 0; }
+.tl-reading > .tl-runs, .tl-reading > .tl-bar, .tl-reading > .tl-screen-form { grid-column: 1 / -1; }
+.tl-dial { position: relative; display: grid; justify-items: center; min-width: 0; }
+.tl-dial svg { width: 100%; max-width: 230px; height: auto; display: block; overflow: visible; }
+.tl-dial .trk, .tl-dial .val { fill: none; stroke-width: 12; stroke-linecap: round; }
+.tl-dial .trk { stroke: var(--pane-3); }
+.tl-dial .val { stroke: var(--accent); transition: stroke-dasharray .6s ease; }
+.tl-dial.warn .val { stroke: var(--warning); }
+.tl-dial.busy .val { animation: tl-dial-busy 1.4s ease-in-out infinite; }
+@keyframes tl-dial-busy { 50% { opacity: .55; } }
+.tl-dial text { fill: var(--ink-3); font: 9px var(--font); }
+.tl-dial-num { position: absolute; left: 0; right: 0; bottom: 14px; display: grid; justify-items: center; gap: 2px; text-align: center; }
+.tl-dial-num b { font: 650 32px/1 var(--font); letter-spacing: -.035em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.tl-dial-num span { font-size: 11.5px; color: var(--ink-3); }
+.tl-kv { display: grid; gap: 8px; min-width: 0; }
+.tl-kv > div { display: grid; gap: 1px; padding-top: 7px; border-top: 1px solid var(--line); min-width: 0; }
+.tl-kv > div:first-child { padding-top: 0; border-top: 0; }
+.tl-kv b { font: 600 16px var(--font); letter-spacing: -.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tl-kv .good .tl-word, .tl-kv > .good b { color: var(--good); }
+.tl-kv .warn .tl-word, .tl-kv > .warn b { color: var(--warning); }
+.tl-runs { margin: 0; padding-top: 9px; border-top: 1px solid var(--line); line-height: 1.5; }
+.tl-runs .icon { vertical-align: -1px; }
+.tl-screen-form { display: grid; gap: 8px; }
+.tl-screen .tl-line { flex-wrap: nowrap; align-items: flex-start; gap: 6px; }
+.tl-screen .tl-line .icon { align-self: flex-start; margin-top: 2px; }
+.tl-screen .modal-foot .tl-where { display: inline-flex; align-items: flex-start; gap: 5px; }
+/* The folder: a path in the inputs' own size (monospace only for what's typed), the hint as the
+   other fields' placeholders are. */
+.tl-screen .na-dir input { font-size: 13.5px; }
+.tl-screen .na-dir input::placeholder { font-family: var(--font); letter-spacing: normal; }
+.tl-screen .modal-foot .tl-where .icon { flex: none; margin-top: 2px; }
+
+/* What's Using Space: the disk as one bar, its kinds, and the biggest folders. Each kind is a
+   colour of the charts' own (--series-*), in an order checked for colour blindness; the legend
+   names each one beside its size. */
+.tl-space { grid-template-columns: minmax(0, 1fr); }
+.tl-disk-sum { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tl-disk-sum b { font: 650 22px var(--font); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.tl-space-bar { display: flex; gap: 2px; height: 16px; border-radius: 6px; overflow: hidden; background: var(--pane-3); }
+.tl-space-bar i { display: block; height: 100%; min-width: 2px; }
+.tl-space-bar i:first-child { border-radius: 4px 0 0 4px; }
+.k-developer { background: var(--series-1); }
+.k-documents { background: var(--series-2); }
+.k-pictures { background: var(--series-3); }
+.k-media { background: var(--series-4); }
+.k-archives { background: var(--series-5); }
+.k-apps { background: var(--series-7); }
+.k-other { background: var(--series-other); }
+.k-rest { background: var(--ink-3); }
+.k-free { background: var(--pane-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.tl-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 4px 18px; }
+.tl-legend li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 12.5px; min-width: 0; }
+.tl-legend li > i { width: 10px; height: 10px; border-radius: 3px; }
+.tl-legend li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-legend .tl-size, .tl-folder-size { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tl-measuring { display: grid; gap: 6px; }
+.tl-big { display: grid; gap: 8px; min-width: 0; }
+.tl-big-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tl-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+.tl-big-head > .muted { margin-left: auto; }
+.tl-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; font-size: 12.5px; }
+.tl-crumbs span { display: inline-flex; align-items: center; gap: 2px; color: var(--ink-3); }
+.tl-crumbs button { padding: 1px 4px; border-radius: 5px; color: var(--accent); font: inherit; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-crumbs button.on { color: var(--ink); font-weight: 550; }
+.tl-folders { list-style: none; margin: 0; padding: 0; display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tl-folders > li { display: flex; align-items: center; gap: 4px; padding-right: 4px; border-top: 1px solid var(--line); min-width: 0; }
+.tl-folders > li:first-child { border-top: 0; }
+.tl-folder { flex: 1; min-width: 0; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 72px; align-items: center; gap: 9px; min-height: 36px; padding: 4px 6px 4px 10px; color: var(--ink); text-align: left; font-size: 13px; }
+button.tl-folder:not(:disabled):hover { background: var(--pane-2); }
+button.tl-folder:disabled { cursor: default; opacity: 1; }
+.tl-folder > .icon { color: var(--ink-3); }
+.tl-folder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-folder-bar { display: block; height: 6px; border-radius: 3px; background: var(--pane-3); overflow: hidden; }
+.tl-folder-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.tl-empty { padding: 10px 12px; }
+.tl-folder-pad { flex: none; width: 28px; }
+.tl-skipped { margin: 0; line-height: 1.5; }
+.tl-skipped .icon { vertical-align: -1px; }
+
+@media (max-width: 760px) {
+  /* A phone's sheet scrolls to its last line, clear of the home indicator. */
+  .modal.tl-screen { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
+  .tl-screen .na-dir input { font-size: 16px; }
+  .tl-reading { grid-template-columns: minmax(0, 1fr); }
+  .tl-dial svg { max-width: 260px; }
+  .tl-folder { grid-template-columns: 16px minmax(0, 1fr) auto; min-height: 44px; }
+  .tl-folder-bar { display: none; }
+  .tl-crumbs button { min-height: 32px; }
+  .tl-legend { grid-template-columns: minmax(0, 1fr); }
+}

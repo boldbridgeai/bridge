@@ -22,7 +22,7 @@ const CATEGORIES = {
   },
   downloads: { says: /one download each from Hugging Face/, hosts: ['huggingface.co'] },
   updates: { says: /check on\s+GitHub for a newer version[\s\S]{0,200}the new version from GitHub/, hosts: ['api.github.com', 'github.com', 'raw.githubusercontent.com'] },
-  installs: { says: /When you install something from Bridge AI, it comes from where it's published/, hosts: ['nodejs.org', 'claude.ai', 'chatgpt.com', 'antigravity.google', 'cursor.com', 'gh.io', 'github.com', 'dev.meta.ai', 'raw.githubusercontent.com'] },
+  installs: { says: /When you install something from Bridge AI, it comes from where it's published/, hosts: ['nodejs.org', 'claude.ai', 'chatgpt.com', 'antigravity.google', 'cursor.com', 'gh.io', 'github.com', 'dev.meta.ai', 'raw.githubusercontent.com', 'cli.kiro.dev', 'code.kimi.com', 'app.factory.ai', 'mistral.ai'] },
   models: {
     says: /API key for a model provider[\s\S]{0,300}Both go straight from your computer to that provider/,
     hosts: ['api.anthropic.com', 'api.openai.com', 'generativelanguage.googleapis.com', 'oauth2.googleapis.com', 'aiplatform.googleapis.com', 'api.mistral.ai', 'api.groq.com', 'api.x.ai', 'api.deepseek.com', 'api.perplexity.ai', 'openrouter.ai', 'api.together.xyz', 'api.together.ai', 'api.fireworks.ai', 'api.cerebras.ai', 'api.cohere.ai', 'api.cohere.com', 'api.moonshot.ai', 'api.z.ai', 'api.meta.ai', 'router.huggingface.co'],
