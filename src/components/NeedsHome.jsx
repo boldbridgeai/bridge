@@ -11,6 +11,7 @@ import { t, tx, locale } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { split, isQuiet, compare, TOP, QUIET_DAYS } from '../../shared/focus.js'
 import { arrange, isDefault, reorder } from '../../shared/homelayout.js'
+import { whole, gist } from '../../shared/excerpt.js'
 import './needshome.css'
 
 // Home (home.on, on unless you turn it off in Settings › You): Needs you as a place of its own, on a
@@ -48,26 +49,9 @@ const time = (i) => Date.parse(i.at || 0) || 0
 // A project named as the agent is ("GIT" in GIT) is said once.
 const same = (a, b) => !a || !b || String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
 
-// An agent's last message, whole: without the half word an older Bridge AI's cut can leave before
-// its "…" (it cuts at 300 characters, so only a message that long is one it cut).
-export const whole = (s) => {
-  const x = String(s || '').replace(/\s+/g, ' ').trim()
-  return x.endsWith('…') && x.length > 250 ? `${x.slice(0, -1).replace(/\s*\S*$/, '').replace(/[\s,;:.-]+$/, '')}…` : x
-}
-// A line or two of it that ends at a word: its first sentences, as many as fit in n characters
-// (when that's at least half of them), else as many whole words as fit, and "…".
-export function gist(s, n = 140) {
-  const x = whole(s)
-  if (x.length <= n) return x
-  let out = ''
-  for (const part of x.match(/.*?[.!?](?:\s+|$)|.+$/g) || []) {
-    if (out.length + part.trimEnd().length > n) break
-    out += part
-  }
-  if (out.trim().length >= n / 2) return out.trim()
-  const c = x.slice(0, n + 1)
-  return `${(c.slice(0, c.lastIndexOf(' ')) || c.slice(0, n)).replace(/[\s,;:.-]+$/, '')}…`
-}
+// An agent's last message, whole, and a line or two of it that ends at a word: in plain words, as
+// every excerpt is (shared/excerpt.js).
+export { whole, gist }
 
 // Days, as the calendar and the task list have them (YYYY-MM-DD, this computer's own day).
 const dayKey = (v) => new Date(v).toLocaleDateString('en-CA')
@@ -655,7 +639,7 @@ function useReady(it, { phone, h, onRead }) {
   const l = it.kind === 'agent' ? { dot: 'done', kind: t('Finished'), title: a.title || t('Agent'), what: same(a.project, a.title) ? null : a.project, sub: gist(it.text, phone ? 90 : 140) || t('Finished, with nothing more to say.'), full: whole(it.text) }
     : it.kind === 'meeting' ? { icon: 'mic', kind: t('Meeting notes'), title: m.title, what: t('Meeting notes'), sub: sent || (left === 1 ? t('1 action item not handed on yet') : left > 1 ? t('{n} action items not handed on yet', { n: left }) : m.hasSummary ? t('The summary is ready') : m.status === 'recording' ? t('Recording') : t('No summary yet')) }
       : it.kind === 'board' ? { icon: 'shapes', kind: t('Whiteboard'), title: it.board.title, what: t('Whiteboard'), sub: it.board.changed === false ? t('Changed {when}', { when: ago(it.at) }) : t('Changed since you last looked') }
-        : tk.status === 'done' ? { icon: 'helm', kind: t('Chief of Staff finished'), title: tk.title, what: t('Chief of Staff finished'), sub: outcomeOf(tk.outcome) || tk.link || t('Done'), full: [outcomeOf(tk.outcome), tk.link].filter(Boolean).join('\n') }
+        : tk.status === 'done' ? { icon: 'helm', kind: t('Chief of Staff finished'), title: tk.title, what: t('Chief of Staff finished'), sub: whole(outcomeOf(tk.outcome)) || tk.link || t('Done'), full: [whole(outcomeOf(tk.outcome)), tk.link].filter(Boolean).join('\n') }
           : { icon: 'helm', kind: t('Chief of Staff task'), title: tk.title, what: t('Chief of Staff task'), sub: tk.status === 'doing' ? t('On it now') : !tk.due ? t('To do') : tk.due < dayKey(Date.now()) ? t('Was due {date}', { date: dueOn(tk.due) }) : t('Due {date}', { date: dueOn(tk.due) }) }
   const opener = it.kind === 'agent' ? h.onOpen : it.kind === 'meeting' ? h.onOpenMeeting : it.kind === 'board' ? h.onOpenBoard : h.onOpenChief
   const canClear = it.kind === 'agent' && it.type === 'review' && !off && !it.old
@@ -954,6 +938,7 @@ export default function NeedsHome({ phone = false, calendar = false, onOpen, onO
   // This computer, all of them, or one of the others (this one picked by its name is this one; one
   // no longer linked is this one again).
   const device = !multi || picked === SHOWN ? 'this' : picked === 'all' || devices.some((d) => (d.id || 'here') === picked) ? picked : 'this'
+  const deviceChoices = [['this', t('This computer')], ['all', t('All devices')], ...devices.filter((d) => (d.id || 'here') !== SHOWN).map((d) => [d.id || 'here', d.online ? d.name : t('{name} (offline)', { name: d.name })])]
   const focus = multi && device === 'this'
   // The calendar is the computer this window shows (the page asks it).
   const events = cal.events.map((e) => ({ id: `cal:${e.id}`, uid: `${SHOWN}|cal:${e.id}`, kind: 'meeting', group: 'coming', event: e, machine: machineId || null, online: true, device: here?.name || devices[0]?.name, at: e.start }))
@@ -1205,6 +1190,7 @@ export default function NeedsHome({ phone = false, calendar = false, onOpen, onO
                       <select className="hm-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort')}>
                         {SORTS.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}
                       </select>
+                      <span className="pick-face" aria-hidden="true">{t(SORTS.find(([id]) => id === sort)?.[1] || '')}</span>
                       <Icon name="down" size={12} />
                     </label>
                   )}
@@ -1212,10 +1198,9 @@ export default function NeedsHome({ phone = false, calendar = false, onOpen, onO
                     <label className="hm-pick" title={t('Device')}>
                       <Icon name="laptop" size={13} />
                       <select className="hm-device" value={device} onChange={(e) => setDevice(e.target.value)} aria-label={t('Device')}>
-                        <option value="this">{t('This computer')}</option>
-                        <option value="all">{t('All devices')}</option>
-                        {devices.filter((d) => (d.id || 'here') !== SHOWN).map((d) => <option key={d.id || 'here'} value={d.id || 'here'}>{d.online ? d.name : t('{name} (offline)', { name: d.name })}</option>)}
+                        {deviceChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                       </select>
+                      <span className="pick-face" aria-hidden="true">{deviceChoices.find(([id]) => id === device)?.[1]}</span>
                       <Icon name="down" size={12} />
                     </label>
                   )}
@@ -1313,8 +1298,8 @@ export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBo
     return onOpenChief(x)
   }
   const line = (x) => {
-    if (x.lane === 'agent') return { dot: x.a.status, title: [same(x.a.project, x.a.name || x.a.title) ? null : x.a.project, x.a.name || x.a.title].filter(Boolean).join(' · '), sub: x.a.asking || x.a.doing?.text || x.a.kindLabel || x.a.kind }
-    if (x.lane === 'needs') return { dot: x.type === 'failed' ? 'unknown' : 'blocked', title: [same(x.agent?.project, x.agent?.title) ? null : x.agent?.project, x.agent?.title].filter(Boolean).join(' · '), sub: x.text || t('Waiting on you') }
+    if (x.lane === 'agent') return { dot: x.a.status, title: [same(x.a.project, x.a.name || x.a.title) ? null : x.a.project, x.a.name || x.a.title].filter(Boolean).join(' · '), sub: whole(x.a.asking) || whole(x.a.doing?.text) || x.a.kindLabel || x.a.kind }
+    if (x.lane === 'needs') return { dot: x.type === 'failed' ? 'unknown' : 'blocked', title: [same(x.agent?.project, x.agent?.title) ? null : x.agent?.project, x.agent?.title].filter(Boolean).join(' · '), sub: whole(x.text) || t('Waiting on you') }
     if (x.lane === 'meeting') return { icon: 'mic', title: x.meeting.title, sub: x.meeting.status === 'recording' ? t('Recording') : x.unsent ? (x.unsent === 1 ? t('1 action item not handed on yet') : t('{n} action items not handed on yet', { n: x.unsent })) : x.meeting.hasSummary ? t('Notes ready') : ago(x.meeting.startedAt) }
     if (x.lane === 'board') return { icon: 'shapes', title: x.board.title, sub: x.board.changed ? t('Changed {when}, since you last looked', { when: ago(x.at) }) : t('Changed {when}', { when: ago(x.at) }) }
     return { icon: 'helm', title: x.task.title, sub: x.task.status === 'waiting' ? x.task.needs || t('Waiting on you') : x.task.status === 'done' ? outcomeOf(x.task.outcome) || t('Done') : x.task.status === 'doing' ? t('On it now') : t('To do') }
