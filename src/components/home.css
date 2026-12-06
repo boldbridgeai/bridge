@@ -5,7 +5,7 @@
 .home-proj { position: relative; display: inline-block; }
 .home-proj-btn { font: inherit; color: var(--accent); background: none; border: 0; padding: 0 2px; cursor: pointer; border-bottom: 2px dotted color-mix(in srgb, var(--accent) 45%, transparent); }
 .home-proj-btn:hover, .home-proj-btn[aria-expanded="true"] { border-bottom-style: solid; }
-.home-sub { justify-self: center; font-size: 13px; color: var(--ink-3); margin: 0 0 8px; }
+.home-sub { justify-self: center; text-align: center; font-size: 13px; color: var(--ink-3); margin: 0 0 8px; }
 .link-btn.home-sub { color: var(--ink-3); }
 .link-btn.home-sub:hover { color: var(--ink); }
 
@@ -22,6 +22,8 @@
 .home-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-chip:hover:not(:disabled), .home-chip[aria-expanded="true"] { background: var(--pane-2); color: var(--ink); }
 .home-chip:disabled { cursor: default; opacity: .7; }
+.home-chip-folder { border-color: var(--line); color: var(--ink-2); }
+.home-chip-folder:hover:not(:disabled) { border-color: var(--line-2); }
 .home-send { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--accent-fill); color: var(--on-accent, #fff); cursor: pointer; }
 .home-send:disabled { background: var(--pane-3, var(--line-2)); color: var(--ink-3); cursor: default; }
 .home-under { display: flex; align-items: center; gap: 8px; padding: 0 6px; min-height: 26px; }

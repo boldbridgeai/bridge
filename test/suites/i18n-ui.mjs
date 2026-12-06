@@ -66,7 +66,7 @@ try {
     ok(['New', 'Chief of Staff', 'Meetings'].every((en) => nav.some((x) => x.includes(say(l, en)))), `${l}: the sidebar is in its words`, nav)
     // New: the line under its title too (a browser can't pick a folder, so it says where to start one).
     await p.locator('.rail-nav-btn[data-tour="new-agent"]').click()
-    const sub = say(l, 'Start an agent in a folder from More options, or just start a chat below.')
+    const sub = say(l, 'Type anything below to start right away, or pick a folder in More options.')
     ok(!!(await until(async () => (await p.locator('.home-sub').innerText()).trim() === sub, 8000)), `${l}: and New`, await p.locator('.home-sub').innerText().catch(() => ''))
     // Asked again until it opens: on a busy machine the first can come before the page listens.
     const opened = await until(async () => {

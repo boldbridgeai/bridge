@@ -12,6 +12,7 @@
 /* An app-style icon: a white glyph on a gradient squircle, a count as a badge on it. */
 .gi { position: relative; flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: #fff;
   background: linear-gradient(160deg, var(--g1, #6aa5ff), var(--g2, #2a5fe4)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -1px 0 rgba(0, 0, 0, .08), 0 1px 2px rgba(16, 24, 40, .2); }
+.gi.gi-click { cursor: pointer; }
 .gi .icon { stroke-width: 2.1; }
 .gi-b { position: absolute; top: -6px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--critical-fill); color: #fff; font: 700 10.5px/18px var(--font); font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--pane); white-space: nowrap; }
 [data-c="blue"] { --g1: #6aa5ff; --g2: #2a5fe4; }
@@ -55,6 +56,8 @@
 /* A tile: its head, then what's in it, which scrolls when it's more than the tile holds. */
 .ht { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 14px 16px; border-radius: 20px; overflow: hidden;
   background: var(--pane); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ink); font-size: 13.5px; line-height: 1.45; }
+.ht-wrap:not(.editing) .ht.ht-click, .hm-cat-view .ht.ht-click { cursor: pointer; transition: border-color .14s ease, box-shadow .14s ease, transform .14s ease; }
+.ht-wrap:not(.editing) .ht.ht-click:hover, .hm-cat-view .ht.ht-click:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line-2)); box-shadow: 0 6px 20px -10px rgba(16, 24, 40, .22); transform: translateY(-1px); }
 :root[data-home-tiles="glass"] .hm.glass .ht { background: var(--home-glass); border-color: color-mix(in srgb, var(--pane) 60%, transparent); }
 .ht-h { display: flex; align-items: center; gap: 10px; min-width: 0; flex: none; }
 .ht-n { min-width: 0; flex: 0 1 auto; font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
@@ -313,7 +316,7 @@ button.ht-n:hover { color: var(--accent); }
 .hm.phone :is(.ht-more, .ht-send, .ht-x, .hd-plus, .hd-del) { width: 40px; height: 40px; }
 .hm.phone .ht-more { margin: -10px -10px -10px 0; }
 .ht-wrap.phone .ht.ht-app .ht-menu { top: 2px; right: 2px; }
-.hm.phone button.ht-n { min-height: 40px; }
+.hm.phone button.ht-n { min-height: 40px; min-width: 40px; }
 .hm.phone .ht-h { margin: -6px 0; }
 .hm.phone :is(.ht-row-t, .htl-chip, .ht-more-link, .hd .win-btn) { min-height: 40px; min-width: 40px; }
 .hm.phone .ht-tick { width: 40px; height: 40px; margin: -9px -9px -9px -9px; }
@@ -325,3 +328,77 @@ button.ht-n:hover { color: var(--accent); }
 .hm.phone .ht-rz { width: 44px; height: 44px; }
 .hm.phone .ht.start :is(.home-chip, .home-send, .home-where, .home-proj-btn) { min-height: 40px; min-width: 40px; }
 .hm.phone .ht.start .home-box textarea { box-sizing: border-box; min-height: 40px; padding: 7px 0; line-height: 1.5; }
+
+/* Top category bar (All, Agents, Meetings, Studio, Tools, Devices) & category views. */
+.hm-cats { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; max-width: 100%; min-width: 0; }
+.hm-cat { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 32px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--pane); color: var(--ink-2); font: 500 13px/1 var(--font); white-space: nowrap; cursor: pointer; transition: background .14s ease, border-color .14s ease, color .14s ease; }
+.hm-cat .icon { flex: none; color: var(--ink-3); }
+.hm-cat:hover:not(.on) { border-color: var(--line-2); background: var(--pane-2); color: var(--ink); }
+.hm-cat:hover:not(.on) .icon { color: var(--ink-2); }
+.hm-cat.on { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); box-shadow: 0 2px 8px -3px color-mix(in srgb, var(--accent) 55%, transparent); }
+.hm-cat.on .icon { color: var(--on-accent); }
+.hm-cat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:root[data-home-tiles="glass"] .hm.glass .hm-cat:not(.on) { background: var(--home-glass); border-color: color-mix(in srgb, var(--pane) 60%, transparent); }
+.hm.compact .hm-cats { margin-bottom: 12px; gap: 5px; }
+.hm.compact .hm-cat { height: 28px; padding: 0 11px; font-size: 12.5px; }
+.hm.phone .hm-cats { gap: 6px; margin-bottom: 12px; }
+.hm.phone .hm-cat { min-height: 40px; min-width: 40px; padding: 0 12px; font-size: 13px; }
+
+.hm-cat-view { display: grid; gap: 18px; min-width: 0; }
+.hm-cat-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; min-width: 0; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }
+.hm-cat-title { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 240px; }
+.hm-cat-title > div { min-width: 0; }
+.hm-cat-title .gi { width: 34px; height: 34px; border-radius: 10px; }
+.hm-cat-title h3 { margin: 0; font-size: 15.5px; font-weight: 650; letter-spacing: -.01em; }
+.hm-cat-title p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.hm-cat-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; }
+.hm-cat-acts .btn { height: 30px; gap: 5px; margin: 0; }
+.hm-cat-subhead { margin: 2px 2px -8px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+
+.hm-tool-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; min-width: 0; }
+.hm-quick-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; min-width: 0; }
+.hm-tcat, .hm-qcard { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: border-color .14s ease, box-shadow .14s ease, transform .14s ease; }
+.hm-tcat:hover, .hm-qcard:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line-2)); box-shadow: 0 6px 20px -10px rgba(16, 24, 40, .22); transform: translateY(-1px); }
+.hm-tcat:focus-visible, .hm-qcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hm-tcat .gi, .hm-qcard .gi { width: 44px; height: 44px; border-radius: 12px; }
+.hm-tcat .gi .icon, .hm-qcard .gi .icon { width: 22px; height: 22px; stroke-width: 1.9; }
+.hm-tcat-body, .hm-qcard-body { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.hm-tcat-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.hm-tcat-top b, .hm-qcard-body b { font-size: 14px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+.hm-tcat-n { font-size: 11.5px; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-tcat-body small, .hm-qcard-body small { font-size: 12px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hm-tcat-go { flex: none; color: var(--ink-3); transition: transform .14s ease, color .14s ease; }
+.hm-tcat:hover .hm-tcat-go, .hm-qcard:hover .hm-tcat-go { color: var(--accent); transform: translateX(2px); }
+
+.hm-cat-drop { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1.5px dashed var(--line-2); background: color-mix(in srgb, var(--pane) 55%, transparent); color: var(--ink-3); font-size: 13px; text-align: center; }
+.hm-cat-drop .icon { flex: none; }
+.hm-cat-drop.over { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--pane)); }
+.hm-cat-off { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 18px 20px; border-radius: 18px; border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }
+.hm-cat-off .gi { width: 42px; height: 42px; border-radius: 12px; }
+.hm-cat-off > div { flex: 1 1 220px; min-width: 0; display: grid; gap: 2px; }
+.hm-cat-off b { font-size: 14px; font-weight: 650; }
+.hm-cat-off p { margin: 0; }
+
+.hm-cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px; min-width: 0; align-items: start; }
+.hm-cat-grid > .hm-cat-tile { max-height: 360px; }
+.hm-cat-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 14px; min-width: 0; }
+.hm-cat-apps > .hm-cat-tile.ht-app { min-height: 132px; }
+.hm-cat-tile-foot { display: flex; align-items: center; padding-top: 6px; margin-top: auto; border-top: 1px solid var(--line); }
+.hm-cat-tile.ht-app .hm-cat-tile-foot { margin-top: 8px; padding-top: 8px; }
+.hm-cat-pin { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink-2); font: 500 11.5px var(--font); cursor: pointer; }
+.hm-cat-pin:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+:root[data-home-tiles="glass"] .hm.glass :is(.hm-cat-head, .hm-tcat, .hm-qcard, .hm-cat-off) { background: var(--home-glass); border-color: color-mix(in srgb, var(--pane) 60%, transparent); }
+.hm.compact .hm-tcat, .hm.compact .hm-qcard { padding: 11px 12px; border-radius: 15px; }
+.hm.phone .hm-cat-acts .btn, .hm.phone .hm-cat-pin, .hm.phone .hm-cat-off .btn { min-height: 40px; min-width: 40px; }
+.hm.phone .hm-tcat, .hm.phone .hm-qcard { min-height: 56px; padding: 12px 14px; border-radius: 16px; }
+.hm.phone .hm-cat-head { padding: 12px; border-radius: 16px; }
+.hm.phone .hm-cat-tile { border-radius: 18px; padding: 12px; }
+.hm.phone .hm-cat-tile.ht-app .ht-menu { top: 2px; right: 2px; }
+.hm.phone .hm-cat-apps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.hm.phone .hm-cat-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ht-wrap:not(.editing) .ht.ht-click, .hm-cat-view .ht.ht-click, .hm-cat, .hm-tcat, .hm-qcard, .hm-tcat-go { transition: none; }
+  .ht-wrap:not(.editing) .ht.ht-click:hover, .hm-cat-view .ht.ht-click:hover, .hm-tcat:hover, .hm-qcard:hover, .hm-tcat:hover .hm-tcat-go, .hm-qcard:hover .hm-tcat-go { transform: none; }
+}

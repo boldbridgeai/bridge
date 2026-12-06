@@ -52,6 +52,7 @@ import SessionSwitcher from './components/Sessions.jsx'
 import { MachineMenu, AskBanner, AwayNote, SwitchedHere, useMachines, goMachine, isRemote, remoteOf, openRemote, useAsksIn } from './components/Machines.jsx'
 import { useNeedsYou, NeedsYouChip, NeedsYouPanel, waitingOn, quietPanes } from './components/NeedsYou.jsx'
 import { isQuiet } from '../shared/focus.js'
+import { DEFAULT_SIDEBAR } from '../shared/homelayout.js'
 import AgentMap from './components/AgentMap.jsx'
 import NeedsHome, { Everything, useHome, needCount, editHome } from './components/NeedsHome.jsx'
 import PhoneTabs from './components/PhoneTabs.jsx'
@@ -572,8 +573,8 @@ function App() {
   // The places pinned back to the sidebar from their tiles on Home (this computer's window's Home):
   // as last said here until Home's answer comes, so the sidebar doesn't change as the page opens.
   const pinsSaid = homeCount.data?.layouts?.computer?.sidebar
-  useEffect(() => { if (Array.isArray(pinsSaid)) store.set('cc-side-pins', pinsSaid) }, [JSON.stringify(pinsSaid || null)]) // eslint-disable-line react-hooks/exhaustive-deps
-  const sidePins = homeOn && !cloudOnly ? (Array.isArray(pinsSaid) ? pinsSaid : store.get('cc-side-pins', [])) : null
+  useEffect(() => { if (Array.isArray(pinsSaid)) store.set('cc-side-pins-v2', pinsSaid) }, [JSON.stringify(pinsSaid || null)]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sidePins = homeOn && !cloudOnly ? (Array.isArray(pinsSaid) ? pinsSaid : store.get('cc-side-pins-v2', DEFAULT_SIDEBAR)) : null
   // And what other apps ask of you here (Bridge AI as an MCP Server), the Slack Bot's answers and the
   // devices waiting to be let in, on this computer's window.
   const needN = homeNeeds ? homeNeeds.here : needsYou.length + (machineId ? 0 : (ny.data?.outside?.length || 0) + (ny.data?.slack?.length || 0) + (ny.data?.letIn?.length || 0) + (ny.data?.folders?.length || 0))
@@ -1069,7 +1070,7 @@ function App() {
   useHotkey(useCallback((e) => e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'Digit1' || e.code === 'Digit2'), []), (e) => setView(e.code === 'Digit1' ? 'command' : 'herdr'))
   // (Not while something open says Esc is its own, data-esc: Mail's AI Assist, say; and an event
   // open in the calendar, or its menu, closes first: Escape is its, then the panel's.)
-  useHotkey(useCallback((e) => e.key === 'Escape' && !e.target.closest?.('.xterm, textarea, input, .quick-open, .tour, .excalidraw, .find-bar') && !document.querySelector('[data-esc], .calv .cal-detail, .calv-menu'), []), () => set({ max: null }))
+  useHotkey(useCallback((e) => e.key === 'Escape' && !e.target.closest?.('.xterm, textarea, input, .quick-open, .tour, .excalidraw, .find-bar') && !document.querySelector('[data-esc], .calv .cal-detail, .calv-menu, .modal, .modal-backdrop, .hd-back, .palette'), []), () => set({ max: null }))
 
   // The tour: once per device after setup (the phone layout has its own), and again on request.
   // It waits while anything else is open on top, and starts from the beginning after.

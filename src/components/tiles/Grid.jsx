@@ -271,12 +271,18 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
           const lk = looksOf(size, g)
           const x = tile(id, lk)
           if (!x) return null
-          const cls = ['ht', lk.h >= 2 && 'h2', lk.h >= 3 && 'h3', lk.roomy && 'roomy', lk.wide && 'wide', lk.narrow && 'narrow', x.app && lk.w === 1 && lk.h === 1 && 'ht-app', x.cls].filter(Boolean).join(' ')
+          const clickable = !editing && !!x.onClick
+          const cls = ['ht', lk.h >= 2 && 'h2', lk.h >= 3 && 'h3', lk.roomy && 'roomy', lk.wide && 'wide', lk.narrow && 'narrow', x.app && lk.w === 1 && lk.h === 1 && 'ht-app', clickable && 'ht-click', x.cls].filter(Boolean).join(' ')
           return (
             <div key={id} data-tile={id} role="listitem" className={cls} style={{ gridColumn: `span ${lk.w}`, gridRow: `span ${lk.h}` }}
               tabIndex={editing ? 0 : undefined} aria-label={editing ? t('{name}, {w} by {h}', { name: nameOf(id), w: lk.w, h: lk.h }) : undefined}
               aria-roledescription={editing ? t('movable tile') : undefined}
               onKeyDown={(e) => onKey(e, id)} onPointerDown={(e) => down(e, id)}
+              onClick={clickable ? (e) => {
+                if (held.current) return
+                if (e.target.closest('button, a, input, textarea, select, [role="menu"], .ht-menu, .ht-x, .ht-rz')) return
+                x.onClick()
+              } : undefined}
               onClickCapture={(e) => { if (held.current) { held.current = false; e.preventDefault(); e.stopPropagation() } }}
               onContextMenu={(e) => { if (hold.current || (editing && e.pointerType !== 'mouse')) e.preventDefault() }}>
               {x.head}

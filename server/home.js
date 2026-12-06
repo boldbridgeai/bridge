@@ -236,7 +236,7 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
       const was = keptOf(which, device)
       const a = whole(was, { fresh: isNew, has, widgets })
       // One that added itself, or one carried over from before tiles: kept so.
-      if (a.added.length || (was && !Array.isArray(was.tiles))) { kept.layouts[keyOf(which, device)] = { ...view(a), at: Date.now() }; save() }
+      if (a.added.length || (was && !Array.isArray(was.tiles))) { kept.layouts[keyOf(which, device)] = { ...view(a), ...(was?.sidebarChosen ? { sidebarChosen: true } : {}), at: Date.now() }; save() }
       out[which] = view(a)
     }
     return out
@@ -247,9 +247,11 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
     if (!FOR.includes(which)) throw new Error('Say which Home to arrange: computer or phone')
     const k = keyOf(which, device)
     const isNew = fresh()
-    const was = whole(keptOf(which, device), { fresh: isNew, widgets })
-    const a = reset ? whole(null, { fresh: isNew, widgets }) : whole({ tiles: Array.isArray(tiles) ? tiles : was.tiles, size: size && typeof size === 'object' ? size : was.size, hidden: Array.isArray(hidden) ? hidden : was.hidden, sidebar: Array.isArray(sidebar) ? sidebar : was.sidebar }, { fresh: isNew, widgets })
-    kept.layouts[k] = { ...view(a), ...(reset ? { sidebar: was.sidebar } : {}), at: Date.now() }
+    const prev = keptOf(which, device)
+    const was = whole(prev, { fresh: isNew, widgets })
+    const chosen = (!reset && Array.isArray(sidebar)) || prev?.sidebarChosen === true
+    const a = reset ? whole(null, { fresh: isNew, widgets }) : whole({ tiles: Array.isArray(tiles) ? tiles : was.tiles, size: size && typeof size === 'object' ? size : was.size, hidden: Array.isArray(hidden) ? hidden : was.hidden, sidebar: Array.isArray(sidebar) ? sidebar : was.sidebar, sidebarChosen: chosen }, { fresh: isNew, widgets })
+    kept.layouts[k] = { ...view(a), ...(reset ? { sidebar: was.sidebar } : {}), ...(chosen ? { sidebarChosen: true } : {}), at: Date.now() }
     save()
     return { layouts: layouts({ device, widgets }) }
   }

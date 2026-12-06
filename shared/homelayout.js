@@ -44,13 +44,14 @@ export const ORDER = TILES.map((x) => x.id)
 // asking for anything; Needs You says nothing waits on you). The dashed Make a Widget tile is always
 // at the end, and isn't one of these.
 export const USED = ['now', 'needs', 'ready', 'chief', 'todos', 'issues', 'usage', 'agents', 'meetings', 'tools', 'studio', 'dictation']
-export const FRESH = ['now', 'needs', 'start', 'tools']
+export const FRESH = ['now', 'needs', 'start', 'tools', 'studio', 'meetings']
 // The tiles that add themselves once, the first time they have something (the first meeting, an
 // issue assigned to you, a to-do): server/home.js says which have something.
 export const ADDS = ['ready', 'coming', 'chief', 'todos', 'issues', 'agents', 'away', 'meetings', 'usage']
-// The places a tile's menu can pin back to the sidebar (Home, Chief of Staff, Meetings and your
-// spaces are always there).
+// The places a tile's menu can pin to the sidebar (Home, Chief of Staff, Meetings and your
+// spaces are always there); Studio, Tools and Devices start pinned.
 export const PINNABLE = ['studio', 'tools', 'bots', 'away']
+export const DEFAULT_SIDEBAR = ['studio', 'tools', 'away']
 
 // The five sections Home had before tiles, and their order then (as kept before 3.26).
 export const SECTIONS = ['waiting', 'ready', 'coming', 'chief', 'away']
@@ -133,7 +134,9 @@ export function whole(kept, { fresh = false, has = [], widgets = {} } = {}) {
   for (const [id, v] of Object.entries(kept?.size && typeof kept.size === 'object' ? kept.size : {})) {
     if (known(id) && Array.isArray(v)) size[id] = clampSize(id, v, widgets)
   }
-  const sidebar = uniq((Array.isArray(kept?.sidebar) ? kept.sidebar : []).filter((id) => PINNABLE.includes(id)))
+  const sidebar = Array.isArray(kept?.sidebar) && (kept.sidebar.length > 0 || kept.sidebarChosen === true)
+    ? uniq(kept.sidebar.filter((id) => PINNABLE.includes(id)))
+    : [...DEFAULT_SIDEBAR]
   return { tiles, size, hidden, sidebar, added }
 }
 // Whether an arrangement is the default one (Reset has nothing to do).

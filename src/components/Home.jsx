@@ -213,13 +213,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               </Pop>
             </span>
           ) })
-            : !pj && !noProject ? '\u00a0' : projects.length || noProject ? t('What should we work on?') : t('Add a project to start')}
+            : !pj && !noProject ? '\u00a0' : t('What should we work on?')}
         </h1>
         {project
           ? <button type="button" className="link-btn home-sub" onClick={() => setNoProject(true)}>{t('or start without a project')}</button>
           : noProject && projects.length > 0
             ? <button type="button" className="link-btn home-sub" onClick={() => setNoProject(false)}>{t('or work in a project')}</button>
-            : pj && !projects.length && <p className="muted small home-sub">{pickFolder ? tn('{choose}, or just start a chat below.', { choose: <button type="button" className="link-btn" onClick={async () => { const d = await pickFolder().catch(() => null); if (d) addProject(d) }}>{t('Choose a folder')}</button> }) : t('Start an agent in a folder from More options, or just start a chat below.')}</p>}
+            : pj && !projects.length && <p className="muted small home-sub">{pickFolder ? tn('Type anything below to start right away, or {choose}.', { choose: <button type="button" className="link-btn" onClick={async () => { const d = await pickFolder().catch(() => null); if (d) addProject(d) }}>{t('choose a folder')}</button> }) : t('Type anything below to start right away, or pick a folder in More options.')}</p>}
 
         <form className="home-box" onSubmit={go}>
           <EnterAt show={enter.mid}>
@@ -308,6 +308,14 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
                   ))}
                 </Pop>
               </span>
+            )}
+            {!project && !tile && (
+              <button type="button" className="home-chip home-chip-folder" onClick={async () => {
+                if (pickFolder) { const d = await pickFolder().catch(() => null); if (d) addProject(d) }
+                else onMore?.({ mode: 'project', kind: kind === 'chat' ? undefined : kind })
+              }} title={t('Work in a project folder (optional)')}>
+                <Icon name="folder" size={13} /><span>{t('Add folder')}</span>
+              </button>
             )}
             {effortOn && <EffortChip kind={kind} label={agent.label} text={text} value={effort} onPick={setEffort} className="home-chip" />}
             <span className="home-grow" />

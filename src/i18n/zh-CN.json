@@ -10680,5 +10680,9 @@
   "⌘ here is Ctrl there, so copy, paste and undo work as you'd expect.": "这里的 ⌘ 在那边就是 Ctrl，复制、粘贴和撤销都会如你所想。",
   "⌘+ and ⌘− zoom everything.": "⌘+ 和 ⌘− 可缩放所有内容。",
   "⌘-click to pick several, right-click for more": "⌘-点击可多选，右键查看更多",
-  "⌘⏎ to start": "⌘⏎ 启动"
+  "⌘⏎ to start": "⌘⏎ 启动",
+  "Type anything below to start right away, or pick a folder in More options.": "在下方直接输入即可立即开始，或在“更多选项”中选择文件夹。",
+  "Type anything below to start right away, or {choose}.": "在下方直接输入即可立即开始，或{choose}。",
+  "choose a folder": "选择文件夹",
+  "Add folder": "添加文件夹"
 }

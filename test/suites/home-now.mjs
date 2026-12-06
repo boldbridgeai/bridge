@@ -58,7 +58,7 @@ const nowText = (p) => p.locator('[data-tile="now"] .ht-b').innerText()
 // The other tiles there from the start, in order with their sizes (one that adds itself as it first has
 // something, Coming Up with a meeting on the calendar or Meetings with the first one, isn't the Now
 // tile moving anything).
-const FIRST = ['needs', 'start', 'tools']
+const FIRST = ['needs', 'start', 'tools', 'studio', 'meetings']
 const others = (p) => p.$$eval('.ht-grid > [data-tile]', (xs, keep) => xs.filter((x) => keep.includes(x.dataset.tile)).map((x) => `${x.dataset.tile}:${x.style.gridColumn}/${x.style.gridRow}`).join(), FIRST)
 const setEvents = (list) => fs.writeFileSync(path.join(kit.bin, 'bridgecal.json'), JSON.stringify({ status: 'granted', events: list }))
 try {

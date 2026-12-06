@@ -6,10 +6,10 @@ import { useEffect, useState } from 'react'
 import { api, apiOn, apiUrl, cloudOnly, usePoll, refetch, viaRelay } from '../../api.js'
 import { useFeature } from '../../trials.js'
 import { t } from '../../i18n/index.js'
-import { TOOLS, ASKS, GROUPS, fits, extOf, toolSaid, atOnce, askText, asksFirst, groupLabel } from '../../tools.js'
+import { TOOLS, ASKS, GROUPS, fits, extOf, toolSaid, atOnce, askText, asksFirst, groupLabel, groupColor } from '../../tools.js'
 import { asked } from '../../counts.js'
 
-export { TOOLS, ASKS, GROUPS, fits, extOf, atOnce, askText, asksFirst, groupLabel }
+export { TOOLS, ASKS, GROUPS, fits, extOf, atOnce, askText, asksFirst, groupLabel, groupColor }
 
 // ---------- The catalog ----------
 // What this computer offers (null until it's in, or while Tools is off): { tools, asks, groups,
