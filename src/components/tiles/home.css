@@ -29,6 +29,8 @@
 .hm-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hm-acts .btn { height: 30px; gap: 5px; margin: 0; }
 .hm-acts .btn.round { min-width: 40px; height: 40px; padding: 0 12px; border-radius: 20px; }
+.hm.phone { scroll-padding-top: 72px; }
+.hm.phone .ht, .hm.phone .ny-item { scroll-margin-top: 72px; }
 .hm.phone .hm-head { position: sticky; top: -14px; z-index: 5; margin: -14px -12px 12px; padding: 10px 12px 8px; background: var(--bg); flex-direction: column-reverse; align-items: stretch; gap: 2px; }
 .hm.phone .hm-acts { justify-content: flex-end; }
 .hm.phone .hm-head.scrolled { flex-direction: row; align-items: center; }

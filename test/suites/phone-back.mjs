@@ -288,6 +288,7 @@ try {
   await go('Home')
   const homeItem = frame().locator('.hm .ny-item', { hasText: 'Deploy' }).first()
   await homeItem.waitFor({ timeout: 15000 })
+  await homeItem.locator('.ny-acts button.strong').evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await homeItem.locator('.ny-acts button.strong').click()
   await frame().locator('.console').waitFor({ timeout: 10000 })
   await settle()
