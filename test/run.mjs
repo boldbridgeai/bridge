@@ -167,6 +167,9 @@ const SUITES = [
   { name: 'phone-parity', build: 'dist', browser: true, covers: [/^src\/App\.jsx$/, /^src\/components\/(PhoneTabs|Palette|Settings|Rail|Home|NeedsHome|Dock)\.jsx$/, /^src\/components\/phonetabs\.css$/, /^src\/styles\.css$/] },
   // The phone's tabs: one row that scrolls sideways with every place in it, each shown in its body.
   { name: 'phone-tabs', build: 'dist', browser: true, covers: [/^src\/components\/(PhoneTabs|Settings|Manual|History|NeedsYou|Icon)\.jsx$/, /^src\/components\/(phonetabs|needsyou|manual)\.css$/, /^src\/(App\.jsx|phoneBack\.js|appearance\.js|styles\.css)$/, /^src\/components\/bots\/bots\.js$/] },
+  // How things are drawn on a phone with long content: every excerpt of a reply as plain words, Home's
+  // menus at the row's size, every tab's body clear of the tabs, Chat's long notices and the tray's head.
+  { name: 'phone-formatting', build: 'dist', browser: true, covers: [/^shared\/(excerpt|cloud\/follow)\.js$/, /^server\/(transcripts|needsyou|agentmap|previews)\.js$/, /^src\/components\/(NeedsHome|NeedsYou|Board|AgentMap|Rail|History|Routines|ChiefTasks|Subagents|Console|CloudConsole|PhoneTabs|Usage)\.jsx$/, /^src\/components\/(needshome|needsyou|phonetabs)\.css$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/(App\.jsx|styles\.css)$/, /^test\/stand-ins\/claude\.cjs$/] },
   // Back on a phone through the phone page: the apps' own Back, and the page loaded again (switching computers) never leaving Bridge AI's frame blank.
   { name: 'phone-back', build: 'dist', browser: true, covers: [/^src\/(phoneBack|App)\.jsx?$/, /^relay\/web\/(shell|index)\./, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'phone-fresh', build: 'dist', browser: true, covers: [/^src\/(fresh|App|api)\.jsx?$/, /^src\/components\/TopNotes\.jsx$/, /^relay\/web\//, /^server\/index\.js$/, /^test\/stand-ins\/relay\.mjs$/] },

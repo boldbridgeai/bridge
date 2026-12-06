@@ -13,6 +13,7 @@
 //     someone is looking (finished agents are checked more often then)
 import { ADAPTERS, PROVIDERS } from './index.js'
 import { placeEn } from '../places.js'
+import { excerpt } from '../excerpt.js'
 
 export const SPACE = { id: 'cloud', label: 'Cloud' }
 const PREFIX = 'cloud:'
@@ -187,8 +188,8 @@ export function follow({ tasks: initial = [], client, saved, save = () => {}, pl
   }
   // The Cloud space's entry in the fleet's workspaces.
   const space = (list) => ({ ...SPACE, status: ['blocked', 'working', 'done', 'idle'].find((s) => list.some((a) => a.status === s)) || 'idle' })
-  // Board previews: the last thing it said.
-  const previews = () => Object.fromEntries(tasks.filter((t) => has(t.provider)).map((t) => [paneOf(t), t.summary ? { text: t.summary, role: 'assistant', tool: null, ts: t.summaryTs || t.updatedAt || null } : null]))
+  // Board previews: the last thing it said, as an excerpt in plain words (shared/excerpt.js).
+  const previews = () => Object.fromEntries(tasks.filter((t) => has(t.provider)).map((t) => [paneOf(t), t.summary ? { text: excerpt(t.summary, 220), role: 'assistant', tool: null, ts: t.summaryTs || t.updatedAt || null } : null]))
 
   // The conversation while you have it open (shared by everyone looking): a quick look every few
   // seconds, and the whole conversation only when something moved, or once a minute. It stands in

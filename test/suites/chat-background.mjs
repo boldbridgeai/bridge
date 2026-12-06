@@ -6,7 +6,7 @@
 // footer shows. A subagent's steps asked for by several at once are each counted once. An image
 // pasted far into the log is served back. Then the tray itself, in the
 // browser named by BRIDGE_TEST_BROWSER, in a light and a dark theme; and on a phone, the tray's
-// head (its summary cut short, not drawn under what's beside it) and a reply's wide table (words
+// head (its summary whole, within it, not drawn under what's beside it) and a reply's wide table (words
 // kept whole, scrolling sideways, not one letter a line).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -153,9 +153,10 @@ try {
     const head = await tray.evaluate((x) => {
       const r = (s) => x.querySelector(s)?.getBoundingClientRect()
       const main = r('.sa-head-main'), sub = r('.sa-sub'), title = r('.sa-title')
-      return { title: title && Math.round(title.height), subEnd: sub && Math.round(sub.right), mainEnd: main && Math.round(main.right) }
+      const s = x.querySelector('.sa-sub')
+      return { title: title && Math.round(title.height), subEnd: sub && Math.round(sub.right), mainEnd: main && Math.round(main.right), cut: s && s.scrollWidth - s.clientWidth }
     })
-    ok(head.title <= 20 && head.subEnd <= head.mainEnd + 1, `${t}: the tray's head on one line, its summary cut short within it`, head)
+    ok(head.title <= 20 && head.subEnd <= head.mainEnd + 1 && head.cut <= 1, `${t}: the tray's head: its name on one line, its summary whole within it (on a line of its own if need be)`, head)
     const share = await tray.evaluate((x) => Math.round((x.getBoundingClientRect().height / window.innerHeight) * 100))
     ok(share <= 40, `${t}: open, the tray leaves most of the screen to the conversation`, `${share}% of the screen`)
     await shot(p, `${tag}background-${look.theme}-phone`)
