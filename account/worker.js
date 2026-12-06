@@ -413,13 +413,16 @@ async function signedIn(req, env) {
 
 // What the relay last reported of an account's use, as of now (a window or week that has ended
 // since is back to nothing); null before it has reported any.
-async function usedOf(db, a, now = Date.now()) {
-  const row = await db.prepare('SELECT data FROM usage WHERE account = ?').bind(a).first()
-  if (!row) return null
+function parseUsed(raw, now = Date.now()) {
+  if (!raw) return null
   let d = {}
-  try { d = JSON.parse(row.data) } catch { return null }
+  try { d = JSON.parse(raw) } catch { return null }
   const part = (w) => (w?.resetsAt && Date.parse(w.resetsAt) > now ? { messages: Number(w.messages) || 0, resetsAt: w.resetsAt } : { messages: 0, resetsAt: null })
   return { window: part(d.window), week: part(d.week) }
+}
+async function usedOf(db, a, now = Date.now()) {
+  const row = await db.prepare('SELECT data FROM usage WHERE account = ?').bind(a).first()
+  return parseUsed(row?.data, now)
 }
 const setting = async (db, key) => (await db.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first())?.value ?? null
 async function limitsOf(db) {
@@ -678,27 +681,48 @@ async function inside(req, env, url) {
   if (p === '/admin/requests' && req.method === 'GET') {
     const state = q.get('state') || 'open'
     const kind = q.get('kind') || ''
+    const text = String(q.get('q') || '').trim().toLowerCase()
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(q.get('limit')) || 200)))
+    const page = Math.max(1, Math.floor(Number(q.get('page')) || 1))
+    const like = `%${text.replace(/[%_]/g, '')}%`
+    const where = "(? = 'all' OR r.state = ?) AND (? = '' OR r.kind = ?) AND (? = '' OR a.email LIKE ? OR r.note LIKE ? OR r.os LIKE ?)"
+    const args = [state, state, kind, kind, text, like, like, like]
+    const total = (await db.prepare(`SELECT COUNT(*) AS n FROM requests r JOIN accounts a ON a.id = r.account WHERE ${where}`).bind(...args).first())?.n || 0
     const rows = (await db.prepare(`SELECT r.*, a.email FROM requests r JOIN accounts a ON a.id = r.account
-      WHERE (? = 'all' OR r.state = ?) AND (? = '' OR r.kind = ?) ORDER BY r.created_at DESC LIMIT 200`).bind(state, state, kind, kind).all()).results || []
-    return json({ requests: rows.map((r) => ({ account: r.account, email: r.email, kind: r.kind, note: r.note, os: r.os, at: iso(r.created_at) })) })
+      WHERE ${where} ORDER BY r.created_at DESC LIMIT ? OFFSET ?`).bind(...args, limit, (page - 1) * limit).all()).results || []
+    return json({ requests: rows.map((r) => ({ account: r.account, email: r.email, kind: r.kind, note: r.note, os: r.os, at: iso(r.created_at) })), page, pages: Math.max(1, Math.ceil(total / limit)), total })
   }
   if (p === '/admin/accounts' && req.method === 'GET') {
     const text = String(q.get('q') || '').trim().toLowerCase()
     const page = Math.max(1, Math.floor(Number(q.get('page')) || 1))
-    const where = '(? = \'\' OR a.email LIKE ? OR a.id = ?) AND (? = \'\' OR a.tester = ?) AND (? = \'\' OR a.relay = ?)'
     const tester = TESTER.includes(q.get('tester')) ? q.get('tester') : ''
     const relay = RELAY.includes(q.get('relay')) ? q.get('relay') : ''
-    const args = [text, `%${text.replace(/[%_]/g, '')}%`, text, tester, tester, relay, relay]
-    // sort=use: the week's relay use, heaviest first (a week that has ended counts as nothing).
-    const order = q.get('sort') === 'use' ? 'CASE WHEN u.week_end > ? THEN u.week ELSE 0 END DESC, a.created_at DESC' : 'a.created_at DESC'
+    const status = STATUS.includes(q.get('status')) ? q.get('status') : ''
+    const waiting = q.get('waiting') === '1' ? 1 : 0
+    const where = "(? = '' OR a.email LIKE ? OR a.id = ?) AND (? = '' OR a.tester = ?) AND (? = '' OR a.relay = ?) AND (? = '' OR a.status = ?) AND (? = 0 OR a.tester = 'requested' OR a.relay = 'requested')"
+    const args = [text, `%${text.replace(/[%_]/g, '')}%`, text, tester, tester, relay, relay, status, status, waiting]
+    // sort=use: active accounts first, then the week's relay use, heaviest first.
+    const order = q.get('sort') === 'use' ? "CASE WHEN a.status = 'active' THEN 0 ELSE 1 END ASC, CASE WHEN u.week_end > ? THEN u.week ELSE 0 END DESC, a.created_at DESC" : 'a.created_at DESC'
     const total = (await db.prepare(`SELECT COUNT(*) AS n FROM accounts a WHERE ${where}`).bind(...args).first())?.n || 0
     const rows = (await db.prepare(`SELECT a.* FROM accounts a LEFT JOIN usage u ON u.account = a.id WHERE ${where} ORDER BY ${order} LIMIT 50 OFFSET ?`)
       .bind(...args, ...(q.get('sort') === 'use' ? [now] : []), (page - 1) * 50).all()).results || []
-    const accounts = []
-    for (const a of rows) {
-      const devices = await devicesOf(db, a.id)
-      accounts.push({ ...accountView(a), devices: devices.map((d) => deviceView(d)), lastSeen: iso(Math.max(0, ...devices.map((d) => d.last_seen)) || null), used: await usedOf(db, a.id, now) })
+    // Batch devices and usage in 2 queries for the whole page instead of 2 per account (100+ queries -> 2).
+    const ids = rows.map((a) => a.id)
+    const devsBy = new Map()
+    const useBy = new Map()
+    if (ids.length) {
+      const ph = ids.map(() => '?').join(', ')
+      const [devs, uses] = await Promise.all([
+        db.prepare(`SELECT * FROM devices WHERE account IN (${ph}) ORDER BY created_at`).bind(...ids).all(),
+        db.prepare(`SELECT account, data FROM usage WHERE account IN (${ph})`).bind(...ids).all(),
+      ])
+      for (const d of devs.results || []) (devsBy.get(d.account) || devsBy.set(d.account, []).get(d.account)).push(d)
+      for (const u of uses.results || []) useBy.set(u.account, parseUsed(u.data, now))
     }
+    const accounts = rows.map((a) => {
+      const devices = devsBy.get(a.id) || []
+      return { ...accountView(a), devices: devices.map((d) => deviceView(d)), lastSeen: iso(Math.max(0, ...devices.map((d) => d.last_seen)) || null), used: useBy.get(a.id) || null }
+    })
     return json({ accounts, limits: await limitsOf(db), page, pages: Math.max(1, Math.ceil(total / 50)), total })
   }
   const one = /^\/admin\/accounts\/([a-z0-9]{12})(?:\/devices\/([a-z0-9]{12}))?$/.exec(p)
