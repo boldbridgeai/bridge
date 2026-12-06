@@ -37,6 +37,8 @@ function subOf(x) {
   }
 }
 const sizeOf = (l) => l.reduce((n, x) => n + x.size, 0)
+// A path as it is, with nothing in it that turns text around or hides: those shown as ⟨U+202E⟩.
+const shown = (p) => String(p).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`)
 
 export default function SpaceRecs({ door = 'page', here, onOverview }) {
   const [s, load, loadErr] = useScreen('space-recs', '')
@@ -57,8 +59,10 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
   const items = useMemo(() => last?.items || [], [last])
   const computer = s?.computer || t('this computer')
   useEffect(() => { setTicked(null); setAsking(false) }, [last?.at])
-  const on = useMemo(() => new Set(ticked ?? items.filter((x) => x.tick && !x.advice).map((x) => x.id)), [ticked, items])
-  const picked = items.filter((x) => on.has(x.id) && !x.advice)
+  // (An app goes to the Trash from the computer itself: macOS may ask there first.)
+  const can = (x) => !x.advice && (here || x.kind !== 'apps')
+  const on = useMemo(() => new Set(ticked ?? items.filter((x) => x.tick && can(x)).map((x) => x.id)), [ticked, items]) // eslint-disable-line react-hooks/exhaustive-deps
+  const picked = items.filter((x) => on.has(x.id) && can(x))
   const tick = (id) => setTicked(() => { const n = new Set(on); if (n.has(id)) n.delete(id); else n.add(id); return [...n] })
 
   const start = async (opts = {}) => {
@@ -90,7 +94,7 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
       <div className="tl-rec-row">
         {x.advice ? <span className="tl-rec-box" aria-hidden="true"><Icon name="info" size={14} /></span> : null}
         <label className="tl-rec-main">
-          {!x.advice && <input type="checkbox" checked={on.has(x.id)} onChange={() => tick(x.id)} disabled={moving} />}
+          {!x.advice && <input type="checkbox" checked={on.has(x.id) && can(x)} onChange={() => tick(x.id)} disabled={moving || !can(x)} />}
           <span className="tl-rec-name"><b>{nameOf(x)}</b><span className="muted small">{subOf(x)}</span></span>
           <span className="tl-rec-size">{bytes(x.size)}</span>
         </label>
@@ -124,7 +128,7 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
         {asking && last ? (
           <section className="tl-confirm" role="alertdialog" aria-labelledby="tl-confirm-q">
             <h4 id="tl-confirm-q">{picked.length === 1 ? t('Move this to the Trash on {computer}?', { computer }) : t('Move these {n} to the Trash on {computer}?', { n: picked.length, computer })}</h4>
-            <p className="muted small">{t('{size} in all. Nothing is deleted: each can be put back from the Trash, and the room comes back once the Trash is emptied.', { size: bytes(sizeOf(picked)) })}</p>
+            <p className="muted small">{t('{size} in all, {n} paths, each listed below. Nothing is deleted: each can be put back from the Trash, and the room comes back once the Trash is emptied.', { size: bytes(sizeOf(picked)), n: picked.reduce((n, x) => n + x.paths.length, 0) })}</p>
             <ul className="tl-confirm-list">
               {picked.map((x) => <li key={x.id} data-rec={x.id}><div><b>{nameOf(x)}</b><span className="tl-rec-size">{bytes(x.size)}</span></div><Paths list={x.paths} all /></li>)}
             </ul>
@@ -141,7 +145,7 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
                 {done.moved.length > 0 && <p><Icon name="check" size={13} /> <span><b>{t('{size} moved to the Trash on {computer}.', { size: bytes(done.bytes), computer: done.computer || computer })}</b> <span className="muted small">{t('Empty the Trash to get the room back; until then each can be put back.')}</span></span></p>}
                 {done.failed.length > 0 && (
                   <div className="tl-error" role="alert"><b>{done.failed.length === 1 ? t('One couldn\'t be moved:') : t('{n} couldn\'t be moved:', { n: done.failed.length })}</b>
-                    <ul className="tl-failed">{done.failed.slice(0, 12).map((f) => <li key={f.path}><code>{f.path}</code> <span className="muted small">{f.why}</span></li>)}</ul>
+                    <ul className="tl-failed">{done.failed.slice(0, 12).map((f) => <li key={f.path}><code>{shown(f.path)}</code> <span className="muted small">{f.why}</span></li>)}</ul>
                   </div>
                 )}
               </div>
@@ -158,8 +162,8 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
             )}
             {group(t('Comes back by itself'), regrow)}
             {group(t('Look first'), look)}
-            {group(t('Apps not opened in 6 months'), apps, t('Each with the files it left in Library'))}
-            {last && <Skipped skip={skip} here={here} start={start} running={running} />}
+            {group(t('Apps not opened in 6 months'), apps, here ? t('Each with the files it left in Library') : t('These go to the Trash from the computer itself'))}
+            {last && <Skipped skip={skip} skipAll={(id) => (last.skipped || []).filter((x) => x.id === id)} here={here} start={start} running={running} />}
             {last && <p className="muted small tl-runs">{t('Looked {when}. Only names, sizes and dates are read, never what a file says.', { when: when(last.at) })}</p>}
           </>
         )}
@@ -183,20 +187,20 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
 
 // Every path one would move, from ~, with its size (all: the OK's list, with none left out).
 function Paths({ list, all = false }) {
-  const shown = all ? list : list.slice(0, 30)
+  const few = all ? list : list.slice(0, 30)
   return (
     <ul className="tl-paths">
-      {shown.map((p) => <li key={p.p}><code>{p.p}</code><span className="tl-rec-size">{bytes(p.size)}</span></li>)}
-      {list.length > shown.length && <li className="muted small">{t('and {n} more, all shown before they go', { n: list.length - shown.length })}</li>}
+      {few.map((p) => <li key={p.p}><code>{shown(p.p)}</code><span className="tl-rec-size">{bytes(p.size)}</span></li>)}
+      {list.length > few.length && <li className="muted small">{t('and {n} more, all shown before they go', { n: list.length - few.length })}</li>}
     </ul>
   )
 }
 
 // What wasn't looked at, and what would let it in: Downloads (macOS asks first: Look in Downloads, at
 // the computer), iPhone backups (Full Disk Access), Docker not running, Spotlight not keeping dates.
-function Skipped({ skip, here, start, running }) {
-  const dl = skip('downloads'), fda = skip('iphone'), docker = skip('docker'), spot = skip('apps')
-  if (!dl && !fda && !docker && !spot) return null
+function Skipped({ skip, skipAll, here, start, running }) {
+  const dl = skip('downloads'), fda = skip('iphone'), docker = skip('docker'), spot = skip('apps'), linked = skipAll('linked')
+  if (!dl && !fda && !docker && !spot && !linked.length) return null
   return (
     <div className="tl-recs-skipped">
       {dl && (
@@ -208,6 +212,7 @@ function Skipped({ skip, here, start, running }) {
         ? <PermissionFix pane="full-disk" onCheck={() => start()}><p className="small">{t('Older iPhone and iPad backups: Bridge AI needs Full Disk Access to look at them. Nothing leaves this computer.')}</p></PermissionFix>
         : <p className="small tl-line muted" data-skip="iphone"><Icon name="info" size={12} /> <span>{t('Older iPhone and iPad backups need Full Disk Access to look at: allow it on the computer, in System Settings › Privacy & Security › Full Disk Access.')}</span></p>)}
       {docker && <p className="small tl-line muted" data-skip="docker"><Icon name="info" size={12} /> <span>{t('Docker isn\'t running, so what it could free isn\'t known: open Docker, then look again.')}</span></p>}
+      {linked.length > 0 && <p className="small tl-line muted" data-skip="linked"><Icon name="info" size={12} /> <span>{t('Not looked in: {list}. Each links to a folder macOS asks about first.', { list: linked.map((x) => shown(x.p)).join(', ') })}</span></p>}
       {spot && <p className="small tl-line muted" data-skip="apps"><Icon name="info" size={12} /> <span>{t('Spotlight isn\'t keeping when apps were last opened here, so no app is suggested.')}</span></p>}
     </div>
   )

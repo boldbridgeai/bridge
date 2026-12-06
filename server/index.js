@@ -4156,6 +4156,10 @@ app.get('/api/upload/raw', (req, res) => {
 // live feed (changed: tools) as it moves, and what it made can come to the device that asked. Off
 // in Settings › You (or its tile's menu on Home): no tool runs, and none is offered.
 const atComputer = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req)
+// A person's own ask: a page (this computer's window, or a browser let in, by its cookie) or a device
+// of yours through the relay or Tailscale; never a program with the key (Chief of Staff's `bridge`,
+// a routine, a bot). What moves files to the Trash, or has macOS ask about a folder, waits for one.
+const byPerson = (req) => !!req.headers['x-bridge-relay'] || guard.viaTailnet(req) || (!req.headers.authorization && !!req.headers.cookie)
 let toolsTold = 0
 const toolsChanged = () => {
   // (A word a few times a second at most: each window asks for the jobs once it hears it.)
@@ -4192,7 +4196,9 @@ app.post('/api/tools/run', toolsOff, async (req, res) => {
   try {
     const b = req.body || {}
     if (typeof b.tool !== 'string') return res.status(400).json({ error: 'Which tool?' })
-    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts: b.opts || {}, door: String(b.door || 'page'), here: atComputer(req), phone: isPhone(req) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
+    // (Look in Downloads, which has macOS ask, only when a person pressed it.)
+    const opts = b.tool === 'space-recs' && !byPerson(req) ? { ...b.opts, downloads: false } : b.opts || {}
+    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts, door: String(b.door || 'page'), here: atComputer(req), phone: isPhone(req) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
   } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
 })
 app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
@@ -4213,6 +4219,7 @@ app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
 // computer's window or a phone, each path as the person saw it, and only one the last look found.
 app.post('/api/tools/space/trash', toolsOff, async (req, res) => {
   try {
+    if (!byPerson(req)) return res.status(403).json({ error: 'Only you move these to the Trash, from What\'s Using Space in Bridge AI, after seeing each one.', code: 'person' })
     const b = req.body || {}
     const r = await tools.spaceTrash({ at: String(b.at || ''), items: Array.isArray(b.items) ? b.items : [], here: atComputer(req) })
     if (r.moved.length) counts.add('tools.space.trashed')

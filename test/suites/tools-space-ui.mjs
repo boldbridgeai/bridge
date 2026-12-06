@@ -15,7 +15,7 @@
 //   not this device, the move done on the computer; nothing wider than the screen.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, noServiceWorker, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, noServiceWorker, rawFetch, TEST } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('tools-space-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -80,7 +80,7 @@ try {
     const back = await ids(group(d, 'Comes back by itself'), 'li[data-rec]')
     const first = await ids(group(d, 'Look first'), 'li[data-rec]')
     const apps = await ids(group(d, 'Apps not opened in 6 months'), 'li[data-rec]')
-    ok(back.join() === 'xcode,npm,cargo' && first.includes('docker') && (IS_MAC ? apps.join() === 'app:Old Editor' : !apps.length), 'what comes back by itself (biggest first), what to look at first, and (on a Mac) the app not opened in 6 months, not the one used last week', { back, first, apps })
+    ok(back.join() === 'xcode,npm,cargo' && first.includes('docker') && (IS_MAC ? apps.length === 1 && apps[0].endsWith('/Old Editor.app') : !apps.length), 'what comes back by itself (biggest first), what to look at first, and (on a Mac) the app not opened in 6 months, not the one used last week', { back, first, apps })
     const ticked = await d.locator('.tl-recs-list input[type="checkbox"]:checked').evaluateAll((l) => l.map((e) => e.closest('li').dataset.rec))
     ok(ticked.join() === 'xcode,npm,cargo', 'what comes back by itself is ticked to start with; nothing to look at first is', ticked)
     const docker = d.locator('li[data-rec="docker"]')
@@ -89,7 +89,7 @@ try {
     ok(/[\d.]+ MB can go/.test(tip) && /[\d.]+ MB of it comes back by itself/.test(tip), 'how much can go, and how much of it comes back by itself', tip)
     ok(/Xcode's build files\s*Made again on the next build · 2 projects/.test(await d.locator('li[data-rec="xcode"]').innerText()), 'each says what it is and whether it comes back', await d.locator('li[data-rec="xcode"]').innerText())
     if (IS_MAC) {
-      ok(/Last opened .* · with 2 files it left in Library/.test(await d.locator('li[data-rec="app:Old Editor"]').innerText()), 'an app: when it was last opened, and the files it left', await d.locator('li[data-rec="app:Old Editor"]').innerText())
+      ok(/Last opened .* · with 2 files it left in Library/.test(await d.locator('li[data-rec$="/Old Editor.app"]').innerText()), 'an app: when it was last opened, and the files it left', await d.locator('li[data-rec$="/Old Editor.app"]').innerText())
       ok(/macOS asks before Bridge AI looks there/.test(await d.locator('[data-skip="downloads"]').innerText()), 'Downloads: not looked in, and said why, with Look in Downloads')
     } else skip('Downloads left alone until asked', 'only a Mac asks')
     await d.locator('li[data-rec="xcode"] .tl-rec-more').click()
@@ -108,17 +108,17 @@ try {
   await part('Move to Trash: every path shown, then moved', async () => {
     const d = p.locator('.tl-screen[data-tool="space"]')
     await d.locator('li[data-rec="cargo"] input').uncheck()
-    if (IS_MAC) await d.locator('li[data-rec="app:Old Editor"] input').check()
+    if (IS_MAC) await d.locator('li[data-rec$="/Old Editor.app"] input').check()
     const btn = d.locator('.modal-foot .btn.primary')
     ok(/^Move to Trash \([\d.]+ MB\)$/.test(await btn.innerText()), 'Move to Trash says how much', await btn.innerText())
     await btn.click()
     const c = d.locator('.tl-confirm')
     await c.waitFor({ timeout: 3000 })
-    const want = IS_MAC ? ['xcode', 'npm', 'app:Old Editor'] : ['xcode', 'npm']
+    const want = IS_MAC ? ['xcode', 'npm', 'apps'] : ['xcode', 'npm']
     const listed = await c.locator('.tl-confirm-list code').allInnerTexts()
-    const expect = (await kit.api('/tools/screen/space-recs')).kept[0].items.filter((x) => want.includes(x.id)).flatMap((x) => x.paths.map((q) => q.p))
+    const expect = (await kit.api('/tools/screen/space-recs')).kept[0].items.filter((x) => want.includes(x.id) || want.includes(x.kind)).flatMap((x) => x.paths.map((q) => q.p))
     ok(listed.length === expect.length && expect.every((x) => listed.includes(x)) && !listed.some((x) => /cargo/.test(x)), 'the OK lists every path of every one ticked, and nothing else', { listed, expect })
-    ok(new RegExp(`Move these ${want.length} to the Trash on ${computer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\?`).test(await c.locator('h4').innerText()) && /Nothing is deleted/.test(await c.innerText()), 'it names the computer, and says nothing is deleted', await c.locator('h4').innerText())
+    ok(new RegExp(`Move these ${want.length} to the Trash on ${computer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\?`).test(await c.locator('h4').innerText()) && new RegExp(`, ${expect.length} paths, each listed below\\. Nothing is deleted`).test(await c.innerText()), 'it names the computer, how many paths, and says nothing is deleted', await c.locator('h4').innerText())
     await shot(p, `${tag}tools-space-confirm`)
     await c.locator('.ghost-btn', { hasText: 'Cancel' }).click()
     ok(!trashed().length && fs.existsSync(H('.npm/_cacache')), 'Cancel: nothing moved')
@@ -212,12 +212,30 @@ try {
     })
   }
 
-  await part('asked for anyway: only what the look found', async () => {
+  await part('asked for anyway: only a person, only what the look found', async () => {
     const look = (await kit.api('/tools/screen/space-recs')).kept[0]
-    const send = (body, phoneToo = false) => fetch(`${kit.url}/api/tools/space/trash`, { method: 'POST', headers: { 'content-type': 'application/json', ...(phoneToo ? { 'x-bridge-relay': 'phone-test' } : {}) }, body: JSON.stringify(body) }).then((r) => r.json())
-    const r1 = await send({ at: look.at, items: [{ id: look.items.find((x) => !x.advice)?.id, paths: ['~/.cargo/bin/cargo'] }] })
-    const r2 = await send({ at: 'yesterday', items: [{ id: 'cargo', paths: ['~/.cargo/bin/cargo'] }] })
-    ok(!r1.moved?.length && /isn't one this look found/.test(r1.failed?.[0]?.why) && /changed since you looked/.test(r2.error) && fs.existsSync(H('.cargo/bin/cargo')), 'a path it didn\'t find, or a look that\'s changed: refused by the computer, nothing moved', { r1, r2 })
+    const one = look.items.find((x) => !x.advice)
+    const before = trashed().length
+    // A program with the key (Chief of Staff's `bridge`, a routine): never, not even what the look found.
+    const key = await fetch(`${kit.url}/api/tools/space/trash`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ at: look.at, items: [{ id: one.id, paths: one.paths.map((x) => x.p) }] }) })
+    ok(key.status === 403 && (await key.json()).code === 'person' && trashed().length === before, 'a program with the key: refused, nothing moved', key.status)
+    // A page (the cookie): only what the look found, and the look as it is.
+    const c = kit.cookie
+    const send = (body) => rawFetch(`${kit.url}/api/tools/space/trash`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}` }, body: JSON.stringify(body) }).then((r) => r.json())
+    const r1 = await send({ at: look.at, items: [{ id: one.id, paths: ['~/.cargo/bin/cargo'] }] })
+    const r2 = await send({ at: 'yesterday', items: [{ id: one.id, paths: ['~/.cargo/bin/cargo'] }] })
+    ok(!r1.moved?.length && /isn't one this look found/.test(r1.failed?.[0]?.why) && /changed since you looked/.test(r2.error) && fs.existsSync(H('.cargo/bin/cargo')) && trashed().length === before, 'from a page, a path it didn\'t find, or a look that\'s changed: refused by the computer, nothing moved', { r1, r2 })
+    // Look in Downloads from a program with the key: not looked in (macOS would ask with nobody there).
+    if (IS_MAC) {
+      const fresh = await startKit('tools-space-ui-b', { env: ({ bin }) => ({ BRIDGE_DOCKER: 'none', BRIDGE_MDLS: program(bin, 'mdls', path.join(TEST, 'stand-ins', 'mdls.cjs')), BRIDGE_SPACE_MIN: '1000' }) })
+      try {
+        await fresh.api('/setup', { name: 'Tester' })
+        fs.mkdirSync(path.join(fresh.home, 'Downloads'), { recursive: true })
+        fs.writeFileSync(path.join(fresh.home, 'Downloads', 'Old.dmg'), Buffer.alloc(5000, 1))
+        const j = await fresh.api('/tools/run', { tool: 'space-recs', opts: { downloads: true }, wait: 20000 })
+        ok(j.state === 'done' && j.data.skipped.some((x) => x.id === 'downloads') && !j.data.items.some((x) => x.kind === 'disk-images'), 'Look in Downloads asked by a program (Chief of Staff): not looked in, macOS not asked', j.data?.skipped)
+      } finally { fresh.stop() }
+    }
   })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

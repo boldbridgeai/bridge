@@ -418,9 +418,10 @@ export function parseHidBatteries(text) {
   }
   return out
 }
-// The apps using the most power now, the five biggest, each app's processes added up.
+// The apps using the most power now, the five biggest, each app's processes added up (yours only:
+// not another account's on this computer).
 async function powerApps(c) {
-  const top = await runProg(c, process.env.BRIDGE_TOP || '/usr/bin/top', ['-l', '2', '-s', '1', '-n', '15', '-o', 'power', '-stats', 'pid,power,command'], { timeout: 20_000 }).catch(() => '')
+  const top = await runProg(c, process.env.BRIDGE_TOP || '/usr/bin/top', ['-l', '2', '-s', '1', '-n', '15', '-o', 'power', '-U', os.userInfo().username, '-stats', 'pid,power,command'], { timeout: 20_000 }).catch(() => '')
   const rows = parseTopPower(top).filter((x) => x.power > 0)
   if (!rows.length) return []
   const ps = await runProg(c, process.env.BRIDGE_PS || '/bin/ps', ['-o', 'pid=,comm=', '-p', rows.map((x) => x.pid).join(',')], { timeout: 10_000, okCodes: [0, 1] }).catch(() => '')

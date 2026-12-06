@@ -241,6 +241,7 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
   if ((t.needs || []).includes('here') && !here) throw why(`${t.name} works at the computer itself.`, null)
   // One of each screen's at a time: asked again while it runs, it's the one running.
   if (t.screen) { const now = latestOf(t.id); if (now?.state === 'running') return view(now) }
+  if (t.id === 'space-recs' && space.isMoving()) throw why('Recommendations are moving what you picked to the Trash.', 'Look again once that\'s done.')
   const files = await Promise.all((Array.isArray(inputs) ? inputs : []).slice(0, 500).map((x) => resolve(x, { here })))
   const names = files.map((f) => f.name)
   if (t.files === 'none' && files.length) throw why(`${t.name} takes no files.`, null)

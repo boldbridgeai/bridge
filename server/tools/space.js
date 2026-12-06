@@ -89,6 +89,38 @@ async function found(abs, o) {
   return m && { p: tilde(abs), size: m.size, newest: m.newest, id: `${st.dev}:${st.ino}` }
 }
 const there = (p) => fsp.lstat(p).then(() => true, () => false)
+// Where a path really is, its links followed one at a time from the top, never looking inside a
+// folder macOS asks about first (Desktop, Documents, Downloads, a removable or network drive) that
+// Bridge AI hasn't been let into: { asks: that folder } instead, so a folder of these linked there
+// (a developer's Library/Developer on an external drive) raises no question. { real } otherwise, the
+// path as it would be (there or not).
+export async function whereIs(p) {
+  if (process.platform === 'win32') return { real: path.resolve(p) }
+  let parts = path.resolve(p).split(path.sep).filter(Boolean)
+  let at = path.sep
+  for (let hops = 0; parts.length;) {
+    const next = path.join(at, parts.shift())
+    if (deps.guardOf?.(next) && !deps.mayLook?.(next)) return { asks: next }
+    const st = await fsp.lstat(next).catch(() => null)
+    if (!st) return { real: path.join(next, ...parts) }
+    if (st.isSymbolicLink()) {
+      if (++hops > 40) return { real: null }
+      const to = await fsp.readlink(next).catch(() => null)
+      if (to == null) return { real: null }
+      parts = [...path.resolve(at, to).split(path.sep).filter(Boolean), ...parts]
+      at = path.sep
+      continue
+    }
+    at = next
+  }
+  return { real: at }
+}
+// The real folder to look in, or null (and said, when it's linked to one macOS would ask about).
+async function root(dir, skipped) {
+  const w = await whereIs(dir)
+  if (w.asks) { if (!skipped.some((x) => x.id === 'linked' && x.p === tilde(dir))) skipped.push({ id: 'linked', why: 'asks', p: tilde(dir) }); return null }
+  return w.real
+}
 const kids = async (dir) => { try { return (await fsp.readdir(dir, { withFileTypes: true })).filter((e) => !e.isSymbolicLink()) } catch (e) { return e.code === 'EPERM' || e.code === 'EACCES' ? 'denied' : [] } }
 
 // ---------- What it looks at ----------
@@ -166,10 +198,12 @@ async function spotlight(apps, signal) {
 // ---------- Docker: what it says it could free ----------
 // docker system df's JSON lines; its sizes in its own units (1000s). Said, never moved: Docker frees
 // its own (docker system prune). BRIDGE_DOCKER (tests): a stand-in, or "none".
+// Only Docker Desktop's own (inside its app, which macOS guards) or the system's: never one in a folder
+// any program of yours could put another in, run with what Bridge AI may read.
 const dockerBin = () => {
   const own = process.env.BRIDGE_DOCKER
   if (own) return own === 'none' ? null : own
-  return ['/usr/local/bin/docker', '/opt/homebrew/bin/docker', path.join(HOME(), '.docker', 'bin', 'docker'), '/usr/bin/docker'].find((p) => fs.existsSync(p)) || null
+  return ['/Applications/Docker.app/Contents/Resources/bin/docker', '/usr/bin/docker'].find((p) => fs.existsSync(p)) || null
 }
 const UNIT = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, kB: 1e3 }
 export const dockerBytes = (s) => { const m = /([\d.]+)\s*([kKMGT]?B)\b/.exec(String(s || '')); return m ? Math.round(Number(m[1]) * (UNIT[m[2]] || UNIT[m[2].toUpperCase()] || 1)) : 0 }
@@ -196,14 +230,14 @@ export async function recommend(c) {
   if (isMac()) {
     // Xcode's build files: each project's folder in DerivedData, made again on its next build.
     say('xcode')
-    const derived = await kids(DERIVED())
+    const derived = (await root(DERIVED(), skipped)) && await kids(DERIVED())
     if (Array.isArray(derived)) {
       const paths = (await Promise.all(derived.filter((e) => e.isDirectory()).map((e) => found(path.join(DERIVED(), e.name), o)))).filter(Boolean)
       if (paths.length) push({ id: 'xcode', kind: 'xcode', name: 'Xcode\'s build files', sub: 'Made again on the next build', regrows: true, tick: true, size: sum(paths), paths })
     }
     // Simulators nothing has changed in for six months (by their files' own dates).
     say('simulators')
-    const sims = await kids(SIMS())
+    const sims = (await root(SIMS(), skipped)) && await kids(SIMS())
     if (Array.isArray(sims)) {
       const all = (await Promise.all(sims.filter((e) => e.isDirectory() && /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i.test(e.name)).map((e) => found(path.join(SIMS(), e.name), o)))).filter(Boolean)
       const paths = all.filter((p) => now - p.newest > UNUSED_DAYS * DAY)
@@ -214,7 +248,7 @@ export async function recommend(c) {
   // The caches: each comes back as it's needed.
   say('caches')
   for (const [id, k] of Object.entries(CACHES)) {
-    const paths = (await Promise.all(k.where().map((p) => found(p, o)))).filter((p) => p && p.size > 0)
+    const paths = (await Promise.all(k.where().map(async (p) => (await root(p, skipped)) && found(p, o)))).filter((p) => p && p.size > 0)
     if (paths.length) push({ id, kind: id, name: k.name, sub: k.sub, regrows: true, tick: true, size: sum(paths), paths })
   }
 
@@ -232,7 +266,7 @@ export async function recommend(c) {
   if (isMac()) {
     say('iphone')
     const fda = await deps.fullDisk?.().catch(() => false) ?? true
-    const backups = fda ? await kids(BACKUPS()) : 'denied'
+    const backups = !fda ? 'denied' : (await root(BACKUPS(), skipped)) ? await kids(BACKUPS()) : []
     // (Said only where there are backups to look at: the folder for them is there.)
     if (backups === 'denied') { if (await there(path.join(LIB(), 'Application Support', 'MobileSync'))) skipped.push({ id: 'iphone', why: 'fda' }) } else if (backups.length) {
       const all = (await Promise.all(backups.filter((e) => e.isDirectory()).map((e) => found(path.join(BACKUPS(), e.name), o)))).filter(Boolean)
@@ -247,9 +281,9 @@ export async function recommend(c) {
   const dl = downloads()
   const guarded = deps.guardOf?.(dl)
   const may = !guarded || deps.mayLook?.(dl) || (c.opts?.downloads && c.here)
+  if (guarded && may && c.opts?.downloads && c.here) deps.noteAsked?.(dl)
   if (!may) skipped.push({ id: 'downloads', why: 'asks' })
-  else if (await there(dl)) {
-    if (guarded && c.opts?.downloads && c.here) deps.noteAsked?.(dl)
+  else if ((await root(dl, skipped)) && await there(dl)) {
     const images = [], copies = []
     const look = async (dir, depth) => {
       const ents = await kids(dir)
@@ -261,8 +295,8 @@ export async function recommend(c) {
         const st = sts[i]
         if (!st) continue
         const abs = path.join(dir, e.name)
-        // (A disk image can be a folder: a .pkg or a .sparsebundle's kin.)
-        if (IMAGE.test(e.name) && now - st.mtimeMs > OLD_DAYS * DAY) { images.push({ abs, st }); continue }
+        // (A disk image can be a folder, a .pkg's kind: dated by what's in it, below.)
+        if (IMAGE.test(e.name)) { images.push({ abs, st }); continue }
         if (st.isDirectory()) { if (depth < 2 && !/\.(app|photoslibrary)$/i.test(e.name)) await look(abs, depth + 1); continue }
         const orig = originalOf(e.name)
         const twin = orig && orig !== e.name && byName.get(orig)
@@ -271,7 +305,7 @@ export async function recommend(c) {
     }
     await look(dl, 0)
     const pathsOf = async (l) => (await Promise.all(l.map((x) => found(x.abs, o)))).filter(Boolean)
-    const imgs = await pathsOf(images.filter((x) => !copies.some((y) => y.abs === x.abs)))
+    const imgs = (await pathsOf(images.filter((x) => !copies.some((y) => y.abs === x.abs)))).filter((p) => now - p.newest > OLD_DAYS * DAY)
     if (imgs.length) push({ id: 'disk-images', kind: 'disk-images', name: 'Old disk images in Downloads', sub: `Older than ${OLD_DAYS} days · look first`, n: imgs.length, regrows: false, tick: false, size: sum(imgs), paths: imgs })
     const dups = await pathsOf(copies)
     if (dups.length) push({ id: 'duplicates', kind: 'duplicates', name: 'Second copies of downloads', sub: 'The same name and size as a file beside them · look first', n: dups.length, regrows: false, tick: false, size: sum(dups), paths: dups })
@@ -282,32 +316,40 @@ export async function recommend(c) {
     say('apps')
     const apps = []
     for (const dir of appDirs()) {
-      const ents = await kids(dir)
+      const ents = (await root(dir, skipped)) ? await kids(dir) : []
       if (Array.isArray(ents)) for (const e of ents) if (e.isDirectory() && /\.app$/i.test(e.name) && !/^Bridge AI\b/i.test(e.name)) apps.push(path.join(dir, e.name))
     }
     const spot = apps.length ? await spotlight(apps, c.signal) : []
     // (Spotlight keeping no dates at all: it isn't indexing, so nothing can be said of any app.)
     if (apps.length && !spot.some((s) => s?.used || s?.added)) skipped.push({ id: 'apps', why: 'spotlight' })
     else {
-      for (const [i, app] of apps.entries()) {
-        const s = spot[i] || {}
-        if (s.id === 'dev.bridge-ai.app' || /^com\.apple\.(Safari|systempreferences|finder)$/i.test(s.id || '')) continue
-        const last = s.used || null
-        if (last ? now - last <= UNUSED_DAYS * DAY : !s.added || now - s.added <= UNUSED_DAYS * DAY) continue
+      // Running now (a menu bar app, a login item: Spotlight may never say it was opened): never.
+      const running = apps.length ? (await prog(process.env.BRIDGE_PS || '/bin/ps', ['-axo', 'comm='], { timeout: 10_000, signal: c.signal })).out.split('\n').map((l) => l.trim()).filter(Boolean) : []
+      const unused = (s) => (s.used ? now - s.used > UNUSED_DAYS * DAY : !!s.added && now - s.added > UNUSED_DAYS * DAY)
+      const pick = apps.map((app, i) => ({ app, s: spot[i] || {}, name: path.basename(app, '.app') }))
+        .filter(({ app, s }) => s.id !== 'dev.bridge-ai.app' && !/^com\.apple\.(Safari|systempreferences|finder)$/i.test(s.id || '') && unused(s) && !running.some((r) => under(r, app)))
+      // What another app could be using too (one in use, or another copy, with its bundle id or name)
+      // isn't counted as left behind.
+      const ids = new Map(), names = new Map()
+      for (const [i, app] of apps.entries()) { const s = spot[i] || {}; if (s.id) ids.set(s.id, (ids.get(s.id) || 0) + 1); const n = path.basename(app, '.app'); names.set(n, (names.get(n) || 0) + 1) }
+      const leftDirs = []
+      for (const d of [...new Set(LEFTOVERS.map(([x]) => x))]) if (await root(path.join(LIB(), d), skipped)) leftDirs.push(d)
+      for (const { app, s, name } of pick) {
         const self = await found(app, o)
         if (!self) continue
-        const name = path.basename(app, '.app')
         const left = []
         for (const [d, f] of LEFTOVERS) {
+          if (!leftDirs.includes(d)) continue
           // (Apple's own keep theirs in Containers; and never one of the folders macOS asks about.)
-          if (f.startsWith('B') && (!s.id || /^com\.apple\./i.test(s.id))) continue
+          if (f.startsWith('B') && (!s.id || /^com\.apple\./i.test(s.id) || ids.get(s.id) > 1)) continue
+          if (!f.startsWith('B') && names.get(name) > 1) continue
           const leaf = f.startsWith('B') ? `${s.id}${f.slice(1)}` : name
-          if (!leaf || /[\\/]/.test(leaf) || leaf.length < 3) continue
+          if (!leaf || /[\\/]/.test(leaf) || leaf.length < 3 || /^\.+$/.test(leaf)) continue
           if (ASKED_FIRST.has(`${d}/${leaf}`.toLowerCase())) continue
           const p = await found(path.join(LIB(), d, leaf), o)
           if (p && !left.some((x) => x.p === p.p)) left.push(p)
         }
-        push({ id: `app:${name}`, kind: 'apps', name, last, regrows: false, tick: false, size: self.size + sum(left), left: left.length, paths: [self, ...left] })
+        push({ id: `app:${tilde(app)}`, kind: 'apps', name, last: s.used || null, regrows: false, tick: false, size: self.size + sum(left), left: left.length, paths: [self, ...left] })
       }
     }
   }
@@ -336,23 +378,23 @@ export function said(r) {
 // Whether abs is a path of this kind, where it was found: an item of DerivedData, a simulator, a
 // backup, one of the caches as it is, in Downloads, an app in an Applications folder or what it left
 // in Library. Checked against where each is now (the real folders), so nothing else can be named.
+// Settles with the path as it really is (to move), or null.
 async function allowed(kind, abs) {
-  const real = async (p) => fsp.realpath(p).catch(() => null)
+  const real = async (p) => { const w = await whereIs(p); return w.real && await there(w.real) ? w.real : null }
   const parent = await real(path.dirname(abs))
-  if (!parent) return false
+  if (!parent) return null
   const at = path.join(parent, path.basename(abs))
   const childOf = async (dir) => { const d = await real(dir); return !!d && parent === d }
   const oneOf = async (list) => (await Promise.all(list.map(real))).some((r) => r && r === at)
-  if (kind === 'xcode') return childOf(DERIVED())
-  if (kind === 'simulators') return childOf(SIMS())
-  if (kind === 'iphone') return childOf(BACKUPS())
-  if (CACHES[kind]) return oneOf(CACHES[kind].where())
-  if (kind === 'disk-images' || kind === 'duplicates') { const d = await real(downloads()); return !!d && at !== d && under(at, d) }
-  if (kind === 'apps') {
-    if (/\.app$/i.test(at)) return (await Promise.all(appDirs().map(childOf))).some(Boolean)
-    return (await Promise.all(LEFTOVER_DIRS().map(childOf))).some(Boolean)
-  }
-  return false
+  const ok = kind === 'xcode' ? await childOf(DERIVED())
+    : kind === 'simulators' ? await childOf(SIMS())
+      : kind === 'iphone' ? await childOf(BACKUPS())
+        : CACHES[kind] ? await oneOf(CACHES[kind].where())
+          : kind === 'disk-images' || kind === 'duplicates' ? await (async () => { const d = await real(downloads()); return !!d && at !== d && under(at, d) })()
+            // An app directly in an Applications folder, or what it left directly in one of Library's.
+            : kind === 'apps' ? ((/\.app$/i.test(at) && (await Promise.all(appDirs().map(childOf))).some(Boolean)) || (await Promise.all(LEFTOVER_DIRS().map(childOf))).some(Boolean))
+              : false
+  return ok ? at : null
 }
 const forbidden = (abs) => (deps.keptOut?.() || []).some((k) => under(abs, k) || under(k, abs))
 
@@ -361,32 +403,39 @@ const forbidden = (abs) => (deps.keptOut?.() || []).some((k) => under(abs, k) ||
 // there as the same file, and of its kind (allowed); anything else is refused, said, and left. What
 // went comes off the kept look, and what came back is kept for Home (freed).
 let moving = null
+export const isMoving = () => !!moving
 export async function trash({ at, items, here = true } = {}) {
   if (moving) throw why('Moving to the Trash already: one at a time.', 'Wait for it to finish.')
   const look = keptOf('space-recs')[0]
   if (!look || look.at !== at) throw why('These recommendations have changed since you looked.', 'Look again, and pick them again.')
   if (!Array.isArray(items) || !items.length) throw why('Nothing was picked to move to the Trash.', null)
+  // (More than any look finds: refused whole, so nothing is left out unsaid.)
+  if (items.length > 500 || items.some((x) => (Array.isArray(x?.paths) ? x.paths.length : 0) > 10_000)) throw why('That\'s more than one look finds.', 'Look again, and pick them again.')
   if (isMac() && !here && !process.env.BRIDGE_TRASH && !fs.existsSync('/usr/bin/trash')) throw why('On this Mac, Finder moves things to the Trash, and macOS asks about that at the computer first.', 'Move them to the Trash from Bridge AI on the computer itself.')
   moving = (async () => {
     const moved = [], failed = []
-    for (const want of items.slice(0, 200)) {
+    for (const want of items) {
       const item = look.items.find((x) => x.id === want?.id)
       const asked = Array.isArray(want?.paths) ? want.paths.map(String) : []
       if (!item || item.advice) { failed.push({ path: String(want?.id || ''), why: 'It isn\'t one of these recommendations.' }); continue }
-      for (const p of asked.slice(0, 2000)) {
+      // An app from another device: macOS may ask at the computer before one goes (App Management),
+      // with nobody there to answer.
+      if (item.kind === 'apps' && !here) { for (const p of asked) failed.push({ path: p, why: 'An app goes to the Trash from Bridge AI on the computer itself, where macOS may ask first.' }); continue }
+      for (const p of asked) {
         const kept = item.paths.find((x) => x.p === p)
         if (!kept) { failed.push({ path: p, why: 'It isn\'t one this look found.' }); continue }
         const abs = path.resolve(untilde(p))
         try {
           if (forbidden(abs)) throw new Error('Bridge AI keeps out of that folder.')
           deps.notFromAfar?.(abs, { here })
-          if (!(await allowed(item.kind, abs))) throw new Error('It isn\'t where this look found it any more.')
-          const st = await fsp.lstat(abs, { bigint: true }).catch(() => null)
+          const real = await allowed(item.kind, abs)
+          if (!real || forbidden(real)) throw new Error('It isn\'t where this look found it any more.')
+          const st = await fsp.lstat(real, { bigint: true }).catch(() => null)
           if (!st) throw new Error('It isn\'t there any more.')
           if (st.isSymbolicLink() || `${st.dev}:${st.ino}` !== kept.id) throw new Error('Another file is there now: look again.')
-          await deps.trash(abs)
+          await deps.trash(real)
           // (Gone from where it was, or it didn't move.)
-          if (await fsp.lstat(abs).then(() => true, () => false)) throw new Error('The Trash didn\'t take it.')
+          if (await there(real)) throw new Error('The Trash didn\'t take it.')
           moved.push({ id: item.id, p, size: kept.size })
         } catch (e) {
           failed.push({ path: p, why: plain(e, item) })
@@ -397,7 +446,8 @@ export async function trash({ at, items, here = true } = {}) {
     const gone = new Set(moved.map((m) => `${m.id}\n${m.p}`))
     const left = look.items.map((x) => { const paths = x.paths.filter((p) => !gone.has(`${x.id}\n${p.p}`)); return paths.length === x.paths.length ? x : { ...x, paths, size: paths.reduce((n, p) => n + p.size, 0), n: x.n != null ? paths.length : undefined } }).filter((x) => x.advice || x.paths.length)
     const can = left.filter((x) => !x.advice)
-    keep('space-recs', { ...look, items: left, total: can.reduce((n, x) => n + x.size, 0), regrows: can.filter((x) => x.regrows).reduce((n, x) => n + x.size, 0) })
+    // (A look made meanwhile is newer: it stays.)
+    if (keptOf('space-recs')[0]?.at === look.at) keep('space-recs', { ...look, items: left, total: can.reduce((n, x) => n + x.size, 0), regrows: can.filter((x) => x.regrows).reduce((n, x) => n + x.size, 0) })
     const bytes = moved.reduce((n, m) => n + m.size, 0)
     if (moved.length) keep('space-freed', { at: new Date().toISOString(), bytes, n: moved.length, from: here ? 'computer' : 'phone' })
     return { moved: moved.map(({ p, size }) => ({ path: p, size })), failed, bytes }

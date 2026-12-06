@@ -6,14 +6,16 @@
 //   Docker says it could free (said, never counted to go), older iPhone backups (only with Full Disk
 //   Access), disk images in Downloads past 90 days and second copies of downloads (only once
 //   Downloads may be looked in, or Look in Downloads at the computer), apps not opened in 6 months
-//   with what they left in Library (never Containers; never Bridge AI); each item's size its paths'
-//   added up, the total and what comes back by itself; Spotlight not keeping dates said.
+//   with what they left in Library (never Containers; never Bridge AI; never one running now; not
+//   what another copy with its bundle id or name could be using); each item's size its paths' added
+//   up, the total and what comes back by itself; Spotlight not keeping dates said; a folder linked to
+//   one macOS asks about not looked in, and said.
 //   Where it can't run: on Linux and Windows, only what's theirs (no Xcode, simulators, iPhone
 //   backups or apps; their own cache folders).
 //   The Trash: only what was found and shown, of its kind, still the same file; a path not found, of
 //   another item, replaced since, a link put in its place, a folder above swapped for a link, a
-//   kept-out folder, Downloads from a phone before macOS let Bridge AI in, a look that changed: each
-//   refused and left. What went comes off the look, and what came back is kept for Home.
+//   kept-out folder, Downloads from a phone before macOS let Bridge AI in, an app from a phone, more
+//   than a look finds, a look that changed: each refused and left. What went comes off the look, and what came back is kept for Home.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -77,10 +79,13 @@ W('Downloads/Report.pdf', 220 * KB)
 W('Downloads/Report (1).pdf', 220 * KB)
 W('Downloads/Report 2.pdf', 120 * KB) // not the same size: not a copy
 W('Downloads/Notes copy.txt', 50 * KB) // no original beside it
+W('Downloads/Bundle.pkg/Contents/Archive.pax', 300 * KB)
+age('Downloads/Bundle.pkg', 150) // a disk image that's a folder, untouched inside
 // Apps: one not opened in a year, one never opened (added long ago), one used last week, Bridge AI.
 const APPS = path.join(DIR, 'Applications')
 const A = (name, bytes) => { const f = path.join(APPS, `${name}.app`, 'Contents', 'MacOS', name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.alloc(bytes, 1)) }
-A('Old Editor', 900 * KB); A('Never Opened', 400 * KB); A('Daily', 900 * KB); A('Bridge AI', 900 * KB)
+A('Old Editor', 900 * KB); A('Never Opened', 400 * KB); A('Daily', 900 * KB); A('Bridge AI', 900 * KB); A('Menu Helper', 300 * KB)
+W('Library/Caches/com.example.never.app/c.bin', 150 * KB) // a bundle id ending in .app
 W('Library/Application Support/com.example.oldeditor/state.db', 300 * KB)
 W('Library/Application Support/Old Editor/settings.json', 20 * KB)
 W('Library/Preferences/com.example.oldeditor.plist', 4 * KB)
@@ -90,7 +95,11 @@ W('Library/Application Support/com.example.daily/state.db', 100 * KB)
 W('.ssh/id_test', 3 * KB)
 const MDLS = path.join(DIR, 'mdls.json')
 const iso = (d) => new Date(Date.now() - d * DAY).toISOString()
-fs.writeFileSync(MDLS, JSON.stringify({ 'Old Editor.app': { id: 'com.example.oldeditor', added: iso(700), used: iso(365) }, 'Never Opened.app': { id: 'com.example.never', added: iso(400) }, 'Daily.app': { id: 'com.example.daily', added: iso(500), used: iso(6) }, 'Bridge AI.app': { id: 'dev.bridge-ai.app', added: iso(400), used: iso(400) } }))
+const APPS_KNOWN = { 'Old Editor.app': { id: 'com.example.oldeditor', added: iso(700), used: iso(365) }, 'Never Opened.app': { id: 'com.example.never.app', added: iso(400) }, 'Daily.app': { id: 'com.example.daily', added: iso(500), used: iso(6) }, 'Bridge AI.app': { id: 'dev.bridge-ai.app', added: iso(400), used: iso(400) }, 'Menu Helper.app': { id: 'com.example.menuhelper', added: iso(400) } }
+fs.writeFileSync(MDLS, JSON.stringify(APPS_KNOWN))
+// Running now: the menu bar helper (never "opened", so Spotlight has no date for it).
+const PS_ALL = path.join(DIR, 'ps-all.txt')
+fs.writeFileSync(PS_ALL, `/sbin/launchd\n${path.join(APPS, 'Menu Helper.app', 'Contents', 'MacOS', 'Menu Helper')}\n`)
 
 // The folders macOS asks about (Downloads, not asked yet), the kept-out ones, Full Disk Access.
 let asked = new Set(), fda = true
@@ -117,7 +126,7 @@ const env = (vars, fn) => async () => {
   for (const [k, v] of Object.entries(vars)) { if (v == null) delete process.env[k]; else process.env[k] = v }
   try { return await fn() } finally { for (const [k, v] of Object.entries(was)) { if (v == null) delete process.env[k]; else process.env[k] = v } }
 }
-const BASE = { BRIDGE_SPACE_MIN: '100000', BRIDGE_APPLICATIONS: APPS, BRIDGE_MDLS: path.join(TEST, 'stand-ins', 'mdls.cjs'), BRIDGE_TEST_MDLS: MDLS, BRIDGE_DOCKER: path.join(TEST, 'stand-ins', 'docker.cjs'), BRIDGE_TEST_DOCKER: path.join(TEST, 'fixtures', 'machine', 'docker-df.txt'), BRIDGE_SPACE_OS: 'darwin' }
+const BASE = { BRIDGE_PS: path.join(TEST, 'stand-ins', 'battery-report.cjs'), BRIDGE_TEST_PS_ALL: PS_ALL, BRIDGE_SPACE_MIN: '100000', BRIDGE_APPLICATIONS: APPS, BRIDGE_MDLS: path.join(TEST, 'stand-ins', 'mdls.cjs'), BRIDGE_TEST_MDLS: MDLS, BRIDGE_DOCKER: path.join(TEST, 'stand-ins', 'docker.cjs'), BRIDGE_TEST_DOCKER: path.join(TEST, 'fixtures', 'machine', 'docker-df.txt'), BRIDGE_SPACE_OS: 'darwin' }
 function ctx(opts = {}, { here = true } = {}) {
   const ctl = new AbortController()
   const c = { opts, here, signal: ctl.signal, ctl, seen: [], out: null, said: null, progress: () => {}, data: (x) => { c.out = x; c.seen.push(x) }, text: (s) => { c.said = s } }
@@ -127,6 +136,7 @@ const look = async (opts, o, vars = {}) => env({ ...BASE, ...vars }, async () =>
 const room = (rel) => { let n = 0; const walk = (p) => { const st = fs.lstatSync(p); if (st.isDirectory()) { for (const e of fs.readdirSync(p)) walk(path.join(p, e)) } else n += IS_WIN ? st.size : st.blocks * 512 }; walk(path.join(H, rel)); return n }
 const byId = (r) => Object.fromEntries(r.items.map((x) => [x.id, x]))
 const paths = (x) => (x?.paths || []).map((p) => p.p).sort()
+const appIn = (r, name) => r.items.find((x) => x.kind === 'apps' && x.name === name)
 const fails = async (p) => { try { await p; return null } catch (e) { return e } }
 
 await part('what it finds, and its maths', async () => {
@@ -143,10 +153,11 @@ await part('what it finds, and its maths', async () => {
   ok(it.docker?.advice === 'docker system prune' && it.docker.size === 1.2e9 + 300e6 + 512.5e6 && !it.docker.paths.length && !it.docker.tick, 'Docker: what it says it can free (its images, volumes and build cache), with how; nothing of it to move', it.docker)
   ok(paths(it.iphone).join() === '~/Library/Application Support/MobileSync/Backup/OLDPHONE' && it.iphone.kept === 1 && !it.iphone.tick && !it.iphone.regrows, 'iPhone backups: the one not made again in 90 days (the newer kept), not ticked, never back by itself', it.iphone)
   ok(!it['disk-images'] && !it.duplicates && r.skipped.some((x) => x.id === 'downloads' && x.why === 'asks'), 'Downloads, not let in yet: not looked in, and said', r.skipped)
-  const old = it['app:Old Editor']
+  const old = appIn(r, 'Old Editor')
   ok(old && paths(old).join() === ['~/Library/Application Support/Old Editor', '~/Library/Application Support/com.example.oldeditor', '~/Library/Caches/com.example.oldeditor', '~/Library/Preferences/com.example.oldeditor.plist', path.join(APPS, 'Old Editor.app')].sort().join() && old.left === 4 && old.size === room('Library/Application Support/Old Editor') + room('Library/Application Support/com.example.oldeditor') + room('Library/Caches/com.example.oldeditor') + room('Library/Preferences/com.example.oldeditor.plist') + old.paths.find((p) => p.p.endsWith('.app')).size, 'an app not opened in a year, with the 4 files it left in Library (by its bundle id and name), its size theirs added up', old)
   ok(!JSON.stringify(r).includes('Containers'), 'never what it keeps in Library/Containers (macOS asks first)')
-  ok(it['app:Never Opened']?.last == null && !it['app:Daily'] && !it['app:Bridge AI'], 'one never opened (added long ago) too; not one used last week, nor Bridge AI', Object.keys(it))
+  ok(appIn(r, 'Never Opened')?.last == null && old.id === `app:${path.join(APPS, 'Old Editor.app')}` && !appIn(r, 'Daily') && !appIn(r, 'Bridge AI') && !appIn(r, 'Menu Helper'), 'one never opened (added long ago) too, each known by where it is; not one used last week, nor Bridge AI, nor one running now (a menu bar helper Spotlight never saw opened)', Object.keys(it))
+  ok(paths(appIn(r, 'Never Opened')).includes('~/Library/Caches/com.example.never.app'), 'what it left, found by its bundle id (one ending in .app too)', paths(appIn(r, 'Never Opened')))
   const can = r.items.filter((x) => !x.advice)
   ok(r.total === can.reduce((n, x) => n + x.size, 0) && r.regrows === can.filter((x) => x.regrows).reduce((n, x) => n + x.size, 0) && r.items.every((x) => x.advice || x.size === x.paths.reduce((n, p) => n + p.size, 0)), 'the maths: each its paths added up; what can go, all but Docker\'s; what comes back by itself, the caches, build files and simulators', { total: r.total, regrows: r.regrows })
   const order = r.items.map((x) => (x.regrows ? 0 : x.kind === 'apps' ? 2 : 1))
@@ -161,7 +172,7 @@ await part('Downloads, Full Disk Access, Spotlight and Docker not there', async 
   ok(!byId(r)['disk-images'] && r.skipped.some((x) => x.id === 'downloads') && !asked.size, 'Look in Downloads from a phone: not looked in')
   r = (await look({ downloads: true })).out
   const it = byId(r)
-  ok(asked.has(DL) && paths(it['disk-images']).join() === '~/Downloads/Old Installer.dmg,~/Downloads/Tools/Setup.pkg' && !it['disk-images'].tick, 'Look in Downloads, at the computer: macOS asks then, and disk images untouched in 90 days are found (one in a folder too), not ticked', paths(it['disk-images']))
+  ok(asked.has(DL) && paths(it['disk-images']).join() === '~/Downloads/Bundle.pkg,~/Downloads/Old Installer.dmg,~/Downloads/Tools/Setup.pkg' && !it['disk-images'].tick, 'Look in Downloads, at the computer: macOS asks then, and disk images untouched in 90 days are found (one in a folder, and one that\'s a folder, by what\'s in it), not ticked', paths(it['disk-images']))
   ok(paths(it.duplicates).join() === '~/Downloads/Report (1).pdf', 'second copies: the same name and size as a file beside it; not one of another size, nor one with no original', paths(it.duplicates))
   fda = false
   r = (await look()).out
@@ -178,6 +189,31 @@ await part('Downloads, Full Disk Access, Spotlight and Docker not there', async 
   ok(sp.dockerBytes('1.2GB (45%)') === 1.2e9 && sp.dockerBytes('512.5MB') === 512.5e6 && sp.dockerBytes('12kB') === 12e3 && sp.dockerBytes('0B') === 0, 'Docker\'s sizes, in its own units')
   const md = sp.parseMdls('kMDItemCFBundleIdentifier = "com.a"\nkMDItemDateAdded          = 2026-01-02 03:04:05 +0000\nkMDItemLastUsedDate       = (null)\nkMDItemCFBundleIdentifier = (null)\nkMDItemDateAdded          = (null)\nkMDItemLastUsedDate       = 2026-11-30 04:39:27 +0000\n')
   ok(md.length === 2 && md[0].id === 'com.a' && md[0].added === Date.parse('2026-01-02T03:04:05Z') && md[0].used === null && md[1].id === null && md[1].used === Date.parse('2026-11-30T04:39:27Z'), 'mdls\'s words: a block for each app, (null) as not known', md)
+})
+
+await part('another copy\'s files, and a folder linked where macOS asks', async () => {
+  // Another copy of Old Editor in ~/Applications, used last week: its bundle id's files are that one's
+  // too, so not counted as left behind; its name differs, so the files by name still are.
+  const copy = path.join(H, 'Applications', 'Old Editor Copy.app', 'Contents', 'MacOS', 'x')
+  fs.mkdirSync(path.dirname(copy), { recursive: true }); fs.writeFileSync(copy, 'x')
+  const both = path.join(DIR, 'mdls-copy.json')
+  fs.writeFileSync(both, JSON.stringify({ ...APPS_KNOWN, 'Old Editor Copy.app': { id: 'com.example.oldeditor', added: iso(30), used: iso(2) } }))
+  let r = (await look({}, {}, { BRIDGE_TEST_MDLS: both })).out
+  ok(paths(appIn(r, 'Old Editor')).join() === ['~/Library/Application Support/Old Editor', path.join(APPS, 'Old Editor.app')].sort().join(), 'an app whose bundle id another copy in use has: only it, and what it left by its own name', paths(appIn(r, 'Old Editor')))
+  fs.rmSync(path.join(H, 'Applications'), { recursive: true })
+  if (!canLink) { skip('a folder linked to one macOS asks about', 'this computer doesn\'t let the test make links'); return }
+  // Simulators kept in Downloads (macOS asks about it), Library's folder linked there.
+  const sims = path.join(H, 'Library/Developer/CoreSimulator')
+  fs.renameSync(sims, path.join(DL, 'CoreSimulator'))
+  fs.symlinkSync(path.join(DL, 'CoreSimulator'), sims, 'dir')
+  const was = asked
+  asked = new Set()
+  r = (await look()).out
+  ok(!byId(r).simulators && r.skipped.some((x) => x.id === 'linked' && x.p === '~/Library/Developer/CoreSimulator/Devices') && !asked.size, 'a folder linked into one macOS asks about (Downloads, not let in): not looked in, and said', r.skipped)
+  asked = was
+  fs.unlinkSync(sims)
+  fs.renameSync(path.join(DL, 'CoreSimulator'), sims)
+  ok((await sp.whereIs(path.join(H, 'Library'))).real === fs.realpathSync(path.join(H, 'Library')), 'a folder\'s real place, its links followed one at a time')
 })
 
 await part('where it can\'t run: Linux and Windows', async () => {
@@ -255,11 +291,19 @@ await part('to the Trash: anything else refused', async () => {
   m = await one([{ id: 'disk-images', paths: it['disk-images'].paths.map((p) => p.p) }], { here: false })
   ok(!m.moved.length && m.failed.every((f) => /hasn't let Bridge AI into Downloads/.test(f.why)) && exists('Downloads/Old Installer.dmg'), 'Downloads from a phone, macOS not asked yet: refused', m.failed)
   asked.add(DL)
-  // An app macOS won't let go (App Management): said how.
+  // An app, from a phone: not at all. One macOS won't let go (App Management): said how.
+  const oldApp = appIn(r, 'Old Editor')
+  m = await one([{ id: oldApp.id, paths: oldApp.paths.map((p) => p.p) }], { here: false })
+  ok(!m.moved.length && m.failed.length === oldApp.paths.length && m.failed.every((f) => /from Bridge AI on the computer itself/.test(f.why)) && fs.existsSync(path.join(APPS, 'Old Editor.app')), 'an app, from a phone: refused (macOS may ask at the computer first), nothing of it moved', m.failed)
   sp.configure({ trash: (abs) => (abs.endsWith('.app') ? Promise.reject(new Error('trash: Operation not permitted')) : toTrash(abs)) })
-  m = await one([{ id: 'app:Old Editor', paths: it['app:Old Editor'].paths.map((p) => p.p) }])
+  m = await one([{ id: oldApp.id, paths: oldApp.paths.map((p) => p.p) }])
   ok(m.moved.length === 4 && m.failed.length === 1 && /App Management/.test(m.failed[0].why) && fs.existsSync(path.join(APPS, 'Old Editor.app')) && !exists('Library/Preferences/com.example.oldeditor.plist'), 'an app macOS won\'t let Bridge AI move: its leftovers go, and it says how (Finder, or App Management)', m.failed)
   sp.configure({ trash: toTrash })
+  const never = appIn(r, 'Never Opened')
+  m = await one([{ id: never.id, paths: never.paths.map((p) => p.p) }])
+  ok(m.moved.length === 2 && !m.failed.length && !exists('Library/Caches/com.example.never.app'), 'what an app left, named like an app (com.example.never.app), goes with it', m)
+  const many = await fails(one(Array.from({ length: 501 }, () => ({ id: 'cargo', paths: [] }))))
+  ok(many?.said && /more than one look finds/.test(many.message), 'more than a look finds: refused whole, not cut short unsaid', many?.message)
   // A kept look made to name a kept-out folder: refused all the same.
   const forged = { ...r, at: new Date().toISOString(), items: [{ id: 'npm', kind: 'npm', size: 1, regrows: true, tick: true, paths: [{ p: '~/.ssh', size: 1, id: 'x' }] }] }
   machine.keep('space-recs', forged)
