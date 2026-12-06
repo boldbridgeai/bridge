@@ -15,7 +15,7 @@
 //   it with no model; a job picked, opening Chief of Staff with it started or ready to finish.
 //   The one form: its files (in order, add more from the same folder), its options, Run; how far
 //   it's got; what it made (Open, its folder, Download) or why not (a wrong password), and Back.
-//   Your Features' Tools card, turned off and on: no row, no tools in ⌘K, the page says how to turn
+//   Tools' switch in Settings › You, turned off and on: no row, no tools in ⌘K, the page says how to turn
 //   it on. On a phone, 390 px wide: its Tools tab, nothing wider than the screen, each icon a target
 //   big enough, a tool's form from a tile with a file from the phone.
 import fs from 'node:fs'
@@ -431,13 +431,13 @@ try {
     ok(!!(await until(() => sent.some((x) => /rotate it and tell me what changed/.test(x || '')), 8000)), 'anything more than a tool\'s name goes to Chief of Staff as it is', sent)
   })
 
-  await part('Your Features', async () => {
-    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'features' } })))
-    const c = p.locator('.ft-card[data-feature="tools"]')
+  await part('its switch', async () => {
+    // (Your Features went with Home's tiles: Tools' switch is in Settings › You, and its tile's menu.)
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'tools' } })))
+    const c = p.locator('.modal.settings [data-setting="tools"] input[type="checkbox"]')
     await c.waitFor({ timeout: 10000 })
-    const line = await until(async () => { const x = await c.locator('.ft-status').innerText(); return /\d+ tools, 11 Chief of Staff jobs/.test(x) && x }, 8000)
-    ok(!!line && await c.locator('input[role="switch"]').isChecked(), 'a card for Tools: on, with how many it has here', await c.innerText())
-    await c.locator('input[role="switch"]').uncheck()
+    ok(await c.isChecked(), 'Tools\' switch in Settings › You: on')
+    await c.uncheck()
     ok(!!(await until(async () => (await kit.api('/config')).features.tools === false, 5000)), 'its switch turns Tools off, saved')
     await p.keyboard.press('Escape')
     await p.locator('.modal.settings').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})

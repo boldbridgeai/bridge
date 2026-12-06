@@ -1106,7 +1106,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         </header>
         {arranging && <p className="hm-hint" role="note">{phone ? t('Drag a tile to move it, or its corner to resize it; − takes it off Home.') : t('Drag a tile to move it, or its corner to resize it; it snaps to the grid. With the keyboard: arrows move, Shift and arrows resize, Delete takes it off.')}</p>}
         {/* What to show (a computer) and in what order, once there's something to show. */}
-        {data && !arranging && (all.length > 0 || multi) && (
+        {/* (On a phone See Everything is here, always: the top has Add and Edit.) */}
+        {data && !arranging && (all.length > 0 || multi || phone) && (
           <div className="hm-bar">
             {phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')}</button>}
             <div className="hm-tools">

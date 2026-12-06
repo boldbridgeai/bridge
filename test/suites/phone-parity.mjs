@@ -426,23 +426,23 @@ try {
     await ph.p.waitForTimeout(2000)
     const back = await tabOn(ph.p)
     ok(back === 'Meetings' && !(await ph.p.locator('.hm').isVisible()), 'Home on: left at Meetings, restarted and opened again: Meetings, not Home', back)
-    // The desktop's Edit in Home's header: on a phone, a long press on a section's name (as on an
-    // iPhone's home screen), besides Search's Edit Home above. It fits the phone.
+    // Edit Home on a phone: a long press on a tile (as on an iPhone's home screen), besides Search's
+    // Edit Home above, and the Edit button at Home's top. It fits the phone.
     // (Opened again, it's at the tab it last showed: Home's tapped.)
     await ph.p.goto(kit.url)
     await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
     await until(async () => (await tabNames(ph.p)).join('|') === HOME_TABS.join('|'), 10000)
     await follow(ph.p, 'Home', HOME_TABS)
-    const name = ph.p.locator('.hm .hm-sec h3').first()
+    const name = ph.p.locator('.hm .ht-grid > [data-tile] .ht-h').first()
     await name.waitFor({ timeout: 15000 })
     const box = await name.boundingBox()
     const finger = { pointerType: 'touch', pointerId: 5, isPrimary: true, clientX: box.x + 12, clientY: box.y + box.height / 2 }
     await name.dispatchEvent('pointerdown', finger)
     await ph.p.waitForTimeout(700)
     await name.dispatchEvent('pointerup', finger).catch(() => {})
-    const edit = !!(await until(() => ph.p.locator('.hm-edit').isVisible(), 4000))
+    const edit = !!(await until(() => ph.p.locator('.ht-wrap.editing').isVisible(), 4000))
     const f = edit ? await phoneFaults(ph.p, '.hm') : {}
-    ok(edit && !Object.keys(f).length && !(await ph.p.locator('.hm-edit-btn').count()), 'Home on: a long press on a section\'s name is the phone\'s Edit Home, and it fits', { edit, f })
+    ok(edit && !Object.keys(f).length, 'Home on: a long press on a tile is the phone\'s Edit Home, and it fits', { edit, f })
     await shot(ph.p, `${tag}phone-edit-home`)
     await ph.p.locator('.hm-done').click({ force: true })
     // (Bridge AI restarting cuts off the app's own files the page was fetching ahead, which WebKit

@@ -146,7 +146,7 @@ goes, with Bridge AI's list of the sources a widget can read and none of your da
 quick jobs (Settings › Models for Each Task › Titles and tidy-ups); one on your computer keeps it
 there. A Live widget reads its source on your computer (through `gh` for pull requests and issues, or
 an MCP server you added) and sends nothing to a model. An Agent widget sends its prompt and what it
-reads to the model you picked for it, each time it runs. A widget is kept in `~/.bridge-ai/widgets`,
+reads to that same model for quick jobs, with its tools off, each time it runs. A widget is kept in `~/.bridge-ai/widgets`,
 and what it last read in Bridge AI's cache folder; neither leaves your computer unless you share it as
 a file. Usage counts, when you share them, say how many tiles were added, hidden and resized by
 built-in tile, how many widgets were made and added by kind and view, and why a widget couldn't read
