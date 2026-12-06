@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import Icon, { StatusDot } from '../Icon.jsx'
+import Icon, { StatusDot, Gi } from '../Icon.jsx'
 import { api, usePoll, onThisComputer, settingsChanged } from '../../api.js'
 import { t, locale } from '../../i18n/index.js'
 import { useMeetings } from '../meetings/recording.jsx'
@@ -15,15 +15,8 @@ import { plainOf as plain } from '../../../shared/excerpt.js'
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
 const mins = (ms) => { const m = Math.max(1, Math.round(ms / 6e4)); return m < 60 ? t('{n} min', { n: m }) : t('{n} h {m} min', { n: Math.floor(m / 60), m: m % 60 }) }
 
-// An app-style icon: a white glyph on a gradient squircle, a count as a badge on it.
-export function Gi({ icon, color, badge = 0, size = 15, onClick = null, title = undefined }) {
-  return (
-    <span className={`gi${onClick ? ' gi-click' : ''}`} data-c={color} aria-hidden="true" onClick={onClick || undefined} title={title}>
-      <Icon name={icon} size={size} />
-      {badge > 0 && <i className="gi-b">{badge > 99 ? '99+' : badge}</i>}
-    </span>
-  )
-}
+// The app-style icon, shared with the rest of the app (Icon.jsx).
+export { Gi }
 
 // A tile's menu (…): its items, each a button or a switch, closing on Escape or a click elsewhere.
 export function TileMenu({ name, items }) {

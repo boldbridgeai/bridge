@@ -174,6 +174,29 @@ export default function Icon({ name, size = 16, className = '' }) {
   )
 }
 
+// An app-style icon: a white glyph on a gradient squircle, in one of Bridge AI's colours
+// (styles.css, App icons), a count as a badge on it. It's where colour lives: everything else is
+// neutral. size: the glyph's; the squircle is 26 px unless its class (gi-s, gi-m, gi-l) or a rule
+// of its place says.
+export function Gi({ icon, color, badge = 0, size = 15, onClick = null, title = undefined, className = '' }) {
+  return (
+    <span className={`gi${onClick ? ' gi-click' : ''}${className ? ` ${className}` : ''}`} data-c={color} aria-hidden="true" onClick={onClick || undefined} title={title}>
+      <Icon name={icon} size={size} />
+      {badge > 0 && <i className="gi-b">{badge > 99 ? '99+' : badge}</i>}
+    </span>
+  )
+}
+
+// Each place's colour, as its app tile on Home has it (tiles/tiles.js LOOK), by the icon it's shown
+// with: the same squircle in the sidebar, at the head of its pane, and in Settings.
+export const AREA_COLOR = {
+  home: 'blue', edit: 'blue', helm: 'purple', mic: 'red', wave: 'red', layers: 'orange', toolbox: 'teal', laptop: 'green',
+  bot: 'blue', grid: 'blue', terminal: 'gray', cloud: 'indigo', today: 'red', calendar: 'red', shapes: 'purple', issue: 'blue',
+  map: 'green', bell: 'pink', user: 'indigo', mail: 'blue', signature: 'orange', chat: 'purple', archive: 'gray', info: 'gray',
+  gauge: 'indigo', clock: 'gray', settings: 'gray', help: 'gray', book: 'orange', file: 'orange', folder: 'blue', link: 'green',
+}
+export const areaColor = (icon) => AREA_COLOR[icon] || 'gray'
+
 const STATUS = {
   blocked: { icon: 'alert', label: 'Needs you' },
   done: { icon: 'check', label: 'Done' },

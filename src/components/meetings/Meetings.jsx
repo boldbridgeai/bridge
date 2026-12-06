@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import Icon, { StatusDot } from '../Icon.jsx'
+import Icon, { StatusDot, Gi } from '../Icon.jsx'
 import { copyText } from '../../copy.js'
 import Lightbox from '../Lightbox.jsx'
 import { Menu } from '../Rail.jsx'
@@ -1260,7 +1260,7 @@ export function MeetingPage({ id, onBack }) {
   const addable = combined ? every.filter((x) => x.id !== id && !x.parts && !x.archived && x.status !== 'recording' && x.status !== 'paused' && !every.some((y) => y.id === x.partOf && y.parts?.includes(x.id))) : []
   const head = (
     <PaneHeader icon="mic" title={<input className="mt-title" value={title ?? data.title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitle(null); e.currentTarget.blur() } }} aria-label={t('Meeting title')} title={t('Click to rename')} />}
-      leading={onBack && <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('All meetings')} title={t('All meetings')}><Icon name="chevron" size={16} className="flip" /></button><span className="pane-icon"><Icon name="mic" size={15} /></span></>}
+      leading={onBack && <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('All meetings')} title={t('All meetings')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon="mic" color="red" size={14} className="pane-icon" /></>}
       subtitle={phone ? null : meta}>
       <span className={`state-tag mt-state st-${state[0]}`}>{state[0] === 'rec' ? <span className="rec-dot" aria-hidden="true" /> : <StatusDot status={state[0] === 'paused' ? 'idle' : state[0]} size={7} />}{state[1]}</span>
       {canResume && recent && !phone && resumeBtn}

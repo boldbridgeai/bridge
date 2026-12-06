@@ -9,21 +9,7 @@
 .pane.view-pane:has(> .hm) { flex: 1; }
 :root[data-home-tiles="glass"] .hm.glass { background: linear-gradient(var(--home-veil), var(--home-veil)), var(--wall-img) center / cover no-repeat; }
 
-/* An app-style icon: a white glyph on a gradient squircle, a count as a badge on it. */
-.gi { position: relative; flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: #fff;
-  background: linear-gradient(160deg, var(--g1, #6aa5ff), var(--g2, #2a5fe4)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -1px 0 rgba(0, 0, 0, .08), 0 1px 2px rgba(16, 24, 40, .2); }
-.gi.gi-click { cursor: pointer; }
-.gi .icon { stroke-width: 2.1; }
-.gi-b { position: absolute; top: -6px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--critical-fill); color: #fff; font: 700 10.5px/18px var(--font); font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--pane); white-space: nowrap; }
-[data-c="blue"] { --g1: #6aa5ff; --g2: #2a5fe4; }
-[data-c="indigo"] { --g1: #9497ff; --g2: #4a4ed6; }
-[data-c="purple"] { --g1: #bb95ff; --g2: #7246de; }
-[data-c="red"] { --g1: #ff8494; --g2: #de3450; }
-[data-c="orange"] { --g1: #ffb963; --g2: #ee6614; }
-[data-c="pink"] { --g1: #ff9bce; --g2: #de4a98; }
-[data-c="green"] { --g1: #5ae0a2; --g2: #129c5e; }
-[data-c="teal"] { --g1: #5adfee; --g2: #0a90a6; }
-[data-c="gray"] { --g1: #bcc3ce; --g2: #6d7586; }
+/* (The app icons, .gi, and their colours are everyone's: styles.css, App icons.) */
 
 /* The head: Add and Edit Home beside the count; on a phone the date over a large Home, which shrinks
    into the bar as Home scrolls, with Add and Edit as round buttons. */
