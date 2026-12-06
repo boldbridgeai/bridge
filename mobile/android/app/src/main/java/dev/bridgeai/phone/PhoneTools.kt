@@ -61,7 +61,7 @@ class PhoneTools(private val activity: Activity) : WebViewCompat.WebMessageListe
         if (!isMainFrame || origin == null || (origin != ORIGIN && origin != relay)) return
         val m = runCatching { JSONObject(message.data ?: return) }.getOrNull() ?: return
         val id = m.optInt("id")
-        val answer = { result: Any?, error: String? ->
+        val answer: (Any?, String?) -> Unit = { result, error ->
             val out = JSONObject().put("id", id)
             if (error != null) out.put("error", error) else out.put("result", result ?: JSONObject.NULL)
             main.post { runCatching { reply.postMessage(out.toString()) } }

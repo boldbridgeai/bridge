@@ -107,6 +107,14 @@ One data type, and only for people who add a key of their own:
   deletes the key and that provider's agents; at the provider, the user deletes them in their
   account there. Worth a line in the form's notes if it has room.
 
+**Since the phone's own tools (Tools on This Phone), ML Kit too.** Scan Paper, Extract Text and
+Remove Background use Google's ML Kit on the phone: the pictures and the text never leave it. ML Kit
+itself sends Google figures on how its features run (its version, the device's kind, how long a
+run took), as every app with it does, and Google Play services downloads the scanner's and the
+cut-out's models the first time. Google lists what to declare for it in ML Kit's own Data safety
+disclosure (developers.google.com/ml-kit, "Google Play's Data safety section"): answer for those
+data types as it says, before the version with Tools goes to Play.
+
 Why Cloud agents counts as collection, and why it isn't sharing (Google's definitions, in
 [Provide information for Google Play's Data safety section](https://support.google.com/googleplay/android-developer/answer/10787469)):
 
