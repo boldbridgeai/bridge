@@ -591,7 +591,9 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   phones are paired and other computers linked, as counts; which features are on (the agent the
   chief of staff uses, meeting detection, dictation's editing, the local model, your relay's kind,
   the window's language and theme, and the others listed in `shared/telemetry-schema.json`); which
-  coding agents are installed; how long Bridge AI has been on your computer, on how many days of
+  coding agents are installed, of those on that list (an agent you add yourself in Settings › Agents &
+  Models › Agents is never named: its name and command stay on your computer, and one started counts
+  only as "other agents started"); how long Bridge AI has been on your computer, on how many days of
   the week it was used, how long it was in use (a window of it in front on that computer, with you
   typing, clicking, scrolling or touching it in the last two minutes; phones aren't counted) and how
   long it was running, as ranges ("1-5 hours"); and the counts of what you used (agents started by
@@ -955,16 +957,19 @@ protects what it receives:
   https://policies.google.com/privacy
 - xAI (Grok): https://x.ai/legal/privacy-policy
 - Microsoft (Azure OpenAI): https://privacy.microsoft.com/privacystatement
-- Amazon Web Services (Bedrock): https://aws.amazon.com/privacy/
+- Amazon Web Services (Bedrock, Kiro CLI): https://aws.amazon.com/privacy/
 - GitHub (GitHub Copilot CLI and its coding agent):
   https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement
 - Cursor (Cursor Agent and its cloud agents): https://cursor.com/privacy
 - Hugging Face: https://huggingface.co/privacy
 - The others you can add in Settings › Model Providers or pick for meetings, each under the privacy
-  policy on its own website: Meta, Mistral AI, Groq, DeepSeek, Perplexity, OpenRouter, Moonshot AI,
-  Together AI, Fireworks AI, Cerebras, Cohere, Z.ai, Sourcegraph (Amp), Alibaba Cloud (Qwen Code),
-  AssemblyAI, Deepgram and ElevenLabs. OpenCode, Aider, Goose and Crush send it on to whichever model
-  provider you set each one up with.
+  policy on its own website: Meta, Mistral AI (and Mistral Vibe), Groq, DeepSeek, Perplexity,
+  OpenRouter, Moonshot AI (and Kimi Code), Together AI, Fireworks AI, Cerebras, Cohere, Z.ai,
+  Sourcegraph (Amp), Alibaba Cloud (Qwen Code), Augment Code (Auggie), Factory (Droid), AssemblyAI,
+  Deepgram and ElevenLabs. OpenCode, Aider, Goose and Crush send it on to whichever model provider
+  you set each one up with. An agent you add yourself (Settings › Agents & Models › Agents › Your Own
+  Agents) sends what you give it wherever that program sends it; your phone asks about it by the
+  name you gave it.
 
 A model that runs on your computer (Ollama, LM Studio, the local model built into Bridge AI, the
 Mac's own speech) isn't a third party: what it reads stays on your computer, and nothing is asked.

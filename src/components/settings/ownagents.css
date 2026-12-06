@@ -1,0 +1,40 @@
+/* Settings › Agents & Models › Agents › Your Own Agents (OwnAgents.jsx). */
+.own-sec .st-row h4 { margin: 0; }
+.own-form { display: grid; gap: 12px; min-width: 0; padding: 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--pane); }
+.own-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.own-field { display: grid; gap: 4px; min-width: 0; font-size: 12px; font-weight: 500; color: var(--ink-2); margin: 0; }
+.own-field.wide { grid-column: 1 / -1; }
+.own-field > span small { font-weight: 400; }
+.own-form input { width: 100%; box-sizing: border-box; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 12.5px var(--font); outline: none; }
+.own-form input.mono { font-family: var(--font-mono); font-size: 12px; }
+.own-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.own-form input.bad { border-color: var(--critical); }
+.own-how { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.own-seg { max-width: 100%; flex-wrap: wrap; }
+.own-form input.own-flag { width: 140px; }
+.own-note { font-weight: 400; }
+.own-preview { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: baseline; padding: 8px 10px; border-radius: 9px; background: var(--pane-2); border: 1px solid var(--line); color: var(--ink-2); }
+.own-preview code { font: 11.5px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.own-preview .muted { grid-column: 2; }
+.own-error { margin: 0; align-items: flex-start; flex-wrap: nowrap; }
+.own-error .icon { flex: none; margin-top: 2px; }
+.own-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.own-problem { margin-right: auto; flex: 1 1 200px; min-width: 0; }
+.own-how-said { width: 100%; }
+.own-why { width: 100%; color: var(--warning); overflow-wrap: anywhere; }
+.own-sec .st-note { align-items: flex-start; flex-wrap: nowrap; }
+.own-sec .st-note .icon { flex: none; margin-top: 2px; }
+.own-sec .st-note > span { min-width: 0; overflow-wrap: anywhere; }
+.own-editing { list-style: none; }
+.own-row .btn.danger-btn { color: #fff; background: var(--critical-fill, var(--critical)); border-color: transparent; }
+@media (max-width: 560px) {
+  .own-fields { grid-template-columns: minmax(0, 1fr); }
+}
+/* A phone: fields at 16 px (iOS zooms into a smaller one as it's tapped), each a whole 40 px target. */
+.modal.settings.phone .own-form input { font-size: 16px; height: 40px; }
+.modal.settings.phone .own-form input.own-flag { width: 100%; }
+.modal.settings.phone .own-sec :is(.btn, .ghost-btn, .seg button) { min-height: 40px; min-width: 40px; justify-content: center; }
+.modal.settings.phone .own-row { flex-wrap: wrap; }
+.modal.settings.phone .own-row .st-agent-acts { width: 100%; justify-content: flex-end; }
+.modal.settings.phone .own-seg { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
+.modal.settings.phone .own-seg button { justify-content: flex-start; }

@@ -109,6 +109,9 @@ const SUITES = [
   { name: 'busy-queue', build: 'dist', browser: true, covers: [/^src\/enter\.js$/, /^src\/components\/EnterHint\.jsx$/, /^server\/(queue|subagents|agentmap|transcripts|promptsafe|index)\.js$/, /^src\/(sendbox|api|App)\.jsx?$/, /^src\/components\/(Console|Composer|Board|AgentMap|Subagents|Rail|NeedsYou|NeedsHome)\.jsx$/, /^src\/components\/dictations\//, /^src\/(dictation|voice)\//, /^src\/components\/agentmap\.css$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/, /^test\/lib\/busy\.mjs$/] },
   { name: 'no-prompts', build: null, covers: [/^server\/projects\.js$/, /^scripts\/tcc-sim\.mjs$/] },
   { name: 'agents-found', build: null, covers: [/^server\/agents\.js$/, /^scripts\/tcc-sim\.mjs$/] },
+  // Any agent CLI by name (Your Own Agents) and the built-in ones added with it.
+  { name: 'agents-own', build: null, covers: [/^shared\/ownagents\.js$/, /^server\/(agents|labs|models|backup)\.js$/, /^server\/runtime\/(builtin|spawn)\.js$/, /^shared\/(plaintext|aiproviders)\.js$/] },
+  { name: 'agents-own-ui', build: 'dist', browser: true, covers: [/^shared\/ownagents\.js$/, /^src\/components\/settings\/(OwnAgents\.jsx|ownagents\.css|Agents\.jsx|agentMark\.jsx|ProviderIcon\.jsx|BackUp\.jsx|search\.js)$/, /^src\/components\/NewAgent\.jsx$/] },
   { name: 'resume-work', build: null, covers: [/^server\/runtime\/builtin\.js$/, /^server\/(queue|index)\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'find-in-pane', build: 'dist', browser: true, covers: [/^src\/(find|termFind)\.js$/, /^src\/components\/(FindBar|Console|Terminal|LiveShell|ShellTab)\.jsx$/, /^src\/components\/studio\/keys\.js$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'terminal-app', build: 'dist', browser: true, covers: [/^server\/(terminal|attach)\.js$/, /^scripts\/cli\.js$/, /^src\/components\/(Console|settings\/General)\.jsx$/, /^test\/stand-ins\/long-output\.cjs$/] },

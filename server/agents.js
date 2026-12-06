@@ -1,4 +1,5 @@
-// Every agent CLI Bridge AI knows, in one place. To add one, add an entry here: how to start it,
+// Every agent CLI Bridge AI knows, in one place (and the ones you add yourself, at the end: own,
+// below). To add one, add an entry here: how to start it,
 // how to tell from its screen that it's busy, and (optionally) where it keeps transcripts.
 // Everything else (chat view, subagents, slash commands, the question card) switches on from
 // the capabilities listed, and degrades to the terminal view for agents without them.
@@ -11,6 +12,8 @@
 //               once the agent is up.
 //   resume(id, { cwd })  arguments to reopen a session after a restart (built-in runtime), in the
 //               folder it's started in (cwd)
+//   continues   resume() takes no id: it goes on with the folder's last conversation, by its own
+//               flag (--continue), for a CLI whose session ids Bridge AI can't read. Only on a restart.
 //   moves       how its conversation goes on in another folder (Move to another folder…, index.js):
 //               'copy', it keeps each folder's conversations apart, so its log is copied to the new
 //               folder's first (movefolder.js); 'any', it finds them from any folder. Without it, a
@@ -60,6 +63,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { IS_WIN, withNodeShim, nodeShimDir, dataFile, brewInstall, writeFileAtomic } from './paths.js'
 import { hiddenAgent } from './labs.js'
+import { readOwn, partsOf, isOwn } from '../shared/ownagents.js'
 
 const ESC_INTERRUPT = /esc to (interrupt|cancel)|ctrl\+c to (interrupt|cancel|stop)|press esc to stop/i
 // Claude Code's working line: a spinner and a word ending in "…" ("✻ Infusing…", "✶ Pondering… (12s)").
@@ -278,6 +282,32 @@ export const AGENTS = [
   // Crush makes a long paste (over 10 lines) an attachment in the background, and an Enter before
   // it's there sends nothing (internal/ui/model/ui.go, handlePasteMsg).
   { kind: 'crush', label: 'Crush', install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, login: ['login'], caps: {}, submit: { enterAfter: 300 } },
+  // The ones below say how to go on with a folder's last conversation, but not by an id Bridge AI can
+  // read: continues, so resume() takes no id, and a restart (built-in runtime) starts each again in
+  // its folder's last conversation. No chat view yet: where they keep conversations isn't documented.
+  // Kiro CLI (AWS, after Amazon Q Developer CLI): its chat, with the first question as its last
+  // argument and still on its screen; --resume, the previous conversation from this folder
+  // (kiro.dev/docs/reference/cli-commands: kiro-cli chat [OPTIONS] [INPUT], --resume, kiro-cli login;
+  // macOS, Linux and Windows 11: kiro.dev/docs/getting-started/installation). Its options are
+  // chat's, after it, so no model or access flags here.
+  { kind: 'kiro', label: 'Kiro CLI', install: { unix: 'curl -fsSL https://cli.kiro.dev/install | bash' }, bin: ['kiro-cli'], start: ({ prompt }) => ['chat', ...(prompt ? [prompt] : [])], promptArg: true, resume: () => ['chat', '--resume'], continues: true, busy: ESC_INTERRUPT, login: ['login'], caps: {} },
+  // Kimi Code (Moonshot AI; More Models, as Moonshot's models are: labs.js). Nothing on its command
+  // line opens its screen with a first message (-p runs one and exits), so it's typed in; --continue,
+  // the newest session in this folder; --model; kimi login, a device code
+  // (moonshotai.github.io/kimi-code/en/reference/kimi-command; installers: its README).
+  { kind: 'kimi', label: 'Kimi Code', model: (m) => ['--model', m], models: [], install: { unix: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://code.kimi.com/kimi-code/install.ps1 | iex"' }, bin: ['kimi'], start: () => [], resume: () => ['--continue'], continues: true, busy: ESC_INTERRUPT, login: ['login'], caps: {} },
+  // Auggie (Augment Code): its first instruction as its argument, still on its screen; --model;
+  // auggie auth login (docs.augmentcode.com/cli/reference). Its --continue doesn't say it keeps to
+  // the folder, so a restart starts it fresh.
+  { kind: 'auggie', label: 'Auggie', model: (m) => ['--model', m], models: [], install: { npm: '@augmentcode/auggie' }, bin: ['auggie'], start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true, busy: ESC_INTERRUPT, login: ['auth', 'login'], caps: {} },
+  // Factory's Droid: droid "…" starts its screen with that first (docs.factory.com/droid-cli/cli-reference).
+  // It signs in inside its screen (/login). Its --resume takes the last session anywhere, so a restart
+  // starts it fresh.
+  { kind: 'droid', label: 'Droid', install: { unix: 'curl -fsSL https://app.factory.ai/cli | sh', win: 'powershell -ExecutionPolicy ByPass -c "irm https://app.factory.ai/cli/windows | iex"', npm: 'droid', brew: '--cask droid' }, bin: ['droid'], start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true, busy: ESC_INTERRUPT, caps: {} },
+  // Mistral Vibe: vibe "…" opens its chat with that first; --continue, the last session in this
+  // folder; --model (docs.mistral.ai/vibe/code/cli/work-with-cli; installers: github.com/mistralai/mistral-vibe).
+  // On Windows it's installed with uv, which has to be there first.
+  { kind: 'vibe', label: 'Mistral Vibe', model: (m) => ['--model', m], models: [], install: { unix: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash', win: 'uv tool install --python 3.14 mistral-vibe' }, bin: ['vibe'], start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true, resume: () => ['--continue'], continues: true, busy: ESC_INTERRUPT, caps: {} },
 ]
 
 // Plain shells (dev servers, editors) use the same machinery with no agent features.
@@ -300,8 +330,13 @@ export const CHAT = {
   submit: { box: 'draft' },
 }
 
-const byKind = new Map(AGENTS.map((a) => [a.kind, a]))
-export const adapter = (kind) => byKind.get(kind) || (kind === 'shell' ? SHELL : kind === 'chat' ? CHAT : { kind, label: kind, bin: [kind], start: () => [], busy: ESC_INTERRUPT, caps: {} })
+// The built-in ones come first in AGENTS, then the ones you added yourself (own, below), so
+// everything that lists or looks up agents has yours too.
+const BUILT_IN = AGENTS.length
+let byKind = new Map(AGENTS.map((a) => [a.kind, a]))
+// (One of your own that isn't in your settings any more, still open from before: it has nothing to
+// start, and says so.)
+export const adapter = (kind) => { syncOwn(); return byKind.get(kind) || (kind === 'shell' ? SHELL : kind === 'chat' ? CHAT : isOwn(kind) ? { kind, label: String(kind).slice(7), bin: [], gone: true, start: () => [], busy: ESC_INTERRUPT, caps: {} } : { kind, label: kind, bin: [kind], start: () => [], busy: ESC_INTERRUPT, caps: {} }) }
 export const caps = (kind) => adapter(kind).caps || {}
 // Whether an agent can be started read-only (access 'read'), and whether that keeps it to its folder.
 export const readOnly = (kind) => (adapter(kind).access?.('read')?.length ? { confined: !!adapter(kind).confined } : null)
@@ -368,6 +403,7 @@ let installedInflight = null
 let installedRound = 0 // a look started before clearInstalledCache() neither answers later callers nor is kept
 const shown = (list) => list.filter((a) => !hiddenAgent(a.kind))
 export function installed() {
+  syncOwn()
   if (installedCache.list && Date.now() - installedCache.at < 60_000) return Promise.resolve(shown(installedCache.list))
   if (!installedInflight) {
     const round = installedRound
@@ -378,13 +414,27 @@ export function installed() {
 }
 async function findInstalled(round) {
   const PATH = await loginPath()
+  const why = new Map()
   const found = await Promise.all(AGENTS.map(async (a) => {
-    for (const b of a.bin) { const p = await which(b, PATH); if (p) return { kind: a.kind, label: a.label, path: p, caps: a.caps, access: !!a.access, effort: !!a.effort, models: a.models || [] } }
+    // (One of your own can be named by its full path.)
+    for (const b of a.bin) { const p = path.isAbsolute(b) ? await program(b) : await which(b, PATH); if (p) return { kind: a.kind, label: a.label, path: p, caps: a.caps, access: !!a.access, effort: !!a.effort, models: a.models || [], ...(a.own ? { own: true } : {}) } }
+    if (a.own) why.set(a.kind, await lookedFor(a.bin[0], PATH))
     return null
   }))
   const list = found.filter(Boolean)
-  if (round === installedRound) installedCache = { at: Date.now(), list }
+  if (round === installedRound) { installedCache = { at: Date.now(), list }; missing = why }
   return list
+}
+// A program at a full path: it, when it's a file this computer can run, else null.
+async function program(p) {
+  for (const ext of IS_WIN && !path.extname(p) ? EXTS : ['']) {
+    try {
+      if (!(await fs.promises.stat(p + ext)).isFile()) continue
+      if (!IS_WIN) await fs.promises.access(p + ext, fs.constants.X_OK)
+      return p + ext
+    } catch { /* not here */ }
+  }
+  return null
 }
 
 // The install command for this platform, as you'd type it in a terminal. The agent's own installer
@@ -440,17 +490,80 @@ async function npmGlobalWritable(npm, PATH) {
   return ok
 }
 
-// Every known agent with what the UI needs to show it (installed or not).
+// Every known agent with what the UI needs to show it (installed or not). One of your own says
+// how it's started, and when it isn't found, where Bridge AI looked (why).
 export async function catalog() {
   const [list, tools] = await Promise.all([installed(), installTools()])
   const have = new Map(list.map((x) => [x.kind, x]))
   return AGENTS.filter((a) => !hiddenAgent(a.kind)).map((a) => ({
     kind: a.kind, label: a.label, installed: have.has(a.kind), path: have.get(a.kind)?.path || null,
     caps: a.caps || {}, install: installCommand(a.kind, tools), needs: installNeeds(a.kind, tools), modelFlag: !!a.model, models: a.models || [], access: !!a.access, effort: !!a.effort,
+    ...(a.own ? { own: { ...a.own }, why: have.has(a.kind) ? null : whyMissing(a.kind) } : {}),
   }))
 }
 // Look again (an agent was just installed): a look already under way may have missed it.
 export const clearInstalledCache = () => { installedCache = { at: 0, list: null }; installedInflight = null; installedRound++; versions.clear() }
+
+// ---------- Agents you add yourself ----------
+// Settings › Agents & Models › Agents › Your Own Agents: any agent CLI, by its name, the command that
+// starts it, how its first message goes in and how it picks up its last conversation, kept in your
+// settings (customAgents) and checked by shared/ownagents.js, as it's saved and as it's read back.
+// Each is an agent like the built-in ones from then on (New Agent, ⌘K, your phone, the Chief of
+// Staff's helpers, found or not), in the terminal: Bridge AI can't read its conversations, so no
+// chat view, and its status is read from its screen. It starts as the others do: the program with
+// its arguments as a list, through /bin/sh with each one quoted (runtime/spawn.js), its first
+// message made plain and never an option (forCommandLine). Started again after a restart or an
+// update (the built-in runtime), it goes on with its last conversation in that folder when it says
+// how (resume); else it starts fresh there.
+let conf = null
+let ownRaw // the list in your settings as it was last read
+let ownProblems = []
+let missing = new Map() // kind -> where Bridge AI looked, for one of your own it didn't find
+export function configure(c) { conf = c; syncOwn() }
+const home = (p) => (p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p)
+// The built-in ones' names, but those hidden here (Show more models off), which yours can't have.
+export const builtInNames = () => [...AGENTS.slice(0, BUILT_IN).filter((a) => !hiddenAgent(a.kind)).map((a) => a.label), SHELL.label, CHAT.label]
+function ownAdapter(d) {
+  const p = partsOf(d)
+  return {
+    kind: d.kind, label: d.name, own: d, bin: [home(p.program)],
+    start: ({ prompt }) => p.start(prompt), promptArg: p.promptArg,
+    // (No session of its own Bridge AI knows: its last conversation in its folder, by its own flag.)
+    ...(p.again ? { resume: () => p.again, continues: true } : {}),
+    busy: ESC_INTERRUPT, caps: {},
+  }
+}
+function syncOwn() {
+  const raw = conf?.customAgents
+  if (raw === ownRaw) return
+  ownRaw = raw
+  const { agents, problems } = readOwn(raw, { builtIn: builtInNames(), win: IS_WIN })
+  ownProblems = problems
+  AGENTS.splice(BUILT_IN, AGENTS.length - BUILT_IN, ...agents.map(ownAdapter))
+  byKind = new Map(AGENTS.map((a) => [a.kind, a]))
+  clearInstalledCache()
+}
+// Yours as your settings have them, and why any couldn't be read.
+export function own() {
+  syncOwn()
+  return { agents: AGENTS.slice(BUILT_IN).map((a) => ({ ...a.own })), problems: [...ownProblems] }
+}
+const tilde = (p) => { const h = os.homedir(); return p === h || p.startsWith(h + path.sep) ? `~${p.slice(h.length)}` : p }
+// Where Bridge AI looked for a program and didn't find one it can run, said as a sentence.
+async function lookedFor(bin, PATH) {
+  if (!bin) return 'it has no program to start'
+  if (path.isAbsolute(bin)) {
+    const st = await fs.promises.stat(bin).catch(() => null)
+    if (!st) return `Bridge AI looked for ${tilde(bin)}, and there's nothing there`
+    if (!st.isFile()) return `${tilde(bin)} is a folder, not a program`
+    return `${tilde(bin)} is there, but this computer can't run it as a program${IS_WIN ? '' : ` (chmod +x ${tilde(bin)} makes it one)`}`
+  }
+  const dirs = String(PATH || '').split(path.delimiter).filter(Boolean).map(tilde)
+  const some = dirs.length > 8 ? `${dirs.slice(0, 8).join(', ')} and ${dirs.length - 8} more` : dirs.join(', ')
+  return `Bridge AI looked for ${bin} in each folder on your PATH (${some || 'none'}), and it isn't in any of them: install it, or give its full path`
+}
+// Why one of your own can't start here, as the last look found it (null: it can, or it isn't yours).
+export const whyMissing = (kind) => (adapter(kind).own ? missing.get(kind) || `Bridge AI couldn't find ${adapter(kind).bin[0] || 'its program'}` : null)
 
 // What version an agent's CLI says it is (`<program> --version`): '2.1.257', or null (not installed,
 // or it didn't say). Kept until its program changes (an update replaces it), ten minutes pass or

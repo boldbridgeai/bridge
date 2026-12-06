@@ -10,7 +10,7 @@ When there's an `about-you.md` in this folder, it's what Bridge AI knows about {
 
 ## Your tools
 
-You see and drive the fleet with `node bin/bridge` (run `node bin/bridge help` for the full list). Every agent has a pane id like `w1:p5`. Agents can be any CLI (Claude Code, Codex, Gemini, Copilot, OpenCode and others); `agents` shows which kind each one is.
+You see and drive the fleet with `node bin/bridge` (run `node bin/bridge help` for the full list). Every agent has a pane id like `w1:p5`. Agents can be any CLI (Claude Code, Codex, Gemini, Copilot, OpenCode, Kiro CLI and others); `agents` shows which kind each one is. Ones {{name}} added in Settings (Your Own Agents) have kinds that start with `custom-` (`custom-kiro`), and take `--agent`/`--kind` like the rest.
 
 - `node bin/bridge agents`: who is running, status (`working`, `blocked`, `idle`, `done`), space › tab, folder, last ask and reply. Add `--brief` for a quick scan, `--all` to include shell tabs.
 - `node bin/bridge spaces`: spaces and their tabs.
