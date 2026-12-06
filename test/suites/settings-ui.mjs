@@ -204,7 +204,7 @@ try {
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
     await p.locator('button[aria-label="Settings"]').first().click()
     await p.waitForSelector('.st-nav-item', { timeout: 8000 })
-    const navs = (await p.locator('.st-nav-item > span:not(.st-chip)').allInnerTexts()).map((x) => x.trim())
+    const navs = (await p.locator('.st-nav-item > span:not(.st-chip):not(.gi)').allInnerTexts()).map((x) => x.trim())
     ok(JSON.stringify(navs) === JSON.stringify(SECTIONS), 'Settings\' sections, by what you\'re doing', navs)
     ok((await p.locator('.st-nav-item.on').innerText()).trim() === 'You' && (await p.locator('.st-head h3').innerText()).trim() === 'You', 'Settings opens on You')
     ok(await p.locator('.st-nav-item', { hasText: 'Bots' }).locator('.st-chip.beta').count() === 1, 'Bots is marked Beta in the list, not hidden while it\'s off')
@@ -289,7 +289,7 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: asWindow })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
-    const at = () => p.evaluate(() => ({ nav: document.querySelector('.st-nav-item.on > span')?.innerText.trim(), tab: document.querySelector('.st-tabs [role="tab"][aria-selected="true"]')?.innerText.trim() || null }))
+    const at = () => p.evaluate(() => ({ nav: document.querySelector('.st-nav-item.on > span:not(.gi)')?.innerText.trim(), tab: document.querySelector('.st-tabs [role="tab"][aria-selected="true"]')?.innerText.trim() || null }))
     const lands = async (section, nav, tab, sel) => {
       await p.evaluate((s) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: s } })), section)
       return !!(await until(async () => { const a = await at(); return a.nav === nav && a.tab === tab && await p.locator(`.modal.settings .st-scroll ${sel}`).first().isVisible() }, 8000, 100))
