@@ -18,7 +18,7 @@ import { adapter, loginPath, newSessionId, installed, which } from '../agents.js
 import { keptEnv } from '../botenv.js'
 import { discoverSession, locate } from '../transcripts.js'
 import { dataFile, ensureDir, DATA, IS_WIN, ROOT, writeFileAtomic } from '../paths.js'
-import { shellCommand, agentEnv, forCommandLine, SETUP_DONE } from './spawn.js'
+import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC } from './spawn.js'
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
 import { firstRun, knows } from '../firstrun.js'
@@ -66,6 +66,10 @@ const losses = []
 const plain = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '').replace(/\r/g, '')
 // A menu, permission prompt or question waiting on the user.
 const ASKING = /(enter to (continue|confirm|select|submit)|do you want to|\(y\/n\)|\[y\/n\]|❯\s*\d+\.|allow .* \?|trust (this|the files in this) folder|Review your answers)/i
+// An early non-zero CLI exit blaming an unknown/invalid/retired --model: retry once on default.
+export const BAD_CLI_MODEL = /(?:unknown|invalid|unsupported|unrecognized|not\s+found|does\s+not\s+exist|unavailable|no\s+such|cannot\s+find|doesn't\s+exist)[^\n]{0,60}\bmodel\b|\bmodel\b[^\n]{0,60}(?:not\s+found|unknown|invalid|unsupported|unrecognized|does\s+not\s+exist|doesn't\s+exist|unavailable|is\s+not\s+supported|not\s+available|deprecated|retired)/i
+let modelFallbackFn = null
+export const onModelFallback = (fn) => { modelFallbackFn = fn }
 
 // Spaces go away with their last tab, except a new one you made that's still waiting for its first.
 const prune = () => { spaces = spaces.filter((w) => w.fresh || tabs.some((t) => t.workspaceId === w.id)) }
@@ -87,7 +91,7 @@ function save() {
 // access: how much it may do without asking (agents.js access()), with dirs, the other folders a
 // read-only one may read. Read-only is kept with them, so a bot's answering agent started again
 // after a restart can still only read (an agent you allowed more starts again asking, as before).
-async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt }) {
+async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt, modelFallbackTried = false, modelFallbackFrom = null }) {
   const a = adapter(kind)
   const PATH = await loginPath()
   // Checked without blocking: macOS can hold a look into Desktop or Documents until you answer its
@@ -158,6 +162,9 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     title: '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: !!setup && !IS_WIN,
     startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(),
     reopened, continuedAt: continuedAt || null, screenTools: screen,
+    bootOut: '', modelFallbackTried: !!modelFallbackTried,
+    modelFallback: modelFallbackFrom ? { from: modelFallbackFrom, at: new Date().toISOString() } : null,
+    launchOpts: { opening, resume: !!resume, fork },
   }
   await wire(p)
 
@@ -176,25 +183,76 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   return p
 }
 
-// Agents that name their own session (Codex): find it in their transcript folder (later too
-// when a setup command runs first).
-// (One that writes its log only once it's sent a message, Antigravity CLI: looked for again then,
-// lookForSession. Never one another agent of its kind has already.)
-function findSession(p, setup, at = [3000, 8000, 20000, 45000, ...(setup ? [90000, 180000, 300000, 600000] : [])]) {
+// Agents that name their own session (Codex, Gemini, Antigravity, etc.): find it in their
+// transcript folder after launch, after a first message is submitted, and while polling if still
+// unset, skipping any session id already claimed by another live pane of the same kind.
+const takenIds = (kind, except) => new Set([...panes.values()].filter((x) => x !== except && x.kind === kind && x.sessionId).map((x) => x.sessionId))
+function tryDiscover(p, force = false) {
+  if (p.sessionId || adapter(p.kind).sessionId !== 'discover' || panes.get(p.paneId) !== p) return
+  const now = Date.now()
+  if (!force && now - (p.lastDiscover || 0) < 1500) return
+  p.lastDiscover = now
+  const sid = discoverSession(p.kind, p.cwd, p.startedAt, takenIds(p.kind, p))
+  if (sid) { p.sessionId = sid; p.seq++; save() }
+}
+function findSession(p, setup, at = [1000, 3000, 8000, 20000, 45000, ...(setup ? [90000, 180000, 300000, 600000] : [])]) {
   if (adapter(p.kind).sessionId !== 'discover' || p.sessionId) return
   for (const ms of at) {
-    setTimeout(() => {
-      if (p.sessionId || panes.get(p.paneId) !== p) return
-      const taken = new Set([...panes.values()].filter((x) => x !== p && x.kind === p.kind && x.sessionId).map((x) => x.sessionId))
-      const sid = discoverSession(p.kind, p.cwd, p.startedAt, taken)
-      if (sid) { p.sessionId = sid; save() }
-    }, ms)
+    setTimeout(() => tryDiscover(p, true), ms).unref?.()
+  }
+}
+function findSoon(p) {
+  if (p.sessionId || adapter(p.kind).sessionId !== 'discover' || p.discoverSoon) return
+  p.discoverSoon = true
+  for (const ms of [800, 2500, 6000, 15000]) {
+    setTimeout(() => { if (ms === 15000) p.discoverSoon = false; tryDiscover(p, true) }, ms).unref?.()
   }
 }
 // A message just went in: an agent with no session found yet is looked at again.
 export function lookForSession(paneId) {
   const p = panes.get(paneId)
   if (p) findSession(p, false, [1500, 5000, 12000, 30000])
+}
+
+// If a CLI started with a pinned --model exits non-zero quickly blaming the model name, retry once
+// in place without --model so the user gets a working agent rather than a dead shell pane.
+function maybeRecoverBadModel(p, exitCode) {
+  if (stopping || !exitCode || exitCode === 0) return false
+  if (!p.model || p.modelFallbackTried || p.kind === 'shell' || p.kind === 'chat') return false
+  if (Date.now() - p.startedAt > 15_000) return false
+  if (panes.get(p.paneId) !== p) return false
+  const text = `${p.bootOut || ''}\n${screenText(p, 30)}`
+  if (!BAD_CLI_MODEL.test(text)) return false
+  p.modelFallbackTried = true
+  p.replacing = true
+  const bad = p.model
+  console.log(`${p.kind} (${p.paneId}) exited ${exitCode} with unrecognized model "${bad}"; retrying once on default model`)
+  const exited = new Promise((r) => {
+    const done = () => { clearTimeout(tm); r() }
+    const tm = setTimeout(done, 1500)
+    tm.unref?.()
+    try { p.proc.onExit(done) } catch { done() }
+  })
+  try { p.proc.kill() } catch { /* already exited */ }
+  const opts = p.launchOpts || {}
+  exited.then(() => spawnPane({
+    paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd,
+    sessionId: p.sessionId, resume: opts.resume, fork: opts.fork, opening: opts.opening,
+    model: null, effort: p.effort, access: p.access, dirs: p.dirs, account: p.account,
+    env: p.env, continuedAt: p.continuedAt,
+    modelFallbackTried: true, modelFallbackFrom: bad,
+  })).then((back) => {
+    save()
+    try { modelFallbackFn?.(back, bad) } catch { /* listener error */ }
+  }, (e) => {
+    console.log(`${p.kind} (${p.paneId}) default-model retry failed: ${e.message}`)
+    if (panes.get(p.paneId) === p) {
+      panes.delete(p.paneId)
+      tabs = tabs.filter((t) => t.tabId !== p.tabId || [...panes.values()].some((x) => x.tabId === p.tabId))
+      save()
+    }
+  })
+  return true
 }
 
 // The terminal host for this server: the one already running, or a new one. Null means run
@@ -240,11 +298,29 @@ async function wire(p, from) {
       return true
     })
   }
+  if (p.kind !== 'shell' && p.kind !== 'chat') {
+    p.term.parser.registerOscHandler(AGENT_EXIT_OSC, (data) => {
+      const code = Number(String(data || '').trim())
+      if (Number.isFinite(code) && code !== 0) maybeRecoverBadModel(p, code)
+      return true
+    })
+  }
   watchModes(p.term)
   if (from?.screen) await new Promise((r) => p.term.write(from.screen, r))
-  p.proc.onData((d) => { if (p.setupPending && d.includes(SETUP_DONE)) p.setupPending = false; p.term.write(d); p.lastOutput = Date.now(); for (const c of p.clients) c.onData(d); activity?.() })
-  p.proc.onExit(() => {
+  p.proc.onData((d) => {
+    if (p.setupPending && d.includes(SETUP_DONE)) p.setupPending = false
+    if (p.model && !p.modelFallbackTried && (p.bootOut?.length || 0) < 8192 && Date.now() - p.startedAt < 15_000) {
+      p.bootOut = `${p.bootOut || ''}${plain(d)}`.slice(0, 8192)
+    }
+    p.term.write(d)
+    p.lastOutput = Date.now()
+    for (const c of p.clients) c.onData(d)
     activity?.()
+  })
+  p.proc.onExit(({ exitCode } = {}) => {
+    activity?.()
+    if (p.replacing) return
+    if (maybeRecoverBadModel(p, exitCode)) return
     for (const c of p.clients) c.onExit?.()
     if (panes.get(p.paneId) !== p) return
     if (stopping) { p.ended = true; return } // the computer is shutting down: kept, to reopen
@@ -456,20 +532,24 @@ export async function fleet() {
   const live = [...panes.values()]
   const wsLabel = (wsId) => spaces.find((w) => w.id === wsId)?.label || wsId
   const tabOf = (tabId) => tabs.find((t) => t.tabId === tabId)
-  const agents = live.filter((p) => p.kind !== 'shell').map((p) => ({
-    paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId,
-    workspace: wsLabel(p.workspaceId), tab: tabOf(p.tabId)?.label || '',
-    kind: p.kind, status: statusOf(p), title: p.title, cwd: p.cwd, account: accounts.labelOf(p.account), accountId: p.account, accountSure: !!p.account,
-    sessionId: p.sessionId, model: p.model, effort: p.effort || null, focused: false, seq: p.seq,
-    // (How much it may do, as it was started: a bot's session is looked at before a turn is typed in.)
-    access: p.access === 'read' || p.access === 'change' || p.access === 'owner' ? p.access : null,
-    // (Started with Full Access, so it asks before nothing: a meeting's action item waits for your OK
-    // before it goes to it, meetitems.js. Picked up from the host still running so, it still is.)
-    free: p.access === 'full' || p.startedFull === true,
-    // (Started with its screen tools, for @screen: screentools.js.)
-    ...(p.screenTools ? { screenTools: true } : {}),
-    setup: p.setup?.step || null, setupUrl: p.setup?.url || null, setupKeys: p.setup?.keys || null, setupCode: p.setup?.code || null,
-  }))
+  const agents = live.filter((p) => p.kind !== 'shell').map((p) => {
+    if (!p.sessionId) tryDiscover(p)
+    return {
+      paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId,
+      workspace: wsLabel(p.workspaceId), tab: tabOf(p.tabId)?.label || '',
+      kind: p.kind, status: statusOf(p), title: p.title, cwd: p.cwd, account: accounts.labelOf(p.account), accountId: p.account, accountSure: !!p.account,
+      sessionId: p.sessionId, model: p.model, effort: p.effort || null, focused: false, seq: p.seq,
+      // (How much it may do, as it was started: a bot's session is looked at before a turn is typed in.)
+      access: p.access === 'read' || p.access === 'change' || p.access === 'owner' ? p.access : null,
+      // (Started with Full Access, so it asks before nothing: a meeting's action item waits for your OK
+      // before it goes to it, meetitems.js. Picked up from the host still running so, it still is.)
+      free: p.access === 'full' || p.startedFull === true,
+      // (Started with its screen tools, for @screen: screentools.js.)
+      ...(p.screenTools ? { screenTools: true } : {}),
+      ...(p.modelFallback ? { modelFallback: p.modelFallback } : {}),
+      setup: p.setup?.step || null, setupUrl: p.setup?.url || null, setupKeys: p.setup?.keys || null, setupCode: p.setup?.code || null,
+    }
+  })
   const tabList = tabs.map((t) => ({
     tabId: t.tabId, workspaceId: t.workspaceId, workspace: wsLabel(t.workspaceId), label: t.label,
     number: tabs.filter((x) => x.workspaceId === t.workspaceId).indexOf(t) + 1,
@@ -544,7 +624,10 @@ const write = (p, data) => {
   p.lastInput = Date.now()
   p.seen = true
   p.proc.write(data)
-  if (submits(data)) { try { submitted(p.paneId) } catch { /* only told */ } }
+  if (submits(data)) {
+    if (!p.sessionId) findSoon(p)
+    try { submitted(p.paneId) } catch { /* only told */ }
+  }
 }
 // bracketed: as one bracketed paste even when the app hasn't asked for that (yet); not on Windows,
 // where the console turns what's typed into key presses before the app reads it.

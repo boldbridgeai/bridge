@@ -7,6 +7,7 @@ import PermissionFix, { protectedFolder } from './PermissionFix.jsx'
 import { InstallAgentButton, openSettings } from './SignIn.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { AccountPicker, nameOf } from './AccountMenu.jsx'
+import { modelLabel, modelOption } from './ModelChip.jsx'
 import NewCloudAgent from './NewCloudAgent.jsx'
 import { EffortChip, launchEffort } from './Recommended.jsx'
 import { ConductorScripts } from './Conductor.jsx'
@@ -81,6 +82,24 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   const pickedModel = modelList.some((m) => m.id === chatModel) ? chatModel : modelList[0]?.id || ''
   const anyBlocked = kind === 'chat' && (!chatModels || !modelList.length)
   const kindInfo = (kinds || []).find((k) => k.kind === kind)
+  // Models for CLI agents that accept --model (e.g. Antigravity CLI, Claude Code, Codex, Gemini, Grok).
+  const [agentModels, setAgentModels] = useState({}) // kind -> { models, labels, defaultModel }
+  const [cliModel, setCliModel] = useState({}) // kind -> '' (default) | model id
+  const [cliOther, setCliOther] = useState({}) // kind -> null | typed custom model id
+  useEffect(() => {
+    if (kind === 'chat' || !kindInfo?.modelFlag || agentModels[kind]) return
+    let gone = false
+    api(`/agent-models/${encodeURIComponent(kind)}`).then((r) => {
+      if (!gone) setAgentModels((m) => ({ ...m, [kind]: r }))
+    }).catch(() => {
+      if (!gone) setAgentModels((m) => ({ ...m, [kind]: { models: kindInfo.models || [], labels: {}, defaultModel: null } }))
+    })
+    return () => { gone = true }
+  }, [kind, kindInfo?.modelFlag]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cliInfo = agentModels[kind] || { models: kindInfo?.models || [], labels: {}, defaultModel: null }
+  const cliOtherVal = cliOther[kind] ?? null
+  const pickedCliModel = cliOtherVal != null ? cliOtherVal.trim() : (cliModel[kind] || '')
+  const badCliModel = kind !== 'chat' && cliOtherVal != null && !!pickedCliModel && !/^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/.test(pickedCliModel)
   const effortOn = !!kindInfo?.effort
   const withEffort = (text) => (effortOn ? { effort: launchEffort(text, effort) } : {})
   const reloadKinds = () => api('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && !ks.some((k) => k.kind === kind)) setKind(ks[0].kind) }).catch(() => {})
@@ -136,11 +155,11 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
     setError(null)
     try {
       if (mode === 'chat') {
-        onLaunched(await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model: pickedModel, typed: 'new' } : { kind, prompt, account: pickedAccount, typed: 'new', ...withEffort(prompt) } }))
+        onLaunched(await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model: pickedModel, typed: 'new' } : { kind, prompt, account: pickedAccount, ...(pickedCliModel ? { model: pickedCliModel } : {}), typed: 'new', ...withEffort(prompt) } }))
         return
       }
       const out = await api('/agents/launch', { method: 'POST', body: {
-        kind, cwd, label: name || folderName, prompt, typed: 'new', account: pickedAccount, ...(kind === 'chat' ? { model: pickedModel } : {}), ...withEffort(prompt),
+        kind, cwd, label: name || folderName, prompt, typed: 'new', account: pickedAccount, ...(kind === 'chat' ? { model: pickedModel } : pickedCliModel ? { model: pickedCliModel } : {}), ...withEffort(prompt),
         workspaceId: space === '__new' ? null : space,
         newSpace: space === '__new' ? (spaceName || name || folderName) : null,
         alsoKind: also && prompt.trim() ? also : undefined,
@@ -211,6 +230,26 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
                     </div>
                   </div>
                 )}
+          </div>
+        )}
+
+        {!none && kind !== 'chat' && kindInfo?.modelFlag && (
+          <div className="na-field">
+            <label className="na-label" htmlFor="na-cli-model">{t('Model')}</label>
+            <select id="na-cli-model" value={cliOtherVal != null ? '\u0000other' : (cliModel[kind] || '')} onChange={(e) => {
+              if (e.target.value === '\u0000other') setCliOther((m) => ({ ...m, [kind]: '' }))
+              else { setCliOther((m) => ({ ...m, [kind]: null })); setCliModel((m) => ({ ...m, [kind]: e.target.value })) }
+            }}>
+              <option value="">{cliInfo.defaultModel ? t('Default ({model})', { model: modelLabel(cliInfo.defaultModel, cliInfo.labels) }) : t("{agent}'s default", { agent: kindInfo.label })}</option>
+              {(cliInfo.models || []).map((m) => <option key={m} value={m}>{modelOption(m, cliInfo.labels)}</option>)}
+              <option value={'\u0000other'}>{t('Other…')}</option>
+            </select>
+            {cliOtherVal != null && (
+              <>
+                <input className="mono" autoFocus value={cliOtherVal} onChange={(e) => setCliOther((m) => ({ ...m, [kind]: e.target.value }))} placeholder={t('A model name')} aria-label={t('Model name')} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
+                {badCliModel && <span className="na-warn">{t('Letters, numbers and . _ - : / @ [ ] only.')}</span>}
+              </>
+            )}
           </div>
         )}
 
@@ -341,7 +380,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
         <footer className="modal-foot">
           <span className="muted small hide-touch">{t('⌘⏎ to start')}</span>
           <button type="button" className="btn" onClick={onClose}>{t('Cancel')}</button>
-          <button type="submit" className="btn primary" disabled={busy || none || anyBlocked || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)}>{busy ? t('Starting…') : mode === 'chat' ? t('Start chat') : t('Start agent')}</button>
+          <button type="submit" className="btn primary" disabled={busy || none || anyBlocked || badCliModel || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)}>{busy ? t('Starting…') : mode === 'chat' ? t('Start chat') : t('Start agent')}</button>
         </footer>
         </>}
       </form>

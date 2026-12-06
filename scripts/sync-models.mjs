@@ -1,0 +1,277 @@
+#!/usr/bin/env node
+// Model catalog sync, offline contract checker, and optional live provider smoke tool.
+//
+// Usage:
+//   node scripts/sync-models.mjs --check     Offline schema & retirement contract validation (PR gate).
+//   node scripts/sync-models.mjs --dry-run   Fetch OpenRouter public catalog and print proposed updates.
+//   node scripts/sync-models.mjs --write     Apply verified updates to shared/model-catalog.json.
+//   node scripts/sync-models.mjs --live      Probe direct provider /models endpoints for any keys in env.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { validateCatalog } from '../shared/model-catalog.js'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const CATALOG_PATH = path.join(ROOT, 'shared', 'model-catalog.json')
+const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models'
+
+// Map OpenRouter vendor slug prefixes to Bridge AI route IDs.
+const OR_VENDOR_TO_ROUTE = {
+  anthropic: 'anthropic',
+  openai: 'openai',
+  google: 'gemini',
+  'x-ai': 'xai',
+  mistralai: 'mistral',
+  deepseek: 'deepseek',
+  'meta-llama': 'meta',
+  cohere: 'cohere',
+  moonshotai: 'moonshot',
+  'z-ai': 'zai',
+  perplexity: 'perplexity',
+}
+
+function readCatalog() {
+  return JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'))
+}
+
+function isRetiredOn(retiredMap, route, id, now = new Date()) {
+  const by = retiredMap?.[route]
+  if (!by || !id) return null
+  const today = now.toISOString().slice(0, 10)
+  let best = null
+  for (const [prefix, since] of Object.entries(by)) {
+    if (id === prefix || id.startsWith(`${prefix}-`)) {
+      if (!best || prefix.length > best.prefix.length) best = { prefix, since }
+    }
+  }
+  return best && best.since <= today ? best : null
+}
+
+// Offline validation of shared/model-catalog.json: schema, retirement safety, and price coverage.
+export function checkCatalog(cat, now = new Date()) {
+  const errors = []
+  const check = validateCatalog(cat)
+  if (!check.ok) errors.push(`schema invalid: ${check.error}`)
+  if (errors.length) return errors
+
+  const checkNotRetired = (where, route, id) => {
+    const hit = isRetiredOn(cat.retired, route, id, now)
+    if (hit) errors.push(`${where}: active model ${route}:${id} is retired since ${hit.since}`)
+  }
+
+  // Every default & also model in defaults must not be retired today.
+  for (const [route, def] of Object.entries(cat.defaults || {})) {
+    if (route === 'vertex') {
+      const list = Array.isArray(def) ? def : def?.models || []
+      for (const [id] of list) {
+        checkNotRetired('defaults.vertex', 'vertex', id)
+        const clean = String(id).replace(/^google\//, '')
+        const sub = clean.startsWith('claude-') ? 'anthropic' : 'gemini'
+        checkNotRetired('defaults.vertex', sub, clean)
+      }
+      continue
+    }
+    if (def?.model) checkNotRetired(`defaults.${route}.model`, route, def.model)
+    for (const m of def?.also || []) checkNotRetired(`defaults.${route}.also`, route, m)
+    for (const m of def?.fixed || []) checkNotRetired(`defaults.${route}.fixed`, route, m)
+    for (const m of def?.fallback || []) checkNotRetired(`defaults.${route}.fallback`, route, m)
+  }
+
+  // Speech service models must not be retired.
+  for (const [svc, spec] of Object.entries(cat.speech || {})) {
+    const route = svc === 'gemini' ? 'gemini' : svc === 'openai' ? 'openai' : svc === 'groq' ? 'groq' : null
+    if (!route) continue
+    for (const m of spec.models || []) checkNotRetired(`speech.${svc}`, route, m)
+  }
+
+  // CLI fallback models must not be retired.
+  const cliRoute = { claude: 'anthropic', codex: 'openai', gemini: 'gemini', grok: 'xai', kimi: 'moonshot', vibe: 'mistral' }
+  for (const [kind, list] of Object.entries(cat.cliFallbacks || {})) {
+    if (kind === 'agy') {
+      for (const pair of list) {
+        const id = Array.isArray(pair) ? pair[0] : pair
+        const r = id.startsWith('claude-') ? 'anthropic' : id.startsWith('gpt-') ? 'openai' : 'gemini'
+        checkNotRetired(`cliFallbacks.agy`, r, id)
+      }
+      continue
+    }
+    const r = cliRoute[kind]
+    if (!r) continue
+    for (const id of list) {
+      if (['opus', 'sonnet', 'haiku', 'fable', 'best', 'default'].includes(id)) continue
+      checkNotRetired(`cliFallbacks.${kind}`, r, id)
+    }
+  }
+
+  // Price table must cover every primary direct-API default model.
+  const priced = (route, id) => {
+    const byRoute = cat.prices?.[route]
+    if (!byRoute || typeof byRoute !== 'object') return false
+    return Object.keys(byRoute).some((p) => id === p || id.startsWith(`${p}-`) || id.startsWith(`${p}:`))
+  }
+  for (const [route, def] of Object.entries(cat.defaults || {})) {
+    if (['vertex', 'openrouter', 'together', 'fireworks', 'cerebras', 'huggingface', 'ollama', 'lmstudio', 'azure', 'bedrock'].includes(route)) continue
+    const primary = def?.model || def?.fixed?.[0] || def?.fallback?.[0]
+    if (primary && !priced(route, primary)) {
+      errors.push(`prices: missing price entry for active default ${route}:${primary}`)
+    }
+  }
+
+  return errors
+}
+
+// Fetch public OpenRouter catalog (no key needed) and propose safe metadata refreshes:
+//   - cleaner display names for models already tracked in defaults / cliFallbacks / names
+//   - newly published expiration_date entries into retired[route] (never retiring an active default silently)
+async function syncFromOpenRouter(cat) {
+  const r = await fetch(OPENROUTER_MODELS_URL, { signal: AbortSignal.timeout(20_000) })
+  if (!r.ok) throw new Error(`OpenRouter HTTP ${r.status}`)
+  const data = (await r.json()).data || []
+  const next = JSON.parse(JSON.stringify(cat))
+  const changes = []
+  const warnings = []
+
+  // Collect every model id currently referenced in defaults, names, prices, or cliFallbacks.
+  const tracked = new Map() // `${route}:${slug}` -> true
+  for (const [route, def] of Object.entries(cat.defaults || {})) {
+    if (route === 'vertex') continue
+    for (const m of [def?.model, ...(def?.also || []), ...(def?.fixed || []), ...(def?.fallback || [])].filter(Boolean)) {
+      tracked.set(`${route}:${m}`, true)
+    }
+  }
+  for (const [route, byRoute] of Object.entries(cat.prices || {})) {
+    for (const prefix of Object.keys(byRoute || {})) tracked.set(`${route}:${prefix}`, true)
+  }
+
+  for (const m of data) {
+    const rawId = String(m?.id || '')
+    const slash = rawId.indexOf('/')
+    if (slash < 0) continue
+    const vendor = rawId.slice(0, slash)
+    const slug = rawId.slice(slash + 1).replace(/:free$/, '')
+    const route = OR_VENDOR_TO_ROUTE[vendor]
+    if (!route || !slug) continue
+
+    // Clean display name (strip vendor prefix like "Anthropic: Claude Opus 5.5" -> "Claude Opus 5.5").
+    const rawName = String(m.name || '').replace(/^[^:]{2,32}:\s+/, '').trim()
+    if (tracked.has(`${route}:${slug}`) && rawName && !next.names[slug]) {
+      next.names[slug] = rawName
+      changes.push(`+ name ${slug} = "${rawName}"`)
+    }
+
+    // Track expiration dates if OpenRouter publishes one (YYYY-MM-DD).
+    const exp = typeof m.expiration_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.expiration_date) ? m.expiration_date : null
+    if (exp) {
+      next.retired[route] ||= {}
+      if (!next.retired[route][slug]) {
+        // Warn if an active default has an upcoming or past expiration date so a human updates defaults in the PR.
+        const def = next.defaults?.[route]
+        const active = [def?.model, ...(def?.also || []), ...(def?.fixed || []), ...(def?.fallback || [])].filter(Boolean)
+        if (active.includes(slug)) {
+          warnings.push(`! active default ${route}:${slug} has OpenRouter expiration_date ${exp}`)
+        } else if (tracked.has(`${route}:${slug}`)) {
+          next.retired[route][slug] = exp
+          changes.push(`+ retired ${route}:${slug} = ${exp}`)
+        }
+      }
+    }
+  }
+
+  if (changes.length) {
+    const ym = new Date().toISOString().slice(0, 7)
+    if (next.asOf !== ym) {
+      next.asOf = ym
+      changes.push(`~ asOf = ${ym}`)
+    }
+  }
+
+  return { next, changes, warnings, count: data.length }
+}
+
+// Optional live provider /models smoke checks for any API keys configured in process.env.
+async function runLiveSmoke(cat) {
+  const { SOURCES } = await import('../server/livemodels.js')
+  const { API } = await import('../server/consult.js')
+  const { MORE } = await import('../server/chatmodels.js')
+  const env = process.env
+  const results = []
+  let failed = 0
+  for (const [route, src] of Object.entries(SOURCES)) {
+    const apiSpec = API[route]
+    const moreSpec = MORE[route]
+    const keyEnv = apiSpec?.key || moreSpec?.key
+    const key = keyEnv && env[keyEnv]
+    if (!key) continue
+    const base = route === 'anthropic' ? 'https://api.anthropic.com' : typeof apiSpec?.base === 'function' ? apiSpec.base() : typeof moreSpec?.base === 'function' ? moreSpec.base() : (apiSpec?.base || '')
+    const t0 = Date.now()
+    try {
+      const r = await fetch(src.url({ base, page: null }), { headers: src.headers(key), signal: AbortSignal.timeout(15_000) })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const body = await r.json()
+      const ids = src.parse(body).map((x) => x.id)
+      const def = cat.defaults?.[route]
+      const want = def?.model || def?.fixed?.[0] || def?.fallback?.[0] || null
+      const hasDefault = !want || ids.includes(want)
+      const ms = Date.now() - t0
+      results.push({ route, ok: ids.length > 0 && hasDefault, count: ids.length, want, hasDefault, ms })
+      if (!ids.length || !hasDefault) failed++
+    } catch (e) {
+      failed++
+      results.push({ route, ok: false, error: e.message, ms: Date.now() - t0 })
+    }
+  }
+  return { results, failed }
+}
+
+// Run when invoked directly from the command line.
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isMain) {
+  const args = new Set(process.argv.slice(2))
+  const modeCheck = args.has('--check')
+  const modeWrite = args.has('--write')
+  const modeLive = args.has('--live')
+  const modeDry = args.has('--dry-run') || (!modeCheck && !modeWrite && !modeLive)
+
+  const cat = readCatalog()
+  const errors = checkCatalog(cat)
+  if (errors.length) {
+    console.error('Model catalog contract errors:')
+    for (const e of errors) console.error(`  - ${e}`)
+    process.exit(1)
+  }
+
+  if (modeCheck) {
+    const priceCount = Object.values(cat.prices || {}).reduce((n, m) => n + Object.keys(m || {}).length, 0)
+    console.log(`Catalog OK (asOf=${cat.asOf}, names=${Object.keys(cat.names).length}, prices=${priceCount})`)
+  }
+
+  if (modeDry || modeWrite) {
+    const { next, changes, warnings, count } = await syncFromOpenRouter(cat)
+    console.log(`Checked ${count} OpenRouter models: ${changes.length} update(s), ${warnings.length} warning(s).`)
+    for (const c of changes) console.log(`  ${c}`)
+    for (const w of warnings) console.warn(`  ${w}`)
+    if (modeWrite && changes.length) {
+      const nextErrors = checkCatalog(next)
+      if (nextErrors.length) {
+        console.error('Refusing to write invalid catalog:')
+        for (const e of nextErrors) console.error(`  - ${e}`)
+        process.exit(1)
+      }
+      fs.writeFileSync(CATALOG_PATH, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+      console.log(`Wrote ${path.relative(ROOT, CATALOG_PATH)}`)
+    }
+  }
+
+  if (modeLive) {
+    const { results, failed } = await runLiveSmoke(cat)
+    if (!results.length) {
+      console.log('Live smoke: no provider API keys configured in environment (skipped).')
+    } else {
+      for (const r of results) {
+        if (r.ok) console.log(`  PASS ${r.route}: ${r.count} models (${r.ms}ms)${r.want ? `, default ${r.want} present` : ''}`)
+        else console.error(`  FAIL ${r.route}: ${r.error || `count=${r.count}, default ${r.want} missing`} (${r.ms}ms)`)
+      }
+      if (failed) process.exit(1)
+    }
+  }
+}

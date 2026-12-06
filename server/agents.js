@@ -72,11 +72,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { IS_WIN, withNodeShim, nodeShimDir, dataFile, brewInstall, writeFileAtomic } from './paths.js'
+import { IS_WIN, withNodeShim, nodeShimDir, dataFile, cacheFile, ensureDir, brewInstall, writeFileAtomic } from './paths.js'
 import { hiddenAgent } from './labs.js'
 import { readOwn, partsOf, isOwn } from '../shared/ownagents.js'
+import { catalog as modelCatalog } from '../shared/model-catalog.js'
 
-const ESC_INTERRUPT = /esc to (interrupt|cancel)|ctrl\+c to (interrupt|cancel|stop)|press esc to stop/i
+const ESC_INTERRUPT = /esc to (interrupt|cancel|stop)|ctrl\+c to (interrupt|cancel|stop)|press esc to stop/i
 // Claude Code's working line: a spinner and a word ending in "…" ("✻ Infusing…", "✶ Pondering… (12s)").
 // Newer versions dropped the "esc to interrupt" text; the finished line ("✻ Brewed for 8s") has no "…".
 const CLAUDE_BUSY = new RegExp(`${ESC_INTERRUPT.source}|^\\s*[✻✳✶✢✽·*]\\s+[A-Z][\\w'-]*…`, 'im')
@@ -175,15 +176,81 @@ export function writeKeptSettings() {
   return KEPT_FILE
 }
 
-// An agent's models for the message box's menu (models.js), with the ones picked before. Claude
-// Code's by its own short names, which follow the newest of each kind, and Fable 5.2 by name (its
-// "fable" is Fable 5 in some sessions: code.claude.com/docs/en/model-config). Codex's, the ones its
-// docs recommend (learn.chatgpt.com/docs/models, November 2026), GPT-6.2 Sol first.
-const CODEX_MODELS = ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna']
+// An agent's fallback models from shared/model-catalog.json (live CLIs like agy, gemini and
+// opencode also report their current list through modelsFor).
+const cliCat = modelCatalog().cliFallbacks || {}
+const CLAUDE_MODELS = [...(cliCat.claude || ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'])]
+const CODEX_MODELS = [...(cliCat.codex || ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'])]
+const GEMINI_MODELS = [...(cliCat.gemini || ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'])]
+const AGY_MODEL_LIST = (cliCat.agy || []).map((x) => (Array.isArray(x) ? x : [x, x]))
+export const AGY_MODELS = AGY_MODEL_LIST.map(([id]) => id)
+export const AGY_MODEL_LABELS = Object.fromEntries(AGY_MODEL_LIST)
+const GROK_MODELS = [...(cliCat.grok || ['grok-4.7', 'grok-4.6', 'grok-4.5'])]
+const KIMI_MODELS = [...(cliCat.kimi || ['kimi-k3.1-pro', 'kimi-k3'])]
+const VIBE_MODELS = [...(cliCat.vibe || ['mistral-large-latest', 'mistral-small-latest'])]
+
+// Strip ANSI/OSC escape sequences before parsing CLI model list output.
+// eslint-disable-next-line no-control-regex
+const stripAnsi = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '')
+
+// Parse `agy models` output ("id   Display Name" lines, after any carriage-return spinner frames).
+export function parseAgyModels(stdout) {
+  const models = []
+  const labels = {}
+  const seen = new Set()
+  for (const raw of stripAnsi(stdout).split('\n')) {
+    const line = raw.replace(/\r+$/, '').split('\r').pop().trim()
+    const m = /^([A-Za-z0-9][A-Za-z0-9._:/[\]-]{1,99})\s{2,}(.+)$/.exec(line)
+    if (!m) continue
+    const id = m[1].trim()
+    const label = m[2].trim()
+    if (!id || !label || seen.has(id)) continue
+    seen.add(id)
+    models.push(id)
+    labels[id] = label
+  }
+  return { models, labels }
+}
+
+// Parse `gemini --list-models` output ("model-id (Display Name)" header lines; skips "auto").
+export function parseGeminiModels(stdout) {
+  const models = []
+  const labels = {}
+  const seen = new Set()
+  for (const raw of stripAnsi(stdout).split('\n')) {
+    const line = raw.replace(/\r+$/, '').split('\r').pop().trim()
+    const m = /^([a-z0-9][a-z0-9._-]{1,99})\s+\(([^)]+)\)$/.exec(line)
+    if (!m) continue
+    const id = m[1].trim()
+    const label = m[2].trim()
+    if (!id || id === 'auto' || seen.has(id)) continue
+    seen.add(id)
+    models.push(id)
+    if (label && label !== id) labels[id] = label
+  }
+  return { models, labels }
+}
+
+// Parse generic line-based CLI model lists (e.g. `opencode models`: "provider/model" or "id   Name").
+export function parseCliModels(stdout) {
+  const paired = parseAgyModels(stdout)
+  if (paired.models.length) return paired
+  const models = []
+  const labels = {}
+  const seen = new Set()
+  for (const raw of stripAnsi(stdout).split('\n')) {
+    const line = raw.replace(/\r+$/, '').split('\r').pop().trim()
+    if (!line || /\s/.test(line) || !/^[A-Za-z0-9][A-Za-z0-9._:/@-]{1,99}$/.test(line)) continue
+    if (!/[/.:-]/.test(line) || seen.has(line)) continue
+    seen.add(line)
+    models.push(line)
+  }
+  return { models, labels }
+}
 
 export const AGENTS = [
   {
-    kind: 'claude', label: 'Claude Code', model: (m) => ['--model', m], models: ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'],
+    kind: 'claude', label: 'Claude Code', model: (m) => ['--model', m], models: CLAUDE_MODELS,
     // --effort is for that session only: unlike /effort typed in it, it's never kept in Claude Code's settings.
     effort: (lvl) => ['--effort', lvl],
     // Its own /model (code.claude.com/docs/en/model-config): "default" clears the override.
@@ -271,7 +338,7 @@ export const AGENTS = [
   // a timer, which runs late while it draws a long paste, so Enter waits longer.
   // A message typed while it works waits in its own queue and goes when it's free (packages/cli/src/ui/
   // hooks/useMessageQueue.ts): typeAhead.
-  { kind: 'gemini', label: 'Gemini CLI', install: { npm: '@google/gemini-cli', brew: 'gemini-cli' }, bin: ['gemini'], herdr: 'gemini', start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], access: (lvl) => (lvl === 'edits' ? ['--approval-mode', 'auto_edit'] : lvl === 'full' ? ['--approval-mode', 'yolo'] : []), login: [], caps: { chat: true, typeAhead: true }, submit: { enterAfter: 250 } },
+  { kind: 'gemini', label: 'Gemini CLI', model: (m) => ['-m', m], models: GEMINI_MODELS, modelList: { args: ['--list-models'], parse: parseGeminiModels, cache: 'gemini-models.json' }, install: { npm: '@google/gemini-cli', brew: 'gemini-cli' }, bin: ['gemini'], herdr: 'gemini', start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], access: (lvl) => (lvl === 'edits' ? ['--approval-mode', 'auto_edit'] : lvl === 'full' ? ['--approval-mode', 'yolo'] : []), login: [], caps: { chat: true, typeAhead: true }, submit: { enterAfter: 250 } },
   // Google's Antigravity CLI: what Google AI plans moved to when Gemini CLI stopped serving them (18
   // June 2026; Gemini CLI goes on for API keys and Code Assist licences). It signs in in the browser
   // the first time it starts. Chat from the transcript it writes for each conversation (otherlogs.js;
@@ -285,8 +352,8 @@ export const AGENTS = [
   // immediately)", issue 1804) until the turn ends, never stopping it: typeAhead. It takes a
   // bracketed paste as one (Bubble Tea); how long it counts keys after a paste as part of it isn't
   // said (changelog 1.1.14), so Enter waits 300 ms.
-  { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: [], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /Run this command\?|↑\/↓ Navigate · tab Amend/, status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: (lvl) => (lvl === 'edits' ? ['--mode', 'accept-edits'] : lvl === 'full' ? ['--dangerously-skip-permissions'] : []), caps: { chat: true, typeAhead: true }, submit: { bracketed: true, enterAfter: 300 } },
-  { kind: 'grok', label: 'Grok', model: (m) => ['--model', m], models: [], install: { npm: '@vibe-kit/grok-cli' }, bin: ['grok'], herdr: 'grok', start: () => [], busy: ESC_INTERRUPT, caps: {} },
+  { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: AGY_MODELS, modelLabels: AGY_MODEL_LABELS, modelList: { args: ['models'], parse: parseAgyModels, cache: 'agy-models.json' }, effort: (lvl) => ['--effort', lvl], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /Run this command\?|↑\/↓ Navigate · tab Amend/, status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: (lvl) => (lvl === 'edits' ? ['--mode', 'accept-edits'] : lvl === 'full' ? ['--dangerously-skip-permissions'] : []), login: [], caps: { chat: true, typeAhead: true }, submit: { bracketed: true, enterAfter: 300 } },
+  { kind: 'grok', label: 'Grok', model: (m) => ['--model', m], models: GROK_MODELS, install: { npm: '@vibe-kit/grok-cli' }, bin: ['grok'], herdr: 'grok', start: () => [], busy: ESC_INTERRUPT, caps: {} },
   { kind: 'cursor', label: 'Cursor Agent', model: (m) => ['--model', m], models: [], install: { unix: 'curl https://cursor.com/install -fsS | bash' }, bin: ['cursor-agent'], herdr: 'cursor', start: () => [], busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true } },
   // Copilot CLI takes a message sent while it works as steering, at its next step, without stopping
   // (docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/steer-agents): typeAhead.
@@ -295,7 +362,7 @@ export const AGENTS = [
   // before then sends nothing (packages/tui/src/component/prompt/index.tsx, pasteInputText). A
   // message sent while it works goes in before its next call to the model (its session inbox,
   // packages/schema/src/session-inbox.ts): typeAhead.
-  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: ESC_INTERRUPT, login: ['auth', 'login'], caps: { typeAhead: true }, submit: { enterAfter: 300 } },
+  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], modelList: { args: ['models'], parse: parseCliModels, cache: 'opencode-models.json' }, install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: ESC_INTERRUPT, login: ['auth', 'login'], caps: { typeAhead: true }, submit: { enterAfter: 300 } },
   // Amp: Enter while it works steers it after its current step; Esc twice stops it
   // (ampcode.com/docs/cli/keybindings): typeAhead.
   { kind: 'amp', label: 'Amp', install: { npm: '@sourcegraph/amp' }, bin: ['amp'], start: () => [], busy: ESC_INTERRUPT, login: ['login'], caps: { typeAhead: true } },
@@ -328,7 +395,7 @@ export const AGENTS = [
   // the newest session in this folder; --model; kimi login, a device code
   // (moonshotai.github.io/kimi-code/en/reference/kimi-command; installers: its README).
   // Enter while it works queues the message (docs/en/reference/keyboard.md): typeAhead.
-  { kind: 'kimi', label: 'Kimi Code', model: (m) => ['--model', m], models: [], install: { unix: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://code.kimi.com/kimi-code/install.ps1 | iex"' }, bin: ['kimi'], start: () => [], resume: () => ['--continue'], continues: true, busy: ESC_INTERRUPT, login: ['login'], caps: { typeAhead: true } },
+  { kind: 'kimi', label: 'Kimi Code', model: (m) => ['--model', m], models: KIMI_MODELS, install: { unix: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://code.kimi.com/kimi-code/install.ps1 | iex"' }, bin: ['kimi'], start: () => [], resume: () => ['--continue'], continues: true, busy: ESC_INTERRUPT, login: ['login'], caps: { typeAhead: true } },
   // Auggie (Augment Code): its first instruction as its argument, still on its screen; --model;
   // auggie auth login (docs.augmentcode.com/cli/reference). Its --continue doesn't say it keeps to
   // the folder, so a restart starts it fresh. Enter while it works steers it, Esc stops it
@@ -341,7 +408,7 @@ export const AGENTS = [
   // Mistral Vibe: vibe "…" opens its chat with that first; --continue, the last session in this
   // folder; --model (docs.mistral.ai/vibe/code/cli/work-with-cli; installers: github.com/mistralai/mistral-vibe).
   // On Windows it's installed with uv, which has to be there first.
-  { kind: 'vibe', label: 'Mistral Vibe', model: (m) => ['--model', m], models: [], install: { unix: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash', win: 'uv tool install --python 3.14 mistral-vibe' }, bin: ['vibe'], start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true, resume: () => ['--continue'], continues: true, busy: ESC_INTERRUPT, caps: {} },
+  { kind: 'vibe', label: 'Mistral Vibe', model: (m) => ['--model', m], models: VIBE_MODELS, install: { unix: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash', win: 'uv tool install --python 3.14 mistral-vibe' }, bin: ['vibe'], start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true, resume: () => ['--continue'], continues: true, busy: ESC_INTERRUPT, caps: {} },
 ]
 
 // Plain shells (dev servers, editors) use the same machinery with no agent features.
@@ -451,7 +518,7 @@ async function findInstalled(round) {
   const why = new Map()
   const found = await Promise.all(AGENTS.map(async (a) => {
     // (One of your own can be named by its full path.)
-    for (const b of a.bin) { const p = path.isAbsolute(b) ? await program(b) : await which(b, PATH); if (p) return { kind: a.kind, label: a.label, path: p, caps: a.caps, access: !!a.access, effort: !!a.effort, models: a.models || [], ...(a.own ? { own: true } : {}) } }
+    for (const b of a.bin) { const p = path.isAbsolute(b) ? await program(b) : await which(b, PATH); if (p) return { kind: a.kind, label: a.label, path: p, caps: a.caps, access: !!a.access, effort: !!a.effort, modelFlag: !!a.model, models: a.models || [], ...(a.own ? { own: true } : {}) } }
     if (a.own) why.set(a.kind, await lookedFor(a.bin[0], PATH))
     return null
   }))
@@ -536,7 +603,80 @@ export async function catalog() {
   }))
 }
 // Look again (an agent was just installed): a look already under way may have missed it.
-export const clearInstalledCache = () => { installedCache = { at: 0, list: null }; installedInflight = null; installedRound++; versions.clear() }
+export const clearInstalledCache = () => { installedCache = { at: 0, list: null }; installedInflight = null; installedRound++; versions.clear(); cliModelsCache.clear(); cliModelsInflight.clear() }
+
+// ---------- Live CLI model discovery (agy, gemini, opencode, etc.) ----------
+const CLI_MODELS_TTL = 6 * 60 * 60 * 1000
+const CLI_MODELS_RETRY = 15 * 60 * 1000
+const cliModelsCache = new Map() // kind -> { at, tried, models, labels }
+const cliModelsInflight = new Map() // kind -> Promise
+
+function loadCliModelsCache(kind, file) {
+  if (cliModelsCache.has(kind)) return cliModelsCache.get(kind)
+  try {
+    const j = JSON.parse(fs.readFileSync(cacheFile(file), 'utf8'))
+    if (Array.isArray(j?.models) && j.models.length) { cliModelsCache.set(kind, j); return j }
+  } catch { /* no cache yet */ }
+  return null
+}
+
+async function fetchCliModels(kind, bin, spec) {
+  const PATH = await loginPath()
+  // Block browser openers so an unsigned-in CLI never pops a login window in the background.
+  const guardDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), `bridge-${kind}-models-`))
+  try {
+    if (IS_WIN) {
+      await Promise.all(['open.cmd', 'xdg-open.cmd'].map((n) => fs.promises.writeFile(path.join(guardDir, n), '@exit /b 1\r\n')))
+    } else {
+      await Promise.all(['open', 'xdg-open'].map((n) => fs.promises.writeFile(path.join(guardDir, n), '#!/bin/sh\nexit 1\n', { mode: 0o700 })))
+    }
+    const env = { ...process.env, PATH: `${guardDir}${path.delimiter}${PATH}` }
+    const out = await new Promise((resolve, reject) => {
+      execFile(IS_WIN ? `"${bin}"` : bin, spec.args, { timeout: 12_000, maxBuffer: 1024 * 1024, env, windowsHide: true, shell: IS_WIN }, (err, stdout) => (err && !stdout ? reject(err) : resolve(String(stdout || ''))))
+    })
+    const parsed = spec.parse(out)
+    if (!parsed.models.length) throw new Error('empty model list')
+    const entry = { at: Date.now(), tried: Date.now(), models: parsed.models, labels: parsed.labels || {} }
+    cliModelsCache.set(kind, entry)
+    try { const f = cacheFile(spec.cache); ensureDir(path.dirname(f)); writeFileAtomic(f, JSON.stringify(entry)) } catch { /* in-memory only */ }
+    return entry
+  } catch {
+    const prev = loadCliModelsCache(kind, spec.cache)
+    const entry = prev ? { ...prev, tried: Date.now() } : { at: 0, tried: Date.now(), models: [], labels: {} }
+    cliModelsCache.set(kind, entry)
+    return entry
+  } finally {
+    await fs.promises.rm(guardDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+// Models and display labels for an agent kind, queried live from any CLI with a modelList
+// descriptor (agy, gemini, opencode, etc.) and cached on disk; falls back immediately to the
+// built-in list when slow or unavailable. Never called by installed()/catalog() so agent discovery
+// stays side-effect free.
+export async function modelsFor(kind, { wait = 2500, refresh = false } = {}) {
+  const ad = adapter(kind)
+  const spec = ad.modelList
+  const fallback = () => ({ models: [...(ad.models || [])], labels: { ...(ad.modelLabels || {}) } })
+  if (!spec) return fallback()
+  const cached = loadCliModelsCache(kind, spec.cache)
+  const fresh = !refresh && cached?.models?.length && Date.now() - (cached.at || 0) < CLI_MODELS_TTL
+  if (fresh) return { models: cached.models, labels: cached.labels || {} }
+  const bin = (await installed().catch(() => [])).find((x) => x.kind === kind)?.path
+  const due = refresh || !cached?.tried || Date.now() - cached.tried > CLI_MODELS_RETRY
+  if (bin && due && !cliModelsInflight.has(kind)) {
+    const p = fetchCliModels(kind, bin, spec).finally(() => { if (cliModelsInflight.get(kind) === p) cliModelsInflight.delete(kind) })
+    cliModelsInflight.set(kind, p)
+  }
+  if (!refresh && cached?.models?.length) return { models: cached.models, labels: cached.labels || {} }
+  const inflight = cliModelsInflight.get(kind)
+  if (inflight && wait > 0) {
+    await Promise.race([inflight, new Promise((r) => setTimeout(r, wait).unref?.())])
+  }
+  const now = loadCliModelsCache(kind, spec.cache)
+  if (now?.models?.length) return { models: now.models, labels: now.labels || {} }
+  return fallback()
+}
 
 // ---------- Agents you add yourself ----------
 // Settings › Agents & Models › Agents › Your Own Agents: any agent CLI, by its name, the command that

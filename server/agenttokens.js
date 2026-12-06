@@ -3,6 +3,7 @@
 // otherlogs.js names:
 //   Gemini CLI: each answer ("type": "gemini") has tokens { input, output, cached, thoughts, tool,
 //     total } and its model; an answer is written again as its tools finish, so the last one counts.
+//   Antigravity CLI: each PLANNER_RESPONSE has model, input_tokens, output_tokens, cache_read_tokens.
 //   Qwen Code: each assistant entry has usageMetadata (the Gemini API's own counts) and its model.
 //   GitHub Copilot CLI: a session's totals by model (modelMetrics) once it ends (session.shutdown);
 //     until then each answer's tokens out only (assistant.message outputTokens).
@@ -52,6 +53,9 @@ const qwen = (text) => {
   for (const e of parseLines(text, 'usageMetadata')) if (e.type === 'assistant' && e.usageMetadata && e.uuid) last.set(e.uuid, e)
   return [...last.values()].map((e) => { const u = e.usageMetadata; return { t: e.timestamp, model: e.model || '', in: num(u.promptTokenCount), out: num(u.candidatesTokenCount) + num(u.thoughtsTokenCount), cached: num(u.cachedContentTokenCount) } })
 }
+const agy = (text) => parseLines(text, 'PLANNER_RESPONSE')
+  .filter((e) => e.type === 'PLANNER_RESPONSE' && (e.input_tokens || e.output_tokens || e.cache_read_tokens))
+  .map((e) => ({ t: e.created_at, model: e.model || '', in: num(e.input_tokens), out: num(e.output_tokens), cached: num(e.cache_read_tokens) }))
 const copilot = (text) => {
   const events = parseLines(text)
   const ends = events.filter((e) => e.type === 'session.shutdown' && e.data?.modelMetrics)
@@ -64,11 +68,19 @@ const copilot = (text) => {
 // Each agent's logs: the files to read under its root (with their mtime, for the range).
 const FILES = {
   gemini: async (root) => (await Promise.all((await ls(root)).map(async (p) => (await ls(path.join(root, p, 'chats'))).filter((n) => /^session-.*\.jsonl?$/.test(n)).map((n) => path.join(root, p, 'chats', n))))).flat(),
+  agy: async (root) => (await Promise.all((await ls(root)).map(async (id) => {
+    const dir = path.join(root, id, '.system_generated', 'logs')
+    for (const n of ['transcript_full.jsonl', 'transcript.jsonl']) {
+      const f = path.join(dir, n)
+      if ((await statOf(f))?.isFile()) return f
+    }
+    return null
+  }))).filter(Boolean),
   qwen: async (root) => (await Promise.all((await ls(root)).map(async (p) => (await ls(path.join(root, p, 'chats'))).filter((n) => n.endsWith('.jsonl')).map((n) => path.join(root, p, 'chats', n))))).flat(),
   copilot: async (root) => (await ls(root)).map((id) => path.join(root, id, 'events.jsonl')),
   cursor: async (root) => (await Promise.all((await ls(root)).map(async (p) => (await ls(path.join(root, p, 'agent-transcripts'))).map((id) => path.join(root, p, 'agent-transcripts', id, `${id}.jsonl`))))).flat(),
 }
-const READ = { gemini, qwen, copilot, cursor: null }
+const READ = { gemini, agy, qwen, copilot, cursor: null }
 export const KINDS = Object.keys(FILES)
 
 // One agent since a time: { kind, logs (whether it has any), counts ('yes'; 'partial': some

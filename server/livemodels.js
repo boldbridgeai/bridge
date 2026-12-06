@@ -26,14 +26,20 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { cacheFile, dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import * as power from './power.js'
+import { catalog, validateCatalog, applyCatalog, onCatalogChange } from '../shared/model-catalog.js'
 
 export const REFRESH = 6 * 60 * 60 * 1000
+export const CATALOG_REFRESH = 24 * 60 * 60 * 1000
 const RETRY = 15 * 60 * 1000 // after a list that couldn't be had
 const FIRST_MS = 3000 // the most the first look waits for a list
 const ASK_MS = 8000
 const PAGES = 5
-// The most kept of one provider's list, newest first (its usual model always among them).
+// The most kept of one provider's list for default display, newest first (its usual model always among them).
 export const MOST = 40
+// Aggregator hosts serve hundreds of models: keep up to AGGREGATOR_MOST in the disk cache for search
+// and capability/retirement lookups while keeping the default dropdown list at MOST.
+const AGGREGATORS = new Set(['openrouter', 'together', 'fireworks', 'huggingface'])
+const AGGREGATOR_MOST = 500
 
 // Not chat models, in a provider's list (or Ollama's, LM Studio's, Bedrock's).
 export const NOT_CHAT = /embed|whisper|tts|dall-e|audio|realtime|moderation|image|transcri|search|davinci|babbage|rerank|guard|vision-preview/i
@@ -144,45 +150,17 @@ export const SOURCES = {
   },
 }
 
-// The names providers give their models, for a list that only gives ids (OpenAI's, xAI's) and the
-// short lists below, from each provider's models page (November 2026).
-export const NAMES = {
-  'claude-fable-5-2': 'Claude Fable 5.2', 'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5',
-  'gpt-6.2-astra': 'GPT-6.2 Astra', 'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.1-terra': 'GPT-6.1 Terra', 'gpt-6.1-sol': 'GPT-6.1 Sol', 'gpt-6-astra': 'GPT-6 Astra', 'gpt-6-luna': 'GPT-6 Luna',
-  'gemini-4-carbon': 'Gemini 4 Carbon', 'gemini-4-neon': 'Gemini 4 Neon', 'gemini-4-hydrogen': 'Gemini 4 Hydrogen', 'gemini-4-argon': 'Gemini 4 Argon', 'gemini-3.8-flash': 'Gemini 3.8 Flash',
-  'grok-4.7': 'Grok 4.7', 'grok-4.6': 'Grok 4.6', 'grok-4.5': 'Grok 4.5', 'grok-4.3': 'Grok 4.3',
-  'muse-spark-1.3': 'Muse Spark 1.3', 'muse-wonder-1.0': 'Muse Wonder 1.0',
-  'kimi-k3.1-pro': 'Kimi K3.1 Pro', 'kimi-k3': 'Kimi K3',
-  'command-a-plus-05-2026': 'Command A Plus', 'command-a-03-2025': 'Command A',
-}
+// The names providers give their models and the models retired by their providers, from the unified
+// catalog (shared/model-catalog.json, refreshed daily when online). Mutated in place on catalog
+// refresh so importers keep seeing current values.
+export const NAMES = { ...catalog().names }
 export const nameOf = (model) => NAMES[model] || null
 
-// Models retired by their providers, from each one's deprecation page (checked 22 November 2026),
-// with the day: platform.claude.com/docs/en/about-claude/model-deprecations, aistudio.google.com/
-// docs/deprecations, docs.x.ai/docs/migration/may-15-retirement, docs.cloud.google.com/vertex-ai/
-// generative-ai/docs/learn/model-versions. A name with a date after it (claude-opus-4-1-20250805,
-// grok-4-0709) is the same model. OpenAI's list says when each of its models shuts down, so it isn't
-// here.
-export const RETIRED = {
-  anthropic: {
-    // (claude-opus-4-0 and claude-sonnet-4-0: the names that stood for the two retired 15 June.)
-    'claude-sonnet-4-5': '2026-11-30', 'claude-opus-4-1': '2026-08-05', 'claude-opus-4-20250514': '2026-06-15', 'claude-sonnet-4-20250514': '2026-06-15', 'claude-opus-4-0': '2026-06-15', 'claude-sonnet-4-0': '2026-06-15',
-    'claude-3-haiku': '2026-04-20', 'claude-3-7-sonnet': '2026-02-19', 'claude-3-5-haiku': '2026-02-19', 'claude-3-5-sonnet': '2025-10-28', 'claude-3-opus': '2026-01-05',
-  },
-  gemini: {
-    'gemini-2.5-pro': '2026-12-01', 'gemini-2.5-flash': '2026-12-01', 'gemini-3-pro-preview': '2026-03-09', 'gemini-2.0-flash': '2026-06-01', 'gemini-2.0-flash-001': '2026-06-01',
-    'gemini-2.0-flash-lite': '2026-06-01', 'gemini-2.0-flash-lite-001': '2026-06-01', 'gemini-3.1-flash-lite-preview': '2026-05-25',
-  },
-  xai: {
-    'grok-4-0709': '2026-05-15', 'grok-4-fast-reasoning': '2026-05-15', 'grok-4-fast-non-reasoning': '2026-05-15', 'grok-4-1-fast-reasoning': '2026-05-15',
-    'grok-4-1-fast-non-reasoning': '2026-05-15', 'grok-code-fast-1': '2026-05-15', 'grok-3': '2026-05-15', 'grok-build-0.1': '2026-11-19',
-  },
-  // api-docs.deepseek.com/news/news260424: "fully retired and inaccessible after Jul 24th, 2026".
-  deepseek: { 'deepseek-chat': '2026-07-24', 'deepseek-reasoner': '2026-07-24' },
-  vertex: {
-    'google/gemini-2.5-pro': '2026-10-20', 'google/gemini-2.5-flash': '2026-10-20', 'google/gemini-2.5-flash-lite': '2026-10-20', 'google/gemini-3.6-flash': '2026-11-19', 'google/gemini-2.0-flash': '2026-06-01',
-  },
-}
+export const RETIRED = structuredClone(catalog().retired)
+onCatalogChange((next) => {
+  Object.assign(NAMES, next.names)
+  for (const [route, map] of Object.entries(next.retired)) RETIRED[route] = { ...(RETIRED[route] || {}), ...map }
+})
 const fits = (name, model) => model === name || (model.startsWith(`${name}-`) && /^\d{4}(\d{4})?$/.test(model.slice(name.length + 1)))
 // Today on this computer, as YYYY-MM-DD.
 const today = (now = new Date()) => now.toLocaleDateString('en-CA')
@@ -223,9 +201,9 @@ async function ask(route, src, { key, base, custom }) {
   }
   return out
 }
-// What's kept of a list: the models that chat, each once, newest first, at most MOST, with first
-// (the provider's usual model) at the top when it's in it.
-export function tidy(models, first = null) {
+// What's kept of a list: the models that chat, each once, newest first, at most limit (MOST by
+// default), with first (the provider's usual model) at the top when it's in it.
+export function tidy(models, first = null, { limit = MOST } = {}) {
   const seen = new Set()
   const keep = []
   const isFirst = (m) => !!first && (m?.id === first || !!m?.aliases?.includes(first))
@@ -237,7 +215,7 @@ export function tidy(models, first = null) {
     keep.push({ id: m.id, ...(m.label && m.label !== m.id ? { label: String(m.label).slice(0, 80) } : {}), ...(typeof m.sees === 'boolean' ? { sees: m.sees } : {}), ...(m.at ? { at: m.at } : {}), ...(m.ends ? { ends: m.ends } : {}), ...(m.aliases?.length ? { aliases: m.aliases.slice(0, 6) } : {}) })
   }
   keep.sort((a, b) => isFirst(b) - isFirst(a) || (b.at || 0) - (a.at || 0))
-  return keep.slice(0, MOST)
+  return keep.slice(0, limit)
 }
 
 // The models a provider lists for this key now ([{ id, label?, sees?, ends?, aliases? }]), or null
@@ -255,7 +233,10 @@ export async function listOf(route, { key, base = '', custom = false, first = nu
   const due = !had || (Date.now() - (had.at || 0) > power.every(REFRESH) && Date.now() - (had.tried || 0) > RETRY)
   if (due && !asking.has(route)) {
     const p = ask(route, src, { key, base, custom })
-      .then((models) => { all[route] = { fp, at: Date.now(), tried: Date.now(), models: tidy(models, first) } })
+      .then((models) => {
+        const full = AGGREGATORS.has(route) ? tidy(models, first, { limit: AGGREGATOR_MOST }) : null
+        all[route] = { fp, at: Date.now(), tried: Date.now(), models: full ? full.slice(0, MOST) : tidy(models, first), ...(full && full.length > MOST ? { all: full } : {}) }
+      })
       .catch((e) => { all[route] = { ...(had || { fp }), fp, tried: Date.now(), error: whyNot(e) } })
       .finally(() => { asking.delete(route); saveSoon() })
     asking.set(route, p)
@@ -273,10 +254,106 @@ export function kept(route) {
   const l = SOURCES[route] ? loadLists()[route] : null
   return l ? { at: l.at || null, models: l.models || [], error: l.error || null, tried: l.tried || null } : null
 }
+// Every cached model for a provider (for aggregators, up to AGGREGATOR_MOST; else the kept list).
+export function allListed(route) {
+  const l = loadLists()[route]
+  return l?.all || l?.models || []
+}
 // A model's entry in a provider's kept list (by its id, or an alias of it), or null.
 export function listed(route, model) {
-  const l = loadLists()[route]?.models || []
+  const l = allListed(route)
   return l.find((m) => m.id === model || m.aliases?.includes(model)) || null
+}
+
+// ---------- AWS Bedrock model list cache (6h TTL, battery-aware) ----------
+const BEDROCK_FILE = () => cacheFile('bedrock-models.json')
+let bedrockMem = null // { fp, at, tried, models }
+let bedrockInflight = null
+const loadBedrock = () => {
+  if (!bedrockMem) { try { bedrockMem = JSON.parse(fs.readFileSync(BEDROCK_FILE(), 'utf8')) || null } catch { bedrockMem = null } }
+  return bedrockMem
+}
+export function keptBedrock() {
+  return loadBedrock()?.models || []
+}
+export async function cachedBedrock(fp, fetcher, { wait = FIRST_MS } = {}) {
+  const had = loadBedrock()?.fp === fp ? loadBedrock() : null
+  const due = !had || (Date.now() - (had.at || 0) > power.every(REFRESH) && Date.now() - (had.tried || 0) > RETRY)
+  if (due && !bedrockInflight) {
+    bedrockInflight = Promise.resolve().then(fetcher)
+      .then((models) => {
+        bedrockMem = { fp, at: Date.now(), tried: Date.now(), models: Array.isArray(models) ? models : [] }
+        try { ensureDir(path.dirname(BEDROCK_FILE())); writeFileAtomic(BEDROCK_FILE(), JSON.stringify(bedrockMem)) } catch { /* in-memory only */ }
+      })
+      .catch(() => { bedrockMem = { ...(had || { fp, models: [] }), fp, tried: Date.now() } })
+      .finally(() => { bedrockInflight = null })
+  }
+  if (had?.models?.length) return had.models
+  if (bedrockInflight && wait > 0) await Promise.race([bedrockInflight, new Promise((r) => setTimeout(r, wait).unref?.())])
+  return loadBedrock()?.fp === fp ? loadBedrock().models || [] : []
+}
+
+// ---------- Daily catalog refresh (shared/model-catalog.json on GitHub, battery-aware) ----------
+const CATALOG_CACHE = () => cacheFile('model-catalog.json')
+const catalogUrl = () => (process.env.BRIDGE_MODEL_CATALOG_URL !== undefined
+  ? process.env.BRIDGE_MODEL_CATALOG_URL
+  : 'https://raw.githubusercontent.com/boldbridgeai/bridge/main/shared/model-catalog.json')
+let catalogState = { at: 0, tried: 0, loaded: false }
+let catalogInflight = null
+let catalogTimer = null
+
+export function loadCachedCatalog() {
+  if (catalogState.loaded) return false
+  catalogState.loaded = true
+  try {
+    const raw = JSON.parse(fs.readFileSync(CATALOG_CACHE(), 'utf8'))
+    const data = raw?.catalog || raw
+    if (validateCatalog(data).ok && data.asOf >= catalog().asOf) {
+      applyCatalog(data)
+      catalogState.at = Number(raw?.at) || 0
+      catalogState.tried = Number(raw?.tried) || catalogState.at
+      return true
+    }
+  } catch { /* no cache yet or corrupt: stay on bundled catalog */ }
+  return false
+}
+
+export async function refreshCatalog({ force = false, url: customUrl = null } = {}) {
+  loadCachedCatalog()
+  const url = customUrl ?? catalogUrl()
+  if (!url || (!customUrl && !process.env.BRIDGE_MODEL_CATALOG_URL && process.env.BRIDGE_TEST_GITHUB_LOG)) return { ok: false, skipped: true }
+  const due = force || (Date.now() - catalogState.at > power.every(CATALOG_REFRESH) && Date.now() - catalogState.tried > RETRY)
+  if (!due) return { ok: true, cached: true, asOf: catalog().asOf }
+  if (catalogInflight) return catalogInflight
+  catalogInflight = (async () => {
+    catalogState.tried = Date.now()
+    try {
+      const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(ASK_MS) })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const j = await r.json()
+      const check = validateCatalog(j)
+      if (!check.ok) throw new Error(`Invalid catalog: ${check.errors.slice(0, 3).join('; ')}`)
+      applyCatalog(j)
+      catalogState.at = Date.now()
+      try { ensureDir(path.dirname(CATALOG_CACHE())); writeFileAtomic(CATALOG_CACHE(), JSON.stringify({ at: catalogState.at, tried: catalogState.tried, catalog: j })) } catch { /* in-memory only */ }
+      return { ok: true, asOf: j.asOf }
+    } catch (e) {
+      return { ok: false, error: whyNot(e) }
+    } finally {
+      catalogInflight = null
+    }
+  })()
+  return catalogInflight
+}
+
+export function startCatalogRefresh({ enabled = () => true } = {}) {
+  loadCachedCatalog()
+  if (catalogTimer) return
+  if (!catalogUrl() || (!process.env.BRIDGE_MODEL_CATALOG_URL && process.env.BRIDGE_TEST_GITHUB_LOG)) return
+  const tick = () => { if (enabled()) refreshCatalog().catch(() => {}) }
+  setTimeout(tick, 30_000).unref?.()
+  catalogTimer = setInterval(tick, 60 * 60 * 1000)
+  catalogTimer.unref?.()
 }
 
 // ---------- Retired ----------

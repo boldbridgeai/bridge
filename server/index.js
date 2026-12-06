@@ -72,7 +72,7 @@ import { makeNews } from './news.js'
 import { pickRuntime, fellBack } from './runtime/index.js'
 import { sessionName as herdrSession, useSession as useHerdrSession } from './runtime/herdr-cli.js'
 import * as herdrSessions from './runtime/herdr-sessions.js'
-import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing } from './agents.js'
+import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor } from './agents.js'
 import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
@@ -89,6 +89,7 @@ import * as aiConsent from './aiconsent.js'
 import * as consult from './consult.js'
 import * as insights from './insights.js'
 import * as chatModels from './chatmodels.js'
+import { startCatalogRefresh } from './livemodels.js'
 import * as llm from './llm.js'
 import * as modelJobs from './modeljobs.js'
 import * as modelList from './modellist.js'
@@ -175,7 +176,7 @@ import * as updates from './updates.js'
 import * as earlyAccess from './earlyaccess.js'
 import * as crashes from './crashes.js'
 import * as cloud from './cloud.js'
-import { makeModels, forLaunch } from './models.js'
+import { makeModels, forLaunch, validModel, remember as rememberModel } from './models.js'
 // Recommended Settings: the table by plan and the effort for a task, shared with the UI.
 import { planOf, recommend, suggestEffort, isEffort } from '../src/recommended.js'
 import { makeHandoff } from './handoff.js'
@@ -498,7 +499,7 @@ const wrap = (fn) => async (req, res) => {
   } catch (err) {
     // code: what the app can offer a fix for (EPERM, noBrew, calendarAccess...).
     // data: what else the app needs to help (the account's devices when it has as many as it takes...).
-    res.status(502).json({ error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}), ...(err.data && typeof err.data === 'object' ? err.data : {}) })
+    res.status(Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 502).json({ error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}), ...(err.data && typeof err.data === 'object' ? err.data : {}) })
   }
 }
 // Your folders are only ever checked without blocking: macOS can hold the first look into Desktop
@@ -2038,9 +2039,13 @@ async function launchFrom(body) {
   const { kind = cfg.defaultAgent || 'claude', cwd, workspaceId, newSpace, label, prompt, account, alsoKind, ownBranch, branch, base, setup, remember, model, access, effort } = body
   if (kind !== 'shell' && kind !== 'chat' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   // Any model, on the one picked (its agent started on it, so the model button names it before its
-  // first reply), and allowed what the access chip says.
-  const chatModel = kind === 'chat' && typeof model === 'string' && model.trim() ? model.trim().slice(0, 200) : null
-  const chatEnv = kind === 'chat' ? { env: { ...(chatModel ? { BRIDGE_CHAT_MODEL: chatModel } : {}), ...(['edits', 'full'].includes(access) ? { BRIDGE_CHAT_ACCESS: access } : {}) }, ...(chatModel ? { model: chatModel } : {}) } : {}
+  // first reply), and allowed what the access chip says. CLI agents that support --model take it too.
+  const rawModel = typeof model === 'string' ? model.trim() : ''
+  if (kind !== 'chat' && rawModel && rawModel !== 'default' && !validModel(rawModel)) throw new Error('That isn\'t a model name')
+  const pickedModel = kind === 'chat' ? (rawModel ? rawModel.slice(0, 200) : null) : (rawModel && adapter(kind).model ? rawModel : null)
+  const chatEnv = kind === 'chat'
+    ? { env: { ...(pickedModel ? { BRIDGE_CHAT_MODEL: pickedModel } : {}), ...(['edits', 'full'].includes(access) ? { BRIDGE_CHAT_ACCESS: access } : {}) }, ...(pickedModel ? { model: pickedModel } : {}) }
+    : (pickedModel ? { model: pickedModel, pinModel: pickedModel !== 'default' } : {})
   const dir = await places.resolveDir(cwd)
   const name = String(label || path.basename(dir)).trim().slice(0, 60)
   const space = String(newSpace || '').trim()
@@ -2057,6 +2062,7 @@ async function launchFrom(body) {
   if (kind !== 'shell' && dir !== path.join(DATA, 'chats')) projects.used(dir).catch(() => {})
   // effort: the task's effort chip, or 'suggest' (launchAgent's effortFor).
   const out = await start({ kind, label: name, workspaceId: space ? null : workspaceId || null, newSpace: space || (workspaceId ? undefined : name), prompt: String(prompt || '').trim() || undefined, account: account ? String(account) : undefined, effort: typeof effort === 'string' ? effort : undefined, ...chatEnv }, own)
+  if (kind !== 'chat' && pickedModel && out?.paneId) rememberModel({ kind, paneId: out.paneId }, pickedModel)
   if (own) { out.worktree = { branch: own.branch, base: own.base, folder: own.folder, copied: own.copied }; counts.add('agents.ownBranch') }
   // Compare: the same first message to a second kind of agent, in the same space (with a branch of its own too).
   if (alsoKind && alsoKind !== kind && String(prompt || '').trim() && (await installed()).some((k) => k.kind === alsoKind)) {
@@ -2681,6 +2687,14 @@ rt.whenInterrupted?.((paneId, why) => {
   queue.add(paneId, `${CARRY_ON[why] || CARRY_ON.restart} Carry on from where you left off. Anything you had running in the background (subagents, shells, servers) stopped too, so start it again if you still need it.`, { now: true })
   pushFleet()
 })
+// A CLI started with a pinned model that exited immediately blaming the model name: builtin.js
+// retried it on its default model, so update the remembered pick and refresh the fleet view.
+rt.onModelFallback?.((a) => {
+  rememberModel({ kind: a.kind, sessionId: a.sessionId, paneId: a.paneId }, 'default')
+  pushFleet()
+})
+// Daily check for refreshed model names, retirement dates and prices (off when updates check is off).
+startCatalogRefresh({ enabled: () => cfg.updates?.check !== false })
 // Nobody watching: still note now and then what each agent is doing, for Insights.
 // And a helper's report that waits for a chief of staff to be running goes as soon as one is.
 // (Every 90 s on battery: power.js.)
@@ -4479,14 +4493,17 @@ app.get('/api/brief', wrap(async (req) => {
     // brief offers Sign in.
     const have = new Set((await installed().catch(() => [])).map((k) => k.kind))
     const auth = q.providers.filter((p) => !p.usable && !p.allow && (p.status === 'auth_required' || p.notSetUp) && have.has(p.provider))
-    const NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', grok: 'Grok' }
+    const NAMES = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', cursor: 'Cursor', copilot: 'GitHub Copilot', grok: 'Grok', gemini: 'Gemini', kimi: 'Kimi', zai: 'Z.ai', deepseek: 'DeepSeek', openrouter: 'OpenRouter', muse: 'Muse' }
     const prim = q.providers.find((p) => p.provider === (req.query.primary || 'claude'))
     const win = (p, kind) => p?.windows?.find((x) => x.kind === kind)
+    const multiPool = prim?.usable && (prim.windows || []).filter((x) => x.kind === 'session').length > 1
     let text = prim?.usable
-      ? `${NAMES[prim.provider] || prim.provider}: ${win(prim, 'session')?.percentRemaining ?? prim.percentRemaining}% of the 5h window and ${win(prim, 'weekly')?.percentRemaining ?? '?'}% of the week left.`
-      : q.bestNow ? `Most budget expiring soonest: ${q.bestNow}.` : auth.length ? '' : 'No provider has usable quota data.'
+      ? multiPool
+        ? `${NAMES[prim.provider] || prim.provider}: ${(prim.windows || []).filter((x) => x.kind !== 'credits' && x.percentRemaining != null).map((x) => `${x.label || x.kind} ${x.percentRemaining}%`).join(', ')} left.`
+        : `${NAMES[prim.provider] || prim.provider}: ${win(prim, 'session')?.percentRemaining ?? prim.percentRemaining}% of the 5h window and ${win(prim, 'weekly')?.percentRemaining ?? '?'}% of the week left.`
+      : q.bestNow ? `Most budget expiring soonest: ${NAMES[q.bestNow] || q.bestNow}.` : auth.length ? '' : 'No provider has usable quota data.'
     if (prim?.usable && q.bestNow && q.bestNow !== prim.provider) text += ` ${NAMES[q.bestNow] || q.bestNow} has the most budget expiring soonest.`
-    if (low.length) text += ` Low: ${low.map((p) => `${p.provider} ${p.percentRemaining}%`).join(', ')}.`
+    if (low.length) text += ` Low: ${low.map((p) => `${NAMES[p.provider] || p.provider} ${p.percentRemaining}%`).join(', ')}.`
     if (auth.length) text += `${text ? ' ' : ''}Not signed in: ${auth.map((p) => NAMES[p.provider] || p.provider).join(', ')}.`
     lines.push({ key: 'quota', text, signIn: auth.map((p) => ({ kind: p.provider, label: NAMES[p.provider] || p.provider })) })
   }
@@ -5816,6 +5833,12 @@ app.put('/api/settings/raw', async (req, res) => {
 moveNotesModel().then((changed) => { if (changed.length) afterChange(changed) }).catch(() => {})
 app.get('/api/settings/geocode', wrap((req) => settings.geocode(req.query.q)))
 app.get('/api/agents/catalog', wrap(async () => { clearInstalledCache(); return agentCatalog() }))
+app.get('/api/agent-models/:kind', wrap(async (req) => {
+  const kind = String(req.params.kind || '')
+  if (!AGENTS.some((x) => x.kind === kind)) throw Object.assign(new Error('Unknown agent'), { status: 404 })
+  const { models, labels } = await modelsFor(kind, { refresh: req.query.refresh === '1' })
+  return { kind, models, labels, modelFlag: !!adapter(kind).model, defaultModel: cfg.agents?.[kind]?.model || null }
+}))
 
 // ---------- Your own agents (Settings › Agents & Models › Agents › Your Own Agents) ----------
 // Added, changed and taken out here, each checked as shared/ownagents.js says (a program and its
@@ -5876,13 +5899,17 @@ app.delete('/api/agents/own/:kind', wrap((req) => {
 // and effort in Bridge AI's own settings (agents.<kind>), which it passes when it starts the agent;
 // nothing is written to the agent's own settings files. Keep leaves things as they are.
 async function recommendedFor(kind, { fresh = false } = {}) {
-  const s = await accounts.signInOf(kind, { fresh }).catch(() => null)
+  const [s, ml] = await Promise.all([
+    accounts.signInOf(kind, { fresh }).catch(() => null),
+    modelsFor(kind).catch(() => ({ models: adapter(kind).models || [], labels: {} })),
+  ])
   const plan = planOf(kind, s)
   const set = cfg.agents?.[kind] || {}
   return {
     kind, label: adapter(kind).label, signedIn: s?.signedIn ?? null, plan, rec: recommend(kind, plan),
     answered: set.recommended?.plan === plan ? set.recommended.choice : null,
-    model: set.model || null, effort: isEffort(set.effort) ? set.effort : null, models: adapter(kind).models || [],
+    model: set.model || null, effort: isEffort(set.effort) ? set.effort : null,
+    models: ml.models || [], ...(ml.labels && Object.keys(ml.labels).length ? { labels: ml.labels } : {}),
   }
 }
 app.get('/api/recommended', wrap(async (req) => {
@@ -5908,8 +5935,11 @@ app.get('/api/setup', wrap(async () => {
   const signedIn = new Map(subs.map((x) => [x.kind, x]))
   const usable = agents.filter((a) => a.installed).map((a) => ({ ...a, signedIn: signedIn.get(a.kind)?.signedIn ?? null, method: signedIn.get(a.kind)?.method || null }))
   // Prefer an agent you're signed in to, then the richest one installed.
-  const order = ['claude', 'codex', 'gemini', 'copilot', 'opencode', 'cursor', 'qwen', 'amp', 'grok', 'aider', 'goose', 'crush']
-  const rank = (a) => (a.signedIn === true ? 0 : a.signedIn == null ? 1 : 2) * 100 + order.indexOf(a.kind)
+  const order = ['claude', 'codex', 'agy', 'gemini', 'copilot', 'opencode', 'cursor', 'qwen', 'amp', 'grok', 'aider', 'goose', 'crush']
+  const rank = (a) => {
+    const idx = order.indexOf(a.kind)
+    return (a.signedIn === true ? 0 : a.signedIn == null ? 1 : 2) * 100 + (idx < 0 ? 99 : idx)
+  }
   const best = [...usable].sort((a, b) => rank(a) - rank(b))[0] || null
   return {
     done: !!cfg.setupDone, runtime: rt.name, platform: process.platform, dataDir: DATA,
@@ -6233,7 +6263,7 @@ app.post('/api/signin/:kind', wrap(async (req) => {
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${a.label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
   noteSignIn(out.paneId, kind)
   await typeLine(out.paneId, signInLine(quoteCommand(bin, a.login)))
-  closeWhenDone(out.paneId, async () => (await signedInNow(kind)) === true, undefined, { anyScreen: kind === 'gemini' })
+  closeWhenDone(out.paneId, async () => (await signedInNow(kind)) === true, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
   pushFleet()
   const openId = await openIdOf(out.paneId)
   return { ...out, openId, tabId: openId.startsWith('tab:') ? openId.slice(4) : null }
@@ -6247,6 +6277,11 @@ const CHAT_NOTE = `# Chat\n\nThis is a plain conversation with the user, not a p
 // Settings › Voice & Meetings to say which it is and where it runs; short: with Auto, the model on
 // this computer that writes short ones, and up to how many minutes.
 app.get('/api/chat/models', wrap(async (req) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+  if (q) {
+    const models = await chatModels.searchCached(q, { allowSignIn: req.query.tools !== '1' })
+    return { models, runtime: rt.name, query: q }
+  }
   const models = await chatModels.models({ fresh: !!req.query.refresh })
   const automatic = await pickModelFor('notes').catch((e) => (e.code === 'not_ready' ? null : pickMeetingModel()))
   let short = null
@@ -6261,12 +6296,14 @@ app.post('/api/chats', wrap(async (req) => {
   const kind = String(req.body?.kind || cfg.defaultAgent || 'claude')
   if (kind !== 'chat' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   const model = typeof req.body?.model === 'string' ? req.body.model.trim().slice(0, 200) : ''
+  if (kind !== 'chat' && model && model !== 'default' && !validModel(model)) throw new Error('That isn\'t a model name')
   const dir = ensureDir(path.join(DATA, 'chats'))
   for (const f of ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md']) fs.writeFileSync(path.join(dir, f), CHAT_NOTE)
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label === 'Chats')
   const title = String(req.body?.title || req.body?.prompt || 'New chat').replace(/\s+/g, ' ').trim().slice(0, 40) || 'New chat'
-  const out = await launchAgent({ kind, model: model || undefined, cwd: dir, label: title, workspaceId: ws?.id, newSpace: ws ? undefined : 'Chats', prompt: String(req.body?.prompt || '').trim() || undefined, account: req.body?.account ? String(req.body.account) : undefined, effort: typeof req.body?.effort === 'string' ? req.body.effort : undefined, ...(kind === 'chat' && model ? { env: { BRIDGE_CHAT_MODEL: model } } : {}) })
+  const out = await launchAgent({ kind, model: model || undefined, pinModel: kind !== 'chat' && !!model && model !== 'default', cwd: dir, label: title, workspaceId: ws?.id, newSpace: ws ? undefined : 'Chats', prompt: String(req.body?.prompt || '').trim() || undefined, account: req.body?.account ? String(req.body.account) : undefined, effort: typeof req.body?.effort === 'string' ? req.body.effort : undefined, ...(kind === 'chat' && model ? { env: { BRIDGE_CHAT_MODEL: model } } : {}) })
+  if (kind !== 'chat' && model && out?.paneId) rememberModel({ kind, paneId: out.paneId }, model)
   pushFleet()
   if (req.body?.typed && req.body?.prompt) noteTyped({ typed: req.body.typed, text: req.body.prompt }, { kind, title, plainChat: true, paneId: out?.paneId })
   if (isPhone(req)) counts.add('phone.agentsStarted')

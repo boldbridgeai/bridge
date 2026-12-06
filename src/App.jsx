@@ -445,7 +445,7 @@ function App() {
   const [screenOf, setScreenOf] = useState(null) // another computer's screen, seen here: { machine, name } (remote/ScreenView.jsx)
   const [L, setL] = usePersisted('cc-layout', LAYOUT)
   const [W, setW] = usePersisted('cc-ws', WS)
-  const [primary] = useShared('cc-primary', 'claude')
+  const [primary, setPrimary] = useShared('cc-primary', 'claude')
   const [todayTab, setTodayTab] = useShared('cc-today-tab', 'overview')
   const [mtab, setMtab] = usePersisted('cc-mtab', 'mate')
   const [mobileAgent, setMobileAgent] = useState(null)
@@ -1258,12 +1258,12 @@ function App() {
               {pins.setup && <div className="top-x x-setup" data-fold="setup"><Quiet name="Setting up"><SetupChip /></Quiet></div>}
               {pins.update && <div className="top-x x-update" data-fold="update">{(update.data?.available || update.data?.relaunchFailed || (update.data?.held && upNote.line)) && <Quiet name="Update"><UpdateChip u={update.data} onDetails={() => setSettings('about')} onDone={upNote.hide} onRelaunchDismiss={() => updates.refresh()} /></Quiet>}</div>}
               {pins.restart && <div className="top-x x-restart" data-fold="restart"><Quiet name="Restart"><RestartChip fleet={fleet} runtime={conf?.runtime?.name} keep={!!conf?.runtime?.keep} /></Quiet></div>}
-              {pins.usage && <div className="top-x x-usage"><Quiet name="Usage"><UsageChip quota={quota.data} primary={primary} onUsage={() => showCard('gauge')} onAddAccount={(kind) => setAddAcct({ kind })} /></Quiet></div>}
+              {pins.usage && <div className="top-x x-usage"><Quiet name="Usage"><UsageChip quota={quota.data} primary={primary} onPrimary={setPrimary} onUsage={() => showCard('gauge')} onAddAccount={(kind) => setAddAcct({ kind })} /></Quiet></div>}
               {pins.weather && <div className="top-x x-weather"><Quiet name="Weather"><WeatherChip onClick={() => showCard('sun')} /></Quiet></div>}
               {pins.clock && <div className="top-x x-clock"><Quiet name="Clock"><ClockChip /></Quiet></div>}
               {pins.sounds && <div className="top-x x-sounds"><Quiet name="Sounds"><SoundButton conf={conf} /></Quiet></div>}
             </div>
-            <Quiet name="Status"><StatusMenu quota={quota.data} primary={primary} update={update.data} upNote={upNote} fresh={fresh} fleet={fleet} conf={conf} folded={foldedList.length} restartFolded={!pins.restart || foldedList.includes('restart')}
+            <Quiet name="Status"><StatusMenu quota={quota.data} primary={primary} onPrimary={setPrimary} update={update.data} upNote={upNote} fresh={fresh} fleet={fleet} conf={conf} folded={foldedList.length} restartFolded={!pins.restart || foldedList.includes('restart')}
               recording={meetings?.rec?.title || null} onUsage={() => showCard('gauge')} onAddAccount={(kind) => setAddAcct({ kind })} onWeather={() => showCard('sun')} onCalendar={() => showCard('calendar')} onUpdateDetails={() => setSettings('about')} onRelaunchDismiss={() => updates.refresh()} onPins={() => setSettings('topbar')} /></Quiet>
           </>
         )}

@@ -2,6 +2,7 @@
 // serving its last good value (flagged stale) if a refresh fails.
 import { execFile } from 'node:child_process'
 import { localBin, IS_WIN } from './paths.js'
+import { loginPath } from './agents.js'
 import * as accounts from './accounts.js'
 import { hiddenProvider } from './labs.js'
 
@@ -35,11 +36,14 @@ async function getJSON(url, timeout = 10000, ua = UA) {
 
 // provider: just that one; env: added to ours (an account's config folder); allow: let macOS ask
 // for the Keychain once (only when you click Allow).
-function runQuotaAxi(maxAge, { provider, env, allow } = {}) {
+async function runQuotaAxi(maxAge, { provider, env, allow } = {}) {
   const bin = localBin('quota-axi')
   const args = [...(provider ? ['--provider', provider] : []), '--json', '--full', '--max-age', maxAge, ...(allow ? ['--allow-keychain-prompt'] : [])]
+  // Desktop launches from Dock/Finder omit ~/.local/bin and Homebrew from PATH; quota-axi needs
+  // them to find CLIs like agy.
+  const PATH = await loginPath()
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { shell: IS_WIN, timeout: 120000, maxBuffer: 8 * 1024 * 1024, env: env ? { ...process.env, ...env } : undefined }, (err, stdout) => {
+    execFile(bin, args, { shell: IS_WIN, timeout: 120000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, PATH, ...(env || {}) } }, (err, stdout) => {
       if (err && !stdout) return reject(err)
       try { resolve(JSON.parse(stdout)) } catch (e) { reject(e) }
     })
@@ -53,10 +57,32 @@ const STATUS_HINTS = {
 // quota-axi couldn't tell whether the item is there without asking, which Allow does.
 const NEEDS_ALLOW = new Set(['keychain_prompt_required', 'keychain_access_denied', 'keychain_prompt_timeout', 'keychain_unreachable'])
 
-function normalizeProvider(p) {
+// Unused quota buckets sometimes report the Unix epoch as a placeholder reset time; treat that as
+// no active reset window yet.
+const validReset = (iso) => (iso && Date.parse(iso) > 86400e3 ? iso : null)
+
+export function normalizeProvider(p) {
   const avail = p.quotaSemantics?.effectiveAvailability || []
-  const primary = avail.find((a) => a.scope === 'all_models' || a.scope === 'all_products') || avail[0]
+  const allScope = avail.find((a) => a.scope === 'all_models' || a.scope === 'all_products')
+  const known = avail.filter((a) => a.effectivePercentRemaining != null)
+  // Multi-pool plans (e.g. Antigravity's separate Gemini and Claude/GPT pools) have no all_models
+  // scope; surface the tightest pool so a low pool isn't hidden behind a full one.
+  const primary = allScope || known.slice().sort((a, b) => a.effectivePercentRemaining - b.effectivePercentRemaining)[0] || avail[0]
   const usable = p.state?.status === 'fresh' || p.state?.status === 'stale'
+  const windows = (p.windows || []).map((w) => ({
+    id: w.id, label: w.label, kind: w.kind, percentRemaining: w.percentRemaining, resetsAt: validReset(w.resetsAt),
+    pace: w.pace ? {
+      status: w.pace.status,
+      elapsedPercent: w.pace.elapsedPercent ?? null,
+      burnMultiple: w.pace.burnMultiple ?? null,
+      projectedExhaustedAt: validReset(w.pace.projectedExhaustedAt),
+    } : null,
+  }))
+  const windowPcts = windows.filter((w) => w.kind !== 'credits' && w.percentRemaining != null).map((w) => w.percentRemaining)
+  const percentRemaining = primary?.effectivePercentRemaining ?? (windowPcts.length ? Math.min(...windowPcts) : null)
+  const spendPriority = primary?.selection?.spendPriority
+    ?? avail.map((a) => a.selection?.spendPriority).filter((v) => v != null).sort((a, b) => b - a)[0]
+    ?? null
   return {
     provider: p.provider,
     plan: p.plan || null,
@@ -66,21 +92,13 @@ function normalizeProvider(p) {
     allow: NEEDS_ALLOW.has(p.state?.error),
     notSetUp: !!p.notSetUp,
     usable,
-    percentRemaining: primary?.effectivePercentRemaining ?? null,
+    percentRemaining,
     pace: primary?.pace?.status || null,
     runway: primary?.runway?.status || null,
-    spendPriority: primary?.selection?.spendPriority ?? null,
+    spendPriority,
     account: p.account ? { email: p.account.email || null, organization: p.account.organization || null } : null,
     refreshedAt: p.state?.refreshedAt || null,
-    windows: (p.windows || []).map((w) => ({
-      id: w.id, label: w.label, kind: w.kind, percentRemaining: w.percentRemaining, resetsAt: w.resetsAt || null,
-      pace: w.pace ? {
-        status: w.pace.status,
-        elapsedPercent: w.pace.elapsedPercent ?? null,
-        burnMultiple: w.pace.burnMultiple ?? null,
-        projectedExhaustedAt: w.pace.projectedExhaustedAt || null,
-      } : null,
-    })),
+    windows,
   }
 }
 

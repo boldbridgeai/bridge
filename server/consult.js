@@ -22,6 +22,7 @@ import * as usagelog from './usagelog.js'
 import * as counts from './counts.js'
 import * as aiConsent from './aiconsent.js'
 import { placeEn } from '../shared/places.js'
+import { catalog } from '../shared/model-catalog.js'
 import { learnGone, unknownModel } from './livemodels.js'
 
 const DIR = () => ensureDir(dataFile('consult'))
@@ -36,7 +37,8 @@ export const CLI = {
   grok: (p, m) => ['-p', p, ...(m ? ['-m', m] : [])],
   cursor: (p, m) => ['-p', p, '--output-format', 'text', ...(m ? ['--model', m] : [])],
   opencode: (p, m) => ['run', ...(m ? ['-m', m] : []), p],
-  gemini: (p) => ['-p', p],
+  agy: (p, m) => ['-p', p, ...(m ? ['--model', m] : [])],
+  gemini: (p, m) => ['-p', p, ...(m ? ['-m', m] : [])],
   copilot: (p) => ['-p', p],
   qwen: (p) => ['-p', p],
 }
@@ -44,7 +46,7 @@ export const CLI = {
 // usage, by model in modelUsage) and Codex's events (each turn.completed's usage). The others print
 // the answer alone. A version too old for the flag is asked without it from then on. Before the
 // prompt (Codex's after exec), so nothing follows it that isn't the model.
-const SAYS = { claude: ['--output-format', 'json'], codex: ['--json'] }
+const SAYS = { claude: ['--output-format', 'json'], codex: ['--json'], agy: ['--output-format', 'json'] }
 // With no tools at all (noTools: what places a meeting's action items, meetitems.js): Claude Code
 // with its tools and MCP servers off. The others run as agents that can act, so they aren't asked.
 export const NO_TOOLS = { claude: ['--tools', '', '--strict-mcp-config'] }
@@ -91,6 +93,24 @@ function readRun(kind, stdout, fromFile) {
     const session = events.find((e) => e.type === 'thread.started' && typeof e.thread_id === 'string')?.thread_id || null
     return { text: fromFile ?? (events.length ? said.at(-1) || '' : out), usage, session }
   }
+  if (kind === 'agy') {
+    let j = null
+    try {
+      const start = out.indexOf('{'), end = out.lastIndexOf('}')
+      if (start >= 0 && end > start) j = JSON.parse(out.slice(start, end + 1))
+    } catch { /* plain text */ }
+    if (!j || typeof j.response !== 'string') return { text: fromFile ?? out, usage: null }
+    const u = j.usage || {}
+    const cached = Number(u.cache_read_tokens) || 0
+    const hasUsage = u.input_tokens != null || u.output_tokens != null || u.total_tokens != null
+    const usage = hasUsage ? {
+      in: (Number(u.input_tokens) || 0) + cached,
+      out: (Number(u.output_tokens) || 0) + (Number(u.thinking_tokens) || 0),
+      cached, written: 0, model: null,
+    } : null
+    const session = typeof j.conversation_id === 'string' && j.conversation_id ? j.conversation_id : null
+    return { text: j.response, usage, session }
+  }
   return { text: fromFile ?? out, usage: null }
 }
 
@@ -102,18 +122,19 @@ function readRun(kind, stdout, fromFile) {
 // a model with the request; one the provider has retired answers with its default instead
 // (chatmodels.js retiredInfo).
 // BRIDGE_PERPLEXITY_URL (tests): a stand-in for Perplexity's API.
+const defOf = (id) => catalog().defaults?.[id] || {}
 export const API = {
-  anthropic: { label: 'Anthropic API', key: 'ANTHROPIC_API_KEY', anthropic: true, model: 'claude-opus-5-5', also: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'] },
-  openai: { label: 'OpenAI API', base: 'https://api.openai.com/v1', key: 'OPENAI_API_KEY', model: 'gpt-6.2-sol', also: ['gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'] },
-  xai: { label: 'xAI API', base: 'https://api.x.ai/v1', key: 'XAI_API_KEY', model: 'grok-4.7' },
-  meta: { label: 'Meta Model API', base: 'https://api.meta.ai/v1', key: 'MODEL_API_KEY', model: 'muse-spark-1.3' },
-  gemini: { label: 'Gemini API', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: 'GEMINI_API_KEY', alt: 'GOOGLE_API_KEY', model: 'gemini-4-neon', also: ['gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-argon'] },
-  perplexity: { label: 'Perplexity API', base: String(process.env.BRIDGE_PERPLEXITY_URL || 'https://api.perplexity.ai').replace(/\/+$/, ''), key: 'PERPLEXITY_API_KEY', model: 'sonar-pro' },
+  anthropic: { label: 'Anthropic API', key: 'ANTHROPIC_API_KEY', anthropic: true, model: defOf('anthropic').model, also: [...(defOf('anthropic').also || [])] },
+  openai: { label: 'OpenAI API', base: 'https://api.openai.com/v1', key: 'OPENAI_API_KEY', model: defOf('openai').model, also: [...(defOf('openai').also || [])] },
+  xai: { label: 'xAI API', base: 'https://api.x.ai/v1', key: 'XAI_API_KEY', model: defOf('xai').model, ...(defOf('xai').also?.length ? { also: [...defOf('xai').also] } : {}) },
+  meta: { label: 'Meta Model API', base: 'https://api.meta.ai/v1', key: 'MODEL_API_KEY', model: defOf('meta').model, also: [...(defOf('meta').also || [])] },
+  gemini: { label: 'Gemini API', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: 'GEMINI_API_KEY', alt: 'GOOGLE_API_KEY', model: defOf('gemini').model, also: [...(defOf('gemini').also || [])] },
+  perplexity: { label: 'Perplexity API', base: String(process.env.BRIDGE_PERPLEXITY_URL || 'https://api.perplexity.ai').replace(/\/+$/, ''), key: 'PERPLEXITY_API_KEY', model: defOf('perplexity').model },
   // (OpenRouter's router, kept at the top of its list: it picks a model for each question.)
-  openrouter: { label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: 'OPENROUTER_API_KEY', model: 'openrouter/auto', keep: true },
-  deepseek: { label: 'DeepSeek API', base: 'https://api.deepseek.com', key: 'DEEPSEEK_API_KEY', model: 'deepseek-flash', also: ['deepseek-v4-pro'] },
-  mistral: { label: 'Mistral API', base: 'https://api.mistral.ai/v1', key: 'MISTRAL_API_KEY', model: 'mistral-large-latest', also: ['mistral-small-latest'] },
-  groq: { label: 'Groq API', base: 'https://api.groq.com/openai/v1', key: 'GROQ_API_KEY', model: 'openai/gpt-oss-120b', also: ['openai/gpt-oss-20b'] },
+  openrouter: { label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: 'OPENROUTER_API_KEY', model: defOf('openrouter').model, keep: true },
+  deepseek: { label: 'DeepSeek API', base: 'https://api.deepseek.com', key: 'DEEPSEEK_API_KEY', model: defOf('deepseek').model, also: [...(defOf('deepseek').also || [])] },
+  mistral: { label: 'Mistral API', base: 'https://api.mistral.ai/v1', key: 'MISTRAL_API_KEY', model: defOf('mistral').model, also: [...(defOf('mistral').also || [])] },
+  groq: { label: 'Groq API', base: 'https://api.groq.com/openai/v1', key: 'GROQ_API_KEY', model: defOf('groq').model, also: [...(defOf('groq').also || [])] },
   // A model on this computer, through chatmodels.js: Ollama at the address set in Settings › Model
   // Providers (or OLLAMA_HOST), LM Studio, or the local model built in once it's downloaded (after
   // your own), and the model picked there (localModel).
@@ -127,6 +148,7 @@ export const CONSULTANTS = [
   { id: 'grok', label: 'Grok (xAI)', cli: 'grok', api: 'xai', good: 'current events and what people are saying on X' },
   { id: 'muse', label: 'Muse Spark (Meta)', api: 'meta', good: 'a different lab\'s view, very long inputs (1M tokens), images and video' },
   { id: 'gemini', label: 'Gemini (Google)', cli: 'gemini', api: 'gemini', good: 'very long documents, Google-grounded facts' },
+  { id: 'agy', label: 'Antigravity', cli: 'agy', good: 'Gemini 4 and Claude models through your Google AI plan' },
   { id: 'perplexity', label: 'Perplexity', api: 'perplexity', good: 'web search with citations' },
   { id: 'cursor', label: 'Cursor Agent', cli: 'cursor', good: 'code questions with Cursor\'s models' },
   { id: 'copilot', label: 'GitHub Copilot', cli: 'copilot', good: 'GitHub-aware code questions' },

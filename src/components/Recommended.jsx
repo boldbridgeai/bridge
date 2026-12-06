@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { api, settingsChanged, usePoll } from '../api.js'
-import { modelLabel } from './ModelChip.jsx'
+import { modelLabel, modelOption } from './ModelChip.jsx'
 import { EFFORTS, EFFORT_LABEL, EFFORT_NOTE, suggestEffort } from '../recommended.js'
 import { t, midSentence } from '../i18n/index.js'
 import { where as placeIn } from './settings/search.js'
@@ -90,7 +90,7 @@ export function StartsWith({ r, runtime, onSave }) {
   const fromRec = r.rec && !r.rec.none && r.answered === 'use' && r.model === r.rec.model && r.effort === r.rec.effort
   const where = fromRec ? t('recommended for {to}', { to: t(r.rec.to) }) : r.model || r.effort ? t('as you set it') : t('whatever its own settings say')
   const now = r.model || r.effort
-    ? [r.model ? modelLabel(r.model) : t("{agent}'s model", { agent: r.label }), r.effort ? t('{effort} effort', { effort: effortName(r.effort) }) : t('its own effort')].join(' · ')
+    ? [r.model ? modelLabel(r.model, r.labels) : t("{agent}'s model", { agent: r.label }), r.effort ? t('{effort} effort', { effort: effortName(r.effort) }) : t('its own effort')].join(' · ')
     : t("{agent}'s defaults", { agent: r.label })
   const models = [...new Set([...(r.models || []), r.model].filter(Boolean))]
   const save = async (patch) => {
@@ -105,7 +105,7 @@ export function StartsWith({ r, runtime, onSave }) {
           <span className="muted small">{t('Model')}</span>
           <select className="st-input" value={r.model || ''} onChange={(e) => save({ model: e.target.value || null })} aria-label={t('{agent} model', { agent: r.label })}>
             <option value="">{t("{agent}'s default", { agent: r.label })}</option>
-            {models.map((m) => <option key={m} value={m}>{modelLabel(m)}{modelLabel(m).toLowerCase() !== m.toLowerCase() ? ` (${m})` : ''}</option>)}
+            {models.map((m) => <option key={m} value={m}>{modelOption(m, r.labels)}</option>)}
           </select>
         </label>
         <label className="rec-field">

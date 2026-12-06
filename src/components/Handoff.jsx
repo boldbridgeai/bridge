@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { AgentIcon } from './settings/ProviderIcon.jsx'
 import { api } from '../api.js'
-import { modelLabel } from './ModelChip.jsx'
+import { modelLabel, modelOption } from './ModelChip.jsx'
+import { HandoffFlyout } from './ModelFlyout.jsx'
+import { useMedia } from './layout.jsx'
 import { nameOf } from './AccountMenu.jsx'
 import { carryDraft } from './Composer.jsx'
 import { t } from '../i18n/index.js'
@@ -47,39 +49,113 @@ export function useHandedNote(agent, onNote) {
 
 const statusOf = (target) => (target.signedIn === true ? t('signed in') : target.signedIn === false ? t('not signed in') : '')
 
-// The menu's section: one row per agent that could take over.
+// The menu's section: one row per agent that could take over. On desktop, hovering or pressing
+// ArrowRight on a signed-in agent that supports --model opens a flyout of its models so clicking a
+// model opens HandoffPanel prefilled with that agent and model; clicking the agent row itself still
+// opens HandoffPanel on its default model.
 export function HandoffSection({ view, error, onPick, separate = true }) {
   const list = view?.targets || []
+  const narrowMedia = useMedia('(max-width: 760px)')
+  const narrow = narrowMedia || (typeof document !== 'undefined' && !!document.querySelector('.app.narrow'))
+  const [flyKind, setFlyKind] = useState(null)
+  const rowRefs = useRef(new Map())
+  const openTimer = useRef(null)
+  const closeTimer = useRef(null)
+  const clearTimers = () => {
+    if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null }
+    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null }
+  }
+  useEffect(() => () => clearTimers(), [])
+  useEffect(() => { if (narrow) { clearTimers(); setFlyKind(null) } }, [narrow])
+
+  const scheduleOpen = (kind) => {
+    if (narrow) return
+    clearTimers()
+    if (flyKind === kind) return
+    openTimer.current = setTimeout(() => { setFlyKind(kind); openTimer.current = null }, flyKind ? 100 : 80)
+  }
+  const scheduleClose = () => {
+    if (narrow) return
+    if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null }
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    closeTimer.current = setTimeout(() => { setFlyKind(null); closeTimer.current = null }, 140)
+  }
+  const keepOpen = () => { if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null } }
+  const openAndFocus = (kind) => {
+    clearTimers()
+    setFlyKind(kind)
+    requestAnimationFrame(() => {
+      const fly = document.querySelector(`.mf-flyout[data-mf-flyout="${CSS.escape(`ho-${kind}`)}"]`)
+      fly?.querySelector('[data-mf-item]:not(:disabled)')?.focus()
+    })
+  }
+  const activeTarget = !narrow && flyKind ? list.find((x) => x.kind === flyKind) : null
+
   return (
     <>
       {separate && <div className="acct-sep" role="separator" />}
       <div className="acct-sec" aria-hidden="true">{t('Hand off to another agent')}</div>
       {!view && !error && <p className="model-note muted"><Icon name="refresh" size={11} className="spin" /> {t('Checking which agents are signed in…')}</p>}
       {error && !view && <p className="model-note">{error}</p>}
-      {list.map((target) => (
-        <button type="button" key={target.kind} data-item role="menuitem" className="acct-item ho-item" disabled={target.signedIn === false} onClick={() => onPick(target)}
-          title={target.signedIn === false ? `${t("{name} isn't signed in.", { name: target.label })} ${target.hint || t('Sign in to it first.')}` : t('Hand this work to {name}. It starts here with a summary of this conversation.', { name: target.label })}>
-          <span className="acct-check ho-mark"><AgentIcon kind={target.kind} size={16} name={target.label} /></span>
-          <span className="acct-main"><span className="acct-name">{target.label}</span></span>
-          <span className={`ho-status ${target.signedIn === false ? 'off' : ''}`}>{statusOf(target)}</span>
-        </button>
-      ))}
+      {list.map((target) => {
+        const hasFlyout = !narrow && target.signedIn !== false && !!target.modelFlag && (target.models?.length > 0)
+        const isOpen = hasFlyout && flyKind === target.kind
+        return (
+          <button
+            type="button"
+            key={target.kind}
+            ref={(el) => { if (el) rowRefs.current.set(target.kind, el); else rowRefs.current.delete(target.kind) }}
+            data-item
+            data-ho-kind={target.kind}
+            role="menuitem"
+            aria-haspopup={hasFlyout ? 'menu' : undefined}
+            aria-expanded={hasFlyout ? isOpen : undefined}
+            className={`acct-item ho-item ${isOpen ? 'open' : ''}`}
+            disabled={target.signedIn === false}
+            onMouseEnter={() => (hasFlyout ? scheduleOpen(target.kind) : scheduleClose())}
+            onMouseLeave={() => { if (hasFlyout) scheduleClose() }}
+            onClick={() => { clearTimers(); setFlyKind(null); onPick(target, '') }}
+            onKeyDown={(e) => {
+              if (hasFlyout && e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); openAndFocus(target.kind) }
+            }}
+            title={target.signedIn === false ? `${t("{name} isn't signed in.", { name: target.label })} ${target.hint || t('Sign in to it first.')}` : t('Hand this work to {name}. It starts here with a summary of this conversation.', { name: target.label })}
+          >
+            <span className="acct-check ho-mark"><AgentIcon kind={target.kind} size={16} name={target.label} /></span>
+            <span className="acct-main"><span className="acct-name">{target.label}</span></span>
+            <span className="ho-right">
+              <span className={`ho-status ${target.signedIn === false ? 'off' : ''}`}>{statusOf(target)}</span>
+              {hasFlyout && <Icon name="chevron" size={11} className="mf-chev" />}
+            </span>
+          </button>
+        )
+      })}
       {view && !list.length && <p className="model-note muted">{t('No other agent is installed. Add one in Settings, under Agents.')}</p>}
+      {activeTarget && (
+        <HandoffFlyout
+          target={activeTarget}
+          anchorEl={rowRefs.current.get(activeTarget.kind)}
+          labelFn={modelLabel}
+          onPick={(tgt, m) => { clearTimers(); setFlyKind(null); onPick(tgt, m) }}
+          onEnter={keepOpen}
+          onLeave={scheduleClose}
+          onBack={() => { const k = activeTarget.kind; clearTimers(); setFlyKind(null); rowRefs.current.get(k)?.focus() }}
+        />
+      )}
     </>
   )
 }
 
 // The confirm panel: what goes over (with the handover itself to read), the account, the model,
 // a message to start it on, and what happens to this agent.
-export function HandoffPanel({ agent, view: first, target, anchor, onBack, onClose, onNote }) {
+export function HandoffPanel({ agent, view: first, target, initialModel = '', anchor, onBack, onClose, onNote }) {
   const pid = encodeURIComponent(agent.paneId)
   const ref = useRef(null)
   const [view, setView] = useState(first)
   const from = view.from
   const chief = from.chief
   const [account, setAccount] = useState(() => (target.accounts ? target.setting || 'auto' : ''))
-  const [model, setModel] = useState('')
-  const [other, setOther] = useState(null) // the typed name while Other… is picked
+  const [model, setModel] = useState(() => (initialModel && target.models?.includes(initialModel) ? initialModel : ''))
+  const [other, setOther] = useState(() => (initialModel && !target.models?.includes(initialModel) ? initialModel : null)) // the typed name while Other… is picked
   const [keep, setKeep] = useState(!chief && !from.resumable)
   const [note, setNote] = useState('')
   const [own, setOwn] = useState(view.asked?.to === target.kind && view.asked.state !== 'failed')
@@ -219,7 +295,7 @@ export function HandoffPanel({ agent, view: first, target, anchor, onBack, onClo
               <label className="na-label" htmlFor="ho-model">{t('Model')}</label>
               <select id="ho-model" value={other != null ? '\u0000other' : model} onChange={(e) => { if (e.target.value === '\u0000other') setOther(''); else { setOther(null); setModel(e.target.value) } }}>
                 <option value="">{t('Default')}</option>
-                {target.models.map((m) => <option key={m} value={m}>{modelLabel(m)}{modelLabel(m) !== m ? ` (${m})` : ''}</option>)}
+                {target.models.map((m) => <option key={m} value={m}>{modelOption(m, target.modelLabels)}</option>)}
                 <option value={'\u0000other'}>{t('Other…')}</option>
               </select>
             </div>
