@@ -104,7 +104,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     needLang()
     const list = todo(lang)
     const out = `${JSON.stringify(list, null, 1)}\n`
-    if (file) { fs.writeFileSync(file, out); console.log(`${list.length} strings for ${lang} to translate, in ${file}`) } else process.stdout.write(out)
+    // (To a pipe, all of it before exiting: an exit at once cuts it at 64 KB, and the list is longer.)
+    if (file) { fs.writeFileSync(file, out); console.log(`${list.length} strings for ${lang} to translate, in ${file}`) } else await new Promise((done) => process.stdout.write(out, done))
     process.exit(0)
   }
   if (cmd === 'add') {
