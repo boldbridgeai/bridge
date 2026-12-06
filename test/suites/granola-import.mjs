@@ -272,7 +272,8 @@ try {
 
   // What Granola's text is read with takes as long as the text, whatever's in it: crafted pieces
   // (attendees of 40,000 commas, 8,000 tags never closed, a line of a million spaces, 100,000
-  // transcript tags never closed) read in a moment each, in a Node of their own.
+  // transcript tags never closed, 400 meetings each with a 19,000-letter word in its tag) read in a
+  // moment each, in a Node of their own.
   await part('crafted text', async () => {
     const script = `
 const g = await import(${JSON.stringify(path.join(ROOT, 'server', 'granola.js'))})
@@ -285,6 +286,7 @@ time('spaces', () => g.readTranscript(t('Dana' + ' '.repeat(1000000))).lines.len
 time('tags', () => g.readTranscript(t('<transcript>'.repeat(100000))).lines.length)
 time('opens', () => g.readTranscript(t('<a'.repeat(200000))).lines.length)
 time('people', () => g.readList(t('<meeting id="1"><known_participants>' + 'Dana Whit <dana@example.org>, '.repeat(5000) + '</known_participants></meeting>')).meetings[0].attendees.length)
+time('names', () => g.readList(t(('<meeting ' + 'a'.repeat(19000) + ' id="1">x</meeting>').repeat(400))).meetings.length)
 console.log(JSON.stringify(out))
 process.exit(0)`
     const dir = path.join(kit.dir, 'parse')

@@ -451,7 +451,9 @@ function dataOf(r) {
   return tryJson(textOf(r))
 }
 const pick = (o, ...ks) => { for (const k of ks) { const v = k.split('.').reduce((x, y) => (x == null ? x : x[y]), o); if (v != null && v !== '') return v } return null }
-const attrsOf = (s) => Object.fromEntries([...String(s).matchAll(/([\w:-]+)\s*=\s*"([^"]*)"/g)].map((m) => [m[1], unxml(m[2])]))
+// (A name is at most 64 characters, and only a tag's first 4,000 are read: unbounded, a long run of letters made the search
+// take the square of its length. Granola's own tags are far shorter.)
+const attrsOf = (s) => Object.fromEntries([...String(s).slice(0, 4000).matchAll(/([\w:-]{1,64})\s*=\s*"([^"]*)"/g)].map((m) => [m[1], unxml(m[2])]))
 // What's inside the first <tag …>…</tag> of these tags (searched on, never back: a tag never closed
 // ends the search for it).
 function inner(body, ...tags) {
