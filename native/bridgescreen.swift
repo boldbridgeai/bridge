@@ -77,6 +77,7 @@ import AppKit
 import CryptoKit
 import Darwin
 import Foundation
+import ScreenCaptureKit
 import Security
 
 let VERSION = "2"
@@ -626,12 +627,27 @@ func status() -> [String: Any] {
   #endif
   return ["t": "status", "screen": CGPreflightScreenCaptureAccess(), "accessibility": AXIsProcessTrusted(), "listen": CGPreflightListenEventAccess(), "post": CGPreflightPostEventAccess()]
 }
+// Asking macOS for Screen Recording as Bridge AI Screen: CoreGraphics's request plus a brief
+// ScreenCaptureKit look (what bridgecapture and callwatch actually use), so macOS 14, 15 and later
+// prompt and list Bridge AI Screen under Screen & System Audio Recording with a switch.
+func askScreen() -> Bool {
+  if CGPreflightScreenCaptureAccess() { return true }
+  if CGRequestScreenCaptureAccess() { return true }
+  let done = DispatchSemaphore(value: 0)
+  var ok = false
+  Task.detached {
+    defer { done.signal() }
+    if (try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)) != nil { ok = true }
+  }
+  _ = done.wait(timeout: .now() + 1.5)
+  return ok || CGPreflightScreenCaptureAccess()
+}
 func ask(_ what: String) -> Bool? {
   #if BRIDGESCREEN_ANY_PARENT
   if testStatus() != nil { return (status()[what] as? Bool) ?? false }
   #endif
   switch what {
-  case "screen": return CGRequestScreenCaptureAccess()
+  case "screen": return askScreen()
   case "accessibility": return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
   case "listen": return CGRequestListenEventAccess()
   case "post": return CGRequestPostEventAccess()
@@ -729,8 +745,12 @@ func handle(_ m: [String: Any]) {
     say(["t": "stored", "ok": keepState(v)])
   case "ask":
     let what = m["what"] as? String ?? ""
-    guard let allowed = ask(what) else { return say(["t": "bad", "why": "ask what?"]) }
-    say(["t": "asked", "what": what, "allowed": allowed])
+    guard ["screen", "accessibility", "listen", "post"].contains(what) else { return say(["t": "bad", "why": "ask what?"]) }
+    // Run off the serial queue so a ScreenCaptureKit wait never stalls status, probe or spawn.
+    DispatchQueue.global().async {
+      let allowed = ask(what) ?? false
+      queue.async { say(["t": "asked", "what": what, "allowed": allowed]) }
+    }
   case "spawn":
     guard chOk, let tool = m["tool"] as? String else { return say(["t": "bad", "why": "spawn needs ch and tool"]) }
     let args = (m["args"] as? [Any] ?? []).compactMap { $0 as? String }

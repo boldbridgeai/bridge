@@ -5,6 +5,8 @@ import { usePersisted } from './layout.jsx'
 import { api, usePoll } from '../api.js'
 import { openSettings } from './SignIn.jsx'
 import { EffortChip, launchEffort } from './Recommended.jsx'
+import { modelLabel, modelOption } from './ModelChip.jsx'
+import ModelFlyout, { groupChatModels, groupCliModels } from './ModelFlyout.jsx'
 import { t, tn, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import { useEnter, EnterAt } from './EnterHint.jsx'
@@ -32,7 +34,10 @@ function Pop({ open, onClose, children, className = '' }) {
   const ref = useRef(null)
   useEffect(() => {
     if (!open) return
-    const down = (e) => { if (!ref.current?.parentElement?.contains(e.target)) onClose() }
+    const down = (e) => {
+      if (e.target.closest?.('.mf-flyout')) return
+      if (!ref.current?.parentElement?.contains(e.target)) onClose()
+    }
     const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
     document.addEventListener('mousedown', down)
     document.addEventListener('keydown', key, true)
@@ -54,6 +59,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const [models, setModels] = useState(null)
+  const [agentModels, setAgentModels] = useState({}) // kind -> { models, labels, defaultModel }
   const [repo, setRepo] = useState(null)
   const [own, setOwn] = useState(false)
   const [cdTick, setCdTick] = useState(0) // its Conductor scripts OK'd: asked again (its own branch left as picked)
@@ -69,10 +75,26 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const kind = choices.find((k) => k.kind === pref.kind)?.kind || kinds?.find((k) => k.kind === 'claude')?.kind || kinds?.[0]?.kind || 'chat'
   const agent = choices.find((k) => k.kind === kind) || ANY
   const effortOn = !!agent.effort
+  const hasModels = kind !== 'chat' && !!agent.modelFlag && (agent.models?.length > 0 || (agentModels[kind]?.models?.length > 0))
+  useEffect(() => {
+    if (kind === 'chat' || !agent.modelFlag || agentModels[kind]) return
+    if (open !== 'model' && !pref.agentModels?.[kind]) return
+    let gone = false
+    api(`/agent-models/${encodeURIComponent(kind)}`).then((r) => { if (!gone) setAgentModels((m) => ({ ...m, [kind]: r })) }).catch(() => {})
+    return () => { gone = true }
+  }, [kind, agent.modelFlag, open, pref.agentModels]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cliInfo = agentModels[kind] || { models: agent.models || [], labels: {}, defaultModel: null }
+  const cliModel = kind !== 'chat' ? (pref.agentModels?.[kind] || '') : ''
   // Any model: in a project it needs a model that can use tools (not a sign-in's one-shot mode).
-  useEffect(() => { if (kind === 'chat' && !models) api('/chat/models').then((r) => setModels(r.models || [])).catch(() => setModels([])) }, [kind, models])
+  useEffect(() => {
+    if ((kind === 'chat' || open === 'agent') && !models) {
+      api('/chat/models').then((r) => setModels(r.models || [])).catch(() => setModels([]))
+    }
+  }, [kind, open, models])
   const usable = (models || []).filter((m) => noProject || !project || m.via !== 'sign-in')
   const model = usable.find((m) => m.id === pref.model)?.id || usable[0]?.id || ''
+  const chatGroups = useMemo(() => groupChatModels(usable, kind === 'chat' ? model : ''), [usable, kind, model])
+  const cliGroups = useMemo(() => (hasModels ? groupCliModels(kind, cliInfo.models, cliInfo.labels, cliModel, modelLabel) : null), [hasModels, kind, cliInfo.models, cliInfo.labels, cliModel])
   const access = agent.access && project ? (ACCESS.find((a) => a.id === pref.access) || ACCESS[0]) : ACCESS[0]
   useEffect(() => {
     setRepo(null)
@@ -101,11 +123,11 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     try {
       const out = project
         ? await api('/agents/launch', { method: 'POST', body: {
-          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...(kind === 'chat' ? { model } : {}), ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}),
+          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...(kind === 'chat' ? { model } : cliModel ? { model: cliModel } : {}), ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}),
           workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: prompt.replace(/\s+/g, ' ').slice(0, 40),
           ...(repo ? { remember: true, ownBranch: own } : {}),
         } })
-        : await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model, typed: 'new' } : { kind, prompt, typed: 'new', ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}) } })
+        : await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model, typed: 'new' } : { kind, prompt, ...(cliModel ? { model: cliModel } : {}), typed: 'new', ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}) } })
       setText('')
       setEffort(null)
       onLaunched?.(out)
@@ -159,15 +181,62 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
                 ))}
                 {kinds && !kinds.length && <p className="muted small home-pop-note">{t('No agents installed yet.')} {tn('{install}, or use any model below.', { install: <button type="button" className="link-btn" onClick={() => openSettings('agents')}>{t('Install one')}</button> })}</p>}
                 <div className="home-pop-sep">{t('Any model')}</div>
-                {models === null && kind !== 'chat' && <button type="button" onClick={() => api('/chat/models').then((r) => setModels(r.models || [])).catch(() => setModels([]))}><Icon name="chat" size={13} /><span className="home-pop-main"><b>{t('Show models…')}</b></span></button>}
-                {usable.map((m) => (
-                  <button type="button" key={m.id} role="menuitemradio" aria-checked={kind === 'chat' && model === m.id} className={kind === 'chat' && model === m.id ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, kind: 'chat', model: m.id })); setOpen(null) }}>
-                    <Icon name="chat" size={13} /><span className="home-pop-main"><b>{m.label}</b><small>{m.provider}</small></span>
-                  </button>
-                ))}
+                {models === null && <p className="muted small home-pop-note">{t('Loading models…')}</p>}
+                {chatGroups.length > 0 && (
+                  <ModelFlyout
+                    groups={chatGroups}
+                    selectedId={kind === 'chat' ? model : ''}
+                    compact
+                    onSelect={(id) => { setPref((x) => ({ ...x, kind: 'chat', model: id })); setOpen(null) }}
+                    onSearch={(q) => api(`/chat/models?q=${encodeURIComponent(q)}${project && !noProject ? '&tools=1' : ''}`).then((r) => r.models || [])}
+                    ariaLabel={t('Any model')}
+                  />
+                )}
                 {models && !usable.length && <p className="muted small home-pop-note">{project ? tn('No model that can work on files yet: {add} or start Ollama or LM Studio.', { add: addKey }) : tn('No model yet: {add} or start Ollama or LM Studio.', { add: addKey })}</p>}
               </Pop>
             </span>
+            {hasModels && (
+              <span className="home-chip-wrap">
+                <button type="button" className="home-chip" onClick={() => setOpen(open === 'model' ? null : 'model')} aria-haspopup="menu" aria-expanded={open === 'model'}
+                  title={cliModel ? t('Model: {model}', { model: modelLabel(cliModel, cliInfo.labels) }) : t('Pick a model for {agent}', { agent: agent.label })}>
+                  <Icon name="sparkle" size={13} /><span>{cliModel ? modelLabel(cliModel, cliInfo.labels) : t('Default model')}</span><Icon name="down" size={11} />
+                </button>
+                <Pop open={open === 'model'} onClose={() => setOpen(null)}>
+                  {cliGroups ? (
+                    <ModelFlyout
+                      groups={cliGroups}
+                      selectedId={cliModel}
+                      compact
+                      onSelect={(m) => { setPref((x) => ({ ...x, agentModels: { ...(x.agentModels || {}), [kind]: m } })); setOpen(null) }}
+                      ariaLabel={t('{agent} model', { agent: agent.label })}
+                      header={(
+                        <button type="button" role="menuitemradio" aria-checked={!cliModel} className={`mf-item ${!cliModel ? 'on' : ''}`} onClick={() => { setPref((x) => ({ ...x, agentModels: { ...(x.agentModels || {}), [kind]: '' } })); setOpen(null) }}>
+                          <span className="mf-check">{!cliModel && <Icon name="check" size={13} />}</span>
+                          <span className="mf-item-main">
+                            <span className="mf-item-name">{t('Default')}</span>
+                            <span className="mf-item-sub">{cliInfo.defaultModel ? modelLabel(cliInfo.defaultModel, cliInfo.labels) : t("{agent}'s own default", { agent: agent.label })}</span>
+                          </span>
+                        </button>
+                      )}
+                    />
+                  ) : (
+                    <>
+                      <button type="button" role="menuitemradio" aria-checked={!cliModel} className={!cliModel ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, agentModels: { ...(x.agentModels || {}), [kind]: '' } })); setOpen(null) }}>
+                        <span className="home-pop-main">
+                          <b>{t('Default')}</b>
+                          <small>{cliInfo.defaultModel ? modelLabel(cliInfo.defaultModel, cliInfo.labels) : t("{agent}'s own default", { agent: agent.label })}</small>
+                        </span>
+                      </button>
+                      {(cliInfo.models || []).map((m) => (
+                        <button type="button" key={m} role="menuitemradio" aria-checked={cliModel === m} className={cliModel === m ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, agentModels: { ...(x.agentModels || {}), [kind]: m } })); setOpen(null) }}>
+                          <span className="home-pop-main"><b>{modelOption(m, cliInfo.labels)}</b></span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </Pop>
+              </span>
+            )}
             {project && (
               <span className="home-chip-wrap">
                 <button type="button" className="home-chip" onClick={() => agent.access && setOpen(open === 'access' ? null : 'access')} aria-haspopup="menu" aria-expanded={open === 'access'} disabled={!agent.access} title={agent.access ? t(access.note) : t('{agent} asks before it acts', { agent: agent.label })}>

@@ -50,13 +50,14 @@ async function packed(res) {
 }
 
 // Started as the built app is: no switches, no BRIDGE_ setting but its data folder and port (startgate.js).
-async function start(platform) {
-  const res = path.join(DIR, platform, 'Resources')
-  const data = path.join(DIR, platform, 'data')
-  const out = path.join(DIR, platform, 'got.json')
+async function start(platform, { extraEnv = {}, beforeStart = null, label = platform } = {}) {
+  const res = path.join(DIR, label, 'Resources')
+  const data = path.join(DIR, label, 'data')
+  const out = path.join(DIR, label, 'got.json')
   const main = await packed(res)
+  beforeStart?.({ data, res })
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BRIDGE_|ELECTRON_|NODE_OPTIONS$|NODE_USE_ENV_PROXY$)/.test(k) && !/^(http|https|all|no)_proxy$/i.test(k)))
-  Object.assign(env, { BRIDGE_HOME: data, BRIDGE_PORT: String(await freePort()), BRIDGE_TELEMETRY: '0', PACKED_OUT: out, PACKED_RES: res, PACKED_PLATFORM: platform })
+  Object.assign(env, { BRIDGE_HOME: data, BRIDGE_PORT: String(await freePort()), BRIDGE_TELEMETRY: '0', PACKED_OUT: out, PACKED_RES: res, PACKED_PLATFORM: platform, ...extraEnv })
   const t0 = Date.now()
   const child = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'packed-main.cjs'), main], { env, stdio: ['ignore', 'ignore', 'pipe'] })
   let err = ''
@@ -87,6 +88,30 @@ for (const pl of platforms) {
   ok(!!r.page && r.page.includes('server/index.js'), `${pl}: ...and in its window`, { pages: (g.pages || []).map((p) => p.slice(0, 120)), error: g.error })
   const fromCopy = (g.programs || []).filter((p) => p.includes('app-root'))
   ok(!fs.existsSync(path.join(r.data, 'cache', 'server.pid')) && !fs.existsSync(path.join(r.data, 'desktop', 'signing-keys')) && !fromCopy.length, `${pl}: no server and no keys: no server.pid, no signing-keys, no program from its copy`, { fromCopy, programs: g.programs })
+}
+
+// Reopened after an update from an older server (leaking BRIDGE_ROOT_LIST, BRIDGE_ROOT_LIST_SHA256,
+// BRIDGE_CODE_REQ, BRIDGE_VERSION, BRIDGE_APP_DIR, BRIDGE_ZIP): startgate drops them and main.js
+// still reaches Electron's ready; and a relaunch-failed.json marker on disk is logged once and marked notified.
+{
+  const r = await start('darwin', {
+    label: 'reopen-update',
+    extraEnv: {
+      BRIDGE_VERSION: 'v3.25.0-rc.4',
+      BRIDGE_APP_DIR: '/Applications',
+      BRIDGE_ZIP: '/tmp/bridge.zip',
+      BRIDGE_ROOT_LIST: '/tmp/old-root/app-root.list',
+      BRIDGE_ROOT_LIST_SHA256: 'a'.repeat(64),
+      BRIDGE_CODE_REQ: 'anchor apple generic',
+    },
+    beforeStart: ({ data }) => {
+      fs.mkdirSync(path.join(data, 'cache', 'update'), { recursive: true })
+      fs.writeFileSync(path.join(data, 'cache', 'update', 'relaunch-failed.json'), JSON.stringify({ version: '3.25.0-rc.4', at: Date.now(), line: 'LSOpenURLsWithRole failed (-600)' }))
+    },
+  })
+  const marker = JSON.parse(fs.readFileSync(path.join(r.data, 'cache', 'update', 'relaunch-failed.json'), 'utf8'))
+  ok(r.got.loaded === true && r.got.ready === true && !r.got.exit, 'reopened with leaked server-lockdown and installer env vars: main.js starts cleanly without startgate exiting', { got: r.got, stderr: r.stderr.slice(-400) })
+  ok(/3\.25\.0-rc\.4 didn't reopen by itself after updating: LSOpenURLsWithRole failed \(-600\)/.test(r.log) && Number(marker.notified) > 0, 'relaunch-failed.json on disk: logged to desktop.log on next start and marked notified', { log: r.log.slice(-400), marker })
 }
 
 // As the app starts (app.whenReady in main.js): what it waits for before its copy is checked.

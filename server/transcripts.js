@@ -10,6 +10,7 @@ import { OTHER } from './otherlogs.js'
 import { readAdded } from './logread.js'
 import { tally } from './perf.js'
 import { excerpt } from '../shared/excerpt.js'
+import { detectLimitOrOffline } from '../shared/router.js'
 
 const HOME = os.homedir()
 const TAIL_BYTES = 3 * 1024 * 1024
@@ -85,9 +86,9 @@ export function locate(kind, sessionId, cwd) {
   if (kind === 'chat') { const f = /^[\w-]{8,64}$/.test(sessionId || '') && dataFile('chat-logs', `${sessionId}.jsonl`); return f && fs.existsSync(f) ? f : null }
   const key = `${kind}:${sessionId}`
   const cached = pathCache.get(key)
-  if (cached && fs.existsSync(cached)) return cached
-  // Gemini CLI, Qwen Code, Copilot CLI and Cursor Agent: their own logs (otherlogs.js).
-  const file = kind === 'claude' ? claudeFile(sessionId, cwd) : OTHER[kind] && sessionId && cwd ? OTHER[kind].locate(String(sessionId), cwd) : null
+  if (cached && fs.existsSync(cached) && !(kind === 'agy' && cached.endsWith('transcript.jsonl') && fs.existsSync(path.join(path.dirname(cached), 'transcript_full.jsonl')))) return cached
+  // Gemini CLI, Antigravity CLI, Qwen Code, Copilot CLI and Cursor Agent: their own logs (otherlogs.js).
+  const file = kind === 'claude' ? claudeFile(sessionId, cwd) : OTHER[kind] && sessionId && (cwd || kind === 'agy' || kind === 'copilot') ? OTHER[kind].locate(String(sessionId), cwd || '') : null
   if (file) pathCache.set(key, file)
   return file
 }
@@ -274,6 +275,11 @@ const handover = (text, ts) => {
   const m = HANDOVER.exec(text)
   return m && { role: 'event', status: 'completed', text: `Handed over from ${m[1]}`, summary: text.slice(m[0].length).slice(0, 40000), handover: m[1], ts }
 }
+const withHandover = (msgs) => msgs.map((m) => {
+  if (m.role !== 'user') return m
+  const h = handover(m.text, m.ts)
+  return h ? { ...h, ...(m.id && { id: m.id }) } : m
+})
 
 // A model switch (/model, typed anywhere): Claude Code logs the command, then what it said, as
 // local command entries (type "system" in newer versions, "user" in older ones).
@@ -435,8 +441,11 @@ function claudeLimit(kept, entries) {
     const e = kept[i]
     if (askedAgain(e)) return null
     if (e.type !== 'assistant') continue
-    if (e.error !== 'rate_limit') { if (!e.isApiErrorMessage) return null; continue }
-    const text = textOfEntry(e).split('\n')[0].trim()
+    const full = textOfEntry(e)
+    const isErr = e.error === 'rate_limit' || !!e.error || !!e.isApiErrorMessage
+    const hit = isErr || full.length < 500 ? detectLimitOrOffline(full) : null
+    if (e.error !== 'rate_limit' && !hit) { if (!e.isApiErrorMessage) return null; continue }
+    const text = full.split('\n')[0].trim()
     const m = /hit your (.+?) limit\s*[·•-]\s*resets (.+?)(?:\s*\(([^)]+)\))?\s*$/i.exec(text)
     // Its latest word on carrying on: set for a time, done ("Usage limit reset · continuing
     // automatically"), or called off.
@@ -448,22 +457,45 @@ function claudeLimit(kept, entries) {
       if (a) auto = a[1].trim()
       else if (/continuing automatically|Automatic continue|will not resume|did not resume/i.test(t)) auto = null
     }
-    return { text: text.slice(0, 200), window: m?.[1]?.toLowerCase() || null, resets: m?.[2] || null, auto, at: e.timestamp || null }
+    return { text: text.slice(0, 200), kind: hit?.kind || 'limit', window: m?.[1]?.toLowerCase() || hit?.window || null, resets: m?.[2] || hit?.resets || null, auto, at: e.timestamp || null }
   }
   return null
 }
 // Codex's: an error event saying so ("You've reached your usage limit… Try again at 3:05 PM."),
-// with nothing from it since.
+// or an offline/spend-limit error, with nothing from it since.
 function codexLimit(entries) {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i]
     const p = e.payload || {}
-    if (e.type === 'response_item' && p.type === 'message' && p.role === 'assistant') return null
-    if (e.type === 'event_msg' && p.type === 'agent_message') return null
-    if (e.type === 'event_msg' && p.type === 'error' && /usage limit|out of credits/i.test(p.message || '')) {
-      const text = String(p.message).split('\n')[0].trim()
-      return { text: text.slice(0, 200), window: null, resets: /try again (?:at|in) (.+?)\.?$/i.exec(text)?.[1] || null, auto: null, at: e.timestamp || null }
+    if (e.type === 'response_item' && p.type === 'message' && p.role === 'assistant') {
+      const msg = (p.content || []).map((c) => c.text || '').join('').trim()
+      const hit = p.bridge_error || msg.length < 500 ? detectLimitOrOffline(msg) : null
+      if (hit) return { text: msg.split('\n')[0].trim().slice(0, 200), kind: hit.kind, window: hit.window || null, resets: hit.resets || null, auto: null, at: e.timestamp || null }
+      return null
     }
+    if (e.type === 'event_msg' && p.type === 'agent_message') return null
+    if (e.type === 'event_msg' && p.type === 'error') {
+      const hit = detectLimitOrOffline(p.message || '')
+      if (hit) {
+        const text = String(p.message).split('\n')[0].trim()
+        return { text: text.slice(0, 200), kind: hit.kind, window: hit.window || null, resets: /try again (?:at|in) (.+?)\.?$/i.exec(text)?.[1] || hit.resets || null, auto: null, at: e.timestamp || null }
+      }
+    }
+  }
+  return null
+}
+// Other logged CLIs (Antigravity CLI, Gemini CLI, Copilot CLI, Cursor Agent, Qwen Code): a short
+// last assistant reply reporting a usage/spend limit or offline failure.
+function otherLimit(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role === 'user') return null
+    if (m.role !== 'assistant') continue
+    const text = String(m.text || '').trim()
+    if (!text || text.length >= 500) return null
+    const hit = detectLimitOrOffline(text)
+    if (!hit) return null
+    return { text: text.split('\n')[0].trim().slice(0, 200), kind: hit.kind, window: hit.window || null, resets: hit.resets || null, auto: null, at: m.ts || null }
   }
   return null
 }
@@ -484,11 +516,14 @@ export function transcript({ kind, sessionId, cwd }, limit = 2000, { tail = 0, f
   return own(transcripts(file, sessionId, `${kind}|${limit}|${tail}|${from}`, make))
 }
 function transcriptOf(kind, sessionId, file, limit, tail, from) {
-  if (OTHER[kind]) return { supported: true, messages: OTHER[kind].read(file).slice(-limit), more: null }
+  if (OTHER[kind]) {
+    const messages = withHandover(OTHER[kind].read(file)).slice(-limit)
+    return { supported: true, messages, more: null, limit: otherLimit(messages) }
+  }
   const cut = tail > 0 && kind === 'claude'
   // (at: each entry's place in the file.)
   const { entries, start, at } = tailEntries(file, TAIL_BYTES)
-  if (kind !== 'claude') return { supported: true, messages: codexMessages(entries).slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' ? codexLimit(entries) : null }
+  if (kind !== 'claude') return { supported: true, messages: codexMessages(entries).slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' || kind === 'chat' ? codexLimit(entries) : null }
   const { kept, frontier } = activeBranch(entries, leafOf(sessionId, entries))
   const messages = claudeMessages(kept)
   // More before this: the file goes back further, and the conversation does too.
@@ -609,9 +644,24 @@ function scanBack(file, ids, each, done) {
 // reply is quick in a log of hundreds of MB.
 const MAX_DIFF_LINES = 1500
 export function replyDiffs({ kind, sessionId, cwd }, ids) {
-  const file = sessionId && !OTHER[kind] && locate(kind, sessionId, cwd)
   const want = [...new Set(ids)].filter((id) => /^[\w-]{4,100}$/.test(id)).slice(0, 500)
-  if (!file || !want.length) return { files: [] }
+  if (!sessionId || !want.length) return { files: [] }
+  const file = locate(kind, sessionId, cwd)
+  if (!file) return { files: [] }
+  if (OTHER[kind]) {
+    if (!OTHER[kind].diffs) return { files: [] }
+    const files = new Map()
+    for (const ed of OTHER[kind].diffs(file, want)) {
+      if (!ed?.path) continue
+      const f = files.get(ed.path) || files.set(ed.path, { path: ed.path, add: 0, del: 0, lines: [], cut: 0 }).get(ed.path)
+      f.add += ed.add
+      f.del += ed.del
+      const room = Math.max(0, MAX_DIFF_LINES - f.lines.length)
+      f.lines.push(...ed.lines.slice(0, room))
+      f.cut += Math.max(0, ed.lines.length - room)
+    }
+    return { files: [...files.values()] }
+  }
   const call = new Map() // id -> the call (Claude) or its patch (Codex)
   const failed = new Set()
   const result = new Map() // Claude: id -> toolUseResult
@@ -676,7 +726,7 @@ function leafOf(sessionId, entries) {
 // (Kept while its log stays as it is: kept(), above.)
 const models = kept(200)
 export function modelOf({ kind, sessionId, cwd }) {
-  if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat')) return null
+  if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat' && kind !== 'agy')) return null
   const file = locate(kind, sessionId, cwd)
   if (!file) return null
   const m = models(file, null, kind, () => modelIn(kind, file))
@@ -689,6 +739,10 @@ function modelIn(kind, file) {
   let switched = null
   let cmd = null
   for (const e of entries) {
+    if (kind === 'agy') {
+      if (e.type === 'PLANNER_RESPONSE' && e.model) reply = { model: String(e.model), at: e.created_at || null }
+      continue
+    }
     if (kind !== 'claude') {
       if (e.type === 'turn_context' && e.payload?.model) reply = { model: String(e.payload.model), at: e.timestamp || null }
       continue
@@ -799,7 +853,7 @@ export function preview(a, { raw = false } = {}) {
 }
 function previewOf(kind, sessionId, file) {
   let msgs
-  if (OTHER[kind]) { try { msgs = OTHER[kind].read(file) } catch { return null } } else {
+  if (OTHER[kind]) { try { msgs = withHandover(OTHER[kind].read(file)) } catch { return null } } else {
     const lines = tailLines(file, 256 * 1024)
     msgs = kind === 'claude' ? parseClaude(lines, sessionId) : parseCodex(lines)
   }
@@ -818,7 +872,7 @@ function previewOf(kind, sessionId, file) {
 // The start of a conversation, for a handover (handoff.js): its first messages from the top of the
 // file (the 3 MB tail Chat reads can miss them in a long one). Reads the first 1 MB only.
 export function opening({ kind, sessionId, cwd }) {
-  if (OTHER[kind]) { const f = sessionId && locate(kind, sessionId, cwd); try { return f ? OTHER[kind].read(f).slice(0, 40) : [] } catch { return [] } }
+  if (OTHER[kind]) { const f = sessionId && locate(kind, sessionId, cwd); try { return f ? withHandover(OTHER[kind].read(f)).slice(0, 40) : [] } catch { return [] } }
   const file = sessionId && (kind === 'claude' || kind === 'codex' || kind === 'chat') && locate(kind, sessionId, cwd)
   if (!file) return []
   const fd = fs.openSync(file, 'r')
@@ -835,14 +889,24 @@ export function opening({ kind, sessionId, cwd }) {
 }
 
 // The agent's own to-do list as it last left it: Claude Code's TodoWrite (or its newer TaskCreate
-// and TaskUpdate), Codex's update_plan. [{ text, status: pending|in_progress|completed }] or null.
+// and TaskUpdate), Codex's update_plan, Antigravity CLI's update_steps. [{ text, status: pending|in_progress|completed }] or null.
 export function planOf({ kind, sessionId, cwd }) {
-  const file = sessionId && (kind === 'claude' || kind === 'codex') && locate(kind, sessionId, cwd)
+  const file = sessionId && (kind === 'claude' || kind === 'codex' || kind === 'agy') && locate(kind, sessionId, cwd)
   if (!file) return null
-  const lines = readTail(file).lines.filter((l) => /TodoWrite|TaskCreate|TaskUpdate|update_plan/.test(l))
+  const lines = readTail(file).lines.filter((l) => /TodoWrite|TaskCreate|TaskUpdate|update_plan|update_steps/.test(l))
   let plan = null
   const tasks = new Map() // TaskCreate numbers its tasks in order, from 1
   for (const e of parseLines(lines)) {
+    if (kind === 'agy') {
+      if (e.type !== 'PLANNER_RESPONSE' || !Array.isArray(e.tool_calls)) continue
+      for (const c of e.tool_calls) {
+        if (c?.name !== 'update_steps') continue
+        let steps = c.args?.steps
+        if (typeof steps === 'string') { try { steps = JSON.parse(steps) } catch { steps = null } }
+        if (Array.isArray(steps)) plan = steps.map((x) => ({ text: String(x?.title || ''), status: x?.status === 'done' ? 'completed' : String(x?.status || 'pending') }))
+      }
+      continue
+    }
     if (kind === 'codex') {
       const p = e.payload || {}
       if (p.type !== 'function_call' || p.name !== 'update_plan') continue
@@ -876,7 +940,7 @@ const ABS = /(?:^|[\s"'`(<[=,])((?:~\/|\/)[^\s"'`()<>[\]{}|;,:*?$\\]{2,})/g
 const CD = /(?:^|[;&|(]|\n)\s*cd\s+("[^"\n]+"|'[^'\n]+'|[^\s;&|)]+)/g
 const PATCHED = /^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm
 const DIR_KEYS = new Set(['cwd', 'workdir', 'working_directory', 'dir_path', 'directory'])
-const PATH_KEYS = new Set(['file_path', 'filePath', 'absolute_path', 'notebook_path', 'path', 'file'])
+const PATH_KEYS = new Set(['file_path', 'filePath', 'absolute_path', 'notebook_path', 'path', 'file', 'Path', 'ScriptPath'])
 const SKIP_KEYS = new Set(['data', 'signature', 'encrypted_content'])
 export function usedPaths({ kind, sessionId, cwd }) {
   const none = { named: [], dirs: [] }
@@ -962,7 +1026,7 @@ export function discoverSession(kind, cwd, since, taken = new Set()) {
       const fileCwd = meta?.payload?.cwd || meta?.cwd
       if (fileCwd && path.resolve(fileCwd) !== path.resolve(cwd)) continue
       const id = meta?.payload?.id || x.n.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/)?.[1]
-      if (id) return id
+      if (id && !taken?.has(id)) return id
     }
   }
   return null

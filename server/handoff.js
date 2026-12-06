@@ -24,7 +24,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
-import { AGENTS, adapter, caps, installed } from './agents.js'
+import { AGENTS, adapter, caps, installed, modelsFor } from './agents.js'
 import { transcript, opening, planOf } from './transcripts.js'
 import { subscriptions } from './providers.js'
 import * as accounts from './accounts.js'
@@ -258,18 +258,24 @@ export function makeHandoff({ rt, cfg, chiefDir, findAgent: findRaw, launchAgent
   // ---------- Which agents can take over ----------
   async function targets(a) {
     const list = (await installed()).filter((k) => k.kind !== a.kind && k.kind !== 'shell')
-    const [subs, groups] = await Promise.all([subscriptions().catch(() => []), accounts.list().catch(() => [])])
-    return list.map((k) => {
+    const [subs, groups, modelLists] = await Promise.all([
+      subscriptions().catch(() => []),
+      accounts.list().catch(() => []),
+      Promise.all(list.map((k) => modelsFor(k.kind).catch(() => ({ models: adapter(k.kind).models || [], labels: {} })))),
+    ])
+    return list.map((k, i) => {
       const ad = adapter(k.kind)
       const g = accounts.supports(k.kind) ? groups.find((x) => x.kind === k.kind) : null
       const s = subs.find((x) => x.kind === k.kind)
+      const ml = modelLists[i] || { models: ad.models || [], labels: {} }
       // Signed in: any of its accounts, where it has them; else what its sign-in check says (null:
       // there's no telling, which counts as usable).
       const signedIn = g ? (g.accounts.some((x) => x.signedIn) ? true : g.accounts.every((x) => x.signedIn === false) ? false : null) : s?.signedIn ?? null
       return {
         kind: k.kind, label: ad.label, signedIn, hint: s?.hint || null, chat: !!caps(k.kind).chat, resumable: !!ad.resume,
         accounts: g && g.accounts.length > 1 ? g.accounts.map((x) => ({ id: x.id, label: x.label, named: x.named, signedIn: x.signedIn, active: x.active, isDefault: !!x.isDefault })) : null,
-        setting: g?.setting || null, modelFlag: !!ad.model, models: ad.models || [],
+        setting: g?.setting || null, modelFlag: !!ad.model, models: ml.models || [],
+        ...(ml.labels && Object.keys(ml.labels).length ? { modelLabels: ml.labels } : {}),
       }
     })
   }
@@ -296,7 +302,7 @@ export function makeHandoff({ rt, cfg, chiefDir, findAgent: findRaw, launchAgent
   async function preview(paneId, q = {}) {
     const a = await findAgent(paneId)
     const to = String(q.to || '')
-    if (!AGENTS.some((x) => x.kind === to)) throw new Error('Pick an agent to hand off to')
+    if (to !== 'chat' && !AGENTS.some((x) => x.kind === to)) throw new Error('Pick an agent to hand off to')
     const s = asks.get(paneId)
     return build(a, { to, note: String(q.note || '').slice(0, 2000), own: q.summary === '1' && s?.state === 'ready' && s.to === to ? s.text : null, closing: q.keep !== '1' })
   }
@@ -349,14 +355,16 @@ export function makeHandoff({ rt, cfg, chiefDir, findAgent: findRaw, launchAgent
     const a = await findAgent(paneId)
     const from = adapter(a.kind).label
     const to = String(body.to || '')
-    if (!AGENTS.some((x) => x.kind === to) || to === a.kind) throw new Error('Pick another agent to hand off to')
-    if (!(await installed()).some((k) => k.kind === to)) throw new Error(`${adapter(to).label} isn't installed`)
-    const keep = !!body.keep && !a.chief
-    if (!keep && busyOf(a)) throw new Error(a.status === 'working' ? `${from} is working. Hand off once it's done (or press Stop), or keep it open too.` : `${from} is waiting on you. Answer it first, or keep it open too.`)
-    if (!keep && await tabMates(a)) throw new Error('This tab has other panes. Close them first, or keep it open too.')
     const model = String(body.model || '').trim()
+    const sameChatModel = to === 'chat' && a.kind === 'chat' && model && model !== a.model
+    if ((to !== 'chat' && !AGENTS.some((x) => x.kind === to)) || (to === a.kind && !sameChatModel)) throw new Error('Pick another agent to hand off to')
+    if (to !== 'chat' && !(await installed()).some((k) => k.kind === to)) throw new Error(`${adapter(to).label} isn't installed`)
+    const keep = body.close === true ? false : !!body.keep && !a.chief
+    const atLimit = () => { try { return !!transcript(a, 1).limit } catch { return false } }
+    if (!keep && busyOf(a) && !(body.force && (a.status === 'working' && atLimit()))) throw new Error(a.status === 'working' ? `${from} is working. Hand off once it's done (or press Stop), or keep it open too.` : `${from} is waiting on you. Answer it first, or keep it open too.`)
+    if (!keep && await tabMates(a)) throw new Error('This tab has other panes. Close them first, or keep it open too.')
     if (model && model !== 'default' && !validModel(model)) throw new Error('That isn\'t a model name')
-    const account = body.account ? String(body.account) : undefined
+    const account = to === 'chat' ? undefined : (body.account ? String(body.account) : undefined)
     if (account && account !== 'auto' && !accounts.has(to, account)) throw new Error('No such account')
     const s = asks.get(paneId)
     if (body.summary && !(s?.state === 'ready' && s.to === to)) throw new Error(`${from}'s handover isn't in yet`)
@@ -365,7 +373,11 @@ export function makeHandoff({ rt, cfg, chiefDir, findAgent: findRaw, launchAgent
     // In its space, next to it for now.
     const f = await rt.fleet()
     const at = (f.tabs || []).filter((t) => t.workspaceId === a.workspaceId).findIndex((t) => t.tabId === a.tabId)
-    const out = await launchAgent({ kind: to, cwd: a.cwd, label: nameFor(a, to, keep), workspaceId: a.workspaceId, prompt: text, account, model: model || undefined, pinModel: !!model && model !== 'default' })
+    const out = await launchAgent({
+      kind: to, cwd: a.cwd, label: nameFor(a, to, keep), workspaceId: a.workspaceId, prompt: text, account,
+      model: model || undefined, pinModel: !!model && model !== 'default',
+      ...(to === 'chat' && model && model !== 'default' ? { env: { BRIDGE_CHAT_MODEL: model } } : {}),
+    })
     handed.set(out.paneId, { from: a.kind, label: from, at: new Date().toISOString() })
     if (model) remember({ kind: to, paneId: out.paneId }, model)
     if (a.chief) await setChiefKind(to)

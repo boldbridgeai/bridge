@@ -41,8 +41,10 @@ const POWERSHELL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'
 export const userShell = () => (IS_WIN ? (process.env.BRIDGE_SHELL || (fs.existsSync(POWERSHELL) ? POWERSHELL : 'powershell.exe')) : (process.env.BRIDGE_SHELL || process.env.SHELL || '/bin/bash'))
 
 // Printed when a setup command finishes (an escape code terminals ignore), so a first message
-// isn't typed into `npm install`.
+// isn't typed into `npm install`, and when an agent CLI exits so builtin.js can tell a fast
+// non-zero exit (e.g. an invalid --model) from an agent still running.
 export const SETUP_DONE = '\x1b]7420\x07'
+export const AGENT_EXIT_OSC = 7421
 
 // The program, arguments and environment for a pane: the user's login shell running the agent, then
 // staying open as a plain shell when the agent exits (so you can read its last words or restart it).
@@ -67,8 +69,12 @@ export function shellCommand(bin, args, setup, dir, { before = null } = {}) {
     move && go(setup.cwd), IS_WIN ? `Invoke-Expression ${psQuote(setup.command)}` : `eval ${shQuote(setup.command)}`, move && go(dir), !IS_WIN && `printf '\\033]7420\\007'`,
   ].filter(Boolean).join('; ')
   const run = [before, first, bin && quoteCommand(bin, args)].filter(Boolean).join('; ')
-  if (IS_WIN) return run ? [shell, ['-NoLogo', '-NoExit', '-Command', run], {}] : [shell, ['-NoLogo'], {}]
-  return run ? [shell, ['-l', '-c', LAUNCH], { BRIDGE_RUN: `unset BRIDGE_RUN; ${run}; exec ${shQuote(shell)} -l` }] : [shell, ['-l'], {}]
+  if (IS_WIN) {
+    const winExit = bin ? '; $rc = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; [Console]::Write("$([char]27)]7421;$rc$([char]7)")' : ''
+    return run ? [shell, ['-NoLogo', '-NoExit', '-Command', `${run}${winExit}`], {}] : [shell, ['-NoLogo'], {}]
+  }
+  const unixExit = bin ? `; __rc=$?; printf '\\033]7421;%s\\007' "$__rc"` : ''
+  return run ? [shell, ['-l', '-c', LAUNCH], { BRIDGE_RUN: `unset BRIDGE_RUN; ${run}${unixExit}; exec ${shQuote(shell)} -l` }] : [shell, ['-l'], {}]
 }
 
 // A repository's own script (Conductor's setup, run and archive scripts: conductor.js), run as you'd
@@ -92,7 +98,7 @@ export const runSetup = ({ command, cwd }) => new Promise((resolve) => {
 // The environment agents start with: ours, minus markers that make them think they're nested
 // (herdr, tmux, a parent Claude Code session, which would e.g. turn off transcript saving).
 // Settings such as CLAUDE_CODE_USE_VERTEX or ANTHROPIC_* are kept.
-const SESSION_MARKERS = new Set(['TMUX', 'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_SSE_PORT'])
+const SESSION_MARKERS = new Set(['TMUX', 'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_SSE_PORT', 'BRIDGE_ROOT_LIST', 'BRIDGE_ROOT_LIST_SHA256', 'BRIDGE_CODE_REQ', 'BRIDGE_ROOT_FD', 'BRIDGE_WINDOW_FD', 'BRIDGE_SCREEN_FD'])
 export function agentEnv(PATH, extra = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HERDR_') && !SESSION_MARKERS.has(k)))
   return { ...env, ...extra, PATH: PATH || env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: env.LANG || 'en_US.UTF-8' }

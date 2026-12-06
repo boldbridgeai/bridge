@@ -120,6 +120,13 @@ export default function SetupAll({ onOpen }) {
       <p className="muted small">{t('What Bridge AI uses besides your agents. Set up everything that\'s left in one go, and allow what macOS asks about here.')}</p>
       <SetupList plan={plan} onOpen={onOpen} reload={load} />
       {left.length > 0 && <div><button type="button" className="btn small primary" disabled={plan?.running} onClick={go}>{plan?.running ? t('Setting up…') : t('Set up everything that\'s left')}</button></div>}
+      <div className="sa-router" data-setup-router>
+        <span className="sa-router-text">
+          <b>{t('Default Model Flow & Auto-Handoff')}</b>
+          <span className="muted small">{t('Configure fallback models, automatic offline local routing, and autonomous agent handoff when limits hit.')}</span>
+        </span>
+        <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'model-router' } }))}>{t('Configure')}</button>
+      </div>
       {err && <p className="error-text small">{err}</p>}
     </section>
   )

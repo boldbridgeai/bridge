@@ -27,6 +27,10 @@
   <string>14.0</string>
   <key>LSUIElement</key>
   <true/>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Bridge AI Screen captures meeting slides, reads who's speaking on calls, and shows this Mac on your other devices.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Bridge AI Screen captures system audio when recording a shared screen during meetings.</string>
   <key>NSHumanReadableCopyright</key>
   <string>Bold Bridge</string>
 </dict>

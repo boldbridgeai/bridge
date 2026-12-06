@@ -15,7 +15,7 @@
 import { spawn, execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { ROOT, IN_APP, IS_WIN, IS_MAC, cacheFile, ensureDir } from './paths.js'
+import { ROOT, IN_APP, IS_WIN, IS_MAC, cacheFile, ensureDir, cleanAppEnv } from './paths.js'
 import { machine, atLeast } from './machine.js'
 import { serverWhy, releaseWhy, RETRY_HOURS, INSTALL_MINUTES } from '../shared/autoupdate.js'
 import { newer, compare, isPre, isNightly, RELEASE_VERSION } from '../shared/version.js'
@@ -159,7 +159,7 @@ export function below(s, m) {
 // computers and not to this one yet is offered here too.
 export async function status({ force = false, byHand = false, disabled = false } = {}) {
   const { bucket } = settings()
-  if (disabled) return { current, built, disabled: true, channel: channelNow().channel, early: earlyView(), nightly: nightlyView(), bucket, how: how() }
+  if (disabled) return { current, built, disabled: true, channel: channelNow().channel, early: earlyView(), nightly: nightlyView(), bucket, how: how(), relaunchFailed: relaunchFailed() }
   const s = await check(force)
   const m = await machine()
   const held = heldBack(s, m)
@@ -197,9 +197,13 @@ export async function status({ force = false, byHand = false, disabled = false }
     // knows its own version: the page compares).
     appUpdate: (how() === 'app' || (how() === 'source' && (IS_MAC || IS_WIN))) && !low,
     // The last update that didn't go through, while this server is still here to say so (one that
-    // did replaces it). Its last line says why. One tried by itself while you were away is said
-    // until it's tried again (auto: it was by itself).
-    failed: lastRun?.failed && Date.now() - lastRun.at < 60 * 60 * 1000 ? lastRun.failed : autoFailed(s.latest),
+    // did replaces it), or recorded on disk if it failed after stopping the server. Its last line
+    // says why. One tried by itself while you were away is said until it's tried again (auto: it was
+    // by itself).
+    failed: lastRun?.failed && Date.now() - lastRun.at < 60 * 60 * 1000 ? lastRun.failed : failedOnDisk(s.latest),
+    // The update installed, but reopening Bridge AI failed (written by install.sh / install.ps1):
+    // shown once Bridge AI is opened again, until dismissed or another update runs.
+    relaunchFailed: relaunchFailed(),
   }
 }
 
@@ -240,7 +244,10 @@ export async function install({ app = false, auto = false } = {}) {
   const log = path.join(ensureDir(cacheFile('update')), 'update.log')
   const out = fs.openSync(log, 'w')
   const dir = forApp ? await runningAppDir() : appDir()
-  const env = { ...process.env, BRIDGE_VERSION: tag, ...(dir ? { BRIDGE_APP_DIR: dir } : {}) }
+  const env = cleanAppEnv(process.env, { BRIDGE_VERSION: tag, ...(dir ? { BRIDGE_APP_DIR: dir } : {}) })
+  // Fresh update starting: clear any stale failure markers from an earlier attempt.
+  clearMarker(RELAUNCH_FAILED)
+  clearMarker(INSTALL_FAILED)
   const command = IS_WIN ? `irm ${at}/install.ps1 | iex` : `curl --proto '=https' -fsSL ${at}/install.sh | sh`
   const standIn = process.env.BRIDGE_INSTALL_STANDIN
   // On Windows the stand-in is a .cmd that runs Node. Started on its own (detached), cmd.exe has no
@@ -296,8 +303,13 @@ export const useQuiet = (fn) => { quiet = fn }
 let desktopSaid = null // { why, at }
 const SAID_FOR = 5 * 60 * 1000
 
-// The last update this copy started ({ version, from, at, auto, failed }), in the cache.
+// The last update this copy started ({ version, from, at, auto, failed }), in the cache, plus
+// markers written by install.sh / install.ps1 when an install fails after stopping this server
+// (install-failed.json) or installs the new version but fails to reopen it (relaunch-failed.json).
 const TRIED = () => path.join(cacheFile('update'), 'tried.json')
+const RELAUNCH_FAILED = 'relaunch-failed.json'
+const INSTALL_FAILED = 'install-failed.json'
+const RELAUNCH_KEEP_MS = 7 * 24 * 60 * 60 * 1000
 let tried
 function lastTried() {
   if (tried === undefined) try { const x = JSON.parse(fs.readFileSync(TRIED(), 'utf8')); tried = x?.version ? x : null } catch { tried = null }
@@ -307,14 +319,54 @@ function setTried(t) {
   tried = t
   try { ensureDir(cacheFile('update')); fs.writeFileSync(TRIED(), JSON.stringify(t)) } catch { /* kept in memory */ }
 }
-// An update by itself that didn't go through, said until it's tried again. One that stopped this
-// server and then didn't bring the new version counts once it's had its time.
-function autoFailed(latest) {
+function readMarker(name) {
+  try {
+    const raw = fs.readFileSync(path.join(cacheFile('update'), name), 'utf8').replace(/^\uFEFF/, '')
+    const x = JSON.parse(raw)
+    return x && typeof x === 'object' ? { version: typeof x.version === 'string' ? x.version : '', at: Number(x.at) || 0, line: reasonOf(String(x.line || '')) } : null
+  } catch { return null }
+}
+function clearMarker(name) {
+  try { fs.rmSync(path.join(cacheFile('update'), name), { force: true }) } catch { /* none */ }
+}
+export function relaunchFailed() {
+  const m = readMarker(RELAUNCH_FAILED)
+  if (!m) return null
+  // Stale (older than a week, or superseded by a different version): clean up and ignore.
+  if ((m.at && Date.now() - m.at >= RELAUNCH_KEEP_MS) || (m.version && m.version !== current)) {
+    clearMarker(RELAUNCH_FAILED)
+    return null
+  }
+  return { version: m.version || current, at: m.at || Date.now(), line: m.line }
+}
+export function dismissRelaunchFailed() {
+  clearMarker(RELAUNCH_FAILED)
+  return { ok: true }
+}
+// An update that didn't go through, kept on disk across a restart: either written by the installer
+// after it stopped this server (install-failed.json), or tracked in tried.json (auto or manual).
+function failedOnDisk(latest) {
   const x = lastTried()
-  if (!x?.auto || x.from !== current || x.version !== latest) return null
+  const inst = readMarker(INSTALL_FAILED)
+  if (inst) {
+    if (inst.version === current || (inst.at && Date.now() - inst.at >= RETRY_HOURS * 60 * 60 * 1000)) clearMarker(INSTALL_FAILED)
+    else if (!inst.version || inst.version === latest) {
+      return { code: 1, line: inst.line || reasonOf(lastLine(path.join(cacheFile('update'), 'update.log'))), ...(x?.auto && x.version === latest ? { auto: true } : {}) }
+    }
+  }
+  if (!x || x.from !== current || x.version !== latest) return null
   const ago = Date.now() - x.at
-  if (ago >= RETRY_HOURS * 60 * 60 * 1000 || (!x.failed && ago < INSTALL_MINUTES * 60 * 1000)) return null
-  return { ...(x.failed || { code: null, line: reasonOf(lastLine(path.join(cacheFile('update'), 'update.log'))) }), auto: true }
+  if (ago >= RETRY_HOURS * 60 * 60 * 1000) return null
+  if (x.auto) {
+    if (!x.failed && ago < INSTALL_MINUTES * 60 * 1000) return null
+    return { ...(x.failed || { code: null, line: reasonOf(lastLine(path.join(cacheFile('update'), 'update.log'))) }), auto: true }
+  }
+  // Manual update: already recorded as failed, or the server restarted / timed out while still on the old version.
+  if (x.failed) return x.failed
+  if (lastRun && lastRun.at === x.at && !lastRun.failed && ago < INSTALL_MINUTES * 60 * 1000) return null
+  const logLine = lastLine(path.join(cacheFile('update'), 'update.log'))
+  if (!didntGoThrough(0, logLine) && ago < INSTALL_MINUTES * 60 * 1000) return null
+  return { code: null, line: reasonOf(logLine) }
 }
 
 // { on, release: there's one to update to, why: what the server waits for, desktop: what the app

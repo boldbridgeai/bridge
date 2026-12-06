@@ -12,6 +12,8 @@
 // answer is the only way to tell that from a call nobody's talking on.
 //   --check: only the answer, on stdout, and no tap. A program started now gets today's answer, so
 //   Bridge AI asks this way again while a call is silent, to start listening once you've allowed it.
+//   --ask: ask macOS for System Audio Recording directly (a silent tap, stopped as soon as macOS
+//   answers), then print the answer on stdout and exit.
 //
 // Build: swiftc -O -target arm64-apple-macos14.2 native/calltap.swift -o calltap (and x86_64, then lipo).
 import AVFoundation
@@ -28,12 +30,14 @@ func fail(_ s: String, _ code: Int32 = 1) -> Never { say("error: \(s)"); exit(co
 var rate = 16000.0
 var excluded: [pid_t] = []
 var checkOnly = false
+var askOnly = false
 var argv = CommandLine.arguments.dropFirst().makeIterator()
 while let a = argv.next() {
   switch a {
   case "--rate": rate = Double(argv.next() ?? "") ?? 16000
   case "--exclude": excluded += (argv.next() ?? "").split(separator: ",").compactMap { pid_t($0) }
   case "--check": checkOnly = true
+  case "--ask": askOnly = true
   default: fail("unknown argument \(a)", 2)
   }
 }
@@ -74,9 +78,11 @@ final class CallTap {
   private var converter: AVAudioConverter?
   private var inFormat: AVAudioFormat?
   private let outFormat: AVAudioFormat
+  private let silent: Bool
   private var stopped = false
 
-  init(rate: Double) {
+  init(rate: Double, silent: Bool = false) {
+    self.silent = silent
     outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: rate, channels: 1, interleaved: true)!
   }
 
@@ -112,7 +118,7 @@ final class CallTap {
   }
 
   private func take(_ input: UnsafePointer<AudioBufferList>) {
-    guard !stopped, let inFormat, let converter,
+    guard !stopped, !silent, let inFormat, let converter,
           let buf = AVAudioPCMBuffer(pcmFormat: inFormat, bufferListNoCopy: input, deallocator: nil), buf.frameLength > 0 else { return }
     let room = AVAudioFrameCount(Double(buf.frameLength) * outFormat.sampleRate / inFormat.sampleRate) + 64
     guard let out = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: room) else { return }
@@ -152,6 +158,24 @@ struct Failure: Error, CustomStringConvertible {
 }
 
 guard #available(macOS 14.2, *) else { fail("recording a call's sound needs macOS 14.2 or later", 3) }
+if askOnly {
+  let before = access()
+  if before == "allowed" { print("allowed"); exit(0) }
+  // Start a brief silent process tap so macOS prompts for System Audio Recording (when not yet
+  // decided) and lists Bridge AI under System Audio Recording Only.
+  let probe = CallTap(rate: rate, silent: true)
+  _ = try? probe.start(excluding: excluded)
+  let wait = before == "unknown" ? 60.0 : 0.4
+  let end = Date().addingTimeInterval(wait)
+  var now = access()
+  while now == before && Date() < end {
+    usleep(200_000)
+    now = access()
+  }
+  probe.stop()
+  print(now)
+  exit(0)
+}
 say("access \(access())")
 let recorder = CallTap(rate: rate)
 do {

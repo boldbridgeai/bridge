@@ -33,12 +33,13 @@ import { installed, adapter, loginPath } from './agents.js'
 import { providerEnv, subscriptions, keysStamp } from './providers.js'
 import { moreOn, hiddenModel, OFF } from './labs.js'
 import { machine } from './machine.js'
-import { NOT_CHAT, SOURCES, listOf, listed, nameOf, retired, learnGone, unknownModel } from './livemodels.js'
+import { NOT_CHAT, SOURCES, listOf, listed, kept, allListed, cachedBedrock, keptBedrock, nameOf, retired, learnGone, unknownModel } from './livemodels.js'
 import * as llm from './llm.js'
 import * as usagelog from './usagelog.js'
 import * as counts from './counts.js'
 import * as aiConsent from './aiconsent.js'
 import { placeEn } from '../shared/places.js'
+import { catalog } from '../shared/model-catalog.js'
 
 const TIMEOUT = 5 * 60 * 1000
 const until = (signal, ms = TIMEOUT) => (AbortSignal.any && signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : signal || AbortSignal.timeout(ms)) // any(): Node 20+
@@ -48,15 +49,16 @@ const trim = (u) => String(u || '').replace(/\/+$/, '')
 // OpenAI-style routes beyond consult.js's (whose default model each has), from Settings › Model
 // providers. Their models come from the provider's own list (livemodels.js SOURCES), else fallback
 // (a short one), or only fixed where there's no list to ask.
-const MORE = {
-  moonshot: { label: 'Moonshot AI (Kimi)', base: () => 'https://api.moonshot.ai/v1', key: 'MOONSHOT_API_KEY', fallback: ['kimi-k3.1-pro', 'kimi-k3'] },
+const catDef = (id) => catalog().defaults?.[id] || {}
+export const MORE = {
+  moonshot: { label: 'Moonshot AI (Kimi)', base: () => 'https://api.moonshot.ai/v1', key: 'MOONSHOT_API_KEY', fallback: [...(catDef('moonshot').fallback || ['kimi-k3.1-pro', 'kimi-k3'])] },
   together: { label: 'Together AI', base: () => 'https://api.together.xyz/v1', key: 'TOGETHER_API_KEY' },
   fireworks: { label: 'Fireworks AI', base: () => 'https://api.fireworks.ai/inference/v1', key: 'FIREWORKS_API_KEY' },
   cerebras: { label: 'Cerebras', base: () => 'https://api.cerebras.ai/v1', key: 'CEREBRAS_API_KEY' },
   // Cohere's OpenAI-compatible API has no model list: its own API does.
-  cohere: { label: 'Cohere', base: () => 'https://api.cohere.ai/compatibility/v1', key: 'COHERE_API_KEY', fallback: ['command-a-plus-05-2026', 'command-a-03-2025'] },
+  cohere: { label: 'Cohere', base: () => 'https://api.cohere.ai/compatibility/v1', key: 'COHERE_API_KEY', fallback: [...(catDef('cohere').fallback || ['command-a-plus-05-2026', 'command-a-03-2025'])] },
   // A Coding Plan key has its own base URL (Settings › Model Providers › Z.ai).
-  zai: { label: 'Z.ai (GLM)', base: () => trim(env().ZAI_BASE_URL) || 'https://api.z.ai/api/paas/v4', key: 'ZAI_API_KEY', fixed: ['glm-5.3', 'glm-5.3-flash', 'glm-4.7'] },
+  zai: { label: 'Z.ai (GLM)', base: () => trim(env().ZAI_BASE_URL) || 'https://api.z.ai/api/paas/v4', key: 'ZAI_API_KEY', fixed: [...(catDef('zai').fixed || ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-4.7'])] },
   // Models any live provider serves; "org/model:provider" picks one.
   huggingface: { label: 'Hugging Face', base: () => 'https://router.huggingface.co/v1', key: 'HF_TOKEN' },
 }
@@ -64,7 +66,7 @@ const LMSTUDIO = () => trim(env().LM_STUDIO_BASE_URL || 'http://127.0.0.1:1234/v
 const OLLAMA = () => { const h = env().OLLAMA_HOST || 'http://127.0.0.1:11434'; return trim(/^https?:\/\//.test(h) ? h : `http://${h}`) }
 const PROVIDER = { anthropic: 'Anthropic', openai: 'OpenAI', xai: 'xAI', meta: 'Meta', gemini: 'Google', perplexity: 'Perplexity', openrouter: 'OpenRouter', deepseek: 'DeepSeek', mistral: 'Mistral', groq: 'Groq', azure: 'Azure OpenAI', bedrock: 'AWS Bedrock', vertex: 'Google Vertex AI', ollama: 'Ollama, on this computer', lmstudio: 'LM Studio, on this computer', bridge: 'Bridge AI, on this computer' }
 // What a CLI's one-shot answer comes from, said the way people know it.
-const VIA = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', cursor: 'Cursor', copilot: 'GitHub Copilot', opencode: 'OpenCode', qwen: 'Qwen' }
+const VIA = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini', agy: 'Antigravity', grok: 'Grok', cursor: 'Cursor', copilot: 'GitHub Copilot', opencode: 'OpenCode', qwen: 'Qwen' }
 
 const getJSON = async (url, headers = {}, ms = 2500) => {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(ms) })
@@ -147,7 +149,7 @@ async function bedrock(host, pathname, { method = 'GET', query = {}, body, signa
   if (!r.ok) throw failed('AWS Bedrock', r.status, j)
   return j
 }
-async function bedrockModels() {
+async function fetchBedrockModels() {
   const [profiles, base] = await Promise.all([
     bedrock('bedrock', '/inference-profiles', { query: { maxResults: '1000', type: 'SYSTEM_DEFINED' } }).catch(() => ({})),
     bedrock('bedrock', '/foundation-models', { query: { byOutputModality: 'TEXT' } }).catch(() => ({})),
@@ -158,6 +160,12 @@ async function bedrockModels() {
     out.push({ id: m.modelId, label: `${m.providerName ? `${m.providerName} ` : ''}${m.modelName || m.modelId}` })
   }
   return out.slice(0, 60)
+}
+async function bedrockModels() {
+  const a = aws()
+  if (a.none) return []
+  const fp = crypto.createHash('sha256').update(`${a.region}\n${a.bearer || a.creds?.id || ''}`).digest('hex').slice(0, 16)
+  return cachedBedrock(fp, fetchBedrockModels)
 }
 
 // Google Vertex AI: an access token from your service account file, your gcloud login's
@@ -205,7 +213,7 @@ const vertex = () => {
 // pages name them (docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions,
 // platform.claude.com/docs/en/about-claude/models/overview), the first the one a retired pick falls
 // back on. Others by name.
-const VERTEX_MODELS = [['google/gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['google/gemini-4-carbon', 'Gemini 4 Carbon'], ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']]
+export const VERTEX_MODELS = [...(catDef('vertex').models || [['google/gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['google/gemini-4-neon', 'Gemini 4 Neon'], ['google/gemini-4-carbon', 'Gemini 4 Carbon'], ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']])]
 async function vertexHeaders() {
   const t = await googleToken()
   return { authorization: `Bearer ${t.value}`, ...(t.user ? { 'x-goog-user-project': t.quota || vertex().project } : {}) }
@@ -259,6 +267,37 @@ export async function models({ fresh = false } = {}) {
   const list = out.filter((m) => !hiddenModel(m.id))
   cache = { at: Date.now(), list, keys: keysStamp(), more: moreOn(), llm: llm.listStamp() }
   return list
+}
+
+// Search across both the default model list and the full cached lists of aggregator providers
+// (openrouter, together, fireworks, huggingface) without hitting the network.
+export async function searchCached(query, { allowSignIn = true, limit = 60 } = {}) {
+  const q = String(query || '').trim().toLowerCase()
+  const base = cache.list || []
+  const list = allowSignIn ? base : base.filter((m) => m.via !== 'sign-in')
+  if (!q) return list
+  const seen = new Set()
+  const matches = []
+  const hit = (m) => `${m.label || ''} ${m.id || ''} ${m.provider || ''}`.toLowerCase().includes(q)
+  for (const m of list) {
+    if (hit(m) && !seen.has(m.id)) { seen.add(m.id); matches.push(m) }
+  }
+  const e = env()
+  const aggRoutes = [
+    ...(keyFor(API.openrouter) ? [['openrouter', PROVIDER.openrouter]] : []),
+    ...['together', 'fireworks', 'huggingface'].filter((r) => e[MORE[r].key]).map((r) => [r, MORE[r].label]),
+  ]
+  for (const [route, label] of aggRoutes) {
+    for (const m of allListed(route)) {
+      const id = `${route}:${m.id}`
+      if (seen.has(id) || hiddenModel(id) || retired(route, m.id)) continue
+      const item = { id, label: m.label || nameOf(m.id) || m.id, provider: label, via: 'key', more: true }
+      if (hit(item)) { seen.add(id); matches.push(item) }
+      if (matches.length >= limit) break
+    }
+    if (matches.length >= limit) break
+  }
+  return matches.slice(0, limit)
 }
 
 // The providers a key would reach, with none saved yet, for a job's model to be picked from before
@@ -324,7 +363,7 @@ const pictures = (m) => (m.role === 'user' && Array.isArray(m.images) ? m.images
 // (grok-4.7: "text, image"); Mistral's Small, Medium and Large 3 and 4 (and their -latest), Ministral
 // 3 and Pixtral; Meta's Llama 4 and Muse models; DeepSeek's Flash; Kimi K3; Cohere's Command A Plus
 // and Vision; GLM-5.3 Flash; and the open vision models.
-const SEES = /claude|gpt-4o|gpt-4\.1|gpt-([5-9]|\d{2})(\.\d+)?(-|$)|\bo[34]\b|o[34]-|gemini|grok-(2-vision|[4-9])|pixtral|llava|vision|[-_.]vl\b|vl[-:]|qwen[\d.]*-?vl|gemma-?3|minicpm-v|moondream|llama-?4|muse-(spark|wonder|ember)|mistral-(small|medium|large)-(3|4|latest)|ministral-\d+b-2512|deepseek-(v4\.1-)?flash|kimi-k3|command-a-(plus|vision)|glm-5(\.\d)?-flash|nova-(pro|lite|premier)|glm-4\.\dv/i
+const SEES = /claude|gpt-4o|gpt-4\.1|gpt-([5-9]|\d{2})(\.\d+)?(-|$)|\bo[34]\b|o[34]-|gemini|grok-(2-vision|[4-9])|pixtral|llava|vision|[-_.]vl\b|vl[-:]|qwen[\d.]*-?vl|gemma-?3|minicpm-v|moondream|llama-?4|muse-(spark|wonder|ember)|mistral-(small|medium|large)-(3|4|latest)|ministral-\d+b-2512|deepseek-(v4\.1-)?flash|kimi-k3|command-a-(plus|vision)|glm-5\.[4-9]|glm-5(\.\d)?-flash|nova-(pro|lite|premier)|glm-4\.\dv/i
 const seeing = new Map()
 export async function canSee(id) {
   const [route, ...rest] = String(id || '').split(':')
@@ -716,7 +755,7 @@ export async function reply(id, messages, { signal, tools, system = SYSTEM, json
   const failed = (e) => { if (!signal?.aborted) counts.modelFailed(counts.failReason(e)).catch(() => {}); return e }
   try { got = await ask(use) } catch (e) {
     const [route, ...rest] = String(id || '').split(':')
-    const other = !gone && unknownModel(e) && !signal?.aborted ? insteadOf(route) : null
+    const other = !gone && unknownModel(e) && !signal?.aborted ? insteadOf(route, rest.join(':')) : null
     if (!other || other === id) throw failed(e)
     try { got = await ask(other) } catch { throw failed(e) }
     learnGone(route, rest.join(':'), e.message)
@@ -732,12 +771,36 @@ export async function reply(id, messages, { signal, tools, system = SYSTEM, json
 }
 
 // ---------- Retired models ----------
-// What a provider's retired model falls back on: the provider's current one (consult.js API's model,
-// Vertex's first), or null where there's none to name (a sign-in, a model on this computer, Azure's
-// deployments, Bedrock's and the open-model hosts' lists).
-export function insteadOf(route) {
-  if (API[route] && !API[route].local) return API[route].model ? `${route}:${API[route].model}` : null
-  if (route === 'vertex') return `vertex:${VERTEX_MODELS[0][0]}`
+// What a provider's retired or 404'd model falls back on: its current model from API/Vertex,
+// MORE's fixed/fallback list or cached live list, Azure's first configured deployment, or Bedrock's
+// first cached active model; null when there is no fallback to name (a sign-in, a local model, or
+// an open-model host with no cached list yet).
+export function insteadOf(route, skip = null) {
+  const ok = (m) => m && m !== skip && !retired(route, m)
+  if (API[route] && !API[route].local) {
+    if (ok(API[route].model)) return `${route}:${API[route].model}`
+    const alt = (API[route].also || []).find(ok)
+    return alt ? `${route}:${alt}` : null
+  }
+  if (route === 'vertex') {
+    const pick = VERTEX_MODELS.map(([id]) => id).find(ok)
+    return pick ? `vertex:${pick}` : null
+  }
+  if (MORE[route]) {
+    const m = MORE[route]
+    const staticPick = [...(m.fixed || []), ...(m.fallback || [])].find(ok)
+    if (staticPick) return `${route}:${staticPick}`
+    const livePick = (kept(route)?.models || []).map((x) => x.id).find(ok)
+    return livePick ? `${route}:${livePick}` : null
+  }
+  if (route === 'azure') {
+    const dep = azure().deployments.find((d) => d && d !== skip)
+    return dep ? `azure:${dep}` : null
+  }
+  if (route === 'bedrock') {
+    const live = keptBedrock().map((x) => x.id).find(ok)
+    return live ? `bedrock:${live}` : null
+  }
   return null
 }
 const nameIn = (id) => (cache.list || []).find((m) => m.id === id)?.label || nameOf(String(id).split(':').slice(1).join(':')) || String(id).split(':').slice(1).join(':')

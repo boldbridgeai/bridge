@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import AgentMark from './agentMark.jsx'
 import { USAGE_OFF_WHY } from '../Usage.jsx'
+import { modelOption } from '../ModelChip.jsx'
 import { t, tn, tx } from '../../i18n/index.js'
 import { api, settingsChanged, refetch } from '../../api.js'
 import { useFeature } from '../../trials.js'
@@ -76,7 +77,7 @@ export function DefaultAgent({ s, save, agents, onMore }) {
       {defAgent && (defAgent.modelFlag
         ? <Line setting="default-model" label={t('Default model for {agent}', { agent: defAgent.label })} hint={t("Empty: {agent}'s own default.", { agent: defAgent.label })}
             title={eff.runtime === 'herdr' ? t("Any model name the CLI accepts works. With herdr, agents herdr starts itself (Claude, Codex, Gemini, Grok, Cursor) use the model set in the agent's own settings.") : t('Any model name the CLI accepts works.')}>
-            <ModelField key={def} value={model} models={defAgent.models} onSave={(v) => save({ agents: { ...(eff.agents || {}), [def]: { ...(eff.agents?.[def] || {}), model: v || undefined } } })} />
+            <ModelField key={def} kind={def} label={defAgent.label} value={model} models={defAgent.models} onSave={(v) => save({ agents: { ...(eff.agents || {}), [def]: { ...(eff.agents?.[def] || {}), model: v || undefined } } })} />
           </Line>
         : <p className="muted small" data-setting="default-model">{t("{agent} picks its model in its own settings; Bridge AI can't set it from here yet.", { agent: defAgent.label })}</p>)}
       {/* On unless turned off, and it has an agent carry on by itself: said here, not under Advanced. */}
@@ -217,15 +218,44 @@ function HerdrSession({ value, onSave }) {
   )
 }
 
-function ModelField({ value, models, onSave }) {
+function ModelField({ kind, label, value, models = [], onSave }) {
+  const [live, setLive] = useState(null)
   const [v, setV] = useState(value)
-  const id = 'st-models'
+  const [other, setOther] = useState(false)
+  useEffect(() => { setV(value) }, [value])
+  useEffect(() => {
+    if (!kind) return
+    let gone = false
+    api(`/agent-models/${encodeURIComponent(kind)}`).then((r) => { if (!gone) setLive(r) }).catch(() => {})
+    return () => { gone = true }
+  }, [kind])
+  const list = live?.models?.length ? live.models : models
+  const labels = live?.labels || null
+  const custom = other || (!!value && list.length > 0 && !list.includes(value))
+  if (!list.length) {
+    return (
+      <div className="st-row">
+        <input className="st-input mono" value={v} onChange={(e) => setV(e.target.value)} placeholder={t('model name')}
+          onBlur={() => v.trim() !== value && onSave(v.trim())} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} spellCheck={false} />
+        {value && <button type="button" className="ghost-btn" onClick={() => { setV(''); onSave('') }}>{t('Use agent default')}</button>}
+      </div>
+    )
+  }
   return (
     <div className="st-row">
-      <input className="st-input mono" list={id} value={v} onChange={(e) => setV(e.target.value)} placeholder={models[0] ? t('e.g. {model}', { model: models[0] }) : t('model name')}
-        onBlur={() => v.trim() !== value && onSave(v.trim())} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} spellCheck={false} />
-      <datalist id={id}>{models.map((m) => <option key={m} value={m} />)}</datalist>
-      {value && <button type="button" className="ghost-btn" onClick={() => { setV(''); onSave('') }}>{t('Use agent default')}</button>}
+      <select className="st-input" value={custom ? '\u0000other' : value} aria-label={t('Default model for {agent}', { agent: label || kind })}
+        onChange={(e) => {
+          if (e.target.value === '\u0000other') { setOther(true); setV(value) }
+          else { setOther(false); setV(e.target.value); onSave(e.target.value) }
+        }}>
+        <option value="">{t("{agent}'s default", { agent: label || kind })}</option>
+        {list.map((m) => <option key={m} value={m}>{modelOption(m, labels)}</option>)}
+        <option value={'\u0000other'}>{t('Other…')}</option>
+      </select>
+      {custom && (
+        <input className="st-input mono" autoFocus={other} value={v} onChange={(e) => setV(e.target.value)} placeholder={t('A model name')} aria-label={t('Model name')}
+          onBlur={() => { const next = v.trim(); if (next !== value) onSave(next); if (!next) setOther(false) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} spellCheck={false} />
+      )}
     </div>
   )
 }

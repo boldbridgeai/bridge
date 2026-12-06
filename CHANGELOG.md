@@ -2,14 +2,17 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.25.0-rc.3
+## 3.25.0-rc.5
 
-The release candidate of 3.25.0, for Early Access before it goes to everyone. On a Mac, agents no longer get the screen, the keyboard or the mouse through Bridge AI's permissions: a separate app inside Bridge AI, Bridge AI Screen, holds Screen Recording, Accessibility and Input Monitoring, and only Bridge AI's own features use it. Remote Screen sends the Mac's screen as video. Add any agent CLI by name, and five more are built in. Dictation writes in a style for the app you're in, and says your snippets. Conductor's setup works as it is, your Granola meetings come in, and a meeting is never lost to a crash, sleep or a full disk. Network Speed, What's Using Space, Battery Health and Disk Speed have screens of their own. Ask From Any App, a Beta Feature, answers over whatever app you're in. Bridge AI's repository and Docker image moved to boldbridgeai.
+The release candidate of 3.25.0, for Early Access before it goes to everyone. On a Mac, agents no longer get the screen, the keyboard or the mouse through Bridge AI's permissions: a separate app inside Bridge AI, Bridge AI Screen, holds Screen Recording, Accessibility and Input Monitoring, and only Bridge AI's own features use it. Remote Screen sends the Mac's screen as video. Add any agent CLI by name, and five more are built in. Set a default model fallback flow, automatic agent handoff sequence when limits hit, and smart local/offline routing for short and tool jobs. Hover a provider in the models dropdown to browse its models. Dictation writes in a style for the app you're in, and says your snippets. Conductor's setup works as it is, your Granola meetings come in, and a meeting is never lost to a crash, sleep or a full disk. Network Speed, What's Using Space, Battery Health and Disk Speed have screens of their own. Ask From Any App, a Beta Feature, answers over whatever app you're in. Bridge AI's repository and Docker image moved to boldbridgeai.
 
 ### What's new
 
+- **Default Model Flow & Autonomous Agent Auto-Handoff**: in Settings › Agents & Models › Which Model Does What (and linked from Setup), define an ordered fallback model sequence for tasks and tools, enable automatic offline failover to a local model (Gemma 4, Ollama, or LM Studio), route short and tool jobs (like disk inventory and quick translations) to a local or fast model instead of a frontier model, and configure an ordered autonomous agent handoff sequence (across accounts, CLIs, and local `Any model`) so workflows automatically continue when usage or monthly spend limits hit instead of getting stuck.
+- **Provider hover flyout models menu & Antigravity CLI models**: hovering a provider, model family, or handoff agent in the models dropdown opens a flyout of its models (with instant search across all models on desktop and tap drill-in on phones). Antigravity CLI, Gemini CLI, and OpenCode discover live models automatically, with Antigravity file diffs, token counts, and multi-pool plan usage.
+- **Daily model catalog refresh & provider guardrails**: model defaults, display names, retirements, and pricing share one catalog refreshed daily (with bundled offline fallback), automatic 404 fallback across all providers, and automatic retry on default when a pinned CLI model is retired.
 - **Bridge AI Screen** (Mac): Screen Recording, Accessibility and Input Monitoring belong to Bridge AI Screen, a separate app inside Bridge AI, so the agents Bridge AI starts no longer have them. Remote Screen, @screen, Speakers From the Call's Video, dictation's paste and hold-to-talk, Extract Text, Watch a screen and Ask From Any App go through it.
-  - On a Mac that already allowed Bridge AI, one Allow Bridge AI Screen in Settings › You › Permissions goes through each permission in turn. A switch you turn on is used within seconds, with no restart, and Bridge AI gives up its own only once Bridge AI Screen has it and can use it.
+  - On a Mac that already allowed Bridge AI, one Allow Bridge AI Screen in Settings › You › Permissions goes through each permission in turn, asking macOS directly so Bridge AI Screen appears in System Settings with a switch (with a fixed drag-and-drop fallback if ever needed). A switch you turn on is used within seconds, with no restart, and Bridge AI gives up its own only once Bridge AI Screen has it and can use it.
   - A new install asks for Bridge AI Screen once, when something first needs it.
   - Settings › You › Permissions › Show Details › Diagnose Bridge AI Screen says what macOS lets it do, without asking for anything.
 - **Control from your other devices, asked once** (Mac): a Mac where control from your phone or another computer was on asks once whether to keep it on, at the Mac or from a phone already paired with it. Viewing keeps working, and control stays off until it's answered.
@@ -27,6 +30,8 @@ The release candidate of 3.25.0, for Early Access before it goes to everyone. On
 
 ### Fixes
 
+- Bridge AI reopens cleanly after installing an update on macOS, Windows and Linux (and reports a clear notice if an install or relaunch ever fails instead of staying closed silently).
+- Screen Recording and System Audio Recording ask macOS directly so Bridge AI Screen and Bridge AI appear in System Settings with switches instead of needing drag-and-drop; the fallback drag tile no longer pulls Bridge AI over System Settings, and permission cards and notifications lead with what each feature does (moving the technical details into Show Details).
 - Send now no longer stops what the agent is doing: it goes in at once where the agent takes a message while working, or first in line.
 - @screen is offered first when you type it, and says what's needed, or why this agent can't have it.
 - Remote Screen from a phone says why it can't connect within seconds, instead of staying on "connecting".

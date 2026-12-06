@@ -72,7 +72,7 @@ import { makeNews } from './news.js'
 import { pickRuntime, fellBack } from './runtime/index.js'
 import { sessionName as herdrSession, useSession as useHerdrSession } from './runtime/herdr-cli.js'
 import * as herdrSessions from './runtime/herdr-sessions.js'
-import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing } from './agents.js'
+import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor } from './agents.js'
 import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
@@ -89,6 +89,7 @@ import * as aiConsent from './aiconsent.js'
 import * as consult from './consult.js'
 import * as insights from './insights.js'
 import * as chatModels from './chatmodels.js'
+import { startCatalogRefresh } from './livemodels.js'
 import * as llm from './llm.js'
 import * as modelJobs from './modeljobs.js'
 import * as modelList from './modellist.js'
@@ -175,10 +176,12 @@ import * as updates from './updates.js'
 import * as earlyAccess from './earlyaccess.js'
 import * as crashes from './crashes.js'
 import * as cloud from './cloud.js'
-import { makeModels, forLaunch } from './models.js'
+import { makeModels, forLaunch, validModel, remember as rememberModel } from './models.js'
 // Recommended Settings: the table by plan and the effort for a task, shared with the UI.
 import { planOf, recommend, suggestEffort, isEffort } from '../src/recommended.js'
 import { makeHandoff } from './handoff.js'
+import { makeAutoHandoff } from './autohandoff.js'
+import { normalizeModelRouter, normalizeHandoffFlow, hasCustomModelRouter, suggestHandoffSteps } from '../shared/router.js'
 import * as asks from './asks.js'
 import * as askApp from './askapp.js'
 import { make as makeRemindMe } from './remindme.js'
@@ -502,7 +505,7 @@ const wrap = (fn) => async (req, res) => {
   } catch (err) {
     // code: what the app can offer a fix for (EPERM, noBrew, calendarAccess...).
     // data: what else the app needs to help (the account's devices when it has as many as it takes...).
-    res.status(502).json({ error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}), ...(err.data && typeof err.data === 'object' ? err.data : {}) })
+    res.status(Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 502).json({ error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}), ...(err.data && typeof err.data === 'object' ? err.data : {}) })
   }
 }
 // Your folders are only ever checked without blocking: macOS can hold the first look into Desktop
@@ -1427,7 +1430,10 @@ app.delete('/api/places/:id', tx((req) => places.removePlace(req.params.id)))
 // else the local model built in once it's downloaded; never one elsewhere unless you pick it.
 fileInsights.setHelpers({
   models: () => chatModels.models(), reply: (id, msgs, o) => chatModels.reply(id, msgs, o), isLocal: (id) => chatModels.isLocal(id),
-  picked: () => cfg.filesAssist?.model || null, save: (id) => afterChange(settings.patch({ filesAssist: id ? { model: id } : null })), computer: () => relay.thisName(),
+  picked: () => cfg.filesAssist?.model || null, localModel: () => cfg.localModel || null,
+  fastModel: () => normalizeModelRouter(cfg.modelRouter).fastModel,
+  localForShort: () => normalizeModelRouter(cfg.modelRouter).localForShort,
+  save: (id) => afterChange(settings.patch({ filesAssist: id ? { model: id } : null })), computer: () => relay.thisName(),
 })
 fileInsights.routes(app, { rootOf, here: (req) => fromHere(req) })
 // The copies this computer runs, and the ones others are making to it.
@@ -1930,7 +1936,14 @@ app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req
 // The message box's model menu: what the agent is on, and switching it (models.js).
 makeModels({ rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet() }).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
-makeHandoff({ rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) }).routes(app, wrap)
+const handoff = makeHandoff({ rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) })
+handoff.routes(app, wrap)
+// Autonomous agent handoff sequence (autohandoff.js): when an agent hits a usage/spend/rate limit
+// or loses network connectivity, continue on the next configured step automatically.
+const autoHandoff = makeAutoHandoff({
+  getCfg: () => cfg, rt, handoff, restartAgent, findAgent, pushFleet: () => pushFleet(),
+  installed, adapter, accounts, chatModels, llm, transcript, preview, readsLog, queue, notify,
+})
 asks.routes(app, { wrap, findAgent, sendPrompt })
 
 // ---------- From an issue to merged (issues.js) ----------
@@ -2033,9 +2046,13 @@ async function launchFrom(body) {
   const { kind = cfg.defaultAgent || 'claude', cwd, workspaceId, newSpace, label, prompt, account, alsoKind, ownBranch, branch, base, setup, remember, model, access, effort } = body
   if (kind !== 'shell' && kind !== 'chat' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   // Any model, on the one picked (its agent started on it, so the model button names it before its
-  // first reply), and allowed what the access chip says.
-  const chatModel = kind === 'chat' && typeof model === 'string' && model.trim() ? model.trim().slice(0, 200) : null
-  const chatEnv = kind === 'chat' ? { env: { ...(chatModel ? { BRIDGE_CHAT_MODEL: chatModel } : {}), ...(['edits', 'full'].includes(access) ? { BRIDGE_CHAT_ACCESS: access } : {}) }, ...(chatModel ? { model: chatModel } : {}) } : {}
+  // first reply), and allowed what the access chip says. CLI agents that support --model take it too.
+  const rawModel = typeof model === 'string' ? model.trim() : ''
+  if (kind !== 'chat' && rawModel && rawModel !== 'default' && !validModel(rawModel)) throw new Error('That isn\'t a model name')
+  const pickedModel = kind === 'chat' ? (rawModel ? rawModel.slice(0, 200) : null) : (rawModel && adapter(kind).model ? rawModel : null)
+  const chatEnv = kind === 'chat'
+    ? { env: { ...(pickedModel ? { BRIDGE_CHAT_MODEL: pickedModel } : {}), ...(['edits', 'full'].includes(access) ? { BRIDGE_CHAT_ACCESS: access } : {}) }, ...(pickedModel ? { model: pickedModel } : {}) }
+    : (pickedModel ? { model: pickedModel, pinModel: pickedModel !== 'default' } : {})
   const dir = await places.resolveDir(cwd)
   const name = String(label || path.basename(dir)).trim().slice(0, 60)
   const space = String(newSpace || '').trim()
@@ -2052,6 +2069,7 @@ async function launchFrom(body) {
   if (kind !== 'shell' && dir !== path.join(DATA, 'chats')) projects.used(dir).catch(() => {})
   // effort: the task's effort chip, or 'suggest' (launchAgent's effortFor).
   const out = await start({ kind, label: name, workspaceId: space ? null : workspaceId || null, newSpace: space || (workspaceId ? undefined : name), prompt: String(prompt || '').trim() || undefined, account: account ? String(account) : undefined, effort: typeof effort === 'string' ? effort : undefined, ...chatEnv }, own)
+  if (kind !== 'chat' && pickedModel && out?.paneId) rememberModel({ kind, paneId: out.paneId }, pickedModel)
   if (own) { out.worktree = { branch: own.branch, base: own.base, folder: own.folder, copied: own.copied }; counts.add('agents.ownBranch') }
   // Compare: the same first message to a second kind of agent, in the same space (with a branch of its own too).
   if (alsoKind && alsoKind !== kind && String(prompt || '').trim() && (await installed()).some((k) => k.kind === alsoKind)) {
@@ -2602,7 +2620,7 @@ async function pollFleet() {
   // Watched while a window is open, work is queued, a notification channel (your phone) is on, or
   // the chief of staff has helpers at work (each one's end is reported to it, window open or not).
   // (And while an agent has this screen for @screen: its turn ending ends that.)
-  if (clients.size || queue.size() || notify.active() || delegate.watching() || screenUse.active()) {
+  if (clients.size || queue.size() || notify.active() || delegate.watching() || screenUse.active() || cfg.handoffFlow?.enabled) {
     try {
       const gen = fleetGen
       const same = () => gen === fleetGen
@@ -2618,6 +2636,7 @@ async function pollFleet() {
         runs.observe(f.agents)
         routines.observe(f.agents, { said: routineSaid })
         delegate.observe(f).catch((e) => console.log(`Watching the helpers: ${e.message}`))
+        if (!f.down) autoHandoff.observe(f).catch((e) => console.log(`Auto-handoff: ${e.message}`))
         // Another session's agents are new to the notifications, not news (see notify.forget).
         if (f.session !== notifiedSession) { notifiedSession = f.session; notify.forget() }
         if (!f.down) notify.onFleet(f, cfg)
@@ -2688,6 +2707,14 @@ rt.whenInterrupted?.((paneId, why) => {
   queue.add(paneId, `${CARRY_ON[why] || CARRY_ON.restart} Carry on from where you left off. Anything you had running in the background (subagents, shells, servers) stopped too, so start it again if you still need it.`, { now: true })
   pushFleet()
 })
+// A CLI started with a pinned model that exited immediately blaming the model name: builtin.js
+// retried it on its default model, so update the remembered pick and refresh the fleet view.
+rt.onModelFallback?.((a) => {
+  rememberModel({ kind: a.kind, sessionId: a.sessionId, paneId: a.paneId }, 'default')
+  pushFleet()
+})
+// Daily check for refreshed model names, retirement dates and prices (off when updates check is off).
+startCatalogRefresh({ enabled: () => cfg.updates?.check !== false })
 // Nobody watching: still note now and then what each agent is doing, for Insights.
 // And a helper's report that waits for a chief of staff to be running goes as soon as one is.
 // (Every 90 s on battery: power.js.)
@@ -2968,7 +2995,7 @@ async function localLimit(local) {
 // models do poorly). Throws, saying why, when none in its own list can run, or the job is set to
 // stay on this computer and no model can run here.
 const providerName = (route) => chatModels.routeInfo(route).label
-async function pickFor(job, { text = null, tokens = null, cloudBetter = false } = {}) {
+async function pickFor(job, { text = null, tokens = null, cloudBetter = false, short = false } = {}) {
   const list = await ranked()
   const own = modelJobs.listOf(cfg, job)
   if (own) {
@@ -2976,12 +3003,69 @@ async function pickFor(job, { text = null, tokens = null, cloudBetter = false } 
     if (r.error) throw r.error
     return { ...r, job, label: list.find((m) => m.id === r.id)?.label || llm.labelOf(r.id) || null, cloud: null }
   }
+  const router = normalizeModelRouter(cfg.modelRouter)
+  const rawSet = cfg.modelJobs?.[job]
+  const explicitSet = rawSet === 'auto' || rawSet === 'cloud' || rawSet === 'local' ? rawSet : null
   const set = modelJobs.setting(cfg, job)
+  const jobMeta = modelJobs.JOBS.find((j) => j.id === job) || null
   const first = list[0]?.id || null
   const cloud = list.find((m) => m.via !== 'local')?.id || null
   const local = await localFor(list)
   const here = set === 'local' ? await localFor(list, { any: true }) : null
   const need = tokens ?? (text != null ? chatModels.tokensOf(text) + 1500 : null)
+
+  // Smart short/lightweight routing (localForShort): prefer local (or fastModel) for short work
+  // like Tools / short assist / notes when not pinned to cloud or better on cloud.
+  const shortActive = router.localForShort
+    && !cloudBetter && !jobMeta?.cloud
+    && explicitSet !== 'cloud' && set !== 'local'
+    && (short || (hasCustomModelRouter(cfg.modelRouter) && need != null))
+
+  if (shortActive) {
+    const shortLocal = local || await localFor(list, { any: true })
+    if (shortLocal) {
+      const lim = await localLimit(shortLocal)
+      const est = need != null ? (await chatModels.estimate(shortLocal.id, need, 800).catch(() => null))?.seconds ?? null : null
+      const fits = need == null || (need <= lim.tokens && !(est != null && est > modelJobs.MAX_SECONDS))
+      if (fits) {
+        return {
+          id: shortLocal.id, where: 'local', auto: true, kept: false, shortLocal: true,
+          why: null, job, label: shortLocal.label || llm.labelOf(shortLocal.id) || null, cloud, own: null,
+        }
+      }
+    }
+    if (router.fastModel) {
+      const fm = list.find((m) => m.id === router.fastModel)
+      if (fm) {
+        return {
+          id: fm.id, where: fm.via === 'local' ? 'local' : 'cloud', auto: true, kept: false, fast: true,
+          why: null, job, label: fm.label || llm.labelOf(fm.id) || null, cloud, own: null,
+        }
+      }
+    }
+  }
+
+  // User-defined default model router chain (applies to every job without its own list or 'local' lock).
+  if (router.chain.length && set !== 'local') {
+    const r = modelJobs.fromList({ job, own: router.chain, models: list, provider: providerName })
+    if (!r.error) {
+      return {
+        ...r, picked: false, kept: false, router: true, job,
+        label: list.find((m) => m.id === r.id)?.label || llm.labelOf(r.id) || null, cloud,
+      }
+    }
+    if (router.offlineLocal) {
+      const offLocal = local || await localFor(list, { any: true })
+      if (offLocal) {
+        return {
+          id: offLocal.id, where: 'local', auto: true, kept: false, router: true, offlineLocal: true,
+          why: r.error?.message || null, job, label: offLocal.label || llm.labelOf(offLocal.id) || null, cloud, own: null,
+        }
+      }
+    }
+    throw r.error
+  }
+
   let limit = null
   let seconds = null
   if (set === 'auto' && local && cloud && need != null) {
@@ -2994,18 +3078,31 @@ async function pickFor(job, { text = null, tokens = null, cloudBetter = false } 
   return { ...r, job, label: list.find((m) => m.id === r.id)?.label || llm.labelOf(r.id) || null, cloud, own: null }
 }
 // Every call of a job's model goes through here (meetings.js's through its replyAny, the same way):
-// chatmodels.js's reply, and when the model is in the job's own list and can't answer, the next in
-// it that can, at once (modellist.js inTurn), so a list goes where it says and nowhere else. Each run
-// is noted for the job (modeljobs.js ran): what answered, and what was passed over and why (the ones
-// before it in the list that can't run now, and one that failed). The answer says which model it
-// was (model; fellBack and why when another stood in); reply.used, the one that answered last.
+// chatmodels.js's reply, and when the model is in the job's own list (or default router chain) and
+// can't answer, the next in it that can, at once (modellist.js inTurn). When a cloud model is
+// unreachable/offline and offlineLocal is enabled (and no explicit per-job list locks it), an
+// available local model stands in automatically. Each run is noted for the job (modeljobs.js ran).
 const stopped = (e) => e?.name === 'AbortError' || e?.code === 'too_long' || e?.code === 'consent'
+const isOfflineError = (e) => e?.code === 'unreachable' || e?.code === 'offline'
+async function noteOfflineLocalHint(err, own) {
+  const st = await llm.status().catch(() => null)
+  if (st?.offered && !st?.using && !st?.have) {
+    const label = st.model?.label || 'Gemma 4'
+    err.canDownloadLocal = true
+    err.localModel = st.id || null
+    err.localModelLabel = label
+    err.data = { ...(err.data || {}), canDownloadLocal: true, ...(err.localModel ? { localModel: err.localModel } : {}), localModelLabel: label }
+    if (!own) err.message = `${err.message} Download ${label} in ${placeEn('providers')} to keep working offline.`
+  }
+}
 function replyFor(job) {
   const reply = async (id, msgs, opts = {}) => {
     const own = modelJobs.listOf(cfg, job)
-    const at = own ? own.indexOf(id) : -1
+    const router = normalizeModelRouter(cfg.modelRouter)
+    const chain = own || (router.chain.length ? router.chain : null)
+    const at = chain ? chain.indexOf(id) : -1
     const ready = at >= 0 ? await chatModels.models().catch(() => []) : []
-    const before = at > 0 ? own.slice(0, at).map((x) => ({ id: x, why: modelList.whyNot(x, ready, providerName) })).filter((x) => x.why) : []
+    const before = at > 0 ? chain.slice(0, at).map((x) => ({ id: x, why: modelList.whyNot(x, ready, providerName) })).filter((x) => x.why) : []
     try {
       // (One its provider has retired: its current model answered, said in the job's last run.)
       const r = await chatModels.reply(id, msgs, opts)
@@ -3017,15 +3114,48 @@ function replyFor(job) {
       // Said as what happened and what to do (its provider not reached, too slow, its key turned
       // down: modellist.js explain), the same for every job; "fetch failed" was all AI Assist said.
       const first = modelList.explain(id, raw, providerName)
-      const rest = stopped(first) ? null : modelList.after(own, id)
       const failed = modelList.failed(id, first, ready)
-      if (!rest?.length) { modelJobs.ran(job, { passed: [...before, failed], error: failed.why }); throw first }
+      if (stopped(first)) { modelJobs.ran(job, { passed: [...before, failed], error: failed.why }); throw first }
+
+      const set = modelJobs.setting(cfg, job)
+      const localOnly = own ? own.every(modelList.isLocal) : set === 'local'
+      const baseRest = chain ? (modelList.after(chain, id) || []) : []
+      const rest = localOnly ? baseRest.filter(modelList.isLocal) : [...baseRest]
+      let readyList = ready
+      const offline = isOfflineError(first)
+      let offlineLocalAdded = false
+
+      if (!own && offline && !localOnly && !modelList.isLocal(id) && router.offlineLocal !== false) {
+        if (!readyList.length) readyList = await chatModels.models().catch(() => [])
+        const built = await llm.current().catch(() => null)
+        const locals = readyList.filter((m) => modelList.isLocal(m.id)).map((m) => m.id)
+        const orderedLocals = [
+          ...(built && locals.includes(built) ? [built] : []),
+          ...(cfg.localModel && locals.includes(cfg.localModel) && cfg.localModel !== built ? [cfg.localModel] : []),
+          ...locals.filter((x) => x !== built && x !== cfg.localModel),
+        ]
+        for (const lid of orderedLocals) {
+          if (lid !== id && !rest.includes(lid)) { rest.push(lid); offlineLocalAdded = true }
+        }
+      }
+
+      if (!rest.length) {
+        if (offline && !localOnly && !modelList.isLocal(id)) await noteOfflineLocalHint(first, own)
+        modelJobs.ran(job, { passed: [...before, failed], error: failed.why })
+        throw first
+      }
       try {
-        const r = await modelList.inTurn(rest, (n) => chatModels.reply(n, msgs, { ...opts, instead: { of: id, why: first.message } }).catch((e) => { throw modelList.explain(n, e, providerName) }), { ready, stop: stopped, provider: providerName })
+        const r = await modelList.inTurn(
+          rest,
+          (n) => chatModels.reply(n, msgs, { ...opts, ...(offline ? { retries: 0 } : {}), instead: { of: id, why: first.message } }).catch((e) => { throw modelList.explain(n, e, providerName) }),
+          { ready: readyList, stop: stopped, provider: providerName },
+        )
         modelJobs.ran(job, { model: r.model, passed: [...before, failed, ...r.passed] })
         reply.used = r.model
-        return { ...r, fellBack: id, why: first.message }
+        const usedOfflineLocal = offline && modelList.isLocal(r.model) && (offlineLocalAdded || !modelList.isLocal(id))
+        return { ...r, fellBack: id, why: first.message, ...(usedOfflineLocal ? { offlineLocal: true } : {}) }
       } catch (e) {
+        if (offline && !localOnly && !modelList.isLocal(id)) await noteOfflineLocalHint(first, own)
         modelJobs.ran(job, { passed: [...before, failed, ...(e.passed || [])], error: failed.why })
         throw first
       }
@@ -3060,6 +3190,85 @@ app.get('/api/model-jobs', wrap(async () => {
     retired: retiredPicks(),
   }
 }))
+
+// ---------- Model Router & Autonomous Agent Handoff API ----------
+app.get('/api/router', wrap(async () => {
+  const [list, inst, groups, st] = await Promise.all([
+    ranked(),
+    installed().catch(() => []),
+    Promise.resolve().then(() => accounts.list()).catch(() => []),
+    llm.status().catch(() => null),
+  ])
+  const acctByKind = new Map((groups || []).map((g) => [g.kind, Array.isArray(g.accounts) ? g.accounts : []]))
+  const agents = [
+    ...(inst || []).map((k) => {
+      const ad = adapter(k.kind)
+      const accts = acctByKind.get(k.kind) || []
+      return {
+        kind: k.kind,
+        label: k.label || ad?.label || k.kind,
+        installed: true,
+        models: Array.isArray(k.models) ? k.models : (ad?.models || []),
+        accounts: accts.map((a) => ({ id: a.id, label: a.label || a.id, isDefault: !!a.isDefault, signedIn: a.signedIn !== false })),
+        signedIn: accts.length ? accts.some((a) => a.signedIn !== false) : true,
+      }
+    }),
+    {
+      kind: 'chat',
+      label: 'Any model',
+      installed: true,
+      models: list.map((m) => m.id),
+      accounts: [],
+      signedIn: list.length > 0,
+    },
+  ]
+  const localHit = await localFor(list, { any: true })
+  const models = list.map((m) => ({
+    id: m.id,
+    label: m.label,
+    provider: m.provider || providerName(m.id.split(':')[0]),
+    via: m.via,
+    route: m.id.split(':')[0],
+    local: modelList.isLocal(m.id),
+  }))
+  const suggestedSteps = suggestHandoffSteps({
+    agents: (inst || []).map((k) => k.kind),
+    accounts: groups || [],
+    models: list.map((m) => m.id),
+    localModel: localHit?.id || null,
+  })
+  return {
+    modelRouter: normalizeModelRouter(cfg.modelRouter),
+    handoffFlow: normalizeHandoffFlow(cfg.handoffFlow),
+    models,
+    agents,
+    local: {
+      offered: !!st?.offered,
+      have: !!st?.have,
+      using: st?.using || null,
+      model: st?.model || null,
+      id: st?.id || null,
+      downloading: st?.downloading || null,
+      anyHere: !!localHit,
+      readyId: localHit?.id || null,
+      readyLabel: localHit?.label || null,
+    },
+    suggestedSteps,
+    autoHandoffs: autoHandoff.recent(),
+  }
+}))
+
+app.get('/api/agents/:pane/next-handoff', wrap(async (req) => autoHandoff.previewNext(req.params.pane, { offline: req.query.offline === '1' })))
+
+app.post('/api/router/test-handoff', wrap(async (req) => {
+  const b = req.body || {}
+  const offline = !!b.offline
+  if (b.execute && b.paneId) {
+    return autoHandoff.trigger(String(b.paneId), { offline, reason: b.reason ? String(b.reason) : null, force: true })
+  }
+  if (b.paneId) return autoHandoff.previewNext(String(b.paneId), { offline })
+  return autoHandoff.previewFor({ current: b.current || null, offline, tried: Array.isArray(b.tried) ? b.tried : [] })
+}))
 // The models you picked outside a job's own list (whose rows say it of each: retired) that their
 // providers have retired, each with where it was picked and what answers in its place
 // (chatmodels.js retiredInfo), for Settings to say: AI Assist in Studio and in a folder, Tidy what I
@@ -3078,6 +3287,7 @@ meetings.setHelpers({
   // A kind of job's own list, and each of its runs, for its row in Settings › Model Providers
   // (modeljobs.js).
   ownOf: (job) => modelJobs.listOf(cfg, job), ran: (job, r) => modelJobs.ran(job, r),
+  routerOf: () => normalizeModelRouter(cfg.modelRouter),
   // How much a model on this computer takes at a time, and how long it takes here.
   context: (id) => chatModels.contextOf(id), tokens: chatModels.tokensOf, estimate: (id, text, out) => chatModels.estimate(id, text, out),
   // The words on the call's window, when Screen Recording allows it (calls.js: read on this Mac, no
@@ -3950,7 +4160,7 @@ tools.configure({
   downloads: () => process.env.BRIDGE_DOWNLOADS || path.join(os.homedir(), 'Downloads'),
   madeHere: () => cacheFile('tools-made'),
   textOf: (file, max) => doctext.textOf(file, max),
-  model: { pick: async (text) => { const m = await pickFor('assist', { text }); return { id: m.id, label: m.label } }, reply: replyFor('assist') },
+  model: { pick: async (text, o = {}) => { const m = await pickFor('assist', { text, ...o }); return { id: m.id, label: m.label } }, reply: replyFor('assist') },
   voice: voicespeak, espeak: () => voicespeak.espeakBin(), lang: () => cfg.language || 'en',
   counted: (id, door, phone) => { counts.toolRan(id, door); if (phone) counts.add('tools.phone') },
   failed: () => counts.add('fail.tool'),
@@ -3970,7 +4180,7 @@ app.post('/api/tools/run', toolsOff, async (req, res) => {
     const b = req.body || {}
     if (typeof b.tool !== 'string') return res.status(400).json({ error: 'Which tool?' })
     res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts: b.opts || {}, door: String(b.door || 'page'), here: atComputer(req), phone: isPhone(req) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
-  } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null }) }
+  } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
 })
 app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
   const j = tools.job(req.params.id)
@@ -4303,14 +4513,17 @@ app.get('/api/brief', wrap(async (req) => {
     // brief offers Sign in.
     const have = new Set((await installed().catch(() => [])).map((k) => k.kind))
     const auth = q.providers.filter((p) => !p.usable && !p.allow && (p.status === 'auth_required' || p.notSetUp) && have.has(p.provider))
-    const NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', grok: 'Grok' }
+    const NAMES = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', cursor: 'Cursor', copilot: 'GitHub Copilot', grok: 'Grok', gemini: 'Gemini', kimi: 'Kimi', zai: 'Z.ai', deepseek: 'DeepSeek', openrouter: 'OpenRouter', muse: 'Muse' }
     const prim = q.providers.find((p) => p.provider === (req.query.primary || 'claude'))
     const win = (p, kind) => p?.windows?.find((x) => x.kind === kind)
+    const multiPool = prim?.usable && (prim.windows || []).filter((x) => x.kind === 'session').length > 1
     let text = prim?.usable
-      ? `${NAMES[prim.provider] || prim.provider}: ${win(prim, 'session')?.percentRemaining ?? prim.percentRemaining}% of the 5h window and ${win(prim, 'weekly')?.percentRemaining ?? '?'}% of the week left.`
-      : q.bestNow ? `Most budget expiring soonest: ${q.bestNow}.` : auth.length ? '' : 'No provider has usable quota data.'
+      ? multiPool
+        ? `${NAMES[prim.provider] || prim.provider}: ${(prim.windows || []).filter((x) => x.kind !== 'credits' && x.percentRemaining != null).map((x) => `${x.label || x.kind} ${x.percentRemaining}%`).join(', ')} left.`
+        : `${NAMES[prim.provider] || prim.provider}: ${win(prim, 'session')?.percentRemaining ?? prim.percentRemaining}% of the 5h window and ${win(prim, 'weekly')?.percentRemaining ?? '?'}% of the week left.`
+      : q.bestNow ? `Most budget expiring soonest: ${NAMES[q.bestNow] || q.bestNow}.` : auth.length ? '' : 'No provider has usable quota data.'
     if (prim?.usable && q.bestNow && q.bestNow !== prim.provider) text += ` ${NAMES[q.bestNow] || q.bestNow} has the most budget expiring soonest.`
-    if (low.length) text += ` Low: ${low.map((p) => `${p.provider} ${p.percentRemaining}%`).join(', ')}.`
+    if (low.length) text += ` Low: ${low.map((p) => `${NAMES[p.provider] || p.provider} ${p.percentRemaining}%`).join(', ')}.`
     if (auth.length) text += `${text ? ' ' : ''}Not signed in: ${auth.map((p) => NAMES[p.provider] || p.provider).join(', ')}.`
     lines.push({ key: 'quota', text, signIn: auth.map((p) => ({ kind: p.provider, label: NAMES[p.provider] || p.provider })) })
   }
@@ -4710,7 +4923,14 @@ const PHONE_GATES = [
   // Translate (Tools): the document's words go to AI Assist's model once the run starts.
   [/^POST \/api\/tools\/run$/, (req) => (String(req.body?.tool ?? '') === 'text-translate' ? jobGoes('assist', 'tools') : null)],
   // AI Assist in a folder (it runs on after answering), and Insights on your agents' sessions.
-  [/^POST \/api\/files\/insights\/[^/]+\/ask$/, (req) => ({ provider: aiConsent.ofModel(req.body?.model || cfg.filesAssist?.model || null), feature: 'files' })],
+  [/^POST \/api\/files\/insights\/[^/]+\/ask$/, async (req) => {
+    const explicit = req.body?.model || cfg.filesAssist?.model || null
+    if (explicit) return { provider: aiConsent.ofModel(explicit), feature: 'files' }
+    const list = await chatModels.models().catch(() => [])
+    if (list.some((m) => chatModels.isLocal(m.id))) return { provider: null, feature: 'files' }
+    const r = normalizeModelRouter(cfg.modelRouter)
+    return { provider: aiConsent.ofModel(r.localForShort ? r.fastModel : null), feature: 'files' }
+  }],
   [/^POST \/api\/insights\/run$/, async (req) => ({ provider: await insights.writerOf(String(req.body?.who || '')), feature: 'insights' })],
   // Routines: one run now, or one made or changed to run later (its command goes as it's set).
   [/^POST \/api\/routines\/([^/]+)\/run$/, (req, m) => {
@@ -4964,7 +5184,7 @@ app.get('/api/agent-map', wrap(async (req) => {
 // The inbox: this device's items and your other devices' (from what each last said, asked again
 // while you're looking). Each is answered on its own device: an item here with the routes below, one
 // elsewhere with the same routes at /m/<id>/ (machines.js), which reach that device.
-const waiting = needsYou.make({ rt, fleet: fleetView, engaged })
+const waiting = needsYou.make({ rt, fleet: fleetView, engaged, exhaustedOf: (paneId) => autoHandoff.exhaustedOf(paneId) })
 app.get('/api/needs-you', wrap(async (req) => {
   const fresh = String(req.query.fresh || '')
   await machines.fresh(fresh ? { only: fresh, maxAge: 0, wait: 4000 } : { maxAge: req.query.live ? 2500 : 6000 })
@@ -5570,6 +5790,7 @@ app.post('/api/updates/install', wrap((req) => {
   if (no) throw Object.assign(new Error(no), { status: 403, code: 'remoteAccess' })
   return updates.install({ app: req.body?.app === true, auto: req.body?.auto === true })
 }))
+app.post('/api/updates/relaunch-dismiss', wrap(() => updates.dismissRelaunchFailed()))
 // Updating by itself while you're away (updates.js autoView): whether it's the time, and what it
 // waits for. The desktop app says what it waits for itself (POST, from this computer).
 // This computer's bucket for staged rollouts (updates.js): 0-99, picked at random the first time
@@ -5830,6 +6051,22 @@ app.patch('/api/settings', async (req, res) => {
       // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while
       // an agent has this screen: with someone at it.)
       const was = settings.readUser()
+      if ('modelRouter' in req.body) {
+        if (req.body.modelRouter !== null) {
+          if (!req.body.modelRouter || typeof req.body.modelRouter !== 'object' || Array.isArray(req.body.modelRouter)) {
+            throw Object.assign(new Error('modelRouter must be an object or null'), { status: 400 })
+          }
+          req.body.modelRouter = normalizeModelRouter({ ...normalizeModelRouter(was.modelRouter), ...req.body.modelRouter })
+        }
+      }
+      if ('handoffFlow' in req.body) {
+        if (req.body.handoffFlow !== null) {
+          if (!req.body.handoffFlow || typeof req.body.handoffFlow !== 'object' || Array.isArray(req.body.handoffFlow)) {
+            throw Object.assign(new Error('handoffFlow must be an object or null'), { status: 400 })
+          }
+          req.body.handoffFlow = normalizeHandoffFlow({ ...normalizeHandoffFlow(was.handoffFlow), ...req.body.handoffFlow })
+        }
+      }
       if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => next?.[k]?.[f] === true && !(was[k]?.[f] ?? dflt))) agentHold(req)
     }
     const changed = settings.patch(req.body || {})
@@ -5848,6 +6085,12 @@ app.put('/api/settings/raw', async (req, res) => {
 moveNotesModel().then((changed) => { if (changed.length) afterChange(changed) }).catch(() => {})
 app.get('/api/settings/geocode', wrap((req) => settings.geocode(req.query.q)))
 app.get('/api/agents/catalog', wrap(async () => { clearInstalledCache(); return agentCatalog() }))
+app.get('/api/agent-models/:kind', wrap(async (req) => {
+  const kind = String(req.params.kind || '')
+  if (!AGENTS.some((x) => x.kind === kind)) throw Object.assign(new Error('Unknown agent'), { status: 404 })
+  const { models, labels } = await modelsFor(kind, { refresh: req.query.refresh === '1' })
+  return { kind, models, labels, modelFlag: !!adapter(kind).model, defaultModel: cfg.agents?.[kind]?.model || null }
+}))
 
 // ---------- Your own agents (Settings › Agents & Models › Agents › Your Own Agents) ----------
 // Added, changed and taken out here, each checked as shared/ownagents.js says (a program and its
@@ -5908,13 +6151,17 @@ app.delete('/api/agents/own/:kind', wrap((req) => {
 // and effort in Bridge AI's own settings (agents.<kind>), which it passes when it starts the agent;
 // nothing is written to the agent's own settings files. Keep leaves things as they are.
 async function recommendedFor(kind, { fresh = false } = {}) {
-  const s = await accounts.signInOf(kind, { fresh }).catch(() => null)
+  const [s, ml] = await Promise.all([
+    accounts.signInOf(kind, { fresh }).catch(() => null),
+    modelsFor(kind).catch(() => ({ models: adapter(kind).models || [], labels: {} })),
+  ])
   const plan = planOf(kind, s)
   const set = cfg.agents?.[kind] || {}
   return {
     kind, label: adapter(kind).label, signedIn: s?.signedIn ?? null, plan, rec: recommend(kind, plan),
     answered: set.recommended?.plan === plan ? set.recommended.choice : null,
-    model: set.model || null, effort: isEffort(set.effort) ? set.effort : null, models: adapter(kind).models || [],
+    model: set.model || null, effort: isEffort(set.effort) ? set.effort : null,
+    models: ml.models || [], ...(ml.labels && Object.keys(ml.labels).length ? { labels: ml.labels } : {}),
   }
 }
 app.get('/api/recommended', wrap(async (req) => {
@@ -5940,8 +6187,11 @@ app.get('/api/setup', wrap(async () => {
   const signedIn = new Map(subs.map((x) => [x.kind, x]))
   const usable = agents.filter((a) => a.installed).map((a) => ({ ...a, signedIn: signedIn.get(a.kind)?.signedIn ?? null, method: signedIn.get(a.kind)?.method || null }))
   // Prefer an agent you're signed in to, then the richest one installed.
-  const order = ['claude', 'codex', 'gemini', 'copilot', 'opencode', 'cursor', 'qwen', 'amp', 'grok', 'aider', 'goose', 'crush']
-  const rank = (a) => (a.signedIn === true ? 0 : a.signedIn == null ? 1 : 2) * 100 + order.indexOf(a.kind)
+  const order = ['claude', 'codex', 'agy', 'gemini', 'copilot', 'opencode', 'cursor', 'qwen', 'amp', 'grok', 'aider', 'goose', 'crush']
+  const rank = (a) => {
+    const idx = order.indexOf(a.kind)
+    return (a.signedIn === true ? 0 : a.signedIn == null ? 1 : 2) * 100 + (idx < 0 ? 99 : idx)
+  }
   const best = [...usable].sort((a, b) => rank(a) - rank(b))[0] || null
   return {
     done: !!cfg.setupDone, runtime: rt.name, platform: process.platform, dataDir: DATA,
@@ -6265,7 +6515,7 @@ app.post('/api/signin/:kind', wrap(async (req) => {
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${a.label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
   noteSignIn(out.paneId, kind)
   await typeLine(out.paneId, signInLine(quoteCommand(bin, a.login)))
-  closeWhenDone(out.paneId, async () => (await signedInNow(kind)) === true, undefined, { anyScreen: kind === 'gemini' })
+  closeWhenDone(out.paneId, async () => (await signedInNow(kind)) === true, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
   pushFleet()
   const openId = await openIdOf(out.paneId)
   return { ...out, openId, tabId: openId.startsWith('tab:') ? openId.slice(4) : null }
@@ -6279,6 +6529,11 @@ const CHAT_NOTE = `# Chat\n\nThis is a plain conversation with the user, not a p
 // Settings › Voice & Meetings to say which it is and where it runs; short: with Auto, the model on
 // this computer that writes short ones, and up to how many minutes.
 app.get('/api/chat/models', wrap(async (req) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+  if (q) {
+    const models = await chatModels.searchCached(q, { allowSignIn: req.query.tools !== '1' })
+    return { models, runtime: rt.name, query: q }
+  }
   const models = await chatModels.models({ fresh: !!req.query.refresh })
   const automatic = await pickModelFor('notes').catch((e) => (e.code === 'not_ready' ? null : pickMeetingModel()))
   let short = null
@@ -6293,12 +6548,14 @@ app.post('/api/chats', wrap(async (req) => {
   const kind = String(req.body?.kind || cfg.defaultAgent || 'claude')
   if (kind !== 'chat' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   const model = typeof req.body?.model === 'string' ? req.body.model.trim().slice(0, 200) : ''
+  if (kind !== 'chat' && model && model !== 'default' && !validModel(model)) throw new Error('That isn\'t a model name')
   const dir = ensureDir(path.join(DATA, 'chats'))
   for (const f of ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md']) fs.writeFileSync(path.join(dir, f), CHAT_NOTE)
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label === 'Chats')
   const title = String(req.body?.title || req.body?.prompt || 'New chat').replace(/\s+/g, ' ').trim().slice(0, 40) || 'New chat'
-  const out = await launchAgent({ kind, model: model || undefined, cwd: dir, label: title, workspaceId: ws?.id, newSpace: ws ? undefined : 'Chats', prompt: String(req.body?.prompt || '').trim() || undefined, account: req.body?.account ? String(req.body.account) : undefined, effort: typeof req.body?.effort === 'string' ? req.body.effort : undefined, ...(kind === 'chat' && model ? { env: { BRIDGE_CHAT_MODEL: model } } : {}) })
+  const out = await launchAgent({ kind, model: model || undefined, pinModel: kind !== 'chat' && !!model && model !== 'default', cwd: dir, label: title, workspaceId: ws?.id, newSpace: ws ? undefined : 'Chats', prompt: String(req.body?.prompt || '').trim() || undefined, account: req.body?.account ? String(req.body.account) : undefined, effort: typeof req.body?.effort === 'string' ? req.body.effort : undefined, ...(kind === 'chat' && model ? { env: { BRIDGE_CHAT_MODEL: model } } : {}) })
+  if (kind !== 'chat' && model && out?.paneId) rememberModel({ kind, paneId: out.paneId }, model)
   pushFleet()
   if (req.body?.typed && req.body?.prompt) noteTyped({ typed: req.body.typed, text: req.body.prompt }, { kind, title, plainChat: true, paneId: out?.paneId })
   if (isPhone(req)) counts.add('phone.agentsStarted')

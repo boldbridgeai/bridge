@@ -15,10 +15,10 @@ const LOOPBACK = new Set(['127.0.0.1'])
 
 // What a window showing another computer needs of the app: windows (an agent in one of its own, this
 // computer's main one, a device in one of its own), saying what an update would lose in it, and the
-// agent it has on screen (for the dictation window). And the Allow access tile's own two, a data:
-// page, which check it's the tile.
+// agent it has on screen (for the dictation window). And the Allow access tile's own channels, a
+// data: page, which each check it's the tile.
 const MACHINE = ['bridge:popout', 'bridge:focus-main', 'bridge:focus-popout', 'bridge:open-machine', 'bridge:busy-said', 'bridge:looking']
-const SELF = ['bridge:tile-drag', 'bridge:tile-close']
+const SELF = ['bridge:tile-drag', 'bridge:tile-reveal', 'bridge:tile-resize', 'bridge:tile-close']
 // Links out of the app open in their own apps, but only web, mail and Mail's message links: file:,
 // smb: and other schemes can mount a network share or start a program.
 const OUTSIDE = new Set(['http:', 'https:', 'mailto:', 'message:'])

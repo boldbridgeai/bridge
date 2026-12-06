@@ -28,13 +28,14 @@ import { tx } from './i18n/index.js'
 //          run as Bridge AI, never have it
 export const KINDS = {
   microphone: { label: tx('Microphone'), why: tx('Voice notes, dictation and meeting notes.'), app: true, reset: true, win: true },
+  screen: { label: tx('Screen Recording'), paneLabel: tx('Screen & System Audio Recording'), why: tx("Meeting slides, who's speaking on a call, and viewing this Mac from another device."), app: true, reset: true, helper: true },
   accessibility: { label: tx('Accessibility'), why: tx('Pasting what you dictate where you\'re typing.'), app: true, reset: true, helper: true },
   'input-monitoring': { label: tx('Input Monitoring'), why: tx('Fn or the right ⌥ held as the dictation key, from other apps.'), app: true, reset: true, helper: true },
   calendars: { label: tx('Calendars'), why: tx('Your schedule in Today, and meeting notes named after their event.'), reset: true },
   reminders: { label: tx('Reminders'), why: tx('Your own to-dos from meetings, in the Reminders list you pick.'), reset: true },
   'full-disk': { label: tx('Full Disk Access'), why: tx('Reading Mail, for your inbox and for meeting notes.'), reset: true, restart: true },
   files: { label: tx('Files & Folders'), why: tx('Agents working in your Desktop, Documents or Downloads folder.'), reset: true, restart: true },
-  audio: { label: tx('Screen & System Audio Recording'), why: tx('A call\'s sound, for meeting notes.'), reset: true },
+  audio: { label: tx('Screen & System Audio Recording'), why: tx('Recording the other side of calls for complete meeting notes.'), reset: true },
   automation: { label: tx('Automation'), why: tx('Moving files to the Trash through Finder.'), reset: true },
   notifications: { label: tx('Notifications'), why: tx('When an agent needs you or finishes.'), app: true, win: true },
 }
@@ -202,7 +203,7 @@ export function usePermission(pane, { folder = null, onAllowed, stale = false, q
         // System Settings. One that had said no before (an older app): System Settings, below.
         if (before === 'ask') { setState('denied'); setStep(null); return }
       }
-      if (pane === 'calendars' || pane === 'reminders') setStep('asking')
+      if (pane === 'calendars' || pane === 'reminders' || pane === 'audio') setStep('asking')
       const r = await openSettings()
       if (r === 'ok' || r === 'restart') { await check(); return }
       watch('settings')

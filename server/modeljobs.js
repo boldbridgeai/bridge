@@ -31,6 +31,7 @@ import fs from 'node:fs'
 import { DATA, dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import * as modelList from './modellist.js'
 import { placeEn } from '../shared/places.js'
+import { normalizeModelRouter } from '../shared/router.js'
 
 // cloud: Auto keeps it on your cloud model when you have one (small models are slow and weaker at
 // live suggestions, and draw weaker diagrams).
@@ -53,6 +54,10 @@ export function listOf(cfg, job) {
   if (!Array.isArray(l)) return null
   const ids = [...new Set(l.filter((x) => typeof x === 'string' && ID.test(x)))].slice(0, MOST)
   return ids.length ? ids : null
+}
+export function routerChain(cfg) {
+  const { chain } = normalizeModelRouter(cfg?.modelRouter)
+  return chain.length ? chain : null
 }
 const nameOf = (job) => JOBS.find((j) => j.id === job)?.label || job
 
@@ -100,7 +105,7 @@ export function fromList({ job, own, models = [], provider }) {
 //   this one job on your cloud model (the transcript cleanup, which small models do poorly).
 // { id, where: 'local'|'cloud'|null, auto: whether Auto chose, kept: set to stay here, why }, or
 // { error } when it's set to stay here and can't.
-export function route({ job, set = 'auto', first = null, cloud = null, local = null, here = null, need = null, limit = null, seconds = null, missing = null, better = false }) {
+export function route({ job, set = 'auto', first = null, cloud = null, local = null, here = null, fast = null, need = null, limit = null, seconds = null, missing = null, better = false, shortOverride = false }) {
   const at = (id) => (id ? (/^(ollama|lmstudio|bridge):/.test(id) ? 'local' : 'cloud') : null)
   const name = nameOf(job)
   if (set === 'local') {
@@ -110,8 +115,14 @@ export function route({ job, set = 'auto', first = null, cloud = null, local = n
     const fix = missing?.code === 'not_downloaded' ? `Download it in ${placeEn('providers')}, or set ${name} to Auto in ${placeEn('models')}.` : missing?.code === 'downloading' ? 'It runs once the download is done.' : `Set ${name} to Auto in ${placeEn('models')} to use your cloud model.`
     return { error: Object.assign(new Error(`${name} is set to run on this computer, but ${why}. ${fix}`), { code: 'local_missing' }) }
   }
+  const isCloudBetter = better || !!JOBS.find((j) => j.id === job)?.cloud
+  if (shortOverride && !isCloudBetter) {
+    const fitsLocal = !!local && (need == null || ((!limit || need <= limit.tokens) && !(seconds != null && seconds > SLOW)))
+    if (fitsLocal) return { id: local.id, where: 'local', auto: true, kept: false, why: 'short' }
+    if (fast && (need == null || need <= SHORT)) return { id: fast.id, where: at(fast.id), auto: true, kept: false, why: 'fast' }
+  }
   if (set === 'cloud' || !local || !cloud) return { id: first, where: at(first), auto: set !== 'cloud', kept: false, why: !cloud && first ? 'nothing else' : null }
-  if (better || JOBS.find((j) => j.id === job)?.cloud) return { id: cloud, where: 'cloud', auto: true, kept: false, why: 'better' }
+  if (isCloudBetter) return { id: cloud, where: 'cloud', auto: true, kept: false, why: 'better' }
   if (need == null) return { id: cloud, where: 'cloud', auto: true, kept: false, why: 'unknown' }
   if (limit && need > limit.tokens) return { id: cloud, where: 'cloud', auto: true, kept: false, why: limit.by === 'slow' ? 'slow' : 'long' }
   if (seconds != null && seconds > SLOW) return { id: cloud, where: 'cloud', auto: true, kept: false, why: 'slow' }

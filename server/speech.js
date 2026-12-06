@@ -28,6 +28,7 @@ import { machine, freeBytes, atLeast } from './machine.js'
 import * as asr from './asr.js'
 import * as memory from './meetmemory.js'
 import { placeEn } from '../shared/places.js'
+import { catalog } from '../shared/model-catalog.js'
 import * as counts from './counts.js'
 import * as aiConsent from './aiconsent.js'
 import * as letGo from './letgo.js'
@@ -506,15 +507,16 @@ async function apple(wav, { language }) {
 // ---------- Services ----------
 // key: the setting it uses (saved in Settings › Model Providers). price: per hour of audio, list
 // price in October 2026, to help pick; the service's own page is what counts.
+const speechCat = (id) => catalog().speech?.[id] || { models: [], price: {} }
 export const SERVICES = {
-  openai: { label: 'OpenAI', key: 'OPENAI_API_KEY', base: (e) => (e.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''), models: ['gpt-transcribe', 'gpt-4o-mini-transcribe', 'whisper-1'], price: { 'gpt-transcribe': '$0.27', 'gpt-4o-mini-transcribe': '$0.18', 'whisper-1': '$0.36' }, style: 'openai' },
-  groq: { label: 'Groq', key: 'GROQ_API_KEY', base: () => 'https://api.groq.com/openai/v1', models: ['whisper-large-v3-turbo', 'whisper-large-v3'], price: { 'whisper-large-v3-turbo': '$0.04', 'whisper-large-v3': '$0.11' }, style: 'openai' },
-  mistral: { label: 'Mistral (Voxtral)', key: 'MISTRAL_API_KEY', base: () => 'https://api.mistral.ai/v1', models: ['voxtral-mini-latest'], price: { 'voxtral-mini-latest': '$0.18' }, style: 'openai' },
-  together: { label: 'Together AI', key: 'TOGETHER_API_KEY', base: () => 'https://api.together.ai/v1', models: ['openai/whisper-large-v3', 'nvidia/parakeet-tdt-0.6b-v3'], price: { 'openai/whisper-large-v3': '$0.09', 'nvidia/parakeet-tdt-0.6b-v3': '$0.09' }, style: 'openai' },
-  deepgram: { label: 'Deepgram', key: 'DEEPGRAM_API_KEY', models: ['nova-3'], price: { 'nova-3': '$0.26' }, style: 'deepgram' },
-  elevenlabs: { label: 'ElevenLabs Scribe', key: 'ELEVENLABS_API_KEY', models: ['scribe_v2'], price: { scribe_v2: '$0.22' }, style: 'elevenlabs' },
-  assemblyai: { label: 'AssemblyAI', key: 'ASSEMBLYAI_API_KEY', models: ['default'], price: { default: '$0.21' }, style: 'assemblyai' },
-  gemini: { label: 'Google Gemini', key: 'GEMINI_API_KEY', models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'], price: { 'gemini-2.5-flash': 'about $0.12' }, style: 'gemini' },
+  openai: { label: 'OpenAI', key: 'OPENAI_API_KEY', base: (e) => (e.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''), models: [...speechCat('openai').models], price: { ...speechCat('openai').price }, style: 'openai' },
+  groq: { label: 'Groq', key: 'GROQ_API_KEY', base: () => 'https://api.groq.com/openai/v1', models: [...speechCat('groq').models], price: { ...speechCat('groq').price }, style: 'openai' },
+  mistral: { label: 'Mistral (Voxtral)', key: 'MISTRAL_API_KEY', base: () => 'https://api.mistral.ai/v1', models: [...speechCat('mistral').models], price: { ...speechCat('mistral').price }, style: 'openai' },
+  together: { label: 'Together AI', key: 'TOGETHER_API_KEY', base: () => 'https://api.together.ai/v1', models: [...speechCat('together').models], price: { ...speechCat('together').price }, style: 'openai' },
+  deepgram: { label: 'Deepgram', key: 'DEEPGRAM_API_KEY', models: [...speechCat('deepgram').models], price: { ...speechCat('deepgram').price }, style: 'deepgram' },
+  elevenlabs: { label: 'ElevenLabs Scribe', key: 'ELEVENLABS_API_KEY', models: [...speechCat('elevenlabs').models], price: { ...speechCat('elevenlabs').price }, style: 'elevenlabs' },
+  assemblyai: { label: 'AssemblyAI', key: 'ASSEMBLYAI_API_KEY', models: [...speechCat('assemblyai').models], price: { ...speechCat('assemblyai').price }, style: 'assemblyai' },
+  gemini: { label: 'Google Gemini', key: 'GEMINI_API_KEY', models: [...speechCat('gemini').models], price: { ...speechCat('gemini').price }, style: 'gemini' },
   custom: { label: 'Another OpenAI-style service', key: 'SPEECH_API_KEY', base: (e) => String(e.SPEECH_BASE_URL || '').replace(/\/$/, ''), models: [], style: 'openai', custom: true },
 }
 

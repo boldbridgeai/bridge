@@ -35,20 +35,28 @@ try {
   // Bridge AI Screen (the helper app that holds it on a Mac: desktop/screenhelper.js, stood in for),
   // and what the person says when macOS asks. Everything asked of either is logged; Bridge AI's own
   // Accessibility is never looked at or asked for.
-  const mac = ({ mic = 'not-determined', ax = false, says = 'granted', platform = 'darwin', id = 'dev.bridge-ai.app', paste = true } = {}) => {
+  const mac = ({ mic = 'not-determined', screen = false, ax = false, says = 'granted', screenSays = null, platform = 'darwin', id = 'dev.bridge-ai.app', paste = true } = {}) => {
     const log = []
-    const st = { mic, ax }
+    const st = { mic, screen, ax }
     const sys = {
       getMediaAccessStatus: () => st.mic,
       askForMediaAccess: async () => { log.push('ask-mic'); if (st.mic === 'not-determined') st.mic = says; return st.mic === 'granted' },
       isTrustedAccessibilityClient: () => { log.push('own-ax'); return true },
     }
-    const helper = { status: async () => ({ accessibility: st.ax, listen: false }), ask: async (what) => { log.push(`ask-${what === 'accessibility' ? 'ax' : what}`); return what === 'accessibility' ? st.ax : false } }
+    const helper = {
+      watch: (ms) => log.push(`watch-${ms}`),
+      status: async () => ({ screen: st.screen, accessibility: st.ax, listen: false }),
+      ask: async (what) => {
+        log.push(`ask-${what === 'accessibility' ? 'ax' : what}`)
+        if (what === 'screen') { if (screenSays != null) st.screen = screenSays; return st.screen }
+        return what === 'accessibility' ? st.ax : false
+      },
+    }
     const p = create({
-      platform, systemPreferences: sys, bundleId: () => id, helperId: () => (id ? `${id}.screen` : null), helper, paste: () => paste,
+      platform, systemPreferences: sys, bundleId: () => id, helperId: () => (id ? `${id}.screen` : null), helper, paste: () => paste, settleMs: 0,
       openExternal: async (u) => { log.push(`open ${u}`) },
       showTile: async (k) => { log.push(`tile ${k}`); return true },
-      tccutil: async (args) => { log.push(`tccutil ${args.join(' ')}`); if (args[1] === 'Microphone') st.mic = 'not-determined'; if (args[1] === 'Accessibility') st.ax = false },
+      tccutil: async (args) => { log.push(`tccutil ${args.join(' ')}`); if (args[1] === 'Microphone') st.mic = 'not-determined'; if (args[1] === 'Accessibility') st.ax = false; if (args[1] === 'ScreenCapture') st.screen = false },
     })
     return { p, log, st }
   }
@@ -72,6 +80,19 @@ try {
     ok(first === 'asked' && log[0] === 'ask-ax' && log[1] === 'tile accessibility' && second === 'opened' && log.includes('open x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'), 'Accessibility: macOS\'s prompt the first time (for Bridge AI Screen, with the tile), its page after', log)
     st.ax = true
     ok(await p.status('accessibility') === 'ok' && await p.ask('accessibility') === 'ok' && !log.includes('own-ax'), 'turned on: noticed without asking, and asking says it\'s on; Bridge AI\'s own Accessibility never looked at', log)
+  }
+  {
+    const { p, log, st } = mac({ screen: false })
+    ok(p.kinds().includes('screen') && await p.status('screen') === 'ask', 'Screen Recording listed when Bridge AI Screen is present, starting as "not asked yet"')
+    const r = await p.ask('screen')
+    ok(r === 'opened' && log.indexOf('ask-screen') >= 0 && log.indexOf('ask-screen') < log.indexOf('open x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture') && log.includes('tile screen'), 'Screen Recording: asks macOS as Bridge AI Screen first so it appears in System Settings, then opens its page and tile', log)
+    st.screen = true
+    ok(await p.status('screen') === 'ok', 'Screen Recording turned on: noticed without asking')
+    log.length = 0
+    await p.reset('screen')
+    ok(log[0] === 'tccutil reset ScreenCapture dev.bridge-ai.app.screen' && log.includes('ask-screen'), 'Reset (Screen Recording): forgets Bridge AI Screen\'s ScreenCapture entry and asks again', log)
+    const granted = mac({ screen: false, screenSays: true })
+    ok(await granted.p.ask('screen') === 'ok' && !granted.log.some((l) => l.startsWith('open ')), 'Screen Recording allowed directly in macOS prompt: nothing else opened', granted.log)
   }
   {
     const { p, log } = mac({ mic: 'granted' })
@@ -131,6 +152,7 @@ try {
   const { rowsFor } = await import(pathToFileURL(path.join(ROOT, 'server', 'fixes.js')).href)
   const mac = rowsFor({ os: 'mac', desktop: true, paste: true, callSound: true, trash: false })
   ok(mac.join() === 'microphone,accessibility,calendars,full-disk,files,audio,automation,notifications', 'a Mac with the desktop app: everything it may ask for', mac)
+  ok(rowsFor({ os: 'mac', desktop: true, screen: true, paste: true }).join().startsWith('microphone,screen,accessibility'), 'Screen Recording listed after Microphone when the desktop app reports it')
   ok(rowsFor({ os: 'mac', desktop: true, listen: true }).includes('input-monitoring') && !rowsFor({ os: 'mac', desktop: true }).includes('input-monitoring') && !rowsFor({ os: 'win', desktop: true, listen: true }).includes('input-monitoring'), 'Input Monitoring listed only on a Mac with Fn or the right ⌥ as the key')
   ok(!rowsFor({ os: 'mac', desktop: true, trash: true }).includes('automation') && !rowsFor({ os: 'mac', desktop: true }).includes('audio') && !rowsFor({ os: 'mac', desktop: true }).includes('accessibility'), 'macOS 15 (its own trash): no Automation; no call\'s sound recorder: no Screen & System Audio; no pasting: no Accessibility')
   const term = rowsFor({ os: 'mac', desktop: false, trash: true })
@@ -149,9 +171,11 @@ const kit = await startKit('permissions', {
     BRIDGE_FIX_BUNDLE_ID: 'dev.bridge-ai.test',
     BRIDGE_TCCUTIL: path.join(bin, IS_WIN ? 'tccutil.cmd' : 'tccutil'),
     BRIDGE_OSASCRIPT: path.join(bin, IS_WIN ? 'osascript.cmd' : 'osascript'),
+    BRIDGE_CALLTAP: path.join(bin, IS_WIN ? 'calltap.cmd' : 'calltap'),
   }),
 })
-// tccutil and osascript stand-ins: each says what it was asked (tcc.log); osascript answers as
+// tccutil, osascript and calltap stand-ins: each says what it was asked (tcc.log / calltap.log).
+kit.program('calltap', fs.readFileSync(path.join(ROOT, 'test', 'stand-ins', 'calltap.cjs'), 'utf8'))
 // osascript.json says (Finder allowed, or -1743).
 kit.program('tccutil', `require('node:fs').appendFileSync(require('node:path').join(__dirname, 'tcc.log'), process.argv.slice(2).join(' ') + '\\n')\n`)
 kit.program('osascript', `const fs = require('node:fs'), p = require('node:path')
@@ -213,6 +237,16 @@ try {
     ok(/open x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_Automation/.test(kit.log().slice(before)) && (await kit.api('/fix/check?pane=automation')).state === 'denied', 'said no: its page of System Settings, and it\'s known to be off', kit.log().slice(before))
     fs.writeFileSync(path.join(kit.bin, 'osascript.json'), JSON.stringify({ answer: 'ok' }))
     ok((await kit.api('/fix/check?pane=automation')).state === 'ok', 'turned on: noticed (asking again asks nothing once it\'s answered)')
+    // System Audio Recording: checked via calltap --check and asked directly via calltap --ask before opening System Settings.
+    const tapLog = () => { try { return fs.readFileSync(path.join(kit.bin, 'calltap.log'), 'utf8') } catch { return '' } }
+    fs.writeFileSync(path.join(kit.bin, 'calltap.json'), JSON.stringify({ access: 'unknown', ask: 'allowed' }))
+    ok((await kit.api('/fix/check?pane=audio')).state === 'ask', 'System Audio Recording not asked yet: reported as ask without prompting')
+    const audioBefore = kit.log().length
+    const a1 = await kit.api('/fix/settings', { pane: 'audio' })
+    ok(a1.state === 'ok' && /ask allowed/.test(tapLog()) && !/Privacy_ScreenCapture/.test(kit.log().slice(audioBefore)), 'System Audio Recording: asks macOS directly via calltap --ask; when allowed, System Settings is not opened', { a1, tap: tapLog() })
+    fs.writeFileSync(path.join(kit.bin, 'calltap.json'), JSON.stringify({ access: 'denied', ask: 'denied' }))
+    const a2 = await kit.api('/fix/settings', { pane: 'audio' })
+    ok(a2.ok && /open x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_ScreenCapture/.test(kit.log().slice(audioBefore)) && (await kit.api('/fix/check?pane=audio')).state === 'denied', 'System Audio Recording denied: opens Screen & System Audio Recording pane after registering via calltap --ask', kit.log().slice(audioBefore))
   } catch (e) { ok(false, `crashed: ${String(e.message).split('\n')[0]}`) }
 
   // ---------- Settings › You › Permissions ----------
@@ -330,45 +364,46 @@ try {
     const s = await settings(d.p)
     const card = s.locator('.perm-handover')
     const allowBtn = () => card.locator('button', { hasText: 'Allow Bridge AI Screen' })
-    ok(!!(await until(() => card.isVisible(), 6000, 100)) && /Hand the screen and keyboard to Bridge AI Screen/.test(await card.innerText()) && /keep using what you allowed Bridge AI/.test(await card.innerText()) && /One step for Screen Recording, Accessibility/.test(await card.innerText()) && await allowBtn().count() === 1, 'Bridge AI Screen not allowed yet: a card above the list saying so, with one Allow for all of them', await card.innerText().catch(() => ''))
+    ok(!!(await until(() => card.isVisible(), 6000, 100)) && /Turn on Bridge AI Screen/.test(await card.innerText()) && /capture slides and see who's speaking in meetings/.test(await card.innerText()) && !/which agents run as/.test(await card.innerText()) && /Quick setup for Screen Recording, Accessibility/.test(await card.innerText()) && await allowBtn().count() === 1, 'Bridge AI Screen not allowed yet: warm, benefit-focused card above the list with security details tucked under Show Details and one Allow for all of them', await card.innerText().catch(() => ''))
     await s.scrollIntoViewIfNeeded().catch(() => {}); await shot(d.p, `${tag}permissions-handover`)
     await allowBtn().click()
     ok(!!(await until(async () => (await calls(d.p)).includes('handover:all'), 4000, 100)), 'Allow: one step, asked for Bridge AI Screen (never Bridge AI)', await calls(d.p))
     // The app goes through each in turn (main.js guide), and the card says which one is up now.
     await d.p.evaluate(() => window.__perm.tell({ guide: { at: 'screen', left: ['screen', 'accessibility'] } }))
-    ok(!!(await until(async () => /Now: Screen Recording\. In System Settings, turn on Bridge AI Screen\. This moves on by itself once it is\./.test(await card.innerText()) && await card.locator('button', { hasText: 'Open System Settings Again' }).isVisible(), 4000, 100)) && (await card.getAttribute('data-guide')) === 'screen', 'going through them: which one now, what to do in System Settings, and that it moves on by itself', await card.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Now: Screen Recording\. Turn on the Bridge AI Screen switch in System Settings — this continues automatically once it's on\./.test(await card.innerText()) && await card.locator('button', { hasText: 'Open System Settings Again' }).isVisible(), 4000, 100)) && (await card.getAttribute('data-guide')) === 'screen', 'going through them: which one now, what to do in System Settings, and that it moves on by itself', await card.innerText().catch(() => ''))
     await d.p.evaluate(() => window.__perm.tell({ pending: ['accessibility'], guide: { at: 'accessibility', left: ['accessibility'] } }))
     ok(!!(await until(async () => /Now: Accessibility\./.test(await card.innerText()), 4000, 100)), 'one turned on: on to the next by itself', await card.innerText().catch(() => ''))
-    // Turned on for Bridge AI instead of Bridge AI Screen: left on, and said plainly, with the button.
+    // Turned on for Bridge AI instead of Bridge AI Screen: left on, and said warmly, with the button.
     await d.p.evaluate(() => window.__perm.tell({ pending: [], guide: null, instead: ['screen'] }))
-    ok(!!(await until(async () => /Turn on Bridge AI Screen instead/.test(await card.innerText()) && /Screen Recording is on for Bridge AI, which agents run as, and off for Bridge AI Screen/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-instead')) === 'screen', 'turned on for Bridge AI instead: said plainly, with Allow Bridge AI Screen', await card.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Turn on Bridge AI Screen instead/.test(await card.innerText()) && /Screen Recording is turned on for Bridge AI rather than Bridge AI Screen/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-instead')) === 'screen', 'turned on for Bridge AI instead: said clearly, with Allow Bridge AI Screen', await card.innerText().catch(() => ''))
     // Bridge AI Screen keeps losing it (more than once in an hour), with it on for Bridge AI: said plainly.
     await d.p.evaluate(() => window.__perm.tell({ instead: ['screen'], taken: ['screen'] }))
-    ok(!!(await until(async () => /Something on this Mac keeps taking Screen Recording from Bridge AI Screen/.test(await card.innerText()) && /Check what's running on this Mac/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-taken')) === 'screen', 'Bridge AI Screen keeps losing it while it\'s on for Bridge AI: said plainly as something on this Mac taking it, with Allow Bridge AI Screen', await card.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Screen Recording keeps turning off for Bridge AI Screen/.test(await card.innerText()) && /Check what's resetting permissions on this Mac/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-taken')) === 'screen', 'Bridge AI Screen keeps losing it while it\'s on for Bridge AI: said calmly, with Allow Bridge AI Screen', await card.innerText().catch(() => ''))
     await d.p.evaluate(() => window.__perm.tell({ instead: [], taken: [], managed: ['screen'] }))
-    ok(!!(await until(async () => /A profile on this Mac allows Screen Recording to Bridge AI/.test(await card.innerText()) && await allowBtn().count() === 0, 4000, 100)), 'one a profile keeps on Bridge AI: said, with who to ask (nothing to allow here)', await card.innerText().catch(() => ''))
-    // Something keeps stopping Bridge AI Screen: said plainly, with Try Again; Show Details, with Diagnose.
+    ok(!!(await until(async () => /This Mac's management profile allows Screen Recording for Bridge AI/.test(await card.innerText()) && await allowBtn().count() === 0, 4000, 100)), 'one a profile keeps on Bridge AI: said, with who to ask (nothing to allow here)', await card.innerText().catch(() => ''))
+    // Something keeps stopping Bridge AI Screen: said plainly, with Try Again; Show Details, with Why a separate helper and Diagnose.
     await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], trouble: { why: 'stopped', n: 3, said: 'Something other than Bridge AI stopped Bridge AI Screen.', history: [{ at: Date.now(), why: 'stopped', said: 'Something other than Bridge AI stopped Bridge AI Screen.' }, { at: Date.now() - 60e3, why: 'unsigned', said: 'The Bridge AI Screen here isn\'t the one built with this Bridge AI.' }] } }))
-    ok(!!(await until(async () => /Something keeps stopping Bridge AI Screen/.test(await card.innerText()) && /Something other than Bridge AI stopped/.test(await card.innerText()), 4000, 100)), 'something keeps stopping Bridge AI Screen: said on the card', await card.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Bridge AI Screen keeps stopping/.test(await card.innerText()) && /Something other than Bridge AI stopped/.test(await card.innerText()), 4000, 100)), 'something keeps stopping Bridge AI Screen: said on the card', await card.innerText().catch(() => ''))
     await card.locator('button', { hasText: 'Show Details' }).click()
-    ok(!!(await until(async () => (await card.locator('.perm-handover-log li').count()) === 2 && /isn't the one built with this Bridge AI/.test(await card.innerText()), 4000, 100)), 'Show Details: what stopped it lately, each time, newest first', await card.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Why a separate helper: macOS shares Bridge AI's own permissions with the coding agents you run/.test(await card.innerText()) && (await card.locator('.perm-handover-log li').count()) === 2 && /isn't the one built with this Bridge AI/.test(await card.innerText()), 4000, 100)), 'Show Details: explains why Bridge AI uses a separate helper, plus what stopped it lately, newest first', await card.innerText().catch(() => ''))
     await card.locator('button', { hasText: 'Diagnose Bridge AI Screen' }).click()
     ok(!!(await until(async () => (await calls(d.p)).includes('diagnose') && /responsible pid 41 \(its own, exec\)/.test(await card.innerText()) && /What a new process of it may do now/.test(await card.innerText()), 4000, 100)), 'Diagnose Bridge AI Screen: what the app found, line by line (also in its log)', await card.innerText().catch(() => ''))
     await card.locator('button', { hasText: 'Try Again' }).click()
     ok(!!(await until(async () => (await calls(d.p)).includes('restart-screen'), 3000, 100)), 'Try Again starts it again')
-    // Handed over, and Bridge AI Screen no longer has it: Allow again, and never Bridge AI's own.
+    // Handed over, and Bridge AI Screen no longer has it: Allow again, warmly.
     await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], trouble: null, lost: ['accessibility'] }))
-    ok(!!(await until(async () => /Bridge AI Screen no longer has Accessibility/.test(await card.innerText()) && /doesn't use its own instead/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)), 'one handed over that Bridge AI Screen no longer has: said, with Allow Bridge AI Screen', await card.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Turn Accessibility back on for Bridge AI Screen/.test(await card.innerText()) && /Allow Bridge AI Screen again/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)), 'one handed over that Bridge AI Screen no longer has: said warmly, with Allow Bridge AI Screen', await card.innerText().catch(() => ''))
     // Waiting a day on: said, with since when.
     await d.p.evaluate(() => window.__perm.tell({ pending: ['screen'], lost: [], stuck: true, since: Date.now() - 2 * 86400e3 }))
     ok(!!(await until(async () => /Waiting since/.test(await card.innerText()), 4000, 100)), 'still waiting a day on: said, with since when', await card.innerText().catch(() => ''))
     await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], lost: [], trouble: null, stuck: false }))
     const quietLine = s.locator('.perm-helper')
-    ok(!!(await until(async () => await card.count() === 0 && await quietLine.isVisible(), 4000, 100)) && /holds Screen Recording, Accessibility and Input Monitoring for its features/.test(await quietLine.innerText()), 'nothing left to hand over or say: no card, one quiet line about Bridge AI Screen', await s.innerText().catch(() => ''))
+    ok(!!(await until(async () => await card.count() === 0 && await quietLine.isVisible(), 4000, 100)) && /handles meeting slides and speaker names, dictation paste, and Remote Screen/.test(await quietLine.innerText()), 'nothing left to hand over or say: no card, one warm line about Bridge AI Screen', await s.innerText().catch(() => ''))
     // (Details stay open as they were: opened above while something stopped it.)
     if (await quietLine.locator('button', { hasText: 'Show Details' }).count()) await quietLine.locator('button', { hasText: 'Show Details' }).click()
+    ok(/Why a separate helper:/.test(await quietLine.innerText()), '...with the security explanation inside Show Details')
     await quietLine.locator('button', { hasText: 'Diagnose Bridge AI Screen' }).click()
-    ok(!!(await until(async () => (await quietLine.locator('.perm-diag li').count()) === 2, 4000, 100)), '...with Show Details and Diagnose still there', await quietLine.innerText().catch(() => ''))
+    ok(!!(await until(async () => (await quietLine.locator('.perm-diag li').count()) === 2, 4000, 100)), '...and Diagnose still there', await quietLine.innerText().catch(() => ''))
     ok(d.errors.length === 0, 'no page errors', d.errors)
     await d.ctx.close()
     const none = await open({ list: rows(ALL), app: {} })

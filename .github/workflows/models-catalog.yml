@@ -1,0 +1,85 @@
+# Nightly model catalog refresh & provider contract smoke check.
+# Refreshes shared/model-catalog.json from public metadata, verifies offline provider contracts,
+# opens or updates a PR if anything changed, and optionally probes live provider /models endpoints
+# for any API keys configured as repository secrets.
+name: Model Catalog Sync
+
+on:
+  schedule:
+    - cron: '23 9 * * *' # daily around 2 AM Pacific
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Refresh catalog & check contracts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Sync model catalog
+        run: node scripts/sync-models.mjs --write
+      - name: Run offline provider contract & model-list tests
+        run: node test/run.mjs provider-contracts model-lists
+      - name: Open or update PR if catalog changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet shared/model-catalog.json; then
+            echo "Catalog is up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="chore/sync-model-catalog"
+          git checkout -B "$BRANCH"
+          git add shared/model-catalog.json
+          git commit -m "Refresh model catalog"
+          git push --force origin "$BRANCH"
+          if ! gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number' | grep -q .; then
+            gh pr create \
+              --head "$BRANCH" \
+              --base main \
+              --title "Refresh model catalog" \
+              --body "Automated daily refresh of \`shared/model-catalog.json\` verified against \`provider-contracts\` and \`model-lists\`."
+          fi
+
+  smoke:
+    name: Live provider smoke check
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Probe configured provider /models endpoints
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          TOGETHER_API_KEY: ${{ secrets.TOGETHER_API_KEY }}
+          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: node scripts/sync-models.mjs --live

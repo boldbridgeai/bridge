@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
-import AccountMenu, { listed, setDefault, lapsed, asList, nameOf as accountName, AcctDot, limitsOf, limitWords, statusText } from './AccountMenu.jsx'
+import AccountMenu, { listed, setDefault, lapsed, asList, nameOf as accountName, AcctDot, limitsOf, limitWords, statusText, providerName, poolGroupsOf } from './AccountMenu.jsx'
 import { addAccount } from './AddAccount.jsx'
 import { AgentIcon } from './settings/ProviderIcon.jsx'
 import UpdateChip from './UpdateChip.jsx'
@@ -25,8 +25,15 @@ import './status.css'
 // small chip, while there's room. Its button shows usage's ring, and a count when something pinned
 // that wants you (an update, setup, a restart) had to leave the bar for want of room.
 
-const NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', grok: 'Grok' }
 const level = (v) => (v == null ? 'unknown' : v < 10 ? 'critical' : v < 30 ? 'warning' : 'good')
+
+// Single-account providers (like Antigravity, Cursor, Copilot) to list in the top menu alongside
+// multi-account agents.
+function otherProvidersOf(quota, shown, primary) {
+  if (quota?.off) return []
+  const inGroups = new Set((shown || []).map((g) => g.kind))
+  return (quota?.providers || []).filter((p) => !inGroups.has(p.provider) && (p.usable || p.allow || p.provider === primary))
+}
 
 // The default provider's usage: the account new agents start on (with several, and whether Auto
 // picked it), its 5-hour window and its week (a plan with no 5-hour window shows its week once, one
@@ -36,21 +43,35 @@ const level = (v) => (v == null ? 'unknown' : v < 10 ? 'critical' : v < 30 ? 'wa
 // it's in the menu and on hover, not in the bar. tight is the bar's one figure and the ring's.
 export function usageOf(quota, primary) {
   const groups = quota?.accounts || []
-  const g = groups.find((x) => x.kind === primary)
-  const act = asList(g) ? g.accounts.find((a) => a.active) : null
+  let activePrimary = primary
+  let g = groups.find((x) => x.kind === activePrimary)
+  let act = asList(g) ? g.accounts.find((a) => a.active) : null
+  let p = act || quota?.providers?.find((x) => x.provider === activePrimary)
+  // If the default provider isn't set up (and isn't a lapsed/Keychain-locked login), fall back to
+  // an active provider (e.g. Antigravity when Claude isn't installed).
+  const missingPrimary = !quota?.off && !asList(g) && (!p || (!p.usable && !p.allow && !lapsed(p) && (p.notSetUp || p.status === 'auth_required')))
+  if (missingPrimary) {
+    const fallback = quota?.providers?.find((x) => x.provider === quota.bestNow && x.usable) || quota?.providers?.find((x) => x.usable)
+    if (fallback) {
+      activePrimary = fallback.provider
+      g = groups.find((x) => x.kind === activePrimary)
+      act = asList(g) ? g.accounts.find((a) => a.active) : null
+      p = act || fallback
+    }
+  }
   const auto = !!act && g.setting === 'auto'
-  const name = NAMES[primary] || primary
-  if (quota?.off) return { off: true, groups, act, auto, name }
-  const p = act || quota?.providers?.find((x) => x.provider === primary)
-  if (!p) return groups.length ? { groups, act, auto, name } : null
+  const name = providerName(activePrimary)
+  if (quota?.off) return { off: true, groups, act, auto, name, primary: activePrimary }
+  if (!p) return groups.length ? { groups, act, auto, name, primary: activePrimary } : null
   const limits = limitsOf(p)
   const own = limits.filter((l) => !l.model)
-  const week = own.find((l) => l.kind === 'weekly')
-  const sess = own.find((l) => l.kind === 'session') || own.find((l) => l.kind !== 'weekly')
   const lowest = (list) => list.reduce((m, l) => (!m || l.pct < m.pct ? l : m), null)
+  const week = lowest(own.filter((l) => l.kind === 'weekly'))
+  const sess = lowest(own.filter((l) => l.kind === 'session')) || own.find((l) => l.kind !== 'weekly')
+  const pools = poolGroupsOf(p)
   const plan = lowest(own), model = lowest(limits.filter((l) => l.model))
   const tight = model && (!plan || (model.pct < 30 && model.pct < plan.pct)) ? model : plan
-  return { groups, act, auto, p, limits, week, sess, tight, ring: tight, name }
+  return { groups, act, auto, p, limits, pools, week, sess, tight, ring: tight, name, primary: activePrimary }
 }
 
 // Why there's no figure to show, in a word: macOS's Allow, a sign-in, a reading on its way.
@@ -77,11 +98,13 @@ const Pct = ({ l }) => <b className={level(l.pct) === 'good' ? 'u-pct' : `u-pct 
 // The 5-hour window's and the week's figures, and a model's own once it's the one running out, or
 // why there are none.
 function Figs({ u }) {
-  const { p, sess, week, tight } = u
+  const { p, sess, week, tight, pools } = u
   if (u.off) return <span className="muted">{t('usage off')}</span>
   if (!p) return null
   if (!p.usable) return <span className="muted">{noFigure(p)}</span>
-  const figs = [sess, week, tight?.model && tight].filter(Boolean)
+  const figs = pools?.length > 1
+    ? pools.map((g) => g.tight).filter(Boolean)
+    : [sess, week, tight?.model && tight].filter(Boolean)
   if (!figs.length) return <span className="muted">{t('no data')}</span>
   return (
     <span className="status-row-figs">
@@ -90,10 +113,9 @@ function Figs({ u }) {
   )
 }
 
-// Usage's row: who new agents start with and how much is left. With accounts listed it opens the
-// account menu (switch, Add another account, Usage details); otherwise Today's Usage card.
-function UsageRow({ u, onClick }) {
-  const menu = u.groups.length > 0
+// Usage's row: who new agents start with and how much is left. With accounts or other plans listed
+// it opens the account menu (switch, Add another account, Usage details); otherwise Today's Usage card.
+function UsageRow({ u, menu, onClick }) {
   return (
     <button type="button" className="status-row usage-chip" onClick={onClick} aria-haspopup={menu ? 'menu' : undefined} title={[...usageSays(u), clickSays(menu)].join('\n')}>
       <Ring u={u} />
@@ -127,26 +149,32 @@ function Tight({ u }) {
 // the menu it opens (or Today's Usage card, with one account) and on hover. As the bar gives way
 // (useFit in App.jsx) the account's name goes first (pin-word, its color stays), then which limit
 // the figure is (pin-long).
-export function UsageChip({ quota, primary, onUsage, onAddAccount }) {
+export function UsageChip({ quota, primary, onPrimary, onUsage, onAddAccount }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef(null)
   const u = usageOf(quota, primary)
   if (!u) return null
-  const menu = u.groups.length > 0
-  const shown = menu ? listed(u.groups, primary) : []
+  const shownBase = listed(u.groups, u.primary)
+  const shown = shownBase.length ? shownBase : u.groups.slice(0, 1)
+  const others = otherProvidersOf(quota, shown, u.primary)
+  const menu = u.groups.length > 0 || others.length > 0
   const says = usageSays(u)
+  const pick = (kind, id) => {
+    if (kind && onPrimary && kind !== u.primary) onPrimary(kind)
+    return setDefault(u.groups, kind, id)
+  }
   return (
     <div className="acct-wrap" ref={wrap}>
       <button type="button" className="top-chip usage-chip usage-pin" onClick={menu ? () => setOpen((o) => !o) : onUsage} aria-haspopup={menu ? 'menu' : undefined} aria-expanded={menu ? open : undefined}
         title={[...says, clickSays(menu)].join('\n')} aria-label={says.join('. ')}>
-        {u.off ? <Icon name="gauge" size={14} /> : <AgentIcon kind={primary} size={16} name={u.name} />}
+        {u.off ? <Icon name="gauge" size={14} /> : <AgentIcon kind={u.primary} size={16} name={u.name} />}
         {u.act && <AcctDot a={u.act} />}
         {u.act && <b className="usage-acct pin-word">{accountName(u.act)}</b>}
         <Tight u={u} />
         {menu && <Icon name="down" size={11} className="usage-caret" />}
       </button>
       {open && (
-        <AccountMenu groups={shown.length ? shown : u.groups.slice(0, 1)} anchor={wrap} className="top" off={!!quota?.off} onClose={() => setOpen(false)} onPick={(kind, id) => setDefault(u.groups, kind, id)}
+        <AccountMenu groups={shown} providers={others} primary={u.primary} onPrimary={onPrimary} anchor={wrap} className="top" off={!!quota?.off} onClose={() => setOpen(false)} onPick={pick}
           onAdd={onAddAccount} extra={[{ icon: 'gauge', label: t('Usage details'), run: onUsage }]} />
       )}
     </div>
@@ -162,17 +190,23 @@ export function UsageChip({ quota, primary, onUsage, onAddAccount }) {
 // Usage's card under it says why, with Turn on.
 export function PhoneUsage() {
   const { data: quota } = usePoll('/quota', 5 * 60 * 1000)
-  const [primary] = useShared('cc-primary', 'claude')
+  const [primary, setPrimary] = useShared('cc-primary', 'claude')
   const [open, setOpen] = useState(false)
   const wrap = useRef(null)
   const u = usageOf(quota, primary)
   if (!u) return null
-  const menu = u.groups.length > 0
-  const shown = menu ? listed(u.groups, primary) : []
+  const shownBase = listed(u.groups, u.primary)
+  const shown = shownBase.length ? shownBase : u.groups.slice(0, 1)
+  const others = otherProvidersOf(quota, shown, u.primary)
+  const menu = u.groups.length > 0 || others.length > 0
   const says = u.off ? [] : usageSays(u).slice(1)
+  const pick = (kind, id) => {
+    if (kind && kind !== u.primary) setPrimary(kind)
+    return setDefault(u.groups, kind, id)
+  }
   const head = (
     <>
-      {u.off ? <Icon name="gauge" size={18} /> : <AgentIcon kind={primary} size={24} name={u.name} />}
+      {u.off ? <Icon name="gauge" size={18} /> : <AgentIcon kind={u.primary} size={24} name={u.name} />}
       <span className="usage-now-who">
         <small>{u.act ? t('New {agent} agents start on', { agent: u.name }) : t('{name} usage', { name: u.name })}</small>
         {u.act && (
@@ -194,7 +228,7 @@ export function PhoneUsage() {
       {u.auto && <p className="usage-now-says">{t('Auto starts new agents here now: it has the most left')}</p>}
       {says.length > 0 && <ul className="usage-now-says">{says.map((line) => <li key={line}>{line}</li>)}</ul>}
       {open && (
-        <AccountMenu groups={shown.length ? shown : u.groups.slice(0, 1)} anchor={wrap} className="inline" off={!!quota?.off} onClose={() => setOpen(false)} onPick={(kind, id) => setDefault(u.groups, kind, id)}
+        <AccountMenu groups={shown} providers={others} primary={u.primary} onPrimary={setPrimary} anchor={wrap} className="inline" off={!!quota?.off} onClose={() => setOpen(false)} onPick={pick}
           onAdd={addAccount} />
       )}
     </section>
@@ -302,7 +336,7 @@ export function ClockChip() {
 // folded: how many of the bar's pinned news chips (Updated, setup, the update, a restart) are out
 // of it for want of room. restartFolded: Restart to apply asked for (Settings) while its chip isn't
 // in the bar (unpinned, or no room) opens it here instead. onPins: Settings › Appearance's list.
-export default function StatusMenu({ quota, primary, update, upNote, fresh, fleet, conf, folded = 0, restartFolded = false, onUsage, onAddAccount, onWeather, onCalendar, onUpdateDetails, onPins, recording = null }) {
+export default function StatusMenu({ quota, primary, onPrimary, update, upNote, fresh, fleet, conf, folded = 0, restartFolded = false, onUsage, onAddAccount, onWeather, onCalendar, onUpdateDetails, onRelaunchDismiss, onPins, recording = null }) {
   const [open, setOpen] = useState(null) // null | 'menu' | 'accounts'
   const [ask, setAsk] = useState(null) // a row to open with the menu: 'restart'
   const wrap = useRef(null)
@@ -324,9 +358,16 @@ export default function StatusMenu({ quota, primary, update, upNote, fresh, flee
   }, [open])
   useEffect(() => { if (!open) setAsk(null) }, [open])
   const close = (fn) => () => { setOpen(null); fn?.() }
-  const shown = u ? listed(u.groups, primary) : []
+  const shownBase = u ? listed(u.groups, u.primary) : []
+  const shown = u ? (shownBase.length ? shownBase : u.groups.slice(0, 1)) : []
+  const others = u ? otherProvidersOf(quota, shown, u.primary) : []
+  const usageMenu = !!u && (u.groups.length > 0 || others.length > 0)
+  const pick = (kind, id) => {
+    if (kind && onPrimary && u && kind !== u.primary) onPrimary(kind)
+    return setDefault(u.groups, kind, id)
+  }
   const label = folded ? (folded === 1 ? t('Status: {n} thing wants you', { n: folded }) : t('Status: {n} things want you', { n: folded })) : t('Status')
-  const showUpdate = update?.available || (update?.held && upNote?.line)
+  const showUpdate = update?.available || !!update?.relaunchFailed || (update?.held && upNote?.line)
   return (
     <div className="status-wrap" ref={wrap}>
       <button type="button" className="top-chip status-btn" data-tour="usage" onClick={() => setOpen(open === 'menu' ? null : 'menu')} aria-haspopup="dialog" aria-expanded={open === 'menu'} aria-label={label}
@@ -342,10 +383,10 @@ export default function StatusMenu({ quota, primary, update, upNote, fresh, flee
           <div className="status-list">
             <Pinned id="update"><Quiet name="Updated"><FreshChip fresh={fresh} row /></Quiet></Pinned>
             <Pinned id="setup"><Quiet name="Setting up"><SetupChip line /></Quiet></Pinned>
-            {showUpdate && <Pinned id="update"><Quiet name="Update"><UpdateChip u={update} row onDetails={close(onUpdateDetails)} onDone={upNote?.hide} /></Quiet></Pinned>}
+            {showUpdate && <Pinned id="update"><Quiet name="Update"><UpdateChip u={update} row onDetails={close(onUpdateDetails)} onDone={upNote?.hide} onRelaunchDismiss={onRelaunchDismiss} /></Quiet></Pinned>}
             <Pinned id="restart"><Quiet name="Restart"><RestartChip line startOpen={ask === 'restart'} fleet={fleet} runtime={conf?.runtime?.name} keep={!!conf?.runtime?.keep} /></Quiet></Pinned>
             <Quiet name="Next meeting"><NextMeetingChip row onClick={close(onCalendar)} recording={recording} /></Quiet>
-            {u && <Pinned id="usage"><UsageRow u={u} onClick={u.groups.length ? () => setOpen('accounts') : close(onUsage)} /></Pinned>}
+            {u && <Pinned id="usage"><UsageRow u={u} menu={usageMenu} onClick={usageMenu ? () => setOpen('accounts') : close(onUsage)} /></Pinned>}
             {conf && <Pinned id="sounds"><SoundButton conf={conf} row /></Pinned>}
           </div>
           {/* How to change what's in the bar, said where the pins are. */}
@@ -356,7 +397,7 @@ export default function StatusMenu({ quota, primary, update, upNote, fresh, flee
         </div>
       )}
       {open === 'accounts' && (
-        <AccountMenu groups={shown.length ? shown : u.groups.slice(0, 1)} anchor={wrap} className="top" off={!!quota?.off} onClose={() => setOpen(null)} onPick={(kind, id) => setDefault(u.groups, kind, id)}
+        <AccountMenu groups={shown} providers={others} primary={u.primary} onPrimary={onPrimary} anchor={wrap} className="top" off={!!quota?.off} onClose={() => setOpen(null)} onPick={pick}
           onAdd={onAddAccount} extra={[{ icon: 'gauge', label: t('Usage details'), run: onUsage }]} />
       )}
     </div>

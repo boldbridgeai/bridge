@@ -309,7 +309,7 @@ app.setName(DEV ? 'Bridge AI Dev' : 'Bridge AI')
 // A separate data folder (BRIDGE_HOME) is a separate Bridge AI: give it its own window profile so it
 // can run next to your usual one.
 if (process.env.BRIDGE_HOME) app.setPath('userData', path.join(DATA, 'desktop'))
-if (!app.requestSingleInstanceLock()) app.quit()
+if (!app.requestSingleInstanceLock()) { app.quit(); return }
 const STATE = path.join(app.getPath('userData'), 'window.json')
 
 let win = null
@@ -851,13 +851,14 @@ ipc.handle('bridge:full-screen', (e, on) => {
 // Seconds since you last touched the computer, so a window left in front while you're away
 // doesn't keep your phone quiet.
 ipc.handle('bridge:idle', (e) => (fromApp(e) ? powerMonitor.getSystemIdleTime() : null))
+// Built app: relaunch with no arguments so macOS's -psn_ or any stale switch isn't carried over.
+const relaunchApp = () => { relaunching = true; app.relaunch(BUNDLED ? { args: [] } : undefined) }
 // Restart Bridge AI, server too: what you allow in System Settings (Full Disk Access, say) only
 // reaches processes started after. The relaunched app starts the server again. Agents keep
 // running in the terminal host meanwhile, unless Keep agents running is off.
 ipc.handle('bridge:restart', (e) => {
   if (!fromApp(e)) return false
-  relaunching = true
-  app.relaunch()
+  relaunchApp()
   stopServer()
   app.quit()
   return true
@@ -870,27 +871,12 @@ const BUNDLE = IS_MAC ? /^(.*?\.app)\//.exec(process.execPath)?.[1] || null : nu
 // This app's bundle ID, as macOS files its permissions under (from its own Info.plist).
 const bundleId = () => { try { return /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(path.join(BUNDLE, 'Contents', 'Info.plist'), 'utf8'))?.[1] || null } catch { return null } }
 const APP_NAME = BUNDLE ? path.basename(BUNDLE, '.app') : 'Bridge AI'
-const TILE_STEPS = {
-  'full-disk': { drag: true, text: `Drag ${APP_NAME} into the list above, then turn it on` },
-  files: { text: `Under ${APP_NAME}, turn on the folders your projects are in` },
-  calendars: { text: `Turn on ${APP_NAME} in the list above` },
-  microphone: { text: `Turn on ${APP_NAME} in the list above` },
-  automation: { text: `Under ${APP_NAME}, turn on Finder` },
-  notifications: { text: `Turn on Allow notifications for ${APP_NAME}` },
-  // Dictation's "Where I'm typing" (dictation.js), control from your devices: Bridge AI Screen's,
-  // listed already, by macOS's own question (screen: the helper's own tile).
-  accessibility: { screen: true, text: 'Turn on Bridge AI Screen in the list above' },
-  // A call's sound for meeting notes: listed once a recording has asked.
-  audio: { text: `Under System Audio Recording Only, turn on ${APP_NAME}` },
-  // This screen, seen from another of your devices (remote.js), and a call's names: Bridge AI
-  // Screen's, listed once it has asked, or dragged in.
-  screen: { screen: true, drag: true, text: 'Under Screen & System Audio Recording, turn on Bridge AI Screen (or drag it into the list)' },
-  // Fn or the right ⌥ as the dictation key (dictation.js): Bridge AI Screen's, listed already, by
-  // macOS's own question.
-  'input-monitoring': { screen: true, text: 'Turn on Bridge AI Screen in the list above' },
-}
-let tile = null // { win, pane, timer, poll, icon }
+const tileLib = require('./tile.js')
+const TILE_STEPS = tileLib.steps(APP_NAME)
+let tile = null // { win, pane, file, timer, poll, icon }
+let tileSeq = 0
 function closeTile() {
+  tileSeq++
   if (!tile) return
   clearTimeout(tile.timer); clearInterval(tile.poll)
   if (!tile.win.isDestroyed()) tile.win.close()
@@ -907,6 +893,19 @@ async function tileDone(pane) {
     return d?.state === 'ok' || d?.state === 'restart'
   } catch { return false }
 }
+async function tileIcon(file) {
+  let icon = null
+  try { icon = await nativeImage.createThumbnailFromPath(file, { width: 128, height: 128 }) } catch { /* below */ }
+  if (!icon || icon.isEmpty()) icon = await app.getFileIcon(file, { size: 'large' }).catch(() => null)
+  if (!icon || icon.isEmpty()) icon = await app.getFileIcon(file, { size: 'normal' }).catch(() => null)
+  for (const base of [file, BUNDLE]) {
+    if (icon && !icon.isEmpty()) break
+    if (!base) continue
+    const icns = path.join(base, 'Contents', 'Resources', 'icon.icns')
+    if (fs.existsSync(icns)) { try { icon = nativeImage.createFromPath(icns) } catch { /* below */ } }
+  }
+  return icon && !icon.isEmpty() ? icon : null
+}
 async function showTile(pane) {
   const step = TILE_STEPS[pane]
   if (!IS_MAC || !BUNDLE || !step) return false
@@ -914,16 +913,18 @@ async function showTile(pane) {
   const which = step.screen ? SCREEN_APP : BUNDLE
   const name = step.screen ? 'Bridge AI Screen' : APP_NAME
   if (!which || !fs.existsSync(which)) return false
+  const file = (() => { try { return fs.realpathSync(which) } catch { return which } })()
   closeTile()
-  let icon = null
-  try { icon = await nativeImage.createThumbnailFromPath(which, { width: 128, height: 128 }) } catch { /* below */ }
-  if (!icon || icon.isEmpty()) icon = await app.getFileIcon(which, { size: 'normal' }).catch(() => null)
-  if (!icon || icon.isEmpty()) return false
-  const W = 440, H = 96
+  const seq = tileSeq
+  const icon = await tileIcon(file)
+  if (seq !== tileSeq || !icon) return false
+  const W = tileLib.WIDTH, H = tileLib.initialHeight(step)
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  // Non-activating panel so clicking or dragging the tile never pulls Bridge AI's main window over
+  // System Settings.
   const w = new BrowserWindow({
     width: W, height: H, x: Math.round(area.x + (area.width - W) / 2), y: Math.round(area.y + area.height - H - 28),
-    frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    type: 'panel', frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
     skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: `${APP_NAME}: allow access`,
     webPreferences: { preload: path.join(__dirname, 'tile-preload.js'), contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
   })
@@ -931,33 +932,11 @@ async function showTile(pane) {
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   w.webContents.on('will-navigate', (e) => e.preventDefault())
-  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-    :root { color-scheme: light dark; --bg: #ffffff; --ink: #1d2433; --ink2: #5b6476; --line: rgba(16,24,40,.12); --accent: #2f6fe0; }
-    @media (prefers-color-scheme: dark) { :root { --bg: #1b1f27; --ink: #e8ebf1; --ink2: #a9b0bf; --line: rgba(255,255,255,.12); --accent: #4e82ef; } }
-    html, body { margin: 0; height: 100%; background: transparent; font: 13px -apple-system, system-ui, sans-serif; color: var(--ink); overflow: hidden; user-select: none; }
-    .tile { position: absolute; inset: 8px; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 10px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / .22); -webkit-app-region: drag; }
-    .icon { width: 56px; height: 56px; flex: none; border-radius: 12px; cursor: grab; -webkit-app-region: no-drag; animation: nudge 2.4s ease-in-out infinite; }
-    .icon:active { cursor: grabbing; }
-    @keyframes nudge { 0%, 70%, 100% { transform: translateY(0); } 80% { transform: translateY(-5px); } 90% { transform: translateY(0); } }
-    @media (prefers-reduced-motion: reduce) { .icon { animation: none; } }
-    .text { flex: 1; min-width: 0; line-height: 1.35; }
-    .text b { display: block; font-weight: 600; }
-    .text span { color: var(--ink2); }
-    button { -webkit-app-region: no-drag; flex: none; width: 26px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: var(--ink2); font-size: 17px; line-height: 1; cursor: pointer; }
-    button:hover { background: var(--line); color: var(--ink); }
-  </style></head><body><div class="tile">
-    <img class="icon" id="icon" src="${icon.resize({ width: 112, height: 112 }).toDataURL()}" alt="${esc(name)}" draggable="${step.drag ? 'true' : 'false'}" title="${step.drag ? `Drag ${esc(name)} into the list` : ''}">
-    <div class="text"><b>${esc(name)}</b><span>${esc(step.text)}</span></div>
-    <button id="x" aria-label="Close" title="Close">×</button>
-  </div><script>
-    document.getElementById('icon').addEventListener('dragstart', (e) => { e.preventDefault(); window.tile.drag() })
-    document.getElementById('x').addEventListener('click', () => window.tile.close())
-    addEventListener('keydown', (e) => { if (e.key === 'Escape') window.tile.close() })
-  </script></body></html>`
+  const html = tileLib.html({ name, step, iconDataUrl: icon.resize({ width: 112, height: 112 }).toDataURL() })
   w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
   w.once('ready-to-show', () => w.showInactive())
-  const t = { win: w, pane, file: which, icon: icon.resize({ width: 64, height: 64 }) }
+  const small = icon.resize({ width: 64, height: 64 })
+  const t = { win: w, pane, file, icon: small && !small.isEmpty() ? small : icon }
   t.timer = setTimeout(closeTile, 5 * 60 * 1000)
   // Gently, only while the tile is up.
   t.poll = setInterval(async () => { if (tile === t && await tileDone(pane) && tile === t) closeTile() }, 2500)
@@ -967,10 +946,28 @@ async function showTile(pane) {
 }
 ipc.handle('bridge:fix-tile', (e, pane) => (fromApp(e) && typeof pane === 'string' ? showTile(pane) : false))
 ipc.handle('bridge:fix-tile-close', (e) => { if (fromApp(e)) closeTile(); return true })
-// Only the tile may start the drag, and only of the app itself.
+// Only the tile may start the drag, reveal its app in Finder, resize its fallback, or close itself.
 ipc.on('bridge:tile-drag', (e) => {
-  if (!tile || e.sender !== tile.win.webContents || !TILE_STEPS[tile.pane]?.drag) return
-  e.sender.startDrag({ file: tile.file || BUNDLE, icon: tile.icon })
+  if (!tile || e.sender !== tile.win.webContents) return
+  const step = TILE_STEPS[tile.pane]
+  if (!step?.drag && !step?.dragFallback) return
+  const file = tile.file || BUNDLE
+  if (!file || !fs.existsSync(file) || !tile.icon || tile.icon.isEmpty()) return
+  try { e.sender.startDrag({ file, icon: tile.icon }) } catch (err) { desktopLog(`Allow access drag failed: ${err.message}`) }
+})
+ipc.on('bridge:tile-reveal', (e) => {
+  if (!tile || e.sender !== tile.win.webContents) return
+  const step = TILE_STEPS[tile.pane]
+  if (!step?.drag && !step?.dragFallback) return
+  const file = tile.file || BUNDLE
+  if (file && fs.existsSync(file)) shell.showItemInFolder(file)
+})
+ipc.on('bridge:tile-resize', (e, h) => {
+  if (!tile || e.sender !== tile.win.webContents || tile.win.isDestroyed()) return
+  const b = tile.win.getBounds()
+  const area = screen.getDisplayMatching(b).workArea
+  const next = tileLib.resizedBounds(b, h, area)
+  if (next.height !== b.height || next.y !== b.y) tile.win.setBounds(next)
 })
 ipc.on('bridge:tile-close', (e) => { if (tile && e.sender === tile.win.webContents) closeTile() })
 // ---------- Permissions the app itself asks for (permissions.js) ----------
@@ -1184,7 +1181,7 @@ function screenTrouble(st) {
   tellHandover()
   if (Date.now() - (troubleSaidAt.get(t.why) || 0) < 60 * 60_000) return
   troubleSaidAt.set(t.why, Date.now())
-  sayHandover({ title: t.n > 1 ? 'Something keeps stopping Bridge AI Screen' : 'Bridge AI Screen stopped', body: `${t.said} Bridge AI's screen and keyboard features need it.`, log: `Said: ${t.said}` })
+  sayHandover({ title: t.n > 1 ? 'Bridge AI Screen keeps stopping' : 'Bridge AI Screen stopped', body: `${t.said} Meeting capture, dictation paste and Remote Screen need it.`, log: `Said: ${t.said}` })
 }
 async function keepOwnGrantsOff({ full = false } = {}) {
   if (!IS_MAC || !BUNDLED || SECOND_COPY || ownLooking) return
@@ -1213,7 +1210,7 @@ async function keepOwnGrantsOff({ full = false } = {}) {
     handover = { ...handover, pending: r.pending, managed: r.managed, lost: r.lost, instead: r.instead, taken: r.taken, stale: r.stale, helperDown: r.helperDown, stuck, since, at: Date.now() }
     guideOn(r)
     for (const x of r.said) sayHandover(x)
-    if (stuck && !ownSeen.stuck) { ownSeen.stuck = true; sayHandover({ title: 'Bridge AI Screen still isn\'t allowed', body: 'Bridge AI has been waiting a day for you to allow Bridge AI Screen. Until then, agents can use what you allowed Bridge AI.', log: `The hand-over to Bridge AI Screen has waited since ${new Date(since).toISOString()} (${r.pending.join(', ')}).` }) }
+    if (stuck && !ownSeen.stuck) { ownSeen.stuck = true; sayHandover({ title: 'Finish setting up Bridge AI Screen', body: 'Turn on Bridge AI Screen so meeting slide capture, speaker names, dictation paste and Remote Screen keep running through it.', log: `The hand-over to Bridge AI Screen has waited since ${new Date(since).toISOString()} (${r.pending.join(', ')}).` }) }
     if (r.said.some((x) => x.kind === 'managed')) st?.set('managedSaid', [...ownSeen.managed])
     if (was !== JSON.stringify([handover.pending, handover.managed, handover.lost, handover.instead, handover.taken, handover.stale, handover.helperDown, handover.stuck, handover.guide])) tellHandover()
   } catch (e) { desktopLog(`Couldn't look at what Bridge AI itself is allowed: ${e.message}`) } finally { ownLooking = false }
@@ -1230,15 +1227,17 @@ ipc.handle('bridge:screen-handover', (e) => (fromApp(e) && IS_MAC ? handoverNow(
 const PANES = { screen: 'Privacy_ScreenCapture', accessibility: 'Privacy_Accessibility', listen: 'Privacy_ListenEvent' }
 const GUIDE_MS = 5 * 60_000
 let guide = null // { kinds: [...], at, since, timer }
-function askFor(kind) {
+async function askFor(kind) {
   bridgeScreen.watch(GUIDE_MS)
-  return bridgeScreen.ask(kind).catch(() => null).then((allowed) => {
-    if (!allowed) {
-      shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${PANES[kind]}`).catch(() => {})
-      showTile(kind === 'listen' ? 'input-monitoring' : kind).catch(() => {})
-    }
-    return allowed
-  })
+  const allowed = await bridgeScreen.ask(kind).catch(() => null)
+  if (allowed) return true
+  // Give macOS a moment to register Bridge AI Screen in System Settings' list before opening it.
+  await new Promise((r) => setTimeout(r, 350))
+  const now = await bridgeScreen.status({ fresh: true }).catch(() => null)
+  if (now?.[kind]) return true
+  shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${PANES[kind]}`).catch(() => {})
+  showTile(kind === 'listen' ? 'input-monitoring' : kind).catch(() => {})
+  return allowed
 }
 // The step on: the first of the ones asked for that's still to be turned on for Bridge AI Screen.
 function guideOn(r) {
@@ -1593,7 +1592,45 @@ async function checkForUpdates() {
   const { response } = await say({ message: `${APP_NAME} ${u.latest} is out`, detail: `You have ${forApp ? mine : u.current}. ${APP_NAME} restarts when the update is in.`, buttons: ['Update now', 'Later'], defaultId: 0, cancelId: 1 })
   if (response !== 0) return
   const r = await fetch(`${URL_BASE}/api/updates/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: forApp }), signal: AbortSignal.timeout(30000) }).then((x) => x.json(), (e) => ({ error: e.message }))
-  if (r?.error) say({ type: 'warning', message: 'Couldn\'t update', detail: r.error })
+  if (r?.error) return say({ type: 'warning', message: 'Couldn\'t update', detail: r.error })
+  if (r?.started) watchUpdateInstall(say)
+}
+// If the installer fails before closing the app (download or checksum error, say), surface it
+// instead of leaving Check for Updates… silent after returning.
+function watchUpdateInstall(say) {
+  let tries = 0
+  const tick = setInterval(async () => {
+    if (quitting || relaunching || ++tries > 15) return clearInterval(tick)
+    try {
+      const st = await fetch(`${URL_BASE}/api/updates`, { signal: AbortSignal.timeout(5000) }).then((x) => (x.ok ? x.json() : null))
+      if (st?.failed) {
+        clearInterval(tick)
+        say({ type: 'warning', message: 'Couldn\'t update', detail: st.failed.line || 'The installer stopped before finishing.' }).catch(() => {})
+      }
+    } catch { /* server stopped for the update, or restarting */ }
+  }, 2000)
+  tick.unref?.()
+}
+// If the last update installed the new version but couldn't reopen Bridge AI (install.sh /
+// install.ps1 wrote relaunch-failed.json), log it once and show a notification pointing to About &
+// Updates (which keeps the notice until dismissed).
+function noteRelaunchFailure() {
+  const file = path.join(DATA, 'cache', 'update', 'relaunch-failed.json')
+  let m = null
+  try { m = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) } catch { return }
+  if (!m || typeof m !== 'object' || m.notified) return
+  if (m.at && Date.now() - Number(m.at) >= 7 * 24 * 60 * 60 * 1000) return
+  const ver = typeof m.version === 'string' && m.version ? m.version : app.getVersion()
+  const why = typeof m.line === 'string' && m.line ? m.line.slice(0, 300) : ''
+  desktopLog(`Bridge AI ${ver} didn't reopen by itself after updating${why ? `: ${why}` : ''}.`)
+  try { fs.writeFileSync(file, JSON.stringify({ ...m, notified: Date.now() })) } catch { /* not fatal */ }
+  if (!Notification.isSupported()) return
+  const n = new Notification({
+    title: 'Bridge AI didn\'t reopen after updating',
+    body: `${APP_NAME} ${ver} is installed, but couldn't reopen by itself${why ? ` (${why})` : ''}. Click for details.`,
+  })
+  n.on('click', () => tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } }))`, true).catch(() => {}))
+  n.show()
 }
 // 1.24.0 < 1.24.1 < 2.0.0, and a pre-release before its version (3.13.0-beta.1 < 3.13.0), as
 // shared/version.js compares them (a copy: this file can't import it before it's needed).
@@ -2040,9 +2077,17 @@ function noPicker(why) {
 let relaunching = false
 let systemGoing = false
 let quitTold = false
+// An update started recently (server/updates.js tried.json): the installer sends SIGTERM to close
+// the app and server together, so before-quit shouldn't stall 800 ms or write remote-quit.json.
+function updateInProgress() {
+  try {
+    const t = JSON.parse(fs.readFileSync(path.join(DATA, 'cache', 'update', 'tried.json'), 'utf8'))
+    return !!t && !t.failed && t.from === app.getVersion() && Date.now() - Number(t.at || 0) < 10 * 60_000
+  } catch { return false }
+}
 app.on('before-quit', (e) => {
   quitting = true
-  if (quitTold || relaunching || systemGoing) return
+  if (quitTold || relaunching || systemGoing || updateInProgress()) return
   quitTold = true
   e.preventDefault()
   // (Not said, the server down or slow: a mark in the data folder it takes as it starts.)
@@ -2131,7 +2176,7 @@ function transcribeOpened() {
 }
 app.on('activate', () => { if (!win) createWindow(); else win.show() })
 app.on('window-all-closed', () => { win = null })
-app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop() })
+app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
 
 // The computer is shutting down or restarting: the server keeps the open agents, and which were in
 // the middle of something, to reopen afterwards, before their terminals end (Windows warns Bridge
@@ -2205,8 +2250,8 @@ app.whenReady().then(async () => {
     // (Watch a screen on macOS 14, which has no picker of macOS's own: the main screen, from the
     // window recording a meeting, while it records.)
     mayStream: (wc, o) => IS_MAC && wc === recorder && recordingConfirmed() && /^screen:\d+$/.test(String(o.id)) && Number(o.fps || 0) <= 15,
-    restart: () => { relaunching = true; app.relaunch(); app.quit() },
-    allowScreen: () => { bridgeScreen.watch(GUIDE_MS); bridgeScreen.ask('screen').catch(() => null); shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture').catch(() => {}); showTile('screen').catch(() => {}) },
+    restart: () => { relaunchApp(); app.quit() },
+    allowScreen: () => { bridgeScreen.watch(GUIDE_MS); askFor('screen') },
     power: powerSaveBlocker,
     wake: () => { if (IS_MAC) execFile('/usr/bin/caffeinate', ['-u', '-t', '2'], { timeout: 5000 }, () => {}) },
     // (Chromium's capture, which macOS's picker trips over: off a Mac only, where there's no picker.)
@@ -2237,6 +2282,7 @@ app.whenReady().then(async () => {
   watchCalls()
   startUpdatingWhileAway()
   startWakePing()
+  noteRelaunchFailure()
   // Files dropped on the Dock icon as the app opened: transcribed now it's up.
   if (toTranscribe.length) transcribeOpened()
   if (toTools.length) toolsOpened()

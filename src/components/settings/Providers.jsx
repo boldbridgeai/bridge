@@ -13,6 +13,7 @@ import { addAccount } from '../AddAccount.jsx'
 import ProviderIcon, { AgentIcon } from './ProviderIcon.jsx'
 import { GROUPS, AGENT_LABEL, providerChip } from './providerCatalog.js'
 import CloudKeys from './CloudKeys.jsx'
+import ModelRouter from './ModelRouter.jsx'
 import { Advanced, More } from './Advanced.jsx'
 import { useSettings, useSwitch } from './General.jsx'
 import { useFeature } from '../../trials.js'
@@ -766,6 +767,7 @@ export function WhichModel() {
           {row(t('Chief of Staff'), agentName(eff.chief?.kind || 'claude'), 'chief')}
         </ul>
       </section>
+      <ModelRouter stamp={providers.filter((p) => p.status === 'connected').map((p) => p.id).join()} />
       <ModelJobs stamp={providers.filter((p) => p.status === 'connected').map((p) => p.id).join()} providers={providers} labels={labels} installedSet={installedSet} onSaved={onSaved} />
       <section className="st-sec" data-setting="models-elsewhere">
         <h4>{t('Speech and Dictation')}</h4>

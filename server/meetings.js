@@ -34,6 +34,7 @@ import { mayLook, noteAsked } from './projects.js'
 import { isLimit, search as searchWeb, searchVia } from './consult.js'
 import * as modelList from './modellist.js'
 import { placeEn } from '../shared/places.js'
+import { detectLimitOrOffline } from '../shared/router.js'
 import * as counts from './counts.js'
 import * as strain from './strain.js'
 import * as diskroom from './diskroom.js'
@@ -3102,7 +3103,7 @@ function marksFor(notes, captures = []) {
 // notes look for; keepVersion(id, what, text, why) and notesChanging(id, was): its History;
 // filledText(id): your notes filled in from the transcript, for its saved note. notesSynced(folder):
 // the vault Bridge AI Sync writes this folder's notes in, when it does (obsidian.js).
-let helpers = { reply: null, pickModel: null, pickFor: null, models: null, ownOf: null, ran: null, mailRelated: null, mailMessage: null }
+let helpers = { reply: null, pickModel: null, pickFor: null, models: null, ownOf: null, routerOf: null, ran: null, mailRelated: null, mailMessage: null }
 export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 
 // The model for a job on a meeting: the one asked for, the meeting's own pick for its notes (the
@@ -3116,10 +3117,10 @@ export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 async function choose(m, model, job, text, o = {}) {
   const set = model || (job === 'notes' ? m?.summaryModelPick : null)
   const own = helpers.ownOf?.(job) || null
-  if (set) return { id: set, anywhere: false, auto: null, own, passed: [], job }
-  if (!helpers.pickFor) return { id: await helpers.pickModel(), anywhere: false, auto: null, own, passed: [], job }
+  if (set) return { id: set, anywhere: false, auto: null, own, fromRouter: false, passed: [], job }
+  if (!helpers.pickFor) return { id: await helpers.pickModel(), anywhere: false, auto: null, own, fromRouter: false, passed: [], job }
   const r = await helpers.pickFor(job, { text, ...o })
-  return { id: r.id, anywhere: !r.kept, auto: r, own, passed: r.passed || [], job }
+  return { id: r.id, anywhere: !r.kept, auto: r, own: r.own || own || r.routerChain || null, fromRouter: !!r.router || (!!r.routerChain && !own), passed: r.passed || [], job }
 }
 // The model a meeting's job would go to now (body: the one asked for), for a phone's request whose
 // work runs after it's answered: index.js asks for your OK for its provider up front (aiconsent.js).
@@ -3131,30 +3132,30 @@ export async function modelFor(id, job, model = null) {
   return (await choose(m, model, job, text).catch(() => null))?.id || null
 }
 // What replyAny goes on with from a pick.
-const how = (pick) => ({ anywhere: !!pick?.anywhere, own: pick?.own || null, passed: pick?.passed || [], job: pick?.job || null, picked: pick?.id || null })
+const how = (pick) => ({ anywhere: !!pick?.anywhere, own: pick?.own || null, fromRouter: !!pick?.fromRouter, passed: pick?.passed || [], job: pick?.job || null, picked: pick?.id || null })
 
 // A model call that a dropped connection doesn't end: the same model again (twice, a few seconds
 // apart, when it looks like the network or a busy service), then up to three of the other models
-// you have. The answer says which model wrote it. Only when none can is it an error. A model on
-// this computer is only ever followed by another on this computer: what you kept here stays here.
-// Unless Auto put it here (o.anywhere: a short job, with your cloud model there too): then your
-// cloud model is next. A job with a list of its own (o.own) goes on along the rest of it instead, as
-// it says (modellist.js). A prompt too long for the model isn't passed on either: it goes again in
-// smaller pieces (inPieces). Each call is noted for its job (o.job: modeljobs.js ran), with what was
-// passed over and why.
+// you have (plus an available local model when offline failover is on). The answer says which model
+// wrote it. Only when none can is it an error. A model on this computer is only ever followed by
+// another on this computer: what you kept here stays here. Unless Auto put it here (o.anywhere: a
+// short job, with your cloud model there too): then your cloud model is next. A job with a list of
+// its own (o.own) goes on along the rest of it instead, as it says (modellist.js). A prompt too
+// long for the model isn't passed on either: it goes again in smaller pieces (inPieces). Each call
+// is noted for its job (o.job: modeljobs.js ran), with what was passed over and why.
 const RETRY_MS = Number(process.env.BRIDGE_MODEL_RETRY_MS || 3000)
 const passing = (e) => /ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|EPIPE|socket hang up|fetch failed|network|connection|overloaded|rate.?limit|too many requests|timed? ?out|\b(429|500|502|503|504|529)\b/i.test(String(e?.message || e))
 const isLocal = modelList.isLocal
 // o.feature: what's noted with what each answer took (usagelog.js): meeting notes unless said.
-async function replyAny(use, msgs, { anywhere = false, own = null, passed = [], job = null, picked = null, ...o0 } = {}) {
+export async function replyAny(use, msgs, { anywhere = false, own = null, fromRouter = false, passed = [], job = null, picked = null, ...o0 } = {}) {
   const o = { feature: 'meetings', ...o0 }
-  const once = async (id, more = {}) => {
+  const once = async (id, more = {}, retries = 2) => {
     for (let i = 0; ; i++) {
       // (A model its provider has retired: its current one answered, and is the one named.)
       try { const r = await helpers.reply(id, msgs, { ...o, ...more }); return { ...r, model: r.retired?.instead || id } } catch (e) {
         // A model on this computer that ran out of time was working, not cut off: no second go.
         // At its usage limit (on every account it has): not something a few seconds fix.
-        if (i >= 2 || !passing(e) || e.code === 'too_long' || e.code === 'limit' || e.code === 'consent' || (isLocal(id) && /Timeout|Abort/.test(e.name))) throw e
+        if (i >= retries || !passing(e) || e.code === 'too_long' || e.code === 'limit' || e.code === 'consent' || (isLocal(id) && /Timeout|Abort/.test(e.name))) throw e
         await new Promise((r) => setTimeout(r, RETRY_MS * (i + 1)))
       }
     }
@@ -3168,11 +3169,29 @@ async function replyAny(use, msgs, { anywhere = false, own = null, passed = [], 
     // A phone's request that needs your OK for this model's provider first: asked, not tried around.
     if (first.code === 'consent') throw first
     const all = (await helpers.models?.().catch(() => [])) || []
-    const others = rest || all.filter((id) => id !== use && (anywhere || !isLocal(use) || isLocal(id))).slice(0, 3)
+    const router = helpers.routerOf?.() || { offlineLocal: true }
+    const isOffline = first.code === 'unreachable' || first.code === 'offline' || detectLimitOrOffline(first)?.kind === 'offline'
+    const explicitOwn = !!own && !fromRouter
+    let others
+    if (explicitOwn && rest !== null) {
+      others = rest
+    } else {
+      const base = rest
+        ? [...rest]
+        : (fromRouter && own?.length
+            ? own.filter((id) => id !== use && (anywhere || !isLocal(use) || isLocal(id)))
+            : all.filter((id) => id !== use && (anywhere || !isLocal(use) || isLocal(id))).slice(0, 3))
+      if (!isLocal(use) && router.offlineLocal !== false) {
+        const locals = all.filter((id) => id !== use && isLocal(id) && !base.includes(id))
+        if (locals.length) base.push(...locals.slice(0, 2))
+      }
+      others = base
+    }
     try {
-      const r = await modelList.inTurn(others, (id) => once(id, { instead: { of: use, why: first.message } }), { ready: all })
+      const r = await modelList.inTurn(others, (id) => once(id, { instead: { of: use, why: first.message } }, isOffline ? 0 : 2), { ready: all })
       ran({ model: r.model, passed: [...before, failed, ...r.passed] })
-      return { ...r, fellBack: use, why: first.message }
+      const offlineLocal = isOffline && !isLocal(use) && isLocal(r.model)
+      return { ...r, fellBack: use, why: first.message, ...(offlineLocal ? { offlineLocal: true } : {}) }
     } catch (e) {
       ran({ passed: [...before, failed, ...(e.passed || [])], error: failed.why })
       first.tried = [use, ...others]

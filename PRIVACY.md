@@ -30,7 +30,7 @@ for those files), a local model (Gemma 4 E2B, 2.8 GB; E4B, 4.6 GB; or 26B-A4B, 1
 computer) only when you click Download for it in Settings › Model Providers or where Tidy what I
 say needs one (one download from Hugging Face; what you give it is read on your computer by
 llama.cpp, which runs there and answers only Bridge AI, and is never sent anywhere), a check on
-GitHub for a newer version, which you can turn off in Settings › About &
+GitHub for a newer version and refreshed model metadata (`shared/model-catalog.json` on GitHub), which you can turn off in Settings › About &
 Updates (and the new version from GitHub, when you update, or by itself while you're away in the
 desktop app on a Mac or Windows unless you turn that off there too; on Early Access or Nightly,
 the check asks for the list of recent releases, and an early-access code from your Bold Bridge
