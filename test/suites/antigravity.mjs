@@ -482,6 +482,43 @@ try {
   }, 10000)
   ok(!!followUp, 'sending a follow-up message from Bridge AI Chat to Antigravity streams the reply live', followUp)
 
+  // Home's Start an Agent tile: portaled chip menu stays unclipped over the tile and supports
+  // both Any-model provider flyouts and Antigravity CLI multi-family model picking.
+  await kit.api('/settings', { home: { on: true } }, 'PATCH')
+  await kit.api('/home-layout', { for: 'computer', tiles: ['start', 'now'], size: { start: [3, 2] } })
+  const homeNav = p.locator('.rail-nav-btn', { hasText: 'Home' }).first()
+  await homeNav.waitFor({ timeout: 10000 })
+  await homeNav.click()
+  const startTile = p.locator('[data-tile="start"]')
+  await startTile.waitFor({ timeout: 10000 })
+  const tileAgentChip = startTile.locator('.home-chips .home-chip').first()
+  await tileAgentChip.click()
+  const tilePop = p.locator('.home-pop.home-pop-portal')
+  await tilePop.waitFor({ timeout: 5000 })
+  const tilePopBox = await tilePop.boundingBox()
+  const tileAnthropic = tilePop.locator('[data-mf-group="anthropic"]')
+  await tileAnthropic.waitFor({ timeout: 5000 })
+  await tileAnthropic.hover()
+  const tileFly = p.locator('.mf-flyout[data-mf-flyout="anthropic"]')
+  await tileFly.waitFor({ timeout: 5000 })
+  ok(!!tilePopBox && tilePopBox.height >= 120 && /Claude Opus 5\.5/.test(await tileFly.innerText()),
+    'Home Start an Agent tile portals its agent/model menu unclipped with working provider flyouts', tilePopBox)
+  await tilePop.locator('button', { hasText: 'Antigravity CLI' }).click()
+  const tileModelChip = startTile.locator('.home-chip-model .home-chip')
+  await tileModelChip.waitFor({ timeout: 5000 })
+  await tileModelChip.click()
+  const tileCliPop = p.locator('.home-pop.home-pop-portal')
+  await tileCliPop.waitFor({ timeout: 5000 })
+  const tileClaudeFam = tileCliPop.locator('[data-mf-group="claude"]')
+  await tileClaudeFam.waitFor({ timeout: 5000 })
+  await tileClaudeFam.hover()
+  const tileCliFly = p.locator('.mf-flyout[data-mf-flyout="claude"]')
+  await tileCliFly.waitFor({ timeout: 5000 })
+  await tileCliFly.locator('[data-mf-model="claude-opus-5-5-high"]').click()
+  ok(/Claude Opus 5\.5 \(High\)/.test(await tileModelChip.innerText()),
+    'Home Start an Agent tile lets you pick an Antigravity CLI model from its portaled flyout', await tileModelChip.innerText())
+  await kit.api('/settings', { home: { on: false } }, 'PATCH')
+
   ok(errors.length === 0, 'desktop: no page errors', errors)
   await ctx.close()
 

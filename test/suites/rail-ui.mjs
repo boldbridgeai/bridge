@@ -7,8 +7,9 @@
 // folding; the one recording and the one open stay in sight when their group is folded; what's
 // folded is kept after a reload; a month of more than ten shows eight and Show more; and the list
 // stays short and quick however many there are. With dictations kept and every Beta Feature on, the
-// rows at the top are Home, New, Chief of Staff, Meetings and Studio, with no heading over them and
-// no Dictations, Whiteboards, Files or Folders row, and New space's icon isn't Studio's. On a
+// rows at the top are Home, New, Chief of Staff and Meetings, with no heading over them and no
+// Dictations, Whiteboards, Files or Folders row (with Home on, Studio is a tile on Home: pinned back
+// from its tile's menu, it's a row under Meetings), and New space's icon isn't Studio's. On a
 // 1280x800 window with the meetings' list long, the sidebar scrolls as one (no list in it scrolls on
 // its own), Spaces' heading stays in sight however far it's scrolled, and the window is never pushed
 // up past the top bar; Spaces fold to how many there are, and stay folded after a reload.
@@ -178,7 +179,10 @@ try {
   // one list under them (Meetings').
   await p.locator('.rail .tab-row', { hasText: 'Payments' }).waitFor({ timeout: 20000 }).catch(() => {})
   const navs = (await p.locator('.rail-nav > .rail-nav-btn, .rail-nav > .rail-nav-row > .rail-nav-btn').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim())
-  ok(['Home', 'New', 'Meetings', 'Studio'].every((n) => navs.some((x) => x === n || x.startsWith(`${n} `))) && navs.some((x) => /^Chief of Staff/.test(x)), 'the rows at the top: Home, New, Chief of Staff, Meetings and Studio', navs)
+  ok(['Home', 'New', 'Meetings'].every((n) => navs.some((x) => x === n || x.startsWith(`${n} `))) && navs.some((x) => /^Chief of Staff/.test(x)) && !navs.includes('Studio'), 'the rows at the top: Home, New, Chief of Staff and Meetings (Studio a tile on Home)', navs)
+  // Studio pinned back to the sidebar (its tile's menu, on Home): a row under Meetings.
+  await kit.api('/home-layout', { for: 'computer', sidebar: ['studio'] })
+  await p.locator('.rail-nav-btn', { hasText: 'Studio' }).waitFor({ timeout: 20000 })
   ok(!navs.some((x) => /^(Dictations|Whiteboards|Files|Folders)\b/.test(x)) && await p.locator('.rail-dictations').count() === 0, 'no Dictations, Whiteboards, Files or Folders row, and no list of dictations: Dictations is a tab of Meetings, whiteboards and your folders are in Studio', navs)
   ok(await p.locator('.rail-views-head').count() === 0 && !/\bViews\b/.test(await p.locator('.rail').innerText()), 'and no Views heading over them', await p.locator('.rail').innerText())
   // New space's icon isn't Studio's.

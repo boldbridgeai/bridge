@@ -29,6 +29,8 @@
 //   gh api user                         { login: me } (~/gh-user-fails there: an error, as when gh can't say)
 //   (the permission lookup with ~/gh-perm-fails there: an error)
 //   gh auth status --hostname <host>    signed in there when hosts (a list) has it; github.com always
+//   gh search prs --review-requested=@me|--author=@me --state=open --json …   open pull requests across
+//                                       the repos asking for my review (reviewRequested lists me) or mine
 // Each change is written back to ~/gh-github.json.
 const fs = require('node:fs')
 const os = require('node:os')
@@ -69,6 +71,18 @@ function fromHub() {
     const r = m && hub.repos?.[m[1]]
     const p = r?.prs?.find((x) => x.number === Number(m[2]))
     return p ? done(0, JSON.stringify(p.lineComments || [])) : done(1, '', 'gh: Not Found (HTTP 404)')
+  }
+  if (args[0] === 'search' && args[1] === 'prs') {
+    const mine = args.includes('--author=@me')
+    const out = []
+    for (const [name, r] of Object.entries(hub.repos || {})) {
+      for (const p of r.prs || []) {
+        if ((p.state || 'OPEN') !== 'OPEN') continue
+        if (mine ? p.author?.login !== me : !(p.reviewRequested || []).includes(me)) continue
+        out.push(fields({ number: p.number, title: p.title, repository: { nameWithOwner: name }, url: p.url || `https://github.com/${name}/pull/${p.number}`, author: p.author || null, updatedAt: p.updatedAt || null, isDraft: !!p.isDraft }))
+      }
+    }
+    return done(0, JSON.stringify(out))
   }
   if (!repo) return null
   if (args[0] === 'repo' && args[1] === 'view') return done(0, JSON.stringify(fields({ id: repo.id || `R_${repoName.split('/')[1]}`, defaultBranchRef: { name: 'main' }, ...repo.settings })))
@@ -116,7 +130,7 @@ const go = () => {
     const host = opt('hostname') || 'github.com'
     return host === 'github.com' || (hub?.hosts || []).includes(host) ? done(0, '', `✓ Logged in to ${host}`) : done(1, '', `You are not logged into any accounts on ${host}`)
   }
-  if (hub && (opt('repo') || args[0] === 'api' || (args[0] === 'repo' && args[1] === 'view' && hub.repos?.[args[2]]))) { if (fromHub() !== null) return }
+  if (hub && (opt('repo') || args[0] === 'api' || (args[0] === 'search' && args[1] === 'prs') || (args[0] === 'repo' && args[1] === 'view' && hub.repos?.[args[2]]))) { if (fromHub() !== null) return }
   if (args[0] === 'pr' && args[1] === 'create') {
     const head = opt('head')
     const had = prs.find((p) => p.head === head)

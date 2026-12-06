@@ -13,8 +13,16 @@ import { excerpt } from '../shared/excerpt.js'
 import { detectLimitOrOffline } from '../shared/router.js'
 
 const HOME = os.homedir()
+const HOME_REAL = (() => { try { return fs.realpathSync(HOME) } catch { return HOME } })()
 const TAIL_BYTES = 3 * 1024 * 1024
 const pathCache = new Map()
+
+function shortenHome(s) {
+  for (const h of HOME_REAL !== HOME ? [HOME, HOME_REAL] : [HOME]) {
+    if (s === h || s.startsWith(`${h}/`) || s.startsWith(`${h}\\`)) return `~${s.slice(h.length)}`
+  }
+  return s
+}
 
 function claudeFile(sessionId, cwd) {
   const root = path.join(HOME, '.claude', 'projects')
@@ -225,8 +233,13 @@ setInterval(() => { const old = Date.now() - 120000; for (const logs of keeps) f
 
 function toolLabel(block) {
   const input = block.input || {}
-  const hint = input.description || input.command || input.file_path || input.pattern || input.url || input.prompt || ''
-  return { tool: block.name, hint: String(hint).split('\n')[0].slice(0, 140) }
+  const file = typeof input.file_path === 'string' ? input.file_path : typeof input.path === 'string' ? input.path : ''
+  const raw = input.description || input.command || input.file_path || input.pattern || input.url || input.prompt || input.path || ''
+  const line = String(raw).split('\n')[0]
+  const isPath = !input.description && !input.command && (raw === input.file_path || raw === input.path)
+  const shown = isPath ? shortenHome(line) : line
+  const hint = shown.length <= 140 ? shown : isPath ? `…${shown.slice(-139)}` : shown.slice(0, 140)
+  return { tool: block.name, hint, ...(file ? { file: file.split('\n')[0].slice(0, 2000) } : {}) }
 }
 
 // Only the conversation as it stands. Claude never deletes from its log: after a rewind (an

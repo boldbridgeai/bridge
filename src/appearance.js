@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { store } from './components/layout.jsx'
 import { tx } from './i18n/index.js'
-import { textAccent, fillFor, frameLook, resolveLook, SOFT, BASE_FRAME } from './colors.js'
+import { textAccent, fillFor, frameLook, homeGlass, resolveLook, SOFT, BASE_FRAME } from './colors.js'
 import { readWall, hrefOf, keep, canDesktop, desktopWall, WALL_KEY, PICTURE_KEY } from './wallpaper.js'
 import { familyCss } from './termFont.js'
 
@@ -52,10 +52,11 @@ export const ACCENTS = ['#2f6fe0', '#c2410c', '#1f9d55', '#7c5fe6', '#d64550', '
 export const TERM_SIZES = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24]
 export const termSizeOf = (n) => (Number.isInteger(n) && n >= 9 && n <= 24 ? n : 0)
 
+// homeTiles: Home's tiles, solid (the default) or glass over the wallpaper (Home's own, colors.js homeGlass).
 // Older builds kept only the color mode, under cc-theme. accent: yours, over any theme's (a color, or
 // { light, dark }), or null for the theme's own. wallpaper: wallpaper.js KINDS. termFont: a
 // monospace font's name ('' for Bridge AI's own, JetBrains Mono); termSize: TERM_SIZES, or 0.
-export const DEFAULTS = { mode: store.get('cc-theme', 'system'), theme: 'bridge', custom: { chrome: '#3f0e40', accent: '#1264a3' }, accent: null, wallpaper: 'none', text: 'm', density: 'comfortable', font: 'geist', termFont: '', termSize: 0 }
+export const DEFAULTS = { mode: store.get('cc-theme', 'system'), theme: 'bridge', custom: { chrome: '#3f0e40', accent: '#1264a3' }, accent: null, wallpaper: 'none', homeTiles: 'solid', text: 'm', density: 'comfortable', font: 'geist', termFont: '', termSize: 0 }
 
 export const load = () => ({ ...DEFAULTS, ...store.get(KEY, {}) })
 
@@ -71,7 +72,7 @@ export { luminance, validHex, contrast, textAccent, fillFor } from './colors.js'
 // Bridge AI's own); null for the plain Bridge look.
 export const resolve = (a, dark = isDark(a.mode)) => resolveLook(a, THEMES, dark)
 
-const FRAME_VARS = ['--chrome', '--chrome-ink', '--chrome-ink-2', '--chrome-ink-3', '--chrome-line', '--chrome-line-2', '--chrome-fill', '--chrome-fill-2', '--chrome-fill-3', '--accent', '--accent-fill', '--accent-soft', '--on-accent', '--user-bubble', '--wall-img', '--wall-tint', '--wall-veil']
+const FRAME_VARS = ['--home-veil', '--home-glass', '--chrome', '--chrome-ink', '--chrome-ink-2', '--chrome-ink-3', '--chrome-line', '--chrome-line-2', '--chrome-fill', '--chrome-fill-2', '--chrome-fill-3', '--accent', '--accent-fill', '--accent-soft', '--on-accent', '--user-bubble', '--wall-img', '--wall-tint', '--wall-veil']
 
 export function apply(a = load()) {
   const root = document.documentElement
@@ -111,6 +112,16 @@ export function apply(a = load()) {
     root.removeAttribute('data-chrome')
   }
   if (!wall) root.removeAttribute('data-wall')
+  // Home's tiles as glass over the wallpaper: only with one, and not with Reduce Transparency (the
+  // system's, or the iPhone app's), where they're solid.
+  if (wall && a.homeTiles === 'glass' && !lessGlass()) {
+    const g = homeGlass(wall, dark)
+    const c = g.veilColor.slice(1).match(/../g).map((x) => parseInt(x, 16)).join(' ')
+    if (!chrome) s.setProperty('--wall-img', `url("${hrefOf(wall)}")`)
+    s.setProperty('--home-veil', `rgb(${c} / ${g.veil})`)
+    s.setProperty('--home-glass', `color-mix(in srgb, var(--pane) ${Math.round(g.glass * 100)}%, transparent)`)
+    root.setAttribute('data-home-tiles', 'glass')
+  } else root.removeAttribute('data-home-tiles')
   if (c?.accent) {
     const accent = textAccent(c.accent, dark)
     const { fill, on } = fillFor(c.accent, dark)
@@ -137,8 +148,13 @@ export function apply(a = load()) {
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', frame))
 }
 
-// Re-resolve when the OS flips between light and dark (themes have a dark-mode frame).
+// Reduce Transparency: Home's tiles solid whatever's picked.
+const glassMQ = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-transparency: reduce)') : null
+export const lessGlass = () => !!glassMQ?.matches || !!(typeof window !== 'undefined' && window.bridgeNative?.reduceTransparency)
+// Re-resolve when the OS flips between light and dark (themes have a dark-mode frame), or Reduce
+// Transparency is turned on or off.
 darkMQ?.addEventListener('change', () => apply(get()))
+glassMQ?.addEventListener?.('change', () => apply(get()))
 
 // One shared copy for every component that reads it; saving re-applies and re-renders them.
 let current = null

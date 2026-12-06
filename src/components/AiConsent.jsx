@@ -64,6 +64,8 @@ export function whatGoes(feature) {
       return t('The document, or the part of it you picked, and what you ask AI Assist to do with it.')
     case 'files':
       return t('The names and text of the files AI Assist looks at, and what you ask.')
+    case 'widgets':
+      return t('What you say a widget on Home should be, and, each time an Agent widget runs, its prompt with what it reads.')
     case 'tools':
       return t('The words of the document you translate, to be put in another language. The file itself stays on your computer.')
     case 'pr':

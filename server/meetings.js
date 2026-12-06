@@ -674,6 +674,17 @@ function settle(id) {
 }
 
 // ---------- The meeting's life ----------
+// The last thing said in a meeting (while it records: Home's Now tile), or null: its words and who.
+export function lastSaid(id) {
+  const c = linesOf(id)
+  const rows = c ? [...c.rows, ...(c.tail ? [c.tail] : [])] : []
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const x = rows[i]
+    const text = String(x?.text || '').replace(/\s+/g, ' ').trim()
+    if (text) return { text: text.slice(0, 200), who: String(x.speaker || x.who || x.name || '').slice(0, 60) || null }
+  }
+  return null
+}
 export function list() {
   let ids = []
   try { ids = fs.readdirSync(DIR) } catch { return [] }

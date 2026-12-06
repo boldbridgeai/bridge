@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { useMedia } from './layout.jsx'
 import Appearance from './Appearance.jsx'
-import Features from './settings/Features.jsx'
 import You from './settings/You.jsx'
 import Agents from './settings/Agents.jsx'
 import Providers, { WhichModel } from './settings/Providers.jsx'
@@ -36,9 +35,10 @@ import { t, tx } from '../i18n/index.js'
 // more than one part (their names and the way to each are shared/places.js, which messages that send
 // you here read too): You; Agents & Models; Meetings & Voice; Mail & Calendar, where Bridge AI reads
 // Apple Mail (mac); Bots; Devices & Access; Notifications; Account & Backup (Back Up & Move until
-// Bold Bridge accounts exist, its Account tab theirs: accounts); Your Features, each feature you can
-// turn on or off as a card, how it's doing, and Open, to its section; About & Updates. A beta feature's
+// Bold Bridge accounts exist, its Account tab theirs: accounts); About & Updates. A beta feature's
 // section (beta) is always there, marked, with its switch at the top: nothing hides until it's on.
+// (Your Features went with Home's tiles in 3.26: each feature's line is on its tile and its switch
+// in the tile's menu, as it is in its own place here; a link to it opens Settings at its first.)
 // On a phone it's a phone's settings: the list of sections, each opening full width under a bar
 // with ‹ Settings (back to the list) and its name; tabs across the top, two rows of two where there
 // are four. It's the phone's Settings tab (inline), or a sheet with the one close over the phone
@@ -60,7 +60,6 @@ export const SECTIONS = [
   { id: 'notifications', label: tx('Notifications'), icon: 'bell', hint: tx('What you\'re told about, on which devices, and with what sound') },
   { id: 'account-backup', label: tx('Account & Backup'), icon: 'archive', hint: tx('Your Bold Bridge account, your meetings and dictations to a folder, and your setup to a file or another computer'),
     tabs: [{ id: 'account', label: tx('Account'), accounts: true }, { id: 'backup', label: tx('Back Up & Move') }] },
-  { id: 'features', label: tx('Your Features'), icon: 'grid', hint: tx('Each feature at a glance: on or off, how it\'s doing, and where to change it') },
   { id: 'about', label: tx('About & Updates'), icon: 'info', hint: tx('Version, updates, beta features, privacy, and reporting a problem') },
 ]
 // Account & Backup before Bold Bridge accounts exist: Back Up & Move alone, by that name.
@@ -77,7 +76,7 @@ const PHONE = [
 // & Updates' (under Advanced), and the Beta Features switches of the features out of beta (3.22.0,
 // 3.23.1) are their own settings.
 const ALIAS = {
-  general: 'you', appearance: 'you', 'voice-meetings': 'meetings-voice', 'slack-bot': 'bots', config: 'config-file',
+  general: 'you', appearance: 'you', features: 'you', 'voice-meetings': 'meetings-voice', 'slack-bot': 'bots', config: 'config-file',
   'beta-home': 'home', 'beta-routines': 'scheduled-routines', 'beta-meeting-insights': 'meeting-insights', 'beta-dictation-cleanup': 'tidy',
   'beta-usage-everywhere': 'usage-everywhere', 'beta-assist-answers': 'assist-answers', 'beta-call-video': 'call-video', 'beta-remote-screen': 'remote-screen-on', 'beta-share-links': 'share-links-on',
 }
@@ -123,7 +122,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
   const show = (id) => { const s = settingOf(id); if (s) reveal(ALIAS[id] || id, s.near) }
   useEffect(() => { if (to) go(to) }, [to]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (to) show(section) }, [section]) // eslint-disable-line react-hooks/exhaustive-deps
-  // A link to a section from inside Settings (Meetings' Model Providers, Your Features' Open), even
+  // A link to a section from inside Settings (Meetings' Model Providers, a tile's Settings), even
   // to the one it opened at.
   const shown = useRef(sections)
   shown.current = sections
@@ -169,7 +168,6 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
     <SettingsAt.Provider value={at}>
     <ErrorBoundary key={at} name={t(cur.label)} resetKey={at}>
     <AdvancedFrame section={at}>
-    {at === 'features' && <Features onOpenAgent={agent} />}
     {at === 'you' && (cloudOnly ? <Appearance /> : <You />)}
     {at === 'agents' && <Agents onOpenAgent={agent} />}
     {at === 'providers' && <Providers onOpenAgent={agent} />}
@@ -244,7 +242,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
         <nav className="st-nav" aria-label={t('Settings sections')}>
           <div className="st-nav-title">{t('Settings')}</div>
           {sections.map((s) => (
-            <button key={s.id} type="button" className={`st-nav-item ${cur === s ? 'on' : ''}${s.id === 'features' ? ' st-nav-features' : ''}`} aria-current={cur === s ? 'page' : undefined} onClick={() => open(s)}>
+            <button key={s.id} type="button" className={`st-nav-item ${cur === s ? 'on' : ''}`} aria-current={cur === s ? 'page' : undefined} onClick={() => open(s)}>
               <Icon name={s.icon} size={15} /><span>{t(s.label)}</span>{beta(s)}
             </button>
           ))}

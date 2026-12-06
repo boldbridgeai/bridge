@@ -275,7 +275,7 @@ try {
     const c = await fetch(`${kit.url}/api/tools`)
     const j = await c.json()
     const r = await run('pdf-rotate', [at('Appendix.pdf')])
-    ok(c.status === 404 && /Tools is turned off\. Turn it on in Settings › Your Features\./.test(j.error) && r.refused && r.status === 404 && (await kit.api('/config')).features.tools === false, 'Tools off: none offered or run, saying where to turn it on', { j, r })
+    ok(c.status === 404 && /Tools is turned off\. Turn it on in Settings › You › Tools\./.test(j.error) && r.refused && r.status === 404 && (await kit.api('/config')).features.tools === false, 'Tools off: none offered or run, saying where to turn it on', { j, r })
     await kit.api('/settings', { tools: { on: true } }, 'PATCH')
     ok((await kit.api('/config')).features.tools === true, 'and on again (its default)')
   })

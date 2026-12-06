@@ -43,6 +43,13 @@ export default function ToolsPage({ phone = false }) {
     return cat.groups.map((g) => ({ g, items: [...tools.filter((r) => r.x.group === g.id), ...asks.filter((r) => r.x.group === g.id)] })).filter((x) => x.items.length)
   }, [cat, q, here])
 
+  // Opened from Home's PDF, Pictures or Text tile: at that group.
+  useEffect(() => {
+    if (!cat) return
+    let g = null
+    try { g = sessionStorage.getItem('bridge-tools-at'); sessionStorage.removeItem('bridge-tools-at') } catch { /* no storage */ }
+    if (g) requestAnimationFrame(() => document.querySelector(`.tl-group[data-group="${CSS.escape(g)}"]`)?.scrollIntoView({ block: 'start' }))
+  }, [cat])
   if (!cat) return <section className="tl-page"><div className="skeleton-rows"><div /><div /><div /></div></section>
   const names = files.map((f) => f.name)
   const fitsNow = (r) => !files.length || (r.kind === 'tool' && r.x.files !== 'none' && fits(r.x, names, r.x))
@@ -81,7 +88,7 @@ export default function ToolsPage({ phone = false }) {
         </div>
         {!shown && <p className="muted small tl-none">{t('Nothing matches “{q}”.', { q })}</p>}
         {groups.map(({ g, items }) => (
-          <section key={g.id} className="tl-group" aria-label={groupName(cat, g.id)}>
+          <section key={g.id} className="tl-group" data-group={g.id} aria-label={groupName(cat, g.id)}>
             <h3 className="tl-group-name">{groupName(cat, g.id)}{ASK_GROUPS.has(g.id) && !items.some((r) => r.kind === 'tool') && <span className="muted"> · {t('Chief of Staff does these')}</span>}</h3>
             <div className="tl-grid">
               {items.map((r) => {
