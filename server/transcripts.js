@@ -10,6 +10,7 @@ import { OTHER } from './otherlogs.js'
 import { readAdded } from './logread.js'
 import { tally } from './perf.js'
 import { excerpt } from '../shared/excerpt.js'
+import { detectLimitOrOffline } from '../shared/router.js'
 
 const HOME = os.homedir()
 const TAIL_BYTES = 3 * 1024 * 1024
@@ -440,8 +441,11 @@ function claudeLimit(kept, entries) {
     const e = kept[i]
     if (askedAgain(e)) return null
     if (e.type !== 'assistant') continue
-    if (e.error !== 'rate_limit') { if (!e.isApiErrorMessage) return null; continue }
-    const text = textOfEntry(e).split('\n')[0].trim()
+    const full = textOfEntry(e)
+    const isErr = e.error === 'rate_limit' || !!e.error || !!e.isApiErrorMessage
+    const hit = isErr || full.length < 500 ? detectLimitOrOffline(full) : null
+    if (e.error !== 'rate_limit' && !hit) { if (!e.isApiErrorMessage) return null; continue }
+    const text = full.split('\n')[0].trim()
     const m = /hit your (.+?) limit\s*[·•-]\s*resets (.+?)(?:\s*\(([^)]+)\))?\s*$/i.exec(text)
     // Its latest word on carrying on: set for a time, done ("Usage limit reset · continuing
     // automatically"), or called off.
@@ -453,22 +457,45 @@ function claudeLimit(kept, entries) {
       if (a) auto = a[1].trim()
       else if (/continuing automatically|Automatic continue|will not resume|did not resume/i.test(t)) auto = null
     }
-    return { text: text.slice(0, 200), window: m?.[1]?.toLowerCase() || null, resets: m?.[2] || null, auto, at: e.timestamp || null }
+    return { text: text.slice(0, 200), kind: hit?.kind || 'limit', window: m?.[1]?.toLowerCase() || hit?.window || null, resets: m?.[2] || hit?.resets || null, auto, at: e.timestamp || null }
   }
   return null
 }
 // Codex's: an error event saying so ("You've reached your usage limit… Try again at 3:05 PM."),
-// with nothing from it since.
+// or an offline/spend-limit error, with nothing from it since.
 function codexLimit(entries) {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i]
     const p = e.payload || {}
-    if (e.type === 'response_item' && p.type === 'message' && p.role === 'assistant') return null
-    if (e.type === 'event_msg' && p.type === 'agent_message') return null
-    if (e.type === 'event_msg' && p.type === 'error' && /usage limit|out of credits/i.test(p.message || '')) {
-      const text = String(p.message).split('\n')[0].trim()
-      return { text: text.slice(0, 200), window: null, resets: /try again (?:at|in) (.+?)\.?$/i.exec(text)?.[1] || null, auto: null, at: e.timestamp || null }
+    if (e.type === 'response_item' && p.type === 'message' && p.role === 'assistant') {
+      const msg = (p.content || []).map((c) => c.text || '').join('').trim()
+      const hit = p.bridge_error || msg.length < 500 ? detectLimitOrOffline(msg) : null
+      if (hit) return { text: msg.split('\n')[0].trim().slice(0, 200), kind: hit.kind, window: hit.window || null, resets: hit.resets || null, auto: null, at: e.timestamp || null }
+      return null
     }
+    if (e.type === 'event_msg' && p.type === 'agent_message') return null
+    if (e.type === 'event_msg' && p.type === 'error') {
+      const hit = detectLimitOrOffline(p.message || '')
+      if (hit) {
+        const text = String(p.message).split('\n')[0].trim()
+        return { text: text.slice(0, 200), kind: hit.kind, window: hit.window || null, resets: /try again (?:at|in) (.+?)\.?$/i.exec(text)?.[1] || hit.resets || null, auto: null, at: e.timestamp || null }
+      }
+    }
+  }
+  return null
+}
+// Other logged CLIs (Antigravity CLI, Gemini CLI, Copilot CLI, Cursor Agent, Qwen Code): a short
+// last assistant reply reporting a usage/spend limit or offline failure.
+function otherLimit(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role === 'user') return null
+    if (m.role !== 'assistant') continue
+    const text = String(m.text || '').trim()
+    if (!text || text.length >= 500) return null
+    const hit = detectLimitOrOffline(text)
+    if (!hit) return null
+    return { text: text.split('\n')[0].trim().slice(0, 200), kind: hit.kind, window: hit.window || null, resets: hit.resets || null, auto: null, at: m.ts || null }
   }
   return null
 }
@@ -489,11 +516,14 @@ export function transcript({ kind, sessionId, cwd }, limit = 2000, { tail = 0, f
   return own(transcripts(file, sessionId, `${kind}|${limit}|${tail}|${from}`, make))
 }
 function transcriptOf(kind, sessionId, file, limit, tail, from) {
-  if (OTHER[kind]) return { supported: true, messages: withHandover(OTHER[kind].read(file)).slice(-limit), more: null }
+  if (OTHER[kind]) {
+    const messages = withHandover(OTHER[kind].read(file)).slice(-limit)
+    return { supported: true, messages, more: null, limit: otherLimit(messages) }
+  }
   const cut = tail > 0 && kind === 'claude'
   // (at: each entry's place in the file.)
   const { entries, start, at } = tailEntries(file, TAIL_BYTES)
-  if (kind !== 'claude') return { supported: true, messages: codexMessages(entries).slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' ? codexLimit(entries) : null }
+  if (kind !== 'claude') return { supported: true, messages: codexMessages(entries).slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' || kind === 'chat' ? codexLimit(entries) : null }
   const { kept, frontier } = activeBranch(entries, leafOf(sessionId, entries))
   const messages = claudeMessages(kept)
   // More before this: the file goes back further, and the conversation does too.

@@ -101,7 +101,7 @@ const TAG = 16
 // early-access code, the assistant's folder, Bridge AI's MCP server and whether outside apps may send
 // to its agents through it (mcpServer: each computer's own say), sign-ins, and what's only kept for
 // its own start.
-const SETTINGS = ['name', 'location', 'defaultAgent', 'chief', 'mail', 'market', 'mortgage', 'news', 'quota', 'simple', 'moreModels', 'keepAgents', 'trials', 'home', 'routines', 'usage', 'shareLinks', 'alertSounds', 'enterKey', 'notify', 'voice', 'studio', 'consult', 'resumeWork', 'filesAssist', 'modelJobs', 'jobModels', 'llmModel', 'dictation', 'meetings', 'calendar', 'commands', 'crashReports', 'counts']
+const SETTINGS = ['name', 'location', 'defaultAgent', 'chief', 'mail', 'market', 'mortgage', 'news', 'quota', 'simple', 'moreModels', 'keepAgents', 'trials', 'home', 'routines', 'usage', 'shareLinks', 'alertSounds', 'enterKey', 'notify', 'voice', 'studio', 'consult', 'resumeWork', 'filesAssist', 'modelJobs', 'jobModels', 'modelRouter', 'handoffFlow', 'llmModel', 'dictation', 'meetings', 'calendar', 'commands', 'crashReports', 'counts']
 // (Meetings' folder and the Chief of Staff's are folders of this computer's. And what lets another
 // device see or use this screen is turned on only by someone at this computer: Remote Screen and
 // Preview (remoteScreen, left out above) stays as it is, and so does its Beta Features switch in a

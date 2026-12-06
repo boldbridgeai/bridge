@@ -21,11 +21,10 @@ import { cacheFile, writeFileAtomic } from './paths.js'
 import { question, pick } from './notify.js'
 import { preview } from './transcripts.js'
 import { latest, rank } from '../shared/focus.js'
+import { detectLimitOrOffline } from '../shared/router.js'
 
 const FILE = cacheFile('needs-you.json')
 const MAX = 60
-// What a Claude Code or Codex agent says when it stops at its plan's usage limit.
-const LIMIT = /\b(hit your (session|weekly|usage|5-hour) limit|usage limit reached|rate limit reached)\b/i
 const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || ''
 // Cut at a whole word: an agent's last message never ends in half of one ("…on your list, fr…").
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); if (t.length <= n) return t; const c = t.slice(0, n); return `${(c.slice(0, c.lastIndexOf(' ')) || c).replace(/[\s,;:.-]+$/, '')}…` }
@@ -42,7 +41,7 @@ export function projectOf(a) {
 
 // One agent's item, or null. q: what it's asking (notify.question, or its own words for a cloud
 // agent or a question Codex asked); p: its last message (transcripts.preview).
-export function itemOf(a, { q = null, p = null } = {}) {
+export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
   if (!a?.paneId || a.shellTab || a.kind === 'shell') return null
   // The Slack Bot's answering agents: what they answered waits in Needs You as itself (frontdesk.js).
   if (a.helper?.list) return null
@@ -62,10 +61,20 @@ export function itemOf(a, { q = null, p = null } = {}) {
     const [ask, about] = String(q?.text || '').split('\n')
     return { ...head, type: yes ? 'permission' : 'question', text: ask ? clip(ask, 300) : null, about: about ? clip(about, 200) : null, answers: q?.simple?.map((o) => ({ n: o.n, title: o.title })) || null, qid: q?.id || null }
   }
-  if (a.status !== 'done') return null
+  if (a.status !== 'done' && !handoff?.exhausted) return null
   if (a.cloud?.failed) return { ...head, type: 'failed', text: clip(a.cloud.error, 300) || null, pr: a.cloud.prUrl || null }
   const said = clip(p?.text, 300)
-  if (LIMIT.test(said)) return { ...head, type: 'failed', limit: true, text: said }
+  if (handoff?.exhausted) {
+    const tried = Array.isArray(handoff.triedLabels) && handoff.triedLabels.length ? handoff.triedLabels : (handoff.tried || [])
+    const suffix = tried.length ? `Auto-handoff exhausted (tried: ${tried.join(' → ')})` : 'Auto-handoff exhausted'
+    const combined = clip([said || handoff.reason || 'Stopped at limit', suffix].filter(Boolean).join(' · '), 300)
+    return {
+      ...head, type: 'failed', limit: handoff.trigger !== 'offline', ...(handoff.trigger === 'offline' ? { offline: true } : {}),
+      text: combined, autoHandoff: { exhausted: true, why: handoff.why || 'exhausted', tried },
+    }
+  }
+  const hit = detectLimitOrOffline(said)
+  if (hit) return { ...head, type: 'failed', limit: hit.kind === 'limit', ...(hit.kind === 'offline' ? { offline: true } : {}), text: said }
   return { ...head, type: 'review', text: said || null, pr: a.cloud?.prUrl || null }
 }
 
@@ -87,7 +96,7 @@ export function fromAgents(agents) {
 }
 
 // engaged: engaged.js's, for when you were last on each agent (none: nothing known).
-export function make({ rt, fleet, engaged = null }) {
+export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
   let kept = { cleared: [], since: {} }
   try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); kept = { cleared: Array.isArray(d.cleared) ? d.cleared : [], since: d.since && typeof d.since === 'object' ? d.since : {} } } catch { /* none yet */ }
   let timer = null
@@ -121,15 +130,16 @@ export function make({ rt, fleet, engaged = null }) {
     const live = new Set((f.agents || []).map((a) => `${a.paneId}@${a.seq}`))
     for (const k of answered) if (!live.has(k)) answered.delete(k)
     for (const a of f.agents || []) {
-      if (a.status !== 'blocked' && a.status !== 'done') continue
+      const handoff = exhaustedOf?.(a.paneId) || null
+      if (a.status !== 'blocked' && a.status !== 'done' && !handoff?.exhausted) continue
       if (a.status === 'blocked' && answered.has(`${a.paneId}@${a.seq}`)) continue
       let p = null
-      if (a.status === 'done' && !a.cloud) {
+      if ((a.status === 'done' || handoff?.exhausted) && !a.cloud) {
         const key = `${a.paneId}@${a.seq}`
         if (!said.has(key)) { try { said.set(key, preview(a)) } catch { said.set(key, null) } }
         p = said.get(key)
       }
-      const it = itemOf(a, { q: a.status === 'blocked' ? await questionOf(a) : null, p })
+      const it = itemOf(a, { q: a.status === 'blocked' ? await questionOf(a) : null, p, handoff })
       if (it) out.push({ ...it, seen: engaged?.of(a) || null })
     }
     const ids = new Set(out.map((i) => i.id))
