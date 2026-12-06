@@ -6,6 +6,8 @@ import { BASE, machineId } from '../../api.js'
 import { locale, t, tx } from '../../i18n/index.js'
 
 export const enc = encodeURIComponent
+// The kinds of file Studio opens (server/studio.js).
+export const STUDIO_OPENS = /\.(docx|md|markdown|txt|xlsx|xlsm|csv|tsv|pptx|pdf|html?)$/i
 
 // Where a computer's requests go. null: the computer this window shows. 'host': the one this page
 // comes from, while the window shows another. Anything else: another of your devices, by its id.

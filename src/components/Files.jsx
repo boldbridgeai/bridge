@@ -39,8 +39,8 @@ import AiAssist from './AiAssist.jsx'
 import { useBusy } from '../busy.js'
 import { FindFile } from './FileLinks.jsx'
 import { MidName, holdName } from './files/names.jsx'
-// The kinds of file Studio opens (server/studio.js).
-export const STUDIO_OPENS = /\.(docx|md|markdown|txt|xlsx|xlsm|csv|tsv|pptx|pdf|html?)$/i
+import { STUDIO_OPENS } from './files/fsapi.js'
+export { STUDIO_OPENS }
 
 Object.entries({ javascript, typescript, python, json, bash, css, xml, markdown, yaml, sql, go, rust, java, ini, diff: diffLang, dockerfile })
   .forEach(([n, l]) => hljs.registerLanguage(n, l))

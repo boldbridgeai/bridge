@@ -4,12 +4,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import Solo from './components/Solo.jsx'
-import FloatCard from './components/meetings/FloatCard.jsx'
-import Hud from './dictation/Hud.jsx'
-import Ask from './ask/Ask.jsx'
-import Capture from './components/remote/Capture.jsx'
 import { Badge } from './components/remote/Here.jsx'
-import ScreenView from './components/remote/ScreenView.jsx'
 import NotLetIn from './components/remote/NotLetIn.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import './styles.css'
@@ -57,14 +52,22 @@ function TestCrash() {
   return null
 }
 
+// Desktop overlay and secondary windows load on demand so the main window and phones never fetch them.
+const subLoader = remoteWin === 'capture' ? () => import('./components/remote/Capture.jsx')
+  : remoteWin === 'view' ? () => import('./components/remote/ScreenView.jsx')
+  : float ? () => import('./components/meetings/FloatCard.jsx')
+  : hud ? () => import('./dictation/Hud.jsx')
+  : ask ? () => import('./ask/Ask.jsx')
+  : null
+
 // Drawn once its language's words are in (Settings › Appearance › Language).
-loadLang().finally(() => createRoot(document.getElementById('root')).render(
+Promise.all([loadLang().catch(() => {}), subLoader ? subLoader().then((m) => m.default) : null]).then(([, Sub]) => createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ErrorBoundary name="Bridge AI" full={!float && !hud && !ask && !remoteWin}>
       <TestCrash />
       {/* A device the computer it shows hasn't let in: one card for the whole window (NotLetIn.jsx). */}
       <NotLetIn>
-        {remoteWin === 'capture' ? <Capture /> : remoteWin === 'badge' ? <Badge /> : remoteWin === 'view' ? <ScreenView {...viewOf()} windowed onClose={() => window.close()} /> : float ? <FloatCard /> : hud ? <Hud /> : ask ? <Ask /> : solo ? <Solo paneId={solo} /> : <App />}
+        {remoteWin === 'capture' ? <Sub /> : remoteWin === 'badge' ? <Badge /> : remoteWin === 'view' ? <Sub {...viewOf()} windowed onClose={() => window.close()} /> : float ? <Sub /> : hud ? <Sub /> : ask ? <Sub /> : solo ? <Solo paneId={solo} /> : <App />}
       </NotLetIn>
     </ErrorBoundary>
   </StrictMode>,

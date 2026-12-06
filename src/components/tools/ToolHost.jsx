@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
-import ToolDialog, { ToolPicker, JobTray, AskForm } from './ToolDialog.jsx'
-import MachineTool from './MachineTool.jsx'
-import { useTools, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
+import { ToolDialog, ToolPicker, JobTray, AskForm, MachineTool } from '../../lazy.jsx'
+import { useTools, useJobs, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
 import { MEDIA, asksFirst, TOOLS } from '../../tools.js'
 import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
 import './tools.css'
@@ -29,6 +28,7 @@ const forTools = (dt) => [...(dt?.types || [])].includes('Files') && [...(dt?.it
 
 export default function ToolHost() {
   const cat = useTools()
+  const jobs = useJobs()
   const [open, setOpen] = useState(null) // { tool, files, door }, { ask, files, door }, { screen, door } or { pick: files, door }
   const [over, setOver] = useState(false)
   const [inForm, setInForm] = useState(() => new Set()) // jobs a form is showing (not the tray)
@@ -113,7 +113,7 @@ export default function ToolHost() {
       {open?.ask && <AskForm cat={cat} ask={open.ask} files={open.files} onClose={() => setOpen(null)} />}
       {open?.screen && <MachineTool cat={cat} tool={open.screen} door={open.door} onClose={() => setOpen(null)} />}
       {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
-      <JobTray hidden={open?.tool ? inForm : new Set()} />
+      {jobs.length > 0 && <JobTray hidden={open?.tool ? inForm : new Set()} />}
       {note && createPortal(<div className="tl-toast" role="alert">{note}</div>, document.body)}
     </>
   )
