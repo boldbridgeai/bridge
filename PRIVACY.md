@@ -607,10 +607,12 @@ computer.
 ## Usage stats (on unless you turn them off)
 
 Bridge AI on your computer sends the project anonymous usage stats, to see what to build and fix
-and which versions are out there. They're on unless you turn them off. Until you choose, a card in
-the app says so, with what's sent and what never is: **Turn off** turns usage stats and crash
-reports off in one click, and **OK** keeps them on. Nothing is sent before that card has been on
-your screen (counted, yes, on your computer, and forgotten if you turn them off). A server with no
+and which versions are out there. They're on unless you turn them off. Until you choose, a short
+card in the app says so, with a link to this policy: **OK** keeps them on, and **Details** opens
+Settings › About & Updates at Privacy, which lists what's sent and what never is beside the switches
+that turn usage stats and crash reports off. Neither Details nor leaving the card alone counts as
+OK: it stays until you choose. Nothing is sent before that card has been on your screen (counted,
+yes, on your computer, and forgotten if you turn them off). A server with no
 window of Bridge AI to show it (on its own, or in Docker; a phone shows no card) says so in its log
 as it starts instead, and sends once a day has passed since it first did; where a window of Bridge
 AI on that computer has opened, nothing goes before the card. After that, **Share
@@ -716,8 +718,8 @@ Access from your Bold Bridge account, that account's id), your system, the setti
 the last lines of its log, with your name, your projects' and computers' names,
 folders, emails, keys and network addresses taken out on your computer) can go to the project, to
 help fix it. That happens by itself unless you turn off **Send crash reports by themselves** in
-Settings › About & Updates (or **Turn off** on the card that says usage stats are on, which turns both
-off), and never before that card has been on your screen (or, on a server with no window, a day
+Settings › About & Updates (where **Details** on the card that says usage stats are on takes you),
+and never before that card has been on your screen (or, on a server with no window, a day
 after its log said so, as for usage stats above); with it off, only when you click **Send
 to Bold Bridge** on a crash's report after reading and changing it as you like. By themselves, at
 most five go in a day, and the same crash once. `DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0` keeps it off, and there's nothing to
