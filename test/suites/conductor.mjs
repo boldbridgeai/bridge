@@ -234,6 +234,28 @@ try {
       ok(vars.CONDUCTOR_PORT === String(second.conductor.port) && vars.CONDUCTOR_WORKSPACE_PATH === folder && vars.CONDUCTOR_IS_LOCAL === '1' && vars.HOME === kit.home && !!vars.PATH, 'and has the CONDUCTOR_* variables, HOME and PATH', { CONDUCTOR_PORT: vars.CONDUCTOR_PORT, HOME: vars.HOME })
     })
 
+    // One of your own agents (Settings › Your Own Agents), on its own branch there: the setup first,
+    // its first message held until then, and the CONDUCTOR_* variables in its environment.
+    await part('your own agent on its own branch', async () => {
+      kit.program('ownagent', `const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const log = path.join(os.homedir(), 'ownagent.log')
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('CONDUCTOR_')))
+fs.appendFileSync(log, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), env }) + '\\n')
+process.stdout.write('ready> ')
+process.stdin.on('data', (d) => fs.appendFileSync(log, JSON.stringify({ typed: String(d) }) + '\\n'))
+setInterval(() => {}, 1000)`)
+      const def = await kit.api('/agents/own', { name: 'Own One', command: 'ownagent --tui', firstMessage: 'last' })
+      const kind = def.agent?.kind
+      const lines = () => home('ownagent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+      const own = await kit.api('/agents/launch', { kind, cwd: SHOP, label: 'Own', prompt: 'Own task: tidy', ownBranch: true })
+      ok(own.conductor?.setup === 'running', 'your own agent on its own branch: the setup runs first', own.conductor)
+      const start = await until(() => lines().find((x) => x.args), 15000)
+      const folder = await wtOf(own.paneId)
+      ok(start && start.args.join(' ') === '--tui' && start.env.CONDUCTOR_PORT === String(own.conductor.port) && start.env.CONDUCTOR_WORKSPACE_PATH === folder && start.env.CONDUCTOR_IS_LOCAL === '1', 'it starts with the CONDUCTOR_* variables, its first message held (not on its command line)', start)
+      ok(await until(() => home('conductor.log').includes(`setup ${path.basename(folder)} ${own.conductor.port}`), 20000), 'the setup ran in its worktree', home('conductor.log'))
+      ok(!!(await until(() => lines().some((x) => x.typed && x.typed.includes('Own task: tidy')), 20000)), 'then its first message went in', lines().slice(-3))
+    })
+
     await part('a failing setup', async () => {
       write(path.join(kit.home, 'fail-setup'), '')
       third = await kit.api('/agents/launch', { kind: 'claude', cwd: SHOP, label: 'Broken', prompt: 'Third task', ownBranch: true })
