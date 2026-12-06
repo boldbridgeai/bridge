@@ -215,7 +215,7 @@ class MainActivity : Activity() {
         // No computer yet: the phone's own tools, the same minute.
         if (hasBundled(TOOLS)) {
             box.addView(TextView(this).apply {
-                text = "No computer to pair yet? PDFs, pictures, text and passwords, worked out on this phone:"
+                text = "PDFs, pictures, text and passwords, worked out on this phone with no computer:"
                 textSize = 14f
                 setTextColor(Color.parseColor("#9AA1AD"))
                 gravity = Gravity.CENTER
