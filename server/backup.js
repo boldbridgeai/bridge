@@ -18,7 +18,9 @@
 // export leaves out), each connection with its tokens (connections.js; the fields each connector
 // keeps, TOKEN_FIELDS), your routines, the Chief of Staff's playbook, ledger and task list, each
 // agent's user-level MCP servers (mcp.js), and the settings that mean the same on another computer
-// (SETTINGS), and your saved signatures and initials (Studio's, signstore.js) only when you tick them
+// (SETTINGS) with the words Bridge AI gets wrong (meeting memory's names as you've put them right,
+// with how each is misheard: Dictation's Words and Snippets, whose snippets are in its settings),
+// and your saved signatures and initials (Studio's, signstore.js) only when you tick them
 // as you back up or move (they're opened from this computer's key, carried inside the sealed file or
 // the encrypted link, and sealed again with the other computer's key there). What isn't: this computer's own (its name, its key, its relay and its keys, the
 // devices paired or linked with it, your Bold Bridge sign-in, the agents' and model providers'
@@ -72,6 +74,7 @@ import * as machines from './machines.js'
 import { placeEn } from '../shared/places.js'
 import { available as accountsOn } from './account.js'
 import * as signatures from './signstore.js'
+import * as memory from './meetmemory.js'
 
 export const FILE_KIND = 'bridge-ai-backup' // the file
 const KIND = 'bridge-ai-setup' // what's sealed in it, and what a move sends
@@ -104,6 +107,12 @@ const SETTINGS = ['name', 'location', 'defaultAgent', 'chief', 'mail', 'market',
 // Preview (remoteScreen, left out above) stays as it is, and so does its Beta Features switch in a
 // backup from before 3.23.1, and the MCP server's from before 3.22.0, when each was a beta feature.)
 const PER_COMPUTER_TRIALS = ['remote-screen', 'mcp-server']
+// The words Bridge AI gets wrong (Words and Snippets): meeting memory's names with how each is
+// misheard, as Settings lists them (dictation.js fixes), [{ term, heard, you }]; brought along with
+// the settings, and added to memory there (never taking a name out of it).
+const WORDS_MAX = 500
+const wordsOf = (list) => (Array.isArray(list) ? list : []).filter((w) => w && typeof w === 'object').map((w) => ({ term: clean(w.term, 60), heard: (Array.isArray(w.heard) ? w.heard : []).map((h) => clean(h, 60)).filter((h) => h.length >= 2).slice(0, 20), you: w.you === true })).filter((w) => w.term.length >= 2 && w.heard.length).slice(0, WORDS_MAX)
+const wordsHere = () => wordsOf(memory.list().filter((t) => t.heard?.length).map((t) => ({ term: t.term, heard: t.heard, you: t.source === 'you' })))
 const settingsOf = (all) => {
   const out = {}
   for (const k of SETTINGS) if (all?.[k] !== undefined) out[k] = all[k]
@@ -166,7 +175,7 @@ export async function collect({ withSignatures = false } = {}) {
   for (const f of CHIEF_FILES) { try { chief[f] = fs.readFileSync(path.join(chiefState(), f), 'utf8') } catch { /* not made yet */ } }
   return {
     kind: KIND, v: 1, madeAt: new Date().toISOString(), from: h.computer?.() || 'another computer', app: VERSION,
-    bots, connections, routines: routines.readDefs(), chief, mcp: await mcp.userServersRaw(h.installed || (async () => [])), agents: ownAgents().agents, settings: settingsOf(settings.readUser()),
+    bots, connections, routines: routines.readDefs(), chief, mcp: await mcp.userServersRaw(h.installed || (async () => [])), agents: ownAgents().agents, settings: settingsOf(settings.readUser()), words: wordsHere(),
     ...(withSignatures ? { signatures: await signatures.exportAll() } : {}),
   }
 }
@@ -217,6 +226,7 @@ const checked = (x) => {
   for (const k of ['bots', 'connections', 'routines', 'mcp', 'agents', 'signatures']) if (!Array.isArray(x[k])) x[k] = []
   if (!x.chief || typeof x.chief !== 'object') x.chief = {}
   if (!x.settings || typeof x.settings !== 'object') x.settings = {}
+  x.words = wordsOf(x.words)
   return x
 }
 
@@ -297,6 +307,9 @@ export async function planOf(x, { kind = 'file', from = null } = {}) {
   const now = settings.readUser()
   const p = settingsOf(x.settings)
   const keys = Object.keys(p)
+  // Words not here yet, or misheard in a way that isn't known here.
+  const known = new Map(wordsHere().map((w) => [w.term.toLowerCase(), new Set(w.heard.map((h) => h.toLowerCase()))]))
+  const newWords = x.words.filter((w) => !known.has(w.term.toLowerCase()) || w.heard.some((h) => !known.get(w.term.toLowerCase()).has(h.toLowerCase()))).length
   const said = (v) => { const t = JSON.stringify(v); return t.length > 300 ? `${t.slice(0, 299)}…` : t }
   return {
     from: clean(from || x.from, 80), madeAt: x.madeAt || null, app: x.app || null, kind,
@@ -304,7 +317,7 @@ export async function planOf(x, { kind = 'file', from = null } = {}) {
     optIn: kind === 'file' ? ['routines', 'mcp', 'agents', 'settings', 'signatures'] : [],
     bots, connections, routines: rs, chief, mcp: servers, agents: owns,
     signatures: x.signatures.filter((y) => ['signature', 'initials'].includes(y?.kind)).slice(0, 40).map((y) => ({ kind: y.kind, name: clean(y.name, 60) })),
-    settings: { keys, changes: keys.filter((k) => JSON.stringify(now[k]) !== JSON.stringify(p[k])), values: Object.fromEntries(keys.map((k) => [k, said(p[k])])) },
+    settings: { keys, changes: keys.filter((k) => JSON.stringify(now[k]) !== JSON.stringify(p[k])), values: Object.fromEntries(keys.map((k) => [k, said(p[k])])), words: x.words.length, newWords },
   }
 }
 
@@ -335,7 +348,7 @@ function ownPlan(list) {
 // signaturesIn(): throws when your signatures may not be added from where it's applied (signing.js).
 export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore', kind = 'file', req = null, signaturesIn = null } = {}) {
   const on = (k) => (kind === 'file' && ['routines', 'mcp', 'agents', 'settings', 'signatures'].includes(k) ? parts[k] === true : parts[k] !== false)
-  const out = { bots: [], connections: [], routines: [], chief: [], mcp: [], agents: [], settings: [], signatures: 0, problems: [] }
+  const out = { bots: [], connections: [], routines: [], chief: [], mcp: [], agents: [], settings: [], words: 0, signatures: 0, problems: [] }
   if (on('signatures') && x.signatures.length) {
     try {
       await signaturesIn?.()
@@ -347,6 +360,10 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
   if (on('settings')) {
     const p = settingsOf(x.settings)
     if (Object.keys(p).length) { try { h.saveSettings(p); out.settings = Object.keys(p) } catch (e) { out.problems.push(`The settings couldn't be saved: ${e.message}`) } }
+    // The words Bridge AI gets wrong: added to meeting memory here, as yours when they were yours.
+    for (const w of x.words) {
+      try { memory.add({ term: w.term, heard: w.heard }, { source: w.you ? 'you' : 'learned' }); out.words++ } catch (e) { out.problems.push(`${w.term} couldn't be added to Memory: ${e.message}`); if (/full/i.test(e.message)) break }
+    }
   }
   if (on('mcp')) {
     for (const s of x.mcp) {

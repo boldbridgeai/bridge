@@ -36,6 +36,10 @@ const SUITES = [
   // comments back to the agent, a reply and a merge, with a stand-in GitHub CLI; and the view on a
   // computer and a phone.
   { name: 'issues-api', build: null, minutes: 6, covers: [/^server\/(issues|pr|worktrees|machines|index)\.js$/, /^test\/stand-ins\/(gh|claude)\.cjs$/] },
+  // Conductor's setup, as it is (server/conductor.js): its files, the OK, setup, Run and archive with
+  // stand-in scripts, the variables and ports, refusals, and its worktrees as spaces; and the app's side.
+  { name: 'conductor', build: null, minutes: 4, covers: [/^server\/(conductor|worktrees|botenv|index)\.js$/, /^server\/runtime\/spawn\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
+  { name: 'conductor-ui', build: 'dist', browser: true, minutes: 4, covers: [/^server\/conductor\.js$/, /^src\/components\/(Conductor|Preview|Home|NewAgent|Rail|Console)\.jsx$/, /^src\/components\/conductor\.css$/, /^src\/App\.jsx$/] },
   { name: 'issues-ui', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(issues|pr|worktrees)\.js$/, /^src\/components\/(Issues|Board|Files|Icon)\.jsx$/, /^src\/components\/issues\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/(pwa|issuesLink)\.js$/, /^test\/stand-ins\/gh\.cjs$/] },
   { name: 'meetings-api', build: null, covers: [/^server\/(meetings|meetwork|meetmemory|speech|calendar|doctext|index|pr|chieftasks|worktrees)\.js$/] },
   { name: 'studio', build: 'dist', browser: true, covers: [/^server\/(studio|studioapps|files|office|index|frames|builtpage)\.js$/, /^src\/frameurl\.js$/, /^src\/components\/studio\//, /^src\/components\/files\/(Explorer|Sidebar|fsapi)\.jsx?$/, /^src\/(App|lazy)\.jsx$/, /^src\/components\/(Files|Rail)\.jsx$/] },
@@ -257,6 +261,9 @@ const SUITES = [
   { name: 'files-across', build: 'dist', browser: true, covers: [/^server\/(transfers|files|places|machines|notify|index)\.js$/, /^src\/components\/(Transfers|Files|FileExtras|FileMedia)\.jsx$/, /^src\/components\/transfers\.css$/, /^src\/(pwa|App)\.jsx?$/, /^shared\/media\.js$/, /^scripts\/tcc-sim\.mjs$/, /^desktop\/(main|preload)\.js$/] },
   { name: 'files-assist', build: 'dist', browser: true, covers: [/^server\/(fileinsights|files|places|projects|index)\.js$/, /^src\/components\/files\//, /^src\/components\/(Files|FileExtras)\.jsx$/, /^src\/trials\.js$/, /^scripts\/tcc-sim\.mjs$/, /^test\/stand-ins\/(model|llama-server)\.mjs$/] },
   { name: 'dictation-cleanup', build: 'dist', browser: true, covers: [/^server\/(dictation|dictations|llm|chatmodels|index)\.js$/, /^src\/dictation\//, /^src\/components\/dictations\//, /^src\/components\/settings\/Dictation\.jsx$/, /^src\/trials\.js$/] },
+  // A style for each app (Formal, Casual, Exact) and snippets with the dictionary: the rules, the
+  // server, the dictation window, Settings (and a phone's), and Back Up & Move carrying them.
+  { name: 'dictation-styles', build: 'dist', browser: true, minutes: 6, covers: [/^shared\/dictation\/(styles|snippets|clean)\.js$/, /^shared\/ask\/apps\.js$/, /^server\/(dictation|dictations|meetmemory|backup|index)\.js$/, /^src\/dictation\/(controller\.js|Hud\.jsx|dictation\.css)$/, /^src\/components\/settings\/(Dictation|DictationWords|BackUp)\.jsx$/, /^shared\/places\.js$/, /^test\/stand-ins\/llama-server\.mjs$/] },
   { name: 'routines', build: null, covers: [/^server\/(routines|cmdhistory|index|notify)\.js$/, /^shared\/schedule\.js$/, /^test\/stand-ins\/(claude\.cjs|clock\.mjs)$/] },
   { name: 'routines-ui', build: 'dist', browser: true, covers: [/^src\/components\/(Routines|CommandHistory|History|Console|Palette|Dock|Trackers|Home|NewAgent|ChiefTasks|NeedsYou|NeedsHome)\.jsx$/, /^src\/components\/routineDraft\.js$/, /^src\/components\/settings\/(General|About)\.jsx$/, /^src\/(App\.jsx|trials\.js|sendbox\.js)$/, /^src\/styles\.css$/, /^shared\/schedule\.js$/, /^server\/(routines|cmdhistory|index)\.js$/] },
   { name: 'dictation-history', build: 'dist', browser: true, covers: [/^src\/dictation\//, /^src\/components\/dictations\//, /^src\/components\/settings\/Dictation\.jsx$/, /^src\/components\/Rail\.jsx$/, /^src\/(App|lazy)\.jsx$/, /^server\/(dictations|index)\.js$/] },
@@ -266,6 +273,10 @@ const SUITES = [
   // Your meeting notes, what Granola does that was left (meetnotes.js): notes before a meeting on its
   // calendar entry, your templates, your notes filled in from the transcript, History, and the
   // follow-up email in your voice, on a computer and a phone.
+  // Granola, what's left: your Granola history brought in through its MCP server (a stand-in Granola),
+  // and a meeting never lost to a crash, sleep or a full disk.
+  { name: 'granola-import', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(granola|meetings|signstore|index)\.js$/, /^src\/components\/meetings\/(granola|Meetings|meetings)\.(jsx|css)$/, /^test\/stand-ins\/(granola\.mjs|open\.cjs)$/] },
+  { name: 'meeting-safe', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(meetings|diskroom|index|calls)\.js$/, /^desktop\/(meetpower|main)\.js$/, /^src\/components\/meetings\/(recording|Meetings|FloatCard|recorder|meetings)\.(jsx?|css)$/, /^test\/lib\/harness\.mjs$/] },
   { name: 'meeting-notes', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(meetnotes|meetings|meetprep|mailassist|calendar|index)\.js$/, /^src\/components\/meetings\/(mynotes|early|followup|Meetings|meetings)\.(jsx|css)$/, /^src\/components\/(CalendarView|AiAssist)\.jsx$/, /^src\/components\/settings\/Meetings\.jsx$/, /^test\/stand-ins\/model\.mjs$/] },
   { name: 'meeting-tags', build: 'dist', browser: true, covers: [/^server\/(meetings|meetmemory|calendar|index)\.js$/, /^src\/components\/meetings\/(tags|Meetings)\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/components\/Icon\.jsx$/, /^src\/demo\/backend\.js$/, /^test\/stand-ins\/model\.mjs$/] },
   // Your own to-dos and Apple Reminders (todos.js, reminders.js), with a stand-in for its helper:

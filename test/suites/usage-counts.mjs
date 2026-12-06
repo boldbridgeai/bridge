@@ -2,7 +2,8 @@
 // the project's endpoint stood in for on this computer. The list: every name the code counts is on
 // it, and so is every kind of agent; counts go in ranges; weeks are ISO weeks. Not offered with no
 // endpoint, nor with DO_NOT_TRACK=1. On as it starts, but nothing goes before the card that says so
-// has been on screen; that card shows after setup, OK keeping both on and Turn off turning both off.
+// has been on screen; that card shows after setup, short, with OK keeping them on and Details going
+// to Settings' Privacy, what's sent and the switches that turn each off (on a phone too).
 // A server no window looks at says so in its log as it starts, and sends once a day has passed (not
 // where a window has opened, nor with usage stats off by choice or BRIDGE_TELEMETRY=0). 3.22.1's No
 // thanks beside Bridge AI's relay, kept in a browser, is saved as usage counts off as that window opens.
@@ -321,8 +322,13 @@ try {
   ok(before === 1 && weekFiles(k.data).length === 0 && (await later.api('/counts/preview')).share === false, 'turned off: what was counted and not sent is forgotten', { before, after: weekFiles(k.data) })
 
   // ---------- In the app: the card ----------
-  // After setup a card says usage stats and crash reports are on, until you choose: Turn off turns
-  // both off, OK keeps both on, each kept as your choice (a reload shows no card).
+  // After setup a short card says usage stats and crash reports are on, until you choose: one line
+  // (under 140 characters), OK, Details and the Privacy Policy (boldbridge.ai/privacy), and no Turn
+  // off. Details opens Settings › About & Updates at Privacy: what's sent and what never is, with both
+  // switches in view. Neither Details nor closing Settings is an OK (the card stays); the switches
+  // there turn each off at once, and the card goes, kept as your choice (a reload shows no card). OK
+  // keeps usage stats on, and crash reports as they are. On a phone the card sits above the tabs, and
+  // waits (unseen, so nothing goes yet) while the Settings tab shows, where Details takes it.
   {
     const CRASH = { BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/report` }
     const kc = await kitWith('card', { BRIDGE_COUNTS_URL: URL_, ...CRASH }, { name: 'Priya Raman' })
@@ -331,22 +337,79 @@ try {
     await p.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
     const card = p.locator('.stats-notice')
     await card.waitFor({ timeout: 15000 }).catch(() => {})
-    const said = await card.innerText().catch(() => '')
+    const says = (await card.locator('.stats-notice-says').innerText().catch(() => '')).trim()
     const toldNow = await until(async () => (await kc.api('/counts')).told, 5000)
-    ok(/Bridge AI sends anonymous usage stats and crash reports/.test(said) && /no ID for you or this computer/.test(said) && !!toldNow, 'after setup, a card says usage stats and crash reports are on, what goes and what never does, and from then on they can go', said)
+    ok(/^Bridge AI sends anonymous usage stats and crash reports\b/.test(says) && /Never your code or what you type\.$/.test(says) && says.length < 140 && !!toldNow, 'after setup, a short card says usage stats and crash reports are on and what never goes, in under 140 characters, and from then on they can go', { says, length: says.length })
+    const acts = (await card.locator('button').allInnerTexts()).map((x) => x.trim())
+    const policy = card.locator('a', { hasText: 'Privacy Policy' })
+    const link = { href: await policy.getAttribute('href').catch(() => null), target: await policy.getAttribute('target').catch(() => null) }
+    ok(JSON.stringify(acts) === '["OK","Details"]' && await card.locator('button.primary', { hasText: 'OK' }).count() === 1 && link.href === 'https://boldbridge.ai/privacy' && link.target === '_blank', 'on it: OK (the primary button) and Details, no Turn off, and the Privacy Policy at boldbridge.ai/privacy, opened in the browser', { acts, link })
     await shot(p, `${tag}usage-counts-card`)
-    await card.locator('button', { hasText: 'Turn off' }).click()
-    const off = await until(async () => { const [s, c] = await Promise.all([kc.api('/counts'), kc.api('/crashes/sending')]); return s.share === false && c.send === false && !s.notice && { s, c } }, 5000)
+    // Settings at Privacy, from Details: what it lists, and whether both switches are in view (in
+    // the panel, and on a phone above its tabs), once it's scrolled there.
+    const privacy = (q) => q.evaluate(() => {
+      const at = (sel) => document.querySelector(`.modal.settings ${sel}`)?.getBoundingClientRect()
+      const box = at('.st-scroll')
+      const tabs = document.querySelector('.tabbar')?.getBoundingClientRect()
+      const bottom = Math.min(box?.bottom ?? 0, tabs?.top ?? Infinity)
+      const sw = [at('[data-setting="usage-counts"] input'), at('[data-setting="crash-reports"] input')]
+      const inView = !!box && sw.every((r) => r && r.height > 0 && r.top >= box.top && r.bottom <= bottom)
+      return { inView, what: document.querySelector('.modal.settings .counts-what')?.innerText || '', on: [...document.querySelectorAll('.modal.settings [data-setting="usage-counts"] input, .modal.settings [data-setting="crash-reports"] input')].map((x) => x.checked) }
+    })
+    const lists = (x) => /What's sent/.test(x.what) && /Which features are used and how much/.test(x.what) && /crash reports, with names, folders, emails and keys taken out/.test(x.what) && /Never sent/.test(x.what) && /Your code, what you type or say/.test(x.what) && /an ID for you or this computer/.test(x.what)
+    await card.locator('button', { hasText: 'Details' }).click()
+    const there = await until(async () => { const x = await privacy(p); return x.inView && lists(x) && x }, 10000, 100)
+    ok(!!there && there.on.join() === 'true,true', 'Details: Settings › About & Updates at Privacy, saying what\'s sent and what never is, with both switches (on) in view', there || await privacy(p))
+    await shot(p, `${tag}usage-counts-details`)
+    // Neither Details nor closing Settings is an OK: the card stays, and nothing is chosen.
+    const chose = () => (JSON.parse(fs.readFileSync(path.join(kc.data, 'config.json'), 'utf8')).counts || {}).share
+    await p.locator('.modal.settings button[aria-label="Close settings"]').click()
+    await p.locator('.modal.settings').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+    await p.waitForTimeout(600)
+    const stays = await kc.api('/counts')
+    ok(stays.notice === true && chose() === undefined && await card.isVisible(), 'Details, then closing Settings, isn\'t an OK: the card stays and nothing is chosen', { notice: stays.notice, chose: chose() })
+    // The switches there: usage stats off at once (nothing more goes), the card gone; crash reports too.
+    await card.locator('button', { hasText: 'Details' }).click()
+    await until(async () => (await privacy(p)).inView, 10000, 100)
+    await p.locator('.modal.settings [data-setting="usage-counts"] input').click()
+    const statsOff = await until(async () => { const s = await kc.api('/counts'); return s.share === false && !s.notice && (await kc.api('/counts/preview')).share === false && s }, 5000, 100)
+    const cardGone = await until(async () => (await p.locator('.stats-notice').count()) === 0, 5000, 100)
+    await p.locator('.modal.settings [data-setting="crash-reports"] input').click()
+    const crashOff = await until(async () => (await kc.api('/crashes/sending')).send === false, 5000, 100)
+    ok(!!statsOff && !!cardGone && !!crashOff, 'turned off there: usage stats stop at once and the card goes, and crash reports turn off with their own switch', { statsOff, cardGone, crashOff })
     await p.reload()
     await p.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
     await p.waitForTimeout(1200)
-    ok(!!off && await p.locator('.stats-notice').count() === 0, 'Turn off: usage stats and crash reports both off in one click, kept as a choice (no card again)', off)
+    const saved = JSON.parse(fs.readFileSync(path.join(kc.data, 'config.json'), 'utf8'))
+    ok(saved.counts?.share === false && saved.crashReports?.send === false && await p.locator('.stats-notice').count() === 0, 'each kept as a choice: no card again', { counts: saved.counts, crashReports: saved.crashReports })
     // What's on screen says which part of Bridge AI it is (time in each, src/activeTime.js).
     const parts = await p.evaluate(() => [...document.querySelectorAll('[data-area]')].map((e) => e.dataset.area))
     ok(parts.length > 0 && parts.every((a) => AREAS.includes(a)), 'what\'s on screen says which part of Bridge AI it is, each on the list', parts)
     await ctx.close()
     kc.stop()
-    // OK: both kept on, as a choice.
+    // On a phone: opened at the Settings tab the card waits, unseen, and nothing can go yet; on
+    // another tab it shows above the tabs, and Details takes it to Settings at Privacy, its switches in view.
+    const kp = await kitWith('card-phone', { BRIDGE_COUNTS_URL: URL_, ...CRASH }, { name: 'Priya Raman' })
+    await kp.api('/setup', { name: 'Priya Raman' })
+    const { ctx: cp, p: pp } = await page(b, kp.url, { phone: true, store: { 'cc-mtab': 'settings' } })
+    const pcard = pp.locator('.stats-notice')
+    await pp.locator('.tabbar [role="tab"]').first().waitFor({ timeout: 15000 }).catch(() => {})
+    await pcard.waitFor({ state: 'attached', timeout: 15000 }).catch(() => {})
+    await pp.waitForTimeout(2000)
+    const waiting = { there: await pcard.count(), shown: await pcard.isVisible(), told: (await kp.api('/counts')).told }
+    ok(waiting.there === 1 && !waiting.shown && waiting.told === false, 'phone, at the Settings tab: the card waits, unseen, and nothing can go yet', waiting)
+    await pp.locator('.tabbar [role="tab"]').first().click()
+    const seen = await until(async () => (await pcard.isVisible()) && (await kp.api('/counts')).told, 5000, 100)
+    const fits = await pp.evaluate(() => { const r = document.querySelector('.stats-notice')?.getBoundingClientRect(); const tabs = document.querySelector('.tabbar')?.getBoundingClientRect(); return !!r && !!tabs && r.left >= 0 && r.right <= innerWidth && r.bottom <= tabs.top && r.height < 160 && document.documentElement.scrollWidth <= innerWidth && { height: r.height, gap: tabs.top - r.bottom } })
+    ok(!!seen && !!fits, 'on another tab it shows, above the tabs and inside the screen, and from then on they can go', { seen, fits })
+    await shot(pp, `${tag}usage-counts-card-phone`)
+    await pcard.locator('button', { hasText: 'Details' }).click()
+    const phoneThere = await until(async () => { const x = await privacy(pp); return x.inView && lists(x) && !(await pcard.isVisible()) && x }, 10000, 100)
+    ok(!!phoneThere && (await kp.api('/counts')).notice === true, 'phone, Details: the Settings tab at Privacy, what\'s sent and both switches in view, the card out of the way (and still not an OK)', phoneThere || await privacy(pp))
+    await shot(pp, `${tag}usage-counts-details-phone`)
+    await cp.close()
+    kp.stop()
+    // OK: both kept on, as a choice (crash reports were on).
     const ko = await kitWith('card-ok', { BRIDGE_COUNTS_URL: URL_, ...CRASH }, { name: 'Priya Raman' })
     await ko.api('/setup', { name: 'Priya Raman' })
     // (Saving refused while failSave. Chromium only: Playwright's WebKit lets the app's POST past a route.)
@@ -372,6 +435,17 @@ try {
     await c2.close()
     await c3.close()
     ko.stop()
+    // Crash reports turned off in Details, then OK: usage stats kept on, crash reports left off.
+    const kx = await kitWith('card-crash-off', { BRIDGE_COUNTS_URL: URL_, ...CRASH }, { name: 'Priya Raman' })
+    await kx.api('/setup', { name: 'Priya Raman' })
+    await kx.api('/crashes/sending', { send: false })
+    const { ctx: c5, p: p5 } = await page(b, kx.url)
+    await p5.locator('.stats-notice').waitFor({ timeout: 15000 }).catch(() => {})
+    await p5.locator('.stats-notice button', { hasText: 'OK' }).click()
+    const asThey = await until(async () => { const [s, c] = await Promise.all([kx.api('/counts'), kx.api('/crashes/sending')]); return s.share === true && !s.notice && (await p5.locator('.stats-notice').count()) === 0 && { s: s.share, c: c.send } }, 5000, 100)
+    ok(!!asThey && asThey.c === false, 'crash reports turned off in Details, then OK: usage stats kept on, crash reports left off', asThey)
+    await c5.close()
+    kx.stop()
     // 3.22.1's offer beside Bridge AI's relay, declined with No thanks (kept in that browser only): a
     // no, saved as one (usage counts off, a choice) as the window opens, with no card saying they're on.
     const kd = await kitWith('card-declined', { BRIDGE_COUNTS_URL: URL_, ...CRASH }, { name: 'Priya Raman' })

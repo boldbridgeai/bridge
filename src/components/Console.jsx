@@ -2,6 +2,7 @@ import { createContext, Fragment, useContext, useCallback, useEffect, useLayoutE
 import Icon, { StatusDot } from './Icon.jsx'
 import { copyText } from '../copy.js'
 import { Terminal, FilesView, ChangesView, PreviewView } from '../lazy.jsx'
+import { ConductorChip } from './Conductor.jsx'
 import Subagents from './Subagents.jsx'
 import ChiefTasks, { ChiefBoard } from './ChiefTasks.jsx'
 import ChiefThreads from './ChiefThreads.jsx'
@@ -975,6 +976,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
           {g && <span className="pc-git"><Icon name="branch" size={10} />{g.branch}{g.dirty > 0 && <b>+{g.dirty}</b>}</span>}
         </button>
       )}
+      {/* Its worktree's Conductor setup: running, failed, or not run yet (Conductor.jsx). */}
+      {!agent.chief && !agent.plainChat && <ConductorChip agent={agent} onOpen={() => setView('preview')} />}
     </>
   )
 

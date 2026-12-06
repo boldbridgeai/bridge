@@ -34,7 +34,8 @@ GitHub for a newer version, which you can turn off in Settings › About &
 Updates (and the new version from GitHub, when you update, or by itself while you're away in the
 desktop app on a Mac or Windows unless you turn that off there too; on Early Access or Nightly,
 the check asks for the list of recent releases, and an early-access code from your Bold Bridge
-account is checked on your computer and never sent), and usage stats and crash reports to the project unless you turn them off (below). Its fonts and icons are part of the app, so nothing is fetched to draw
+account is checked on your computer and never sent), Granola's MCP server and sign-in when you use
+Bring In From Granola (below), and usage stats and crash reports to the project unless you turn them off (below). Its fonts and icons are part of the app, so nothing is fetched to draw
 it. On Windows and Linux, the desktop app's spell check gets the dictionaries for your languages
 once, from Google, as Chrome does; nothing you type goes with them (a Mac uses its own).
 
@@ -119,6 +120,27 @@ meeting records, with the meeting's sound. It goes only to Bridge AI on your com
 which keeps it in that meeting's folder (`video-1.mp4`, or `.webm`); it's never sent anywhere else,
 and it goes with the meeting when that's deleted, or on its own with Delete video.
 
+Bring In From Granola (Meetings › ⋯, only when you sign in and press Bring In) reads your Granola
+history from Granola's MCP server (`https://mcp.granola.ai/mcp`), as the Granola account you sign in
+with in your browser lets it: the list of your meetings, and for each its title, when it was, who
+was there, your private notes, Granola's notes, a link back to it in Granola, its transcript where
+your Granola plan gives one, and the account's email and workspace, to say who's signed in. What
+comes in is kept on your computer only, as meetings in `~/.bridge-ai/meetings` like the ones you
+record (and only saved to your notes folder when they're saved like any other), and it goes nowhere
+else: no model, no relay, nor the project, gets it as it comes in. Bridge AI only reads; it never
+changes, adds or deletes anything in Granola. The sign-in's tokens are kept in
+`~/.bridge-ai/granola/sign-in.bin`, encrypted with the key the desktop app keeps in your Keychain
+(or a key file of its own, readable by you only, for a server started another way), never in plain
+text, and sent only to Granola's own addresses (granola.ai), as found when you signed in; Sign Out
+revokes them at Granola and forgets them. How the last Bring In went (how many, and the
+names of any that couldn't come) is in `~/.bridge-ai/granola/import.json`. Granola's own terms and
+privacy policy cover what it holds and what its MCP server does.
+
+While a meeting records, the desktop app keeps the computer from going to sleep by itself, and
+tells Bridge AI on your computer when it goes to sleep and wakes, so the recording pauses and
+carries on; and Bridge AI looks at how much room is left on the disk your meetings are kept on, to
+say when it's nearly full. Neither goes anywhere but your computer.
+
 Dictation and voice notes are turned into text on your computer, and the recording isn't kept
 (unless you ask for it, below). With "Show the words as you talk" (Settings › Voice & Meetings, on where your
 computer keeps up), the sound goes to your computer as you talk, a moment at a time, rather than all
@@ -150,6 +172,17 @@ model picked for it: one on your computer (the local model built in, which it us
 picked one, Ollama, LM Studio) keeps it there; any other gets it, and Settings says so where you
 pick it. It never picks one that sends your words out by itself. With no model yet, or one that's
 slow, your words go as you said them.
+A Style for Each App (a Mac) picks how what you said is written from the app in front as you press
+the key, by its name and bundle ID, which the desktop app already has for pasting there: nothing new
+is read or asked for. With Tidy what I say, the style (Formal or Casual) and the app's name are part
+of what that model is told, with your words, so a model elsewhere gets them as it gets the rest;
+Exact apps (terminals, code editors) are never given to a model. Your styles are kept in Bridge
+AI's settings on your computer.
+Snippets (Settings › Meetings & Voice › Dictation › Words and Snippets) are kept in Bridge AI's
+settings on your computer and typed in by it there: a snippet's text is never given to a model,
+which sees only the phrase you said. The words Bridge AI gets wrong, beside them, are Memory's
+(below). Back Up & Move carries both, sealed with your passphrase or over the end-to-end encrypted
+link between your computers, as it carries your other settings.
 
 When you ask the Chief of Staff out loud, what you said goes to it as any message you type does,
 and its answer is read to you by a voice on the device you're using (its own voices, never one
@@ -574,10 +607,12 @@ computer.
 ## Usage stats (on unless you turn them off)
 
 Bridge AI on your computer sends the project anonymous usage stats, to see what to build and fix
-and which versions are out there. They're on unless you turn them off. Until you choose, a card in
-the app says so, with what's sent and what never is: **Turn off** turns usage stats and crash
-reports off in one click, and **OK** keeps them on. Nothing is sent before that card has been on
-your screen (counted, yes, on your computer, and forgotten if you turn them off). A server with no
+and which versions are out there. They're on unless you turn them off. Until you choose, a short
+card in the app says so, with a link to this policy: **OK** keeps them on, and **Details** opens
+Settings › About & Updates at Privacy, which lists what's sent and what never is beside the switches
+that turn usage stats and crash reports off. Neither Details nor leaving the card alone counts as
+OK: it stays until you choose. Nothing is sent before that card has been on your screen (counted,
+yes, on your computer, and forgotten if you turn them off). A server with no
 window of Bridge AI to show it (on its own, or in Docker; a phone shows no card) says so in its log
 as it starts instead, and sends once a day has passed since it first did; where a window of Bridge
 AI on that computer has opened, nothing goes before the card. After that, **Share
@@ -683,8 +718,8 @@ Access from your Bold Bridge account, that account's id), your system, the setti
 the last lines of its log, with your name, your projects' and computers' names,
 folders, emails, keys and network addresses taken out on your computer) can go to the project, to
 help fix it. That happens by itself unless you turn off **Send crash reports by themselves** in
-Settings › About & Updates (or **Turn off** on the card that says usage stats are on, which turns both
-off), and never before that card has been on your screen (or, on a server with no window, a day
+Settings › About & Updates (where **Details** on the card that says usage stats are on takes you),
+and never before that card has been on your screen (or, on a server with no window, a day
 after its log said so, as for usage stats above); with it off, only when you click **Send
 to Bold Bridge** on a crash's report after reading and changing it as you like. By themselves, at
 most five go in a day, and the same crash once. `DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0` keeps it off, and there's nothing to

@@ -99,6 +99,24 @@ async function load() {
   return map
 }
 
+// The apps you dictated into lately, the latest first, each once (by its bundle ID, else its name):
+// [{ name, bundle, at, icon }] (icon: its icon is here), for A Style for Each App's Add an app (Settings).
+export async function recentApps(max = 30) {
+  const from = cutoff()
+  const all = [...(await load()).values()].filter((d) => d.app && (d.app.bundle || d.app.name) && new Date(d.at).getTime() >= from).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+  const have = await iconList()
+  const out = []
+  const seen = new Set()
+  for (const d of all) {
+    const k = d.app.bundle ? `b:${d.app.bundle.toLowerCase()}` : `n:${String(d.app.name).toLowerCase()}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push({ name: d.app.name || d.app.bundle, ...(d.app.bundle ? { bundle: d.app.bundle, icon: have.has(d.app.bundle) } : {}), at: d.at || null })
+    if (out.length >= max) break
+  }
+  return out
+}
+
 // Only what a dictation is made of, each part checked and cut to size.
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : undefined)
 const HOW = ['pasted', 'sent', 'queued', 'typed', 'copied'] // queued: held for a busy agent

@@ -1020,25 +1020,32 @@ function CarryOn({ c }) {
     </div>
   )
 }
-// A recording Bridge AI closed in the middle of (server meetings.js recover): said at the top of the
-// window, with Resume recording, for a day after; Open or OK and it isn't said again on any device.
+// A recording Bridge AI (or the computer) stopped in the middle of (server meetings.js recover): said
+// at the top of the window for a day after, as a meeting cut short, with Recover (what was recorded
+// after its last line transcribed from the sound kept, then its notes written: meetings.js
+// recoverCut), Resume recording and Open; any of them, or OK, and it isn't said again on any device.
 // Not while something records.
 const NOTICE_MS = 24 * 3600e3
 function Stopped({ m }) {
   const { data } = usePoll('/meetings', 30_000)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
   const [gone, setGone] = useState(null)
   const x = (data?.meetings || []).filter((y) => y.interrupted && !y.interrupted.seen && y.status === 'done' && y.id !== gone && Date.now() - Date.parse(y.interrupted.at) < NOTICE_MS)
     .sort((a, b) => String(b.interrupted.at).localeCompare(String(a.interrupted.at)))[0]
   if (!x || m?.rec) return null
   const seen = () => { setGone(x.id); api(`/meetings/${encodeURIComponent(x.id)}/interrupted`, { method: 'POST' }).catch(() => {}).finally(() => refetch('/meetings')) }
-  const resume = async () => { setBusy(true); setErr(null); try { await m.recordAgain(x.id); seen() } catch (e) { setErr(e.message) } finally { setBusy(false) } }
+  const resume = async () => { setBusy('resume'); setErr(null); try { await m.recordAgain(x.id); seen() } catch (e) { setErr(e.message) } finally { setBusy(null) } }
+  const recover = async () => {
+    setBusy('recover'); setErr(null)
+    try { await api(`/meetings/${encodeURIComponent(x.id)}/recover`, { method: 'POST' }); setGone(x.id); refetch('/meetings'); openMeeting(x.id) } catch (e) { setErr(e.message) } finally { setBusy(null) }
+  }
   return (
-    <div className="call-prompt mt-stopped" role="alertdialog" aria-label={t('A recording stopped')}>
+    <div className="call-prompt mt-stopped" role="alertdialog" aria-label={t('A meeting was cut short')}>
       <Icon name="alert" size={15} />
-      <span className="call-prompt-main"><b>{t('Recording of {title} stopped when Bridge AI closed at {time}', { title: x.title, time: stoppedAt(x.interrupted.at) })}</b><small>{t('What was recorded until then is kept. Resume recording carries on in the same meeting.')}</small></span>
-      {m?.recordAgain && <button type="button" className="btn small primary" disabled={busy} onClick={resume}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Resume recording')}</button>}
+      <span className="call-prompt-main"><b>{t('A meeting was cut short: {title}', { title: x.title })}</b><small>{t('Recording stopped when Bridge AI closed at {time}. What was recorded is kept: Recover transcribes the rest and writes its notes, or Resume recording carries on in it.', { time: stoppedAt(x.interrupted.at) })}</small></span>
+      <button type="button" className="btn small primary" disabled={!!busy} onClick={recover}><Icon name="refresh" size={12} /> {busy === 'recover' ? t('Recovering…') : t('Recover')}</button>
+      {m?.recordAgain && <button type="button" className="btn small" disabled={!!busy} onClick={resume}><Icon name="mic" size={12} /> {busy === 'resume' ? t('Starting…') : t('Resume recording')}</button>}
       <button type="button" className="btn small" onClick={() => { seen(); openMeeting(x.id) }}>{t('Open')}</button>
       <button type="button" className="ghost-btn" onClick={seen} aria-label={t('Got it')} title={t('Got it')}><Icon name="x" size={13} /></button>
       {err && <span className="error-text small" role="alert">{err}</span>}
