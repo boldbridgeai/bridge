@@ -4,7 +4,8 @@ import { api, usePoll } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { download, canDownload } from '../../download.js'
 import { openSettings } from '../SignIn.jsx'
-import { SOURCES } from '../../../shared/widgets.js'
+import { where } from '../settings/search.js'
+import { SOURCES, httpsOf, fileOf } from '../../../shared/widgets.js'
 import { TILE, gridOf, looksOf } from '../../../shared/homelayout.js'
 import { TileHead, Gi } from './parts.jsx'
 import { NAMES, LOOK, ABOUT } from './tiles.js'
@@ -37,6 +38,9 @@ export function readsWords(w) {
   const says = SOURCE_SAYS[w.reads.source] ? t(SOURCE_SAYS[w.reads.source]) : w.reads.source
   return args ? `${says} (${args})` : says
 }
+// What an Agent widget asks its model, or a Button sends Chief of Staff; and the model it runs on.
+const promptOf = (w) => (w.kind === 'agent' ? w.prompt : w.kind === 'button' ? w.buttons[0]?.prompt || w.prompt : '')
+const runsOn = () => t('Your model for quick jobs ({place}: Titles and tidy-ups), with its tools off', { place: where('model-jobs') })
 const buttonsWords = (w) => w.buttons.map((b) => `${b.label}: ${t(DOES_SAYS[b.does] || '')}`).join('; ')
 const refreshWords = (w) => (w.kind === 'live' ? (w.refresh?.every >= 60 ? t('Every {n} h · no model', { n: Math.round(w.refresh.every / 60) }) : t('Every {n} min · no model', { n: w.refresh?.every || 15 }))
   : w.kind === 'agent' ? t('{schedule} · a model run each time', { schedule: w.refresh?.schedule || '' }) : t('When you press it'))
@@ -66,7 +70,8 @@ export function WidgetBody({ w, data, d = {}, preview = false, setNote, onRetry 
   const rows = data?.rows || []
   const f = w.fields || {}
   const cell = (r, slot) => (f[slot] ? r[f[slot]] : null)
-  const link = (r) => (f.link ? r[f.link] : null) || (SOURCES[w.reads?.source]?.link ? r[SOURCES[w.reads.source].link] : null)
+  // (Only the source's own link field, and only an https address, ever opens.)
+  const link = (r) => { const field = SOURCES[w.reads?.source]?.link; return field ? httpsOf(r[field]) : null }
   const press = async (b, row) => {
     if (preview) return
     if (b.does === 'open') { const u = row && link(row); if (u) window.open(u, '_blank', 'noopener,noreferrer'); return }
@@ -151,7 +156,8 @@ export function widgetMenu(w, { onChange, onDelete, onRetry, setNote }) {
     { label: t('What It Reads'), icon: 'info', run: () => setNote({ text: `${readsWords(w)}${w.buttons.length ? `. ${buttonsWords(w)}` : ''}` }) },
     { label: t('Change It'), icon: 'edit', run: onChange },
     w.kind !== 'button' && { label: w.kind === 'agent' ? t('Run It Now') : t('Read It Again'), icon: 'refresh', run: onRetry },
-    canDownload && { label: t('Share as a File'), icon: 'download', run: () => { const { id, at, routine, ...file } = w; download(`${JSON.stringify(file, null, 2)}\n`, `${w.title.replace(/[^\w -]+/g, '').trim() || 'widget'}.bridge-widget.json`, 'application/json') } },
+    // (The widget alone: never what it last read, when, why it failed, what it cost or its routine.)
+    canDownload && { label: t('Share as a File'), icon: 'download', run: () => download(`${JSON.stringify(fileOf(w), null, 2)}\n`, `${w.title.replace(/[^\w -]+/g, '').trim() || 'widget'}.bridge-widget.json`, 'application/json') },
     '-',
     { label: t('Delete'), icon: 'trash', danger: true, run: onDelete },
   ]
@@ -195,9 +201,10 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
   }, [open, edit?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!open) return undefined
-    const key = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() } }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    // (First, before the window's own Escape: the drawer is what's on top.)
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
   }, [open, onClose])
   if (!open) return null
   const make = async (said, base = null) => {
@@ -260,6 +267,8 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
                   <dl className="hd-how">
                     <dt>{t('Kind')}</dt><dd>{t(KIND_SAYS[w.kind])}</dd>
                     <dt>{t('Reads')}</dt><dd>{readsWords(w)}</dd>
+                    {promptOf(w) && <><dt>{w.kind === 'agent' ? t('Asks') : t('Sends')}</dt><dd>“{promptOf(w)}”</dd></>}
+                    {w.kind === 'agent' && <><dt>{t('Runs on')}</dt><dd>{runsOn()}</dd></>}
                     <dt>{t('Updates')}</dt><dd>{refreshWords(w)}</dd>
                     <dt>{t('Costs')}</dt><dd>{costWords(w)}</dd>
                     {w.buttons.length > 0 && <><dt>{t('Buttons')}</dt><dd>{buttonsWords(w)}</dd></>}
@@ -284,7 +293,10 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
               <h4>{t('From a file')}</h4>
               <Preview w={checked} sample={null} width={width - 40} />
               <dl className="hd-how">
+                <dt>{t('Kind')}</dt><dd>{t(KIND_SAYS[checked.kind])}</dd>
                 <dt>{t('Reads')}</dt><dd>{readsWords(checked)}</dd>
+                {promptOf(checked) && <><dt>{checked.kind === 'agent' ? t('Asks') : t('Sends')}</dt><dd>“{promptOf(checked)}”</dd></>}
+                <dt>{t('Runs on')}</dt><dd>{checked.kind === 'agent' ? runsOn() : checked.kind === 'button' ? t('Chief of Staff, after asking you') : t('No model')}</dd>
                 {checked.buttons.length > 0 && <><dt>{t('Buttons')}</dt><dd>{buttonsWords(checked)}</dd></>}
                 <dt>{t('Updates')}</dt><dd>{refreshWords(checked)}</dd>
               </dl>

@@ -8,10 +8,13 @@
 //   view (number, list, chart, text or button), size [w, h];
 //   reads: one source of Bridge AI's own (SOURCES), by name, with its arguments;
 //   refresh: how often a Live one reads again (every, in minutes), or when an Agent one runs
-//     (schedule, in words: "weekdays at 8:00") and on which model (model);
+//     (schedule, in words: "weekdays at 8:00"). Never which model: an Agent widget runs on the model
+//     you pick for quick jobs (Models for Each Task › Titles and tidy-ups), with its tools off, so a
+//     widget from a file can't send what it reads somewhere you didn't pick;
 //   prompt: an Agent one's prompt (what the model is asked each time) or a Button's words to Chief
 //     of Staff;
-//   fields: which of the source's fields go where (title, meta, badge, value, label, link);
+//   fields: which of the source's fields go where (title, meta, badge, value, label; the link is
+//     always the source's own link field, an https address);
 //   buttons: up to two, each naming what it does (DOES): open the row's link, or a prompt to Chief
 //     of Staff, a merge, Fix the Checks or an agent on an issue, each of which asks first, every time
 //     (asks is Bridge AI's to say, never the file's);
@@ -115,13 +118,14 @@ export function clean(x, words = null) {
   if (['list', 'text', 'chart'].includes(view)) w.size[0] = Math.max(2, w.size[0])
   const r = obj(o.refresh) || {}
   if (kind === 'live') w.refresh = { every: int(r.every, 1, 1440, 15) }
-  else if (kind === 'agent') w.refresh = { schedule: str(r.schedule, LIMITS.schedule) || 'weekdays at 8:00', model: /^[a-z][\w-]*:\S{1,200}$/.test(str(r.model, 220)) ? str(r.model, 220) : null }
+  else if (kind === 'agent') w.refresh = { schedule: str(r.schedule, LIMITS.schedule) || 'weekdays at 8:00' }
   // Which of the source's fields go where.
   const fields = obj(o.fields) || {}
   const have = source ? SOURCES[source].fields : []
-  for (const slot of FIELD_SLOTS) { const f = str(fields[slot], 30); if (f && have.includes(f)) w.fields[slot] = f }
+  for (const slot of FIELD_SLOTS) { if (slot === 'link') continue; const f = str(fields[slot], 30); if (f && have.includes(f)) w.fields[slot] = f }
   if (source && !w.fields.title && view !== 'number') w.fields.title = have[0]
-  if (source && !w.fields.link && SOURCES[source].link) w.fields.link = SOURCES[source].link
+  // (The link: only ever the source's own field for one, never another the file names.)
+  if (source && SOURCES[source].link) w.fields.link = SOURCES[source].link
   // Buttons: up to two (a Button widget's is its one big button), each something it may do.
   for (const b of (Array.isArray(o.buttons) ? o.buttons : []).slice(0, 2)) {
     const bo = obj(b)
@@ -168,11 +172,17 @@ export function cleanData(source, d) {
   return { rows, number, label: str(o.label, 60), series, text: str(o.text, LIMITS.text) }
 }
 
-// A widget from somewhere else (a file, a Share Link): what it reads and what its buttons do, in
-// words, shown before it's added (and on its tile's menu).
+// A widget from somewhere else (a file, a Share Link): its kind, what it reads, what it asks a model
+// (an Agent's prompt) or sends Chief of Staff (a Button's), on which model, and what its buttons do,
+// in words, shown before it's added (and on its tile's menu).
 export function whatItDoes(w) {
   const reads = w.reads ? SOURCES[w.reads.source]?.says || w.reads.source : w.kind === 'button' ? 'Nothing: it sends its words to Chief of Staff when you press it' : 'Nothing but its prompt'
   const args = w.reads ? Object.entries(w.reads.args).map(([k, v]) => `${k} ${v}`).join(', ') : ''
   const buttons = w.buttons.map((b) => `${b.label}: ${b.does === 'open' ? 'opens the link in your browser' : b.does === 'chief' ? 'sends Chief of Staff its words, after asking' : b.does === 'merge' ? 'merges the pull request, after asking' : b.does === 'fix' ? 'sends the failing checks to an agent, after asking' : 'starts an agent on the issue, after asking'}`)
-  return { reads: args ? `${reads} (${args})` : reads, buttons }
+  const kind = w.kind === 'live' ? 'Live: reads its source, with no model' : w.kind === 'agent' ? `Agent: a model runs its prompt ${w.refresh?.schedule || 'on a schedule'}` : 'Button: sends its words to Chief of Staff when you press it, after asking'
+  const prompt = w.kind === 'agent' ? w.prompt : w.kind === 'button' ? w.buttons[0]?.prompt || w.prompt : ''
+  const model = w.kind === 'agent' ? 'Your model for quick jobs (Settings › Models for Each Task › Titles and tidy-ups), with its tools off' : w.kind === 'button' ? 'Chief of Staff' : 'None'
+  return { kind, reads: args ? `${reads} (${args})` : reads, prompt, model, buttons }
 }
+// A widget as a file to share: the widget alone, never what it last read, when, or its routine.
+export const fileOf = (w) => clean(w)

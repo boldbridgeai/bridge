@@ -362,6 +362,8 @@ export async function tick({ start, live = () => null, told = () => {}, on = tru
       }
       try {
         const out = await start(def)
+        // (One that isn't run now, saying why: an Agent widget while Home or its beta is off.)
+        if (out?.skipped) { noteRun(def.id, { ...run, skipped: true, why: out.skipped }); continue }
         noteRun(def.id, { ...run, paneId: out?.paneId || null, ...(out?.run || {}) })
       } catch (e) {
         const failed = { ...run, error: e.message }

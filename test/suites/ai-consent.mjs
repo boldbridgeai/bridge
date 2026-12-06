@@ -49,7 +49,7 @@ const model = await startModel('ai-consent')
 const ollama = await startLocalModel('ai-consent', 'ollama', [{ name: 'llama3.2:3b', context: 131072, loaded: 8192, params: '3.2B' }])
 const kit = await startKit('ai-consent', {
   env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio Mac' } },
-  config: { meetings: { autoSummary: true, nameSpeakers: false }, jobModels: { notes: ['openai:gpt-5'], live: ['openai:gpt-5'], diagrams: ['openai:gpt-5'], tidy: ['openai:gpt-5'], assist: ['openai:gpt-5'] } },
+  config: { home: { on: true }, trials: { 'home-widgets': true }, meetings: { autoSummary: true, nameSpeakers: false }, jobModels: { notes: ['openai:gpt-5'], live: ['openai:gpt-5'], diagrams: ['openai:gpt-5'], tidy: ['openai:gpt-5'], assist: ['openai:gpt-5'] } },
 })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const { b, which } = await browser()
@@ -73,6 +73,9 @@ try {
   const ready = await until(async () => { const a = await agentOf(ag.paneId); return a?.sessionId && ['done', 'idle'].includes(a.status) && a }, 60000, 500)
   ok(!!ready, 'an agent on the stand-in Claude Code, done with its first message', await agentOf(ag.paneId))
   const routine = await kit.api('/routines', { name: 'Morning check', command: 'Check the overnight builds', cwd: dir, kind: 'claude' })
+  // An Agent widget on Home (its runs a Scheduled Routine underneath) and a Button, kept on the computer.
+  const brief = (await kit.api('/home-widgets', { widget: { title: 'Morning brief', kind: 'agent', view: 'text', prompt: 'A short brief of my day', refresh: { schedule: 'weekdays at 8:00' } } })).widget
+  const prep = (await kit.api('/home-widgets', { widget: { title: 'Prep me', kind: 'button', prompt: 'Prep me for my next meeting' } })).widget
   ok(!!(await until(async () => (await kit.api('/relay')).online, 20000)), 'Bridge AI connects to its relay')
 
   // ---------- as a phone, through the relay ----------
@@ -125,6 +128,12 @@ try {
     ['POST', '/api/dictation/tidy', { text: 'so um what I said on the phone' }, 'openai', 'dictation', 'what you dictated, tidied by a model elsewhere'],
     ['POST', '/api/bots/assist', { text: 'A bot for hiring' }, 'openai', 'bot', 'AI Assist setting up a bot'],
     ['POST', '/api/cloud/launch', { provider: 'claude', repo: 'a/b', prompt: 'Fix it' }, 'anthropic', 'cloud', 'a cloud agent started'],
+    // Widgets on Home: made from a sentence, and an Agent widget's run, go to the model for quick jobs;
+    // a Button's words to Chief of Staff.
+    ['POST', '/api/home-widgets/make', { words: 'Pull requests waiting on my review' }, 'openai', 'widgets', 'a widget made from a sentence (the model for quick jobs)'],
+    ['POST', `/api/home-widgets/${brief.id}/refresh`, {}, 'openai', 'widgets', 'an Agent widget run now'],
+    ['POST', `/api/routines/${brief.routine}/run`, {}, 'openai', 'widgets', 'an Agent widget\'s routine run now (its model, not an agent)'],
+    ['POST', `/api/home-widgets/${prep.id}/press`, { button: 0 }, 'anthropic', 'chief', 'a Button\'s words to Chief of Staff'],
   ]
   for (const [m, u, body, want, feature, what] of GATED) {
     const r = await ask(m, u, body)

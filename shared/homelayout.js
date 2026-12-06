@@ -34,6 +34,8 @@ export const TILES = [
   ...SHORTCUTS.map((id) => ({ id, size: [1, 1], min: [1, 1], max: [1, 1], app: true, shortcut: true })),
 ]
 export const TILE = Object.fromEntries(TILES.map((x) => [x.id, x]))
+// A built-in tile's id (own, so constructor or __proto__ isn't one).
+export const isTile = (id) => typeof id === 'string' && Object.hasOwn(TILE, id)
 // The order each one has by default: one that adds itself goes after the nearest one before it here
 // that's on Home.
 export const ORDER = TILES.map((x) => x.id)
@@ -62,8 +64,8 @@ const int = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.i
 
 // A tile's limits: a built-in's own, a widget's by its view (a list or text needs two columns).
 export function limitsOf(id, widgets = {}) {
-  if (TILE[id]) return TILE[id]
-  const w = widgets[id]
+  if (isTile(id)) return TILE[id]
+  const w = isWidget(id) && Object.hasOwn(widgets, id) ? widgets[id] : null
   const wide = w?.view === 'list' || w?.view === 'text' || w?.view === 'chart'
   return { size: Array.isArray(w?.size) ? w.size : [wide ? 2 : 1, w?.view === 'list' ? 2 : 1], min: [wide ? 2 : 1, 1], max: [4, 3] }
 }
@@ -106,7 +108,7 @@ export function placed(tiles, id) {
 // which did, for the computer to keep); widgets: the ones you made, by their Home id ({ view, size }),
 // so one deleted since is left out.
 export function whole(kept, { fresh = false, has = [], widgets = {} } = {}) {
-  const known = (id) => !!TILE[id] || (isWidget(id) && !!widgets[id])
+  const known = (id) => isTile(id) || (isWidget(id) && Object.hasOwn(widgets, id))
   let tiles
   let hidden
   if (kept && Array.isArray(kept.tiles)) {

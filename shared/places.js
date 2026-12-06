@@ -61,6 +61,7 @@ export const SETTINGS = {
   // Out of Beta Features in 3.22.0, each in its own place.
   home: ['you', 'Home'],
   tools: ['you', 'Tools'],
+  'beta-home-widgets': ['you', 'Widgets You Make'],
   setup: ['agents', 'Set up'],
   'scheduled-routines': ['agents', 'Scheduled Routines'],
   'meeting-insights': ['meetings', 'Meeting Insights'],

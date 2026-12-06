@@ -183,7 +183,8 @@ import * as home from './home.js'
 import * as engagedJs from './engaged.js'
 import { blocking, isQuiet, compare as needsOrder } from '../shared/focus.js'
 import { nowOf } from '../shared/now.js'
-import { TILE } from '../shared/homelayout.js'
+import { parse as parseSchedule } from '../shared/schedule.js'
+import { isTile } from '../shared/homelayout.js'
 import { whatItDoes, clean as cleanWidget } from '../shared/widgets.js'
 import * as widgets from './widgets.js'
 import { costOf } from './prices.js'
@@ -2156,9 +2157,10 @@ app.post('/api/routines/:id/run', wrap(async (req) => {
   if (!def) throw new Error('No such routine')
   try {
     const out = await startRoutine(def)
+    if (out.skipped) throw Object.assign(new Error(`It didn't run: ${out.skipped}`), { status: 409, skipped: true })
     routines.noteLaunch(def.id, out.paneId, 'hand', out.run || {})
     return out
-  } catch (e) { if (featureOn('routines')) routines.noteFailed(def.id, e.message); throw e }
+  } catch (e) { if (featureOn('routines') && !e.skipped) routines.noteFailed(def.id, e.message); throw e }
 }))
 // A routine's run: a new agent in its folder, typed its command (the same agent, space and words
 // each time), or its command to the Chief of Staff, started first if it isn't running.
@@ -2166,7 +2168,11 @@ async function startRoutine(def) {
   counts.add('routines.run')
   // An Agent widget's run (widgets.js): its prompt on its model, its answer the widget's words. What
   // it said and what it cost go with the run.
+  // While Home or Widgets You Make is off, it isn't run (by itself, it's written down as skipped, with
+  // why; by hand, it says so).
   if (def.to === 'widget') {
+    if (!featureOn('home')) return { skipped: `Home is turned off (${placeEn('home')})` }
+    if (!trialOn('home-widgets')) return { skipped: `Widgets You Make, a beta feature, is off (${placeEn('beta-home-widgets')})` }
     const w = widgets.get(def.widget)
     if (!w) throw new Error('Its widget on Home was deleted')
     const r = await widgets.runAgent(widgetRead, w)
@@ -4497,9 +4503,9 @@ const PHONE_GATES = [
   // Routines: one run now, or one made or changed to run later (its command goes as it's set).
   [/^POST \/api\/routines\/([^/]+)\/run$/, (req, m) => {
     const def = routines.readDefs().find((d) => d.id === decodeURIComponent(m[1]))
-    return !def ? null : def.to === 'bot' ? botGoes(def.bot) : def.to === 'chief' ? chiefGoes() : kindGoes(kindOr(def.kind))
+    return !def ? null : def.to === 'widget' ? jobGoes('tidy', 'widgets') : def.to === 'bot' ? botGoes(def.bot) : def.to === 'chief' ? chiefGoes() : kindGoes(kindOr(def.kind))
   }],
-  [/^(POST \/api\/routines|PATCH \/api\/routines\/[^/]+)$/, (req) => (req.body?.command == null ? null : req.body?.to === 'chief' ? chiefGoes() : req.body?.to === 'bot' ? botGoes(req.body?.bot) : kindGoes(kindOr(req.body?.kind)))],
+  [/^(POST \/api\/routines|PATCH \/api\/routines\/[^/]+)$/, (req) => (req.body?.command == null ? null : req.body?.to === 'widget' ? jobGoes('tidy', 'widgets') : req.body?.to === 'chief' ? chiefGoes() : req.body?.to === 'bot' ? botGoes(req.body?.bot) : kindGoes(kindOr(req.body?.kind)))],
   // Bots: Try It and a session started or steered from here; AI Assist setting one up in words.
   [/^POST \/api\/bots\/([^/]+)\/(try|sessions)$/, (req, m) => botGoes(decodeURIComponent(m[1]))],
   [/^POST \/api\/bots\/sessions\/[^/]+\/steer$/, () => kindGoes('claude', null, 'bot')],
@@ -4845,7 +4851,18 @@ function widgetsFailed() {
 // What makes and runs widgets: the model for quick jobs (Models for Each Task's Titles and tidy-ups),
 // what each run cost where the price is known, and what each source reads here.
 const widgetModel = {
-  pick: async (text) => { const m = await pickFor('tidy', { text }); return { id: m.id, label: m.label } },
+  // (Asked with no tools at all: an agent's sign-in that can't answer so is passed over for the next in
+  // the job's own list that can, or with Automatic the first that can of the same kind, on this
+  // computer or not; none, and it says so.)
+  pick: async (text) => {
+    const m = await pickFor('tidy', { text })
+    if (widgets.toolsOff(m.id)) return { id: m.id, label: m.label }
+    const own = modelJobs.listOf(cfg, 'tidy')
+    const list = await ranked()
+    const other = own ? own.find((id) => widgets.toolsOff(id) && list.some((x) => x.id === id)) : list.find((x) => widgets.toolsOff(x.id) && chatModels.isLocal(x.id) === chatModels.isLocal(m.id))?.id
+    if (!other) throw Object.assign(new Error(`${m.label || m.id} can't answer with its tools off, and there's no other model to make widgets with: pick one for Titles and tidy-ups in ${placeEn('models')}`), { code: 'tools' })
+    return { id: other, label: list.find((x) => x.id === other)?.label || null }
+  },
   reply: replyFor('tidy'),
   cost: (id, usage) => { if (!usage) return null; const [route, ...rest] = String(id || '').split(':'); return costOf(route, rest.join(':'), usage) },
 }
@@ -4938,9 +4955,9 @@ app.post('/api/home-layout', featureOff('home'), wrap((req) => {
   const now = out.layouts[b.for]
   if (was && now) {
     const names = []
-    for (const id of now.tiles) if (TILE[id] && !was.tiles.includes(id)) names.push(`home.tile.added.${id}`)
-    for (const id of was.tiles) if (TILE[id] && !now.tiles.includes(id)) names.push(`home.tile.hidden.${id}`)
-    for (const id of now.tiles) if (TILE[id] && JSON.stringify(now.size[id] || null) !== JSON.stringify(was.size[id] || null) && now.size[id]) names.push(`home.tile.resized.${id}`)
+    for (const id of now.tiles) if (isTile(id) && !was.tiles.includes(id)) names.push(`home.tile.added.${id}`)
+    for (const id of was.tiles) if (isTile(id) && !now.tiles.includes(id)) names.push(`home.tile.hidden.${id}`)
+    for (const id of now.tiles) if (isTile(id) && JSON.stringify(now.size[id] || null) !== JSON.stringify(was.size[id] || null) && now.size[id]) names.push(`home.tile.resized.${id}`)
     for (const n of names.slice(0, 20)) counts.add(n).catch(() => {})
   }
   return out
@@ -4963,7 +4980,11 @@ app.post('/api/home-widgets/:id/refresh', featureOff('home'), wrap(async (req) =
     if (!w.routine) throw new Error('Its Scheduled Routine is gone: change the widget to make it again')
     const def = routines.readDefs().find((d) => d.id === w.routine)
     if (!def) throw new Error('Its Scheduled Routine is gone: change the widget to make it again')
-    try { const out = await startRoutine(def); routines.noteLaunch(def.id, null, 'hand', out.run || {}) } catch (e) { routines.noteFailed(def.id, e.message); throw e }
+    try {
+      const out = await startRoutine(def)
+      if (out.skipped) throw Object.assign(new Error(`It didn't run: ${out.skipped}`), { status: 409, skipped: true })
+      routines.noteLaunch(def.id, null, 'hand', out.run || {})
+    } catch (e) { if (!e.skipped) routines.noteFailed(def.id, e.message); throw e }
   }
   return { ...w, ...(await widgets.dataOf(widgetRead, widgets.get(w.id), { force: true, counted: widgetCounted })) }
 }))
@@ -4993,10 +5014,19 @@ app.post('/api/home-widgets', featureOff('home'), wrap(async (req) => {
   let routine = was?.routine || null
   if (w.kind === 'agent') {
     if (!featureOn('routines')) throw Object.assign(new Error(`An Agent widget runs as a Scheduled Routine, and Scheduled Routines is turned off. Turn it on in ${placeEn('scheduled-routines')}.`), { status: 400 })
+    // Its schedule understood first, so a widget is never kept with no routine to run it.
+    const when = parseSchedule(w.refresh.schedule)
+    if (when.error) throw Object.assign(new Error(`Its schedule, "${w.refresh.schedule}", isn't one this computer understands (${when.error}). Say when it runs another way, like "weekdays at 8:00".`), { status: 400 })
     const kept = widgets.keep(w, { id: was?.id || null, routine })
     const def = routine && routines.readDefs().find((d) => d.id === routine)
-    if (def) routines.update(routine, { name: `Widget: ${w.title}`, command: w.prompt, schedule: w.refresh.schedule })
-    else routine = (await routines.add({ name: `Widget: ${w.title}`, command: w.prompt, to: 'widget', widget: kept.id, schedule: w.refresh.schedule, auto: true })).id
+    try {
+      if (def) routines.update(routine, { name: `Widget: ${w.title}`, command: w.prompt, schedule: w.refresh.schedule })
+      else routine = (await routines.add({ name: `Widget: ${w.title}`, command: w.prompt, to: 'widget', widget: kept.id, schedule: w.refresh.schedule, auto: true })).id
+    } catch (e) {
+      // (A new one isn't left behind with no routine.)
+      if (!was) widgets.remove(kept.id)
+      throw Object.assign(e, { status: e.status || 400 })
+    }
     const out = widgets.keep(w, { id: kept.id, routine })
     if (!was) Promise.all([`home.added.kind.${w.kind}`, `home.added.view.${w.view}`].map((n) => counts.add(n))).catch(() => {})
     return { widget: out }
