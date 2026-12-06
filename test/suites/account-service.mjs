@@ -371,6 +371,13 @@ try {
     const list = (await s.call('/admin/accounts?sort=use', { bound: true })).j
     ok(list.accounts[0].id === a.account.id && list.accounts[0].used?.week.messages === 5000 && list.accounts[0].lastSeen && list.total === 2 && list.pages === 1 && list.limits.window.messages === 200000, 'GET /admin/accounts?sort=use: the heaviest first, with used, lastSeen, and the relay\'s limits as it reported them', list.accounts.map((x) => [x.email, x.used]))
     ok((await s.call('/admin/accounts?q=new@', { bound: true })).j.accounts.map((x) => x.email).join() === 'new@example.com' && (await s.call('/admin/accounts?tester=yes&relay=approved', { bound: true })).j.total === 1, 'and searched by email, and filtered by flags')
+    // status= and waiting= filters, active-first sort=use, and paginated/searchable /admin/requests.
+    await s.call(`/admin/accounts/${a.account.id}`, { method: 'POST', bound: true, body: { status: 'suspended', note: 'Testing sort' } })
+    const activeFirst = (await s.call('/admin/accounts?sort=use', { bound: true })).j
+    ok(activeFirst.accounts[0].email === 'new@example.com' && activeFirst.accounts[1].email === 'ana@example.com' && (await s.call('/admin/accounts?status=suspended', { bound: true })).j.total === 1 && (await s.call('/admin/accounts?status=active', { bound: true })).j.total === 1, 'sort=use puts active accounts ahead of suspended ones, and status= filters accounts', activeFirst.accounts.map((x) => [x.email, x.status]))
+    await s.call(`/admin/accounts/${a.account.id}`, { method: 'POST', bound: true, body: { status: 'active', note: 'Back' } })
+    const allReqs = (await s.call('/admin/requests?state=all&limit=1&page=1', { bound: true })).j
+    ok(allReqs.requests.length === 1 && allReqs.total >= 1 && allReqs.page === 1 && allReqs.pages === allReqs.total && (await s.call('/admin/requests?state=all&q=ana@', { bound: true })).j.total === 1 && (await s.call('/admin/requests?state=all&q=nobody', { bound: true })).j.total === 0, 'GET /admin/requests supports pagination (limit, page, pages, total) and search (q)', allReqs)
     const me2 = (await s.call('/v1/me', { token: a.deviceToken })).j
     ok(me2.relay.used?.window.messages === 120 && me2.relay.used.week.messages === 5000 && me2.relay.limits.window.messages === 200000, '/v1/me passes on the relay\'s count and limits', me2.relay)
     shift = 2 * 3600000
