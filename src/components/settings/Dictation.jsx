@@ -7,6 +7,7 @@ import PermissionFix, { UpdateApp, OpenSettings } from '../PermissionFix.jsx'
 import { keyLabel, keyFromEvent } from '../../../shared/dictation/keys.js'
 import { pause, keysPlatform, dictationKey } from '../../dictation/controller.js'
 import { TidyNeeds } from '../../dictation/Tidy.jsx'
+import { WordsAndSnippets, AppStyles } from './DictationWords.jsx'
 import { Advanced, More, Needs } from './Advanced.jsx'
 import { where } from './search.js'
 import { t, tx, locale } from '../../i18n/index.js'
@@ -42,6 +43,9 @@ import '../../dictation/dictation.css'
 //
 // History: each dictation kept on this computer (Meetings › Dictations), on until you turn it
 // off, for always or less; the recordings only if you ask; Delete all, after asking.
+//
+// Words and Snippets (the words Bridge AI gets wrong, and snippets) and A Style for Each App (on a
+// Mac): after the key's own settings, not under Advanced, on a phone too (DictationWords.jsx).
 const TO = [['last', tx('The agent I looked at last')], ['chief', tx('The chief of staff')], ['ask', tx('Ask each time')]]
 // How long dictations are kept (server/dictations.js): always unless you pick less.
 const KEEP = [['30d', tx('30 days')], ['1y', tx('1 year')], ['always', tx('Always')]]
@@ -174,6 +178,10 @@ export default function Dictation() {
         </div>
       </Needs>
     </section>
+    <Needs what={t('Dictation')} on={on} onTurnOn={() => set({ on: true })}>
+      <WordsAndSnippets d={d} set={set} />
+      <AppStyles d={d} set={set} fromApps={background || !on} turnOn={() => set({ background: true })} />
+    </Needs>
     {/* What most people leave as it is: under Advanced, at the end of the tab, greyed while
         dictation is off (with Turn On), not gone. */}
     <Advanced order={20}>

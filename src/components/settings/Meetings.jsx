@@ -293,7 +293,9 @@ export default function Meetings({ onOpenAgent }) {
       <section className="st-sec" data-setting="names-terms">
         <h4>{t('Names and terms')}</h4>
         <p className="muted small">{t("Memory keeps the names and words from your meetings and dictations, so they're heard and spelled right.")} <More>{t("Memory keeps the people, organizations and words from your meetings and dictations: how they're spelled, how they get misheard, who and what they are. The speech engine listens for them, transcripts show them fixed, and notes get them right. It grows as you fix words and as summaries are written.")}</More></p>
-        <div className="st-row"><button type="button" className="btn small" onClick={() => (onOpenAgent ? onOpenAgent('view:memory') : openMemory())}><Icon name="book" size={12} /> {t('Open Memory')}</button></div>
+        <div className="st-row"><button type="button" className="btn small" onClick={() => (onOpenAgent ? onOpenAgent('view:memory') : openMemory())}><Icon name="book" size={12} /> {t('Open Memory')}</button>
+          {/* The names it gets wrong, as a list beside your snippets (Dictation's Words and Snippets). */}
+          <button type="button" className="link-btn" data-open="dictation-words" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'dictation-words' } }))}>{t('Words and Snippets')}</button></div>
         <input className="st-input" value={vocab ?? ''} onChange={(e) => setVocab(e.target.value)} onBlur={() => vocab !== (m.vocabulary || '') && set({ vocabulary: vocab.trim() })} placeholder={t('More words to listen for, e.g. Kubernetes, OKRs')} aria-label={t('More words to listen for')} title={t("The meeting's title and invitees are added by themselves.")} />
       </section>
 

@@ -7,7 +7,11 @@
 //   parent    says {"t":"error","error":"parent"} and exits 2, as a release build does to a stranger
 //   not-own   says {"t":"error","error":"not-own"} and exits 3
 //   silent    says nothing and waits
-// BRIDGESCREEN_TEST_STATUS: what macOS allows it ("screen,accessibility"), as the real one's test build.
+// BRIDGESCREEN_TEST_STATUS: what macOS allows it ("screen,accessibility"), as the real one's test build;
+// or BRIDGESCREEN_TEST_STATUS_FILE, read once a process (as a running app keeps macOS's first answer),
+// which a probe (a new process's answer: probe, diag) reads again each time.
+// BRIDGESCREEN_STANDIN_PROBE=none: a probe that can't be started. BRIDGESCREEN_STANDIN_NEVER: what
+// this process can't use however it's allowed (as a helper macOS doesn't count as its own couldn't).
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -19,7 +23,17 @@ if (mode === 'crash') process.exit(1)
 if (mode === 'parent') { say({ t: 'error', error: 'parent' }); process.exit(2) }
 if (mode === 'not-own') { say({ t: 'error', error: 'not-own' }); process.exit(3) }
 const TOOLS = new Set(['bridgekeys', 'callwatch', 'bridgecapture'])
-const on = () => new Set(String(process.env.BRIDGESCREEN_TEST_STATUS || '').split(',').filter(Boolean))
+const read = () => {
+  if (process.env.BRIDGESCREEN_TEST_STATUS_FILE) { try { return fs.readFileSync(process.env.BRIDGESCREEN_TEST_STATUS_FILE, 'utf8').trim() } catch { return '' } }
+  return String(process.env.BRIDGESCREEN_TEST_STATUS || '')
+}
+let seen = null
+const never = new Set(String(process.env.BRIDGESCREEN_STANDIN_NEVER || '').split(',').filter(Boolean))
+const on = () => (seen ||= new Set(read().split(',').filter((k) => k && !never.has(k))))
+const four = (s) => ({ screen: s.has('screen'), accessibility: s.has('accessibility'), listen: s.has('listen'), post: s.has('post') })
+let probes = 0
+const probe = () => (process.env.BRIDGESCREEN_STANDIN_PROBE === 'none' ? { error: 'it didn\'t answer' } : { ...four(new Set(read().split(',').filter(Boolean))), pid: 900000 + (++probes), responsible: 900000 + probes, how: 'already' })
+const me = () => ({ pid: process.pid, responsible: process.pid, how: 'already', bundle: '/stand-in/Bridge AI Screen.app', id: 'dev.bridge-ai.app.screen' })
 const children = new Map()
 let greeted = false
 let buf = ''
@@ -34,11 +48,13 @@ process.stdin.on('data', (d) => {
     if (!greeted) {
       if (m.t !== 'hello' || m.pid !== process.pid) { say({ t: 'error', error: 'hello' }); process.exit(5) }
       greeted = true
-      if (mode !== 'silent') say({ t: 'ready', pid: process.pid, own: true, how: 'already', version: 'stand-in' })
+      if (mode !== 'silent') say({ t: 'ready', ...me(), own: true, version: 'stand-in' })
       continue
     }
     const ch = Number(m.ch)
     if (m.t === 'ping') say({ t: 'pong', n: m.n ?? null })
+    else if (m.t === 'probe') say({ t: 'probe', ...probe() })
+    else if (m.t === 'diag') say({ t: 'diag', ...me(), status: four(on()), probe: probe(), errors: [], version: 'stand-in' })
     // The app's kept state: BRIDGESCREEN_TEST_KEPT (a file), as the real one's test build.
     else if (m.t === 'kept') { let v = null; try { v = fs.readFileSync(process.env.BRIDGESCREEN_TEST_KEPT, 'utf8') } catch { /* none kept */ } say({ t: 'kept', v }) } else if (m.t === 'keep') { let ok = false; try { if (typeof m.v === 'string' && m.v.length <= 8192) { fs.writeFileSync(process.env.BRIDGESCREEN_TEST_KEPT, m.v); ok = true } } catch { /* not kept */ } say({ t: 'stored', ok }) }
     else if (m.t === 'status') { const s = on(); say({ t: 'status', screen: s.has('screen'), accessibility: s.has('accessibility'), listen: s.has('listen'), post: s.has('post') }) } else if (m.t === 'ask') say({ t: 'asked', what: m.what, allowed: on().has(m.what) })

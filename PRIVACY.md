@@ -172,6 +172,17 @@ model picked for it: one on your computer (the local model built in, which it us
 picked one, Ollama, LM Studio) keeps it there; any other gets it, and Settings says so where you
 pick it. It never picks one that sends your words out by itself. With no model yet, or one that's
 slow, your words go as you said them.
+A Style for Each App (a Mac) picks how what you said is written from the app in front as you press
+the key, by its name and bundle ID, which the desktop app already has for pasting there: nothing new
+is read or asked for. With Tidy what I say, the style (Formal or Casual) and the app's name are part
+of what that model is told, with your words, so a model elsewhere gets them as it gets the rest;
+Exact apps (terminals, code editors) are never given to a model. Your styles are kept in Bridge
+AI's settings on your computer.
+Snippets (Settings › Meetings & Voice › Dictation › Words and Snippets) are kept in Bridge AI's
+settings on your computer and typed in by it there: a snippet's text is never given to a model,
+which sees only the phrase you said. The words Bridge AI gets wrong, beside them, are Memory's
+(below). Back Up & Move carries both, sealed with your passphrase or over the end-to-end encrypted
+link between your computers, as it carries your other settings.
 
 When you ask the Chief of Staff out loud, what you said goes to it as any message you type does,
 and its answer is read to you by a voice on the device you're using (its own voices, never one

@@ -27,7 +27,19 @@
 //                            pid, kill, 'spawn', 'exit', 'close', 'error'), run as Bridge AI Screen's
 //                            (or, handing over, as the app's own)
 //   run(tool, args, opts)    the same, waited for: { code, signal, stdout, stderr, error }
-//   status({ fresh })        what macOS lets it do, without asking: { screen, accessibility, listen, post }
+//   status({ fresh })        what macOS lets it do, without asking: { screen, accessibility, listen, post }.
+//                            fresh: asked now; and when the running helper says no to one, a probe
+//                            (below) too: one macOS has given it since it started (a switch turned on in
+//                            System Settings, which a running app gets only once it's started again) has
+//                            it started again by itself, then asked again (onRestart(what)). Once in 30
+//                            seconds for the same, so a helper that still can't use one isn't started
+//                            over and over: then { ..., stale: [what] } (Diagnose says more).
+//   probe()                  a new process's answer (bridgescreen --probe, started by the helper as its
+//                            own): { screen, accessibility, listen, post, pid, responsible, how }, or null
+//   watch(ms)                someone is turning one on now (the card's Allow, Remote Screen's Allow): for
+//                            that long, a no is looked at again with a probe every moment, not every 15 s
+//   diag()                   what Diagnose Bridge AI Screen says: its pid, responsible pid, how it became its
+//                            own, bundle, id and team, its own look and a probe's, what it couldn't start
 //   allowed(kinds)           whether a run needing any of those can go now: { helper, own, any }
 //   ask(what)                macOS's own question ('screen', 'accessibility', 'listen', 'post'), named
 //                            Bridge AI Screen
@@ -35,6 +47,8 @@
 //                            'hello', 'changed', 'not-in-app', 'crashed', 'failed' (WHY)
 //   relay(socket, { controlOn })  the server's pipe: what it asks checked (relayAllows) and passed on
 //   restart()                ended and started again
+// onStart(info): each time it's started and ready: { pid, how, responsible, bundle, id, team } (the
+// app's log says it, so who macOS counted as responsible is on record for every start).
 // It's started when first needed and again after it ends (not more than 3 times in a minute; then
 // said, and tried again on the next use after that minute).
 const { EventEmitter } = require('node:events')
@@ -49,6 +63,13 @@ const SIGNALS = new Set(['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGKILL'])
 const WHAT = new Set(['screen', 'accessibility', 'listen', 'post'])
 const READY_MS = 10_000
 const STATUS_MS = 2000
+// A probe's answer kept that long (watching: someone is turning one on now), and how soon the same
+// one is started again for (RESTART_MS).
+const PROBE_MS = 15_000
+const PROBE_WATCH_MS = 1500
+const RESTART_MS = 30_000
+const fourOf = (m) => ({ screen: m.screen === true, accessibility: m.accessibility === true, listen: m.listen === true, post: m.post === true })
+const numOr = (x) => (Number.isInteger(x) ? x : null)
 // Why it isn't there, in words a person reads (Settings, the screen's row, a device asking).
 const WHY = {
   missing: 'Bridge AI Screen isn\'t in this build of Bridge AI (it needs Xcode\'s command line tools to build).',
@@ -228,7 +249,7 @@ function wrapOwn(c, p) {
 // by something other than this app, or not started (each time; state().trouble says how often lately
 // and what, latest first). quiet(why): a reason that isn't trouble here (main.js: none in the build
 // while nothing's been handed to it; a second copy).
-function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null, quiet = (why) => why === 'missing' || why === 'second', reverifyMs = 5 * 60_000 } = {}) {
+function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null, quiet = (why) => why === 'missing' || why === 'second', reverifyMs = 5 * 60_000, onStart = null, onRestart = null } = {}) {
   let proc = null
   let stops = [] // when something other than this app stopped it, or it couldn't start (the last ten minutes)
   let trouble = null
@@ -248,6 +269,10 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   const waits = new Map() // 'status' | 'asked:<what>' -> [resolve]
   const starts = []
   let statusSaid = { at: 0, v: null }
+  let probeSaid = { at: 0, v: null }
+  let watchUntil = 0
+  let restartedFor = { at: 0, what: '' }
+  let restarting = null // the start again under way, which another look waits for
 
   const send = (m) => { if (proc?.stdin?.writable) try { proc.stdin.write(`${JSON.stringify(m)}\n`) } catch { /* gone */ } }
   const settle = (key, v) => { const list = waits.get(key) || []; waits.delete(key); for (const r of list) r(v) }
@@ -262,11 +287,13 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
 
   function onLine(m, p) {
     if (!m || typeof m.t !== 'string') return
-    if (m.t === 'ready') { p.said = { ready: true, pid: Number(m.pid) || p.pid, how: String(m.how || ''), error: null }; p.onReady?.(true); return }
+    if (m.t === 'ready') { p.said = { ready: true, pid: Number(m.pid) || p.pid, how: String(m.how || ''), error: null, responsible: numOr(m.responsible), bundle: typeof m.bundle === 'string' ? m.bundle.slice(0, 500) : null, id: typeof m.id === 'string' ? m.id.slice(0, 200) : null, team: typeof m.team === 'string' ? m.team.slice(0, 40) : null }; p.onReady?.(true); return }
     if (m.t === 'error') { info = { ...info, ready: false, error: ERRORS.has(m.error) ? m.error : 'failed' }; p.onReady?.(false); return }
     if (m.t === 'status') { const v = { screen: !!m.screen, accessibility: !!m.accessibility, listen: !!m.listen, post: !!m.post }; statusSaid = { at: now(), v }; settle('status', v); return }
     if (m.t === 'asked') { statusSaid.at = 0; settle(`asked:${m.what}`, typeof m.allowed === 'boolean' ? m.allowed : null); return }
     if (m.t === 'pong') { settle(`pong:${m.n}`, true); return }
+    if (m.t === 'probe') { const v = m.error ? null : { ...fourOf(m), pid: numOr(m.pid), responsible: numOr(m.responsible), how: String(m.how || '') }; if (v) probeSaid = { at: now(), v }; settle('probe', v ? { ...v } : { error: String(m.error || 'failed').slice(0, 200) }); return }
+    if (m.t === 'diag') { settle('diag', m); return }
     if (m.t === 'kept') { settle('kept', typeof m.v === 'string' ? { v: m.v } : { v: null }); return }
     if (m.t === 'stored') { settle('stored', m.ok === true); return }
     const c = children.get(Number(m.ch))
@@ -353,6 +380,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       }
       if (proc !== p) return false
       info = p.said
+      try { onStart?.({ pid: info.pid, how: info.how, responsible: info.responsible, bundle: info.bundle, id: info.id, team: info.team }) } catch { /* said elsewhere */ }
       return true
     })()
     ready = mine
@@ -429,12 +457,47 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       else c.stdin.end()
     })
   }
-  async function status({ fresh = false } = {}) {
-    if (!fresh && statusSaid.v && now() - statusSaid.at < STATUS_MS) return statusSaid.v
+  async function looked() {
     if (!(await start())) return null
     send({ t: 'status' })
     return waitFor('status', 5000)
   }
+  async function status({ fresh = false } = {}) {
+    if (!fresh && statusSaid.v && now() - statusSaid.at < STATUS_MS) return statusSaid.v
+    const v = await looked()
+    if (!v || !fresh || [...WHAT].every((k) => v[k])) return v
+    // A no from the running helper: what a new process gets (macOS gives a running app a switch
+    // turned on since it started only once it's started again), and the helper started again for it.
+    const p = await probe({ maxAge: now() < watchUntil ? PROBE_WATCH_MS : PROBE_MS })
+    const newer = p && !p.error ? [...WHAT].filter((k) => p[k] === true && !v[k]) : []
+    if (!newer.length) return v
+    const what = newer.join(',')
+    if (restartedFor.what === what && now() - restartedFor.at < RESTART_MS && !restarting) return { ...v, stale: newer }
+    if (!restarting) {
+      restartedFor = { at: now(), what }
+      try { onRestart?.(newer) } catch { /* said elsewhere */ }
+      restarting = (async () => { stop(); starts.length = 0; return start() })().finally(() => { restarting = null })
+    }
+    await restarting
+    const v2 = await looked()
+    if (!v2) return null
+    const still = newer.filter((k) => !v2[k])
+    return still.length ? { ...v2, stale: still } : v2
+  }
+  // A new process's answer (the helper starts it: bridgescreen --probe), kept maxAge ms.
+  async function probe({ maxAge = 0 } = {}) {
+    if (probeSaid.v && now() - probeSaid.at <= maxAge) return { ...probeSaid.v }
+    if (!(await start())) return null
+    send({ t: 'probe' })
+    const v = await waitFor('probe', 8000)
+    return v && !v.error ? v : null
+  }
+  async function diag() {
+    if (!(await start())) return null
+    send({ t: 'diag' })
+    return waitFor('diag', 10_000)
+  }
+  function watch(ms) { watchUntil = Math.max(watchUntil, now() + Math.max(0, Number(ms) || 0)) }
   // Whether a run needing any of kinds can go now: as Bridge AI Screen's, or (handing over) as the
   // app's own. { helper, own, any }.
   async function allowed(kinds) {
@@ -536,7 +599,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   }
 
   const state = () => ({ ...info, why: info.error ? WHY[info.error] || WHY.failed : null, trouble: trouble && now() - trouble.at < 10 * 60_000 ? { ...trouble, said: WHY[trouble.why] || WHY.failed, history: history.map((x) => ({ ...x, said: WHY[x.why] || WHY.failed })) } : null })
-  return { start, spawn: spawnTool, run, status, allowed, ask, kept, keep, state, relay, stop, restart, ready: () => info.ready }
+  return { start, spawn: spawnTool, run, status, probe, diag, watch, allowed, ask, kept, keep, state, relay, stop, restart, ready: () => info.ready }
 }
 
 // Whether this run of the app is a second copy, which never starts Bridge AI Screen: one with a data

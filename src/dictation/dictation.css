@@ -125,3 +125,58 @@ html.is-hud, html.is-hud body, html.is-hud #root { background: transparent !impo
 /* Settings › Voice & Meetings › Dictation History. */
 .st-dict-history { gap: 10px; }
 .st-choices.st-choices-row { flex-direction: row; flex-wrap: wrap; gap: 6px 16px; }
+/* Settings › Meetings & Voice › Dictation › Words and Snippets: one list of what you say and what's
+   written for it, each a row with its kind, and A Style for Each App: the apps by style. */
+.st-dict-words .st-check, .st-app-styles .st-check { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; line-height: 1.45; cursor: pointer; }
+.st-dict-words .st-check input, .st-app-styles .st-check input { margin-top: 3px; flex: none; }
+.dw-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; border: 1px solid var(--line); border-radius: 10px; background: var(--pane-2); overflow: hidden; }
+.dw-row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 6px 4px 10px; font-size: 13px; min-width: 0; }
+.dw-row + .dw-row { border-top: 1px solid var(--line); }
+.dw-row.is-editing { padding: 10px; }
+.dw-tag { flex: none; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 5px; padding: 1px 5px; min-width: 54px; text-align: center; }
+.dw-tag.is-snippet { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.dw-pair { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 7px; line-height: 1.4; }
+.dw-say { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--ink-2); }
+.dw-arrow { flex: none; color: var(--ink-3); }
+.dw-write { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-weight: 600; }
+.dw-acts { flex: none; display: flex; gap: 2px; }
+.dw-acts .ghost-btn { padding: 0 7px; }
+.dw-all { justify-self: start; font-size: 12px; }
+.dw-add { margin-top: 2px; }
+.dw-form { display: grid; gap: 8px; min-width: 0; width: 100%; }
+.dw-field { display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); min-width: 0; }
+.dw-field .st-input { width: 100%; box-sizing: border-box; font-size: 13px; }
+.dw-field textarea.st-input { resize: vertical; min-height: 64px; font: inherit; font-size: 13px; line-height: 1.45; padding: 7px 9px; }
+.dw-form > p { margin: 0; }
+.das-groups { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--pane-2); overflow: hidden; margin-top: 2px; }
+.das-group { display: grid; grid-template-columns: minmax(130px, 190px) 1fr; gap: 6px 12px; align-items: start; padding: 9px 10px; min-width: 0; }
+.das-group + .das-group { border-top: 1px solid var(--line); }
+.das-style { display: grid; gap: 0; font-size: 13px; line-height: 1.35; padding-top: 3px; }
+.das-apps { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.das-app { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 13px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font-size: 12.5px; cursor: pointer; max-width: 100%; }
+.das-app img { border-radius: 3px; flex: none; }
+.das-app:hover { border-color: var(--ink-3); }
+.das-app.is-mine { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.das-app.is-open { background: color-mix(in srgb, var(--accent) 12%, var(--pane)); border-color: var(--accent); }
+.das-app:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.das-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 9px 10px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 5%, var(--pane)); font-size: 13px; }
+.das-edit-name { flex: 1 1 100%; }
+.das-edit-acts { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.das-add > span:first-child { min-width: 0; font-size: 13px; margin-right: 4px; }
+.das-pick { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
+.das-add select.st-input { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.app.narrow .das-group { grid-template-columns: 1fr; }
+.app.narrow :is(.dw-add, .das-add, .dw-form, .das-edit) :is(.btn, .st-input, .link-btn) { min-height: 40px; }
+.app.narrow .dw-acts .ghost-btn, .app.narrow .das-app, .app.narrow .dw-all { min-height: 40px; min-width: 40px; justify-content: center; }
+.app.narrow .das-app { border-radius: 20px; padding: 0 12px; }
+/* On a phone, a field is 16 px so iOS doesn't zoom into it as it's tapped (as every field in
+   Settings). A word's or a snippet's form: its words and buttons 16 px too, so its fields don't
+   stand out from them, as Home's filters. Add an app's two menus sit in a row of 13 px words: each
+   stays a 16 px select, with what's picked shown over it at 13 px (.pick-face, styles.css), and a
+   whole 40 px target. */
+.modal.settings.phone .dw-form :is(.btn, .dw-field > span) { font-size: 16px; }
+.modal.settings.phone .das-add select.st-input { height: 40px; }
+.modal.settings.phone .das-pick { --face-l: 11px; --face-r: 30px; --face-size: 13px; }
+.das-pick-arrow { display: none; }
+.app.narrow .das-pick > .das-pick-arrow { display: block; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+.app.narrow .das-edit .st-choices label { min-height: 40px; }
