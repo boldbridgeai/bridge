@@ -96,13 +96,14 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
   if (p.known && !p.mac && !(p.win && k.win)) return null
 
   const label = t(k.label || 'Privacy & Security')
+  const paneLabel = t(k.paneLabel || k.label || 'Privacy & Security')
   const win = p.win
   // Who macOS lists: the desktop app for what it asks itself (Bridge AI Screen, on a Mac, for what that
   // holds), else whatever runs the server (the app, or the terminal it was started from).
   const name = k.helper && p.mac !== false && desktopApp()?.platform === 'darwin' ? 'Bridge AI Screen' : k.app && desktopApp() ? 'Bridge AI' : fix?.app?.name || (fix?.app?.desktop ? 'Bridge AI' : null)
   const who = name || t('the terminal you started Bridge AI from')
   const device = p.device || t('that computer')
-  const place = win ? t('Windows Settings › Privacy & security › {label}', { label }) : t('System Settings › Privacy & Security › {label}', { label })
+  const place = win ? t('Windows Settings › Privacy & security › {label}', { label: paneLabel }) : t('System Settings › Privacy & Security › {label}', { label: paneLabel })
   const here = where === 'here'
   const desktopTile = here && !!fix?.app?.desktop && !!window.bridgeApp?.fixTile
   // Notifications' own page, on Bridge AI (the app opens it; an older one through the server).

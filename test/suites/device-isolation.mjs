@@ -106,7 +106,7 @@ const senders = require('../../desktop/senders.js')
   }
   ok(refused.length > 0 && refused.every((ch) => chans.includes(ch)), 'and each refusal is noted')
   const data = ans('data')
-  ok(chans.filter((ch) => data[ch]).sort().join() === [...senders.SELF].sort().join(), 'a data: page (the Allow access tile) only its own two, which check it\'s the tile', chans.filter((ch) => data[ch]))
+  ok(chans.filter((ch) => data[ch]).sort().join() === [...senders.SELF].sort().join(), 'a data: page (the Allow access tile) only its own channels, which each check it\'s the tile', chans.filter((ch) => data[ch]))
 
   // Permissions.
   const can = (perm, url, mainFrame = true) => pages.permits(perm, { url, mainFrame })

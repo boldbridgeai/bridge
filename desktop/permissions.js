@@ -21,6 +21,7 @@
 const SECURITY = 'x-apple.systempreferences:com.apple.preference.security'
 const MAC_PANE = {
   microphone: `${SECURITY}?Privacy_Microphone`,
+  screen: `${SECURITY}?Privacy_ScreenCapture`,
   accessibility: `${SECURITY}?Privacy_Accessibility`,
   'input-monitoring': `${SECURITY}?Privacy_ListenEvent`,
   notifications: 'x-apple.systempreferences:com.apple.Notifications-Settings.extension',
@@ -28,7 +29,7 @@ const MAC_PANE = {
 const WIN_PANE = { microphone: 'ms-settings:privacy-microphone', notifications: 'ms-settings:notifications' }
 // What macOS files each under (tccutil's names). Accessibility's ⌘V is also PostEvent, which the
 // helper that pastes looks at (native/bridgekeys.swift).
-const TCC = { microphone: ['Microphone'], accessibility: ['Accessibility', 'PostEvent'], 'input-monitoring': ['ListenEvent'] }
+const TCC = { microphone: ['Microphone'], screen: ['ScreenCapture'], accessibility: ['Accessibility', 'PostEvent'], 'input-monitoring': ['ListenEvent'] }
 
 // platform: process.platform. systemPreferences: Electron's. openExternal(url): opens System Settings
 // (or Windows Settings). tccutil(args): runs /usr/bin/tccutil. bundleId(): this app's, or null (from
@@ -40,13 +41,14 @@ const TCC = { microphone: ['Microphone'], accessibility: ['Accessibility', 'Post
 // dictation key (Fn, the right ⌥) is picked, which is all Input Monitoring is for. helper: Bridge AI
 // Screen ({ status(), ask(what) }: screenhelper.js), which macOS asks about for all of them (none:
 // they're never on). onChange(): something may have changed (main.js tells the server).
-function create({ platform = process.platform, systemPreferences, openExternal, tccutil, bundleId = () => null, helperId = () => null, showTile = async () => false, paste = () => false, control = () => false, anywhere = () => false, lone = () => false, helper = null, onChange = () => {} }) {
+function create({ platform = process.platform, systemPreferences, openExternal, tccutil, bundleId = () => null, helperId = () => null, showTile = async () => false, paste = () => false, control = () => false, anywhere = () => false, lone = () => false, helper = null, settleMs = 350, onChange = () => {} }) {
   const MAC = platform === 'darwin'
   const WIN = platform === 'win32'
   // macOS shows its Accessibility (and Input Monitoring) question once per run at most; after that, its page.
+  let askedScreen = false
   let askedAx = false
   let askedListen = false
-  const kinds = () => (MAC ? ['microphone', ...(paste() || control() || anywhere() ? ['accessibility'] : []), ...(lone() && helper ? ['input-monitoring'] : []), 'notifications'] : WIN ? ['microphone', 'notifications'] : [])
+  const kinds = () => (MAC ? ['microphone', ...(helper ? ['screen'] : []), ...(paste() || control() || anywhere() ? ['accessibility'] : []), ...(lone() && helper ? ['input-monitoring'] : []), 'notifications'] : WIN ? ['microphone', 'notifications'] : [])
   // What Bridge AI Screen may do now, looked at without asking ({} without one).
   const said = async () => (helper ? (await Promise.resolve(helper.status({ fresh: true })).catch(() => null)) || {} : {})
   // Listening to keys is allowed with Input Monitoring, or Accessibility, which covers it.
@@ -58,6 +60,7 @@ function create({ platform = process.platform, systemPreferences, openExternal, 
   function status(kind) {
     if (!kinds().includes(kind)) return null
     if (kind === 'microphone') return media()
+    if (kind === 'screen') return said().then((s) => (s.screen ? 'ok' : askedScreen ? 'denied' : 'ask'))
     if (kind === 'accessibility') return said().then((s) => (s.accessibility ? 'ok' : askedAx ? 'denied' : 'ask'))
     if (kind === 'input-monitoring') return listening().then((on) => (on ? 'ok' : askedListen ? 'denied' : 'ask'))
     return 'unknown' // notifications: neither system says whether they're on
@@ -83,6 +86,16 @@ function create({ platform = process.platform, systemPreferences, openExternal, 
       onChange()
       // Turned down just now: that's the answer, said so; Allow again goes to System Settings.
       return media()
+    }
+    if (kind === 'screen') {
+      askedScreen = true
+      helper?.watch?.(5 * 60_000)
+      // Ask macOS as Bridge AI Screen first so it appears in Screen & System Audio Recording with
+      // a switch, then open that page if it still needs toggling on.
+      if (await Promise.resolve(helper?.ask('screen')).catch(() => false)) { onChange(); return 'ok' }
+      if (settleMs > 0) await new Promise((r) => setTimeout(r, settleMs))
+      if ((await said()).screen) { onChange(); return 'ok' }
+      return open(kind)
     }
     if (kind === 'input-monitoring' && !askedListen) {
       askedListen = true
@@ -110,6 +123,7 @@ function create({ platform = process.platform, systemPreferences, openExternal, 
     if (!id || !TCC[kind]) return null
     // A service an older macOS doesn't know just says so; the rest are still forgotten.
     for (const s of TCC[kind]) await Promise.resolve(tccutil(['reset', s, id])).catch(() => {})
+    if (kind === 'screen') askedScreen = false
     if (kind === 'accessibility') askedAx = false
     if (kind === 'input-monitoring') askedListen = false
     onChange()

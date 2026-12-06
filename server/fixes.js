@@ -29,6 +29,8 @@ const PANES = {
   files: { url: `${SECURITY}?Privacy_FilesAndFolders`, label: 'Files & Folders', restart: true, tcc: FOLDERS.map((f) => `SystemPolicy${f}Folder`) },
   automation: { url: `${SECURITY}?Privacy_Automation`, label: 'Automation', tcc: ['AppleEvents'] },
   microphone: { url: `${SECURITY}?Privacy_Microphone`, label: 'Microphone', tcc: ['Microphone'], app: true },
+  // Screen capture for meeting slides, speaker names and Remote Screen: Bridge AI Screen's on a Mac.
+  screen: { url: `${SECURITY}?Privacy_ScreenCapture`, label: 'Screen Recording', tcc: ['ScreenCapture'], app: true },
   // Pasting what you dictate where you're typing (desktop/dictation.js): pressing ⌘V there. Bridge AI
   // Screen's on a Mac (as Input Monitoring and Screen Recording are: SCREEN_SERVICES).
   accessibility: { url: `${SECURITY}?Privacy_Accessibility`, label: 'Accessibility', tcc: ['Accessibility', 'PostEvent'], app: true },
@@ -131,6 +133,13 @@ export async function openSettings(pane) {
     if (said === 'restricted') throw new Error('A profile on this Mac doesn\'t let apps use Reminders. Ask whoever manages it.')
     if (said === 'granted') return { ok: true, state: 'ok' }
   }
+  // System Audio Recording: ask macOS directly with a brief silent tap first (shows macOS's Allow
+  // dialog the first time and lists Bridge AI under System Audio Recording Only), opening System
+  // Settings only if it wasn't allowed right there.
+  if (pane === 'audio' && (!DRYRUN || process.env.BRIDGE_CALLTAP)) {
+    const said = await askAudio()
+    if (said === 'allowed') return { ok: true, state: 'ok' }
+  }
   // Automation the same way: a harmless question to Finder, which macOS asks you about the first
   // time ("Bridge AI wants access to control Finder"). Said yes: nothing to open.
   if (pane === 'automation' && (await askAutomation()) === 'ok') return { ok: true, state: 'ok' }
@@ -223,11 +232,12 @@ export const askedDone = () => { asked = null; return { ok: true } }
 // applies); callSound, a call's sound can be recorded (native/calltap); trash,
 // macOS has /usr/bin/trash (15 and later), so the Trash doesn't go through Finder (Automation);
 // reminders, Bridge AI has its Reminders helper here (native/bridgereminders).
-export function rowsFor({ os, desktop = false, paste = false, listen = false, callSound = false, trash = false, reminders: rem = false }) {
+export function rowsFor({ os, desktop = false, screen = false, paste = false, listen = false, callSound = false, trash = false, reminders: rem = false }) {
   if (os === 'win') return desktop ? ['microphone', 'notifications'] : []
   if (os !== 'mac') return []
   return [
     ...(desktop ? ['microphone'] : []),
+    ...(desktop && screen ? ['screen'] : []),
     ...(desktop && paste ? ['accessibility'] : []),
     ...(desktop && listen ? ['input-monitoring'] : []),
     'calendars', ...(rem ? ['reminders'] : []), 'full-disk', 'files',
@@ -245,6 +255,7 @@ export async function list({ callSound = false } = {}) {
   const rows = rowsFor({
     os: IS_MAC ? 'mac' : IS_WIN ? 'win' : 'linux',
     desktop: app().desktop || !!fromApp,
+    screen: !!fromApp?.states.screen,
     paste: !!fromApp?.states.accessibility,
     listen: !!fromApp?.states['input-monitoring'],
     callSound,
@@ -256,7 +267,7 @@ export async function list({ callSound = false } = {}) {
     const p = PANES[pane]
     let state = 'unknown'
     if (p.app) state = appSaid(pane) || 'unknown'
-    else if (pane === 'calendars' || pane === 'full-disk' || pane === 'reminders') state = (await check(pane).catch(() => ({ state: 'unknown' }))).state
+    else if (pane === 'calendars' || pane === 'full-disk' || pane === 'reminders' || pane === 'audio') state = (await check(pane).catch(() => ({ state: 'unknown' }))).state
     else if (pane === 'automation') state = automationSaid || 'unknown'
     else if (pending.has(pane)) state = 'restart'
     items.push({ pane, label: p.label, state, restart: !!p.restart, app: !!p.app })
@@ -360,6 +371,31 @@ export async function calendarAccess({ wait = 20000 } = {}) {
   })
 }
 
+// Bridge AI's call-sound helper (native/calltap.swift): checks macOS's answer without prompting
+// (--check) and asks macOS directly with a brief silent tap (--ask). BRIDGE_CALLTAP: the tests' stand-in.
+export const tapBin = () => {
+  if (DRYRUN && !process.env.BRIDGE_CALLTAP) return null
+  const f = process.env.BRIDGE_CALLTAP || path.join(ROOT, 'native', 'bin', 'calltap')
+  return (IS_MAC || process.env.BRIDGE_CALLTAP) && fs.existsSync(f) ? f : null
+}
+export function audioAccess() {
+  const bin = tapBin()
+  if (!bin) return Promise.resolve('unknown')
+  return new Promise((resolve) => {
+    execFile(bin, ['--check'], { timeout: 10000 }, (_err, out) => {
+      const said = /^(allowed|denied|unknown)\b/.exec(String(out || '').trim())?.[1]
+      resolve(said === 'allowed' ? 'ok' : said === 'denied' ? 'denied' : said === 'unknown' ? 'ask' : 'unknown')
+    })
+  })
+}
+export function askAudio() {
+  const bin = tapBin()
+  if (!bin) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    execFile(bin, ['--ask'], { timeout: 70000 }, (_err, out) => resolve(/^(allowed|denied|unknown)$/m.exec(String(out || '').trim())?.[1] || null))
+  })
+}
+
 export async function check(pane, { folder } = {}) {
   const p = PANES[pane]
   if (!p) throw new Error('No such settings page')
@@ -370,6 +406,7 @@ export async function check(pane, { folder } = {}) {
   if (p.app) state = appSaid(pane) || 'unknown'
   // Once it's been asked (Allow), Finder's answer is settled: asking again asks you nothing.
   else if (pane === 'automation') state = automationSaid ? await askAutomation() : 'unknown'
+  else if (pane === 'audio') state = await audioAccess()
   else if (pane === 'calendars') {
     state = await calendarAccess()
     if (state === 'missing') state = 'unknown'
