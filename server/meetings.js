@@ -36,6 +36,7 @@ import * as modelList from './modellist.js'
 import { placeEn } from '../shared/places.js'
 import * as counts from './counts.js'
 import * as strain from './strain.js'
+import * as diskroom from './diskroom.js'
 import { diff as listDiff } from '../shared/listdelta.js'
 
 const DIR = path.join(DATA, 'meetings')
@@ -389,30 +390,65 @@ class Finder {
 }
 
 // The recording itself, kept as Opus when ffmpeg is here (it encodes as it goes, using next to
-// nothing), else as raw samples turned into a WAV at the end. Never over what's there: a meeting
-// recorded again (reopen) gets its next part, audio-you-2.
+// nothing), else as a WAV. Never over what's there: a meeting recorded again (reopen) gets its next
+// part, audio-you-2.
+// Written to disk as it records, so a crash, a force-quit or a power cut loses a second of it at
+// most: each Opus page as it's made (-flush_packets), each WAV piece as it comes, the WAV's header
+// made right as it ends (or at the next start, fixWav, for one left open). An encoder that stops
+// while it records (onDead: 'disk' when the disk was full, else what it said) never takes the rest
+// of the sound with it: the next piece starts the source's next part (audio()).
+const there = (f) => { try { fs.lstatSync(f); return true } catch { return false } } // (a link too, even to nothing)
 function partFile(id, src) {
   const base = path.join(dirOf(id), `audio-${src}`)
   let n = 1
-  while (fs.existsSync(`${base}${n > 1 ? `-${n}` : ''}.ogg`) || fs.existsSync(`${base}${n > 1 ? `-${n}` : ''}.wav`)) n++
+  while (there(`${base}${n > 1 ? `-${n}` : ''}.ogg`) || there(`${base}${n > 1 ? `-${n}` : ''}.wav`)) n++
   return `${base}${n > 1 ? `-${n}` : ''}`
 }
 const encoders = new Set() // the ffmpeg processes writing a recording's sound, while they do
-async function writer(file) {
+async function writer(file, { onDead } = {}) {
   const ff = await tool('ffmpeg')
   if (ff) {
-    const p = spawn(ff, ['-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'libopus', '-b:a', '24k', '-application', 'voip', `${file}.ogg`], { stdio: ['pipe', 'ignore', 'ignore'] })
+    const p = spawn(ff, ['-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'libopus', '-b:a', '24k', '-application', 'voip', '-flush_packets', '1', `${file}.ogg`], { stdio: ['pipe', 'ignore', 'pipe'] })
     encoders.add(p)
-    p.on('exit', () => encoders.delete(p))
+    let ending = false
+    let err = ''
+    p.stderr.on('data', (b) => { err = (err + b).slice(-600) })
+    p.on('exit', (code) => { encoders.delete(p); if (!ending) onDead?.(diskroom.noRoom(err) ? 'disk' : `ffmpeg stopped writing it${err.trim() ? `: ${err.trim().split('\n').pop().slice(0, 160)}` : ` (${code ?? 'killed'})`}`) })
     p.on('error', () => {})
     p.stdin.on('error', () => {})
-    return { write: (b) => p.stdin.write(b), end: () => new Promise((r) => { p.on('close', r); p.stdin.end() }) }
+    return {
+      write: (b) => { if (!p.stdin.destroyed && p.exitCode == null) p.stdin.write(b) },
+      end: () => new Promise((r) => { ending = true; if (p.exitCode != null || p.signalCode) { r(); return } p.on('close', r); p.stdin.end() }),
+    }
   }
-  const raw = fs.openSync(`${file}.pcm`, 'a')
+  const f = `${file}.wav`
+  // (A new file of its own: never one there already, nor through a link.)
+  let raw = null
+  let dead = false
+  try { raw = fs.openSync(f, 'ax'); fs.writeSync(raw, wav(Buffer.alloc(0))) } catch (e) { dead = true; setImmediate(() => onDead?.(diskroom.noRoom(e) ? 'disk' : e.message)) }
   return {
-    write: (b) => fs.writeSync(raw, b),
-    end: async () => { fs.closeSync(raw); const pcm = fs.readFileSync(`${file}.pcm`); fs.writeFileSync(`${file}.wav`, wav(pcm)); fs.rmSync(`${file}.pcm`, { force: true }) },
+    write: (b) => { if (dead) return; try { fs.writeSync(raw, b) } catch (e) { dead = true; onDead?.(diskroom.noRoom(e) ? 'disk' : e.message) } },
+    end: async () => { if (raw == null) return; try { fs.closeSync(raw) } catch { /* closed */ } fixWav(f) },
   }
+}
+// A WAV's header says how long it is: made right for what the file holds now. Only a file of its own
+// (not a link to another), and only one with the header Bridge AI writes (RIFF, WAVE, data at 36).
+function fixWav(file) {
+  let fd = null
+  try {
+    if (!fs.lstatSync(file).isFile()) return
+    fd = fs.openSync(file, fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW || 0))
+    const st = fs.fstatSync(fd)
+    const n = st.size
+    if (!st.isFile() || n < 44) return
+    const h0 = Buffer.alloc(44)
+    fs.readSync(fd, h0, 0, 44, 0)
+    if (h0.toString('latin1', 0, 4) !== 'RIFF' || h0.toString('latin1', 8, 12) !== 'WAVE' || h0.toString('latin1', 36, 40) !== 'data') return
+    const data = (n - 44) - ((n - 44) % 2)
+    const h = Buffer.alloc(4)
+    h.writeUInt32LE(36 + data, 0); fs.writeSync(fd, h, 0, 4, 4)
+    h.writeUInt32LE(data, 0); fs.writeSync(fd, h, 0, 4, 40)
+  } catch { /* left as it is: its samples still read from byte 44 */ } finally { if (fd != null) try { fs.closeSync(fd) } catch { /* closed */ } }
 }
 
 export function wav(pcm) {
@@ -562,11 +598,15 @@ async function run(job) {
     if (job.tries < 3 && !e.fatal) { setTimeout(() => enqueue(job), 2000 * job.tries); return }
     heardTo(job)
     if (!fs.existsSync(path.join(dirOf(job.id), 'meeting.json'))) return // deleted meanwhile
-    const dir = path.join(dirOf(job.id), 'pending')
-    fs.mkdirSync(dir, { recursive: true })
-    const file = path.join(dir, `${round(job.t0)}-${job.src}-${round(job.t1)}.wav`)
-    if (!job.retry) fs.writeFileSync(file, wav(job.pcm))
-    patchMeta(job.id, { error: e.message })
+    // (A disk with no room for even this: the stretch is in the recording, for Recover or
+    // Transcribe again, and the log says so.)
+    try {
+      const dir = path.join(dirOf(job.id), 'pending')
+      fs.mkdirSync(dir, { recursive: true })
+      const file = path.join(dir, `${round(job.t0)}-${job.src}-${round(job.t1)}.wav`)
+      if (!job.retry) fs.writeFileSync(file, wav(job.pcm))
+      patchMeta(job.id, { error: diskroom.noRoom(e) ? 'There was no room left on the disk for its transcript. Make some room, then Transcribe again.' : e.message })
+    } catch (e2) { console.log(`Meeting ${job.id}: a stretch at ${round(job.t0)} s couldn't be kept to try again (${e2.message}); it's in the recording.`) }
     counts.add('fail.speech')
   }
 }
@@ -586,7 +626,9 @@ function settle(id) {
   let m = null
   try { m = readMeta(id) } catch { /* not a meeting */ }
   if (!m || m.status !== 'transcribing' || waiting(id) || decoding.has(id)) return
-  saveMeta({ ...m, status: 'done', ...(m.again ? { again: { ...m.again, done: new Date().toISOString() } } : {}), ...(m.file && !m.endedAt ? { endedAt: new Date().toISOString() } : {}) })
+  // Recovered (recoverCut): how many more lines it heard.
+  const cut = m.interrupted?.recovering && !m.interrupted.recovered ? { interrupted: { ...m.interrupted, recovered: { at: new Date().toISOString(), lines: Math.max(0, lines(id).length - (m.interrupted.before || 0)) } } } : {}
+  saveMeta({ ...m, status: 'done', ...(m.again ? { again: { ...m.again, done: new Date().toISOString() } } : {}), ...(m.file && !m.endedAt ? { endedAt: new Date().toISOString() } : {}), ...cut })
   // A file's: told it's in (meetfiles.js tells the voices apart next); nothing else by itself.
   if (m.file) {
     fileWork.delete(id)
@@ -687,9 +729,12 @@ const addressesOf = (e) => {
 // is recorded too unless it's turned off (Settings › Voice & Meetings) or this one asks not to. AI Assist is
 // on when you have it on for every meeting.
 export function start({ title, event, language, kind, call = true, callApps = [] } = {}) {
+  // (None with no room left to record it in: said, rather than failing as it writes.)
+  const room = roomToRecord()
   const id = `${new Date().toISOString().slice(0, 10)}-${crypto.randomBytes(3).toString('hex')}`
   const name = String(title || event?.title || 'Meeting').slice(0, 200)
   saveMeta({
+    ...room,
     id, title: name, event: event ? eventOf(event) : null,
     links: inviteLinks(event),
     startedAt: new Date().toISOString(), endedAt: null, status: 'recording', language: language || null, kind: KINDS[kind] ? kind : kindOf(`${name} ${event?.title || ''}`), ...(KINDS[kind] ? { kindPicked: true } : {}), seconds: 0, call: 'off',
@@ -708,8 +753,11 @@ export function start({ title, event, language, kind, call = true, callApps = []
 // retry after a dropped connection) isn't counted twice.
 export async function audio(id, src, buf, seq) {
   if (!SOURCES.includes(src)) throw new Error('Unknown source')
-  const m = readMeta(id)
+  let m = readMeta(id)
   if (!m) throw Object.assign(new Error('No such meeting'), { code: 'no_meeting' })
+  // Bridge AI's server started again while a page went on recording (its pieces kept and sent again):
+  // the meeting it had marked cut short carries on, so nothing the page still holds is lost.
+  if (m.status !== 'recording' && carriesOn(m)) m = readMeta(carryOnHere(id)) || m
   if (m.status !== 'recording') return { status: m.status }
   let l = live.get(id)
   if (!l) live.set(id, (l = { sources: {} }))
@@ -721,7 +769,15 @@ export async function audio(id, src, buf, seq) {
     s = l.sources[src] = { seq: -1, samples: from, out: null, finder: new Finder((st) => enqueue({ id, src, ...st }), from), partial: null }
     const file = partFile(id, src)
     if (from) patchMeta(id, { audioFrom: { ...(m.audioFrom || {}), [path.basename(file)]: m.resumedFrom } })
-    s.out = writer(file)
+    s.out = writer(file, { onDead: (why) => died(id, s, why) })
+  }
+  // Its writer stopped (the encoder ended, or a write failed): the rest goes in the next part, from
+  // here, unless the disk was full (stopped, saying so: died).
+  if (s.dead && !s.out) {
+    const file = partFile(id, src)
+    patchMeta(id, { audioFrom: { ...(meta(id).audioFrom || {}), [path.basename(file)]: round(s.samples / RATE) } })
+    s.dead = false
+    s.out = writer(file, { onDead: (why) => died(id, s, why) })
   }
   if (seq != null && Number(seq) <= s.seq) return { status: m.status, dup: true }
   if (seq != null) s.seq = Number(seq)
@@ -736,7 +792,7 @@ export async function audio(id, src, buf, seq) {
   for (let i = 0; i < samples.length; i += 8) { const v = Math.abs(samples[i]); if (v > peak) peak = v }
   s.level = peak / 32768
   if (peak >= HEARD) s.heard = Date.now()
-  ;(await s.out).write(Buffer.from(samples.buffer))
+  ;(await s.out)?.write(Buffer.from(samples.buffer))
   const seconds = Math.max(...Object.values(l.sources).map((x) => x.samples)) / RATE
   if (seconds - (m.seconds || 0) >= 5) patchMeta(id, { seconds: Math.round(seconds) })
   return { status: 'recording' }
@@ -816,9 +872,13 @@ export async function stop(id) {
   const l = live.get(id)
   live.delete(id)
   const seconds = l ? Math.max(0, ...Object.values(l.sources).map((x) => x.samples)) / RATE : m.seconds
+  // Its sound finished on disk whatever happens next (a disk too full for meeting.json: then the next
+  // start finds it cut short, with all of it there).
+  for (const s of Object.values(l?.sources || {})) { s.ended = true; s.finder.flush(); Promise.resolve(s.out).then((o) => o?.end()).catch(() => {}) }
   // More was recorded since its summary was written (reopen): it says so until it's written again.
-  saveMeta({ ...m, status: 'transcribing', endedAt: new Date().toISOString(), seconds: Math.round(seconds || 0), ...(m.resumedAt && fs.existsSync(path.join(dirOf(id), 'summary.md')) ? { summaryStale: 'recorded' } : {}) })
-  for (const s of Object.values(l?.sources || {})) { s.finder.flush(); (await s.out).end().catch(() => {}) }
+  try {
+    saveMeta({ ...m, status: 'transcribing', endedAt: new Date().toISOString(), seconds: Math.round(seconds || 0), ...(m.resumedAt && fs.existsSync(path.join(dirOf(id), 'summary.md')) ? { summaryStale: 'recorded' } : {}) })
+  } catch (e) { if (!diskroom.noRoom(e)) throw e; console.log(`"${m.title}" stopped with no room left to say so in meeting.json; its sound is kept.`) }
   // Usage stats' hours recorded: what this stretch added (one recorded again starts from before).
   counts.amount('time.meetings', Math.max(0, (seconds || 0) - (m.resumedAt ? m.resumedFrom || 0 : 0)) / 60).catch(() => {})
   if (m.partOf) recount(m.partOf)
@@ -840,13 +900,14 @@ export function reopen(id, { call = true, callApps = [] } = {}) {
   if (m.status === 'transcribing' || waiting(id)) throw new Error('Its last words are still being transcribed. Resume recording in a moment.')
   const other = recordingNow().find((x) => x.id !== id)
   if (other) throw new Error(`"${other.title}" is recording. Stop it first.`)
+  const room = roomToRecord()
   clearTimeout(later.get(id)); later.delete(id)
   // Past its last line too: the length kept is to the second.
   const from = Math.max(m.seconds || 0, Math.ceil(Math.max(0, ...lines(id).map((l) => l.t1 || 0))))
   const now = new Date().toISOString()
   // One that stopped when Bridge AI closed carries on: that's no longer news.
   saveMeta({
-    ...m, status: 'recording', endedAt: null, seconds: from, resumedAt: now, resumedFrom: from, keptAt: now, archived: false, archivedAt: null, interrupted: null,
+    ...m, ...room, status: 'recording', endedAt: null, seconds: from, resumedAt: now, resumedFrom: from, keptAt: now, archived: false, archivedAt: null, interrupted: null, slept: null,
     callEnded: null, callEndedApp: null, endWhy: null, stopsAt: null, call: 'off', callWhy: null, callError: null, summaryRetryAt: null,
     callApps: [...new Set([].concat(callApps || []).map(String))].slice(0, 5),
   })
@@ -957,7 +1018,9 @@ function pcmToWav(id) {
   for (const f of files) {
     const base = path.join(dirOf(id), f.replace(/\.pcm$/, ''))
     try {
-      if (!fs.existsSync(`${base}.wav`) && !fs.existsSync(`${base}.ogg`)) fs.writeFileSync(`${base}.wav`, wav(fs.readFileSync(`${base}.pcm`)))
+      // (Only a file of its own, written to a new file: never through a link.)
+      if (!fs.lstatSync(`${base}.pcm`).isFile()) continue
+      if (!fs.existsSync(`${base}.wav`) && !fs.existsSync(`${base}.ogg`)) fs.writeFileSync(`${base}.wav`, wav(fs.readFileSync(`${base}.pcm`)), { flag: 'wx' })
       fs.rmSync(`${base}.pcm`, { force: true })
     } catch { /* left as it is */ }
   }
@@ -977,12 +1040,19 @@ export function recover() {
     if (m.status === 'recording' || m.status === 'paused') {
       const at = lastWritten(m)
       pcmToWav(m.id)
-      saveMeta({ ...m, status: 'done', endedAt: at, interrupted: { at } })
+      wavsOf(m.id).forEach(fixWav)
+      // A sleep it was paused for, still open: it ended when the files were last written.
+      const nap = m.slept && !m.slept.to ? { ...m.slept, to: at, resumed: false } : null
+      // What a page recording it still holds carries it on, for a while (carriesOn).
+      cutHere.set(m.id, Date.now())
+      saveMeta({ ...m, status: 'done', endedAt: at, interrupted: { at }, seconds: Math.max(m.seconds || 0, heardSeconds(m)), ...(nap ? { slept: nap, sleeps: [...(m.sleeps || []), nap].slice(-20) } : {}) })
     } else if (m.status === 'transcribing') {
       // (A file's is transcribed again from its start by meetfiles.js.)
-      const write = !m.again && !m.file && !m.summarizing && cfg.meetings?.autoSummary !== false && !hasSum() && said()
+      // (One being recovered when it closed: Recover is offered again, and does the rest.)
+      const again = !!m.interrupted?.recovering && !m.interrupted.recovered
+      const write = !again && !m.again && !m.file && !m.summarizing && cfg.meetings?.autoSummary !== false && !hasSum() && said()
       if (write) m.summaryRetryAt = soon()
-      saveMeta({ ...m, status: 'done', endedAt: m.endedAt || m.startedAt, ...(write ? { summaryRetryAt: m.summaryRetryAt } : {}) })
+      saveMeta({ ...m, status: 'done', endedAt: m.endedAt || m.startedAt, ...(write ? { summaryRetryAt: m.summaryRetryAt } : {}), ...(again ? { interrupted: { ...m.interrupted, recovering: null, seen: false } } : {}) })
     }
     if (m.summarizing || m.summaryProgress) {
       const write = !hasSum() && said()
@@ -1009,6 +1079,232 @@ export function recover() {
   }
   tidyMerged()
 }
+
+// ---------- A meeting never lost ----------
+// What a recording keeps as it goes, so a crash, sleep or a full disk never takes what was recorded:
+// its sound on disk as it comes (writer), each line as it's heard (transcript.jsonl), meeting.json
+// every few seconds (audio()). And:
+//   cut short (Bridge AI, or the computer, stopped while it recorded): stopped where it had got to at
+//     the next start (recover), said once with Recover (recoverCut) and Resume recording; carried on
+//     by itself when a page that was recording it sends what it kept (carriesOn);
+//   the computer asleep: paused as it goes to sleep and carried on as it wakes (power), noticed from
+//     a gap in time where nothing says so (lookForSleep);
+//   a disk filling up: said under a gigabyte, stopped under 250 MB or when a write finds no room,
+//     keeping all of it (lookAtDisk, diskFull).
+const iso = (at = Date.now()) => new Date(at).toISOString()
+const wavsOf = (id) => { try { return fs.readdirSync(dirOf(id)).filter((f) => /^audio-(you|them)(-\d+)?\.wav$/.test(f)).map((f) => path.join(dirOf(id), f)) } catch { return [] } }
+// How long its sound is, as far as can be told without reading it: its WAV parts (each from where
+// it starts) and its last line.
+function heardSeconds(m) {
+  let s = Math.max(0, ...lines(m.id).map((l) => l.t1 || 0))
+  for (const f of wavsOf(m.id)) {
+    try { s = Math.max(s, (m.audioFrom?.[path.basename(f, '.wav')] || 0) + Math.max(0, fs.statSync(f).size - 44) / 2 / RATE) } catch { /* gone */ }
+  }
+  return Math.round(s)
+}
+
+// A source's writer stopped while it recorded (writer's onDead): with the disk full, the meeting
+// stops, keeping what was recorded; otherwise its next piece starts the next part (audio()).
+function died(id, s, why) {
+  if (s.ended) return
+  s.dead = true
+  s.out = null
+  if (why === 'disk') { diskFull(id).catch(() => {}); return }
+  console.log(`Meeting ${id}: its sound stopped being written (${why}); the rest goes in its next part.`)
+}
+
+// Cut short, and a page still recording it: Bridge AI's server stopped and started again (the app
+// starts it again) while the page kept what it couldn't send (recorder.js keeps ten minutes). Its
+// first piece carries the meeting on, as Resume recording would, rather than the rest being lost.
+const cutHere = new Map() // id -> when this server's start found it cut short
+const CARRY_MS = 10 * 60_000
+const carriesOn = (m) => m.status === 'done' && !!m.interrupted && !m.interrupted.seen && !m.interrupted.recovering && cutHere.has(m.id) && Date.now() - cutHere.get(m.id) < CARRY_MS && !waiting(m.id) && !decoding.has(m.id) && !recordingNow().length
+function carryOnHere(id) {
+  cutHere.delete(id)
+  const m = meta(id)
+  // (The call's sound again only where it was being recorded.)
+  try { reopen(id, { call: m.call === 'on', callApps: m.callApps || [] }) } catch (e) { console.log(`"${m.title}" couldn't carry on by itself: ${e.message}`); return id }
+  patchMeta(id, { carriedOn: { at: iso(), cut: m.interrupted.at } })
+  console.log(`"${m.title}" was cut short when Bridge AI's server stopped; the page recording it carried it on.`)
+  return id
+}
+
+// Recover: a meeting cut short, made whole. Its sound mended (a WAV's header, a recording left as
+// samples), what was recorded after its last line transcribed from that sound (each source from
+// where its own lines stop), then its notes written as if it had been stopped (settle: the cleanup
+// and the summary, as you have them happen by itself). What was transcribed stays as it is.
+// interrupted.recovering while it's going; interrupted.recovered once it's done: { at, lines } (how
+// many more lines it heard).
+export async function recoverCut(id) {
+  const m = meta(id)
+  if (!m.interrupted) throw new Error('This meeting wasn\'t cut short')
+  if (isLive(m)) throw new Error('It\'s recording again')
+  if (m.interrupted.recovered) throw new Error('It was recovered already')
+  if (m.interrupted.recovering) throw new Error('It\'s being recovered')
+  if (decoding.has(id) || waiting(id) || m.status === 'transcribing') throw new Error('It\'s being transcribed. Recover it once that\'s done.')
+  pcmToWav(id)
+  wavsOf(id).forEach(fixWav)
+  const d = dirOf(id)
+  const files = fs.readdirSync(d).filter((f) => /^audio-(you|them)(-\d+)?\.(ogg|wav)$/.test(f)).sort((a, b) => partOf(a) - partOf(b))
+  if (files.some((f) => f.endsWith('.ogg')) && !(await tool('ffmpeg'))) throw new Error('Recovering it needs ffmpeg, which reads its recording. Install it with Homebrew: brew install ffmpeg')
+  const said = lines(id)
+  const upTo = Object.fromEntries(SOURCES.map((src) => [src, Math.max(0, ...said.filter((l) => l.src === src).map((l) => l.t1 || 0))]))
+  const sources = [...new Set(files.map((f) => f.split('-')[1].split('.')[0]))]
+  const length = Math.max(m.seconds || 0, heardSeconds(m))
+  decoding.set(id, { done: 0, total: Math.max(1, sources.reduce((n, src) => n + Math.max(0, length - upTo[src]), 0)) })
+  saveMeta({ ...m, status: 'transcribing', error: null, interrupted: { ...m.interrupted, seen: true, recovering: iso(), recovered: null, before: said.length } })
+  cutHere.delete(id)
+  speech.prepare(cfg)
+  ;(async () => {
+    try {
+      for (const src of sources) {
+        let offset = 0
+        for (const f of files.filter((x) => x.startsWith(`audio-${src}`))) {
+          offset = m.audioFrom?.[f.replace(/\.\w+$/, '')] ?? offset
+          const p = decoding.get(id)
+          const was = p?.done || 0
+          offset += await feed(id, src, path.join(d, f), offset, {}, { from: upTo[src] })
+          // (Only what was after its lines counts towards how far it's got.)
+          if (p) p.done = was + Math.max(0, offset - Math.max(upTo[src], m.audioFrom?.[f.replace(/\.\w+$/, '')] ?? 0))
+        }
+      }
+    } catch (e) { try { patchMeta(id, { error: e.message }) } catch { /* gone */ } } finally { decoding.delete(id); settle(id) }
+  })()
+  return get(id)
+}
+
+// ---------- The computer asleep ----------
+// The desktop app keeps the computer from sleeping by itself while a meeting records (desktop/
+// meetpower.js: Electron's powerSaveBlocker), so a meeting nobody touches the computer in isn't cut
+// off, and tells the server (awake). Closing the lid, or Sleep, puts it to sleep anyway: the app says
+// so as it goes (state 'sleep') and the recording pauses cleanly, what was being said sent to be
+// transcribed; as it wakes ('wake') it carries on by itself when it slept for less than
+// SLEEP_RESUME_MS or its calendar event is still on, and otherwise stays paused for Resume or Stop.
+// Each sleep is kept on the meeting: slept (the last), sleeps (them all, the last 20), each
+// { from, to, resumed, by } (by: 'gap' when it was noticed rather than told).
+// Without the app (a browser, Docker) nothing says when it sleeps: a look every few seconds that
+// finds much more time has passed (SLEEP_GAP_MS) counts it as asleep since the look before; the
+// recording went on as it woke (the page's sound comes again by itself), and that's what's said.
+const SLEEP_RESUME_MS = Number(process.env.BRIDGE_SLEEP_RESUME_MS || 15 * 60_000)
+const SLEEP_GAP_MS = Number(process.env.BRIDGE_SLEEP_GAP_MS || 60_000)
+const AWAKE_FOR_MS = 3 * 60_000 // a word from the app counts this long (it says so every minute)
+let keptAwake = null // when the app last said it's keeping the computer awake
+export const awake = () => !!keptAwake && Date.now() - keptAwake < AWAKE_FOR_MS
+// at: when it happened, as the app saw it (a word sent as the computer went to sleep can arrive as it
+// wakes), never later than now nor more than a day before.
+export function power({ state, awake: on } = {}, at = Date.now()) {
+  at = Math.min(Date.now(), Math.max(Date.now() - 864e5, Number(at) || Date.now()))
+  if (typeof on === 'boolean') keptAwake = on ? Date.now() : null
+  if (state === 'sleep') asleep(at)
+  else if (state === 'wake') awoke(at)
+  return { awake: awake(), recording: recordingNow().map((m) => ({ id: m.id, status: m.status, slept: m.slept || null })) }
+}
+function asleep(at) {
+  for (const m of recordingNow()) {
+    if (m.status !== 'recording') continue
+    // (Over already: noticed from the gap as it woke, before this word arrived.)
+    if ((m.sleeps || []).some((x) => Date.parse(x.from) <= at + 1000 && Date.parse(x.to) >= at)) continue
+    for (const s of Object.values(live.get(m.id)?.sources || {})) s.finder.flush()
+    patchMeta(m.id, { status: 'paused', slept: { from: iso(at), to: null, resumed: false, by: 'app' } })
+    console.log(`"${m.title}" paused: the computer is going to sleep.`)
+  }
+}
+function awoke(at) {
+  for (const m of recordingNow()) {
+    if (!m.slept || m.slept.to) continue
+    const on = !!m.event?.end && at <= Date.parse(m.event.end)
+    const goOn = m.status === 'paused' && (at - Date.parse(m.slept.from) <= SLEEP_RESUME_MS || on)
+    const nap = { ...m.slept, to: iso(at), resumed: goOn }
+    patchMeta(m.id, { slept: nap, sleeps: [...(m.sleeps || []), nap].slice(-20), ...(goOn ? { status: 'recording', keptAt: iso(at) } : {}) })
+    napLooks.set(m.id, Date.now())
+    console.log(`"${m.title}": the computer woke; ${goOn ? 'recording again' : 'it stays paused, as it slept a long while'}.`)
+  }
+}
+const napLooks = new Map() // id -> the last look, while it records
+function lookForSleep(now = Date.now()) {
+  const on = recordingNow()
+  for (const id of napLooks.keys()) if (!on.some((m) => m.id === id)) napLooks.delete(id)
+  for (const m of on) {
+    const was = napLooks.get(m.id)
+    napLooks.set(m.id, now)
+    if (!was || now - was < SLEEP_GAP_MS || m.status !== 'recording' || (m.slept && !m.slept.to)) continue
+    // (The app said so already: a sleep it told of covers most of this gap.)
+    if ((m.sleeps || []).some((x) => Math.min(Date.parse(x.to), now) - Math.max(Date.parse(x.from), was) >= (now - was) / 2)) continue
+    const nap = { from: iso(was), to: iso(now), resumed: true, by: 'gap' }
+    patchMeta(m.id, { slept: nap, sleeps: [...(m.sleeps || []), nap].slice(-20) })
+    console.log(`"${m.title}": nothing was heard of this computer from ${nap.from} to ${nap.to} (asleep); it carried on as it woke.`)
+  }
+}
+duringRecording(() => { try { lookForSleep() } catch { /* a meeting gone */ } }, Number(process.env.BRIDGE_SLEEP_CHECK_MS || 5000))
+
+// ---------- A disk filling up ----------
+// The room left where meetings are kept (diskroom.js), looked at as a recording starts and every
+// DISK_EVERY while it records: under a gigabyte, it's said (disk: { low, free, at }) on the recording
+// bar, the floating card and the meeting's page; under 250 MB, or as soon as a write finds no room,
+// the recording stops, keeping everything recorded until then, and says so (diskStop: { at, free }).
+const DISK_EVERY = Number(process.env.BRIDGE_DISK_CHECK_MS || 10_000)
+const diskOf = (r) => (r.low ? { low: true, free: r.free, at: iso() } : null)
+async function lookAtDisk() {
+  const on = recordingNow()
+  if (!on.length) return
+  const r = await diskroom.room(DATA)
+  for (const m of on) {
+    if (r.full) { await diskFull(m.id, r.free); continue }
+    // (Said again as it changes by 50 MB or more, so the room left said stays near the truth.)
+    if (!!m.disk?.low !== r.low || (r.low && Math.abs((m.disk?.free || 0) - r.free) >= 50 * 1024 ** 2)) patchMeta(m.id, { disk: diskOf(r) })
+  }
+}
+duringRecording(() => { lookAtDisk().catch(() => {}) }, DISK_EVERY)
+const fulls = new Set()
+async function diskFull(id, free = null) {
+  if (fulls.has(id)) return
+  fulls.add(id)
+  try {
+    if (!isLive(meta(id))) return
+    if (free == null) free = await diskroom.free(DATA).catch(() => null)
+    try { patchMeta(id, { diskStop: { at: iso(), free }, disk: null }) } catch { /* no room to say so: the log does */ }
+    console.log(`Meeting ${id} stopped: the disk is nearly full (${diskroom.size(free) || 'no room'} left). Everything recorded until now is kept.`)
+    await stop(id)
+  } catch { /* gone */ } finally { fulls.delete(id) }
+}
+// A recording about to start: refused when there's no room (saying how little), else what to say.
+function roomToRecord() {
+  const r = diskroom.roomNow(DATA)
+  if (r.full) throw Object.assign(new Error(`There's no room left on this computer's disk to record: ${diskroom.size(r.free)} free. Make some room, then start again.`), { status: 507, code: 'disk-full' })
+  return { disk: diskOf(r), diskStop: null }
+}
+
+// ---------- Brought in from another app ----------
+// A meeting from another app's history (Granola, granola.js): its title, when, who, your notes and
+// the app's own notes as its summary, its transcript where there is one, and a link back. Done as it
+// comes (nothing transcribed, cleaned up or summarized again here), kept on this computer like any
+// other, and not saved to your notes folder until you save it. imported: { app, id, url, at } says
+// where from; summaryFrom says whose the summary is. No two from the same meeting there:
+// importedIds() says which are here.
+//   lines: [{ who, me, t0, t1, text }]
+export function fromImport({ app, ref, url, title, start, end, attendees = [], notes = '', summary = '', lines: said = [] } = {}) {
+  const at = Date.parse(start) ? new Date(start) : new Date()
+  let id
+  do id = `${at.toISOString().slice(0, 10)}-${crypto.randomBytes(3).toString('hex')}`; while (fs.existsSync(dirOf(id)))
+  const name = clean(title, 200) || 'Meeting'
+  const people = [].concat(attendees || []).map((x) => clean(x, 80)).filter(Boolean).slice(0, 50)
+  const last = Math.max(0, ...said.map((l) => Number(l.t1) || 0))
+  const ended = Date.parse(end) ? new Date(end) : last ? new Date(at.getTime() + last * 1000) : at
+  const link = /^https:\/\//.test(String(url || '')) ? [{ id: linkId(), kind: 'url', url: String(url).slice(0, 2000), name: `Open in ${clean(app, 40)}`, from: 'import', addedAt: iso() }] : []
+  fs.mkdirSync(dirOf(id), { recursive: true })
+  if (String(notes || '').trim()) writeFileAtomic(path.join(dirOf(id), 'notes.md'), `${String(notes).trim()}\n`)
+  if (String(summary || '').trim()) writeFileAtomic(path.join(dirOf(id), 'summary.md'), `${String(summary).trim()}\n`)
+  if (said.length) writeFileAtomic(path.join(dirOf(id), 'transcript.jsonl'), said.map((l) => JSON.stringify({ src: l.me ? 'you' : 'them', t0: round(Number(l.t0) || 0), t1: round(Number(l.t1) || Number(l.t0) || 0), text: clean(l.text, 4000), engine: 'import', ...(l.who && !l.me ? { name: clean(l.who, 80) } : {}) })).join('\n') + '\n')
+  return saveMeta({
+    id, title: name, event: { title: name, start: at.toISOString(), end: ended.toISOString(), attendees: people, agenda: null },
+    links: link, startedAt: at.toISOString(), endedAt: ended.toISOString(), status: 'done', language: null, kind: kindOf(name), seconds: Math.max(0, Math.round((ended - at) / 1000)),
+    call: 'off', callApps: [], assist: false, board: false,
+    imported: { app: clean(app, 40), id: clean(ref, 200), url: link[0]?.url || null, at: iso() },
+    ...(String(summary || '').trim() ? { summaryFrom: clean(app, 40), summarizedAt: iso() } : {}),
+  })
+}
+// The other app's ids of the meetings brought in from it that are here now: { id there: id here }.
+export const importedIds = (app) => Object.fromEntries(list().filter((m) => m.imported?.app === app && m.imported.id).map((m) => [m.imported.id, m.id]))
 
 // ---------- Transcribing again ----------
 // From the meeting's own audio, with another engine, model or language (Transcribe again), when
@@ -1061,8 +1357,10 @@ export async function retranscribe(id, { engine, localModel, language } = {}) {
   return get(id)
 }
 // One audio file through the speech finder into the queue. Resolves with its length in seconds.
-async function feed(id, src, file, offset, opts) {
-  const finder = new Finder((st) => enqueue({ id, src, t0: round(offset + st.t0), t1: round(offset + st.t1), pcm: st.pcm, ...opts }))
+// from: only what's after this point in the meeting (seconds) is heard (Recover: after its last line).
+async function feed(id, src, file, offset, opts, { from = 0 } = {}) {
+  const skip = Math.max(0, Math.round((from - offset) * RATE))
+  const finder = new Finder((st) => enqueue({ id, src, t0: round(offset + st.t0), t1: round(offset + st.t1), pcm: st.pcm, ...opts }), skip)
   const stream = file.endsWith('.wav')
     ? fs.createReadStream(file, { start: 44 })
     : spawn(await tool('ffmpeg'), ['-hide_banner', '-loglevel', 'error', '-i', file, '-f', 's16le', '-ar', String(RATE), '-ac', '1', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] }).stdout
@@ -1076,7 +1374,7 @@ async function feed(id, src, file, offset, opts) {
       const even = buf.length - (buf.length % 2)
       rest = even < buf.length ? buf.subarray(even) : null
       const pcm = new Int16Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + even))
-      finder.push(pcm)
+      if (samples + pcm.length > skip) finder.push(samples >= skip ? pcm : pcm.subarray(skip - samples))
       samples += pcm.length
       const p = decoding.get(id)
       if (p) p.done += pcm.length / RATE
@@ -1231,7 +1529,8 @@ export function get(id, { tx, cx } = {}) {
   // While it records on a computer under strain: what Bridge AI is doing less of, and why (strained).
   const hot = isLive(m) ? strained(id, m) : null
   const { captures: _all, ...rest } = m
-  return { ...rest, ...whole, strain: hot, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
+  // While it records: whether the desktop app keeps the computer awake for it (power).
+  return { ...rest, ...whole, strain: hot, keptAwake: isLive(m) ? awake() : null, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
 }
 
 export function setKind(id, kind) { return patchMeta(id, { kind: KINDS[kind] ? kind : 'general', kindPicked: true }) }

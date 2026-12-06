@@ -41,11 +41,16 @@ const layout = async () => (await kit.api('/home')).layouts.phone
 const looks = (p) => p.evaluate(() => {
   const out = { markdown: [], fields: [], under: null, pills: [], cut: [] }
   for (const el of document.querySelectorAll('.hm .ht-b, .hm .hm-item-sub, .hm .ny-text')) if (/\|\s*-{3,}|\*\*\S|^#{1,6} /m.test(el.innerText)) out.markdown.push(el.innerText.slice(0, 80))
+  // (A menu in the bar shows its words in a face of its own at the bar's size, the select's under it:
+  // that face is what's compared with the bar's button.)
+  const px = (e) => parseFloat(getComputedStyle(e).fontSize)
   for (const s of document.querySelectorAll('.hm select, .hm input:not([type="checkbox"]):not([type="file"]), .hm textarea')) {
     if (!s.offsetParent) continue
-    const own = parseFloat(getComputedStyle(s).fontSize)
-    const around = parseFloat(getComputedStyle(s.closest('.hm-bar, .hm-pick, form, label, .ht-b') || s.parentElement).fontSize)
-    out.fields.push({ cls: s.className, own, around })
+    const face = s.parentElement.querySelector(':scope > .pick-face')
+    const shown = face && getComputedStyle(face).display !== 'none' ? px(face) : px(s)
+    const bar = s.closest('.hm-bar')
+    const around = bar ? px(bar.querySelector('.hm-every') || bar) : px(s.closest('.hm-pick, form, label, .ht-b') || s.parentElement)
+    out.fields.push({ cls: s.className, own: px(s), shown, around })
   }
   const bar = document.querySelector('.tabbar')?.getBoundingClientRect()
   const scroller = document.querySelector('.hm')
@@ -95,7 +100,7 @@ try {
       // The owner's checks.
       const l = await looks(p)
       ok(!l.markdown.length, `${width}: a reply's preview on a tile is plain words, never raw Markdown`, l.markdown)
-      ok(l.fields.every((f) => f.own >= 16 && Math.abs(f.own - f.around) < 0.6), `${width}: every select and field is 16 px (iOS doesn't zoom) and the size of the words around it`, l.fields)
+      ok(l.fields.length > 0 && l.fields.every((f) => f.own >= 16 && Math.abs(f.shown - f.around) < 0.6), `${width}: every select and field is 16 px (iOS doesn't zoom), its words the size of those around it`, l.fields)
       ok(!!l.under && l.under.last <= l.under.bar, `${width}: scrolled to the end, the last tile is clear of the tab bar`, l.under)
       ok(!l.pills.length, `${width}: no pill's round ends on anything that wraps onto more lines`, l.pills.slice(0, 5))
       ok(!l.cut.length, `${width}: no title or count cut short by a button beside it`, l.cut)

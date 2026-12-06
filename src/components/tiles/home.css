@@ -298,10 +298,11 @@ button.ht-n:hover { color: var(--accent); }
 .hd-plus:hover, .hd-del:hover { border-color: var(--ink-3); }
 .hd-file { justify-self: start; display: inline-flex; align-items: center; gap: 5px; }
 
-/* On a phone, every field and select is 16 px, so iOS doesn't zoom into it, and so are the words
-   around it, so it doesn't stand out from them. */
-.hm.phone .hm-bar, .hm.phone .ht form, .hm.phone .ht label:has(input) { font-size: 16px; }
-.hm.phone .hm-bar .btn, .hm.phone .hm-pick select { height: 40px; font-size: 16px; }
+/* On a phone, every field and select is 16 px, so iOS doesn't zoom into it. In a tile so are the
+   words around it, so it doesn't stand out from them; the bar's order and computer menus show their
+   words at the bar's size instead (needshome.css, styles.css .pick-face). */
+.hm.phone .ht form, .hm.phone .ht label:has(input) { font-size: 16px; }
+.hm.phone .hm-bar .btn, .hm.phone .hm-pick select { height: 40px; }
 .hm.phone .ht input:not([type="checkbox"]), .hm.phone .ht textarea, .hm.phone .ht select { font-size: 16px; }
 
 /* On a phone, every control a whole 40 px target (the tile's name and menu, a row, a tick, Send). */

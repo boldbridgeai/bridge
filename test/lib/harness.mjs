@@ -278,6 +278,9 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // Nor Cloudflare, for a relay of your own: a test gives a stand-in (stand-ins/cloudflare.mjs,
     // startCloudflare), or an API token saved in a test reaches nothing.
     BRIDGE_CLOUDFLARE_URL: 'http://127.0.0.1:9',
+    // Nor Granola, for Bring In From Granola: a test gives a stand-in (stand-ins/granola.mjs,
+    // startGranola), or its sign-in reaches nothing.
+    BRIDGE_GRANOLA_MCP: 'http://127.0.0.1:9/mcp',
     BRIDGE_SHERPA: path.join(TEST, 'stand-ins', 'sherpa.cjs'),
     // Nor the computer's own apps, which Studio offers to open a file in (server/studioapps.js): a
     // Mac's Applications folder is one of the kit's, and Windows' registry a stand-in that knows
@@ -324,6 +327,20 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     await between?.()
     await run()
   }
+  // Bridge AI killed where it stands (a crash, a force-quit), then opened again on the same folders:
+  // its server, the test's own child, gets SIGKILL with no chance to save anything; what it had
+  // started (found from that pid alone, as stopTree does) is stopped after. between(): as restart's.
+  const crash = async (between) => {
+    const was = server
+    const gone = new Promise((r) => (was.exitCode != null || was.signalCode != null ? r() : was.once('exit', r)))
+    const kids = IS_WIN ? [] : (spawnSync('pgrep', ['-P', String(was.pid)], { encoding: 'utf8' }).stdout || '').split('\n').filter(Boolean).map(Number)
+    try { process.kill(was.pid, 'SIGKILL') } catch { /* gone */ }
+    await gone
+    for (const p of kids) { try { process.kill(p, 'SIGTERM') } catch { /* gone */ } }
+    await until(async () => !(await fetch(`${url}/api/config`).then(() => true, () => false)), 10000, 100)
+    await between?.()
+    await run()
+  }
   // api(path, body, method): the JSON back; a refusal throws with the server's own words.
   const api = async (p, body, method) => {
     const r = await fetch(`${url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
@@ -339,7 +356,7 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, j })
     return j
   }
-  return { port, url, dir, home, data, bin, api, app, windowSecret: winKeys?.window || null, program, restart, stop: () => stopTree(server), log: () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'), get key() { return keyOf(port) }, get cookie() { return kitCookie(port) } }
+  return { port, url, dir, home, data, bin, api, app, windowSecret: winKeys?.window || null, program, restart, crash, get pid() { return server?.pid || null }, stop: () => stopTree(server), log: () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'), get key() { return keyOf(port) }, get cookie() { return kitCookie(port) } }
 }
 
 // A Mac with or without Apple's command line developer tools, whatever this one has: a stand-in
@@ -493,6 +510,23 @@ export async function startSlack(name) {
     home: (o) => ctl('home', o), stopButton: (o) => ctl('stop', o),
     stop: () => stopTree(p),
   }
+}
+
+// A Granola (stand-ins/granola.mjs: its MCP server and its sign-in) on a port of its own, never the
+// real one: reached with BRIDGE_GRANOLA_MCP: mcp. setup(o), expire(), revoke(), limit(o), gone(o):
+// what it has and does (the stand-in says each); state(): its clients, tokens and the tools called;
+// calls(): each request, from its log.
+export async function startGranola(name) {
+  const port = await freePort()
+  const log = path.join(OUT, 'kits', `${name}-granola-${port}.log`)
+  fs.mkdirSync(path.dirname(log), { recursive: true })
+  fs.rmSync(log, { force: true })
+  const p = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'granola.mjs'), String(port), log], { stdio: 'ignore' })
+  const url = `http://127.0.0.1:${port}`
+  if (!await until(async () => (await fetch(`${url}/_test/state`)).ok, 15000, 150)) throw new Error('the stand-in Granola didn\'t start')
+  const ctl = (what, body) => fetch(`${url}/_test/${what}`, { method: what === 'state' ? 'GET' : 'POST', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) }).then((r) => r.json())
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
+  return { url, port, mcp: `${url}/mcp`, calls, setup: (o) => ctl('setup', o), expire: () => ctl('expire', {}), revoke: () => ctl('revoke', {}), limit: (o) => ctl('limit', o), gone: (o) => ctl('gone', o), state: () => ctl('state'), stop: () => stopTree(p) }
 }
 
 // A Discord (stand-ins/discord.mjs: its REST API and Gateway, with two bots and two servers) on a

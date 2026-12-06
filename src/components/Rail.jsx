@@ -11,10 +11,12 @@ import { RailMachines } from './Machines.jsx'
 import { Quiet } from './ErrorBoundary.jsx'
 import { openMeeting, useMeetings } from './meetings/recording.jsx'
 import { Dialog } from './meetings/tools.jsx'
+import { ConductorSpaces } from './Conductor.jsx'
 import { whiteboards } from './whiteboard/links.js'
 import { t, tn, tx } from '../i18n/index.js'
 import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
+import { plainOf } from '../../shared/excerpt.js'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
 // every row shows the folder it works in, and a ⋯ menu covers rename/close/copy.
@@ -75,9 +77,12 @@ function GitBit({ g, own }) {
   )
 }
 // What a close did with the worktrees of the agents in it (server: worktrees.tidy).
-const closedNote = (label, r) => [t('Closed {name}.', { name: label }), ...(r?.worktrees || []).map((w) => (w.removed
+// And how its Conductor archive script went (conductor.js), or why it didn't run.
+const archiveNote = (a) => (!a ? null : a.skipped ? t("Its Conductor archive script didn't run: {why}.", { why: a.skipped })
+  : a.status === 'done' ? t('Its Conductor archive script ran.') : a.code != null ? t('Its Conductor archive script failed (exit code {code}).', { code: a.code }) : t('Its Conductor archive script was stopped.'))
+const closedNote = (label, r) => [t('Closed {name}.', { name: label }), ...(r?.worktrees || []).flatMap((w) => [w.removed
   ? t('Its branch {branch} is kept; its folder is removed.', { branch: w.branch })
-  : t('Kept its folder on {branch}: {path}.', { branch: w.branch, path: w.kept })))].join(' ')
+  : t('Kept its folder on {branch}: {path}.', { branch: w.branch, path: w.kept }), archiveNote(w.archive)].filter(Boolean))].join(' ')
 
 // Small dropdown that closes on outside click or Esc.
 export function Menu({ items, onClose, align = 'right' }) {
@@ -128,7 +133,7 @@ function HoverCard({ row, rect, git, preview }) {
         {a ? <span>{a.cloud?.failed ? t('Failed') : t(STATUS_LABEL[a.status])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
         {preview?.ts && <span>{fmtRelative(preview.ts)}</span>}
       </div>
-      {preview?.text && <p className="hc-preview">{preview.text}</p>}
+      {preview?.text && <p className="hc-preview">{plainOf(preview.text)}</p>}
       {a?.cloud
         ? <div className="hc-path"><Icon name="cloud" size={11} /> <span>{a.cloud.label}{whereOf(a.cloud) ? ` · ${whereOf(a.cloud)}` : ''}</span></div>
         : <div className="hc-path"><Icon name="folder" size={11} /> <span>{tildePath(cwd)}</span></div>}
@@ -578,6 +583,8 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
               <Icon name="plus" size={13} /> {t('Drop here for a new space')}
             </div>
           )}
+          {/* Conductor's worktrees of your repositories, offered as spaces (Conductor.jsx). */}
+          <Quiet name="Conductor's worktrees"><ConductorSpaces onOpen={(id) => onOpen(id)} /></Quiet>
         </div>}
       </div>
       {flash && <div className="rail-flash" role="status">{flash}</div>}

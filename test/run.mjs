@@ -36,6 +36,10 @@ const SUITES = [
   // comments back to the agent, a reply and a merge, with a stand-in GitHub CLI; and the view on a
   // computer and a phone.
   { name: 'issues-api', build: null, minutes: 6, covers: [/^server\/(issues|pr|worktrees|machines|index)\.js$/, /^test\/stand-ins\/(gh|claude)\.cjs$/] },
+  // Conductor's setup, as it is (server/conductor.js): its files, the OK, setup, Run and archive with
+  // stand-in scripts, the variables and ports, refusals, and its worktrees as spaces; and the app's side.
+  { name: 'conductor', build: null, minutes: 4, covers: [/^server\/(conductor|worktrees|botenv|index)\.js$/, /^server\/runtime\/spawn\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
+  { name: 'conductor-ui', build: 'dist', browser: true, minutes: 4, covers: [/^server\/conductor\.js$/, /^src\/components\/(Conductor|Preview|Home|NewAgent|Rail|Console)\.jsx$/, /^src\/components\/conductor\.css$/, /^src\/App\.jsx$/] },
   { name: 'issues-ui', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(issues|pr|worktrees)\.js$/, /^src\/components\/(Issues|Board|Files|Icon)\.jsx$/, /^src\/components\/issues\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/(pwa|issuesLink)\.js$/, /^test\/stand-ins\/gh\.cjs$/] },
   { name: 'meetings-api', build: null, covers: [/^server\/(meetings|meetwork|meetmemory|speech|calendar|doctext|index|pr|chieftasks|worktrees)\.js$/] },
   { name: 'studio', build: 'dist', browser: true, covers: [/^server\/(studio|studioapps|files|office|index|frames|builtpage)\.js$/, /^src\/frameurl\.js$/, /^src\/components\/studio\//, /^src\/components\/files\/(Explorer|Sidebar|fsapi)\.jsx?$/, /^src\/(App|lazy)\.jsx$/, /^src\/components\/(Files|Rail)\.jsx$/] },
@@ -109,6 +113,9 @@ const SUITES = [
   { name: 'busy-queue', build: 'dist', browser: true, covers: [/^src\/enter\.js$/, /^src\/components\/EnterHint\.jsx$/, /^server\/(queue|subagents|agentmap|transcripts|promptsafe|index)\.js$/, /^src\/(sendbox|api|App)\.jsx?$/, /^src\/components\/(Console|Composer|Board|AgentMap|Subagents|Rail|NeedsYou|NeedsHome)\.jsx$/, /^src\/components\/dictations\//, /^src\/(dictation|voice)\//, /^src\/components\/agentmap\.css$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/, /^test\/lib\/busy\.mjs$/] },
   { name: 'no-prompts', build: null, covers: [/^server\/projects\.js$/, /^scripts\/tcc-sim\.mjs$/] },
   { name: 'agents-found', build: null, covers: [/^server\/agents\.js$/, /^scripts\/tcc-sim\.mjs$/] },
+  // Any agent CLI by name (Your Own Agents) and the built-in ones added with it.
+  { name: 'agents-own', build: null, covers: [/^shared\/ownagents\.js$/, /^server\/(agents|labs|models|backup)\.js$/, /^server\/runtime\/(builtin|spawn)\.js$/, /^shared\/(plaintext|aiproviders)\.js$/] },
+  { name: 'agents-own-ui', build: 'dist', browser: true, covers: [/^shared\/ownagents\.js$/, /^src\/components\/settings\/(OwnAgents\.jsx|ownagents\.css|Agents\.jsx|agentMark\.jsx|ProviderIcon\.jsx|BackUp\.jsx|search\.js)$/, /^src\/components\/NewAgent\.jsx$/] },
   { name: 'resume-work', build: null, covers: [/^server\/runtime\/builtin\.js$/, /^server\/(queue|index)\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'find-in-pane', build: 'dist', browser: true, covers: [/^src\/(find|termFind)\.js$/, /^src\/components\/(FindBar|Console|Terminal|LiveShell|ShellTab)\.jsx$/, /^src\/components\/studio\/keys\.js$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'terminal-app', build: 'dist', browser: true, covers: [/^server\/(terminal|attach)\.js$/, /^scripts\/cli\.js$/, /^src\/components\/(Console|settings\/General)\.jsx$/, /^test\/stand-ins\/long-output\.cjs$/] },
@@ -185,6 +192,9 @@ const SUITES = [
   { name: 'phone-parity', build: 'dist', browser: true, covers: [/^src\/App\.jsx$/, /^src\/components\/(PhoneTabs|Palette|Settings|Rail|Home|NeedsHome|Dock)\.jsx$/, /^src\/components\/phonetabs\.css$/, /^src\/styles\.css$/] },
   // The phone's tabs: one row that scrolls sideways with every place in it, each shown in its body.
   { name: 'phone-tabs', build: 'dist', browser: true, covers: [/^src\/components\/(PhoneTabs|Settings|Manual|History|NeedsYou|Icon)\.jsx$/, /^src\/components\/(phonetabs|needsyou|manual)\.css$/, /^src\/(App\.jsx|phoneBack\.js|appearance\.js|styles\.css)$/, /^src\/components\/bots\/bots\.js$/] },
+  // How things are drawn on a phone with long content: every excerpt of a reply as plain words, Home's
+  // menus at the row's size, every tab's body clear of the tabs, Chat's long notices and the tray's head.
+  { name: 'phone-formatting', build: 'dist', browser: true, covers: [/^shared\/(excerpt|cloud\/follow)\.js$/, /^server\/(transcripts|needsyou|agentmap|previews)\.js$/, /^src\/components\/(NeedsHome|NeedsYou|Board|AgentMap|Rail|History|Routines|ChiefTasks|Subagents|Console|CloudConsole|PhoneTabs|Usage)\.jsx$/, /^src\/components\/(needshome|needsyou|phonetabs)\.css$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/(App\.jsx|styles\.css)$/, /^test\/stand-ins\/claude\.cjs$/] },
   // Back on a phone through the phone page: the apps' own Back, and the page loaded again (switching computers) never leaving Bridge AI's frame blank.
   { name: 'phone-back', build: 'dist', browser: true, covers: [/^src\/(phoneBack|App)\.jsx?$/, /^relay\/web\/(shell|index)\./, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'phone-fresh', build: 'dist', browser: true, covers: [/^src\/(fresh|App|api)\.jsx?$/, /^src\/components\/TopNotes\.jsx$/, /^relay\/web\//, /^server\/index\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
@@ -236,6 +246,11 @@ const SUITES = [
   { name: 'tools-local', build: null, covers: [/^src\/(textkit|tools)\.js$/, /^server\/tools\/(local|index)\.js$/, /^server\/(doctext|counts)\.js$/, /^shared\/telemetry-schema\.json$/, /^chief\/INSTRUCTIONS\.md$/, /^test\/lib\/toolfiles\.mjs$/] },
   { name: 'tools-mac', build: null, minutes: 6, covers: [/^native\/bridgetools\.swift$/, /^scripts\/calltap\.js$/, /^server\/tools\/(pdf|pictures|text|index)\.js$/, /^test\/lib\/toolfiles\.mjs$/] },
   { name: 'tools-doors', build: null, covers: [/^server\/tools\/index\.js$/, /^server\/(mcptools|mcpdefs|places|explorer|index)\.js$/, /^chief\/(bin\/bridge|INSTRUCTIONS\.md)$/, /^src\/tools\.js$/] },
+  // This computer's readings, the tools with screens of their own (server/tools/machine.js): what
+  // each reads (networkQuality, a battery's reports, dd), a folder measured, the tiny disk test, with
+  // stand-ins for the network test and the battery; and their screens, on a computer and a phone.
+  { name: 'tools-screens', build: null, covers: [/^server\/tools\/(machine|why)\.js$/, /^test\/stand-ins\/(networkquality\.cjs|battery-report\.cjs|speedtest\.mjs)$/, /^test\/fixtures\/machine\//] },
+  { name: 'tools-screens-ui', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/tools\/(MachineTool|ToolHost|ToolsPage|toolsapi|fields)\.jsx?$/, /^src\/components\/tools\/tools\.css$/, /^src\/tools\.js$/, /^src\/components\/Palette\.jsx$/, /^server\/tools\/(machine|index)\.js$/, /^server\/(explorer|projects)\.js$/, /^test\/stand-ins\/(networkquality\.cjs|battery-report\.cjs|speedtest\.mjs|open\.cjs)$/, /^test\/fixtures\/machine\//] },
   { name: 'tools-ui', build: 'dist', browser: true, minutes: 6, covers: [/^src\/components\/tools\//, /^src\/tools\.js$/, /^src\/components\/(Palette|Rail|FileExtras|Files|Composer|Icon)\.jsx$/, /^src\/components\/files\/(Explorer|views)\.jsx$/, /^src\/components\/studio\/(Studio|HomeFiles)\.jsx$/, /^src\/components\/settings\/Features\.jsx$/, /^src\/App\.jsx$/, /^server\/tools\//, /^test\/stand-ins\/bridgetools\.cjs$/, /^test\/lib\/toolfiles\.mjs$/] },
   { name: 'transcribe-files', build: null, covers: [/^server\/(meetfiles|audiofile|meetings|speech|asr|asr-worker|voices|machine|index)\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/(afconvert|sherpa)\.cjs$/, /^test\/lib\/harness\.mjs$/] },
   { name: 'transcribe-files-ui', build: 'dist', browser: true, covers: [/^src\/components\/meetings\/(TranscribeFiles|transcribehost|Meetings|exporting|tools)\.jsx?$/, /^src\/components\/meetings\/(transcribefiles|exporting)\.js$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/(App|download|api)\.jsx?$/, /^src\/styles\.css$/, /^server\/(meetfiles|audiofile|meetings|index)\.js$/, /^test\/stand-ins\/(afconvert|sherpa)\.cjs$/, /^test\/fixtures\/tone\.ogg$/] },
@@ -270,6 +285,10 @@ const SUITES = [
   // Your meeting notes, what Granola does that was left (meetnotes.js): notes before a meeting on its
   // calendar entry, your templates, your notes filled in from the transcript, History, and the
   // follow-up email in your voice, on a computer and a phone.
+  // Granola, what's left: your Granola history brought in through its MCP server (a stand-in Granola),
+  // and a meeting never lost to a crash, sleep or a full disk.
+  { name: 'granola-import', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(granola|meetings|signstore|index)\.js$/, /^src\/components\/meetings\/(granola|Meetings|meetings)\.(jsx|css)$/, /^test\/stand-ins\/(granola\.mjs|open\.cjs)$/] },
+  { name: 'meeting-safe', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(meetings|diskroom|index|calls)\.js$/, /^desktop\/(meetpower|main)\.js$/, /^src\/components\/meetings\/(recording|Meetings|FloatCard|recorder|meetings)\.(jsx?|css)$/, /^test\/lib\/harness\.mjs$/] },
   { name: 'meeting-notes', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(meetnotes|meetings|meetprep|mailassist|calendar|index)\.js$/, /^src\/components\/meetings\/(mynotes|early|followup|Meetings|meetings)\.(jsx|css)$/, /^src\/components\/(CalendarView|AiAssist)\.jsx$/, /^src\/components\/settings\/Meetings\.jsx$/, /^test\/stand-ins\/model\.mjs$/] },
   { name: 'meeting-tags', build: 'dist', browser: true, covers: [/^server\/(meetings|meetmemory|calendar|index)\.js$/, /^src\/components\/meetings\/(tags|Meetings)\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/components\/Icon\.jsx$/, /^src\/demo\/backend\.js$/, /^test\/stand-ins\/model\.mjs$/] },
   // Your own to-dos and Apple Reminders (todos.js, reminders.js), with a stand-in for its helper:

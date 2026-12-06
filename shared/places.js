@@ -46,6 +46,7 @@ export const SETTINGS = {
   'beta-ask-anywhere': ['ask', 'Ask From Any App'],
   terminal: ['agents', 'Terminal app'],
   'keep-agents': ['agents', 'Keep agents running when Bridge AI quits'],
+  'own-agents': ['agents', 'Your Own Agents'],
   'more-models': ['providers', 'More Models'],
   'auto-update': ['about', "Update by itself while you're away"],
   beta: ['about', 'Beta Features'],

@@ -16,6 +16,7 @@ import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.j
 import { whole, FOR } from '../../shared/homelayout.js'
 import { nowOf } from '../../shared/now.js'
 import { clean as cleanWidget, cleanData, whatItDoes } from '../../shared/widgets.js'
+import { excerpt } from '../../shared/excerpt.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -424,7 +425,7 @@ export function createDemo({ everything = true } = {}) {
     const last = [...a.log].reverse().find((m) => m.role === 'assistant' || m.role === 'user')
     const tool = a.log.at(-1)?.role === 'tool' ? a.log.at(-1) : null
     if (!last && !tool) return null
-    return { text: last ? last.text.replace(/[*`#>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 220) : '', role: last?.role || null, tool: tool ? `${tool.tool}: ${tool.hint}` : null, ts: a.log.at(-1)?.ts || null }
+    return { text: last ? excerpt(last.text, 220) : '', role: last?.role || null, tool: tool ? `${tool.tool}: ${tool.hint}` : null, ts: a.log.at(-1)?.ts || null }
   }
   function screen(pane, lines) {
     const a = S.agents.get(pane)
@@ -1067,6 +1068,8 @@ export function createDemo({ everything = true } = {}) {
     return { servers: [], commands: pkg && /"dev"/.test(pkg) ? [{ label: 'npm run dev', command: 'npm run dev', detail: cwd.includes('docs') ? 'astro dev' : 'vite' }] : [] }
   })
   on('POST', '/agents/:pane/servers/start', () => needs('Running a dev server'))
+  // Conductor's worktrees (server/conductor.js): none on the demo's computer.
+  on('GET', '/conductor/worktrees', () => ({ worktrees: [] }))
 
   // Spaces and tabs
   on('POST', '/chief/launch', () => ({ paneId: [...S.agents.values()].find((a) => a.chief)?.paneId || needs('Starting the chief of staff'), existing: true }))

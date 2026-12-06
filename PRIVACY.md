@@ -11,7 +11,7 @@ keeps only what it needs to work (below). Nothing else goes to the project or it
 your own and the phone apps send the project nothing. There are no ads, and there's no account unless you want Bridge AI's relay, or Early Access from a Bold
 Bridge account (below); anyone can pick Early Access in Settings › About & Updates without one.
 
-Last updated: November 2026.
+Last updated: December 2026.
 
 ## On your computer
 
@@ -34,9 +34,20 @@ GitHub for a newer version, which you can turn off in Settings › About &
 Updates (and the new version from GitHub, when you update, or by itself while you're away in the
 desktop app on a Mac or Windows unless you turn that off there too; on Early Access or Nightly,
 the check asks for the list of recent releases, and an early-access code from your Bold Bridge
-account is checked on your computer and never sent), and usage stats and crash reports to the project unless you turn them off (below). Its fonts and icons are part of the app, so nothing is fetched to draw
+account is checked on your computer and never sent), Granola's MCP server and sign-in when you use
+Bring In From Granola (below), and usage stats and crash reports to the project unless you turn them off (below). Its fonts and icons are part of the app, so nothing is fetched to draw
 it. On Windows and Linux, the desktop app's spell check gets the dictionaries for your languages
 once, from Google, as Chrome does; nothing you type goes with them (a Mac uses its own).
+
+**Network Speed** (Tools) sends test data only when you press Start Test or Test Again, and its
+screen says where before it starts: on a Mac, through the Mac's own `networkQuality`, to Apple's
+servers for that test, under Apple's terms; on Windows and Linux (or a Mac without it), to
+Cloudflare's speed test at `speed.cloudflare.com` (downloads from its `__down` and uploads of filler
+bytes to its `__up`, as Cloudflare's own speed test makes them), under Cloudflare's terms. What goes
+is the test's data and the requests themselves, which show your IP address as any connection does;
+nothing of yours goes with them, and the numbers it finds are kept on your computer (and shown on
+your phone from there). What's Using Space, Battery Health and Disk Speed read your computer and
+send nothing; Disk Speed writes one test file in the folder you pick and deletes it after.
 
 When you install something from Bridge AI, it comes from where it's published, under that
 publisher's terms: Node.js from nodejs.org, a coding agent from its maker's own installer or from
@@ -108,6 +119,27 @@ Record the screen too (off until you tick it) keeps a video of the window or scr
 meeting records, with the meeting's sound. It goes only to Bridge AI on your computer as it records,
 which keeps it in that meeting's folder (`video-1.mp4`, or `.webm`); it's never sent anywhere else,
 and it goes with the meeting when that's deleted, or on its own with Delete video.
+
+Bring In From Granola (Meetings › ⋯, only when you sign in and press Bring In) reads your Granola
+history from Granola's MCP server (`https://mcp.granola.ai/mcp`), as the Granola account you sign in
+with in your browser lets it: the list of your meetings, and for each its title, when it was, who
+was there, your private notes, Granola's notes, a link back to it in Granola, its transcript where
+your Granola plan gives one, and the account's email and workspace, to say who's signed in. What
+comes in is kept on your computer only, as meetings in `~/.bridge-ai/meetings` like the ones you
+record (and only saved to your notes folder when they're saved like any other), and it goes nowhere
+else: no model, no relay, nor the project, gets it as it comes in. Bridge AI only reads; it never
+changes, adds or deletes anything in Granola. The sign-in's tokens are kept in
+`~/.bridge-ai/granola/sign-in.bin`, encrypted with the key the desktop app keeps in your Keychain
+(or a key file of its own, readable by you only, for a server started another way), never in plain
+text, and sent only to Granola's own addresses (granola.ai), as found when you signed in; Sign Out
+revokes them at Granola and forgets them. How the last Bring In went (how many, and the
+names of any that couldn't come) is in `~/.bridge-ai/granola/import.json`. Granola's own terms and
+privacy policy cover what it holds and what its MCP server does.
+
+While a meeting records, the desktop app keeps the computer from going to sleep by itself, and
+tells Bridge AI on your computer when it goes to sleep and wakes, so the recording pauses and
+carries on; and Bridge AI looks at how much room is left on the disk your meetings are kept on, to
+say when it's nearly full. Neither goes anywhere but your computer.
 
 Dictation and voice notes are turned into text on your computer, and the recording isn't kept
 (unless you ask for it, below). With "Show the words as you talk" (Settings › Voice & Meetings, on where your
@@ -602,7 +634,9 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   phones are paired and other computers linked, as counts; which features are on (the agent the
   chief of staff uses, meeting detection, dictation's editing, the local model, your relay's kind,
   the window's language and theme, and the others listed in `shared/telemetry-schema.json`); which
-  coding agents are installed; how long Bridge AI has been on your computer, on how many days of
+  coding agents are installed, of those on that list (an agent you add yourself in Settings › Agents &
+  Models › Agents is never named: its name and command stay on your computer, and one started counts
+  only as "other agents started"); how long Bridge AI has been on your computer, on how many days of
   the week it was used, how long it was in use (a window of it in front on that computer, with you
   typing, clicking, scrolling or touching it in the last two minutes; phones aren't counted) and how
   long it was running, as ranges ("1-5 hours"); and the counts of what you used (agents started by
@@ -966,16 +1000,19 @@ protects what it receives:
   https://policies.google.com/privacy
 - xAI (Grok): https://x.ai/legal/privacy-policy
 - Microsoft (Azure OpenAI): https://privacy.microsoft.com/privacystatement
-- Amazon Web Services (Bedrock): https://aws.amazon.com/privacy/
+- Amazon Web Services (Bedrock, Kiro CLI): https://aws.amazon.com/privacy/
 - GitHub (GitHub Copilot CLI and its coding agent):
   https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement
 - Cursor (Cursor Agent and its cloud agents): https://cursor.com/privacy
 - Hugging Face: https://huggingface.co/privacy
 - The others you can add in Settings › Model Providers or pick for meetings, each under the privacy
-  policy on its own website: Meta, Mistral AI, Groq, DeepSeek, Perplexity, OpenRouter, Moonshot AI,
-  Together AI, Fireworks AI, Cerebras, Cohere, Z.ai, Sourcegraph (Amp), Alibaba Cloud (Qwen Code),
-  AssemblyAI, Deepgram and ElevenLabs. OpenCode, Aider, Goose and Crush send it on to whichever model
-  provider you set each one up with.
+  policy on its own website: Meta, Mistral AI (and Mistral Vibe), Groq, DeepSeek, Perplexity,
+  OpenRouter, Moonshot AI (and Kimi Code), Together AI, Fireworks AI, Cerebras, Cohere, Z.ai,
+  Sourcegraph (Amp), Alibaba Cloud (Qwen Code), Augment Code (Auggie), Factory (Droid), AssemblyAI,
+  Deepgram and ElevenLabs. OpenCode, Aider, Goose and Crush send it on to whichever model provider
+  you set each one up with. An agent you add yourself (Settings › Agents & Models › Agents › Your Own
+  Agents) sends what you give it wherever that program sends it; your phone asks about it by the
+  name you gave it.
 
 A model that runs on your computer (Ollama, LM Studio, the local model built into Bridge AI, the
 Mac's own speech) isn't a third party: what it reads stays on your computer, and nothing is asked.

@@ -7,7 +7,7 @@ import { PrepCard } from '../meetings/prep.jsx'
 import { useTools, groupName, offerTools } from '../tools/toolsapi.js'
 import { openSettings } from '../SignIn.jsx'
 import { NAMES, LOOK, SWITCHES, ABOUT as ABOUT_LINE } from './tiles.js'
-import { plain } from './plain.js'
+import { plainOf as plain } from '../../../shared/excerpt.js'
 
 // The parts of Home's tiles: each tile's head (its icon, name, a count on the icon, and its menu),
 // and the inside of the built-in tiles that aren't one of Home's lists (NeedsHome.jsx draws those).

@@ -10,8 +10,8 @@ import { guardWhy } from './bots/access.js'
 import { split, reason, isQuiet, activeAt, projectOf, QUIET_DAYS, TOP } from '../../shared/focus.js'
 import { FileRow } from './bots/BotFiles.jsx'
 import { where as placeIn } from './settings/search.js'
+import { plainOf, whole } from '../../shared/excerpt.js'
 import './needsyou.css'
-import { plain } from './tiles/plain.js'
 
 // The needs-you inbox: everything waiting on you, on this computer, your other devices and the
 // cloud agents started from them (server/needsyou.js), in one list. Agents asking for permission or
@@ -180,7 +180,7 @@ export function QuietFold({ items, open, setOpen, card, uid, multi = false, onCl
     const task = it.kind === 'task'
     const ty = TYPE[it.type] || TYPE.question
     const title = task ? it.task.title : it.agent?.title || t('Agent')
-    const sub = task ? it.task.needs || t('Waiting on you') : (it.text && plain(it.text)) || (it.type === 'failed' ? t('The run failed.') : t('Waiting on you. Open it to answer.'))
+    const sub = task ? plainOf(it.task.needs) || t('Waiting on you') : plainOf(it.text) || (it.type === 'failed' ? t('The run failed.') : t('Waiting on you. Open it to answer.'))
     const last = activeAt(it)
     return (
       <li key={id} className={`ny-qrow ${on ? 'open' : ''} ${it.online === false ? 'off' : ''}`}>
@@ -269,8 +269,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   const a = it.agent || {}
   // The project, unless the agent is named as it is (a tab named after its folder): said once.
   const project = a.project && String(a.project).trim().toLowerCase() !== String(a.title || '').trim().toLowerCase() ? a.project : null
-  // (What an agent said is shown as words, never as raw Markdown: tiles/plain.js.)
-  const what = (it.text && plain(it.text)) || (it.type === 'review' ? null : it.type === 'failed' ? t('The run failed.') : t('Waiting on you. Open it to answer.'))
+  const what = whole(it.text) || (it.type === 'review' ? null : it.type === 'failed' ? t('The run failed.') : t('Waiting on you. Open it to answer.'))
   if (sending) return (
     <article ref={ref} className={`ny-item t-${it.type} sending`} aria-label={`${t(ty.label)}: ${a.title}`} aria-busy="true">
       <p className="ny-text said"><Icon name="check" size={12} /> {sending} · {t('Sending…')} <span className="muted">{a.title}</span></p>

@@ -10,6 +10,11 @@
 // in the window as you type, with no model and nothing sent anywhere (src/textkit.js); one that
 // takes a file too runs on the computer for it, as any tool does (server/tools/local.js).
 //
+// screen: a tool that reads this computer and shows what it found on a screen of its own (a dial, a
+// bar, a reading: MachineTool.jsx), on the computer and on the phone for the computer you're looking
+// at, which keeps the last few results (server/tools/machine.js): Network Speed, What's Using Space,
+// Battery Health and Disk Speed.
+//
 // asks: the jobs Chief of Staff does with the computer's own commands, which need no tool of their
 // own. They're listed beside the tools, so people find that Bridge AI does them: picked, a small form
 // asks for what it needs (a folder, how to name the files), and its button sends Chief of Staff the
@@ -55,7 +60,8 @@ const LEVELS = [['small', tx('Smallest file')], ['balanced', tx('Balanced')], ['
 // it to work on in the window (paste: a box of lines; text: one line, its example as placeholder);
 // reads: it makes no file, only says what it found (so it runs as its form opens). needs: what it needs
 // of the computer, which the server checks (mac: the Mac's Vision and PDFKit; mac14: macOS 14 or
-// later; here: someone at the computer itself; model: a model you've set up). say: what saying it
+// later; here: someone at the computer itself; model: a model you've set up; battery: a battery,
+// Battery Health's). say: what saying it
 // sounds like (⌘K and Chief of Staff's message box run it at once from these, with no model).
 // words: what else people call it, for ⌘K. makes: what comes of it, in a word, for the form's button.
 export const TOOLS = [
@@ -174,6 +180,22 @@ export const TOOLS = [
   { id: 'transcribe', group: 'media', icon: 'wave', name: tx('Transcribe a Recording'), about: tx('A transcript of audio or video, with who said what.'), takes: MEDIA, files: 'each', link: 'transcribe',
     words: 'transcribe transcript audio video recording speech to text subtitles captions', say: ['transcribe', 'transcribe this', 'transcribe it'] },
 
+  // ---------- This computer ----------
+  // Screens of their own (MachineTool.jsx; server/tools/machine.js), each once Jobs for Chief of Staff.
+  { id: 'net-speed', group: 'computer', icon: 'wifi', name: tx('Network Speed'), about: tx('Download, upload and how quickly the connection answers, on a dial.'), files: 'none', screen: true,
+    words: 'network speed test internet download upload latency responsiveness rpm wifi speedtest' },
+  { id: 'space', group: 'computer', icon: 'drive', name: tx('What\'s Using Space'), about: tx('The disk as one bar by kind, and the biggest folders in the one you pick.'), files: 'none', screen: true,
+    words: 'storage explorer disk space usage big files large folders full',
+    opts: [{ id: 'folder', type: 'folder', label: tx('Folder'), default: '' }] },
+  { id: 'battery', group: 'computer', icon: 'battery', name: tx('Battery Health'), about: tx('How much the battery holds compared with new, its condition and charge cycles.'), files: 'none', screen: true, needs: ['battery'],
+    words: 'battery health cycle count condition capacity' },
+  { id: 'disk-speed', group: 'computer', icon: 'gauge', name: tx('Disk Speed'), about: tx('How fast a disk writes and reads, with a test file that\'s deleted after.'), files: 'none', screen: true,
+    words: 'disk speed test read write ssd benchmark',
+    opts: [
+      { id: 'folder', type: 'folder', label: tx('Folder'), default: '' },
+      { id: 'size', type: 'choice', label: tx('Test file'), choices: [['512', tx('512 MB')], ['1024', tx('1 GB')], ['2048', tx('2 GB')]], default: '1024' },
+    ] },
+
   // ---------- Developer ----------
   // Worked out in the window (src/textkit.js); a file's on the computer (server/tools/local.js).
   { id: 'json', group: 'dev', icon: 'braces', name: tx('Format JSON'), about: tx('JSON checked, and laid out neatly or on one line. Where it isn\'t valid, it says where.'), local: true, takes: ['json'], files: 'each',
@@ -261,20 +283,8 @@ export const ASKS = [
     about: tx('Chief of Staff opens an archive into a new folder beside it, and says what was in it. The archive stays as it is.'),
     fields: [{ id: 'files', type: 'paths', label: tx('Archive'), takes: ARCHIVES, one: true, required: true }],
     prompt: tx('Unzip {files} into a new folder beside it, named for it (never over a folder that\'s there already), and tell me what was in it. Don\'t delete the archive.') },
-  { id: 'space', group: 'files', icon: 'drive', name: tx('What\'s Using Space'), words: 'storage explorer disk space usage big files large folders full',
-    about: tx('Chief of Staff lists the biggest folders and files, and what\'s safe to clear out. It deletes nothing.'),
-    fields: [{ id: 'folder', type: 'folder', label: tx('Folder'), help: tx('Leave it empty for your whole home folder.') }],
-    prompt: tx('What\'s taking up the most space on this computer? The biggest folders in my home folder, and what\'s safe to clear out. Don\'t delete anything.'), within: tx('What\'s taking up the most space in {folder}? The biggest folders and files, and what\'s safe to clear out. Don\'t delete anything.') },
-  // This computer
-  { id: 'battery', group: 'computer', icon: 'battery', name: tx('Battery Health'), words: 'battery health cycle count condition capacity', laptop: true,
-    about: tx('Chief of Staff reads the battery\'s condition, its charge cycles and how much it holds compared with new.'),
-    prompt: tx('How healthy is this computer\'s battery? Its condition, how many charge cycles it\'s had and how much it holds compared with new.') },
-  { id: 'disk-speed', group: 'computer', icon: 'gauge', name: tx('Disk Speed'), words: 'disk speed test read write ssd benchmark',
-    about: tx('Chief of Staff times writing and reading a test file on the startup disk, then deletes the test file.'),
-    prompt: tx('Test how fast this computer\'s startup disk reads and writes, with a test file in your work folder that you delete afterwards.') },
-  { id: 'net-speed', group: 'computer', icon: 'wifi', name: tx('Network Speed'), words: 'network speed test internet download upload latency wifi',
-    about: tx('Chief of Staff tests the download and upload speed, and how quickly the connection answers.'),
-    prompt: tx('Test this computer\'s internet connection: download and upload speed, and how quickly it answers.') },
+  // This computer (What's Using Space, Battery Health, Disk Speed and Network Speed were jobs here
+  // too: they're tools with screens of their own now, and asked for by their old names they open.)
   { id: 'eject', group: 'computer', icon: 'eject', name: tx('Eject All Disks'), words: 'eject all disks drives usb external unmount',
     about: tx('Chief of Staff lists the external disks, and ejects them once you say OK.'),
     prompt: tx('List the external disks connected to this computer (their names, sizes and anything that has a file open on them), then ask me before ejecting them. Once I say OK, eject them all, and tell me which ones went and why any couldn\'t.') },
@@ -313,9 +323,9 @@ export const shows = (o, v) => !o.when || Object.entries(o.when).every(([k, want
 // A tool that runs at once, with no question: as it starts, its form needs nothing from you (a
 // field it can do without, Rotate Pages' pages, is every page left empty; a password always asks).
 // (A local tool opens its form, which works it out as you type, or, for one that only reads a file,
-// as it opens.)
+// as it opens; a tool with a screen opens it.)
 const ASKS_FIRST = new Set(['password', 'language'])
-export const atOnce = (tool) => { if (tool.local) return false; const v = defaults(tool); return !(tool.opts || []).some((o) => shows(o, v) && (ASKS_FIRST.has(o.type) || o.required || o.any)) }
+export const atOnce = (tool) => { if (tool.local || tool.screen) return false; const v = defaults(tool); return !(tool.opts || []).some((o) => shows(o, v) && (ASKS_FIRST.has(o.type) || o.required || o.any)) }
 // A local tool's fields as its form starts.
 export const starts = (tool) => Object.fromEntries((tool.fields || []).map((f) => [f.id, f.default ?? '']))
 

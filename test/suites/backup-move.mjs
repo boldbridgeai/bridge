@@ -212,7 +212,7 @@ try {
     fs.writeFileSync(path.join(chiefThere, 'playbook.md'), '# Spare\'s playbook\n')
     // From a file, routines and MCP servers only when ticked: not given, none added.
     const o = await spare.api('/backup/open', { file: text, passphrase: PASS })
-    ok(JSON.stringify(o.plan.optIn) === '["routines","mcp","settings","signatures"]', 'from a file, routines, MCP servers, settings and your signatures are to tick', o.plan.optIn)
+    ok(JSON.stringify(o.plan.optIn) === '["routines","mcp","agents","settings","signatures"]', 'from a file, routines, MCP servers, your own agents, settings and your signatures are to tick', o.plan.optIn)
     ok(!o.plan.signatures.length, 'your signatures only when you ticked them as you backed up: none in this one', o.plan.signatures)
     ok(o.plan.settings.values?.location?.includes('Lisbon'), 'each setting shown with its value', o.plan.settings.values)
     const r0 = await spare.api('/backup/apply', { id: o.id, parts: { bots: false, connections: false, chief: false } })
