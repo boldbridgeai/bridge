@@ -43,6 +43,10 @@
 .t-failed .ny-kind { color: var(--critical); }
 .ny-device { display: inline-flex; align-items: center; gap: 4px; max-width: 45%; padding: 1px 7px; border-radius: 6px; background: var(--pane-3); color: var(--ink-2); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ny-device.here { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
+/* In a card's top line, a name too long for the room left ends in "…" rather than being cut (a flex
+   box doesn't draw one for its words). */
+.ny-top > .ny-device { display: block; min-width: 0; line-height: 18px; }
+.ny-top > .ny-device > .icon { margin-right: 4px; vertical-align: -1.5px; }
 .ny-off { font-weight: 500; color: var(--ink-3); }
 .ny-text { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; font-weight: 550; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ny-text.said { font-weight: 450; color: var(--ink-2); }

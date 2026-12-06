@@ -9,6 +9,7 @@ import { dataFile } from './paths.js'
 import { OTHER } from './otherlogs.js'
 import { readAdded } from './logread.js'
 import { tally } from './perf.js'
+import { excerpt } from '../shared/excerpt.js'
 
 const HOME = os.homedir()
 const TAIL_BYTES = 3 * 1024 * 1024
@@ -768,17 +769,22 @@ function askStep(s, e) {
   }
 }
 
-// Last thing the agent said, for board tiles. Reads a small tail only.
+// Last thing the agent said, for board tiles, Home and Needs You, the Agent Map, History and
+// Routines: its excerpt in plain words (shared/excerpt.js: no Markdown's marks, a table or a code
+// block said in a few words). Reads a small tail only. raw: with what it said as it said it, up to
+// 4,000 characters (said), for what reads its words rather than shows them (a file it names).
 // (Kept while its log stays as it is: kept(), above.)
 const previews = kept(200)
-export function preview({ kind, sessionId, cwd }) {
+export function preview({ kind, sessionId, cwd }, { raw = false } = {}) {
   if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat' && !OTHER[kind])) return null
   const file = locate(kind, sessionId, cwd)
   if (!file) return null
   const make = () => previewOf(kind, sessionId, file)
   let p
   if (OTHER[kind]) { try { p = previews(file, sessionId, kind, make) } catch { return null } } else p = previews(file, sessionId, kind, make)
-  return p && { ...p }
+  if (!p) return null
+  const { said, ...out } = p
+  return raw ? { ...out, said } : out
 }
 function previewOf(kind, sessionId, file) {
   let msgs
@@ -790,7 +796,8 @@ function previewOf(kind, sessionId, file) {
   const lastTool = msgs.at(-1)?.role === 'tool' ? msgs.at(-1) : null
   if (!last && !lastTool) return null
   return {
-    text: last ? last.text.replace(/[*`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 220) : '',
+    text: last ? excerpt(last.text, 220) : '',
+    said: last ? last.text.slice(0, 4000) : '',
     role: last?.role || null,
     tool: lastTool ? `${lastTool.tool}${lastTool.hint ? `: ${lastTool.hint}` : ''}` : null,
     ts: msgs.at(-1)?.ts || null,

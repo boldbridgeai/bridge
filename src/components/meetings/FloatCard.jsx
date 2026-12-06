@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import Icon, { StatusDot } from '../Icon.jsx'
 import { api, usePoll, useFleet } from '../../api.js'
 import { MEETINGS_CHANNEL, clock, QuickNote, endedWords, barsOf, strainWords } from './recording.jsx'
+import { diskLowWords, sleptWords } from './safe.js'
 import { Among, useCallEvents, MeetingName } from './cardparts.jsx'
 import { KIND, setAssist, markAssist, fromWords, webWords } from './assist.jsx'
 import { boardWords } from './board.jsx'
@@ -369,6 +370,8 @@ export default function FloatCard() {
           <MeetingName id={r.id} title={r.title} className="fc-title" onRenamed={() => refresh()} onError={setErr} />
           {r.callQuiet && !paused && <button type="button" className="fc-x fc-warn" onClick={r.callAccess === 'allowed' ? () => setHover(true) : allowCall} aria-label={t('No sound from the call')} title={r.callAccess === 'allowed' ? t('No sound from the call') : t('No sound from the call. If people are talking, turn on Bridge AI in System Audio Recording Only, the second list on that page of System Settings: click to open it')}><Icon name="alert" size={13} /></button>}
           {/* The computer under strain: said on the bar too, with the whole of it once the card opens. */}
+          {/* The disk nearly full: said on the bar too, with the whole of it once the card opens. */}
+          {r.disk?.low && !open && <button type="button" className="fc-x fc-warn fc-disk-x" onClick={() => setHover(true)} aria-label={t('The disk is nearly full')} title={diskLowWords(r.disk)}><Icon name="alert" size={13} /></button>}
           {r.strain?.hot && !open && <button type="button" className="fc-x fc-warn fc-strain-x" onClick={() => setHover(true)} aria-label={t('This computer is under strain')} title={strainWords(r.strain, { video: !!screen?.video?.light })}><Icon name="gauge" size={13} /></button>}
           {!r.callEnded && (paused
             ? <button type="button" className="fc-x fc-play" onClick={() => op('resume')} aria-label={t('Resume')} title={t('Resume recording')}><Icon name="play" size={13} /></button>
@@ -402,6 +405,8 @@ export default function FloatCard() {
             )}
             {r.callQuiet && !paused && <QuietBanner access={r.callAccess} />}
             {r.strain?.hot && <div className="fc-banner fc-strain" role="status"><p>{strainWords(r.strain, { video: !!screen?.video?.light })}</p></div>}
+            {r.disk?.low && <div className="fc-banner fc-disk" role="status"><p>{diskLowWords(r.disk)}</p></div>}
+            {r.slept && (!r.slept.to || Date.now() - Date.parse(r.slept.to) < 20 * 60e3) && <div className="fc-banner fc-slept" role="status"><p>{sleptWords(r.slept)}</p></div>}
             <div className="fc-live">
               {(info || (onAt >= 0 && on.length > 1)) && (
                 <div className="fc-info-row">

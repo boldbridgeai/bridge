@@ -23,6 +23,7 @@ const contextMenu = require('./contextmenu.js')
 const permissions = require('./permissions.js')
 const remoteDesk = require('./remote.js')
 const strainDesk = require('./strain.js')
+const meetPowerDesk = require('./meetpower.js')
 const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
 const senders = require('./senders.js')
@@ -1813,12 +1814,15 @@ let footprint = null // footprint.js, once the app is ready
 // shows has changed (event: calls, over the app's feed) and every 30 seconds besides, so an idle app
 // doesn't ask all day. A server from before, which doesn't say, every 2 seconds as ever.
 let callsPushed = false
+let meetPower = null
 async function watchCalls() {
   for (;;) {
     let c = null
     try {
       c = await fetch(`${URL_BASE}/api/calls`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null))
       if (c) placeFloat(c)
+      // The computer kept awake while a meeting records (meetpower.js).
+      if (c) meetPower?.recording(c.recording?.status === 'recording')
     } catch { /* server down or restarting */ }
     const going = !c || !!(c.recording || c.prompt || c.soon || c.capturing || c.calls?.length) || !!tray || !!(float && !float.isDestroyed() && float.isVisible()) || screenWatched || Date.now() < watchedUntil
     await new Promise((r) => { floatLook = r; setTimeout(r, going || !callsPushed ? 2000 : 30_000) })
@@ -2216,6 +2220,9 @@ app.whenReady().then(async () => {
   // How hard the computer is pushed (strain.js: macOS's thermal state, the CPU speed limit), told to
   // the server, so a meeting recording does less of its own work while it's hot, and says so.
   strainDesk.create({ powerMonitor, app, fetch, URL_BASE })
+  // A meeting recording keeps the computer awake, and pauses as it sleeps anyway, carrying on as it
+  // wakes (meetpower.js, server/meetings.js power).
+  meetPower = meetPowerDesk.create({ powerMonitor, powerSaveBlocker, fetch, URL_BASE })
   // What the app's own processes use, and on battery or not (footprint.js), told to the server for
   // Settings › About & Updates › What Bridge AI Uses, and so it does less in the background on battery.
   footprint = footprintDesk.create({

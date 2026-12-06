@@ -67,7 +67,8 @@ export const validModel = (m) => typeof m === 'string' && /^[A-Za-z0-9][\w.:/@[\
 export function modeOf(kind) {
   const a = adapter(kind)
   if (a.switchModel) return 'switch'
-  if (a.model && a.resume) return 'restart'
+  // (One that only goes on with its folder's last conversation, with no id, starts on its model.)
+  if (a.model && a.resume && !a.continues) return 'restart'
   if (a.model) return 'fixed'
   return null
 }

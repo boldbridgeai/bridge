@@ -10,6 +10,7 @@ import CommandHistory from './CommandHistory.jsx'
 import { carryDraft } from './Composer.jsx'
 import { api } from '../api.js'
 import { locale, t } from '../i18n/index.js'
+import { plainOf } from '../../shared/excerpt.js'
 
 const ago = (when) => {
   const s = (Date.now() - (typeof when === 'number' ? when : Date.parse(when))) / 1000
@@ -117,7 +118,7 @@ export default function History({ onClose, onOpen, commands = false, inline = fa
                 <div className="hist-body">
                   <div className="hist-title">{x.label || t('Agent')}{x.paneId && <span className="hist-live">{t('running')}</span>}</div>
                   <div className="muted small mono hist-where">{[x.workspace, x.cwd].filter(Boolean).join(' › ')} · {t('closed {when}', { when: ago(x.closedAt) })}</div>
-                  {x.never ? <div className="hist-hit hist-never muted">{neverSaid(x.label || t('Agent'))}</div> : x.preview && <div className="hist-hit muted">{x.preview}</div>}
+                  {x.never ? <div className="hist-hit hist-never muted">{neverSaid(x.label || t('Agent'))}</div> : x.preview && <div className="hist-hit muted">{plainOf(x.preview)}</div>}
                 </div>
                 <Act r={x} k={x.id} />
                 <button className="win-btn" onClick={() => forget(x)} title={t('Remove from this list (the conversation stays on disk)')} aria-label={t('Remove from list')}><Icon name="x" size={12} /></button>
