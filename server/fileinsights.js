@@ -118,7 +118,7 @@ function notOnDisk(st, abs) {
 // ---------- Looks, kept a while ----------
 const scans = new Map() // id -> scan
 const byKey = new Map() // root \n rel -> id
-let helpers = { models: async () => [], reply: null, isLocal: () => false, picked: () => null, save: () => {}, computer: () => os.hostname() }
+let helpers = { models: async () => [], reply: null, isLocal: () => false, picked: () => null, save: () => {}, computer: () => os.hostname(), localModel: () => null, fastModel: () => null, localForShort: () => true }
 export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 
 function tidy() {
@@ -552,12 +552,20 @@ export const askText = (list) => [
 
 const shape = (m) => ({ id: m.id, label: m.label, provider: m.provider || null, local: !!helpers.isLocal(m.id), builtin: !!m.builtin })
 // The model Ask a Model uses: the one picked for it, else the local model built in once it's
-// downloaded. Nothing else is picked for you: a model elsewhere gets the names only once you say so.
+// downloaded, else any local model running here (Ollama / LM Studio), else the router's fast model
+// when short/tool routing is on. Never picks a flagship cloud model on its own.
 export async function modelInfo() {
   const list = await helpers.models().catch(() => [])
   const want = helpers.picked()
   const had = want ? list.find((m) => m.id === want) : null
-  const use = had || list.find((m) => m.builtin) || null
+  const prefLocal = helpers.localModel?.()
+  const local = list.find((m) => m.builtin)
+    || (prefLocal && list.find((m) => m.id === prefLocal && helpers.isLocal(m.id)))
+    || list.find((m) => helpers.isLocal(m.id))
+    || null
+  const fastId = helpers.localForShort?.() !== false ? helpers.fastModel?.() : null
+  const fast = fastId ? list.find((m) => m.id === fastId) : null
+  const use = had || local || fast || null
   return { model: use ? shape(use) : null, picked: !!had, missing: want && !had ? want : null, computer: helpers.computer(), models: list.map(shape) }
 }
 export async function pickModel(id) {

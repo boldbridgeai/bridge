@@ -34,7 +34,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const PROMPT_TOO_LONG = 'the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length'
 
 // The answer to a prompt. json: held to a schema.
-function answer(text, model, json) {
+function answer(text, model, json, sys = '') {
+  const into = /^You translate documents into ([^.]+)\./.exec(String(sys || ''))?.[1]
+  if (into) {
+    let list = []
+    try { list = JSON.parse(text) } catch { /* not a list */ }
+    if (Array.isArray(list)) return JSON.stringify(list.map((x) => `[${into}] ${x}`))
+  }
   const lines = [...text.matchAll(/\bLine (\d+)\b/g)].map((x) => Number(x[1]))
   const span = lines.length ? `lines ${Math.min(...lines)} to ${Math.max(...lines)}` : 'no lines'
   if (/Write meeting notes in Markdown/.test(text)) return `## Summary\n- Notes on this computer from ${span}.\n\n## Action items\n- [ ] You: send the plan (Friday)`
@@ -52,6 +58,7 @@ function answer(text, model, json) {
 // The "Line <n>" a prompt holds, as the model read it (after any cut).
 const lineNumbers = (text) => [...String(text).matchAll(/\bLine (\d+):/g)].map((x) => Number(x[1]))
 const lastUser = (messages) => [...(messages || [])].reverse().find((m) => m.role === 'user')?.content || ''
+const firstSys = (messages) => (messages || []).find((m) => m.role === 'system')?.content || ''
 const allOf = (messages) => (messages || []).map((m) => m.content || '').join('\n')
 
 async function ollama(req, b, j) {
@@ -79,7 +86,7 @@ async function ollama(req, b, j) {
     const thought = !!m.thinks && b.think !== false
     if (thought) await sleep(1200)
     const json = native ? !!b.format : !!b.response_format
-    const content = answer(cut ? text : lastUser(b.messages) || text, b.model, json)
+    const content = answer(cut ? text : lastUser(b.messages) || text, b.model, json, firstSys(b.messages))
     log({ kind: 'ollama', path: req.url, model: b.model, num_ctx: native ? b.options?.num_ctx ?? null : null, think: b.think, format: b.format ?? null, response_format: b.response_format ?? null, truncate: b.truncate, tokens: n, cut, read: lineNumbers(text), thought, user: lastUser(b.messages) })
     const stats = { prompt_eval_count: n, prompt_eval_duration: n * 2e6, eval_count: 120, eval_duration: 120 * 25e6 }
     if (!native) return j(200, { choices: [{ message: { role: 'assistant', content } }], usage: { prompt_tokens: n, completion_tokens: tokens(content), total_tokens: n + tokens(content) } })
@@ -103,7 +110,7 @@ async function lmstudio(req, b, j) {
     log({ kind: 'lmstudio', path: req.url, model: b.model, reasoning: b.reasoning ?? null, tokens: n, context: ctx, user: b.input })
     if (n > ctx) return j(400, { error: { message: tooLong(n, ctx) } })
     const thought = !!m.thinks && b.reasoning !== 'off'
-    const out = [...(thought ? [{ type: 'reasoning', content: 'Let me think.' }] : []), { type: 'message', content: answer(b.input || '', b.model, false) }]
+    const out = [...(thought ? [{ type: 'reasoning', content: 'Let me think.' }] : []), { type: 'message', content: answer(b.input || '', b.model, false, b.system_prompt || '') }]
     return j(200, { model_instance_id: b.model, output: out, stats: { input_tokens: n, total_output_tokens: 80, tokens_per_second: 40, time_to_first_token_seconds: n / 300 } })
   }
   if (req.method === 'POST' && req.url === '/v1/chat/completions') {
@@ -113,7 +120,7 @@ async function lmstudio(req, b, j) {
     const n = tokens(allOf(b.messages))
     log({ kind: 'lmstudio', path: req.url, model: b.model, response_format: b.response_format ?? null, tokens: n, context: ctx, user: lastUser(b.messages) })
     if (n > ctx) return j(400, { error: { message: tooLong(n, ctx) } })
-    const content = answer(lastUser(b.messages), b.model, b.response_format?.type === 'json_schema')
+    const content = answer(lastUser(b.messages), b.model, b.response_format?.type === 'json_schema', firstSys(b.messages))
     const said = m.thinks ? `<think>\nIt could be {"1": "Dan Ruiz"}, but the budget line is Priya's.\n</think>\n\n${content}` : content
     return j(200, { choices: [{ message: { role: 'assistant', content: said } }], usage: { prompt_tokens: n, completion_tokens: tokens(said), total_tokens: n + tokens(said) } })
   }
