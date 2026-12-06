@@ -75,7 +75,7 @@
 //   its owner, one with [garbled] answered in words rather than the object asked for, any other fine.
 //   A widget for Home ("Design one widget for Home in Bridge AI"): from the words asked for (widgetOf
 //   below) a Live list of the pull requests waiting on your review with Merge, an Agent's morning brief,
-//   a Button to Chief of Staff, what models cost, the agents that wait on you; "only <word>" narrows
+//   a Button to Chief of Staff, a Button opening Compress PDF, what models cost, the agents that wait on you; "only <word>" narrows
 //   one to that repo; "bigger" makes it 3 × 2; "[evil]" in the words asks for markup, a script, an
 //   address of its own, an icon not Bridge AI's and fields it doesn't have, as a model that falls for
 //   them would; "[nonsense]" answers in words. An Agent widget's run ("You write the text of a small
@@ -302,6 +302,7 @@ function widgetOf(text) {
   if (!w) {
     if (/review|pull|merge/i.test(want)) w = { title: 'Waiting on my review', icon: 'git-merge', color: 'blue', kind: 'live', view: 'list', size: [2, 2], reads: { source: 'pull-requests', args: { which: 'review' } }, refresh: { every: 5 }, fields: { title: 'title', meta: 'repo', badge: 'checks' }, buttons: [{ label: 'Review', does: 'open' }, { label: 'Merge', does: 'merge' }], sample: { rows: [{ title: '#412 Add tile view to Home', repo: 'acme/api', checks: 'Passed' }, { title: '#409 Fix relay retry', repo: 'acme/web', checks: 'Failing' }] } }
     else if (/brief|morning|my day/i.test(want)) w = { title: 'Morning brief', icon: 'sun', color: 'orange', kind: 'agent', view: 'text', size: [2, 2], refresh: { schedule: 'weekdays at 8:00' }, prompt: 'A short brief of my day: my meetings and what my agents finished.', reads: { source: 'meetings', args: { days: '1' } }, sample: { text: 'Three meetings, the longest at 2:30. Two agents finished overnight.' } }
+    else if (/compress/i.test(want)) w = { title: 'Compress a PDF', icon: 'file', color: 'red', kind: 'button', view: 'button', size: [1, 1], buttons: [{ label: 'Compress', does: 'tool', tool: 'pdf-compress' }] }
     else if (/button|prep/i.test(want)) w = { title: 'Prep me', icon: 'sparkle', color: 'purple', kind: 'button', view: 'button', size: [1, 1], prompt: 'Prep me for my next meeting', buttons: [{ label: 'Prep me', does: 'chief', prompt: 'Prep me for my next meeting' }] }
     else if (/cost|spend|usage/i.test(want)) w = { title: 'Models this week', icon: 'bar-chart', color: 'indigo', kind: 'live', view: 'number', size: [1, 1], reads: { source: 'usage', args: { days: '7' } }, refresh: { every: 60 }, sample: { number: '$14.20', label: 'across 3 providers', series: [1, 2, 3, 2, 4, 3, 5] } }
     else w = { title: 'Agents waiting', icon: 'bot', color: 'teal', kind: 'live', view: 'list', size: [2, 1], reads: { source: 'agents', args: { only: 'waiting' } }, refresh: { every: 2 }, fields: { title: 'title', meta: 'project' }, sample: { rows: [{ title: 'Deploy', project: 'shop' }] } }

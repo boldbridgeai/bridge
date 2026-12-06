@@ -21,6 +21,7 @@ import crypto from 'node:crypto'
 import { dataFile, cacheFile, writeFileAtomic } from './paths.js'
 import { clean, cleanData, SOURCES, ICONS, COLORS, ID, LIMITS, DOES } from '../shared/widgets.js'
 import { NO_TOOLS } from './consult.js'
+import { TOOLS } from '../src/tools.js'
 
 const DIR = dataFile('widgets')
 const DATA = cacheFile('widgets-data.json')
@@ -119,13 +120,13 @@ export function catalogue() {
 export function makerAsk(words, base = null) {
   const shape = {
     title: `up to ${LIMITS.title} characters`, icon: `one of ${JSON.stringify(ICONS)}`, color: `one of ${JSON.stringify(COLORS)}`,
-    kind: '"live" (reads one source, no model) | "agent" (a model runs its prompt on a schedule) | "button" (sends its prompt to Chief of Staff when pressed)',
+    kind: '"live" (reads one source, no model) | "agent" (a model runs its prompt on a schedule) | "button" (sends its prompt to Chief of Staff, or opens one of the tools below, when pressed)',
     view: '"number" | "list" | "chart" | "text" | "button"', size: '[w 1-4, h 1-3]',
     reads: '{ "source": one of the sources below by name, "args": its arguments }, or null for a button',
     refresh: 'live: { "every": minutes }; agent: { "schedule": when in words, like "weekdays at 8:00" }',
     prompt: `agent or button: what is asked each time, up to ${LIMITS.prompt} characters`,
     fields: 'which of the source\'s fields go where: { "title", "meta", "badge", "value", "label" }',
-    buttons: `up to 2 of { "label": up to ${LIMITS.label} characters, "does": ${JSON.stringify(Object.keys(DOES))}, "prompt": for "chief" }`,
+    buttons: `up to 2 of { "label": up to ${LIMITS.label} characters, "does": ${JSON.stringify(Object.keys(DOES))}, "prompt": for "chief", "tool": a tool's id, for "tool" }`,
     sample: '{ "rows": up to 4 rows of the source\'s fields, "number": a value, "label": a few words, "series": up to 10 numbers, "text": up to 200 characters }: made-up data that shows how it will look',
   }
   return [
@@ -133,7 +134,9 @@ export function makerAsk(words, base = null) {
     'A widget is data that Bridge AI draws from its own parts. It reads exactly one of the sources below, by name, or none for a button. It cannot run code, fetch addresses or do anything else.',
     'Sources:',
     JSON.stringify(catalogue()),
-    `"open" opens a row's link; "chief" sends its prompt to Chief of Staff; "merge" merges a pull request row; "fix" sends a pull request's failing checks to an agent; "agent" starts an agent on an issue row. Mail is never a source.`,
+    'Tools a button can open (by id):',
+    JSON.stringify(TOOLS.map((x) => ({ id: x.id, name: x.name, about: x.about }))),
+    `"open" opens a row's link; "tool" (a button's only) opens one of the tools above for the person to pick files and run it; "chief" sends its prompt to Chief of Staff; "merge" merges a pull request row; "fix" sends a pull request's failing checks to an agent; "agent" starts an agent on an issue row. Mail is never a source.`,
     'Reply with JSON only, no other words, in this shape:',
     JSON.stringify(shape),
     'Pick w and h so it fits with room to spare: a list of 3 needs w 2 and h 2; a number fits w 1 and h 1; a button fits w 1 and h 1; text fits w 2 and h 1 or 2.',

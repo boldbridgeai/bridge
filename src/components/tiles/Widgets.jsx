@@ -10,6 +10,9 @@ import { TILE, gridOf, looksOf } from '../../../shared/homelayout.js'
 import { TileHead, Gi } from './parts.jsx'
 import { NAMES, LOOK, ABOUT } from './tiles.js'
 import { plain } from './plain.js'
+import { catalogNow, openTool } from '../tools/toolsapi.js'
+import { useFeature } from '../../trials.js'
+import { TOOLS } from '../../tools.js'
 
 // Widgets you make (shared/widgets.js; server/widgets.js): drawn from Bridge AI's own parts, never
 // as markup. What a source sends is words, numbers and https links; a link opens in your browser. A
@@ -25,21 +28,26 @@ const SOURCE_SAYS = {
   issues: tx('Issues assigned to you, through gh'), usage: tx('What your models cost, from Usage Across Every Provider'), files: tx('Files you opened lately in Studio'),
   todos: tx('Your to-dos, from your meetings and Reminders'), routines: tx('Your Scheduled Routines and how each last ran'), mcp: tx('An MCP server you added'),
 }
-const DOES_SAYS = { open: tx('opens the link in your browser'), chief: tx('sends Chief of Staff its words, after asking'), merge: tx('merges the pull request, after asking'), fix: tx('sends the failing checks to an agent, after asking'), agent: tx('starts an agent on the issue, after asking') }
+const DOES_SAYS = { open: tx('opens the link in your browser'), tool: tx('opens the tool, for you to pick files and run it'), chief: tx('sends Chief of Staff its words, after asking'), merge: tx('merges the pull request, after asking'), fix: tx('sends the failing checks to an agent, after asking'), agent: tx('starts an agent on the issue, after asking') }
 const REASON = { missing: tx("what it reads isn't there"), signedout: tx("it isn't signed in"), timedout: tx("it didn't answer in time"), other: tx('it went wrong') }
 const when = (iso) => (iso ? new Date(iso).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '')
 const timeOf = (iso) => (iso ? new Date(iso).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) : '')
 const cents = (c) => (c == null ? null : c < 0.01 ? t('under 1¢') : c < 1 ? t('about {n}¢', { n: Math.round(c * 100) }) : `$${c.toFixed(2)}`)
 
 // What it reads, in words, with its arguments; and what each of its buttons does.
+// A Button's tool, by its name in Tools.
+export const toolName = (id) => { const x = TOOLS.find((y) => y.id === id); return x ? t(x.name) : id }
+const toolOf = (w) => (w.kind === 'button' && w.buttons[0]?.does === 'tool' ? w.buttons[0].tool : null)
+const kindSays = (w) => (toolOf(w) ? t('Button: opens {tool} when you press it', { tool: toolName(toolOf(w)) }) : t(KIND_SAYS[w.kind]))
 export function readsWords(w) {
+  if (toolOf(w)) return t('Nothing: it opens {tool} when you press it, and nothing runs until you do there', { tool: toolName(toolOf(w)) })
   if (!w.reads) return w.kind === 'button' ? t('Nothing: it sends its words to Chief of Staff when you press it') : t('Nothing but its prompt')
   const args = Object.entries(w.reads.args || {}).map(([k, v]) => `${k}: ${v}`).join(', ')
   const says = SOURCE_SAYS[w.reads.source] ? t(SOURCE_SAYS[w.reads.source]) : w.reads.source
   return args ? `${says} (${args})` : says
 }
 // What an Agent widget asks its model, or a Button sends Chief of Staff; and the model it runs on.
-const promptOf = (w) => (w.kind === 'agent' ? w.prompt : w.kind === 'button' ? w.buttons[0]?.prompt || w.prompt : '')
+const promptOf = (w) => (w.kind === 'agent' ? w.prompt : w.kind === 'button' && !toolOf(w) ? w.buttons[0]?.prompt || w.prompt : '')
 const runsOn = () => t('Your model for quick jobs ({place}: Titles and tidy-ups), with its tools off', { place: where('model-jobs') })
 const buttonsWords = (w) => w.buttons.map((b) => `${b.label}: ${t(DOES_SAYS[b.does] || '')}`).join('; ')
 const refreshWords = (w) => (w.kind === 'live' ? (w.refresh?.every >= 60 ? t('Every {n} h · no model', { n: Math.round(w.refresh.every / 60) }) : t('Every {n} min · no model', { n: w.refresh?.every || 15 }))
@@ -67,6 +75,7 @@ function Ask({ text, yes, onYes, onNo, busy }) {
 export function WidgetBody({ w, data, d = {}, preview = false, setNote, onRetry }) {
   const [ask, setAsk] = useState(null) // { b, row, text, yes }
   const [busy, setBusy] = useState(false)
+  const toolsOn = useFeature('tools')
   const rows = data?.rows || []
   const f = w.fields || {}
   const cell = (r, slot) => (f[slot] ? r[f[slot]] : null)
@@ -75,6 +84,15 @@ export function WidgetBody({ w, data, d = {}, preview = false, setNote, onRetry 
   const press = async (b, row) => {
     if (preview) return
     if (b.does === 'open') { const u = row && link(row); if (u) window.open(u, '_blank', 'noopener,noreferrer'); return }
+    // (A tool's form, with nothing picked: it runs only from its own button there.)
+    if (b.does === 'tool') {
+      const cat = catalogNow()
+      if (!toolsOn) setNote({ text: t('Tools is off: turn it on in {place} to open {tool}.', { place: where('tools'), tool: toolName(b.tool) }) })
+      else if (!cat) setNote({ text: t("Tools hasn't loaded yet: try again in a moment.") })
+      else if (!cat.tools?.some((x) => x.id === b.tool)) setNote({ text: t("{tool} can't run on this computer.", { tool: toolName(b.tool) }) })
+      else openTool(b.tool, [], 'page')
+      return
+    }
     if (b.does === 'chief') { setAsk({ b, row, text: t('Send Chief of Staff this? “{words}”', { words: b.prompt }), yes: t('Send') }); return }
     if (b.does === 'merge' && row) {
       const [repo, n] = String(row.key || '').split('#')
@@ -110,7 +128,7 @@ export function WidgetBody({ w, data, d = {}, preview = false, setNote, onRetry 
   let inside
   if (w.view === 'button') {
     const b = w.buttons[0]
-    inside = <button type="button" className="hw-big" onClick={() => press(b)} disabled={preview}><Icon name="sparkle" size={14} /><span>{b?.label || w.title}</span></button>
+    inside = <button type="button" className="hw-big" onClick={() => press(b)} disabled={preview}><Icon name={b?.does === 'tool' ? TOOLS.find((x) => x.id === b.tool)?.icon || 'toolbox' : 'sparkle'} size={14} /><span>{b?.label || w.title}</span></button>
   } else if (w.kind === 'agent' && !data?.text && !d.error) {
     inside = <p className="hw-text muted">{preview ? (data?.text ? plain(data.text) : t('The first run will show here.')) : t('First run: {when}', { when: w.refresh?.schedule || '' })}</p>
   } else if (w.view === 'number' || w.view === 'chart') {
@@ -199,13 +217,17 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
     setChecked(null)
     setTimeout(() => (edit ? panel.current?.querySelector('#hw-more') : prompt.current)?.focus(), 0)
   }, [open, edit?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // (First, before the window's own Escape: the drawer is what's on top. Listened for once while it's
+  // open: a listener put back as Home redraws, which another's Escape can make it do in the middle of
+  // that key, misses it.)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     if (!open) return undefined
-    // (First, before the window's own Escape: the drawer is what's on top.)
-    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeRef.current() } }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
-  }, [open, onClose])
+  }, [open])
   if (!open) return null
   const make = async (said, base = null) => {
     const v = said.trim()
@@ -265,7 +287,7 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
                 <>
                   <Preview w={w} sample={draft.sample} width={width - 40} />
                   <dl className="hd-how">
-                    <dt>{t('Kind')}</dt><dd>{t(KIND_SAYS[w.kind])}</dd>
+                    <dt>{t('Kind')}</dt><dd>{kindSays(w)}</dd>
                     <dt>{t('Reads')}</dt><dd>{readsWords(w)}</dd>
                     {promptOf(w) && <><dt>{w.kind === 'agent' ? t('Asks') : t('Sends')}</dt><dd>“{promptOf(w)}”</dd></>}
                     {w.kind === 'agent' && <><dt>{t('Runs on')}</dt><dd>{runsOn()}</dd></>}
@@ -293,10 +315,10 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
               <h4>{t('From a file')}</h4>
               <Preview w={checked} sample={null} width={width - 40} />
               <dl className="hd-how">
-                <dt>{t('Kind')}</dt><dd>{t(KIND_SAYS[checked.kind])}</dd>
+                <dt>{t('Kind')}</dt><dd>{kindSays(checked)}</dd>
                 <dt>{t('Reads')}</dt><dd>{readsWords(checked)}</dd>
                 {promptOf(checked) && <><dt>{checked.kind === 'agent' ? t('Asks') : t('Sends')}</dt><dd>“{promptOf(checked)}”</dd></>}
-                <dt>{t('Runs on')}</dt><dd>{checked.kind === 'agent' ? runsOn() : checked.kind === 'button' ? t('Chief of Staff, after asking you') : t('No model')}</dd>
+                <dt>{t('Runs on')}</dt><dd>{checked.kind === 'agent' ? runsOn() : checked.kind === 'button' && !toolOf(checked) ? t('Chief of Staff, after asking you') : t('No model')}</dd>
                 {checked.buttons.length > 0 && <><dt>{t('Buttons')}</dt><dd>{buttonsWords(checked)}</dd></>}
                 <dt>{t('Updates')}</dt><dd>{refreshWords(checked)}</dd>
               </dl>

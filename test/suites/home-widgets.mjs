@@ -26,7 +26,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, asWindow, TEST, IS_WIN, OUT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, asWindow, changeAnswer, TEST, IS_WIN, OUT } from '../lib/harness.mjs'
 import { clean, cleanData, SOURCES, ICONS, COLORS, KINDS, VIEWS, LIMITS, DOES, whatItDoes, fileOf } from '../../shared/widgets.js'
 import { whole, clampSize, limitsOf } from '../../shared/homelayout.js'
 
@@ -50,6 +50,14 @@ ok(evil?.buttons.length === 1 && evil.buttons[0].does === 'merge' && evil.button
 ok(clean({ kind: 'live', view: 'list' }) === null && clean('a string') === null && clean(null) === null && clean([1, 2]) === null, 'a Live widget with nothing to read, or anything that isn\'t an object, is no widget')
 const btn = clean({ title: 'Prep me', kind: 'button', view: 'list', prompt: 'Prep me for my next meeting', reads: { source: 'agents' }, buttons: [{ label: 'Merge', does: 'merge' }] })
 ok(btn?.view === 'button' && btn.reads === null && btn.buttons.length === 1 && btn.buttons[0].does === 'chief' && btn.buttons[0].asks && btn.buttons[0].prompt === 'Prep me for my next meeting', 'a Button reads nothing and is one big button that sends its words to Chief of Staff, asking first', btn)
+// A Button can open one of Tools' tools instead: by a tool's own id, asking nothing (it sends nothing),
+// a Button's only; an id that isn't a tool, or one on a list, is no button.
+const tb = clean({ title: 'Compress a PDF', kind: 'button', prompt: 'ignored', buttons: [{ label: 'Compress', does: 'tool', tool: 'pdf-compress', asks: true }] })
+const tbSaid = tb && whatItDoes(tb)
+ok(tb?.buttons.length === 1 && tb.buttons[0].does === 'tool' && tb.buttons[0].tool === 'pdf-compress' && tb.buttons[0].asks === false && !tb.prompt && /^Button: opens Compress PDF/.test(tbSaid.kind) && !tbSaid.prompt && tbSaid.model === 'None' && /opens the tool/.test(tbSaid.buttons[0]), 'a Button that opens a tool: by its id, asking nothing as it sends nothing, said as that with no model', { tb, tbSaid })
+const notTool = ['rm -rf /', 'constructor', '__proto__', 'pdf-compress; open https://evil.example', '../../x'].map((x) => clean({ title: 'X', kind: 'button', prompt: 'Hi', buttons: [{ label: 'Go', does: 'tool', tool: x }] })?.buttons[0])
+const onList = clean({ kind: 'live', reads: { source: 'agents' }, buttons: [{ label: 'Go', does: 'tool', tool: 'pdf-compress' }] })
+ok(notTool.every((b) => b.does === 'chief') && !onList.buttons.length, 'an id that isn\'t a tool opens nothing (it\'s a Button to Chief of Staff, asking first), and a list has no tool button', { notTool, onList: onList.buttons })
 const ag = clean({ title: 'Brief', kind: 'agent', view: 'button', from: 'Each morning, my day', refresh: { schedule: 'weekdays at 8:00', model: 'not a model id' } })
 ok(ag?.view === 'text' && ag.prompt === 'Each morning, my day' && JSON.stringify(ag.refresh) === '{"schedule":"weekdays at 8:00"}', 'an Agent widget is text, its prompt its words when it has none, and no model of its own', ag)
 ok(clean({ kind: 'live', reads: { source: 'calendar', args: { days: '365' } } })?.reads.args.days === undefined && clean({ kind: 'live', reads: { source: 'calendar', args: { days: '7' } } })?.reads.args.days === '7', 'an argument from a list is one of that list')
@@ -289,6 +297,32 @@ try {
     await ask2.waitFor({ timeout: 5000 })
     ok(/Send Chief of Staff this\? “Prep me for my next meeting”/.test(await ask2.innerText()), 'a Button asks before it sends, saying what it sends', await ask2.innerText())
     await ask2.locator('button', { hasText: 'Cancel' }).click()
+    // A Button that opens a tool: said as that, asking nothing; pressed, the tool's form, with nothing
+    // picked (it runs only from its own button there).
+    await p.click('.hm-add')
+    await p.fill('.hd-make textarea', 'A button that opens Compress PDF')
+    await p.click('.hd-make button[type="submit"]')
+    await until(async () => /opens Compress PDF/.test(await p.locator('.hd-how').innerText().catch(() => '')), 15000)
+    const howTool = await p.locator('.hd-how').innerText()
+    ok(/Button: opens Compress PDF when you press it/.test(howTool) && /Compress: opens the tool/.test(howTool) && !/Sends/.test(howTool), 'Make Your Own: a Button that opens a tool, said as that, with nothing it sends', howTool)
+    await p.click('.hd-acts .btn.primary')
+    const toolTile = p.locator('.ht.wdg.k-button', { hasText: 'Compress' })
+    await toolTile.waitFor({ timeout: 10000 })
+    await toolTile.locator('.hw-big').click()
+    const toolForm = p.locator('[role="dialog"]', { hasText: 'Compress PDF' }).last()
+    ok(!!(await until(() => toolForm.isVisible(), 8000)) && !(await toolTile.locator('[role="alertdialog"]').count()), 'pressed, it asks nothing and opens Compress PDF\'s form, nothing picked')
+    await p.keyboard.press('Escape')
+    await toolForm.waitFor({ state: 'detached', timeout: 5000 })
+    {
+      // With Tools off: pressed, it says so and where to turn it on.
+      const off = await page(b, kit.url, { width: 1200, height: 900, before: async (c) => { await asWindow(c, kit.windowSecret); await changeAnswer(c, /\/api\/config(\?|$)/, (real) => ({ ...real, features: { ...real.features, tools: false } })) } })
+      const tt = off.p.locator('.ht.wdg.k-button', { hasText: 'Compress' })
+      await tt.waitFor({ timeout: 20000 })
+      await tt.locator('.hw-big').click()
+      const said = async () => off.p.locator('.hm-toast').innerText().catch(() => '')
+      ok(!!(await until(async () => /Tools is off: turn it on in .*You.* to open Compress PDF/.test(await said()), 5000)), 'with Tools off, pressed, it says so and where to turn it on', await said())
+      await off.ctx.close()
+    }
     // Change it by saying what's wrong.
     await p.click('.hm-add')
     await p.fill('.hd-make textarea', 'Pull requests waiting on my review')

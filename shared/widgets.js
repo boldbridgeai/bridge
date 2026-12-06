@@ -15,16 +15,19 @@
 //     of Staff;
 //   fields: which of the source's fields go where (title, meta, badge, value, label; the link is
 //     always the source's own link field, an https address);
-//   buttons: up to two, each naming what it does (DOES): open the row's link, or a prompt to Chief
-//     of Staff, a merge, Fix the Checks or an agent on an issue, each of which asks first, every time
-//     (asks is Bridge AI's to say, never the file's);
+//   buttons: up to two, each naming what it does (DOES): open the row's link, open one of Tools'
+//     tools (a Button's, by its id: its form, with nothing picked), or a prompt to Chief of Staff, a
+//     merge, Fix the Checks or an agent on an issue, each of which asks first, every time (asks is
+//     Bridge AI's to say, never the file's);
 //   from: the words it was made from.
 //
 // Three kinds: Live reads what Bridge AI reads itself, with no model, free to keep fresh; Agent runs
-// your prompt on a schedule (a Scheduled Routine underneath), on the model you pick; Button runs when
-// you press it.
+// your prompt on a schedule (a Scheduled Routine underneath), on your model for quick jobs; Button
+// sends its words to Chief of Staff, or opens a tool, when you press it.
 
 export const ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+import { TOOLS } from '../src/tools.js'
+
 export const KINDS = ['live', 'agent', 'button']
 export const VIEWS = ['number', 'list', 'chart', 'text', 'button']
 export const COLORS = ['blue', 'indigo', 'purple', 'red', 'orange', 'pink', 'green', 'teal', 'gray']
@@ -56,6 +59,9 @@ export const SOURCES = {
 // the repo, the branch and the commit). on: the sources whose rows it acts on (none: the widget).
 export const DOES = {
   open: { asks: false, on: null },
+  // tool: a Button's, opening one of Tools' tools (by its id) with nothing picked: it runs only from
+  // its own form's button, so opening it asks nothing.
+  tool: { asks: false, on: null },
   chief: { asks: true, on: null },
   merge: { asks: true, on: ['pull-requests'] },
   fix: { asks: true, on: ['pull-requests'] },
@@ -134,20 +140,23 @@ export function clean(x, words = null) {
     const on = DOES[does].on
     if (on && !on.includes(source)) continue
     if (does === 'open' && !(source && SOURCES[source].link)) continue
-    const label = str(bo.label, LIMITS.label)
+    const tool = does === 'tool' && kind === 'button' && typeof bo.tool === 'string' ? TOOLS.find((x) => x.id === bo.tool) || null : null
+    if (does === 'tool' && !tool) continue
+    const label = str(bo.label, LIMITS.label) || (tool ? str(tool.name, LIMITS.label) : '')
     if (!label) continue
-    w.buttons.push({ label, does, asks: DOES[does].asks, ...(does === 'chief' ? { prompt: str(bo.prompt, LIMITS.prompt) || w.prompt } : {}) })
+    w.buttons.push({ label, does, asks: DOES[does].asks, ...(does === 'chief' ? { prompt: str(bo.prompt, LIMITS.prompt) || w.prompt } : {}), ...(tool ? { tool: tool.id } : {}) })
   }
   if (kind === 'button') {
-    w.buttons = w.buttons.filter((b) => b.does === 'chief').slice(0, 1)
+    w.buttons = w.buttons.filter((b) => b.does === 'chief' || b.does === 'tool').slice(0, 1)
     if (!w.buttons.length) w.buttons = [{ label: w.title.slice(0, LIMITS.label), does: 'chief', asks: true, prompt: w.prompt || w.from }]
-    if (!w.buttons[0].prompt) w.buttons[0].prompt = w.prompt || w.from
+    if (w.buttons[0].does === 'chief' && !w.buttons[0].prompt) w.buttons[0].prompt = w.prompt || w.from
+    if (w.buttons[0].does === 'tool') w.prompt = ''
   }
   // A Live one with nothing to read is no widget; an Agent one needs its prompt.
   if (kind === 'live' && !w.reads) return null
   if (kind === 'agent' && !w.prompt) w.prompt = w.from
   if (kind === 'agent' && !w.prompt) return null
-  if (kind === 'button' && !w.buttons[0].prompt) return null
+  if (kind === 'button' && w.buttons[0].does === 'chief' && !w.buttons[0].prompt) return null
   return w
 }
 
@@ -176,12 +185,13 @@ export function cleanData(source, d) {
 // (an Agent's prompt) or sends Chief of Staff (a Button's), on which model, and what its buttons do,
 // in words, shown before it's added (and on its tile's menu).
 export function whatItDoes(w) {
-  const reads = w.reads ? SOURCES[w.reads.source]?.says || w.reads.source : w.kind === 'button' ? 'Nothing: it sends its words to Chief of Staff when you press it' : 'Nothing but its prompt'
+  const tool = w.kind === 'button' && w.buttons[0]?.does === 'tool' ? TOOLS.find((x) => x.id === w.buttons[0].tool)?.name || w.buttons[0].tool : null
+  const reads = w.reads ? SOURCES[w.reads.source]?.says || w.reads.source : tool ? `Nothing: it opens ${tool} when you press it, and nothing runs until you do there` : w.kind === 'button' ? 'Nothing: it sends its words to Chief of Staff when you press it' : 'Nothing but its prompt'
   const args = w.reads ? Object.entries(w.reads.args).map(([k, v]) => `${k} ${v}`).join(', ') : ''
-  const buttons = w.buttons.map((b) => `${b.label}: ${b.does === 'open' ? 'opens the link in your browser' : b.does === 'chief' ? 'sends Chief of Staff its words, after asking' : b.does === 'merge' ? 'merges the pull request, after asking' : b.does === 'fix' ? 'sends the failing checks to an agent, after asking' : 'starts an agent on the issue, after asking'}`)
-  const kind = w.kind === 'live' ? 'Live: reads its source, with no model' : w.kind === 'agent' ? `Agent: a model runs its prompt ${w.refresh?.schedule || 'on a schedule'}` : 'Button: sends its words to Chief of Staff when you press it, after asking'
-  const prompt = w.kind === 'agent' ? w.prompt : w.kind === 'button' ? w.buttons[0]?.prompt || w.prompt : ''
-  const model = w.kind === 'agent' ? 'Your model for quick jobs (Settings › Models for Each Task › Titles and tidy-ups), with its tools off' : w.kind === 'button' ? 'Chief of Staff' : 'None'
+  const buttons = w.buttons.map((b) => `${b.label}: ${b.does === 'open' ? 'opens the link in your browser' : b.does === 'tool' ? 'opens the tool, for you to pick files and run it' : b.does === 'chief' ? 'sends Chief of Staff its words, after asking' : b.does === 'merge' ? 'merges the pull request, after asking' : b.does === 'fix' ? 'sends the failing checks to an agent, after asking' : 'starts an agent on the issue, after asking'}`)
+  const kind = w.kind === 'live' ? 'Live: reads its source, with no model' : w.kind === 'agent' ? `Agent: a model runs its prompt ${w.refresh?.schedule || 'on a schedule'}` : tool ? `Button: opens ${tool} when you press it` : 'Button: sends its words to Chief of Staff when you press it, after asking'
+  const prompt = w.kind === 'agent' ? w.prompt : w.kind === 'button' && !tool ? w.buttons[0]?.prompt || w.prompt : ''
+  const model = w.kind === 'agent' ? 'Your model for quick jobs (Settings › Models for Each Task › Titles and tidy-ups), with its tools off' : w.kind === 'button' && !tool ? 'Chief of Staff' : 'None'
   return { kind, reads: args ? `${reads} (${args})` : reads, prompt, model, buttons }
 }
 // A widget as a file to share: the widget alone, never what it last read, when, or its routine.

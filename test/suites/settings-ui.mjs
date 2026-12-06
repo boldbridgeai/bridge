@@ -373,7 +373,7 @@ try {
     await needs.locator('button', { hasText: 'Turn On' }).click()
     ok(!!(await until(async () => (await kit.api('/settings')).effective.dictation?.on !== false && !(await needs.count()), 5000)), 'and Turn On turns dictation on, and they\'re usable')
     await shot(p, `${tag}settings-ui-needs`)
-    ok(errors.length === 0, 'links: no page errors', errors)
+    ok(withoutCutOff(errors).length === 0, 'links: no page errors (besides what a reload cut off in WebKit)', errors)
     await ctx.close()
   }
 
