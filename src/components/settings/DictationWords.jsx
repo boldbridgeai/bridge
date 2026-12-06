@@ -215,11 +215,11 @@ export function AppStyles({ d, set, fromApps = true, turnOn = null }) {
           )}
           {addable.length > 0 ? (
             <div className="st-row das-add"><span>{t('Add an app')}</span>
-              <select className="st-input" value={add.app} onChange={(e) => setAdd({ ...add, app: e.target.value })} aria-label={t('An app you dictated into')}>
+              <select className="st-input ph-select" value={add.app} onChange={(e) => setAdd({ ...add, app: e.target.value })} aria-label={t('An app you dictated into')}>
                 <option value="">{t('Pick an app you dictated into…')}</option>
                 {addable.map((r) => <option key={r.bundle || r.name} value={r.bundle || r.name}>{r.name}</option>)}
               </select>
-              <select className="st-input" value={add.style} onChange={(e) => setAdd({ ...add, style: e.target.value })} aria-label={t('Its style')}>
+              <select className="st-input ph-select" value={add.style} onChange={(e) => setAdd({ ...add, style: e.target.value })} aria-label={t('Its style')}>
                 {STYLES.map((s) => <option key={s} value={s}>{t(STYLE_SAYS[s][0])}</option>)}
               </select>
               <button type="button" className="btn small" disabled={!adding} onClick={() => { write([...yours, { ...(adding.bundle ? { bundle: adding.bundle } : {}), name: adding.name, style: add.style }]); setAdd({ app: '', style: add.style }) }}><Icon name="plus" size={12} /> {t('Add')}</button>

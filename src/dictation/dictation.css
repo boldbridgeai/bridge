@@ -163,12 +163,19 @@ html.is-hud, html.is-hud body, html.is-hud #root { background: transparent !impo
 .das-edit-name { flex: 1 1 100%; }
 .das-edit-acts { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .das-add > span:first-child { min-width: 0; font-size: 13px; margin-right: 4px; }
-.das-add select.st-input { width: auto; flex: 0 1 240px; min-width: 0; max-width: 100%; }
-.das-add select.st-input + select.st-input { flex: 0 1 130px; }
+.das-add select.st-input { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .app.narrow .das-group { grid-template-columns: 1fr; }
 .app.narrow :is(.dw-add, .das-add, .dw-form, .das-edit) :is(.btn, .st-input, .link-btn) { min-height: 40px; }
-.app.narrow :is(.dw-form, .das-add) .st-input { font-size: 16px; }
 .app.narrow .dw-acts .ghost-btn, .app.narrow .das-app, .app.narrow .dw-all { min-height: 40px; min-width: 40px; justify-content: center; }
 .app.narrow .das-app { border-radius: 20px; padding: 0 12px; }
-.app.narrow .das-add > select.st-input { flex: 1 1 100%; }
+/* On a phone, a field is 16 px so iOS doesn't zoom into it as it's tapped (as every field in
+   Settings). A word's or a snippet's form: its words and buttons 16 px too, so its fields don't
+   stand out from them, as Home's filters. Add an app's two menus sit in a row of 13 px words, so
+   each is drawn at 13/16 of its size (13 px words, as the rows around it), still 16 px to iOS, and
+   a whole 40 px target as drawn; the room that leaves is at the end of the first one's line, and
+   the second, as wide as its styles (in em), gives back what it doesn't use. */
+.modal.settings.phone .dw-form :is(.btn, .dw-field > span) { font-size: 16px; }
+.modal.settings.phone .das-add select.st-input { font-size: 16px; height: calc(40px / .8125); min-height: 0; transform: scale(.8125); transform-origin: 0 50%; margin-block: calc(-40px * .1875 / .8125 / 2); }
+.modal.settings.phone .das-add select.st-input:first-of-type { flex: 1 1 100%; }
+.modal.settings.phone .das-add select.st-input + select.st-input { flex: none; width: 8em; margin-right: calc(8em * -.1875); }
 .app.narrow .das-edit .st-choices label { min-height: 40px; }

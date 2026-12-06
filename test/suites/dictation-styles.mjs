@@ -23,7 +23,8 @@
 //   out, turned off, greyed while dictation from other apps is off, not there where the app in front
 //   can't be told); light and dark; the way there from Meetings' Names and terms. On a phone: both
 //   lists, a snippet added and a style picked, nothing wider than the screen, every target 40 px, no
-//   field that zooms.
+//   field that zooms; at 375 px, Add an app's menus 16 px to iOS but drawn the size of the rows
+//   around them, and the form's words the size of its fields (16 px, as Home's filters).
 //   Back Up & Move: the snippets and styles in its settings, and the words in Memory, carried to
 //   another computer and applied there.
 import fs from 'node:fs'
@@ -404,6 +405,9 @@ try {
     await sec.locator('button', { hasText: 'Add a snippet' }).click()
     f = await phoneFaults(p, '.modal.settings .st-scroll')
     ok(!(f.zooms || []).length && !mineSmall(f.small).length, 'phone: its fields at 16 px (no zoom as they\'re tapped), its buttons 40 px', f)
+    // (Its words the size of its fields, so they don't stand out from them, as Home's filters.)
+    const formSizes = await sec.locator('.dw-form').evaluate((el) => ({ fields: [...el.querySelectorAll('input, textarea')].map((e) => getComputedStyle(e).fontSize), words: [...el.querySelectorAll('.dw-field > span, .btn')].map((e) => getComputedStyle(e).fontSize) }))
+    ok(formSizes.fields.length === 2 && [...formSizes.fields, ...formSizes.words].every((x) => x === '16px'), 'phone (375 px): the form\'s fields at 16 px, and its words and buttons the same size as them', formSizes)
     await sec.locator('input[aria-label="When I say"]').fill('my phone')
     await sec.locator('textarea[aria-label="Type"]').fill('+44 7700 900123')
     await sec.locator('button', { hasText: 'Add the snippet' }).click()
@@ -416,6 +420,20 @@ try {
       await st.scrollIntoViewIfNeeded()
       f = await phoneFaults(p, '.modal.settings .st-scroll')
       ok(!f.wider && !f.past && !f.cut && !mineSmall(f.small).length && !(f.small || []).some((x) => /^(Formal|Casual|Exact|No style) /.test(x)), 'phone: its editor fits, every target 40 px', f)
+      // Add an app's menus: 16 px to iOS (no zoom as they're tapped), drawn with words the size of the
+      // rows around them (13 px), each a whole 40 px target as drawn and inside the row.
+      const add = st.locator('.das-add')
+      await add.scrollIntoViewIfNeeded()
+      const row = await add.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const px = (e) => parseFloat(getComputedStyle(e).fontSize)
+        const sel = [...el.querySelectorAll('select')].map((e) => { const r = e.getBoundingClientRect(); const m = new DOMMatrixReadOnly(getComputedStyle(e).transform); return { size: px(e), drawn: Math.round(px(e) * m.a * 10) / 10, h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right) } })
+        const around = [el.querySelector(':scope > span'), ...document.querySelectorAll('.st-app-styles .das-style b, .st-app-styles .das-edit .st-choices label, .st-dict-words .dw-row')].filter(Boolean).map(px)
+        return { left: Math.round(box.left), right: Math.round(box.right), sel, around: [...new Set(around)] }
+      })
+      ok(row.sel.length === 2 && row.sel.every((x) => x.size >= 16) && row.around.length === 1 && row.sel.every((x) => x.drawn === row.around[0]), 'phone (375 px): Add an app\'s two menus 16 px to iOS (no zoom as they\'re tapped), drawn with words the size of the rows around them', row)
+      ok(row.sel.every((x) => x.h >= 40 && x.h <= 44 && x.left >= row.left - 1 && x.right <= row.right + 1), 'phone (375 px): each a whole 40 px target as drawn, inside its row', row)
+      await shot(p, `${tag}dictation-styles-phone-add`)
     }
     await sleep(300)
     await shot(p, `${tag}dictation-styles-phone`)
