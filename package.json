@@ -1,6 +1,6 @@
 {
   "name": "bridge-ai",
-  "version": "3.25.0-rc.9",
+  "version": "3.25.0",
   "type": "module",
   "scripts": {
     "start": "node scripts/start.js",
