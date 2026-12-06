@@ -49,10 +49,13 @@ span.rec-dot { animation: none; }
 .mt-empty .next-t { max-width: 480px; gap: 6px; }
 .mt-search { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 13.5px var(--font); }
 .mt-search:focus { border-color: var(--accent); background: var(--pane); outline: none; }
-.mt-group { display: grid; gap: 0; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); overflow: hidden; }
+/* (Not overflow: hidden for its corners: in the list, a scroll container of its own, a long list
+   would squeeze each day to nothing. The last row's corners are rounded instead.) */
+.mt-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }
 .mt-group h3 { margin: 0; padding: 10px 14px 6px; font: 650 11.5px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
 .mt-row { display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; color: var(--ink); border-top: 1px solid var(--line); }
 .mt-group h3 + .mt-row { border-top: 0; }
+.mt-group > .mt-row:last-child { border-radius: 0 0 calc(var(--r-card) - 1px) calc(var(--r-card) - 1px); }
 .mt-row:hover, .mt-row:focus-within { background: var(--pane-2); }
 .mt-row-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; padding: 11px 14px 11px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; outline: none; }
 .mt-pickbar { margin: -4px 0 -6px; }
