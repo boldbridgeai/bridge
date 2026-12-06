@@ -310,7 +310,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
               </label>
               <span className="muted small">{repo.include ? t('Ignored files listed in .worktreeinclude (like .env) are copied in.') : t('To copy ignored files like .env, list them in .worktreeinclude.')} {t('When you close the agent, its folder goes if nothing would be lost; the branch stays.')}</span>
               {/* The repository's Conductor scripts: what a new worktree runs, and the OK they need first. */}
-              {repo.conductor && <ConductorScripts info={repo.conductor} at={{ dir: cwd }} onOk={() => setRepoTick((n) => n + 1)} />}
+              {repo.conductor && <ConductorScripts key={repo.repo} info={repo.conductor} at={{ dir: cwd }} onOk={() => setRepoTick((n) => n + 1)} />}
             </>}
           </div>
         )}

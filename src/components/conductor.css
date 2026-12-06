@@ -14,7 +14,20 @@
 .cd-action { display: grid; gap: 2px; min-width: 0; }
 .cd-action-name { font-size: 12px; color: var(--ink-2); }
 .cd-action-name i { font-style: normal; color: var(--ink-3); }
-.cd-cmd { margin: 0; padding: 6px 8px; max-height: 7.5em; overflow: auto; border-radius: 7px; background: var(--pane-2); border: 1px solid var(--line); font: 11.5px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+/* Each script whole (a long one in part, with Show N more lines, until it's opened): never cut off by a box's height. */
+.cd-cmd { margin: 0; padding: 6px 8px; border-radius: 7px; background: var(--pane-2); border: 1px solid var(--line); font: 11.5px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.cd-long { display: grid; gap: 4px; justify-items: start; }
+.cd-long .cd-cmd { justify-self: stretch; border-bottom-style: dashed; }
+.cd-mark { padding: 0 2px; border-radius: 4px; font-size: 10.5px; color: var(--critical); background: color-mix(in srgb, var(--critical) 12%, transparent); white-space: nowrap; }
+.cd-named { display: grid; gap: 2px; min-width: 0; margin-top: 2px; }
+.cd-stale { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 7px 10px; border-radius: 8px; font-size: 12.5px; color: var(--ink); background: color-mix(in srgb, var(--warning) 16%, transparent); }
+.cd-changes { display: grid; gap: 6px; padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line)); }
+.cd-change { display: grid; gap: 2px; min-width: 0; }
+.cd-diff { margin: 0; padding: 6px 0; border-radius: 7px; background: var(--pane-2); font: 11.5px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cd-d { display: block; padding: 0 8px; }
+.cd-d-add { background: color-mix(in srgb, var(--good) 16%, transparent); }
+.cd-d-del { background: color-mix(in srgb, var(--critical) 14%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--critical) 50%, transparent); }
+.cd-d-same { color: var(--ink-3); }
 .cd-ask { display: grid; gap: 8px; }
 .cd-ask p { margin: 0; line-height: 1.45; }
 .cd-ask-acts { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -65,6 +78,7 @@ button.cd-chip:hover { border-color: var(--line-2); color: var(--ink); }
 .cd-spaces.phone .cd-spaces-list li { padding-left: 10px; }
 .cd-add .na-field input, .cd-add .na-field select { width: 100%; }
 /* On a phone (an agent's own view there), each thing to tap a finger's size. */
+.cd-spaces.phone .btn, .app.narrow .cd-more, .app.narrow .cd-ok-btn, .app.narrow .cd-stale .link-btn { min-height: 40px; }
 .v-mobile .cd-bar .btn, .v-mobile .cd-bar .ghost-btn, .v-mobile .cd-bar .cd-chip, .v-mobile .cd-pick, .v-mobile .cd-output-head button, .v-mobile .cd-bar-wrap .link-btn { min-height: 40px; }
 .v-mobile .cd-pick { height: 40px; }
 .v-mobile .cd-tab { padding: 0 12px; }

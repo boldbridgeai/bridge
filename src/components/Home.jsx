@@ -207,7 +207,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
         )}
         {cdOpen && repo?.conductor && (
           <Dialog title={t("Conductor's setup")} onClose={() => setCdOpen(false)}>
-            <ConductorScripts info={repo.conductor} at={{ dir: project.path }} open titled={false} onOk={() => { setCdOpen(false); setCdTick((n) => n + 1) }} />
+            <ConductorScripts key={project.path} info={repo.conductor} at={{ dir: project.path }} open titled={false} onOk={() => { setCdOpen(false); setCdTick((n) => n + 1) }} />
           </Dialog>
         )}
         {err && <p className="error-text small home-err" role="alert">{err}</p>}

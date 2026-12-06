@@ -22,14 +22,19 @@
 //   git-worktrees), and made them in a .conductor folder in the repository before 0.25 (changelog
 //   0.25.0, docs/troubleshooting/issues): those of a repository Bridge AI knows are offered as spaces,
 //   left where they are, as they are.
-// A script from a cloned repository is code. Nothing of a repository's runs until a person has OK'd
-// what would (in the app's window or on a paired phone, never an agent or a program with the key),
-// and again whenever it changes: the OK is for these very scripts (a digest of them). Each runs as
+// A script from a cloned repository is code. None of a repository's runs until a person has OK'd what
+// would (in the app's window or on a paired phone, never an agent or a program with the key), shown
+// whole: the OK is for these command lines and the files they name directly (./script/setup.sh, sh
+// x.sh: their text, as they are), as one digest, and a change to any of them asks again, showing
+// what changed since. What those run in turn (an npm script, a tool in node_modules) is the worktree's
+// as it is, which an agent working there could have changed: so the archive script, which runs when
+// its agent has closed, with nobody pressing anything, runs only when every agent there had Full
+// Access (and could have run anything anyway); otherwise it's skipped, and that's said. Each runs as
 // your own command, with none of Bridge AI's keys or settings in its environment: only the usual
-// variables (PATH, HOME, the language...) and CONDUCTOR_*, through your login shell as a terminal
-// would. And nothing in the files reaches a shell but the scripts themselves: each is one argument
-// to the shell (runtime/spawn.js scriptCommand), an action is looked up by its id, and its folder
-// (options.cwd) has to be inside the worktree.
+// variables (PATH, HOME, the language...), your SSH agent and CONDUCTOR_*, through your login shell
+// as a terminal would. And nothing in the files reaches a shell but the scripts themselves: each is
+// one argument to the shell (runtime/spawn.js scriptCommand), an action is looked up by its id, and
+// its folder (options.cwd) has to be inside the worktree, checked again by the shell once it's in it.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -45,14 +50,17 @@ import { scriptCommand } from './runtime/spawn.js'
 import { plainText } from '../shared/plaintext.js'
 
 // ---------- what Bridge AI keeps: OKs, ports, last runs ----------
-// <data>/conductor-scripts.json: { ok: { <main checkout>: { digest, digests, at, by } }, ports: { <folder>:
-// first }, last: { <folder>: { setup, archive } } }. digests: the last few versions OK'd (a branch's
-// scripts can differ from another's), the newest first.
+// <data>/conductor-scripts.json: { ok: { <main checkout>: [{ digest, at, by, scripts }] }, ports: {
+// <folder>: first }, last: { <folder>: { setup, archive } }, access: { <folder>: 'full' | 'limited' } }.
+// ok: the last few versions OK'd (a branch's scripts can differ from another's), the newest first,
+// each with the text OK'd, to show what changed since. access: whether every agent started in a
+// worktree had Full Access (its archive script runs by itself only then).
 const FILE = dataFile('conductor-scripts.json')
 let memo = null
 const load = () => {
   if (memo) return memo
-  try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); memo = { ok: d.ok || {}, ports: d.ports || {}, last: d.last || {} } } catch { memo = { ok: {}, ports: {}, last: {} } }
+  try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); memo = { ok: d.ok || {}, ports: d.ports || {}, last: d.last || {}, access: d.access || {} } } catch { memo = { ok: {}, ports: {}, last: {}, access: {} } }
+  for (const k of Object.keys(memo.ok)) if (!Array.isArray(memo.ok[k])) delete memo.ok[k]
   return memo
 }
 const save = () => { ensureDir(DATA); writeFileAtomic(FILE, JSON.stringify(load(), null, 2) + '\n', { mode: 0o600 }) }
@@ -84,10 +92,15 @@ async function readOne(dirs, rel) {
   for (const d of dirs) {
     const p = path.join(d, rel)
     let st
-    try { st = await fs.promises.stat(p) } catch { continue }
+    try { st = await fs.promises.lstat(p) } catch { continue }
+    // (A link, or a .conductor folder that's one, is read only where it leads inside the checkout.)
+    const real = await fs.promises.realpath(p).catch(() => null)
+    if (!real) return { rel, error: 'is a link that leads nowhere: not read' }
+    if (!inside(real, await realOr(d))) return { rel, error: 'is a link to somewhere outside the checkout: not read' }
+    try { st = await fs.promises.stat(real) } catch { continue }
     if (!st.isFile()) continue
     if (st.size > MAX_BYTES) return { rel, error: `is ${Math.round(st.size / 1024)} KB, more than a settings file is (256 KB): not read` }
-    try { return { rel, text: await fs.promises.readFile(p, 'utf8') } } catch (e) { return { rel, error: `couldn't be read (${e.code || e.message})` } }
+    try { return { rel, text: await fs.promises.readFile(real, 'utf8') } } catch (e) { return { rel, error: `couldn't be read (${e.code || e.message})` } }
   }
   return null
 }
@@ -95,11 +108,16 @@ async function readOne(dirs, rel) {
 function parse(rel, text) {
   if (rel.endsWith('.toml')) {
     try { return { data: parseToml(text) } } catch (e) {
-      const what = String(e.message || e).split('\n')[0].replace(/^Invalid TOML document:\s*/i, '')
+      // (What's wrong in the parser's words, with nothing of the file's own in it: a quoted bit is left out.)
+      const what = String(e.message || e).split('\n')[0].replace(/^Invalid TOML document:\s*/i, '').replace(/(["'`]).*?\1/g, '…').slice(0, 120)
       return { error: `isn't valid TOML${e.line ? ` (line ${e.line})` : ''}: ${what}` }
     }
   }
-  try { return { data: JSON.parse(text) } } catch (e) { return { error: `isn't valid JSON: ${String(e.message).split('\n')[0]}` } }
+  try { return { data: JSON.parse(text) } } catch (e) {
+    // (Node's message quotes the file; only where it went wrong is said.)
+    const at = Number(/position (\d+)/.exec(String(e.message))?.[1])
+    return { error: `isn't valid JSON${Number.isFinite(at) ? ` (line ${text.slice(0, at).split('\n').length})` : ''}` }
+  }
 }
 
 // One action of [scripts.run]: { id, name, command, default, icon, cwd }, null when it's only for
@@ -138,8 +156,47 @@ function scriptsOf(raw, rel, problems, legacy) {
   return out
 }
 
-// What would run, as one digest: the OK is for exactly these.
-const digestOf = (c) => crypto.createHash('sha256').update(JSON.stringify([c.setup || '', c.archive || '', c.actions.map((a) => [a.id, a.command, a.cwd || ''])])).digest('hex').slice(0, 32)
+// Files a script names directly, with their text: a path starting ./ or ../, or what follows sh, bash,
+// zsh, source or . (./script/setup.sh, bash script/setup.sh), found from the folder it runs in and only
+// inside the checkout, a text file of at most 64 KB (another is listed as not covered). What those
+// run in turn isn't followed.
+const NAMED_MAX = 64 * 1024
+const RUNS_FILE = new Set(['sh', 'bash', 'zsh', 'source', '.'])
+export function namedIn(script) {
+  const words = String(script || '').match(/'[^']*'|"[^"$`\\]*"|[^\s;&|()<>'"]+/g) || []
+  const out = []
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i].replace(/^(['"])(.*)\1$/, '$2')
+    if (!w || w.startsWith('-') || /[$`*?{}~\\]/.test(w)) continue
+    if (/^\.\.?\//.test(w) || (i > 0 && RUNS_FILE.has(words[i - 1]))) if (!out.includes(w)) out.push(w)
+    if (out.length >= 10) break
+  }
+  return out
+}
+async function namedFiles(c, top) {
+  const realTop = await realOr(top)
+  const parts = [['setup', c.setup, null], ['archive', c.archive, null], ...c.actions.map((a) => [`run:${a.id}`, a.command, a.cwd])]
+  const out = []
+  for (const [script, text, cwd] of parts) {
+    for (const file of namedIn(text)) {
+      const p = path.resolve(top, cwd || '.', file)
+      const real = await fs.promises.realpath(p).catch(() => null)
+      if (!real) { out.push({ script, file, note: 'missing' }); continue }
+      if (!inside(real, realTop)) { out.push({ script, file, note: 'outside' }); continue }
+      const st = await fs.promises.stat(real).catch(() => null)
+      if (!st?.isFile()) continue
+      if (st.size > NAMED_MAX) { out.push({ script, file, note: 'big' }); continue }
+      const buf = await fs.promises.readFile(real).catch(() => null)
+      if (!buf) { out.push({ script, file, note: 'missing' }); continue }
+      if (buf.includes(0)) { out.push({ script, file, note: 'binary' }); continue }
+      out.push({ script, file, text: buf.toString('utf8') })
+    }
+  }
+  return out
+}
+// What would run, as one digest: the OK is for exactly these, the run mode and the files named too.
+const scriptsOfConfig = (c) => ({ setup: c.setup || null, archive: c.archive || null, actions: c.actions.map((a) => ({ id: a.id, command: a.command, cwd: a.cwd || null })), runMode: c.runMode, named: c.named || [] })
+const digestOf = (c) => crypto.createHash('sha256').update(JSON.stringify(scriptsOfConfig(c))).digest('hex').slice(0, 32)
 
 // A checkout's Conductor settings: { found, files, problems, setup, archive, actions, runMode, digest,
 // scripts (whether there's anything to run) }. top: the worktree (or checkout); root: the main checkout.
@@ -188,32 +245,38 @@ export async function readConfig(top, root = top) {
   else if (merged.runMode !== undefined && merged.runMode !== 'concurrent') problems.push({ file: merged.modeFrom, error: `run mode "${String(merged.runMode).slice(0, 40)}" isn't one Conductor documents (concurrent or nonconcurrent): actions here run concurrently` })
   const c = { found: files.length > 0, files, problems, setup: merged.setup?.trim() ? merged.setup : null, archive: merged.archive?.trim() ? merged.archive : null, actions, runMode }
   c.scripts = !!(c.setup || c.archive || c.actions.length)
+  c.named = c.scripts ? await namedFiles(c, top) : []
   c.digest = c.scripts ? digestOf(c) : null
   return c
 }
 
 // ---------- OK ----------
-const okOf = (root, digest) => { const o = load().ok[root]; return !!digest && !!o && (o.digests || [o.digest]).includes(digest) }
+const okOf = (root, digest) => !!digest && (load().ok[root] || []).some((v) => v.digest === digest)
+// Whether they're OK'd, and when not but another version was, that one's text (before), to show what changed.
+const okState = (root, c) => {
+  const ok = okOf(root, c.digest)
+  const last = (load().ok[root] || [])[0]
+  return { ok, changed: !!last && !!c.digest && !ok, before: !ok && last ? last.scripts : null }
+}
 // What the New agent dialog shows for a folder: the repository's scripts and whether they're OK'd.
 export async function summary(dir) {
   const co = await checkoutOf(dir)
   if (!co) return null
   const c = await readConfig(co.top, co.root)
   if (!c.found) return null
-  const ok = okOf(co.root, c.digest)
   const shell = c.scripts ? await shellFor() : {}
-  return { ...shown(c), ok, changed: !!load().ok[co.root] && !!c.digest && !ok, canRun: !shell.why, why: shell.why || null }
+  return { ...shown(c), ...okState(co.root, c), canRun: !shell.why, why: shell.why || null }
 }
-const shown = (c) => ({ files: c.files, problems: c.problems, setup: c.setup, archive: c.archive, actions: c.actions.map(({ id, name, command, default: d, cwd }) => ({ id, name, command, default: d, cwd })), runMode: c.runMode, digest: c.digest, scripts: c.scripts })
-// A person OK'd the scripts they were shown (digest): kept for this repository until they change.
+const shown = (c) => ({ files: c.files, problems: c.problems, setup: c.setup, archive: c.archive, actions: c.actions.map(({ id, name, command, default: d, cwd }) => ({ id, name, command, default: d, cwd })), runMode: c.runMode, named: c.named || [], digest: c.digest, scripts: c.scripts })
+// A person OK'd the scripts they were shown (digest): kept for this repository, with their text,
+// until they change.
 export async function approve(dir, digest, by) {
   const co = await checkoutOf(dir)
   if (!co) throw new Error("That folder isn't in a git repository")
   const c = await readConfig(co.top, co.root)
   if (!c.scripts) throw new Error('This repository has no Conductor scripts to run')
   if (String(digest || '') !== c.digest) throw Object.assign(new Error('Its Conductor scripts changed since they were shown: look at them again'), { code: 'changed', status: 409 })
-  const was = load().ok[co.root]
-  load().ok[co.root] = { digest: c.digest, digests: [c.digest, ...(was?.digests || (was ? [was.digest] : [])).filter((d) => d !== c.digest)].slice(0, 5), at: new Date().toISOString(), by }
+  load().ok[co.root] = [{ digest: c.digest, at: new Date().toISOString(), by, scripts: scriptsOfConfig(c) }, ...(load().ok[co.root] || []).filter((v) => v.digest !== c.digest)].slice(0, 5)
   save()
   return { ok: true, repo: co.root, digest: c.digest }
 }
@@ -292,8 +355,9 @@ export async function shellFor() {
 // A script's environment: the usual variables (botenv.js keeps, for no agent: PATH, HOME, the
 // language, the terminal, a proxy...) and your SSH agent, as a terminal of yours has them; none of
 // Bridge AI's own (its keys, BRIDGE_*, Model Providers' keys) whatever the server has; then CONDUCTOR_*.
-// (On Windows, where botenv.js keeps what isn't a key, Bridge AI's own settings are taken out by name.)
-const OWN = /^(BRIDGE_|HERDR_|ELECTRON_|npm_|NODE_OPTIONS$|CONDUCTOR_)/i
+// (On Windows, where botenv.js keeps what isn't a key, Bridge AI's own settings are taken out by name,
+// and so is what would change how the shell or git starts: a startup file, another repository.)
+const OWN = /^(BRIDGE_|HERDR_|ELECTRON_|npm_|NODE_OPTIONS$|CONDUCTOR_|BASH_ENV$|ENV$|ZDOTDIR$|GIT_DIR$|GIT_WORK_TREE$|LD_PRELOAD$|DYLD_)/i
 export function scriptEnv(vars, shell) {
   const env = Object.fromEntries(Object.entries(keptEnv('script', process.env)).filter(([k]) => !OWN.test(k)))
   if (process.env.SSH_AUTH_SOCK) env.SSH_AUTH_SOCK = process.env.SSH_AUTH_SOCK
@@ -313,25 +377,32 @@ const brief = (r) => r && { id: r.id, kind: r.kind, name: r.name, command: r.com
 
 // Its whole process group (it was started as one: detached), as Conductor stops an action: SIGTERM,
 // then SIGKILL five seconds on. Only ever a group Bridge AI started itself.
+// (Its group, never one process by its number: once the group is gone, so is everything of it.)
 function killGroup(pid, signal) {
   if (!pid) return
   if (IS_WIN) { execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => {}); return }
-  try { process.kill(-pid, signal) } catch { try { process.kill(pid, signal) } catch { /* gone */ } }
+  try { process.kill(-pid, signal) } catch { /* the group is gone */ }
 }
+// Whether anything of its group is still there (the script ended, something it started may not have).
+const groupThere = (pid) => { try { process.kill(-pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 function stopRun(r) {
   if (!r || r.status !== 'running') return false
   r.stopping = true
   killGroup(r.pid, 'SIGTERM')
-  setTimeout(() => killGroup(r.pid, 'SIGKILL'), 5000).unref()
+  setTimeout(() => {
+    // Ended, with nothing of its group left: nothing to kill (on Windows, ended is enough: no group to ask).
+    if (r.status !== 'running' && (IS_WIN || !groupThere(r.pid))) return
+    killGroup(r.pid, 'SIGKILL')
+  }, 5000).unref()
   return true
 }
 // Bridge AI stopping: what it started stops too.
 process.once('exit', () => { for (const r of runs.values()) if (r.status === 'running') killGroup(r.pid, 'SIGTERM') })
 
-async function begin({ folder, root, id, kind, name, script, cwd, vars }) {
+async function begin({ folder, root, id, kind, name, script, cwd, vars, enter = null }) {
   const shell = await shellFor()
   if (shell.why) throw Object.assign(new Error(shell.why), { code: 'noShell' })
-  const [file, args] = scriptCommand(shell, script)
+  const [file, args] = scriptCommand(shell, script, { enter })
   const r = { folder, root, id, kind, name, command: script, cwd, pid: null, status: 'running', code: null, signal: null, startedAt: Date.now(), endedAt: null, log: '' }
   const prev = runs.get(keyOf(folder, id))
   if (prev?.status === 'running') throw new Error(`${name} is running already`)
@@ -381,7 +452,7 @@ export async function setup(folder) {
   if (!p.found || !p.config.setup) return null
   if (p.folder === p.root) throw Object.assign(new Error('A setup script runs in a new worktree, not in the repository\'s own checkout'), { status: 400 })
   if (!p.ok) throw Object.assign(new Error('OK this repository\'s Conductor scripts first'), { code: 'needsOk', status: 403 })
-  const r = await begin({ folder: p.folder, root: p.root, id: 'setup', kind: 'setup', name: 'Setup', script: p.config.setup, cwd: p.folder, vars: p.vars })
+  const r = await begin({ folder: p.folder, root: p.root, id: 'setup', kind: 'setup', name: 'Setup', script: p.config.setup, cwd: await realOr(p.folder), vars: p.vars })
   const st = states.get(p.folder)
   if (st) st.setupWaiting = false
   r.done.then((x) => remember(p.folder, 'setup', x))
@@ -395,15 +466,23 @@ export async function act(folder, id) {
   const a = p.config.actions.find((x) => x.id === String(id))
   if (!a) throw Object.assign(new Error(`"${String(id).slice(0, 60)}" isn't one of this repository's Conductor actions`), { status: 400 })
   if (!p.ok) throw Object.assign(new Error('OK this repository\'s Conductor scripts first'), { code: 'needsOk', status: 403 })
-  let cwd = p.folder
+  // Its folder: the worktree's, as the system has it (no link in it), or options.cwd inside it. That's
+  // checked here, and again by the shell once it's in it (runtime/spawn.js scriptCommand enter), so a
+  // folder swapped for a link meanwhile can't take it outside.
+  const top = await realOr(p.folder)
+  let cwd = top
+  let enter = null
   if (a.cwd) {
-    cwd = path.resolve(p.folder, a.cwd)
-    const real = await realOr(cwd)
-    if (!inside(real, await realOr(p.folder))) throw Object.assign(new Error(`${a.name}'s folder (${a.cwd.slice(0, 80)}) is outside its worktree: not run`), { status: 400 })
-    if (!fs.existsSync(cwd)) throw Object.assign(new Error(`${a.name}'s folder (${a.cwd.slice(0, 80)}) isn't there`), { status: 400 })
+    const real = await fs.promises.realpath(path.resolve(p.folder, a.cwd)).catch(() => null)
+    if (real && !inside(real, top)) throw Object.assign(new Error(`${a.name}'s folder (${a.cwd.slice(0, 80)}) is outside its worktree: not run`), { status: 400 })
+    if (!real || !fs.statSync(real, { throwIfNoEntry: false })?.isDirectory()) throw Object.assign(new Error(`${a.name}'s folder (${a.cwd.slice(0, 80)}) isn't there`), { status: 400 })
+    if (IS_WIN) cwd = real
+    else enter = { folder: path.relative(top, real) || '.', within: top }
   }
   if (p.config.runMode === 'nonconcurrent') for (const r of runs.values()) if (r.kind === 'run' && r.root === p.root && r.folder !== p.folder) stopRun(r)
-  return begin({ folder: p.folder, root: p.root, id: `run:${a.id}`, kind: 'run', name: a.name, script: a.command, cwd, vars: p.vars })
+  // (A test's pause between the check and the start, for its folder to be swapped meanwhile.)
+  if (process.env.BRIDGE_TEST_CONDUCTOR_PAUSE_MS) await new Promise((ok) => setTimeout(ok, Number(process.env.BRIDGE_TEST_CONDUCTOR_PAUSE_MS)))
+  return begin({ folder: p.folder, root: p.root, id: `run:${a.id}`, kind: 'run', name: a.name, script: a.command, cwd, vars: p.vars, enter })
 }
 export async function stop(dir, id) {
   const co = await checkoutOf(dir)
@@ -412,15 +491,25 @@ export async function stop(dir, id) {
   stopRun(r)
   return { ok: true }
 }
-// The archive script, before its worktree goes: what's running there stopped first. Resolves how it
-// went ({ status, code, tail }), { skipped } when it couldn't run, or null when there's none.
+// Whether every agent started in a worktree had Full Access (shells, which are you, don't count).
+export function noteAccess(folder, full) {
+  const d = load()
+  const was = d.access[folder]
+  const now = was === 'limited' || !full ? 'limited' : 'full'
+  if (was !== now) { d.access[folder] = now; save() }
+}
+// The archive script, before its worktree goes: what's running there stopped first. It runs by itself
+// only when every agent in the worktree had Full Access: it runs the worktree's files as they are,
+// which an agent with less could have changed for it to run what it couldn't itself. Resolves how it
+// went ({ status, code, tail }), { skipped, why } when it didn't run, or null when there's none.
 export async function archive(folder, { base } = {}) {
   for (const r of runs.values()) if (r.folder === folder) stopRun(r)
   const p = await prepare(folder, { base })
   if (!p.found || !p.config.archive) return null
-  if (!p.ok) return { skipped: 'its Conductor scripts aren\'t OK\'d' }
+  if (!p.ok) return { skipped: 'its Conductor scripts aren\'t OK\'d', why: 'notOk' }
+  if (load().access[folder] !== 'full') return { skipped: 'its agent didn\'t have Full Access, and the script runs the worktree\'s files as they are, which the agent could have changed', why: 'access' }
   let r
-  try { r = await begin({ folder: p.folder, root: p.root, id: 'archive', kind: 'archive', name: 'Archive', script: p.config.archive, cwd: p.folder, vars: p.vars }) } catch (e) { return { skipped: e.message } }
+  try { r = await begin({ folder: p.folder, root: p.root, id: 'archive', kind: 'archive', name: 'Archive', script: p.config.archive, cwd: await realOr(p.folder), vars: p.vars }) } catch (e) { return { skipped: e.message } }
   const timer = setTimeout(() => stopRun(r), 10 * 60000)
   const x = await r.done
   clearTimeout(timer)
@@ -432,6 +521,7 @@ export function released(folder) {
   const d = load()
   delete d.ports[folder]
   delete d.last[folder]
+  delete d.access[folder]
   save()
   states.delete(folder)
   for (const [k, r] of runs) if (r.folder === folder && r.status !== 'running') runs.delete(k)
@@ -445,12 +535,13 @@ export async function status(dir) {
   if (!c.found) return null
   const folder = co.top
   const shell = await shellFor()
-  const ok = okOf(co.root, c.digest)
+  const st = okState(co.root, c)
+  const ok = st.ok
   const vars = c.scripts ? await varsFor(folder, co.root, { base: states.get(folder)?.base }).catch(() => null) : null
   const runOf = (id) => brief(runs.get(keyOf(folder, id)))
   const last = load().last[folder] || {}
   return {
-    ...shown(c), folder, root: co.root, ok, changed: !!load().ok[co.root] && !!c.digest && !ok, needsOk: c.scripts && !ok,
+    ...shown(c), folder, root: co.root, ...st, needsOk: c.scripts && !ok,
     worktree: folder !== co.root, vars, ports: vars ? { first: Number(vars.CONDUCTOR_PORT), last: Number(vars.CONDUCTOR_PORT) + 9 } : null,
     canRun: !shell.why, why: shell.why || null, shell: shell.file ? path.basename(shell.file) : null,
     setupRun: runOf('setup') || (last.setup ? { kind: 'setup', name: 'Setup', ...last.setup, log: last.setup.tail } : null), setupWaiting: !!states.get(folder)?.setupWaiting,
@@ -488,13 +579,14 @@ export async function conductorTrees(dirs) {
     roots.add(co.root)
     const list = await git(co.root, ['worktree', 'list', '--porcelain'])
     if (!list.ok) continue
-    const nested = path.join(co.root, '.conductor')
+    const root = await realOr(co.root)
+    const nested = await realOr(path.join(co.root, '.conductor'))
     for (const block of list.out.split(/\n\s*\n/)) {
       const at = /^worktree (.+)$/m.exec(block)?.[1]
       if (!at || /^(prunable|bare)\b/m.test(block)) continue
-      const folder = path.resolve(at)
-      if (folder === co.root || !(inside(folder, base) || inside(folder, nested))) continue
-      if (!fs.existsSync(folder)) continue
+      // (Where it is, as the system has it: one listed at a link to somewhere else is that somewhere.)
+      const folder = await fs.promises.realpath(at).catch(() => null)
+      if (!folder || folder === root || !(inside(folder, base) || inside(folder, nested))) continue
       out.push({ repo: co.root, repoName: path.basename(co.root), folder, name: path.basename(folder), branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] || null, older: inside(folder, nested) })
     }
   }

@@ -14,55 +14,180 @@ const portsText = (p) => (p ? `${p.first}–${p.last}` : '')
 // Where an OK is given, when this page can't give it (a browser tab): the app's window or a phone's.
 const WHERE_OK = () => (onThisComputer() ? t('They can be OK\'d in the Bridge AI app on this computer, or on a phone paired with it: not from a browser tab.') : t('They can be OK\'d in the Bridge AI app on that computer, or on a phone paired with it.'))
 
-function Cmd({ text }) {
-  return <pre className="cd-cmd mono">{text}</pre>
+// Characters that don't show, or that turn text around (bidi controls, zero-width ones, control
+// characters, odd spaces), shown as what they are, ⟨U+202E⟩, so what's read is what runs. Line breaks
+// and tabs are left as they are.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}   -   　]/gu
+const code = (ch) => `⟨U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`
+const hiddenIn = (ch) => ch !== '\n' && ch !== '\t'
+// As text (a title, an option of a select): each hidden character written out.
+export const visibleText = (s) => String(s ?? '').replace(HIDDEN, (ch) => (hiddenIn(ch) ? code(ch) : ch))
+export function Visible({ text }) {
+  const out = []
+  let last = 0
+  const str = String(text ?? '')
+  for (const m of str.matchAll(HIDDEN)) {
+    if (!hiddenIn(m[0])) continue
+    if (m.index > last) out.push(str.slice(last, m.index))
+    out.push(<span key={m.index} className="cd-mark" title={t('A character that doesn\'t show by itself')}>{code(m[0])}</span>)
+    last = m.index + m[0].length
+  }
+  if (last < str.length) out.push(str.slice(last))
+  return <>{out}</>
+}
+
+// A script that's long is shown in part until it's opened, and must be opened before it can be OK'd.
+const SHOWN_LINES = 8
+const SHOWN_CHARS = 600
+const isLong = (text) => String(text).split('\n').length > SHOWN_LINES || String(text).length > SHOWN_CHARS
+function Cmd({ text, opened = true, onOpen }) {
+  const str = String(text ?? '')
+  if (!isLong(str) || opened) return <pre className="cd-cmd mono"><Visible text={str} /></pre>
+  const lines = str.split('\n')
+  let head = lines.slice(0, SHOWN_LINES).join('\n')
+  if (head.length > SHOWN_CHARS) head = head.slice(0, SHOWN_CHARS)
+  const moreLines = lines.length - head.split('\n').length
+  return (
+    <div className="cd-long">
+      <pre className="cd-cmd mono"><Visible text={head} /></pre>
+      <button type="button" className="btn small cd-more" onClick={onOpen}>
+        <Icon name="down" size={11} /> {moreLines > 0 ? (moreLines === 1 ? t('Show 1 more line') : t('Show {n} more lines', { n: moreLines })) : t('Show the rest ({n} more characters)', { n: str.length - head.length })}
+      </button>
+    </div>
+  )
+}
+
+// Line by line, what changed from a to b (null: none): [{ k: ' ' | '-' | '+', line }].
+function lineDiff(a, b) {
+  const A = a == null ? [] : String(a).split('\n')
+  const B = b == null ? [] : String(b).split('\n')
+  if (A.length * B.length > 250000) return [...A.map((line) => ({ k: '-', line })), ...B.map((line) => ({ k: '+', line }))]
+  const L = Array.from({ length: A.length + 1 }, () => new Array(B.length + 1).fill(0))
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1])
+  const out = []
+  let i = 0, j = 0
+  while (i < A.length && j < B.length) {
+    if (A[i] === B[j]) { out.push({ k: ' ', line: A[i] }); i++; j++ } else if (L[i + 1][j] >= L[i][j + 1]) out.push({ k: '-', line: A[i++] })
+    else out.push({ k: '+', line: B[j++] })
+  }
+  while (i < A.length) out.push({ k: '-', line: A[i++] })
+  while (j < B.length) out.push({ k: '+', line: B[j++] })
+  return out
+}
+// The parts of what's OK'd, by name, as text: to compare one version with another.
+const partsOf = (x) => {
+  const out = new Map()
+  if (!x) return out
+  if (x.setup) out.set(t('Setup'), x.setup)
+  for (const a of x.actions || []) out.set(t('Run: {name}', { name: a.id }), a.cwd ? `${a.command}\n# ${t('in {folder}', { folder: a.cwd })}` : a.command)
+  if (x.archive) out.set(t('Archive'), x.archive)
+  out.set(t('Run mode'), x.runMode || 'concurrent')
+  for (const f of x.named || []) out.set(`${f.file}`, f.text ?? `(${f.note})`)
+  return out
+}
+// What changed since the version last OK'd: each part that did, line by line.
+function Changes({ before, now }) {
+  const was = partsOf(before)
+  const is = partsOf(now)
+  const names = [...new Set([...was.keys(), ...is.keys()])].filter((n) => was.get(n) !== is.get(n))
+  if (!names.length) return null
+  return (
+    <div className="cd-changes" data-area="conductor-changes">
+      <b className="small">{t("What changed since you OK'd them")}</b>
+      {names.map((n) => (
+        <div key={n} className="cd-change">
+          <span className="cd-action-name mono">{visibleText(n)}{!was.has(n) ? <i> · {t('new')}</i> : !is.has(n) ? <i> · {t('gone')}</i> : null}</span>
+          <pre className="cd-diff mono">{lineDiff(was.get(n) ?? null, is.get(n) ?? null).map((d, i) => <span key={i} className={`cd-d cd-d-${d.k === '+' ? 'add' : d.k === '-' ? 'del' : 'same'}`}>{d.k} <Visible text={d.line} />{'\n'}</span>)}</pre>
+        </div>
+      ))}
+    </div>
+  )
+}
+const NOTE = () => ({ missing: t("isn't there: not covered by the OK"), outside: t('is outside the checkout: not covered by the OK'), big: t('is over 64 KB: not shown, not covered by the OK'), binary: t("isn't a text file: not covered by the OK") })
+// The files a script names directly (./script/setup.sh), with their text: part of what's OK'd.
+function Named({ list, opened, open }) {
+  if (!list?.length) return null
+  return list.map((f) => (
+    <div key={`${f.script} ${f.file}`} className="cd-named">
+      <span className="cd-action-name">{tn('It runs {file}', { file: <span className="mono"><Visible text={f.file} /></span> })}{f.text == null ? ` ${NOTE()[f.note] || ''}` : t(', which says:')}</span>
+      {f.text != null && <Cmd text={f.text} opened={opened.has(`f ${f.script} ${f.file}`)} onOpen={() => open(`f ${f.script} ${f.file}`)} />}
+    </div>
+  ))
 }
 
 // What the repository's Conductor settings would run, and the OK. info: the server's summary (files,
-// problems, setup, actions, archive, digest, ok, changed). at: { dir } or { pane }, whose repository it is.
-// titled: its own heading (not in a dialog that has one).
+// problems, setup, actions, archive, named files, digest, ok, changed, before). at: { dir } or { pane },
+// whose repository it is. titled: its own heading (not in a dialog that has one).
+// What's shown is what's OK'd: the version shown when it opened, kept while it's open (a poll bringing
+// another says so, and OK waits for a look at that one), every character visible, and each long script
+// or file opened before OK can be pressed.
 export function ConductorScripts({ info, at, onOk, open: startOpen = false, titled = true }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const [open, setOpen] = useState(startOpen || !info?.ok)
+  const [snap, setSnap] = useState(info)
+  const [opened, setOpened] = useState(() => new Set())
   useEffect(() => { if (!info?.ok) setOpen(true) }, [info?.ok])
+  useEffect(() => { if (info && !snap) setSnap(info) }, [info]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!info) return null
+  const view = snap && snap.digest === info.digest ? info : snap || info
+  const stale = !!snap && snap.digest !== info.digest
+  const openOne = (k) => setOpened((o) => new Set([...o, k]))
+  // Every long one, and whether each has been opened.
+  const longs = view.scripts ? [
+    ...(view.setup && isLong(view.setup) ? ['setup'] : []), ...(view.archive && isLong(view.archive) ? ['archive'] : []),
+    ...(view.actions || []).filter((a) => isLong(a.command)).map((a) => `run ${a.id}`),
+    ...(view.named || []).filter((f) => f.text != null && isLong(f.text)).map((f) => `f ${f.script} ${f.file}`),
+  ] : []
+  const unread = longs.filter((k) => !opened.has(k)).length
   const ok = async () => {
     setBusy(true); setErr(null)
-    try { await api('/conductor/ok', { method: 'POST', body: { ...at, digest: info.digest } }); onOk?.() } catch (e) { setErr(e.message) } finally { setBusy(false) }
+    try { await api('/conductor/ok', { method: 'POST', body: { ...at, digest: view.digest } }); onOk?.() } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
-  const files = info.files.join(', ')
+  const namedOf = (script) => (view.named || []).filter((f) => f.script === script)
+  const files = view.files.join(', ')
   return (
-    <div className={`cd-scripts ${info.ok ? 'is-ok' : ''}`} data-area="conductor-scripts">
+    <div className={`cd-scripts ${view.ok ? 'is-ok' : ''}`} data-area="conductor-scripts">
       <div className="cd-scripts-head">
         <span className="cd-title">{titled ? <><b>{t("Conductor's setup")}</b> <span className="mono small muted">{files}</span></> : <span className="small muted">{tn('From {files}', { files: <span className="mono">{files}</span> })}</span>}</span>
-        {info.scripts && info.ok && <span className="cd-okd"><Icon name="check" size={12} /> {t("OK'd")}</span>}
-        {info.scripts && info.ok && <button type="button" className="link-btn small" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t('Hide') : t('What runs')}</button>}
+        {view.scripts && view.ok && <span className="cd-okd"><Icon name="check" size={12} /> {t("OK'd")}</span>}
+        {view.scripts && view.ok && <button type="button" className="link-btn small" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t('Hide') : t('What runs')}</button>}
       </div>
-      {info.problems?.length > 0 && (
+      {stale && (
+        <div className="cd-stale" role="alert">
+          <Icon name="alert" size={12} /> <span>{t('They changed while you were looking: what was shown here is no longer what would run.')}</span>
+          <button type="button" className="link-btn" onClick={() => { setSnap(info); setOpened(new Set()) }}>{t('Show what would run now')}</button>
+        </div>
+      )}
+      {view.problems?.length > 0 && (
         <ul className="cd-problems">
-          {info.problems.map((p, i) => <li key={i}><Icon name="alert" size={11} /> <span className="mono">{p.file}</span> {p.error}</li>)}
+          {view.problems.map((p, i) => <li key={i}><Icon name="alert" size={11} /> <span className="mono">{p.file}</span> {p.error}</li>)}
         </ul>
       )}
-      {!info.scripts && <p className="small muted">{t('It sets no setup, run or archive scripts, so nothing of it runs here.')}</p>}
-      {info.scripts && open && (
+      {!view.scripts && <p className="small muted">{t('It sets no setup, run or archive scripts, so nothing of it runs here.')}</p>}
+      {view.scripts && !view.ok && view.changed && view.before && <Changes before={view.before} now={view} />}
+      {view.scripts && open && (
         <dl className="cd-list">
-          {info.setup && <><dt>{t('Setup')} <i>{t('in each new worktree, before its agent starts')}</i></dt><dd><Cmd text={info.setup} /></dd></>}
-          {info.actions?.length > 0 && <><dt>{t('Run')} <i>{t("from the agent's Preview tab")}</i></dt><dd>{info.actions.map((a) => <div key={a.id} className="cd-action"><span className="cd-action-name">{a.name}{a.default && info.actions.length > 1 ? <i> · {t('default')}</i> : null}{a.cwd ? <i> · {a.cwd}</i> : null}</span><Cmd text={a.command} /></div>)}</dd></>}
-          {info.archive && <><dt>{t('Archive')} <i>{t('when its worktree is removed')}</i></dt><dd><Cmd text={info.archive} /></dd></>}
+          {view.setup && <><dt>{t('Setup')} <i>{t('in each new worktree, before its agent starts')}</i></dt><dd><Cmd text={view.setup} opened={opened.has('setup')} onOpen={() => openOne('setup')} /><Named list={namedOf('setup')} opened={opened} open={openOne} /></dd></>}
+          {view.actions?.length > 0 && <><dt>{t('Run')} <i>{t("from the agent's Preview tab")}</i></dt><dd>{view.actions.map((a) => <div key={a.id} className="cd-action"><span className="cd-action-name"><Visible text={a.name} />{a.default && view.actions.length > 1 ? <i> · {t('default')}</i> : null}{a.cwd ? <i> · <Visible text={a.cwd} /></i> : null}</span><Cmd text={a.command} opened={opened.has(`run ${a.id}`)} onOpen={() => openOne(`run ${a.id}`)} /><Named list={namedOf(`run:${a.id}`)} opened={opened} open={openOne} /></div>)}</dd></>}
+          {view.archive && <><dt>{t('Archive')} <i>{t('when its worktree is removed, if its agent had Full Access')}</i></dt><dd><Cmd text={view.archive} opened={opened.has('archive')} onOpen={() => openOne('archive')} /><Named list={namedOf('archive')} opened={opened} open={openOne} /></dd></>}
+          {view.runMode === 'nonconcurrent' && <><dt>{t('Run mode')}</dt><dd className="small">{t("Nonconcurrent: starting an action stops the repository's actions in other worktrees.")}</dd></>}
         </dl>
       )}
-      {info.scripts && !info.ok && (
+      {view.scripts && !view.ok && (
         <div className="cd-ask">
           <p className="small">
-            {info.changed ? <b>{t("They've changed since you OK'd them. ")}</b> : null}
-            {t("These come from the repository, so they're code: nothing of it runs until you OK it. They run as your own commands in the worktree, with none of Bridge AI's keys, and each worktree gets ten ports of its own (CONDUCTOR_PORT and the nine after it) and the CONDUCTOR_* variables.")}
+            {view.changed ? <b>{t("They've changed since you OK'd them. ")}</b> : null}
+            {t("These come from the repository, so they're code. Your OK is for these command lines and the files they name directly, as shown: if any of them changes, you're asked again. What they run in turn (an npm script, a tool in node_modules) runs as it is in the worktree. They run as your own commands, with none of Bridge AI's keys, and each worktree gets ten ports of its own (CONDUCTOR_PORT and the nine after it) and the CONDUCTOR_* variables.")}
           </p>
-          {info.canRun === false
-            ? <p className="small cd-where">{info.why}</p>
-            : info.canOk === false
+          {view.canRun === false
+            ? <p className="small cd-where">{view.why}</p>
+            : view.canOk === false
             ? <p className="small cd-where">{WHERE_OK()}</p>
-            : <div className="cd-ask-acts"><button type="button" className="btn small primary" onClick={ok} disabled={busy}><Icon name="check" size={12} /> {busy ? t('OK…') : t('OK, run them')}</button></div>}
+            : <div className="cd-ask-acts">
+              <button type="button" className="btn small primary cd-ok-btn" onClick={ok} disabled={busy || stale || unread > 0 || !open}><Icon name="check" size={12} /> {busy ? t('OK…') : t('OK, run them')}</button>
+              {unread > 0 && !stale && <span className="small muted">{unread === 1 ? t('Show the rest of the long one above first.') : t('Show the rest of the {n} long ones above first.', { n: unread })}</span>}
+            </div>}
           {err && <p className="error-text" role="alert">{err}</p>}
         </div>
       )}
@@ -105,11 +230,11 @@ export function ConductorBar({ c, pane, onChanged }) {
         ) : (
           <>
             {action && (running
-              ? <button type="button" className="btn small" onClick={() => call('stop', { id: `run:${action.id}` })} disabled={!!busy}><Icon name="stop" size={12} /> {t('Stop {name}', { name: action.name })}</button>
-              : <button type="button" className="btn small primary" onClick={() => { call('run', { id: action.id }); setShow(`run:${action.id}`) }} disabled={!!busy} title={action.command}><Icon name="play" size={12} /> {actions.length > 1 || action.name !== 'Run' ? t('Run {name}', { name: action.name }) : t('Run')}</button>)}
+              ? <button type="button" className="btn small" onClick={() => call('stop', { id: `run:${action.id}` })} disabled={!!busy}><Icon name="stop" size={12} /> {t('Stop {name}', { name: visibleText(action.name) })}</button>
+              : <button type="button" className="btn small primary" onClick={() => { call('run', { id: action.id }); setShow(`run:${action.id}`) }} disabled={!!busy} title={visibleText(action.command)}><Icon name="play" size={12} /> {actions.length > 1 || action.name !== 'Run' ? t('Run {name}', { name: visibleText(action.name) }) : t('Run')}</button>)}
             {actions.length > 1 && (
               <select className="cd-pick" value={action?.id || ''} onChange={(e) => setPick(e.target.value)} aria-label={t('Which action')}>
-                {actions.map((a) => <option key={a.id} value={a.id}>{a.name}{runOf(a)?.status === 'running' ? ` · ${t('running')}` : ''}</option>)}
+                {actions.map((a) => <option key={a.id} value={a.id}>{visibleText(a.name)}{runOf(a)?.status === 'running' ? ` · ${t('running')}` : ''}</option>)}
               </select>
             )}
             {c.ports && <span className="cd-chip mono" title={t('CONDUCTOR_PORT is {port}: this worktree has ports {range}', { port: c.ports.first, range: portsText(c.ports) })}>{t('Ports {range}', { range: portsText(c.ports) })}</span>}
@@ -125,7 +250,7 @@ export function ConductorBar({ c, pane, onChanged }) {
       {shown && (
         <div className="cd-output">
           <div className="cd-output-head">
-            {outputs.map((o) => <button key={o.key} type="button" className={`cd-tab ${o.key === shown.key ? 'on' : ''}`} onClick={() => setShow(o.key)}>{o.name} <span className={`cd-st cd-st-${o.r.status}`}>{STATUS()[o.r.status] || o.r.status}{o.r.status === 'failed' && o.r.code != null ? ` (${o.r.code})` : ''}</span></button>)}
+            {outputs.map((o) => <button key={o.key} type="button" className={`cd-tab ${o.key === shown.key ? 'on' : ''}`} onClick={() => setShow(o.key)}>{visibleText(o.name)} <span className={`cd-st cd-st-${o.r.status}`}>{STATUS()[o.r.status] || o.r.status}{o.r.status === 'failed' && o.r.code != null ? ` (${o.r.code})` : ''}</span></button>)}
             {shown.r.status === 'running' && shown.key !== 'setup' && <button type="button" className="ghost-btn" onClick={() => call('stop', { id: shown.key })}><Icon name="stop" size={11} /> {t('Stop')}</button>}
           </div>
           <pre className="cd-log mono" aria-label={t('Output of {name}', { name: shown.name })}>{shown.r.error ? `${shown.r.error}\n` : ''}{shown.r.log || (shown.r.status === 'running' ? t('Nothing printed yet…') : t('It printed nothing.'))}</pre>
@@ -151,8 +276,8 @@ export function ConductorStarts({ c, pane, onStarted }) {
   return (
     <>
       {c.actions.map((a) => (
-        <button key={a.id} type="button" className="pv-start cd-start" onClick={() => go(a)} title={a.command} disabled={(c.runs || []).some((r) => r.id === `run:${a.id}` && r.status === 'running')}>
-          <Icon name="play" size={12} /><span>{a.name === 'Run' ? t("Conductor's run script") : t("{name} (Conductor's)", { name: a.name })}</span><span className="muted small mono">{a.command.split('\n')[0]}</span>
+        <button key={a.id} type="button" className="pv-start cd-start" onClick={() => go(a)} title={visibleText(a.command)} disabled={(c.runs || []).some((r) => r.id === `run:${a.id}` && r.status === 'running')}>
+          <Icon name="play" size={12} /><span>{a.name === 'Run' ? t("Conductor's run script") : t("{name} (Conductor's)", { name: visibleText(a.name) })}</span><span className="muted small mono">{visibleText(a.command.split('\n')[0])}</span>
         </button>
       ))}
       {err && <p className="error-text" role="alert">{err}</p>}

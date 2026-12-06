@@ -76,9 +76,12 @@ function GitBit({ g, own }) {
   )
 }
 // What a close did with the worktrees of the agents in it (server: worktrees.tidy).
-const closedNote = (label, r) => [t('Closed {name}.', { name: label }), ...(r?.worktrees || []).map((w) => (w.removed
+// And how its Conductor archive script went (conductor.js), or why it didn't run.
+const archiveNote = (a) => (!a ? null : a.skipped ? t("Its Conductor archive script didn't run: {why}.", { why: a.skipped })
+  : a.status === 'done' ? t('Its Conductor archive script ran.') : a.code != null ? t('Its Conductor archive script failed (exit code {code}).', { code: a.code }) : t('Its Conductor archive script was stopped.'))
+const closedNote = (label, r) => [t('Closed {name}.', { name: label }), ...(r?.worktrees || []).flatMap((w) => [w.removed
   ? t('Its branch {branch} is kept; its folder is removed.', { branch: w.branch })
-  : t('Kept its folder on {branch}: {path}.', { branch: w.branch, path: w.kept })))].join(' ')
+  : t('Kept its folder on {branch}: {path}.', { branch: w.branch, path: w.kept }), archiveNote(w.archive)].filter(Boolean))].join(' ')
 
 // Small dropdown that closes on outside click or Esc.
 export function Menu({ items, onClose, align = 'right' }) {
