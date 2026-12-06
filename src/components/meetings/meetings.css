@@ -45,7 +45,7 @@ span.rec-dot { animation: none; }
 .mt-next { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }
 .mt-next > div { display: grid; flex: 1; min-width: 0; }
 .mt-next b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-empty.next { max-width: none; border-radius: var(--r-card); border: 1px dashed var(--line-2); }
+.mt-empty.next { max-width: none; margin: 0; border-radius: var(--r-card); border: 1px dashed var(--line-2); }
 .mt-empty .next-t { max-width: 480px; gap: 6px; }
 .mt-search { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 13.5px var(--font); }
 .mt-search:focus { border-color: var(--accent); background: var(--pane); outline: none; }
