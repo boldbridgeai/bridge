@@ -156,21 +156,74 @@ function scriptsOf(raw, rel, problems, legacy) {
   return out
 }
 
-// Files a script names directly, with their text: a path starting ./ or ../, or what follows sh, bash,
-// zsh, source or . (./script/setup.sh, bash script/setup.sh), found from the folder it runs in and only
-// inside the checkout, a text file of at most 64 KB (another is listed as not covered). What those
-// run in turn isn't followed.
+// Files a script names directly, with their text: a command that's a path (./x, ../x, bin/setup),
+// the file after sh, bash, zsh, source or . (past their options; none after -c), the script after an
+// interpreter (python3 x.py, node x.js, ruby, perl, php, bun, deno run, tsx...; none after -c, -e or
+// -m), and any other ./ or ../ path. Each is found from the folder it runs in: the script's own, or the
+// one a cd before it in the script moved to (cd sub && ./x.sh); after a cd that can't be followed (cd
+// "$CONDUCTOR_ROOT_PATH"), it's listed as not covered. Only inside the checkout, a text file of at most
+// 64 KB (another is listed as not covered). What those run in turn isn't followed.
 const NAMED_MAX = 64 * 1024
-const RUNS_FILE = new Set(['sh', 'bash', 'zsh', 'source', '.'])
+// What runs a file, and its options that mean there's no file to run (the code is in the command line,
+// or it's a module): sh -c, bash -ec, python3 -m, node -e...
+const SHELL_NO_FILE = /^-[a-zA-Z]*c[a-zA-Z]*$/
+const JS_NO_FILE = /^(-e|-p|--eval|--print)$/
+const RUNNERS = new Map([
+  ...['sh', 'bash', 'zsh', 'dash', 'ksh'].map((n) => [n, SHELL_NO_FILE]), ['source', null], ['.', null],
+  ...['python', 'python2', 'python3'].map((n) => [n, /^-[a-zA-Z]*[cm]$/]),
+  ...['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node'].map((n) => [n, JS_NO_FILE]),
+  ['ruby', /^-e$/], ['perl', /^-[eE]$/], ['php', /^-r$/], ['Rscript', /^-e$/], ['lua', /^-e$/], ['osascript', /^-e$/], ['pwsh', /^-(c|command)$/i],
+])
+// Options that take the next word as their value.
+const TAKES = new Set(['-r', '--require', '--import', '--loader', '-I', '-W', '-X', '-o', '-O'])
+const plainWord = (w) => !!w && !/[$`*?{}~\\[\]]/.test(w)
+const looksLikeFile = (w) => w.includes('/') || /\.\w+$/.test(w)
 export function namedIn(script) {
-  const words = String(script || '').match(/'[^']*'|"[^"$`\\]*"|[^\s;&|()<>'"]+/g) || []
+  const toks = String(script || '').match(/'[^']*'|"[^"$`\\]*"|&&|\|\||\d*[<>]+&?\d*|[;&|()\n]|[^\s;&|()<>'"]+/g) || []
   const out = []
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i].replace(/^(['"])(.*)\1$/, '$2')
-    if (!w || w.startsWith('-') || /[$`*?{}~\\]/.test(w)) continue
-    if (/^\.\.?\//.test(w) || (i > 0 && RUNS_FILE.has(words[i - 1]))) if (!out.includes(w)) out.push(w)
-    if (out.length >= 10) break
+  const add = (file, from) => { if (out.length < 12 && !out.some((x) => x.file === file && x.from === from)) out.push({ file, from }) }
+  const SEP = new Set([';', '&', '|', '&&', '||', '\n', '(', ')'])
+  let from = '.' // where commands run from, relative to the script's folder; null: not known
+  const stack = []
+  let cmd = []
+  const flush = () => {
+    const words = cmd.map((x) => x.replace(/^(['"])(.*)\1$/s, '$2'))
+    cmd = []
+    let i = 0
+    while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++ // FOO=bar before a command
+    const head = words[i]
+    if (!head) return
+    if (head === 'cd') {
+      const to = words.slice(i + 1).find((w) => !w.startsWith('-'))
+      from = from != null && to && plainWord(to) && !path.isAbsolute(to) ? path.join(from, to) : null
+      return
+    }
+    // A redirect's target is written to, not run.
+    const args = []
+    for (let j = i + 1; j < words.length; j++) { if (/^\d*[<>]/.test(words[j])) { j++; continue } args.push(words[j]) }
+    if (plainWord(head) && head.includes('/')) add(head, from)
+    if (RUNNERS.has(head)) {
+      const noFile = RUNNERS.get(head)
+      for (let j = 0; j < args.length; j++) {
+        const w = args[j]
+        if (noFile?.test(w)) break
+        if (TAKES.has(w)) { j++; continue }
+        if (w.startsWith('-')) continue
+        if (head === 'deno' && w === 'run') continue
+        if (plainWord(w) && looksLikeFile(w)) add(w, from)
+        break
+      }
+    }
+    for (const w of args) if (plainWord(w) && /^\.\.?\//.test(w)) add(w, from)
   }
+  for (const tok of toks) {
+    if (SEP.has(tok)) {
+      flush()
+      if (tok === '(') stack.push(from)
+      else if (tok === ')') from = stack.length ? stack.pop() : from
+    } else cmd.push(tok)
+  }
+  flush()
   return out
 }
 async function namedFiles(c, top) {
@@ -178,18 +231,20 @@ async function namedFiles(c, top) {
   const parts = [['setup', c.setup, null], ['archive', c.archive, null], ...c.actions.map((a) => [`run:${a.id}`, a.command, a.cwd])]
   const out = []
   for (const [script, text, cwd] of parts) {
-    for (const file of namedIn(text)) {
-      const p = path.resolve(top, cwd || '.', file)
+    for (const { file, from } of namedIn(text)) {
+      const at = from == null ? null : path.join(cwd || '.', from)
+      if (at == null) { out.push({ script, file, at: null, note: 'cd' }); continue }
+      const p = path.resolve(top, at, file)
       const real = await fs.promises.realpath(p).catch(() => null)
-      if (!real) { out.push({ script, file, note: 'missing' }); continue }
-      if (!inside(real, realTop)) { out.push({ script, file, note: 'outside' }); continue }
+      if (!real) { out.push({ script, file, at, note: 'missing' }); continue }
+      if (!inside(real, realTop)) { out.push({ script, file, at, note: 'outside' }); continue }
       const st = await fs.promises.stat(real).catch(() => null)
       if (!st?.isFile()) continue
-      if (st.size > NAMED_MAX) { out.push({ script, file, note: 'big' }); continue }
+      if (st.size > NAMED_MAX) { out.push({ script, file, at, note: 'big' }); continue }
       const buf = await fs.promises.readFile(real).catch(() => null)
-      if (!buf) { out.push({ script, file, note: 'missing' }); continue }
-      if (buf.includes(0)) { out.push({ script, file, note: 'binary' }); continue }
-      out.push({ script, file, text: buf.toString('utf8') })
+      if (!buf) { out.push({ script, file, at, note: 'missing' }); continue }
+      if (buf.includes(0)) { out.push({ script, file, at, note: 'binary' }); continue }
+      out.push({ script, file, at, text: buf.toString('utf8') })
     }
   }
   return out

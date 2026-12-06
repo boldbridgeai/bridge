@@ -15,9 +15,10 @@ const portsText = (p) => (p ? `${p.first}–${p.last}` : '')
 const WHERE_OK = () => (onThisComputer() ? t('They can be OK\'d in the Bridge AI app on this computer, or on a phone paired with it: not from a browser tab.') : t('They can be OK\'d in the Bridge AI app on that computer, or on a phone paired with it.'))
 
 // Characters that don't show, or that turn text around (bidi controls, zero-width ones, control
-// characters, odd spaces), shown as what they are, ⟨U+202E⟩, so what's read is what runs. Line breaks
-// and tabs are left as they are.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}   -   　]/gu
+// characters, odd spaces, blank letters such as the Hangul fillers and the Braille blank, variation
+// selectors), shown as what they are, ⟨U+202E⟩, so what's read is what runs. Line breaks and tabs are
+// left as they are.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u115F\u1160\u3164\uFFA0\u2800\u180B-\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu
 const code = (ch) => `⟨U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`
 const hiddenIn = (ch) => ch !== '\n' && ch !== '\t'
 // As text (a title, an option of a select): each hidden character written out.
@@ -74,43 +75,46 @@ function lineDiff(a, b) {
   while (j < B.length) out.push({ k: '+', line: B[j++] })
   return out
 }
-// The parts of what's OK'd, by name, as text: to compare one version with another.
+// The parts of what's OK'd, each by what it is (a script, an action, the run mode, a file a script
+// names, by that script and the folder it's found from), with a name to show and its text: to compare
+// one version with another. (Keyed by kind as well as name, so a file called Setup, or the same ./x.sh
+// named from two folders, is a part of its own.)
 const partsOf = (x) => {
   const out = new Map()
   if (!x) return out
-  if (x.setup) out.set(t('Setup'), x.setup)
-  for (const a of x.actions || []) out.set(t('Run: {name}', { name: a.id }), a.cwd ? `${a.command}\n# ${t('in {folder}', { folder: a.cwd })}` : a.command)
-  if (x.archive) out.set(t('Archive'), x.archive)
-  out.set(t('Run mode'), x.runMode || 'concurrent')
-  for (const f of x.named || []) out.set(`${f.file}`, f.text ?? `(${f.note})`)
+  if (x.setup) out.set('setup', { name: t('Setup'), text: x.setup })
+  for (const a of x.actions || []) out.set(`run\0${a.id}`, { name: t('Run: {name}', { name: a.id }), text: a.cwd ? `${a.command}\n# ${t('in {folder}', { folder: a.cwd })}` : a.command })
+  if (x.archive) out.set('archive', { name: t('Archive'), text: x.archive })
+  out.set('mode', { name: t('Run mode'), text: x.runMode || 'concurrent' })
+  for (const f of x.named || []) out.set(`file\0${f.script}\0${f.at ?? ''}\0${f.file}`, { name: f.at && f.at !== '.' ? t('{file} (in {folder}, from {script})', { file: f.file, folder: f.at, script: f.script }) : t('{file} (from {script})', { file: f.file, script: f.script }), text: f.text ?? `(${f.note})` })
   return out
 }
 // What changed since the version last OK'd: each part that did, line by line.
 function Changes({ before, now }) {
   const was = partsOf(before)
   const is = partsOf(now)
-  const names = [...new Set([...was.keys(), ...is.keys()])].filter((n) => was.get(n) !== is.get(n))
-  if (!names.length) return null
+  const keys = [...new Set([...was.keys(), ...is.keys()])].filter((k) => was.get(k)?.text !== is.get(k)?.text)
+  if (!keys.length) return null
   return (
     <div className="cd-changes" data-area="conductor-changes">
       <b className="small">{t("What changed since you OK'd them")}</b>
-      {names.map((n) => (
-        <div key={n} className="cd-change">
-          <span className="cd-action-name mono">{visibleText(n)}{!was.has(n) ? <i> · {t('new')}</i> : !is.has(n) ? <i> · {t('gone')}</i> : null}</span>
-          <pre className="cd-diff mono">{lineDiff(was.get(n) ?? null, is.get(n) ?? null).map((d, i) => <span key={i} className={`cd-d cd-d-${d.k === '+' ? 'add' : d.k === '-' ? 'del' : 'same'}`}>{d.k} <Visible text={d.line} />{'\n'}</span>)}</pre>
+      {keys.map((k) => (
+        <div key={k} className="cd-change">
+          <span className="cd-action-name mono">{visibleText((is.get(k) || was.get(k)).name)}{!was.has(k) ? <i> · {t('new')}</i> : !is.has(k) ? <i> · {t('gone')}</i> : null}</span>
+          <pre className="cd-diff mono">{lineDiff(was.get(k)?.text ?? null, is.get(k)?.text ?? null).map((d, i) => <span key={i} className={`cd-d cd-d-${d.k === '+' ? 'add' : d.k === '-' ? 'del' : 'same'}`}>{d.k} <Visible text={d.line} />{'\n'}</span>)}</pre>
         </div>
       ))}
     </div>
   )
 }
-const NOTE = () => ({ missing: t("isn't there: not covered by the OK"), outside: t('is outside the checkout: not covered by the OK'), big: t('is over 64 KB: not shown, not covered by the OK'), binary: t("isn't a text file: not covered by the OK") })
+const NOTE = () => ({ missing: t("isn't there: not covered by the OK"), outside: t('is outside the checkout: not covered by the OK'), big: t('is over 64 KB: not shown, not covered by the OK'), binary: t("isn't a text file: not covered by the OK"), cd: t("runs after a cd Bridge AI can't follow: not covered by the OK") })
 // The files a script names directly (./script/setup.sh), with their text: part of what's OK'd.
 function Named({ list, opened, open }) {
   if (!list?.length) return null
   return list.map((f) => (
-    <div key={`${f.script} ${f.file}`} className="cd-named">
-      <span className="cd-action-name">{tn('It runs {file}', { file: <span className="mono"><Visible text={f.file} /></span> })}{f.text == null ? ` ${NOTE()[f.note] || ''}` : t(', which says:')}</span>
-      {f.text != null && <Cmd text={f.text} opened={opened.has(`f ${f.script} ${f.file}`)} onOpen={() => open(`f ${f.script} ${f.file}`)} />}
+    <div key={`${f.script} ${f.at} ${f.file}`} className="cd-named">
+      <span className="cd-action-name">{tn('It runs {file}', { file: <span className="mono"><Visible text={f.file} /></span> })}{f.at && f.at !== '.' ? <> {tn('in {folder}', { folder: <span className="mono"><Visible text={f.at} /></span> })}</> : null}{f.text == null ? ` ${NOTE()[f.note] || ''}` : t(', which says:')}</span>
+      {f.text != null && <Cmd text={f.text} opened={opened.has(`f ${f.script} ${f.at} ${f.file}`)} onOpen={() => open(`f ${f.script} ${f.at} ${f.file}`)} />}
     </div>
   ))
 }
@@ -137,7 +141,7 @@ export function ConductorScripts({ info, at, onOk, open: startOpen = false, titl
   const longs = view.scripts ? [
     ...(view.setup && isLong(view.setup) ? ['setup'] : []), ...(view.archive && isLong(view.archive) ? ['archive'] : []),
     ...(view.actions || []).filter((a) => isLong(a.command)).map((a) => `run ${a.id}`),
-    ...(view.named || []).filter((f) => f.text != null && isLong(f.text)).map((f) => `f ${f.script} ${f.file}`),
+    ...(view.named || []).filter((f) => f.text != null && isLong(f.text)).map((f) => `f ${f.script} ${f.at} ${f.file}`),
   ] : []
   const unread = longs.filter((k) => !opened.has(k)).length
   const ok = async () => {
