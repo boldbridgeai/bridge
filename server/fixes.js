@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
-import { IS_MAC, IS_WIN, HOME, ROOT, brewInstall } from './paths.js'
+import { IS_MAC, IS_WIN, HOME, ROOT, brewInstall, cleanAppEnv } from './paths.js'
 import { loginPath, which } from './agents.js'
 import * as reminders from './reminders.js'
 
@@ -281,11 +281,9 @@ export function openBridge(go = true) {
   if (!a.desktop && !exe && !(DRYRUN && process.env.BRIDGE_TEST_APP === '1')) return null
   if (!go) return true
   if (DRYRUN) { console.log('[fix dry-run] open Bridge AI'); return Promise.resolve({ ok: true, dryRun: true }) }
-  if (a.desktop) return new Promise((resolve, reject) => execFile('/usr/bin/open', [a.bundle], { timeout: 15000 }, (err) => (err ? reject(new Error(String(err.message).split('\n')[0])) : resolve({ ok: true }))))
+  if (a.desktop) return new Promise((resolve, reject) => execFile('/usr/bin/open', [a.bundle], { timeout: 15000, env: cleanAppEnv(process.env) }, (err) => (err ? reject(new Error(String(err.message).split('\n')[0])) : resolve({ ok: true }))))
   return new Promise((resolve, reject) => {
-    const env = { ...process.env }
-    delete env.ELECTRON_RUN_AS_NODE
-    const c = spawn(exe, [], { detached: true, stdio: 'ignore', env })
+    const c = spawn(exe, [], { detached: true, stdio: 'ignore', env: cleanAppEnv(process.env) })
     c.once('error', (e) => reject(e))
     c.unref()
     setTimeout(() => resolve({ ok: true }), 500)
