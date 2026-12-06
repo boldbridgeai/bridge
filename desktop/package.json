@@ -34,6 +34,7 @@
       "main.js",
       "crashes.js",
       "preload.js",
+      "tile.js",
       "tile-preload.js",
       "dictation.js",
       "askapp.js",

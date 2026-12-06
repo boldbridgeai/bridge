@@ -525,6 +525,12 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, helper = null, tool = 
     }
     if (what === 'screen') {
       if (await screenOk()) return 'ok'
+      if (helper) {
+        helper.watch?.(5 * 60_000)
+        if (await helper.ask('screen').catch(() => null)) return 'ok'
+        await new Promise((r) => setTimeout(r, 350))
+        if (await screenOk()) return 'ok'
+      }
       await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture').catch(() => {})
       askAccess?.('screen')
       return 'opened'

@@ -267,7 +267,22 @@ func facesIn(_ shots: [CGImage]) -> String {
 signal(SIGPIPE, SIG_DFL) // stdout closed: the server has gone, so do we
 let args = CommandLine.arguments.dropFirst()
 if args.first == "screen" { print("{\"allowed\":\(CGPreflightScreenCaptureAccess())}"); exit(0) }
-if args.first == "screen-ask" { print("{\"allowed\":\(CGRequestScreenCaptureAccess())}"); exit(0) }
+if args.first == "screen-ask" {
+  // CoreGraphics plus a brief ScreenCaptureKit look before exiting so tccd registers Bridge AI
+  // Screen in System Settings › Screen & System Audio Recording rather than dropping on immediate exit.
+  var allowed = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
+  if !allowed {
+    let done = DispatchSemaphore(value: 0)
+    Task.detached {
+      defer { done.signal() }
+      if (try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)) != nil { allowed = true }
+    }
+    _ = done.wait(timeout: .now() + 1.5)
+    allowed = allowed || CGPreflightScreenCaptureAccess()
+  }
+  print("{\"allowed\":\(allowed)}")
+  exit(0)
+}
 // (--window <id>: that window of theirs only.)
 func windowArg(_ a: [String]) -> (UInt32?, [String]) {
   if a.count >= 2, a[0] == "--window", let id = UInt32(a[1]) { return (id, Array(a.dropFirst(2))) }

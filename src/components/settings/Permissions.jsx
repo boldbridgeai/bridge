@@ -51,6 +51,9 @@ function Handover() {
   const allow = (label = t('Allow Bridge AI Screen')) => <button type="button" className="btn small primary" onClick={() => Promise.resolve(app.screenHandoverAsk('all')).catch(() => {})}>{label}</button>
   const retry = () => { setRetrying(true); Promise.resolve(app.screenRestart?.()).catch(() => {}).finally(() => setRetrying(false)) }
   const diagnose = () => { setDiag('busy'); Promise.resolve(app.screenDiagnose?.()).then((v) => setDiag(v && Array.isArray(v.lines) ? v : { lines: [] }), () => setDiag({ lines: [] })) }
+  const whySeparate = pending.length > 0
+    ? t("Why a separate helper: macOS shares Bridge AI's own permissions with the coding agents you run. Keeping Screen Recording, Accessibility and Input Monitoring on Bridge AI Screen means only Bridge AI's own features use them, not your agents. Until you turn it on, Bridge AI keeps using its existing permission; once Bridge AI Screen is on, Bridge AI cleans up its old entry.")
+    : t("Why a separate helper: macOS shares Bridge AI's own permissions with the coding agents you run. Keeping Screen Recording, Accessibility and Input Monitoring on Bridge AI Screen means only Bridge AI's own features use them, not your agents.")
   const more = (first = null) => (
     <>
       <div className="perm-handover-acts">
@@ -59,6 +62,7 @@ function Handover() {
         <button type="button" className="btn small" aria-expanded={details} onClick={() => setDetails((d) => !d)}>{details ? t('Hide Details') : t('Show Details')}</button>
       </div>
       {details && <>
+        <p className="muted small perm-handover-why">{whySeparate}</p>
         {history.length > 0 && <ul className="perm-handover-log">{history.slice(0, 10).map((x, i) => <li key={i}><span className="muted">{new Date(x.at).toLocaleTimeString()}</span> {String(x.said || '')}</li>)}</ul>}
         {typeof app.screenDiagnose === 'function' && <button type="button" className="btn small" disabled={diag === 'busy'} onClick={diagnose}>{t('Diagnose Bridge AI Screen')}</button>}
         {diag && diag !== 'busy' && <ul className="perm-handover-log perm-diag" data-diag={diag.lines.length}>{diag.lines.map((l, i) => <li key={i}>{String(l)}</li>)}</ul>}
@@ -70,7 +74,7 @@ function Handover() {
   if (quiet) {
     return (
       <div className="perm-helper" data-handover="">
-        <p className="muted small">{t('Bridge AI Screen, a helper app inside Bridge AI, holds Screen Recording, Accessibility and Input Monitoring for its features, so the agents you run can\'t use them.')}</p>
+        <p className="muted small">{t('Bridge AI Screen handles meeting slides and speaker names, dictation paste, and Remote Screen on this Mac.')}</p>
         {more()}
       </div>
     )
@@ -78,31 +82,31 @@ function Handover() {
   return (
     <div className="perm-handover" data-handover={pending.join(',')} data-lost={lost.join(',')} data-instead={instead.join(',')} data-taken={taken.join(',')} data-trouble={trouble ? trouble.why : ''} data-guide={guide ? guide.at : ''}>
       {trouble && <>
-        <b>{trouble.n > 1 ? t('Something keeps stopping Bridge AI Screen') : t('Bridge AI Screen stopped')}</b>
-        <p>{trouble.said} {t("Bridge AI's screen and keyboard features need it.")}</p>
+        <b>{trouble.n > 1 ? t('Bridge AI Screen keeps stopping') : t('Bridge AI Screen stopped')}</b>
+        <p>{trouble.said} {t('Meeting capture, dictation paste and Remote Screen need it.')}</p>
       </>}
       {pending.length > 0 && <>
-        <b>{t('Hand the screen and keyboard to Bridge AI Screen')}</b>
-        <p>{t("Bridge AI's screen and keyboard features now run in Bridge AI Screen, a helper app inside Bridge AI, so the agents you run can't use them. Until you allow it, they keep using what you allowed Bridge AI, which agents can use too. Once it's allowed, Bridge AI takes its own off.")}</p>
+        <b>{t('Turn on Bridge AI Screen')}</b>
+        <p>{t("Bridge AI uses Bridge AI Screen to capture slides and see who's speaking in meetings, paste what you dictate, and show this Mac on your phone. Allow it once so those features keep working smoothly.")}</p>
         {h?.stuck && <p className="muted">{t('Waiting since {when}.', { when: new Date(h.since).toLocaleString() })}</p>}
       </>}
       {instead.length > 0 && (taken.length > 0
         ? <>
-          <b>{t('Something on this Mac keeps taking {what} from Bridge AI Screen', { what: named(taken) })}</b>
-          <p>{t("Bridge AI Screen had it and lost it more than once in the last hour, and it's on for Bridge AI, which agents run as. Check what's running on this Mac, then turn on Bridge AI Screen again.")}</p>
+          <b>{t('{what} keeps turning off for Bridge AI Screen', { what: named(taken) })}</b>
+          <p>{t("Bridge AI Screen lost {what} more than once in the last hour while it stayed on for Bridge AI. Check what's resetting permissions on this Mac, then turn Bridge AI Screen back on.", { what: named(taken) })}</p>
         </>
         : <>
           <b>{t('Turn on Bridge AI Screen instead')}</b>
-          <p>{t('{what} is on for Bridge AI, which agents run as, and off for Bridge AI Screen. Once Bridge AI Screen has it, Bridge AI takes its own off.', { what: named(instead) })}</p>
+          <p>{t('{what} is turned on for Bridge AI rather than Bridge AI Screen. Allow Bridge AI Screen so meeting capture, dictation and Remote Screen run through it; Bridge AI will clean up its old entry automatically.', { what: named(instead) })}</p>
         </>)}
       {lost.length > 0 && <>
-        <b>{t('Bridge AI Screen no longer has {what}', { what: named(lost) })}</b>
-        <p>{t("What needs it is off until you allow it again. Bridge AI doesn't use its own instead.")}</p>
+        <b>{t('Turn {what} back on for Bridge AI Screen', { what: named(lost) })}</b>
+        <p>{t('Allow Bridge AI Screen again so meeting capture, dictation and Remote Screen can use {what}.', { what: named(lost) })}</p>
       </>}
       {asking && (guide
-        ? <p className="muted">{t('Now: {what}. In System Settings, turn on Bridge AI Screen. This moves on by itself once it is.', { what: t(HANDED[guide.at]) })}</p>
-        : <p className="muted">{t('One step for {what}.', { what: named([...pending, ...instead, ...lost]) })}</p>)}
-      {managed.length > 0 && <p>{t("A profile on this Mac allows {what} to Bridge AI, so agents can use it too. Ask whoever manages this Mac to allow it to Bridge AI Screen instead.", { what: named(managed) })}</p>}
+        ? <p className="muted">{t("Now: {what}. Turn on the Bridge AI Screen switch in System Settings — this continues automatically once it's on.", { what: t(HANDED[guide.at]) })}</p>
+        : <p className="muted">{t('Quick setup for {what}.', { what: named([...pending, ...instead, ...lost]) })}</p>)}
+      {managed.length > 0 && <p>{t("This Mac's management profile allows {what} for Bridge AI. Ask your administrator to allow Bridge AI Screen instead.", { what: named(managed) })}</p>}
       {more(asking ? allow(guide ? t('Open System Settings Again') : undefined) : null)}
     </div>
   )

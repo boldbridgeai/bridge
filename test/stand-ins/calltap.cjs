@@ -16,6 +16,12 @@ const read = () => { try { return JSON.parse(fs.readFileSync(ctl, 'utf8')) || {}
 const level = () => Number(read().level) || 0
 const access = read().access
 if (args.includes('--check')) { process.stdout.write(`${access || 'unknown'}\n`); process.exit(0) }
+if (args.includes('--ask')) {
+  const ans = read().ask || access || 'unknown'
+  fs.appendFileSync(path.join(__dirname, 'calltap.log'), `ask ${ans}\n`)
+  process.stdout.write(`${ans}\n`)
+  process.exit(0)
+}
 fs.appendFileSync(path.join(__dirname, 'calltap.log'), `start ${access || ''}\n`)
 if (access) process.stderr.write(`access ${access}\n`)
 const denied = access === 'denied' ? level() : null
