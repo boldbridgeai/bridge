@@ -1590,6 +1590,9 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .perm-handover p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); max-width: 46em; }
 .perm-handover-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .perm-handover-log { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+.perm-helper { display: grid; gap: 6px; justify-items: start; margin: 0 0 12px; }
+.perm-helper p { margin: 0; max-width: 46em; }
+.perm-diag { overflow-wrap: anywhere; user-select: text; }
 .perm-row { display: grid; gap: 6px; padding: 10px 12px; min-width: 0; }
 .perm-row + .perm-row { border-top: 1px solid var(--line); }
 .perm-row-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
