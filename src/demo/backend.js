@@ -14,6 +14,7 @@ import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
 import { pageConsent, pageGate, NOT_CONSENT } from '../standalone/consent.js'
 import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.js'
 import { arrange, FOR } from '../../shared/homelayout.js'
+import { excerpt } from '../../shared/excerpt.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -422,7 +423,7 @@ export function createDemo({ everything = true } = {}) {
     const last = [...a.log].reverse().find((m) => m.role === 'assistant' || m.role === 'user')
     const tool = a.log.at(-1)?.role === 'tool' ? a.log.at(-1) : null
     if (!last && !tool) return null
-    return { text: last ? last.text.replace(/[*`#>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 220) : '', role: last?.role || null, tool: tool ? `${tool.tool}: ${tool.hint}` : null, ts: a.log.at(-1)?.ts || null }
+    return { text: last ? excerpt(last.text, 220) : '', role: last?.role || null, tool: tool ? `${tool.tool}: ${tool.hint}` : null, ts: a.log.at(-1)?.ts || null }
   }
   function screen(pane, lines) {
     const a = S.agents.get(pane)

@@ -8,6 +8,8 @@
 //                                           "stuck weekly limit" logs the weekly one with its
 //                                           working line still on screen, as Claude Code can leave it;
 //                                           "table" ends it with a reply holding a wide table,
+//                                           "formatting" with a long failed notice and a reply in
+//                                           Markdown (a table, a heading, a list, code, a link),
 //                                           "diagram" with one holding a Mermaid flowchart,
 //                                           "find" with a conversation to find words in: "ledger"
 //                                           five times (Ledger once, LEDGER once), a Read of
@@ -293,6 +295,10 @@ if (asks) {
     setTimeout(() => process.stdout.write(`\x1b[2J\x1b[H${go ? `Ran ${asks}. Everything is up.` : 'Stopped, as you asked.'}\r\n\r\n✻ Brewed for 9s\r\n${rule}\r\n❯ \x1b[7m \x1b[27m\r\n${rule}\r\n`), 2500)
   })
   setInterval(() => {}, 1 << 30)
+} else if (message === 'formatting') {
+  // At work a moment, then done: finished work to look at (Home, Needs You).
+  draw(true)
+  setTimeout(() => { process.stdout.write('\x1b[2J\x1b[H'); draw(false) }, 5000)
 } else draw((message !== 'idle' && message !== 'table' && message !== 'diagram' && !limited) || stuck)
 
 // Then the shells' output and the subagent's own files, so the log's last notice is the last thing written.
@@ -339,6 +345,12 @@ notice(6, '<task-id>bsh2</task-id>\n<tool-use-id>toolu_S2</tool-use-id>\n<status
 notice(5, '<task-id>bmon1</task-id>\n<summary>Monitor event: "Watch the deploy"</summary>\n<event>deploy 1 of 3 healthy\ndeploy 2 of 3 healthy</event>')
 // A reply with a table as wide as a real one, too wide for a phone.
 if (message === 'table') use(0, [{ type: 'text', text: 'Where each ticket stands:\n\n| Ticket | What changed | Who reviews it | Status |\n|---|---|---|---|\n| PLT-12) | The billing export rounds each line before it adds them up, so totals match the invoices | Priya Shah | Done |\n| PLT-15 | Refunds keep their original currency through the whole export | Dan Ruiz | In review |' }])
+// A long failed notice with an address in it, then a reply in Markdown (a table, a heading, a list,
+// bold, code and a link), for how each shows on a phone (phone-formatting).
+if (message === 'formatting') {
+  notice(1, '<task-id>bsh9</task-id>\n<status>failed</status>\n<summary>The deploy check failed · see https://ci.example.com/acme/billing/actions/runs/1234567890/job/9876543210?check_suite_focus=true&pr=412 · it tries again at 1pm (America/Los_Angeles) (error type timeout, HTTP 504, request id req_011Chis1MrumiUGcNcq3BgfJ, model sent to the API: claude-opus-5-5)</summary>')
+  use(0, [{ type: 'text', text: 'Six helpers are working, each in its own clone on its own branch, and each will come back with a tested PR. Nothing merges until 3.25.0 is out.\n\n| Roadmap | Feature | Aim |\n|---|---|---|\n| 1 | Any agent CLI by name: add yours | Reach |\n| 2 | **Bots** that write | Fun |\n\n## Next\n\n- `phone-formatting`: the [excerpt](https://github.com/acme/app/pull/1) fix\n- **Home** filters\n\n```bash\nnpm ci\n```' }])
+}
 // A reply with a diagram in it, and the file it's also in.
 if (message === 'diagram') use(0, [{ type: 'text', text: 'Here is the checkout flow, also in `flow.mmd`:\n\n```mermaid\nflowchart LR\n  Cart --> Pay[Payment] --> Done\n```' }])
 // Words to find, the last thing in the conversation.

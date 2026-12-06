@@ -1,0 +1,12 @@
+{
+  "SPPowerDataType" : [
+    {
+      "_name" : "sppower_information",
+      "AC Power" : { "Current Power Source" : "TRUE", "Wake On LAN" : "Yes" }
+    },
+    {
+      "_name" : "sppower_hwconfig_information",
+      "sppower_ups_installed" : "FALSE"
+    }
+  ]
+}

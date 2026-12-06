@@ -38,7 +38,7 @@ span.rec-dot { animation: none; }
 .app.narrow .rec-name { display: none; }
 .app.narrow .rec-pill { padding: 0 9px; gap: 6px; }
 
-.mt-home, .mt-page { height: 100%; overflow: auto; padding: 22px clamp(14px, 3vw, 32px) 28px; background: var(--pane); display: grid; align-content: start; gap: 12px; }
+.mt-home, .mt-page { height: 100%; overflow: auto; padding: 22px clamp(14px, 3vw, 32px) 28px; background: var(--pane); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; }
 .mt-home { max-width: 860px; width: 100%; margin: 0 auto; }
 .mt-next { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line-2)); background: color-mix(in srgb, var(--accent) 6%, var(--pane)); }
 .mt-next > div { display: grid; flex: 1; min-width: 0; }
@@ -141,7 +141,7 @@ span.rec-dot { animation: none; }
 .mt-so-far .mt-text { color: var(--ink-2); }
 .mt-hint { margin: 6px 0; }
 
-.mt-ask { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.mt-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
 .mt-qa { display: grid; gap: 2px; }
 .mt-q { margin: 0; font-weight: 600; font-size: 13.5px; }
 .mt-a { font-size: 13.5px; line-height: 1.55; }
@@ -1029,6 +1029,8 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .mt-places button { padding: 0 14px; font-size: 13.5px; }
 .app.narrow .mt-view .mt-tagbar button { height: auto; min-height: 40px; padding: 0 14px; font-size: 13.5px; }
 .app.narrow .mt-view .mt-suggest .chip { padding: 0 12px; font-size: 13px; }
+/* A suggestion longer than the screen is wide goes on to a second line rather than past its edge. */
+.app.narrow .mt-view .mt-suggest .chip { white-space: normal; text-align: left; padding-block: 6px; border-radius: 20px; }
 .app.narrow .mt-view .mt-from-chip { padding: 0 12px; font-size: 12.5px; }
 .app.narrow .mt-view :is(.mt-search, .mt-askbox input, .mt-start select, .mt-start-dir, .mt-tool select, .mt-sec input, .mt-line-note, .mt-pic input, .mt-attach-row input) { height: 40px; font-size: 16px; }
 .app.narrow .mt-view :is(.mt-line-edit textarea, .mt-start-told textarea) { font-size: 16px; }

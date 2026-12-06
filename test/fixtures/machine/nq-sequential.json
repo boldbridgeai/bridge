@@ -1,0 +1,13 @@
+{
+  "base_rtt" : 34.9,
+  "dl_flows" : 8,
+  "dl_responsiveness" : 520.5,
+  "dl_throughput" : 2412000,
+  "end_date" : "12/5/26, 9:43:40 AM",
+  "interface_name" : "en1",
+  "os_version" : "Version 14.6 (Build 23G80)",
+  "start_date" : "12/5/26, 9:43:01 AM",
+  "ul_flows" : 8,
+  "ul_responsiveness" : 280.5,
+  "ul_throughput" : 812000
+}

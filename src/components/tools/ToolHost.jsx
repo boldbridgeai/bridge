@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
 import ToolDialog, { ToolPicker, JobTray, AskForm } from './ToolDialog.jsx'
+import MachineTool from './MachineTool.jsx'
 import { useTools, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
-import { MEDIA, asksFirst } from '../../tools.js'
+import { MEDIA, asksFirst, TOOLS } from '../../tools.js'
 import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
 import './tools.css'
 
@@ -14,7 +15,9 @@ import './tools.css'
 // dropped anywhere in the window that nothing there takes (a message box, Studio's folders and a
 // meeting take their own; audio and video are Transcribe's: transcribehost.jsx), with a sign while
 // they're over it; a job for Chief of Staff (openAsk): its form, or Chief of Staff started on one
-// that asks nothing; and the tray of jobs run from this window.
+// that asks nothing; a tool with a screen of its own (Network Speed, What's Using Space, Battery
+// Health, Disk Speed: MachineTool.jsx), also when it's asked for by its old name as a job for Chief
+// of Staff; and the tray of jobs run from this window.
 
 // A file of this device's, as a tool takes it: its path when the desktop app has one (so what's made
 // goes beside it), else the file itself, sent when it runs.
@@ -26,7 +29,7 @@ const forTools = (dt) => [...(dt?.types || [])].includes('Files') && [...(dt?.it
 
 export default function ToolHost() {
   const cat = useTools()
-  const [open, setOpen] = useState(null) // { tool, files, door }, { ask, files, door } or { pick: files, door }
+  const [open, setOpen] = useState(null) // { tool, files, door }, { ask, files, door }, { screen, door } or { pick: files, door }
   const [over, setOver] = useState(false)
   const [inForm, setInForm] = useState(() => new Set()) // jobs a form is showing (not the tray)
   const [note, setNote] = useState(null)
@@ -46,9 +49,12 @@ export default function ToolHost() {
       if (!cat) return
       const d = e.detail || {}
       const files = d.files || []
+      // (A job that's a tool with a screen now opens its screen.)
+      const screen = cat.tools.find((x) => x.screen && x.id === (d.id || d.ask))
+      if (screen) { setOpen({ screen, door: d.door || 'page' }); return }
       if (d.ask) {
         const ask = d.ask === 'other' ? OTHER : cat.asks.find((x) => x.id === d.ask)
-        if (!ask) { say(t('Chief of Staff can\'t do that on this computer.')); return }
+        if (!ask) { say(TOOLS.some((x) => x.id === d.ask) ? t('That tool can\'t run on this computer.') : t('Chief of Staff can\'t do that on this computer.')); return }
         if (asksFirst(ask)) setOpen({ ask, files, door: d.door || 'page' })
         else askChief(ask, {}).catch((x) => say(x.message))
       } else if (d.id) {
@@ -105,6 +111,7 @@ export default function ToolHost() {
       {over && createPortal(<div className="tf-over tl-over" aria-hidden="true"><div><Icon name="toolbox" size={22} /><b>{t('Drop for tools')}</b><span className="small">{t('PDFs, pictures and documents')}</span></div></div>, document.body)}
       {open?.tool && <ToolDialog cat={cat} tool={open.tool} files={open.files} door={open.door} onClose={() => setOpen(null)} onJob={(id) => setInForm((s) => new Set([...s, id]))} />}
       {open?.ask && <AskForm cat={cat} ask={open.ask} files={open.files} onClose={() => setOpen(null)} />}
+      {open?.screen && <MachineTool cat={cat} tool={open.screen} door={open.door} onClose={() => setOpen(null)} />}
       {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
       <JobTray hidden={open?.tool ? inForm : new Set()} />
       {note && createPortal(<div className="tl-toast" role="alert">{note}</div>, document.body)}

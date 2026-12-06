@@ -3,6 +3,7 @@ import { PaneHeader, usePersisted } from './layout.jsx'
 import { usePoll, fmtRelative } from '../api.js'
 import { t, tx } from '../i18n/index.js'
 import { ownTitle } from '../agentTitle.js'
+import { plainOf } from '../../shared/excerpt.js'
 
 const FILTERS = [
   ['all', tx('All')],
@@ -58,7 +59,7 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
         </div>
         {p?.tool && a.status === 'working'
           ? <p className="tile-preview mono"><Icon name="tool" size={11} /> {p.tool}</p>
-          : <p className="tile-preview">{p?.text || <span className="muted">{t('No messages yet')}</span>}</p>}
+          : <p className="tile-preview">{plainOf(p?.text) || <span className="muted">{t('No messages yet')}</span>}</p>}
         <SubagentRows s={a.subagents} />
       </button>
       <footer className="tile-foot">

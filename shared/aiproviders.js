@@ -29,6 +29,8 @@ export const PROVIDERS = {
   github: { name: 'GitHub' },
   sourcegraph: { name: 'Sourcegraph' },
   alibaba: { name: 'Alibaba Cloud' },
+  augment: { name: 'Augment Code' },
+  factory: { name: 'Factory' },
   opencode: { name: 'OpenCode', setUp: true },
   aider: { name: 'Aider', setUp: true },
   goose: { name: 'Goose', setUp: true },
@@ -57,6 +59,11 @@ const AGENTS = {
   aider: ['aider', 'Aider'],
   goose: ['goose', 'Goose'],
   crush: ['crush', 'Crush'],
+  kiro: ['aws', 'Kiro CLI'],
+  kimi: ['moonshot', 'Kimi Code'],
+  auggie: ['augment', 'Auggie'],
+  droid: ['factory', 'Droid'],
+  vibe: ['mistral', 'Mistral Vibe'],
 }
 // Each route of a model's id ("<route>:<model>", server/chatmodels.js) that leaves this computer,
 // and what it's called there. cli:<kind> is an agent's one-shot mode, as the agent.
@@ -109,7 +116,8 @@ const CLOUD = {
 const make = (pair) => (pair && PROVIDERS[pair[0]] ? { id: pair[0], name: PROVIDERS[pair[0]].name, via: pair[1], ...(PROVIDERS[pair[0]].setUp ? { setUp: true } : {}) } : null)
 
 // { id, name, via, setUp? } for an agent of this kind, or null for one that sends nothing on (a
-// shell). An agent Bridge AI doesn't know by name is asked about as itself.
+// shell). An agent Bridge AI doesn't know by name (one of your own, Settings › Agents & Models ›
+// Agents › Your Own Agents) is asked about as itself.
 export function ofAgent(kind, label = null) {
   const k = String(kind || '')
   if (!k || k === 'shell') return null

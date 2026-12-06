@@ -68,7 +68,7 @@ export function FolderField({ f, value, set, onState }) {
       <label className="na-label" htmlFor={id}>{t(f.label)}{!f.required && <i>{t('optional')}</i>}</label>
       <div className={`na-dir${missing ? ' bad' : ''}`}>
         <Icon name="folder" size={13} />
-        <input ref={ref} id={id} className="mono" value={value} placeholder="~/Documents/…" spellCheck="false" autoCapitalize="off" autoCorrect="off" autoComplete="off"
+        <input ref={ref} id={id} className="mono" value={value} placeholder={f.placeholder ? t(f.placeholder) : '~/Documents/…'} title={f.title || undefined} spellCheck="false" autoCapitalize="off" autoCorrect="off" autoComplete="off"
           onChange={(e) => { set(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={(e) => { if (e.key === 'Tab' && open && dirs.dirs[0] && !e.shiftKey && dirs.dirs[0] !== value) { e.preventDefault(); set(dirs.dirs[0]) } else if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false) } }} />
         {pick && <button type="button" className="btn small na-pick" onClick={async () => { const p = await pick(dirs.path || undefined).catch(() => null); if (p) { set(tildePath(p)); setOpen(false) } }}>{t('Choose…')}</button>}

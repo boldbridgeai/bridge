@@ -1,0 +1,23 @@
+{
+  "SPPowerDataType" : [
+    {
+      "_name" : "spbattery_information",
+      "sppower_battery_charge_info" : {
+        "sppower_battery_at_warn_level" : "FALSE",
+        "sppower_battery_current_capacity" : 4123,
+        "sppower_battery_fully_charged" : "FALSE",
+        "sppower_battery_is_charging" : "FALSE",
+        "sppower_battery_max_capacity" : 5103
+      },
+      "sppower_battery_health_info" : {
+        "sppower_battery_cycle_count" : 912,
+        "sppower_battery_health" : "Service Recommended"
+      }
+    },
+    {
+      "_name" : "sppower_ac_charger_information",
+      "sppower_battery_charger_connected" : "FALSE",
+      "sppower_battery_is_charging" : "FALSE"
+    }
+  ]
+}

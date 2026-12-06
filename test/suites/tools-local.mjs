@@ -195,7 +195,7 @@ try {
     const c = await app.api('/tools')
     const local = c.tools.filter((x) => x.local).map((x) => x.id)
     ok(['words', 'case', 'links', 'qr', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json'].every((id) => local.includes(id)), 'every local tool, on every computer (nothing they need is the Mac\'s)', local)
-    ok(c.asks.map((a) => a.id).join() === 'rename,duplicates,zip,unzip,space,battery,disk-speed,net-speed,eject,login-items,wifi', 'the jobs that stay with Chief of Staff, Zip and Unzip as two', c.asks.map((a) => a.id))
+    ok(c.asks.map((a) => a.id).join() === 'rename,duplicates,zip,unzip,eject,login-items,wifi', 'the jobs that stay with Chief of Staff, Zip and Unzip as two (What\'s Using Space, Battery Health, Disk Speed and Network Speed are tools with screens of their own now)', c.asks.map((a) => a.id))
     ok(TOOLS.filter((x) => x.local).every((x) => SCHEMA.counters[`tools.run.${x.id}`]) && SCHEMA.counters['tools.ask.unzip'] && ['words', 'json', 'hash'].every((id) => SCHEMA.counters[`tools.ask.${id}`]), 'each one counted under its own name on the public list, the old names kept for what versions before this one send')
   })
 
@@ -268,7 +268,9 @@ try {
     const rename = askText(A.rename, { folder: '~/Pictures/Trip', how: 'Trip 001, Trip 002… by date' })
     ok(rename.text.startsWith('Rename the files in "~/Pictures/Trip": Trip 001, Trip 002… by date. First show me each file\'s name now and its new name, and wait for my OK.') && /keep a list of the old and new names/.test(rename.text) && !rename.missing, 'Rename Many Files: the folder and how to name them, shown first and done with your OK, a list kept to undo it', rename.text)
     ok(askText(A.rename, { folder: '~/x', how: '' }).missing?.id === 'how' && askText(A.rename, { how: 'x' }).missing?.id === 'folder', 'without what it needs: which field, and nothing to send')
-    ok(askText(A.space, {}).text.startsWith('What\'s taking up the most space on this computer?') && askText(A.space, { folder: '~/Downloads' }).text.startsWith('What\'s taking up the most space in "~/Downloads"?'), 'What\'s Using Space: the whole home folder, or the one given')
+    // (A job whose field can be left empty has words for each: What's Using Space's were, before it was a tool with a screen.)
+    const either = { fields: [{ id: 'folder', type: 'folder', label: 'Folder' }], prompt: 'All of my home folder.', within: 'Just {folder}.' }
+    ok(askText(either, {}).text === 'All of my home folder.' && askText(either, { folder: '~/Downloads' }).text === 'Just "~/Downloads".' && !A.space && !A.battery && !A['disk-speed'] && !A['net-speed'], 'a field left empty: its words without it; given, its own words; the four readings of this computer aren\'t jobs any more')
     ok(askText(A.zip, { files: ['/a b/x.txt', '/c/y'] }).text.startsWith('Zip "/a b/x.txt" and "/c/y" into one .zip') && askText(A.unzip, { files: ['/d/Archive.zip'] }).text.startsWith('Unzip "/d/Archive.zip" into a new folder beside it'), 'Zip Files and Unzip: the files, in quotes')
     ok(/ask me before ejecting them\. Once I say OK, eject them all/.test(askText(A.eject, {}).text) && /Don't delete or move anything/.test(askText(A.duplicates, { folder: '~/x' }).text), 'Eject All Disks asks first; Find Duplicates never deletes')
     ok(ASKS.every((a) => a.about && a.prompt && (a.fields || []).every((f) => ['folder', 'paths', 'text', 'paste', 'choice'].includes(f.type) && f.label)), 'each job says what it will do, and each field is one the form has')
