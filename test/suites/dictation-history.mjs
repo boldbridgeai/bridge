@@ -280,6 +280,7 @@ try {
     }, [status, answer])
   } })
   const key = (pg, type, extra = {}) => pg.evaluate(([tp, x]) => window.dispatchEvent(new CustomEvent('bridge-dictate-key', { detail: { type: tp, at: Date.now(), ...x } })), [type, extra])
+  // (Slack is Casual by default, A Style for Each App: what's said there has no full stop at the end.)
   const SLACK = { app: 'Slack', bundle: 'com.tinyspeck.slackmacgap' }
   const HELD = { mode: 'hold', via: 'bridgekeys', key: 'Alt+Space', active: true, background: true }
   for (const mode of ['light', 'dark']) {
@@ -303,7 +304,7 @@ try {
     await key(p, 'up')
     ok(!!(await until(async () => /Transcribing/.test(await hud.innerText().catch(() => '')), 3000, 50)), `${mode}: then "Transcribing…"`)
     await hudShot(p, `dictation-window-working-${mode}`)
-    const card = await until(async () => (await p.locator('.hud-text').innerText().catch(() => '')) === `Check the invoices ${mode}.` && p.locator('.hud.card'), 6000, 100)
+    const card = await until(async () => (await p.locator('.hud-text').innerText().catch(() => '')) === `Check the invoices ${mode}` && p.locator('.hud.card'), 6000, 100)
     await sleep(400)
     const cardBox = await hud.boundingBox()
     ok(!!card && await p.locator('.hud[data-same="1"]').count() === 1 && cardBox.height > pillBox.height + 40 && Math.abs((cardBox.y) - pillBox.y) < 2 && Math.abs((cardBox.x + cardBox.width / 2) - (pillBox.x + pillBox.width / 2)) < 2, `${mode}: grown into the card with the words, down from where the pill was (the same one, its top and middle kept)`, { pillBox, cardBox })
@@ -315,7 +316,7 @@ try {
     ok(!!(await until(async () => /Sent to/.test(await hud.innerText().catch(() => '')) && (await p.locator('.hud .dp-done').count()) === 1, 4000, 50)) && await p.locator('.hud[data-same="1"]').count() === 1, `${mode}: Send: back to the pill, "Sent to" (the same one all along)`, await hud.innerText().catch(() => ''))
     await hudShot(p, `dictation-window-sent-${mode}`)
     ok(!!(await until(() => p.evaluate(() => window.__hud.hidden > 0), 4000, 100)), `${mode}: then it's gone`)
-    const kept = await until(async () => { const x = (await list()).items.find((y) => y.text === `Check the invoices ${mode}.`); return x?.how === 'sent' && x }, 5000, 200)
+    const kept = await until(async () => { const x = (await list()).items.find((y) => y.text === `Check the invoices ${mode}`); return x?.how === 'sent' && x }, 5000, 200)
     ok(kept?.app?.name === 'Slack' && kept.app.bundle === 'com.tinyspeck.slackmacgap' && kept.agent?.id === one.paneId, `${mode}: kept with the app it was said in, sent to the agent`, kept)
     ok(real(errors).length === 0, `${mode}: no page errors`, errors)
     await ctx.close()
@@ -336,7 +337,7 @@ try {
     await hudShot(p, 'dictation-window-pasting')
     const pasted = await until(async () => { if (await p.locator('.hud.card').count()) sawCard = true; return /Pasted into Slack/.test(await hud.innerText().catch(() => '')) }, 5000, 20)
     ok(!!pasting && !!pasted && !sawCard, 'then "Pasting into Slack…" and "Pasted into Slack", the pill all along (never the card)', await hud.innerText().catch(() => ''))
-    const kept = await until(async () => { const x = (await list()).items.find((y) => y.text === 'See you at three.'); return x?.how === 'pasted' && x }, 5000, 200)
+    const kept = await until(async () => { const x = (await list()).items.find((y) => y.text === 'See you at three'); return x?.how === 'pasted' && x }, 5000, 200)
     ok(kept?.app?.name === 'Slack', 'kept: pasted into Slack', kept)
     await ctx.close()
   }
@@ -468,7 +469,7 @@ try {
     const sl = v.locator('.dc-row', { hasText: 'Check the invoices light' }).first()
     await sl.locator('.dc-head').click()
     await sl.locator('button', { hasText: 'Paste again in Slack' }).click()
-    ok(!!(await until(() => p.evaluate(() => window.__repaste.at(-1)?.bundle === 'com.tinyspeck.slackmacgap' && window.__repaste.at(-1)?.text === 'Check the invoices light.'), 3000, 100)), 'Paste again: into Slack, where it was said (the desktop app)', await p.evaluate(() => window.__repaste))
+    ok(!!(await until(() => p.evaluate(() => window.__repaste.at(-1)?.bundle === 'com.tinyspeck.slackmacgap' && window.__repaste.at(-1)?.text === 'Check the invoices light'), 3000, 100)), 'Paste again: into Slack, where it was said (the desktop app)', await p.evaluate(() => window.__repaste))
     // Delete, and Undo.
     await sl.locator('button', { hasText: 'Delete' }).click()
     ok(!!(await until(async () => (await v.locator('.dc-row', { hasText: 'Check the invoices light' }).count()) === 0 && /Deleted/.test(await p.locator('.dc-toast').innerText().catch(() => '')), 4000, 100)) && !fileText().includes('Check the invoices light'), 'Delete: gone (from the disk too), with Undo')
