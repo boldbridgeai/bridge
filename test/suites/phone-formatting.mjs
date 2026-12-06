@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { ROOT, TEST, startKit, checks, until, sleep, browser, page, shot } from '../lib/harness.mjs'
+import { ROOT, TEST, startKit, checks, until, sleep, browser, page, shot, noServiceWorker } from '../lib/harness.mjs'
 
 const { ok, done } = checks('phone-formatting')
 
@@ -95,8 +95,10 @@ try {
   const pv = await until(async () => (await kit.api('/previews'))[a.paneId]?.text, 20000, 500)
   plainIn('the previews (/api/previews)', pv || '', { table: true })
 
-  // What runs in the background, with ten finished an hour ago (folded under Show 10 finished).
-  const before = (ctx) => ctx.route(/\/api\/agents\/[^/]+\/subagents(\?|$)/, async (r) => {
+  // What runs in the background, with ten finished an hour ago (folded under Show 10 finished). (No
+  // service worker: WebKit doesn't route what one fetches.)
+  const before = async (ctx) => { await noServiceWorker(ctx); await aged(ctx) }
+  const aged = (ctx) => ctx.route(/\/api\/agents\/[^/]+\/subagents(\?|$)/, async (r) => {
     const res = await r.fetch()
     const j = await res.json().catch(() => ({}))
     const long = new Date(Date.now() - 3600e3).toISOString()
