@@ -24,13 +24,14 @@
 //
 // Kept in the cache folder (home.json): when you last opened or saved each whiteboard, what you
 // pinned to the top of Home (by its id there: its device's and its own), so it stays there on every
-// page and phone this computer serves, and how you arranged Home's sections (Edit Home), one for this
-// computer's window and one for phones (shared/homelayout.js).
+// page and phone this computer serves, and how you arranged Home's tiles (Edit Home), one for this
+// computer's window and one for each phone (shared/homelayout.js); and whether this computer had been
+// used when Home became tiles (start), which picks the Home it starts with.
 import fs from 'node:fs'
 import path from 'node:path'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { latest } from '../shared/focus.js'
-import { arrange, isDefault, FOR } from '../shared/homelayout.js'
+import { whole, FOR } from '../shared/homelayout.js'
 
 const FILE = cacheFile('home.json')
 const DAY = 86400e3
@@ -105,13 +106,17 @@ export function tidy(items) {
 // meeting's action items not handed on (meetwork.js); boards: boards.js; chief(): the Chief of
 // Staff's main pane, or null when it isn't running (a reply to a task goes there); engaged:
 // engaged.js's, for when you last replied to a task here; reminders: remindme.js's.
-export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged = null, reminders = null }) {
-  let kept = { boards: {}, pins: {}, layouts: {} }
+// used(): whether this computer has been used (meetings, tasks), asked once, when nothing says yet.
+export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged = null, reminders = null, used = () => false }) {
+  let kept = { boards: {}, pins: {}, layouts: {}, start: null }
+  let had = false
   try {
     const d = JSON.parse(fs.readFileSync(FILE, 'utf8'))
+    had = true
     if (d?.boards && typeof d.boards === 'object') kept.boards = d.boards
     if (d?.pins && typeof d.pins === 'object') kept.pins = d.pins
     if (d?.layouts && typeof d.layouts === 'object') kept.layouts = d.layouts
+    if (d?.start === 'used' || d?.start === 'new') kept.start = d.start
   } catch { /* none yet */ }
   let timer = null
   const save = () => { clearTimeout(timer); timer = setTimeout(() => { try { fs.mkdirSync(path.dirname(FILE), { recursive: true }); writeFileAtomic(FILE, JSON.stringify(kept)) } catch { /* next change */ } }, 500); timer.unref?.() }
@@ -206,16 +211,55 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
     return { pins: pins() }
   }
 
-  // How Home's sections are arranged, for this computer's window and for phones: each whole (the
-  // default when it was never arranged, or was put back).
-  const layouts = () => Object.fromEntries(FOR.map((k) => [k, arrange(kept.layouts[k])]))
-  function layout(which, { order, hidden, reset } = {}) {
-    if (!FOR.includes(which)) throw new Error('Say which Home to arrange: computer or phone')
-    const a = arrange({ order, hidden })
-    if (reset || isDefault(a)) delete kept.layouts[which]
-    else kept.layouts[which] = { ...a, at: Date.now() }
-    save()
-    return { layouts: layouts() }
+  // How Home's tiles are arranged, for this computer's window and for phones: each whole (the default
+  // when it was never arranged, or was put back; one from before tiles carried over). Each phone keeps
+  // its own (device: the phone asking, by its id), starting from the one phones shared before. A
+  // computer that had been used when Home became tiles starts with the used Home, a new one with a
+  // new install's (decided once, and kept). has: the tiles that have something now, each adding
+  // itself once (and kept so); widgets: the ones you made, by their Home id.
+  function fresh() {
+    if (!kept.start) {
+      let u = had || Object.keys(kept.layouts).length > 0
+      if (!u) { try { u = !!used() } catch { u = false } }
+      kept.start = u ? 'used' : 'new'
+      save()
+    }
+    return kept.start === 'new'
   }
-  return { items, looked, forget, pins, pin, layouts, layout }
+  const keyOf = (which, device) => (which === 'phone' && device ? `phone:${String(device).slice(0, 80)}` : which)
+  const keptOf = (which, device) => kept.layouts[keyOf(which, device)] || (which === 'phone' ? kept.layouts.phone : null) || null
+  const view = (a) => ({ tiles: a.tiles, size: a.size, hidden: a.hidden, sidebar: a.sidebar })
+  function layouts({ device = null, has = [], widgets = {} } = {}) {
+    const isNew = fresh()
+    const out = {}
+    for (const which of FOR) {
+      const was = keptOf(which, device)
+      const a = whole(was, { fresh: isNew, has, widgets })
+      // One that added itself, or one carried over from before tiles: kept so.
+      if (a.added.length || (was && !Array.isArray(was.tiles))) { kept.layouts[keyOf(which, device)] = { ...view(a), at: Date.now() }; save() }
+      out[which] = view(a)
+    }
+    return out
+  }
+  // Arranged on a computer or a phone: the tiles in order, their sizes, the ones hidden and the
+  // places pinned to the sidebar, each kept whole. reset: back to the Home it started with.
+  function layout(which, { tiles, size, hidden, sidebar, reset } = {}, { device = null, widgets = {} } = {}) {
+    if (!FOR.includes(which)) throw new Error('Say which Home to arrange: computer or phone')
+    const k = keyOf(which, device)
+    const isNew = fresh()
+    const was = whole(keptOf(which, device), { fresh: isNew, widgets })
+    const a = reset ? whole(null, { fresh: isNew, widgets }) : whole({ tiles: Array.isArray(tiles) ? tiles : was.tiles, size: size && typeof size === 'object' ? size : was.size, hidden: Array.isArray(hidden) ? hidden : was.hidden, sidebar: Array.isArray(sidebar) ? sidebar : was.sidebar }, { fresh: isNew, widgets })
+    kept.layouts[k] = { ...view(a), ...(reset ? { sidebar: was.sidebar } : {}), at: Date.now() }
+    save()
+    return { layouts: layouts({ device, widgets }) }
+  }
+  // A widget deleted: off every Home that had it.
+  function dropTile(id) {
+    for (const [k, l] of Object.entries(kept.layouts)) {
+      if (!Array.isArray(l?.tiles)) continue
+      kept.layouts[k] = { ...l, tiles: l.tiles.filter((x) => x !== id), hidden: (l.hidden || []).filter((x) => x !== id) }
+    }
+    save()
+  }
+  return { items, looked, forget, pins, pin, layouts, layout, dropTile }
 }

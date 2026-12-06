@@ -39,7 +39,7 @@ export const JOBS = [
   { id: 'notes', label: 'Meeting notes', about: 'Summaries, who said what, questions about a meeting, meeting prep' },
   { id: 'assist', label: 'AI Assist', about: 'Rewrites, @bridge in comments, PDFs to sign, sheets and decks' },
   { id: 'mail', label: 'Mail', about: 'Reply drafts and How You Write' },
-  { id: 'tidy', label: 'Titles and tidy-ups', about: 'Pull request titles and descriptions, transcript cleanup' },
+  { id: 'tidy', label: 'Titles and tidy-ups', about: 'Pull request titles and descriptions, transcript cleanup, widgets you make' },
   { id: 'live', label: 'Live AI Assist', about: 'Suggestions during a meeting', cloud: true },
   { id: 'diagrams', label: 'Diagrams', about: 'Draw this and Change it on the whiteboard', cloud: true },
 ]

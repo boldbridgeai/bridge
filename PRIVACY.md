@@ -184,6 +184,17 @@ which sees only the phrase you said. The words Bridge AI gets wrong, beside them
 (below). Back Up & Move carries both, sealed with your passphrase or over the end-to-end encrypted
 link between your computers, as it carries your other settings.
 
+Widgets you make on Home (a beta feature, off until you turn it on): what you say a widget should be
+goes, with Bridge AI's list of the sources a widget can read and none of your data, to the model for
+quick jobs (Settings › Models for Each Task › Titles and tidy-ups); one on your computer keeps it
+there. A Live widget reads its source on your computer (through `gh` for pull requests and issues, or
+an MCP server you added) and sends nothing to a model. An Agent widget sends its prompt and what it
+reads to that same model for quick jobs, with its tools off, each time it runs. A widget is kept in `~/.bridge-ai/widgets`,
+and what it last read in Bridge AI's cache folder; neither leaves your computer unless you share it as
+a file. Usage counts, when you share them, say how many tiles were added, hidden and resized by
+built-in tile, how many widgets were made and added by kind and view, and why a widget couldn't read
+(missing, signed out, timed out, other): never a widget's words or what it reads.
+
 When you ask the Chief of Staff out loud, what you said goes to it as any message you type does,
 and its answer is read to you by a voice on the device you're using (its own voices, never one
 fetched from the internet), by the natural voice made on your computer if you pick it in Settings ›

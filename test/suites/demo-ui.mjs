@@ -78,8 +78,22 @@ try {
   await ask.locator('button', { hasText: 'Answer here…' }).click()
   ok(!!(await until(async () => (await ask.locator('.qcard .q-opt').count()) > 1, 6000)), 'Answer here… shows its question with the choices it has')
   await shot(p, `${tag}demo-home`)
-  // Tools: every group, a tool's form, and what it does with a file saying it needs the computer.
-  await p.click('.rail-nav-btn:has-text("Tools")')
+  // The new Home's tiles, as a computer that's been used has them, and a widget made from a sentence
+  // (the demo's own, ready-made), added as a tile.
+  const tiles = await p.$$eval('.ht-grid > [data-tile]', (xs) => xs.map((x) => x.dataset.tile))
+  ok(tiles[0] === 'now' && ['needs', 'tools'].every((x) => tiles.includes(x)), 'Home is tiles: Now first, Needs You and Tools among them', tiles)
+  await p.click('.ht-make')
+  await p.fill('.hd-make textarea', 'Pull requests waiting on my review')
+  await p.click('.hd-make button[type="submit"]')
+  await p.waitForSelector('.hd-how', { timeout: 10000 })
+  ok(/Waiting on my review/.test(await p.locator('.hd-make').innerText()) && /pull requests/i.test(await p.locator('.hd-how').innerText()), 'Make a Widget: a sentence makes one, with what it reads said', await p.locator('.hd-how').innerText())
+  await p.click('.hd-acts .btn.primary')
+  await p.waitForSelector('.ht-grid > [data-tile^="w:"]', { timeout: 10000 })
+  ok(/#412 Add tile view to Home/.test(await p.locator('.ht-grid > [data-tile^="w:"]').first().innerText()), 'Add to Home: the widget is a tile, its rows there')
+  await shot(p, `${tag}demo-home-widget`)
+  // Tools (from its tile on Home: the sidebar has it only when pinned): every group, a tool's form,
+  // and what it does with a file saying it needs the computer.
+  await hm.locator('[data-tile="tools"] .ht-open').click()
   const tl = p.locator('.tl-page')
   await tl.getByText('Compress PDF', { exact: true }).waitFor({ timeout: 6000 }).catch(() => {})
   const groups = await tl.locator('h3, h4').allInnerTexts().catch(() => [])

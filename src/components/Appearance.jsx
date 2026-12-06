@@ -11,9 +11,10 @@ import { cloudOnly } from '../api.js'
 import { t, tx, LANGS, chosen, setLang } from '../i18n/index.js'
 import { Advanced, More } from './settings/Advanced.jsx'
 
-// Preferences › Appearance, laid out like Slack's: color mode, theme, accent, wallpaper, text size
-// and language; under Advanced, density, the font, the terminal's font and size, the theme file,
-// what's in the top bar and Reset.
+// Preferences › Appearance, laid out like Slack's: color mode, theme, accent, wallpaper, Home's tiles
+// (solid, or glass over the wallpaper), density (chat, the sidebar and Home), text size and language;
+// under Advanced, the font, the terminal's font and size, the theme file, what's in the top bar and
+// Reset.
 const MODES = [
   { id: 'light', name: tx('Light') },
   { id: 'dark', name: tx('Dark') },
@@ -301,6 +302,35 @@ function TopBarPins() {
   )
 }
 
+// Home's tiles: solid (on Home's own colour, under every theme) or glass, letting the wallpaper show
+// through them, over the same blurred-once picture the frame uses, with a veil that keeps their words
+// 4.5:1 (colors.js homeGlass). Glass with no wallpaper picks the first of Bridge AI's own. And
+// Density, for chat, the sidebar and Home: Comfortable keeps tiles roomy, Compact fits more of them.
+function HomeLook({ a, save }) {
+  const [err, setErr] = useState(null)
+  const glass = a.homeTiles === 'glass'
+  const pick = (v) => {
+    setErr(null)
+    if (v === 'glass' && (!a.wallpaper || a.wallpaper === 'none' || !readWall(a.wallpaper))) {
+      try { keep(presetWall(PRESETS[0].id)); save({ homeTiles: 'glass', wallpaper: PRESETS[0].id }) } catch (e) { setErr(e.message); return }
+    } else save({ homeTiles: v })
+    counts.add(`look.homeTiles.${v}`)
+  }
+  return (
+    <section className="ap-sec ap-rows">
+      <div className="ap-row" data-setting="home-tiles">
+        <div><h4>{t("Home's Tiles")}</h4><p className="muted small">{glass ? t('Glass lets the wallpaper show through Home\'s tiles.') : t('Solid, on Home\'s own colour.')} <More>{t('Glass lets the wallpaper show through Home\'s tiles, over the same blurred picture the frame uses, with a veil that keeps their words easy to read. Picking it with no wallpaper picks {name}. With Reduce Transparency on, they stay solid.', { name: t(PRESETS[0].name) })}</More></p></div>
+        <Seg label={t("Home's Tiles")} value={glass ? 'glass' : 'solid'} options={[{ id: 'solid', name: tx('Solid') }, { id: 'glass', name: tx('Glass') }]} onChange={pick} />
+      </div>
+      {err && <p className="error-text small" role="alert">{err}</p>}
+      <div className="ap-row" data-setting="density">
+        <div><h4>{t('Density')}</h4><p className="muted small">{t('Compact fits more messages, sidebar rows and tiles on Home.')}</p></div>
+        <Seg label={t('Density')} value={a.density} options={[{ id: 'comfortable', name: tx('Comfortable') }, { id: 'compact', name: tx('Compact') }]} onChange={(v) => { save({ density: v }); counts.add(`look.density.${v}`) }} />
+      </div>
+    </section>
+  )
+}
+
 // The Appearance panel; Settings shows it as one of its sections, and opens it at In the Top Bar
 // from the Status menu (search.js: topbar).
 export default function Appearance() {
@@ -353,6 +383,7 @@ export default function Appearance() {
 
         <Accent a={a} save={save} dark={dark} />
         <Wallpaper a={a} save={save} />
+        <HomeLook a={a} save={save} />
 
         <section className="ap-sec ap-rows">
           <div className="ap-row" data-setting="text-size">
@@ -370,10 +401,6 @@ export default function Appearance() {
 
         <Advanced order={10}>
           <section className="ap-sec ap-rows">
-            <div className="ap-row" data-setting="density">
-              <div><h4>{t('Density')}</h4><p className="muted small">{t('Compact fits more messages and sidebar rows.')}</p></div>
-              <Seg label={t('Density')} value={a.density} options={[{ id: 'comfortable', name: tx('Comfortable') }, { id: 'compact', name: tx('Compact') }]} onChange={(v) => save({ density: v })} />
-            </div>
             <div className="ap-row" data-setting="font">
               <div><h4>{t('Font')}</h4><p className="muted small">{t('Code stays monospace; terminals have a font of their own, below.')}</p></div>
               <Seg label={t('Font')} value={a.font} options={FONTS} onChange={(v) => save({ font: v })} />

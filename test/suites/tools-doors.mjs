@@ -97,7 +97,7 @@ try {
     await kit.api('/settings', { tools: { on: false } }, 'PATCH')
     const st2 = await kit.api('/mcp-server/state')
     const offTools = await mcp({ action: 'list' })
-    ok(st2.tools === false && offTools.isError && /Tools are turned off in Bridge AI\. The user can turn them on in Settings › Your Features\./.test(offTools.text), 'Tools off: not listed, and a call says where to turn them on', offTools.text)
+    ok(st2.tools === false && offTools.isError && /Tools are turned off in Bridge AI\. The user can turn them on in Settings › You › Tools\./.test(offTools.text), 'Tools off: not listed, and a call says where to turn them on', offTools.text)
     await kit.api('/settings', { tools: { on: true } }, 'PATCH')
   })
 

@@ -124,7 +124,7 @@ try {
       const size = (e) => e && parseFloat(getComputedStyle(e).fontSize)
       const s = l.querySelector('select')
       const face = l.querySelector('.pick-face')
-      const row = l.closest('.hm')?.querySelector('.hm-kinds button')
+      const row = l.closest('.hm-bar')?.querySelector('.hm-every')
       return { select: size(s), color: getComputedStyle(s).color, face: size(face), faceText: face?.textContent, shown: face && getComputedStyle(face).display !== 'none', row: size(row), picked: s.options[s.selectedIndex]?.text }
     }).catch((e) => ({ error: e.message }))
     ok(pick.select >= 16, `${t}: Home's order menu is 16 px, so iOS doesn't zoom in as it's tapped`, pick)

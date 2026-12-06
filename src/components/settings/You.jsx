@@ -6,6 +6,7 @@ import { useSettings, useSwitch, SaveNote } from './General.jsx'
 import { Advanced, Line, More } from './Advanced.jsx'
 import { t, tx } from '../../i18n/index.js'
 import { enterKeyOf, modEnter } from '../../enter.js'
+import { BetaSwitch, useFeatureSwitch } from './Beta.jsx'
 
 // Settings › You: who you are and where (your name, your place, for the weather and the morning
 // brief), the layout and Home (home.on: on unless you turn it off; Bridge AI opens where you were
@@ -14,7 +15,8 @@ import { enterKeyOf, modEnter } from '../../enter.js'
 // (what Enter does in a message box, src/enter.js, for every device that shows this computer, a phone
 // with a keyboard too), and how Bridge AI looks (Appearance: color mode, theme, text size, language;
 // under Advanced, density, the font, sharing a theme, the top bar). Under Advanced too: what Bridge AI
-// is allowed on this computer (Permissions).
+// is allowed on this computer (Permissions). Beside Home: Tools (on unless you turn it off; its tile's
+// menu on Home has the same switch) and Widgets You Make, Home's beta.
 export default function You() {
   const { s, save, note } = useSettings()
   const [name, setName] = useState('')
@@ -55,6 +57,9 @@ export default function You() {
           <span><b>{t('Home')}</b> <span className="muted small">{t("What needs you, and what's coming up, a click away in the sidebar and the phone's first tab.")} <More>{t("What needs you on every computer, answered right there, then what's ready to look at and what's coming up, with Everything a click away. Bridge AI opens where you were, and at Home when there's nowhere to go back to: a new install, or a phone's first open.")}</More></span></span></label>
       </section>
 
+      <ToolsSwitch />
+      <BetaSwitch id="home-widgets" disabled={!homeOn ? t('Turn on Home first: widgets are tiles on it.') : null} />
+
       <MenuBar on={eff.desktop?.menuBar !== false} save={(on) => save({ desktop: { menuBar: on } })} />
 
       <section className="st-sec" data-setting="enter-key">
@@ -71,6 +76,19 @@ export default function You() {
       <Appearance />
       <Advanced order={40}><Permissions /></Advanced>
     </div>
+  )
+}
+
+// Tools (server/tools/): PDFs, pictures and text, on this computer, a new file each time, nothing
+// sent. On unless you turn it off, here or in its tile's menu on Home.
+function ToolsSwitch() {
+  const { on, set, err, known } = useFeatureSwitch('tools', (v) => ({ tools: { on: v } }))
+  return (
+    <section className="st-sec" data-setting="tools">
+      <label className="st-check"><input type="checkbox" checked={on} disabled={!known} onChange={(e) => set(e.target.checked)} />
+        <span><b>{t('Tools')}</b> <span className="muted small">{t('PDFs, pictures and text, on this computer: a new file each time, nothing sent.')}</span></span></label>
+      {err && <p className="error-text small" role="alert">{err}</p>}
+    </section>
   )
 }
 

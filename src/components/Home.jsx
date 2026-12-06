@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { usePersisted } from './layout.jsx'
@@ -30,24 +31,82 @@ const ACCESS = [
 const ANY = { kind: 'chat', label: tx('Any model'), access: true }
 
 // A small menu under a chip: Escape or a click outside closes it.
-function Pop({ open, onClose, children, className = '' }) {
+// portal: inside Home's Start an Agent tile (.ht has overflow: hidden and .ht-b scrolls), render in
+// a fixed portal anchored to the chip wrapper so ModelFlyout and long lists are never clipped.
+function Pop({ open, onClose, children, className = '', portal = false }) {
   const ref = useRef(null)
+  const anchor = useRef(null)
+  const [pos, setPos] = useState(null)
+
+  const place = () => {
+    const el = ref.current
+    const wrap = anchor.current?.parentElement
+    if (!portal || !open || !el || !wrap) return
+    const ar = wrap.getBoundingClientRect()
+    const w = Math.max(240, el.offsetWidth || 260)
+    const h = Math.min(420, el.offsetHeight || 240)
+    const gap = 6
+    const preferUp = /\bhome-pop-up\b/.test(className)
+    const fitsBelow = ar.bottom + gap + h <= window.innerHeight - 8
+    const fitsAbove = ar.top - gap - h >= 8
+    const up = preferUp ? (fitsAbove || !fitsBelow) : (!fitsBelow && fitsAbove)
+    const left = Math.max(8, Math.min(ar.left, window.innerWidth - w - 8))
+    const top = up ? Math.max(8, ar.top - gap - h) : Math.min(ar.bottom + gap, Math.max(8, window.innerHeight - h - 8))
+    setPos({ left, top })
+  }
+
+  useLayoutEffect(() => {
+    if (!portal || !open) { setPos(null); return }
+    place()
+    const onScroll = (e) => { if (!ref.current?.contains(e.target)) place() }
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null
+    if (ro && ref.current) ro.observe(ref.current)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [portal, open, className]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!open) return
     const down = (e) => {
       if (e.target.closest?.('.mf-flyout')) return
-      if (!ref.current?.parentElement?.contains(e.target)) onClose()
+      if (ref.current?.contains(e.target)) return
+      const wrap = portal ? anchor.current?.parentElement : ref.current?.parentElement
+      if (wrap?.contains(e.target)) return
+      onClose()
     }
     const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
     document.addEventListener('mousedown', down)
     document.addEventListener('keydown', key, true)
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key, true) }
-  }, [open, onClose])
-  if (!open) return null
-  return <div ref={ref} className={`home-pop ${className}`} role="menu">{children}</div>
+  }, [open, onClose, portal])
+
+  if (!open) return portal ? <span ref={anchor} className="home-pop-anchor" aria-hidden="true" /> : null
+  const pop = (
+    <div
+      ref={ref}
+      className={`home-pop ${portal ? 'home-pop-portal' : ''} ${className}`}
+      role="menu"
+      style={portal ? (pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }) : undefined}
+    >
+      {children}
+    </div>
+  )
+  if (!portal) return pop
+  return (
+    <>
+      <span ref={anchor} className="home-pop-anchor" aria-hidden="true" />
+      {createPortal(pop, document.querySelector('.app') || document.body)}
+    </>
+  )
 }
 
-export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
+// tile: Home's Start an Agent tile (tiles/), the same box in a tile: its question small, one line to type in.
+export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile = false }) {
   const { data: pj, refresh: reloadProjects } = usePoll('/projects', 60_000)
   const projects = pj?.projects || []
   const [kinds, setKinds] = useState(null)
@@ -138,13 +197,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
   const name = project?.name?.split('/').pop()
   const addKey = <button type="button" className="link-btn" onClick={() => openSettings('providers')}>{t('add an API key')}</button>
   return (
-    <section className="pane home" data-area="home" aria-label={t('Start something new')}>
+    <section className={tile ? 'home in-tile' : 'pane home'} data-area={tile ? undefined : 'home'} aria-label={t('Start something new')}>
       <div className="home-center">
-        <h1 className="home-title">
+        <h1 className={`home-title${tile ? ' small' : ''}`}>
           {project ? tn('What should we build in {project}?', { project: (
             <span className="home-proj">
               <button type="button" className="home-proj-btn" onClick={() => setOpen(open === 'project' ? null : 'project')} aria-haspopup="menu" aria-expanded={open === 'project'} title={project.short}>{name}</button>
-              <Pop open={open === 'project'} onClose={() => setOpen(null)} className="home-pop-proj">
+              <Pop open={open === 'project'} onClose={() => setOpen(null)} className="home-pop-proj" portal={tile}>
                 {projects.map((p) => (
                   <button type="button" key={p.path} role="menuitemradio" aria-checked={p.path === project.path} className={p.path === project.path ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, project: p.path })); setOpen(null) }}>
                     <Icon name="folder" size={13} /><span className="home-pop-main"><b>{p.name}</b><small>{p.short}</small></span>
@@ -164,7 +223,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
 
         <form className="home-box" onSubmit={go}>
           <EnterAt show={enter.mid}>
-            <textarea ref={box} rows={3} value={text} onChange={(e) => { setText(e.target.value); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
+            <textarea ref={box} rows={tile ? 1 : 3} value={text} onChange={(e) => { setText(e.target.value); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
               onKeyDown={enter.onKeyDown} {...enter.box} aria-label={t('Your message')} />
           </EnterAt>
           <div className="home-chips">
@@ -172,7 +231,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
               <button type="button" className="home-chip" onClick={() => setOpen(open === 'agent' ? null : 'agent')} aria-haspopup="menu" aria-expanded={open === 'agent'}>
                 <AgentMark kind={kind} label={agent.label} size={15} /><span>{kind === 'chat' ? (usable.find((m) => m.id === model)?.label || t('Any model')) : agent.label}</span><Icon name="down" size={11} />
               </button>
-              <Pop open={open === 'agent'} onClose={() => setOpen(null)}>
+              <Pop open={open === 'agent'} onClose={() => setOpen(null)} portal={tile}>
                 {(kinds || []).map((k) => (
                   <button type="button" key={k.kind} role="menuitemradio" aria-checked={kind === k.kind} className={kind === k.kind ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, kind: k.kind })); setOpen(null) }}>
                     <AgentMark kind={k.kind} label={k.label} size={16} /><span className="home-pop-main"><b>{k.label}</b></span>
@@ -195,12 +254,12 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
               </Pop>
             </span>
             {hasModels && (
-              <span className="home-chip-wrap">
+              <span className="home-chip-wrap home-chip-model">
                 <button type="button" className="home-chip" onClick={() => setOpen(open === 'model' ? null : 'model')} aria-haspopup="menu" aria-expanded={open === 'model'}
                   title={cliModel ? t('Model: {model}', { model: modelLabel(cliModel, cliInfo.labels) }) : t('Pick a model for {agent}', { agent: agent.label })}>
                   <Icon name="sparkle" size={13} /><span>{cliModel ? modelLabel(cliModel, cliInfo.labels) : t('Default model')}</span><Icon name="down" size={11} />
                 </button>
-                <Pop open={open === 'model'} onClose={() => setOpen(null)}>
+                <Pop open={open === 'model'} onClose={() => setOpen(null)} portal={tile}>
                   {cliGroups ? (
                     <ModelFlyout
                       groups={cliGroups}
@@ -241,7 +300,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
                 <button type="button" className="home-chip" onClick={() => agent.access && setOpen(open === 'access' ? null : 'access')} aria-haspopup="menu" aria-expanded={open === 'access'} disabled={!agent.access} title={agent.access ? t(access.note) : t('{agent} asks before it acts', { agent: agent.label })}>
                   <Icon name={access.icon} size={13} /><span>{t(access.label)}</span>{agent.access && <Icon name="down" size={11} />}
                 </button>
-                <Pop open={open === 'access'} onClose={() => setOpen(null)}>
+                <Pop open={open === 'access'} onClose={() => setOpen(null)} portal={tile}>
                   {ACCESS.map((a) => (
                     <button type="button" key={a.id} role="menuitemradio" aria-checked={access.id === a.id} className={access.id === a.id ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, access: a.id })); setOpen(null) }}>
                       <Icon name={a.icon} size={13} /><span className="home-pop-main"><b>{t(a.label)}</b><small>{t(a.note)}</small></span>
@@ -261,7 +320,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true }) {
               <button type="button" className="home-where" onClick={() => setOpen(open === 'where' ? null : 'where')} aria-haspopup="menu" aria-expanded={open === 'where'}>
                 <Icon name={own ? 'branch' : 'folder'} size={12} />{own ? t('Its own branch') : t('This folder')}{repo.current && !own ? <span className="muted"> · {repo.current}</span> : null}<Icon name="down" size={10} />
               </button>
-              <Pop open={open === 'where'} onClose={() => setOpen(null)} className="home-pop-up">
+              <Pop open={open === 'where'} onClose={() => setOpen(null)} className="home-pop-up" portal={tile}>
                 <button type="button" role="menuitemradio" aria-checked={!own} className={!own ? 'on' : ''} onClick={() => { setOwn(false); setOpen(null) }}><Icon name="folder" size={13} /><span className="home-pop-main"><b>{t('This folder')}</b><small>{t('Works on {branch} as it is.', { branch: repo.current || t('the checkout') })}</small></span></button>
                 <button type="button" role="menuitemradio" aria-checked={own} className={own ? 'on' : ''} onClick={() => { setOwn(true); setOpen(null) }}><Icon name="branch" size={13} /><span className="home-pop-main"><b>{t('Its own branch')}</b><small>{t("A copy on a new branch, so it can't clash with other agents.")}</small></span></button>
               </Pop>

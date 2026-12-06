@@ -491,3 +491,25 @@ export function usedOf(calls, servers = []) {
   }
   return [...out.values()]
 }
+
+// One of a server's tools that only reads (its readOnlyHint), called for a widget on Home
+// (widgets.js): what it said, as text. One that isn't there, or could change something, isn't called;
+// nor one that reads mail (a server or tool named for mail, or a tool that says it reads email), as
+// mail reaches an agent or a widget only when you name a thread.
+export const MAILISH = /e-?mails?|g-?mail|\bmail|mailbox|inbox|outlook|imap|smtp|\bexchange\b|\bm365\b|microsoft[ _-]?365|office[ _-]?365/i
+export async function readTool(name, tool, input = '') {
+  const all = claudeServers()
+  const raw = typeof name === 'string' && Object.hasOwn(all, name) ? all[name] : null
+  if (!raw) throw Object.assign(new Error(`There's no MCP server called ${String(name).slice(0, 60)} here`), { code: 'missing' })
+  if (MAILISH.test(name) || MAILISH.test(String(tool || ''))) throw Object.assign(new Error('A widget doesn\'t read mail: mail reaches Bridge AI only when you name a thread'), { code: 'missing' })
+  const r = await toolsOf(name, raw)
+  if (!r.tools) throw Object.assign(new Error(`${name} didn't answer: ${r.problem || 'no tools'}`), { code: /sign-in|401/.test(r.problem || '') ? 'signedOut' : 'other' })
+  const t = r.tools.find((x) => x.name === tool)
+  if (!t) throw Object.assign(new Error(`${name} has no tool called ${String(tool).slice(0, 60)}`), { code: 'missing' })
+  if (!t.readOnly) throw Object.assign(new Error(`${name}'s ${tool} could change something, so a widget doesn't call it`), { code: 'other' })
+  if (MAILISH.test(`${t.title || ''} ${t.description || ''}`)) throw Object.assign(new Error('A widget doesn\'t read mail: mail reaches Bridge AI only when you name a thread'), { code: 'missing' })
+  let args = {}
+  const s = String(input || '').trim()
+  if (s) { try { const j = JSON.parse(s); if (j && typeof j === 'object' && !Array.isArray(j)) args = j } catch { const key = Object.keys(t.schema?.properties || {})[0]; if (key) args = { [key]: s } } }
+  return callTool(name, raw, tool, args)
+}

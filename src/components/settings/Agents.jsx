@@ -10,6 +10,7 @@ import { useSettings, useSwitch, SaveNote, DefaultAgent, ChiefOfStaff, AgentsAdv
 import { RecommendCard, StartsWith, useRecommended } from '../Recommended.jsx'
 import OwnAgents from './OwnAgents.jsx'
 import { t } from '../../i18n/index.js'
+import SetupAll from '../SetupAll.jsx'
 
 // Settings › Agents & Models › Agents: the default agent and its model, picking up unfinished work, the
 // Chief of Staff (its agent, its helpers, and the models it can consult), Scheduled Routines (what
@@ -20,7 +21,7 @@ import { t } from '../../i18n/index.js'
 // first time they open. Under Claude Code (Recommended Settings): what's recommended for your plan,
 // and what it starts with. Then Your Own Agents: any other agent CLI, added by its name and command
 // (OwnAgents.jsx). Under Advanced: plan usage, Command History, the terminal, where agents run
-// (General.jsx).
+// (General.jsx). Then Set up: what Bridge AI uses besides your agents (SetupAll.jsx).
 
 export default function Agents({ onOpenAgent }) {
   const { s, save, note } = useSettings()
@@ -138,6 +139,8 @@ export default function Agents({ onOpenAgent }) {
       </section>
       <OwnAgents list={mine} names={[...list.map((a) => a.label), 'Shell', 'Any model']} problems={own.problems} herdr={own.herdr === true} win={own.win === true} busy={busy}
         onChanged={() => { api('/agents/catalog').then(setList).catch((e) => setMsg({ error: e.message })); loadOwn() }} onStart={start} />
+      {/* Set up: what Bridge AI uses besides your agents (Your Features' until 3.26). */}
+      <div data-setting="setup"><SetupAll onOpen={onOpenAgent} /></div>
       <AgentsAdvanced s={s} save={save} />
     </div>
   )

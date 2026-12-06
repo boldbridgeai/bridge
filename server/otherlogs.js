@@ -14,6 +14,13 @@ import crypto from 'node:crypto'
 import { claudeEdit } from './edits.js'
 
 const HOME = os.homedir()
+const HOME_REAL = (() => { try { return fs.realpathSync(HOME) } catch { return HOME } })()
+const shortenHome = (s) => {
+  for (const h of HOME_REAL !== HOME ? [HOME, HOME_REAL] : [HOME]) {
+    if (s === h || s.startsWith(`${h}/`) || s.startsWith(`${h}\\`)) return `~${s.slice(h.length)}`
+  }
+  return s
+}
 const MAX = 8 * 1024 * 1024 // the end of a long log is what Chat shows
 const changesOf = (edits) => edits.filter((e) => e.path).map(({ path: p, add, del }) => ({ path: p, add, del }))
 const born = (f) => { try { const st = fs.statSync(f); return st.birthtimeMs || st.mtimeMs } catch { return 0 } }
@@ -46,8 +53,28 @@ const firstLine = (file) => {
     } finally { fs.closeSync(fd) }
   } catch { return null }
 }
-const hintOf = (a = {}) => String(a.toolSummary || a.CommandLine || a.Description || a.Path || a.ScriptPath || a.Role || a.command || a.description || a.file_path || a.filePath || a.path || a.pattern || a.query || a.url || a.dir_path || '').split('\n')[0].slice(0, 140)
-const tool = (name, args, ts, edits) => ({ role: 'tool', tool: name, hint: hintOf(args), ...(edits?.length && { changes: changesOf(edits) }), ts })
+const PATH_KEYS = new Set(['Path', 'ScriptPath', 'file_path', 'filePath', 'path', 'dir_path'])
+const HINT_KEYS = ['toolSummary', 'CommandLine', 'Description', 'Path', 'ScriptPath', 'Role', 'command', 'description', 'file_path', 'filePath', 'path', 'pattern', 'query', 'url', 'dir_path']
+const fileOf = (a = {}) => {
+  const f = a.Path || a.ScriptPath || a.file_path || a.filePath || a.path || a.dir_path || ''
+  return typeof f === 'string' && f ? f.split('\n')[0].slice(0, 2000) : ''
+}
+const hintOf = (a = {}) => {
+  for (const k of HINT_KEYS) {
+    if (!a[k]) continue
+    const line = String(a[k]).split('\n')[0]
+    if (PATH_KEYS.has(k)) {
+      const shown = shortenHome(line)
+      return shown.length <= 140 ? shown : `…${shown.slice(-139)}`
+    }
+    return line.slice(0, 140)
+  }
+  return ''
+}
+const tool = (name, args, ts, edits) => {
+  const file = fileOf(args)
+  return { role: 'tool', tool: name, hint: hintOf(args), ...(file && { file }), ...(edits?.length && { changes: changesOf(edits) }), ts }
+}
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('') : '').trim()
 
 // ---------- Gemini CLI ----------

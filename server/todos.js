@@ -357,6 +357,9 @@ export async function reminderState() {
 // ---------- The To-dos tab, the phone and Chief of Staff ----------
 // Everything about your to-dos at once: Reminders (here or not, allowed or not, asked, the list), the
 // open ones in the order they're due and the last few ticked off, the day planned and the last sync.
+// How many of your to-dos are open, read from the meetings alone (no Reminders, no calendar): for
+// Home, whose Your To-dos tile adds itself the first time there's one.
+export const openCount = () => yours().filter((x) => !x.done && (!x.handed || x.reminder)).length
 export async function view() {
   syncSoon().catch(() => {})
   const s = settings()

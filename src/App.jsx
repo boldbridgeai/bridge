@@ -569,6 +569,11 @@ function App() {
   const toReview = (ny.data?.items || []).filter((i) => (i.type === 'review' || i.type === 'failed') && i.online && (i.machine || null) === (machineId || null) && !isQuiet(i)).length
   const homeCount = useHome(homeOn && !cloudOnly, 12000)
   const homeNeeds = homeOn && homeCount.data ? needCount(homeCount.data) : null
+  // The places pinned back to the sidebar from their tiles on Home (this computer's window's Home):
+  // as last said here until Home's answer comes, so the sidebar doesn't change as the page opens.
+  const pinsSaid = homeCount.data?.layouts?.computer?.sidebar
+  useEffect(() => { if (Array.isArray(pinsSaid)) store.set('cc-side-pins', pinsSaid) }, [JSON.stringify(pinsSaid || null)]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sidePins = homeOn && !cloudOnly ? (Array.isArray(pinsSaid) ? pinsSaid : store.get('cc-side-pins', [])) : null
   // And what other apps ask of you here (Bridge AI as an MCP Server), the Slack Bot's answers and the
   // devices waiting to be let in, on this computer's window.
   const needN = homeNeeds ? homeNeeds.here : needsYou.length + (machineId ? 0 : (ny.data?.outside?.length || 0) + (ny.data?.slack?.length || 0) + (ny.data?.letIn?.length || 0) + (ny.data?.folders?.length || 0))
@@ -1285,7 +1290,8 @@ function App() {
 
   // Home, Meetings or a meeting, in a tab.
   const homeProps = {
-    phone: !wide, calendar: !!conf?.calendar,
+    phone: !wide, calendar: !!conf?.calendar, fleet,
+    onView: (id) => openAgent(id), onMeetingsTab: meetingsTab, onLaunched: fromHome, onMoreAgent: (init) => setNewAgent(init),
     onOpen: (it) => openOn(it.machine, it.paneId, { device: it.device, title: it.agent?.title, kind: it.agent?.kind, chat: true }),
     // A meeting, a whiteboard or a Chief of Staff that isn't running, on another computer: that
     // computer's own page, at it, saying this window switched (with Back to this one, which opens
@@ -1681,7 +1687,7 @@ function App() {
           <div className="slot rail-slot" style={{ width: railOpen ? L.railW : 52 }}>
             <Rail fleet={fleet} live={live} collapsed={!railOpen} onToggle={() => set({ railOpen: !L.railOpen })}
               selected={W.active} onOpen={(id) => (id === 'view:home' ? openHome() : openAgent(id))} onOpenInHerdr={openInHerdr} onOpenFiles={openFiles} onNewAgent={(init) => (init ? setNewAgent(init) : openNew())} onNewTerminal={newTerminal} onHistory={() => setHistory(true)}
-              onMeetings={openMeetings} recording={!!meetings?.rec} needs={needN} />
+              onMeetings={openMeetings} recording={!!meetings?.rec} needs={needN} pinned={sidePins} />
           </div>
           {railOpen && <Handle axis="x" size={L.railW} min={180} max={380} onSize={(v) => set({ railW: v })} onToggle={() => set({ railOpen: false })} label={t('Resize sidebar')} />}
 
