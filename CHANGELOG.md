@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.25.0-rc.8
+## 3.25.0-rc.9
 
 The release candidate of 3.25.0, for Early Access before it goes to everyone. Home is now a grid of tiles you arrange, with a live Now tile, a top category bar, and custom Widgets You Make; Studio, Tools, and Devices stay right on the left sidebar alongside a 1-click Start an agent button, and Tools features a top category bar with redesigned color-coded macOS squircle icons. On a Mac, agents no longer get the screen, the keyboard or the mouse through Bridge AI's permissions: a separate app inside Bridge AI, Bridge AI Screen, holds Screen Recording, Accessibility and Input Monitoring, and only Bridge AI's own features use it. Remote Screen sends the Mac's screen as video. Add any agent CLI by name, and five more are built in. Set a default model fallback flow, automatic agent handoff sequence when limits hit, and smart local/offline routing for short and tool jobs. Hover a provider in the models dropdown to browse its models. Dictation writes in a style for the app you're in, and says your snippets. Conductor's setup works as it is, your Granola meetings come in, and a meeting is never lost to a crash, sleep or a full disk. Network Speed, What's Using Space, Battery Health and Disk Speed have screens of their own. Ask From Any App, a Beta Feature, answers over whatever app you're in. Bridge AI's repository and Docker image moved to boldbridgeai.
 
@@ -33,6 +33,7 @@ The release candidate of 3.25.0, for Early Access before it goes to everyone. Ho
 
 ### Fixes
 
+- Faster mobile startup: tool dialogs, Remote Screen, file syntax highlighting, and desktop-only overlay windows load on demand instead of on initial page load.
 - Clicking anywhere on Home app tiles (icon, subtitle, or card surface — including Share Links, Remote Screen, Tools, Studio, and Meetings) now opens their view or Settings section reliably, and pressing Escape to close a modal no longer un-maximizes Home or resets the active category tab.
 - On phones, going back to the Agents screen (via ‹, swipe-back, or browser Back, even after reload-in-place or switching computers) no longer lands on an empty or black screen, resets scroll to the top, and guards mobile Agents views against stale or closed panes.
 - Typing in an agent's terminal over a slow phone link caches initial screen deltas properly instead of re-sending the full screen (~2 KB/key instead of 18 KB/key).
