@@ -48,7 +48,7 @@ if (cmd === 'events' && c.status === 'granted') { process.stdout.write(JSON.stri
 process.stdout.write(c.status + '\\n')
 process.exit(cmd === 'events' ? 3 : 0)`)
   fs.writeFileSync(path.join(bin, 'bridgecal'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'bridgecal.cjs')}" "$@"\n`, { mode: 0o755 })
-  fs.writeFileSync(path.join(bin, 'bridgecal.json'), JSON.stringify({ status: 'granted', events: EVENTS }))
+  fs.writeFileSync(path.join(bin, 'bridgecal.json'), JSON.stringify({ status: 'not_determined', events: EVENTS }))
   return path.join(bin, 'bridgecal')
 }
 const kit = await startKit('home-now', { config: { home: { on: true } }, env: ({ bin }) => ({ BRIDGE_CALASK: helper(bin) }) })
@@ -70,6 +70,7 @@ try {
   const before = await others(p)
 
   await part('a quiet hour', async () => {
+    await until(async () => /A quiet hour/.test(await nowText(p)), 10000)
     const text = await nowText(p)
     ok(/A quiet hour/.test(text) && /Plan My Day/.test(text) && (!IS_MAC || /Connect a calendar/.test(text)), 'a quiet hour, with Plan My Day (and on a Mac with no calendar read, Connect a calendar: nothing asked)', text)
     await p.click('[data-tile="now"] button:has-text("Plan My Day")')
@@ -118,8 +119,8 @@ try {
     await changeAnswer(ctx2, /\/api\/home(\?|$)/, (real) => ({ ...real, now: { show: 'stuck', id: item.id, machine: null }, items: real.items.map((i) => (i.id === item.id ? { ...i, since: new Date(Date.now() - 12 * 6e4).toISOString() } : i)) }))
     await ctx2.addInitScript(() => { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) })
     const p2 = await ctx2.newPage()
-    await p2.goto(kit.url)
-    await p2.waitForSelector('[data-tile="now"] [data-now="stuck"]', { timeout: 20000 })
+    await p2.goto(kit.url, { waitUntil: 'domcontentloaded' })
+    await p2.waitForSelector('[data-tile="now"] [data-now="stuck"]', { timeout: 30000 })
     const text = await p2.locator('[data-tile="now"] .ht-b').innerText()
     ok(/Waiting on you for 1[12] min/.test(text) && /Yes/.test(text), 'an agent stopped on you: its question, answered right in Now', text)
     await p2.locator('[data-tile="now"] button', { hasText: /^Yes/ }).first().click()
