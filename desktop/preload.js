@@ -98,11 +98,14 @@ if (!own) {
   screenByHelper: MAC14,
   // Handing over to Bridge AI Screen (a Mac: desktop/owngrants.js): what's still Bridge AI's, what a
   // profile keeps on it, Bridge AI Screen's own state; Allow for one ('screen', 'accessibility',
-  // 'listen'); and each change, as it comes (fn(state)), with the way to stop hearing it.
+  // 'listen') or each in turn ('all'); and each change, as it comes (fn(state)), with the way to stop
+  // hearing it.
   ...(MAC ? {
     screenHandover: () => ipcRenderer.invoke('bridge:screen-handover'),
     screenHandoverAsk: (kind) => ipcRenderer.invoke('bridge:screen-handover-ask', String(kind)),
     screenRestart: () => ipcRenderer.invoke('bridge:screen-restart'),
+    // Diagnose Bridge AI Screen (Show Details): { at, lines }, each line in logs/desktop.log too.
+    screenDiagnose: () => ipcRenderer.invoke('bridge:screen-diagnose'),
     onScreenHandover: (fn) => {
       if (typeof fn !== 'function') return () => {}
       const heard = (_e, v) => { try { fn(v) } catch { /* the page's */ } }
