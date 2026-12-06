@@ -1143,7 +1143,7 @@ ipc.handle('bridge:control-asked', (e) => (fromApp(e) ? appState()?.get('control
 ipc.handle('bridge:control-answer', (e, on) => { if (!fromApp(e) || typeof on !== 'boolean') return false; answerControl(on, 'in the app'); return true })
 let ownLooking = false
 let ownFullAt = 0
-let handover = { pending: [], managed: [], lost: [], instead: [], stale: [], helperDown: false, stuck: false, since: null, at: 0, guide: null }
+let handover = { pending: [], managed: [], lost: [], instead: [], taken: [], stale: [], helperDown: false, stuck: false, since: null, at: 0, guide: null }
 const ownSeen = ownGrants.newSeen()
 // bridgekeys own-access, run as the app's own, checked by its process before it's told to answer
 // (owngrants.js ownAccess): what macOS lets Bridge AI post and listen to, or null (taken as maybe on).
@@ -1153,7 +1153,9 @@ async function ownNow({ full = false } = {}) {
   if (full || Date.now() - ownFullAt > 60000) {
     ownFullAt = Date.now()
     const j = await ownAccess()
-    if (j) { v.post = !!j.post; v.listen = !!j.listen; v.screen ||= !!j.screen; v.accessibility ||= !!j.accessibility } else { v.post = null; v.listen = null }
+    // (Either reading on counts as on, for what's taken off; own-access's alone, a new process's, is
+    // what's said by: this app's own view of itself stays as it started until it starts again.)
+    if (j) { v.post = !!j.post; v.listen = !!j.listen; v.screen ||= !!j.screen; v.accessibility ||= !!j.accessibility; v.fresh = { screen: !!j.screen, accessibility: !!j.accessibility, post: !!j.post, listen: !!j.listen } } else { v.post = null; v.listen = null }
   }
   ownSaid.v = v
   ownSaid.at = Date.now()
@@ -1207,13 +1209,13 @@ async function keepOwnGrantsOff({ full = false } = {}) {
     let since = st?.get('pendingSince') || null
     if (r.pending.length && !since) { since = Date.now(); st?.set('pendingSince', since) } else if (!r.pending.length && since) { since = null; st?.set('pendingSince', undefined) }
     const stuck = !!since && Date.now() - since > 24 * 60 * 60_000
-    const was = JSON.stringify([handover.pending, handover.managed, handover.lost, handover.instead, handover.stale, handover.helperDown, handover.stuck, handover.guide])
-    handover = { ...handover, pending: r.pending, managed: r.managed, lost: r.lost, instead: r.instead, stale: r.stale, helperDown: r.helperDown, stuck, since, at: Date.now() }
+    const was = JSON.stringify([handover.pending, handover.managed, handover.lost, handover.instead, handover.taken, handover.stale, handover.helperDown, handover.stuck, handover.guide])
+    handover = { ...handover, pending: r.pending, managed: r.managed, lost: r.lost, instead: r.instead, taken: r.taken, stale: r.stale, helperDown: r.helperDown, stuck, since, at: Date.now() }
     guideOn(r)
     for (const x of r.said) sayHandover(x)
     if (stuck && !ownSeen.stuck) { ownSeen.stuck = true; sayHandover({ title: 'Bridge AI Screen still isn\'t allowed', body: 'Bridge AI has been waiting a day for you to allow Bridge AI Screen. Until then, agents can use what you allowed Bridge AI.', log: `The hand-over to Bridge AI Screen has waited since ${new Date(since).toISOString()} (${r.pending.join(', ')}).` }) }
     if (r.said.some((x) => x.kind === 'managed')) st?.set('managedSaid', [...ownSeen.managed])
-    if (was !== JSON.stringify([handover.pending, handover.managed, handover.lost, handover.instead, handover.stale, handover.helperDown, handover.stuck, handover.guide])) tellHandover()
+    if (was !== JSON.stringify([handover.pending, handover.managed, handover.lost, handover.instead, handover.taken, handover.stale, handover.helperDown, handover.stuck, handover.guide])) tellHandover()
   } catch (e) { desktopLog(`Couldn't look at what Bridge AI itself is allowed: ${e.message}`) } finally { ownLooking = false }
 }
 // The card's: what's still Bridge AI's (pending), what a profile keeps on it (managed), what Bridge AI

@@ -21,24 +21,31 @@
 //            no other app touched), whether Bridge AI Screen answers or not, and whether or not
 //            Bridge AI's own could be read (unknown counts as on). Said: "moved" the first time,
 //            "taken off again" after (someone turned it on for Bridge AI). macOS applies a reset to a
-//            running app only once it's started again, so Bridge AI's own reads on until then: taken
-//            off once a run (later), and a profile (MDM) is said only on a Mac a management service
+//            running app only once it's started again, so Bridge AI's own can read on until then: it's
+//            taken off at every look all the same (a reset of what's off changes nothing), so one
+//            turned on for Bridge AI later in the run goes within one look; what's said is decided
+//            from own-access's own reading (a new process, own().fresh), never twice for one grant
+//            (a reading of it off comes between), and "macOS takes it off once Bridge AI starts
+//            again" once a run (later). A profile (MDM) is said only on a Mac a management service
 //            enrolled (managed(): it alone can keep it on), once (managedSaid, sealed).
 //   handed, Bridge AI Screen no longer has it, and Bridge AI has   instead: Bridge AI's is left as it
 //            is (never taken away while Bridge AI Screen lacks it), and the card says plainly to turn
 //            on Bridge AI Screen instead, with Allow; once it's on, Bridge AI's goes as above.
+//            Bridge AI Screen losing one it held twice within an hour (taken): said plainly as
+//            something on this Mac taking it away, once a run (SECURITY.md: a program resetting it).
 //   handed, and neither has it                                      lost: off for both, said once a
 //            run, and the card asks for Bridge AI Screen again.
 //   macOS gives it to Bridge AI Screen, which still can't use it after starting again   stale: left
 //            as it is (Bridge AI's is kept), and said in the log once a run (Diagnose says more).
 // Nothing is ever turned on here.
-// check({ id, own, helper, tccutil, handed, hand, managed, seen }): own() and helper() resolve what
-// macOS lets each do now ({ screen, accessibility, post, listen }: true, false, or null when it couldn't
-// be read; helper() null when Bridge AI Screen can't be reached, and its stale: what macOS gives it that
-// it still can't use); handed() what has been handed for good ({ screen, accessibility, listen }, or
+// check({ id, own, helper, tccutil, handed, hand, managed, seen, now }): own() and helper() resolve
+// what macOS lets each do now ({ screen, accessibility, post, listen }: true, false, or null when it
+// couldn't be read; own()'s fresh: own-access's reading alone, when it was run for this look;
+// helper() null when Bridge AI Screen can't be reached, and its stale: what macOS gives it that it
+// still can't use); handed() what has been handed for good ({ screen, accessibility, listen }, or
 // 'all'); hand(group) records one; managed() whether a management service enrolled this Mac; seen:
 // what this run has said already (newSeen; managed is the sealed one). Resolves { reset, pending,
-// managed, lost, instead, stale, later, handed, helperDown, said: [{ title, body, log, kind }] }.
+// managed, lost, instead, taken, stale, later, handed, helperDown, said: [{ title, body, log, kind }] }.
 const GROUPS = {
   screen: { services: ['ScreenCapture'], name: 'Screen Recording', own: (o) => o.screen, helper: (h) => !!h.screen },
   accessibility: { services: ['Accessibility', 'PostEvent'], name: 'Accessibility', own: (o) => any(o.accessibility, o.post), helper: (h) => !!h.accessibility },
@@ -48,14 +55,19 @@ const GROUPS = {
 function any(...xs) { return xs.some((x) => x === true) ? true : xs.every((x) => x === false) ? false : null }
 const known = (x) => (x === true || x === false ? x : null)
 const list = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
-const newSeen = () => ({ pending: new Set(), moved: new Set(), managed: new Set(), lost: new Set(), instead: new Set(), stale: new Set(), later: new Set() })
+const newSeen = () => ({ pending: new Set(), moved: new Set(), managed: new Set(), lost: new Set(), instead: new Set(), stale: new Set(), later: new Set(), reset: new Set(), off: new Set(), held: new Set(), losses: new Map(), taken: new Set() })
+const fourOf = (o) => (o && typeof o === 'object' ? { screen: known(o.screen), accessibility: known(o.accessibility), post: known(o.post), listen: known(o.listen) } : null)
+const HOUR = 60 * 60_000
 
-async function check({ id, own, helper, tccutil, handed = () => ({}), hand = () => {}, managed = () => false, seen = newSeen() }) {
-  for (const k of ['instead', 'stale', 'later']) seen[k] ||= new Set()
-  const out = { reset: [], pending: [], managed: [], lost: [], instead: [], stale: [], later: [], handed: [], helperDown: false, said: [] }
+async function check({ id, own, helper, tccutil, handed = () => ({}), hand = () => {}, managed = () => false, seen = newSeen(), now = Date.now }) {
+  for (const k of ['instead', 'stale', 'later', 'reset', 'off', 'held', 'taken']) seen[k] ||= new Set()
+  seen.losses ||= new Map()
+  const out = { reset: [], pending: [], managed: [], lost: [], instead: [], taken: [], stale: [], later: [], handed: [], helperDown: false, said: [] }
   if (!id || typeof tccutil !== 'function') return out
   const raw = (await Promise.resolve(own()).catch(() => null)) || {}
-  const mine = { screen: known(raw.screen), accessibility: known(raw.accessibility), post: known(raw.post), listen: known(raw.listen) }
+  const mine = fourOf(raw)
+  // (own-access's own reading, when it ran for this look: what's said is decided from it.)
+  const fresh = fourOf(raw.fresh)
   const h = await Promise.resolve(helper()).catch(() => null)
   out.helperDown = !h
   const was = handed() || {}
@@ -66,18 +78,34 @@ async function check({ id, own, helper, tccutil, handed = () => ({}), hand = () 
   for (const [g, x] of Object.entries(GROUPS)) {
     const has = x.own(mine)
     const holds = !!h && x.helper(h)
+    // Bridge AI Screen held it and doesn't now: each time, kept for an hour (taken, below).
+    if (holds) seen.held.add(g)
+    else if (h && seen.held.has(g)) { seen.held.delete(g); seen.losses.set(g, [...(seen.losses.get(g) || []).filter((t) => now() - t < HOUR), now()]) }
+    if (fresh && x.own(fresh) === false) seen.off.add(g)
     // Seen holding it: handed for good.
     if (holds && !isHanded(g)) { await Promise.resolve(hand(g)).catch(() => {}); firstTime.push(g); if (was !== 'all') was[g] = Date.now() }
     if (isHanded(g)) {
       out.handed.push(g)
       // macOS gives it to Bridge AI Screen, which can't use it yet: nothing taken from Bridge AI.
       if (!holds && staleOf(g)) { out.stale.push(g); continue }
-      // Bridge AI Screen lacks it and Bridge AI has it (turned on for it instead): left on, and said.
-      if (h && !holds && has === true) { out.instead.push(g); continue }
-      // (Taken off once a run: macOS shows Bridge AI's own reset only once Bridge AI starts again.)
-      if (has !== false && !seen.later.has(g)) {
+      // Bridge AI Screen lacks it and Bridge AI has it (turned on for it instead): left on, and said;
+      // and when Bridge AI Screen keeps losing it, said as something on this Mac taking it away.
+      // (Bridge AI's own as own-access reads it; once reset this run, its cached reading isn't taken.)
+      const hasNow = fresh ? x.own(fresh) : seen.reset.has(g) ? null : has
+      if (h && !holds && hasNow === true) {
+        out.instead.push(g)
+        if ((seen.losses.get(g) || []).filter((t) => now() - t < HOUR).length >= 2) out.taken.push(g)
+        continue
+      }
+      // Taken off at every look while anything reads it on (a reset of what's off changes nothing):
+      // macOS shows a reset to a running Bridge AI only once it starts again, so it can read on
+      // until then, and one turned on for it later in the run must still go. Said as one that was on:
+      // the first time in a run; after that, only by own-access's own reading, with one of it off
+      // between (a cached reading that stays on never says it twice).
+      if (has !== false) {
         for (const s of x.services) if (await Promise.resolve(tccutil(['reset', s, id])).catch(() => false)) out.reset.push(s)
-        took.push({ g, known: has === true })
+        const again = seen.reset.has(g)
+        took.push({ g, known: fresh ? x.own(fresh) === true && (!again || seen.off.has(g)) : has === true && !again })
       }
       if (h && !holds) out.lost.push(g)
     } else if (has === true && !holds && !staleOf(g)) out.pending.push(g)
@@ -85,15 +113,20 @@ async function check({ id, own, helper, tccutil, handed = () => ({}), hand = () 
   // Looked at again: one still on is a profile's only where a management service enrolled this Mac;
   // elsewhere macOS takes it off Bridge AI once Bridge AI starts again. Said, never retried in a loop.
   const after = took.length ? (await Promise.resolve(own({ full: true })).catch(() => null)) || {} : {}
-  const afterMine = { screen: known(after.screen), accessibility: known(after.accessibility), post: known(after.post), listen: known(after.listen) }
+  const afterMine = fourOf(after.fresh) || fourOf(after)
   const isManaged = took.some(({ g }) => GROUPS[g].own(afterMine) === true) ? await Promise.resolve(managed()).catch(() => false) === true : false
   const gone = []
   for (const { g, known: wasOn } of took) {
-    if (GROUPS[g].own(afterMine) === true && isManaged) out.managed.push(g)
+    const stillOn = GROUPS[g].own(afterMine) === true
+    if (stillOn && isManaged) out.managed.push(g)
     else {
-      if (GROUPS[g].own(afterMine) === true) { out.later.push(g); seen.later.add(g) }
+      if (stillOn) out.later.push(g)
       if (wasOn) gone.push(g)
     }
+    // (Reset this run; a reading of it off since is what lets the next one on be said.)
+    seen.reset.add(g)
+    if (GROUPS[g].own(afterMine) === false) seen.off.add(g)
+    else seen.off.delete(g)
   }
   const names = (gs) => list(gs.map((g) => GROUPS[g].name))
   const first = gone.filter((g) => firstTime.includes(g))
@@ -115,7 +148,11 @@ async function check({ id, own, helper, tccutil, handed = () => ({}), hand = () 
   const staleNew = out.stale.filter((g) => !seen.stale.has(g))
   if (staleNew.length) out.said.push({ kind: 'stale', log: `macOS gives ${names(staleNew)} to Bridge AI Screen (${id}.screen), which still can't use ${staleNew.length > 1 ? 'them' : 'it'} after starting again: Bridge AI's own is left as it is. Settings › Permissions › Show Details › Diagnose Bridge AI Screen says more.` })
   for (const g of staleNew) seen.stale.add(g)
-  const laterNew = out.later
+  const takenNew = out.taken.filter((g) => !seen.taken.has(g))
+  if (takenNew.length) out.said.push({ kind: 'taken', title: `Something on this Mac keeps taking ${names(takenNew)} from Bridge AI Screen`, body: `Bridge AI Screen had ${takenNew.length > 1 ? 'them' : 'it'} and lost ${takenNew.length > 1 ? 'them' : 'it'} more than once in the last hour, and ${takenNew.length > 1 ? 'they are' : 'it is'} on for Bridge AI, which agents run as. Check what's running on this Mac, then turn on Bridge AI Screen again.`, log: `${names(takenNew)}: Bridge AI Screen (${id}.screen) lost ${takenNew.length > 1 ? 'them' : 'it'} more than once in the last hour, and ${takenNew.length > 1 ? 'they are' : 'it is'} on for Bridge AI itself (${id}): something on this Mac may be taking ${takenNew.length > 1 ? 'them' : 'it'} away.` })
+  for (const g of takenNew) seen.taken.add(g)
+  const laterNew = out.later.filter((g) => !seen.later.has(g))
+  for (const g of laterNew) seen.later.add(g)
   if (laterNew.length) out.said.push({ kind: 'later', log: `${names(laterNew)} reset for Bridge AI itself (${id}); macOS takes ${laterNew.length > 1 ? 'them' : 'it'} off Bridge AI once Bridge AI starts again.` })
   const pendingNew = out.pending.filter((g) => !seen.pending.has(g))
   if (pendingNew.length) out.said.push({ kind: 'pending', title: 'Allow Bridge AI Screen to keep agents off the screen', body: `Bridge AI's screen and keyboard features now run in Bridge AI Screen. Until you allow it ${names(pendingNew)}, they use what you allowed Bridge AI, which agents can use too.`, log: `${names(pendingNew)} still on for Bridge AI itself (${id}), not yet for Bridge AI Screen: kept until Bridge AI Screen has ${pendingNew.length > 1 ? 'them' : 'it'}.` })

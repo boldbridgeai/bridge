@@ -42,6 +42,7 @@ function Handover() {
   if (typeof app?.screenHandover !== 'function') return null
   const pending = kindsIn(h?.pending)
   const instead = kindsIn(h?.instead).filter((k) => !pending.includes(k))
+  const taken = kindsIn(h?.taken).filter((k) => instead.includes(k))
   const lost = kindsIn(h?.lost).filter((k) => !pending.includes(k) && !instead.includes(k))
   const managed = kindsIn(h?.managed)
   const trouble = h?.trouble && typeof h.trouble.said === 'string' ? h.trouble : null
@@ -75,7 +76,7 @@ function Handover() {
     )
   }
   return (
-    <div className="perm-handover" data-handover={pending.join(',')} data-lost={lost.join(',')} data-instead={instead.join(',')} data-trouble={trouble ? trouble.why : ''} data-guide={guide ? guide.at : ''}>
+    <div className="perm-handover" data-handover={pending.join(',')} data-lost={lost.join(',')} data-instead={instead.join(',')} data-taken={taken.join(',')} data-trouble={trouble ? trouble.why : ''} data-guide={guide ? guide.at : ''}>
       {trouble && <>
         <b>{trouble.n > 1 ? t('Something keeps stopping Bridge AI Screen') : t('Bridge AI Screen stopped')}</b>
         <p>{trouble.said} {t("Bridge AI's screen and keyboard features need it.")}</p>
@@ -85,10 +86,15 @@ function Handover() {
         <p>{t("Bridge AI's screen and keyboard features now run in Bridge AI Screen, a helper app inside Bridge AI, so the agents you run can't use them. Until you allow it, they keep using what you allowed Bridge AI, which agents can use too. Once it's allowed, Bridge AI takes its own off.")}</p>
         {h?.stuck && <p className="muted">{t('Waiting since {when}.', { when: new Date(h.since).toLocaleString() })}</p>}
       </>}
-      {instead.length > 0 && <>
-        <b>{t('Turn on Bridge AI Screen instead')}</b>
-        <p>{t('{what} is on for Bridge AI, which agents run as, and off for Bridge AI Screen. Once Bridge AI Screen has it, Bridge AI takes its own off.', { what: named(instead) })}</p>
-      </>}
+      {instead.length > 0 && (taken.length > 0
+        ? <>
+          <b>{t('Something on this Mac keeps taking {what} from Bridge AI Screen', { what: named(taken) })}</b>
+          <p>{t("Bridge AI Screen had it and lost it more than once in the last hour, and it's on for Bridge AI, which agents run as. Check what's running on this Mac, then turn on Bridge AI Screen again.")}</p>
+        </>
+        : <>
+          <b>{t('Turn on Bridge AI Screen instead')}</b>
+          <p>{t('{what} is on for Bridge AI, which agents run as, and off for Bridge AI Screen. Once Bridge AI Screen has it, Bridge AI takes its own off.', { what: named(instead) })}</p>
+        </>)}
       {lost.length > 0 && <>
         <b>{t('Bridge AI Screen no longer has {what}', { what: named(lost) })}</b>
         <p>{t("What needs it is off until you allow it again. Bridge AI doesn't use its own instead.")}</p>
