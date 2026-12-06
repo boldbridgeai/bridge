@@ -10680,5 +10680,9 @@
   "⌘ here is Ctrl there, so copy, paste and undo work as you'd expect.": "⌘ ici devient Ctrl là-bas, pour que copier, coller et annuler fonctionnent comme prévu.",
   "⌘+ and ⌘− zoom everything.": "⌘+ et ⌘− agrandissent ou réduisent tout.",
   "⌘-click to pick several, right-click for more": "⌘-clic pour en sélectionner plusieurs, clic droit pour plus d'options",
-  "⌘⏎ to start": "⌘⏎ pour lancer"
+  "⌘⏎ to start": "⌘⏎ pour lancer",
+  "Type anything below to start right away, or pick a folder in More options.": "Écrivez ci-dessous pour démarrer tout de suite, ou choisissez un dossier dans Plus d’options.",
+  "Type anything below to start right away, or {choose}.": "Écrivez ci-dessous pour démarrer tout de suite, ou {choose}.",
+  "choose a folder": "choisissez un dossier",
+  "Add folder": "Ajouter un dossier"
 }

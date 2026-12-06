@@ -5,7 +5,7 @@ import { api, apiOn, viaRelay, onThisComputer } from '../../api.js'
 import { t, currentLang } from '../../i18n/index.js'
 import { STUDIO_OPENS } from '../Files.jsx'
 import { toPhone, download as saveHere, canDownload } from '../../download.js'
-import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, filesLabel, toolsFor, asksFor, askChief, atOnce } from './toolsapi.js'
+import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce } from './toolsapi.js'
 import { defaults, shows, starts, PICTURES, TOOLS } from '../../tools.js'
 import { Field, FolderField, PathsField, pathsOk } from './fields.jsx'
 import Instant, { Found } from './Instant.jsx'
@@ -125,7 +125,7 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
     <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
       <div ref={box} className="modal tl-dialog" role="dialog" aria-label={t(tool.name)} onKeyDown={onKey} data-tool={tool.id}>
         <header className="modal-head">
-          <span className="tl-head-ico"><Icon name={tool.icon} size={16} /></span>
+          <span className="tl-head-ico" data-c={tool.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>
           <span className="tl-head-group muted small">{groupName(cat, tool.group)}</span>
           <button type="button" className="win-btn" onClick={close} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
@@ -313,7 +313,7 @@ export function AskForm({ cat, ask, files: given = [], onClose }) {
     <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={box} className="modal tl-dialog" role="dialog" aria-label={t(ask.name)} data-ask={ask.id} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); send() } }}>
         <header className="modal-head">
-          <span className="tl-head-ico ask"><Icon name={ask.icon} size={16} /></span>
+          <span className="tl-head-ico ask" data-c={ask.color || groupColor(ask.group)}><Icon name={ask.icon} size={16} /></span>
           <h3>{t(ask.name)}</h3>
           <span className="tl-head-group muted small">{groupName(cat, ask.group)}</span>
           <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>

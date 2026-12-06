@@ -143,6 +143,7 @@ const PATHS = {
   'rail:Record a meeting now': { phone: 'Meetings', shows: '.m-meetings button:has-text("Start recording")' },
   'rail:Studio': { phone: 'Studio', shows: '.sd-home' },
   'rail:Tools': { phone: 'Tools', shows: '.tl-page .tl-tile' },
+  'rail:Devices': { phone: 'Settings › Devices & Access › Computers' },
   'rail:New space': { phone: 'Search › New agent with all the options' },
   'rail:New terminal': { phone: 'Search › New terminal' },
   'rail:History': { phone: 'History', shows: '.m-body > .modal.history.in-tab' },

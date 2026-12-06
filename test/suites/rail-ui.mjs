@@ -7,9 +7,9 @@
 // folding; the one recording and the one open stay in sight when their group is folded; what's
 // folded is kept after a reload; a month of more than ten shows eight and Show more; and the list
 // stays short and quick however many there are. With dictations kept and every Beta Feature on, the
-// rows at the top are Home, New, Chief of Staff and Meetings, with no heading over them and no
-// Dictations, Whiteboards, Files or Folders row (with Home on, Studio is a tile on Home: pinned back
-// from its tile's menu, it's a row under Meetings), and New space's icon isn't Studio's. On a
+// rows at the top are Home, New, Chief of Staff, Meetings, Studio, Tools and Devices (pinned by
+// default even with Home on, and unpinnable from their tiles' menus), with no heading over them and
+// no Dictations, Whiteboards, Files or Folders row, and New space's icon isn't Studio's. On a
 // 1280x800 window with the meetings' list long, the sidebar scrolls as one (no list in it scrolls on
 // its own), Spaces' heading stays in sight however far it's scrolled, and the window is never pushed
 // up past the top bar; Spaces fold to how many there are, and stay folded after a reload.
@@ -39,6 +39,7 @@ try {
     ok(await row.count() === 1 && /Hands work to the right agent/.test(await row.innerText()) && /sends the work to the right agent/i.test(await row.getAttribute('title') || ''), 'not running yet: its row at the top of the sidebar says what it does, under its name and in its tooltip', await row.innerText().catch(() => ''))
     const others = await p.locator('button').filter({ hasText: /^\s*Chief of Staff\s*$/ }).count()
     ok(others === 0 && await p.locator('.rail-foot, .ws-tab-tools .ghost-btn').count() === 0, 'and no second button to start it: not in the tabs, not at the foot of the sidebar', others)
+    ok(await p.locator('.rail-empty-start').count() === 1 && /Start an agent/.test(await p.locator('.rail-empty-start').innerText()), 'with no spaces yet, Spaces offers a one-click Start an agent button', await p.locator('.rail-spaces').innerText().catch(() => ''))
     await shot(p, `${tag}rail-chief-none`)
     await row.click({ timeout: 5000 })
     const chief = await until(async () => (await kit.api('/fleet')).agents.find((a) => a.chief), 30000)
@@ -88,7 +89,7 @@ try {
     // Folded down: one way to it, and no space of its own.
     await p.locator('.rail-btn').click()
     await p.waitForSelector('.rail.collapsed', { timeout: 5000 }).catch(() => {})
-    ok(await p.locator('.rail.collapsed .mini-nav[aria-label="Chief of Staff"]').count() === 1 && await p.locator('.rail.collapsed .mini-ws').count() === 0, 'the sidebar folded down: one Chief of Staff, no space of its own', await p.locator('.rail.collapsed').innerHTML().then((h) => h.length))
+    ok(await p.locator('.rail.collapsed .mini-nav[aria-label="Chief of Staff"]').count() === 1 && await p.locator('.rail.collapsed .mini-nav[aria-label="Devices"]').count() === 1 && await p.locator('.rail.collapsed .mini-ws').count() === 0, 'the sidebar folded down: one Chief of Staff, Devices icon, no space of its own', await p.locator('.rail.collapsed').innerHTML().then((h) => h.length))
     await p.locator('.rail-btn').click()
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
@@ -175,14 +176,18 @@ try {
   const again = await p.evaluate(() => [...document.querySelectorAll('.rail-meetings .rm-day-head, .rail-meetings .rm-span-head')].filter((e) => e.getAttribute('aria-expanded') === 'true').map((e) => e.innerText.replace(/\s+/g, ' ').trim()))
   ok(!again.some((x) => /^today/i.test(x)) && again.some((x) => /^yesterday/i.test(x)) && again.some((x) => /^earlier/i.test(x)) && again.length === 3, 'after a reload, what was open or folded stays so', again)
   // The rows at the top, with dictations kept and every Beta Feature on: Home, New, Chief of Staff,
-  // Meetings and Studio, with no heading over them, no Dictations, Whiteboards or Folders row, and
-  // one list under them (Meetings').
+  // Meetings, Studio, Tools and Devices (pinned by default even with Home on), with no heading over
+  // them, no Dictations, Whiteboards or Folders row, and one list under them (Meetings').
   await p.locator('.rail .tab-row', { hasText: 'Payments' }).waitFor({ timeout: 20000 }).catch(() => {})
-  const navs = (await p.locator('.rail-nav > .rail-nav-btn, .rail-nav > .rail-nav-row > .rail-nav-btn').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim())
-  ok(['Home', 'New', 'Meetings'].every((n) => navs.some((x) => x === n || x.startsWith(`${n} `))) && navs.some((x) => /^Chief of Staff/.test(x)) && !navs.includes('Studio'), 'the rows at the top: Home, New, Chief of Staff and Meetings (Studio a tile on Home)', navs)
-  // Studio pinned back to the sidebar (its tile's menu, on Home): a row under Meetings.
-  await kit.api('/home-layout', { for: 'computer', sidebar: ['studio'] })
+  const navs = (await p.locator('.rail-nav .rail-nav-btn').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim())
+  ok(['Home', 'New', 'Meetings', 'Studio', 'Tools', 'Devices'].every((n) => navs.some((x) => x === n || x.startsWith(`${n} `))) && navs.some((x) => /^Chief of Staff/.test(x)), 'the rows at the top: Home, New, Chief of Staff, Meetings, Studio, Tools and Devices (pinned by default with Home on)', navs)
+  // Unpinning from Home removes them from the sidebar (and persists); pinning brings them back.
+  await kit.api('/home-layout', { for: 'computer', sidebar: [] })
+  await p.locator('.rail-nav-btn', { hasText: 'Studio' }).waitFor({ state: 'detached', timeout: 20000 })
+  ok(await p.locator('.rail-nav-btn', { hasText: 'Tools' }).count() === 0 && await p.locator('.rail-nav-btn', { hasText: 'Devices' }).count() === 0 && (await kit.api('/home')).layouts.computer.sidebar.length === 0, 'unpinning Studio, Tools and Devices takes them off the sidebar and persists')
+  await kit.api('/home-layout', { for: 'computer', sidebar: ['studio', 'tools', 'away'] })
   await p.locator('.rail-nav-btn', { hasText: 'Studio' }).waitFor({ timeout: 20000 })
+  ok(await p.locator('.rail-nav-btn', { hasText: 'Tools' }).count() === 1 && await p.locator('.rail-nav-btn', { hasText: 'Devices' }).count() === 1, 'pinning them back brings Studio, Tools and Devices back to the sidebar')
   ok(!navs.some((x) => /^(Dictations|Whiteboards|Files|Folders)\b/.test(x)) && await p.locator('.rail-dictations').count() === 0, 'no Dictations, Whiteboards, Files or Folders row, and no list of dictations: Dictations is a tab of Meetings, whiteboards and your folders are in Studio', navs)
   ok(await p.locator('.rail-views-head').count() === 0 && !/\bViews\b/.test(await p.locator('.rail').innerText()), 'and no Views heading over them', await p.locator('.rail').innerText())
   // New space's icon isn't Studio's.
@@ -228,7 +233,7 @@ try {
   await shot(p, `${tag}rail-spaces-folded`)
   await p.reload()
   await p.locator('.rail-spaces-head').waitFor({ timeout: 20000 }).catch(() => {})
-  ok(!!(await until(async () => await p.locator('.rail-spaces-head .rail-sec').getAttribute('aria-expanded') === 'false' && await p.locator('.rail-nav-btn', { hasText: 'Studio' }).count() === 1, 8000)), 'after a reload, Spaces is still folded, and the rows above it are there', await p.locator('.rail').innerText())
+  ok(!!(await until(async () => await p.locator('.rail-spaces-head .rail-sec').getAttribute('aria-expanded') === 'false' && await p.locator('.rail-nav-btn', { hasText: 'Studio' }).count() === 1 && await p.locator('.rail-nav-btn', { hasText: 'Tools' }).count() === 1 && await p.locator('.rail-nav-btn', { hasText: 'Devices' }).count() === 1, 8000)), 'after a reload, Spaces is still folded, and the rows above it are there', await p.locator('.rail').innerText())
   await p.locator('.rail-spaces-head .rail-sec').click()
   ok(!!(await until(async () => (await p.locator('.rail .tab-row', { hasText: 'Payments' }).count()) === 1, 8000)), 'unfolded, Spaces is back as it was', await p.locator('.rail .tab-row').allInnerTexts())
   // WebKit counts a request the reload cut off (the presence ping, the live feed) as a page error.

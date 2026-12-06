@@ -295,6 +295,23 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
 }
 
 // ---------- the sidebar ----------
+export function MiniMachines({ selected }) {
+  const { data } = useMachines()
+  const linked = (data?.machines || []).filter((m) => m.state === 'linked' && m.id !== machineId)
+  const hasAny = !!machineId || linked.length > 0
+  const needs = linked.reduce((n, m) => n + needing(m.counts), 0)
+  const go = () => {
+    if (hasAny) openMap()
+    else window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'machines' } }))
+  }
+  return (
+    <button type="button" className={`mini-nav ${selected === 'view:map' ? 'on' : ''}`} onClick={go} aria-label={t('Devices')} title={t('Devices')}>
+      <Icon name="laptop" size={15} />
+      {needs > 0 && <span className="mini-needs" />}
+    </button>
+  )
+}
+
 const rank = { blocked: 0, working: 1, done: 2, idle: 3, unknown: 4 }
 export function RailMachines() {
   const { data } = useMachines()
@@ -312,7 +329,17 @@ export function RailMachines() {
     ...(machineId && own ? [{ id: null, name: own.name, os: own.os, online: true, state: 'linked', counts: own.counts, agents: own.agents }] : []),
     ...(data?.machines || []).filter((m) => m.state === 'linked' && m.id !== machineId),
   ]
-  if (!rows.length) return null
+  if (!rows.length) {
+    return (
+      <div className="rail-machines">
+        <div className="rail-nav-row">
+          <button type="button" className="rail-nav-btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'machines' } }))} title={t('Your phone, your other computers, who may see this screen, and Share Links')}>
+            <Icon name="laptop" size={14} /> {t('Devices')}
+          </button>
+        </div>
+      </div>
+    )
+  }
   const needs = rows.reduce((n, m) => n + needing(m.counts), 0)
   return (
     <div className="rail-machines">

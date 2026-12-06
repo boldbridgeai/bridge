@@ -4,7 +4,7 @@ import Icon from '../Icon.jsx'
 import { api, onThisComputer } from '../../api.js'
 import { t, locale } from '../../i18n/index.js'
 import { FolderField, Buttons } from './fields.jsx'
-import { groupName } from './toolsapi.js'
+import { groupName, groupColor } from './toolsapi.js'
 
 // A tool with a screen of its own (src/tools.js screen: server/tools/machine.js): Network Speed on
 // a dial, What's Using Space as one bar of the disk and its biggest folders, Battery Health and Disk
@@ -137,7 +137,7 @@ export default function MachineTool({ cat, tool, door = 'page', onClose }) {
     <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal tl-dialog tl-screen" role="dialog" aria-label={t(tool.name)} data-tool={tool.id} data-state={running ? 'running' : last ? 'done' : 'new'}>
         <header className="modal-head">
-          <span className="tl-head-ico"><Icon name={tool.icon} size={16} /></span>
+          <span className="tl-head-ico" data-c={tool.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>
           <span className="tl-head-group muted small" title={t('The computer this runs on')}>{s?.computer || groupName(cat, tool.group)}</span>
           <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>

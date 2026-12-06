@@ -20,13 +20,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, OUT } from '../lib/harness.mjs'
-import { whole, gridOf, looksOf, moveTo, USED, FRESH, TILE, isDefault, clampSize } from '../../shared/homelayout.js'
+import { whole, gridOf, looksOf, moveTo, USED, FRESH, DEFAULT_SIDEBAR, TILE, isDefault, clampSize } from '../../shared/homelayout.js'
 
 const { ok, done } = checks('home-tiles')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 
 // ---------- the layout (no server) ----------
-ok(whole(null).tiles.join() === USED.join() && whole(null, { fresh: true }).tiles.join() === 'now,needs,start,tools', 'a used computer\'s Home, and a new install\'s: Now, Needs You, Start an Agent and Tools (Make a Widget is the dashed tile after them)', [whole(null).tiles, whole(null, { fresh: true }).tiles])
+ok(whole(null).tiles.join() === USED.join() && whole(null, { fresh: true }).tiles.join() === 'now,needs,start,tools,studio,meetings', 'a used computer\'s Home, and a new install\'s: Now, Needs You, Start an Agent, Tools, Studio and Meetings (Make a Widget is the dashed tile after them)', [whole(null).tiles, whole(null, { fresh: true }).tiles])
+ok(whole(null).sidebar.join() === DEFAULT_SIDEBAR.join() && whole(null, { fresh: true }).sidebar.join() === 'studio,tools,away', 'the sidebar defaults to Studio, Tools and Devices pinned', [whole(null).sidebar, whole(null, { fresh: true }).sidebar])
 const made = whole({ tiles: ['now', 'needs', 'now', 'bogus', 'w:gone', 'w:kept', 'tools'], size: { needs: [9, 0], tools: [3, 3], pdf: [4, 4], 'w:kept': [1, 1] }, hidden: ['issues', 'now', 'nope'], sidebar: ['tools', 'meetings'] }, { widgets: { 'w:kept': { view: 'list', size: [2, 2] } } })
 ok(made.tiles.join() === 'now,needs,w:kept,tools' && made.hidden.join() === 'issues' && made.sidebar.join() === 'tools', 'a kept one made whole: known tiles once each, a widget deleted since left out, only places that can be pinned', made)
 ok(made.size.needs.join() === '4,1' && made.size.tools.join() === '3,3' && made.size['w:kept'].join() === '2,1' && clampSize('pdf', [4, 4]).join() === '1,1', 'each size within its tile\'s limits (a list widget at least two wide; PDF one cell)', made.size)
@@ -84,14 +85,14 @@ try {
   await part('a computer', async () => {
     const { ctx, p, errors } = await page(b, kit.url, { width: 1440, height: 1000 })
     await p.waitForSelector('.ht-grid [data-tile]', { timeout: 20000 })
-    ok((await tilesOf(p)).join() === 'now,needs,start,tools' && (await p.$('.ht-make')), 'a new install\'s Home: Now, Needs You, Start an Agent and Tools, and Make a Widget after them', await tilesOf(p))
+    ok((await tilesOf(p)).join() === 'now,needs,start,tools,studio,meetings' && (await p.$('.ht-make')), 'a new install\'s Home: Now, Needs You, Start an Agent, Tools, Studio and Meetings, and Make a Widget after them', await tilesOf(p))
     const sizes = await p.$$eval('.ht-grid > [data-tile]', (xs) => xs.map((x) => `${x.dataset.tile}:${x.style.gridColumn}/${x.style.gridRow}`))
-    ok(sizes.join() === 'now:span 2/span 2,needs:span 2/span 2,start:span 2/span 1,tools:span 1/span 1', 'each at its default size', sizes)
+    ok(sizes.join() === 'now:span 2/span 2,needs:span 2/span 2,start:span 2/span 1,tools:span 1/span 1,studio:span 1/span 1,meetings:span 1/span 1', 'each at its default size', sizes)
     await shot(p, `${tag}home-tiles-new`)
     // Edit Home: the cells show, each tile gets − and a corner.
     await p.click('.hm-edit-btn')
     await p.waitForSelector('.ht-wrap.editing .ht-cells i')
-    ok((await p.$$('.ht-x')).length === 4 && (await p.$$('.ht-rz')).length === 4, 'Edit Home: each tile gets − to take it off and a corner to resize it, and the grid\'s cells show')
+    ok((await p.$$('.ht-x')).length === 6 && (await p.$$('.ht-rz')).length === 6, 'Edit Home: each tile gets − to take it off and a corner to resize it, and the grid\'s cells show')
     // Drag Tools onto Now's left half: it goes first, the others make room.
     const now = await rectOf(p, 'now')
     const tools = await rectOf(p, 'tools')
@@ -103,8 +104,8 @@ try {
     await sleep(250)
     await p.mouse.up()
     await until(async () => (await tilesOf(p))[0] === 'tools', 5000)
-    ok((await tilesOf(p)).join() === 'tools,now,needs,start', 'dropped on Now\'s left half: Tools goes before it', await tilesOf(p))
-    ok(!!(await until(async () => (await layout()).tiles.join() === 'tools,now,needs,start', 8000)), 'kept on the computer', (await layout()).tiles)
+    ok((await tilesOf(p)).join() === 'tools,now,needs,start,studio,meetings', 'dropped on Now\'s left half: Tools goes before it', await tilesOf(p))
+    ok(!!(await until(async () => (await layout()).tiles.join() === 'tools,now,needs,start,studio,meetings', 8000)), 'kept on the computer', (await layout()).tiles)
     // Its corner: Needs You from 2 × 2 to 3 × 2, showing its size as it goes; never under its smallest.
     const settled = () => until(() => p.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.ht-grid')).length === 0), 3000, 40)
     const rzOf = (id) => p.$eval(`[data-tile="${id}"] .ht-rz`, (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
@@ -134,7 +135,7 @@ try {
     await until(async () => (await tilesOf(p)).indexOf('start') === 2, 4000)
     await until(async () => !!(await p.textContent('.ht-said')), 3000, 50)
     const said = await p.textContent('.ht-said')
-    ok((await tilesOf(p)).join() === 'tools,now,start,needs' && /Start an Agent: place 3 of 4/.test(said), 'ArrowLeft moves it a place earlier, said for a screen reader', { tiles: await tilesOf(p), said })
+    ok((await tilesOf(p)).join() === 'tools,now,start,needs,studio,meetings' && /Start an Agent: place 3 of 6/.test(said), 'ArrowLeft moves it a place earlier, said for a screen reader', { tiles: await tilesOf(p), said })
     ok(await p.evaluate(() => document.activeElement?.dataset?.tile === 'start'), 'and the focus stays on it')
     await p.keyboard.press('Shift+ArrowRight')
     await until(async () => (await layout()).size.start?.join() === '3,1', 6000)
@@ -177,7 +178,7 @@ try {
     await sleep(60)
     const moving = await p.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.ht-grid')).length)
     ok(moving === 0, 'with Reduce Motion, nothing springs', moving)
-    await kit.api('/home-layout', { for: 'computer', tiles: ['now', 'needs', 'start', 'tools'] })
+    await kit.api('/home-layout', { for: 'computer', tiles: ['now', 'needs', 'start', 'tools', 'studio', 'meetings'] })
     await ctx.close()
   })
 
@@ -208,15 +209,16 @@ try {
     const { ctx, p } = await page(b, kit.url, { width: 1440, height: 900 })
     await p.waitForSelector('[data-tile="tools"]')
     const rows = await p.$$eval('.rail-nav .rail-nav-btn', (xs) => xs.map((x) => x.textContent.trim()))
-    ok(rows.some((x) => /^Home/.test(x)) && rows.some((x) => /Meetings/.test(x)) && !rows.some((x) => /^(Studio|Tools)$/.test(x)), 'with Home on, the sidebar is Home, New, Chief of Staff, Meetings and spaces: Studio and Tools are tiles', rows)
-    await p.click('[data-tile="tools"] .ht-more')
-    await p.click('[data-tile="tools"] [role="menuitem"]:has-text("Pin to the Sidebar")')
-    await p.waitForSelector('.rail-nav .rail-nav-btn:has-text("Tools")', { timeout: 15000 })
-    ok(true, 'Tools pinned back to the sidebar from its tile\'s menu')
+    const side = (await layout()).sidebar
+    ok(rows.some((x) => /^Home/.test(x)) && rows.some((x) => /Meetings/.test(x)) && rows.includes('Studio') && rows.includes('Tools') && ['studio', 'tools', 'away'].every((x) => side.includes(x)), 'with Home on, Studio, Tools and Devices are pinned to the sidebar by default alongside Home, New, Chief of Staff and Meetings', { rows, side })
     await p.click('[data-tile="tools"] .ht-more')
     await p.click('[data-tile="tools"] [role="menuitem"]:has-text("Unpin From the Sidebar")')
     await p.waitForSelector('.rail-nav .rail-nav-btn:has-text("Tools")', { state: 'detached', timeout: 15000 })
-    ok(true, 'and unpinned')
+    ok(true, 'Tools unpinned from the sidebar from its tile\'s menu')
+    await p.click('[data-tile="tools"] .ht-more')
+    await p.click('[data-tile="tools"] [role="menuitem"]:has-text("Pin to the Sidebar")')
+    await p.waitForSelector('.rail-nav .rail-nav-btn:has-text("Tools")', { timeout: 15000 })
+    ok(true, 'and pinned back')
     await ctx.close()
     const offKit = await startKit('home-tiles-off')
     try {
@@ -228,6 +230,60 @@ try {
       ok(all.includes('Studio') && all.includes('Tools'), 'with Home off, every place has its row', all)
       await v.ctx.close()
     } finally { offKit.stop() }
+  })
+
+  await part('clicking tiles and categories', async () => {
+    const { ctx, p, errors } = await page(b, kit.url, { width: 1440, height: 900 })
+    await p.waitForSelector('[data-tile="tools"]', { timeout: 20000 })
+    // Share Links tile: clicking its icon or its subtitle body opens Settings › Devices & Access › Share Links.
+    await p.click('.hm-add')
+    await p.click('.hd [aria-label="Add Share Links to Home"]')
+    await p.waitForSelector('[data-tile="links"]', { timeout: 10000 })
+    await p.click('[data-tile="links"] .gi')
+    await p.waitForSelector('.modal.settings', { timeout: 10000 })
+    const head1 = (await p.textContent('.modal.settings .st-head h3')).trim()
+    const tab1 = (await p.textContent('.modal.settings .st-tabs [role="tab"][aria-selected="true"]')).trim()
+    ok(head1 === 'Devices & Access' && tab1 === 'Share Links', 'clicking Share Links tile icon opens Settings › Devices & Access › Share Links', { head1, tab1 })
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.modal.settings', { state: 'detached', timeout: 10000 })
+    await p.click('[data-tile="links"] .ht-line')
+    await p.waitForSelector('.modal.settings', { timeout: 10000 })
+    const head2 = (await p.textContent('.modal.settings .st-head h3')).trim()
+    const tab2 = (await p.textContent('.modal.settings .st-tabs [role="tab"][aria-selected="true"]')).trim()
+    ok(head2 === 'Devices & Access' && tab2 === 'Share Links', 'clicking Share Links tile body opens Settings › Devices & Access › Share Links', { head2, tab2 })
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.modal.settings', { state: 'detached', timeout: 10000 })
+    // Tools tile: clicking its icon opens Tools.
+    await p.click('[data-tile="tools"] .gi')
+    await p.waitForSelector('.tl-page', { timeout: 15000 })
+    ok(true, 'clicking Tools tile icon opens Tools')
+    // Top category bar: Tools and Studio category tabs render and navigate cleanly.
+    await p.click('.rail-nav .rail-home')
+    await p.waitForSelector('.hm-cats [role="tab"][data-cat="tools"]', { timeout: 10000 })
+    await p.click('.hm-cats [role="tab"][data-cat="tools"]')
+    await p.waitForSelector('.hm-cat-view .hm-tool-cats .hm-tcat', { timeout: 10000 })
+    const toolCats = await p.$$eval('.hm-cat-view .hm-tcat', (xs) => xs.map((x) => x.dataset.toolGroup))
+    ok(['pdf', 'pictures', 'text'].every((g) => toolCats.includes(g)), 'Home Tools category tab shows Tools category cards', toolCats)
+    await p.click('.hm-cat-view .hm-tcat[data-tool-group="pictures"]')
+    await p.waitForSelector('.tl-page', { timeout: 15000 })
+    ok(true, 'clicking a Tools category card opens Tools')
+    await p.click('.rail-nav .rail-home')
+    await p.waitForSelector('.hm-cats [role="tab"][data-cat="studio"]', { timeout: 10000 })
+    await p.click('.hm-cats [role="tab"][data-cat="studio"]')
+    await p.waitForSelector('.hm-cat-view .hm-qcard', { timeout: 10000 })
+    const quick = await p.$$eval('.hm-cat-view .hm-qcard b', (xs) => xs.map((x) => x.textContent.trim()))
+    ok(quick.includes('Open Studio') && quick.includes('Whiteboards') && quick.includes('Share Links'), 'Home Studio category tab shows Studio quick actions', quick)
+    await p.click('.hm-cat-view .hm-qcard[data-quick="share-links"]')
+    await p.waitForSelector('.modal.settings', { timeout: 10000 })
+    const tab3 = (await p.textContent('.modal.settings .st-tabs [role="tab"][aria-selected="true"]')).trim()
+    ok(tab3 === 'Share Links', 'Studio category Share Links quick action opens Share Links settings', tab3)
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.modal.settings', { state: 'detached', timeout: 10000 })
+    await p.click('.hm-cat-view .hm-qcard[data-quick="open-studio"]')
+    await p.waitForSelector('[data-area="studio"]', { timeout: 15000 })
+    ok(true, 'Studio category Open Studio quick action opens Studio')
+    ok(!errors.filter((e) => !/access control checks/.test(e)).length, 'no page errors while clicking tiles and categories', errors)
+    await ctx.close()
   })
 
   await part('carried over', async () => {

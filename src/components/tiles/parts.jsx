@@ -16,9 +16,9 @@ const fmtTime = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: 'num
 const mins = (ms) => { const m = Math.max(1, Math.round(ms / 6e4)); return m < 60 ? t('{n} min', { n: m }) : t('{n} h {m} min', { n: Math.floor(m / 60), m: m % 60 }) }
 
 // An app-style icon: a white glyph on a gradient squircle, a count as a badge on it.
-export function Gi({ icon, color, badge = 0, size = 15 }) {
+export function Gi({ icon, color, badge = 0, size = 15, onClick = null, title = undefined }) {
   return (
-    <span className="gi" data-c={color} aria-hidden="true">
+    <span className={`gi${onClick ? ' gi-click' : ''}`} data-c={color} aria-hidden="true" onClick={onClick || undefined} title={title}>
       <Icon name={icon} size={size} />
       {badge > 0 && <i className="gi-b">{badge > 99 ? '99+' : badge}</i>}
     </span>
@@ -60,9 +60,10 @@ export function TileMenu({ name, items }) {
 export function TileHead({ id, icon, color, name, badge = 0, right = null, menu = [], beta = false, mine = false, onOpen = null }) {
   const [ic, c] = icon ? [icon, color] : LOOK[id] || ['sparkle', 'blue']
   const title = name || t(NAMES[id] || id)
+  const openIcon = onOpen ? (e) => { e.stopPropagation(); onOpen() } : null
   return (
     <div className="ht-h">
-      <Gi icon={ic} color={c} badge={badge} />
+      <Gi icon={ic} color={c} badge={badge} onClick={openIcon} title={onOpen ? t('Open {name}', { name: title }) : undefined} />
       {onOpen ? <button type="button" className="ht-n ht-open" onClick={onOpen} title={t('Open {name}', { name: title })}>{title}</button> : <span className="ht-n">{title}</span>}
       {beta && <span className="ht-beta">{t('Beta')}</span>}
       {mine && <span className="ht-mine" title={t('A widget you made')}><Icon name="sparkle" size={11} /></span>}

@@ -28,15 +28,16 @@ const tx = (s) => s
 
 // The groups, in the order the Tools page shows them. computer: named for the computer it's on.
 export const GROUPS = [
-  { id: 'pdf', label: tx('PDF'), icon: 'file' },
-  { id: 'pictures', label: tx('Pictures'), icon: 'image' },
-  { id: 'text', label: tx('Text'), icon: 'type' },
-  { id: 'media', label: tx('Audio & Video'), icon: 'wave' },
-  { id: 'files', label: tx('Files'), icon: 'folder' },
-  { id: 'computer', label: tx('This Mac'), win: tx('This PC'), linux: tx('This Computer'), icon: 'laptop' },
-  { id: 'dev', label: tx('Developer'), icon: 'code' },
+  { id: 'pdf', label: tx('PDF'), icon: 'file', color: 'orange' },
+  { id: 'pictures', label: tx('Pictures'), icon: 'image', color: 'pink' },
+  { id: 'text', label: tx('Text'), icon: 'type', color: 'teal' },
+  { id: 'media', label: tx('Audio & Video'), icon: 'wave', color: 'purple' },
+  { id: 'files', label: tx('Files'), icon: 'folder', color: 'blue' },
+  { id: 'computer', label: tx('This Mac'), win: tx('This PC'), linux: tx('This Computer'), icon: 'laptop', color: 'green' },
+  { id: 'dev', label: tx('Developer'), icon: 'code', color: 'indigo' },
 ]
 export const groupLabel = (g, platform = 'darwin') => (platform === 'win32' ? g.win : platform === 'linux' ? g.linux : null) || g.label
+export const groupColor = (id) => GROUPS.find((g) => g.id === id)?.color || 'blue'
 
 // What a tool takes, by the file's ending.
 export const PDF = ['pdf']
@@ -80,16 +81,16 @@ export const TOOLS = [
     opts: [{ id: 'level', type: 'choice', label: tx('Make it'), choices: LEVELS, default: 'balanced' }] },
   { id: 'pdf-searchable', group: 'pdf', icon: 'scan-text', name: tx('Make Searchable'), about: tx('Scanned pages get text under them, to search, select and copy.'), takes: PDF, files: 'each', needs: ['mac'],
     words: 'ocr searchable scan text recognize recognise select copy', say: ['make searchable', 'make it searchable', 'make these searchable', 'ocr', 'ocr this'] },
-  { id: 'pdf-protect', group: 'pdf', icon: 'lock', name: tx('Add Password'), about: tx('A copy that asks for a password before it opens.'), takes: PDF, files: 'each',
+  { id: 'pdf-protect', group: 'pdf', color: 'red', icon: 'lock', name: tx('Add Password'), about: tx('A copy that asks for a password before it opens.'), takes: PDF, files: 'each',
     words: 'password protect encrypt lock secure', say: ['add a password', 'password protect', 'lock it'],
     opts: [
       { id: 'password', type: 'password', label: tx('Password'), required: true, min: 4 },
       { id: 'again', type: 'password', label: tx('Password again'), required: true, same: 'password' },
     ] },
-  { id: 'pdf-unlock', group: 'pdf', icon: 'unlock', name: tx('Remove Password'), about: tx('A copy without its password, once you give it.'), takes: PDF, files: 'each',
+  { id: 'pdf-unlock', group: 'pdf', color: 'green', icon: 'unlock', name: tx('Remove Password'), about: tx('A copy without its password, once you give it.'), takes: PDF, files: 'each',
     words: 'unlock decrypt remove password open locked', say: ['remove the password', 'unlock it'],
     opts: [{ id: 'password', type: 'password', label: tx('Its password'), help: tx('Leave it empty for a PDF that opens without one but can\'t be printed or copied.') }] },
-  { id: 'pdf-redact', group: 'pdf', icon: 'redact', name: tx('Black Out Text'), about: tx('Names, numbers or words blacked out for good: the text under the black is gone.'), takes: PDF, files: 'each', needs: ['mac'],
+  { id: 'pdf-redact', group: 'pdf', color: 'red', icon: 'redact', name: tx('Black Out Text'), about: tx('Names, numbers or words blacked out for good: the text under the black is gone.'), takes: PDF, files: 'each', needs: ['mac'],
     words: 'redact black out hide censor remove sensitive private anonymize', say: ['black out', 'redact'],
     opts: [
       { id: 'words', type: 'lines', label: tx('What to black out'), placeholder: tx('One on each line: a name, a number, a word'), any: ['words', 'emails', 'phones'] },
@@ -114,7 +115,7 @@ export const TOOLS = [
       { id: 'pages', type: 'pages', label: tx('Pages'), placeholder: tx('2-5, 9'), required: true },
       { id: 'apart', type: 'check', label: tx('Each page as its own PDF'), default: false },
     ] },
-  { id: 'pdf-delete', group: 'pdf', icon: 'trash', name: tx('Delete Pages'), about: tx('A copy without the pages you pick.'), takes: PDF, files: 'one',
+  { id: 'pdf-delete', group: 'pdf', color: 'red', icon: 'trash', name: tx('Delete Pages'), about: tx('A copy without the pages you pick.'), takes: PDF, files: 'one',
     words: 'delete remove pages drop pages', say: [],
     opts: [{ id: 'pages', type: 'pages', label: tx('Pages to leave out'), placeholder: tx('1, 7-8'), required: true }] },
   { id: 'images-to-pdf', group: 'pdf', icon: 'image-pdf', name: tx('Pictures to PDF'), about: tx('Pictures made into one PDF, a page each, in the order you pick.'), takes: PICTURES, files: 'join', min: 1,
@@ -137,9 +138,9 @@ export const TOOLS = [
     ] },
   { id: 'img-strip', group: 'pictures', icon: 'pin-off', name: tx('Remove Location & Details'), about: tx('Copies without where they were taken, the camera or the date.'), takes: PICTURES, files: 'each',
     words: 'metadata exif gps location strip remove details privacy camera', say: ['remove the location', 'strip the details'] },
-  { id: 'img-cutout', group: 'pictures', icon: 'cutout', name: tx('Remove Background'), about: tx('What\'s in front kept, the background made see-through.'), takes: PICTURES, files: 'each', needs: ['mac14'],
+  { id: 'img-cutout', group: 'pictures', color: 'purple', icon: 'cutout', name: tx('Remove Background'), about: tx('What\'s in front kept, the background made see-through.'), takes: PICTURES, files: 'each', needs: ['mac14'],
     words: 'remove background cut out cutout transparent subject lift', say: ['remove the background', 'cut it out'] },
-  { id: 'img-faces', group: 'pictures', icon: 'face', name: tx('Blur Faces'), about: tx('Every face in the picture blurred past knowing.'), takes: PICTURES, files: 'each', needs: ['mac'],
+  { id: 'img-faces', group: 'pictures', color: 'purple', icon: 'face', name: tx('Blur Faces'), about: tx('Every face in the picture blurred past knowing.'), takes: PICTURES, files: 'each', needs: ['mac'],
     words: 'blur faces anonymize hide people privacy pixelate', say: ['blur the faces', 'blur faces'] },
   { id: 'img-watermark', group: 'pictures', icon: 'stamp', name: tx('Watermark'), about: tx('Your words across each picture.'), takes: PICTURES, files: 'each',
     words: 'watermark stamp text copyright draft mark', say: [],
@@ -154,10 +155,10 @@ export const TOOLS = [
     words: 'capture text screen copy ocr screenshot grab read screen', say: ['capture text', 'copy text from the screen'] },
   { id: 'text-extract', group: 'text', icon: 'scan-text', name: tx('Extract Text'), about: tx('The text out of pictures and scanned PDFs, as a text file.'), takes: [...PICTURES, ...PDF], files: 'each', needs: ['mac'],
     words: 'extract text ocr read words scan picture pdf to text', say: ['extract the text', 'get the text'] },
-  { id: 'text-translate', group: 'text', icon: 'languages', name: tx('Translate'), about: tx('A copy in another language, laid out as it was: Word, PowerPoint, Markdown, text and subtitles.'), takes: TO_TRANSLATE, files: 'each', needs: ['model'],
+  { id: 'text-translate', group: 'text', color: 'indigo', icon: 'languages', name: tx('Translate'), about: tx('A copy in another language, laid out as it was: Word, PowerPoint, Markdown, text and subtitles.'), takes: TO_TRANSLATE, files: 'each', needs: ['model'],
     words: 'translate translation language spanish french german japanese chinese english subtitles', say: [],
     opts: [{ id: 'to', type: 'language', label: tx('Into'), required: true }] },
-  { id: 'text-speak', group: 'text', icon: 'volume', name: tx('Read Aloud'), about: tx('A document read aloud, saved as audio.'), takes: TO_READ, files: 'each', needs: ['voice'],
+  { id: 'text-speak', group: 'text', color: 'purple', icon: 'volume', name: tx('Read Aloud'), about: tx('A document read aloud, saved as audio.'), takes: TO_READ, files: 'each', needs: ['voice'],
     words: 'read aloud speak text to speech tts audio listen voice narrate', say: ['read it aloud', 'read this aloud'],
     opts: [{ id: 'voice', type: 'choice', label: tx('Voice'), choices: [], default: '' }] },
   // Worked out in the window (src/textkit.js); a file's on the computer (server/tools/local.js).
@@ -171,7 +172,7 @@ export const TOOLS = [
   { id: 'links', group: 'text', icon: 'link', name: tx('Clean Links'), about: tx('Links without the parts that only track where you came from.'), local: true, files: 'none',
     words: 'clean links tracking utm parameters remove url shorten fbclid',
     fields: [{ id: 'text', type: 'paste', label: tx('Links, or text with links in it'), placeholder: tx('https://example.com/page?utm_source=newsletter') }] },
-  { id: 'qr', group: 'text', icon: 'qr', name: tx('Make a QR Code'), about: tx('A QR code for a link or some text, to show or save as a picture.'), local: true, files: 'none',
+  { id: 'qr', group: 'text', color: 'indigo', icon: 'qr', name: tx('Make a QR Code'), about: tx('A QR code for a link or some text, to show or save as a picture.'), local: true, files: 'none',
     words: 'qr code generator link barcode scan',
     fields: [{ id: 'text', type: 'paste', rows: 2, label: tx('Link or text'), placeholder: tx('https://example.com') }] },
 
@@ -182,14 +183,14 @@ export const TOOLS = [
 
   // ---------- This computer ----------
   // Screens of their own (MachineTool.jsx; server/tools/machine.js), each once Jobs for Chief of Staff.
-  { id: 'net-speed', group: 'computer', icon: 'wifi', name: tx('Network Speed'), about: tx('Download, upload and how quickly the connection answers, on a dial.'), files: 'none', screen: true,
+  { id: 'net-speed', group: 'computer', color: 'green', icon: 'wifi', name: tx('Network Speed'), about: tx('Download, upload and how quickly the connection answers, on a dial.'), files: 'none', screen: true,
     words: 'network speed test internet download upload latency responsiveness rpm wifi speedtest' },
-  { id: 'space', group: 'computer', icon: 'drive', name: tx('What\'s Using Space'), about: tx('The disk as one bar by kind, and the biggest folders in the one you pick.'), files: 'none', screen: true,
+  { id: 'space', group: 'computer', color: 'blue', icon: 'drive', name: tx('What\'s Using Space'), about: tx('The disk as one bar by kind, and the biggest folders in the one you pick.'), files: 'none', screen: true,
     words: 'storage explorer disk space usage big files large folders full',
     opts: [{ id: 'folder', type: 'folder', label: tx('Folder'), default: '' }] },
-  { id: 'battery', group: 'computer', icon: 'battery', name: tx('Battery Health'), about: tx('How much the battery holds compared with new, its condition and charge cycles.'), files: 'none', screen: true, needs: ['battery'],
+  { id: 'battery', group: 'computer', color: 'green', icon: 'battery', name: tx('Battery Health'), about: tx('How much the battery holds compared with new, its condition and charge cycles.'), files: 'none', screen: true, needs: ['battery'],
     words: 'battery health cycle count condition capacity' },
-  { id: 'disk-speed', group: 'computer', icon: 'gauge', name: tx('Disk Speed'), about: tx('How fast a disk writes and reads, with a test file that\'s deleted after.'), files: 'none', screen: true,
+  { id: 'disk-speed', group: 'computer', color: 'teal', icon: 'gauge', name: tx('Disk Speed'), about: tx('How fast a disk writes and reads, with a test file that\'s deleted after.'), files: 'none', screen: true,
     words: 'disk speed test read write ssd benchmark',
     opts: [
       { id: 'folder', type: 'folder', label: tx('Folder'), default: '' },

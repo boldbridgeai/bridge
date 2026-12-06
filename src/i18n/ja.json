@@ -10680,5 +10680,9 @@
   "⌘ here is Ctrl there, so copy, paste and undo work as you'd expect.": "ここの ⌘ を向こうでは Ctrl にするので、コピー・貼り付け・取り消しが思いどおりに動きます。",
   "⌘+ and ⌘− zoom everything.": "⌘+ と ⌘− で全体を拡大・縮小できます。",
   "⌘-click to pick several, right-click for more": "⌘-クリックで複数選択、右クリックでその他の操作",
-  "⌘⏎ to start": "⌘⏎ で開始"
+  "⌘⏎ to start": "⌘⏎ で開始",
+  "Type anything below to start right away, or pick a folder in More options.": "下に入力してすぐ始めるか、「その他のオプション」からフォルダを選んでください。",
+  "Type anything below to start right away, or {choose}.": "下に入力してすぐ始めるか、{choose}。",
+  "choose a folder": "フォルダを選ぶ",
+  "Add folder": "フォルダを追加"
 }

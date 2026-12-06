@@ -339,7 +339,7 @@ try {
     if (phone) { await p.click('.tabbar button:has-text("Agents")'); await p.waitForTimeout(400); if (await p.$('.m-view-back')) { await p.click('.tabbar button:has-text("Agents")'); await p.waitForTimeout(400) } }
     await p.locator('[data-tour="new-agent"]:visible, button[aria-label="Start something new"]:visible').first().click()
     await p.waitForSelector('.home-title', { timeout: 8000 })
-    ok(!!(await until(async () => /Add a project to start/.test(await p.innerText('.home-title')), 8000)) && /More options/.test(await p.innerText('.home-sub')), `${t}: Home with no projects: Add a project to start`)
+    ok(!!(await until(async () => /What should we work on\?/.test(await p.innerText('.home-title')), 8000)) && /More options/.test(await p.innerText('.home-sub')), `${t}: Home with no projects: What should we work on?`)
     await p.click('.home-chip-wrap:first-child .home-chip')
     // Its models load once it's open.
     const menu = (await until(async () => { const x = await p.innerText('.home-pop'); return /No model yet/.test(x) && x }, 8000)) || (await p.innerText('.home-pop'))

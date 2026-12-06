@@ -10,13 +10,14 @@ import { api, hostApi, machineId, usePoll, cloudOnly, settingsChanged } from '..
 import { t, tx, locale } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { split, isQuiet, compare, TOP, QUIET_DAYS } from '../../shared/focus.js'
-import { ORDER, PINNABLE, isWidget, limitsOf, clampSize, reorder, whole as arrangement } from '../../shared/homelayout.js'
+import { ORDER, PINNABLE, TILE, isWidget, limitsOf, clampSize, reorder, whole as arrangement } from '../../shared/homelayout.js'
 import { useAppearance } from '../appearance.js'
 import { openSettings } from './SignIn.jsx'
 import Grid from './tiles/Grid.jsx'
 import StartBox from './Home.jsx'
 import { NAMES, OPENS, SWITCHES, canHave } from './tiles/tiles.js'
-import { TileHead, switchItems, NowBody, TodosBody, IssuesBody, WeekBody, AgentsBody, ToolsBody, ChiefAsk, AppLine, Loading as PartsLoading } from './tiles/parts.jsx'
+import { Gi, TileHead, switchItems, NowBody, TodosBody, IssuesBody, WeekBody, AgentsBody, ToolsBody, ChiefAsk, AppLine, Loading as PartsLoading } from './tiles/parts.jsx'
+import { useTools, GROUPS, groupName, offerTools } from './tools/toolsapi.js'
 import { useWidgets, WidgetBody, widgetMenu, AddDrawer } from './tiles/Widgets.jsx'
 import { whole, gist } from '../../shared/excerpt.js'
 import './needshome.css'
@@ -45,6 +46,39 @@ import './tiles/home.css'
 // is still counted, and what needs you in it is said above the tiles.
 
 const KINDS = [['all', tx('All')], ['agent', tx('Agents')], ['meeting', tx('Meetings')], ['chief', tx('Chief of Staff')], ['board', tx('Whiteboards')]]
+const HOME_CATS = [
+  { id: 'all', label: tx('All'), icon: 'grid' },
+  { id: 'agents', label: tx('Agents'), icon: 'bot' },
+  { id: 'meetings', label: tx('Meetings'), icon: 'mic' },
+  { id: 'studio', label: tx('Studio'), icon: 'layers' },
+  { id: 'tools', label: tx('Tools'), icon: 'toolbox' },
+  { id: 'devices', label: tx('Devices'), icon: 'laptop' },
+]
+const CAT_TILES = {
+  agents: ['start', 'needs', 'agents', 'chief', 'issues', 'ready', 'usage', 'routines', 'bots'],
+  meetings: ['now', 'coming', 'meetings', 'todos', 'dictation', 'insights', 'mail'],
+  studio: ['studio', 'links', 'mcp'],
+  tools: ['pdf', 'pictures', 'text'],
+  devices: ['away', 'remote', 'phone', 'links', 'backup'],
+}
+const CAT_INFO = {
+  agents: { title: tx('Agents'), sub: tx('Start an agent, check what needs you, and manage Chief of Staff'), icon: 'bot', color: 'blue' },
+  meetings: { title: tx('Meetings & Voice'), sub: tx('Live meetings, calendar, to-dos, dictation and insights'), icon: 'mic', color: 'red' },
+  studio: { title: tx('Studio'), sub: tx('Files, documents, whiteboards and share links across your computers'), icon: 'layers', color: 'orange' },
+  tools: { title: tx('Tools'), sub: tx('Everyday jobs on PDFs, pictures, text, audio and files, on this computer'), icon: 'toolbox', color: 'teal' },
+  devices: { title: tx('Devices & Sharing'), sub: tx('Your other computers, paired phone, remote screen, links and backup'), icon: 'laptop', color: 'green' },
+}
+const TOOL_COLORS = { pdf: 'orange', pictures: 'pink', text: 'teal', media: 'purple', files: 'blue', computer: 'green', dev: 'indigo' }
+const TOOL_ABOUT = {
+  pdf: tx('Merge, split, compress, OCR and redact'),
+  pictures: tx('Convert, resize, remove background and more'),
+  text: tx('Capture text, translate, format and read aloud'),
+  media: tx('Convert, trim, compress and extract audio'),
+  files: tx('Rename, zip, unzip, compare and hash'),
+  computer: tx('Network speed, disk space, battery and more'),
+  dev: tx('JSON, Base64, JWT, regex, diffs and QR codes'),
+}
+const asToolFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
 // Chief of Staff's own questions count with its tasks.
 const kindOf = (i) => (i.kind === 'task' || (i.kind === 'agent' && i.agent?.chief) ? 'chief' : i.kind)
 const DAY = 864e5
@@ -737,7 +771,10 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const [quietOpen, setQuietOpen] = useState(false) // what has gone quiet, unfolded
   const [read, markRead] = useRead()
   const [adding, setAdding] = useState(null) // Add to Home: {} or { edit: a widget }
+  const [cat, setCat] = useState('all') // Top category bar: all, agents, meetings, studio, tools, devices
+  const [dropOver, setDropOver] = useState(false)
   const [fromApps, setFromApps] = useState(false) // dictation from other apps here (Tidy What I Say's switch)
+  const toolsCat = useTools()
   useEffect(() => { window.bridgeApp?.dictateStatus?.().then((st) => setFromApps(!!st?.mode), () => {}) }, [])
   // What other apps ask of you here (Bridge AI as an MCP Server), first in Needs You, and
   // the Slack Bot's answers to send or discard.
@@ -756,7 +793,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const editBtn = useRef(null)
   const edit = useCallback((on) => {
     setEditing(on)
-    if (on) setAdding(null)
+    if (on) { setAdding(null); setCat('all') }
     // Back from it, the keyboard is where it was (Edit Home).
     if (!on) setTimeout(() => editBtn.current?.focus(), 0)
   }, [])
@@ -913,11 +950,23 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const makeOn = conf?.trials?.['home-widgets'] === true
   const compact = look.density === 'compact'
   const turnOn = (id) => async () => { const s = SWITCHES[id]?.[0]; if (!s) return; try { await api('/settings', { method: 'PATCH', body: s.patch(true) }); settingsChanged() } catch (e) { setNote({ text: e.message }) } }
+  const openToolsGroup = (g) => {
+    try {
+      if (g) sessionStorage.setItem('bridge-tools-at', g)
+      else sessionStorage.removeItem('bridge-tools-at')
+    } catch { /* no storage */ }
+    if (g) window.dispatchEvent(new CustomEvent('bridge-tools-group', { detail: { group: g } }))
+    onView('view:tools')
+  }
   const openPlace = (id) => {
     const o = OPENS[id]
     if (!o) return
-    if (o.group) try { sessionStorage.setItem('bridge-tools-at', o.group) } catch { /* no storage */ }
+    if (id === 'insights' && conf?.features?.['meeting-insights'] !== true) { openSettings('meeting-insights'); return }
+    if (o.group) { openToolsGroup(o.group); return }
+    if (id === 'tools') { openToolsGroup(null); return }
     if (o.chief) onOpenChief({ machine: null, online: true })
+    else if (o.calendar) { if (calendar) onCalendar(); else onView('view:meetings') }
+    else if (o.everything) onEverything()
     else if (o.tab) onMeetingsTab(o.tab)
     else if (o.view) onView(o.view)
     else if (o.settings) openSettings(o.settings)
@@ -942,7 +991,9 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     id === 'away' && multi && { label: t('Show Every Computer Together'), icon: 'laptop', run: () => setDevice('all') },
     PINNABLE.includes(id) && !phone && { label: lay.sidebar.includes(id) ? t('Unpin From the Sidebar') : t('Pin to the Sidebar'), icon: lay.sidebar.includes(id) ? 'pin-off' : 'pin', run: () => pinSide(id) },
     '-',
-    { label: t('Take Off Home'), icon: 'minus', run: () => hideTile(id) },
+    lay.tiles.includes(id)
+      ? { label: t('Take Off Home'), icon: 'minus', run: () => hideTile(id) }
+      : { label: t('Add to Home'), icon: 'plus', run: () => addTile(id) },
   ]
   const helpers = (fleet?.agents || []).filter((a) => a.helper)
   const needsN = needs.length + outside.length + slack.length + letIn.length + folders.length
@@ -1037,7 +1088,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         body: <WidgetBody w={w} data={w.data} d={{ at: w.at, error: w.error, old: w.old, cost: w.cost }} setNote={setNote} onRetry={() => retryWidget(w)} />,
       }
     }
-    const head = (o = {}) => <TileHead id={id} menu={menuOf(id)} onOpen={OPENS[id] && !arranging ? () => openPlace(id) : null} {...o} />
+    const open = OPENS[id] && !arranging ? () => openPlace(id) : null
+    const head = (o = {}) => <TileHead id={id} menu={menuOf(id)} onOpen={open} {...o} />
     switch (id) {
       case 'now': return { cls: 'now', head: head({ right: lk.roomy ? <span className="muted small">{t('Follows your day')}</span> : null }), body: <NowBody now={data ? data.now || QUIET_NOW : null} items={all} waiting={needing.length} card={card} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} calendarHere={!!conf?.calendar} setNote={setNote} /> }
       case 'needs': return { head: head({ badge: counts.needs }), body: bodies.needs }
@@ -1053,9 +1105,154 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         return { head: head({ right: n.length ? <span className="ht-count">{n.length}</span> : null }), body: <AgentsBody fleet={fleet} onOpen={(paneId) => onView(paneId)} /> }
       }
       case 'start': return { cls: 'start', head: head(), body: <StartBox fleet={fleet} tile onLaunched={onLaunched} onMore={onMoreAgent} autoFocus={false} /> }
-      case 'tools': return { app: true, head: head(), body: lk.w === 1 && lk.h === 1 ? <AppLine id="tools" conf={conf} /> : <ToolsBody on={conf?.features?.tools !== false} onOpen={(g) => { try { sessionStorage.setItem('bridge-tools-at', g) } catch { /* none */ } onView('view:tools') }} onTurnOn={turnOn('tools')} /> }
-      default: return { app: true, head: head({ beta: id === 'bots' }), body: <AppLine id={id} conf={conf} big={!(lk.w === 1 && lk.h === 1)} /> }
+      case 'tools': return { app: true, onClick: open, head: head(), body: lk.w === 1 && lk.h === 1 ? <AppLine id="tools" conf={conf} /> : <ToolsBody on={conf?.features?.tools !== false} onOpen={openToolsGroup} onTurnOn={turnOn('tools')} /> }
+      default: return { app: true, onClick: open, head: head({ beta: id === 'bots' }), body: <AppLine id={id} conf={conf} big={!(lk.w === 1 && lk.h === 1)} /> }
     }
+  }
+  const toolsOn = conf?.features?.tools !== false
+  const renderCatTile = (id) => {
+    const isApp = !!TILE[id]?.app
+    const lk = isApp ? { w: 1, h: 1, px: 220, roomy: false, wide: false, narrow: false } : { w: 2, h: 2, px: 420, roomy: true, wide: false, narrow: false }
+    const x = tile(id, lk)
+    if (!x) return null
+    const onHome = lay.tiles.includes(id)
+    const clickable = !!x.onClick
+    const cls = ['ht', !isApp && 'h2 roomy', isApp && 'ht-app', clickable && 'ht-click', 'hm-cat-tile', x.cls].filter(Boolean).join(' ')
+    return (
+      <div key={id} data-cat-tile={id} className={cls}
+        onClick={clickable ? (e) => {
+          if (e.target.closest('button, a, input, textarea, select, [role="menu"], .ht-menu')) return
+          x.onClick()
+        } : undefined}>
+        {x.head}
+        <div className="ht-b">{x.body}</div>
+        {!onHome && lay.known && (
+          <div className="hm-cat-tile-foot">
+            <button type="button" className="hm-cat-pin" onClick={(e) => { e.stopPropagation(); addTile(id) }} aria-label={t('Add {name} to Home', { name: nameOf(id) })}>
+              <Icon name="plus" size={12} /> {t('Add to Home')}
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+  const renderCategory = () => {
+    const info = CAT_INFO[cat]
+    if (!info) return null
+    const ids = (CAT_TILES[cat] || []).filter((id) => offered.includes(id))
+    const liveIds = ids.filter((id) => !TILE[id]?.app)
+    const appIds = ids.filter((id) => !!TILE[id]?.app)
+    const toolGroups = cat === 'tools' ? (toolsCat?.groups || GROUPS).map((g) => {
+      const toolsIn = (toolsCat?.tools || []).filter((x) => x.group === g.id && !x.link)
+      const asksIn = (toolsCat?.asks || []).filter((x) => x.group === g.id)
+      return { g, total: toolsIn.length + asksIn.length, samples: [...toolsIn, ...asksIn].slice(0, 3).map((x) => t(x.name)) }
+    }).filter(({ total }) => !toolsCat || total > 0) : []
+    const studioCards = cat === 'studio' ? [
+      { id: 'open-studio', icon: 'layers', color: 'orange', title: t('Open Studio'), desc: t('Browse files, documents, spreadsheets and decks across your computers'), run: () => onView('view:studio') },
+      { id: 'whiteboards', icon: 'shapes', color: 'purple', title: t('Whiteboards'), desc: t('Draw diagrams, flowcharts and canvases with agents'), run: () => onView('view:whiteboards') },
+      { id: 'share-links', icon: 'link', color: 'green', title: t('Share Links'), desc: t('Encrypted links for files, folders and live previews'), run: () => openSettings('sharing') },
+    ] : []
+    return (
+      <section className="hm-cat-view" data-cat-view={cat} aria-label={t(info.title)}>
+        <div className="hm-cat-head">
+          <div className="hm-cat-title">
+            <Gi icon={info.icon} color={info.color} size={16} />
+            <div>
+              <h3>{t(info.title)}</h3>
+              <p className="muted small">{t(info.sub)}</p>
+            </div>
+          </div>
+          <div className="hm-cat-acts">
+            {cat === 'agents' && (
+              <>
+                <button type="button" className="btn small primary" onClick={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))}><Icon name="plus" size={12} /> {t('Start an Agent')}</button>
+                <button type="button" className="btn small" onClick={() => onView('view:map')}><Icon name="map" size={12} /> {t('Agent Map')}</button>
+                <button type="button" className="btn small" onClick={() => onOpenChief({ machine: null, online: true })}><Icon name="helm" size={12} /> {t('Chief of Staff')}</button>
+              </>
+            )}
+            {cat === 'meetings' && (
+              <>
+                <button type="button" className="btn small primary" onClick={() => onView('view:meetings')}><Icon name="mic" size={12} /> {t('Open Meetings')}</button>
+                {calendar && <button type="button" className="btn small" onClick={onCalendar}><Icon name="calendar" size={12} /> {t('Calendar')}</button>}
+              </>
+            )}
+            {cat === 'studio' && (
+              <button type="button" className="btn small primary" onClick={() => onView('view:studio')}><Icon name="layers" size={12} /> {t('Open Studio')}</button>
+            )}
+            {cat === 'tools' && (toolsOn
+              ? <button type="button" className="btn small primary" onClick={() => openToolsGroup(null)}><Icon name="toolbox" size={12} /> {t('Browse All Tools')}</button>
+              : <button type="button" className="btn small primary" onClick={turnOn('tools')}><Icon name="power" size={12} /> {t('Turn On Tools')}</button>)}
+            {cat === 'devices' && (
+              <>
+                <button type="button" className="btn small primary" onClick={() => openSettings('machines')}><Icon name="laptop" size={12} /> {t('Link a Device')}</button>
+                <button type="button" className="btn small" onClick={() => openSettings('phone')}><Icon name="phone" size={12} /> {t('Pair Your Phone')}</button>
+              </>
+            )}
+          </div>
+        </div>
+        {cat === 'tools' && !toolsOn && (
+          <div className="hm-cat-off">
+            <Gi icon="toolbox" color="teal" size={20} />
+            <div>
+              <b>{t('Tools is turned off.')}</b>
+              <p className="muted small">{t('Turn on Tools to work with PDFs, pictures, text, audio, files and developer utilities on this computer.')}</p>
+            </div>
+            <button type="button" className="btn primary" onClick={turnOn('tools')}>{t('Turn On Tools')}</button>
+          </div>
+        )}
+        {cat === 'tools' && toolsOn && (
+          <>
+            <div className="hm-tool-cats">
+              {toolGroups.map(({ g, total, samples }) => (
+                <button key={g.id} type="button" className="hm-tcat" data-tool-group={g.id} onClick={() => openToolsGroup(g.id)}>
+                  <Gi icon={g.icon} color={g.color || TOOL_COLORS[g.id] || 'teal'} size={20} />
+                  <span className="hm-tcat-body">
+                    <span className="hm-tcat-top">
+                      <b>{groupName(toolsCat, g.id)}</b>
+                      {toolsCat && <span className="hm-tcat-n">{total === 1 ? t('1 tool') : t('{n} tools', { n: total })}</span>}
+                    </span>
+                    <small>{samples.length ? samples.join(' · ') : t(TOOL_ABOUT[g.id] || '')}</small>
+                  </span>
+                  <Icon name="chevron" size={14} className="hm-tcat-go" />
+                </button>
+              ))}
+            </div>
+            <div className={`hm-cat-drop${dropOver ? ' over' : ''}`}
+              onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDropOver(true) } }}
+              onDragLeave={() => setDropOver(false)}
+              onDrop={(e) => { setDropOver(false); if (!e.dataTransfer?.files?.length) return; e.preventDefault(); e.stopPropagation(); offerTools([...e.dataTransfer.files].map(asToolFile), 'drop') }}>
+              <Icon name="upload" size={15} />
+              <span>{dropOver ? t('Drop to pick a tool') : t('Drop files here to pick a tool — runs right on this computer')}</span>
+            </div>
+          </>
+        )}
+        {studioCards.length > 0 && (
+          <div className="hm-quick-cards">
+            {studioCards.map((c) => (
+              <button key={c.id} type="button" className="hm-qcard" data-quick={c.id} onClick={c.run}>
+                <Gi icon={c.icon} color={c.color} size={20} />
+                <span className="hm-qcard-body">
+                  <b>{c.title}</b>
+                  <small>{c.desc}</small>
+                </span>
+                <Icon name="chevron" size={14} className="hm-tcat-go" />
+              </button>
+            ))}
+          </div>
+        )}
+        {liveIds.length > 0 && (
+          <div className="hm-cat-grid">{liveIds.map(renderCatTile)}</div>
+        )}
+        {appIds.length > 0 && (cat !== 'tools' || toolsOn) && (
+          <>
+            {(cat === 'tools' || studioCards.length > 0 || liveIds.length > 0) && (
+              <h4 className="hm-cat-subhead">{cat === 'tools' ? t('Home Shortcuts') : t('Apps & Settings')}</h4>
+            )}
+            <div className="hm-cat-apps">{appIds.map(renderCatTile)}</div>
+          </>
+        )}
+      </section>
+    )
   }
   const hiddenSaid = {
     needs: counts.needs > 0 && (counts.needs === 1 ? t('Needs You is off Home: 1 needs you.') : t('Needs You is off Home: {n} need you.', { n: counts.needs })),
@@ -1096,9 +1293,19 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
           </div>
         </header>
         {arranging && <p className="hm-hint" role="note">{phone ? t('Drag a tile to move it, or its corner to resize it; − takes it off Home.') : t('Drag a tile to move it, or its corner to resize it; it snaps to the grid. With the keyboard: arrows move, Shift and arrows resize, Delete takes it off.')}</p>}
+        {data && !arranging && !cloudOnly && (
+          <div className="hm-cats" role="tablist" aria-label={t('Home categories')}>
+            {HOME_CATS.map((c) => (
+              <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} className={`hm-cat${cat === c.id ? ' on' : ''}`} data-cat={c.id} onClick={() => setCat(c.id)}>
+                <Icon name={c.icon} size={13} />
+                <span>{t(c.label)}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {/* What to show (a computer) and in what order, once there's something to show. */}
         {/* (On a phone See Everything is here, always: the top has Add and Edit.) */}
-        {data && !arranging && (all.length > 0 || multi || phone) && (
+        {data && !arranging && cat === 'all' && (all.length > 0 || multi || phone) && (
           <div className="hm-bar">
             {phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')}</button>}
             <div className="hm-tools">
@@ -1125,7 +1332,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             </div>
           </div>
         )}
-        {(error || partial.length > 0 || hiddenNotes.length > 0) && (
+        {(error || (cat === 'all' && (partial.length > 0 || hiddenNotes.length > 0))) && (
           <div className="hm-notices">
             {error && (
               <Notice tone="error" icon="alert" role="alert" className="hm-err">
@@ -1133,13 +1340,13 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
                 <button type="button" className="link-btn" onClick={refresh}>{t('Try again')}</button>
               </Notice>
             )}
-            {partial.length > 0 && (
+            {cat === 'all' && partial.length > 0 && (
               <Notice className="hm-partial">
                 {partial.map((d) => <span key={d.id} className="ny-device"><Icon name="laptop" size={11} />{d.name}</span>)}
                 {partial.length === 1 ? t('Only what needs you, for now: update Bridge AI on it to see its meetings, tasks and whiteboards here.') : t('Only what needs you, for now: update Bridge AI on them to see their meetings, tasks and whiteboards here.')}
               </Notice>
             )}
-            {hiddenNotes.map((id) => <Notice key={id} tone="needs" icon="eye-off" className="hm-hid">{hiddenSaid[id]}<button type="button" className="link-btn" onClick={() => addTile(id)}>{t('Put It Back')}</button></Notice>)}
+            {cat === 'all' && hiddenNotes.map((id) => <Notice key={id} tone="needs" icon="eye-off" className="hm-hid">{hiddenSaid[id]}<button type="button" className="link-btn" onClick={() => addTile(id)}>{t('Put It Back')}</button></Notice>)}
           </div>
         )}
         {!data && !error && (
@@ -1149,17 +1356,18 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             <div className="hm-skel hm-skel-list" />
           </div>
         )}
-        {data && pinned.length > 0 && !arranging && (
+        {data && pinned.length > 0 && !arranging && cat === 'all' && (
           <section className="hm-sec hm-pinned" aria-label={t('Pinned')}>
             <h3><Icon name="pin" size={13} />{t('Pinned')}<span className="fcount">{pinned.length}</span><span className="hm-hint">{t('at the top until you unpin it')}</span></h3>
             {grouped(pinned, sort, devices, cards)}
           </section>
         )}
-        {data && lay.known && (
+        {data && lay.known && (arranging || cat === 'all') && (
           <Grid ids={shownIds} sizeOf={sizeOf} limitsOf={limits} nameOf={nameOf} tile={tile} editing={arranging} onEdit={(on) => edit(on)}
             onOrder={(ids) => lay.set({ tiles: reorder(lay.tiles, ids) })} onSize={(id, size) => lay.set({ size: { ...lay.size, [id]: size } })} onHide={hideTile}
             compact={compact} phone={phone} end={endTile} label={t('Home')} />
         )}
+        {data && !arranging && !cloudOnly && cat !== 'all' && renderCategory()}
         {note && <p className="hm-toast" role="status">{note.text}</p>}
       </div>
       {adding && (

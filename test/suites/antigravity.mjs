@@ -524,8 +524,13 @@ try {
 
   // Phone (.app.narrow) drill-in check: tapping a family drills in with Back · <Family> and 48px targets.
   const { ctx: pCtx, p: pp, errors: pErrs } = await page(b, kit.url, { phone: true })
-  await pp.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), agyLaunched.paneId)
-  await pp.locator('.model-chip').first().waitFor({ timeout: 15000 })
+  await pp.locator('.tabbar').waitFor({ timeout: 15000 })
+  await until(async () => {
+    if (await pp.locator('.model-chip').first().isVisible().catch(() => false)) return true
+    await pp.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), agyLaunched.paneId)
+    return pp.locator('.model-chip').first().waitFor({ timeout: 2500 }).then(() => true, () => false)
+  }, 15000, 0)
+  await pp.locator('.model-chip').first().waitFor({ timeout: 5000 })
   await pp.locator('.model-chip').first().click()
   const pPop = pp.locator('.model-pop')
   await pPop.waitFor({ timeout: 5000 })
