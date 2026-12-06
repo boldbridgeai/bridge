@@ -29,33 +29,80 @@ let shownAt = 0
 let inputAt = 0 // the last press or key: what changes after it is someone's doing, not by itself
 let backAt = 0 // the last way back pressed in the page
 let timer = 0
+let pending = null // { place, key } waiting for SETTLE before pushing
 let steps = [] // each step's key, by its place in this page's history (n)
+let places = [] // each step's place, by n (for cancelling a pending move or restoring)
 let at = 0
 let first = 0 // the step this page opened at: Back from it isn't this page's to take
+let headed = null // target n while an async history.back() is in flight, so rapid swipes don't overshoot first
+let headTimer = 0
+let guarded = false
 const mine = (s) => (s && typeof s === 'object' && s[KEY] && typeof s[KEY].key === 'string' ? s[KEY] : null)
 const onInput = () => { inputAt = Date.now() }
-
-function put(how, place, key) {
+// Inside the phone page's frame in WebKit (Safari, the iPhone app), going back into the entry the
+// frame opened at after a reload-in-place navigates the frame to about:blank (a black screen).
+// Keeping one pushState step ahead of that initial entry ensures Back between in-app views always
+// traverses two pushState entries of the live document.
+const useGuard = () => {
   try {
+    if (window.self === window.top) return false
+  } catch { /* cross-origin parent still means framed */ }
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  return /AppleWebKit/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|FxiOS|Android/i.test(ua)
+}
+
+function clearPending() {
+  clearTimeout(timer)
+  timer = 0
+  pending = null
+}
+
+function clearHeaded() {
+  clearTimeout(headTimer)
+  headTimer = 0
+  headed = null
+}
+
+function goBackTo(target) {
+  headed = target
+  clearTimeout(headTimer)
+  headTimer = setTimeout(() => { headed = null }, 1000)
+  try { window.history.back(); return true } catch { clearHeaded(); return false }
+}
+
+function put(how, place, key, extra = null) {
+  try {
+    const entry = extra ? { place, key, ...extra } : { place, key }
     if (how === 'push') {
-      window.history.pushState({ [KEY]: { place, key, n: at + 1 } }, '')
+      window.history.pushState({ [KEY]: { ...entry, n: at + 1 } }, '')
       at += 1
       steps = steps.slice(0, at)
+      places = places.slice(0, at)
     } else {
       const was = window.history.state && typeof window.history.state === 'object' ? window.history.state : {}
-      window.history.replaceState({ ...was, [KEY]: { place, key, n: at } }, '')
+      window.history.replaceState({ ...was, [KEY]: { ...entry, n: at } }, '')
     }
     steps[at] = key
+    places[at] = place
   } catch { /* history not ours to change */ }
 }
 
 function arrive(e) {
+  clearPending()
+  clearHeaded()
   const s = mine(e.state)
-  if (!s) return
-  clearTimeout(timer)
+  if (!s) {
+    // Landed on an entry without our state (e.g., an unstamped initial entry): show the last known
+    // place rather than leaving the screen stale.
+    const fallback = places[at] || places[first]
+    if (fallback) { shownAt = Date.now(); hooks.show?.(fallback) }
+    return
+  }
   shownAt = Date.now()
   at = Number.isInteger(s.n) ? s.n : at
+  if (at < first) first = at
   steps[at] = s.key
+  places[at] = s.place
   hooks.show?.(s.place)
 }
 
@@ -68,7 +115,14 @@ export function start(h) {
   at = s && Number.isInteger(s.n) ? s.n : 0
   first = at
   steps = []
-  if (s) steps[at] = s.key
+  places = []
+  guarded = !!(s && !s.guard && at > 0)
+  clearPending()
+  clearHeaded()
+  if (s) {
+    steps[at] = s.key
+    places[at] = s.place
+  }
   window.addEventListener('popstate', arrive)
   window.addEventListener('pointerdown', onInput, true)
   window.addEventListener('keydown', onInput, true)
@@ -78,7 +132,8 @@ export function start(h) {
 export function stop() {
   if (!on) return
   on = false
-  clearTimeout(timer)
+  clearPending()
+  clearHeaded()
   window.removeEventListener('popstate', arrive)
   window.removeEventListener('pointerdown', onInput, true)
   window.removeEventListener('keydown', onInput, true)
@@ -88,9 +143,18 @@ export function stop() {
 // Back, as the iPhone app asks it: the step before, and true; false from the step this page opened
 // at, where the app does what it does at the first (nothing, or the start from the demo).
 export function back() {
-  if (!on || at <= first) return false
-  clearTimeout(timer)
-  try { window.history.back(); return true } catch { return false }
+  if (!on) return false
+  // A place opened moments ago (before SETTLE pushed it): cancel it and show the step we're still on.
+  if (pending && pending.key !== steps[at] && places[at]) {
+    clearPending()
+    shownAt = Date.now()
+    hooks.show?.(places[at])
+    return true
+  }
+  const cur = headed ?? at
+  if (cur <= first) return false
+  clearPending()
+  return goBackTo(cur - 1)
 }
 
 // A way back in the page pressed (‹ Bots, ‹ Agents): the change it makes goes back to the place
@@ -99,17 +163,31 @@ export function backward() { backAt = Date.now() }
 
 // What's on screen now: place (what show is given back), key (it as a string).
 export function seen(place, key) {
-  if (!on || !key || key === steps[at]) return
-  clearTimeout(timer)
+  if (!on || !key) return
+  clearPending()
+  if (key === steps[at]) { places[at] = place; return }
   const now = Date.now()
   const opening = now - startedAt < OPENING && inputAt < startedAt
   const redirect = now - shownAt < AFTER && inputAt < shownAt
-  if (!mine(window.history.state) || opening || redirect) { put('replace', place, key); return }
+  if (!mine(window.history.state) || opening || redirect) {
+    if (!guarded && useGuard()) {
+      guarded = true
+      put('replace', place, key, { guard: true })
+      put('push', place, key)
+      first = at
+      return
+    }
+    put('replace', place, key)
+    return
+  }
+  pending = { place, key }
   timer = setTimeout(() => {
+    timer = 0
+    pending = null
     if (!on || key === steps[at]) return
-    if (Date.now() - backAt < BACKWARD && at > 0 && steps[at - 1] === key) {
+    if (Date.now() - backAt < BACKWARD && at > first && steps[at - 1] === key) {
       backAt = 0
-      try { window.history.back(); return } catch { /* push it instead */ }
+      if (goBackTo(at - 1)) return
     }
     put('push', place, key)
   }, SETTLE)

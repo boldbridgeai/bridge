@@ -1713,6 +1713,7 @@ document.addEventListener('visibilitychange', () => {
 // goes through those too, and took the frame back to a blank page, or to Bridge AI as it was before
 // this page last loaded it (WebKit shows that blank too): a black screen until the app was closed.
 let frameSrc = null // what showApp last gave it
+let recoverTimer = 0
 function frameTo(url) {
   const f = $('app')
   const to = new URL(url, location.href).href
@@ -1722,7 +1723,33 @@ function frameTo(url) {
 // ...and one left blank all the same while Bridge AI should be in it (Back to what the window showed
 // before this page loaded again: the computer showing before, the page before an update): Bridge AI
 // again, where it opens.
-const frameBlank = (f) => { try { return f.contentWindow.location.href === 'about:blank' } catch { return false } }
+const frameBlank = (f) => {
+  try {
+    const href = f.contentWindow.location.href
+    if (!href || href === 'about:blank') return true
+    const d = f.contentDocument
+    return d?.readyState === 'complete' && !d.getElementById('root') && !d.querySelector('script')
+  } catch { return false }
+}
+// WebKit can ignore a synchronous location.replace() called inside about:blank's own onload during
+// a Back navigation, or restore a blank frame from bfcache without firing onload. Deferring
+// recovery and checking again shortly after (falling back to f.src) keeps the frame from staying black.
+function recoverFrame(expect = shown) {
+  clearTimeout(recoverTimer)
+  const f = $('app')
+  if (!appShown || expect !== shown || f.hidden || !frameSrc || !frameBlank(f)) return
+  const src = frameSrc
+  recoverTimer = setTimeout(() => {
+    if (!appShown || expect !== shown || f.hidden || frameSrc !== src || !frameBlank(f)) return
+    frameTo(src)
+    recoverTimer = setTimeout(() => {
+      if (!appShown || expect !== shown || f.hidden || frameSrc !== src || !frameBlank(f)) return
+      f.src = new URL(src, location.href).href
+    }, 300)
+  }, 0)
+}
+addEventListener('pageshow', () => { if (appShown) setTimeout(() => recoverFrame(shown), 50) })
+addEventListener('popstate', () => { if (appShown) setTimeout(() => recoverFrame(shown), 120) })
 
 // Back, as the iPhone app's swipe from the edge asks it, rather than WebKit going back through
 // everything the app showed before this page: a start screen in front of Bridge AI goes, as its
@@ -1731,7 +1758,11 @@ const frameBlank = (f) => { try { return f.contentWindow.location.href === 'abou
 window.bridgeBack = () => {
   if (!$('wait').hidden && !$('app-open').hidden) { $('app-open').click(); return true }
   if (!appShown || $('app').hidden) return false
-  try { return $('app').contentWindow.bridgePhoneBack?.() === true } catch { return false }
+  try {
+    const went = $('app').contentWindow.bridgePhoneBack?.() === true
+    if (went) setTimeout(() => recoverFrame(shown), 150)
+    return went
+  } catch { return false }
 }
 
 function showApp() {
@@ -1759,7 +1790,7 @@ function showApp() {
   } else load()
   // Match the app's background and bar colour around it (the notch and the Home indicator area).
   f.onload = () => {
-    if (appShown && n === shown && frameSrc && frameBlank(f)) return frameTo(frameSrc)
+    if (appShown && n === shown && frameSrc && frameBlank(f)) { recoverFrame(n); return }
     try {
       const d = f.contentDocument
       d.documentElement.classList.toggle('bridge-saved', away)
