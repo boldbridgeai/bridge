@@ -84,7 +84,7 @@ try {
     const tools = await p.locator('.tl-tile[data-tool]').count()
     const jobs = await p.locator('.tl-tile[data-ask]').count()
     const helms = await p.locator('.tl-tile[data-ask] .tl-helm').count()
-    ok(tools >= 37 && jobs === 11 && helms === jobs && (await p.locator('.tl-tile[data-tool] .tl-helm').count()) === 0, 'every tool as an icon (the local ones too), and the 11 jobs Chief of Staff does, each marked with its helm', { tools, jobs, helms })
+    ok(tools >= 41 && jobs === 7 && helms === jobs && (await p.locator('.tl-tile[data-tool] .tl-helm').count()) === 0, 'every tool as an icon (the local ones and the screens too), and the 7 jobs Chief of Staff does, each marked with its helm', { tools, jobs, helms })
     ok(await p.locator('.tl-tile[data-tool="pdf-merge"]').getAttribute('title') === 'Join PDFs into one, in the order you pick.' && (await p.locator('.tl-tile[data-tool="pdf-merge"] .tl-name').innerText()) === 'Merge PDFs', 'each with its name under it, and what it does on hover')
     await shot(p, `${tag}tools-page`)
     await p.locator('.tl-search input').fill('json')
@@ -219,10 +219,10 @@ try {
 
   await part('a job for Chief of Staff', async () => {
     await p.locator('.rail-nav-btn', { hasText: 'Tools' }).click()
-    const sent = p.waitForRequest((r) => /\/api\/agents\/[^/]+\/prompt$/.test(r.url()) && /battery/.test(r.postData() || ''), { timeout: 30000 }).catch(() => null)
-    await p.locator('.tl-tile[data-ask="battery"]').click()
+    const sent = p.waitForRequest((r) => /\/api\/agents\/[^/]+\/prompt$/.test(r.url()) && /start when I log in/.test(r.postData() || ''), { timeout: 30000 }).catch(() => null)
+    await p.locator('.tl-tile[data-ask="login-items"]').click()
     const req = await sent
-    ok(!!req && JSON.parse(req.postData()).text === 'How healthy is this computer\'s battery? Its condition, how many charge cycles it\'s had and how much it holds compared with new.', 'one that needs nothing: Chief of Staff starts on it at once (started first when it isn\'t running)', req?.postData())
+    ok(!!req && JSON.parse(req.postData()).text === 'List the apps and background items that start when I log in to this computer, with what each one is. Don\'t change anything.', 'one that needs nothing: Chief of Staff starts on it at once (started first when it isn\'t running)', req?.postData())
     await p.waitForSelector('.console', { timeout: 20000 })
     // One that needs something: its form, the folder from the ones there, how to name them.
     await p.locator('.rail-nav-btn', { hasText: 'Tools' }).click()
@@ -276,7 +276,7 @@ try {
     ok(typed.some((x) => /^Compress PDF/.test(x)) && typed.some((x) => /^Compress Pictures/.test(x)) && typed.some((x) => /^Zip Files/.test(x)) && groups.some((g) => /Ask Chief of Staff/i.test(g)), 'typed: any tool, and the jobs for Chief of Staff, by what they\'re called', { typed, groups })
     await shot(p, `${tag}tools-palette-typed`)
     await p.locator('.pal-input input').fill('battery')
-    ok(/^Battery Health/.test(await p.locator('.pal-item').first().innerText()), 'a job by its name (Battery Health, on a computer with a battery)')
+    ok(/^Battery Health/.test(await p.locator('.pal-item').first().innerText()), 'a tool by its name (Battery Health, a screen of its own, on a computer with a battery)')
     await p.keyboard.press('Escape')
   })
 
