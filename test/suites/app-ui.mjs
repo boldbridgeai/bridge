@@ -59,7 +59,7 @@ try {
     await shot(p, `${tag}settings-${t}`)
     // Devices & Access: one section for the phone, your other devices, who may see this screen and Share
     // Links, each a tab of it. (A beta feature's section has its Beta chip beside its name.)
-    const navs = await p.locator('.st-nav-item').evaluateAll((l) => l.map((e) => e.querySelector(':scope > span:not(.st-chip)')?.innerText.trim()))
+    const navs = await p.locator('.st-nav-item').evaluateAll((l) => l.map((e) => e.querySelector(':scope > span:not(.st-chip):not(.gi)')?.innerText.trim()))
     ok(navs.filter((x) => x === 'Devices & Access').length === 1 && !navs.some((x) => /^(machines|Phone|Computers|Remote Access|Share Links|Sharing|Phone & notifications)$/i.test(x)), `${t}: Devices & Access is one section`, navs)
     // Names are in Title Case (Model Providers, About & Updates, Chief of Staff), short joining words aside.
     const titled = (x) => x.split(/\s+/).every((w, i) => (i > 0 && /^(a|an|and|as|at|by|for|in|of|on|or|the|to|&)$/.test(w)) || !/^\p{Ll}/u.test(w))
