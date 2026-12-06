@@ -12,7 +12,7 @@ import { t } from '../i18n/index.js'
 // when the browser can't come back to the agent. auto: it starts by itself (the agent was just
 // installed for this).
 const OWN_LOGIN = new Set(['claude', 'codex'])
-const LOGIN = new Set(['gemini', 'copilot', 'cursor', 'opencode', 'amp', 'goose', 'crush'])
+const LOGIN = new Set(['gemini', 'agy', 'copilot', 'cursor', 'opencode', 'amp', 'goose', 'crush'])
 export const canSignIn = (kind) => OWN_LOGIN.has(kind) || LOGIN.has(kind)
 export const openSettings = (section) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section } }))
 const pause = (ms) => new Promise((r) => setTimeout(r, ms))

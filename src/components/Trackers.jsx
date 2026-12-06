@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Icon from './Icon.jsx'
 import { usePersisted, useShared } from './layout.jsx'
 import Usage from './Usage.jsx'
+import { providerName } from './AccountMenu.jsx'
 import { UsageEverywhereBrief } from './UsageEverywhere.jsx'
 import { useFeature } from '../trials.js'
 import { openToday } from './today.js'
@@ -101,7 +102,7 @@ export function Quota() {
   const p = data?.providers?.find((x) => x.provider === primary)
   const everywhere = useFeature('usage-everywhere') // Usage Across Every Provider, on unless turned off
   return (
-    <Card icon="gauge" title={t('Usage')} className="usage-card" summary={p ? t('{name} {pct}% left', { name: p.provider, pct: p.percentRemaining ?? '—' }) : ''} right={<Updated data={data} onRefresh={() => refresh('?refresh=1')} />}>
+    <Card icon="gauge" title={t('Usage')} className="usage-card" summary={p ? t('{name} {pct}% left', { name: providerName(p.provider), pct: p.percentRemaining ?? '—' }) : ''} right={<Updated data={data} onRefresh={() => refresh('?refresh=1')} />}>
       <Usage data={data} error={error} />
       {everywhere && <UsageEverywhereBrief />}
       <button className="ghost-btn idea-more" onClick={() => openToday('usage')}>{t('Stats, patterns and history')} <Icon name="chevron" size={10} /></button>

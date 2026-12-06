@@ -34,13 +34,19 @@ function readLines(file) {
 const firstLine = (file) => {
   try {
     const fd = fs.openSync(file, 'r')
-    const buf = Buffer.alloc(16384)
-    const n = fs.readSync(fd, buf, 0, buf.length, 0)
-    fs.closeSync(fd)
-    return JSON.parse(buf.toString('utf8', 0, n).split('\n')[0])
+    try {
+      for (const size of [16384, 262144]) {
+        const buf = Buffer.alloc(size)
+        const n = fs.readSync(fd, buf, 0, size, 0)
+        const nl = buf.indexOf(10, 0)
+        if (nl >= 0 && nl < n) return JSON.parse(buf.toString('utf8', 0, nl))
+        if (n < size) return JSON.parse(buf.toString('utf8', 0, n))
+      }
+      return null
+    } finally { fs.closeSync(fd) }
   } catch { return null }
 }
-const hintOf = (a = {}) => String(a.command || a.description || a.file_path || a.filePath || a.path || a.pattern || a.query || a.url || a.dir_path || '').split('\n')[0].slice(0, 140)
+const hintOf = (a = {}) => String(a.toolSummary || a.CommandLine || a.Description || a.Path || a.ScriptPath || a.Role || a.command || a.description || a.file_path || a.filePath || a.path || a.pattern || a.query || a.url || a.dir_path || '').split('\n')[0].slice(0, 140)
 const tool = (name, args, ts, edits) => ({ role: 'tool', tool: name, hint: hintOf(args), ...(edits?.length && { changes: changesOf(edits) }), ts })
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('') : '').trim()
 
@@ -87,9 +93,9 @@ function geminiRead(file) {
   return out
 }
 const gemini = {
-  discover(cwd, since) {
+  discover(cwd, since, taken) {
     const files = geminiDirs(cwd).flatMap((d) => list(d).filter((n) => /^session-.*\.jsonl?$/.test(n)).map((n) => path.join(d, n))).filter((f) => born(f) >= since - 5000).sort((a, b) => born(a) - born(b))
-    for (const f of files) { const id = geminiId(f); if (id) return id }
+    for (const f of files) { const id = geminiId(f); if (id && !taken?.has(id)) return id }
     return null
   },
   locate(id, cwd) {
@@ -130,9 +136,9 @@ function qwenRead(file) {
   return out
 }
 const qwen = {
-  discover(cwd, since) {
+  discover(cwd, since, taken) {
     const d = qwenDir(cwd)
-    const f = list(d).filter((n) => n.endsWith('.jsonl')).map((n) => path.join(d, n)).filter((x) => born(x) >= since - 5000).sort((a, b) => born(a) - born(b))[0]
+    const f = list(d).filter((n) => n.endsWith('.jsonl') && !taken?.has(path.basename(n, '.jsonl'))).map((n) => path.join(d, n)).filter((x) => born(x) >= since - 5000).sort((a, b) => born(a) - born(b))[0]
     return f ? path.basename(f, '.jsonl') : null
   },
   locate(id, cwd) { const f = path.join(qwenDir(cwd), `${id}.jsonl`); return fs.existsSync(f) ? f : null },
@@ -166,13 +172,14 @@ function copilotRead(file) {
   return out
 }
 const copilot = {
-  discover(cwd, since) {
+  discover(cwd, since, taken) {
     const root = copilotDir()
     const found = list(root).map((id) => ({ id, f: path.join(root, id, 'events.jsonl') })).filter((x) => born(x.f) >= since - 5000).sort((a, b) => born(a.f) - born(b.f))
     for (const x of found) {
       const first = firstLine(x.f)
       const where = first?.data?.context?.cwd
-      if (!where || path.resolve(where) === path.resolve(cwd)) return first?.data?.sessionId || x.id
+      const id = first?.data?.sessionId || x.id
+      if ((!where || path.resolve(where) === path.resolve(cwd)) && !taken?.has(id)) return id
     }
     return null
   },
@@ -200,9 +207,9 @@ function cursorRead(file) {
   return out
 }
 const cursor = {
-  discover(cwd, since) {
+  discover(cwd, since, taken) {
     const d = cursorDir(cwd)
-    const x = list(d).map((id) => ({ id, f: path.join(d, id, `${id}.jsonl`) })).filter((y) => born(y.f) >= since - 5000).sort((a, b) => born(a.f) - born(b.f))[0]
+    const x = list(d).filter((id) => !taken?.has(id)).map((id) => ({ id, f: path.join(d, id, `${id}.jsonl`) })).filter((y) => born(y.f) >= since - 5000).sort((a, b) => born(a.f) - born(b.f))[0]
     return x?.id || null
   },
   locate(id, cwd) { const f = path.join(cursorDir(cwd), id, `${id}.jsonl`); return /^[\w-]{8,64}$/.test(id) && fs.existsSync(f) ? f : null },
@@ -210,50 +217,138 @@ const cursor = {
 }
 
 // ---------- Antigravity CLI ----------
-// ~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript.jsonl, the
-// transcript its hooks are given (antigravity.google/docs/hooks: transcriptPath), and since 1.5.22
-// transcript_full.jsonl beside it, not cut short, which is read when it's there. A line per step:
-// { step_index, source, type, status, created_at, content, tool_calls: [{ name, args }] }; your
-// message a USER_INPUT step, its words in <USER_REQUEST>, and its replies PLANNER_RESPONSE steps
-// (as Arize's tracing for it reads them: github.com/Arize-ai/coding-harness-tracing,
-// tracing/antigravity/hooks/transcript.py). Rewritten when it compacts a conversation, so it's read
-// whole each time. Its conversations themselves are SQLite (conversations/<id>.db), not read. Nothing
-// in a transcript says its folder: the conversation is the first one begun after the agent started
-// that no other agent has (findSession), and a log this can't read shows the terminal's chat instead.
-const agyRoot = () => path.join(HOME, '.gemini', 'antigravity-cli', 'brain')
-const agyFile = (id) => {
-  const d = path.join(agyRoot(), id, '.system_generated', 'logs')
-  for (const n of ['transcript_full.jsonl', 'transcript.jsonl']) if (fs.existsSync(path.join(d, n))) return path.join(d, n)
+// ~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl (or compact
+// transcript.jsonl): step-ordered JSONL with USER_INPUT (<USER_REQUEST>...</USER_REQUEST>),
+// PLANNER_RESPONSE (content, tool_calls, model, input_tokens/output_tokens/cache_read_tokens),
+// GENERIC (tool outputs) and CHECKPOINT (compaction summaries).
+const agyRoot = () => path.join(process.env.AGY_HOME || path.join(os.homedir(), '.gemini', 'antigravity-cli'), 'brain')
+function agyFile(id) {
+  if (!/^[\w-]{8,64}$/.test(String(id || ''))) return null
+  const dir = path.join(agyRoot(), id, '.system_generated', 'logs')
+  for (const n of ['transcript_full.jsonl', 'transcript.jsonl']) {
+    const f = path.join(dir, n)
+    if (fs.existsSync(f)) return f
+  }
   return null
 }
-const unwrapRequest = (t) => {
-  const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(t)
-  return (m ? m[1] : t.replace(/<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?<\/\1>/g, '')).trim()
+function agyUserText(raw) {
+  const s = String(raw || '')
+  const a = s.indexOf('<USER_REQUEST>')
+  const b = a >= 0 ? s.lastIndexOf('</USER_REQUEST>') : -1
+  if (a >= 0 && b > a) return s.slice(a + 14, b).trim()
+  return s.replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, '').replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, '').trim()
 }
+function agyArgs(raw, compact) {
+  if (!raw || typeof raw !== 'object') return {}
+  if (!compact) return raw
+  const out = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith('[') && v.endsWith(']')) || (v.startsWith('{') && v.endsWith('}')))) {
+      try { out[k] = JSON.parse(v); continue } catch { /* keep string */ }
+    }
+    out[k] = v
+  }
+  return out
+}
+function agyEdit(name, a) {
+  const p = a.Path || a.file_path || a.path
+  if (!p) return null
+  if (name === 'write_file') return claudeEdit('Write', { file_path: p, content: a.Content ?? a.content ?? '' })
+  if (name === 'edit_file') {
+    if (Array.isArray(a.Edits) && a.Edits.length) {
+      return claudeEdit('MultiEdit', { file_path: p, edits: a.Edits.map((x) => ({ old_string: x.Target ?? '', new_string: x.Replacement ?? '' })) })
+    }
+    return claudeEdit('Edit', { file_path: p, old_string: a.Target ?? '', new_string: a.Replacement ?? '' })
+  }
+  return null
+}
+const agyFailed = (r) => r && r.type === 'GENERIC' && (r.status === 'ERROR' || r.status === 'FAILED' || r.status === 'CANCELED')
 function agyRead(file) {
+  const entries = readLines(file)
+  const compact = !file.endsWith('transcript_full.jsonl')
   const out = []
-  for (const e of readLines(file)) {
-    const ts = e.created_at || undefined
-    const content = textOf(e.content)
-    if (e.type === 'USER_INPUT' || (e.source === 'USER_EXPLICIT' && !e.type)) { const t = unwrapRequest(content); if (t) out.push({ role: 'user', text: t, ts }) }
-    else if (e.type === 'PLANNER_RESPONSE') {
-      if (content) out.push({ role: 'assistant', text: content, ts })
-      for (const c of e.tool_calls || []) if (c?.name) out.push(tool(c.name, c.args && typeof c.args === 'object' ? c.args : {}, ts, null))
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]
+    if (!e || typeof e !== 'object') continue
+    const step = e.step_index ?? i
+    const ts = e.created_at
+    let k = 0
+    const add = (m) => out.push({ ...m, id: `${step}:${k++}` })
+    if (e.type === 'USER_INPUT' || (e.source === 'USER_EXPLICIT' && !e.type)) {
+      if (e.source && e.source !== 'USER_EXPLICIT') continue
+      const t = agyUserText(e.content)
+      if (t) add({ role: 'user', text: t, ts })
+    } else if (e.type === 'PLANNER_RESPONSE') {
+      const t = textOf(e.content)
+      if (t) add({ role: 'assistant', text: t, ts })
+      const calls = Array.isArray(e.tool_calls) ? e.tool_calls : []
+      for (let j = 0; j < calls.length; j++) {
+        const c = calls[j]
+        if (!c?.name) continue
+        const a = agyArgs(c.args, compact)
+        const edit = !agyFailed(entries[i + 1 + j]) ? agyEdit(c.name, a) : null
+        const m = tool(c.name, a, ts, edit ? [edit] : null)
+        if (edit) m.call = `agy_${step}_${j}`
+        add(m)
+      }
+    } else if (e.type === 'CHECKPOINT' && e.content) {
+      const summary = textOf(e.content)
+      if (summary) add({ role: 'event', status: 'completed', text: 'Earlier conversation summarized', summary: summary.slice(0, 40000), ts })
     }
   }
   return out
 }
+function agyDiffs(file, ids) {
+  const want = new Set(ids)
+  const entries = readLines(file)
+  const compact = !file.endsWith('transcript_full.jsonl')
+  const byId = new Map()
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]
+    if (e?.type !== 'PLANNER_RESPONSE' || !Array.isArray(e.tool_calls)) continue
+    const step = e.step_index ?? i
+    for (let j = 0; j < e.tool_calls.length; j++) {
+      const cid = `agy_${step}_${j}`
+      if (!want.has(cid)) continue
+      const c = e.tool_calls[j]
+      if (agyFailed(entries[i + 1 + j])) continue
+      const edit = agyEdit(c?.name, agyArgs(c?.args, compact))
+      if (edit?.path) byId.set(cid, edit)
+    }
+  }
+  return ids.map((id) => byId.get(id)).filter(Boolean)
+}
 const agy = {
-  discover(cwd, since, taken = new Set()) {
-    const found = list(agyRoot()).filter((id) => /^[\w-]{8,64}$/.test(id) && !taken.has(id)).map((id) => ({ id, f: agyFile(id) })).filter((x) => x.f && born(x.f) >= since - 5000).sort((a, b) => born(a.f) - born(b.f))
+  discover(cwd, since, taken) {
+    const root = agyRoot()
+    const home = os.homedir()
+    const resolved = cwd ? path.resolve(cwd) : ''
+    const tilde = resolved && resolved.startsWith(home + path.sep) ? `~${resolved.slice(home.length)}` : ''
+    const found = []
+    for (const id of list(root)) {
+      if (!/^[\w-]{8,64}$/.test(id) || taken?.has(id)) continue
+      const f = agyFile(id)
+      if (!f) continue
+      const first = firstLine(f)
+      if (first?.type && first.type !== 'USER_INPUT') continue
+      if (first?.source && first.source !== 'USER_EXPLICIT') continue
+      const at = Date.parse(first?.created_at || '') || born(f)
+      if (at < since - 5000) continue
+      const txt = String(first?.content || '')
+      const matchCwd = !!(resolved && (txt.includes(resolved) || (tilde && txt.includes(tilde))))
+      found.push({ id, at, matchCwd })
+    }
+    found.sort((a, b) => (Number(b.matchCwd) - Number(a.matchCwd)) || (a.at - b.at))
     return found[0]?.id || null
   },
-  locate(id) { return /^[\w-]{8,64}$/.test(id) ? agyFile(id) : null },
+  locate(id) { return agyFile(id) },
   read: agyRead,
+  diffs: agyDiffs,
 }
 
-export const OTHER = { gemini, qwen, copilot, cursor, agy }
+export const OTHER = { gemini, agy, qwen, copilot, cursor }
 // Where each keeps its logs, every folder's together (agenttokens.js reads the tokens in them):
-// Gemini CLI's tmp/<project>/chats, Qwen Code's projects/<folder>/chats, Copilot CLI's
-// session-state/<id>, Cursor Agent's projects/<folder>/agent-transcripts/<id>.
-export const ROOTS = { gemini: () => path.join(geminiRoot(), 'tmp'), qwen: qwenRoot, copilot: copilotDir, cursor: cursorRoot }
+// Gemini CLI's tmp/<project>/chats, Antigravity CLI's brain/<id>/.system_generated/logs, Qwen
+// Code's projects/<folder>/chats, Copilot CLI's session-state/<id>, Cursor Agent's
+// projects/<folder>/agent-transcripts/<id>.
+export const ROOTS = { gemini: () => path.join(geminiRoot(), 'tmp'), agy: agyRoot, qwen: qwenRoot, copilot: copilotDir, cursor: cursorRoot }

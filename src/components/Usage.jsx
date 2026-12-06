@@ -4,12 +4,11 @@ import { usePersisted, useShared, useWidth, useMedia } from './layout.jsx'
 import { api, usePoll, fmtTime, settingsChanged, refetch, useFleet } from '../api.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
 import { Menu } from './Rail.jsx'
-import { AllowKeychain, level, statusText, lapsed, Left, weekResets, slotsOf, sameAs, sameText, usingIt, nameOf, asList, makeDefault, removeAccount, removeTwin, signOut, DefaultTag, maskEmail, acctColor, ColorPick, NOT_KNOWN } from './AccountMenu.jsx'
+import { AllowKeychain, level, statusText, lapsed, Left, weekResets, slotsOf, sameAs, sameText, usingIt, nameOf, asList, makeDefault, removeAccount, removeTwin, signOut, DefaultTag, maskEmail, acctColor, ColorPick, NOT_KNOWN, providerName, validReset, poolGroupsOf } from './AccountMenu.jsx'
 import { addAccount } from './AddAccount.jsx'
 import { t, tx, locale, midSentence } from '../i18n/index.js'
 
-const NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', grok: 'Grok', copilot: 'Copilot', openrouter: 'OpenRouter', deepseek: 'DeepSeek', kimi: 'Kimi', zai: 'Z.ai', agy: 'Antigravity' }
-const nice = (p) => NAMES[p] || p[0].toUpperCase() + p.slice(1)
+const nice = (p) => providerName(p)
 
 // ---------- formatting ----------
 export const fmtTokens = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n))
@@ -17,7 +16,7 @@ const fmtCost = (n) => `$${n >= 1000 ? n.toLocaleString(locale(), { maximumFract
 const fmtMins = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`)
 
 function fmtIn(iso) {
-  if (!iso) return null
+  if (!validReset(iso)) return null
   const ms = new Date(iso) - Date.now()
   if (ms <= 0) return t('now')
   const m = Math.round(ms / 60000)
@@ -36,7 +35,9 @@ function delta(cur, prev, fmt) {
 function health(w) {
   if (w.percentRemaining == null) return { level: 'unknown', label: t('No data') }
   if (w.percentRemaining < 10) return { level: 'critical', label: t('Low') }
-  const runsOut = w.pace?.projectedExhaustedAt && w.resetsAt && new Date(w.pace.projectedExhaustedAt) < new Date(w.resetsAt)
+  const resetAt = validReset(w.resetsAt)
+  const projAt = validReset(w.pace?.projectedExhaustedAt)
+  const runsOut = projAt && resetAt && new Date(projAt) < new Date(resetAt)
   if (runsOut || w.pace?.status === 'ahead' || w.percentRemaining < 30) return { level: 'warning', label: t('Watch') }
   return { level: 'good', label: t('Healthy') }
 }
@@ -57,7 +58,9 @@ function PaceBar({ w, level, pace = true }) {
 
 export function WindowRow({ w }) {
   const h = health(w)
-  const runsOut = w.pace?.projectedExhaustedAt && w.resetsAt && new Date(w.pace.projectedExhaustedAt) < new Date(w.resetsAt)
+  const resetAt = validReset(w.resetsAt)
+  const projAt = validReset(w.pace?.projectedExhaustedAt)
+  const runsOut = projAt && resetAt && new Date(projAt) < new Date(resetAt)
   return (
     <div className="w-row">
       <div className="w-top">
@@ -66,8 +69,8 @@ export function WindowRow({ w }) {
       </div>
       <PaceBar w={w} level={h.level} />
       <div className="w-foot">
-        <span>{w.resetsAt ? t('resets in {time}', { time: fmtIn(w.resetsAt) }) : t('no reset')}{paceOf(w) != null && <span className="w-pace" title={t("Where you'd be if you used it evenly over the window")}> · ▲ {t('even use: {pct}%', { pct: Math.round(paceOf(w)) })}</span>}</span>
-        {runsOut ? <span className="u-warn">{t('runs out in {time}', { time: fmtIn(w.pace.projectedExhaustedAt) })}</span>
+        <span>{resetAt ? t('resets in {time}', { time: fmtIn(resetAt) }) : w.percentRemaining === 100 ? t('starts on first use') : t('no reset')}{paceOf(w) != null && <span className="w-pace" title={t("Where you'd be if you used it evenly over the window")}> · ▲ {t('even use: {pct}%', { pct: Math.round(paceOf(w)) })}</span>}</span>
+        {runsOut ? <span className="u-warn">{t('runs out in {time}', { time: fmtIn(projAt) })}</span>
           : h.level !== 'good' ? <span className={`t-${h.level}`}>{h.label}</span> : null}
       </div>
     </div>
@@ -262,8 +265,13 @@ const signedOut = (p) => !p.usable && !p.allow && (p.status === 'auth_required' 
 
 function ProviderRow({ p, open, onToggle, best, isPrimary, onMakePrimary }) {
   const [reveal, setReveal] = usePersisted('cc-usage-reveal', false)
-  const main = p.windows.find((w) => w.kind === 'session') || p.windows.find((w) => w.kind !== 'credits') || p.windows[0]
+  const multiPool = poolGroupsOf(p).length > 1
+  const nonCredits = p.windows.filter((w) => w.kind !== 'credits' && w.percentRemaining != null)
+  const main = multiPool
+    ? nonCredits.reduce((m, w) => (!m || w.percentRemaining < m.percentRemaining ? w : m), null) || p.windows[0]
+    : p.windows.find((w) => w.kind === 'session') || p.windows.find((w) => w.kind !== 'credits') || p.windows[0]
   const rest = p.windows.filter((w) => w !== main && (w.kind !== 'credits' || w.percentRemaining < 100))
+  const ordered = multiPool ? p.windows.filter((w) => w.kind !== 'credits' || w.percentRemaining < 100) : [main, ...rest].filter(Boolean)
   const h = main ? health(main) : { level: 'unknown' }
   const org = p.account?.organization && !/^[0-9a-f-]{20,}$/i.test(p.account.organization) ? p.account.organization : null
   return (
@@ -297,9 +305,9 @@ function ProviderRow({ p, open, onToggle, best, isPrimary, onMakePrimary }) {
             <TopBarPick on={isPrimary} onClick={onMakePrimary} />
           </div>
           {p.allow ? <AllowKeychain id={`${p.provider}-default`} /> : !signedOut(p) && !p.usable && p.hint && <p className="hint mono">{p.hint}</p>}
+          {multiPool && <p className="muted small prov-pool-note">{t('Each model group has its own 5-hour and weekly limit.')}</p>}
           <div className="w-list">
-            {main && <WindowRow w={main} />}
-            {rest.map((w) => <WindowRow key={w.id} w={w} />)}
+            {ordered.map((w) => <WindowRow key={w.id} w={w} />)}
           </div>
           {(p.provider === 'claude' || p.provider === 'codex') && <Activity provider={p.provider} />}
         </div>

@@ -24,7 +24,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
-import { AGENTS, adapter, caps, installed } from './agents.js'
+import { AGENTS, adapter, caps, installed, modelsFor } from './agents.js'
 import { transcript, opening, planOf } from './transcripts.js'
 import { subscriptions } from './providers.js'
 import * as accounts from './accounts.js'
@@ -258,18 +258,24 @@ export function makeHandoff({ rt, cfg, chiefDir, findAgent: findRaw, launchAgent
   // ---------- Which agents can take over ----------
   async function targets(a) {
     const list = (await installed()).filter((k) => k.kind !== a.kind && k.kind !== 'shell')
-    const [subs, groups] = await Promise.all([subscriptions().catch(() => []), accounts.list().catch(() => [])])
-    return list.map((k) => {
+    const [subs, groups, modelLists] = await Promise.all([
+      subscriptions().catch(() => []),
+      accounts.list().catch(() => []),
+      Promise.all(list.map((k) => modelsFor(k.kind).catch(() => ({ models: adapter(k.kind).models || [], labels: {} })))),
+    ])
+    return list.map((k, i) => {
       const ad = adapter(k.kind)
       const g = accounts.supports(k.kind) ? groups.find((x) => x.kind === k.kind) : null
       const s = subs.find((x) => x.kind === k.kind)
+      const ml = modelLists[i] || { models: ad.models || [], labels: {} }
       // Signed in: any of its accounts, where it has them; else what its sign-in check says (null:
       // there's no telling, which counts as usable).
       const signedIn = g ? (g.accounts.some((x) => x.signedIn) ? true : g.accounts.every((x) => x.signedIn === false) ? false : null) : s?.signedIn ?? null
       return {
         kind: k.kind, label: ad.label, signedIn, hint: s?.hint || null, chat: !!caps(k.kind).chat, resumable: !!ad.resume,
         accounts: g && g.accounts.length > 1 ? g.accounts.map((x) => ({ id: x.id, label: x.label, named: x.named, signedIn: x.signedIn, active: x.active, isDefault: !!x.isDefault })) : null,
-        setting: g?.setting || null, modelFlag: !!ad.model, models: ad.models || [],
+        setting: g?.setting || null, modelFlag: !!ad.model, models: ml.models || [],
+        ...(ml.labels && Object.keys(ml.labels).length ? { modelLabels: ml.labels } : {}),
       }
     })
   }

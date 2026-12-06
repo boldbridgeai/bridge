@@ -1,0 +1,515 @@
+// Antigravity CLI + ModelFlyout UX end-to-end: live `agy models` parsing & caching, model
+// selection in New agent and Handoff, launching with --model, CLI invalid-model auto-recovery,
+// Chat view (session discovery, transcript_full & compact transcript parsing, live streaming,
+// follow-up replies, handover folding, edit diffs, model & plan detection, token accounting),
+// Provider -> Hover/Flyout dropdown in ModelChip (Antigravity families + Handoff hover flyout),
+// Home (Any model provider -> flyout), mobile drill-in (.app.narrow), automatic appearance of
+// Antigravity and its separate Gemini / Claude-GPT quota pools in top bar & Usage, plus Dec 2026
+// model catalog checks.
+import fs from 'node:fs'
+import path from 'node:path'
+import { startKit, checks, until, sleep, browser, page, noServiceWorker, OUT, TEST } from '../lib/harness.mjs'
+
+const { ok, done } = checks('antigravity')
+
+// ---------- In-process rules ----------
+{
+  process.env.BRIDGE_HOME = path.join(OUT, 'kits', 'antigravity-rules')
+  fs.rmSync(process.env.BRIDGE_HOME, { recursive: true, force: true })
+  const agents = await import('../../server/agents.js')
+  const feeds = await import('../../server/feeds.js')
+  const lm = await import('../../server/livemodels.js')
+  const cm = await import('../../server/chatmodels.js')
+  const prices = await import('../../server/prices.js')
+  const speech = await import('../../server/speech.js')
+  const consult = await import('../../server/consult.js')
+  const transcripts = await import('../../server/transcripts.js')
+  const otherlogs = await import('../../server/otherlogs.js')
+  const agenttokens = await import('../../server/agenttokens.js')
+
+  const agyAd = agents.adapter('agy')
+  ok(agyAd.caps?.chat === true && agyAd.caps?.typeAhead === true
+    && agyAd.sessionId === 'discover'
+    && JSON.stringify(agyAd.resume?.('conv-1234')) === '["--conversation","conv-1234"]'
+    && agyAd.status === 'osc7501'
+    && agyAd.env?.AGY_CLI_OSC7501 === 'on'
+    && agyAd.submit?.enterAfter >= 200,
+  'Antigravity CLI adapter enables Chat, typeAhead, session discovery, canonical --conversation, osc7501, and paste enter delay', agyAd)
+
+  // On-disk Antigravity transcript reading: full & compact logs, handover folding, edit diffs,
+  // failed-edit filtering, model & plan detection, subagent exclusion, and token accounting.
+  const agyHome = path.join(OUT, 'kits', 'antigravity-rules', 'agy-home')
+  fs.rmSync(agyHome, { recursive: true, force: true })
+  process.env.AGY_HOME = agyHome
+  const nowIso = new Date().toISOString()
+  const cid1 = '11111111-1111-4111-8111-111111111111'
+  const cidSub = '22222222-2222-4222-8222-222222222222'
+  const cidCompact = '33333333-3333-4333-8333-333333333333'
+  const logDir = (id) => { const d = path.join(agyHome, 'brain', id, '.system_generated', 'logs'); fs.mkdirSync(d, { recursive: true }); return d }
+  const fullLines = [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: nowIso, content: '<USER_REQUEST>\n[Bridge AI handover from Claude Code]\nPick up the chat fix.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-05T20:00:00-08:00.\n</ADDITIONAL_METADATA>\n<USER_SETTINGS_CHANGE>\nModel Selection changed\n</USER_SETTINGS_CHANGE>' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: nowIso, model: 'gemini-4-neon-xhigh', input_tokens: 1200, cache_read_tokens: 300, output_tokens: 150, tool_calls: [
+      { name: 'update_steps', args: { steps: [{ title: 'Inspect logs', status: 'done' }, { title: 'Wire chat', status: 'in_progress' }] } },
+      { name: 'edit_file', args: { Path: '/tmp/demo/app.js', Target: 'const a = 1', Replacement: 'const a = 2\nconst b = 3' } },
+      { name: 'edit_file', args: { Path: '/tmp/demo/bad.js', Target: 'x', Replacement: 'y' } },
+    ] },
+    { step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: nowIso, content: 'OK' },
+    { step_index: 3, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: nowIso, content: 'Made 1 replacement' },
+    { step_index: 4, source: 'MODEL', type: 'GENERIC', status: 'ERROR', created_at: nowIso, content: 'Target not found' },
+    { step_index: 5, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: nowIso, model: 'gemini-4-neon-xhigh', input_tokens: 800, cache_read_tokens: 100, output_tokens: 90, content: 'Updated app.js.' },
+    { step_index: 6, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: nowIso, content: '<USER_REQUEST>\nNow add a test\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ntime\n</ADDITIONAL_METADATA>' },
+    { step_index: 7, source: 'SYSTEM', type: 'USER_INPUT', status: 'DONE', created_at: nowIso, content: 'Internal notification' },
+  ]
+  fs.writeFileSync(path.join(logDir(cid1), 'transcript_full.jsonl'), fullLines.map((x) => JSON.stringify(x)).join('\n') + '\n')
+  fs.writeFileSync(path.join(logDir(cidSub), 'transcript_full.jsonl'), JSON.stringify({ step_index: 0, source: 'AGENT', type: 'USER_INPUT', status: 'DONE', created_at: nowIso, content: 'Subagent task' }) + '\n')
+  const compactLines = [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: nowIso, content: '<USER_REQUEST>\nCheck status\n</USER_REQUEST>' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: nowIso, model: 'claude-opus-5-5-high', tool_calls: [{ name: 'run_command', args: { CommandLine: '"git status"', toolSummary: '"Git status check"' } }] },
+  ]
+  fs.writeFileSync(path.join(logDir(cidCompact), 'transcript.jsonl'), compactLines.map((x) => JSON.stringify(x)).join('\n') + '\n')
+
+  const tr = transcripts.transcript({ kind: 'agy', sessionId: cid1, cwd: '/tmp/demo' })
+  const editTools = tr.messages.filter((m) => m.role === 'tool' && m.changes?.length)
+  ok(tr.supported
+    && tr.messages[0]?.role === 'event' && tr.messages[0]?.handover === 'Claude Code' && /Pick up the chat fix/.test(tr.messages[0]?.summary || '')
+    && tr.messages.some((m) => m.role === 'assistant' && m.text === 'Updated app.js.')
+    && tr.messages.some((m) => m.role === 'user' && m.text === 'Now add a test')
+    && !tr.messages.some((m) => /Internal notification|USER_REQUEST|ADDITIONAL_METADATA/.test(m.text || ''))
+    && editTools.length === 1 && editTools[0].changes[0].path === '/tmp/demo/app.js' && editTools[0].call === 'agy_1_1',
+  'agy transcript_full parses user/assistant/handover/tools cleanly and filters failed edits and internal steps', tr.messages)
+  const diffs = transcripts.replyDiffs({ kind: 'agy', sessionId: cid1, cwd: '/tmp/demo' }, [editTools[0].call])
+  ok(diffs.files.length === 1 && diffs.files[0].path === '/tmp/demo/app.js' && diffs.files[0].add === 2 && diffs.files[0].del === 1,
+    'replyDiffs reconstructs unified diff for Antigravity edit_file calls', diffs)
+  const mOf = transcripts.modelOf({ kind: 'agy', sessionId: cid1, cwd: '/tmp/demo' })
+  const pOf = transcripts.planOf({ kind: 'agy', sessionId: cid1, cwd: '/tmp/demo' })
+  const uOf = transcripts.usedPaths({ kind: 'agy', sessionId: cid1, cwd: '/tmp/demo' })
+  ok(mOf?.reply?.model === 'gemini-4-neon-xhigh' && pOf?.length === 2 && pOf[0].status === 'completed' && pOf[1].status === 'in_progress' && uOf.named.includes('/tmp/demo/app.js'),
+    'modelOf, planOf (update_steps), and usedPaths read Antigravity transcripts', { mOf, pOf, uOf })
+  const compactMsgs = otherlogs.OTHER.agy.read(path.join(logDir(cidCompact), 'transcript.jsonl'))
+  ok(compactMsgs.some((m) => m.role === 'tool' && m.hint === 'Git status check'),
+    'compact transcript.jsonl unwraps JSON-quoted tool arg values cleanly', compactMsgs)
+  const disc1 = transcripts.discoverSession('agy', '/tmp/demo', Date.now() - 1000)
+  const disc2 = transcripts.discoverSession('agy', '/tmp/demo', Date.now() - 1000, new Set([disc1]))
+  ok(disc1 && disc1 !== cidSub && disc2 && disc2 !== disc1 && disc2 !== cidSub,
+    'discoverSession skips non-explicit subagent logs and already-claimed session IDs', { disc1, disc2 })
+  const tok = await agenttokens.tokens('agy', new Date(Date.now() - 3600e3))
+  ok(tok.logs && tok.counts === 'yes' && tok.rows.some((r) => r[1] === 'gemini-4-neon-xhigh' && r[2] === 2000 && r[3] === 240 && r[4] === 400),
+    'agenttokens counts Antigravity PLANNER_RESPONSE input, output, and cached tokens', tok)
+  delete process.env.AGY_HOME
+
+  const parsed = agents.parseAgyModels(
+    '\r⠋ Fetching available models...\r\x1b[32mgemini-4-neon-xhigh            Gemini 4 Neon (XHigh)\x1b[0m\r\n' +
+    'claude-opus-5-5-high           Claude Opus 5.5 (High)\r\n' +
+    'gemini-pro-orchestrator-neon   Orchestrator (Neon)\r\n'
+  )
+  ok(JSON.stringify(parsed.models) === '["gemini-4-neon-xhigh","claude-opus-5-5-high","gemini-pro-orchestrator-neon"]'
+    && parsed.labels['gemini-4-neon-xhigh'] === 'Gemini 4 Neon (XHigh)'
+    && parsed.labels['claude-opus-5-5-high'] === 'Claude Opus 5.5 (High)',
+  'parseAgyModels strips spinner/ANSI frames and reads model IDs + display labels', parsed)
+
+  const future = new Date(Date.now() + 4 * 3600e3).toISOString()
+  const norm = feeds.normalizeProvider({
+    provider: 'agy',
+    state: { status: 'fresh', refreshedAt: new Date().toISOString() },
+    windows: [
+      { id: 'gemini_5h', label: 'Gemini 5-hour', kind: 'session', percentRemaining: 94, resetsAt: future },
+      { id: 'gemini_weekly', label: 'Gemini weekly', kind: 'weekly', percentRemaining: 99, resetsAt: future },
+      { id: 'claude_gpt_5h', label: 'Claude/GPT 5-hour', kind: 'session', percentRemaining: 18, resetsAt: '1970-01-01T00:00:00.000Z' },
+      { id: 'claude_gpt_weekly', label: 'Claude/GPT weekly', kind: 'weekly', percentRemaining: 100, resetsAt: '1970-01-01T00:00:00.000Z' },
+    ],
+    quotaSemantics: {
+      effectiveAvailability: [
+        { scope: 'gemini', effectivePercentRemaining: 94, selection: { spendPriority: -0.7 } },
+        { scope: 'claude_gpt', effectivePercentRemaining: 18, selection: { status: 'unknown' } },
+      ],
+    },
+  })
+  ok(norm.percentRemaining === 18 && norm.spendPriority === -0.7
+    && norm.windows[0].resetsAt === future && norm.windows[2].resetsAt === null && norm.windows[3].resetsAt === null,
+  'normalizeProvider drops epoch-0 sentinel resets and surfaces tightest pool across multi-scope providers', norm)
+
+  const on = (d) => new Date(`${d}T12:00:00`)
+  ok(lm.retired('gemini', 'gemini-4-argon', on('2026-12-14')) === null
+    && lm.retired('gemini', 'gemini-4-argon', on('2026-12-15'))?.since === '2026-12-15',
+  'Gemini 4 Argon is marked retired on 2026-12-15 (not before)')
+  ok(lm.NAMES['glm-5.4'] === 'GLM-5.4' && lm.NAMES['deepseek-flash'] === 'DeepSeek Flash' && lm.NAMES['deepseek-v4-pro'] === 'DeepSeek V4 Pro',
+    'December 2026 display names include GLM-5.4 and DeepSeek V4 models')
+  ok(prices.AS_OF === '2026-12'
+    && prices.priceOf('gemini', 'gemini-4-carbon')?.in === 4
+    && prices.priceOf('openai', 'gpt-6.1-terra')?.in === 1,
+  'Pricing table updated to 2026-12 with Gemini 4 Carbon and GPT-6.1 Terra')
+  ok(!speech.SERVICES.gemini.models.includes('gemini-2.5-flash') && speech.SERVICES.gemini.models[0] === 'gemini-4-hydrogen',
+    'Gemini speech service moved off retired gemini-2.5-flash to Gemini 4', speech.SERVICES.gemini.models)
+  ok(await cm.canSee('zai:glm-5.4') === true && await cm.canSee('zai:glm-5.3') === false,
+    'GLM-5.4 is marked multimodal (vision) while GLM-5.3 remains text-only')
+  ok(!!consult.CLI.agy && consult.CONSULTANTS.some((c) => c.id === 'agy') && !consult.API.gemini.also.includes('gemini-4-argon'),
+    'Consult includes Antigravity CLI and omits retiring Gemini 4 Argon from Gemini defaults')
+}
+
+// ---------- Server + Browser ----------
+const kit = await startKit('antigravity')
+let b = null
+try {
+  await kit.api('/setup', { name: 'Tester' })
+  // Stand-in claude (so handoff has a source pane) and stand-in agy (handles `agy models`, logs
+  // launches, simulates invalid --model failure for auto-recovery, and writes real Antigravity
+  // transcript_full.jsonl files on -i or stdin prompts).
+  kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+  kit.program('agy', [
+    "const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto');",
+    "const args = process.argv.slice(2);",
+    "if (args[0] === 'models') {",
+    "  process.stdout.write('\\r⠋ Fetching available models...\\rgemini-4-neon-xhigh            Gemini 4 Neon (XHigh)\\n');",
+    "  process.stdout.write('gemini-4-carbon-high           Gemini 4 Carbon (High)\\n');",
+    "  process.stdout.write('gemini-pro-orchestrator-neon   Orchestrator (Neon)\\n');",
+    "  process.stdout.write('claude-opus-5-5-high           Claude Opus 5.5 (High)\\n');",
+    "  process.exit(0);",
+    "}",
+    "fs.appendFileSync(path.join(os.homedir(), 'agy-launch.log'), JSON.stringify(args) + '\\n');",
+    "const modelIdx = args.indexOf('--model');",
+    "const model = modelIdx >= 0 ? args[modelIdx + 1] : 'gemini-4-neon-xhigh';",
+    "if (model === 'bad-model-xyz') {",
+    "  process.stderr.write('Error: unknown model \"bad-model-xyz\"\\n');",
+    "  process.exit(1);",
+    "}",
+    "const convIdx = args.indexOf('--conversation') >= 0 ? args.indexOf('--conversation') : args.indexOf('--resume');",
+    "let convId = convIdx >= 0 ? args[convIdx + 1] : null;",
+    "let step = 0;",
+    "function logFile() {",
+    "  if (!convId) convId = crypto.randomUUID();",
+    "  const dir = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');",
+    "  fs.mkdirSync(dir, { recursive: true });",
+    "  return path.join(dir, 'transcript_full.jsonl');",
+    "}",
+    "function append(obj) { fs.appendFileSync(logFile(), JSON.stringify(obj) + '\\n'); }",
+    "function handleTurn(text) {",
+    "  const ts = new Date().toISOString();",
+    "  append({ step_index: step++, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: ts, content: '<USER_REQUEST>\\n' + text + '\\n</USER_REQUEST>\\n<ADDITIONAL_METADATA>\\ntime\\n</ADDITIONAL_METADATA>' });",
+    "  if (step === 1) {",
+    "    const target = path.join(process.cwd(), 'note.txt');",
+    "    append({ step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: ts, model, input_tokens: 500, cache_read_tokens: 0, output_tokens: 60, tool_calls: [{ name: 'write_file', args: { Path: target, Content: 'hello from agy\\n' } }] });",
+    "    append({ step_index: step++, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: ts, content: 'Wrote note.txt' });",
+    "  }",
+    "  append({ step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: ts, model, input_tokens: 600, cache_read_tokens: 200, output_tokens: 80, content: 'Agy reply to: ' + text });",
+    "}",
+    "const iIdx = args.indexOf('-i');",
+    "if (iIdx >= 0 && args[iIdx + 1]) setTimeout(() => handleTurn(args[iIdx + 1]), 150);",
+    "process.stdout.write('\\x1b[?2004hAntigravity CLI ready\\r\\n> ');",
+    "let buf = '';",
+    "if (process.stdin.isTTY) process.stdin.setRawMode(true);",
+    "process.stdin.setEncoding('utf8');",
+    "process.stdin.on('data', (d) => {",
+    "  buf += d.replace(/\\x1b\\[20[01]~/g, '');",
+    "  if (/[\\r\\n]/.test(buf)) {",
+    "    const msg = buf.replace(/[\\r\\n]+/g, ' ').trim();",
+    "    buf = '';",
+    "    if (msg) setTimeout(() => handleTurn(msg), 100);",
+    "  }",
+    "});",
+    "setInterval(() => {}, 1000);",
+  ].join('\n'))
+  // Mark Antigravity CLI signed in via its presence file.
+  const agyDir = path.join(kit.home, '.gemini', 'antigravity-cli')
+  fs.mkdirSync(agyDir, { recursive: true })
+  fs.writeFileSync(path.join(agyDir, 'jetski_state.pbtxt'), 'signed_in: true\n')
+  await kit.api('/agents/catalog') // clear installed() cache now that stand-in binaries exist
+
+  const subs = await kit.api('/subscriptions?refresh=1')
+  const agySub = subs.find((s) => s.kind === 'agy')
+  ok(agySub?.installed && agySub.signedIn === true && agySub.account === 'Google account', 'Antigravity CLI sign-in is detected from its config folder', agySub)
+
+  const ml = await kit.api('/agent-models/agy')
+  ok(ml.modelFlag === true && ml.models.includes('gemini-4-neon-xhigh') && ml.labels['gemini-4-neon-xhigh'] === 'Gemini 4 Neon (XHigh)',
+    '/api/agent-models/agy returns live parsed models and labels from agy models', ml)
+  const cachePath = path.join(kit.data, 'cache', 'agy-models.json')
+  ok(fs.existsSync(cachePath), 'live agy models are cached on disk', cachePath)
+
+  // Launch agy with an explicit model via /api/agents/launch.
+  const work = path.join(kit.home, 'code', 'demo')
+  fs.mkdirSync(work, { recursive: true })
+  const agyLaunched = await kit.api('/agents/launch', { kind: 'agy', cwd: work, label: 'Demo Agy', model: 'gemini-4-neon-xhigh', prompt: 'check tests' })
+  const launched = await (async () => {
+    for (let i = 0; i < 40; i++) {
+      try { const s = fs.readFileSync(path.join(kit.home, 'agy-launch.log'), 'utf8'); if (s.trim()) return s } catch { /* waiting */ }
+      await sleep(250)
+    }
+    return ''
+  })()
+  ok(/"--model","gemini-4-neon-xhigh"/.test(launched) && /"-i","check tests"/.test(launched),
+    'launching Antigravity CLI passes the selected --model flag and prompt', launched)
+
+  // Session discovery & Chat transcript API for the launched Antigravity agent.
+  const firstTranscript = await until(async () => {
+    const tr = await kit.api(`/agents/${encodeURIComponent(agyLaunched.paneId)}/transcript`)
+    return tr.supported && tr.messages.some((m) => m.role === 'assistant' && /Agy reply to: check tests/.test(m.text)) ? tr : null
+  }, 10000)
+  ok(!!firstTranscript && firstTranscript.messages.some((m) => m.role === 'user' && m.text === 'check tests')
+    && firstTranscript.messages.some((m) => m.role === 'tool' && m.tool === 'write_file' && m.changes?.length === 1),
+  'Antigravity CLI session is discovered and its transcript is served for Chat', firstTranscript)
+  const agyModelView = await kit.api(`/agents/${encodeURIComponent(agyLaunched.paneId)}/model`)
+  ok(agyModelView.mode === 'restart' && agyModelView.canResume === true && agyModelView.current === 'gemini-4-neon-xhigh',
+    'Antigravity model menu detects current model from transcript and supports restart-to-switch', agyModelView)
+
+  // CLI invalid-model auto-recovery: launching with unknown model retries once without --model.
+  const agyBad = await kit.api('/agents/launch', { kind: 'agy', cwd: work, label: 'Bad Model Agy', model: 'bad-model-xyz', prompt: 'hello fallback' })
+  const recovered = await until(async () => {
+    const f = await kit.api('/fleet')
+    const a = (f.agents || []).find((x) => x.paneId === agyBad.paneId)
+    return a?.modelFallback?.from === 'bad-model-xyz' && a.model === null ? a : null
+  }, 12000)
+  const badTr = recovered && await until(async () => {
+    const tr = await kit.api(`/agents/${encodeURIComponent(agyBad.paneId)}/transcript`)
+    return tr.supported && tr.messages.some((m) => m.role === 'assistant' && /Agy reply to: hello fallback/.test(m.text)) ? tr : null
+  }, 10000)
+  ok(!!recovered && !!badTr,
+    'CLI invalid-model auto-recovery retries once on default model and keeps the pane working', { recovered, hasReply: !!badTr })
+
+  // Launch a second Antigravity pane with NO initial prompt, then send its first message via
+  // /prompt: verify it does not collide with the first pane and discovers its own session.
+  const agyBlank = await kit.api('/agents/launch', { kind: 'agy', cwd: work, label: 'Blank Agy' })
+  await sleep(600)
+  await kit.api(`/agents/${encodeURIComponent(agyBlank.paneId)}/prompt`, { text: 'late first message' })
+  const secondTranscript = await until(async () => {
+    const tr = await kit.api(`/agents/${encodeURIComponent(agyBlank.paneId)}/transcript`)
+    return tr.supported && tr.messages.some((m) => m.role === 'assistant' && /Agy reply to: late first message/.test(m.text)) ? tr : null
+  }, 10000)
+  const fleetNow = await kit.api('/fleet')
+  const a1 = fleetNow.agents.find((a) => a.paneId === agyLaunched.paneId)
+  const a2 = fleetNow.agents.find((a) => a.paneId === agyBlank.paneId)
+  ok(!!secondTranscript && a1?.sessionId && a2?.sessionId && a1.sessionId !== a2.sessionId,
+    'second Antigravity pane started without a prompt discovers its own distinct session after first message', { s1: a1?.sessionId, s2: a2?.sessionId })
+
+  // Start a Claude pane and verify handoff targets include Antigravity with chat, resume, live models + labels.
+  const cl = await kit.api('/agents/launch', { kind: 'claude', cwd: work, label: 'Demo Claude' })
+  const ho = await kit.api(`/agents/${encodeURIComponent(cl.paneId)}/handoff`)
+  const agyTarget = ho.targets.find((t) => t.kind === 'agy')
+  ok(agyTarget?.signedIn === true && agyTarget.chat === true && agyTarget.resumable === true && agyTarget.models.includes('gemini-4-neon-xhigh') && agyTarget.modelLabels?.['gemini-4-neon-xhigh'] === 'Gemini 4 Neon (XHigh)',
+    'handoff target for Antigravity CLI reports chat + resume support and live models with readable labels', agyTarget)
+
+  // Browser UI checks: top menu shows Antigravity & separate pools, pinning switches top bar,
+  // Usage shows "starts on first use", New agent shows Antigravity's model dropdown, ModelFlyout
+  // works in ModelChip (Antigravity families + Handoff hover flyout), Home (Any model providers),
+  // and mobile drill-in (.app.narrow).
+  ;({ b } = await browser())
+  const at = (h) => new Date(Date.now() + h * 3600e3).toISOString()
+  const quotaPayload = {
+    generatedAt: new Date().toISOString(),
+    bestNow: 'agy',
+    providers: [
+      {
+        provider: 'claude', usable: true, status: 'fresh', plan: 'max', percentRemaining: 42,
+        windows: [{ id: 'five_hour', kind: 'session', label: 'Session', percentRemaining: 65, resetsAt: at(2) }, { id: 'seven_day', kind: 'weekly', label: 'Weekly', percentRemaining: 42, resetsAt: at(60) }],
+      },
+      {
+        provider: 'agy', usable: true, status: 'fresh', plan: null, percentRemaining: 94,
+        windows: [
+          { id: 'gemini_5h', kind: 'session', label: 'Gemini 5-hour', percentRemaining: 94, resetsAt: at(4) },
+          { id: 'gemini_weekly', kind: 'weekly', label: 'Gemini weekly', percentRemaining: 99, resetsAt: at(150) },
+          { id: 'claude_gpt_5h', kind: 'session', label: 'Claude/GPT 5-hour', percentRemaining: 100, resetsAt: null },
+          { id: 'claude_gpt_weekly', kind: 'weekly', label: 'Claude/GPT weekly', percentRemaining: 100, resetsAt: null },
+        ],
+      },
+    ],
+    accounts: [{
+      kind: 'claude', setting: 'claude-default', pick: 'claude-default',
+      accounts: [{
+        id: 'claude-default', label: 'Personal', isDefault: true, named: true, active: true, usable: true, status: 'fresh', color: 1, plan: 'max', percentRemaining: 42,
+        windows: [{ id: 'five_hour', kind: 'session', label: 'Session', percentRemaining: 65, resetsAt: at(2) }, { id: 'seven_day', kind: 'weekly', label: 'Weekly', percentRemaining: 42, resetsAt: at(60) }],
+      }],
+    }],
+  }
+  const chatModelsPayload = {
+    runtime: 'builtin',
+    models: [
+      { id: 'anthropic:claude-opus-5-5', label: 'Claude Opus 5.5', provider: 'Anthropic' },
+      { id: 'anthropic:claude-sonnet-5-5', label: 'Claude Sonnet 5.5', provider: 'Anthropic' },
+      { id: 'openai:gpt-6.2-sol', label: 'GPT-6.2 Sol', provider: 'OpenAI' },
+      { id: 'gemini:gemini-4-neon', label: 'Gemini 4 Neon', provider: 'Google' },
+    ],
+  }
+
+  const { ctx, p, errors } = await page(b, kit.url, {
+    width: 1440,
+    before: async (c) => {
+      await noServiceWorker(c)
+      await c.route(/\/api\/quota(\?|$)/, (r) => r.fulfill({ json: quotaPayload }))
+      await c.route(/\/api\/chat\/models(\?|$)/, (r) => r.fulfill({ json: chatModelsPayload }))
+    },
+  })
+  const chip = p.locator('.topbar .x-usage .usage-chip')
+  await chip.waitFor({ timeout: 20000 })
+  await chip.click()
+  const menu = p.locator('.acct-pop.top')
+  await menu.waitFor({ timeout: 5000 })
+  const menuText = await menu.innerText()
+  ok(/Other plans/i.test(menuText) && /Antigravity/.test(menuText) && /Gemini/.test(menuText) && /94%\s*5h/.test(menuText) && /99%\s*wk/.test(menuText) && /Claude\/GPT/.test(menuText) && /100%\s*5h/.test(menuText),
+    'top usage menu automatically shows Antigravity with clear Gemini and Claude/GPT limits', menuText)
+
+  // Click Antigravity in the top menu -> pins Antigravity to the top bar chip.
+  await menu.locator('[data-provider="agy"] button[data-item]').click()
+  const agyChipText = await until(async () => {
+    const t = (await chip.innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+    return /94%\s*Gemini 5h/.test(t) ? t : null
+  }, 5000)
+  const agyTitle = await chip.getAttribute('title')
+  ok(!!agyChipText && /Antigravity usage/.test(agyTitle || '') && /Gemini 5-hour: 94% left/.test(agyTitle || '') && /Claude\/GPT 5-hour: 100% left, starts on first use/.test(agyTitle || ''),
+    'clicking Antigravity pins it to the top bar with clear pool-specific chip and hover limits', { agyChipText, agyTitle })
+
+  // Open Usage details from the menu -> verify separate-pool note & "starts on first use".
+  await chip.click()
+  await menu.waitFor({ timeout: 5000 })
+  await menu.locator('button', { hasText: 'Usage details' }).click()
+  const agyProv = p.locator('.usage .prov', { hasText: 'Antigravity' })
+  await agyProv.waitFor({ timeout: 10000 })
+  if (!(await agyProv.locator('.prov-body').count())) await agyProv.locator('.prov-head').click()
+  const provText = await until(async () => {
+    const t = await agyProv.innerText().catch(() => '')
+    return /starts on first use/.test(t) ? t : null
+  }, 8000)
+  ok(!!provText && /Each model group has its own 5-hour and weekly limit/.test(provText) && !/resets in now/i.test(provText),
+    'Usage details clearly explains Antigravity model groups and labels unused windows "starts on first use"', provText)
+
+  // Open Home ("New") -> verify Provider -> Hover/Flyout for Any model, then open New agent dialog.
+  await p.evaluate(() => {
+    const btn = document.querySelector('[data-tour="new-agent"]')
+    if (btn) btn.click()
+  })
+  const homeChip = p.locator('.home-chips .home-chip').first()
+  if (await homeChip.waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+    await homeChip.click()
+    const anthropicRow = p.locator('.home-pop [data-mf-group="anthropic"]')
+    await anthropicRow.waitFor({ timeout: 5000 })
+    await anthropicRow.hover()
+    const fly = p.locator('.mf-flyout[data-mf-flyout="anthropic"]')
+    await fly.waitFor({ timeout: 5000 })
+    const flyText = await fly.innerText()
+    ok(/Claude Opus 5\.5/.test(flyText) && /Claude Sonnet 5\.5/.test(flyText),
+      'Home Any model picker shows provider rows and opens a hover flyout with that provider\'s models', flyText)
+    await fly.locator('[data-mf-model="anthropic:claude-sonnet-5-5"]').click()
+    ok(/Claude Sonnet 5\.5/.test(await homeChip.innerText()),
+      'clicking a model inside Home\'s provider flyout selects it', await homeChip.innerText())
+  }
+  const more = p.locator('.home-more')
+  if (await more.waitFor({ timeout: 5000 }).then(() => true, () => false)) await more.click()
+  const dlg = p.locator('.modal.new-agent')
+  await dlg.waitFor({ timeout: 10000 })
+  await dlg.locator('.na-kind', { hasText: 'Antigravity CLI' }).click()
+  const opts = await until(async () => {
+    const sel = dlg.locator('#na-cli-model option')
+    const list = await sel.allInnerTexts().catch(() => [])
+    return list.some((x) => /Gemini 4 Neon \(XHigh\)/.test(x)) ? list : null
+  }, 8000)
+  ok(!!opts && opts.includes('Gemini 4 Neon (XHigh)') && opts.includes('Claude Opus 5.5 (High)'),
+    'New agent dialog shows Antigravity CLI models with clean readable names', opts)
+  await dlg.locator('button[aria-label="Close"]').click().catch(() => p.keyboard.press('Escape'))
+
+  // Open the Demo Agy agent in the UI -> opens in Chat view with live messages, edit diff,
+  // ModelFlyout family menu, and composer send.
+  await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), agyLaunched.paneId)
+  const chatView = p.locator('.chat')
+  await chatView.waitFor({ timeout: 10000 })
+  const initialChatText = await until(async () => {
+    const t = await chatView.innerText().catch(() => '')
+    return /Agy reply to: check tests/.test(t) && /Changed note\.txt/.test(t) ? t : null
+  }, 10000)
+  ok(!!initialChatText && /check tests/.test(initialChatText) && !/Chat isn't available/.test(initialChatText),
+    'Antigravity agent opens in Chat view with messages and Changed file summary', initialChatText)
+
+  // Open ModelChip on Demo Agy -> verify ModelFlyout family grouping, hover flyout, and search bar.
+  const agyModelChip = p.locator('.model-chip').first()
+  await agyModelChip.waitFor({ timeout: 8000 })
+  await agyModelChip.click()
+  const agyPop = p.locator('.model-pop')
+  await agyPop.waitFor({ timeout: 5000 })
+  const claudeFam = agyPop.locator('[data-mf-group="claude"]')
+  const gemFam = agyPop.locator('[data-mf-group="gemini4"]')
+  const orchFam = agyPop.locator('[data-mf-group="orchestrator"]')
+  ok((await gemFam.count()) === 1 && (await claudeFam.count()) === 1 && (await orchFam.count()) === 1,
+    'ModelChip groups Antigravity CLI models into Gemini 4, Orchestrator, and Claude families',
+    await agyPop.innerText())
+  await claudeFam.hover()
+  const agyFly = p.locator('.mf-flyout[data-mf-flyout="claude"]')
+  await agyFly.waitFor({ timeout: 5000 })
+  ok(/Claude Opus 5\.5 \(High\)/.test(await agyFly.innerText()),
+    'hovering a family row in Antigravity ModelChip opens its portaled flyout submenu', await agyFly.innerText())
+  const mfSearch = agyPop.locator('.mf-search input')
+  await mfSearch.fill('orchestrator')
+  const searchRes = await agyPop.locator('.mf-results').innerText()
+  ok(/Orchestrator \(Neon\)/.test(searchRes) && !/Claude Opus/.test(searchRes),
+    'typing in ModelFlyout search filters across all families immediately', searchRes)
+  await p.keyboard.press('Escape') // clears search
+  await p.keyboard.press('Escape') // closes menu
+
+  // Open Demo Claude -> hover Antigravity CLI in Handoff section -> click model in flyout ->
+  // HandoffPanel opens prefilled with that agent AND model!
+  await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), cl.paneId)
+  await until(async () => /Claude/i.test(await p.locator('.model-chip').first().getAttribute('aria-label').catch(() => '') || ''), 10000)
+  await p.locator('.model-chip').first().click()
+  const clPop = p.locator('.model-pop')
+  await clPop.waitFor({ timeout: 5000 })
+  const hoAgy = clPop.locator('.ho-item[data-ho-kind="agy"]')
+  await hoAgy.waitFor({ timeout: 8000 })
+  await hoAgy.hover()
+  const hoFly = p.locator('.mf-flyout.mf-handoff[data-mf-flyout="ho-agy"]')
+  await hoFly.waitFor({ timeout: 5000 })
+  await hoFly.locator('[data-mf-ho-model="claude-opus-5-5-high"]').click()
+  const hoPanel = p.locator('.ho-pop')
+  await hoPanel.waitFor({ timeout: 5000 })
+  const prefilled = await hoPanel.locator('#ho-model').inputValue()
+  ok(prefilled === 'claude-opus-5-5-high',
+    'hovering an agent in Handoff shows its models in a flyout and clicking one prefills HandoffPanel', prefilled)
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Escape')
+
+  // Return to Demo Agy -> expand Changed note.txt -> verifies diff loads from /transcript/diffs.
+  await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), agyLaunched.paneId)
+  await chatView.waitFor({ timeout: 10000 })
+  await chatView.locator('.reply-changes .tool-summary').click()
+  const diffShown = await until(async () => {
+    const t = await chatView.locator('.rc-diff').innerText().catch(() => '')
+    return /hello from agy/.test(t) ? t : null
+  }, 8000)
+  ok(!!diffShown, 'expanding Changed file under an Antigravity reply shows its diff', diffShown)
+
+  // Send a follow-up message from the Chat composer -> live reply appears in Chat.
+  const box = p.locator('.composer textarea')
+  await box.waitFor({ timeout: 8000 })
+  await box.fill('follow up from chat')
+  await box.press('Enter')
+  const followUp = await until(async () => {
+    const t = await chatView.innerText().catch(() => '')
+    return /Agy reply to: follow up from chat/.test(t) ? t : null
+  }, 10000)
+  ok(!!followUp, 'sending a follow-up message from Bridge AI Chat to Antigravity streams the reply live', followUp)
+
+  ok(errors.length === 0, 'desktop: no page errors', errors)
+  await ctx.close()
+
+  // Phone (.app.narrow) drill-in check: tapping a family drills in with Back · <Family> and 48px targets.
+  const { ctx: pCtx, p: pp, errors: pErrs } = await page(b, kit.url, { phone: true })
+  await pp.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), agyLaunched.paneId)
+  await pp.locator('.model-chip').first().waitFor({ timeout: 15000 })
+  await pp.locator('.model-chip').first().click()
+  const pPop = pp.locator('.model-pop')
+  await pPop.waitFor({ timeout: 5000 })
+  const pClaude = pPop.locator('[data-mf-group="claude"]')
+  await pClaude.waitFor({ timeout: 5000 })
+  const rowHeight = await pClaude.evaluate((el) => el.getBoundingClientRect().height)
+  await pClaude.click()
+  const backBtn = pPop.locator('[data-mf-back]')
+  await backBtn.waitFor({ timeout: 5000 })
+  const backText = await backBtn.innerText()
+  const drillText = await pPop.locator('.mf-drill').innerText()
+  ok(rowHeight >= 48 && /Back\s*·\s*Claude/.test(backText) && /Claude Opus 5\.5 \(High\)/.test(drillText) && (await pp.locator('.mf-flyout').count()) === 0,
+    'mobile (.app.narrow) uses 48px drill-in with Back · <Provider> header and no hover flyout',
+    { rowHeight, backText, drillText })
+  ok(pErrs.length === 0, 'phone: no page errors', pErrs)
+  await pCtx.close()
+} catch (e) {
+  ok(false, `crashed: ${e.stack}`)
+  console.log(kit.log().slice(-1500))
+} finally {
+  await b?.close()
+  kit.stop()
+}
+process.exit(done().fail ? 1 : 0)

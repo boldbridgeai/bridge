@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
+import { AgentIcon } from './settings/ProviderIcon.jsx'
 import { api, refetch, viaRelay, useFleet } from '../api.js'
 import { t, tx, locale, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
@@ -15,6 +16,13 @@ export const KIND_NAMES = { claude: 'Claude', codex: 'Codex' }
 const kindName = (k) => KIND_NAMES[k] || k
 const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' }
 const agentName = (k) => AGENT_NAMES[k] || k
+export const PROVIDER_NAMES = {
+  claude: 'Claude', codex: 'Codex', agy: 'Antigravity', cursor: 'Cursor', copilot: 'GitHub Copilot',
+  grok: 'Grok', gemini: 'Gemini', kimi: 'Kimi', zai: 'Z.ai', deepseek: 'DeepSeek', openrouter: 'OpenRouter', muse: 'Muse',
+}
+export const providerName = (p) => PROVIDER_NAMES[p] || (p ? p[0].toUpperCase() + p.slice(1) : '')
+// Reject epoch-0 sentinel reset timestamps returned for unused quota windows.
+export const validReset = (iso) => (iso && Date.parse(iso) > 86400e3 ? iso : null)
 
 // An email with most of its name hidden, as Usage shows it (a shared screen shows little of it).
 export const maskEmail = (e) => { const [u, d] = String(e).split('@'); return d ? `${u.slice(0, 2)}•••@${d}` : String(e) }
@@ -165,28 +173,53 @@ export function Left({ a, off, inUse, slots }) {
   )
 }
 // Each window with a reading, shortest first: { win: '5h' | 'day' | 'wk' | 'mo', pct, resetsAt, left, of }.
+// For multi-pool plans (e.g. Antigravity's separate Gemini and Claude/GPT pools), pick the tightest
+// window of each kind.
 export function windowsOf(a) {
   if (!a?.usable) return []
   return WINDOWS.map((k) => {
-    const w = (a.windows || []).find((x) => x.kind === k.kind && x.percentRemaining != null)
-    return w && { ...k, pct: w.percentRemaining, resetsAt: w.resetsAt || null }
+    const matches = (a.windows || []).filter((x) => x.kind === k.kind && x.percentRemaining != null)
+    const w = matches.reduce((m, x) => (!m || x.percentRemaining < m.percentRemaining ? x : m), null)
+    return w && { ...k, pct: w.percentRemaining, resetsAt: validReset(w.resetsAt) }
   }).filter(Boolean)
 }
 // The windows any of these accounts has, shortest first: the places in each row's Left.
 export const slotsOf = (accounts) => WINDOWS.map((k) => k.win).filter((win) => (accounts || []).some((a) => windowsOf(a).some((w) => w.win === win)))
+// Extract the model-group prefix from a scoped window label ("Gemini 5-hour" -> "Gemini").
+const poolOf = (w) => String(w.label || '').replace(/\s+(5-?hour|five\s+hour|session|weekly|week|daily|day|monthly|month)\b.*$/i, '').trim()
 // Every limit a reading has, as windowsOf gives them: the plan's own windows, ones a provider names
 // itself (Cursor's "included usage"), and a model's own (quota-axi's "model" windows: Claude's
 // Fable week, a Codex model's), which only stops agents on that model. Extra usage bought (credits)
-// isn't a limit. short: what the top bar calls it ("wk", or the model's name, "Fable").
+// isn't a limit. short: what the top bar calls it ("wk", "Gemini 5h", or the model's name, "Fable").
 export function limitsOf(a) {
   if (!a?.usable) return []
-  return (a.windows || []).filter((w) => w.kind !== 'credits' && w.percentRemaining != null).map((w) => {
+  const raw = (a.windows || []).filter((w) => w.kind !== 'credits' && w.percentRemaining != null)
+  const dupKind = (kind) => raw.filter((x) => x.kind === kind).length > 1
+  return raw.map((w) => {
     const k = WINDOWS.find((x) => x.kind === w.kind)
-    if (k) return { ...k, pct: w.percentRemaining, resetsAt: w.resetsAt || null, short: t(k.win) }
+    const resetsAt = validReset(w.resetsAt)
+    if (k && !dupKind(w.kind)) return { ...k, pct: w.percentRemaining, resetsAt, short: t(k.win) }
+    if (k) {
+      const pool = poolOf(w)
+      const label = String(w.label || t(k.win))
+      return { ...k, of: null, label, pool: pool || null, pct: w.percentRemaining, resetsAt, short: pool ? `${pool} ${t(k.win)}` : t(k.win) }
+    }
     const label = String(w.label || t('limit'))
     const model = w.kind === 'model'
-    return { kind: w.kind, model, label, pct: w.percentRemaining, resetsAt: w.resetsAt || null, short: model ? label.replace(/\s+(week|session|\S+ window)$/i, '') || label : label }
+    return { kind: w.kind, model, label, pct: w.percentRemaining, resetsAt, short: model ? label.replace(/\s+(week|session|\S+ window)$/i, '') || label : label }
   })
+}
+// Group scoped windows by model pool (e.g. Antigravity's Gemini and Claude/GPT pools).
+export function poolGroupsOf(a) {
+  const ls = limitsOf(a).filter((l) => l.pool)
+  if (!ls.length) return []
+  const by = new Map()
+  for (const l of ls) by.set(l.pool, [...(by.get(l.pool) || []), l])
+  return [...by.entries()].map(([pool, items]) => ({
+    pool,
+    items,
+    tight: items.reduce((m, x) => (!m || x.pct < m.pct ? x : m), null),
+  }))
 }
 export const modelLimits = (a) => limitsOf(a).filter((l) => l.model)
 // A limit in words, with when it starts again: "29% of the week left, Week resets Sat 2:00 PM",
@@ -194,9 +227,11 @@ export const modelLimits = (a) => limitsOf(a).filter((l) => l.model)
 export const limitWords = (l) => [l.of ? t(l.of, { pct: String(l.pct) }) : t('{label}: {pct}% left', { label: l.label, pct: String(l.pct) }), resetWords(l)].filter(Boolean).join(', ')
 // When a window starts again: "Week resets Sat 2:00 PM", or in hours when that's soon.
 function resetWords(w) {
-  const h = w.resetsAt ? (new Date(w.resetsAt) - Date.now()) / 3600e3 : NaN
+  const iso = validReset(w.resetsAt)
+  if (!iso) return w.pool && w.pct === 100 ? t('starts on first use') : null
+  const h = (new Date(iso) - Date.now()) / 3600e3
   if (!(h > 0)) return null
-  const when = new Date(w.resetsAt).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  const when = new Date(iso).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
   if (w.win === 'wk') return h < 1 ? t('Week resets in {n} min', { n: Math.max(1, Math.round(h * 60)) }) : h < 20 ? t('Week resets in {n} h', { n: Math.round(h) }) : t('Week resets {when}', { when })
   if (w.win === '5h') return h < 1 ? t('5-hour window resets in {n} min', { n: Math.max(1, Math.round(h * 60)) }) : t('5-hour window resets in {n} h', { n: Math.round(h) })
   return h < 20 ? t('Resets in {n} h', { n: Math.max(1, Math.round(h)) }) : t('Resets {when}', { when })
@@ -207,7 +242,8 @@ export function weekResets(a) {
   const ws = windowsOf(a)
   if (!ws.length) return null
   const tight = ws.reduce((m, w) => (w.pct < m.pct ? w : m))
-  return resetWords(tight.pct < 50 ? tight : ws.find((w) => w.win === 'wk') || tight)
+  const active = ws.find((w) => w.resetsAt && w === tight) || ws.find((w) => w.win === 'wk' && w.resetsAt) || ws.find((w) => w.resetsAt)
+  return resetWords(tight.pct < 50 && tight.resetsAt ? tight : ws.find((w) => w.win === 'wk' && w.resetsAt) || active || tight)
 }
 // Accounts of one agent signed in as the same account (who quota-axi says each is): what Claude
 // Code's /login does to your usual login, which it switches. Lists of two or more.
@@ -284,11 +320,13 @@ function bestText(multi) {
   return multi.map((g) => t('{agent} on {account}', { agent: kindName(g.kind), account: name(g) })).join(', ')
 }
 
-// groups: the agents to list. value (dialog only): 'auto' or an account id; without it, a pick
+// groups: the agents to list. providers: single-account plans (e.g. Antigravity, Cursor, Copilot)
+// shown in the top menu alongside multi-account agents. primary / onPrimary: which provider is
+// shown in the top bar. value (dialog only): 'auto' or an account id; without it, a pick
 // changes the default. onPick(kind, id) may return a promise (kind null: Auto for every agent).
 // anchor: the element holding the button that opened it (clicks there don't count as outside).
 // onAdd(kind): Add another account (kind: the menu's one agent, if it lists one). off: plan usage is off.
-export default function AccountMenu({ groups, value, onPick, onAdd, extra = [], onClose, anchor, off, className = '' }) {
+export default function AccountMenu({ groups = [], providers = [], primary = null, onPrimary = null, value, onPick, onAdd, extra = [], onClose, anchor, off, className = '' }) {
   const ref = useRef(null)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -320,6 +358,11 @@ export default function AccountMenu({ groups, value, onPick, onAdd, extra = [], 
   const pick = async (kind, id) => {
     setBusy(true); setErr(null)
     try { await onPick(kind, id); onClose(); back() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  const pickProvider = (provider) => {
+    if (onPrimary) onPrimary(provider)
+    onClose()
+    back()
   }
   const run = (fn) => { onClose(); fn() }
   // An account whose usage macOS holds back until you allow it once (its Keychain item).
@@ -421,6 +464,62 @@ export default function AccountMenu({ groups, value, onPick, onAdd, extra = [], 
           })}
         </div>
       ))}
+      {!dialog && providers.length > 0 && (
+        <div role="group" aria-label={groups.length ? t('Other plans') : t('Plans')}>
+          <div className="acct-sec" aria-hidden="true">{groups.length ? t('Other plans') : t('Plans')}</div>
+          {providers.map((p) => {
+            const name = providerName(p.provider)
+            const on = primary === p.provider
+            const pools = poolGroupsOf(p)
+            const needs = off ? null : p.allow ? 'allow' : null
+            const email = p.account?.email ? maskEmail(p.account.email) : null
+            const sub = allowing === `${p.provider}-default`
+              ? t('macOS asks once: choose Always Allow in its window')
+              : [email, needs === 'allow' ? t('Allow once to see its usage') : weekResets(p)].filter(Boolean).join(' · ')
+            return (
+              <div key={p.provider} className={`acct-row ${needs ? 'has-act' : ''}`} data-provider={p.provider}>
+                <button type="button" data-item role="menuitemradio" aria-checked={on} className={`acct-item ${pools.length ? 'prov-item' : ''}`}
+                  onClick={() => pickProvider(p.provider)} disabled={busy}
+                  title={[on ? t('Shown in the top bar') : t('Show {name} in the top bar', { name }), ...limitsOf(p).map(limitWords)].filter(Boolean).join('\n')}>
+                  <span className="acct-check">{on && <Icon name="check" size={13} />}</span>
+                  <span className="acct-main">
+                    <span className="acct-name" title={name}>
+                      <AgentIcon kind={p.provider} size={15} name={name} />
+                      <span className="acct-nm">{name}</span>
+                      {p.plan && <span className="plan-tag">{p.plan}</span>}
+                      {on && <span className="best-tag">{t('top bar')}</span>}
+                    </span>
+                    {pools.length > 0 && !needs && (
+                      <span className="acct-pools">
+                        {pools.map((g) => (
+                          <span key={g.pool} className="acct-pool-line">
+                            <span className="acct-pool-name">{g.pool}</span>
+                            <span className="acct-pool-vals">
+                              {g.items.map((w) => (
+                                <span key={w.label} className="acct-pool-win">
+                                  <b className={`t-${level(w.pct)}`}>{w.pct}%</b><small> {t(w.win)}</small>
+                                </span>
+                              ))}
+                            </span>
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {sub ? <span className="acct-desc">{sub}</span> : null}
+                  </span>
+                  {!needs && !pools.length && <Left a={p} off={off} />}
+                </button>
+                {needs === 'allow' && (
+                  <button type="button" data-item role="menuitem" className="btn small acct-act" onClick={() => allow({ id: `${p.provider}-default` })} disabled={busy}
+                    title={t('macOS asks once: choose Always Allow in its window')} aria-label={t("Show {name}'s usage", { name })}>
+                    {allowing === `${p.provider}-default` && <Icon name="refresh" size={12} className="spin" />}{t('Allow')}
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
       {err && <p className="error-text small acct-err" role="alert">{err}</p>}
       <div className="acct-sep" role="separator" />
       {onAdd && (

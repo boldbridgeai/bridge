@@ -8,7 +8,7 @@
 // What you pick is kept per conversation in the data folder (models.json), so a restart, a
 // resume from Closed agents, or Continue on another account keeps it.
 import fs from 'node:fs'
-import { adapter, caps } from './agents.js'
+import { adapter, caps, modelsFor } from './agents.js'
 import { modelOf } from './transcripts.js'
 import { dataFile, ensureDir, DATA, writeFileAtomic } from './paths.js'
 import { promptSafe } from './promptsafe.js'
@@ -158,12 +158,18 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet }) {
     if (a.kind === 'claude' && replyAt > Math.max(setAt, pickAt)) learn(checked, m.reply)
     // A chat with any model: every model you can reach now, by name ("gpt-5 (OpenAI)").
     const reach = a.kind === 'chat' ? await chatModels.models().catch(() => []) : null
+    const live = !reach ? await modelsFor(a.kind).catch(() => ({ models: ad.models || [], labels: {} })) : null
     if (reach && current) checked = current
+    const labels = reach
+      ? Object.fromEntries(reach.map((x) => [x.id, x.via === 'sign-in' ? `${x.label} (your sign-in)` : `${x.label} (${x.provider.replace(/, on this computer$/, '')})`]))
+      : (live?.labels && Object.keys(live.labels).length ? live.labels : null)
     return {
       kind: a.kind, label: ad.label, mode, current: current === 'default' ? null : current, source, checked: checked || 'default',
-      models: reach ? reach.map((x) => x.id) : [...new Set([...(ad.models || []), ...recent(a.kind)])],
-      ...(reach && { labels: Object.fromEntries(reach.map((x) => [x.id, x.via === 'sign-in' ? `${x.label} (your sign-in)` : `${x.label} (${x.provider.replace(/, on this computer$/, '')})`])) }),
+      models: reach ? reach.map((x) => x.id) : [...new Set([...(live?.models || ad.models || []), ...recent(a.kind)])],
+      ...(labels && { labels }),
+      ...(reach && { chatItems: reach.map((x) => ({ id: x.id, label: x.label, provider: x.provider, route: x.id.split(':')[0], via: x.via || null, builtin: !!x.builtin })) }),
       ...(a.kind === 'claude' && { named: Object.fromEntries(Object.entries(named).map(([k, v]) => [k, v.id])) }),
+      ...(a.modelFallback && { modelFallback: a.modelFallback }),
       canDefault: mode === 'restart' || (mode === 'switch' && !!ad.switchModel.dflt),
       canResume: !!a.sessionId,
       switching: s && { model: s.model, state: s.state, said: s.said || null, at: new Date(s.at).toISOString() },

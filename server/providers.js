@@ -51,7 +51,7 @@ export const PROVIDERS = [
     fields: [{ env: 'GEMINI_API_KEY', label: 'API key', type: 'secret', placeholder: 'AIza...' }],
     alsoEnv: ['GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY'],
     aliases: { GOOGLE_GENERATIVE_AI_API_KEY: 'GEMINI_API_KEY' },
-    agents: ['gemini', ...MULTI],
+    agents: ['gemini', 'agy', ...MULTI],
     test: (v) => ({ url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', headers: { 'x-goog-api-key': v.GEMINI_API_KEY } }),
   },
   {
@@ -59,13 +59,13 @@ export const PROVIDERS = [
     keyUrl: 'https://console.x.ai',
     fields: [{ env: 'XAI_API_KEY', label: 'API key', type: 'secret', placeholder: 'xai-...' }],
     agents: ['grok', ...MULTI],
-    test: (v) => ({ url: 'https://api.x.ai/v1/models', headers: bearer(v.XAI_API_KEY) }),
+    test: (v) => ({ url: 'https://api.x.ai/v1/language-models', headers: bearer(v.XAI_API_KEY) }),
   },
   {
     id: 'mistral', name: 'Mistral AI', group: 'labs', description: 'Mistral, Codestral and Devstral models.',
     keyUrl: 'https://console.mistral.ai/api-keys',
     fields: [{ env: 'MISTRAL_API_KEY', label: 'API key', type: 'secret' }],
-    agents: ['opencode', 'aider', 'goose'],
+    agents: ['vibe', 'opencode', 'aider', 'goose'],
     test: (v) => ({ url: 'https://api.mistral.ai/v1/models', headers: bearer(v.MISTRAL_API_KEY) }),
   },
   {
@@ -97,10 +97,10 @@ export const PROVIDERS = [
     test: null,
   },
   {
-    id: 'moonshot', name: 'Moonshot AI (Kimi)', group: 'labs', description: 'Kimi K2 models from Moonshot.',
+    id: 'moonshot', name: 'Moonshot AI (Kimi)', group: 'labs', description: 'Kimi K3 models from Moonshot.',
     keyUrl: 'https://platform.moonshot.ai/console/api-keys',
     fields: [{ env: 'MOONSHOT_API_KEY', label: 'API key', type: 'secret', placeholder: 'sk-...' }],
-    agents: ['opencode', 'crush'],
+    agents: ['kimi', 'opencode', 'crush'],
     test: (v) => ({ url: 'https://api.moonshot.ai/v1/models', headers: bearer(v.MOONSHOT_API_KEY) }),
   },
   {
@@ -122,11 +122,16 @@ export const PROVIDERS = [
       { env: 'AZURE_OPENAI_API_KEY', label: 'API key', type: 'secret' },
       { env: 'AZURE_OPENAI_ENDPOINT', label: 'Endpoint', type: 'text', placeholder: 'https://<resource>.openai.azure.com' },
       { env: 'OPENAI_API_VERSION', label: 'API version', type: 'text', optional: true, placeholder: '2024-10-21' },
-      { env: 'AZURE_OPENAI_DEPLOYMENTS', label: 'Deployments to chat with', type: 'text', optional: true, placeholder: 'gpt-5, gpt-5-mini (their names in Azure)' },
+      { env: 'AZURE_OPENAI_DEPLOYMENTS', label: 'Deployments to chat with', type: 'text', optional: true, placeholder: 'gpt-6.2-sol, gpt-6.1-terra (their names in Azure)' },
     ],
     aliases: { AZURE_API_KEY: 'AZURE_OPENAI_API_KEY', AZURE_API_BASE: 'AZURE_OPENAI_ENDPOINT' },
     agents: ['codex', ...MULTI],
-    test: (v) => v.AZURE_OPENAI_ENDPOINT && ({ url: `${v.AZURE_OPENAI_ENDPOINT.replace(/\/$/, '')}/openai/models?api-version=${encodeURIComponent(v.OPENAI_API_VERSION || '2024-10-21')}`, headers: { 'api-key': v.AZURE_OPENAI_API_KEY } }),
+    test: (v) => {
+      if (!v.AZURE_OPENAI_ENDPOINT) return null
+      const ep = v.AZURE_OPENAI_ENDPOINT.replace(/\/$/, '')
+      const dated = /^\d{4}-\d{2}-\d{2}/.test(v.OPENAI_API_VERSION || '')
+      return { url: dated ? `${ep}/openai/models?api-version=${encodeURIComponent(v.OPENAI_API_VERSION)}` : `${ep}/openai/v1/models`, headers: { 'api-key': v.AZURE_OPENAI_API_KEY } }
+    },
   },
   {
     id: 'bedrock', name: 'AWS Bedrock', group: 'clouds', description: 'Claude and other models through your AWS account.',
@@ -322,7 +327,7 @@ const required = (p) => p.fields.filter((f) => !f.optional)
 const tested = new Map() // id -> { fp, ok, message }
 const fingerprint = (p) => crypto.createHash('sha256').update(JSON.stringify(fieldValues(p))).digest('hex').slice(0, 16)
 // Providers a chat can talk to (chatmodels.js): New chat › Any model.
-const CHAT = new Set(['anthropic', 'openai', 'gemini', 'xai', 'meta', 'perplexity', 'openrouter', 'deepseek', 'mistral', 'groq', 'moonshot', 'together', 'fireworks', 'cerebras', 'ollama', 'lmstudio'])
+export const CHAT = new Set(['anthropic', 'openai', 'gemini', 'xai', 'meta', 'perplexity', 'openrouter', 'deepseek', 'mistral', 'groq', 'moonshot', 'together', 'fireworks', 'cerebras', 'cohere', 'zai', 'huggingface', 'azure', 'bedrock', 'vertex', 'ollama', 'lmstudio'])
 
 // LM Studio has no build for Intel Macs: there its card stays (for one running on another computer,
 // at the address set) but offers no download.
@@ -412,7 +417,7 @@ const S = (signedIn, method = null, account = null) => ({ signedIn, method, acco
 // Any API-key provider usable from Bridge AI or the environment (for multi-provider agents).
 const anyProviderKey = () => PROVIDERS.some((p) => !p.local && !p.cloud && required(p).length > 0 && required(p).every((f) => valueOf(f.env)))
 
-const DETECT = {
+export const DETECT = {
   async claude() {
     if (valueOf('CLAUDE_CODE_USE_BEDROCK')) return S(true, 'cloud', 'AWS Bedrock')
     if (valueOf('CLAUDE_CODE_USE_VERTEX')) return S(true, 'cloud', 'Google Vertex AI')
@@ -436,6 +441,15 @@ const DETECT = {
     if (exists(path.join(dir, 'oauth_creds.json'))) return S(true, 'subscription', 'Google account')
     if (anyEnv('GEMINI_API_KEY', 'GOOGLE_API_KEY')) return S(true, 'api key')
     if (/oauth|login/i.test(type)) return S(null, 'subscription')
+    return S(false)
+  },
+  async agy() {
+    const dir = path.join(HOME, '.gemini', 'antigravity-cli')
+    const s = readJSON(path.join(dir, 'settings.json')) || {}
+    if (s.modelProvider === 'gemini' && anyEnv('GEMINI_API_KEY', 'GOOGLE_API_KEY')) return S(true, 'api key')
+    if (s.enableAdc || valueOf('AGY_ADC_AUTH') || (s.gcp && typeof s.gcp === 'object' && Object.keys(s.gcp).length)) return S(true, 'cloud', 'Google Cloud')
+    const hasState = (f) => { try { return fs.statSync(path.join(dir, f)).size > 0 } catch { return false } }
+    if (hasState('jetski_state.pbtxt') || exists(path.join(dir, 'oauth_creds.json'))) return S(true, 'subscription', 'Google account')
     return S(false)
   },
   async copilot(isInstalled) {
@@ -510,12 +524,43 @@ const DETECT = {
     if (anyProviderKey()) return S(true, 'api key', 'keys from Bridge AI or environment')
     return S(false)
   },
+  async muse() {
+    if (anyEnv('MODEL_API_KEY', 'META_API_KEY')) return S(true, 'api key')
+    if (exists(path.join(HOME, '.muse', 'auth.json')) || exists(path.join(HOME, '.config', 'muse', 'auth.json'))) return S(true, 'subscription', 'Meta account')
+    return S(null)
+  },
+  async kiro() {
+    const base = IS_WIN ? path.join(process.env.LOCALAPPDATA || HOME, 'kiro-cli') : path.join(process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'kiro-cli')
+    if (exists(path.join(HOME, '.kiro', 'auth.json')) || exists(path.join(base, 'data.sqlite3'))) return S(true, 'subscription', 'AWS / Kiro')
+    return S(null)
+  },
+  async kimi() {
+    if (anyEnv('MOONSHOT_API_KEY', 'KIMI_API_KEY')) return S(true, 'api key')
+    if (exists(path.join(HOME, '.kimi', 'credentials.json')) || exists(path.join(HOME, '.kimi', 'config.toml'))) return S(true, 'subscription', 'Kimi account')
+    return S(false)
+  },
+  async auggie() {
+    if (anyEnv('AUGMENT_API_TOKEN', 'AUGMENT_SESSION_AUTH')) return S(true, 'api key')
+    if (exists(path.join(HOME, '.augment', 'session.json'))) return S(true, 'subscription', 'Augment account')
+    return S(false)
+  },
+  async droid() {
+    if (anyEnv('FACTORY_API_KEY')) return S(true, 'api key')
+    if (exists(path.join(HOME, '.factory', 'auth.json')) || exists(path.join(HOME, '.factory', 'config.json'))) return S(true, 'subscription', 'Factory account')
+    return S(null)
+  },
+  async vibe() {
+    if (anyEnv('MISTRAL_API_KEY')) return S(true, 'api key')
+    if (exists(path.join(HOME, '.vibe', 'config.toml')) || exists(path.join(HOME, '.config', 'vibe', 'config.toml'))) return S(true, 'subscription', 'Mistral account')
+    return S(false)
+  },
 }
 
-const HINTS = {
+export const HINTS = {
   claude: 'Run claude and choose your Claude account (Pro, Max, Team), or save an Anthropic key.',
   codex: 'Run codex login to sign in with ChatGPT, or save an OpenAI key.',
   gemini: 'Run gemini and pick Login with Google, or save a Gemini key.',
+  agy: 'Run agy and sign in with your Google account (or Google Cloud).',
   copilot: 'Run copilot, then /login. Needs a GitHub Copilot plan.',
   cursor: 'Run cursor-agent login, or set CURSOR_API_KEY.',
   grok: 'Run grok and sign in with your xAI account, or save an xAI key.',
@@ -525,6 +570,12 @@ const HINTS = {
   aider: 'Aider reads provider keys from the environment. Save one below.',
   goose: 'Run goose configure to pick a provider.',
   crush: 'Run crush and pick a provider, or save any provider key.',
+  muse: 'Run muse and sign in with your Meta account, or save a Meta Model API key.',
+  kiro: 'Run kiro-cli login to sign in with AWS Builder ID or IAM Identity Center.',
+  kimi: 'Run kimi login to sign in with your Kimi account, or save a Moonshot API key.',
+  auggie: 'Run auggie auth login, or set AUGMENT_API_TOKEN.',
+  droid: 'Run droid and use /login, or set FACTORY_API_KEY.',
+  vibe: 'Run vibe to sign in, or save a Mistral API key.',
 }
 
 // One agent's sign-in, checked now (a Sign in tab closes once this says yes).
