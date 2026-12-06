@@ -2,27 +2,40 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.25.0-rc.2
+## 3.25.0-rc.3
 
-The release candidate of 3.25.0, for Early Access before it goes to everyone. On a Mac, agents no longer get the screen, the keyboard or the mouse through Bridge AI's permissions: a separate app inside Bridge AI, Bridge AI Screen, holds Screen Recording, Accessibility and Input Monitoring, and only Bridge AI's own features use it. Remote Screen sends the Mac's screen as video from its own encoder. Ask From Any App, a Beta Feature, answers over whatever app you're in. Bridge AI's repository and Docker image moved to boldbridgeai.
+The release candidate of 3.25.0, for Early Access before it goes to everyone. On a Mac, agents no longer get the screen, the keyboard or the mouse through Bridge AI's permissions: a separate app inside Bridge AI, Bridge AI Screen, holds Screen Recording, Accessibility and Input Monitoring, and only Bridge AI's own features use it. Remote Screen sends the Mac's screen as video. Add any agent CLI by name, and five more are built in. Dictation writes in a style for the app you're in, and says your snippets. Conductor's setup works as it is, your Granola meetings come in, and a meeting is never lost to a crash, sleep or a full disk. Network Speed, What's Using Space, Battery Health and Disk Speed have screens of their own. Ask From Any App, a Beta Feature, answers over whatever app you're in. Bridge AI's repository and Docker image moved to boldbridgeai.
 
 ### What's new
 
 - **Bridge AI Screen** (Mac): Screen Recording, Accessibility and Input Monitoring belong to Bridge AI Screen, a separate app inside Bridge AI, so the agents Bridge AI starts no longer have them. Remote Screen, @screen, Speakers From the Call's Video, dictation's paste and hold-to-talk, Extract Text, Watch a screen and Ask From Any App go through it.
-  - After the update, a card in Settings › You › Permissions and a notification ask you to allow Bridge AI Screen. Until you do, these features keep working as before; once you have, Bridge AI gives up its own permissions.
-  - If something keeps stopping Bridge AI Screen, the card says so, with Try Again.
+  - On a Mac that already allowed Bridge AI, one Allow Bridge AI Screen in Settings › You › Permissions goes through each permission in turn. A switch you turn on is used within seconds, with no restart, and Bridge AI gives up its own only once Bridge AI Screen has it and can use it.
+  - A new install asks for Bridge AI Screen once, when something first needs it.
+  - Settings › You › Permissions › Show Details › Diagnose Bridge AI Screen says what macOS lets it do, without asking for anything.
 - **Control from your other devices, asked once** (Mac): a Mac where control from your phone or another computer was on asks once whether to keep it on, at the Mac or from a phone already paired with it. Viewing keeps working, and control stays off until it's answered.
 - **Remote Screen as video**: the Mac's own encoder sends the screen as video, up to 30 frames a second at its full size, with less data than before.
+- **Any agent CLI by name**: Settings › Agents & Models › Agents › Your Own Agents adds one by its command, how it takes its first message and how it resumes, and it shows everywhere the built-in agents do. Kiro CLI, Kimi Code, Auggie, Droid and Mistral Vibe are built in.
+- **Every agent's chat**: an agent whose own log Bridge AI can't read shows the conversation from its terminal, with a note that replies show there. Antigravity CLI's chat comes from its own log.
+- **A style for each app** (Mac): dictation writes in full sentences for Mail and documents, casually for Slack and Messages, and word for word in terminals and code editors. **Words and Snippets** is one list: names Bridge AI gets wrong, and phrases such as "my address" that type what you saved.
+- **Conductor's setup works as it is**: a repo's Conductor settings run their setup, run and archive scripts for agents on their own branch, after your OK of exactly what runs, with the `CONDUCTOR_*` names and ten ports for each worktree. Conductor's worktrees can be added as spaces.
+- **Bring In From Granola**: Meetings › ⋯ signs in to Granola and brings your meetings in, with your notes, its summary and the transcript. Nothing is written to Granola.
+- **A meeting never lost**: a recording is kept as it's made, so a crash offers to recover it; the Mac stays awake while recording, and a recording pauses when it sleeps; a nearly full disk is said, and a full one stops the recording and keeps it.
+- **This computer's tools with screens of their own**: Network Speed on a dial, What's Using Space as one bar and the biggest folders, Battery Health and Disk Speed, on the computer and on the phone.
 - **Ask From Any App** (Beta Features, Mac): ⇧⌘J over the app you're in asks Bridge AI, with what's selected going along, and the answer comes back to paste or copy.
+- **Usage stats, said in a line**: the card at the start is one line with OK, Details and the privacy policy. Details shows what's sent and what never is, with the switches to turn it off.
 - **A new address**: the repository is github.com/boldbridgeai/bridge, and the Docker image is ghcr.io/boldbridgeai/bridge. ghcr.io/sahil1/bridge gets no new versions, so change the image in your docker-compose.yml. Old links and update checks follow the move.
 
 ### Fixes
 
+- Send now no longer stops what the agent is doing: it goes in at once where the agent takes a message while working, or first in line.
+- @screen is offered first when you type it, and says what's needed, or why this agent can't have it.
+- Remote Screen from a phone says why it can't connect within seconds, instead of staying on "connecting".
+- A preview of a reply on Home, Needs You and the agent map reads as text instead of showing Markdown, and on a phone a long error message, a long link and the subagents' line fit.
 - Try again on a big PDF whose parts stopped coming carries on in the same document.
 - On a phone, Settings or Help opened as the page first loads stays open instead of switching to Home.
 - Speakers From the Call's Video in a call in a browser reads only that call's window, only while a meeting you started in Bridge AI records.
-- A reminder from Ask From Any App says its time in your language, and the messages about Mac permissions name Bridge AI Screen where it's the app to turn on.
-- Every language has every word of the app again, those of 3.24.1–3.24.4 included.
+- A reminder from Ask From Any App says its time in your language.
+- Every language has every word of the app again, those of 3.24.1–3.24.4 included; this candidate's new words are in English until 3.25.0.
 
 ## 3.24.4
 
