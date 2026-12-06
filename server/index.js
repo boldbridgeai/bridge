@@ -719,6 +719,13 @@ async function paneCols(paneId) {
 // the page has ({ from: its tag, d, k, add }, shared/listdelta.js), when that one is among the last
 // few read here: a key typed changes a line or two of the 1,500, which were all sent again for it.
 const screensRead = new Map() // tag -> its lines, the last few read for a page that takes lines
+function rememberScreen(tag, ansi) {
+  const lines = screensRead.get(tag) || ansi.split('\n')
+  screensRead.delete(tag)
+  screensRead.set(tag, lines)
+  while (screensRead.size > 32) screensRead.delete(screensRead.keys().next().value)
+  return lines
+}
 async function screenOf(pane, lines, known, { delta = false } = {}) {
   const at = Date.now()
   const [ansi, cols] = await Promise.all([rt.read(pane, lines), paneCols(pane).catch(() => null)])
@@ -726,13 +733,14 @@ async function screenOf(pane, lines, known, { delta = false } = {}) {
   try { modes = rt.modes?.(pane) || null } catch { /* gone meanwhile */ }
   const tag = createHash('sha1').update(`${lines}\n${cols}\n${modes?.alt}\n${modes?.mouse}\n${ansi}`).digest('base64url').slice(0, 20)
   const out = { cols, tag, at, ...(modes ? { alt: modes.alt, mouse: modes.mouse } : {}) }
-  if (known && known === tag) return { same: true, ...out }
+  if (known && known === tag) {
+    // Keep actively polled screens in the LRU so the first change after idle sends a delta.
+    if (delta) rememberScreen(tag, ansi)
+    return { same: true, ...out }
+  }
   if (!delta) return { ansi, ...out }
   const was = known ? screensRead.get(known) : null
-  const now = ansi.split('\n')
-  screensRead.delete(tag)
-  screensRead.set(tag, now)
-  while (screensRead.size > 16) screensRead.delete(screensRead.keys().next().value)
+  const now = rememberScreen(tag, ansi)
   const ch = was && listDiff(was, now)
   return ch && ch.add.length < now.length / 2 ? { from: known, d: ch.d, k: ch.k, add: ch.add, ...out } : { ansi, ...out }
 }
@@ -767,7 +775,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   // asks again as it did.
   const want = req.body?.screen && typeof req.body.screen === 'object' ? req.body.screen : null
   const lines = Math.min(Number(want?.lines) || 300, 20000)
-  const before = want ? (await screenOf(req.params.pane, lines, '').catch(() => null))?.tag : null
+  const before = want ? (await screenOf(req.params.pane, lines, '', { delta: want.delta === true }).catch(() => null))?.tag : null
   await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
   await rt.input(req.params.pane, steps)
   // You typing in it, or answering its question's card (a first-run screen the page answers by

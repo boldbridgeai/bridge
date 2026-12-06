@@ -96,7 +96,7 @@ function MiniTerm({ pane, selected, onSelect, onZoom, zoomed, fontSize, family, 
   )
 }
 
-export default function ShellTab({ tab, controls = {}, onOpenInHerdr }) {
+export default function ShellTab({ tab, controls = {}, onOpenInHerdr, onBack }) {
   const panes = tab.panes.filter((p) => !p.agent)
   const [selId, setSelId] = useState(null)
   const [zoom, setZoom] = useState(null)
@@ -151,7 +151,8 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr }) {
 
   return (
     <section className={`pane console shell-tab ${controls.minimized ? 'is-min' : ''}`} aria-label={t('{name} tab', { name: tab.label })}>
-      <PaneHeader icon="terminal" title={tab.label || t('shell')} subtitle={single ? `${tab.workspace} · ${home(sel.cwd)}` : `${tab.workspace} · ${t('{n} panes', { n: panes.length })} · ${home(sel.cwd)}`} {...controls}>
+      <PaneHeader icon="terminal" title={tab.label || t('shell')} subtitle={single ? `${tab.workspace} · ${home(sel.cwd)}` : `${tab.workspace} · ${t('{n} panes', { n: panes.length })} · ${home(sel.cwd)}`} {...controls}
+        leading={onBack && <button className="win-btn back" onClick={onBack} aria-label={t('Back')}><Icon name="chevron" size={16} className="flip" /></button>}>
         <div className="seg" role="tablist">
           {[['panes', single ? 'terminal' : 'grid', single ? t('Terminal') : t('Panes')], ['files', 'folder', t('Files')], ['changes', 'branch', t('Changes')], ['preview', 'play', t('Preview')]].map(([id, icon, label]) => (
             <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => setView(id)} title={label}><Icon name={icon} size={14} /><span>{label}</span></button>

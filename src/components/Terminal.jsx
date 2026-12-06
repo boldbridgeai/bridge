@@ -144,6 +144,7 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
   // comes in after it (a read that crossed a key's answer) is let go. take: what each read, and each
   // key's answer, hands its screen to.
   const tagRef = useRef(null)
+  const tagsRef = useRef(new Map()) // recent tag -> live snapshots so out-of-order deltas still apply
   const atRef = useRef(0)
   const takeRef = useRef(null)
   const pendingRef = useRef(null)
@@ -445,6 +446,7 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
   useEffect(() => {
     lastRef.current = ''
     tagRef.current = null
+    tagsRef.current.clear()
     atRef.current = 0
     pendingRef.current = null
     growRef.current = null
@@ -471,16 +473,22 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
       const atBottom = !b || b.viewportY >= b.baseY - 1
       if (stop || !term || (!grow && r.at && r.at < atRef.current)) return atBottom
       // Only the lines that changed from the screen it has (from: its tag): put back together, if
-      // that's the one it has still (else the next read brings it).
+      // that's one we kept (else the next read brings it).
       let { ansi } = r
       if (typeof ansi !== 'string' && r.from) {
-        if (!Array.isArray(r.add) || tagRef.current?.tag !== r.from) return atBottom
-        ansi = applyList(tagRef.current.live.split('\n'), r).join('\n')
+        const base = tagRef.current?.tag === r.from ? tagRef.current.live : tagsRef.current.get(r.from)
+        if (!Array.isArray(r.add) || typeof base !== 'string') return atBottom
+        ansi = applyList(base.split('\n'), r).join('\n')
       }
       if (r.at) atRef.current = Math.max(atRef.current, r.at)
       const { cols } = r
       modesRef.current = typeof r.alt === 'boolean' ? { alt: r.alt, mouse: !!r.mouse } : null
-      if (cols && cols !== colsRef.current) { colsRef.current = cols; layout(); lastRef.current = '' }
+      if (cols && cols !== colsRef.current) {
+        colsRef.current = cols
+        layout()
+        if (typeof ansi !== 'string' && lastRef.current) paint(lastRef.current)
+        else lastRef.current = ''
+      }
       if (typeof ansi !== 'string') return atBottom // the same as before
       // What the light read would have been: its last lines.
       const live = grow ? ansi.split('\n').slice(-LIVE_LINES).join('\n') : ansi
@@ -495,7 +503,12 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
         if (!atBottom && lastRef.current) { pendingRef.current = live; setHeld(true) } else paint(live)
         lastRef.current = live
       }
-      if (!grow && r.tag) tagRef.current = { tag: r.tag, live }
+      if (!grow && r.tag) {
+        tagRef.current = { tag: r.tag, live }
+        tagsRef.current.delete(r.tag)
+        tagsRef.current.set(r.tag, live)
+        while (tagsRef.current.size > 6) tagsRef.current.delete(tagsRef.current.keys().next().value)
+      }
       return atBottom
     }
     takeRef.current = take
@@ -506,8 +519,10 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
       let atBottom = true
       try {
         // The last lines (light, read often), or everything kept when you've scrolled near the top.
+        // Always ask with delta=1 on light reads (even the initial one with no known tag yet) so the
+        // server caches the baseline screen and the very first change comes back as a small delta.
         const grow = growRef.current?.ansi == null ? growRef.current : null
-        const same = !grow && known() ? `&known=${encodeURIComponent(known())}&delta=1` : ''
+        const same = !grow ? `&delta=1${known() ? `&known=${encodeURIComponent(known())}` : ''}` : ''
         atBottom = take(await api(`/agents/${encodeURIComponent(paneId)}/screen?lines=${grow ? grow.want : LIVE_LINES}${same}`), grow)
       } catch { /* pane gone; the fleet view will update */ }
       reading = false

@@ -363,6 +363,7 @@ placesMoved()
 // at More's list, it opens as a first open does (Home, or Chief of Staff). The Terminals tab of 3.8.3
 // and before (herdr) is the Terminals tab again.
 const IN_TAB = ['studio', 'bots']
+const MOBILE_TABS = new Set(['home', 'mate', 'agents', 'meetings', 'today', 'needs', 'studio', 'tools', 'terminals', 'map', 'bots', 'usage', 'history', 'settings', 'help'])
 function fromMore(v) {
   if (v === 'today' || v === 'usage' || v === 'terminals') return { tab: v }
   if (v === 'view:map') return { tab: 'map' }
@@ -593,6 +594,7 @@ function App() {
   // render's byId can be a moment old (one opened just as the fleet came in isn't in it yet).
   useEffect(() => {
     if (!fleet || fleet.down) return
+    if (mobileAgent && !isView(mobileAgent) && !byId[mobileAgent]) setMobileAgent(null)
     setW((w) => {
       const open = (id) => isView(id) || isRemote(id) || !!byId[id]
       const tabs = w.tabs.filter(open)
@@ -1394,20 +1396,41 @@ function App() {
   // tab and, in it, the view Studio or Bots shows, the agent the Agents tab has open, the meeting
   // Meetings has open, Home or Everything. Each is an entry in the browser's history, so the system's
   // Back goes to the one before and leaves Bridge AI only from the first.
+  const safeTab = (id) => {
+    const t0 = id === 'herdr' ? 'terminals' : id
+    if (t0 === 'home' && !homeOn) return 'mate'
+    if (t0 === 'studio' && !StudioHome) return 'mate'
+    return MOBILE_TABS.has(t0) ? t0 : (homeOn ? 'home' : 'mate')
+  }
+  const shownTab = safeTab(mtab)
   const phoneOn = !wide && !cloudOnly && navReady.current
-  const phonePlace = !phoneOn ? null : { tab: mtab, in: IN_TAB.includes(mtab) ? tabIn[mtab] || null : null, agent: mtab === 'agents' ? mobileAgent || null : null, meeting: mtab === 'meetings' ? mobileMeeting || null : null, home: mtab === 'home' ? homeView : null }
+  const liveMobileAgent = shownTab === 'agents' && mobileAgent && (isView(mobileAgent) || !fleet || fleet.down || !!byId[mobileAgent]) ? mobileAgent : null
+  const phonePlace = !phoneOn ? null : { tab: shownTab, in: IN_TAB.includes(shownTab) ? tabIn[shownTab] || null : null, agent: liveMobileAgent, meeting: shownTab === 'meetings' ? mobileMeeting || null : null, home: shownTab === 'home' ? homeView : null }
   const phoneKey = phonePlace ? JSON.stringify(phonePlace) : ''
   const phoneShow = useRef(null)
   phoneShow.current = (pl) => {
     if (!pl?.tab) return
     // (A step kept from before More's places were tabs: where that is now.)
-    const at = pl.tab === 'more' ? fromMore(pl.more) || { tab: 'mate' } : pl
-    setMtab(at.tab)
-    if (IN_TAB.includes(at.tab)) showIn(at.tab, at.in || null)
-    if (at.tab === 'agents') setMobileAgent(at.agent || null)
-    if (at.tab === 'meetings') setMobileMeeting(at.meeting || null)
-    if (at.tab === 'home') setHomeView(at.home || 'home')
+    const raw = pl.tab === 'more' ? fromMore(pl.more) || { tab: 'mate' } : pl
+    const tab = safeTab(raw.tab)
+    setMtab(tab)
+    if (IN_TAB.includes(tab)) showIn(tab, raw.in || null)
+    if (tab === 'agents') {
+      const keep = !raw.agent || isView(raw.agent) || !fleetRef.current || fleetRef.current.down || !!byIdRef.current[raw.agent]
+      setMobileAgent(keep ? raw.agent || null : null)
+    }
+    if (tab === 'meetings') setMobileMeeting(raw.meeting || null)
+    if (tab === 'home') setHomeView(raw.home || 'home')
   }
+  const mBodyRef = useRef(null)
+  useEffect(() => {
+    if (wide || cloudOnly) return
+    if (mBodyRef.current) mBodyRef.current.scrollTop = 0
+    if (document.documentElement) document.documentElement.scrollTop = 0
+    if (window.scrollY || window.scrollX) window.scrollTo(0, 0)
+    // Returning to the Agents board: dismiss any open keyboard so iOS doesn't keep a shifted viewport.
+    if (shownTab === 'agents' && !mobileAgent && /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) document.activeElement.blur?.()
+  }, [wide, cloudOnly, shownTab, mobileAgent])
   useEffect(() => {
     if (!phoneOn) return undefined
     phoneStart({ show: (pl) => phoneShow.current(pl) })
@@ -1433,7 +1456,8 @@ function App() {
     )
   }
   if (!wide) {
-    const mAgent = byId[mobileAgent]
+    const rawAgent = byId[mobileAgent]
+    const mAgent = rawAgent?.remote ? null : rawAgent
     // Every place in one row of tabs that scrolls sideways (PhoneTabs.jsx), nothing behind a More:
     // what a computer opens from its sidebar and ⌘K, each shown in the tab's body. With Home on, it's
     // the first. A tab tapped again goes to its top (pickTab): an agent, a meeting, a file or a bot
@@ -1446,11 +1470,11 @@ function App() {
       { id: 'today', icon: 'today', label: t('Today') },
       { id: 'needs', icon: 'bell', label: t('Needs You'), count: waiting },
       StudioHome && { id: 'studio', icon: 'layers', label: t('Studio') },
-      (shownTabs.tools || mtab === 'tools') && { id: 'tools', icon: 'toolbox', label: t('Tools') },
+      (shownTabs.tools || shownTab === 'tools') && { id: 'tools', icon: 'toolbox', label: t('Tools') },
       { id: 'terminals', icon: 'terminal', label: t('Terminals') },
       { id: 'map', icon: 'map', label: t('Agent Map') },
       // Bots (a beta feature): its Connections, Bots and Sessions, as the computer's.
-      (shownTabs.bots || mtab === 'bots') && { id: 'bots', icon: 'bot', label: t('Bots'), count: needsCount(bots.list) },
+      (shownTabs.bots || shownTab === 'bots') && { id: 'bots', icon: 'bot', label: t('Bots'), count: needsCount(bots.list) },
       // Usage: what the desktop's usage chip and Today's usage show, a phone's top bar having no room.
       { id: 'usage', icon: 'gauge', label: t('Usage') },
       { id: 'history', icon: 'clock', label: t('History') },
@@ -1458,7 +1482,7 @@ function App() {
       { id: 'help', icon: 'help', label: t('Help') },
     ].filter(Boolean)
     const pickTab = (id) => {
-      const again = mtab === id
+      const again = shownTab === id
       setMtab(id)
       if (id === 'home') setHomeView('home')
       // (Bots at the tab it opens at, said, so ‹ Bots back to it is the step before: phoneBack.js.)
@@ -1483,46 +1507,48 @@ function App() {
       <Quiet name="Sign on Phone"><SignHere /></Quiet>
       <Quiet name="Remote screen"><RemoteHere /></Quiet>
       <Quiet name="Screens being viewed"><ScreenLive /></Quiet>
-        <main className="m-body" id="m-panel" role="tabpanel" aria-labelledby={`m-tab-${mtab}`} style={untilAsks}>
-          {mtab === 'home' && homeOn && viewFor(homeView === 'everything' ? 'view:everything' : 'view:home')}
-          {mtab === 'mate' && (mateShown ? <Console key={mateShown.paneId} agent={mateShown} variant="mobile" queued={queuedFor(mateShown.paneId)} delivered={deliveredFor(mateShown.paneId)} agents={agents} onThread={(id) => setMateId(id)} /> : <MateEmpty onLaunch={mateLaunch.launch} {...mateLaunch} />)}
-          {mtab === 'agents' && (mAgent
+        <main ref={mBodyRef} className="m-body" id="m-panel" role="tabpanel" aria-labelledby={`m-tab-${shownTab}`} style={untilAsks}>
+          {shownTab === 'home' && homeOn && viewFor(homeView === 'everything' ? 'view:everything' : 'view:home')}
+          {shownTab === 'mate' && (mateShown ? <ErrorBoundary name="Chief of Staff" resetKey={mateShown.paneId}><Console key={mateShown.paneId} agent={mateShown} variant="mobile" queued={queuedFor(mateShown.paneId)} delivered={deliveredFor(mateShown.paneId)} agents={agents} onThread={(id) => setMateId(id)} /></ErrorBoundary> : <MateEmpty onLaunch={mateLaunch.launch} {...mateLaunch} />)}
+          {shownTab === 'agents' && (mAgent
             ? mAgent.view
               ? <div className="m-view">{!mAgent.paneId.startsWith('view:meeting:') && <button type="button" className="ghost-btn m-view-back" onClick={() => { phoneBackward(); setMobileAgent(null) }}><Icon name="back" size={14} /> {t('Agents')}</button>}{viewFor(mAgent.paneId, { onBack: () => openAgent('view:meetings') })}</div>
-              : <Console agent={mAgent} variant="mobile" onBack={() => { phoneBackward(); setMobileAgent(null) }} queued={queuedFor(mAgent.paneId)} delivered={deliveredFor(mAgent.paneId)} />
-            : <><SessionSwitcher fleet={fleet} phone /><Quiet name="Conductor's worktrees"><ConductorSpaces phone onOpen={openAgent} /></Quiet><Board fleet={fleet} compact onOpen={openAgent}
-              action={<span className="m-acts"><button className="btn small" onClick={openIssues} aria-label={t('Issues')} title={t('GitHub issues and pull requests of the repos your agents work in')}><Icon name="issue" size={12} /> {t('Issues')}</button><button className="btn small" onClick={openMap} aria-label={t('Agent Map')} title={t("What's running on each of your computers")}><Icon name="map" size={12} /> {t('Map')}</button><button className="btn small" onClick={openNew} aria-label={t('Start something new')}><Icon name="plus" size={12} /> {t('New')}</button></span>} /></>)}
-          {mtab === 'meetings' && (
+              : mAgent.shellTab
+                ? <ErrorBoundary name="This terminal" resetKey={mAgent.paneId}><ShellTab key={mAgent.paneId} tab={mAgent} onBack={() => { phoneBackward(); setMobileAgent(null) }} /></ErrorBoundary>
+                : <ErrorBoundary name="This agent's view" resetKey={mAgent.paneId}><Console key={mAgent.paneId} agent={mAgent} variant="mobile" onBack={() => { phoneBackward(); setMobileAgent(null) }} queued={queuedFor(mAgent.paneId)} delivered={deliveredFor(mAgent.paneId)} /></ErrorBoundary>
+            : <><Quiet name="Sessions"><SessionSwitcher fleet={fleet} phone /></Quiet><Quiet name="Conductor's worktrees"><ConductorSpaces phone onOpen={openAgent} /></Quiet><ErrorBoundary name="Agents" resetKey="board"><Board fleet={fleet} compact onOpen={openAgent}
+              action={<span className="m-acts"><button className="btn small" onClick={openIssues} aria-label={t('Issues')} title={t('GitHub issues and pull requests of the repos your agents work in')}><Icon name="issue" size={12} /> {t('Issues')}</button><button className="btn small" onClick={openMap} aria-label={t('Agent Map')} title={t("What's running on each of your computers")}><Icon name="map" size={12} /> {t('Map')}</button><button className="btn small" onClick={openNew} aria-label={t('Start something new')}><Icon name="plus" size={12} /> {t('New')}</button></span>} /></ErrorBoundary></>)}
+          {shownTab === 'meetings' && (
             <div className="m-view m-meetings">
               {/* Meetings, with Dictations a tab of it (Meetings.jsx), or a meeting. */}
               {viewFor(mobileMeeting || 'view:meetings', { onBack: () => { phoneBackward(); setMobileMeeting(null) } })}
             </div>
           )}
-          {mtab === 'today' && (
+          {shownTab === 'today' && (
             <div className="m-today">
               <TodayTabs tab={todayTab} setTab={setTodayTab} compact />
               <div className={`m-today-body tab-${todayTab}`}><TodayBody phone onOpenAgent={openAgent} tab={todayTab} setTab={setTodayTab} stackClass="m-stack" /></div>
             </div>
           )}
-          {mtab === 'needs' && <NeedsYouPanel key={needsTab.n} inline data={ny.data} refresh={ny.refresh} focus={needsTab.focus} onClose={noop} onOpen={openItem} />}
+          {shownTab === 'needs' && <NeedsYouPanel key={needsTab.n} inline data={ny.data} refresh={ny.refresh} focus={needsTab.focus} onClose={noop} onOpen={openItem} />}
           {/* A file in Studio has its own way back, to Studio. */}
-          {mtab === 'studio' && StudioHome && <div className="m-view m-place">{viewFor(tabIn.studio || 'view:studio')}</div>}
-          {mtab === 'tools' && <div className="m-view m-place">{viewFor('view:tools')}</div>}
-          {mtab === 'terminals' && <div className="m-view m-place"><Terminals key={fleet?.session || ''} onChat={(id) => openAgent(id)} /></div>}
-          {mtab === 'map' && <div className="m-view m-place">{viewFor('view:map')}</div>}
-          {mtab === 'bots' && (
+          {shownTab === 'studio' && StudioHome && <div className="m-view m-place">{viewFor(tabIn.studio || 'view:studio')}</div>}
+          {shownTab === 'tools' && <div className="m-view m-place">{viewFor('view:tools')}</div>}
+          {shownTab === 'terminals' && <div className="m-view m-place"><Terminals key={fleet?.session || ''} onChat={(id) => openAgent(id)} /></div>}
+          {shownTab === 'map' && <div className="m-view m-place">{viewFor('view:map')}</div>}
+          {shownTab === 'bots' && (
             <div className="m-view m-place">
               {(botsIn.startsWith(BOT_VIEW) || botsIn.startsWith(SESSION_VIEW)) && <button type="button" className="ghost-btn m-view-back" onClick={() => { phoneBackward(); showIn('bots', botsView(botsIn.startsWith(SESSION_VIEW) ? 'sessions' : 'bots')) }}><Icon name="back" size={14} /> {t('Bots')}</button>}
               {viewFor(botsIn)}
             </div>
           )}
-          {mtab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageStats phone /></ErrorBoundary></div>}
-          {mtab === 'history' && <History key={historyN} inline onClose={noop} onOpen={(id, fresh) => (fresh ? setTimeout(() => openAgent(id), 1200) : openAgent(id))} commands={routinesOn} />}
-          {mtab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={(x) => { settingsWas.current = x || 'all' }} onClose={noop} onOpenAgent={openAgent} />}
-          {mtab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
+          {shownTab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageStats phone /></ErrorBoundary></div>}
+          {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpen={(id, fresh) => (fresh ? setTimeout(() => openAgent(id), 1200) : openAgent(id))} commands={routinesOn} />}
+          {shownTab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={(x) => { settingsWas.current = x || 'all' }} onClose={noop} onOpenAgent={openAgent} />}
+          {shownTab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
         </main>
         {/* (On a first open, held until the settings say which tabs it has: homeSaid.) */}
-        <PhoneTabs tabs={tabs} on={mtab} onPick={pickTab} held={tabsHeld} />
+        <PhoneTabs tabs={tabs} on={shownTab} onPick={pickTab} held={tabsHeld} />
         {overlays}
       </div>
     )

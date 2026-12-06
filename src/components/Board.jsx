@@ -21,11 +21,12 @@ const when = (iso) => (Date.now() - Date.parse(iso) < 60000 ? t('just now') : fm
 // whatever its state.
 export function SubagentRows({ s, className = 'tile-subs' }) {
   if (!s) return null
-  const more = s.running - s.items.length
+  const items = Array.isArray(s.items) ? s.items : []
+  const more = (s.running || 0) - items.length
   return (
     <span className={className} role="list" aria-label={s.running === 1 ? t('{n} subagent running', { n: 1 }) : s.running ? t('{n} subagents running', { n: s.running }) : t('Subagents')}>
       {s.running > 0 && <span className="ts-head" role="listitem"><span className="sa-dot s-running" aria-hidden="true" />{s.running === 1 ? t('{n} subagent running', { n: 1 }) : t('{n} subagents running', { n: s.running })}</span>}
-      {s.items.map((i) => (
+      {items.map((i) => (
         <span key={i.id} className="ts-row" role="listitem">
           {i.type && <b>{i.type}</b>}<span className="ts-title">{i.title}</span>
           {i.doing && <span className="ts-doing">{i.doing}</span>}
@@ -79,7 +80,8 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
 // onMap: the agent map, with every computer's agents (AgentMap.jsx). onIssues: Issues, the GitHub
 // issues and pull requests of the repos these agents work in (Issues.jsx).
 export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, onIssues, minimized, maximized, onMinimize, onMaximize, compact, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
-  const [filter, setFilter] = usePersisted('cc-board-filter', 'all')
+  const [rawFilter, setFilter] = usePersisted('cc-board-filter', 'all')
+  const filter = FILTERS.some(([id]) => id === rawFilter) ? rawFilter : 'all'
   const previews = usePoll('/previews', 5000, { enabled: !minimized })
   const all = (fleet?.agents || []).filter((a) => !a.chief)
   const counts = all.reduce((c, a) => ({ ...c, [bucket(a.status)]: (c[bucket(a.status)] || 0) + 1 }), {})

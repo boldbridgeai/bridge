@@ -14,13 +14,14 @@
 //   there, and its link to the computer works.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, sleep, shot, browserNotice, phoneNotes, phoneSaw } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, sleep, shot, browserNotice, phoneNotes, phoneSaw, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('phone-back')
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const relay = await startRelay('phone-back')
 const kit = await startKit('phone-back', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio' } } })
+kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 // The link dropping and the page loading again cut off requests, which the page reports.
 const real = (errors) => errors.filter((e) => !/^Error: (Your computer|Reconnecting|Connection lost|Studio)|due to access control checks|Load failed|WebSocket|Cannot load \.|Failed to fetch|NetworkError|cancelled/.test(e) && !browserNotice(e))
 try {
@@ -28,7 +29,7 @@ try {
   ok(!!(await until(async () => (await kit.api('/relay')).online, 20000)), 'Bridge AI connects to its relay')
 
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2 })
-  await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'dark', theme: 'midnight', text: 'm' })) } catch { /* no storage */ } })
+  await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-ai-setup', JSON.stringify({ computer: 'asked' })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'dark', theme: 'midnight', text: 'm' })) } catch { /* no storage */ } })
   if (which === 'webkit') await ctx.addInitScript(() => { if (window.PushManager) PushManager.prototype.getSubscription = async () => null })
   // The Android app, stood in for: its list of computers (this one), and Add a computer.
   await ctx.addInitScript(() => {
@@ -139,7 +140,7 @@ try {
     await settle() // (it goes back once the board has stayed a moment)
     const listed = await until(async () => (await shows(500)) && (await frame()?.locator('.m-body .pane.board').count().catch(() => 0)) > 0 && !(await frame()?.locator('.m-view-back').count().catch(() => 1)), 10000, 200)
     const same = !!(await frame()?.evaluate(() => window.__same === true).catch(() => false))
-    ok(!!listed && (!c.app || same), `${c.how}: ‹ Agents from a view in the Agents tab, back to where it opened: its board${c.app ? ', Bridge AI as it was' : ''}, the frame never blank`, { home, listed, same, frame: await frameNow() })
+    ok(!!listed && same, `${c.how}: ‹ Agents from a view in the Agents tab, back to where it opened: its board, Bridge AI as it was, the frame never blank`, { home, listed, same, frame: await frameNow() })
     for (const tab of ['Meetings', 'Agents']) await go(tab)
     const seen = []
     if (c.app) {
@@ -164,6 +165,189 @@ try {
     }
     await shot(p, `${tag}phone-back-${i}`)
   }
+
+  // ---------- Back to Agents across every entry path, scroll, views, rapid Back, closed agent ----------
+  await kit.api('/settings', { home: { on: true } }, 'PATCH')
+  await kit.api('/agents/catalog')
+  const dir = path.join(kit.home, 'code', 'demo')
+  fs.mkdirSync(dir, { recursive: true })
+  const a1 = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Alpha', newSpace: 'Demo', prompt: 'busy 1 history 60' })
+  const a2 = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Beta', newSpace: 'Demo', prompt: 'busy 1' })
+  const a3 = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Deploy', newSpace: 'Demo', prompt: 'ask npm run deploy' })
+  await until(async () => {
+    const f = await kit.api('/fleet')
+    const ag = f.agents.filter((a) => !a.chief)
+    return ag.length >= 3 && ag.some((a) => a.paneId === a3.paneId && a.status === 'blocked')
+  }, 30000, 250)
+
+  const agentsVisible = (minTiles = 1) => frame()?.evaluate((min) => {
+    const body = document.querySelector('.m-body')
+    const board = document.querySelector('.m-body .pane.board')
+    const head = board?.querySelector('.pane-head')
+    const tiles = [...document.querySelectorAll('.m-body .tile')]
+    const tab = document.querySelector('.tabbar [role="tab"][aria-selected="true"]')?.dataset?.tab || ''
+    const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) } }
+    const br = r(board), hr = r(head), tr = r(tiles[0])
+    const vh = window.innerHeight
+    const inView = (x) => !!x && x.w > 100 && x.h > 20 && x.t >= 0 && x.t < vh && x.b > 0
+    return {
+      tab,
+      board: br,
+      head: hr,
+      tiles: tiles.length,
+      firstTile: tr,
+      hasConsole: !!document.querySelector('.m-body .console'),
+      mBodyScroll: body?.scrollTop ?? -1,
+      winScroll: window.scrollY,
+      vis: body ? getComputedStyle(body).visibility : '',
+      histAgent: history.state?.bridgePhone?.place?.agent ?? null,
+      ok: tab === 'agents' && !document.querySelector('.m-body .console') && inView(br) && inView(hr) && tiles.length >= min && inView(tr) && (body?.scrollTop ?? 0) === 0 && window.scrollY === 0 && getComputedStyle(body).visibility !== 'hidden',
+    }
+  }, minTiles).catch((e) => ({ ok: false, error: e.message }))
+  const waitBoard = (minTiles = 1, ms = 10000) => until(async () => { const v = await agentsVisible(minTiles); return v?.ok ? v : null }, ms, 120)
+
+  // Reload so Home is active and all three agents are present on the board.
+  await p.goto(`${relay.url}/?load=10`)
+  ok(!!(await opened()), 'Agents checks: Bridge AI opens with agents and Home enabled')
+  await sleep(1700)
+  await go('Agents')
+  ok(!!(await waitBoard(3)), 'Agents board shows all launched agents inside the viewport', await agentsVisible(3))
+
+  // 1. From Agents -> open Alpha -> scroll Chat -> tap ‹ -> board visible, scroll reset.
+  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.console .chat').waitFor({ timeout: 10000 })
+  await settle()
+  await frame().locator('.console .chat').evaluate((el) => { el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight) }).catch(() => {})
+  await frame().locator('.console .back').click()
+  await settle()
+  ok(!!(await waitBoard(3)), 'Agents -> Alpha (scrolled chat) -> ‹: Agents board visibly rendered with scroll reset', await agentsVisible(3))
+
+  // 2. Open Alpha -> switch to Terminal -> bridgeBack() AND browser p.goBack() -> board visible.
+  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await frame().locator('.console .seg button[title="Terminal"]').click()
+  await settle()
+  ok((await appBack()) === true && !!(await waitBoard(3)), 'Agents -> Alpha (Terminal) -> bridgeBack: Agents board visibly rendered', await agentsVisible(3))
+  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await settle()
+  await p.goBack({ timeout: 5000 }).catch(() => null)
+  ok(!!(await waitBoard(3)), 'Agents -> Alpha -> browser Back: Agents board visibly rendered', await agentsVisible(3))
+
+  // 3. Rapid Back within SETTLE (<200ms): ‹ cancels pending push (no history desync), bridgeBack cancels pending push.
+  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await sleep(40)
+  await frame().locator('.console .back').click().catch(() => {})
+  await sleep(550)
+  const fastChevron = await agentsVisible(3)
+  ok(!!fastChevron?.ok && fastChevron.histAgent === null, 'rapid open + ‹ (<200ms): stays on Agents board with history synchronized', fastChevron)
+  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await sleep(40)
+  const fastSwipe = await appBack()
+  await sleep(550)
+  const fastAfter = await agentsVisible(3)
+  ok(fastSwipe === true && !!fastAfter?.ok && fastAfter.histAgent === null, 'rapid open + bridgeBack (<200ms): cancels pending step and stays on Agents board', { fastSwipe, fastAfter })
+
+  // 4. Rapid double bridgeBack from first + 1 (fresh load on Agents -> Alpha) never overshoots into blank.
+  await p.goto(`${relay.url}/?load=11`)
+  ok(!!(await opened()), 'fresh load on Agents for rapid double Back')
+  await sleep(1700)
+  await frame().evaluate(() => { window.__same = true })
+  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await settle()
+  const dbl = await p.evaluate(() => [window.bridgeBack?.(), window.bridgeBack?.()])
+  await sleep(700)
+  const dblBoard = await waitBoard(3)
+  const dblSame = !!(await frame()?.evaluate(() => window.__same === true).catch(() => false))
+  ok(dbl[0] === true && dbl[1] === false && !!dblBoard && dblSame, 'rapid double bridgeBack at first + 1: stops at Agents board, never overshoots or blanks frame', { dbl, dblBoard, dblSame })
+
+  // 5. Reload-in-place (location.replace) on Agents -> open Alpha -> ‹ and bridgeBack stay alive (no about:blank).
+  await p.evaluate(() => location.replace(location.href))
+  ok(!!(await opened()), 'reload-in-place on Agents opens Bridge AI')
+  await sleep(1700)
+  await frame().evaluate(() => { window.__same = true })
+  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await settle()
+  await frame().locator('.console .back').click()
+  await sleep(700)
+  const repChev = await waitBoard(3)
+  const repChevSame = !!(await frame()?.evaluate(() => window.__same === true).catch(() => false))
+  ok(!!repChev && repChevSame, 'after reload-in-place on Agents -> Alpha -> ‹: Agents board stays live (never about:blank)', { repChev, repChevSame })
+  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await settle()
+  const repSwipe = await appBack()
+  await sleep(700)
+  const repSwipeBoard = await waitBoard(3)
+  const repSwipeSame = !!(await frame()?.evaluate(() => window.__same === true).catch(() => false))
+  ok(repSwipe === true && !!repSwipeBoard && repSwipeSame, 'after reload-in-place on Agents -> Alpha -> bridgeBack: Agents board stays live', { repSwipe, repSwipeBoard, repSwipeSame })
+
+  // 6. Opening an agent from Home, Needs You, Chief, and ?agent=... deep link -> ‹ back to Agents board.
+  await go('Home')
+  const homeItem = frame().locator('.hm .ny-item', { hasText: 'Deploy' }).first()
+  await homeItem.waitFor({ timeout: 15000 })
+  await homeItem.locator('.ny-acts button.strong').click()
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await settle()
+  await frame().locator('.console .back').click()
+  await settle()
+  ok(!!(await waitBoard(3)), 'agent opened from Home -> ‹: Agents board visibly rendered', await agentsVisible(3))
+
+  await go('Needs You')
+  const nyItem = frame().locator('.ny-panel .ny-item', { hasText: 'Deploy' }).first()
+  await nyItem.waitFor({ timeout: 15000 })
+  await nyItem.locator('.ny-acts button.strong').click()
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await settle()
+  await frame().locator('.console .back').click()
+  await settle()
+  ok(!!(await waitBoard(3)), 'agent opened from Needs You -> ‹: Agents board visibly rendered', await agentsVisible(3))
+
+  await go('Chief')
+  await frame().evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), a1.paneId)
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await settle()
+  await frame().locator('.console .back').click()
+  await settle()
+  ok(!!(await waitBoard(3)), 'agent opened from Chief -> ‹: Agents board visibly rendered', await agentsVisible(3))
+
+  await p.goto(`${relay.url}/?agent=${encodeURIComponent(a1.paneId)}`)
+  ok(!!(await opened()), 'deep link ?agent=... opens Bridge AI')
+  await frame().locator('.console').waitFor({ timeout: 15000 })
+  await sleep(1700)
+  await frame().locator('.console .back').click()
+  await settle()
+  ok(!!(await waitBoard(3)), 'agent opened from ?agent=... deep link -> ‹: Agents board visibly rendered', await agentsVisible(3))
+
+  // 7. Views opened from Agents (Issues, Map) -> back to Agents board.
+  await frame().locator('.m-acts button[aria-label="Issues"]').click()
+  await frame().locator('.m-view-back').waitFor({ timeout: 10000 })
+  await settle()
+  await frame().locator('.m-view-back').click()
+  await settle()
+  ok(!!(await waitBoard(3)), 'Agents -> Issues -> ‹ Agents: Agents board visibly rendered', await agentsVisible(3))
+  await frame().locator('.m-acts button[aria-label="Issues"]').click()
+  await frame().locator('.m-view-back').waitFor({ timeout: 10000 })
+  await settle()
+  ok((await appBack()) === true && !!(await waitBoard(3)), 'Agents -> Issues -> bridgeBack: Agents board visibly rendered', await agentsVisible(3))
+  await frame().locator('.m-acts button[aria-label="Agent Map"]').click()
+  await there('Agent Map')
+  await settle()
+  ok((await appBack()) === true && !!(await waitBoard(3)), 'Agents -> Map -> bridgeBack: Agents board visibly rendered', await agentsVisible(3))
+
+  // 8. Returning via Back after an agent was closed/removed lands cleanly on the Agents board.
+  const betaInfo = (await kit.api('/fleet')).agents.find((a) => a.paneId === a2.paneId)
+  await frame().locator('.tile-main', { hasText: 'Beta' }).click()
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await settle()
+  await go('Meetings')
+  await kit.api(`/tabs/${encodeURIComponent(betaInfo.tabId)}/close`, {})
+  await until(async () => !(await kit.api('/fleet')).agents.some((a) => a.paneId === a2.paneId), 15000, 200)
+  await sleep(600)
+  ok((await appBack()) === true && !!(await waitBoard(2)), 'Back to an agent closed meanwhile: falls back cleanly to visible Agents board', await agentsVisible(2))
+  await shot(p, `${tag}phone-back-agents`)
 
   // ---------- the page left, and come back to ----------
   await go('Agents')
