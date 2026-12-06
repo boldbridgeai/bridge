@@ -3,7 +3,7 @@ import Icon from '../Icon.jsx'
 import { PaneHeader } from '../layout.jsx'
 import { onThisComputer, viaRelay, usePoll } from '../../api.js'
 import { t } from '../../i18n/index.js'
-import { useTools, groupName, groupColor, openTool, openAsk, fits, filesLabel } from './toolsapi.js'
+import { useTools, groupName, groupColor, openTool, openAsk, fits, filesLabel, GROUPS } from './toolsapi.js'
 import { usePhoneTools, PHONE_GROUPS, deviceName } from '../../phonetools/catalog.js'
 import './tools.css'
 
@@ -21,8 +21,9 @@ const ASK_GROUPS = new Set(['files', 'computer', 'dev'])
 const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
 // The groups in the order they show, the phone's own (Calculate) last.
 const ORDER = [...new Set([...PHONE_GROUPS.map((g) => g.id), 'media', 'files', 'computer'])]
-const groupOf = (cat, id) => PHONE_GROUPS.find((g) => g.id === id) || cat?.groups?.find((g) => g.id === id) || { id, icon: 'toolbox' }
-const nameOf = (cat, id) => (cat ? groupName(cat, id) : t(groupOf(null, id).label || id))
+const groupOf = (cat, id) => PHONE_GROUPS.find((g) => g.id === id) || cat?.groups?.find((g) => g.id === id) || GROUPS.find((g) => g.id === id) || { id, icon: 'toolbox' }
+// (With no computer, its readings are Your Computer's, not This Mac's.)
+const nameOf = (cat, id) => (cat ? groupName(cat, id) : id === 'computer' ? t('Your Computer') : t(groupOf(null, id).label || id))
 
 export default function ToolsPage({ phone = false }) {
   const cat = useTools()

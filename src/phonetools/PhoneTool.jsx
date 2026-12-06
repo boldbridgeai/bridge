@@ -237,6 +237,12 @@ function Made({ tool, res, err, caps, onBack, onClose }) {
   return (
     <div className="tl-job done" role="status">
       {err && <div className="tl-error" role="alert"><b>{err.why}</b></div>}
+      {res.text && (
+        <div className="tl-text">
+          <pre className="tl-out-pre">{res.text}</pre>
+          <button type="button" className="btn small" onClick={copy}><Icon name="copy" size={12} /> {t('Copy')}</button>
+        </div>
+      )}
       {res.outputs.length > 0 && (
         <ul className="tl-out-list" aria-label={t('Made')}>
           {res.outputs.map((o) => (
@@ -249,12 +255,6 @@ function Made({ tool, res, err, caps, onBack, onClose }) {
             </li>
           ))}
         </ul>
-      )}
-      {res.text && (
-        <div className="tl-text">
-          <pre className="tl-out-pre">{res.text}</pre>
-          <button type="button" className="btn small" onClick={copy}><Icon name="copy" size={12} /> {t('Copy')}</button>
-        </div>
       )}
       {res.notes.map((n, i) => <p key={i} className="muted small tl-done-note">{n}</p>)}
       {!res.outputs.length && !res.notes.length && !res.text && <p className="muted small">{t('Done.')}</p>}
