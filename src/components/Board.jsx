@@ -1,5 +1,5 @@
 import Icon, { StatusDot } from './Icon.jsx'
-import { PaneHeader, usePersisted } from './layout.jsx'
+import { PaneHeader, NextStep, usePersisted } from './layout.jsx'
 import { usePoll, fmtRelative } from '../api.js'
 import { t, tx } from '../i18n/index.js'
 import { ownTitle } from '../agentTitle.js'
@@ -137,7 +137,13 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
               )
             })
             : shown.map(tile)}
-          {fleet && !shown.length && (filter === 'all' && empty ? empty : <p className="muted empty-note">{filter === 'all' ? t('No other agents running.') : t('Nothing here right now.')}</p>)}
+          {fleet && !shown.length && (filter === 'all' && empty ? empty
+            : filter === 'all' ? (
+              <NextStep inline icon="grid" color="blue" title={t('No other agents running.')}
+                actions={<button type="button" className="btn small primary" onClick={() => onOpen('view:new')}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
+                {t('Give one a task in a folder of yours, or ask Chief of Staff to hand it to the right one.')}
+              </NextStep>
+            ) : <p className="muted empty-note">{t('Nothing here right now.')}</p>)}
         </div>
       )}
     </section>

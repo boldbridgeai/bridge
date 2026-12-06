@@ -160,15 +160,15 @@ export function useWidth() {
 }
 
 // What an empty place says: what goes here and what to do next (start one, try a sample, ask Chief
-// of Staff), under its place's icon, with the buttons that do it (actions). inline: a row in a list
-// or a card rather than the middle of a pane.
+// of Staff), under its place's icon, with the buttons that do it (actions). Its words: a line, or
+// paragraphs of their own. inline: a row in a list or a card rather than the middle of a pane.
 export function NextStep({ icon, color, title, children, actions, inline = false, className = '' }) {
   return (
     <div className={`next${inline ? ' inline' : ''}${className ? ` ${className}` : ''}`}>
       {icon && <Gi icon={icon} color={color || areaColor(icon)} size={inline ? 15 : 22} className={inline ? 'gi-m' : 'gi-l'} />}
       <div className="next-t">
         {title && <h3>{title}</h3>}
-        {children && <p>{children}</p>}
+        {typeof children === 'string' ? <p>{children}</p> : children}
       </div>
       {actions && <div className="next-acts">{actions}</div>}
     </div>

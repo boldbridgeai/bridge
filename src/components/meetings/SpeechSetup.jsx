@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import Icon from '../Icon.jsx'
+import Icon, { Gi } from '../Icon.jsx'
 import { api, usePoll } from '../../api.js'
 import PermissionFix, { useRecheck } from '../PermissionFix.jsx'
 import { appSide } from '../../permissions.js'
@@ -120,7 +120,7 @@ export function MeetingsSetup({ onDone }) {
   return (
     <section className="mt-first" aria-label={t('Set up meetings')}>
       <div className="mt-first-head">
-        <Icon name="mic" size={16} />
+        <Gi icon="mic" color="red" size={15} className="gi-m" />
         <div><b>{t('Set up meetings')}</b><span className="muted small">{t('Once, then Take notes is ready when a call starts. Nothing records until you say so.')}</span></div>
       </div>
       <ol className="mt-steps">
