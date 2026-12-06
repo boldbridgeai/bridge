@@ -57,11 +57,16 @@ const scriptsRun = !IS_WIN || fs.existsSync('C:\\Program Files\\Git\\bin\\bash.e
 // A repository whose setup script is long (its last line far below its first), with an action whose
 // command has a character that turns text around (U+202E) in it, and a script it names.
 const LONG = path.join(kit.home, 'code', 'long')
+// It and another action name ./dev.sh, each from its own folder; and blank letters (U+3164, U+2800)
+// and a variation selector (U+FE0F) in the command.
 const LONG_SETTINGS = (first) => [
   '[scripts]',
   `setup = ${JSON.stringify(`${first}\n${'\n'.repeat(12)}echo the-last-line`)}`,
   '[scripts.run.dev]',
-  `command = ${JSON.stringify('echo safe \u202Etxt.sh; ./dev.sh')}`,
+  `command = ${JSON.stringify('echo safe \u202Etxt.sh; ./dev.sh; echo a\u3164b\u2800c\uFE0F')}`,
+  '[scripts.run.inner]',
+  'command = "./dev.sh"',
+  'options = { cwd = "sub" }',
 ].join('\n') + '\n'
 fs.mkdirSync(LONG, { recursive: true })
 git(LONG, 'init', '-q', '-b', 'main')
@@ -69,6 +74,7 @@ git(LONG, 'config', 'user.name', 'Tester')
 git(LONG, 'config', 'user.email', 'tester@example.com')
 write(path.join(LONG, '.conductor/settings.toml'), LONG_SETTINGS('npm install'))
 write(path.join(LONG, 'dev.sh'), 'echo dev\n')
+write(path.join(LONG, 'sub', 'dev.sh'), 'echo inner\n')
 git(LONG, 'add', '-A')
 git(LONG, 'commit', '-q', '-m', 'First')
 
@@ -193,6 +199,9 @@ try {
     let text = await dlg.innerText()
     ok(!/the-last-line/.test(text) && /Show 6 more lines/.test(text) && await okBtn.isDisabled() && /Show the rest of the long one above first/.test(text), 'a long script: shown in part with Show 6 more lines, and OK off until it\'s opened', text)
     ok(await dlg.locator('.cd-mark', { hasText: '⟨U+202E⟩' }).count() === 1 && !text.includes('\u202E'), 'a character that turns text around: shown as what it is', text)
+    const marks = await dlg.locator('.cd-mark').allInnerTexts()
+    ok(['⟨U+3164⟩', '⟨U+2800⟩', '⟨U+FE0F⟩'].every((m) => marks.includes(m)) && !/[\u3164\u2800\uFE0F]/.test(text), 'and blank letters (Hangul filler, Braille blank) and a variation selector too', marks)
+    ok(/It runs \.\/dev\.sh in sub, which says:/.test(text) && /echo inner/.test(text), 'the same ./dev.sh named from another folder: that one, said so', text)
     ok(/It runs \.\/dev\.sh, which says:/.test(text) && /echo dev/.test(text), 'and a file it names, with what it says', text)
     await dlg.locator('.cd-more').click()
     text = await dlg.innerText()
@@ -208,8 +217,9 @@ try {
     await dlg.locator('.cd-more').click()
     await okBtn.click()
     ok(await dlg.waitFor({ state: 'detached', timeout: 10000 }).then(() => true, () => false), 'then OK')
-    // Changed since: what changed, line by line.
+    // Changed since: what changed, line by line (the top folder's ./dev.sh too, beside sub's own).
     write(path.join(wt, '.conductor/settings.toml'), LONG_SETTINGS('npm ci'))
+    write(path.join(wt, 'dev.sh'), 'echo dev changed\n')
     const bar = p.locator('.cd-bar')
     ok(!!(await until(async () => /changed since you OK'd them/.test(await bar.innerText().catch(() => '')), 15000)), 'a change after the OK: Preview says so', await bar.innerText().catch(() => ''))
     await bar.locator('button', { hasText: 'Review' }).click()
@@ -219,6 +229,8 @@ try {
     const del = await changes.locator('.cd-d-del').allInnerTexts()
     const add = await changes.locator('.cd-d-add').allInnerTexts()
     ok(del.some((x) => /npm install --global something-else/.test(x)) && add.some((x) => /^\+ npm ci/.test(x.trim())) && !del.concat(add).some((x) => /the-last-line/.test(x)), 'with what changed since, line by line', { del, add })
+    const devChange = changes.locator('.cd-change', { hasText: './dev.sh (from run:dev)' })
+    ok(await devChange.count() === 1 && /- echo dev\b/.test(await devChange.innerText()) && /\+ echo dev changed/.test(await devChange.innerText()) && await changes.locator('.cd-change', { hasText: 'in sub' }).count() === 0, 'a file named from two folders: the one that changed is there, the other one isn\'t', await changes.innerText())
     await shot(p, `${tag}conductor-ok-changes`)
     await p.keyboard.press('Escape')
     ok(errors.length === 0, 'no page errors', errors)

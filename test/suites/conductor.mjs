@@ -96,6 +96,23 @@ try {
     const named = await one('named-files', { '.conductor/settings.toml': '[scripts]\nsetup = "./script/setup.sh && bash script/more.sh --x; sh \\"missing.sh\\"; npm ci; . ../../outside.sh"\n[scripts.run.dev]\ncommand = "sh ../dev.sh"\noptions = { cwd = "web" }\n', 'script/setup.sh': 'echo one\n', 'script/more.sh': 'echo more\n', 'dev.sh': 'echo dev\n', 'web/.keep': '' })
     const byFile = Object.fromEntries(named.named.map((f) => [f.file, f]))
     ok(byFile['./script/setup.sh']?.text === 'echo one\n' && byFile['script/more.sh']?.text === 'echo more\n' && byFile['missing.sh']?.note === 'missing' && byFile['../../outside.sh']?.note && byFile['../dev.sh']?.script === 'run:dev' && byFile['../dev.sh'].text === 'echo dev\n' && !byFile.ci, 'the files a script names (./x, sh x, bash x, from an action\'s own folder) are read with it; one outside the checkout or not there is said', named.named)
+    // The forms a script runs a file in: a command that's a path, a shell past its options, an
+    // interpreter's script, and from where a cd before it moved; none after -c or -m, nor a redirect's target.
+    const forms = await one('named-forms', {
+      '.conductor/settings.toml': [
+        '[scripts]',
+        `setup = ${JSON.stringify("bin/setup --fast && bash -e script/x.sh && python3 -u tools/gen.py --out x && node --require ./r.js scripts/dev.js && python3 -m http.server && bash -c 'echo hi' > ./out.log")}`,
+        `archive = ${JSON.stringify('cd sub && ./run.sh; cd "$CONDUCTOR_ROOT_PATH" && ./root.sh')}`,
+        '[scripts.run.twin]',
+        'command = "./x.sh"',
+        'options = { cwd = "sub" }',
+      ].join('\n') + '\n',
+      'bin/setup': 'echo bin\n', 'script/x.sh': 'echo script x\n', 'tools/gen.py': 'print(1)\n', 'r.js': '// r\n', 'scripts/dev.js': '// dev\n', 'sub/run.sh': 'echo sub run\n', 'sub/x.sh': 'echo sub x\n', 'x.sh': 'echo top x\n',
+    })
+    const of = (script, file) => forms.named.find((f) => f.script === script && f.file === file)
+    ok(of('setup', 'bin/setup')?.text === 'echo bin\n' && of('setup', 'script/x.sh')?.text === 'echo script x\n' && of('setup', 'tools/gen.py')?.text === 'print(1)\n' && of('setup', 'scripts/dev.js')?.text === '// dev\n' && of('setup', './r.js'), 'a command that\'s a path (bin/setup), bash past its options (-e), python3 and node\'s scripts: each named', forms.named.map((f) => `${f.script} ${f.at} ${f.file} ${f.note || ''}`))
+    ok(!forms.named.some((f) => /http\.server|out\.log|echo/.test(f.file)), 'nothing after python3 -m or bash -c, nor a redirect\'s target', forms.named.map((f) => f.file))
+    ok(of('archive', './run.sh')?.at === 'sub' && of('archive', './run.sh').text === 'echo sub run\n' && of('archive', './root.sh')?.note === 'cd' && of('run:twin', './x.sh')?.at === 'sub' && of('run:twin', './x.sh').text === 'echo sub x\n', 'after cd sub, found in sub; after a cd it can\'t follow, said not covered; an action\'s own folder', forms.named.filter((f) => f.script !== 'setup'))
     write(path.join(dir, 'named-files', 'script/setup.sh'), 'echo one; touch pwned\n')
     const named2 = await readConfig(path.join(dir, 'named-files'))
     ok(named2.digest !== named.digest, 'so a change to one of them is a change to what\'s OK\'d', [named.digest, named2.digest])
