@@ -36,6 +36,10 @@ const SUITES = [
   // comments back to the agent, a reply and a merge, with a stand-in GitHub CLI; and the view on a
   // computer and a phone.
   { name: 'issues-api', build: null, minutes: 6, covers: [/^server\/(issues|pr|worktrees|machines|index)\.js$/, /^test\/stand-ins\/(gh|claude)\.cjs$/] },
+  // Conductor's setup, as it is (server/conductor.js): its files, the OK, setup, Run and archive with
+  // stand-in scripts, the variables and ports, refusals, and its worktrees as spaces; and the app's side.
+  { name: 'conductor', build: null, minutes: 4, covers: [/^server\/(conductor|worktrees|botenv|index)\.js$/, /^server\/runtime\/spawn\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
+  { name: 'conductor-ui', build: 'dist', browser: true, minutes: 4, covers: [/^server\/conductor\.js$/, /^src\/components\/(Conductor|Preview|Home|NewAgent|Rail|Console)\.jsx$/, /^src\/components\/conductor\.css$/, /^src\/App\.jsx$/] },
   { name: 'issues-ui', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(issues|pr|worktrees)\.js$/, /^src\/components\/(Issues|Board|Files|Icon)\.jsx$/, /^src\/components\/issues\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/(pwa|issuesLink)\.js$/, /^test\/stand-ins\/gh\.cjs$/] },
   { name: 'meetings-api', build: null, covers: [/^server\/(meetings|meetwork|meetmemory|speech|calendar|doctext|index|pr|chieftasks|worktrees)\.js$/] },
   { name: 'studio', build: 'dist', browser: true, covers: [/^server\/(studio|studioapps|files|office|index|frames|builtpage)\.js$/, /^src\/frameurl\.js$/, /^src\/components\/studio\//, /^src\/components\/files\/(Explorer|Sidebar|fsapi)\.jsx?$/, /^src\/(App|lazy)\.jsx$/, /^src\/components\/(Files|Rail)\.jsx$/] },

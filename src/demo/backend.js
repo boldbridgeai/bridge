@@ -1066,6 +1066,8 @@ export function createDemo({ everything = true } = {}) {
     return { servers: [], commands: pkg && /"dev"/.test(pkg) ? [{ label: 'npm run dev', command: 'npm run dev', detail: cwd.includes('docs') ? 'astro dev' : 'vite' }] : [] }
   })
   on('POST', '/agents/:pane/servers/start', () => needs('Running a dev server'))
+  // Conductor's worktrees (server/conductor.js): none on the demo's computer.
+  on('GET', '/conductor/worktrees', () => ({ worktrees: [] }))
 
   // Spaces and tabs
   on('POST', '/chief/launch', () => ({ paneId: [...S.agents.values()].find((a) => a.chief)?.paneId || needs('Starting the chief of staff'), existing: true }))

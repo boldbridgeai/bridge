@@ -9,6 +9,7 @@ import AgentMark from './settings/agentMark.jsx'
 import { AccountPicker, nameOf } from './AccountMenu.jsx'
 import NewCloudAgent from './NewCloudAgent.jsx'
 import { EffortChip, launchEffort } from './Recommended.jsx'
+import { ConductorScripts } from './Conductor.jsx'
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
 
@@ -113,6 +114,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
 
   const folderName = cwd.replace(/\/$/, '').split('/').pop() || 'agent'
   // The repo the folder is in, and the branch name a launch would use (a number added if taken).
+  // (Asked again once its Conductor scripts are OK'd: repoTick.)
+  const [repoTick, setRepoTick] = useState(0)
   useEffect(() => {
     if (mode !== 'project') return
     const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(cwd)}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
@@ -121,7 +124,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
       repoSeen.current = r.repo
     }).catch(() => setRepo(null)), 250)
     return () => clearTimeout(t)
-  }, [cwd, name, branch, mode, folderName])
+  }, [cwd, name, branch, mode, folderName, repoTick])
   const ownOn = mode === 'project' && !!repo && own
   // Folders agents already work in (the repo, for one on its own branch), then ones you've launched into before.
   // Not the chief of staff's or the chats' folders: those are Bridge AI's own.
@@ -306,6 +309,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
                 <input className="mono" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder={t('e.g. npm install')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
               </label>
               <span className="muted small">{repo.include ? t('Ignored files listed in .worktreeinclude (like .env) are copied in.') : t('To copy ignored files like .env, list them in .worktreeinclude.')} {t('When you close the agent, its folder goes if nothing would be lost; the branch stays.')}</span>
+              {/* The repository's Conductor scripts: what a new worktree runs, and the OK they need first. */}
+              {repo.conductor && <ConductorScripts key={repo.repo} info={repo.conductor} at={{ dir: cwd }} onOk={() => setRepoTick((n) => n + 1)} />}
             </>}
           </div>
         )}
