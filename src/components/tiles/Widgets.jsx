@@ -12,6 +12,7 @@ import { NAMES, LOOK, ABOUT } from './tiles.js'
 import { plainOf as plain } from '../../../shared/excerpt.js'
 import { catalogNow, openTool } from '../tools/toolsapi.js'
 import { useFeature } from '../../trials.js'
+import { useEnter } from '../EnterHint.jsx'
 import { TOOLS } from '../../tools.js'
 
 // Widgets you make (shared/widgets.js; server/widgets.js): drawn from Bridge AI's own parts, never
@@ -220,6 +221,9 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
   // (First, before the window's own Escape: the drawer is what's on top. Listened for once while it's
   // open: a listener put back as Home redraws, which another's Escape can make it do in the middle of
   // that key, misses it.)
+  // The box's Enter as Settings › You › Enter Key has it (src/enter.js), like every message box.
+  const makeRef = useRef(() => {})
+  const enter = useEnter(words, () => makeRef.current())
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   useEffect(() => {
@@ -242,6 +246,7 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
       setStatus({ error: true, text: t("It couldn't be made: {why}", { why: e.message }), fix: noModel ? 'providers' : null })
     }
   }
+  makeRef.current = () => make(words)
   const keep = async (w, id = null) => {
     setStatus({ busy: true, text: t('Adding it…') })
     try {
@@ -275,8 +280,8 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
               {!edit && <div className="hd-l"><Gi icon="sparkle" color="purple" /><div><b>{t('Make Your Own')} <span className="ht-beta">{t('Beta')}</span></b><small>{t('Say what you want on Home: a list, a number, a chart or a button.')}</small></div></div>}
               {!edit && (
                 <form className="hd-in" onSubmit={(e) => { e.preventDefault(); make(words) }}>
-                  <textarea ref={prompt} rows={2} value={words} onChange={(e) => setWords(e.target.value)} placeholder={t('e.g. Pull requests waiting on my review, with Merge')} aria-label={t('What you want on Home')} maxLength={240}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); make(words) } }} />
+                  <textarea ref={prompt} rows={2} value={words} onChange={(e) => { setWords(e.target.value); enter.box.onSelect(e) }} placeholder={t('e.g. Pull requests waiting on my review, with Merge')} aria-label={t('What you want on Home')} maxLength={240}
+                    onKeyDown={enter.onKeyDown} {...enter.box} />
                   <button type="submit" className="btn small primary" disabled={!!status?.busy || !words.trim()}>{t('Make It')}</button>
                 </form>
               )}
