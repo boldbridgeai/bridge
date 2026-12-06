@@ -302,7 +302,7 @@ export function ClockChip() {
 // folded: how many of the bar's pinned news chips (Updated, setup, the update, a restart) are out
 // of it for want of room. restartFolded: Restart to apply asked for (Settings) while its chip isn't
 // in the bar (unpinned, or no room) opens it here instead. onPins: Settings › Appearance's list.
-export default function StatusMenu({ quota, primary, update, upNote, fresh, fleet, conf, folded = 0, restartFolded = false, onUsage, onAddAccount, onWeather, onCalendar, onUpdateDetails, onPins, recording = null }) {
+export default function StatusMenu({ quota, primary, update, upNote, fresh, fleet, conf, folded = 0, restartFolded = false, onUsage, onAddAccount, onWeather, onCalendar, onUpdateDetails, onRelaunchDismiss, onPins, recording = null }) {
   const [open, setOpen] = useState(null) // null | 'menu' | 'accounts'
   const [ask, setAsk] = useState(null) // a row to open with the menu: 'restart'
   const wrap = useRef(null)
@@ -326,7 +326,7 @@ export default function StatusMenu({ quota, primary, update, upNote, fresh, flee
   const close = (fn) => () => { setOpen(null); fn?.() }
   const shown = u ? listed(u.groups, primary) : []
   const label = folded ? (folded === 1 ? t('Status: {n} thing wants you', { n: folded }) : t('Status: {n} things want you', { n: folded })) : t('Status')
-  const showUpdate = update?.available || (update?.held && upNote?.line)
+  const showUpdate = update?.available || !!update?.relaunchFailed || (update?.held && upNote?.line)
   return (
     <div className="status-wrap" ref={wrap}>
       <button type="button" className="top-chip status-btn" data-tour="usage" onClick={() => setOpen(open === 'menu' ? null : 'menu')} aria-haspopup="dialog" aria-expanded={open === 'menu'} aria-label={label}
@@ -342,7 +342,7 @@ export default function StatusMenu({ quota, primary, update, upNote, fresh, flee
           <div className="status-list">
             <Pinned id="update"><Quiet name="Updated"><FreshChip fresh={fresh} row /></Quiet></Pinned>
             <Pinned id="setup"><Quiet name="Setting up"><SetupChip line /></Quiet></Pinned>
-            {showUpdate && <Pinned id="update"><Quiet name="Update"><UpdateChip u={update} row onDetails={close(onUpdateDetails)} onDone={upNote?.hide} /></Quiet></Pinned>}
+            {showUpdate && <Pinned id="update"><Quiet name="Update"><UpdateChip u={update} row onDetails={close(onUpdateDetails)} onDone={upNote?.hide} onRelaunchDismiss={onRelaunchDismiss} /></Quiet></Pinned>}
             <Pinned id="restart"><Quiet name="Restart"><RestartChip line startOpen={ask === 'restart'} fleet={fleet} runtime={conf?.runtime?.name} keep={!!conf?.runtime?.keep} /></Quiet></Pinned>
             <Quiet name="Next meeting"><NextMeetingChip row onClick={close(onCalendar)} recording={recording} /></Quiet>
             {u && <Pinned id="usage"><UsageRow u={u} onClick={u.groups.length ? () => setOpen('accounts') : close(onUsage)} /></Pinned>}

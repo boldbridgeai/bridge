@@ -92,7 +92,7 @@ export const runSetup = ({ command, cwd }) => new Promise((resolve) => {
 // The environment agents start with: ours, minus markers that make them think they're nested
 // (herdr, tmux, a parent Claude Code session, which would e.g. turn off transcript saving).
 // Settings such as CLAUDE_CODE_USE_VERTEX or ANTHROPIC_* are kept.
-const SESSION_MARKERS = new Set(['TMUX', 'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_SSE_PORT'])
+const SESSION_MARKERS = new Set(['TMUX', 'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_SSE_PORT', 'BRIDGE_ROOT_LIST', 'BRIDGE_ROOT_LIST_SHA256', 'BRIDGE_CODE_REQ', 'BRIDGE_ROOT_FD', 'BRIDGE_WINDOW_FD', 'BRIDGE_SCREEN_FD'])
 export function agentEnv(PATH, extra = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HERDR_') && !SESSION_MARKERS.has(k)))
   return { ...env, ...extra, PATH: PATH || env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: env.LANG || 'en_US.UTF-8' }

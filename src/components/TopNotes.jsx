@@ -4,7 +4,7 @@ import SetupChip from './SetupChip.jsx'
 import RestartChip from './RestartChip.jsx'
 import { versionName } from './UpdateChip.jsx'
 import { useShared } from './layout.jsx'
-import { usePoll } from '../api.js'
+import { api, usePoll } from '../api.js'
 import { ANDROID_PAGE } from '../fresh.js'
 import { t } from '../i18n/index.js'
 
@@ -38,11 +38,15 @@ export function useUpdateNote(u) {
 const computerOf = (v) => v?.computer || null
 const APP_HIDE = 'cc-app-note' // the app version asked for when that line was put away
 
-export default function TopNotes({ update, onUpdate, fleet, conf, fresh, app }) {
+export default function TopNotes({ update, onUpdate, onRelaunchDismiss, fleet, conf, fresh, app }) {
   const note = useUpdateNote(update)
   const [appHidden, setAppHidden] = useShared(APP_HIDE, '')
   const showApp = !!app && appHidden !== app.need
   const name = computerOf(usePoll(showApp ? '/version' : null, 60 * 60 * 1000).data) || fresh?.stale?.computer
+  const dismissRelaunch = async () => {
+    try { await api('/updates/relaunch-dismiss', { method: 'POST' }) } catch { /* ignore */ }
+    onRelaunchDismiss?.()
+  }
   return (
     <div className="top-notes">
       {fresh?.stale && (
@@ -66,6 +70,14 @@ export default function TopNotes({ update, onUpdate, fleet, conf, fresh, app }) 
       )}
       <Quiet name="Setting up"><SetupChip line /></Quiet>
       <Quiet name="Restart"><RestartChip line fleet={fleet} runtime={conf?.runtime?.name} keep={!!conf?.runtime?.keep} /></Quiet>
+      {update?.relaunchFailed && (
+        <div className="top-note-row">
+          <button type="button" className="top-note update-note" onClick={onUpdate}>
+            <Icon name="alert" size={14} /><span className="top-note-text">{t("Bridge AI didn't reopen after updating")}</span><Icon name="chevron" size={13} className="top-note-go" />
+          </button>
+          <button type="button" className="win-btn top-note-x" onClick={dismissRelaunch} aria-label={t('Dismiss')} title={t('Dismiss')}><Icon name="x" size={14} /></button>
+        </div>
+      )}
       {note.line && (
         <div className="top-note-row">
           {update.held

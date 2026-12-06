@@ -5318,6 +5318,7 @@ app.post('/api/updates/install', wrap((req) => {
   if (no) throw Object.assign(new Error(no), { status: 403, code: 'remoteAccess' })
   return updates.install({ app: req.body?.app === true, auto: req.body?.auto === true })
 }))
+app.post('/api/updates/relaunch-dismiss', wrap(() => updates.dismissRelaunchFailed()))
 // Updating by itself while you're away (updates.js autoView): whether it's the time, and what it
 // waits for. The desktop app says what it waits for itself (POST, from this computer).
 // This computer's bucket for staged rollouts (updates.js): 0-99, picked at random the first time

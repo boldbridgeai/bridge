@@ -34,6 +34,29 @@ export const NODE = { bin: process.execPath, env: IN_APP ? { ELECTRON_RUN_AS_NOD
 // file as it is now.
 export const OWN_NODE_FLAGS = IN_APP ? ['--disable-sigusr1', '--import', (() => { const i = process.execArgv.indexOf('--import'); const v = i >= 0 ? String(process.execArgv[i + 1] || '') : ''; return v.startsWith('data:text/javascript') ? v : pathToFileURL(path.join(ROOT, 'server', 'lockdown.js')).href })()] : []
 
+// Environment for starting the desktop app or its update installer: drops the server's own internal
+// settings (lockdown's list, signing requirement, pipes, Electron's run-as-Node/logging, and on Linux
+// proxy settings including NO_PROXY that serverflags adds) so desktop/startgate.js never refuses to
+// open the app. Keeps BRIDGE_HOME, BRIDGE_PORT and BRIDGE_TELEMETRY.
+const APP_BRIDGE_KEEP = new Set(['BRIDGE_HOME', 'BRIDGE_PORT', 'BRIDGE_TELEMETRY'])
+const APP_ENV_DROP = new Set(['ELECTRON_RUN_AS_NODE', 'ELECTRON_ENABLE_LOGGING', 'ELECTRON_LOG_FILE', 'NODE_USE_ENV_PROXY'])
+const LINUX_PROXY_DROP = new Set(['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'])
+export function cleanAppEnv(base = process.env, extra = {}, { platform = process.platform } = {}) {
+  const out = {}
+  for (const [k, v] of Object.entries(base || {})) {
+    if (v == null) continue
+    if (APP_ENV_DROP.has(k)) continue
+    if (k.startsWith('BRIDGE_') && !APP_BRIDGE_KEEP.has(k)) continue
+    if (platform === 'linux' && LINUX_PROXY_DROP.has(k.toLowerCase())) continue
+    out[k] = v
+  }
+  for (const [k, v] of Object.entries(extra || {})) {
+    if (v == null) delete out[k]
+    else out[k] = v
+  }
+  return out
+}
+
 export const expand = (p) => (typeof p === 'string' && p.startsWith('~') ? path.join(HOME, p.slice(1)) : p)
 export const dataFile = (...parts) => path.join(DATA, ...parts)
 export const cacheFile = (...parts) => path.join(CACHE, ...parts)

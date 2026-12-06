@@ -75,10 +75,26 @@ function Updates() {
   const app = appVersion()
   const { s, save } = useSettings()
   const [state, setState] = useState(null) // checking | installing | { error }
+  useEffect(() => {
+    if (state !== 'installing') return
+    let live = true
+    const id = setInterval(async () => {
+      try {
+        const res = await api('/updates')
+        if (live && res?.failed) { await load(false); setState(null) }
+      } catch { /* server closed for the update */ }
+    }, 2000)
+    return () => { live = false; clearInterval(id) }
+  }, [state]) // eslint-disable-line react-hooks/exhaustive-deps
   const check = async () => { setState('checking'); await load(true); setState(null) }
   const install = async () => {
     setState('installing')
     try { await installUpdate(u) } catch (e) { setState({ error: e.message }) }
+  }
+  const dismissRelaunch = async () => {
+    try { await api('/updates/relaunch-dismiss', { method: 'POST' }) } catch { /* ignore */ }
+    await load(false)
+    window.dispatchEvent(new CustomEvent('bridge-updates-changed'))
   }
   const auto = s ? s.effective.updates?.check !== false : true
   const news = u?.url ? <a className="btn small" href={u.url} target="_blank" rel="noreferrer"><Icon name="external" size={13} /> {t("What's new")}</a> : null
@@ -106,6 +122,17 @@ function Updates() {
           {/* A pre-release, off Early Access and Nightly (left): it's never put back to an older version. */}
           {raw?.channel !== 'early' && raw?.channel !== 'nightly' && isPre(raw.current) && !u.available && <p className="muted small ab-pre-stays">{t('{version} is a pre-release. Bridge AI stays on it until a regular release is newer, then updates to that.', { version: raw.current })}</p>}
           {u.failed && state !== 'installing' && <p className="st-note bad"><Icon name="alert" size={13} /> {t('The last update didn\'t go through: {why}', { why: u.failed.line || t('the installer stopped') })}{u.failed.auto && ` ${t('It was updating by itself while you were away, and tries again in a few hours.')}`}</p>}
+          {u.relaunchFailed && state !== 'installing' && (
+            <p className="st-note bad ab-relaunch-failed">
+              <Icon name="alert" size={13} />{' '}
+              <span>
+                {u.relaunchFailed.line
+                  ? t("Bridge AI {version} was installed, but couldn't reopen by itself: {why}", { version: u.relaunchFailed.version, why: u.relaunchFailed.line })
+                  : t("Bridge AI {version} was installed, but couldn't reopen by itself.", { version: u.relaunchFailed.version })}
+              </span>{' '}
+              <button type="button" className="link-btn small" onClick={dismissRelaunch}>{t('Dismiss')}</button>
+            </p>
+          )}
           {u.available && (
             state === 'installing'
               ? <p className="st-note ok"><Icon name="refresh" size={13} /> {t('Updating to {version}. Bridge AI closes and reopens by itself in a few seconds; your agents carry on where they were.', { version: u.latest })}</p>

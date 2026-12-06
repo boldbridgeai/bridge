@@ -309,7 +309,7 @@ app.setName(DEV ? 'Bridge AI Dev' : 'Bridge AI')
 // A separate data folder (BRIDGE_HOME) is a separate Bridge AI: give it its own window profile so it
 // can run next to your usual one.
 if (process.env.BRIDGE_HOME) app.setPath('userData', path.join(DATA, 'desktop'))
-if (!app.requestSingleInstanceLock()) app.quit()
+if (!app.requestSingleInstanceLock()) { app.quit(); return }
 const STATE = path.join(app.getPath('userData'), 'window.json')
 
 let win = null
@@ -851,13 +851,14 @@ ipc.handle('bridge:full-screen', (e, on) => {
 // Seconds since you last touched the computer, so a window left in front while you're away
 // doesn't keep your phone quiet.
 ipc.handle('bridge:idle', (e) => (fromApp(e) ? powerMonitor.getSystemIdleTime() : null))
+// Built app: relaunch with no arguments so macOS's -psn_ or any stale switch isn't carried over.
+const relaunchApp = () => { relaunching = true; app.relaunch(BUNDLED ? { args: [] } : undefined) }
 // Restart Bridge AI, server too: what you allow in System Settings (Full Disk Access, say) only
 // reaches processes started after. The relaunched app starts the server again. Agents keep
 // running in the terminal host meanwhile, unless Keep agents running is off.
 ipc.handle('bridge:restart', (e) => {
   if (!fromApp(e)) return false
-  relaunching = true
-  app.relaunch()
+  relaunchApp()
   stopServer()
   app.quit()
   return true
@@ -1591,7 +1592,45 @@ async function checkForUpdates() {
   const { response } = await say({ message: `${APP_NAME} ${u.latest} is out`, detail: `You have ${forApp ? mine : u.current}. ${APP_NAME} restarts when the update is in.`, buttons: ['Update now', 'Later'], defaultId: 0, cancelId: 1 })
   if (response !== 0) return
   const r = await fetch(`${URL_BASE}/api/updates/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: forApp }), signal: AbortSignal.timeout(30000) }).then((x) => x.json(), (e) => ({ error: e.message }))
-  if (r?.error) say({ type: 'warning', message: 'Couldn\'t update', detail: r.error })
+  if (r?.error) return say({ type: 'warning', message: 'Couldn\'t update', detail: r.error })
+  if (r?.started) watchUpdateInstall(say)
+}
+// If the installer fails before closing the app (download or checksum error, say), surface it
+// instead of leaving Check for Updates… silent after returning.
+function watchUpdateInstall(say) {
+  let tries = 0
+  const tick = setInterval(async () => {
+    if (quitting || relaunching || ++tries > 15) return clearInterval(tick)
+    try {
+      const st = await fetch(`${URL_BASE}/api/updates`, { signal: AbortSignal.timeout(5000) }).then((x) => (x.ok ? x.json() : null))
+      if (st?.failed) {
+        clearInterval(tick)
+        say({ type: 'warning', message: 'Couldn\'t update', detail: st.failed.line || 'The installer stopped before finishing.' }).catch(() => {})
+      }
+    } catch { /* server stopped for the update, or restarting */ }
+  }, 2000)
+  tick.unref?.()
+}
+// If the last update installed the new version but couldn't reopen Bridge AI (install.sh /
+// install.ps1 wrote relaunch-failed.json), log it once and show a notification pointing to About &
+// Updates (which keeps the notice until dismissed).
+function noteRelaunchFailure() {
+  const file = path.join(DATA, 'cache', 'update', 'relaunch-failed.json')
+  let m = null
+  try { m = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) } catch { return }
+  if (!m || typeof m !== 'object' || m.notified) return
+  if (m.at && Date.now() - Number(m.at) >= 7 * 24 * 60 * 60 * 1000) return
+  const ver = typeof m.version === 'string' && m.version ? m.version : app.getVersion()
+  const why = typeof m.line === 'string' && m.line ? m.line.slice(0, 300) : ''
+  desktopLog(`Bridge AI ${ver} didn't reopen by itself after updating${why ? `: ${why}` : ''}.`)
+  try { fs.writeFileSync(file, JSON.stringify({ ...m, notified: Date.now() })) } catch { /* not fatal */ }
+  if (!Notification.isSupported()) return
+  const n = new Notification({
+    title: 'Bridge AI didn\'t reopen after updating',
+    body: `${APP_NAME} ${ver} is installed, but couldn't reopen by itself${why ? ` (${why})` : ''}. Click for details.`,
+  })
+  n.on('click', () => tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } }))`, true).catch(() => {}))
+  n.show()
 }
 // 1.24.0 < 1.24.1 < 2.0.0, and a pre-release before its version (3.13.0-beta.1 < 3.13.0), as
 // shared/version.js compares them (a copy: this file can't import it before it's needed).
@@ -2038,9 +2077,17 @@ function noPicker(why) {
 let relaunching = false
 let systemGoing = false
 let quitTold = false
+// An update started recently (server/updates.js tried.json): the installer sends SIGTERM to close
+// the app and server together, so before-quit shouldn't stall 800 ms or write remote-quit.json.
+function updateInProgress() {
+  try {
+    const t = JSON.parse(fs.readFileSync(path.join(DATA, 'cache', 'update', 'tried.json'), 'utf8'))
+    return !!t && !t.failed && t.from === app.getVersion() && Date.now() - Number(t.at || 0) < 10 * 60_000
+  } catch { return false }
+}
 app.on('before-quit', (e) => {
   quitting = true
-  if (quitTold || relaunching || systemGoing) return
+  if (quitTold || relaunching || systemGoing || updateInProgress()) return
   quitTold = true
   e.preventDefault()
   // (Not said, the server down or slow: a mark in the data folder it takes as it starts.)
@@ -2129,7 +2176,7 @@ function transcribeOpened() {
 }
 app.on('activate', () => { if (!win) createWindow(); else win.show() })
 app.on('window-all-closed', () => { win = null })
-app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop() })
+app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
 
 // The computer is shutting down or restarting: the server keeps the open agents, and which were in
 // the middle of something, to reopen afterwards, before their terminals end (Windows warns Bridge
@@ -2203,7 +2250,7 @@ app.whenReady().then(async () => {
     // (Watch a screen on macOS 14, which has no picker of macOS's own: the main screen, from the
     // window recording a meeting, while it records.)
     mayStream: (wc, o) => IS_MAC && wc === recorder && recordingConfirmed() && /^screen:\d+$/.test(String(o.id)) && Number(o.fps || 0) <= 15,
-    restart: () => { relaunching = true; app.relaunch(); app.quit() },
+    restart: () => { relaunchApp(); app.quit() },
     allowScreen: () => { bridgeScreen.watch(GUIDE_MS); askFor('screen') },
     power: powerSaveBlocker,
     wake: () => { if (IS_MAC) execFile('/usr/bin/caffeinate', ['-u', '-t', '2'], { timeout: 5000 }, () => {}) },
@@ -2235,6 +2282,7 @@ app.whenReady().then(async () => {
   watchCalls()
   startUpdatingWhileAway()
   startWakePing()
+  noteRelaunchFailure()
   // Files dropped on the Dock icon as the app opened: transcribed now it's up.
   if (toTranscribe.length) transcribeOpened()
   if (toTools.length) toolsOpened()
