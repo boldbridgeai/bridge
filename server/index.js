@@ -5291,7 +5291,10 @@ const widgetModel = {
     if (widgets.toolsOff(m.id)) return { id: m.id, label: m.label }
     const own = modelJobs.listOf(cfg, 'tidy')
     const list = await ranked()
-    const other = own ? own.find((id) => widgets.toolsOff(id) && list.some((x) => x.id === id)) : list.find((x) => widgets.toolsOff(x.id) && chatModels.isLocal(x.id) === chatModels.isLocal(m.id))?.id
+    const chain = own || (m.router ? modelJobs.routerChain(cfg) : null)
+    const other = (own ? own.find((id) => widgets.toolsOff(id) && list.some((x) => x.id === id))
+      : chain?.find((id) => widgets.toolsOff(id) && list.some((x) => x.id === id))
+        || list.find((x) => widgets.toolsOff(x.id) && chatModels.isLocal(x.id) === chatModels.isLocal(m.id))?.id)
     if (!other) throw Object.assign(new Error(`${m.label || m.id} can't answer with its tools off, and there's no other model to make widgets with: pick one for Titles and tidy-ups in ${placeEn('models')}`), { code: 'tools' })
     return { id: other, label: list.find((x) => x.id === other)?.label || null }
   },
@@ -6789,11 +6792,20 @@ const deskToldFolder = ({ bot, folder, leadsTo }) => {
 }
 // The files an answering agent opened in its run, from its conversation (for the record).
 const READS = new Set(['Read', 'Grep', 'Glob', 'read_file', 'shell', 'exec_command'])
+const HOME_DIR = os.homedir()
+const HOME_REAL = (() => { try { return fs.realpathSync(HOME_DIR) } catch { return HOME_DIR } })()
+const tildeHome = (s) => {
+  const v = String(s || '')
+  for (const h of HOME_REAL !== HOME_DIR ? [HOME_DIR, HOME_REAL] : [HOME_DIR]) {
+    if (v === h || v.startsWith(`${h}/`) || v.startsWith(`${h}\\`)) return `~${v.slice(h.length)}`
+  }
+  return v
+}
 async function readsOf(h) {
   if (!h.sessionId) return []
   const since = Date.parse(h.startedAt || 0) - 2000
   const msgs = transcript({ kind: h.kind, sessionId: h.sessionId, cwd: h.cwd }).messages || []
-  return msgs.filter((m) => m.role === 'tool' && READS.has(m.tool) && (!m.ts || Date.parse(m.ts) >= since)).map((m) => ({ tool: m.tool, what: String(m.hint || '').replace(os.homedir(), '~') })).filter((x) => x.what)
+  return msgs.filter((m) => m.role === 'tool' && READS.has(m.tool) && (!m.ts || Date.parse(m.ts) >= since)).map((m) => ({ tool: m.tool, what: tildeHome(m.file || m.hint || '') })).filter((x) => x.what)
 }
 // The file its agent keeps its conversation in, to keep beside its record (D4).
 const transcriptOf = (h) => { try { return h.sessionId ? locate(h.kind, h.sessionId, h.cwd) : null } catch { return null } }

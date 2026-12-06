@@ -105,7 +105,7 @@ export function clean(x, words = null) {
   if (kind === 'button') view = 'button'
   if (kind === 'agent' && view === 'button') view = 'text'
   const reads = obj(o.reads)
-  const source = typeof reads?.source === 'string' && SOURCES[reads.source] ? reads.source : typeof o.reads === 'string' && SOURCES[o.reads] ? o.reads : null
+  const source = typeof reads?.source === 'string' && Object.hasOwn(SOURCES, reads.source) ? reads.source : typeof o.reads === 'string' && Object.hasOwn(SOURCES, o.reads) ? o.reads : null
   const w = {
     title: str(o.title, LIMITS.title) || 'My widget',
     icon: ICONS.includes(o.icon) ? o.icon : 'sparkle',
@@ -135,7 +135,7 @@ export function clean(x, words = null) {
   // Buttons: up to two (a Button widget's is its one big button), each something it may do.
   for (const b of (Array.isArray(o.buttons) ? o.buttons : []).slice(0, 2)) {
     const bo = obj(b)
-    const does = typeof bo?.does === 'string' && DOES[bo.does] ? bo.does : null
+    const does = typeof bo?.does === 'string' && Object.hasOwn(DOES, bo.does) ? bo.does : null
     if (!does) continue
     const on = DOES[does].on
     if (on && !on.includes(source)) continue
@@ -165,7 +165,7 @@ export function clean(x, words = null) {
 // but words, and never reaches a model as instructions.
 export function cleanData(source, d) {
   const o = obj(d) || {}
-  const def = SOURCES[source]
+  const def = typeof source === 'string' && Object.hasOwn(SOURCES, source) ? SOURCES[source] : null
   const fields = def ? def.fields : FIELD_SLOTS
   const rows = (Array.isArray(o.rows) ? o.rows : []).slice(0, 20).map((r) => {
     const ro = obj(r) || {}

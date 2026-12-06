@@ -880,7 +880,13 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // was kept has it kept now, but only where it leads where its name says (no link on the way): one
   // that leads elsewhere waits for you to say, as one that's changed does.
   const home = os.homedir()
-  const shown = (p) => (p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p)
+  const homeReal = (() => { try { return fs.realpathSync(home) } catch { return home } })()
+  const shown = (p) => {
+    for (const h of homeReal !== home ? [home, homeReal] : [home]) {
+      if (p === h || p.startsWith(h + path.sep)) return `~${p.slice(h.length)}`
+    }
+    return p
+  }
   // A folder that leads somewhere else now, first noticed: when, by bot, folder and where it leads,
   // and you told then (toldFolder), once for each change (forgotten once it's read again, so the
   // next change is told too); Needs You lists it (foldersWaiting).
@@ -2321,8 +2327,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     for (const r of reads) {
       if (out.length >= 20) break
       const p = path.resolve(String(r.what || '').replace(/^~(?=$|[\\/])/, home))
-      if (seen.has(p) || !folders.some((f) => inside(p, f.path))) continue
-      seen.add(p)
+      const realP = await fs.promises.realpath(p).catch(() => p)
+      if (seen.has(realP) || !folders.some((f) => inside(p, f.path) || (f.real && inside(realP, f.real)))) continue
+      seen.add(realP)
       try { const st = await fs.promises.stat(p); if (!st.isFile() || st.size > 1024 * 1024) continue; out.push({ shown: shown(p), text: await fs.promises.readFile(p, 'utf8') }) } catch { /* gone */ }
     }
     return out

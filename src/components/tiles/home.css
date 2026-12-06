@@ -160,6 +160,8 @@ button.ht-n:hover { color: var(--accent); }
 .ht.start:not(.h2) .home-box > :first-child { flex: 1; min-width: 0; }
 .ht.start:not(.h2) .home-chips { margin: 0; flex: none; flex-wrap: nowrap; }
 .ht.start:not(.h2) .home-chips > :not(:first-child):not(.home-send):not(.home-grow) { display: none; }
+.ht.start.wide:not(.h2) .home-chips > .home-chip-model { display: inline-flex; }
+.ht.start.wide:not(.h2) .home-chips > .home-chip-model .home-chip { max-width: 150px; }
 .ht.ht-app .ht-n { align-self: stretch; text-align: left; }
 
 /* Ask Chief of Staff: one line to type in (a field, which never wraps). */
