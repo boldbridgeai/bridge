@@ -207,7 +207,7 @@ try {
   // Settings on the desktop, to see it's as it is there: You, with the sections down the left.
   await desk.p.locator('.settings-btn').click()
   await desk.p.locator('.modal.settings .st-nav').waitFor({ timeout: 8000 })
-  const deskSettings = await desk.p.evaluate(() => ({ title: document.querySelector('.st-head h3')?.innerText.trim(), nav: [...document.querySelectorAll('.st-nav .st-nav-item')].map((e) => e.querySelector(':scope > span:not(.st-chip)')?.innerText.trim()), bar: !!document.querySelector('.st-bar, .st-back, .st-list') }))
+  const deskSettings = await desk.p.evaluate(() => ({ title: document.querySelector('.st-head h3')?.innerText.trim(), nav: [...document.querySelectorAll('.st-nav .st-nav-item')].map((e) => e.querySelector(':scope > span:not(.st-chip):not(.gi)')?.innerText.trim()), bar: !!document.querySelector('.st-bar, .st-back, .st-list') }))
   await desk.p.keyboard.press('Escape')
   ok(!desk.errors.length, 'no page errors on the desktop', desk.errors)
   await desk.ctx.close()
@@ -293,7 +293,7 @@ try {
         tabs: !!m?.querySelector('.st-nav-item'),
         full: !!r && Math.round(r.left) === 0 && Math.round(r.width) === innerWidth,
         lede: m?.querySelector('.st-lede')?.innerText.trim() || null,
-        rows: [...(m?.querySelectorAll('.st-list-row') || [])].map((e) => { const b = e.getBoundingClientRect(); const n = e.querySelector('b'); return { name: [...(n?.childNodes || [])].filter((c) => !c.classList?.contains('st-chip')).map((c) => c.textContent).join('').trim(), beta: !!n?.querySelector('.st-chip.beta'), hint: e.querySelector('.m-more-text > span')?.innerText.trim(), icon: !!e.querySelector('.m-more-ico svg'), h: Math.round(b.height), inside: b.left >= 0 && b.right <= innerWidth } }),
+        rows: [...(m?.querySelectorAll('.st-list-row') || [])].map((e) => { const b = e.getBoundingClientRect(); const n = e.querySelector('b'); return { name: [...(n?.childNodes || [])].filter((c) => !c.classList?.contains('st-chip')).map((c) => c.textContent).join('').trim(), beta: !!n?.querySelector('.st-chip.beta'), hint: e.querySelector('.m-more-text > span')?.innerText.trim(), icon: !!e.querySelector('.gi svg'), h: Math.round(b.height), inside: b.left >= 0 && b.right <= innerWidth } }),
       }
     })
     const list = await sheet()

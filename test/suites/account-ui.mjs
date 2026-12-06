@@ -136,7 +136,7 @@ try {
   ok(await s.p.locator('.acct-early button', { hasText: 'Request Early Access' }).count() === 1 && await s.p.locator('.acct-relay button', { hasText: 'Request access' }).count() === 1, 'Early Access and Bridge AI\'s relay, each to ask for')
 
   // ---------- Account & Backup, beside Devices & Access and Notifications ----------
-  const navs = (await s.p.locator('.st-nav-item > span:not(.st-chip)').allInnerTexts()).map((x) => x.trim())
+  const navs = (await s.p.locator('.st-nav-item > span:not(.st-chip):not(.gi)').allInnerTexts()).map((x) => x.trim())
   ok(navs.includes(ACCT) && navs.includes(DEV) && navs.includes('Notifications') && !navs.includes('Account') && !navs.includes('Back Up & Move') && !navs.includes('Account & Devices') && JSON.stringify(await tabsOf(s.p)) === JSON.stringify(['Account', 'Back Up & Move']) && (await s.p.locator('.st-head h3').innerText()) === ACCT, 'with accounts, Account is a tab of Account & Backup, with Back Up & Move, beside Devices & Access and Notifications', { navs, tabs: await tabsOf(s.p) })
   const missedDesk = await lands(s.p, WAYS)
   ok(!missedDesk.length, 'every way in that went to Account or Devices (and each setting in them) lands on its place: Account & Backup, Devices & Access or Notifications', missedDesk)
