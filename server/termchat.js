@@ -1,0 +1,208 @@
+// Chat for an agent whose conversation Bridge AI can't read from its own logs (agents.js: no
+// caps.chat: OpenCode, Amp, Goose, Crush, Grok, Aider, Muse, Kiro CLI, Kimi Code, Auggie, Droid,
+// Mistral Vibe, and your own agents), and for one whose log isn't found (Antigravity CLI's, until
+// its first message has gone in; index.js chatOf). What you sent it, as Bridge AI typed it in (or
+// gave it as its first message), each followed by what its terminal showed after it, cleaned into a
+// reply: the lines below your message as the agent echoed it, down to its input box and the hints
+// under it, without its working line, the box's borders or its reply marks. A reply is looked for
+// while your message is still in the terminal's last lines, and kept once found, so it stays when the
+// terminal has scrolled on. Where none can be found (the agent redrew its screen without your
+// message on it), there's no reply and Chat says the replies show in the terminal. Every message
+// says it's from the terminal (terminal: true), and none is ever made up.
+//   noteSent(paneId, text)      a message that went into the agent (promptsafe.js typeIn, the
+//                               first message at launch)
+//   transcript(agent, read)     { supported, terminal, messages } for Chat; read(paneId, lines): the
+//                               terminal's last lines (runtime read, ANSI)
+//   preview(paneId)             its last message, as kept, for board tiles
+//   matches(paneId, messages)   whether a log found for it has what Bridge AI sent it
+// Kept in cache/termchat.json, the latest PER_PANE messages of the latest PANES agents.
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { cacheFile, writeFileAtomic } from './paths.js'
+import { paneKey } from './scope.js'
+import { excerpt } from '../shared/excerpt.js'
+
+const PER_PANE = 60 // messages kept for each agent
+const PANES = 200 // agents kept
+const LINES = 800 // of the terminal looked through for replies
+const REPLY_MAX = 20000
+
+// eslint-disable-next-line no-control-regex
+export const plain = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '').replace(/\x1b[()][A-Z0-9]/g, '').replace(/\x1b[=>78]/g, '').replace(/\r/g, '')
+const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
+
+// A line as its words: the borders a box draws round it taken off (│ … │, ┃, ║), and the marks an
+// agent puts before a reply or your message (✦ Gemini's and Antigravity's, ⏺ ● Claude Code's, > ›
+// ❯ a prompt's).
+const BORDER_L = /^\s*[│┃║|]\s?/
+const BORDER_R = /\s?[│┃║|]\s*$/
+export const unboxed = (l) => String(l).replace(BORDER_L, '').replace(BORDER_R, '').replace(/\s+$/, '')
+const MARK = /^\s*(?:[✦⏺●◆◇▸▶•✻✳✶✢✽∙·]|[>›❯»](?=\s))\s?/
+// Not part of a reply: a rule or a box's edge, the working line (a spinner and esc to cancel, or a
+// word ending in "…" with a time), and the hints a terminal agent shows under its box.
+const RULE = /^\s*[╭╮╰╯┌┐└┘├┤┬┴┼─━═╌┄┈╍┅┉\-_=]{3,}.*$|^\s*[╭╮╰╯┌┐└┘─━═]+\s*$/
+const WORKING = /(esc|escape|⎋)\s*(to\s+)?(interrupt|cancel|stop)|ctrl\+c\s+to\s+(interrupt|cancel|stop)|press esc to stop|^\s*[⠀-⣿◐◓◑◒|/\\-]\s+\S.*(…|\.\.\.)\s*(\(\d+s?.*\))?\s*$|^\s*[A-Z][\w' -]{1,40}(…|\.\.\.)\s*\(?\d+s\)?\s*$/i
+const HINT = /\?\s*for shortcuts|alt\+m to send|shift\+tab|ctrl\+[a-z]\s|tokens?\b.*(left|used)|context (left|window)|\d+%\s*(context|left)|\/help\b|accept edits|auto-accept|yolo mode|bypass permissions|type your message|ask anything|send a message|@path\/to\/file|press enter|enter to send|for commands/i
+const PROMPT = /^\s*(?:[│┃|]\s*)?[>›❯»*]\s*(?:[│┃|]\s*)?$/
+
+// Where the agent's input box and what's under it begin, from the bottom: the last lines of rules,
+// a box's edges, an empty prompt, hints, and blank lines (at most 16 lines up).
+export function chromeFrom(lines) {
+  // (The rows under what's drawn, empty, first: a terminal is as tall as it is.)
+  let bottom = lines.length
+  while (bottom > 0 && !lines[bottom - 1].trim()) bottom--
+  let at = bottom
+  for (let i = bottom - 1; i >= Math.max(0, bottom - 16); i--) {
+    const l = lines[i]
+    const w = unboxed(l).trim()
+    if (!l.trim() || RULE.test(l) || PROMPT.test(l) || HINT.test(l) || WORKING.test(w) || /^[\s╭╮╰╯┌┐└┘│─━]+$/.test(l)) { at = i; continue }
+    // A prompt line with something typed in it, inside the box: still the box.
+    if (/^\s*[│┃|]?\s*[>›❯]\s+\S/.test(l) && i > 0 && (RULE.test(lines[i - 1]) || /^\s*[╭┌]/.test(lines[i - 1]))) { at = i; continue }
+    break
+  }
+  return at
+}
+
+// Where your message shows on screen, by its first line's first 48 characters: a line it starts
+// (after a prompt's mark: "> fix the header"), else one it's in that isn't a reply's (a reply that
+// says your words back, "● Done: fix the header", isn't where you said them). One an agent shows only
+// as "[Pasted text #1]" isn't found, and gets no reply.
+const startOf = (text) => norm(String(text).split('\n').find((l) => l.trim()) || '').slice(0, 48)
+function findEcho(lines, text, before) {
+  const want = startOf(text)
+  if (!want) return -1
+  const top = Math.min(before, lines.length) - 1
+  for (let i = top; i >= 0; i--) if (norm(unboxed(lines[i]).replace(MARK, '')).startsWith(want)) return i
+  for (let i = top; i >= 0; i--) if (!REPLY_MARK.test(unboxed(lines[i])) && norm(unboxed(lines[i])).includes(want)) return i
+  return -1
+}
+// How many lines from there it takes: its lines as they show, each found in turn (a long one, wrapped,
+// counted by its words).
+function echoEnd(lines, at, text) {
+  const words = norm(text)
+  let seen = ''
+  let i = at
+  for (; i < lines.length && i < at + 400; i++) {
+    const w = norm(unboxed(lines[i]).replace(MARK, ''))
+    if (!w) { if (seen.length >= words.length) break; continue }
+    if (!words.includes(w) && !(i === at)) break
+    seen = `${seen} ${w}`.trim()
+    if (seen.length >= words.length) { i++; break }
+  }
+  return i
+}
+// A reply's lines as words: borders, the working line and hints off, the mark an agent puts before
+// a reply (✦, ⏺, ●) off its first line and the indent under it off the rest; blank lines at its ends
+// and more than one together gone.
+const REPLY_MARK = /^(\s*)[✦⏺●◆](\s?)/
+function cleanReply(lines) {
+  const kept = []
+  for (const l of lines) {
+    if (RULE.test(l) || /^[\s╭╮╰╯┌┐└┘│─━]+$/.test(l)) continue
+    const w = unboxed(l)
+    if (WORKING.test(w)) continue
+    if (!w.trim() && (!kept.length || !kept.at(-1).trim())) continue
+    kept.push(w)
+  }
+  while (kept.length && !kept.at(-1).trim()) kept.pop()
+  if (!kept.length) return ''
+  const m = REPLY_MARK.exec(kept[0])
+  if (m) kept[0] = kept[0].slice(m[0].length)
+  const rest = kept.slice(m ? 1 : 0).filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length)
+  const ind = rest.length ? Math.min(...rest) : 0
+  return kept.map((l, i) => (i === 0 && m ? l : l.slice(Math.min(ind, l.match(/^ */)[0].length)))).join('\n').slice(0, REPLY_MAX).trim()
+}
+
+// The replies on screen, for messages sent in this order: { [id]: text } for each found. Looked for
+// from the newest up, each above the one after it (a message sent twice, "yes", is the newest's
+// where it shows last). A message's reply is what's between it and the next one found, or the box at
+// the bottom for the last.
+export function repliesFrom(screen, turns) {
+  const lines = plain(screen).split('\n')
+  const end = chromeFrom(lines)
+  const placed = []
+  let to = end
+  for (let k = turns.length - 1; k >= 0; k--) {
+    const at = findEcho(lines, turns[k].text, to)
+    if (at < 0) continue
+    placed.unshift({ id: turns[k].id, at, after: echoEnd(lines, at, turns[k].text) })
+    to = at
+  }
+  const out = {}
+  for (let k = 0; k < placed.length; k++) {
+    const f = placed[k]
+    const stop = k + 1 < placed.length ? placed[k + 1].at : end
+    const text = f.after < stop ? cleanReply(lines.slice(f.after, stop)) : ''
+    if (text) out[f.id] = text
+  }
+  return out
+}
+
+export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
+  let all = {}
+  try { all = JSON.parse(fs.readFileSync(file, 'utf8')) || {} } catch { all = {} }
+  let timer = null
+  const looked = new Map() // pane key -> when its terminal was last looked at
+  const save = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => { try { fs.mkdirSync(path.dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify(all)) } catch { /* next time */ } }, 500)
+    timer.unref?.()
+  }
+  function noteSent(paneId, text) {
+    const said = String(text || '').trim()
+    if (!paneId || !said) return
+    const k = paneKey(paneId)
+    const list = all[k] || []
+    // (The same message noted twice, as it went in and as its route saw it go: once.)
+    const last = list.at(-1)
+    if (last && last.text === said && Date.now() - Date.parse(last.at) < 5000) return
+    list.push({ id: crypto.randomBytes(4).toString('hex'), text: said.slice(0, 20000), at: new Date().toISOString() })
+    all[k] = list.slice(-PER_PANE)
+    // The oldest agents' go first.
+    const keys = Object.keys(all)
+    if (keys.length > PANES) for (const x of keys.sort((a, b) => Date.parse(all[a].at(-1)?.at || 0) - Date.parse(all[b].at(-1)?.at || 0)).slice(0, keys.length - PANES)) delete all[x]
+    save()
+  }
+  async function transcript(agent, read) {
+    const k = paneKey(agent.paneId)
+    const list = all[k] || []
+    // (The terminal looked at once a second and a half at most: Chat's live feed asks twice a second.)
+    if (list.length && read && Date.now() - (looked.get(k) || 0) > 1500) {
+      looked.set(k, Date.now())
+      let screen = null
+      try { screen = await read(agent.paneId, LINES) } catch { /* gone: what was kept */ }
+      if (screen != null) {
+        const got = repliesFrom(screen, list)
+        let changed = false
+        for (const t of list) {
+          if (got[t.id] && got[t.id] !== t.reply?.text) { t.reply = { text: got[t.id], at: t.reply?.text && got[t.id].startsWith(t.reply.text) ? t.reply.at : new Date().toISOString() }; changed = true }
+        }
+        if (changed) save()
+      }
+    }
+    const messages = []
+    for (const t of list) {
+      messages.push({ id: `tc-${t.id}`, role: 'user', text: t.text, ts: t.at, terminal: true })
+      if (t.reply?.text) messages.push({ id: `tc-${t.id}-r`, role: 'assistant', text: t.reply.text, ts: t.reply.at, terminal: true })
+    }
+    return { supported: true, terminal: true, messages, more: null }
+  }
+  // Its last message, for board tiles and Home (transcripts.js preview's shape): what it showed last
+  // as kept, or what you sent last. Nothing read here.
+  function preview(paneId) {
+    const t = (all[paneKey(paneId)] || []).at(-1)
+    if (!t) return null
+    const said = t.reply?.text || t.text
+    return { text: excerpt(said, 220), said: said.slice(0, 4000), role: t.reply?.text ? 'assistant' : 'user', tool: null, ts: t.reply?.at || t.at }
+  }
+  // Whether a log found for it is its own: it has a message Bridge AI sent it (or none was sent).
+  // (Antigravity CLI's says nothing of its folder: one begun by another agy at the same moment isn't.)
+  function matches(paneId, messages) {
+    const sent = all[paneKey(paneId)] || []
+    if (!sent.length) return true
+    const theirs = new Set((messages || []).filter((m) => m.role === 'user').map((m) => startOf(m.text)))
+    return sent.some((t) => theirs.has(startOf(t.text)))
+  }
+  return { noteSent, transcript, preview, matches }
+}

@@ -19,16 +19,19 @@ import { handed } from '../screenHanded.js'
 // ---------- the @ menu's row ----------
 // What the computer the agent runs on says of it (show, ready, need, asks), asked as the menu opens
 // and again after a fix.
+// asked: it has answered (or couldn't be asked: failed, with why).
 export function useScreenRow(pane, open) {
   const [st, setSt] = useState(null)
+  const [asked, setAsked] = useState(null) // { pane, failed? }
   const [n, setN] = useState(0)
   useEffect(() => {
     if (!open || !pane) return
     let live = true
-    api(`/screen-use/status?pane=${encodeURIComponent(pane)}`).then((d) => { if (live) setSt(d) }, () => { if (live) setSt(null) })
+    api(`/screen-use/status?pane=${encodeURIComponent(pane)}`).then((d) => { if (live) { setSt(d); setAsked({ pane }) } }, (e) => { if (live) { setSt(null); setAsked({ pane, failed: e.message }) } })
     return () => { live = false }
   }, [pane, open, n])
-  return { st: open ? st : null, refresh: () => setN((x) => x + 1) }
+  const done = asked?.pane === pane ? asked : null
+  return { st: open && done ? st : null, asked: open ? done : null, refresh: () => setN((x) => x + 1) }
 }
 const FIXES = { 'turn-on': tx('Turn On'), accessibility: tx('Allow'), screen: tx('Allow'), restart: tx('Start Again') }
 // The row: picked when it's ready, @screen goes in; else what one click does (its badge), or what's
@@ -48,6 +51,18 @@ export function screenItem(st) {
     screen: st,
   }
 }
+// @screen typed out where the row isn't offered (screenItem gives none): it's still there, first, so
+// the menu never offers only files whose names match. While the computer is asked, it says so; where
+// it can't be given (an agent that can't have the tools, a computer whose screen can't be used, the
+// computer not answering), why. Picked, that's said under the box and nothing goes in.
+export function screenAside(row) {
+  const st = row?.st
+  const base = { key: 'screen', kind: 'screen', icon: 'screen', label: t('Screen') }
+  if (!row?.asked) return { ...base, description: t('Checking whether this agent can use the screen…'), badge: null, aside: 'checking' }
+  const why = st?.why || (row.asked.failed ? t('Couldn\'t ask this agent\'s computer about its screen: {error}', { error: row.asked.failed }) : t('This agent can\'t be given the screen here.'))
+  return { ...base, description: why, title: why, badge: t('Not available'), aside: 'off', screen: st }
+}
+
 // One click on a row that needs something: the fix, here; true once it's done (the row is asked
 // again), false when there's nothing to do here (said in note).
 export async function fixScreen(st, pane, { note, restarted }) {

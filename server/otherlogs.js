@@ -1,10 +1,12 @@
 // Chat for agents beyond Claude Code and Codex, from the conversation logs they write themselves:
-// Gemini CLI, Qwen Code, GitHub Copilot CLI and Cursor Agent. For each: where its log for a folder
-// is, the session it started after a time (agents.js sessionId 'discover': no new flags, so an
+// Gemini CLI, Qwen Code, GitHub Copilot CLI, Cursor Agent and Antigravity CLI. For each: where its
+// log for a folder is, the session it started after a time (agents.js sessionId 'discover': no new flags, so an
 // older version still starts), and its messages in the shape Chat shows (transcripts.js).
 // Formats as of Gemini CLI 0.64, Qwen Code 0.25, Copilot CLI 1.0.63 and Cursor Agent 2026.10.01,
-// read from their published source. OpenCode, Crush and Goose keep theirs in SQLite and Amp on its
-// servers, so they stay terminal only. A log this can't read shows nothing, never an error.
+// read from their published source; Antigravity CLI's as its docs and others' readers of it say.
+// OpenCode, Crush, Goose, Kiro CLI and Grok keep theirs in SQLite and Amp on its servers: their Chat
+// is made from their terminal (termchat.js), as is any of these whose log isn't found. A log this
+// can't read shows nothing, never an error.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -207,7 +209,50 @@ const cursor = {
   read: cursorRead,
 }
 
-export const OTHER = { gemini, qwen, copilot, cursor }
+// ---------- Antigravity CLI ----------
+// ~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript.jsonl, the
+// transcript its hooks are given (antigravity.google/docs/hooks: transcriptPath), and since 1.5.22
+// transcript_full.jsonl beside it, not cut short, which is read when it's there. A line per step:
+// { step_index, source, type, status, created_at, content, tool_calls: [{ name, args }] }; your
+// message a USER_INPUT step, its words in <USER_REQUEST>, and its replies PLANNER_RESPONSE steps
+// (as Arize's tracing for it reads them: github.com/Arize-ai/coding-harness-tracing,
+// tracing/antigravity/hooks/transcript.py). Rewritten when it compacts a conversation, so it's read
+// whole each time. Its conversations themselves are SQLite (conversations/<id>.db), not read. Nothing
+// in a transcript says its folder: the conversation is the first one begun after the agent started
+// that no other agent has (findSession), and a log this can't read shows the terminal's chat instead.
+const agyRoot = () => path.join(HOME, '.gemini', 'antigravity-cli', 'brain')
+const agyFile = (id) => {
+  const d = path.join(agyRoot(), id, '.system_generated', 'logs')
+  for (const n of ['transcript_full.jsonl', 'transcript.jsonl']) if (fs.existsSync(path.join(d, n))) return path.join(d, n)
+  return null
+}
+const unwrapRequest = (t) => {
+  const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(t)
+  return (m ? m[1] : t.replace(/<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?<\/\1>/g, '')).trim()
+}
+function agyRead(file) {
+  const out = []
+  for (const e of readLines(file)) {
+    const ts = e.created_at || undefined
+    const content = textOf(e.content)
+    if (e.type === 'USER_INPUT' || (e.source === 'USER_EXPLICIT' && !e.type)) { const t = unwrapRequest(content); if (t) out.push({ role: 'user', text: t, ts }) }
+    else if (e.type === 'PLANNER_RESPONSE') {
+      if (content) out.push({ role: 'assistant', text: content, ts })
+      for (const c of e.tool_calls || []) if (c?.name) out.push(tool(c.name, c.args && typeof c.args === 'object' ? c.args : {}, ts, null))
+    }
+  }
+  return out
+}
+const agy = {
+  discover(cwd, since, taken = new Set()) {
+    const found = list(agyRoot()).filter((id) => /^[\w-]{8,64}$/.test(id) && !taken.has(id)).map((id) => ({ id, f: agyFile(id) })).filter((x) => x.f && born(x.f) >= since - 5000).sort((a, b) => born(a.f) - born(b.f))
+    return found[0]?.id || null
+  },
+  locate(id) { return /^[\w-]{8,64}$/.test(id) ? agyFile(id) : null },
+  read: agyRead,
+}
+
+export const OTHER = { gemini, qwen, copilot, cursor, agy }
 // Where each keeps its logs, every folder's together (agenttokens.js reads the tokens in them):
 // Gemini CLI's tmp/<project>/chats, Qwen Code's projects/<folder>/chats, Copilot CLI's
 // session-state/<id>, Cursor Agent's projects/<folder>/agent-transcripts/<id>.

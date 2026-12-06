@@ -11,7 +11,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
-import { transcript, earlier, replyDiffs, markUndone, preview, locate, imageFrom, written, forget as forgetLog } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, forget as forgetLog } from './transcripts.js'
+import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
 import { ttyHandler } from './tty.js'
@@ -63,7 +64,7 @@ import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
 import { MEETING_KEYS } from '../shared/mentions.js'
-import { promptSafe, draftIn, typeIn } from './promptsafe.js'
+import { promptSafe, draftIn, typeIn, onTyped } from './promptsafe.js'
 import { rewindAndSend, codexRewindAndSend, undoReply, btwAnswer } from './rewind.js'
 import { makeNews } from './news.js'
 import { pickRuntime, fellBack } from './runtime/index.js'
@@ -499,6 +500,13 @@ const wrap = (fn) => async (req, res) => {
 // or Documents until you answer its permission prompt, and only the request that asked should wait.
 const exists = (p) => fs.promises.access(p).then(() => true, () => false)
 
+// An agent whose conversation Bridge AI can't read from its own log: Chat from what you sent it and
+// what its terminal showed after (termchat.js), never an empty chat with no word of why; and its
+// last message on its tile. Claude Code, Codex and Bridge AI's own chat always have their own log.
+const termChat = makeTermChat()
+previewFrom((a) => termChat.preview(a.paneId))
+const ownLog = (kind) => kind === 'claude' || kind === 'codex' || kind === 'chat'
+
 // Start an agent with your default model for that kind (Settings › General).
 const modelFor = (kind) => cfg.agents?.[kind]?.model || null
 // And with your default account for that kind (the star, in Usage and Settings › Model Providers),
@@ -511,7 +519,13 @@ const launchAgent = (o) => {
   const model = o.model === 'default' ? null : o.model || modelFor(kind)
   return rt.launch({ ...o, model, effort: effortFor(kind, o) || undefined, account: accounts.resolve(kind, picked) || accounts.activeId(kind) })
     // (Insights keeps your own words of its first message: noteAs, for one with more than them in it.)
-    .then((out) => { insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt); if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') } return out },
+    .then((out) => {
+      insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt)
+      if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') }
+      // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's up.)
+      if (kind !== 'shell' && o.prompt && out?.paneId && !out.existing && !ownLog(kind)) termChat.noteSent(out.paneId, o.prompt)
+      return out
+    },
       (e) => { if (kind !== 'shell') counts.agentFailed('other'); throw e })
 }
 
@@ -728,7 +742,22 @@ app.get('/api/agents/:pane/subagents', wrap(async (req) => {
 }))
 // (With Bridge AI's own notes on it among its messages: tidied while you were idle, or why not, compact.js.)
 const withTidy = (t, a) => (tidy && a?.sessionId ? tidy.withNotes(t, a.sessionId) : t)
-app.get('/api/agents/:pane/transcript', wrap(async (req) => { const a = await findAgent(req.params.pane); return withTidy(transcript(a), a) }))
+// Chat (termChat, above): from the agent's own log where Bridge AI reads one and has found it, else
+// from what was sent and what its terminal showed. Claude Code, Codex and Bridge AI's own chat
+// always have theirs (by the id Bridge AI gives or reads as they start); the rest find theirs after
+// a message (Antigravity CLI writes it only then: looked for again as each goes in).
+onTyped((paneId, text, agent) => {
+  if (!agent || ownLog(agent.kind)) return
+  termChat.noteSent(paneId, text)
+  if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
+})
+async function chatOf(a, ...more) {
+  if (ownLog(a.kind)) return withTidy(transcript(a, ...more), a)
+  const t = readsLog(a.kind) ? transcript(a, ...more) : null
+  if (t?.supported && t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages))) return withTidy(t, a)
+  return termChat.transcript(a, (id, n) => rt.read(id, n))
+}
+app.get('/api/agents/:pane/transcript', wrap(async (req) => chatOf(await findAgent(req.params.pane))))
 app.get('/api/agents/:pane/transcript/earlier', wrap(async (req) => earlier(await findAgent(req.params.pane), Number(req.query.before), String(req.query.after || '') || null, Math.min(200, Number(req.query.want) || 60))))
 // One reply's own file changes as diffs, by the ids of its edit calls (Chat's "Changed 3 files").
 app.get('/api/agents/:pane/transcript/diffs', wrap(async (req) => replyDiffs(await findAgent(req.params.pane), String(req.query.calls || '').split(',').filter(Boolean))))
@@ -757,7 +786,7 @@ app.get('/api/agents/:pane/transcript/live', (req, res) => {
     try {
       const a = await findAgent(req.params.pane)
       if (!last && opened) touched(a.paneId, a)
-      const { from: start = null, ...t } = withTidy(transcript(a, 2000, { tail, from }), a)
+      const { from: start = null, ...t } = await chatOf(a, 2000, { tail, from })
       from = start
       const out = JSON.stringify(t)
       if (out !== last) {
@@ -1706,7 +1735,6 @@ app.post('/api/agents/:pane/queue', wrap(async (req) => {
     return { ...item, queued: true, position: queue.placeOf(req.params.pane, item.id) }
   })
 }))
-// Send now: interrupt what the agent is doing (Esc) and send this as soon as it's back at its prompt.
 // Edit a message you sent: rewind the agent to just before it and send the new text instead.
 app.post('/api/agents/:pane/rewind', wrap(async (req) => {
   const agent = await findAgent(req.params.pane)
@@ -1740,17 +1768,28 @@ app.post('/api/agents/:pane/undo', wrap(async (req) => {
   for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
   return r
 }))
+// Send now, while the agent works: never stops what it's doing (Stop does that). An agent that takes
+// a message while it works without stopping (agents.js caps.typeAhead: it queues it, or takes it in
+// at its next step, as its docs say) has it typed in at once, as typing it in its terminal would, so
+// it gets it as soon as it can; any other is held first in line and sent the moment it's free.
+// (Through 3.25.0-rc.2 it pressed Esc first, which stopped the agent's turn, and with it its work.)
 app.post('/api/agents/:pane/steer', wrap(async (req) => {
   const text = String(req.body?.text || '').trim()
   if (!text) throw new Error('Empty message')
-  return onlyOnce(cidOf(req), async () => {
-    const want = await screenUse.claim(req, req.params.pane, text, screenNonce(req))
-    await rt.keys(req.params.pane, ['esc'])
-    const item = queue.add(req.params.pane, text, { now: true, cid: cidOf(req) })
-    screenUse.hold(item.id, want)
+  const pane = req.params.pane
+  const cid = cidOf(req)
+  return onlyOnce(cid, async () => {
+    const want = await screenUse.claim(req, pane, text, screenNonce(req))
+    const { agent, r } = await onPane(pane, async () => {
+      const agent = await findAgent(pane).catch(() => null)
+      if (agent && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
+      const item = queue.add(pane, text, { now: true, cid })
+      screenUse.hold(item.id, want)
+      return { agent, r: { ...item, now: true, queued: true, position: queue.placeOf(pane, item.id) } }
+    })
     pushFleet()
-    if (req.body?.typed) findAgent(req.params.pane).then((a) => { noteTyped(req.body, a); touched(a.paneId, a) }, () => {})
-    return { ...item, steered: true, queued: true, position: queue.placeOf(req.params.pane, item.id) }
+    if (req.body?.typed && agent) { noteTyped(req.body, agent); touched(agent.paneId, agent) }
+    return r
   })
 }))
 // A queued message, before it goes: changed ({ text }), held while you change it ({ editing }), or

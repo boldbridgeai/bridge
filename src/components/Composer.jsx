@@ -13,7 +13,7 @@ import { useDictation, registerBox, noteBoxFocus, press, release, finish, cancel
 import { useBusy } from '../busy.js'
 import { useEnter, SendKeys } from './EnterHint.jsx'
 import { modKey } from '../enter.js'
-import { useScreenRow, screenItem, fixScreen } from './ScreenUse.jsx'
+import { useScreenRow, screenItem, screenAside, fixScreen } from './ScreenUse.jsx'
 
 // Drafts survive navigation and reloads: one per agent, kept in this browser.
 const draftKey = (id) => `cc-draft-${id}`
@@ -510,7 +510,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     }
   }
 
-  // now: while the agent is working, interrupt it and send this straight away instead of queueing.
+  // now: while the agent is working, send this now (Send now) rather than in its turn, never stopping it.
   const send = async (now = false) => {
     const text = draft.text.trim()
     if (!text && !draft.files.length) return
@@ -669,9 +669,12 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   // is needed first (the Beta Feature, Accessibility, Screen Recording, the agent started again with
   // the tools), the row says what, with what one click does as its badge; picked, it does that. Ready,
   // picking it puts @screen in.
+  // Typed out (@scr, @screen), the row is first whatever that computer says: while it's asked, and
+  // where it can't be given, saying why (screenAside), never only files whose names match.
   const screenRow = useScreenRow(id, mentionQ != null && !onlyList && !keyAt)
-  const screenAt = screenItem(screenRow.st)
-  const screenHit = !!screenAt && (mentionQ === '' || (mentionQ?.length >= 3 && 'screen'.startsWith(mentionQ.toLowerCase())))
+  const typedScreen = mentionQ?.length >= 3 && 'screen'.startsWith(mentionQ.toLowerCase())
+  const screenAt = screenItem(screenRow.st) || (typedScreen ? screenAside(screenRow) : null)
+  const screenHit = !!screenAt && (mentionQ === '' || typedScreen)
   const atItems = meetsOnly ? meetItems : onlyMail ? mailItems
     : mentionQ === '' ? [...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : []), ...(screenHit ? [screenAt] : []), ...mentionItems]
       : [...(screenHit ? [screenAt] : []), ...meetItems, ...mailItems, ...mentionItems]
@@ -751,6 +754,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   // The Screen row: @screen in, once it's ready; else its one fix (then the row is asked again), or
   // what's needed and where, said under the box.
   const pickScreen = async (it) => {
+    if (it.aside) { setNote(it.aside === 'checking' ? t('Still checking whether this agent can use the screen. Pick Screen again in a moment.') : it.description); return }
     const st = it.screen
     if (!st.ready) {
       if (await fixScreen(st, id, { note: setNote, restarted: (pane) => { carryDraft(id, pane); setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: pane } })), 1200) } })) screenRow.refresh()
@@ -781,7 +785,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
   }
   const trackCaret = (e) => setCaret(e.currentTarget.selectionStart ?? 0)
-  // Enter (src/enter.js): while it works, ⌘Enter interrupts it and sends (⌘Enter Sends: queues, as
+  // Enter (src/enter.js): while it works, ⌘Enter is Send now (⌘Enter Sends: queues, as
   // Enter does in the others). A phone's keyboard on the screen makes a new line, the send button sends.
   const enter = useEnter(draft.text, (e) => send(agentBusy && enter.mode !== 'mod' && (e.metaKey || e.ctrlKey)), { onScreen: 'newline' })
 
@@ -830,7 +834,9 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const attachPics = draft.files.filter((f) => f.image && f.preview).map((f) => ({ path: f.path, src: f.preview, name: attachNums.count > 1 ? t('Image {n} · {name}', { n: attachNums.of(f), name: f.name }) : f.name }))
   const status = busy ? (dict.early ? t('Still writing out the last one…') : t('Transcribing on your computer…')) : uploading ? (uploading > 1 ? t('Uploading {n} files…', { n: uploading }) : t('Uploading {n} file…', { n: uploading })) : null
   const stopBtn = onStop && <button className="stop-btn" onClick={onStop} title={t('Interrupt the agent (sends Esc)')} aria-label={t('Stop the agent')}><Icon name="stop" size={phone ? 13 : 11} /> {t('Stop')}</button>
-  const nowBtn = <button className="now-btn" onClick={() => send(true)} title={t('Stop what the agent is doing and send this now')}>{t('Send now')}</button>
+  // Send now never stops what the agent is doing (Stop does): it takes it in as it works, or it goes
+  // first the moment the agent is free (server/index.js steer).
+  const nowBtn = <button className="now-btn" onClick={() => send(true)} title={t('Send this now, without stopping what the agent is doing: it takes it in as it works, or it goes first the moment the agent is free')}>{t('Send now')}</button>
 
   return (
     <div className="composer-stack">
@@ -938,12 +944,13 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
               <input ref={fileRef} type="file" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
               {phone ? <span className="comp-hint" /> : <>
               <span className={`comp-hint ${status ? 'status' : ''}`}>{status || (agentBusy
-                // While it works, a message waits its turn (held by your computer), or interrupts it.
+                // While it works, a message waits its turn (held by your computer), or goes now
+                // without stopping it (Send now).
                 // The keys as Enter Key has them (src/enter.js): with the caret back in what you
                 // wrote, Enter is a new line there, so only ⌘⏎ is said.
                 ? <span className="busy-hint">{t('Working')}{queuedCount ? ` · ${t('{n} queued', { n: queuedCount })}` : ''}<span className="hide-touch">{keys.mode === 'mod'
                   ? <> · <kbd>{modKey()}⏎</kbd> {t('queue')}</>
-                  : <>{!keys.mid && <> · <kbd>⏎</kbd> {t('queue')}</>} · <kbd>{modKey()}⏎</kbd> {t('interrupt and send')}</>}</span></span>
+                  : <>{!keys.mid && <> · <kbd>⏎</kbd> {t('queue')}</>} · <kbd>{modKey()}⏎</kbd> {t('send now')}</>}</span></span>
                 : mirroring ? <span className="hide-touch">{t("Shows in the agent's input line above as you type")} · <kbd>{keys.mode === 'mod' || keys.mid ? `${modKey()}⏎` : '⏎'}</kbd> {t('send')}</span>
                 : <span className="hide-touch"><SendKeys enter={keys} /></span>)}</span>
               {agentBusy && stopBtn}
