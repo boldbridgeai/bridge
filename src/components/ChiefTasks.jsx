@@ -5,6 +5,7 @@ import { usePersisted } from './layout.jsx'
 import { onFor } from './Machines.jsx'
 import { locale, t, tx } from '../i18n/index.js'
 import { runSaid } from './meetings/handon.js'
+import { plainOf } from '../../shared/excerpt.js'
 
 // The chief of staff's task list (state/tasks.md, kept through `bridge task` and `bridge
 // delegate`), in a tray on its message box like Subagents: open tasks first, done ones folded away.
@@ -158,7 +159,7 @@ export default function ChiefTasks({ agent, onOpenPath, onBoard }) {
         <div className="ct-main">
           <span className="ct-title"><span className="ct-id">{it.id}</span>{it.role && <span className="ct-role">{roleName(it.role)}</span>}{it.shown || it.title}</span>
           {it.status === 'waiting' && it.needs && <span className="ct-needs">{t('Needs: {needs}', { needs: it.needs })}</span>}
-          {isDone && it.outcome && <span className="ct-outcome">{outcomeOf(it.outcome)}</span>}
+          {isDone && it.outcome && <span className="ct-outcome">{plainOf(outcomeOf(it.outcome))}</span>}
           {it.link && <span className="ct-links"><Result link={it.link} cwd={agent.cwd} onOpenPath={onOpenPath} /></span>}
         </div>
         <span className="ct-meta">{isDone ? t('Done {day}', { day: day(it.done) }) : queued ? t('Queued') : asks ? t('Needs you') : `${it.status === 'open' ? '' : `${t(LABEL[it.status])} · `}${it.from === 'you' ? t('from you, {day}', { day: day(it.added) }) : day(it.added)}`}</span>
@@ -229,7 +230,7 @@ function Card({ it, col, cwd, onOpenPath, onRetry, busy }) {
   const off = h?.state === 'ended' && h.end !== 'finished' && it.status !== 'done'
   // What it's doing now, or what it needs, in a line.
   const now = col === 'working'
-    ? h ? h.doing?.tool || h.doing?.text || (h.worked ? null : t('Starting…')) : null
+    ? h ? h.doing?.tool || plainOf(h.doing?.text) || (h.worked ? null : t('Starting…')) : null
     : col === 'needs'
       ? h?.state === 'working' ? h.asking || t('Waiting for your answer') : h?.end === 'failed' ? null : it.needs
       : col === 'queued' && h?.state === 'queued' ? (h.position > 1 ? t('{n} ahead of it', { n: h.position - 1 }) : t('Next to start')) : null
@@ -253,7 +254,7 @@ function Card({ it, col, cwd, onOpenPath, onRetry, busy }) {
         <span className="cb-title">{it.shown || it.title}</span>
         {now && <span className={`cb-now${col === 'needs' ? ' needs' : ''}`}>{h?.doing?.tool && col === 'working' && <Icon name="tool" size={10} />}<span>{now}</span></span>}
       </Main>
-      {col === 'done' && it.outcome && <p className="cb-outcome">{outcomeOf(it.outcome)}</p>}
+      {col === 'done' && it.outcome && <p className="cb-outcome">{plainOf(outcomeOf(it.outcome))}</p>}
       {h?.end === 'failed' && h.error && it.status !== 'done' && <p className="cb-error" role="alert"><Icon name="alert" size={11} /><span>{t("Couldn't start: {error}", { error: h.error })}</span></p>}
       {(files.length > 0 || off) && (
         <div className="cb-acts">

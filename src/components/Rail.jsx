@@ -16,6 +16,7 @@ import { whiteboards } from './whiteboard/links.js'
 import { t, tn, tx } from '../i18n/index.js'
 import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
+import { plainOf } from '../../shared/excerpt.js'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
 // every row shows the folder it works in, and a ⋯ menu covers rename/close/copy.
@@ -132,7 +133,7 @@ function HoverCard({ row, rect, git, preview }) {
         {a ? <span>{a.cloud?.failed ? t('Failed') : t(STATUS_LABEL[a.status])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
         {preview?.ts && <span>{fmtRelative(preview.ts)}</span>}
       </div>
-      {preview?.text && <p className="hc-preview">{preview.text}</p>}
+      {preview?.text && <p className="hc-preview">{plainOf(preview.text)}</p>}
       {a?.cloud
         ? <div className="hc-path"><Icon name="cloud" size={11} /> <span>{a.cloud.label}{whereOf(a.cloud) ? ` · ${whereOf(a.cloud)}` : ''}</span></div>
         : <div className="hc-path"><Icon name="folder" size={11} /> <span>{tildePath(cwd)}</span></div>}

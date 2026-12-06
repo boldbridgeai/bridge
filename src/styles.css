@@ -1840,7 +1840,7 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .cal-detail-actions:empty { display: none; }
 /* AI Assist at the right end, on a line of its own too when the buttons wrap. */
 .cal-detail-actions .cal-ai-btn { margin-left: auto; }
-.cal-answer { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; align-self: flex-start; font-size: 12px; font-weight: 550; padding: 3px 10px; border-radius: 999px; color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
+.cal-answer { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; align-self: flex-start; font-size: 12px; font-weight: 550; padding: 3px 10px; border-radius: 12px; color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
 .cal-answer small { font-weight: 450; color: var(--ink-3); }
 .cal-answer.tentative { color: var(--warning); background: color-mix(in srgb, var(--warning) 13%, transparent); }
 .cal-answer.declined { color: var(--critical); background: color-mix(in srgb, var(--critical) 11%, transparent); }
@@ -2064,7 +2064,7 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .q-range-chg .muted { font-weight: 400; }
 .range-seg button { padding: 0 7px; font-size: 11px; }
 .msg-attach { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-.msg-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: rgb(255 255 255 / .2); }
+.msg-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; font-size: 11.5px; padding: 2px 8px; border-radius: 10px; overflow-wrap: anywhere; background: rgb(255 255 255 / .2); }
 .msg.user .msg-attach:first-child { margin-top: 0; }
 
 /* "@" file picker: a row of places above the folder list */
@@ -2136,7 +2136,7 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .us-card { background: var(--pane); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; min-width: 0; position: relative; }
 .us-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .us-card-head h4 { margin: 0; font-size: 13px; font-weight: 600; }
-.us-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.us-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 12px; }
 .us-wide { grid-column: 1 / -1; }
 .us-heat { position: relative; }
 .us-heat svg { max-width: 100%; }
@@ -2297,9 +2297,24 @@ button.ue-row:hover { background: var(--pane-2); }
 .app.narrow .sa-now { grid-column: 2 / 4; grid-row: 2; }
 .app.narrow .sa-detail { padding-left: 12px; }
 .app.narrow .sa-peek { display: none; }
+/* A phone: the tray's name and what's in it ("2 subagents running", "3 open · 1 needs you") said
+   whole, on a second line if need be, with Hide beside them and their links (Show 10 finished,
+   Board, Done) on a line of their own under them, rather than cutting them short. */
+.app.narrow .sa-tray:not(.quiet) > .sa-head { flex-wrap: wrap; row-gap: 0; }
+.app.narrow .sa-tray:not(.quiet) > .sa-head > .sa-head-main { flex: 1 1 calc(100% - 32px); flex-wrap: wrap; row-gap: 2px; }
+.app.narrow .sa-tray:not(.quiet) > .sa-head > .sa-icon { order: 1; }
+.app.narrow .sa-tray:not(.quiet) > .sa-head > .sa-link { order: 2; min-height: 40px; margin: -8px 0 2px 4px; }
+.app.narrow .sa-tray .sa-sub { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.app.narrow .sa-tray.quiet > .sa-head { flex-wrap: wrap; row-gap: 0; padding-block: 6px; }
+.app.narrow .sa-tray.quiet .sa-title { flex: 0 1 auto; min-width: 0; white-space: normal; }
 /* Claude's background-task notices: a quiet line in the conversation */
-.chat-event { align-self: center; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; font-size: 12px; color: var(--ink-3); background: var(--pane-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
-.chat-event time { font-size: 11px; }
+/* A pill on one line (its radius half a line's height), a rounded box when it runs to more (a long
+   error, an address): its words broken anywhere rather than past its edge, its dot and its time on
+   its first line, the time never itself broken. */
+.chat-event { align-self: center; display: inline-flex; align-items: flex-start; gap: 8px; max-width: 100%; font-size: 12px; line-height: 18px; color: var(--ink-3); background: var(--pane-2); border: 1px solid var(--line); border-radius: 14px; padding: 4px 12px; overflow-wrap: anywhere; }
+.chat-event > span:not(.ev-dot) { min-width: 0; }
+.chat-event time { flex: none; font-size: 11px; white-space: nowrap; }
+.chat-event .sum-caret { margin-top: 4px; }
 .chat-earlier { align-self: center; display: flex; align-items: center; gap: 10px; padding: 2px 0 6px; }
 .chat-summary { align-self: center; display: grid; justify-items: center; gap: 8px; max-width: 100%; }
 .chat-summary > summary { list-style: none; cursor: pointer; }
@@ -2313,7 +2328,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .chat-limit .cl-head span { font-size: 12px; color: var(--ink-3); }
 .chat-limit p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .chat-limit .cl-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.chat-event .ev-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); flex: none; }
+.chat-event .ev-dot { width: 7px; height: 7px; margin-top: 5.5px; border-radius: 50%; background: var(--ink-3); flex: none; }
 .chat-event.ev-completed .ev-dot { background: #1baf7a; }
 .chat-event.ev-failed .ev-dot, .chat-event.ev-killed .ev-dot { background: #e34948; }
 
@@ -2582,6 +2597,15 @@ button.ue-row:hover { background: var(--pane-2); }
 .modal.settings.phone.in-tab .st-scroll { padding-bottom: 24px; }
 /* Every field at 16px or more: iOS zooms into a smaller one as it's tapped, and the page stays zoomed. */
 .modal.settings.phone :is(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea) { font-size: 16px; }
+/* A menu in a row of smaller words (Home's order and computer): on a phone the select stays 16 px,
+   so iOS doesn't zoom in as it's tapped, with its own words hidden and the option picked laid over
+   it at the text size around it (.pick-face, beside the select, aria-hidden). Its list is the
+   system's, as before. Its left and right: --face-l and --face-r, as the select's padding; its size
+   --face-size (the text size unless said). */
+.pick-face { display: none; }
+.app.narrow :has(> .pick-face) > select { color: transparent; }
+.app.narrow :has(> .pick-face) > select option { color: var(--ink); background: var(--pane); }
+.app.narrow .pick-face { display: block; position: absolute; top: 50%; left: var(--face-l, 12px); right: var(--face-r, 26px); transform: translateY(-50%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; color: var(--ink); font: 500 var(--face-size, var(--text-size, 13.5px))/1.3 var(--font); }
 .st-list .m-more-text span { white-space: normal; overflow: visible; line-height: 1.35; }
 .st-list .m-more-row { min-height: 60px; padding-block: 10px; }
 .st-lede { margin: 0 0 12px; }
@@ -3023,6 +3047,14 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .app.narrow .acct-u-head > :is(.acct-left, .prov-status) { grid-row: 2; grid-column: 1; justify-self: start; text-align: left; }
 .app.narrow .acct-u-head > .caret { grid-row: 1 / span 2; grid-column: 2; }
 .app.narrow .prov-name.grp { flex-wrap: wrap; row-gap: 0; }
+/* An agent with several accounts on the narrowest phones (320 px): its bars and figures on a line
+   under its name, rather than its name cut to a few letters. */
+@media (max-width: 359px) {
+  .app.narrow .prov-head:has(.prov-name.grp) { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 4px; }
+  .app.narrow .prov-head:has(.prov-name.grp) > .avatar { grid-row: 1 / span 2; }
+  .app.narrow .prov-head:has(.prov-name.grp) > :is(.prov-meter, .prov-status) { grid-column: 2; grid-row: 2; justify-self: stretch; text-align: left; }
+  .app.narrow .prov-head:has(.prov-name.grp) > .caret { grid-column: 3; grid-row: 1 / span 2; }
+}
 /* And every control in it (a phone's Usage tab, Today's Usage tab and card) a whole 40 px target, its
    menus 16 px (iOS zooms into smaller), as Every Provider's are. */
 .app.narrow :is(.ustats, .usage-card) :is(.seg button, .icon-btn) { min-height: 40px; min-width: 40px; justify-content: center; }

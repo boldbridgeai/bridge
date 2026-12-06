@@ -70,11 +70,12 @@ import { makeNews } from './news.js'
 import { pickRuntime, fellBack } from './runtime/index.js'
 import { sessionName as herdrSession, useSession as useHerdrSession } from './runtime/herdr-cli.js'
 import * as herdrSessions from './runtime/herdr-sessions.js'
-import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings } from './agents.js'
+import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing } from './agents.js'
+import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
 import { quoteCommand } from './runtime/spawn.js'
-import { loadConfig, outOfBeta, ROOT, DATA, CACHE, expand, ensureDir, ownDataFolder, cacheFile, IS_MAC, brewInstall, writeFileAtomic } from './paths.js'
+import { loadConfig, outOfBeta, ROOT, DATA, CACHE, expand, ensureDir, ownDataFolder, cacheFile, IS_MAC, IS_WIN, brewInstall, writeFileAtomic } from './paths.js'
 import { prepareChief } from './chief.js'
 import { makeTasks } from './chieftasks.js'
 import { makeThreads, isChiefName } from './threads.js'
@@ -207,6 +208,7 @@ if (appKeys().listen) Object.assign(cfg, appKeys().listen)
 // devices, and an agent's Preview served to them (remote.js, devpreview.js, screentools.js).
 const remoteOn = () => cfg.remoteScreen?.on === true
 labs.configure(cfg) // more models (Qwen, DeepSeek, Kimi, GLM): hidden unless cfg.moreModels
+agentsConfigure(cfg) // your own agents (customAgents), beside the built-in ones
 llm.configure(cfg) // the local model you picked in Settings › Model Providers (llmModel), if any
 // How long the models Bridge AI runs here stay loaded once idle (letGo), and whether background work
 // does less on battery (battery.lighter): Settings › About & Updates › What Bridge AI Uses.
@@ -1798,6 +1800,10 @@ const plainScreen = (text) => String(text || '').replace(/\x1b\[[0-9;?]*[A-Za-z]
 function cantStart(kind, message) { counts.agentFailed('notInstalled'); return notInstalled(kind, message) }
 function notInstalled(kind, message = `${adapter(kind).label} isn't installed`) {
   if (labs.hiddenAgent(kind)) return new Error(labs.OFF)
+  // One of your own: where Bridge AI looked for it, and where to change its command. (One taken out
+  // of your settings since: said so.)
+  if (adapter(kind).gone) return Object.assign(new Error(`That agent isn't in ${placeEn('own-agents')} any more`), { code: 'own' })
+  if (adapter(kind).own) return Object.assign(new Error(`${adapter(kind).label} can't start: ${whyMissing(kind)}. Its command is in ${placeEn('own-agents')}.`), { code: 'own' })
   return Object.assign(new Error(message), installCommand(kind) ? { code: `install:${kind}` } : {})
 }
 
@@ -3854,6 +3860,13 @@ tools.configure({
   counted: (id, door, phone) => { counts.toolRan(id, door); if (phone) counts.add('tools.phone') },
   failed: () => counts.add('fail.tool'),
   changed: () => toolsChanged(),
+  // The screens (tools/machine.js): what they found, kept here; the folders What's Using Space
+  // leaves alone unless picked (those macOS asks about, cloud drives, the ones that hold keys); the
+  // drives by name; this computer's name, on the phone.
+  kept: () => path.join(DATA, 'tools-kept.json'),
+  guardOf: explorer.guardOf, cloudOf: explorer.cloudOf, mayLook: projects.mayLook, noteAsked: projects.noteAsked, drives: explorer.drives,
+  keptOut: () => [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(os.homedir(), d))],
+  name: () => relay.thisName(),
 })
 const toolsOff = featureOff('tools')
 app.get('/api/tools', toolsOff, wrap(async () => tools.catalog()))
@@ -3872,6 +3885,12 @@ app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
   res.json(tools.get(req.params.id))
 })
 app.post('/api/tools/jobs/:id/stop', toolsOff, wrap((req) => tools.stop(req.params.id)))
+// A tool with a screen of its own (Network Speed, What's Using Space, Battery Health, Disk Speed):
+// what it found last, kept here, and how the run now is going, for this computer's window and a
+// phone alike. ?folder: the one picked (What's Using Space, Disk Speed), for its disk.
+app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
+  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req) })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+})
 // A file a job made, to the device that asked (the phone's Save, a browser's Download).
 app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
   const o = tools.outFile(req.params.id, req.params.n)
@@ -4227,7 +4246,7 @@ app.get('/api/brief', wrap(async (req) => {
 notify.use(push.channel)
 notify.useRuntime(rt)
 // A finished agent whose last words name a video or a sound in its folder: its notification opens it.
-notify.useLastFile((a) => { try { return mediaNamed(preview(a)?.text || '', a.cwd) } catch { return null } })
+notify.useLastFile((a) => { try { return mediaNamed(preview(a, { raw: true })?.said || '', a.cwd) } catch { return null } })
 // This computer itself, not a phone (through the relay, or through Tailscale).
 const fromHere = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req) && /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(req.headers.host || '')
 // Quotas: checked every 10 minutes while a notification channel is on.
@@ -5388,6 +5407,7 @@ function applyConfig() {
   // (Started by the app: still where the app talks to it, whatever config.json says now.)
   if (appKeys().listen) Object.assign(cfg, appKeys().listen)
   TZ = cfg.location?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
+  agentsConfigure(cfg) // your own agents, as the file has them now
   routines.scheduling(featureOn('routines'))
   weather = makeWeather(cfg)
   prepareChief(cfg)
@@ -5501,6 +5521,58 @@ app.put('/api/settings/raw', async (req, res) => {
 moveNotesModel().then((changed) => { if (changed.length) afterChange(changed) }).catch(() => {})
 app.get('/api/settings/geocode', wrap((req) => settings.geocode(req.query.q)))
 app.get('/api/agents/catalog', wrap(async () => { clearInstalledCache(); return agentCatalog() }))
+
+// ---------- Your own agents (Settings › Agents & Models › Agents › Your Own Agents) ----------
+// Added, changed and taken out here, each checked as shared/ownagents.js says (a program and its
+// arguments, never a line for a shell), and kept in your settings (customAgents). Each answer says
+// whether it's found here, and where Bridge AI looked when it isn't. From your phone too, as the
+// rest of Settings is; while an agent has this screen, one changed from this computer's own window
+// waits for someone at it (agentHold), as it starts a program.
+// (One in the file that couldn't be read, typed there by hand, stays as it is for you to put right:
+// Settings says why it's left out.)
+function saveOwn(list) {
+  const read = new Set(ownAgents().agents.map((a) => a.kind))
+  const raw = settings.readUser().customAgents
+  const left = (Array.isArray(raw) ? raw : []).filter((x) => x && typeof x === 'object' && !read.has(x.kind) && !list.some((a) => a.kind === x.kind))
+  const next = [...list, ...left]
+  return afterChange(settings.setKey('customAgents', next.length ? next : null))
+}
+async function ownAnswer(kind) {
+  clearInstalledCache()
+  const found = (await installed()).find((a) => a.kind === kind)
+  return { agent: ownAgents().agents.find((a) => a.kind === kind) || null, found: found?.path || null, why: found ? null : whyMissing(kind) }
+}
+const otherOwn = (kind) => ownAgents().agents.filter((a) => a.kind !== kind)
+// (With what the form needs to know of this computer: Windows paths, and whether a restart resumes.)
+app.get('/api/agents/own', wrap(() => ({ ...ownAgents(), win: IS_WIN, herdr: rt.name === 'herdr' })))
+app.post('/api/agents/own', wrap(async (req) => {
+  agentHold(req)
+  const mine = ownAgents().agents
+  if (mine.length >= 50) throw new Error('That\'s 50 of your own agents already: take one out first')
+  const def = checkOwn(req.body, { taken: [...builtInNames(), ...mine.map((a) => a.name)], kinds: [...AGENTS.map((a) => a.kind), 'shell', 'chat'], win: IS_WIN })
+  saveOwn([...mine, def])
+  return ownAnswer(def.kind)
+}))
+app.put('/api/agents/own/:kind', wrap(async (req) => {
+  agentHold(req)
+  const kind = String(req.params.kind || '')
+  const mine = ownAgents().agents
+  if (!OWN_KIND.test(kind) || !mine.some((a) => a.kind === kind)) throw new Error('That isn\'t one of your own agents')
+  const def = checkOwn(req.body, { taken: [...builtInNames(), ...otherOwn(kind).map((a) => a.name)], kind, win: IS_WIN })
+  saveOwn(mine.map((a) => (a.kind === kind ? def : a)))
+  return ownAnswer(kind)
+}))
+// Taken out: one that was the default agent, or what the Chief of Staff runs on, isn't any more.
+app.delete('/api/agents/own/:kind', wrap((req) => {
+  const kind = String(req.params.kind || '')
+  const mine = ownAgents().agents
+  if (!mine.some((a) => a.kind === kind)) throw new Error('That isn\'t one of your own agents')
+  const u = settings.readUser()
+  if (u.defaultAgent === kind) settings.setKey('defaultAgent', null)
+  if (u.chief?.kind === kind) settings.patch({ chief: { kind: null } })
+  saveOwn(otherOwn(kind))
+  return { ok: true, ...ownAgents() }
+}))
 
 // ---------- Recommended Settings ----------
 // For each agent that takes an effort (Claude Code): the plan its sign-in says (claude auth status,
@@ -7259,6 +7331,7 @@ backup.use({
   pauseBot: (id, why) => { const { before, after } = botsStore.save(id, { paused: true }); desk.record(id, 'settings.changed', { setting: 'paused', old: before.paused, new: after.paused, by: 'Bridge AI', why }); desk.pause(id).catch(() => {}) },
   unpauseBot: (id) => { const { before, after } = botsStore.save(id, { paused: false }); desk.record(id, 'settings.changed', { setting: 'paused', old: before.paused, new: after.paused, by: botOwnerName() }) },
   saveSettings: (p) => afterChange(settings.patch(p)),
+  saveOwnAgents: (list) => saveOwn(list),
   teamsPort: () => freeTeamsPort(),
   synced: () => { hubs.sync(); desk.sync(); pushFleet() },
 })

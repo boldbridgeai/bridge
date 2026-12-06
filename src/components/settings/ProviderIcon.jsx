@@ -132,6 +132,11 @@ const AGENT_MARKS = {
   goose: { glyph: 'goose', tile: 'ink' },
   crush: { glyph: 'crush', bg: '#6B50FF', fg: '#FF60FF' },
   muse: MARKS.meta,
+  kiro: { bg: '#7B3FE4', fg: '#ffffff', text: 'K' },
+  kimi: MARKS.moonshot,
+  auggie: { bg: '#1A1A1A', fg: '#ffffff', text: 'A' },
+  droid: { bg: '#E8590C', fg: '#ffffff', text: 'D' },
+  vibe: MARKS.mistral,
   chat: { glyph: 'chat', bg: '#2f6fe0', fg: '#ffffff' },
 }
 
@@ -156,7 +161,7 @@ function Tile({ mark, size, name, className = '' }) {
       ) : m.glyph ? (
         <svg viewBox="0 0 24 24" width={Math.round(size * 0.66)} height={Math.round(size * 0.66)}>{G[m.glyph]}</svg>
       ) : (
-        <span className="pv-tile-text" style={{ fontSize: Math.round(size * 0.36) }}>{initials(name)}</span>
+        <span className="pv-tile-text" style={{ fontSize: Math.round(size * 0.36) }}>{m.text || initials(name)}</span>
       )}
     </span>
   )
@@ -166,6 +171,7 @@ export default function ProviderIcon({ id, size = 44, name, className }) {
   return <Tile mark={MARKS[id]} size={size} name={name || id} className={className} />
 }
 
+// One of your own (custom-…): a tile with its name's first letters.
 export function AgentIcon({ kind, size = 28, name, className }) {
-  return <Tile mark={AGENT_MARKS[kind]} size={size} name={name || kind} className={className} />
+  return <Tile mark={AGENT_MARKS[kind]} size={size} name={name || (String(kind).startsWith('custom-') ? String(kind).slice(7) : kind)} className={className} />
 }

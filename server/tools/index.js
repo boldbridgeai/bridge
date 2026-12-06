@@ -11,6 +11,10 @@
 //
 // A local tool (Format JSON, Hash a File…) is worked out in the window as you type; it's here only
 // for a file (local.js). One that takes no file isn't run here: the window does it all.
+//
+// A tool with a screen of its own (Network Speed, What's Using Space, Battery Health, Disk Speed:
+// machine.js) takes no file either: it reads this computer, says how far it's got as it goes, and
+// what it found is kept, for the screen and the phone (screen). One of each runs at a time.
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -23,6 +27,7 @@ import * as pdf from './pdf.js'
 import * as pictures from './pictures.js'
 import * as text from './text.js'
 import * as local from './local.js'
+import * as machine from './machine.js'
 import { readable } from '../doctext.js'
 import { why, ToolError } from './why.js'
 
@@ -35,15 +40,20 @@ const RUN = {
   'img-cutout': pictures.cutout, 'img-faces': pictures.faces, 'img-watermark': pictures.watermark,
   'text-capture': text.capture, 'text-extract': text.extract, 'text-translate': text.translate, 'text-speak': text.speak,
   words: local.words, json: local.json, 'csv-json': local.csvJson, hash: local.hash, diff: local.diff,
+  'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed,
 }
 export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say']
 
 // What the server gives it (index.js): root ids to folders (rootOf), Studio's home's roots
 // (explorer.js), files.js's safePath, where files sent from a device are kept (uploads), Downloads,
 // the usage counts, AI Assist's model (model: { pick(text), reply }), the voices (voice), a
-// document's words (textOf), and this build's folder (root).
+// document's words (textOf), and this build's folder (root); and for the screens (machine.js), where
+// what they found is kept, the folders macOS asks about, the drives and this computer's name.
 let deps = {}
-export function configure(d) { deps = d }
+export function configure(d) {
+  deps = d
+  machine.configure({ kept: d.kept, guardOf: d.guardOf, cloudOf: d.cloudOf, mayLook: d.mayLook, noteAsked: d.noteAsked, keptOut: d.keptOut, drives: d.drives, locate: d.locate, notFromAfar: d.notFromAfar })
+}
 
 // ---------- What this computer can run ----------
 // native/bridgetools: a Mac's Vision, PDFKit and Core Image (scripts/calltap.js builds it).
@@ -51,14 +61,18 @@ export const helperBin = () => process.env.BRIDGE_TOOLS_HELPER || path.join(deps
 const hasHelper = () => (IS_MAC || !!process.env.BRIDGE_TOOLS_HELPER) && fs.existsSync(helperBin())
 const darwin = () => (IS_MAC ? Number(os.release().split('.')[0]) || 0 : 0)
 const macOS14 = () => Number(process.env.BRIDGE_TOOLS_DARWIN || darwin()) >= 23
-// Whether this computer has a battery (for Battery Health), asked once.
+// Whether this computer has a battery (Battery Health isn't offered without one), asked once.
 let battery = null
+const said = (bin, args) => new Promise((ok, no) => {
+  const p = spawn(bin, args, { windowsHide: true })
+  let s = ''
+  const timer = setTimeout(() => p.kill(), 15000)
+  p.stdout.on('data', (b) => { s += b })
+  p.on('close', () => { clearTimeout(timer); ok(s) })
+  p.on('error', (e) => { clearTimeout(timer); no(e) })
+})
 async function hasBattery() {
-  if (battery != null) return battery
-  if (process.env.BRIDGE_TOOLS_BATTERY) return (battery = process.env.BRIDGE_TOOLS_BATTERY === '1')
-  if (IS_MAC) battery = await new Promise((ok) => { const p = spawn('/usr/bin/pmset', ['-g', 'batt']); let s = ''; p.stdout.on('data', (b) => { s += b }); p.on('close', () => ok(/InternalBattery/.test(s))); p.on('error', () => ok(false)) })
-  else if (process.platform === 'linux') battery = fs.existsSync('/sys/class/power_supply') && fs.readdirSync('/sys/class/power_supply').some((d) => /^BAT/.test(d))
-  else battery = true
+  if (battery == null) battery = machine.hasBattery(said).catch(() => false)
   return battery
 }
 
@@ -78,6 +92,12 @@ async function voices() {
 // can't run here (a Mac's own, elsewhere) isn't in the list at all.
 async function shape(t) {
   const needs = t.needs || []
+  if (needs.includes('battery') && !(await hasBattery())) return null
+  if (t.id === 'net-speed') {
+    // Where its test goes, said before it starts.
+    const via = machine.netVia()
+    return { ...t, via, note: { text: via === 'apple' ? 'The test sends data to Apple\'s servers (the Mac\'s own networkQuality) to measure the connection. Nothing else is sent.' : 'The test sends data to Cloudflare\'s speed test (speed.cloudflare.com) to measure the connection. Nothing else is sent.' } }
+  }
   if ((needs.includes('mac') || needs.includes('mac14')) && !hasHelper()) return null
   if (needs.includes('mac14') && !macOS14()) return null
   const picture = t.group === 'pictures' && !['img-cutout', 'img-faces'].includes(t.id)
@@ -105,9 +125,7 @@ async function shape(t) {
 }
 export async function catalog() {
   const tools = (await Promise.all(TOOLS.map(shape))).filter(Boolean)
-  const laptop = await hasBattery()
-  const asks = ASKS.filter((a) => !a.laptop || laptop)
-  return { tools, asks, groups: GROUPS, platform: process.platform, downloads: tilde(downloads()) }
+  return { tools, asks: ASKS, groups: GROUPS, platform: process.platform, downloads: tilde(downloads()) }
 }
 export const toolOf = async (id) => { const t = TOOLS.find((x) => x.id === id); return t ? shape(t) : null }
 
@@ -174,6 +192,17 @@ export function view(j) {
 }
 export const get = (id) => view(jobs.get(id))
 export const job = (id) => jobs.get(id)
+// A tool's latest job here (running, or how the last one ended).
+const latestOf = (tool) => [...jobs.values()].filter((j) => j.tool === tool).at(-1) || null
+
+// A screen's state (machine.js): what it found the last few times, kept on this computer; the job
+// running now or how the last one ended; and what it shows before anything runs (the disk a folder
+// is on, where the network test goes). The same for this computer's window and a phone.
+export async function screen(id, { folder = '', here = true } = {}) {
+  const t = await toolOf(id)
+  if (!t?.screen) throw Object.assign(why(TOOLS.some((x) => x.id === id && x.screen) ? 'That tool isn\'t on this computer.' : 'There\'s no screen by that name.', null), { status: 404 })
+  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })) }
+}
 export function stop(id) {
   const j = jobs.get(id)
   if (!j || j.state !== 'running') return view(j)
@@ -198,6 +227,8 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
   if (!RUN[t.id]) throw why(`${t.name} works in its form in Bridge AI, as you type or paste: it takes no file.`, null)
   if (t.note?.blocked) throw why(t.note.text, t.note.fix || null)
   if ((t.needs || []).includes('here') && !here) throw why(`${t.name} works at the computer itself.`, null)
+  // One of each screen's at a time: asked again while it runs, it's the one running.
+  if (t.screen) { const now = latestOf(t.id); if (now?.state === 'running') return view(now) }
   const files = await Promise.all((Array.isArray(inputs) ? inputs : []).slice(0, 500).map((x) => resolve(x, { here })))
   const names = files.map((f) => f.name)
   if (t.files === 'none' && files.length) throw why(`${t.name} takes no files.`, null)
