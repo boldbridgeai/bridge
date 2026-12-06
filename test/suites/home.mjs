@@ -754,7 +754,11 @@ try {
   // Every line about the page (a notice, the bar, the pinned cards, the tiles) starts and ends where the header does.
   const aligned = (p) => p.evaluate(() => {
     const box = (e) => e.getBoundingClientRect()
-    const head = box(document.querySelector('.hm-head'))
+    // (The header's own padding: a phone's runs edge to edge as it sticks, its words in the column.)
+    const h = document.querySelector('.hm-head')
+    const hb = box(h)
+    const hs = getComputedStyle(h)
+    const head = { left: hb.left + parseFloat(hs.paddingLeft), right: hb.right - parseFloat(hs.paddingRight) }
     const off = []
     for (const e of document.querySelectorAll('.hm-notice, .hm-bar, .ht-wrap, .hm-pinned > .hm-grid, .hm-toast')) {
       const r = box(e)
@@ -947,7 +951,9 @@ try {
     await hm.locator('.hm-sec[aria-label="Chief of Staff"] .hm-fold').click()
     const f = await phoneFaults(p, '.hm')
     // A tap on the count shows what's in it; a tap elsewhere puts it away.
-    await hm.locator('.hm-title').evaluate((e) => e.scrollIntoView({ block: 'start' }))
+    // (At the top: scrolled, the large Home shrinks into the bar without its count.)
+    await hm.evaluate((e) => { e.scrollTop = 0 })
+    await p.waitForSelector('.hm-head:not(.scrolled) .hm-count', { timeout: 3000 })
     await hm.locator('.hm-count').tap()
     ok(!!(await until(async () => tipRight(await tip(p).innerText().catch(() => '')), 4000)) && (await ringOf(p)).fill === 75, `phone ${width}: a tap on the count shows what's in it`, await tip(p).innerText().catch(() => ''))
     await shot(p, `${tag}home-busy-phone-${width}-count`)
@@ -1019,7 +1025,7 @@ try {
     const order = await labels(waiting.locator('.hm-grid > .ny-item'))
     if (mode === 'light') {
       // What needs you now, on Studio: six, and the five gone quiet only where they're folded.
-      ok(/^6 things need you/.test(await hm.locator('.hm-title h2').innerText()) && (await hm.locator('[data-tile=\"needs\"] .gi-b').innerText().catch(() => '')).trim() === '6', 'the heading and Waiting on You count the six that need you now, not the five quiet for days', [await hm.locator('.hm-title h2').innerText(), await waiting.locator('h3').innerText()])
+      ok(/^6 things need you/.test(await hm.locator('.hm-title h2').innerText()) && (await hm.locator('[data-tile=\"needs\"] .gi-b').innerText().catch(() => '')).trim() === '6', 'the heading and Waiting on You count the six that need you now, not the five quiet for days', [await hm.locator('.hm-title h2').innerText(), await hm.locator('[data-tile="needs"] .gi-b').innerText().catch(() => '')])
       ok(order.join('|') === 'Permission: deploy|Question: Chief of Staff · Launch|Question: billing|Failed: web|Chief of Staff task: Send Priya the revised quote|Chief of Staff task: Draft the Q1 budget', 'in order: what stops an agent and is fresh first (a permission just asked, a question 25 min old, one a day and a half old in a project you were in 50 min ago), then the run that failed 40 min ago, the task you replied to, the one from yesterday', order)
       const tops = await labels(waiting.locator('.ny-item.top'))
       const whys = await waiting.locator('.ny-item.top .ny-why').allInnerTexts()
@@ -1108,7 +1114,7 @@ try {
   {
     let hold = true
     let fail = false
-    const empty = { items: [], devices: [{ id: null, name: 'Studio', online: true, here: true }] }
+    const empty = { items: [], devices: [{ id: null, name: 'Studio', online: true, here: true }], layouts: { computer: { tiles: ['now', 'needs', 'ready', 'coming', 'chief'], size: {}, hidden: [], sidebar: [] } } }
     const { ctx, p, errors } = await pageAt(b, a.url, {
       width: 1280,
       before: async (c2) => {
@@ -1128,7 +1134,7 @@ try {
     hold = false
     const text = await until(async () => { const x = await hm.innerText(); return /Nothing new to look at/.test(x) && x }, 10000)
     ok(!(await hm.locator('.hm-sort').count()), 'nothing at all: nothing to sort, so no order to pick')
-    ok(!!text && /Nothing needs you right now/.test(text) && /Finished work, meeting notes and whiteboards an agent changed show here/.test(text) && /Nothing on your calendar for the rest of today or tomorrow, and no task with a day/.test(text) && /Nothing on Chief of Staff's list/.test(text), 'nothing at all: each part says there is nothing, and what would show there', text)
+    ok(!!text && /Nothing waits on you/.test(text) && /A quiet hour/.test(text) && /Finished work, meeting notes and whiteboards an agent changed show here/.test(text) && /Nothing on your calendar for the rest of today or tomorrow, and no task with a day/.test(text) && /Nothing on Chief of Staff's list/.test(text), 'nothing at all: each part says there is nothing, and what would show there', text)
     await shot(p, `${tag}home-empty`)
     fail = true
     ok(!!(await until(async () => /Home couldn't update: the disk is full\. This is what it had last/.test(await hm.innerText()) && /Nothing new to look at/.test(await hm.innerText()), 12000)), "a look that fails: it says it couldn't update, and keeps what it had", await hm.innerText())

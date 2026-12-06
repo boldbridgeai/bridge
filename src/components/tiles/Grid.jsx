@@ -193,15 +193,24 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
     }
     d.float.style.left = `${e.clientX - (d.x - d.r.left)}px`
     d.float.style.top = `${e.clientY - (d.y - d.r.top)}px`
-    if (d.cool > performance.now()) return
+    d.at = { x: e.clientX, y: e.clientY }
+    const wait = d.cool - performance.now()
+    // Moved again too soon after the tiles last moved: where the finger is then is still where it
+    // goes, once they've settled (a finger that stops right there moves nothing more).
+    if (wait > 0) { clearTimeout(d.later); d.later = setTimeout(() => { if (drag.current === d) place(d) }, wait); return }
+    place(d)
+  }
+  // Where a dragged tile goes, from where the pointer is: before or after the tile it's over.
+  const place = (d) => {
+    const { x: px, y: py } = d.at
     const over = [...grid.current.querySelectorAll(':scope > [data-tile]')].find((x) => {
       if (x.dataset.tile === d.id) return false
       const r = x.getBoundingClientRect()
-      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+      return px >= r.left && px <= r.right && py >= r.top && py <= r.bottom
     })
     if (!over) return
     const r = over.getBoundingClientRect()
-    const before = e.clientX < r.left + r.width / 2
+    const before = px < r.left + r.width / 2
     const key = `${over.dataset.tile}${before ? '<' : '>'}`
     if (key === d.key) return
     d.key = key
@@ -219,7 +228,10 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
     const d = drag.current
     if (!d || e.pointerId !== d.pid) return
     drag.current = null
+    clearTimeout(d.later)
     if (!d.started) return
+    // Let go before the tiles settled from the last move: it goes where the finger let go.
+    if (!cancel && !d.resize && d.at && d.cool > performance.now()) { d.cool = 0; place(d) }
     if (d.resize) {
       d.el.classList.remove('resizing')
       d.band?.remove()

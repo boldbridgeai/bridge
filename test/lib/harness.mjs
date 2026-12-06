@@ -805,10 +805,16 @@ export async function inBar(bar, name) {
 // page wider than the screen; something past its edge, scrolling sideways or cut off (…); a button,
 // link, tick or field smaller than a whole 40 px target, or covered by something else; a field under
 // 16 px (iOS zooms into it). Only what's on the screen counts: each thing's box, clipped by every box
-// it's in that clips. {} when there's nothing.
+// it's in that clips, and by a bar stuck at the top of its scroller. {} when there's nothing.
 export const phoneFaults = (p, ...scopes) => p.evaluate((scopes) => {
   const W = innerWidth, H = innerHeight
   const out = { wider: document.documentElement.scrollWidth - W, past: [], sideways: [], cut: [], small: [], covered: [], zooms: [] }
+  // The bars (position: sticky) stuck at the top of a scroller, once for each.
+  const stuck = new Map()
+  const stuckIn = (x, q) => {
+    if (!stuck.has(x)) stuck.set(x, [...x.querySelectorAll('*')].filter((st) => getComputedStyle(st).position === 'sticky').map((st) => [st, st.getBoundingClientRect()]).filter(([, b]) => b.height && b.top <= q.top + 1 && b.bottom > q.top))
+    return stuck.get(x)
+  }
   const shown = (e) => {
     const r = e.getBoundingClientRect()
     // (In a folded section: hidden, but for its own summary; a summary of one inside another folded
@@ -821,7 +827,12 @@ export const phoneFaults = (p, ...scopes) => p.evaluate((scopes) => {
     for (let x = e.parentElement; x && x !== document.documentElement; x = x.parentElement) {
       const cx = getComputedStyle(x)
       if (+cx.opacity === 0) return null
-      if (cx.overflowX !== 'visible' || cx.overflowY !== 'visible') { const q = x.getBoundingClientRect(); left = Math.max(left, q.left); top = Math.max(top, q.top); right = Math.min(right, q.right); bottom = Math.min(bottom, q.bottom) }
+      if (cx.overflowX !== 'visible' || cx.overflowY !== 'visible') {
+        const q = x.getBoundingClientRect()
+        left = Math.max(left, q.left); top = Math.max(top, q.top); right = Math.min(right, q.right); bottom = Math.min(bottom, q.bottom)
+        // (What's scrolled under a bar stuck at the top of its scroller is out of sight, as past its edge.)
+        if (/(auto|scroll)/.test(cx.overflowY)) for (const [st, b] of stuckIn(x, q)) if (!st.contains(e) && !e.contains(st) && b.left <= left + 1 && b.right >= right - 1) top = Math.max(top, b.bottom)
+      }
     }
     left = Math.max(left, 0); top = Math.max(top, 0); right = Math.min(right, W); bottom = Math.min(bottom, H)
     return right - left >= 1 && bottom - top >= 1 ? { left, top, right, bottom } : null

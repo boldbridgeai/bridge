@@ -7,6 +7,7 @@ import { PrepCard } from '../meetings/prep.jsx'
 import { useTools, groupName, offerTools } from '../tools/toolsapi.js'
 import { openSettings } from '../SignIn.jsx'
 import { NAMES, LOOK, SWITCHES, ABOUT as ABOUT_LINE } from './tiles.js'
+import { plain } from './plain.js'
 
 // The parts of Home's tiles: each tile's head (its icon, name, a count on the icon, and its menu),
 // and the inside of the built-in tiles that aren't one of Home's lists (NeedsHome.jsx draws those).
@@ -93,7 +94,9 @@ export function switchItems(id, { conf, setNote, mac, fromApps }) {
 // said, Ask About It, Stop), one within 30 minutes (when, who's coming, Prep Me, Record, Join), an
 // agent stopped on you (its question, answered here: card), or a quiet hour (the next meeting,
 // what's working, Plan My Day).
-export function NowBody({ now, card, items, onOpenMeeting, onCalendar, calendarHere, setNote }) {
+// waiting: what needs you as Home's heading counts it (the computers shown, nothing gone quiet), so the
+// two never say different numbers.
+export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCalendar, calendarHere, setNote }) {
   const meet = useMeetings()
   const [prep, setPrep] = useState(false)
   const [busy, setBusy] = useState(null)
@@ -111,7 +114,7 @@ export function NowBody({ now, card, items, onOpenMeeting, onCalendar, calendarH
       <div className="hn hn-rec" data-now="recording">
         <div className="hn-eyebrow live"><span className="hn-dot rec" />{m.paused ? t('Paused · {time}', { time: mins(secs * 1000) }) : t('Recording · {time}', { time: mins(secs * 1000) })}</div>
         <div className="hn-t">{m.title}</div>
-        {m.said?.text && <p className="hn-said if-h2">“{m.said.text}”{m.said.who && <span className="muted"> {m.said.who}</span>}</p>}
+        {m.said?.text && <p className="hn-said if-h2">“{plain(m.said.text)}”{m.said.who && <span className="muted"> {m.said.who}</span>}</p>}
         <div className="hn-btns">
           <button type="button" className="btn small" onClick={() => onOpenMeeting({ machine: null, online: true, meeting: { id: m.id } })}><Icon name="chat" size={12} /> {t('Ask About It')}</button>
           <button type="button" className="btn small hn-stop" disabled={busy === 'stop'} onClick={stop}><Icon name="stop" size={12} /> {t('Stop')}</button>
@@ -144,7 +147,7 @@ export function NowBody({ now, card, items, onOpenMeeting, onCalendar, calendarH
     const it = items.find((i) => i.id === now.id && (i.machine || null) === (now.machine || null))
     if (it) return <div className="hn hn-stuck" data-now="stuck"><div className="hn-eyebrow"><span className="hn-dot waits" />{t('Waiting on you for {time}', { time: mins(tick - Date.parse(it.since || it.at)) })}</div>{card(it)}</div>
   }
-  const q = now.show === 'quiet' ? now : { next: null, working: [], workingCount: 0, calendar: 'ok' }
+  const q = { ...(now.show === 'quiet' ? now : { next: null, working: [], workingCount: 0, calendar: 'ok' }), ...(waiting != null ? { waiting } : {}) }
   const plan = async () => {
     setBusy('plan')
     try {

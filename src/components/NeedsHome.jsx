@@ -10,7 +10,7 @@ import { api, hostApi, machineId, usePoll, cloudOnly, settingsChanged } from '..
 import { t, tx, locale } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { split, isQuiet, compare, TOP, QUIET_DAYS } from '../../shared/focus.js'
-import { ORDER, PINNABLE, isWidget, limitsOf, clampSize, reorder } from '../../shared/homelayout.js'
+import { ORDER, PINNABLE, isWidget, limitsOf, clampSize, reorder, whole as arrangement } from '../../shared/homelayout.js'
 import { useAppearance } from '../appearance.js'
 import { openSettings } from './SignIn.jsx'
 import Grid from './tiles/Grid.jsx'
@@ -202,13 +202,20 @@ function usePins(data, refresh, setNote) {
 // saved goes back to what the computer has and says why. What you arranged shows until the list read
 // after the last save is in: one from between two saves has the first only, and arranging from it
 // would bring that back.
+// Now from a computer on a Bridge AI from before tiles, which doesn't work it out: a quiet hour, the
+// rest of Home saying what there is.
+const QUIET_NOW = { show: 'quiet', next: null, working: [], workingCount: 0, calendar: 'ok' }
+
 function useLayout(data, refresh, setNote, phone) {
   const which = phone ? 'phone' : 'computer'
   const saved = data?.layouts?.[which] || null
   const [mine, setMine] = useState(null)
   const saving = useRef(0)
   const queue = useRef(Promise.resolve())
-  const now = mine || saved || { tiles: [], size: {}, hidden: [], sidebar: [] }
+  // (A computer on a Bridge AI from before tiles gives no arrangement: it shows as a used computer's
+  // Home does, never a blank one, and can't be arranged until it's updated.)
+  const used = useMemo(() => arrangement(null), [])
+  const now = mine || saved || (data ? used : { tiles: [], size: {}, hidden: [], sidebar: [] })
   const put = (next, body) => {
     setMine(next)
     saving.current++
@@ -1048,7 +1055,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     }
     const head = (o = {}) => <TileHead id={id} menu={menuOf(id)} onOpen={OPENS[id] && !arranging ? () => openPlace(id) : null} {...o} />
     switch (id) {
-      case 'now': return { cls: 'now', head: head({ right: lk.roomy ? <span className="muted small">{t('Follows your day')}</span> : null }), body: <NowBody now={data?.now} items={all} card={card} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} calendarHere={!!conf?.calendar} setNote={setNote} /> }
+      case 'now': return { cls: 'now', head: head({ right: lk.roomy ? <span className="muted small">{t('Follows your day')}</span> : null }), body: <NowBody now={data ? data.now || QUIET_NOW : null} items={all} waiting={needing.length} card={card} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} calendarHere={!!conf?.calendar} setNote={setNote} /> }
       case 'needs': return { head: head({ badge: counts.needs }), body: bodies.needs }
       case 'ready': return { head: head({ right: counts.ready ? <span className="ht-count">{counts.ready}</span> : null }), body: bodies.ready }
       case 'coming': return { head: head({ right: counts.coming ? <span className="ht-count">{counts.coming}</span> : null }), body: bodies.coming }

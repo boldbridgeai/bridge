@@ -301,7 +301,7 @@ button.ht-n:hover { color: var(--accent); }
 /* On a phone, every field and select is 16 px, so iOS doesn't zoom into it, and so are the words
    around it, so it doesn't stand out from them. */
 .hm.phone .hm-bar, .hm.phone .ht form, .hm.phone .ht label:has(input) { font-size: 16px; }
-.hm.phone .hm-bar .btn, .hm.phone .hm-pick select { height: 38px; font-size: 16px; }
+.hm.phone .hm-bar .btn, .hm.phone .hm-pick select { height: 40px; font-size: 16px; }
 .hm.phone .ht input:not([type="checkbox"]), .hm.phone .ht textarea, .hm.phone .ht select { font-size: 16px; }
 
 /* On a phone, every control a whole 40 px target (the tile's name and menu, a row, a tick, Send). */
@@ -319,3 +319,4 @@ button.ht-n:hover { color: var(--accent); }
 .hm.phone .ht-x .icon { position: relative; }
 .hm.phone .ht-rz { width: 44px; height: 44px; }
 .hm.phone .ht.start :is(.home-chip, .home-send, .home-where, .home-proj-btn) { min-height: 40px; min-width: 40px; }
+.hm.phone .ht.start .home-box textarea { box-sizing: border-box; min-height: 40px; padding: 7px 0; line-height: 1.5; }

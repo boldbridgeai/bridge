@@ -100,7 +100,7 @@ try {
     fs.writeFileSync(path.join(d, 'transcript.jsonl'), `${JSON.stringify({ t0: 1, t1: 3, text: 'Hello all', speaker: 'You' })}\n${JSON.stringify({ t0: 4, t1: 9, text: 'So **tiles** ship first, then widgets.', speaker: 'Priya' })}\n`)
     await until(async () => /Pricing call/.test(await nowText(p)), 15000)
     const text = await nowText(p)
-    ok(/Recording · 1[45] min/.test(text) && /So \*\*tiles\*\* ship first|tiles ship first/.test(text) && /Priya/.test(text) && /Ask About It/.test(text) && /Stop/.test(text), 'a meeting recording: its time, the last thing said and who said it, Ask About It and Stop', text)
+    ok(/Recording · 1[45] min/.test(text) && /So tiles ship first, then widgets\./.test(text) && !/\*\*/.test(text) && /Priya/.test(text) && /Ask About It/.test(text) && /Stop/.test(text), 'a meeting recording: its time, the last thing said (as plain words) and who said it, Ask About It and Stop', text)
     ok(await others(p) === before, 'still the same tiles, in the same places')
     await shot(p, `${tag}home-now-recording`)
     await p.click('[data-tile="now"] button:has-text("Stop")')
