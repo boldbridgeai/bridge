@@ -196,6 +196,8 @@ export const AREA_COLOR = {
   gauge: 'indigo', clock: 'gray', settings: 'gray', help: 'gray', book: 'orange', file: 'orange', folder: 'blue', link: 'green',
 }
 export const areaColor = (icon) => AREA_COLOR[icon] || 'gray'
+// A place in the sidebar: its small squircle.
+export const NavIcon = ({ icon, color }) => <Gi icon={icon} color={color || areaColor(icon)} size={12} className="gi-s" />
 
 const STATUS = {
   blocked: { icon: 'alert', label: 'Needs you' },

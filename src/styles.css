@@ -368,12 +368,13 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .rail-sec .caret { flex: none; }
 .rail-sec:hover .rail-label { color: inherit; }
 .rail-head .ws-count { margin-left: -4px; }
-.rail-nav-btn { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 9px; border-radius: 8px; color: var(--ink-2); font: 500 13px var(--font); text-align: left; }
+/* Each place with its app icon, as on Home (Icon.jsx NavIcon): the only colour in the sidebar. */
+.rail-nav-btn { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 9px; color: var(--ink-2); font: 500 13px var(--font); text-align: left; }
 .rail-nav-btn:hover { background: var(--pane); color: var(--ink); }
 .rail-nav-btn.on { background: var(--pane); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .rail-home .mc-needs { margin-left: auto; }
 .rail-nav-btn .rec-dot { margin-left: auto; width: 7px; height: 7px; }
-.mini-nav { position: relative; display: grid; place-items: center; width: 32px; height: 30px; border-radius: 8px; color: var(--ink-3); }
+.mini-nav { position: relative; display: grid; place-items: center; width: 34px; height: 32px; border-radius: 9px; color: var(--ink-3); }
 .mini-nav:hover, .mini-nav.on { background: var(--pane); color: var(--ink); }
 .mini-rec { position: absolute; top: 4px; right: 5px; width: 6px; height: 6px; }
 .mini-needs { position: absolute; top: 4px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--needs); }
@@ -2591,6 +2592,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .st-nav-item.on { background: var(--accent-soft); color: var(--accent); }
 .st-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .st-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 22px 12px; border-bottom: 1px solid var(--line); }
+.st-head .st-head-ico { margin-top: 1px; }
 .st-head > div { flex: 1; min-width: 0; }
 .st-head h3 { font-size: 17px; margin: 0; }
 .st-head p { margin: 2px 0 0; }
@@ -3738,7 +3740,6 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .m-more-list li + li { border-top: 1px solid var(--line); }
 .m-more-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 9px 14px; text-align: left; color: var(--ink); }
 .m-more-row:active { background: var(--pane-2); }
-.m-more-ico { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
 .m-more-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .m-more-text b { font-size: 15px; font-weight: 600; }
 .m-more-text span { font-size: 12.5px; color: var(--ink-3); overflow-wrap: anywhere; } /* on two lines rather than cut off */
@@ -4032,7 +4033,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .rail-chief-row { position: relative; }
 .rail-chief-text { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
 .rail-chief-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font: 400 11px var(--font); }
-.rail-nav-btn.rail-chief.fresh { height: auto; min-height: 30px; padding-top: 5px; padding-bottom: 5px; }
+.rail-nav-btn.rail-chief.fresh { height: auto; min-height: 32px; padding-top: 5px; padding-bottom: 5px; }
 .rail-chief-row .rail-nav-fold { opacity: 0; }
 .rail-chief-row:hover .rail-nav-fold, .rail-chief-row .rail-nav-fold:focus-visible { opacity: 1; }
 /* Its board (the Tasks view), one click from its row: how many of its helpers are at work on it. */

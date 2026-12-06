@@ -4,7 +4,7 @@
 // for (stand-ins/networkquality.cjs, battery-report.cjs, speedtest.mjs), the disk's size made up
 // (BRIDGE_TOOLS_STATFS), Disk Speed's file 4 MB in a folder of the kit's, and what was found before
 // kept in the kit's own data folder as the computer keeps it.
-//   The Tools page: the four in This Mac (This PC, This Computer) as tools, not Chief of Staff's.
+//   The Tools page: the four in This Computer as tools, not Chief of Staff's.
 //   Network Speed: the last run on a dial, the rest beside it, the earlier ones under it, and where
 //   its test goes said before it starts (Apple's servers; Cloudflare's elsewhere); Test Again: how
 //   far it's got on the dial, Stop, then its numbers; live speeds on the dial from Cloudflare's test,
@@ -84,7 +84,7 @@ const shot = async (p, name) => {
   await p.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getComputedTiming?.().iterations !== Infinity).map((x) => x.finished.catch(() => {})))).catch(() => {})
   return shotNow(p, name)
 }
-const mine = { darwin: 'THIS MAC', win32: 'THIS PC', linux: 'THIS COMPUTER' }[process.platform]
+const mine = 'THIS COMPUTER'
 const tools = async (p) => { await p.locator('.rail-nav-btn', { hasText: 'Tools' }).click(); await p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 }) }
 const open = async (p, id) => { await p.locator(`.tl-tile[data-tool="${id}"]`).click(); const d = p.locator(`.tl-screen[data-tool="${id}"]`); await d.waitFor({ timeout: 8000 }); await d.locator('.modal-foot').waitFor({ timeout: 8000 }); return d }
 const close = async (d) => { await d.locator('.modal-head button[aria-label="Close"]').click(); await d.waitFor({ state: 'detached', timeout: 5000 }) }

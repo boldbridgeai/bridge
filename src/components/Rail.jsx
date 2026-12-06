@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import Icon, { StatusDot } from './Icon.jsx'
+import Icon, { StatusDot, NavIcon } from './Icon.jsx'
 import { usePersisted } from './layout.jsx'
 import { api, usePoll, fmtRelative, openInTerminal, cloudOnly } from '../api.js'
 import { CloudMark, linkOf, whereOf } from './cloudBits.jsx'
@@ -316,12 +316,12 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   if (collapsed) {
     return (
       <nav className="rail collapsed" aria-label={t('Workspaces')} data-tour="agents" onMouseLeave={() => setHover(null)}>
-        {home && <button className={`mini-nav ${selected === 'view:home' ? 'on' : ''}`} onClick={() => onOpen('view:home')} aria-label={needs ? t('Home ({n} need you)', { n: needs }) : t('Home')} title={t('Home')}><Icon name="home" size={15} />{needs > 0 && <span className="mini-needs" />}</button>}
-        <button className={`mini-nav ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} aria-label={t('New')} title={t('New')}><Icon name="edit" size={15} /></button>
-        {!fleet?.down && <button className={`mini-nav ${chiefOn ? 'on' : ''}`} data-tour="chief" onClick={goChief} disabled={launching} aria-label={t('Chief of Staff')} title={`${t('Chief of Staff')}\n${chiefWhat}`}><Icon name="helm" size={15} />{(chief?.status === 'blocked' || threads.some((a) => a.status === 'blocked')) && <span className="mini-needs" />}</button>}
-        <button className={`mini-nav ${String(selected || '').startsWith('view:meeting') ? 'on' : ''}`} onClick={() => onMeetings?.()} aria-label={recording ? t('Meetings (recording)') : t('Meetings')} title={t('Meetings')}><Icon name="mic" size={15} />{recording && <span className="rec-dot mini-rec" />}</button>
-        {whiteboards && sideHas('studio') && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><Icon name="layers" size={15} /></button>}
-        {tools && sideHas('tools') && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><Icon name="toolbox" size={15} /></button>}
+        {home && <button className={`mini-nav ${selected === 'view:home' ? 'on' : ''}`} onClick={() => onOpen('view:home')} aria-label={needs ? t('Home ({n} need you)', { n: needs }) : t('Home')} title={t('Home')}><NavIcon icon="home" />{needs > 0 && <span className="mini-needs" />}</button>}
+        <button className={`mini-nav ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} aria-label={t('New')} title={t('New')}><NavIcon icon="edit" color="indigo" /></button>
+        {!fleet?.down && <button className={`mini-nav ${chiefOn ? 'on' : ''}`} data-tour="chief" onClick={goChief} disabled={launching} aria-label={t('Chief of Staff')} title={`${t('Chief of Staff')}\n${chiefWhat}`}><NavIcon icon="helm" />{(chief?.status === 'blocked' || threads.some((a) => a.status === 'blocked')) && <span className="mini-needs" />}</button>}
+        <button className={`mini-nav ${String(selected || '').startsWith('view:meeting') ? 'on' : ''}`} onClick={() => onMeetings?.()} aria-label={recording ? t('Meetings (recording)') : t('Meetings')} title={t('Meetings')}><NavIcon icon="mic" />{recording && <span className="rec-dot mini-rec" />}</button>
+        {whiteboards && sideHas('studio') && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><NavIcon icon="layers" /></button>}
+        {tools && sideHas('tools') && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><NavIcon icon="toolbox" /></button>}
         {!cloudOnly && sideHas('away') && <Quiet name="Devices"><MiniMachines selected={selected} /></Quiet>}
         {sideHas('bots') && <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>}
         <div className="rail-mini">
@@ -350,12 +350,12 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
     <nav className="rail" aria-label={t('Workspaces')} data-tour="agents">
       <div className="rail-scroll">
         <div className="rail-nav">
-          {home && <button className={`rail-nav-btn rail-home ${selected === 'view:home' || selected === 'view:everything' ? 'on' : ''}`} onClick={() => onOpen('view:home')}><Icon name="home" size={14} /> {t('Home')}{needs > 0 && <span className="mc-needs" aria-label={needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}>{needs}</span>}</button>}
-          <button className={`rail-nav-btn ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} title={t('Start an agent')}><Icon name="edit" size={14} /> {t('New')}</button>
+          {home && <button className={`rail-nav-btn rail-home ${selected === 'view:home' || selected === 'view:everything' ? 'on' : ''}`} onClick={() => onOpen('view:home')}><NavIcon icon="home" /> {t('Home')}{needs > 0 && <span className="mc-needs" aria-label={needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}>{needs}</span>}</button>}
+          <button className={`rail-nav-btn ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} title={t('Start an agent')}><NavIcon icon="edit" color="indigo" /> {t('New')}</button>
           {!fleet?.down && (
             <div className="rail-nav-row rail-chief-row">
               <button className={`rail-nav-btn rail-chief ${chiefOn ? 'on' : ''}${chiefKnown ? '' : ' fresh'}`} data-tour="chief" onClick={goChief} disabled={launching} title={chiefWhat}>
-                <Icon name="helm" size={14} />
+                <NavIcon icon="helm" />
                 <span className="rail-chief-text">
                   <span>{launching ? t('Starting…') : t('Chief of Staff')}</span>
                   {!chiefKnown && <small>{t('Hands work to the right agent')}</small>}
@@ -392,7 +392,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             </div>
           )}
           <div className="rail-nav-row">
-            <button className={`rail-nav-btn ${String(selected || '').startsWith('view:meeting') ? 'on' : ''}`} onClick={() => { setMeetingsOpen(true); onMeetings?.() }}><Icon name="mic" size={14} /> {t('Meetings')}{recording && <span className="rec-dot" aria-label={t('recording')} />}</button>
+            <button className={`rail-nav-btn ${String(selected || '').startsWith('view:meeting') ? 'on' : ''}`} onClick={() => { setMeetingsOpen(true); onMeetings?.() }}><NavIcon icon="mic" /> {t('Meetings')}{recording && <span className="rec-dot" aria-label={t('recording')} />}</button>
             {meet && <button className={`rail-rec${meet.rec ? ' busy' : ''}`} onClick={() => recordNow()} disabled={recBusy} aria-label={t('Record a meeting now')} title={meet.rec ? t('Recording "{name}". Click to record a new one', { name: meet.rec.title }) : t('Record a meeting now. Named after the calendar event on now, if there is one')}><Icon name="record" size={13} /></button>}
             <button className="rail-nav-fold" onClick={() => setMeetingsOpen(!meetingsOpen)} aria-expanded={meetingsOpen} aria-label={meetingsOpen ? t('Hide the meetings list') : t('Show the meetings list')} title={meetingsOpen ? t('Hide the list') : t('Show the list')}><Icon name="down" size={12} className={meetingsOpen ? '' : 'rot-up'} /></button>
           </div>
@@ -412,12 +412,12 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           {meetingsOpen && <Quiet name="Meetings list"><RailMeetings selected={selected} onOpen={openMeeting} /></Quiet>}
           {whiteboards && sideHas('studio') && (
             <div className="rail-nav-row">
-              <button className={`rail-nav-btn ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')}><Icon name="layers" size={14} /> {t('Studio')}</button>
+              <button className={`rail-nav-btn ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')}><NavIcon icon="layers" /> {t('Studio')}</button>
             </div>
           )}
           {tools && sideHas('tools') && (
             <div className="rail-nav-row">
-              <button className={`rail-nav-btn ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')}><Icon name="toolbox" size={14} /> {t('Tools')}</button>
+              <button className={`rail-nav-btn ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')}><NavIcon icon="toolbox" /> {t('Tools')}</button>
             </div>
           )}
           {!cloudOnly && sideHas('away') && <Quiet name="Devices"><RailMachines /></Quiet>}

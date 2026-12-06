@@ -33,7 +33,7 @@ export const GROUPS = [
   { id: 'text', label: tx('Text'), icon: 'type', color: 'teal' },
   { id: 'media', label: tx('Audio & Video'), icon: 'wave', color: 'purple' },
   { id: 'files', label: tx('Files'), icon: 'folder', color: 'blue' },
-  { id: 'computer', label: tx('This Mac'), win: tx('This PC'), linux: tx('This Computer'), icon: 'laptop', color: 'green' },
+  { id: 'computer', label: tx('This Computer'), icon: 'laptop', color: 'green' },
   { id: 'dev', label: tx('Developer'), icon: 'code', color: 'indigo' },
 ]
 export const groupLabel = (g, platform = 'darwin') => (platform === 'win32' ? g.win : platform === 'linux' ? g.linux : null) || g.label

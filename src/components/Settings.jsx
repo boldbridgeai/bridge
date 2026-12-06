@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import Icon from './Icon.jsx'
+import Icon, { Gi } from './Icon.jsx'
 import { useMedia } from './layout.jsx'
 import Appearance from './Appearance.jsx'
 import You from './settings/You.jsx'
@@ -47,28 +47,28 @@ import { t, tx } from '../i18n/index.js'
 // A section with tabs has no line under its name there (it would say the tabs again); the phone's
 // list of sections keeps it.
 export const SECTIONS = [
-  { id: 'you', label: tx('You'), icon: 'user', hint: tx('Your name and place, and how Bridge AI looks') },
-  { id: 'agents-models', label: tx('Agents & Models'), icon: 'bot', hint: tx('Your agents, model providers, which model does what, and MCP servers'),
+  { id: 'you', label: tx('You'), icon: 'user', color: 'indigo', hint: tx('Your name and place, and how Bridge AI looks') },
+  { id: 'agents-models', label: tx('Agents & Models'), icon: 'bot', color: 'blue', hint: tx('Your agents, model providers, which model does what, and MCP servers'),
     tabs: [{ id: 'agents', label: tx('Agents') }, { id: 'providers', label: tx('Model Providers') }, { id: 'models', label: tx('Which Model Does What') }, { id: 'mcp', label: tx('MCP Servers') }] },
-  { id: 'meetings-voice', label: tx('Meetings & Voice'), icon: 'mic', hint: tx('Meetings, dictation, the speech models that listen and the voice that answers'),
+  { id: 'meetings-voice', label: tx('Meetings & Voice'), icon: 'mic', color: 'red', hint: tx('Meetings, dictation, the speech models that listen and the voice that answers'),
     tabs: [{ id: 'meetings', label: tx('Meetings') }, { id: 'dictation', label: tx('Dictation') }, { id: 'ask', label: tx('Ask From Any App'), desktop: true }, { id: 'voice', label: tx('Speech Models') }, { id: 'spoken', label: tx('Spoken Answers') }] },
-  { id: 'mail', label: tx('Mail & Calendar'), icon: 'mail', hint: tx('How You Write, and the hours AI Assist offers times in'), mac: true },
-  { id: 'studio', label: tx('Studio'), icon: 'signature', hint: tx('Your signatures and initials, and Ask Before Signing') },
-  { id: 'bots', label: tx('Bots'), icon: 'chat', hint: tx('Turned on here, then made and run in Bots, in the sidebar'), beta: true },
-  { id: 'devices', label: tx('Devices & Access'), icon: 'laptop', hint: tx('Your phone, your other computers, who may see this screen, and Share Links'),
+  { id: 'mail', label: tx('Mail & Calendar'), icon: 'mail', color: 'blue', hint: tx('How You Write, and the hours AI Assist offers times in'), mac: true },
+  { id: 'studio', label: tx('Studio'), icon: 'signature', color: 'orange', hint: tx('Your signatures and initials, and Ask Before Signing') },
+  { id: 'bots', label: tx('Bots'), icon: 'chat', color: 'purple', hint: tx('Turned on here, then made and run in Bots, in the sidebar'), beta: true },
+  { id: 'devices', label: tx('Devices & Access'), icon: 'laptop', color: 'green', hint: tx('Your phone, your other computers, who may see this screen, and Share Links'),
     tabs: [{ id: 'phone', label: tx('Phone') }, { id: 'machines', label: tx('Computers') }, { id: 'remote', label: tx('Remote Access') }, { id: 'sharing', label: tx('Share Links') }] },
-  { id: 'notifications', label: tx('Notifications'), icon: 'bell', hint: tx('What you\'re told about, on which devices, and with what sound') },
-  { id: 'account-backup', label: tx('Account & Backup'), icon: 'archive', hint: tx('Your Bold Bridge account, your meetings and dictations to a folder, and your setup to a file or another computer'),
+  { id: 'notifications', label: tx('Notifications'), icon: 'bell', color: 'pink', hint: tx('What you\'re told about, on which devices, and with what sound') },
+  { id: 'account-backup', label: tx('Account & Backup'), icon: 'archive', color: 'gray', hint: tx('Your Bold Bridge account, your meetings and dictations to a folder, and your setup to a file or another computer'),
     tabs: [{ id: 'account', label: tx('Account'), accounts: true }, { id: 'backup', label: tx('Back Up & Move') }] },
-  { id: 'about', label: tx('About & Updates'), icon: 'info', hint: tx('Version, updates, beta features, privacy, and reporting a problem') },
+  { id: 'about', label: tx('About & Updates'), icon: 'info', color: 'gray', hint: tx('Version, updates, beta features, privacy, and reporting a problem') },
 ]
 // Account & Backup before Bold Bridge accounts exist: Back Up & Move alone, by that name.
 const NO_ACCOUNTS = { 'account-backup': { label: tx('Back Up & Move'), hint: tx('Your meetings and dictations to a folder, and your setup to a file or straight to another computer') } }
 
 // The phone's Cloud agents (cloudOnly): only what there is on the phone alone.
 const PHONE = [
-  { id: 'cloud', label: tx('Cloud Agents'), icon: 'cloud', hint: tx('Your keys for Cursor, GitHub Copilot, Jules and Claude') },
-  { id: 'you', label: tx('You'), icon: 'user', hint: tx('Theme, text size, density') },
+  { id: 'cloud', label: tx('Cloud Agents'), icon: 'cloud', color: 'indigo', hint: tx('Your keys for Cursor, GitHub Copilot, Jules and Claude') },
+  { id: 'you', label: tx('You'), icon: 'user', color: 'indigo', hint: tx('Theme, text size, density') },
 ]
 
 // What opened a section before it moved, and where that is now: General and Appearance are You,
@@ -216,7 +216,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
               {sections.map((s) => (
                 <li key={s.id}>
                   <button type="button" className="m-more-row st-list-row" data-id={s.id} onClick={() => open(s)}>
-                    <span className="m-more-ico"><Icon name={s.icon} size={17} /></span>
+                    <Gi icon={s.icon} color={s.color} size={16} className="gi-m" />
                     <span className="m-more-text"><b>{t(s.label)}{beta(s)}</b>{s.hint && <span>{t(s.hint)}</span>}</span>
                     <Icon name="chevron" size={13} className="muted" />
                   </button>
@@ -243,12 +243,13 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
           <div className="st-nav-title">{t('Settings')}</div>
           {sections.map((s) => (
             <button key={s.id} type="button" className={`st-nav-item ${cur === s ? 'on' : ''}`} aria-current={cur === s ? 'page' : undefined} onClick={() => open(s)}>
-              <Icon name={s.icon} size={15} /><span>{t(s.label)}</span>{beta(s)}
+              <Gi icon={s.icon} color={s.color} size={12} className="gi-s" /><span>{t(s.label)}</span>{beta(s)}
             </button>
           ))}
         </nav>
         <section className="st-body">
           <header className="st-head">
+            <Gi icon={cur.icon} color={cur.color} size={17} className="gi-m st-head-ico" />
             <div>
               <div className="st-title"><h3>{t(cur.label)}</h3>{beta(cur)}</div>
               {strip || <p className="muted small">{t(cur.hint)}</p>}
