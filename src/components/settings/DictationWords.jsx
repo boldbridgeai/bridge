@@ -215,13 +215,24 @@ export function AppStyles({ d, set, fromApps = true, turnOn = null }) {
           )}
           {addable.length > 0 ? (
             <div className="st-row das-add"><span>{t('Add an app')}</span>
-              <select className="st-input ph-select" value={add.app} onChange={(e) => setAdd({ ...add, app: e.target.value })} aria-label={t('An app you dictated into')}>
-                <option value="">{t('Pick an app you dictated into…')}</option>
-                {addable.map((r) => <option key={r.bundle || r.name} value={r.bundle || r.name}>{r.name}</option>)}
-              </select>
-              <select className="st-input ph-select" value={add.style} onChange={(e) => setAdd({ ...add, style: e.target.value })} aria-label={t('Its style')}>
-                {STYLES.map((s) => <option key={s} value={s}>{t(STYLE_SAYS[s][0])}</option>)}
-              </select>
+              {/* On a phone, each a 16 px select iOS doesn't zoom into, with what's picked shown over it
+                  at the size of the rows around it (.pick-face, styles.css), and its arrow drawn (the
+                  select's own goes with its hidden words). */}
+              <span className="das-pick">
+                <select className="st-input ph-select" value={add.app} onChange={(e) => setAdd({ ...add, app: e.target.value })} aria-label={t('An app you dictated into')}>
+                  <option value="">{t('Pick an app you dictated into…')}</option>
+                  {addable.map((r) => <option key={r.bundle || r.name} value={r.bundle || r.name}>{r.name}</option>)}
+                </select>
+                <span className="pick-face" aria-hidden="true">{adding ? adding.name : t('Pick an app you dictated into…')}</span>
+                <Icon name="down" size={12} className="das-pick-arrow" />
+              </span>
+              <span className="das-pick">
+                <select className="st-input ph-select" value={add.style} onChange={(e) => setAdd({ ...add, style: e.target.value })} aria-label={t('Its style')}>
+                  {STYLES.map((s) => <option key={s} value={s}>{t(STYLE_SAYS[s][0])}</option>)}
+                </select>
+                <span className="pick-face" aria-hidden="true">{t(STYLE_SAYS[add.style]?.[0] || STYLE_SAYS.formal[0])}</span>
+                <Icon name="down" size={12} className="das-pick-arrow" />
+              </span>
               <button type="button" className="btn small" disabled={!adding} onClick={() => { write([...yours, { ...(adding.bundle ? { bundle: adding.bundle } : {}), name: adding.name, style: add.style }]); setAdd({ app: '', style: add.style }) }}><Icon name="plus" size={12} /> {t('Add')}</button>
             </div>
           ) : <p className="muted small das-none">{t('Another app you dictate into is offered here to add.')}</p>}
