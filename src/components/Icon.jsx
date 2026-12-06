@@ -194,6 +194,7 @@ export const AREA_COLOR = {
   bot: 'blue', grid: 'blue', terminal: 'gray', cloud: 'indigo', today: 'red', calendar: 'red', shapes: 'purple', issue: 'blue',
   map: 'green', bell: 'pink', user: 'indigo', mail: 'blue', signature: 'orange', chat: 'purple', archive: 'gray', info: 'gray',
   gauge: 'indigo', clock: 'gray', settings: 'gray', help: 'gray', book: 'orange', file: 'orange', folder: 'blue', link: 'green',
+  sun: 'orange', trend: 'green', repeat: 'indigo', sparkle: 'purple', bulb: 'pink',
 }
 export const areaColor = (icon) => AREA_COLOR[icon] || 'gray'
 // A place in the sidebar: its small squircle.

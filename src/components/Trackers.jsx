@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import Icon from './Icon.jsx'
+import Icon, { Gi, areaColor } from './Icon.jsx'
 import { usePersisted, useShared } from './layout.jsx'
 import Usage from './Usage.jsx'
 import { providerName } from './AccountMenu.jsx'
@@ -20,7 +20,7 @@ export function Card({ icon, title, right, summary, children, className = '' }) 
       <header className="card-head">
         <button className="card-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
           <Icon name="chevron" size={12} className={`caret ${open ? 'rot90' : ''}`} />
-          <Icon name={icon} size={14} />
+          <Gi icon={icon} color={areaColor(icon)} size={11} className="gi-s" />
           <h3>{title}</h3>
         </button>
         {open ? right : <span className="card-summary">{summary}</span>}

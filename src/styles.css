@@ -563,10 +563,10 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .strip-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--ink-3); }
 .strip-btn:hover { background: var(--pane-3); color: var(--ink); }
 
-.card { border-radius: 12px; background: var(--pane-2); border: 1px solid var(--line); padding: 4px 12px; }
+.card { border-radius: 14px; background: var(--pane-2); border: 1px solid var(--line); padding: 6px 14px; }
 .card.closed { padding-bottom: 4px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
-.card-toggle { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink-2); }
+.card-toggle { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink-2); }
 .card-toggle h3 { font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .caret { color: var(--ink-3); transition: transform .15s; }
 .card-summary { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; text-transform: none; }
