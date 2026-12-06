@@ -97,6 +97,17 @@ const studio = import.meta.env.MODE !== 'demo' && import.meta.env.MODE !== 'clou
 export const StudioHome = studio && wrap(studio, 'StudioHome')
 export const StudioPage = studio && wrap(studio, 'StudioPage')
 
+// Remote Screen and Tools dialogs load on demand when opened, keeping initial phone loads light.
+const screenView = () => import('./components/remote/ScreenView.jsx')
+export const ScreenView = wrap(screenView)
+const toolDialog = () => import('./components/tools/ToolDialog.jsx')
+export const ToolDialog = wrap(toolDialog)
+export const ToolPicker = wrap(toolDialog, 'ToolPicker')
+export const AskForm = wrap(toolDialog, 'AskForm')
+export const JobTray = wrap(toolDialog, 'JobTray')
+const machineTool = () => import('./components/tools/MachineTool.jsx')
+export const MachineTool = wrap(machineTool)
+
 // Not while the page is offline (it waits until it's back on); if some didn't come (the computer out
 // of reach for a moment), they're fetched again a little later.
 const AGAIN_MS = 30000
