@@ -185,8 +185,8 @@ export const TOOLS = [
   // Screens of their own (MachineTool.jsx; server/tools/machine.js), each once Jobs for Chief of Staff.
   { id: 'net-speed', group: 'computer', color: 'green', icon: 'wifi', name: tx('Network Speed'), about: tx('Download, upload and how quickly the connection answers, on a dial.'), files: 'none', screen: true,
     words: 'network speed test internet download upload latency responsiveness rpm wifi speedtest' },
-  { id: 'space', group: 'computer', color: 'blue', icon: 'drive', name: tx('What\'s Using Space'), about: tx('The disk as one bar by kind, and the biggest folders in the one you pick.'), files: 'none', screen: true,
-    words: 'storage explorer disk space usage big files large folders full',
+  { id: 'space', group: 'computer', color: 'blue', icon: 'drive', name: tx('What\'s Using Space'), about: tx('What can go and how much comes back, the disk as one bar by kind, and its biggest folders.'), files: 'none', screen: true,
+    words: 'storage explorer disk space usage big files large folders full free up clean up recommendations caches uninstall old apps',
     opts: [{ id: 'folder', type: 'folder', label: tx('Folder'), default: '' }] },
   // What's Using Space's Recommendations: a part of its screen (within), not a tool of its own.
   // downloads: Look in Downloads, pressed at the computer (macOS asks then).
