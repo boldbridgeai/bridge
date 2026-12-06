@@ -4,3 +4,8 @@
 .counts-doc pre { max-height: 320px; overflow: auto; margin: 0; }
 .counts-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; color: var(--ink-2); }
 .counts-list code { font: 11.5px var(--font-mono); color: var(--ink); }
+/* What's sent and what never is, above the switches (WhatsSent: the card's Details). */
+.counts-what { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 6px 0 2px; padding: 10px 12px; border-radius: 9px; background: var(--pane-2); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.45; }
+.counts-what dt { font-weight: 600; color: var(--ink); }
+.counts-what dd { margin: 0; color: var(--ink-2); }
+@media (max-width: 480px) { .counts-what { grid-template-columns: 1fr; gap: 2px; } .counts-what dd + dt { margin-top: 6px; } }
