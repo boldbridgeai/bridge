@@ -50,6 +50,7 @@
       "look.js",
       "remote.js",
       "strain.js",
+    "meetpower.js",
       "footprint.js",
       "menubar.js",
       "tray/*.png",

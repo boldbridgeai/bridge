@@ -702,6 +702,24 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-merge-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line-2)); background: color-mix(in srgb, var(--accent) 6%, var(--pane)); }
 .mt-merge-hint > svg { flex: none; color: var(--accent); }
 .mt-merge-text { display: grid; gap: 2px; flex: 1; min-width: 200px; }
+/* Bring In From Granola (granola.jsx): one panel at the top of Meetings, as Transcribe a file's. */
+.gr-panel .gr-row, .gr-result { display: grid; gap: 6px; }
+.gr-panel p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.gr-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.gr-panel .vs-bar { max-width: 420px; }
+.gr-stopped { color: var(--warning, #b7791f); }
+.gr-failed summary { cursor: pointer; color: var(--ink-2); }
+.gr-failed ul { margin: 4px 0 0; padding: 0 0 0 16px; display: grid; gap: 2px; }
+.gr-failed b { font-weight: 550; }
+.app.narrow .gr-acts :is(.btn, .link-btn) { min-height: 40px; min-width: 40px; }
+.app.narrow .gr-panel > header .ghost-btn { min-width: 40px; min-height: 40px; }
+.app.narrow .gr-failed summary { line-height: 18px; padding: 11px 0; }
+/* Brought in from another app, and the computer's sleeps while it recorded: quiet lines on its page. */
+.mt-imported, .mt-slept { display: block; margin: 0; line-height: 1.5; }
+.mt-awake { display: inline-flex; align-items: center; color: var(--ink-3); cursor: help; }
+.mt-imported > svg, .mt-slept > svg { display: inline-block; vertical-align: -2px; margin-right: 6px; }
+.app.narrow .mt-imported .link-btn, .app.narrow .mt-interrupted .link-btn { min-height: 40px; min-width: 40px; }
+
 .mt-merge-text small { line-height: 1.45; }
 .mt-merge-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* Each a sentence with its icon and its link in it: on a phone the words wrap under the icon and

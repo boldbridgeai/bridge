@@ -92,6 +92,7 @@ import * as modelJobs from './modeljobs.js'
 import * as modelList from './modellist.js'
 import * as meetings from './meetings.js'
 import * as meetFiles from './meetfiles.js'
+import * as granola from './granola.js'
 import * as meetVideo from './meetvideo.js'
 import * as boards from './boards.js'
 import * as meetBoard from './meetboard.js'
@@ -2847,6 +2848,9 @@ sights.configure(cfg)
 // Used once, Who spoke in a room turns telling voices apart on for the meetings after.
 voices.setSaver(async (p) => afterChange(settings.patch({ meetings: p })))
 meetings.recover()
+// A Bring In From Granola going when Bridge AI closed: said, and Bring In carries on (granola.js).
+granola.configure(cfg)
+granola.recover()
 // Files being transcribed when Bridge AI closed: again from their start (meetfiles.js).
 meetFiles.configure(cfg)
 meetFiles.recover()
@@ -3103,6 +3107,20 @@ app.post('/api/meetings', wrap(async (req) => {
 // Before a recording starts: the meeting it would carry on, one that stopped when Bridge AI closed
 // (meetings.js carryOn), for the app to offer Resume recording first. event: the one it's for.
 app.post('/api/meetings/carry-on', wrap((req) => ({ meeting: meetings.carryOn({ event: req.body?.event || null }) })))
+// The computer going to sleep, waking, and whether the app keeps it awake while a meeting records
+// (desktop/meetpower.js, Electron's powerMonitor and powerSaveBlocker): the recording pauses as it
+// sleeps and carries on as it wakes (meetings.js power). Only the app on this computer says so.
+app.post('/api/meetings/power', wrap((req) => { onComputer(req); return meetings.power({ state: ['sleep', 'wake'].includes(req.body?.state) ? req.body.state : null, ...(typeof req.body?.awake === 'boolean' ? { awake: req.body.awake } : {}) }, Number(req.body?.at) || undefined) }))
+// ---------- Bring In From Granola (granola.js) ----------
+// Your Granola history through Granola's MCP server, with your own sign-in: its state (signed in, a
+// sign-in waiting, the last Bring In), Sign In (Granola's sign-in opened in the browser on this
+// computer, whichever device asked: it comes back to this computer), Sign Out, Bring In and Stop.
+app.get('/api/granola', wrap(() => granola.status()))
+app.post('/api/granola/sign-in', wrap((req) => granola.signIn({ open: req.body?.open !== false })))
+app.post('/api/granola/sign-in/cancel', wrap(() => granola.cancelSignIn()))
+app.post('/api/granola/sign-out', wrap(() => granola.signOut()))
+app.post('/api/granola/import', wrap(() => granola.bringIn()))
+app.post('/api/granola/import/stop', wrap(() => granola.stopBringIn()))
 // Watch a screen: how each try went, a line in this log (meetings.js screenLine).
 app.post('/api/meetings/screen-log', wrap((req) => { console.log(meetings.screenLine(req.body || {})); return { ok: true } }))
 // Several meetings as one (meetings.js combine): a combined meeting with an overview across them;
@@ -3344,7 +3362,7 @@ app.get('/api/calls', wrap(() => {
     menuBar: cfg.desktop?.menuBar !== false,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
-    recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id) },
+    recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
   }
 }))
 // How hard the computer is pushed, from the desktop app (desktop/strain.js: the system's thermal
@@ -3518,6 +3536,8 @@ app.post('/api/meetings/:id/merge', wrap((req) => meetings.merge(req.params.id, 
 app.post('/api/meetings/:id/separate', wrap((req) => meetings.separate(req.params.id, String(req.body?.id || ''))))
 app.post('/api/meetings/:id/merge-hint', wrap((req) => meetings.notRestOf(req.params.id, String(req.body?.not || ''))))
 app.post('/api/meetings/:id/interrupted', wrap((req) => meetings.seenInterrupted(req.params.id)))
+// Recover a meeting cut short: what was recorded after its last line transcribed, then its notes.
+app.post('/api/meetings/:id/recover', wrap((req) => meetings.recoverCut(req.params.id)))
 app.patch('/api/meetings/:id', wrap((req) => {
   if (req.body?.archived != null) meetings.archive(req.params.id, !!req.body.archived)
   if (req.body?.folder !== undefined) meetings.setFolder(req.params.id, req.body.folder)
