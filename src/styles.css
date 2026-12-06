@@ -3929,6 +3929,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .chat-term-note { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane-2); color: var(--ink-2); font-size: 12.5px; line-height: 1.45; box-shadow: 0 2px 10px rgba(0, 0, 0, .06); }
 .chat-term-note > span { flex: 1 1 220px; min-width: 0; }
 .chat-term-note .btn { flex: none; }
+@media (max-width: 600px) { .chat-term-note .term-why { display: none; } .chat-term-note { flex-wrap: nowrap; } }
 .term-empty p { max-width: 440px; }
 .msg .term-reply { margin: 0; font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: none; }
 .msg-from-term { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }

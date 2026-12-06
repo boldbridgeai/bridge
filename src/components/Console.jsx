@@ -486,13 +486,14 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const termMade = !!data?.terminal || (!agent.caps?.chat && !agent.chief && !agent.cloud)
   // (One with a log of its own, not found yet: Antigravity CLI's, until its first message.)
   const kindName = agent.kindLabel || agent.kind
-  const termSays = agent.caps?.chat
-    ? t('Replies show in the terminal until Bridge AI finds {name}\'s own log of this conversation. Until then this chat has your messages and what its terminal showed after each.', { name: kindName })
-    : t('Replies show in the terminal. {name} keeps its conversation where Bridge AI doesn\'t read it, so this chat has your messages and what its terminal showed after each.', { name: kindName })
+  // (On a phone, only its first words, so it doesn't cover the chat.)
+  const termLead = agent.caps?.chat ? t('Replies show in the terminal until Bridge AI finds {name}\'s own log of this conversation.', { name: kindName }) : t('Replies show in the terminal.')
+  const termWhy = agent.caps?.chat ? t('Until then this chat has your messages and what its terminal showed after each.') : t('{name} keeps its conversation where Bridge AI doesn\'t read it, so this chat has your messages and what its terminal showed after each.', { name: kindName })
+  const termSays = `${termLead} ${termWhy}`
   const termNote = termMade && (
     <div className="chat-term-note" role="note">
       <Icon name="terminal" size={13} />
-      <span>{termSays}</span>
+      <span>{termLead} <span className="term-why">{termWhy}</span></span>
       <button type="button" className="btn small" onClick={onOpenTerminal}>{t('Open Terminal')}</button>
     </div>
   )
