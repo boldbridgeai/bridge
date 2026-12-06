@@ -106,7 +106,7 @@ try {
     try { fs.symlinkSync(path.join(dir, 'elsewhere.toml'), path.join(dir, 'linked', '.conductor', 'settings.toml')); linked = await readConfig(path.join(dir, 'linked')) } catch { /* no links here */ }
     ok(!linked || (!linked.setup && linked.problems.some((x) => /link to somewhere outside the checkout/.test(x.error))), 'a settings file linked from outside the checkout: not read, and said', linked?.problems)
     c = await one('secretjson', { 'conductor.json': 'private-words-not-json-at-all' })
-    ok(c.problems.some((x) => /isn't valid JSON/.test(x.error)) && !JSON.stringify(c.problems).includes('private-words'), 'a file that isn\'t valid: said without repeating what\'s in it', c.problems)
+    ok(c.problems.some((x) => /isn't valid JSON/.test(x.error)) && !JSON.stringify(c.problems).includes('private'), 'a file that isn\'t valid: said without repeating what\'s in it', c.problems)
   })
 
   if (IS_WIN && !fs.existsSync('C:\\Program Files\\Git\\bin\\bash.exe')) {
