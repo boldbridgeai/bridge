@@ -246,10 +246,19 @@ else {
     ok(f?.listen === false && !f.stale && g?.listen === false && h.state().pid === pidF, 'no probe to be had: the running helper\'s answer, nothing started again', { f, g })
     delete process.env.BRIDGESCREEN_STANDIN_PROBE
     delete process.env.BRIDGESCREEN_STANDIN_NEVER
-    // Diagnose: who it is, its own look and a probe's.
+    // Two looks at once as a switch is turned on (the card's and Remote Screen's): started again once,
+    // and both see it.
     h.stop()
+    await h.status({ fresh: true })
+    fs.writeFileSync(sf, 'screen,accessibility,listen,post')
+    h.watch(60_000)
+    clock.t += 40_000
+    const nRestarts = restarts.length
+    const [p1, p2] = await Promise.all([h.status({ fresh: true }), h.status({ fresh: true })])
+    ok(p1?.post === true && p2?.post === true && !p1.stale && !p2.stale && restarts.length === nRestarts + 1, 'two looks at once as a switch is turned on: Bridge AI Screen started again once, and both see it', { p1, p2, restarts })
+    // Diagnose: who it is, its own look and a probe's.
     const dg = await h.diag()
-    ok(dg?.t === 'diag' && dg.pid === h.state().pid && dg.responsible === dg.pid && dg.id === 'dev.bridge-ai.app.screen' && dg.status && dg.probe?.listen === true && Array.isArray(dg.errors), 'diag: its pid and responsible pid, bundle id, its own look and a new process\'s', dg)
+    ok(dg?.t === 'diag' && dg.pid === h.state().pid && dg.responsible === dg.pid && dg.id === 'dev.bridge-ai.app.screen' && dg.status?.post === true && dg.probe?.listen === true && Array.isArray(dg.errors), 'diag: its pid and responsible pid, bundle id, its own look and a new process\'s', dg)
     h.stop()
     // Remote Screen (desktop/remote.js): Screen Recording turned on for Bridge AI Screen while a device
     // waits (its Allow: main.js allowScreen watches): the screens' list says so, the helper started again.

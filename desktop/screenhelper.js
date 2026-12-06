@@ -272,6 +272,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   let probeSaid = { at: 0, v: null }
   let watchUntil = 0
   let restartedFor = { at: 0, what: '' }
+  let restarting = null // the start again under way, which another look waits for
 
   const send = (m) => { if (proc?.stdin?.writable) try { proc.stdin.write(`${JSON.stringify(m)}\n`) } catch { /* gone */ } }
   const settle = (key, v) => { const list = waits.get(key) || []; waits.delete(key); for (const r of list) r(v) }
@@ -471,11 +472,13 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     const newer = p && !p.error ? [...WHAT].filter((k) => p[k] === true && !v[k]) : []
     if (!newer.length) return v
     const what = newer.join(',')
-    if (restartedFor.what === what && now() - restartedFor.at < RESTART_MS) return { ...v, stale: newer }
-    restartedFor = { at: now(), what }
-    try { onRestart?.(newer) } catch { /* said elsewhere */ }
-    stop()
-    starts.length = 0
+    if (restartedFor.what === what && now() - restartedFor.at < RESTART_MS && !restarting) return { ...v, stale: newer }
+    if (!restarting) {
+      restartedFor = { at: now(), what }
+      try { onRestart?.(newer) } catch { /* said elsewhere */ }
+      restarting = (async () => { stop(); starts.length = 0; return start() })().finally(() => { restarting = null })
+    }
+    await restarting
     const v2 = await looked()
     if (!v2) return null
     const still = newer.filter((k) => !v2[k])
