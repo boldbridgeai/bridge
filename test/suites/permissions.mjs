@@ -342,7 +342,10 @@ try {
     // Turned on for Bridge AI instead of Bridge AI Screen: left on, and said plainly, with the button.
     await d.p.evaluate(() => window.__perm.tell({ pending: [], guide: null, instead: ['screen'] }))
     ok(!!(await until(async () => /Turn on Bridge AI Screen instead/.test(await card.innerText()) && /Screen Recording is on for Bridge AI, which agents run as, and off for Bridge AI Screen/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-instead')) === 'screen', 'turned on for Bridge AI instead: said plainly, with Allow Bridge AI Screen', await card.innerText().catch(() => ''))
-    await d.p.evaluate(() => window.__perm.tell({ instead: [], managed: ['screen'] }))
+    // Bridge AI Screen keeps losing it (more than once in an hour), with it on for Bridge AI: said plainly.
+    await d.p.evaluate(() => window.__perm.tell({ instead: ['screen'], taken: ['screen'] }))
+    ok(!!(await until(async () => /Something on this Mac keeps taking Screen Recording from Bridge AI Screen/.test(await card.innerText()) && /Check what's running on this Mac/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-taken')) === 'screen', 'Bridge AI Screen keeps losing it while it\'s on for Bridge AI: said plainly as something on this Mac taking it, with Allow Bridge AI Screen', await card.innerText().catch(() => ''))
+    await d.p.evaluate(() => window.__perm.tell({ instead: [], taken: [], managed: ['screen'] }))
     ok(!!(await until(async () => /A profile on this Mac allows Screen Recording to Bridge AI/.test(await card.innerText()) && await allowBtn().count() === 0, 4000, 100)), 'one a profile keeps on Bridge AI: said, with who to ask (nothing to allow here)', await card.innerText().catch(() => ''))
     // Something keeps stopping Bridge AI Screen: said plainly, with Try Again; Show Details, with Diagnose.
     await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], trouble: { why: 'stopped', n: 3, said: 'Something other than Bridge AI stopped Bridge AI Screen.', history: [{ at: Date.now(), why: 'stopped', said: 'Something other than Bridge AI stopped Bridge AI Screen.' }, { at: Date.now() - 60e3, why: 'unsigned', said: 'The Bridge AI Screen here isn\'t the one built with this Bridge AI.' }] } }))

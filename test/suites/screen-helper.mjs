@@ -960,11 +960,12 @@ try {
   x = mk({ own: { screen: false, accessibility: false, post: false, listen: false }, helper: { screen: true, accessibility: true }, kept: { screen: 1, accessibility: 1, listen: 1 } })
   r = await grants.check({ ...x.o, seen })
   ok(!x.log.length && !r.said.length, 'all known to be off: nothing to take off, nothing said', x.log)
+  // (Each of these a run of its own: its first look.)
   x = mk({ own: { screen: true }, helper: { screen: true }, kept: { screen: 1 } })
-  r = await grants.check({ ...x.o, seen })
+  r = await grants.check({ ...x.o, seen: grants.newSeen() })
   ok(x.log.join() === 'reset ScreenCapture dev.bridge-ai.app' && r.said[0]?.kind === 'again' && /took Screen Recording off itself/.test(r.said[0].title) && /which agents run as/.test(r.said[0].body), 'Screen Recording turned on for Bridge AI again: taken off again, said why', r)
   x = mk({ own: { post: true, listen: true }, helper: { accessibility: true }, kept: { accessibility: 1, listen: 1 } })
-  r = await grants.check({ ...x.o, seen })
+  r = await grants.check({ ...x.o, seen: grants.newSeen() })
   ok(x.log.join('|') === 'reset Accessibility dev.bridge-ai.app|reset PostEvent dev.bridge-ai.app|reset ListenEvent dev.bridge-ai.app' && r.said.some((y) => y.kind === 'again'), 'all four looked at: posting keys and listening to them back on Bridge AI are taken off too', x.log)
   // Still on after a reset: a profile's only on a Mac a management service enrolled; elsewhere macOS
   // shows the reset only once Bridge AI starts again (the 3.25.0-rc.2 log said "a profile" on a Mac
@@ -973,7 +974,67 @@ try {
   x = mk({ own: { screen: true }, after: { screen: true }, helper: { screen: true }, kept: { screen: 1 } })
   r = await grants.check({ ...x.o, seen: seenL })
   const rl2 = await grants.check({ ...x.o, seen: seenL })
-  ok(x.log.join() === 'reset ScreenCapture dev.bridge-ai.app' && r.later.join() === 'screen' && !r.managed.length && r.said.some((y) => y.kind === 'later' && !y.title && /once Bridge AI starts again/.test(y.log)) && !r.said.some((y) => y.kind === 'managed') && !rl2.said.length && !rl2.reset.length, 'still on after a reset on a Mac no management service enrolled: macOS takes it off once Bridge AI starts again; said in the log (no notification), taken off once a run, never called a profile\'s', { r, rl2, log: x.log })
+  ok(x.log.join('|') === 'reset ScreenCapture dev.bridge-ai.app|reset ScreenCapture dev.bridge-ai.app' && r.later.join() === 'screen' && !r.managed.length && r.said.some((y) => y.kind === 'later' && !y.title && /once Bridge AI starts again/.test(y.log)) && !r.said.some((y) => y.kind === 'managed') && !rl2.said.length && rl2.reset.join() === 'ScreenCapture', 'still on after a reset on a Mac no management service enrolled: macOS takes it off once Bridge AI starts again; said once, in the log (no notification), never called a profile\'s; and still taken off at the next look', { r, rl2, log: x.log })
+  // A second grant to Bridge AI later in the run (macOS's question answered for something an agent
+  // ran): taken off again at the next look, though the app's own cached reading stayed on after the
+  // first reset; said by own-access's own reading (a new process), never twice for one grant.
+  {
+    const seenG = grants.newSeen()
+    const log = []
+    let o = { screen: true, fresh: { screen: true } }
+    const after = { screen: true, fresh: { screen: false } }
+    const look = () => grants.check({ id: 'dev.bridge-ai.app', own: async (q) => (q?.full ? after : o), helper: async () => ({ screen: true }), tccutil: async (a) => { log.push(a.join(' ')); return true }, handed: () => ({ screen: 1 }), hand: () => {}, seen: seenG })
+    const g1 = await look()
+    o = { screen: true } // (a look between own-access's: the app's own cached reading, still on)
+    const g2 = await look()
+    o = { screen: true, fresh: { screen: true } } // turned on for Bridge AI again
+    const g3 = await look()
+    o = { screen: true, fresh: { screen: false } }
+    const g4 = await look()
+    ok(log.length === 4 && log.every((l) => l === 'reset ScreenCapture dev.bridge-ai.app') && g1.said.some((y) => y.kind === 'again') && !g2.said.length && g3.said.some((y) => y.kind === 'again' && /took Screen Recording off itself/.test(y.title)) && !g4.said.length, 'after a first reset in a run, a second grant to Bridge AI is taken off again at the next look (every look while anything reads it on), and said once for each grant', { log, said: [g1, g2, g3, g4].map((r) => r.said.map((y) => y.kind)) })
+    // own-access that reads on all run too: taken off at every look, said once, never in a loop.
+    const seenH = grants.newSeen()
+    const log2 = []
+    const stuck = { screen: true, fresh: { screen: true } }
+    const look2 = () => grants.check({ id: 'dev.bridge-ai.app', own: async () => stuck, helper: async () => ({ screen: true }), tccutil: async (a) => { log2.push(a.join(' ')); return true }, handed: () => ({ screen: 1 }), hand: () => {}, seen: seenH })
+    const h1 = await look2()
+    const h2 = await look2()
+    const h3 = await look2()
+    ok(log2.length === 3 && h1.said.length === 2 && h1.said.some((y) => y.kind === 'later') && !h2.said.length && !h3.said.length, 'every reading still on after a reset: taken off at every look, said once (taken off again, and macOS takes it off once Bridge AI starts again), never in a loop', { log2, said: [h1, h2, h3].map((r) => r.said.map((y) => y.kind)) })
+  }
+  // Bridge AI Screen losing one it held more than once within an hour while it's on for Bridge AI
+  // (something on this Mac resetting it: SECURITY.md): said plainly as that, once, not as "instead".
+  {
+    const seenT = grants.newSeen()
+    let hs = { screen: true }
+    let ownT = { screen: false, fresh: { screen: false } }
+    let t = 1_000_000_000
+    const look = () => grants.check({ id: 'dev.bridge-ai.app', own: async () => ownT, helper: async () => hs, tccutil: async () => true, handed: () => ({ screen: 1 }), hand: () => {}, seen: seenT, now: () => t })
+    await look()
+    hs = { screen: false }
+    t += 60_000
+    const l2 = await look()
+    hs = { screen: true }
+    t += 60_000
+    await look()
+    hs = { screen: false }
+    ownT = { screen: true, fresh: { screen: true } }
+    t += 60_000
+    const l4 = await look()
+    const l5 = await look()
+    ok(l2.lost.join() === 'screen' && !l2.taken.length && l4.instead.join() === 'screen' && l4.taken.join() === 'screen' && l4.said.some((y) => y.kind === 'taken' && y.title === 'Something on this Mac keeps taking Screen Recording from Bridge AI Screen' && /Check what's running on this Mac/.test(y.body)) && l5.taken.join() === 'screen' && !l5.said.some((y) => y.kind === 'taken'), 'Bridge AI Screen losing Screen Recording twice within an hour, with it on for Bridge AI: said plainly as something on this Mac taking it away, once', { l2, l4 })
+    seenT.held.clear()
+    const seenU = grants.newSeen()
+    hs = { screen: true }
+    ownT = { screen: false, fresh: { screen: false } }
+    const lookU = () => grants.check({ id: 'dev.bridge-ai.app', own: async () => ownT, helper: async () => hs, tccutil: async () => true, handed: () => ({ screen: 1 }), hand: () => {}, seen: seenU, now: () => t })
+    await lookU()
+    hs = { screen: false }
+    ownT = { screen: true, fresh: { screen: true } }
+    t += 2 * 60 * 60_000
+    const u2 = await lookU()
+    ok(u2.instead.join() === 'screen' && !u2.taken.length, 'lost once: turn on Bridge AI Screen instead, as usual', u2)
+  }
   x = mk({ own: { screen: true }, after: { screen: true }, helper: { screen: true }, kept: { screen: 1 } })
   r = await grants.check({ ...x.o, managed: () => true, seen })
   const r3 = await grants.check({ ...x.o, managed: () => true, seen })
