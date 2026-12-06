@@ -10,6 +10,7 @@ import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { DATA, dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { gitReady, NO_GIT } from './gitready.js'
+import * as conductor from './conductor.js'
 
 const FILE = dataFile('worktrees.json')
 // Read once and kept: the fleet asks which agents are in one every few seconds.
@@ -38,6 +39,11 @@ const real = (p) => fs.promises.realpath(p).catch(() => path.resolve(p))
 const exists = (p) => fs.promises.access(p).then(() => true, () => false)
 const hasBranch = async (cwd, name) => (await git(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`])).ok
 const wantOf = (branch, label) => String(branch || '').trim() || `bridge/${slug(label)}`
+// Worktrees just checked out (made, or brought back), until an agent starts in one: the first one
+// there runs the repository's Conductor setup script before it begins (conductor.js, index.js
+// launchAgent). Once each.
+const fresh = new Set()
+export const takeFresh = (folder) => fresh.delete(folder)
 
 // The repo a folder is in: the top of its checkout, the main checkout (every worktree shares it),
 // and the branch it's on. null outside git.
@@ -137,6 +143,7 @@ export async function create(dir, { branch, base, label, noTrack = false } = {})
   const d = load()
   d.trees[folder] = { repo: repo.main, from: repo.top, branch: name, base: from, createdAt: new Date().toISOString() }
   save(d)
+  fresh.add(folder)
   const sub = path.join(folder, path.relative(repo.top, await real(dir)))
   return { cwd: fs.existsSync(sub) ? sub : folder, folder, branch: name, base: from, copied, setup: setupFor(repo.main, folder) }
 }
@@ -156,6 +163,8 @@ export function describe(cwd) {
 
 // After its agent closes: remove the worktree when nothing would be lost, that is no uncommitted
 // changes and no commits that aren't on a remote or its base branch. The branch stays either way.
+// Just before it goes, the repository's Conductor archive script runs there, once OK'd (conductor.js),
+// and how it went is said with the rest (archive).
 export async function tidy(folder) {
   const t = load().trees[folder]
   if (!t || !fs.existsSync(folder)) return null
@@ -168,10 +177,13 @@ export async function tidy(folder) {
   if (!ahead.ok) return keep("git couldn't check it")
   const n = Number(ahead.out.trim())
   if (n) return keep(`${n} commit${n === 1 ? '' : 's'} not pushed or on ${t.base}`)
+  const archived = await conductor.archive(folder, { base: t.base }).catch((e) => ({ skipped: e.message }))
+  const also = archived ? { archive: archived } : {}
   const r = await git(t.repo, ['worktree', 'remove', folder])
-  if (!r.ok) return keep(r.out.split('\n').pop())
+  if (!r.ok) return { ...keep(r.out.split('\n').pop()), ...also }
   try { fs.rmdirSync(path.dirname(folder)) } catch { /* other worktrees of this repo are still there */ }
-  return { folder, branch: t.branch, removed: true }
+  conductor.released(folder)
+  return { folder, branch: t.branch, removed: true, ...also }
 }
 
 // Resuming an agent whose worktree was removed when it closed: check its branch out again at the
@@ -187,6 +199,7 @@ export async function restore(cwd) {
   const r = await git(t.repo, ['worktree', 'add', folder, t.branch])
   if (!r.ok) throw new Error(`git couldn't bring back its worktree: ${r.out.split('\n').pop()}`)
   await copyIncluded((await exists(t.from)) ? t.from : t.repo, folder)
+  fresh.add(folder)
   return { folder, branch: t.branch, setup: setupFor(t.repo, folder) }
 }
 
@@ -223,5 +236,6 @@ export async function forBranch(dir, branch, { remote = 'origin' } = {}) {
   await copyIncluded(repo.top, folder)
   d.trees[folder] = { repo: repo.main, from: repo.top, branch, base: `${remote}/${branch}`, createdAt: new Date().toISOString() }
   save(d)
+  fresh.add(folder)
   return { cwd: folder, folder, branch, setup: setupFor(repo.main, folder) }
 }
