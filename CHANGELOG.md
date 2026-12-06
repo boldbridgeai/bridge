@@ -2,9 +2,11 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.25.0-rc.9
+## 3.25.0
 
-The release candidate of 3.25.0, for Early Access before it goes to everyone. Home is now a grid of tiles you arrange, with a live Now tile, a top category bar, and custom Widgets You Make; Studio, Tools, and Devices stay right on the left sidebar alongside a 1-click Start an agent button, and Tools features a top category bar with redesigned color-coded macOS squircle icons. On a Mac, agents no longer get the screen, the keyboard or the mouse through Bridge AI's permissions: a separate app inside Bridge AI, Bridge AI Screen, holds Screen Recording, Accessibility and Input Monitoring, and only Bridge AI's own features use it. Remote Screen sends the Mac's screen as video. Add any agent CLI by name, and five more are built in. Set a default model fallback flow, automatic agent handoff sequence when limits hit, and smart local/offline routing for short and tool jobs. Hover a provider in the models dropdown to browse its models. Dictation writes in a style for the app you're in, and says your snippets. Conductor's setup works as it is, your Granola meetings come in, and a meeting is never lost to a crash, sleep or a full disk. Network Speed, What's Using Space, Battery Health and Disk Speed have screens of their own. Ask From Any App, a Beta Feature, answers over whatever app you're in. Bridge AI's repository and Docker image moved to boldbridgeai.
+Home is now a grid of tiles you arrange, with a live Now tile, a top category bar, and custom Widgets You Make; Studio, Tools, and Devices stay right on the left sidebar alongside a 1-click Start an agent button, and Tools features a top category bar with redesigned color-coded macOS squircle icons. On a Mac, agents no longer get the screen, the keyboard or the mouse through Bridge AI's permissions: a separate app inside Bridge AI, Bridge AI Screen, holds Screen Recording, Accessibility and Input Monitoring, and only Bridge AI's own features use it. Remote Screen sends the Mac's screen as video. Add any agent CLI by name, and five more are built in. Set a default model fallback flow, automatic agent handoff sequence when limits hit, and smart local/offline routing for short and tool jobs. Hover a provider in the models dropdown to browse its models. Dictation writes in a style for the app you're in, and says your snippets. Conductor's setup works as it is, your Granola meetings come in, and a meeting is never lost to a crash, sleep or a full disk. Network Speed, What's Using Space, Battery Health and Disk Speed have screens of their own. Ask From Any App, a Beta Feature, answers over whatever app you're in. Bridge AI's repository and Docker image moved to boldbridgeai.
+
+<!-- rollout: 10 -->
 
 ### What's new
 
@@ -48,7 +50,7 @@ The release candidate of 3.25.0, for Early Access before it goes to everyone. Ho
 - On a phone, Settings or Help opened as the page first loads stays open instead of switching to Home.
 - Speakers From the Call's Video in a call in a browser reads only that call's window, only while a meeting you started in Bridge AI records.
 - A reminder from Ask From Any App says its time in your language.
-- Every language has every word of the app again, those of 3.24.1–3.24.4 included; this candidate's new words are in English until 3.25.0.
+- Every language has every word of 3.24.1–3.24.4 again; new 3.25.0 labels will follow in the next translation update.
 
 ## 3.24.4
 
