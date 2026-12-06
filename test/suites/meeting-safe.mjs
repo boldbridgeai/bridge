@@ -26,7 +26,7 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, ROOT, TEST } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, ROOT, TEST, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('meeting-safe')
 const RATE = 16000
@@ -116,6 +116,28 @@ try {
     await api(`/meetings/${C.id}/stop`, {})
     x = await settled(C.id, (m) => m.transcript.length >= 2)
     ok(!!x && x.transcript[1].t0 >= x.transcript[0].t1 && (await api('/meetings')).meetings.filter((m) => m.title === 'Design review').length === 1, 'one meeting, its lines in order', x && x.transcript.map((l) => [l.t0, l.text]))
+  })
+
+  // Its sound made whole only where it's a WAV this app wrote, in a file of its own: a link put where
+  // its sound was isn't written through (nor a recording left as samples read through one), and a
+  // file that isn't such a WAV is left as it is.
+  await part('a link where its sound was', async () => {
+    if (IS_WIN) { skip('a link where its sound was', 'links need more than a test has on Windows'); return }
+    const L = await api('/meetings', { title: 'Linked', call: false })
+    await send(L.id, Buffer.concat([pcm(0.5), pcm(2, true), pcm(1.5)]))
+    const outside = path.join(kit.dir, 'outside.bin')
+    const theirs = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(24), Buffer.from('data'), Buffer.alloc(4), Buffer.alloc(1000, 7)])
+    const notWav = Buffer.alloc(100, 1)
+    await kit.crash(() => {
+      fs.writeFileSync(outside, theirs)
+      fs.rmSync(wavOf(L.id))
+      fs.symlinkSync(outside, wavOf(L.id))
+      fs.symlinkSync(outside, path.join(dirOf(L.id), 'audio-them.pcm'))
+      fs.writeFileSync(wavOf(L.id, '-2'), notWav)
+    })
+    const x = await meeting(L.id)
+    ok(!!x.interrupted && fs.readFileSync(outside).equals(theirs) && !fs.existsSync(path.join(dirOf(L.id), 'audio-them.wav')) && fs.readFileSync(wavOf(L.id, '-2')).equals(notWav), 'nothing written through a link, nothing made from one, and a file that isn\'t its WAV left as it was', { outside: fs.readFileSync(outside).subarray(0, 12).toString('latin1') })
+    await api(`/meetings/${L.id}/interrupted`, {}) // (its notice read, so the page's below is another's)
   })
 
   // ---------- Opus, with ffmpeg ----------

@@ -8,10 +8,17 @@
 // registers itself there as an app (dynamic client registration, RFC 7591), and your browser on this
 // computer opens Granola's sign-in (PKCE, S256, with the MCP server as the resource, RFC 8707). Granola
 // sends the browser back to a page Bridge AI listens for on this computer only (127.0.0.1, a port of
-// its own, only while it waits, only with the sign-in's own state), which gets the tokens. They're
-// kept sealed (AES-256-GCM) with the key the app keeps in the Keychain (signstore.js seal: Electron's
-// safeStorage, or a key file of its own for a server started another way), never in plain text,
-// never sent to a page, a model or anywhere but Granola. Sign Out forgets them.
+// its own, only while it waits, only with the sign-in's own state, and Granola's own iss where it says
+// it sends one, RFC 9207), which gets the tokens. They're kept sealed (AES-256-GCM) with the key the
+// app keeps in the Keychain (signstore.js seal: Electron's safeStorage, or a key file of its own for a
+// server started another way), never in plain text, never sent to a page, a model or anywhere but
+// Granola. Sign Out revokes them at Granola (RFC 7009) and forgets them.
+// What's found is checked before it's used: every address is https on Granola's own domain
+// (granola.ai and what's under it), the protected resource is the MCP server itself (RFC 9728 §3.3),
+// and the sign-in's metadata is its issuer's own (RFC 8414 §3.3). It's kept with the app's
+// registration as it was then, and a refresh, a revoke and the next sign-in use only that: a 401's
+// hint is never followed again, so a server answering in Granola's place later can't send a refresh
+// token anywhere else. Nothing that carries a token or a code follows a redirect.
 //
 // Bringing in: Granola's tools list your meetings (list_meetings, or search_meetings where it doesn't
 // offer that, a page at a time with its cursor), read ten at a time (get_meetings: your private
@@ -25,7 +32,8 @@
 //   <data>/granola/import.json   how the last Bring In went: found, brought in, already here, failed
 //
 // BRIDGE_GRANOLA_MCP: another MCP server in Granola's place (tests: stand-ins/granola.mjs, never the
-// real one). BRIDGE_GRANOLA_PACE_MS: the least time between two calls.
+// real one); only then may its addresses be another host's, or this computer's own over http.
+// BRIDGE_GRANOLA_PACE_MS: the least time between two calls.
 import http from 'node:http'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -54,8 +62,36 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const clip = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
 const err = (message, code, more = {}) => Object.assign(new Error(message), { code, ...more })
 const b64url = (b) => Buffer.from(b).toString('base64url')
-// An address the sign-in may use: https, or this computer's own (a stand-in in the tests).
-const okUrl = (u) => { try { const x = new URL(u); return x.protocol === 'https:' || (x.protocol === 'http:' && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(x.hostname)) } catch { return false } }
+// Another MCP server in Granola's place (the tests' stand-in): only then is another host allowed.
+const STAND_IN = !!process.env.BRIDGE_GRANOLA_MCP
+const GRANOLA = /(^|\.)granola\.ai$/i
+// An address the sign-in may use: https on Granola's own domain; with a stand-in, any https host, or
+// this computer's own over http. Never one with a name and password in it.
+export function okUrl(u) {
+  let x
+  try { x = new URL(u) } catch { return false }
+  if (x.username || x.password) return false
+  if (x.protocol === 'https:') return STAND_IN || GRANOLA.test(x.hostname)
+  return STAND_IN && x.protocol === 'http:' && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(x.hostname)
+}
+const sameUrl = (a, b) => String(a || '').replace(/\/+$/, '') === String(b || '').replace(/\/+$/, '')
+// A response's body, read only up to n bytes: past that it's refused (code 'big'), not read on.
+const MAX_BODY = 8 * 1024 * 1024
+async function readCapped(r, n = MAX_BODY) {
+  const reader = r.body?.getReader()
+  if (!reader) return ''
+  const parts = []
+  let got = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    got += value.byteLength
+    if (got > n) { await reader.cancel().catch(() => {}); throw err(`Granola sent back more than Bridge AI reads at once (${Math.round(n / 1024 / 1024)} MB).`, 'big') }
+    parts.push(value)
+  }
+  return Buffer.concat(parts.map((x) => Buffer.from(x.buffer, x.byteOffset, x.byteLength))).toString('utf8')
+}
+const jsonOf = async (r, n = 1024 * 1024) => { try { return JSON.parse(await readCapped(r, n)) } catch { return null } }
 
 // ---------- What's kept ----------
 let kept = null // { client, tokens, account } once read
@@ -83,7 +119,7 @@ async function writeKept(next) {
 }
 
 // ---------- How it's going ----------
-const blank = () => ({ state: 'idle', startedAt: null, endedAt: null, found: 0, done: 0, skipped: 0, failed: [], transcripts: { got: 0, none: 0, why: null }, at: null, error: null, why: null })
+const blank = () => ({ state: 'idle', startedAt: null, endedAt: null, found: 0, done: 0, skipped: 0, failed: [], failedN: 0, transcripts: { got: 0, none: 0, why: null }, at: null, error: null, why: null })
 let st = null
 const readState = () => { if (!st) { try { st = { ...blank(), ...JSON.parse(fs.readFileSync(STATE, 'utf8')) } } catch { st = blank() } } return st }
 const saveState = () => { try { fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); writeFileAtomic(STATE, JSON.stringify(st, null, 1)) } catch { /* said next time */ } }
@@ -107,47 +143,56 @@ export async function status() {
     signingIn: signing ? { url: signing.url, error: signing.error || null } : null,
     signInError: !signing && lastSignInError ? lastSignInError : null,
     running: !!job,
-    import: { ...s, failed: s.failed.slice(0, 50), failedCount: s.failed.length },
+    import: { ...s, failed: s.failed.slice(0, 50), failedCount: s.failedN ?? s.failed.length },
     here: Object.keys(meetings.importedIds(APP)).length,
   }
 }
 let lastSignInError = null
 
 // ---------- Signing in ----------
-async function getJson(url, init = {}) {
+// Metadata (RFC 9728, RFC 8414): JSON from an address the sign-in may use, with no redirect.
+async function getJson(url) {
   if (!okUrl(url)) return null
   try {
-    const r = await fetch(url, { ...init, headers: { accept: 'application/json', ...(init.headers || {}) }, signal: AbortSignal.timeout(15000) })
-    if (!r.ok) return null
-    return await r.json()
+    const r = await fetch(url, { headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000) })
+    if (!r.ok) { await r.body?.cancel().catch(() => {}); return null }
+    return await jsonOf(r)
   } catch { return null }
 }
-// Where Granola's sign-in is, from its MCP server (cached for the run).
+const pickAs = (as) => ({ issuer: as.issuer, authorization_endpoint: as.authorization_endpoint, token_endpoint: as.token_endpoint, registration_endpoint: as.registration_endpoint || null, revocation_endpoint: as.revocation_endpoint || null, iss: as.authorization_response_iss_parameter_supported === true, scopes: Array.isArray(as.scopes_supported) ? as.scopes_supported.map(String).slice(0, 20) : null })
+// Where Granola's sign-in is, found from its MCP server, for a sign-in only (a refresh uses what was
+// kept: kept.client.as). The 401's hint is taken only on the MCP server's own origin; the protected
+// resource must be the MCP server itself and the sign-in's metadata its issuer's own.
 async function discover() {
   const u = new URL(MCP_URL)
+  if (!okUrl(MCP_URL)) throw err('Granola\'s MCP server isn\'t at Granola\'s own secure address, so Bridge AI won\'t sign in there.', 'discover')
   let hint = null
   try {
-    const r = await fetch(MCP_URL, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'initialize', params: hello() }), signal: AbortSignal.timeout(15000) })
+    const r = await fetch(MCP_URL, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'initialize', params: hello() }), redirect: 'error', signal: AbortSignal.timeout(15000) })
     hint = /resource_metadata="([^"]+)"/.exec(r.headers.get('www-authenticate') || '')?.[1] || null
     await r.body?.cancel().catch(() => {})
   } catch (e) { throw err(`Granola's MCP server couldn't be reached (${e.cause?.code || e.message}). Check this computer is online, then try again.`, 'network') }
+  try { if (hint && new URL(hint).origin !== u.origin) hint = null } catch { hint = null }
   let resource = null
   for (const at of [hint, `${u.origin}/.well-known/oauth-protected-resource${u.pathname}`, `${u.origin}/.well-known/oauth-protected-resource`].filter(Boolean)) {
-    resource = await getJson(at)
-    if (resource?.authorization_servers?.length) break
+    const j = await getJson(at)
+    if (j?.authorization_servers?.length && sameUrl(j.resource, MCP_URL)) { resource = j; break }
   }
-  const issuer = new URL(resource?.authorization_servers?.[0] || u.origin)
-  const p = issuer.pathname.replace(/\/$/, '')
+  if (!resource) throw err('Granola\'s MCP server didn\'t say where its sign-in is, for itself. Try again in a while.', 'discover')
+  const issuer = String(resource.authorization_servers[0] || '')
+  if (!okUrl(issuer)) throw err('Granola\'s sign-in isn\'t at Granola\'s own secure address, so Bridge AI won\'t use it.', 'discover')
+  const iu = new URL(issuer)
+  const p = iu.pathname.replace(/\/$/, '')
   let as = null
-  for (const at of [`${issuer.origin}/.well-known/oauth-authorization-server${p}`, `${issuer.origin}/.well-known/openid-configuration${p}`, p ? `${issuer.origin}${p}/.well-known/openid-configuration` : null].filter(Boolean)) {
-    as = await getJson(at)
-    if (as?.authorization_endpoint && as?.token_endpoint) break
-    as = null
+  for (const at of [`${iu.origin}/.well-known/oauth-authorization-server${p}`, `${iu.origin}/.well-known/openid-configuration${p}`, p ? `${iu.origin}${p}/.well-known/openid-configuration` : null].filter(Boolean)) {
+    const j = await getJson(at)
+    // (Its own: the issuer it says is the one it was asked for, RFC 8414 §3.3.)
+    if (j?.authorization_endpoint && j?.token_endpoint && sameUrl(j.issuer, issuer)) { as = j; break }
   }
   if (!as) throw err('Granola\'s sign-in couldn\'t be found from its MCP server. Try again in a while.', 'discover')
-  if (![as.authorization_endpoint, as.token_endpoint, as.registration_endpoint].filter(Boolean).every(okUrl)) throw err('Granola\'s sign-in isn\'t at a secure (https) address, so Bridge AI won\'t use it.', 'discover')
+  if (![as.authorization_endpoint, as.token_endpoint, as.registration_endpoint, as.revocation_endpoint].filter(Boolean).every(okUrl)) throw err('Granola\'s sign-in isn\'t at Granola\'s own secure address, so Bridge AI won\'t use it.', 'discover')
   if (Array.isArray(as.code_challenge_methods_supported) && !as.code_challenge_methods_supported.includes('S256')) throw err('Granola\'s sign-in doesn\'t take the kind of sign-in Bridge AI uses (PKCE with S256).', 'discover')
-  return { as, resource: resource?.resource || MCP_URL, scopes: resource?.scopes_supported || null }
+  return { as: pickAs(as), resource: MCP_URL.replace(/\/+$/, ''), scopes: Array.isArray(resource.scopes_supported) ? resource.scopes_supported.map(String).slice(0, 20) : null }
 }
 const hello = () => ({ protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'Bridge AI', version: '1' } })
 
@@ -159,13 +204,24 @@ function listen(port) {
     server.listen(port || 0, '127.0.0.1', () => resolve(server))
   })
 }
-const page = (title, text) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><body style="font:16px -apple-system,system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 20px;color:#222"><h1 style="font-size:20px">${title}</h1><p>${text}</p></body>`
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' })[c])
+// Its words escaped, and the page allowed nothing but its own style (no script, no picture, no form).
+const page = (title, text) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><body style="font:16px -apple-system,system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 20px;color:#222"><h1 style="font-size:20px">${esc(title)}</h1><p>${esc(text)}</p></body>`
+const PAGE_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", 'x-content-type-options': 'nosniff' }
 async function onBack(req, res) {
   const u = new URL(req.url, 'http://127.0.0.1')
   const w = signing
-  if (req.method !== 'GET' || u.pathname !== '/callback' || !w) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('Not here'); return }
-  const said = (code, title, text) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); res.end(page(title, text)) }
+  if (req.method !== 'GET' || u.pathname !== '/callback' || !w) { res.writeHead(404, { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' }); res.end('Not here'); return }
+  const said = (code, title, text) => { res.writeHead(code, PAGE_HEADERS); res.end(page(title, text)) }
   if (!w.state || u.searchParams.get('state') !== w.state) { said(400, 'This sign-in is out of date', 'Start it again from Bridge AI: Meetings › Bring In From Granola.'); return }
+  // From Granola's own sign-in: its iss, where it says it sends one, is its issuer (RFC 9207).
+  const iss = u.searchParams.get('iss')
+  if ((iss != null || w.as.iss) && !sameUrl(iss, w.as.issuer)) {
+    w.state = null
+    finishSignIn('The sign-in came back from somewhere other than Granola, so it was refused. Start it again.')
+    said(400, 'Not signed in', 'The sign-in came back from somewhere other than Granola, so Bridge AI refused it. You can close this tab and try again from Bridge AI.')
+    return
+  }
   w.state = null // once only
   if (u.searchParams.get('error')) {
     const why = clip(u.searchParams.get('error_description') || u.searchParams.get('error'), 200)
@@ -195,45 +251,54 @@ function finishSignIn(error) {
   w.server.close()
   setTimeout(() => w.server.closeAllConnections?.(), 2000).unref?.()
 }
+// A form posted to one of the sign-in's endpoints, with no redirect followed: [response, its JSON].
+async function post(url, body, headers = {}) {
+  if (!okUrl(url)) throw err('Granola\'s sign-in isn\'t at Granola\'s own secure address, so Bridge AI won\'t use it.', 'discover')
+  let r
+  try { r = await fetch(url, { method: 'POST', headers: { accept: 'application/json', ...headers }, body, redirect: 'error', signal: AbortSignal.timeout(20000) }) } catch (e) { throw err(`Granola couldn't be reached (${e.cause?.code || e.message}).`, 'network') }
+  return [r, (await jsonOf(r)) || {}]
+}
+const clientAuth = (client) => (client.secret ? { authorization: `Basic ${Buffer.from(`${encodeURIComponent(client.id)}:${encodeURIComponent(client.secret)}`).toString('base64')}` } : {})
+const formOf = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== ''))
 // Tokens from Granola's token endpoint: { access, refresh, expires, scope }.
 async function token(as, form, client) {
-  const body = new URLSearchParams(Object.entries(form).filter(([, v]) => v != null && v !== ''))
-  const headers = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }
-  if (client.secret) headers.authorization = `Basic ${Buffer.from(`${encodeURIComponent(client.id)}:${encodeURIComponent(client.secret)}`).toString('base64')}`
-  let r
-  try { r = await fetch(as.token_endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(20000) }) } catch (e) { throw err(`Granola couldn't be reached (${e.cause?.code || e.message}).`, 'network') }
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok || !j.access_token) throw err(clip(j.error_description || j.error || `Granola answered ${r.status}`, 200), r.status === 400 || r.status === 401 ? 'auth' : 'token')
-  return { access: j.access_token, refresh: j.refresh_token || form.refresh_token || null, expires: j.expires_in ? Date.now() + Number(j.expires_in) * 1000 : null, scope: j.scope || null }
+  const [r, j] = await post(as.token_endpoint, formOf(form), { 'content-type': 'application/x-www-form-urlencoded', ...clientAuth(client) })
+  if (!r.ok || typeof j.access_token !== 'string' || !j.access_token) throw err(clip(j.error_description || j.error || `Granola answered ${r.status}`, 200), r.status === 400 || r.status === 401 ? 'auth' : 'token')
+  return { access: j.access_token, refresh: typeof j.refresh_token === 'string' ? j.refresh_token : form.refresh_token || null, expires: Number(j.expires_in) > 0 ? Date.now() + Number(j.expires_in) * 1000 : null, scope: typeof j.scope === 'string' ? j.scope.slice(0, 500) : null }
 }
 // Bridge AI registered as an app with Granola's sign-in, for this address (registered again when
-// the port it comes back to has to change).
-async function registered(as, redirect) {
+// the port it comes back to has to change, or the sign-in is another's). Kept with it: the sign-in's
+// metadata and the resource, as found then (client.as, client.resource).
+async function registered(as, resource, redirect) {
   const k = await readKept()
-  if (k.client?.id && k.client.redirect === redirect && k.client.issuer === (as.issuer || as.token_endpoint)) return k.client
+  if (k.client?.id && k.client.redirect === redirect && k.client.as && sameUrl(k.client.as.issuer, as.issuer)) return { ...k.client, as, resource }
   if (!as.registration_endpoint) throw err('Granola\'s sign-in doesn\'t let Bridge AI register itself, so it can\'t sign in this way.', 'register')
-  let r
-  try {
-    r = await fetch(as.registration_endpoint, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ client_name: 'Bridge AI', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }), signal: AbortSignal.timeout(15000) })
-  } catch (e) { throw err(`Granola couldn't be reached (${e.cause?.code || e.message}).`, 'network') }
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok || !j.client_id) throw err(`Granola didn't register Bridge AI: ${clip(j.error_description || j.error || r.status, 160)}`, 'register')
-  return { id: j.client_id, secret: j.client_secret || null, redirect, port: Number(new URL(redirect).port), issuer: as.issuer || as.token_endpoint }
+  const [r, j] = await post(as.registration_endpoint, JSON.stringify({ client_name: 'Bridge AI', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }), { 'content-type': 'application/json' })
+  if (!r.ok || typeof j.client_id !== 'string' || !j.client_id) throw err(`Granola didn't register Bridge AI: ${clip(j.error_description || j.error || r.status, 160)}`, 'register')
+  return { id: j.client_id.slice(0, 500), secret: typeof j.client_secret === 'string' ? j.client_secret : null, redirect, port: Number(new URL(redirect).port), as, resource }
 }
-// Sign In: Granola's sign-in opened in the browser on this computer. Resolves with its address
-// (the page offers it again, to open or copy, should the browser not have come up).
-export async function signIn({ open = true } = {}) {
+// Sign In: Granola's sign-in opened in the browser on this computer. Resolves with how it stands
+// (the page offers it again, should the browser not have come up). Two at once share one: one page
+// listened on, never one left over.
+let starting = null
+export function signIn({ open = true } = {}) {
   if (signing) { if (open) openHere(signing.url); return status() }
+  starting ||= begin({ open }).finally(() => { starting = null })
+  return starting
+}
+async function begin({ open }) {
   lastSignInError = null
   const { as, resource, scopes } = await discover()
   const k = await readKept()
   const server = await listen(k.client?.port || 0)
   try {
     const redirect = `http://127.0.0.1:${server.address().port}/callback`
-    const client = await registered(as, redirect)
+    const client = await registered(as, resource, redirect)
     const verifier = b64url(crypto.randomBytes(32))
     const state = b64url(crypto.randomBytes(24))
-    const q = new URLSearchParams({ response_type: 'code', client_id: client.id, redirect_uri: redirect, code_challenge: b64url(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', state, resource, ...(scopes?.length ? { scope: scopes.join(' ') } : {}) })
+    // The MCP server's scopes, and offline_access where the sign-in has it, for a refresh token.
+    const scope = [...new Set([...(scopes || []), ...(as.scopes?.includes('offline_access') ? ['offline_access'] : [])])].join(' ')
+    const q = new URLSearchParams({ response_type: 'code', client_id: client.id, redirect_uri: redirect, code_challenge: b64url(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', state, resource, ...(scope ? { scope } : {}) })
     const url = `${as.authorization_endpoint}${as.authorization_endpoint.includes('?') ? '&' : '?'}${q}`
     signing = { server, state, verifier, client, as, resource, url, timer: setTimeout(() => finishSignIn('The sign-in waited too long. Start it again.'), WAIT_MS) }
     signing.timer.unref?.()
@@ -249,30 +314,38 @@ function openHere(url) {
   const [bin, args] = IS_MAC ? ['open', [url]] : IS_WIN ? ['explorer.exe', [url]] : ['xdg-open', [url]]
   execFile(bin, args, { timeout: 15000 }, () => {})
 }
+// Sign Out: the tokens revoked at Granola where its sign-in has a way to (RFC 7009), and forgotten
+// here either way (the app's registration is kept, so the next sign-in needn't register again).
 export async function signOut() {
   if (job) job.stop = true
   finishSignIn(null)
   lastSignInError = null
   const k = await readKept()
-  // (The app's registration is kept, so the next sign-in needn't register again.)
+  const at = k.client?.as?.revocation_endpoint
+  if (at && k.tokens) {
+    for (const [tok, hint] of [[k.tokens.refresh, 'refresh_token'], [k.tokens.access, 'access_token']]) {
+      if (tok) await post(at, formOf({ token: tok, token_type_hint: hint, client_id: k.client.id }), { 'content-type': 'application/x-www-form-urlencoded', ...clientAuth(k.client) }).catch(() => null)
+    }
+  }
   if (k.client) await writeKept({ client: k.client }); else { fs.rmSync(SIGNIN, { force: true }); kept = {} }
   return status()
 }
 
 // ---------- Talking to Granola's MCP server ----------
-// A session: initialize, then its tools, with the access token (refreshed once when it's turned down).
+// A session: initialize, then its tools, with the access token (refreshed once when it's turned down,
+// at the token endpoint kept from the sign-in: nothing is looked up again for it).
+const ENDED = 'Your Granola sign-in has ended. Sign in again, then Bring In carries on from where it stopped.'
 async function refresh() {
   const k = await readKept()
-  if (!k.tokens?.refresh || !k.client) throw err('Your Granola sign-in has ended. Sign in again, then Bring In carries on from where it stopped.', 'auth')
-  const { as, resource } = await discover()
+  if (!k.tokens?.refresh || !k.client?.as?.token_endpoint) { if (k.client) await writeKept({ client: k.client }); throw err(ENDED, 'auth') }
   try {
-    const t = await token(as, { grant_type: 'refresh_token', refresh_token: k.tokens.refresh, client_id: k.client.id, resource }, k.client)
+    const t = await token(k.client.as, { grant_type: 'refresh_token', refresh_token: k.tokens.refresh, client_id: k.client.id, resource: k.client.resource || MCP_URL }, k.client)
     await writeKept({ ...k, tokens: t })
     return t.access
   } catch (e) {
     if (e.code === 'network') throw e
     await writeKept({ client: k.client })
-    throw err('Your Granola sign-in has ended. Sign in again, then Bring In carries on from where it stopped.', 'auth')
+    throw err(ENDED, 'auth')
   }
 }
 const limitLike = (s) => /rate.?limit|too many requests|limit (was |has been )?reached|quota|try again (later|in)/i.test(String(s || ''))
@@ -321,14 +394,14 @@ class Session {
     const body = notify ? { jsonrpc: '2.0', method } : { jsonrpc: '2.0', id: ++this.n, method, params: params || {} }
     let r
     try {
-      r = await fetch(MCP_URL, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${this.token}`, ...(this.id ? { 'mcp-session-id': this.id } : {}), ...(this.version ? { 'mcp-protocol-version': this.version } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(CALL_MS) })
+      r = await fetch(MCP_URL, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${this.token}`, ...(this.id ? { 'mcp-session-id': this.id } : {}), ...(this.version ? { 'mcp-protocol-version': this.version } : {}) }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(CALL_MS) })
     } catch (e) { throw err(`Granola couldn't be reached (${e.cause?.code || (e.name === 'TimeoutError' ? 'it didn\'t answer in time' : e.message)}).`, 'network') }
     this.id = r.headers.get('mcp-session-id') || this.id
-    if (r.status === 401 || r.status === 403) { await r.body?.cancel().catch(() => {}); throw err('Granola turned the sign-in down.', 'auth') }
+    if (r.status === 401 || r.status === 403) { await r.body?.cancel().catch(() => {}); throw err('Granola turned the sign-in down. Sign in again, then Bring In carries on from where it stopped.', 'auth') }
     if (r.status === 429) { await r.body?.cancel().catch(() => {}); throw err('Granola asked for fewer requests for now.', 'limit', { retryAfter: Number(r.headers.get('retry-after')) || null }) }
     if (!r.ok && r.status !== 202) { await r.body?.cancel().catch(() => {}); throw err(`Granola answered ${r.status}.`, r.status >= 500 ? 'network' : 'mcp') }
     if (notify) { await r.body?.cancel().catch(() => {}); return null }
-    const text = await r.text()
+    const text = await readCapped(r)
     const msgs = /event-stream/.test(r.headers.get('content-type') || '') ? events(text) : [(() => { try { return JSON.parse(text) } catch { return null } })()]
     const m = msgs.find((x) => x && x.id === body.id)
     if (!m) throw err('Granola sent back nothing Bridge AI could read.', 'mcp')
@@ -364,6 +437,14 @@ function events(text) {
 // is said as that meeting having failed, never guessed at.
 const textOf = (r) => (r?.content || []).filter((c) => c?.type === 'text').map((c) => c.text).join('\n')
 const unxml = (s) => String(s ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, '\'').replace(/&amp;/g, '&')
+// What's read of what Granola sends is bounded, so nothing it sends can hold Bridge AI up: a response
+// at most MAX_BODY (readCapped), the people on one meeting from their first PEOPLE_CHARS, your notes and
+// Granola's at most NOTE_CHARS each, a list at most MAX_MEETINGS meetings, a transcript MAX_LINES lines.
+const PEOPLE_CHARS = 20_000
+const NOTE_CHARS = 1_500_000
+const MAX_MEETINGS = 20_000
+const MAX_LINES = 20_000
+const MAX_FAILED = 500 // the failures named (all are counted)
 const tryJson = (s) => { const t = String(s || '').trim(); if (!/^[[{]/.test(t)) return null; try { return JSON.parse(t) } catch { return null } }
 function dataOf(r) {
   if (r?.structuredContent && typeof r.structuredContent === 'object') return r.structuredContent
@@ -371,13 +452,31 @@ function dataOf(r) {
 }
 const pick = (o, ...ks) => { for (const k of ks) { const v = k.split('.').reduce((x, y) => (x == null ? x : x[y]), o); if (v != null && v !== '') return v } return null }
 const attrsOf = (s) => Object.fromEntries([...String(s).matchAll(/([\w:-]+)\s*=\s*"([^"]*)"/g)].map((m) => [m[1], unxml(m[2])]))
-const inner = (body, ...tags) => { for (const t of tags) { const m = new RegExp(`<${t}\\b[^>]*>([\\s\\S]*?)</${t}>`, 'i').exec(body); if (m) return unxml(m[1]).trim() } return null }
+// What's inside the first <tag …>…</tag> of these tags (searched on, never back: a tag never closed
+// ends the search for it).
+function inner(body, ...tags) {
+  for (const t of tags) {
+    let i = 0
+    for (;;) {
+      const s = body.indexOf(`<${t}`, i)
+      if (s < 0) break
+      const c = body[s + t.length + 1]
+      if (c !== undefined && !/[\s/>]/.test(c)) { i = s + 1; continue }
+      const gt = body.indexOf('>', s)
+      if (gt < 0) break
+      const e = body.indexOf(`</${t}>`, gt)
+      if (e < 0) break
+      return unxml(body.slice(gt + 1, e)).trim()
+    }
+  }
+  return null
+}
 // People, as names: "Dana Whit <dana@example.org>", { name, email }, "Sam (note creator)".
 function people(v) {
-  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n|,(?![^<]*>)|;/) : []
+  const list = (Array.isArray(v) ? v.slice(0, 200) : typeof v === 'string' ? v.slice(0, PEOPLE_CHARS).split(/[\n,;]/) : []).slice(0, 500)
   return [...new Set(list.map((p) => {
     if (p && typeof p === 'object') return clip(p.name || p.display_name || p.full_name || p.email || '', 80)
-    const s = String(p).replace(/\((note creator|organi[sz]er|you|host)\)/ig, '').trim()
+    const s = String(p).slice(0, 400).replace(/\((note creator|organi[sz]er|you|host)\)/ig, '').trim()
     const name = s.replace(/<[^>]*>/g, '').replace(/^[-*•]\s*/, '').trim()
     return clip(name || (/<([^>]+)>/.exec(s)?.[1] || ''), 80)
   }).filter(Boolean))].slice(0, 50)
@@ -392,8 +491,8 @@ function meetingOf(x, body = null) {
       date: dateOf(pick(x, 'date', 'start', 'start_time', 'started_at', 'meeting_start', 'calendar_event.start', 'created_at')),
       end: dateOf(pick(x, 'end', 'end_time', 'ended_at', 'meeting_end', 'calendar_event.end')),
       attendees: people(pick(x, 'attendees', 'participants', 'known_participants', 'people') || []),
-      notes: String(pick(x, 'private_notes', 'my_notes', 'notes_markdown', 'notes') || ''),
-      summary: String(pick(x, 'summary', 'enhanced_notes', 'ai_notes', 'summary_markdown', 'summarized_notes') || ''),
+      notes: String(pick(x, 'private_notes', 'my_notes', 'notes_markdown', 'notes') || '').slice(0, NOTE_CHARS),
+      summary: String(pick(x, 'summary', 'enhanced_notes', 'ai_notes', 'summary_markdown', 'summarized_notes') || '').slice(0, NOTE_CHARS),
       url: pick(x, 'url', 'note_url', 'link', 'web_url'),
     }
   }
@@ -404,10 +503,35 @@ function meetingOf(x, body = null) {
     date: dateOf(a.date || a.start || a.start_time || inner(body, 'date', 'start')),
     end: dateOf(a.end || a.end_time || inner(body, 'end')),
     attendees: people(inner(body, 'known_participants', 'participants', 'attendees') || ''),
-    notes: inner(body, 'private_notes', 'my_notes', 'notes') || '',
-    summary: inner(body, 'summary', 'enhanced_notes', 'ai_notes', 'summarized_notes') || '',
+    notes: (inner(body, 'private_notes', 'my_notes', 'notes') || '').slice(0, NOTE_CHARS),
+    summary: (inner(body, 'summary', 'enhanced_notes', 'ai_notes', 'summarized_notes') || '').slice(0, NOTE_CHARS),
     url: a.url || a.note_url || inner(body, 'url', 'note_url'),
   }
+}
+// Each <meeting …>…</meeting> (or <meeting …/>) in Granola's text: [its attributes, what's inside].
+// In one pass, each search going on from where the last left off, so a text of tags never closed
+// takes as long to read as one that's well made. One not closed ends where the next begins.
+function meetingTags(text) {
+  const out = []
+  let i = 0
+  let close = -2 // where the next </meeting> is (-1: none after here)
+  while (out.length < MAX_MEETINGS) {
+    const s = text.indexOf('<meeting', i)
+    if (s < 0) break
+    const c = text[s + 8]
+    if (c !== undefined && !/[\s/>]/.test(c)) { i = s + 8; continue } // (<meetings_data, say)
+    const gt = text.indexOf('>', s + 8)
+    if (gt < 0) break
+    const head = text.slice(s + 8, Math.min(gt, s + 8 + 20_000))
+    if (head.endsWith('/')) { out.push([head.slice(0, -1), '']); i = gt + 1; continue }
+    if (close !== -1 && close < gt) close = text.indexOf('</meeting>', gt)
+    let nx = text.indexOf('<meeting', gt + 1)
+    while (nx >= 0 && text[nx + 8] !== undefined && !/[\s/>]/.test(text[nx + 8])) nx = text.indexOf('<meeting', nx + 8)
+    const end = close >= 0 && (nx < 0 || close < nx) ? close : nx >= 0 ? nx : text.length
+    out.push([head, text.slice(gt + 1, end)])
+    i = end === close ? close + 10 : end
+  }
+  return out
 }
 // A page of meetings: { meetings, next }.
 export function readList(r) {
@@ -415,11 +539,11 @@ export function readList(r) {
   if (d) {
     const arr = Array.isArray(d) ? d : pick(d, 'meetings', 'notes', 'documents', 'results', 'items', 'data') || []
     const next = Array.isArray(d) ? null : pick(d, 'next_cursor', 'nextCursor', 'cursor_next', 'pagination.next_cursor')
-    return { meetings: (Array.isArray(arr) ? arr : []).map((x) => meetingOf(x)).filter((m) => m.id), next: next ? String(next) : null }
+    return { meetings: (Array.isArray(arr) ? arr.slice(0, MAX_MEETINGS) : []).map((x) => meetingOf(x)).filter((m) => m.id), next: next ? String(next).slice(0, 1000) : null }
   }
   const text = textOf(r)
-  const meetingsIn = [...text.matchAll(/<meeting\b([^>]*?)(?:\/>|>([\s\S]*?)<\/meeting>)/gi)].map((m) => meetingOf(m[1], m[2] || '')).filter((m) => m.id)
-  const next = /next_cursor\s*[=:]\s*"?([^"\s<>,}]+)/i.exec(text)?.[1] || inner(text, 'next_cursor') || null
+  const meetingsIn = meetingTags(text).map(([head, body]) => meetingOf(head, body)).filter((m) => m.id)
+  const next = /next_cursor\s*[=:]\s*"?([^"\s<>,}]{1,1000})/i.exec(text)?.[1] || null
   return { meetings: meetingsIn, next: next && !/^(null|none|undefined)$/i.test(next) ? next : null }
 }
 // get_meetings' answer: id -> meeting.
@@ -437,7 +561,7 @@ export function readTranscript(r, me = '') {
     const more = Array.isArray(d) ? false : pick(d, 'truncated', 'has_more')
     if (more === false) next = null
     if (Array.isArray(arr)) {
-      lines = arr.map((x) => {
+      lines = arr.slice(0, MAX_LINES).map((x) => {
         const who = clip(pick(x, 'speaker', 'speaker_name', 'who', 'name', 'source') || '', 80)
         const t = pick(x, 'start', 'start_time', 'start_seconds', 't0', 'timestamp')
         return { who, me: mine(who) || x.source === 'microphone', t0: typeof t === 'number' ? t : clockSecs(t) ?? dateSecs(t), text: String(pick(x, 'text', 'content') || '').trim() }
@@ -447,24 +571,26 @@ export function readTranscript(r, me = '') {
     if (typeof arr === 'string') return { lines: linesOf(arr, mine), next: next != null ? String(next) : null }
   }
   const text = textOf(r)
-  const a = attrsOf(/<transcript\b([^>]*)>/i.exec(text)?.[1] || '')
+  const a = attrsOf(/<transcript\b([^<>]{0,20000})>/i.exec(text)?.[1] || '')
   next = a.next_offset || /next_offset\s*[=:]\s*"?(\d+)/i.exec(text)?.[1] || null
   if (/^(false)$/i.test(a.truncated || '')) next = null
-  return { lines: linesOf(inner(text, 'transcript') ?? text.replace(/<\/?[\w_]+\b[^>]*>/g, ''), mine), next }
+  return { lines: linesOf(inner(text, 'transcript') ?? text.replace(/<\/?[\w_]+\b[^<>]*>/g, ''), mine), next }
 }
 let dayZero = null // (a transcript's clock times, as seconds from its first)
 const dateSecs = (t) => { const x = Date.parse(t); if (!Number.isFinite(x)) return null; dayZero ??= x; return (x - dayZero) / 1000 }
 // "[00:01:23] Dana: …", "Me: …", "**Dana** (01:23): …": each a line.
+// (Who said it is looked for in a line's first 160 characters only; a line is kept to 20,000.)
 function linesOf(text, mine) {
   const out = []
   for (const raw of String(text).split(/\r?\n/)) {
-    const s = raw.trim().replace(/^[-*•]\s+/, '')
+    if (out.length >= MAX_LINES) break
+    const s = raw.trim().slice(0, 20_000).replace(/^[-*•][ \t]+/, '')
     if (!s || /^(next_offset|truncated|total_chars)\b/i.test(s)) continue
     let t = null
-    const s1 = s.replace(/^\[?\(?(\d{1,2}:\d{2}(?::\d{2})?)\)?\]?\s*[-–]?\s*/, (all, c) => { t = clockSecs(c); return '' })
-    const m = /^\**([^:*]{1,60}?)\**\s*(?:\((\d{1,2}:\d{2}(?::\d{2})?)\))?\s*:\s+(.+)$/.exec(s1)
-    if (m) out.push({ who: clip(m[1], 80), me: mine(m[1]), t0: t ?? (m[2] ? clockSecs(m[2]) : null), text: m[3].trim() })
-    else if (out.length) out[out.length - 1].text += ` ${s1}`
+    const s1 = s.replace(/^\[?\(?(\d{1,2}:\d{2}(?::\d{2})?)\)?\]?[ \t]*[-–]?[ \t]*/, (all, c) => { t = clockSecs(c); return '' })
+    const m = /^\**([^:*\n]{1,60}?)\**[ \t]*(?:\((\d{1,2}:\d{2}(?::\d{2})?)\))?[ \t]*:[ \t]+/.exec(s1.slice(0, 160))
+    if (m && s1.length > m[0].length) out.push({ who: clip(m[1], 80), me: mine(m[1]), t0: t ?? (m[2] ? clockSecs(m[2]) : null), text: s1.slice(m[0].length).trim() })
+    else if (out.length) { const l = out[out.length - 1]; if (l.text.length < 20_000) l.text = `${l.text} ${s1}`.slice(0, 20_000) }
     else out.push({ who: '', me: false, t0: t, text: s1 })
   }
   return out
@@ -493,9 +619,9 @@ async function everyMeeting(s) {
   for (let page = 0; page < 500; page++) {
     if (job?.stop) break
     const r = readList(await s.call(tool, { ...(custom ? { time_range: 'custom' } : {}), from_date: '2000-01-01', to_date: today(), limit: 100, ...(cursor ? { cursor } : {}) }))
-    for (const m of r.meetings) if (!all.has(m.id)) all.set(m.id, m)
+    for (const m of r.meetings) if (!all.has(m.id) && all.size < MAX_MEETINGS) all.set(m.id, m)
     setState({ found: all.size })
-    if (!r.next || r.next === cursor || !r.meetings.length) break
+    if (!r.next || r.next === cursor || !r.meetings.length || all.size >= MAX_MEETINGS) break
     cursor = r.next
   }
   return [...all.values()]
@@ -506,8 +632,8 @@ async function transcriptOf(s, id) {
   dayZero = null
   for (let page = 0; page < 40; page++) {
     const r = readTranscript(await s.call('get_meeting_transcript', { meeting_id: id, include_timestamps: true, ...(offset != null ? { offset: Number(offset) || offset } : {}) }), String(cfg.name || '').trim())
-    out.push(...r.lines)
-    if (r.next == null || r.next === offset || !r.lines.length) break
+    out.push(...r.lines.slice(0, MAX_LINES - out.length))
+    if (r.next == null || r.next === offset || !r.lines.length || out.length >= MAX_LINES) break
     offset = r.next
   }
   return timed(out)
@@ -515,12 +641,14 @@ async function transcriptOf(s, id) {
 // Bring In: every meeting not here yet, as it goes; a run already going is left to go on.
 export async function bringIn() {
   if (job) return status()
-  const k = await readKept()
-  if (!k.tokens?.access) throw err('Sign in to Granola first.', 'auth', { status: 400 })
-  job = { stop: false }
+  // (Taken before anything is waited for: a second Bring In meanwhile finds this one going.)
+  const me = (job = { stop: false })
+  let k
+  try { k = await readKept() } catch (e) { job = null; throw e }
+  if (!k.tokens?.access) { job = null; throw err('Sign in to Granola first.', 'auth', { status: 400 }) }
   st = { ...blank(), state: 'listing', startedAt: new Date().toISOString() }
   saveState()
-  run(job).catch((e) => {
+  run(me).catch((e) => {
     const why = e.code === 'auth' ? 'auth' : e.code === 'limit' ? 'limit' : e.code === 'network' ? 'network' : 'error'
     const s = readState()
     const so = s.done ? ` ${s.done} brought in before it stopped; Bring In again carries on from there.` : ' Bring In again carries on from there.'
@@ -528,8 +656,13 @@ export async function bringIn() {
       : why === 'auth' ? `${e.message}` : `${e.message}${so}`
     setState({ state: why === 'limit' ? 'stopped' : 'failed', endedAt: new Date().toISOString(), why, error: said, at: null })
     console.log(`Bring In From Granola stopped (${why}): ${e.message}`)
-  }).finally(() => { job = null })
+  }).finally(() => { if (job === me) job = null })
   return status()
+}
+// One that couldn't come: named (the first MAX_FAILED), and counted.
+function failed(id, title, why) {
+  const s = readState()
+  setState({ failed: s.failed.length < MAX_FAILED ? [...s.failed, { id: clip(id, 200), title: title ? clip(title, 200) : null, why }] : s.failed, failedN: (s.failedN ?? s.failed.length) + 1 })
 }
 export function stopBringIn() { if (job) job.stop = true; return status() }
 async function run(me) {
@@ -547,7 +680,7 @@ async function run(me) {
     for (const x of batch) {
       if (me.stop) break
       const d = got.get(x.id)
-      if (!d) { setState({ failed: [...readState().failed, { id: x.id, title: x.title || null, why: 'Granola didn\'t send it.' }] }); continue }
+      if (!d) { failed(x.id, x.title, 'Granola didn\'t send it.'); continue }
       // (The same meeting twice in Granola's list: once.)
       if (here[x.id]) { setState({ skipped: readState().skipped + 1 }); continue }
       setState({ at: d.title || x.title || null })
@@ -568,7 +701,7 @@ async function run(me) {
       try {
         here[x.id] = meetings.fromImport({ app: APP, ref: x.id, url: d.url || x.url, title: d.title || x.title, start: d.date || x.date, end: d.end || x.end, attendees: d.attendees.length ? d.attendees : x.attendees, notes: d.notes, summary: d.summary, lines }).id
         setState({ done: readState().done + 1 })
-      } catch (e) { setState({ failed: [...readState().failed, { id: x.id, title: d.title || x.title || null, why: clip(e.message, 200) }] }) }
+      } catch (e) { failed(x.id, d.title || x.title, clip(e.message, 200)) }
     }
   }
   setState({ state: me.stop ? 'stopped' : 'done', endedAt: new Date().toISOString(), why: me.stop ? 'you' : null, error: null, at: null })

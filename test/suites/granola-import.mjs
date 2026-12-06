@@ -22,7 +22,9 @@
 //   phone (dark) with nothing too small to tap, off the screen or covered; an imported meeting's page.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startGranola, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, TEST, IS_WIN } from '../lib/harness.mjs'
+import { spawnSync } from 'node:child_process'
+import net from 'node:net'
+import { startKit, startGranola, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, ROOT, TEST, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('granola-import')
 const DAY = 864e5
@@ -105,6 +107,45 @@ try {
     ok(!/at_[\w-]{10,}|rt_[\w-]{10,}/.test(pageText), 'no token is ever sent to the page')
   })
 
+  // ---------- What a sign-in in Granola's place can't do ----------
+  // The way back's page: what it's told is shown as words, and the page may run nothing. Metadata that
+  // isn't Granola's own, a way back from another issuer (or naming none where Granola says it sends
+  // one), and a token endpoint that sends the request on elsewhere: each refused, nothing taken. Two
+  // sign-ins at once: one, on one page listened on, gone once it's put away.
+  await part('what a sign-in in Granola\'s place can\'t do', async () => {
+    const tokens0 = (await g.state()).tokens
+    await g.setup({ deny: true, denyText: '<img src=x onerror="alert(1)"><script>alert(2)</script>' })
+    let st = await api('/granola/sign-in', {})
+    let r = await fetch(st.signingIn.url, { redirect: 'manual' })
+    r = await fetch(r.headers.get('location'))
+    const html = await r.text()
+    ok(!/<img|<script/i.test(html) && /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;&lt;script&gt;/.test(html), 'the way back\'s page shows what it\'s told as words, never as part of the page', html.slice(0, 400))
+    ok(r.headers.get('content-security-policy') === "default-src 'none'; style-src 'unsafe-inline'" && r.headers.get('x-content-type-options') === 'nosniff', 'and may run nothing, load nothing and send nothing', [r.headers.get('content-security-policy'), r.headers.get('x-content-type-options')])
+    await g.setup({ deny: false, denyText: 'The user said no' })
+    for (const [what, set, said] of [['another issuer on the way back', { wrongIss: true }, /somewhere other than Granola/], ['no issuer on the way back, where Granola says it sends one', { noIss: true }, /somewhere other than Granola/], ['a token endpoint sending the request on elsewhere', { redirectToken: true }, /didn't finish/]]) {
+      await g.setup(set)
+      st = await api('/granola/sign-in', {})
+      await browse(st.signingIn.url)
+      const s1 = await until(async () => { const x = await api('/granola'); return x.signInError ? x : null }, 8000, 150)
+      const gs = await g.state()
+      ok(!!s1 && said.test(s1.signInError) && gs.tokens === tokens0 && !gs.stolen.length, `${what}: refused, and no token taken or sent anywhere else`, { err: s1?.signInError, tokens: gs.tokens, stolen: gs.stolen })
+      await g.setup({ wrongIss: false, noIss: false, redirectToken: false })
+    }
+    for (const [what, set, said] of [['metadata naming another issuer than its own', { foreignIssuer: true }, /sign-in couldn't be found/], ['a protected resource that isn\'t the MCP server', { foreignResource: true }, /didn't say where its sign-in is, for itself/]]) {
+      await g.setup(set)
+      const e = await err('/granola/sign-in', {})
+      ok(!!e && said.test(e.message) && !(await api('/granola')).signingIn, `${what}: refused before anything opens`, e?.message)
+      await g.setup({ foreignIssuer: false, foreignResource: false })
+    }
+    const [a, b2] = await Promise.all([api('/granola/sign-in', {}), api('/granola/sign-in', {})])
+    const port = new URL(new URL(a.signingIn.url).searchParams.get('redirect_uri')).port
+    ok(a.signingIn.url === b2.signingIn.url, 'two sign-ins at once are one: one page listened on', [a.signingIn.url === b2.signingIn.url])
+    await api('/granola/sign-in/cancel', {})
+    // (A new connection refused: nothing listens, whatever connections from before linger a moment.)
+    const gone = await new Promise((r) => { const c = net.connect(Number(port), '127.0.0.1'); c.on('connect', () => { c.destroy(); r(false) }); c.on('error', () => r(true)) })
+    ok(gone, 'and once it\'s put away, nothing listens on this computer for it any more', port)
+  })
+
   // ---------- Bringing in ----------
   await part('bringing in', async () => {
     await g.gone({ id: 'not_007' })
@@ -134,8 +175,11 @@ try {
 
   await part('again', async () => {
     const before = (await api('/meetings')).meetings.length
-    await api('/granola/import', {})
+    const lists0 = (await g.state()).calls.filter((c) => c.tool === 'list_meetings').length
+    // (Two at once: one Bring In, listing once.)
+    await Promise.all([api('/granola/import', {}), api('/granola/import', {})])
     const s = await ended()
+    ok((await g.state()).calls.filter((c) => c.tool === 'list_meetings').length - lists0 === 6, 'Bring In twice at once is one Bring In', (await g.state()).calls.filter((c) => c.tool === 'list_meetings').length - lists0)
     ok(!!s && s.import.state === 'done' && s.import.found === 23 && s.import.skipped === 22 && s.import.done === 0 && (await api('/meetings')).meetings.length === before, 'Bring In again: what\'s here is skipped, nothing doubled', s?.import)
   })
 
@@ -174,11 +218,15 @@ try {
   })
 
   await part('a sign-in that ends', async () => {
+    // (Its 401 now names another sign-in's metadata: a refresh never looks again, and goes only to
+    // the token endpoint kept from the sign-in.)
+    await g.setup({ meetings: [...first, meeting(80)], hint: '/evil/prm' })
     await g.expire()
-    await g.setup({ meetings: [...first, meeting(80)] })
     await api('/granola/import', {})
     const s = await ended()
     ok(!!s && s.import.state === 'done' && s.import.done === 1 && s.signedIn, 'an access token that ran out is refreshed by itself', s?.import)
+    ok(!(await g.state()).stolen.length && !g.calls().some((c) => /^\/(evil|\.well-known\/oauth-authorization-server\/evil)/.test(c.path || '')), 'at the token endpoint kept from the sign-in only: a 401 naming another sign-in is never followed', (await g.state()).stolen)
+    await g.setup({ hint: null })
     await g.setup({ meetings: [...first, meeting(80), meeting(83), ...Array.from({ length: 12 }, (_, i) => meeting(120 + i))], slow: 600 })
     await api('/granola/import', {})
     await until(async () => (await api('/granola')).import.done >= 1, 15000, 100)
@@ -214,12 +262,46 @@ try {
     const full = m && await api(`/meetings/${m.id}`)
     ok(!!s && s.import.done === 1 && calls.some((c) => c.tool === 'search_meetings') && !!full && full.title === 'Weekly sync 90' && full.transcript.length === 2 && full.event.attendees.includes('Dana Whit'), 'search_meetings where list_meetings isn\'t offered, and answers as JSON, read the same', { import: s?.import, full: full && { title: full.title, lines: full.transcript.length } })
     await g.setup({ noList: false, shape: 'tags' })
+    // More than Bridge AI reads at once: refused, said.
+    await g.setup({ huge: true })
+    await api('/granola/import', {})
+    const big = await ended()
+    ok(!!big && big.import.state === 'failed' && /more than Bridge AI reads at once \(8 MB\)/.test(big.import.error), 'an answer of 9 MB: not read on past 8 MB, and said', big?.import)
+    await g.setup({ huge: false })
+  })
+
+  // What Granola's text is read with takes as long as the text, whatever's in it: crafted pieces
+  // (attendees of 40,000 commas, 8,000 tags never closed, a line of a million spaces, 100,000
+  // transcript tags never closed) read in a moment each, in a Node of their own.
+  await part('crafted text', async () => {
+    const script = `
+const g = await import(${JSON.stringify(path.join(ROOT, 'server', 'granola.js'))})
+const t = (r) => ({ content: [{ type: 'text', text: r }] })
+const out = {}
+const time = (k, fn) => { const a = Date.now(); const v = fn(); out[k] = { ms: Date.now() - a, v } }
+time('commas', () => g.readList(t('<meeting id="1" title="t"><known_participants>' + ','.repeat(40000) + '</known_participants></meeting>')).meetings[0].attendees.length)
+time('unclosed', () => g.readList(t('<meeting id="1">x'.repeat(8000))).meetings.length)
+time('spaces', () => g.readTranscript(t('Dana' + ' '.repeat(1000000))).lines.length)
+time('tags', () => g.readTranscript(t('<transcript>'.repeat(100000))).lines.length)
+time('opens', () => g.readTranscript(t('<a'.repeat(200000))).lines.length)
+time('people', () => g.readList(t('<meeting id="1"><known_participants>' + 'Dana Whit <dana@example.org>, '.repeat(5000) + '</known_participants></meeting>')).meetings[0].attendees.length)
+console.log(JSON.stringify(out))
+process.exit(0)`
+    const dir = path.join(kit.dir, 'parse')
+    fs.mkdirSync(dir, { recursive: true })
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, BRIDGE_HOME: dir, BRIDGE_FIX_DRYRUN: '1', BRIDGE_GRANOLA_MCP: 'http://127.0.0.1:9/mcp' }, encoding: 'utf8', timeout: 60000 })
+    let o = null
+    try { o = JSON.parse(String(r.stdout).trim().split('\n').pop()) } catch { /* below */ }
+    ok(!!o && Object.values(o).every((x) => x.ms < 1500), 'each read in a moment', o || String(r.stderr).slice(-500))
+    ok(!!o && o.commas.v <= 50 && o.unclosed.v <= 20000 && o.people.v === 1, 'and what it read is bounded: names from the first 20,000 characters, at most 20,000 meetings', o)
   })
 
   await part('turned down in the browser, and signing out', async () => {
     await api('/granola/sign-out', {})
     const s0 = await api('/granola')
     ok(!s0.signedIn && !s0.account && s0.here > 0, 'Sign Out: signed out, what was brought in stays', s0)
+    const gs = await g.state()
+    ok(gs.revoked.includes('refresh_token') && gs.revoked.includes('access_token') && gs.tokens === 0, 'its tokens revoked at Granola too', gs.revoked)
     await g.setup({ deny: true })
     const s1 = await api('/granola/sign-in', {})
     await browse(s1.signingIn.url)

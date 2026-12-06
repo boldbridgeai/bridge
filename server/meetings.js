@@ -397,10 +397,11 @@ class Finder {
 // made right as it ends (or at the next start, fixWav, for one left open). An encoder that stops
 // while it records (onDead: 'disk' when the disk was full, else what it said) never takes the rest
 // of the sound with it: the next piece starts the source's next part (audio()).
+const there = (f) => { try { fs.lstatSync(f); return true } catch { return false } } // (a link too, even to nothing)
 function partFile(id, src) {
   const base = path.join(dirOf(id), `audio-${src}`)
   let n = 1
-  while (fs.existsSync(`${base}${n > 1 ? `-${n}` : ''}.ogg`) || fs.existsSync(`${base}${n > 1 ? `-${n}` : ''}.wav`)) n++
+  while (there(`${base}${n > 1 ? `-${n}` : ''}.ogg`) || there(`${base}${n > 1 ? `-${n}` : ''}.wav`)) n++
   return `${base}${n > 1 ? `-${n}` : ''}`
 }
 const encoders = new Set() // the ffmpeg processes writing a recording's sound, while they do
@@ -421,21 +422,28 @@ async function writer(file, { onDead } = {}) {
     }
   }
   const f = `${file}.wav`
-  const raw = fs.openSync(f, 'a')
+  // (A new file of its own: never one there already, nor through a link.)
+  let raw = null
   let dead = false
-  try { if (fs.fstatSync(raw).size === 0) fs.writeSync(raw, wav(Buffer.alloc(0))) } catch (e) { dead = true; setImmediate(() => onDead?.(diskroom.noRoom(e) ? 'disk' : e.message)) }
+  try { raw = fs.openSync(f, 'ax'); fs.writeSync(raw, wav(Buffer.alloc(0))) } catch (e) { dead = true; setImmediate(() => onDead?.(diskroom.noRoom(e) ? 'disk' : e.message)) }
   return {
     write: (b) => { if (dead) return; try { fs.writeSync(raw, b) } catch (e) { dead = true; onDead?.(diskroom.noRoom(e) ? 'disk' : e.message) } },
-    end: async () => { try { fs.closeSync(raw) } catch { /* closed */ } fixWav(f) },
+    end: async () => { if (raw == null) return; try { fs.closeSync(raw) } catch { /* closed */ } fixWav(f) },
   }
 }
-// A WAV's header says how long it is: made right for what the file holds now.
+// A WAV's header says how long it is: made right for what the file holds now. Only a file of its own
+// (not a link to another), and only one with the header Bridge AI writes (RIFF, WAVE, data at 36).
 function fixWav(file) {
   let fd = null
   try {
-    fd = fs.openSync(file, 'r+')
-    const n = fs.fstatSync(fd).size
-    if (n < 44) return
+    if (!fs.lstatSync(file).isFile()) return
+    fd = fs.openSync(file, fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW || 0))
+    const st = fs.fstatSync(fd)
+    const n = st.size
+    if (!st.isFile() || n < 44) return
+    const h0 = Buffer.alloc(44)
+    fs.readSync(fd, h0, 0, 44, 0)
+    if (h0.toString('latin1', 0, 4) !== 'RIFF' || h0.toString('latin1', 8, 12) !== 'WAVE' || h0.toString('latin1', 36, 40) !== 'data') return
     const data = (n - 44) - ((n - 44) % 2)
     const h = Buffer.alloc(4)
     h.writeUInt32LE(36 + data, 0); fs.writeSync(fd, h, 0, 4, 4)
@@ -999,7 +1007,9 @@ function pcmToWav(id) {
   for (const f of files) {
     const base = path.join(dirOf(id), f.replace(/\.pcm$/, ''))
     try {
-      if (!fs.existsSync(`${base}.wav`) && !fs.existsSync(`${base}.ogg`)) fs.writeFileSync(`${base}.wav`, wav(fs.readFileSync(`${base}.pcm`)))
+      // (Only a file of its own, written to a new file: never through a link.)
+      if (!fs.lstatSync(`${base}.pcm`).isFile()) continue
+      if (!fs.existsSync(`${base}.wav`) && !fs.existsSync(`${base}.ogg`)) fs.writeFileSync(`${base}.wav`, wav(fs.readFileSync(`${base}.pcm`)), { flag: 'wx' })
       fs.rmSync(`${base}.pcm`, { force: true })
     } catch { /* left as it is */ }
   }

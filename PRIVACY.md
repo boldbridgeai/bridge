@@ -121,7 +121,8 @@ else: no model, no relay, nor the project, gets it as it comes in. Bridge AI onl
 changes, adds or deletes anything in Granola. The sign-in's tokens are kept in
 `~/.bridge-ai/granola/sign-in.bin`, encrypted with the key the desktop app keeps in your Keychain
 (or a key file of its own, readable by you only, for a server started another way), never in plain
-text, and sent only to Granola; Sign Out forgets them. How the last Bring In went (how many, and the
+text, and sent only to Granola's own addresses (granola.ai), as found when you signed in; Sign Out
+revokes them at Granola and forgets them. How the last Bring In went (how many, and the
 names of any that couldn't come) is in `~/.bridge-ai/granola/import.json`. Granola's own terms and
 privacy policy cover what it holds and what its MCP server does.
 
