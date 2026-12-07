@@ -341,6 +341,23 @@ try {
     const xml = await bomb.file('word/document.xml').async('string')
     bomb.file('word/document.xml', xml.replace('bombprobe placeholder', `bombprobe ${'a'.repeat(70 * 1024 * 1024)}`))
     fs.writeFileSync(path.join(kit.home, 'Work', 'Invoice.docx'), await bomb.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } }))
+    // And a PDF whose page unpacks past it, written by hand (one page, its words, then 70 MB of spaces).
+    {
+      const zlib = require('node:zlib')
+      const stream = zlib.deflateSync(Buffer.concat([Buffer.from('BT /F1 12 Tf 72 720 Td (pagebloatmarker) Tj ET\n'), Buffer.alloc(70 * 1024 * 1024, 0x20)]), { level: 9 })
+      const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', null, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+      const parts = [Buffer.from('%PDF-1.4\n')]
+      const offs = []
+      let at = parts[0].length
+      objs.forEach((o, i) => {
+        offs.push(at)
+        const b = o ? Buffer.from(`${i + 1} 0 obj\n${o}\nendobj\n`) : Buffer.concat([Buffer.from(`${i + 1} 0 obj\n<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n`), stream, Buffer.from('\nendstream\nendobj\n')])
+        parts.push(b)
+        at += b.length
+      })
+      parts.push(Buffer.from(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${at}\n%%EOF\n`))
+      fs.writeFileSync(path.join(kit.home, 'Work', 'Statement.pdf'), Buffer.concat(parts))
+    }
 
     const st = await kit.api('/filemap/folders', { add: kit.home, wait: true })
     const homeRow = st.folders.find((f) => f.path === fs.realpathSync(kit.home))
@@ -354,9 +371,10 @@ try {
     ok(homeRow?.skipped?.includes('Dropbox') && homeRow.skipped.includes('OneDrive - Contoso') && (!mac || (homeRow.skipped.includes('Library') && homeRow.skipped.includes('Documents'))), 'status names what a walk from above didn\'t go into', homeRow?.skipped)
     ok((await find('mailprobe')).length === 0 && (await find('Wire instructions')).length === 0 && (await find('Archive')).length === 0, 'saved mail (.eml, .emlx, .mbox) is never indexed, by its words or its name')
     ok((await find('bombprobe')).length === 0 && (await find('Invoice')).length === 1, 'a Word file that unpacks too big (a zip bomb) is found by name only, never unpacked', await find('Invoice'))
+    ok((await find('pagebloatmarker')).length === 0 && (await find('Statement')).length === 1, 'a PDF whose page unpacks too big is found by name only, never unpacked', await find('Statement'))
     ok((await find('zephyrprobe')).length === 2, 'what it does index there is searchable here (the plan and the settings file)')
     const indexNow = fs.readFileSync(indexFile, 'utf8')
-    ok(!/libprobe|cloudprobe|mailprobe|bombprobe/.test(indexNow), 'filemap-index.json holds none of it')
+    ok(!/libprobe|cloudprobe|mailprobe|bombprobe|pagebloatmarker/.test(indexNow), 'filemap-index.json holds none of it')
 
     // MCP: the settings file's key and the mail never reach another app, even with Work a Place.
     await kit.api('/places', { path: path.join(kit.home, 'Work') })

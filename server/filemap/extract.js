@@ -22,13 +22,14 @@ const MAX_XLSX_ROWS = 400
 // whole, with no limit, so a small file that unpacks to gigabytes (a zip bomb) would fill memory.
 const ZIP_PART_MAX = 64 * 1024 * 1024
 const ZIP_TOTAL_MAX = 160 * 1024 * 1024
-// A part's size, unpacked and counted as it comes (nothing kept): -1 past max, or when it won't unpack.
-const unpackedSize = (packed, max) => new Promise((resolve) => {
-  const z = zlib.createInflateRaw()
+// A part's size, unpacked and counted as it comes (nothing kept): -1 past max, -2 when it won't
+// unpack (raw: a zip's deflate; else zlib's, as a PDF's FlateDecode).
+const unpackedSize = (packed, max, raw = true) => new Promise((resolve) => {
+  const z = raw ? zlib.createInflateRaw() : zlib.createInflate()
   let n = 0
   z.on('data', (c) => { n += c.length; if (n > max) { z.destroy(); resolve(-1) } })
   z.on('end', () => resolve(n))
-  z.on('error', () => resolve(-1))
+  z.on('error', () => resolve(n > 0 ? n : -2))
   z.end(packed)
 })
 
@@ -91,6 +92,26 @@ export async function zipFits(buf) {
     const packed = packedOf(buf, e)
     if (!packed) return false
     if ((await unpackedSize(packed, ZIP_PART_MAX)) !== e.size) return false
+  }
+  return true
+}
+// The same for a PDF, whose streams pdf.js unpacks whole: each of its streams counted as above (one
+// that isn't packed with zlib's deflate fails at once and isn't counted), pictures too (a dictionary
+// can say anything), within a larger total. A filter that can't be counted here (LZW, run-length: old,
+// and rare) leaves it to be found by its name only.
+const PDF_TOTAL_MAX = 512 * 1024 * 1024
+export async function pdfFits(buf) {
+  const s = buf.toString('latin1')
+  if (/\/(LZWDecode|RunLengthDecode)\b/.test(s)) return false
+  const re = /(?<!end)stream\r?\n/g
+  let total = 0
+  for (let m; (m = re.exec(s));) {
+    const start = m.index + m[0].length
+    const end = s.indexOf('endstream', start)
+    if (end < 0) break
+    re.lastIndex = end + 9
+    const n = await unpackedSize(buf.subarray(start, end), ZIP_PART_MAX, false)
+    if (n === -1 || (n > 0 && (total += n) > PDF_TOTAL_MAX)) return false
   }
   return true
 }
@@ -277,6 +298,7 @@ async function extractPdf(filePath, maxChars) {
   const pdfjs = await loadPdfJs()
   if (!pdfjs?.getDocument) return ''
   const buf = await fsp.readFile(filePath)
+  if (!(await pdfFits(buf))) throw Object.assign(new Error('unpacks too big'), { code: 'pdfBomb' })
   const loadingTask = pdfjs.getDocument({
     data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
     useSystemFonts: true,
