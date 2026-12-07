@@ -231,6 +231,8 @@ export default function ModelFlyout({
   const [searching, setSearching] = useState(false)
   const [activeId, setActiveId] = useState(null) // desktop open flyout group id
   const [drilledId, setDrilledId] = useState(null) // mobile drilled group id
+  const prevDrilled = useRef(null)
+  const rootRef = useRef(null)
   const rowRefs = useRef(new Map()) // groupId -> button element
   const openTimer = useRef(null)
   const closeTimer = useRef(null)
@@ -242,6 +244,14 @@ export default function ModelFlyout({
   }
   useEffect(() => () => clearTimers(), [])
   useEffect(() => { if (narrow) { clearTimers(); setActiveId(null) } else setDrilledId(null) }, [narrow])
+  // Keep focus inside the menu across mobile drill-in transitions so Escape still reaches it.
+  useLayoutEffect(() => {
+    const prev = prevDrilled.current
+    prevDrilled.current = drilledId
+    if (!narrow) return
+    if (drilledId) rootRef.current?.querySelector('[data-mf-back]')?.focus()
+    else if (prev) rowRefs.current.get(prev)?.focus()
+  }, [drilledId, narrow])
 
   // Optional live server search across full cached aggregator lists (OpenRouter, Together, Fireworks, HF).
   const q = query.trim().toLowerCase()
@@ -363,6 +373,7 @@ export default function ModelFlyout({
 
   return (
     <div
+      ref={rootRef}
       className={`mf-root ${compact ? 'compact' : ''} ${narrow ? 'narrow' : ''}`}
       data-mf-root=""
       aria-label={ariaLabel}

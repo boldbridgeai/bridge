@@ -150,13 +150,36 @@
 .pv-builtin-name b { font-size: 13.5px; color: var(--ink); }
 .pv-builtin-name .muted { overflow-wrap: anywhere; }
 .pv-builtin-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
-/* Each model this computer can run, the one in use marked. */
+/* Each model this computer can run, the recommended one at the top and the one in use marked. */
+.pv-builtin-filters { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .pv-builtin-models { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
 .pv-builtin-model { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--pane-2); border: 1px solid var(--line); min-width: 0; }
+.pv-builtin-model.rec { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 5%, var(--pane-2)); }
 .pv-builtin-model.on { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.pv-builtin-model.dim { opacity: 0.78; }
 .pv-builtin-model .vs-bar, .pv-builtin-model .pv-note { flex-basis: 100%; }
 .pv-builtin-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .pv-builtin-title b { font-size: 12.5px; }
+.pv-builtin-why { opacity: 0.85; }
+.pv-builtin-more { margin-top: 2px; border-top: 1px solid var(--line); padding-top: 6px; }
+.pv-builtin-more > summary { cursor: pointer; font-size: 12px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; user-select: none; list-style: none; }
+.pv-builtin-more > summary::-webkit-details-marker { display: none; }
+.pv-builtin-more > summary::before { content: '▸'; font-size: 10px; opacity: 0.7; transition: transform 120ms ease; }
+.pv-builtin-more[open] > summary::before { transform: rotate(90deg); }
+.pv-builtin-more > summary:hover { color: var(--ink); }
+.pv-builtin-hidden { margin-top: 6px; }
+.pv-hf-body { display: grid; gap: 8px; margin-top: 8px; min-width: 0; }
+.pv-hf-search { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.pv-hf-search input { flex: 1 1 180px; min-width: 0; }
+.pv-hf-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pv-hf-chip { border: 1px solid var(--line); background: var(--pane-2); color: var(--ink-2); font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 999px; cursor: pointer; }
+.pv-hf-chip:hover { color: var(--ink); border-color: var(--line-2); }
+.pv-hf-chip.on { background: color-mix(in srgb, var(--accent) 14%, var(--pane-2)); color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.pv-hf-files { display: grid; gap: 6px; min-width: 0; }
+.pv-hf-repo-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 12px; min-width: 0; }
+.pv-hf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; min-width: 0; }
+.pv-hf-item { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 7px 9px; border-radius: var(--r-sm); background: var(--pane-2); border: 1px solid var(--line); min-width: 0; }
+.pv-hf-item.nofit { opacity: 0.72; }
 
 /* Models for Each Task: a row each, its model (Automatic, with where it runs and what Auto does here
    now, or its own with the ones to fall back on), the picker and a provider's key form in place, and
