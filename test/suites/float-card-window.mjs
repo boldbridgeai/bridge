@@ -63,7 +63,7 @@ const env = { ...process.env, KIT_URL: kit.url, KIT_DATA: kit.data, ...(shareBin
 delete env.ELECTRON_RUN_AS_NODE
 let el = null
 try {
-  el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(TEST, 'stand-ins', 'float-window.cjs')], env, timeout: 60000 })
+  el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []), path.join(TEST, 'stand-ins', 'float-window.cjs')], env, timeout: 60000 })
   const ctx = el.context()
   const now = Date.now()
   const ID = 'm-fit'

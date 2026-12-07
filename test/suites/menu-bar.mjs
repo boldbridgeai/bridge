@@ -205,7 +205,7 @@ try {
     ok(c0.menuBar === true && c0.calendar === null && c0.next.length === 0, 'no calendar to read on this computer: none said', c0)
   }
 
-  el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(TEST, 'stand-ins', 'menubar-app.cjs')], env, timeout: 60000 })
+  el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []), path.join(TEST, 'stand-ins', 'menubar-app.cjs')], env, timeout: 60000 })
   await until(() => el.evaluate(() => !!globalThis.ready), 30000, 200)
   const main = await el.firstWindow()
   await main.waitForLoadState('domcontentloaded')
