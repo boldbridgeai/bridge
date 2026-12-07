@@ -25,7 +25,7 @@ import { useScreenAccess, useAllowCall, allowSteps } from './allowcall.jsx'
 import { MicFix } from '../Composer.jsx'
 import { sendPicture, pictureUrl } from './screen.js'
 import { canRecordScreen } from './videorec.js'
-import { VideoChoice, VideoChip, VideoAllow } from './video.jsx'
+import { VideoChoice, VideoChip, VideoAllow, size as sizeWords } from './video.jsx'
 import { VideoPane, VideoNotes } from './player.jsx'
 import { useCropping, CropButton } from './cropping.jsx'
 import './meetings.css'
@@ -152,7 +152,7 @@ function RecordingBar({ id, data }) {
       <span className="mt-grow" />
       {/* Record the screen too: before a screen is watched, the choice; while one is, without a video of it, one from now. */}
       {!m.screen && <VideoChoice m={m} />}
-      {m.screen && !m.screen.video && canRecordScreen() && <button type="button" className="btn small" onClick={() => m.watchScreen({ video: true }).catch(m.noteScreen)} title={t("Keep a video of {name} from now, with the meeting's sound, on this computer", { name: m.screen.label })}><Icon name="record" size={12} /> {t('Record the screen')}</button>}
+      {m.screen && !m.screen.video && canRecordScreen() && m.size !== 'off' && <button type="button" className="btn small" onClick={() => m.watchScreen({ video: true }).catch(m.noteScreen)} title={t("Keep a video of {name} from now, with the meeting's sound, on this computer", { name: m.screen.label })}><Icon name="record" size={12} /> {t('Record the screen')}</button>}
       <ScreenButton m={m} />
       <SectionButton m={m} />
       {r.paused
@@ -194,13 +194,16 @@ function Interrupted({ data, canResume, busy, onResume, onRecover }) {
 // A meeting recording in another window, or on the computer seen from a phone: Pause (or Resume) and
 // Stop here too, as the floating card and the menu bar have them. The window recording it follows
 // (recording.jsx: it stops or pauses its mic once the server says so).
-// The computer under strain is said here too (from a phone, say): what it's doing less of.
-function Elsewhere({ id, paused, strain, disk, slept, awake, onDone, onMsg }) {
+// The computer under strain is said here too (from a phone, say): what it's doing less of. The
+// screen being recorded there as a video (videos): how big it is so far, and Stop recording the
+// screen, which the window recording it does with its next piece; the meeting's sound records on.
+function Elsewhere({ id, paused, strain, disk, slept, awake, videos = [], onDone, onMsg }) {
   const [busy, setBusy] = useState(null)
   const go = (op) => async () => {
     setBusy(op)
     try { await api(`/meetings/${encodeURIComponent(id)}/${op}`, { method: 'POST' }); refetch('/meetings'); onDone?.() } catch (e) { onMsg({ error: true, text: e.message }) } finally { setBusy(null) }
   }
+  const film = videos.find((v) => v.state === 'recording')
   return (
     <div className="mt-elsewhere" role="group" aria-label={t('Recording')}>
       <span className="muted small">{t('This meeting is recording in another window.')}{awake && !paused ? ` ${t('Its computer stays awake while it records.')}` : ''}</span>
@@ -208,6 +211,12 @@ function Elsewhere({ id, paused, strain, disk, slept, awake, onDone, onMsg }) {
         ? <button type="button" className="btn small" disabled={!!busy} onClick={go('resume')}><Icon name="mic" size={13} /> {t('Resume')}</button>
         : <button type="button" className="btn small" disabled={!!busy} onClick={go('pause')}><Icon name="pause" size={13} /> {t('Pause')}</button>}
       <button type="button" className="btn small danger-soft" disabled={!!busy} onClick={go('stop')}><Icon name="stop" size={13} /> {t('Stop')}</button>
+      {film && (
+        <span className="mt-video-chip small mt-elsewhere-video" title={t('Recording the screen as a video. Click to stop: what was recorded is kept, and your sound is still recorded.')}>
+          <span className="rec-dot" aria-hidden="true" /><Icon name="video" size={12} /><span className="mt-video-size">{t('Screen')} · {sizeWords(film.bytes)}</span>
+          <button type="button" className="ghost-btn" disabled={!!busy || film.stopping} onClick={go(`videos/${encodeURIComponent(film.id)}/stop`)} aria-label={t('Stop recording the screen')} title={t('Stop recording the screen')}><Icon name="x" size={11} /></button>
+        </span>
+      )}
       {strain?.hot && <p className="mt-trouble small mt-strain" role="status"><Icon name="gauge" size={12} /> {strainWords(strain)}</p>}
       {disk?.low && <p className="mt-trouble small mt-disk" role="status"><Icon name="alert" size={12} /> {diskLowWords(disk)}</p>}
       {slept && <p className="mt-trouble small mt-slept" role="status"><Icon name="moon" size={12} /> {sleptWords(slept)}</p>}
@@ -1240,6 +1249,9 @@ export function MeetingPage({ id, onBack }) {
           <Icon name="calendar" size={10} /> <span>{t('Another meeting?')}</span>
         </button>
       )}
+      {/* The screen's video: how much room it takes on this computer, a click from the Video view,
+          where it plays and Delete video takes it alone (the sound, transcript and pictures stay). */}
+      {hasVideo && <button type="button" className="path-chip mt-video-room" onClick={() => setView('video')} title={t('The video of the screen, kept on this computer. Click to play or delete it.')}><Icon name="video" size={10} /> <span>{sizeWords(videos.reduce((n, v) => n + (v.bytes || 0), 0))}</span></button>}
       {/* Saving by itself didn't work (the folder can't be written): why, and Save to try again. A
           note you changed isn't updated by itself: said, and Save writes Bridge AI's version with yours
           kept beside it. With Bridge AI Sync writing this vault's notes, they're in Obsidian. */}
@@ -1497,7 +1509,7 @@ export function MeetingPage({ id, onBack }) {
         <RecordingBar id={id} data={data} />
         {!combined && (recording || Date.now() - Date.parse(data.startedAt) < 36 * 3600e3) && <SinceLastTime path={`/meetings/${encodeURIComponent(id)}/since`} onOpen={(mid) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: mid } }))} />}
         {(data.status === 'recording' || data.status === 'paused') && <SpeechSetup recording />}
-        {!live && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} disk={data.disk} slept={sleptNow(data.slept)} awake={!!data.keptAwake} onDone={refresh} onMsg={setMsg} />}
+        {!live && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} disk={data.disk} slept={sleptNow(data.slept)} awake={!!data.keptAwake} videos={data.videos} onDone={refresh} onMsg={setMsg} />}
         {canResume && recent && phone && <div className="mt-resume-row">{resumeBtn}</div>}
         {/* Bridge AI closed while it recorded (server meetings.js recover): said here, with Recover (what was
             recorded after its last line transcribed, then its notes) and Resume recording. */}

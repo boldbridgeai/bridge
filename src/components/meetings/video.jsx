@@ -26,7 +26,7 @@ export const soundWords = (s) => (s === 'call' ? t("With your mic and the call's
 // Mac that needs Screen Recording for it (before macOS 15, whose own picker needs none) and doesn't
 // have it, it says what to turn on (VideoAllow; hint: beside it, where there's room for that).
 export function VideoChoice({ m, hint = true, className = '' }) {
-  if (!m?.recordScreen || !canRecordScreen()) return null
+  if (!m?.recordScreen || !canRecordScreen() || m.size === 'off') return null
   return (
     <span className={`mt-video-choice small ${className}`}>
       <label title={t("Keep a video of the screen you pick, with the meeting's sound. It stays on this computer.")}>
@@ -39,7 +39,7 @@ export function VideoChoice({ m, hint = true, className = '' }) {
 }
 export function VideoAllow({ m, className = '' }) {
   const mac = !!window.bridgeApp && window.bridgeApp.platform === 'darwin' && onThisComputer()
-  if (!mac || !m?.video || !m.recordScreen || !canRecordScreen()) return null
+  if (!mac || !m?.video || !m.recordScreen || !canRecordScreen() || m.size === 'off') return null
   return <ScreenAllow recording={!!m.rec} className={className} />
 }
 function ScreenAllow({ recording, className }) {

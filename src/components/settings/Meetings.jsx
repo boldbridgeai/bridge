@@ -14,6 +14,8 @@ import { BetaSwitch } from './Beta.jsx'
 import { RemindersSettings } from '../meetings/reminders.jsx'
 import { TemplatesDialog, useTemplates, templateName } from '../meetings/mynotes.jsx'
 import ObsidianSync, { SavingState } from './ObsidianSync.jsx'
+import { SIZES, SCREEN_SIZES, sizeOf, hourBytes, canRecordScreen } from '../meetings/videorec.js'
+import { size as sizeWords } from '../meetings/video.jsx'
 import '../meetings/meetings.css'
 
 // Settings › Meetings & Voice › Meetings: its beta feature's switch first (Live Meeting Board);
@@ -30,6 +32,8 @@ import '../meetings/meetings.css'
 // (ObsidianSync.jsx). Under Advanced: the other speech services, suggesting what to ask, who
 // spoke, the key that mentions a meeting in a message, the floating card, and where and how notes
 // are saved. Server: speech.js, meetings.js.
+// Screen recording's sizes, as Settings names them (videorec.js SIZES has what each is).
+const SCREEN = { off: [tx('Off'), tx('No video of the screen. Pictures of a screen you watch are still kept.')], small: [tx('Small'), tx('Light, and slides and shared screens stay readable.')], medium: [tx('Medium'), tx('Sharper, and smoother when things move.')], full: [tx('Full quality'), tx("The screen's own detail, up to 4K.")] }
 const LANGS = [['auto', 'Detect it'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['ar', 'Arabic'], ['ru', 'Russian'], ['pl', 'Polish'], ['tr', 'Turkish'], ['sv', 'Swedish'], ['uk', 'Ukrainian']]
 const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
 const WHAT = [['both', tx('The summary and the transcript, two linked notes')], ['one', tx('One note with everything')], ['summary', tx('The summary only')], ['transcript', tx('The transcript only')]]
@@ -408,6 +412,28 @@ export default function Meetings({ onOpenAgent }) {
             ? t("The slide or page, without the people and the call's buttons. Whole screen on a picture puts it back.")
             : t('Pictures stay whole. Crop on a picture of a call crops that one.')} <More>{t("When a watched screen shows a call, its pictures keep the slide or page being shared, and leave out the people beside it, the call's buttons and its window. Only when the picture plainly shows a call, and never into what's shared. Worked out on this computer; the picture as it was taken is kept too.")}</More></span></span>
         </label>
+      </section>
+
+      {/* How big a meeting's video of the screen is made (videorec.js SIZES), for every computer:
+          Small unless another is picked; Off, none is made. Record the screen too, by Start
+          recording, and Record screen on the floating card start one. Where a picker is, the
+          window being shared can be picked alone (not on macOS 14 nor Windows, where it's the
+          whole main screen). */}
+      <section className="st-sec" data-setting="screen-video">
+        <h4>{t('Screen recording')}</h4>
+        <div role="radiogroup" aria-label={t('Screen recording')}>
+          {SCREEN_SIZES.map((k) => {
+            const S = SIZES[k]
+            const on = sizeOf(m.screenVideo) === k
+            return (
+              <label key={k} className={`mt-engine ${on ? 'on' : ''}`} data-size={k}>
+                <input type="radio" name="screen-video" checked={on} onChange={() => set({ screenVideo: k })} />
+                <span className="mt-engine-main"><b>{t(SCREEN[k][0])}</b><small>{t(SCREEN[k][1])}{S ? ` ${t('Up to {w} pixels wide, {fps} frames a second: at most about {size} an hour.', { w: S.w, fps: S.fps, size: sizeWords(hourBytes(k)) })}` : ''}</small></span>
+              </label>
+            )
+          })}
+        </div>
+        {canRecordScreen() && !window.bridgeApp?.screenByHelper && !win && sizeOf(m.screenVideo) !== 'off' && <p className="muted small">{t('To record one window only, pick that window when asked which screen.')}</p>}
       </section>
 
       {/* Meeting Insights: on by itself once there are meetings to add up, unless you set it (server/index.js insightsByItself). */}

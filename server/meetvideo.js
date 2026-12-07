@@ -44,6 +44,8 @@ const extOf = (type) => EXT[String(type || '').split(';')[0].trim().toLowerCase(
 // What's in its sound: your mic, and the call's as Bridge AI records it (a Mac), or the shared
 // screen's own (a browser tab's, Windows').
 const SOUNDS = ['mic', 'call', 'screen']
+// How big it was made (videorec.js SIZES; Settings › Meetings & Voice › Screen recording).
+const SIZES = ['small', 'medium', 'full']
 const keepFree = () => { const g = cfg.meetings?.videoKeepFreeGB; return (typeof g === 'number' && g >= 0 ? g : 2) * 1e9 }
 const gb = (b) => { const g = Math.max(0, b / 1e9); return `${g < 10 ? g.toFixed(1) : Math.round(g)} GB` }
 const low = (free, starting) => (starting
@@ -62,8 +64,9 @@ function inLane(key, fn) {
 
 // A new video for a meeting that's recording, starting now in the meeting (where its transcript is
 // up to). type: what the page records (video/mp4 or video/webm); label: the window or screen's
-// name; sound: what its sound has in it (SOUNDS). Refused with the disk nearly full.
-export async function start(id, { type, label, sound } = {}) {
+// name; sound: what its sound has in it (SOUNDS); size: how big it's made (SIZES). Refused with the
+// disk nearly full.
+export async function start(id, { type, label, sound, size } = {}) {
   const m = meetingOf(id)
   if (!m) throw new Error('No such meeting')
   if (m.parts) throw new Error('A combined meeting has no recording of its own')
@@ -76,7 +79,7 @@ export async function start(id, { type, label, sound } = {}) {
   let n = list.length + 1
   while (list.some((x) => x.id === String(n)) || fs.existsSync(path.join(dirOf(id), `video-${n}.${ext}`))) n++
   const now = new Date().toISOString()
-  const v = { id: String(n), file: `video-${n}.${ext}`, type: String(type).slice(0, 100), t: Math.round((elapsed(id) || 0) * 100) / 100, at: now, lastAt: now, bytes: 0, seconds: 0, seq: -1, state: 'recording', why: null, label: String(label || '').slice(0, 80), sound: SOUNDS.includes(sound) ? sound : 'mic' }
+  const v = { id: String(n), file: `video-${n}.${ext}`, type: String(type).slice(0, 100), t: Math.round((elapsed(id) || 0) * 100) / 100, at: now, lastAt: now, bytes: 0, seconds: 0, seq: -1, state: 'recording', why: null, label: String(label || '').slice(0, 80), sound: SOUNDS.includes(sound) ? sound : 'mic', size: SIZES.includes(size) ? size : null }
   await fs.promises.writeFile(path.join(dirOf(id), v.file), '')
   save(id, [...all(id), v])
   return { ...view(v), free }
@@ -106,7 +109,19 @@ export function piece(id, vid, buf, { seq, seconds } = {}) {
     }
     const s = Number(seconds)
     const now = patch(id, vid, { seq: seq != null && seq !== '' ? Number(seq) : v.seq + 1, bytes: v.bytes + buf.length, seconds: Number.isFinite(s) && s > v.seconds ? Math.round(s * 10) / 10 : v.seconds, lastAt: new Date().toISOString() })
-    return { bytes: now.bytes, seconds: now.seconds, free }
+    return { bytes: now.bytes, seconds: now.seconds, free, ...(now.stopAsked ? { stop: true } : {}) }
+  })
+}
+
+// Stop recording the screen, asked from somewhere other than the page making the video (a phone,
+// the meeting open in another window): the page hears it with its next piece (stop), sends what's
+// left and ends it, so nothing recorded is lost. The meeting's sound records on.
+export function askStop(id, vid) {
+  return inLane(`${id}/${vid}`, async () => {
+    const v = all(id).find((x) => x.id === String(vid))
+    if (!v) throw new Error('No such video')
+    if (v.state !== 'recording') return view(v)
+    return view(patch(id, vid, { stopAsked: true }))
   })
 }
 
@@ -135,7 +150,7 @@ export function list(id) {
     return view(cut ? { ...v, state: 'cut', why: 'Bridge AI or its window closed while the screen was recorded. What was sent until then is kept.' } : v)
   })
 }
-const view = (v) => ({ id: v.id, type: v.type, ext: path.extname(v.file).slice(1), t: v.t, at: v.at, endedAt: v.endedAt || null, bytes: v.bytes, seconds: v.seconds, state: v.state, why: v.why || null, label: v.label || '', sound: v.sound })
+const view = (v) => ({ id: v.id, type: v.type, ext: path.extname(v.file).slice(1), t: v.t, at: v.at, endedAt: v.endedAt || null, bytes: v.bytes, seconds: v.seconds, state: v.state, why: v.why || null, label: v.label || '', sound: v.sound, size: v.size || null, ...(v.stopAsked && v.state === 'recording' ? { stopping: true } : {}) })
 
 export function file(id, vid) {
   const v = all(id).find((x) => x.id === String(vid))
@@ -143,7 +158,8 @@ export function file(id, vid) {
   return path.join(dirOf(id), v.file)
 }
 
-// Deleted (to make room): its file and its entry. Not while it records.
+// Deleted (to make room): its file and its entry, and nothing else of the meeting (its sound,
+// transcript, notes and pictures of the screen stay). Not while it records.
 export async function remove(id, vid) {
   const v = list(id).find((x) => x.id === String(vid))
   if (!v) throw new Error('No such video')

@@ -20,6 +20,32 @@ export function videoType() {
 const touchOnly = () => !!window.bridgeNative || !!window.bridgeAndroid || !!window.matchMedia?.('(pointer: coarse) and (hover: none)').matches
 export const canRecordScreen = () => import.meta.env.MODE !== 'demo' && !touchOnly() && !!navigator.mediaDevices?.getDisplayMedia && !!videoType()
 
+// How big the video is made (Settings › Meetings & Voice › Screen recording, meetings.screenVideo;
+// Small unless another is picked, off: never): at most this wide and high (the screen as it's
+// shared, made smaller to fit, never larger), this many frames a second, and the encoder's bits a
+// second for the picture and the sound. An hour comes to at most (video + audio) / 8 × 3600 bytes
+// (hourBytes): slides that stay up for a while take less. Before 3.26.0 every video was 1920 × 1200
+// at 15 frames a second and 1 Mbit/s, up to about 490 MB an hour.
+export const SIZES = {
+  small: { w: 1280, h: 800, fps: 5, video: 300_000, audio: 64_000 },
+  medium: { w: 1920, h: 1200, fps: 10, video: 700_000, audio: 96_000 },
+  full: { w: 3840, h: 2400, fps: 15, video: 2_500_000, audio: 96_000 },
+}
+export const SCREEN_SIZES = ['off', 'small', 'medium', 'full']
+// The size picked (a setting from an older or newer app: Small).
+export const sizeOf = (v) => (SCREEN_SIZES.includes(v) ? v : 'small')
+// At most how many bytes an hour of it comes to, to two figures (164 MB as 160 MB).
+export const hourBytes = (k) => {
+  const s = SIZES[k]
+  if (!s) return 0
+  const b = ((s.video + s.audio) / 8) * 3600
+  const k10 = 10 ** (Math.floor(Math.log10(b)) - 1)
+  return Math.round(b / k10) * k10
+}
+// What the video's own picture is asked for (its track: a copy of the screen being watched, whose
+// pictures keep their own size).
+export const sizeAsked = (k) => { const s = SIZES[sizeOf(k)] || SIZES.small; return { width: { max: s.w }, height: { max: s.h }, frameRate: { ideal: s.fps, max: s.fps } } }
+
 const RATE = 16000 // the call's sound, as the server has it
 const PIECE_MS = 2000
 // A second's tick from a worker, which a page in the background still hears on time (screen.js).
@@ -76,14 +102,23 @@ async function post(url, body) {
 }
 
 // stream: from getDisplayMedia (its picture, and its own sound if it has some). mic: your mic's
-// stream; call: the server records the call's sound (a Mac). onSize({ bytes, free, seconds }) as
-// pieces are kept; onEnd(why) once it's over (why: null when it ended as asked).
-// { pause, resume, mic(stream), stop() }; stop sends what's left and says it's done.
-export async function recordVideo(id, stream, { mic, call = false, label, onSize, onEnd } = {}) {
+// stream; call: the server records the call's sound (a Mac); size: how big it's made (SIZES).
+// onSize({ bytes, free, seconds }) as pieces are kept; onEnd(why) once it's over (why: null when
+// it ended as asked: here, or Bridge AI said to, from a phone). { pause, resume, mic(stream), stop(),
+// track (the video's own picture, for lighter while the computer is hot), size }; stop sends what's
+// left and says it's done.
+export async function recordVideo(id, stream, { mic, call = false, label, size: k = 'small', onSize, onEnd } = {}) {
   const type = videoType()
   if (!type) throw new Error("This browser can't make a video of the screen")
-  const picture = stream.getVideoTracks()[0]
-  if (!picture) throw new Error('Nothing to record: no picture from that screen')
+  const shared = stream.getVideoTracks()[0]
+  if (!shared) throw new Error('Nothing to record: no picture from that screen')
+  const size = SIZES[k] ? k : 'small'
+  const S = SIZES[size]
+  // A copy of the screen's picture at the video's size, so the pictures kept as it changes keep
+  // theirs. (A browser that won't make it smaller, or takes too long to say, records it as it
+  // comes, at the bits it's given.)
+  const picture = shared.clone()
+  await Promise.race([Promise.resolve(picture.applyConstraints?.(sizeAsked(size))).catch(() => {}), sleep(2000)])
   // The sound, mixed into one track.
   const ctx = new AudioContext()
   ctx.resume?.().catch(() => {})
@@ -99,13 +134,13 @@ export async function recordVideo(id, stream, { mic, call = false, label, onSize
   if (own) ctx.createMediaStreamSource(new MediaStream([own])).connect(out)
   const sound = own ? 'screen' : call ? 'call' : 'mic'
   const still = steady(picture)
-  const quit = () => { still.stop(); ctx.close().catch(() => {}) }
+  const quit = () => { still.stop(); picture.stop(); ctx.close().catch(() => {}) }
   let rec
   try {
-    rec = new MediaRecorder(new MediaStream([still.track, ...out.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: 1_000_000, audioBitsPerSecond: 96_000, videoKeyFrameIntervalDuration: PIECE_MS })
+    rec = new MediaRecorder(new MediaStream([still.track, ...out.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: S.video, audioBitsPerSecond: S.audio, videoKeyFrameIntervalDuration: PIECE_MS })
   } catch (e) { quit(); throw new Error(e.message || "This browser can't make a video of the screen") }
   let v
-  try { v = await post(at(id), { type, label, sound }) } catch (e) { quit(); throw e }
+  try { v = await post(at(id), { type, label, sound, size }) } catch (e) { quit(); throw e }
   const unhear = sound === 'call' ? hearCall(id, ctx, out) : null
   // Each second: the last picture again if the screen hasn't changed; every other one, what's been
   // recorded so far handed over (an MP4 is otherwise handed over only at its next keyframe).
@@ -148,6 +183,8 @@ export async function recordVideo(id, stream, { mic, call = false, label, onSize
         failing = 0
         box.shift()
         if (!d.dup) onSize?.({ bytes: d.bytes, free: d.free ?? null, seconds: seconds() })
+        // Stopped from somewhere else (a phone, the meeting in another window): what's left sent, and done.
+        if (d.stop) { stop(); return }
       }
     } finally { sending = false }
   }
@@ -180,6 +217,8 @@ export async function recordVideo(id, stream, { mic, call = false, label, onSize
   return {
     id: v.id,
     sound,
+    size,
+    track: picture,
     pause() { if (paused) return; paused = true; ran += Date.now() - from; if (rec.state === 'recording') rec.pause() },
     resume() { if (!paused) return; paused = false; from = Date.now(); if (rec.state === 'paused') rec.resume() },
     // The mic opened again (a call started or ended): its sound from now on.

@@ -50,7 +50,7 @@ export function VideoPane({ id, videos = [], at, onTime, onChange, onMsg }) {
   useEffect(() => { if (at) seek(at.t) }, [at?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   const reveal = () => api(`/meetings/${encodeURIComponent(id)}/videos/${v.id}/reveal`, { method: 'POST' }).catch((e) => onMsg?.({ error: true, text: e.message }))
   const remove = async () => {
-    if (!window.confirm(t('Delete this video of the screen? The transcript, your notes and the pictures of the screen stay.'))) return
+    if (!window.confirm(t("Delete this video of the screen? The meeting's sound, transcript, your notes and the pictures of the screen stay. This can't be undone."))) return
     try { await api(`/meetings/${encodeURIComponent(id)}/videos/${v.id}`, { method: 'DELETE' }); setCur(null); onChange?.() } catch (e) { onMsg?.({ error: true, text: e.message }) }
   }
   const hour = v && perHour(v.bytes, v.seconds)

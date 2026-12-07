@@ -12,6 +12,13 @@
 // the bar, and as it was once it cools. Where the screen can't be recorded (a
 // phone, a browser without getDisplayMedia or MediaRecorder), no choice; in the desktop app on a Mac
 // that needs Screen Recording for it, what to turn on, and nothing to turn on with macOS's picker.
+// Its size (Settings › Meetings & Voice › Screen recording): Small for a fresh install and for one
+// that never picked, each size's bits and picture reaching the encoder; Off, no choice, no Record
+// screen and no screen picked as a recording starts. On the floating card: Record screen (picked,
+// watched and recorded), the screen's size so far, a click stopping it (what was recorded kept, the
+// meeting's sound recording on), and Record screen again; a phone seeing it and stopping it; the
+// disk nearly full said on the card once, with the sound going on. Delete video takes the video
+// alone: the sound, transcript and pictures stay.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, IS_MAC } from '../lib/harness.mjs'
@@ -95,9 +102,78 @@ try {
     ok(cl.state === 'cut' && /closed while the screen was recorded/.test(cl.why) && cl.bytes === 700, 'Bridge AI closed while it recorded: what was sent is kept, and it says so', cl)
     ok(!!(await refused(api(`/meetings/${A.id}/videos`, { type: 'video/mp4' }))), "no new one once the meeting isn't recording")
 
-    // Deleted to make room.
+    // Deleted to make room: the video alone, the meeting's sound, transcript and pictures kept.
+    for (const f of ['audio-you.wav', 'audio-them.wav', 'shot-1.png']) fs.writeFileSync(path.join(dirOf(A.id), f), Buffer.alloc(64, 7))
+    said(A.id, [['you', 1, 'Kept with the meeting.']])
+    const rest = fs.readdirSync(dirOf(A.id)).filter((f) => f !== 'video-1.webm' && f !== 'videos.json').sort()
     await api(`/meetings/${A.id}/videos/${v.id}`, null, 'DELETE')
+    const left = fs.readdirSync(dirOf(A.id)).filter((f) => f !== 'videos.json').sort()
     ok(!fs.existsSync(file) && !(await api(`/meetings/${A.id}`)).videos.some((y) => y.id === v.id), 'Delete video takes its file and its entry')
+    ok(JSON.stringify(left) === JSON.stringify(rest) && rest.includes('audio-you.wav') && rest.includes('transcript.jsonl'), "and nothing else: the meeting's sound, transcript and pictures stay", { rest, left })
+  }
+
+  // Its size, and stopped from somewhere other than the page making it (a phone): the page hears it
+  // with its next piece, which is still kept, then ends it.
+  {
+    const B = await api('/meetings', { title: 'Sizes', call: false })
+    const put = (vid, seq, n) => fetch(`${kit.url}/api/meetings/${B.id}/videos/${vid}?seq=${seq}&s=${seq * 2 + 2}`, { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: Buffer.alloc(n, 1) }).then((r) => r.json())
+    const m = await api(`/meetings/${B.id}/videos`, { type: 'video/mp4', sound: 'mic', size: 'medium' })
+    const odd = await api(`/meetings/${B.id}/videos`, { type: 'video/mp4', sound: 'mic', size: 'huge' })
+    ok(m.size === 'medium' && odd.size === null, 'a video says the size it was made at (one it doesn\'t know: none)', { m: m.size, odd: odd.size })
+    await put(m.id, 0, 400)
+    const asked = await api(`/meetings/${B.id}/videos/${m.id}/stop`, {})
+    const next = await put(m.id, 1, 300)
+    ok(asked.stopping === true && asked.state === 'recording' && next.stop === true && next.bytes === 700, 'Stop asked from a phone: the page is told with its next piece, which is kept', { asked, next })
+    await api(`/meetings/${B.id}/videos/${m.id}/end`, { seconds: 4 })
+    const done1 = (await api(`/meetings/${B.id}`)).videos.find((x) => x.id === m.id)
+    const again = await api(`/meetings/${B.id}/videos/${m.id}/stop`, {})
+    ok(done1.state === 'done' && done1.bytes === 700 && !done1.why && !done1.stopping && again.state === 'done', 'then ended as asked, all of it kept (asked again: nothing to stop)', { done1, again })
+    await api(`/meetings/${B.id}/videos/${odd.id}/end`, { seconds: 0 })
+    await api(`/meetings/${B.id}/stop`, {})
+  }
+
+  // A fresh install, and one that never picked a size (this kit's settings have meetings in them,
+  // not this): Small, in Settings › Meetings & Voice.
+  const sizePicked = async (u) => {
+    const x = await page(b, u, {})
+    await x.p.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
+    await until(async () => { if (!(await x.p.locator('.modal.settings').count())) await x.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'screen-video' } }))); return (await x.p.locator('[data-setting="screen-video"] input:checked').count()) > 0 }, 20000, 1000)
+    const picked = await x.p.locator('[data-setting="screen-video"] label:has(input:checked)').getAttribute('data-size').catch(() => null)
+    const words = await x.p.locator('[data-setting="screen-video"]').innerText().catch(() => '')
+    return { ...x, picked, words }
+  }
+  {
+    const fresh = await startKit('meeting-video-fresh')
+    try {
+      await fresh.api('/setup', { name: 'Tester' })
+      const x = await sizePicked(fresh.url)
+      ok(x.picked === 'small', 'a fresh install records the screen Small', x.picked)
+      await x.ctx.close()
+    } finally { fresh.stop() }
+    const y = await sizePicked(kit.url)
+    ok(y.picked === 'small' && !('screenVideo' in ((await api('/settings')).user.meetings || {})), 'and so does one that never picked a size', y.picked)
+    ok(/Small[\s\S]*Up to 1280 pixels wide, 5 frames a second: at most about 160 MB an hour\.[\s\S]*Medium[\s\S]*Up to 1920 pixels wide, 10 frames a second: at most about 360 MB an hour\.[\s\S]*Full quality[\s\S]*Up to 3840 pixels wide, 15 frames a second: at most about 1\.2 GB an hour\./.test(y.words) && /^Off/m.test(y.words), 'each size says how wide, how many frames a second and at most how much an hour takes', y.words)
+    await y.p.locator('[data-setting="screen-video"]').scrollIntoViewIfNeeded().catch(() => {})
+    await shot(y.p, `${tag}video-settings`)
+    await y.p.locator('[data-setting="screen-video"] label[data-size="medium"] input').click()
+    ok(!!(await until(async () => (await api('/settings')).user.meetings?.screenVideo === 'medium', 5000, 200)), 'a size picked is kept, for every computer')
+    await y.p.locator('[data-setting="screen-video"] label[data-size="small"] input').click()
+    await until(async () => (await api('/settings')).user.meetings?.screenVideo === 'small', 5000, 200)
+    await y.ctx.close()
+    if (which === 'chromium') {
+      const d = await page(b, kit.url, { mode: 'dark' })
+      await d.p.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
+      await until(async () => { if (!(await d.p.locator('.modal.settings').count())) await d.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'screen-video' } }))); return (await d.p.locator('[data-setting="screen-video"] input:checked').count()) > 0 }, 20000, 1000)
+      await d.p.locator('[data-setting="screen-video"]').scrollIntoViewIfNeeded().catch(() => {})
+      await shot(d.p, 'video-settings-dark')
+      await d.ctx.close()
+      const ph = await page(b, kit.url, { phone: true })
+      await ph.p.waitForSelector('.phone-tabs, .app', { timeout: 15000 }).catch(() => {})
+      await until(async () => { await ph.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'screen-video' } }))); return (await ph.p.locator('[data-setting="screen-video"] input:checked').count()) > 0 }, 20000, 1000)
+      await ph.p.locator('[data-setting="screen-video"]').scrollIntoViewIfNeeded().catch(() => {})
+      await shot(ph.p, 'video-settings-phone')
+      await ph.ctx.close()
+    }
   }
 
   // The call's sound as Bridge AI records it, for the video's sound (a Mac, with a stand-in for it).
@@ -117,7 +193,16 @@ try {
 
   // ---------- In the app ----------
   // (What the screen's picture is asked for as it records, noted: window.__asked.)
-  const noteAsked = () => { const was = MediaStreamTrack.prototype.applyConstraints; window.__asked = []; MediaStreamTrack.prototype.applyConstraints = function (c) { const r = was.call(this, c); r.then(() => window.__asked.push({ c, ok: true }), (e) => window.__asked.push({ c, ok: false, e: e?.name })); return r } }
+  // (And what the encoder is given, window.__recs, and what the screen is asked for, window.__gdm.)
+  const noteAsked = () => {
+    const was = MediaStreamTrack.prototype.applyConstraints; window.__asked = []; MediaStreamTrack.prototype.applyConstraints = function (c) { const r = was.call(this, c); r.then(() => window.__asked.push({ c, ok: true }), (e) => window.__asked.push({ c, ok: false, e: e?.name })); return r }
+    const R = window.MediaRecorder
+    window.__recs = []
+    if (R) window.MediaRecorder = class extends R { constructor(st, o) { super(st, o); window.__recs.push(o || null) } }
+    const gdm = window.MediaDevices?.prototype.getDisplayMedia
+    window.__gdm = []
+    if (gdm) MediaDevices.prototype.getDisplayMedia = function (c) { window.__gdm.push(c); return gdm.call(this, c) }
+  }
   const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: async (c) => { await c.addInitScript(noteAsked); if (which === 'webkit') await c.addInitScript(toneMic) } })
   await p.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
   const toList = () => until(async () => { await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return p.locator('.mt-home').isVisible() }, 10000, 1000)
@@ -133,6 +218,10 @@ try {
   ok(!!R, 'Start recording records')
   const chip = p.locator('.mt-recbar .mt-video-chip')
   ok(!!(await until(() => chip.isVisible(), 15000)), 'the screen picked as it starts, and recorded: the recording bar says so', await p.locator('.mt-recbar').innerText().catch(() => ''))
+  // Small (never picked): what the encoder is given, and what the screen and the video's own copy
+  // of it are asked for.
+  const enc = await p.evaluate(() => ({ rec: window.__recs.at(-1), gdm: window.__gdm.at(-1)?.video, asked: window.__asked.find((x) => x.c?.width?.max === 1280 && x.c?.frameRate?.max === 5) || null }))
+  ok(enc.rec?.videoBitsPerSecond === 300_000 && enc.rec?.audioBitsPerSecond === 64_000 && enc.gdm?.frameRate?.max === 5 && enc.gdm?.width?.max === 1920 && !!enc.asked, 'Small reaches the encoder: 300 kbit/s for the picture and 64 for the sound, 5 frames a second, at most 1280 wide', enc)
   const vOf = async () => (await api(`/meetings/${R.id}`)).videos?.[0]
   // A piece each time the browser hands one over: here every 2 s; WebKit's MP4 at its encoder's
   // keyframes, which on a busy CI machine came 7 to 8 s apart, its first one only once the screen's
@@ -157,9 +246,10 @@ try {
   // A hot computer: the screen's video lighter, said on the recording bar (with the meeting still
   // recording, and the video too); cooled down, as it was asked for again. (A browser whose screen
   // won't take it isn't said to have it.)
+  const askedBefore = await p.evaluate(() => window.__asked.length)
   await api('/system/strain', { thermal: 'serious' })
   const strainNote = p.locator('.mt-recbar .mt-strain')
-  const lighter = () => p.evaluate(() => window.__asked.find((x) => x.c?.frameRate?.max === 5 && x.c?.width?.max === 1280) || null)
+  const lighter = () => p.evaluate((n) => window.__asked.slice(n).find((x) => x.c?.frameRate?.max === 5 && x.c?.width?.max === 1280) || null, askedBefore)
   await until(async () => (await strainNote.count()) > 0 && (await lighter()), 12000, 200)
   await sleep(500)
   const light = await lighter()
@@ -171,8 +261,9 @@ try {
   await api('/system/strain', { thermal: 'nominal' })
   ok(!!(await until(async () => (await strainNote.count()) === 0, 12000, 200)), 'cooled down: nothing said')
   if (light?.ok) {
-    const asWas = await until(async () => (await p.evaluate(() => window.__asked)).find((x) => x.ok && x.c?.frameRate?.ideal === 15 && x.c?.width?.max === 1920), 5000, 200)
-    ok(!!asWas, 'and the video asked for as it was picked again (15 frames a second, 1920 wide)', await p.evaluate(() => window.__asked))
+    const lightAt = await p.evaluate((n) => n + window.__asked.slice(n).findIndex((x) => x.c?.frameRate?.max === 5 && x.c?.width?.max === 1280 && !('ideal' in x.c.frameRate)), askedBefore)
+    const asWas = await until(async () => (await p.evaluate(() => window.__asked)).slice(lightAt + 1).find((x) => x.ok && x.c?.frameRate?.ideal === 5 && x.c?.width?.max === 1280), 5000, 200)
+    ok(!!asWas, 'and the video asked for at its size again (Small: 5 frames a second, 1280 wide)', await p.evaluate(() => window.__asked))
   }
   // (Where it starts in the meeting, for the lines said: from the first piece if no later one came.)
   const v0 = later || first || { t: 0 }
@@ -220,6 +311,115 @@ try {
   await p.locator('.mt-recbar button.danger-soft', { hasText: 'Stop' }).click()
   await keepFree(0)
   ok(!!(await until(async () => /The video of the screen ends at .*Stopped with .* free/.test(await p.locator('.mt-video-why').first().innerText().catch(() => '')), 15000)), 'the meeting says why its video ends early', await p.locator('.mt-page').innerText().catch(() => ''))
+  // Its details say how much room the video takes, a click from the Video view (Delete video there).
+  const room = p.locator('.mt-video-room')
+  ok(!!(await until(async () => /^[\d.]+ MB$/.test((await room.first().innerText().catch(() => '')).trim()), 10000, 200)), "the meeting's details say how big its video of the screen is", { chip: await room.first().innerText().catch(() => ''), head: await p.locator('.mt-view').first().innerText().then((x) => x.slice(0, 400)).catch(() => ''), videos: (await api(`/meetings/${R2.id}`)).videos })
+
+  // ---------- Off ----------
+  // (Settings changed on another device: this window looks again when they change here.)
+  const sizeTo = async (k) => { await api('/settings', { meetings: { screenVideo: k } }, 'PATCH'); await p.evaluate(() => window.dispatchEvent(new Event('bridge-settings'))) }
+  await toList()
+  await sizeTo('off')
+  ok(!!(await until(async () => (await p.locator('.pane-head .mt-video-choice').count()) === 0, 5000, 200)), 'Off: no Record the screen too')
+  const gdmBefore = await p.evaluate(() => window.__gdm.length)
+  await p.locator('.pane-head button', { hasText: 'Start recording' }).click()
+  const R0 = await until(async () => (await api('/meetings')).meetings.find((x) => x.status === 'recording'), 15000)
+  await sleep(2500)
+  ok(!!R0 && !(await api(`/meetings/${R0.id}`)).videos?.length && (await p.evaluate(() => window.__gdm.length)) === gdmBefore && (await chip.count()) === 0, 'and a recording starts without picking a screen to record, though it was ticked before')
+
+  // ---------- The floating card: Record screen, its size, and stopped ----------
+  // The card (in the same browser, so it hears this window). Watch screen and Record screen there
+  // send the click to the window recording (the desktop app: main.js bridge:float-watch), told here
+  // as the app tells it: bridge-watch-screen, with video for Record screen.
+  const card = await ctx.newPage()
+  card.on('pageerror', (e) => errors.push(`card: ${e.message}`))
+  await card.addInitScript(() => { window.__watch = []; window.bridgeApp = { floatWatch: async (o) => { window.__watch.push(o || null); return true } } })
+  await card.setViewportSize({ width: 360, height: 560 })
+  await card.goto(`${kit.url}/?float=1`)
+  await card.waitForSelector('.float-card', { timeout: 10000 }).catch(() => {})
+  await card.hover('.float-card .fc-head')
+  const recChip = card.locator('.fc-modes .fc-film')
+  const watchChip = card.locator('.fc-modes .fc-chip', { hasText: 'Watch screen' })
+  ok(!!(await until(() => watchChip.isVisible(), 10000)) && (await recChip.count()) === 0, 'Off: the card has Watch screen, and no Record screen')
+  await sizeTo('medium')
+  ok(!!(await until(async () => /Record screen/.test(await recChip.innerText().catch(() => '')), 6000, 200)), 'a size picked: Record screen beside Watch screen, while the meeting records without its screen')
+  await card.hover('.float-card .fc-head')
+  await shot(card, `${tag}video-card`)
+  await recChip.click()
+  const told = await until(() => card.evaluate(() => window.__watch.at(-1)), 5000, 100)
+  // (As a click in that window, as the app sends it: the picker needs one.)
+  await p.evaluate((video) => { const x = document.createElement('button'); x.id = 'as-app'; x.style.cssText = 'position:fixed;left:0;top:0;width:6px;height:6px;opacity:.01;z-index:99999'; x.onclick = () => { x.remove(); window.dispatchEvent(new CustomEvent('bridge-watch-screen', { detail: { done: () => {}, video } })) }; document.body.append(x) }, told?.video === true)
+  await p.click('#as-app')
+  const v3 = await until(async () => { const v = (await api(`/meetings/${R0.id}`)).videos?.[0]; return v?.bytes > 0 && v }, 2 * GAP)
+  ok(told?.video === true && !!v3 && v3.size === 'medium', "Record screen on the card: a screen picked, watched and recorded, at the size Settings has", { told, v3 })
+  const med = await p.evaluate(() => ({ rec: window.__recs.at(-1), asked: window.__asked.filter((x) => x.c?.width?.max === 1920 && x.c?.frameRate?.max === 10).length }))
+  ok(med.rec?.videoBitsPerSecond === 700_000 && med.rec?.audioBitsPerSecond === 96_000 && med.asked > 0, 'Medium reaches the encoder: 700 kbit/s for the picture and 96 for the sound, 10 frames a second, at most 1920 wide', med)
+  const filming = card.locator('.fc-modes .fc-film.on')
+  ok(!!(await until(async () => /^Screen · [\d.]+ MB$/.test((await filming.innerText().catch(() => '')).trim()), 10000, 200)), 'the card says the screen is being recorded, and how big it is so far', await filming.innerText().catch(() => ''))
+  await card.hover('.float-card .fc-head')
+  await shot(card, `${tag}video-card-recording`)
+  if (which === 'chromium') {
+    // (Dark, as the card follows the main window's Appearance.)
+    const look = (mode) => p.evaluate((m) => { const v = JSON.parse(localStorage.getItem('cc-appearance') || '{}'); localStorage.setItem('cc-appearance', JSON.stringify({ ...v, mode: m })) }, mode)
+    await look('dark')
+    await sleep(500)
+    await card.hover('.float-card .fc-head')
+    await shot(card, 'video-card-recording-dark')
+    await look('light')
+    await sleep(300)
+  }
+  // Stopped from the card: what was recorded is kept, the screen is still watched, and the meeting's
+  // sound records on.
+  const heard = () => fs.readdirSync(dirOf(R0.id)).filter((f) => /^audio-you.*\.wav$/.test(f)).reduce((n, f) => n + fs.statSync(path.join(dirOf(R0.id), f)).size, 0)
+  const heard0 = heard()
+  await card.hover('.float-card .fc-head')
+  await filming.click()
+  const ended3 = await until(async () => { const v = (await api(`/meetings/${R0.id}`)).videos?.find((x) => x.id === v3.id); return v?.state === 'done' && v }, 20000)
+  ok(!!ended3 && ended3.bytes > 0 && fs.statSync(path.join(dirOf(R0.id), `video-${ended3.id}.${ended3.ext}`)).size === ended3.bytes && !ended3.why, 'stopped on the card: the video ends, and what was recorded is kept', ended3)
+  ok(!!(await until(async () => /Record screen/.test(await recChip.innerText().catch(() => '')), 6000, 200)) && await card.locator('.fc-modes .fc-chip', { hasText: 'Watching' }).isVisible(), 'and the card has Record screen again, the screen still watched')
+  await sleep(1500)
+  ok((await api(`/meetings/${R0.id}`)).status === 'recording' && heard() > heard0, "the meeting's sound records on, apart from the screen's video", { before: heard0, now: heard() })
+  // Again, while it watches: a new video from now, here Full quality.
+  await sizeTo('full')
+  await card.hover('.float-card .fc-head')
+  await recChip.click()
+  const v4 = await until(async () => (await api(`/meetings/${R0.id}`)).videos?.find((x) => x.id !== v3.id && x.state === 'recording' && x.bytes > 0), 2 * GAP)
+  const full = await p.evaluate(() => window.__recs.at(-1))
+  ok(!!v4 && v4.size === 'full' && full?.videoBitsPerSecond === 2_500_000 && full?.audioBitsPerSecond === 96_000, 'Record screen again, while it watches: a new video from now, Full quality reaching the encoder (2.5 Mbit/s)', { v4, full })
+
+  // ---------- A phone: the screen being recorded, and stopped from there ----------
+  const ph = await page(b, kit.url, { phone: true, store: { 'cc-rail-meetings': true }, before: (c) => (which === 'webkit' ? c.addInitScript(toneMic) : null) })
+  await ph.p.waitForSelector('.phone-tabs, .app', { timeout: 15000 }).catch(() => {})
+  const there = ph.p.locator('.mt-elsewhere .mt-elsewhere-video')
+  await until(async () => { await ph.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), R0.id); return there.isVisible() }, 15000, 1000)
+  ok(/^Screen · [\d.]+ MB$/.test((await there.innerText().catch(() => '')).trim()), 'a phone sees the screen being recorded on the computer, and how big it is so far', await ph.p.locator('.mt-elsewhere').innerText().catch(() => ''))
+  await shot(ph.p, `${tag}video-phone`)
+  await there.locator('button').click()
+  const ended4 = await until(async () => { const v = (await api(`/meetings/${R0.id}`)).videos?.find((x) => x.id === v4.id); return v?.state === 'done' && v }, 20000)
+  ok(!!ended4 && ended4.bytes > 0 && !ended4.why && (await api(`/meetings/${R0.id}`)).status === 'recording', 'stopped from the phone: the computer ends the video, keeping it, and the meeting records on', ended4)
+  ok(!!(await until(async () => (await there.count()) === 0, 10000, 300)) && !!(await until(async () => /Record screen/.test(await recChip.innerText().catch(() => '')), 6000, 200)), 'and the phone and the card say so')
+  ok(withoutCutOff(ph.errors).length === 0, 'no page errors on the phone', ph.errors)
+  await ph.ctx.close()
+
+  // ---------- Not possible: said on the card once, and the sound goes on ----------
+  await keepFree(1e9)
+  await card.hover('.float-card .fc-head')
+  await recChip.click()
+  const cardErr = card.locator('.float-card > .error-text')
+  ok(!!(await until(async () => /^The screen isn't being recorded: Only .* is free on this computer's disk.* Your sound is recorded as usual\.$/.test(await cardErr.innerText().catch(() => '')), 10000, 200)), "the disk nearly full: the card says why the screen isn't recorded, and that the sound is", await cardErr.innerText().catch(() => ''))
+  await card.hover('.float-card .fc-head')
+  await shot(card, `${tag}video-card-not-possible`)
+  await keepFree(0)
+  const heard1 = heard()
+  await sleep(1500)
+  ok((await api(`/meetings/${R0.id}`)).status === 'recording' && heard() > heard1 && (await api(`/meetings/${R0.id}`)).videos.every((x) => x.state !== 'recording'), 'and the meeting records on, its sound too')
+  // Off while it records: Record screen goes from the card and the recording bar.
+  await sizeTo('off')
+  ok(!!(await until(async () => (await recChip.count()) === 0 && (await p.locator('.mt-recbar button', { hasText: 'Record the screen' }).count()) === 0, 6000, 200)), 'Off while it records: no Record screen on the card or the recording bar')
+  await card.close()
+  await p.locator('.mt-recbar button.danger-soft', { hasText: 'Stop' }).click()
+  await until(async () => (await api(`/meetings/${R0.id}`)).status !== 'recording', 15000)
+  await sizeTo('small')
   ok(withoutCutOff(errors).length === 0, 'no page errors', errors)
   await ctx.close()
 
