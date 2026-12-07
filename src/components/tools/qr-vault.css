@@ -1,0 +1,277 @@
+/* Offline Scan & Save QR Vault tool (mobile-first, works identically standalone & connected). */
+.qrv {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.qrv-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--pane-2);
+  border: 1px solid var(--line);
+}
+.qrv-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font: 600 13px var(--font);
+  cursor: pointer;
+}
+.qrv-tab.on {
+  background: var(--pane);
+  border-color: var(--line-2);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.qrv-badge {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.qrv-scan-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--pane-2);
+}
+.qrv-scan-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.qrv-scan-acts .btn {
+  min-height: 40px;
+  flex: 1 1 150px;
+  justify-content: center;
+}
+.qrv-video-wrap {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+  aspect-ratio: 4 / 3;
+  max-height: 260px;
+}
+.qrv-video-wrap video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.qrv-reticle {
+  position: absolute;
+  inset: 18% 24%;
+  border: 2px solid rgba(255, 255, 255, .85);
+  border-radius: 14px;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, .35);
+  pointer-events: none;
+}
+
+.qrv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--pane);
+}
+.qrv-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.qrv-kind {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.qrv-payload {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--pane-2);
+  border: 1px solid var(--line);
+  font: 12.5px/1.45 var(--font-mono);
+  word-break: break-all;
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow: auto;
+}
+.qrv-fields {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.qrv-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.qrv-field-row dt {
+  width: 82px;
+  flex: none;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.qrv-field-row dd {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.qrv-save-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.qrv-input {
+  width: 100%;
+  flex: none;
+  min-width: 0;
+  height: 40px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--pane);
+  color: var(--ink);
+  font: 400 16px var(--font);
+  box-sizing: border-box;
+}
+.qrv-save-row .qrv-input {
+  width: auto;
+  flex: 1 1 160px;
+}
+.qrv-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+textarea.qrv-input {
+  height: auto;
+  padding: 9px 11px;
+  min-height: 74px;
+  resize: vertical;
+}
+
+.qrv-make-modes {
+  display: flex;
+  gap: 6px;
+}
+.qrv-make-modes .btn {
+  flex: 1;
+  justify-content: center;
+  min-height: 36px;
+}
+.qrv-qr-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #111827;
+  border: 1px solid var(--line);
+}
+.qrv-qr-stage img {
+  width: min(240px, 100%);
+  height: auto;
+  display: block;
+  border-radius: 8px;
+}
+.qrv-qr-stage-title {
+  font-size: 15px;
+  font-weight: 650;
+  color: #111827;
+  text-align: center;
+}
+
+.qrv-vault-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.qrv-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--pane);
+}
+.qrv-item.pinned {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.qrv-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  cursor: pointer;
+}
+.qrv-item-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qrv-item-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qrv-item-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.qrv-empty {
+  text-align: center;
+  padding: 20px 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--line-2);
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
