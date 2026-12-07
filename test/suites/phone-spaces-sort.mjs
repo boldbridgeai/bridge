@@ -86,6 +86,15 @@ try {
 
     const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     ok(overflow <= 1, '390px: Agents screen with Spaces/Group/Sort has zero horizontal overflow', overflow)
+    // At 320px, Group/Sort labels collapse to icons so the 16px selects fit without clipping or overflow.
+    await p.setViewportSize({ width: 320, height: 700 })
+    await sleep(150)
+    const narrow = await p.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      labelsHidden: [...document.querySelectorAll('.board-ctrl-label')].every((e) => getComputedStyle(e).display === 'none'),
+      selectSizes: [...document.querySelectorAll('.board-controls select')].map((e) => parseFloat(getComputedStyle(e).fontSize)),
+    }))
+    ok(narrow.overflow <= 1 && narrow.labelsHidden && narrow.selectSizes.every((s) => s >= 16), '320px: Group/Sort controls hide redundant labels and keep >= 16px selects with zero overflow', narrow)
     ok(!errors.length, 'no page errors on mobile Spaces/Group/Sort', errors)
     await ctx.close()
   })

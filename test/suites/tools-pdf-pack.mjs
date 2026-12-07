@@ -27,7 +27,7 @@ import ExcelJS from 'exceljs'
 import { PDFDocument, PDFName, PDFRawStream, StandardFonts, degrees, rgb } from 'pdf-lib'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { startKit, startModel, checks, TEST, ROOT } from '../lib/harness.mjs'
-import { textPdf, ballPng, wordDoc, readPdf, detailsOf } from '../lib/toolfiles.mjs'
+import { textPdf, ballPng, wordDoc, readPdf, detailsOf, everything } from '../lib/toolfiles.mjs'
 import * as webget from '../../server/tools/webget.js'
 
 const { ok, done } = checks('tools-pdf-pack')
@@ -236,7 +236,7 @@ try {
     const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'shared', 'telemetry-schema.json'), 'utf8'))
     ok(want.every((id) => !!schema.counters[`tools.run.${id}`]), 'all 11 new tools are registered in telemetry-schema.json')
     const mcpList = await mcp({ action: 'list' })
-    ok(!mcpList.isError && /^pdf-forms: Fill & Detect Fields\./m.test(mcpList.text) && /^pdf-crop:/m.test(mcpList.text) && /^img-redact:/m.test(mcpList.text) && !/^pdf-translate:/m.test(mcpList.text), 'MCP bridge_tool exposes the new local tools including pdf-forms and excludes pdf-translate', mcpList.text.match(/^(pdf-forms|pdf-crop|img-redact|pdf-translate):.*$/gm))
+    ok(!mcpList.isError && /^pdf-forms: Fill and Detect Fields\./m.test(mcpList.text) && /^pdf-crop:/m.test(mcpList.text) && /^img-redact:/m.test(mcpList.text) && !/^pdf-translate:/m.test(mcpList.text), 'MCP bridge_tool exposes the new local tools including pdf-forms and excludes pdf-translate', mcpList.text.match(/^(pdf-forms|pdf-crop|img-redact|pdf-translate):.*$/gm))
   })
 
   // ---------- 2. Fill & Flatten Forms + Detect Fields (pdf-forms) ----------
@@ -636,6 +636,52 @@ try {
       && /Translated into Spanish by/.test(tr.notes.join(' ')),
       'translates PDF text blocks in place via AI Assist model while preserving embedded images and layout',
       { text: trRead.pages[0].text, images: trImages.length, notes: tr.notes })
+
+    // The original words are taken out from under the translation: read the copy's text, and none
+    // of the lines replaced is there as it was (only "[Spanish] …", the translation).
+    const originals = ['Product Launch Brief', 'All documents stay private on your Mac.', 'Images and borders remain untouched.']
+    const leftOver = trRead.pages[0].items.filter((it) => originals.includes(it.str.trim()))
+    ok(!leftOver.length && !/original words are still/.test(tr.notes.join(' ')), 'the translated copy doesn\'t hold the original words under the translation (its text read back)', { leftOver, items: trRead.pages[0].items.map((x) => x.str) })
+    const cat = (await kit.api('/tools')).tools.find((t) => t.id === 'pdf-translate')
+    ok(/The original words are taken out where the translation replaces them\. Where they can't be, they stay in the file under it, and the result says so\./.test(cat?.note?.text || ''), 'its form says so before it runs, and what happens where they can\'t be', cat?.note)
+
+    // Written by hand: arrays of words (TJ), ' and ", brackets and escapes in a string, a picture in
+    // the page's content, the words a reader copies (ActualText), and a date it leaves as it is.
+    {
+      const d = await PDFDocument.create()
+      const page = d.addPage([612, 792])
+      page.drawText('x', { x: 1, y: 1, size: 1, font: await d.embedFont(StandardFonts.Helvetica) })
+      const F = page.node.Resources().lookup(PDFName.of('Font')).keys()[0].asString()
+      const content = `q 1 0 0 1 0 0 cm\nBT ${F} 12 Tf 14 TL 72 700 Td [(Hello \\(there\\) )-250(world)] TJ ( again) Tj T* (Second line of words.) Tj\n0 0 (Third line here.) "\n/Span <</ActualText (Copied words)>> BDC (Fourth line too.) ' EMC ET\nBT ${F} 12 Tf 400 700 Td (2026-12-07) Tj ET\nBI /W 2 /H 1 /BPC 8 /CS /G ID \x00\xff EI\nQ`
+      page.node.set(PDFName.of('Contents'), d.context.obj([d.context.register(d.context.flateStream(Buffer.from(content, 'latin1')))]))
+      fs.writeFileSync(D('Hand.pdf'), await d.save())
+      const before = await readPdf(D('Hand.pdf'))
+      const hand = await run('pdf-translate', [at('Hand.pdf')], { to: 'es' })
+      const after = await readPdf(D('Hand (Spanish).pdf'))
+      const raw = (await everything(D('Hand (Spanish).pdf')))
+      const was = ['Hello (there) world again', 'Second line of words.', 'Third line here.', 'Fourth line too.']
+      const date = (r) => r.pages[0].items.find((it) => it.str === '2026-12-07')
+      ok(before.pages[0].items.length === 5 && hand.state === 'done' && !after.pages[0].items.some((it) => was.includes(it.str.trim()))
+        && was.every((w) => after.pages[0].items.some((it) => it.str.trim() === `[Spanish] ${w}`))
+        && date(after) && Math.abs(date(after).x - date(before).x) < 0.5 && Math.abs(date(after).y - date(before).y) < 0.5
+        && !raw.includes('Copied words') && !raw.includes('Fourth line too') && !/original words are still/.test(hand.notes.join(' ')),
+        'TJ, \' and ", escaped brackets, a picture and ActualText: the replaced words are gone from the file, and what it kept is where it was', { before: before.pages[0].items, after: after.pages[0].items, notes: hand.notes })
+    }
+
+    // Words inside a form object (here, a page placed in another) can't be taken out: they stay
+    // under the translation, and the result says so.
+    {
+      const src = await PDFDocument.create()
+      src.addPage([612, 792]).drawText('Inside a placed page.', { x: 72, y: 700, size: 12, font: await src.embedFont(StandardFonts.Helvetica) })
+      const d = await PDFDocument.create()
+      const [placed] = await d.embedPdf(await src.save())
+      d.addPage([612, 792]).drawPage(placed)
+      fs.writeFileSync(D('Placed.pdf'), await d.save())
+      const pl = await run('pdf-translate', [at('Placed.pdf')], { to: 'es' })
+      const plRead = await readPdf(D('Placed (Spanish).pdf'))
+      ok(pl.state === 'done' && pl.notes.includes('The original words are still in the file, under the translation (page 1).') && plRead.pages[0].items.some((it) => it.str === 'Inside a placed page.'),
+        'where the original words can\'t be taken out, the result says plainly they\'re still in the file, under the translation', { notes: pl.notes, items: plRead.pages[0].items })
+    }
   })
 
   // ---------- 11. Rotate & Flip Pictures (img-rotate) ----------
@@ -742,6 +788,14 @@ try {
     const blr = await run('img-redact', [at('Oriented.jpg')], { regions: '0.2, 0.2, 0.6, 0.6', style: 'blur', units: 'normalized' })
     ok(pix.state === 'done' && blr.state === 'done' && fs.existsSync(D('Oriented (redacted) 2.jpg')) && fs.existsSync(D('Oriented (redacted) 3.jpg')),
       'pixelate and blur redaction modes both complete cleanly', { pix: pix.notes, blr: blr.notes })
+    // Only Black is safe for text: Black unless you say, and Pixelate and Blur say so when they're done.
+    const plain = await run('img-redact', [at('Oriented.jpg')], { regions: '10, 10, 40, 40', units: 'px' })
+    const warn = 'Pixelate and Blur can sometimes be undone on text. Use Black for anything private.'
+    ok(/permanently blacked out/.test(plain.notes.join(' ')) && !plain.notes.join(' ').includes(warn) && !red.notes.join(' ').includes(warn)
+      && pix.notes.join(' ').includes(warn) && blr.notes.join(' ').includes(warn) && !/permanently (pixelated|blurred)/.test([...pix.notes, ...blr.notes].join(' ')),
+      'Black Out Part covers in Black unless told otherwise; Pixelate and Blur say they can sometimes be undone on text', { plain: plain.notes, pix: pix.notes, blr: blr.notes })
+    const style = (await kit.api('/tools')).tools.find((t) => t.id === 'img-redact')?.opts.find((o) => o.id === 'style')
+    ok(style?.default === 'black' && style.warn?.on.join() === 'pixelate,blur' && style.warn.text === warn, 'its form starts on Black, with the line for Pixelate and Blur', style)
   })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

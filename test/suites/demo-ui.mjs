@@ -9,7 +9,8 @@
 // agents by project, and the Linux workstation offline with what it last said. In dark, a narrower
 // window: a Home card's line under its title cut short ends in "…"; the agents' replies with their
 // lists drawn as lists, and a code block's "- " lines left as code. On a phone: Home is a tab (This
-// Week's line whole in its tile), and so is Tools.
+// Week's line whole in its tile), and so is Tools; Agents' spaces leave out the chief of staff's own,
+// and Today's Ideas field is 16 px.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -136,6 +137,16 @@ try {
   const linux = p.locator('.am-lane.off', { hasText: 'Linux workstation' })
   ok(/Offline · as of/.test(await linux.innerText().catch(() => '')) && /Nightly import/.test(await linux.innerText().catch(() => '')), 'and the Linux workstation offline, with what it last said')
   await shot(p, `${tag}demo-agent-map`)
+  // The sidebar's devices: a computer's name keeps room beside a long line about it, never cut to
+  // its first letters.
+  const dev = await p.evaluate(() => {
+    const sub = document.querySelector('.rmc-sub')
+    if (!sub) return null
+    sub.textContent = 'Couldn\'t reach it: its link changed since it was paired'
+    const n = sub.parentElement.querySelector('.rmc-name')
+    return { name: n.textContent, width: Math.round(n.getBoundingClientRect().width), whole: n.scrollWidth <= n.clientWidth + 1 }
+  })
+  ok(!!dev && (dev.whole || dev.width >= 68), "a device's name in the sidebar keeps room beside a long line about it", dev)
   ok(errors.length === 0, 'no page errors', errors)
   await ctx.close()
 
@@ -194,6 +205,17 @@ try {
       return { line: Math.round(line.getBoundingClientRect().bottom), foot: Math.round(tile.getBoundingClientRect().bottom - parseFloat(getComputedStyle(tile).paddingBottom)), text: line.innerText }
     })
     ok(!!week && week.line <= week.foot + 1, "This Week's line under its total is whole inside its tile on a phone", week)
+    // Agents: the spaces' strip leaves out the chief of staff's own space, as the sidebar does.
+    await p.locator('.tabbar [role="tab"][data-tab="agents"]').tap()
+    await p.waitForSelector('.board-spaces .bspace-chip', { timeout: 6000 }).catch(() => {})
+    const chips = await p.$$eval('.board-spaces .bspace-chip', (xs) => xs.map((x) => x.innerText.replace(/\s+/g, ' ').trim()))
+    ok(chips.some((c) => /acme-shop/.test(c)) && !chips.some((c) => /Chief of Staff/.test(c)), "Agents' spaces leave out the chief of staff's own space", chips)
+    // Today: the Ideas field is 16 px, so iOS doesn't zoom into it.
+    await p.locator('.tabbar [role="tab"][data-tab="today"]').tap()
+    const idea = p.locator('.idea-add input').first()
+    await idea.waitFor({ timeout: 6000 }).catch(() => {})
+    const ideaPx = await idea.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)).catch(() => 0)
+    ok(ideaPx >= 16, "Today's Ideas field is 16 px on a phone, so iOS doesn't zoom into it", ideaPx)
     await p.locator('.tabbar [role="tab"][data-tab="tools"]').tap()
     const tl = p.locator('.tl-page')
     ok(!!(await until(async () => /Merge PDFs/.test(await tl.innerText().catch(() => '')), 6000)), 'its Tools tab lists the tools', await tl.innerText().catch(() => ''))

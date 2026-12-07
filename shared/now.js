@@ -16,7 +16,7 @@ const t = (v) => Date.parse(v || '') || 0
 // recording: { id, title, startedAt, status, said: { text, who } } or null; events: today's and
 // tomorrow's ({ id, title, start, end, join, attendees, attendeeCount }); waits: what needs you
 // (Home's items, group 'needs', with their uid and since), in focus order; working: the agents at
-// work ({ title, project }).
+// work ({ title, tab, workspace, project }).
 export function nowOf({ at = Date.now(), recording = null, events = [], waits = [], working = [], calendar = 'ok' } = {}) {
   if (recording) {
     return { show: 'recording', meeting: { id: recording.id, title: recording.title || 'Meeting', startedAt: recording.startedAt || null, paused: recording.status === 'paused', said: recording.said || null } }
@@ -34,12 +34,14 @@ export function nowOf({ at = Date.now(), recording = null, events = [], waits = 
     next: next ? upcoming[0] : null,
     upcoming,
     moreCount: Math.max(0, live.length - upcoming.length),
-    working: (working || []).slice(0, 3).map((a) => ({ title: String(a.title || a.tab || a.workspace || '').slice(0, 80), project: a.project ? String(a.project).slice(0, 60) : null })),
+    working: (working || []).slice(0, 3).map((a) => ({ title: nameOf(a).slice(0, 80), project: a.project ? String(a.project).slice(0, 60) : null })),
     workingCount: (working || []).length,
     waiting: (waits || []).length,
     calendar,
   }
 }
+// An agent's name: its title, else its tab's (one only numbered isn't a name), else its space's.
+const nameOf = (a) => String(a.title || (/^\d+$/.test(String(a.tab || '')) ? '' : a.tab) || a.workspace || '')
 const eventOf = (e) => ({
   id: e.id || null, title: String(e.title || '').slice(0, 200) || 'Meeting', start: e.start || null, end: e.end || null,
   join: /^https:\/\//i.test(e.join || '') ? e.join : null,
