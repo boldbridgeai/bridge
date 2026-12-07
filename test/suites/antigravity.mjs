@@ -8,7 +8,7 @@
 // model catalog checks.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, noServiceWorker, OUT, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, OUT, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('antigravity')
 
@@ -26,15 +26,21 @@ const { ok, done } = checks('antigravity')
   const transcripts = await import('../../server/transcripts.js')
   const otherlogs = await import('../../server/otherlogs.js')
   const agenttokens = await import('../../server/agenttokens.js')
+  const subagents = await import('../../server/subagents.js')
+  const notify = await import('../../server/notify.js')
+  const needsyou = await import('../../server/needsyou.js')
+  const { parseScreen } = await import('../../src/components/questionParse.js')
 
   const agyAd = agents.adapter('agy')
-  ok(agyAd.caps?.chat === true && agyAd.caps?.typeAhead === true
+  const gemAd = agents.adapter('gemini')
+  ok(agyAd.caps?.chat === true && agyAd.caps?.subagents === true && agyAd.caps?.questions === true && agyAd.caps?.typeAhead === true
+    && gemAd.caps?.subagents === true && gemAd.caps?.questions === true
     && agyAd.sessionId === 'discover'
     && JSON.stringify(agyAd.resume?.('conv-1234')) === '["--conversation","conv-1234"]'
     && agyAd.status === 'osc7501'
     && agyAd.env?.AGY_CLI_OSC7501 === 'on'
     && agyAd.submit?.enterAfter >= 200,
-  'Antigravity CLI adapter enables Chat, typeAhead, session discovery, canonical --conversation, osc7501, and paste enter delay', agyAd)
+  'Antigravity CLI & Gemini CLI adapters enable Chat, subagents, questions, typeAhead, canonical --conversation, and osc7501', { agyAd, gemAd })
 
   // On-disk Antigravity transcript reading: full & compact logs, handover folding, edit diffs,
   // failed-edit filtering, model & plan detection, subagent exclusion, and token accounting.
@@ -95,6 +101,58 @@ const { ok, done } = checks('antigravity')
   const tok = await agenttokens.tokens('agy', new Date(Date.now() - 3600e3))
   ok(tok.logs && tok.counts === 'yes' && tok.rows.some((r) => r[1] === 'gemini-4-neon-xhigh' && r[2] === 2000 && r[3] === 240 && r[4] === 400),
     'agenttokens counts Antigravity PLANNER_RESPONSE input, output, and cached tokens', tok)
+
+  // Antigravity subagents, background tasks, and Ctrl+K / Alt+J shortcut approval parsing.
+  const cidParent = '44444444-4444-4444-8444-444444444444'
+  const cidChild = '55555555-5555-4555-8555-555555555555'
+  const taskLogDir = path.join(agyHome, 'brain', cidParent, '.system_generated', 'tasks')
+  fs.mkdirSync(taskLogDir, { recursive: true })
+  const taskLog = path.join(taskLogDir, 'task-7.log')
+  fs.writeFileSync(taskLog, 'Running tests...\n12 passed, 0 failed\n')
+  const parentLines = [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: nowIso, content: '<USER_REQUEST>\nAudit the app\n</USER_REQUEST>' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: nowIso, model: 'gemini-4-neon-xhigh', tool_calls: [
+      { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Codebase Researcher', Prompt: 'Inspect server routes' } },
+      { name: 'run_command', args: { CommandLine: 'npm test', toolSummary: 'Run test suite' } },
+    ] },
+    { step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: nowIso, content: JSON.stringify({ conversationId: cidChild }) },
+    { step_index: 3, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: nowIso, content: `Tool is running as a background task with task id: ${cidParent}/task-7\nTask Description: npm test\nTask logs are available at: file://${taskLog}` },
+  ]
+  const childLines = [
+    { step_index: 0, source: 'AGENT', type: 'USER_INPUT', status: 'DONE', created_at: nowIso, content: 'Inspect server routes' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: nowIso, model: 'gemini-4-neon-xhigh', tool_calls: [
+      { name: 'read_file', args: { Path: '/tmp/demo/server.js' } },
+    ] },
+  ]
+  const parentFile = path.join(logDir(cidParent), 'transcript_full.jsonl')
+  fs.writeFileSync(parentFile, parentLines.map((x) => JSON.stringify(x)).join('\n') + '\n')
+  fs.writeFileSync(path.join(logDir(cidChild), 'transcript_full.jsonl'), childLines.map((x) => JSON.stringify(x)).join('\n') + '\n')
+  const ctrlKScreen = '────────────────────────────────────────\nSubagent Codebase Researcher wants to run npm test\nctrl+k approve · alt+j next approval · esc cancel\n'
+  const agyBg = await subagents.listSubagents(parentFile, ctrlKScreen, 'agy')
+  ok(agyBg.items.length === 1 && agyBg.items[0].description === 'Codebase Researcher' && agyBg.items[0].tools === 1 && agyBg.items[0].status === 'waiting'
+    && agyBg.tasks.length === 1 && agyBg.tasks[0].output?.at(-1) === '12 passed, 0 failed'
+    && agyBg.approval?.actions?.some((a) => a.key === 'ctrl+k' && a.label === 'Approve')
+    && agyBg.approval?.actions?.some((a) => a.key === 'alt+j'),
+  'listSubagents(agy) reads Antigravity subagent transcripts, background task logs, and Ctrl+K / Alt+J approval banners', agyBg)
+
+  const parsedCtrlK = parseScreen(ctrlKScreen)
+  const qCtrlK = notify.question(ctrlKScreen)
+  const nyItem = needsyou.itemOf({ paneId: 'w1:p9', seq: 1, kind: 'agy', kindLabel: 'Antigravity CLI', title: 'Audit', cwd: '/tmp/demo', status: 'blocked' }, { q: qCtrlK })
+  ok(parsedCtrlK?.shortcuts === true && parsedCtrlK.options[0]?.key === 'ctrl+k' && parsedCtrlK.options[0]?.badge === '⌃K'
+    && qCtrlK?.simple?.[0]?.steps?.[0]?.keys?.[0] === 'ctrl+k'
+    && nyItem?.type === 'permission' && nyItem.answers?.[0]?.n === 'ctrl+k' && nyItem.answers?.[0]?.title === 'Approve',
+  'Ctrl+K approval banner parses into tappable Question options, notify action steps, and a Needs You permission item', { parsedCtrlK, qCtrlK, nyItem })
+
+  // Gemini CLI subagent log reading.
+  const gemFile = path.join(agyHome, 'gemini-session.jsonl')
+  fs.writeFileSync(gemFile, JSON.stringify({
+    id: 'm1', type: 'gemini', timestamp: nowIso, content: '',
+    toolCalls: [{ id: 'tc1', name: 'delegate_to_agent', status: 'awaiting_approval', args: { description: 'Check API schemas' } }],
+  }) + '\n')
+  const gemBg = await subagents.listSubagents(gemFile, '', 'gemini')
+  ok(gemBg.items.length === 1 && gemBg.items[0].description === 'Check API schemas' && gemBg.items[0].status === 'waiting',
+    'listSubagents(gemini) reads Gemini CLI subagent calls and awaiting_approval state', gemBg)
+
   delete process.env.AGY_HOME
 
   const parsed = agents.parseAgyModels(
@@ -132,8 +190,10 @@ const { ok, done } = checks('antigravity')
   ok(lm.retired('gemini', 'gemini-4-argon', on('2026-12-14')) === null
     && lm.retired('gemini', 'gemini-4-argon', on('2026-12-15'))?.since === '2026-12-15',
   'Gemini 4 Argon is marked retired on 2026-12-15 (not before)')
-  ok(lm.NAMES['glm-5.4'] === 'GLM-5.4' && lm.NAMES['deepseek-flash'] === 'DeepSeek Flash' && lm.NAMES['deepseek-v4-pro'] === 'DeepSeek V4 Pro',
-    'December 2026 display names include GLM-5.4 and DeepSeek V4 models')
+  ok(lm.NAMES['glm-5.4'] === 'GLM-5.4' && lm.NAMES['deepseek-flash'] === 'DeepSeek Flash' && lm.NAMES['deepseek-v4-pro'] === 'DeepSeek V4 Pro' && lm.NAMES['openai/gpt-oss-120b'] === 'GPT-OSS 120B' && lm.NAMES['openai/gpt-oss-20b'] === 'GPT-OSS 20B',
+    'December 2026 display names include GLM-5.4, DeepSeek V4, and OpenAI GPT-OSS models')
+  ok(lm.retired('openai', 'gpt-5', on('2026-12-10')) === null && lm.retired('openai', 'gpt-5', on('2026-12-11'))?.since === '2026-12-11',
+    'OpenAI GPT-5 retirement is scheduled for 2026-12-11')
   ok(prices.AS_OF === '2026-12'
     && prices.priceOf('gemini', 'gemini-4-carbon')?.in === 4
     && prices.priceOf('openai', 'gpt-6.1-terra')?.in === 1,
@@ -182,9 +242,21 @@ try {
     "  return path.join(dir, 'transcript_full.jsonl');",
     "}",
     "function append(obj) { fs.appendFileSync(logFile(), JSON.stringify(obj) + '\\n'); }",
+    "let pendingSub = false;",
     "function handleTurn(text) {",
     "  const ts = new Date().toISOString();",
     "  append({ step_index: step++, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: ts, content: '<USER_REQUEST>\\n' + text + '\\n</USER_REQUEST>\\n<ADDITIONAL_METADATA>\\ntime\\n</ADDITIONAL_METADATA>' });",
+    "  if (text === 'subagent-approve') {",
+    "    const subId = crypto.randomUUID();",
+    "    const subDir = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', subId, '.system_generated', 'logs');",
+    "    fs.mkdirSync(subDir, { recursive: true });",
+    "    fs.writeFileSync(path.join(subDir, 'transcript_full.jsonl'), JSON.stringify({ step_index: 0, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: ts, tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm test', toolSummary: 'Run tests' } }] }) + '\\n');",
+    "    append({ step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: ts, model, tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Test Runner', Prompt: 'Run test suite' } }] });",
+    "    append({ step_index: step++, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: ts, content: JSON.stringify({ conversationId: subId }) });",
+    "    pendingSub = true;",
+    "    process.stdout.write('\\x1b]7501;state=working\\x07\\r\\n────────────────────────────────────────\\r\\nSubagent Test Runner wants to run npm test\\r\\nctrl+k approve · alt+j next approval · esc cancel\\r\\n');",
+    "    return;",
+    "  }",
     "  if (step === 1) {",
     "    const target = path.join(process.cwd(), 'note.txt');",
     "    append({ step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: ts, model, input_tokens: 500, cache_read_tokens: 0, output_tokens: 60, tool_calls: [{ name: 'write_file', args: { Path: target, Content: 'hello from agy\\n' } }] });",
@@ -199,6 +271,12 @@ try {
     "if (process.stdin.isTTY) process.stdin.setRawMode(true);",
     "process.stdin.setEncoding('utf8');",
     "process.stdin.on('data', (d) => {",
+    "  if (pendingSub && d.includes('\\x0b')) {",
+    "    pendingSub = false;",
+    "    fs.appendFileSync(path.join(os.homedir(), 'agy-keys.log'), 'ctrl+k\\n');",
+    "    process.stdout.write('\\x1b[2J\\x1b[H\\x1b]7501;state=done\\x07Subagent approved.\\r\\n> ');",
+    "    return;",
+    "  }",
     "  buf += d.replace(/\\x1b\\[20[01]~/g, '');",
     "  if (/[\\r\\n]/.test(buf)) {",
     "    const msg = buf.replace(/[\\r\\n]+/g, ' ').trim();",
@@ -545,6 +623,31 @@ try {
   ok(rowHeight >= 48 && /Back\s*·\s*Claude/.test(backText) && /Claude Opus 5\.5 \(High\)/.test(drillText) && (await pp.locator('.mf-flyout').count()) === 0,
     'mobile (.app.narrow) uses 48px drill-in with Back · <Provider> header and no hover flyout',
     { rowHeight, backText, drillText })
+  // First Escape exits the mobile drill-in; second closes the model popover.
+  await pp.keyboard.press('Escape')
+  await pClaude.waitFor({ timeout: 5000 })
+  await pp.keyboard.press('Escape')
+  await pPop.waitFor({ state: 'hidden', timeout: 5000 })
+
+  // Mobile Chat tab: Antigravity running subagent + Ctrl+K approval works end-to-end without a physical keyboard.
+  await kit.api(`/agents/${encodeURIComponent(agyLaunched.paneId)}/prompt`, { text: 'subagent-approve' })
+  const agyBlocked = await until(async () => (await kit.api('/fleet')).agents.find((a) => a.paneId === agyLaunched.paneId && a.status === 'blocked'), 15000, 250)
+  ok(!!agyBlocked, 'Antigravity CLI with a subagent Ctrl+K banner transitions to blocked even while main OSC 7501 is working', agyBlocked)
+  const subResp = await until(async () => { const r = await kit.api(`/agents/${encodeURIComponent(agyLaunched.paneId)}/subagents`); return r.items?.length && r.approval ? r : null }, 15000, 300)
+  ok(!!subResp && subResp.items.some((i) => i.description === 'Test Runner') && subResp.approval.actions.some((a) => a.key === 'ctrl+k'),
+    '/api/agents/:pane/subagents exposes Antigravity subagent and Ctrl+K approval actions', subResp)
+  const mobileTray = pp.locator('.sa-tray').first()
+  await mobileTray.waitFor({ timeout: 15000 })
+  const mobileApprove = pp.locator('.blocked-card .q-opt, [data-subagent-approval] button').filter({ hasText: /Approve/ }).first()
+  await mobileApprove.waitFor({ timeout: 15000 })
+  ok(/Test Runner/.test(await mobileTray.innerText()) && /⌃K/.test(await mobileApprove.innerText()),
+    'mobile Chat tab renders Antigravity subagent tray and tappable ⌃K Approve button', { tray: await mobileTray.innerText(), btn: await mobileApprove.innerText() })
+  await shot(pp, 'antigravity-mobile-subagent-approval')
+  await mobileApprove.click()
+  const gotCtrlK = await until(() => { try { return fs.readFileSync(path.join(kit.home, 'agy-keys.log'), 'utf8').includes('ctrl+k') } catch { return false } }, 15000, 200)
+  const agyResumed = await until(async () => (await kit.api('/fleet')).agents.find((a) => a.paneId === agyLaunched.paneId && a.status !== 'blocked'), 15000, 250)
+  ok(!!gotCtrlK && !!agyResumed, 'tapping ⌃K Approve on mobile delivers Ctrl+K to Antigravity CLI and clears the blocked prompt', { gotCtrlK, status: agyResumed?.status })
+
   ok(pErrs.length === 0, 'phone: no page errors', pErrs)
   await pCtx.close()
 } catch (e) {

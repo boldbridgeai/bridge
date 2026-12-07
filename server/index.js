@@ -660,7 +660,7 @@ async function fleetView() {
   }
   for (const t of f.tabs || []) for (const p of t.panes || []) p.worktree = worktrees.describe(p.cwd)
   // What each one has running beside its conversation (its subagents), from what was last looked at.
-  for (const a of f.agents) a.subagents = runningFor(a, { locate: (x) => locate('claude', x.sessionId, x.cwd), read: (id) => rt.read(id, 60) })
+  for (const a of f.agents) a.subagents = runningFor(a, { locate: (x) => locate(x.kind, x.sessionId, x.cwd), read: (id) => rt.read(id, 60) })
   forgetExcept(new Set(f.agents.map((a) => a.paneId)))
   // Cloud agents you started from Bridge AI, in their own Cloud space.
   cloud.addTo(f, { isMuted: notify.isMuted })
@@ -802,8 +802,9 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
 app.get('/api/agents/:pane/subagents', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   if (!caps(a.kind).subagents) return { items: [], tasks: [] }
-  // The terminal's footer says which shells and monitors are still running, and shows subagents its logs don't.
-  return listSubagents(a.sessionId ? locate('claude', a.sessionId, a.cwd) : null, () => rt.read(req.params.pane, 60).catch(() => ''))
+  // The terminal's footer says which shells and monitors are still running, and shows subagents or
+  // pending approval shortcuts (like Antigravity's Ctrl+K) its logs don't.
+  return listSubagents(a.sessionId ? locate(a.kind, a.sessionId, a.cwd) : null, () => rt.read(req.params.pane, 60).catch(() => ''), a.kind)
 }))
 // (With Bridge AI's own notes on it among its messages: tidied while you were idle, or why not, compact.js.)
 const withTidy = (t, a) => (tidy && a?.sessionId ? tidy.withNotes(t, a.sessionId) : t)
@@ -6649,8 +6650,14 @@ app.get('/api/local-models', wrap(() => chatModels.localModels(cfg.localModel)))
 // button, never by itself; one for a model you named makes it the one you use (llmModel). Remove
 // stops it first, and a model you'd picked that's removed goes back to the one recommended.
 app.get('/api/llm', wrap(() => llm.status()))
+app.get('/api/llm/hf/search', wrap((req) => llm.searchHf(req.query.q)))
+app.get('/api/llm/hf/files', wrap((req) => llm.listHfFiles(req.query.repo)))
 app.post('/api/llm/download', wrap(async (req) => {
-  const id = req.body?.model ? String(req.body.model) : null
+  let id = req.body?.model ? String(req.body.model) : null
+  if (!id && req.body?.hf) {
+    const entry = await llm.registerHfModel(req.body.hf)
+    id = entry.id
+  }
   await llm.fetchModel(id)
   if (id && cfg.llmModel !== id) afterChange(settings.patch({ llmModel: id }))
   return llm.status()
