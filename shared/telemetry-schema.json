@@ -171,7 +171,7 @@
     "tools.run.case": "Times Change Case ran (Tools: worked out in the window)",
     "tools.run.links": "Times Clean Links ran (Tools: worked out in the window)",
     "tools.run.qr": "Times Make a QR Code ran (Tools: worked out in the window)",
-    "tools.run.qr-vault": "Times Scan & Save QR ran (Tools: worked out offline on the device)",
+    "tools.run.qr-vault": "Times Scan and Save QR ran (Tools: worked out offline on the device)",
     "tools.run.json": "Times Format JSON ran (Tools: worked out in the window, or on the computer for a file)",
     "tools.run.base64": "Times Base64 ran (Tools: worked out in the window)",
     "tools.run.hash": "Times Hash a File ran (Tools: worked out in the window, or on the computer for a file)",

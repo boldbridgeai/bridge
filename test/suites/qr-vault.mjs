@@ -1,4 +1,4 @@
-// Offline Scan & Save QR Vault: payload parsing (Wi-Fi, URL, vCard, safe scheme check),
+// Offline Scan and Save QR Vault: payload parsing (Wi-Fi, URL, vCard, safe scheme check),
 // decoding real QR PNGs from photo upload (jsqr), creating Wi-Fi & link QR codes (qrcode),
 // and saving/pinning/searching/displaying QR cards in on-device localStorage on phone (390px).
 import fs from 'node:fs'
