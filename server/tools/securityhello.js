@@ -107,9 +107,16 @@ export function legacy(name, version) {
 
 // What came back, read only as far as the ServerHello. Records are at most 2^14 bytes and a little
 // (RFC 8446 5.2); a hello longer than 64 KB, or anything but an alert or a handshake first, isn't TLS.
+// It's read again as each piece comes, so it's read in one pass: the handshake's pieces joined only
+// once there's enough of them. An empty handshake record (RFC 8446 5.1: never sent) or a hello in
+// more than RECORDS of them is a server dripping bytes to hold the check up, and isn't TLS either.
 export const MOST = 64 * 1024
+export const RECORDS = 16
 export function answer(buf) {
   let off = 0
+  let records = 0
+  let have = 0
+  let need = null // the hello's whole length, once its header has come
   const parts = []
   while (off + 5 <= buf.length) {
     const type = buf[off]
@@ -119,13 +126,16 @@ export function answer(buf) {
     const frag = buf.subarray(off + 5, off + 5 + len)
     off += 5 + len
     if (type === 21) return { done: true, alert: frag.length >= 2 ? frag[1] : 0 }
+    if (!len || ++records > RECORDS) return { done: true, bad: true }
     parts.push(frag)
-    const h = Buffer.concat(parts)
-    if (h.length < 4) continue
-    if (h[0] !== 2) return { done: true, bad: true } // not a ServerHello
-    const n = h.readUIntBE(1, 3)
-    if (n > MOST) return { done: true, bad: true }
-    if (h.length >= 4 + n) return { done: true, ...serverHello(h.subarray(4, 4 + n)) }
+    have += len
+    if (need == null && have >= 4) {
+      const h = parts.length === 1 ? frag : Buffer.concat(parts, 4)
+      if (h[0] !== 2) return { done: true, bad: true } // not a ServerHello
+      need = 4 + h.readUIntBE(1, 3)
+      if (need > MOST + 4) return { done: true, bad: true }
+    }
+    if (need != null && have >= need) return { done: true, ...serverHello(Buffer.concat(parts, have).subarray(4, need)) }
   }
   if (buf.length > 0 && buf[0] !== 21 && buf[0] !== 22) return { done: true, bad: true }
   return buf.length > MOST ? { done: true, bad: true } : { done: false }

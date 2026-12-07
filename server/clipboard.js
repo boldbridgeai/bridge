@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, execFile } from 'node:child_process'
+import { spawn, execFile, execFileSync } from 'node:child_process'
 import { ROOT, IS_MAC, IS_WIN } from './paths.js'
 import { withheld, WITHHELD_WORDS, kindOfText, FILE_MAX, TEXT_MAX, OWN_MARK, LINUX_HINT, WIN_EXCLUDE, WIN_HISTORY } from '../shared/passit.js'
 
@@ -197,22 +197,32 @@ export async function write(item) {
 export const SECRET_CLEARS = 90
 let secret = null // the one copied last: { count (a Mac's change count) | text, timer }
 const secretMs = () => (TESTS && Number(process.env.BRIDGE_TEST_SECRET_MS)) || SECRET_CLEARS * 1000
-const WIN_SECRET = (b64) => `$ErrorActionPreference = 'Stop'
+// Windows: the password goes to PowerShell on its stdin, as base64, never in its command line, which
+// other programs here can read and Windows can keep (process auditing, and PowerShell's own log of a
+// script block that uses Add-Type).
+const WIN_TEXT = '$t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()))'
+const WIN_SECRET = `$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
+${WIN_TEXT}
 $d = New-Object System.Windows.Forms.DataObject
-$d.SetText([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')))
+$d.SetText($t)
 $d.SetData('${WIN_EXCLUDE}', (New-Object System.IO.MemoryStream))
 foreach ($f in @('${WIN_HISTORY}', 'CanUploadToCloudClipboard')) { $d.SetData($f, (New-Object System.IO.MemoryStream(,[BitConverter]::GetBytes([int]0)))) }
 [System.Windows.Forms.Clipboard]::SetDataObject($d, $true)`
 // (Taken off only if what's there is still it.)
-const WIN_UNSECRET = (b64) => `$ErrorActionPreference = 'Stop'
+const WIN_UNSECRET = `$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
-if ([System.Windows.Forms.Clipboard]::GetText() -ceq [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))) { [System.Windows.Forms.Clipboard]::Clear() }`
+${WIN_TEXT}
+if ([System.Windows.Forms.Clipboard]::GetText() -ceq $t) { [System.Windows.Forms.Clipboard]::Clear() }`
+// PowerShell's arguments and stdin to put a password on Windows' clipboard, or take it off (clear).
+export const winSecret = (text, { clear = false } = {}) => ({ args: ps(clear ? WIN_UNSECRET : WIN_SECRET), input: Buffer.from(String(text)).toString('base64') })
+// A Mac's change count alone, which macOS never asks about: nothing on the clipboard is read (a
+// helper built before `count`: its read, stopped at the count where macOS would ask).
+const MAC_COUNT = () => [['count', ...board()], ['read', ...board(), '--asked']]
+const MAC_CLEARED = JSON.stringify({ text: '', concealed: true })
 export async function writeSecret(text) {
   const c = can()
   if (!c.write || (OS === 'linux' && !STAND_IN)) throw Object.assign(new Error(c.why || 'Linux\'s clipboard tools can\'t mark a password for clipboard managers to leave alone.'), { code: 'unavailable' })
-  clearTimeout(secret?.timer)
-  secret = null
   let count = null
   if (STAND_IN) {
     const was = readStandIn()
@@ -222,27 +232,54 @@ export async function writeSecret(text) {
     fs.writeFileSync(STAND_IN, JSON.stringify({ os, count, types, history: 0, kind: 'text', text, local: os === 'mac' }))
   } else if (OS === 'mac') {
     count = JSON.parse((await run(clipBin(), ['write', ...board()], { input: JSON.stringify({ text, concealed: true }) })).toString('utf8')).count ?? null
-  } else await run('powershell.exe', ps(WIN_SECRET(Buffer.from(text).toString('base64'))))
+  } else {
+    const w = winSecret(text)
+    await run('powershell.exe', w.args, { input: w.input })
+  }
+  // (The one copied before is let go only once this one's there: if this one couldn't be copied,
+  // that one still comes off in its time.)
+  clearTimeout(secret?.timer)
   const mine = { count, text }
   mine.timer = setTimeout(() => { if (secret === mine) { secret = null; unsecret(mine).catch(() => {}) } }, secretMs())
   mine.timer.unref?.()
   secret = mine
   return { clears: Math.round(secretMs() / 1000) }
 }
-async function unsecret({ count, text }) {
-  if (STAND_IN) {
-    const now = readStandIn()
-    if (Number(now.count) === count) fs.writeFileSync(STAND_IN, JSON.stringify({ os: now.os, count: count + 1, types: [], kind: 'empty' }))
-    return
-  }
-  if (OS === 'mac') {
-    // (Its change count alone, which macOS never asks about: nothing on it is read.)
-    const now = JSON.parse((await run(clipBin(), ['read', ...board(), '--asked'])).toString('utf8'))
-    if (now.count === count) await run(clipBin(), ['write', ...board()], { input: JSON.stringify({ text: '', concealed: true }) })
-    return
-  }
-  await run('powershell.exe', ps(WIN_UNSECRET(Buffer.from(text).toString('base64'))))
+function unsecretStandIn(count) {
+  const now = readStandIn()
+  if (Number(now.count) === count) fs.writeFileSync(STAND_IN, JSON.stringify({ os: now.os, count: count + 1, types: [], kind: 'empty' }))
 }
+async function unsecret({ count, text }) {
+  if (STAND_IN) return unsecretStandIn(count)
+  if (OS === 'mac') {
+    const [ask, older] = MAC_COUNT()
+    const now = JSON.parse((await run(clipBin(), ask).catch(() => run(clipBin(), older))).toString('utf8'))
+    if (now.count === count) await run(clipBin(), ['write', ...board()], { input: MAC_CLEARED })
+    return
+  }
+  const w = winSecret(text, { clear: true })
+  await run('powershell.exe', w.args, { input: w.input })
+}
+// Bridge AI stopping (quit, or started again by an update) before its time: taken off as it goes,
+// the same way, if it's still what's there.
+process.once('exit', () => {
+  const m = secret
+  secret = null
+  if (!m) return
+  try {
+    if (STAND_IN) return unsecretStandIn(m.count)
+    const sync = (bin, args, input) => execFileSync(bin, args, { input, timeout: 5000, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+    if (OS === 'mac') {
+      const [ask, older] = MAC_COUNT()
+      let out
+      try { out = sync(clipBin(), ask) } catch { out = sync(clipBin(), older) }
+      if (JSON.parse(out.toString('utf8')).count === m.count) sync(clipBin(), ['write', ...board()], MAC_CLEARED)
+      return
+    }
+    const w = winSecret(m.text, { clear: true })
+    sync('powershell.exe', w.args, w.input)
+  } catch { /* stopping anyway */ }
+})
 
 // Copy Here, Paste There: fn() each time the clipboard changes (a Mac: bridgeclip watch, which looks
 // only at its change count). Returns stop().

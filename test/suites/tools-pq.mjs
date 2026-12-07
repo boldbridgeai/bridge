@@ -21,10 +21,19 @@
 //   Who may: in a kit, only this computer's own window (and a phone: tools-pq-ui), never a program
 //   with the key, a browser tab, a made-up relay header, an AI app (MCP), Terminal or Chief of Staff;
 //   not offered to AI apps at all.
+//   A server out to hold the check up: a hello dripped a byte a record, or in empty records (read in
+//   one pass, and no TLS at once); a mail server answering each step just before its time (the check
+//   still ends at its deadline); an SSH server's own words where its names go (never kept). A
+//   domain whose DNS never answers: two lookups at a time, and Stop ends them. IPv4 inside IPv6
+//   however it's spelt. Password Generator's copy on the computer: on Windows, the password never on
+//   PowerShell's command line; Bridge AI stopping before its time takes it off the clipboard.
 import fs from 'node:fs'
 import path from 'node:path'
-import { checks, OUT, startKit, rawFetch } from '../lib/harness.mjs'
+import dns from 'node:dns'
+import net from 'node:net'
+import { checks, OUT, startKit, rawFetch, until } from '../lib/harness.mjs'
 import { startPq, readHello, serverHello, alert } from '../stand-ins/pq-servers.mjs'
+import { near } from '../../server/tools/webget.js'
 
 const { ok, done } = checks('tools-pq')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -44,6 +53,10 @@ const P = {
   oldssh: await pq.ssh({ kex: ['curve25519-sha256', 'ecdh-sha2-nistp256'], software: 'OpenSSH_8.2p1' }),
   silent: await pq.silent(),
   closed: await pq.closed(),
+  drip: await pq.drip(),
+  dripEmpty: await pq.drip({ empty: true }),
+  slowmx: await pq.slowSmtp({ wait: 1300 }),
+  evilssh: await pq.ssh({ kex: [`\u001b[2J\u0007Quantum-safe ${'x'.repeat(30000)}`, 'curve25519-sha256'], software: 'OpenSSH_9.6\u0007\u001b[31m' }),
 }
 const A = (n) => `203.0.113.${n}`
 const BASE = {
@@ -58,11 +71,13 @@ const BASE = {
     'oldssh.example.test': { a: [A(43)] }, 'notssh.example.test': { a: [A(44)] },
     'wild.test': { a: [A(10)] }, '*.wild.test': { a: [A(50)] }, 'api.wild.test': { a: [A(12)] },
     'slowsite.example.test': { a: [A(40)] }, ...Object.fromEntries(['www', 'login', 'api', 'pay'].map((n) => [`${n}.slowsite.example.test`, { a: [A(40)] }])),
+    'drip.example.test': { a: [A(60)] }, 'dripempty.example.test': { a: [A(61)] }, 'slowmx.example.test': { a: [A(62)] }, 'evilssh.example.test': { a: [A(63)] },
   },
   connect: {
     [`${A(10)}:443`]: P.web, [`${A(11)}:443`]: P.www, [`${A(12)}:443`]: P.api, [`${A(13)}:443`]: P.pay, [`${A(20)}:25`]: P.mx, [`${A(21)}:25`]: P.mx2, [`${A(10)}:22`]: P.ssh,
     [`${A(10)}:587`]: P.mx, [`${A(10)}:8443`]: P.web, [`127.0.0.1:${P.web}`]: P.web, [`${A(50)}:443`]: P.web,
     [`${A(40)}:443`]: P.silent, [`${A(40)}:25`]: P.silent, [`${A(41)}:443`]: P.closed, [`${A(42)}:25`]: 'never', [`${A(43)}:22`]: P.oldssh, [`${A(44)}:22`]: P.mx2,
+    [`${A(60)}:443`]: P.drip, [`${A(61)}:443`]: P.dripEmpty, [`${A(62)}:25`]: P.slowmx, [`${A(63)}:22`]: P.evilssh,
   },
   ca: pq.ca, perMinute: 100, ms: { connect: 800, answer: 1500, mail: 1500, dns: 1000 },
 }
@@ -201,6 +216,12 @@ try {
     ok(names.every((x) => x.r?.rows[0].state === 'near' && /leads to this computer or your local network/.test(x.r.rows[0].why) && !x.hits.some((h) => h.port === P.web)) && names.every((x) => x.r.counted === 0), 'a name leading to a private address, to the metadata address, or with one of its addresses private: never connected to, even typed by you', names.map((x) => x.r?.rows[0]))
     const m = await check('mailin.example.test')
     ok(row(m.r, 'mx.internal.example.test')?.state === 'near' && !m.hits.some((h) => h.kind === 'smtp'), 'a mail server leading to a private address: not checked', m.r?.rows)
+    // IPv4 inside IPv6 however it's spelt (0::ffff:7f00:1 reaches this computer as ::ffff:127.0.0.1
+    // does), a network's own NAT64, IPv4-compatible and site-local: all near; one out on the
+    // internet inside IPv6 isn't.
+    const spelt = ['0::ffff:7f00:1', '0:0:0:0:0:ffff:7f00:1', '::127.0.0.1', '64:ff9b:0:0:0:0:a00:5', '64:ff9b:1::a00:5', 'fec0::1']
+    const out = ['::ffff:8.8.8.8', '64:ff9b::808:808', '2606:4700::1111']
+    ok(spelt.every((a) => near(a)) && !out.some((a) => near(a)) && sec.targetOf('[0::ffff:7f00:1]:443').typed === true, 'IPv4 inside IPv6 however it\'s spelt, a network\'s own NAT64, IPv4-compatible and site-local: this computer or your network; an internet address inside IPv6 isn\'t', { near: spelt.filter((a) => !near(a)), out: out.filter((a) => near(a)) })
   })
 
   await part('no answer, in words', async () => {
@@ -210,6 +231,59 @@ try {
     ok(r.every((x) => x.r.rows[0].state === 'none' && x.r.counted === 0 && x.ms < 4000) && why.every(plain), 'none counted, each in its time, nothing internal said', r.map((x) => x.ms))
     const o = await check('oldssh.example.test:22')
     ok(o.r?.rows[0].pq === false && o.r.rows[0].group === 'curve25519-sha256' && o.r.rows[0].software === 'OpenSSH_8.2p1' && o.r.asks[0]?.kind === 'ssh', 'SSH with classical key exchange only: what it offers first, and what to ask for', o.r?.rows[0])
+  })
+
+  await part('a server out to hold the check up', async () => {
+    // What comes back is read in one pass as it comes: a ServerHello's header, then its bytes a
+    // record each (or empty records), is no TLS at once, never 64 KB read again for each piece.
+    const head = Buffer.from([22, 3, 3, 0, 4, 2, 0x01, 0x00, 0x00])
+    const drip = Buffer.concat([head, ...Array.from({ length: 10900 }, () => Buffer.from([22, 3, 3, 0, 1, 0x41]))])
+    const t0 = performance.now()
+    const a = hello.answer(drip)
+    const took = performance.now() - t0
+    const e = hello.answer(Buffer.concat(Array.from({ length: 13000 }, () => Buffer.from([22, 3, 3, 0, 0]))))
+    ok(a.done && a.bad && e.done && e.bad && took < 50, 'a hello dripped a byte a record, or in empty records: not TLS, read in one pass', { a, e, ms: Math.round(took) })
+    const sh = serverHello({ version: 0x0304, group: 0x11ec }).subarray(5)
+    const rec = (b) => Buffer.concat([Buffer.from([22, 3, 3, b.length >> 8, b.length & 255]), b])
+    const split = Buffer.concat([rec(sh.subarray(0, 2)), rec(sh.subarray(2, 600)), rec(sh.subarray(600))])
+    ok(hello.answer(split).hello?.group === 0x11ec && hello.answer(split.subarray(0, split.length - 1)).done === false, 'a ServerHello split over three records, its header across two: read whole; part of it: wait for the rest')
+    const d = await Promise.all(['drip.example.test:443', 'dripempty.example.test:443'].map((h) => check(h, { cfg: { ms: { answer: 4000 } } })))
+    ok(d.every((x) => x.r?.rows[0].state === 'none' && /doesn't answer as a TLS server/.test(x.r.rows[0].why) && x.ms < 2500) && d.every((x) => x.hits.some((h) => h.kind === 'drip')), 'a server dripping it: no TLS server, said at once, not held for its time', d.map((x) => [x.ms, x.r?.rows[0].why]))
+    // Each wait ends by the check's deadline too.
+    const m = await check('slowmx.example.test:25', { cfg: { ms: { mail: 1500, answer: 1500, deadline: 1000 } } })
+    ok(m.r?.rows[0].state === 'skipped' && /took too long/.test(m.r.rows[0].why) && m.ms < 1900, 'a mail server answering each step of STARTTLS just before its time: the check ends at its deadline, and says so', { ms: m.ms, row: m.r?.rows[0] })
+    // SSH's names as SSH has them: a server's own words in their place are never kept or shown.
+    const s = await check('evilssh.example.test:22')
+    const sr = s.r?.rows[0]
+    ok(sr?.state === 'ok' && sr.group === 'curve25519-sha256' && sr.software === 'OpenSSH_9.6' && JSON.stringify(s.r).length < 2000, 'an SSH server\'s 30 KB key exchange name with control characters in it, and control characters after its software\'s name: neither kept', { group: sr?.group?.slice(0, 40), software: sr?.software, size: JSON.stringify(s.r || {}).length })
+  })
+
+  await part('a domain whose DNS never answers', async () => {
+    // The system's own lookups, made never to answer, and no connection possible: nothing reaches
+    // the network. Each lookup holds one of Node.js's four threads for files until its resolver gives
+    // up: two at a time at most, and Stop ends them.
+    const was = { lookup: dns.promises.lookup, resolveMx: dns.promises.resolveMx, connect: net.connect, cfg: process.env.BRIDGE_TEST_PQ }
+    let now = 0, most = 0, conns = 0
+    const keep = setInterval(() => {}, 1000)
+    try {
+      dns.promises.lookup = () => { now++; most = Math.max(most, now); return new Promise(() => {}) }
+      dns.promises.resolveMx = () => new Promise(() => {})
+      net.connect = () => { conns++; throw new Error('no connections here') }
+      delete process.env.BRIDGE_TEST_PQ
+      sec.forgetRuns()
+      const ctl = new AbortController()
+      const c = { opts: { host: 'hostile-dns.example.test' }, signal: ctl.signal, data: () => {}, text: () => {} }
+      setTimeout(() => ctl.abort(), 400)
+      const t0 = Date.now()
+      const e = await sec.pqCheck(c, { person: 'window' }).then(() => null, (x) => x)
+      const took = Date.now() - t0
+      ok(most >= 1 && most <= 2 && /Stopped/.test(e?.message) && took < 1400 && !conns, 'two names looked up at a time at most, and Stop ends the check at once', { most, took, e: e?.message, conns })
+    } finally {
+      clearInterval(keep)
+      Object.assign(dns.promises, { lookup: was.lookup, resolveMx: was.resolveMx })
+      net.connect = was.connect
+      process.env.BRIDGE_TEST_PQ = was.cfg
+    }
   })
 
   await part('so many handshakes, in so long, so many a minute; Stop', async () => {
@@ -255,9 +329,35 @@ try {
       ok(j.state === 'done' && j.data?.rows?.[0]?.pq === true && pq.hits.length > from, 'from this computer\'s own window: checked', { state: j.state, error: j.error, rows: j.data?.rows })
       const s = await kit.app('/tools/screen/pq-check')
       ok(s.kept?.[0]?.target === 'example.test' && s.kept[0].port === 8443 && s.perMinute === 100, 'what it found kept on the computer, for the screen and the phone', s.kept?.[0]?.target)
-      const near = await kit.app('/tools/run', { tool: 'pq-check', opts: { host: `127.0.0.1:${P.web}` }, wait: 8000 })
-      ok(near.state === 'done' && near.data.rows[0].state === 'ok', 'an address on this computer, typed in the window: checked')
+      const here = await kit.app('/tools/run', { tool: 'pq-check', opts: { host: `127.0.0.1:${P.web}` }, wait: 8000 })
+      ok(here.state === 'done' && here.data.rows[0].state === 'ok', 'an address on this computer, typed in the window: checked')
     } finally { kit.stop() }
+  })
+
+  // ---------- Password Generator's copy on the computer (server/clipboard.js) ----------
+  await part('a password on Windows\' clipboard', async () => {
+    // On PowerShell's stdin, never its command line (other programs read it; Windows logs it).
+    const { winSecret } = await import('../../server/clipboard.js')
+    const pw = 'tq8-Rv2#mKx9'
+    const traces = [pw, Buffer.from(pw).toString('base64'), Buffer.from(pw, 'utf16le').toString('base64')]
+    const said = [winSecret(pw), winSecret(pw, { clear: true })].map((w) => ({ w, script: Buffer.from(w.args.at(-1), 'base64').toString('utf16le') }))
+    ok(said.every(({ w, script }) => w.args.includes('-EncodedCommand') && !traces.some((x) => script.includes(x) || w.args.join(' ').includes(x)) && Buffer.from(w.input, 'base64').toString() === pw && script.includes('[Console]::In.ReadToEnd()')) && /ExcludeClipboardContentFromMonitorProcessing/.test(said[0].script) && /Clipboard\]::Clear\(\)/.test(said[1].script), 'on Windows the password goes to PowerShell on its stdin, to copy it and to take it off, never on its command line', said.map((x) => x.script.split('\n').slice(2, 3)))
+  })
+  await part('a password on the clipboard as Bridge AI stops', async () => {
+    // Bridge AI stopping before its 90 seconds: off the clipboard as it goes.
+    const pw = 'tq8-Rv2#mKx9'
+    const CLIP = path.join(DIR, 'clipboard.json')
+    const clip = () => JSON.parse(fs.readFileSync(CLIP, 'utf8'))
+    fs.writeFileSync(CLIP, JSON.stringify({ os: 'mac', count: 1, types: ['public.utf8-plain-text'], kind: 'text', text: 'what was there' }))
+    const kit = await startKit('tools-pq-clip', { window: true, env: () => ({ BRIDGE_TEST_CLIPBOARD: CLIP }) })
+    let stopped = false
+    try {
+      const r = await kit.app('/tools/password/copy', { text: pw })
+      ok(r.clears === 90 && clip().text === pw, 'copied, to come off in 90 seconds', r)
+      kit.stop()
+      stopped = true
+      ok(await until(() => clip().kind === 'empty', 8000, 100), 'Bridge AI stopping before then: off the clipboard as it goes', clip())
+    } finally { if (!stopped) kit.stop() }
   })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

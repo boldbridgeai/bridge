@@ -57,6 +57,9 @@ const DEADLINE_MS = 90_000
 export const MOST_HANDSHAKES = 40
 export const PER_MINUTE = 5
 const AT_ONCE = 3
+// Names looked up at once: the system's lookup (getaddrinfo) holds one of the four threads Node.js
+// has for files and lookups until its resolver gives up, however slow a name's DNS is made to be.
+export const LOOKUPS_AT_ONCE = 2
 
 // ---------- Tests' stand-ins ----------
 function standIn() {
@@ -110,12 +113,40 @@ export function targetOf(text) {
 // (A test's names: the name itself, else the nearest "*." above it.)
 const testName = (t, name) => { if (t.dns?.[name]) return t.dns[name]; const l = name.split('.'); for (let i = 1; i < l.length; i++) { const w = t.dns?.[`*.${l.slice(i).join('.')}`]; if (w) return w } return null }
 const notFound = (name) => Object.assign(new Error(`getaddrinfo ENOTFOUND ${name}`), { code: 'ENOTFOUND' })
-const dnsOf = (t) => ({
-  lookup: (name) => (t ? (testName(t, name)?.a?.length ? Promise.resolve(testName(t, name).a.map((address) => ({ address, family: net.isIP(address) }))) : Promise.reject(notFound(name)))
-    : dns.promises.lookup(name, { all: true, verbatim: true })),
-  mx: (name) => (t ? Promise.resolve(t.dns?.[name]?.mx || []) : dns.promises.resolveMx(name)),
-})
-const timed = (p, msLeft, code = 'ETIMEDOUT') => Promise.race([p, new Promise((ok, no) => { const tm = setTimeout(() => no(Object.assign(new Error(code), { code })), msLeft); tm.unref?.() })])
+// A check's lookups: LOOKUPS_AT_ONCE at a time (a turn held until the lookup itself ends, as its
+// thread is), each given up after its time (waiting its turn included) or at Stop; one given up
+// before its turn is never made.
+function dnsOf(t, signal) {
+  let busy = 0
+  const queue = []
+  const waiting = new Set()
+  const next = () => {
+    while (busy < LOOKUPS_AT_ONCE && queue.length) {
+      const x = queue.shift()
+      if (x.over) continue
+      busy++
+      Promise.resolve().then(x.fn).then(x.ok, x.no).finally(() => { busy--; next() })
+    }
+  }
+  signal?.addEventListener('abort', () => { for (const x of waiting) x.no(fail('aborted')) }, { once: true })
+  const one = (fn) => new Promise((ok, no) => {
+    if (signal?.aborted) return no(fail('aborted'))
+    const x = { fn }
+    const settle = (f, v) => { if (x.over) return; x.over = true; clearTimeout(tm); waiting.delete(x); f(v) }
+    const tm = setTimeout(() => settle(no, fail('ETIMEDOUT')), ms(t, 'dns', 5000))
+    tm.unref?.()
+    x.ok = (v) => settle(ok, v)
+    x.no = (e) => settle(no, e)
+    waiting.add(x)
+    queue.push(x)
+    next()
+  })
+  return {
+    lookup: (name) => one(() => (t ? (testName(t, name)?.a?.length ? Promise.resolve(testName(t, name).a.map((address) => ({ address, family: net.isIP(address) }))) : Promise.reject(notFound(name)))
+      : dns.promises.lookup(name, { all: true, verbatim: true }))),
+    mx: (name) => one(() => (t ? Promise.resolve(t.dns?.[name]?.mx || []) : dns.promises.resolveMx(name))),
+  }
+}
 // Where a name leads: every address it has, out on the internet (a name with one here is refused
 // whole, as webget.js refuses it), or, when you typed an address of your own network (nearOk), that.
 async function addressesOf(name, { nearOk, look, t }) {
@@ -124,7 +155,7 @@ async function addressesOf(name, { nearOk, look, t }) {
     return { list: [name] }
   }
   let list
-  try { list = await timed(look.lookup(name), ms(t, 'dns', 5000)) } catch (e) { return { why: wordsFor(e, { name }), none: true } }
+  try { list = await look.lookup(name) } catch (e) { return { why: wordsFor(e, { name }), none: true } }
   list = (list || []).map((x) => x.address).filter((a) => net.isIP(a))
   if (!list.length) return { why: `${name} has no address on the internet.`, none: true }
   if (!nearOk && list.some((a) => near(a))) return { why: `${name} leads to this computer or your local network, so it isn't checked.`, near: true }
@@ -153,14 +184,16 @@ const faulted = (e, ep) => ({ state: e?.code === 'aborted' ? 'stopped' : ['budge
 
 // ---------- One check's connections ----------
 // Every connection goes through here: counted against the check's budget and deadline, stopped with
-// it, and (in a test) sent only to a stand-in.
+// it, and (in a test) sent only to a stand-in. Each wait on one (wait) ends by the deadline too, so a
+// server answering each step just before its time can't hold the check past it.
 function session(c, t) {
   let used = 0
   const most = Number(t?.most) || MOST_HANDSHAKES
   const until = Date.now() + ms(t, 'deadline', DEADLINE_MS)
-  const dial = (address, port, limit = ms(t, 'connect', CONNECT_MS)) => new Promise((ok, no) => {
+  const wait = (limit) => Math.max(1, Math.min(limit, until - Date.now()))
+  const dial = (address, port, limit = wait(ms(t, 'connect', CONNECT_MS))) => new Promise((ok, no) => {
     if (c.signal?.aborted) return no(fail('aborted'))
-    if (Date.now() > until) return no(fail('deadline'))
+    if (Date.now() >= until) return no(fail('deadline'))
     if (used >= most) return no(Object.assign(fail('budget'), { most }))
     used++
     let to = { host: address, port }
@@ -173,12 +206,12 @@ function session(c, t) {
     const s = net.connect(to)
     const done = (fn, v) => { clearTimeout(tm); c.signal?.removeEventListener('abort', stop); fn(v) }
     const stop = () => { s.destroy(); done(no, fail('aborted')) }
-    const tm = setTimeout(() => { s.destroy(); done(no, fail('ETIMEDOUT')) }, limit)
+    const tm = setTimeout(() => { s.destroy(); done(no, fail(Date.now() >= until ? 'deadline' : 'ETIMEDOUT')) }, limit)
     c.signal?.addEventListener('abort', stop, { once: true })
     s.once('connect', () => { s.removeAllListeners('error'); s.on('error', () => {}); done(ok, s) })
     s.once('error', (e) => done(no, e))
   })
-  return { dial, used: () => used, left: () => until - Date.now() }
+  return { dial, wait, over: () => Date.now() >= until, used: () => used }
 }
 
 // Reads what a socket says until done(buffer) says it's enough, it closes, or limit ms pass.
@@ -200,15 +233,15 @@ const listen = (s, done, limit, signal) => new Promise((ok) => {
 // offer STARTTLS), or { why }.
 const reply = (s, limit, signal) => listen(s, (b) => { const lines = b.toString('latin1').split('\r\n'); const last = lines.findLast((l, i) => i < lines.length - 1 && /^\d{3}( |$)/.test(l)); return last ? lines.slice(0, lines.indexOf(last) + 1) : (b.length > 16384 ? ['500 too long'] : null) }, limit, signal)
 async function startTls(s, { limit, signal }) {
-  const g = await reply(s, limit, signal)
+  const g = await reply(s, limit(), signal)
   if (!g.r) return { why: g.timeout ? 'The mail server didn\'t greet in time.' : 'The mail server closed the connection.' }
   if (!/^220/.test(g.r.at(-1))) return { why: `The mail server turned the check away (it said ${g.r.at(-1).slice(0, 3)}).` }
   s.write('EHLO localhost\r\n')
-  const e = await reply(s, limit, signal)
+  const e = await reply(s, limit(), signal)
   if (!e.r || !/^250/.test(e.r.at(-1))) return { why: 'The mail server didn\'t take the greeting.' }
   if (!e.r.some((l) => /^250[- ]STARTTLS\b/i.test(l))) { s.write('QUIT\r\n'); return { none: true } }
   s.write('STARTTLS\r\n')
-  const r = await reply(s, limit, signal)
+  const r = await reply(s, limit(), signal)
   if (!r.r || !/^220/.test(r.r.at(-1))) return { why: 'The mail server offers STARTTLS, but wouldn\'t start it.' }
   return { ok: true }
 }
@@ -218,9 +251,10 @@ async function startTls(s, { limit, signal }) {
 async function opened(ep, net_, t, signal) {
   const s = await net_.dial(ep.address, ep.port)
   if (ep.proto !== 'smtp') return { s }
-  const st = await startTls(s, { limit: ms(t, 'mail', MAIL_MS), signal })
+  const st = await startTls(s, { limit: () => net_.wait(ms(t, 'mail', MAIL_MS)), signal })
   if (st.ok) return { s }
   s.destroy()
+  if (st.why && net_.over()) throw fail('deadline')
   return st
 }
 // A ClientHello of Bridge AI's own, and what came back: { hello } | { alert } | { closed } | ...
@@ -228,9 +262,10 @@ async function ask(ep, bytes, net_, t, signal) {
   const o = await opened(ep, net_, t, signal)
   if (!o.s) return o
   o.s.write(bytes)
-  const r = await listen(o.s, (b) => { const a = hello.answer(b); return a.done ? a : null }, ms(t, 'answer', ANSWER_MS), signal)
+  const r = await listen(o.s, (b) => { const a = hello.answer(b); return a.done ? a : null }, net_.wait(ms(t, 'answer', ANSWER_MS)), signal)
   o.s.destroy()
   if (r.r) return r.r
+  if (r.timeout && net_.over()) throw fail('deadline')
   return r.timeout ? { timeout: true } : { closed: true }
 }
 // Node.js's own handshake, finished, as any app here would make it: the version, the group it used,
@@ -248,7 +283,7 @@ async function finished(ep, net_, t, signal) {
     let over = false
     const end = (v) => { if (over) return; over = true; clearTimeout(tm); signal?.removeEventListener('abort', ab); s.destroy(); o.s.destroy(); ok(v) }
     const ab = () => end({ aborted: true })
-    const tm = setTimeout(() => end({ timeout: true }), ms(t, 'answer', ANSWER_MS))
+    const tm = setTimeout(() => end(net_.over() ? { fault: fail('deadline') } : { timeout: true }), net_.wait(ms(t, 'answer', ANSWER_MS)))
     signal?.addEventListener('abort', ab, { once: true })
     s.once('secureConnect', () => {
       const k = (() => { try { return s.getEphemeralKeyInfo() || {} } catch { return {} } })()
@@ -321,28 +356,33 @@ async function checkSsh(ep, net_, t, c) {
   let s
   try { s = await net_.dial(ep.address, ep.port) } catch (e) { return { ...faulted(e, ep), why: e.code === 'ECONNREFUSED' ? `No SSH server answers on port ${ep.port}.` : wordsFor(e, { name: ep.host, port: ep.port }) } }
   try {
-    const limit = ms(t, 'answer', ANSWER_MS)
+    const limit = () => net_.wait(ms(t, 'answer', ANSWER_MS))
+    const late = () => ({ ...faulted(fail('deadline'), ep) })
     // (Lines before its identification line are allowed: RFC 4253 4.2.)
     const id = await listen(s, (b) => {
       const text = b.toString('latin1')
       const m = /(^|\n)(SSH-[^\r\n]*)\r?\n/.exec(text)
       if (m) return { line: m[2], rest: b.subarray(m.index + m[0].length) }
       return b.length > 8192 || text.split('\n').length > 20 ? { bad: true } : null
-    }, limit, c.signal)
+    }, limit(), c.signal)
+    if (id.timeout && net_.over()) return late()
     if (!id.r?.line || !/^SSH-(2\.0|1\.99)-/.test(id.r.line)) return { state: 'none', why: id.timeout && !id.buf.length ? 'It took the connection, but no SSH server answered.' : 'It isn\'t an SSH server.', pq: null }
     s.write('SSH-2.0-BridgeAI\r\n')
     const whole = (b) => { if (b.length < 5) return null; const n = b.readUInt32BE(0); if (n > 35000 || n < 2) return { bad: true }; return b.length >= 4 + n ? { packet: b.subarray(4, 4 + n) } : null }
     // Its KEXINIT, which may have come with its identification line.
     let got = whole(id.r.rest)
-    if (!got) got = (await listen(s, (b) => whole(Buffer.concat([id.r.rest, b])), limit, c.signal)).r
+    if (!got) { const k = await listen(s, (b) => whole(Buffer.concat([id.r.rest, b])), limit(), c.signal); if (k.timeout && net_.over()) return late(); got = k.r }
     const kex = got?.packet ? kexOf(got.packet) : null
     if (!kex) return { state: 'none', why: 'The SSH server didn\'t say which key exchange it offers.', pq: null }
-    const software = id.r.line.split('-').slice(2).join('-').split(' ')[0].slice(0, 40) || null
+    // (Its software as it names itself, in the printable ASCII an identification line is: RFC 4253 4.2.)
+    const software = /^[\x21-\x7e]{1,40}/.exec(id.r.line.split('-').slice(2).join('-'))?.[0] || null
     const best = SSH_PQ.find((k) => kex.includes(k)) || kex.find((k) => !/^(ext-info|kex-strict)/.test(k)) || null
     return { state: 'ok', pq: kex.some((k) => SSH_PQ.includes(k)), group: best, software }
   } finally { s.destroy() }
 }
 // A binary packet's KEXINIT: its padding, the message number 20, a 16-byte cookie, then the name-lists.
+// Only names as SSH has them (RFC 4251 6: printable ASCII, at most 64 characters): anything else a
+// server sends there is never kept or shown.
 export function kexOf(packet) {
   if (packet.length < 2 + 16 + 4) return null
   const pad = packet[0]
@@ -350,7 +390,7 @@ export function kexOf(packet) {
   if (p[0] !== 20 || p.length < 21) return null
   const n = p.readUInt32BE(17)
   if (21 + n > p.length) return null
-  return p.subarray(21, 21 + n).toString('latin1').split(',').filter(Boolean).slice(0, 60)
+  return p.subarray(21, 21 + n).toString('latin1').split(',').filter((k) => /^[\x21-\x7e]{1,64}$/.test(k)).slice(0, 60)
 }
 
 // ---------- What one check reaches ----------
@@ -379,7 +419,7 @@ async function plan(target, { person, look, t }) {
   let mail = []
   let mailNote = null
   try {
-    const mx = (await timed(look.mx(base), ms(t, 'dns', 5000))).filter((m) => m && typeof m.exchange === 'string').sort((a, b) => (a.priority || 0) - (b.priority || 0))
+    const mx = (await look.mx(base)).filter((m) => m && typeof m.exchange === 'string').sort((a, b) => (a.priority || 0) - (b.priority || 0))
     if (mx.length === 1 && (mx[0].exchange === '' || mx[0].exchange === '.')) mailNote = 'none'
     else {
       const hosts = [...new Set(mx.map((m) => m.exchange.toLowerCase().replace(/\.$/, '')).filter(Boolean))].slice(0, MAIL_SERVERS)
@@ -418,10 +458,11 @@ export async function pqCheck(c, { keep = () => {}, person = null } = {}) {
   const wait = waitFor(t)
   if (wait) throw why(`Post-Quantum Check runs at most ${Number(t?.perMinute) || PER_MINUTE} times a minute.`, `Try again in ${wait} second${wait === 1 ? '' : 's'}.`)
   runs.push(Date.now())
-  const look = dnsOf(t)
+  const look = dnsOf(t, c.signal)
   const at = new Date().toISOString()
   c.data({ target: target.host, port: target.port, phase: 'names', rows: [], at })
   const p = await plan(target, { person, look, t })
+  if (c.signal?.aborted) throw why('Stopped.', null)
   const net_ = session(c, t)
   const rows = p.eps.map((ep) => ({ role: ep.role, host: ep.host, port: ep.port, proto: ep.proto, state: ep.list ? 'waiting' : ep.near ? 'near' : 'none', why: ep.why || null, pq: null }))
   const said = () => c.data({ target: target.host, port: target.port, phase: 'checking', rows: rows.map((r) => ({ ...r })), done: rows.filter((r) => r.state !== 'waiting' && r.state !== 'checking').length, total: rows.length, at, whole: p.whole, mailNote: p.mailNote || null })
