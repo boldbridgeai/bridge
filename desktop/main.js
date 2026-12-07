@@ -85,7 +85,25 @@ const machinePage = (u) => { try { const x = new URL(String(u)); return x.protoc
 // This server's API, or another computer's through it (/m/<id>/api/: @screen takes the window's proof
 // from there, server/machines.js personOf).
 const API_PATH = /^(\/m\/[A-Za-z0-9_-]{1,20})?\/api\//
-const fetch = (u, o = {}) => globalThis.fetch(u, ownServer(u) && (!BUNDLED || gate.proven) ? { ...o, headers: { ...(o.headers || {}), authorization: `Bearer ${apiKey()}` } } : o)
+const bodySha = (b) => {
+  if (b == null || b === '') return ''
+  if (typeof b === 'string') return crypto.createHash('sha256').update(b, 'utf8').digest('hex')
+  if (Buffer.isBuffer(b) || b instanceof Uint8Array) return b.byteLength ? crypto.createHash('sha256').update(b).digest('hex') : ''
+  return null
+}
+const ownHeaders = (u, o) => {
+  const headers = { ...(o.headers || {}), authorization: `Bearer ${apiKey()}` }
+  const hasWin = Object.keys(headers).some((k) => k.toLowerCase() === 'x-bridge-window')
+  if (!hasWin && rootOk && serverProven() && API_PATH.test(new URL(String(u)).pathname)) {
+    const sha = bodySha(o.body)
+    if (sha != null) {
+      const mac = windowAuth.windowHeader(appKeys().window, o.method || 'GET', String(u), { at: `127.0.0.1:${SERVER_PORT}`, body: sha })
+      if (mac) headers['X-Bridge-Window'] = mac
+    }
+  }
+  return headers
+}
+const fetch = (u, o = {}) => globalThis.fetch(u, ownServer(u) && (!BUNDLED || gate.proven) ? { ...o, headers: ownHeaders(u, o) } : o)
 // What's at the app's address (servergate.js): its server's ports and each linked computer's
 // (machines.json, below), by any way a window reaches them, and another name for this computer at one.
 const servergate = require('./servergate.js')
@@ -1305,7 +1323,7 @@ ipc.handle('bridge:screen-restart', async (e) => (fromApp(e) && IS_MAC ? bridgeS
 let remote = null
 let remoteShared = null
 ipc.handle('bridge:remote-sources', async (e) => (fromApp(e) && remote ? remote.sources() : null))
-ipc.handle('bridge:remote-thumbs', async (e) => (fromApp(e) && remote ? remote.thumbs() : null))
+ipc.handle('bridge:remote-thumbs', async (e) => (fromApp(e) && remote && remote.isCapture(e.sender) ? remote.thumbs() : null))
 ipc.handle('bridge:remote-control-ask', async (e) => {
   if (!fromApp(e) || !remote) return null
   if (!IS_MAC) return 'ok'

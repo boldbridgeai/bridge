@@ -119,7 +119,18 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     if (!word) return
     try { Promise.resolve(fetch(`${URL_BASE}/api/remote/screen-lock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(word) })).catch(() => {}) } catch { /* said next time */ }
   }
-  const lockIs = (v) => { if (v === lock.locked) return; lock.locked = v; lock.n++; displayAwake(); tellLock() }
+  const lockIs = (v) => {
+    if (v === lock.locked) return
+    lock.locked = v
+    lock.n++
+    if (v === true) {
+      for (const st of [...streams.values()]) {
+        if (capture && !capture.isDestroyed() && st.wc === capture.webContents) st.end('locked')
+      }
+    }
+    displayAwake()
+    tellLock()
+  }
   // Looked at again (a lock or unlock not heard of): only a while after the last one heard, which the
   // system may not have caught up with yet.
   let heardAt = 0
@@ -239,6 +250,8 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   // A small still of each screen, for the viewer's Which screen? (asked only during a session, once
   // the guardrails let it in: server/remote.js): JPEG, inside 320 x 320, its shape kept.
   async function thumbs() {
+    lookAgain()
+    if (lock.locked === true) return []
     if (H) {
       const r = await H.run('bridgecapture', ['thumbs', '320'], { timeout: listMs, maxBuffer: 8 * 1024 * 1024 })
       let list = []
@@ -273,6 +286,9 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   const liveCapture = (wc) => !!capture && !capture.isDestroyed() && wc === capture.webContents && (seen || Date.now() - neededAt < 120_000)
   function streamStart(wc, o = {}) {
     if (!H) return Promise.resolve({ error: 'unavailable' })
+    lookAgain()
+    if (lock.locked === true) return Promise.resolve({ error: 'locked', why: 'The screen is locked.' })
+    if (streams.size >= 8) return Promise.resolve({ error: 'busy', why: 'Too many screen streams open at once.' })
     const id = String(o.id || '')
     if (!/^(screen|window):\d+$/.test(id)) return Promise.resolve({ error: 'bad' })
     const n = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d))
@@ -460,8 +476,18 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     // It stays on its own app: a link elsewhere isn't followed, nor a redirect; and nothing in it (a
     // frame) goes to anything else on this computer (Bridge AI's own page, another local server).
     const own = (url) => { try { const o = new URL(url).origin; return o === origin || o === `http://127.0.0.1:${port}` } catch { return false } }
-    const local = (url) => { try { return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0|\[::\])$/i.test(new URL(url).hostname) } catch { return true } }
-    const away = (url, main) => (main ? !own(url) : local(url) && !own(url))
+    const local = (url) => {
+      try {
+        const h = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
+        return /^(localhost|.*\.localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0|\[::\]|\[::ffff:(?:7f[0-9a-f]{2}:[0-9a-f]{1,4}|0:0|127\.\d+\.\d+\.\d+|0\.0\.0\.0)\])$/i.test(h)
+      } catch { return true }
+    }
+    const SAFE_SUB = new Set(['http:', 'https:', 'about:', 'blob:', 'data:'])
+    const away = (url, main) => {
+      if (main) return !own(url)
+      try { if (!SAFE_SUB.has(new URL(url).protocol)) return true } catch { return true }
+      return local(url) && !own(url)
+    }
     wc.on('will-navigate', (e, url) => { if (!own(e.url || url)) e.preventDefault() })
     wc.on('will-redirect', (e, url, _inPlace, main) => { if (away(e.url || url, e.isMainFrame ?? main)) e.preventDefault() })
     wc.on('will-frame-navigate', (e) => { if (away(e.url, e.isMainFrame)) e.preventDefault() })
@@ -573,7 +599,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     else if (ev.t === 'page-stop') pageStop(ev)
     else if (ev.t === 'lock?') { const n = lock.n; lookAgain(); if (lock.n === n) tellLock() }
   }
-  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size }
+  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), isCapture: (wc) => liveCapture(wc), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size }
 }
 
 module.exports = { create, fitWindow, displayFor }

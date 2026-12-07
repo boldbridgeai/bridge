@@ -2587,7 +2587,10 @@ app.get('/api/events', (req, res) => {
   const off = appFeed ? fixes.onAsk((a) => res.write(`event: fix-ask\ndata: ${JSON.stringify(a)}\n\n`)) : null
   // ...and what Remote Screen and Preview needs of it (remote.js): its capture window, a project's
   // app drawn off screen for a phone, and the badge that says this screen is being seen.
-  const offRemote = appFeed ? remote.onDesktop((ev) => res.write(`event: remote\ndata: ${JSON.stringify(ev)}\n\n`)) : null
+  // Gated on the app's window MAC (signWindow) so a local program with only api-token cannot hijack
+  // the desktop feed, steal need-capture tokens, or forge capture/control state.
+  const remoteAppFeed = req.headers['x-bridge-desktop'] && signWindow(req)
+  const offRemote = remoteAppFeed ? remote.onDesktop((ev) => res.write(`event: remote\ndata: ${JSON.stringify(ev)}\n\n`)) : null
   // ...and your signatures' list's version and whether Ask Before Signing is on, which the app keeps
   // where a copy of the list put back can't reach (signstore.js, appkeys.js).
   const offSign = appFeed ? signStore.onChange((st) => res.write(`event: sign-state\ndata: ${JSON.stringify(st)}\n\n`)) : null
@@ -5014,13 +5017,16 @@ app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.s
 let controlQuestion = null // { since }
 const pairedPhones = (since) => (relay.status().devices || []).filter((d) => (d.kind || 'phone') === 'phone' && Date.parse(d.addedAt || '') <= since).map((d) => ({ id: d.id, key: relay.deviceOf(d.id)?.key || null })).filter((d) => d.key)
 app.post('/api/remote/control-question', (req, res) => {
-  if (!atThisComputer(req)) return res.status(403).json({ error: `Only Bridge AI on ${relay.thisName()} itself asks this.` })
-  if (req.body?.open !== true) { controlQuestion = null; return res.json({ ok: true }) }
-  // (Asked again, as the app starts: since the first time, never later.)
-  const asked = Number(req.body.since)
-  const since = Math.min(asked > 0 ? asked : Date.now(), controlQuestion?.since ?? Infinity)
-  controlQuestion = { since }
-  res.json({ since, phones: pairedPhones(since) })
+  try {
+    remoteHere(req)
+    remoteWindow(req)
+    if (req.body?.open !== true) { controlQuestion = null; return res.json({ ok: true }) }
+    // (Asked again, as the app starts: since the first time, never later.)
+    const asked = Number(req.body.since)
+    const since = Math.min(asked > 0 ? asked : Date.now(), controlQuestion?.since ?? Infinity)
+    controlQuestion = { since }
+    res.json({ since, phones: pairedPhones(since) })
+  } catch (e) { sayErr(res, e) }
 })
 app.post('/api/remote/control-answer', (req, res) => {
   const id = provenDevice(req)
@@ -5047,13 +5053,14 @@ app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); if (req.bo
 app.post('/api/remote/app-quit', (req, res) => {
   try {
     remoteHere(req)
+    remoteWindow(req)
     const update = updates.installStarted()
     res.json(update && Date.now() - update < 10 * 60000 && remote.desktopSince() < update ? { ok: true, update: true } : remote.appQuit())
   } catch (e) { sayErr(res, e) }
 })
 // The desktop app here saying this computer's screen is locked, or unlocked (desktop/remote.js): a
-// device waits for it rather than trying a screen no app may take. Only from this computer.
-app.post('/api/remote/screen-lock', (req, res) => { try { remoteHere(req); res.json({ ok: remote.setLocked(req.body || {}) }) } catch (e) { sayErr(res, e) } })
+// device waits for it rather than trying a screen no app may take. Only from the desktop app here.
+app.post('/api/remote/screen-lock', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setLocked(req.body || {}) }) } catch (e) { sayErr(res, e) } })
 // Another computer's screen that didn't show here, or on a device of this one's (ScreenView.jsx): a
 // line in this log, with why, as that computer's own log has one.
 app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res.json(remote.didntShow({ name: b.name, code: b.code, cause: b.cause, why: b.why, version: b.version }, atThisComputer(req) ? null : relay.deviceOf(req.headers['x-bridge-relay'])?.name || 'a device')) })
@@ -5128,10 +5135,13 @@ app.post('/api/remote/heard', async (req, res) => {
   } catch (e) { sayErr(res, e) }
 })
 // A picture of a project's app, drawn off screen by the desktop app here for a phone (desktop/remote.js).
-app.post('/api/remote/sessions/:id/frame', express.raw({ type: () => true, limit: '2mb' }), (req, res) => {
-  if (!atThisComputer(req)) return res.status(403).json({ error: 'Only the desktop app here sends these' })
-  const ok = remote.pageFrame(req.params.id, { type: String(req.headers['content-type'] || 'image/jpeg').slice(0, 40), w: Number(req.headers['x-frame-w']) || 0, h: Number(req.headers['x-frame-h']) || 0, body: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) })
-  res.status(ok ? 200 : 404).json({ ok })
+app.post('/api/remote/sessions/:id/frame', express.raw({ type: () => true, limit: '2mb', verify: bodyHash }), (req, res) => {
+  try {
+    remoteHere(req)
+    remoteWindow(req)
+    const ok = remote.pageFrame(req.params.id, { type: String(req.headers['content-type'] || 'image/jpeg').slice(0, 40), w: Number(req.headers['x-frame-w']) || 0, h: Number(req.headers['x-frame-h']) || 0, body: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) })
+    res.status(ok ? 200 : 404).json({ ok })
+  } catch (e) { sayErr(res, e) }
 })
 // May another of your computers show this port of this computer's (devpreview.js)? It asks first.
 app.get('/api/remote/preview-check', async (req, res) => {
@@ -5151,7 +5161,7 @@ relay.whenPaired((d) => {
 })
 // A device removed: its notifications stop too. A phone: the ones it paired on your other computers
 // through this one go too (machines.js forgetPhone), as they came only through it.
-relay.whenRemoved((id, d) => { push.forgetDevice(id); if (d && d.kind !== 'computer') machines.forgetPhone(id, d.name) })
+relay.whenRemoved((id, d) => { remote.deviceRemoved(id); push.forgetDevice(id); if (d && d.kind !== 'computer') machines.forgetPhone(id, d.name) })
 // What this device tells the others: its agents, for their sidebars and agent maps (agentmap.js),
 // and what waits on you here, for their needs-you inboxes.
 // With Home asked for (a device with Home on asks), everything Home lists from here too (home.js).

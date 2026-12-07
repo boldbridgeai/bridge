@@ -207,22 +207,22 @@ func pidIn(_ path: String) -> pid_t? {
   let text = (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) ?? (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
   return text.split(whereSeparator: { !$0.isNumber }).last.flatMap { pid_t($0) }.flatMap { $0 > 0 ? $0 : nil }
 }
-func parentIsApp(server: Bool = false) -> Bool {
+func parentIsApp() -> Bool {
   #if BRIDGEKEYS_ANY_PARENT
   return true
   #else
   // Bridge AI Screen, the app around it that runs it (screenhelper.js, native/bridgescreen.swift: it
   // started this one suspended, checked it by its code, and answers only the Bridge AI app), or else
   // Bridge AI itself (while a permission is still being handed over, the app runs it as its own).
-  return appBundles().contains { parentIs($0, server: server) }
+  return appBundles().contains { parentIs($0) }
   #endif
 }
-func parentIs(_ app: Bundle, server: Bool) -> Bool {
+func parentIs(_ app: Bundle) -> Bool {
   guard let id = app.bundleIdentifier, id.range(of: "^[A-Za-z0-9.-]+$", options: .regularExpression) != nil,
         let leaf = leafHash(), let peer = stdioPeer(), peer.pid == getppid() else { return false }
   let token = withUnsafeBytes(of: peer.token) { Data($0) }
   let home = FileManager.default.homeDirectoryForCurrentUser.path
-  // The app itself.
+  // The app itself (Bridge AI Screen, or Bridge AI during permission handover); never Helper as Node.
   if satisfies([kSecGuestAttributeAudit: token], id, leaf) {
     guard startedAsNode(peer.pid) == false else { return false }
     // While the app runs, its running instance: the pid in its single-instance lock, when that's a
@@ -232,12 +232,9 @@ func parentIs(_ app: Bundle, server: Bool) -> Bool {
        kill(held, 0) == 0, satisfies([kSecGuestAttributePid: NSNumber(value: held)], id, leaf) { return false }
     return satisfies([kSecGuestAttributeAudit: token], id, leaf)
   }
-  // control only: the app's server, on its Helper as Node, the one the app wrote down.
-  if server, satisfies([kSecGuestAttributeAudit: token], "\(id).helper", leaf), startedAsNode(peer.pid) == true,
-     pidIn("\(home)/.bridge-ai/cache/server.pid") == peer.pid { return satisfies([kSecGuestAttributeAudit: token], "\(id).helper", leaf) }
   return false
 }
-func onlyTheApp(server: Bool = false) { if !parentIsApp(server: server) { say("{\"error\":\"parent\"}"); exit(1) } }
+func onlyTheApp() { if !parentIsApp() { say("{\"error\":\"parent\"}"); exit(1) } }
 #if BRIDGEKEYS_TEST
 // What the release check sees of whoever started this helper (the tests: gate).
 if args.count >= 2 && args[1] == "gate" {
@@ -694,11 +691,13 @@ if args.count >= 2 && args[1] == "own-access" {
   exit(0)
 }
 func control() -> Never {
-  onlyTheApp(server: true)
+  onlyTheApp()
   if !mayControl() { say("{\"error\":\"accessibility\"}"); exit(1) }
   let source = CGEventSource(stateID: .privateState)
-  var buttons = Set<Int>() // held, so a move drags
+  var buttons = Set<Int>() // held, so a move drags and exit can release them
+  var heldKeys = Set<Int>() // held virtual keys, so exit releases them and dual modifiers stay accurate
   var flags = CGEventFlags() // held modifiers, so ⌘C is ⌘C
+  var lastPos = CGPoint.zero
   var lastClick: (at: Double, b: Int, x: Double, y: Double, n: Int64) = (0, -1, 0, 0, 0)
   func post(_ e: CGEvent?) {
     guard let e = e else { return }
@@ -706,19 +705,55 @@ func control() -> Never {
     e.post(tap: .cghidEventTap)
   }
   func num(_ d: [String: Any], _ k: String) -> Double { (d[k] as? NSNumber)?.doubleValue ?? 0 }
+  func clamp32(_ v: Double) -> Int32 { Int32(max(-10000.0, min(10000.0, v.isFinite ? v : 0))) }
   let downs: [CGEventType] = [.leftMouseDown, .otherMouseDown, .rightMouseDown]
   let ups: [CGEventType] = [.leftMouseUp, .otherMouseUp, .rightMouseUp]
   let drags: [CGEventType] = [.leftMouseDragged, .otherMouseDragged, .rightMouseDragged]
   let cgButton: [CGMouseButton] = [.left, .center, .right]
   let modBits: [Int: CGEventFlags] = [56: .maskShift, 60: .maskShift, 59: .maskControl, 62: .maskControl, 58: .maskAlternate, 61: .maskAlternate, 55: .maskCommand, 54: .maskCommand, 57: .maskAlphaShift]
+  func recomputeFlags() {
+    var f = CGEventFlags()
+    for k in heldKeys { if let bit = modBits[k] { f.insert(bit) } }
+    flags = f
+  }
+  // Release every key, modifier and mouse button this helper pressed before exiting so nothing
+  // stays stuck down if the server closes stdin, crashes or signals us.
+  func releaseAll() {
+    for k in heldKeys where modBits[k] == nil {
+      let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(k), keyDown: false)
+      e?.flags = flags
+      post(e)
+    }
+    heldKeys = heldKeys.filter { modBits[$0] != nil }
+    for k in Array(heldKeys) {
+      heldKeys.remove(k)
+      recomputeFlags()
+      let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(k), keyDown: false)
+      e?.flags = flags
+      post(e)
+    }
+    flags = CGEventFlags()
+    for b in Array(buttons) {
+      buttons.remove(b)
+      let e = CGEvent(mouseEventSource: source, mouseType: ups[b], mouseCursorPosition: lastPos, mouseButton: cgButton[b])
+      e?.flags = flags
+      post(e)
+    }
+  }
   func act(_ d: [String: Any]) {
     let t = d["t"] as? String ?? ""
-    let p = CGPoint(x: num(d, "x"), y: num(d, "y"))
+    let x = num(d, "x"), y = num(d, "y")
     switch t {
     case "move":
+      guard x.isFinite && y.isFinite else { break }
+      let p = CGPoint(x: x, y: y)
+      lastPos = p
       let b = buttons.min() ?? -1
       post(CGEvent(mouseEventSource: source, mouseType: b >= 0 ? drags[b] : .mouseMoved, mouseCursorPosition: p, mouseButton: b >= 0 ? cgButton[b] : .left))
     case "down", "up":
+      guard x.isFinite && y.isFinite else { break }
+      let p = CGPoint(x: x, y: y)
+      lastPos = p
       let b = max(0, min(2, Int(num(d, "b"))))
       let e = CGEvent(mouseEventSource: source, mouseType: t == "down" ? downs[b] : ups[b], mouseCursorPosition: p, mouseButton: cgButton[b])
       if t == "down" {
@@ -731,16 +766,20 @@ func control() -> Never {
       e?.flags = flags
       post(e)
     case "wheel":
-      post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(-num(d, "dy")), wheel2: Int32(-num(d, "dx")), wheel3: 0))
+      post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: clamp32(-num(d, "dy")), wheel2: clamp32(-num(d, "dx")), wheel3: 0))
     case "key":
-      let k = Int(num(d, "k"))
+      let rawK = num(d, "k")
+      guard rawK.isFinite else { break }
+      let k = Int(rawK)
+      guard (0...127).contains(k) else { break }
       let down = (d["down"] as? Bool) ?? false
-      if let bit = modBits[k] { if down { flags.insert(bit) } else { flags.remove(bit) } }
+      if down { heldKeys.insert(k) } else { heldKeys.remove(k) }
+      if modBits[k] != nil { recomputeFlags() }
       let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(k), keyDown: down)
       e?.flags = flags
       post(e)
     case "text":
-      let units = Array((d["s"] as? String ?? "").utf16)
+      let units = Array((d["s"] as? String ?? "").replacingOccurrences(of: "\0", with: "").utf16)
       var i = 0
       while i < units.count {
         let chunk = Array(units[i..<min(units.count, i + 16)])
@@ -774,19 +813,32 @@ func control() -> Never {
     CFRunLoopAddSource(CFRunLoopGetMain(), loop, .commonModes)
     CGEvent.tapEnable(tap: tap, enable: true)
   }
+  var sigSources: [DispatchSourceSignal] = []
+  for sig in [SIGTERM, SIGINT, SIGHUP] {
+    signal(sig, SIG_IGN)
+    let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+    s.setEventHandler { releaseAll(); exit(0) }
+    s.resume()
+    sigSources.append(s)
+  }
   say(tap == nil ? "{\"ready\":true,\"watch\":false}" : "{\"ready\":true}")
   Thread {
     while let line = readLine() {
       guard let data = line.data(using: .utf8), let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
       DispatchQueue.main.async { act(d) }
     }
-    exit(0) // stdin closed
+    // Drain all queued actions and release any held keys/buttons on the main queue before exiting.
+    DispatchQueue.main.sync {
+      releaseAll()
+      exit(0)
+    }
   }.start()
   let parent = getppid()
   let watch = DispatchSource.makeTimerSource(queue: .main)
   watch.schedule(deadline: .now() + 1, repeating: 1)
-  watch.setEventHandler { if getppid() != parent { exit(0) } }
+  watch.setEventHandler { if getppid() != parent { releaseAll(); exit(0) } }
   watch.resume()
+  _ = sigSources
   NSApplication.shared.setActivationPolicy(.prohibited)
   NSApplication.shared.run()
   exit(0)

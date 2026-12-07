@@ -299,7 +299,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     try {
       if (b.do === 'screenshot') {
         const r0 = b.region && typeof b.region === 'object' ? { x: int(b.region.x), y: int(b.region.y), width: int(b.region.width), height: int(b.region.height) } : null
-        if (r0 && ![r0.x, r0.y, r0.width, r0.height].every((v) => Number.isInteger(v) && v >= 0) ) return { text: 'region needs x, y, width and height, in whole pixels of your latest screenshot.', error: true }
+        if (r0 && (![r0.x, r0.y, r0.width, r0.height].every((v) => Number.isInteger(v) && v >= 0) || r0.width < 1 || r0.height < 1)) return { text: 'region needs x, y, width and height, in whole pixels of your latest screenshot.', error: true }
         const r = await remote.agentStill(g.sid, { screen: typeof b.screen === 'string' ? b.screen : null, region: r0 })
         const which = r.screens.length > 1 ? `screen ${r.screen.n} of ${r.screens.length}, ${r.screen.name}` : `screen, ${r.screen.name}`
         const others = r.screens.length > 1 ? ` Its screens: ${r.screens.map((n, i) => `${i + 1}. ${n}`).join(', ')}.` : ''

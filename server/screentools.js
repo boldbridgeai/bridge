@@ -46,7 +46,12 @@ const live = new Map() // pane -> its grant's key
 // A key as the route takes it (apiauth.js): 'grant' (that pane's live grant's), 'idle' (no grant:
 // told why only), or null.
 export function keyLevel(pane, key) {
-  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && a.length > 0 && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  const same = (a, b) => {
+    if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false
+    const ba = Buffer.from(a)
+    const bb = Buffer.from(b)
+    return ba.length === bb.length && crypto.timingSafeEqual(ba, bb)
+  }
   if (live.has(pane) && same(key, live.get(pane))) return 'grant'
   return same(key, idleKey(pane)) ? 'idle' : null
 }

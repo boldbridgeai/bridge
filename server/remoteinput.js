@@ -214,8 +214,8 @@ public static class BridgeInput {
     i.u.ki.dwFlags = (down ? 0u : 2u) | (ext ? 1u : 0u) | more; Send(i);
   }
   static string Field(string line, string name) {
-    int a = line.IndexOf("\"" + name + "\":"); if (a < 0) return null; a += name.Length + 3;
-    if (line[a] == '"') { var sb = new System.Text.StringBuilder(); for (int i = a + 1; i < line.Length; i++) { char c = line[i]; if (c == '\\' && i + 1 < line.Length) { char n = line[++i]; if (n == 'n') sb.Append('\n'); else if (n == 't') sb.Append('\t'); else if (n == 'u') { sb.Append((char)Convert.ToInt32(line.Substring(i + 1, 4), 16)); i += 4; } else sb.Append(n); } else if (c == '"') break; else sb.Append(c); } return sb.ToString(); }
+    int a = line.IndexOf("\"" + name + "\":"); if (a < 0) return null; a += name.Length + 3; if (a >= line.Length) return null;
+    if (line[a] == '"') { var sb = new System.Text.StringBuilder(); for (int i = a + 1; i < line.Length; i++) { char c = line[i]; if (c == '\\' && i + 1 < line.Length) { char n = line[++i]; if (n == 'n') sb.Append('\n'); else if (n == 'r') sb.Append('\r'); else if (n == 't') sb.Append('\t'); else if (n == 'u' && i + 4 < line.Length) { sb.Append((char)Convert.ToInt32(line.Substring(i + 1, 4), 16)); i += 4; } else sb.Append(n); } else if (c == '"') break; else sb.Append(c); } return sb.ToString(); }
     int b = a; while (b < line.Length && line[b] != ',' && line[b] != '}') b++; return line.Substring(a, b - a);
   }
   static int Num(string line, string name) { string v = Field(line, name); double d; return v != null && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d) ? (int)d : 0; }
@@ -223,8 +223,8 @@ public static class BridgeInput {
     string t = Field(line, "t");
     uint[] downs = { 0x0002, 0x0020, 0x0008 }, ups = { 0x0004, 0x0040, 0x0010 };
     if (t == "move") Mouse(0, Num(line, "x"), Num(line, "y"), 0);
-    else if (t == "down") Mouse(downs[Math.Min(2, Num(line, "b"))], Num(line, "x"), Num(line, "y"), 0);
-    else if (t == "up") Mouse(ups[Math.Min(2, Num(line, "b"))], Num(line, "x"), Num(line, "y"), 0);
+    else if (t == "down") Mouse(downs[Math.Max(0, Math.Min(2, Num(line, "b")))], Num(line, "x"), Num(line, "y"), 0);
+    else if (t == "up") Mouse(ups[Math.Max(0, Math.Min(2, Num(line, "b")))], Num(line, "x"), Num(line, "y"), 0);
     else if (t == "wheel") {
       INPUT i = new INPUT(); i.type = 0; int dy = -Num(line, "dy"), dx = Num(line, "dx");
       if (dy != 0) { i.u.mi.dwFlags = 0x0800; i.u.mi.mouseData = (uint)dy; Send(i); }
@@ -260,9 +260,9 @@ function xdotoolWriter(onLocal, onError, onWatch = () => {}) {
   let lastAt = 0
   const BTN = [1, 2, 3]
   const words = (w) => {
-    if (w.t === 'move') return ['mousemove', String(w.x), String(w.y)]
-    if (w.t === 'down') return ['mousemove', String(w.x), String(w.y), 'mousedown', String(BTN[w.b] || 1)]
-    if (w.t === 'up') return ['mousemove', String(w.x), String(w.y), 'mouseup', String(BTN[w.b] || 1)]
+    if (w.t === 'move') return ['mousemove', '--', String(w.x), String(w.y)]
+    if (w.t === 'down') return ['mousemove', '--', String(w.x), String(w.y), 'mousedown', String(BTN[w.b] || 1)]
+    if (w.t === 'up') return ['mousemove', '--', String(w.x), String(w.y), 'mouseup', String(BTN[w.b] || 1)]
     if (w.t === 'wheel') {
       const out = []
       for (let n = Math.min(10, Math.round(Math.abs(w.dy) / 40)); n > 0; n--) out.push('click', w.dy < 0 ? '4' : '5')
@@ -270,7 +270,7 @@ function xdotoolWriter(onLocal, onError, onWatch = () => {}) {
       return out
     }
     if (w.t === 'key' && w.k) return [w.down ? 'keydown' : 'keyup', String(w.k)]
-    if (w.t === 'text') return ['type', '--delay', '0', '--', w.s]
+    if (w.t === 'text') { const s = String(w.s || '').replace(/\0/g, ''); return s ? ['type', '--delay', '0', '--', s] : [] }
     return []
   }
   const flush = () => {
@@ -294,7 +294,9 @@ function xdotoolWriter(onLocal, onError, onWatch = () => {}) {
     last: null,
     write: (w) => {
       if (w.x != null) { last = { x: w.x, y: w.y }; lastAt = Date.now(); self.last = last }
-      queue.push(w)
+      const release = w.t === 'up' || (w.t === 'key' && !w.down)
+      if (w.t === 'move' && queue.length && queue[queue.length - 1].t === 'move') queue[queue.length - 1] = w
+      else if (release || queue.length < 200) queue.push(w)
       flush()
     },
     stop: () => clearInterval(watch),
