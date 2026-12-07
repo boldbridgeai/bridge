@@ -5,21 +5,22 @@
 // blended into the pixels beside it.
 import { frameLayout, fitScale, snapRect, cover, blurFill, unitFor, numbered, cleanPng } from './shotkit.js'
 import { PRESETS } from '../../wallpaper.js'
+import { tx } from '../../i18n/index.js'
 
 // The colours a mark can be (Apple's system colours), red first.
 export const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#0a84ff', '#1c1c1e', '#ffffff']
 export const REDACT = '#111111'
 // Backdrops: none, Bridge AI's own wallpapers, a few gradients, and plain colours.
 export const BACKDROPS = [
-  { id: 'none', label: 'None' },
+  { id: 'none', label: tx('None') },
   ...PRESETS.map((p) => ({ id: p.id, label: p.name, angle: p.angle, stops: p.stops })),
-  { id: 'sky', label: 'Sky', angle: 135, stops: [['#8ec5ff', 0], ['#6366f1', 1]] },
-  { id: 'dusk', label: 'Dusk', angle: 135, stops: [['#f9a8d4', 0], ['#8b5cf6', 1]] },
-  { id: 'mint', label: 'Mint', angle: 135, stops: [['#a7f3d0', 0], ['#0ea5e9', 1]] },
-  { id: 'graphite', label: 'Graphite', angle: 160, stops: [['#4b5563', 0], ['#111827', 1]] },
-  { id: 'white', label: 'White', solid: '#ffffff' },
-  { id: 'paper', label: 'Light grey', solid: '#eceef2' },
-  { id: 'black', label: 'Black', solid: '#0b0c0f' },
+  { id: 'sky', label: tx('Sky'), angle: 135, stops: [['#8ec5ff', 0], ['#6366f1', 1]] },
+  { id: 'dusk', label: tx('Dusk'), angle: 135, stops: [['#f9a8d4', 0], ['#8b5cf6', 1]] },
+  { id: 'mint', label: tx('Mint'), angle: 135, stops: [['#a7f3d0', 0], ['#0ea5e9', 1]] },
+  { id: 'graphite', label: tx('Graphite'), angle: 160, stops: [['#4b5563', 0], ['#111827', 1]] },
+  { id: 'white', label: tx('White'), solid: '#ffffff' },
+  { id: 'paper', label: tx('Light grey'), solid: '#eceef2' },
+  { id: 'black', label: tx('Black'), solid: '#0b0c0f' },
 ]
 export const SHADOWS = { none: null, soft: { blur: 0.03, y: 0.012, a: 0.28 }, strong: { blur: 0.05, y: 0.022, a: 0.45 } }
 

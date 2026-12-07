@@ -39,6 +39,9 @@ const LIST_MS = 8000
 const HIDE_MS = 250
 // Someone moving the mouse stops Bridge AI's scrolling, once this long has gone since it began.
 const SETTLE_MS = 1500
+// A scrolling capture ends by itself after this long, or when the page running it goes, whatever it's
+// at (the bar gone, Esc given back, the window back).
+const SCROLL_MS = 10 * 60_000
 const ID = /^(screen|window):\d{1,10}$/
 // The bar's own title, left out of the windows offered.
 const BAR_TITLE = 'Bridge AI scrolling capture'
@@ -183,6 +186,9 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
       c.on('close', () => { answer(null); if (s.keys === c) s.keys = null })
     })
   }
+  // Stop (the bar, Esc): the page asking for its next picture hears it and ends it; a page that no
+  // longer asks (reloaded) can't, so it's ended here a moment later all the same.
+  const halt = (s) => { s.stopped = true; clearTimeout(s.after); s.after = setTimeout(() => s.gone?.(), 5000); s.after.unref?.() }
   const send = (c, m) => { try { c.stdin.write(`${JSON.stringify(m)}\n`) } catch { /* gone */ } }
   async function scrollBegin(e, o = {}) {
     const no = await refusal()
@@ -194,9 +200,13 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
     if (!(await screenOk())) return noScreen()
     const s = { id, w, win: windowOf(e), stopped: false, auto: false, keys: null, at: { x: w.x + w.w / 2, y: w.y + w.h / 2 }, pointed: false, frames: 0, px: 0, note: null, since: Date.now() }
     scroll = s
+    s.gone = () => { if (scroll === s) scrollEnd() }
+    try { e.sender?.once?.('destroyed', s.gone); e.sender?.once?.('render-process-gone', s.gone) } catch { /* only said */ }
+    s.cap = setTimeout(s.gone, SCROLL_MS)
+    s.cap.unref?.()
     try { if (s.win && !s.win.isDestroyed?.() && s.win.isVisible?.()) { s.hid = true; s.win.hide() } } catch { /* gone */ }
     s.bar = openBar(s.at)
-    try { s.esc = !!globalShortcut?.register?.('Escape', () => { s.stopped = true }) } catch { s.esc = false }
+    try { s.esc = !!globalShortcut?.register?.('Escape', () => halt(s)) } catch { s.esc = false }
     // Scrolled for you only where Bridge AI Screen may press keys already: never asked here.
     if ((await helper.allowed(['accessibility', 'post']).catch(() => null))?.any) {
       s.keys = await wheel(s)
@@ -238,6 +248,8 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
     if (!s) return true
     scroll = null
     s.stopped = true
+    clearTimeout(s.cap)
+    clearTimeout(s.after)
     if (s.keys) { try { s.keys.stdin.end() } catch { /* gone */ } try { s.keys.kill('SIGTERM') } catch { /* gone */ } }
     if (s.esc) { try { globalShortcut.unregister('Escape') } catch { /* gone */ } }
     if (s.bar) { try { if (!s.bar.isDestroyed?.()) s.bar.destroy() } catch { /* gone */ } }
@@ -246,7 +258,7 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
   }
   // The bar's own words: what it shows, and Stop.
   const barState = () => (scroll ? { on: true, name: scroll.w.name, app: scroll.w.app, px: scroll.px, auto: scroll.auto, note: scroll.note, stopped: scroll.stopped } : { on: false })
-  function barStop() { if (scroll) scroll.stopped = true; return true }
+  function barStop() { if (scroll) halt(scroll); return true }
 
   if (ipc) {
     ipc.handle('bridge:shot-can', () => can())

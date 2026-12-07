@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { onThisComputer, viaRelay } from '../../api.js'
-import { t } from '../../i18n/index.js'
+import { t, tx } from '../../i18n/index.js'
 import { add as countUse } from '../../counts.js'
 import { download, iosApp } from '../../download.js'
 import { rawUrl } from '../files/fsapi.js'
@@ -24,13 +24,13 @@ import './screenshot.css'
 // guardrails): it says to capture on the computer, and marks up and frames its own pictures.
 
 const TOOLS = [
-  { id: 'select', icon: 'grip', label: 'Select and move' },
-  { id: 'arrow', icon: 'arrow-mark', label: 'Arrow' },
-  { id: 'callout', icon: 'chat', label: 'Callout' },
-  { id: 'step', icon: 'step-mark', label: 'Numbered step' },
-  { id: 'highlight', icon: 'highlight-mark', label: 'Highlight' },
-  { id: 'blur', icon: 'blur-mark', label: 'Blur' },
-  { id: 'redact', icon: 'redact-mark', label: 'Redact' },
+  { id: 'select', icon: 'grip', label: tx('Select and move') },
+  { id: 'arrow', icon: 'arrow-mark', label: tx('Arrow') },
+  { id: 'callout', icon: 'chat', label: tx('Callout') },
+  { id: 'step', icon: 'step-mark', label: tx('Numbered step') },
+  { id: 'highlight', icon: 'highlight-mark', label: tx('Highlight') },
+  { id: 'blur', icon: 'blur-mark', label: tx('Blur') },
+  { id: 'redact', icon: 'redact-mark', label: tx('Redact') },
 ]
 const PLAIN = { backdrop: 'none', pad: 0, radius: 0, shadow: 'none', ratio: 'auto' }
 const RATIO_LABEL = { auto: 'Picture', '16:9': '16:9', '4:5': '4:5' }
@@ -91,6 +91,8 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
   // What capturing can do here, asked of the app (it asks macOS nothing).
   const recheck = useCallback(() => { if (shot) shot.can().then(setCap, () => setCap({ can: false, code: 'helper', why: t('Bridge AI couldn\'t ask Bridge AI Screen.'), fix: null })) }, [shot])
   useEffect(recheck, [recheck])
+  // (Back from System Settings: looked at again.)
+  useEffect(() => { window.addEventListener('focus', recheck); return () => window.removeEventListener('focus', recheck) }, [recheck])
 
   const say = (x) => { setNote(x); setTimeout(() => setNote((y) => (y === x ? null : y)), 5000) }
   const fail = (r) => setErr({ why: r?.why || t('That didn\'t work.'), fix: r?.fix || null, allow: r?.error === 'screen' ? 'screen' : null })
@@ -461,6 +463,9 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
     body = (
       <section className="shot-pick">
         <p className="muted small">{pick.kind === 'screen' ? t('Pick a screen.') : pick.kind === 'scrolling' ? t('Pick the window to scroll. Bridge AI\'s window steps aside while it\'s captured; Esc or Stop ends it.') : t('Pick a window. It\'s captured by itself, even with other windows over it.')}</p>
+        {pick.kind === 'scrolling' && !cap?.control && (
+          <p className="tl-note muted small shot-control"><Icon name="info" size={12} /><span>{t('You scroll it as it\'s captured. Bridge AI can scroll it for you once Bridge AI Screen may control this computer (Accessibility).')} <button type="button" className="btn small" onClick={() => shot.allow('accessibility')}>{t('Allow')}</button></span></p>
+        )}
         <ul className="shot-list">
           {pick.list.map((x) => (
             <li key={x.id}>

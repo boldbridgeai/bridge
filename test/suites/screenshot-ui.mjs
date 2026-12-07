@@ -142,7 +142,7 @@ try {
     await p.locator('.shot-kind').first().waitFor({ timeout: 8000 })
     const kinds = await p.locator('.shot-kind b').allInnerTexts()
     const how = await p.locator('.shot-how').innerText()
-    ok(kinds.join() === 'Area,Window,Scrolling Page,Whole Screen' && /first time, macOS asks/.test(how) && (await p.evaluate(() => window.__shot.join())) === 'can', 'Area, Window, Scrolling Page and Whole Screen; the first time macOS will ask is said, and nothing\'s asked of it yet', { kinds, how, log: await p.evaluate(() => window.__shot) })
+    ok(kinds.join() === 'Area,Window,Scrolling Page,Whole Screen' && /first time, macOS asks/.test(how) && (await p.evaluate(() => window.__shot.every((x) => x === 'can'))), 'Area, Window, Scrolling Page and Whole Screen; the first time macOS will ask is said, and nothing\'s asked of it yet', { kinds, how, log: await p.evaluate(() => window.__shot) })
     ok(/Drop one here/.test(await p.locator('.shot-open').innerText()), 'or a picture to open, drop or paste')
     await shot(p, `${tag}screenshot-start`)
   })
