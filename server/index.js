@@ -4200,8 +4200,8 @@ app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
 })
 app.post('/api/tools/jobs/:id/stop', toolsOff, wrap((req) => tools.stop(req.params.id)))
 // Calculate and Convert's currency rates (rates.js): fetched only when asked (?fresh=1 asks again);
-// ?kept=1 says what's kept without fetching.
-app.get('/api/calc/rates', toolsOff, wrap((req) => (req.query.kept === '1' ? { rates: calcRates.last() } : calcRates.rates({ fresh: req.query.fresh === '1' }).then((r) => ({ rates: r })))))
+// ?kept=1 says what's kept without fetching. (Not Tools': the calculator works with Tools off.)
+app.get('/api/calc/rates', wrap((req) => (req.query.kept === '1' ? { rates: calcRates.last() } : calcRates.rates({ fresh: req.query.fresh === '1' }).then((r) => ({ rates: r })))))
 // A tool with a screen of its own (Network Speed, What's Using Space, Battery Health, Disk Speed):
 // what it found last, kept here, and how the run now is going, for this computer's window and a
 // phone alike. ?folder: the one picked (What's Using Space, Disk Speed), for its disk.

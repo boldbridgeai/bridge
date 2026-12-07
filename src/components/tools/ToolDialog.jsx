@@ -9,7 +9,6 @@ import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, group
 import { defaults, shows, starts, PICTURES, TOOLS } from '../../tools.js'
 import { Field, FolderField, PathsField, pathsOk } from './fields.jsx'
 import Instant, { Found } from './Instant.jsx'
-import Calculate from './Calculate.jsx'
 import { tildePath } from '../Rail.jsx'
 
 // The one options form every tool has (src/tools.js opts), from wherever it's opened: its files
@@ -133,7 +132,7 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
         </header>
         <p className="tl-about muted">{t(tool.about)}</p>
 
-        {instant && (tool.id === 'calc' ? <Calculate onClose={close} /> : <Instant tool={tool} f={typed} setF={setTyped} v={v} setV={setV} onClose={close} onChoose={tool.files !== 'none' ? () => pickRef.current?.click() : null} />)}
+        {instant && <Instant tool={tool} f={typed} setF={setTyped} v={v} setV={setV} onClose={close} onChoose={tool.files !== 'none' ? () => pickRef.current?.click() : null} />}
         {instant && tool.files !== 'none' && <input ref={pickRef} type="file" hidden multiple={tool.files !== 'one'} accept={accept} onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; add(l.map(asFile)) }} />}
         {!job && !instant && (
           <>

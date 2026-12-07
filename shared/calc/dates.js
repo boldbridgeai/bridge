@@ -207,7 +207,7 @@ export function readAddDays(line, ctx) {
 }
 export function readAge(line, ctx) {
   const s = norm(line).replace(/^(?:how old am i|how old|my age|age)(?: if| when)?(?: i was| i'm)?(?: born)?(?: on| in)?\s*/, (x) => (x ? 'age ' : '')).replace(/^born(?: on| in)?\s+/, 'age ')
-  const m = /^age (?:calculator )?(?:of )?(?:born )?(.+?)(?: (?:on|at|as of) (.+))?$/.exec(s)
+  const m = /^age (?:calculator )?(?:of |from |since )?(?:born )?(.+?)(?: (?:on|at|as of|to|until) (.+))?$/.exec(s)
   if (!m) return null
   const b = readDate(m[1], ctx, { ahead: false }) || (/^\d{4}$/.test(m[1]) ? { day: { y: +m[1], m: 1, d: 1 }, year: true, yearOnly: true } : null)
   if (!b) return null
@@ -232,6 +232,20 @@ export function readWeekNumber(line, ctx) {
   if (!r) return null
   const w = isoWeek(r.day)
   return result({ answer: `Week ${w.week}`, value: w.week, line: `${dateText(r.day, ctx.locale)} is in week ${w.week} of ${w.year}`, rows: [[tx('Year it belongs to'), String(w.year)], [tx('Counted'), tx('ISO 8601: weeks start on Monday, week 1 has the year\'s first Thursday.')]], copy: String(w.week) })
+}
+// A date alone, as 2026-12-07 (not a sum: 2026 − 12 − 7): its day of the week, and how far it is.
+export function readIsoDate(line, ctx) {
+  const s = norm(line)
+  if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(s)) return null
+  const r = readDate(s, ctx)
+  if (!r) return why(tx('That isn\'t a date: {date} doesn\'t exist.'), { date: s, id: 'weekday' })
+  const L = ctx.locale
+  const n = dayNo(r.day) - dayNo(today(ctx.now, ctx.zone))
+  const answer = new Intl.DateTimeFormat(L || 'en-US', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(dayNo(r.day) * DAY))
+  const w = isoWeek(r.day)
+  const inYear = dayNo(r.day) - dayNo({ y: r.day.y, m: 1, d: 1 }) + 1
+  return result({ answer, value: n, unit: 'days', line: `${s} = ${answer}`, copy: answer, more: { id: 'weekday' },
+    rows: [[tx('From today'), n === 0 ? tx('Today') : n > 0 ? `in ${plural(n, 'day', 'days', L)}` : `${plural(-n, 'day', 'days', L)} ago`], [tx('Week'), `${w.week} of ${w.year}`], [tx('Day of the year'), `${inYear} of ${leap(r.day.y) ? 366 : 365}`]] })
 }
 export function readWeekday(line, ctx) {
   const s = norm(line)
@@ -272,7 +286,7 @@ export const ZONES = {
   et: 'America/New_York', est: 'America/New_York', edt: 'America/New_York', eastern: 'America/New_York', 'eastern time': 'America/New_York',
   akt: 'America/Anchorage', akst: 'America/Anchorage', akdt: 'America/Anchorage', hst: 'Pacific/Honolulu', hawaii: 'Pacific/Honolulu',
   at: 'America/Halifax', ast: 'America/Halifax', adt: 'America/Halifax', nt: 'America/St_Johns', nst: 'America/St_Johns', ndt: 'America/St_Johns',
-  utc: 'UTC', gmt: 'UTC', z: 'UTC', zulu: 'UTC', uk: 'Europe/London', bst: 'Europe/London', ireland: 'Europe/Dublin', wet: 'Europe/Lisbon', west: 'Europe/Lisbon',
+  utc: 'UTC', gmt: 'UTC', z: 'UTC', zulu: 'UTC', uk: 'Europe/London', bst: 'Europe/London', ireland: 'Europe/Dublin', wet: 'Europe/Lisbon', west: 'Europe/Lisbon', // private-ok: city and zone names every user's list has, not anyone's location
   cet: 'Europe/Paris', cest: 'Europe/Paris', 'central european time': 'Europe/Paris', eet: 'Europe/Athens', eest: 'Europe/Athens', msk: 'Europe/Moscow',
   ist: 'Asia/Kolkata', india: 'Asia/Kolkata', pkt: 'Asia/Karachi', npt: 'Asia/Kathmandu', ict: 'Asia/Bangkok', wib: 'Asia/Jakarta', sgt: 'Asia/Singapore', hkt: 'Asia/Hong_Kong',
   jst: 'Asia/Tokyo', japan: 'Asia/Tokyo', kst: 'Asia/Seoul', korea: 'Asia/Seoul', china: 'Asia/Shanghai', aest: 'Australia/Sydney', aedt: 'Australia/Sydney', acst: 'Australia/Adelaide', acdt: 'Australia/Adelaide', awst: 'Australia/Perth',

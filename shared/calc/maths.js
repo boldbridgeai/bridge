@@ -3,7 +3,7 @@
 // spread, probability, significant figures, equations (one, two of them, or a quadratic),
 // matrices, triangles, areas, volumes, circles, derivatives, number bases, subnets, aspect ratios,
 // BMI and a random number.
-import { tx, norm, shown, upTo, fixed, pct, roundTo, plainNumber, result, why, F, N, Need, plural } from './num.js'
+import { tx, norm, shown, upTo, fixed, pct, roundTo, plainNumber, result, why, F, N, Need, plural, money, CURRENCY } from './num.js'
 import { parse, evaluate, exact, uses, dividesByZero, derive, print, simplify, poly, gcd2, choose, perm, Unread } from './expr.js'
 
 const nums = (s) => String(s).replace(/[,;]\s+|\s+and\s+|\s+/g, ' ').trim().split(' ').filter(Boolean).map((x) => plainNumber(x))
@@ -13,22 +13,62 @@ const frac = ([p, q], locale) => (q === 1n ? p.toLocaleString(locale || 'en-US')
 const mixedText = ([p, q]) => { if (q === 1n) return String(p); const neg = p < 0n; const a = neg ? -p : p; const w = a / q; return w ? `${neg ? '-' : ''}${w} ${a % q}/${q}` : `${p}/${q}` }
 
 // ---------- Sums ----------
+// Money in a sum: its signs and codes taken out, and the one currency they share ($100 + 20%,
+// ₹5,00,000 * 2, 1200 usd / 12; lakh and crore are rupees). { line, cur } (cur null: none, or
+// 'mixed': two currencies, which a sum can't add without rates).
+const SIGN = /(?:us\$|a\$|c\$|[$€£₹¥₩₪]|\brs\.?)\s*(?=[-+]?[\d.])/gi
+const CODE_RE = new RegExp(`(?<=[\\d.]\\s*(?:k|lakhs?|lacs?|crores?|cr|million|thousand)?\\s*)\\b(${Object.keys(CURRENCY).filter((k) => /^[a-z]{3}$/.test(k)).join('|')})\\b`, 'gi')
+const CODE_FIRST = new RegExp(`\\b(${Object.keys(CURRENCY).filter((k) => /^[a-z]{3}$/.test(k)).join('|')})\\s+(?=[\\d.])`, 'gi')
+function moneyIn(line) {
+  const curs = new Set()
+  let s = String(line)
+    .replace(SIGN, (m) => { curs.add(CURRENCY[m.trim().toLowerCase()]); return '' })
+    .replace(CODE_FIRST, (m, c) => { curs.add(CURRENCY[c.toLowerCase()]); return '' })
+    .replace(CODE_RE, (m, c) => { curs.add(CURRENCY[c.toLowerCase()]); return '' })
+  if (/\b(?:lakhs?|lacs?|crores?|cr)\b/i.test(s)) { curs.add('INR'); s = s.replace(/\b(lacs?)\b/gi, 'lakh').replace(/\bcr\b/gi, 'crore') }
+  // (Rupees as they're written, 5,00,000: the commas taken out.)
+  if (curs.has('INR') || !/[(]/.test(s)) s = s.replace(/\b\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?\b/g, (m) => m.replace(/,/g, ''))
+  return { line: s, cur: curs.size > 1 ? 'mixed' : [...curs][0] || null }
+}
+// Whether the trigonometry is in radians: an angle with π in it (sin(π/6)).
+const TRIG = new Set(['sin', 'cos', 'tan'])
+const INVERSE = new Set(['asin', 'acos', 'atan', 'arcsin', 'arccos', 'arctan'])
+const kids = (n) => [n.a, n.b, ...(n.args || [])].filter(Boolean)
+const hasPi = (n) => (n.t === 'num' && ['pi', 'π', 'tau'].includes(n.c)) || kids(n).some(hasPi)
+const radians = (n) => (n.t === 'call' && TRIG.has(n.f) && n.args.some(hasPi)) || kids(n).some(radians)
+
 export function sum(line, ctx) {
+  const m = moneyIn(line)
+  if (m.cur === 'mixed') return /\d/.test(line) ? why(tx('That adds two currencies: convert one first (100 eur in usd).')) : null
   let tree
-  try { tree = parse(line) } catch (e) { if (e instanceof Unread) return null; throw e }
+  try { tree = parse(m.line) } catch (e) { if (e instanceof Unread) return null; throw e }
   const u = uses(tree)
   // A number alone isn't a sum ("2024" stays a search).
   const trivial = tree.t === 'num' && !tree.c || (tree.t === 'neg' && tree.a.t === 'num')
   const L = ctx.locale
-  if (dividesByZero(tree)) return why(tx('Can\'t divide by nought.'))
-  const v = evaluate(tree)
+  const angled = /sin|cos|tan/.test([...u.funcs].join())
+  const rad = angled && radians(tree)
+  if (dividesByZero(tree, {}, { rad })) return why(tx('Can\'t divide by nought.'))
+  const v = evaluate(tree, {}, { rad })
   if (Number.isNaN(v)) return why(u.funcs.has('sqrt') || u.ops.has('^') ? tx('No real answer: it needs the square root (or an even root) of a number below nought.') : u.funcs.has('log') || u.funcs.has('ln') || u.funcs.has('log2') ? tx('No answer: a logarithm needs a number above nought.') : u.funcs.has('tan') ? tx('No answer: tan of 90° (and 270°…) has none.') : u.fact ? tx('Factorials are for whole numbers from nought up.') : tx('That has no answer as a number.'))
   if (!Number.isFinite(v)) return why(/log|ln/.test([...u.funcs].join()) ? tx('No answer: a logarithm needs a number above nought.') : tx('Too big to work out: over 1.8 × 10^308.'))
+  // Money: in its currency, and rupees in lakh and crore too.
+  if (m.cur) {
+    const answer = money(v, m.cur, L, { whole: Math.abs(v - Math.round(v)) < 1e-9 })
+    const words = m.cur === 'INR' && Math.abs(v) >= 1e5 ? money(v, 'INR', L, { words: true }) : null
+    return result({ answer, value: v, unit: m.cur, line: `${String(line).trim().replace(/\s+/g, ' ')} = ${answer}`, rows: [words && [tx('In lakh and crore'), words]], copy: answer, more: { trivial } })
+  }
   const q = exact(tree)
   const rows = []
   let answer = shown(v, L, 12)
   let copy = String(Number(v.toPrecision(12)))
-  if (q) {
+  // A fraction alone (24/7, 1/2): the decimal first, then its lowest terms and mixed number.
+  const fraction = tree.t === 'bin' && tree.op === '/' && [tree.a, tree.b].every((x) => x.t === 'num' && !x.c && Number.isInteger(x.v))
+  if (q && fraction && q[1] !== 1n) {
+    const [p, d] = q
+    if (`${p}/${d}` !== `${tree.a.v}/${tree.b.v}`) rows.push([tx('In lowest terms'), frac(q, L)])
+    if ((p < 0n ? -p : p) > d) rows.push([tx('As a mixed number'), mixedText(q)])
+  } else if (q) {
     const [p, d] = q
     if (d === 1n) {
       // Exactly, however big: 2^64 = 18,446,744,073,709,551,616.
@@ -43,8 +83,10 @@ export function sum(line, ctx) {
   }
   if (u.funcs.has('sqrt') && tree.t === 'call' && tree.f === 'sqrt') { const s = surd(evaluate(tree.args[0])); if (s) rows.push([tx('Simplified'), s]) }
   if (Math.abs(v) >= 1e6 && !q) rows.push([tx('Scientific'), sci(v, L)])
-  if (/sin|cos|tan/.test([...u.funcs].join())) rows.push([tx('Angles in'), tx('degrees')])
-  return result({ answer, value: v, line: `${print(tree)} = ${answer}`, rows, copy, more: { trivial } })
+  // Degrees, unless π says radians: said beside the angles (sin(30°)), and on an angle worked out (asin 0.5 = 30°).
+  if (angled) rows.push([tx('Angles in'), rad ? tx('radians') : tx('degrees')])
+  if (!rad && tree.t === 'call' && INVERSE.has(tree.f)) answer = `${answer}°`
+  return result({ answer, value: v, line: `${print(tree, undefined, { deg: angled && !rad })} = ${answer}`, rows, copy, more: { trivial } })
 }
 // √50 = 5√2
 function surd(n) {

@@ -4,6 +4,7 @@
 // pricing, the Rule of 40 and quick ratio, a valuation, the customers to break even, and a social
 // post's engagement rate.
 import { tx, norm, tokens, take, has, curOf, monthsOf, money, shown, upTo, pct, plural, result, why, F, N, Need, roundTo, cents } from './num.js'
+import { today, dayNo, fromNo, dateText } from './dates.js'
 
 const said = (line, words) => { const tk = tokens(line); return tk && has(tk, ...words) ? tk : null }
 const CUR = F.cur()
@@ -294,6 +295,48 @@ export const CALCS = [
     },
   },
   {
+    id: 'mrr-arr', mode: 'saas', name: tx('MRR to ARR'), about: tx('Monthly recurring revenue as yearly, or yearly as monthly.'),
+    covers: [],
+    fields: [F.money('x', tx('Amount'), 12000), F.choice('from', tx('It\'s'), [['mrr', tx('MRR')], ['arr', tx('ARR')]]), CUR],
+    examples: ['mrr 12k to arr', 'arr 2.4M to mrr', 'mrr $12,000'],
+    // "mrr 12k to arr", "arr 2.4M in mrr", "mrr $12,000": one amount (customers and a price are MRR and ARR's).
+    read(line) {
+      const m = /^(mrr|arr)\b(.*?)(?:\s+(?:to|in|into|as)\s+(mrr|arr))?$/.exec(norm(line))
+      if (!m || m[1] === m[3]) return null
+      const tk = tokens(m[2])
+      if (!tk || tk.length !== 1 || tk[0].k !== 'num') return null
+      return { x: tk[0].n, from: m[1], cur: tk[0].cur || '' }
+    },
+    solve(v, { locale: L }) {
+      const x = N(v.x, tx('Amount'), { min: 0 })
+      const yearly = v.from === 'arr' ? x : x * 12
+      const [a, b] = v.from === 'arr' ? ['ARR', 'MRR'] : ['MRR', 'ARR']
+      const out = v.from === 'arr' ? x / 12 : x * 12
+      const o = G(cents(out), v, L)
+      return result({ answer: `${o} ${b}`, value: cents(out), line: `${G(x, v, L)} ${a} = ${o} ${b}`, rows: [[tx('A week'), M(yearly / 52, v, L)], [tx('A day'), M(yearly / 365, v, L)]], copy: o })
+    },
+  },
+  {
+    id: 'ltv-cac', mode: 'saas', name: tx('LTV:CAC Ratio'), about: tx('What a customer is worth against what one costs to win; 3× or more is healthy.'),
+    covers: [],
+    fields: [F.money('ltv', tx('Lifetime value (LTV)'), 2400), F.money('cac', tx('Cost to win one (CAC)'), 600), CUR],
+    examples: ['ltv 2400 cac 600', 'ltv:cac 3600 900'],
+    // "ltv 2400 cac 600", "ltv:cac 3600 900", "ltv to cac 2400 600": two amounts.
+    read(line) {
+      const s = norm(line)
+      if (!/^ltv\b/.test(s) || !/\bcac\b/.test(s)) return null
+      const tk = tokens(s.replace(/\b(?:ltv|cac|ratio|to)\b|[:/]/g, ' '))
+      if (!tk || tk.length !== 2 || tk.some((x) => x.k !== 'num')) return null
+      return { ltv: tk[0].n, cac: tk[1].n, cur: curOf(tk) || '' }
+    },
+    solve(v, { locale: L }) {
+      const ltv = N(v.ltv, tx('Lifetime value (LTV)'), { min: 0 }), cac = N(v.cac, tx('Cost to win one (CAC)'), { min: 0.01 })
+      const r = ltv / cac
+      const note = r >= 3 ? tx('Healthy: an LTV:CAC of 3× or more is the usual aim.') : r >= 1 ? tx('Under the usual aim: an LTV:CAC is healthy at 3× or more.') : tx('Each customer costs more to win than they bring in: healthy is 3× or more.')
+      return result({ answer: `${upTo(r, 2, L)}×`, value: roundTo(r, 4), line: `LTV ${G(ltv, v, L)} ÷ CAC ${G(cac, v, L)} = ${upTo(r, 2, L)}×`, rows: [[tx('CAC as a share of LTV'), pct((cac / ltv) * 100, L, 1)], [tx('Left after CAC'), M(ltv - cac, v, L)]], note, copy: `${upTo(r, 2, 'en-US')}x` })
+    },
+  },
+  {
     id: 'churn', mode: 'saas', name: tx('Churn Rate'), about: tx('The share of customers lost in a period, and what a monthly rate comes to in a year.'),
     covers: ['Churn Rate Calculator'],
     fields: [F.num('start', tx('Customers at the start'), 500), F.num('lost', tx('Lost in the month'), 15)],
@@ -347,12 +390,15 @@ export const CALCS = [
       if (n.length < 2) return null
       return { cash: n[0].n, burn: n[1].n, revenue: n[2]?.n || '', cur: curOf(n) || '' }
     },
-    solve(v, { locale: L }) {
+    solve(v, ctx) {
+      const L = ctx.locale
       const cash = N(v.cash, tx('Cash'), { min: 0 }), burn = N(v.burn, tx('Spending a month'), { min: 0 }), rev = N(v.revenue, tx('Revenue a month'), { min: 0, optional: true }) || 0
       const net = burn - rev
       if (net <= 0) return result({ answer: tx('No end: revenue covers spending'), value: Infinity, line: `${M(rev, v, L)} in, ${M(burn, v, L)} out: the cash isn't going down` })
       const months = cash / net
-      return result({ answer: `${upTo(months, 1, L)} months`, value: roundTo(months, 2), line: `${G(cash, v, L)} at ${M(net, v, L)} a month = ${upTo(months, 1, L)} months`, rows: [[tx('Net burn'), M(net, v, L)], [tx('Or'), `${upTo(months / 12, 1, L)} years`]] })
+      // The day the cash runs out, at this rate from today (a month the average month, 30.44 days).
+      const end = fromNo(dayNo(today(ctx.now, ctx.zone)) + Math.round(months * 30.436875))
+      return result({ answer: `${upTo(months, 1, L)} months`, value: roundTo(months, 2), line: `${G(cash, v, L)} at ${M(net, v, L)} a month = ${upTo(months, 1, L)} months`, rows: [[tx('Cash runs out'), dateText(end, L)], [tx('Net burn'), M(net, v, L)], [tx('Or'), `${upTo(months / 12, 1, L)} years`]] })
     },
   },
   {

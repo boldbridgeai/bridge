@@ -6,6 +6,7 @@ import { t, locale } from '../i18n/index.js'
 import { findable, placeOf } from './settings/search.js'
 import { loadManual, findIn } from './manualData.js'
 import { useTools, selection, toolsFor, asksFor, openTool, openAsk, atOnce, groupName, filesLabel, fits } from './tools/toolsapi.js'
+import { TOOLS } from '../tools.js'
 import { copyText } from '../copy.js'
 import { add as countUse } from '../counts.js'
 
@@ -21,8 +22,9 @@ const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} �
 // asks nothing runs at once on the files picked (its name said, no model), else its form opens; a
 // job opens its form (with the folder picked in it), or Chief of Staff with it started.
 // And Calculate and Convert (tools/Calculate.jsx): a sum, a unit, a date, a time somewhere else or a
-// loan typed here is worked out as it's typed, on this device, and shown first; Return copies the
-// answer, ⌘Return it with its working; its calculators by name open at their form.
+// loan typed here is worked out as it's typed, on this device, and shown first, as a card; Return
+// copies the answer, ⌘Return it with its working; its calculators by name open at their form. It
+// needs nothing of the computer's, so it answers with Tools off, and on a phone with no computer.
 // Fuzzy, keyboard-first; full screen on the phone.
 function score(q, text) {
   if (!q) return 1
@@ -130,7 +132,12 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
     }
     // Calculate and Convert: what's typed, worked out, when it reads as a sum or a conversion (a
     // number in it, or words it knows: "days until christmas"), first; and its calculators by name.
-    if (calc && cat && ql) {
+    // (Its tool too, by name, where the computer's list isn't here to have it.)
+    if (calc && ql) {
+      if (!cat || fleet?.down || cloudOnly) {
+        const x = TOOLS.find((y) => y.id === 'calc')
+        out.push({ id: `t:${x.id}`, group: t('Tools'), label: t(x.name), sub: t(x.about), icon: x.icon, text: `${t(x.name)} ${x.name} ${x.words} tool`, run: () => calc.openCalc({ line: '' }) })
+      }
       const r = calc.answer(q)
       if (r && !r.trivial && (/\d/.test(q) || r.id !== 'sum')) {
         out.push({ id: 'calc', group: t('Calculate'), calc: r, label: r.answer || t(r.why, r), icon: 'calculator', score: 1000, more: r.why ? null : calc.working(r),
@@ -142,7 +149,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
             }
             if (r.why) return 'keep'
             const ok = await copyText(r.copy)
-            if (ok) countUse('tools.run.calc')
+            if (ok) { countUse('tools.run.calc'); calc.keep(q) }
             setFlash(ok ? t('Copied {what}', { what: r.copy }) : t('Couldn\'t copy it here.'))
             if (ok) setTimeout(onClose, 700)
             return 'keep'
@@ -182,7 +189,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && items[sel]?.more) {
       // ⌘Return: the answer with its working.
       e.preventDefault()
-      copyText(items[sel].more).then((ok) => { setFlash(ok ? t('Copied with its working') : t('Couldn\'t copy it here.')); if (ok) setTimeout(onClose, 700) })
+      copyText(items[sel].more).then((ok) => { setFlash(ok ? t('Copied with its working') : t('Couldn\'t copy it here.')); if (ok) { calc?.keep(q); setTimeout(onClose, 700) } })
     } else if (e.key === 'Enter') { e.preventDefault(); run(items[sel]) }
     else if (e.key === 'Escape') onClose()
   }
@@ -202,10 +209,18 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
           {items.map((it, i) => {
             const head = it.group !== lastGroup ? <div className="pal-group" key={`g-${it.group}`}>{it.group}</div> : null
             lastGroup = it.group
+            // (Calculate and Convert's answer: a card, with Open Calculator in it.)
+            if (it.calc && calc) {
+              return [head, (
+                <div key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item pal-calc-item ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
+                  <calc.PaletteAnswer r={it.calc} onOpen={() => { calc.openCalc({ line: q.trim() }); onClose() }} />
+                </div>
+              )]
+            }
             return [head, (
               <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
                 <span className="pal-ico">{it.status ? <StatusDot status={it.status} size={8} /> : <Icon name={it.icon || 'command'} size={13} />}</span>
-                {it.calc && calc ? <calc.PaletteAnswer r={it.calc} /> : <span className="pal-text"><b>{it.label}</b>{it.sub && <span>{it.sub}</span>}</span>}
+                <span className="pal-text"><b>{it.label}</b>{it.sub && <span>{it.sub}</span>}</span>
                 {it.hint && <kbd>{it.hint}</kbd>}
               </button>
             )]

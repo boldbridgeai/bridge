@@ -83,6 +83,19 @@ const U = [
   ['data', 1024 ** 4, 'TiB', 'tib', 'tebibyte', 'tebibytes'],
   ['data', 1e6 / 8, 'Mbit', 'mbit', 'megabit', 'megabits'],
   ['data', 1e9 / 8, 'Gbit', 'gbit', 'gigabit', 'gigabits'],
+  // Data rates, a byte a second the base: Mbps is megabits (an internet plan's), MB/s megabytes (a download's).
+  ['rate', 0.125, 'bps', 'bps', 'bit/s', 'bits per second'],
+  ['rate', 125, 'kbps', 'kbps', 'kbit/s', 'kilobits per second'],
+  ['rate', 125e3, 'Mbps', 'mbps', 'mbit/s', 'megabits per second'],
+  ['rate', 125e6, 'Gbps', 'gbps', 'gbit/s', 'gigabits per second'],
+  ['rate', 1, 'B/s', 'b/s', 'bytes per second'],
+  ['rate', 1e3, 'KB/s', 'kb/s', 'kilobytes per second'],
+  ['rate', 1e6, 'MB/s', 'mb/s', 'megabytes per second'],
+  ['rate', 1e9, 'GB/s', 'gb/s', 'gigabytes per second'],
+  // A screen's: pixels and rem (16 px each, as browsers start).
+  ['css', 1, 'px', 'px', 'pixel', 'pixels'],
+  ['css', 16, 'rem', 'rem', 'rems'],
+  ['css', 16, 'em', 'em', 'ems'],
   ['energy', 1, 'J', 'j', 'joule', 'joules'],
   ['energy', 1e3, 'kJ', 'kj', 'kilojoule', 'kilojoules'],
   ['energy', 4.184, 'cal', 'cal', 'calorie', 'calories'],
@@ -179,6 +192,15 @@ function split(n, unit, locale) {
   return null
 }
 const name = (u, n) => (n === 1 && u.sym === 'cups' ? 'cup' : u.sym)
+// Seconds as a person says them: 1 min 20 s, 2 h 5 min.
+function span(sec, locale) {
+  if (!Number.isFinite(sec) || sec <= 0) return '—'
+  if (sec < 60) return `${upTo(sec, sec < 10 ? 1 : 0, locale)} s`
+  const m = Math.round(sec / 60)
+  if (m < 60) { const s = Math.round(sec - Math.floor(sec / 60) * 60); return `${Math.floor(sec / 60)} min${s && sec < 600 ? ` ${s} s` : ''}` }
+  const h = Math.floor(m / 60)
+  return `${shown(h, locale)} h${m % 60 ? ` ${m % 60} min` : ''}`
+}
 
 // ---------- The kitchen ----------
 // Grams in a US cup, as the bakers' tables have them (King Arthur's, mostly).
@@ -317,7 +339,9 @@ export function readConversion(line, locale) {
     if (target.kind === 'temp' && from.kind === 'temp') {
       for (const o of ['°C', '°F', 'K']) if (o !== target.sym && o !== from.sym) rows.push([o === 'K' ? tx('Kelvin') : o === '°C' ? tx('Celsius') : tx('Fahrenheit'), `${val(convert(q.n, from, UNITS.find((u) => u.sym === o)), locale)} ${o}`])
     }
-    return result({ answer, value: out, unit: target.sym, line: `${shownIn} = ${answer}`, rows, copy: answer })
+    if (target.kind === 'rate') rows.push([tx('A 1 GB download takes'), span(1e9 / convert(q.n, from, unitOf('b/s')), locale)])
+    const note = target.kind === 'css' ? tx('Taken as 16 px to 1 rem, the size browsers start at.') : null
+    return result({ answer, value: out, unit: target.sym, line: `${shownIn} = ${answer}`, rows, note, copy: answer })
   }
   return null
 }
