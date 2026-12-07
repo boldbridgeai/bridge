@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../components/Icon.jsx'
 import { t } from '../i18n/index.js'
@@ -6,6 +6,9 @@ import { groupColor } from '../tools.js'
 import PhoneTool from './PhoneTool.jsx'
 import { phoneToolOf, computerOnly, PHONE_GROUPS } from './catalog.js'
 import { caps as appCaps } from './native.js'
+
+// Screenshot Studio, a screen of its own (a picture marked up and framed): loaded when it's opened.
+const ScreenshotStudio = lazy(() => import('../components/tools/ScreenshotStudio.jsx'))
 
 // Mounted where the phone has tools of its own (Bridge AI through the relay, ToolHost.jsx; the page
 // of tools bundled in the apps, main.jsx): a phone tool's form when one is asked for
@@ -25,6 +28,7 @@ export default function PhoneHost({ pair = null }) {
     window.addEventListener('bridge-tool', on)
     return () => window.removeEventListener('bridge-tool', on)
   }, [caps])
+  if (open?.tool?.link === 'screenshot') return <Suspense fallback={null}><ScreenshotStudio tool={open.tool} files={open.files} onClose={() => setOpen(null)} /></Suspense>
   if (open?.tool) return <PhoneTool key={open.tool.id} tool={open.tool} caps={caps} files={open.files} onClose={() => setOpen(null)} />
   if (open?.away) return <Away tool={open.away} pair={pair} onClose={() => setOpen(null)} />
   return null
