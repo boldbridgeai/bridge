@@ -1,0 +1,65 @@
+/* Calculate and Convert (Calculate.jsx): the box, its answer, the chips and each calculator's form,
+   in the Tools dialog (full height on a phone); and its answer first in ⌘K. Calm: the answer large,
+   the working quiet, colour only where the app has it already (the chips, the buttons). */
+.cc { display: grid; gap: 14px; min-width: 0; }
+.cc-box input { height: 44px; font-size: 16px; padding: 0 12px; }
+.cc-try { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cc-hint { margin: 0; line-height: 1.45; }
+
+/* The answer */
+.cc-ans { display: grid; gap: 8px; min-width: 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2); }
+.cc-big { display: block; font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cc-big.grid { white-space: pre; font-family: var(--font-mono); font-size: 18px; overflow-x: auto; }
+.cc-line { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; overflow-wrap: anywhere; }
+.cc-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 2px 0 0; }
+.cc-rows > div { display: grid; gap: 2px; padding: 7px 10px; border-radius: 9px; background: var(--pane); border: 1px solid var(--line); min-width: 0; }
+.cc-rows dt { font-size: 11px; color: var(--ink-3); }
+.cc-rows dd { margin: 0; font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cc-note { margin: 0; line-height: 1.45; }
+.cc-table summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); padding: 2px 0; }
+.cc-table-scroll { max-height: 240px; overflow: auto; margin-top: 6px; border-radius: 9px; border: 1px solid var(--line); background: var(--pane); }
+.cc-table table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cc-table th, .cc-table td { padding: 5px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.cc-table th:first-child, .cc-table td:first-child { text-align: left; }
+.cc-table th { position: sticky; top: 0; background: var(--pane-2); font-weight: 600; color: var(--ink-3); font-size: 11px; }
+.cc-need { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2); }
+.cc-need b { font-weight: 600; font-size: 13.5px; }
+.cc-err { margin: 0; color: var(--critical); }
+
+/* Browsing: the chips, the calculators of one kind */
+.cc-browse { display: grid; gap: 10px; min-width: 0; padding-top: 4px; border-top: 1px solid var(--line); }
+.cc-modes { padding-top: 10px; }
+.cc-found { display: grid; gap: 6px; }
+.cc-found p { margin: 0; }
+.cc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.cc-calc { display: grid; gap: 1px; width: 100%; padding: 8px 10px; border-radius: 9px; text-align: left; }
+.cc-calc:hover, .cc-calc:focus-visible { background: var(--pane-2); }
+.cc-calc b { font-weight: 550; font-size: 13.5px; color: var(--ink); }
+.cc-calc span { font-size: 12px; color: var(--ink-3); line-height: 1.4; }
+
+/* A calculator's form */
+.cc-form { display: grid; gap: 12px; min-width: 0; }
+.cc-form-head { display: grid; gap: 4px; justify-items: start; }
+.cc-back { margin-bottom: 4px; }
+.cc-name { font-size: 15px; font-weight: 600; color: var(--ink); }
+.cc-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 12px; }
+.cc-fields .tl-field:has(textarea) { grid-column: 1 / -1; }
+.cc-input { position: relative; display: block; }
+.cc-input.pct input { padding-right: 26px; }
+.cc-suffix { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--ink-3); font-size: 13px; pointer-events: none; }
+.cc-fields .seg { flex-wrap: wrap; justify-self: start; }
+
+/* ⌘K: the answer first, large */
+.pal-calc { gap: 2px; }
+.pal-text b.pal-calc-big { font-size: 20px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pal-calc > span { white-space: normal; }
+.pal-calc .pal-calc-keys { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; font-size: 11px; color: var(--ink-3); }
+.pal-calc-keys kbd { font: 500 10.5px var(--font-mono); padding: 0 4px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--ink-2); }
+
+@media (max-width: 640px) {
+  .cc-fields { grid-template-columns: minmax(0, 1fr); }
+  .cc-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cc-big { font-size: 24px; }
+  .cc-calc { padding: 11px 10px; }
+  .pal-calc .pal-calc-keys { display: none; }
+}

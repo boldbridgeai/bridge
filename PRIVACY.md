@@ -49,6 +49,12 @@ nothing of yours goes with them, and the numbers it finds are kept on your compu
 your phone from there). What's Using Space, Battery Health and Disk Speed read your computer and
 send nothing; Disk Speed writes one test file in the folder you pick and deletes it after.
 
+**Calculate and Convert** (Tools, ⌘K and the phone) works out every answer on the device you type it
+on and sends nothing, but for currency, and only when you ask: its rates are the European Central
+Bank's daily reference rates, which your computer fetches from `www.ecb.europa.eu` when you press
+Get Today's Rates (or Refresh), and keeps in memory with when they were fetched, which every currency
+answer says. The request carries nothing of yours; what you convert stays where you typed it.
+
 When you install something from Bridge AI, it comes from where it's published, under that
 publisher's terms: Node.js from nodejs.org, a coding agent from its maker's own installer or from
 npm, Homebrew from GitHub, and on a Mac, Apple's developer tools from Apple. Links in Bridge AI (where
