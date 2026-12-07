@@ -319,10 +319,12 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
           const lk = looksOf(size, g)
           const x = tile(id, lk)
           if (!x) return null
+          const compactEmpty = !editing && phone && !!x.empty && lk.h > 1
+          const rowSpan = compactEmpty ? 1 : lk.h
           const clickable = !editing && !!x.onClick
-          const cls = ['ht', lk.h >= 2 && 'h2', lk.h >= 3 && 'h3', lk.roomy && 'roomy', lk.wide && 'wide', lk.narrow && 'narrow', x.app && lk.w === 1 && lk.h === 1 && 'ht-app', clickable && 'ht-click', x.cls].filter(Boolean).join(' ')
+          const cls = ['ht', rowSpan >= 2 && 'h2', rowSpan >= 3 && 'h3', lk.roomy && 'roomy', lk.wide && 'wide', lk.narrow && 'narrow', compactEmpty && 'ht-empty-compact', x.app && lk.w === 1 && rowSpan === 1 && 'ht-app', clickable && 'ht-click', x.cls].filter(Boolean).join(' ')
           return (
-            <div key={id} data-tile={id} role="listitem" className={cls} style={{ gridColumn: `span ${lk.w}`, gridRow: `span ${lk.h}` }}
+            <div key={id} data-tile={id} data-empty-compact={compactEmpty ? '1' : undefined} role="listitem" className={cls} style={{ gridColumn: `span ${lk.w}`, gridRow: `span ${rowSpan}` }}
               tabIndex={editing ? 0 : undefined} aria-label={editing ? t('{name}, {w} by {h}', { name: nameOf(id), w: lk.w, h: lk.h }) : undefined}
               aria-roledescription={editing ? t('movable tile') : undefined}
               onKeyDown={(e) => onKey(e, id)} onPointerDown={(e) => down(e, id)}

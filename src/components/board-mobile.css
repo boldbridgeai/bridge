@@ -109,6 +109,10 @@
 }
 .app.narrow .board-ctrl { height: 40px; }
 .app.narrow .bspace-chip { height: 34px; }
+@media (max-width: 360px) {
+  .board-ctrl { flex: 1 1 120px; padding: 0 7px; gap: 4px; }
+  .board-ctrl-label { display: none; }
+}
 
 .bgroup-head .bgroup-space-icon { color: var(--accent); flex: none; }
 .bgroup-head .bgroup-needs {

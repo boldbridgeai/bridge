@@ -116,7 +116,8 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
   const spaces = hasSpaces
     ? fleet.workspaces.filter((w) => {
       const wsTabs = (fleet?.tabs || []).filter((x) => x.workspaceId === w.id)
-      const chiefOnly = wsTabs.length > 0 && wsTabs.every((x) => x.chief)
+      const wsAgents = (fleet?.agents || []).filter((a) => a.workspaceId === w.id)
+      const chiefOnly = (wsTabs.length > 0 && wsTabs.every((x) => x.chief)) || (wsAgents.length > 0 && wsAgents.every((a) => a.chief))
       if (chiefOnly && !all.some((a) => a.workspaceId === w.id)) return false
       return !bots.size || visibleTabs.some((x) => x.workspaceId === w.id) || all.some((a) => a.workspaceId === w.id) || !wsTabs.length
     })

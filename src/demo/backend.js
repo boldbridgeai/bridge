@@ -1364,7 +1364,7 @@ export function createDemo({ everything = true } = {}) {
     const has = ['ready', 'coming', 'chief', 'issues', 'agents', 'away', 'meetings', 'usage']
     const cal = F.calendar()
     const waits = items.filter((i) => i.group === 'needs')
-    const now = nowOf({ events: [...cal.today, ...cal.tomorrow], waits, working: [...S.agents.values()].filter((a) => a.status === 'working' && !a.chief).map((a) => ({ title: a.title, project: a.project })), calendar: 'ok' })
+    const now = nowOf({ events: [...cal.today, ...cal.tomorrow], waits, working: [...S.agents.values()].filter((a) => a.status === 'working' && !a.chief).map((a) => ({ title: a.title || a.tab || a.workspace || '', project: a.project })), calendar: 'ok' })
     return { items, devices: devices().map((d, n) => ({ ...d, os: 'mac', ...(n ? {} : { here: true }) })), pins, layouts: homeLayouts(has), now, outside: [], slack: [], folders: [], letIn: [] }
   })
   // Home's tiles as a computer that's been used has them (shared/homelayout.js), each tile with

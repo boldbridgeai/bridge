@@ -97,6 +97,7 @@
   "1 action item is on the Chief of Staff's task list.": "やること 1件がチーフ・オブ・スタッフのタスクリストに入りました。",
   "1 action item not handed on yet": "まだ誰にも渡していないやること 1 件",
   "1 agent in other sessions needs you": "ほかのセッションで 1件のエージェントが対応待ち",
+  "1 agent working": "1 個のエージェントが作業中",
   "1 agent working: {name}": "1 個のエージェントが作業中：{name}",
   "1 answer": "1件の回答",
   "1 answer didn't say how many tokens it took.": "1件の回答は使ったトークン数を示しませんでした。",

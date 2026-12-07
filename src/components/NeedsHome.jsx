@@ -1094,6 +1094,10 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
       ? <Away rows={awayBy} open={awayOpen} setOpen={setAwayOpen} cards={cards} list={rows} task={(i) => taskRow(i, i.task.due ? lead(i) : i.task.status === 'doing' ? { text: t('On it'), cls: 'doing' } : null)} quiet={(list) => <QuietThere items={list} {...quietProps} multi={false} />} onShowAll={() => setDevice('all')} />
       : <p className="ht-none">{!multi ? t('No other computer is linked to this one.') : !focus ? t("Shown while Home shows this computer's things") : t('Nothing waiting on you on your other computers.')}</p>,
   }
+  const [emptyTiles, setEmptyTiles] = useState({})
+  const markEmpty = useCallback((id, val) => setEmptyTiles((s) => (!!s[id] === !!val ? s : { ...s, [id]: !!val })), [])
+  const onTodosEmpty = useCallback((val) => markEmpty('todos', val), [markEmpty])
+  const onIssuesEmpty = useCallback((val) => markEmpty('issues', val), [markEmpty])
   const counts = { needs: needsN, ready: ready.length, coming: coming.reduce((n, d) => n + d.rows.length, 0), chief: doing.length + todos.length, away: awayBy.reduce((n, r) => n + r.needs.length, 0) }
   const tile = (id, lk) => {
     if (isWidget(id)) {
@@ -1110,12 +1114,12 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     switch (id) {
       case 'now': return { cls: 'now', head: head({ right: lk.roomy ? <span className="muted small">{t('Follows your day')}</span> : null }), body: <NowBody now={data ? data.now || QUIET_NOW : null} items={all} waiting={needing.length} card={card} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} calendarHere={!!conf?.calendar} setNote={setNote} /> }
       case 'needs': return { head: head({ badge: counts.needs }), body: bodies.needs }
-      case 'ready': return { head: head({ right: counts.ready ? <span className="ht-count">{counts.ready}</span> : null }), body: bodies.ready }
-      case 'coming': return { head: head({ right: counts.coming ? <span className="ht-count">{counts.coming}</span> : null }), body: bodies.coming }
+      case 'ready': return { head: head({ right: counts.ready ? <span className="ht-count">{counts.ready}</span> : null }), body: bodies.ready, empty: !!data && counts.ready === 0 }
+      case 'coming': return { head: head({ right: counts.coming ? <span className="ht-count">{counts.coming}</span> : null }), body: bodies.coming, empty: !!data && counts.coming === 0 }
       case 'chief': return { head: head({ right: counts.chief ? <span className="ht-count">{counts.chief}</span> : null }), body: bodies.chief }
-      case 'away': return { head: head({ badge: counts.away }), body: bodies.away }
-      case 'todos': return { head: head(), body: <TodosBody setNote={setNote} onOpenMeeting={onOpenMeeting} /> }
-      case 'issues': return { head: head(), body: <IssuesBody setNote={setNote} onView={onView} /> }
+      case 'away': return { head: head({ badge: counts.away }), body: bodies.away, empty: !!data && !awayBy.length }
+      case 'todos': return { head: head(), body: <TodosBody setNote={setNote} onOpenMeeting={onOpenMeeting} onEmpty={onTodosEmpty} />, empty: !!emptyTiles.todos }
+      case 'issues': return { head: head(), body: <IssuesBody setNote={setNote} onView={onView} onEmpty={onIssuesEmpty} />, empty: !!emptyTiles.issues }
       case 'usage': return { head: head(), body: <WeekBody conf={conf} onTurnOn={turnOn('usage')} /> }
       case 'agents': {
         const n = (fleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
