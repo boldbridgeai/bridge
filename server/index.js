@@ -1452,13 +1452,15 @@ const tx = (fn) => async (req, res) => {
   try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.missing ? { missing: true } : {}) }) }
 }
 // Who's sending: another of your devices, a paired phone (through the relay), or this computer. One
-// this computer doesn't have (removed meanwhile) is unknown, and turned away (transfers.js begin).
+// this computer doesn't have (removed meanwhile) is unknown, and turned away (transfers.js begin). A
+// phone of another of your computers' through it (as that computer says: machines.js forHeaders) is
+// sending what its share sheet took, so what it sends is taken as a phone's is (viaPhone).
 const sender = (req) => {
   const id = req.headers['x-bridge-relay']
   if (!id) return fromHere(req) ? { kind: 'here', id: 'here', here: true } : { kind: 'browser', id: 'browser' }
   const d = relay.deviceOf(id)
   if (!d) return { kind: 'unknown', id: String(id) }
-  return { kind: d.kind === 'computer' ? 'machine' : 'phone', id: String(id), name: d.name || null }
+  return { kind: d.kind === 'computer' ? 'machine' : 'phone', id: String(id), name: d.name || null, ...(d.kind === 'computer' && req.headers['x-bridge-for-kind'] === 'phone' ? { viaPhone: true } : {}) }
 }
 transfers.use({
   rootOf,

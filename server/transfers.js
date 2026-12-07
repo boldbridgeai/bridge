@@ -27,7 +27,10 @@
 // What a phone sends comes from another app's share sheet, so its name is anyone's: one is made
 // safe here (phoneName: nothing that hides what it is, no dot to start it, none of Windows' own
 // names), one file is at most PHONE_EACH, and it's marked on a Mac as from elsewhere, as a download
-// is (Gatekeeper asks before anything in it runs). Nothing that lands is ever opened by itself.
+// is (Gatekeeper asks before anything in it runs). Nothing that lands is ever opened by itself. A
+// phone sends a file at a time, never a folder (whose names would be taken as they came). A file a
+// phone of another of your computers' sends through it (that computer says so: viaPhone) is named
+// and marked the same way; one that computer copies of its own for that phone, as big as it is.
 //
 // Never a blocking call on your folders (fs.promises throughout), and the hashing runs off the
 // server's main thread (files.hashFile). Kept in ~/.bridge-ai/transfers.json.
@@ -167,12 +170,13 @@ function cleanName(n) {
 const cleanRel = (rel) => String(rel).split('/').map(cleanName).join('/')
 // A name from a phone, made safe rather than turned away (it came from another app, and you only
 // picked it): format characters out (a right-to-left mark makes "fdp.exe" look like "exe.pdf"),
+// and whatever else shows as nothing (a line separator, a Hangul filler, a variation selector);
 // whatever can't be in a name everywhere (a folder's separator among them, so it never climbs out),
 // no dot or space to start it (nothing hidden: no .zshrc, no .htaccess), none at its end (Windows
 // drops them), and none of Windows' own names (CON, NUL, COM1…). "file" when nothing's left.
 const WIN_OWN = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)/i
 export function phoneName(n) {
-  let s = String(n ?? '').normalize('NFC').replace(/\p{Cf}/gu, '').replace(/[\\/:*?"<>|\x00-\x1f\x7f]+/g, '-') // eslint-disable-line no-control-regex
+  let s = String(n ?? '').normalize('NFC').replace(/[\p{Cf}\p{Zl}\p{Zp}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu, '').replace(/[\\/:*?"<>|\x00-\x1f\x7f]+/g, '-') // eslint-disable-line no-control-regex
   s = s.trim().replace(/^[.\s]+/, '').replace(/[.\s]+$/, '')
   if (WIN_OWN.test(s)) s = `_${s}`
   // At most 200 characters, keeping its kind (".pdf") at the end.
@@ -209,7 +213,9 @@ export async function begin(body = {}, who = {}) {
   const had = st.incoming.find((x) => x.key === key && x.from.id === from.id && x.state !== 'failed')
   if (had && (had.state === 'done' || await settle(had))) return { id: had.id, have: had.files.map((f) => f.have), where: had.where }
   const fromPhone = from.kind === 'phone' || from.kind === 'browser'
-  const name = fromPhone && !body.dir ? phoneName(body.name) : cleanName(body.name)
+  if (fromPhone && body.dir) throw fail('A phone sends one file at a time, not a folder.')
+  const phoneSent = (fromPhone || !!who.viaPhone) && !body.dir
+  const name = phoneSent ? phoneName(body.name) : cleanName(body.name)
   const dir = !!body.dir
   const list = Array.isArray(body.files) ? body.files : []
   if (list.length > files.MAX_COPY) throw fail(`More than ${files.MAX_COPY} files at once`, { status: 413 })
@@ -242,7 +248,7 @@ export async function begin(body = {}, who = {}) {
     throw e
   }
   if (dest.protectedRoot) noteAsked(dest.dir) // macOS let it in (it asked, and you said yes)
-  const inc = { id, key, name, dir, files: items, dirs, dest: dest.dir, where: dest.label, stage, total, from, here: !!who.here, at: Date.now(), touched: Date.now(), state: 'coming', ...(fromPhone ? { phone: true } : {}) }
+  const inc = { id, key, name, dir, files: items, dirs, dest: dest.dir, where: dest.label, stage, total, from, here: !!who.here, at: Date.now(), touched: Date.now(), state: 'coming', ...(phoneSent ? { phone: true } : {}) }
   st.incoming.push(inc)
   saveNow()
   return { id, have: items.map(() => 0), where: dest.label }
@@ -332,13 +338,16 @@ export async function fileDone(id, i, sha = null) {
   })
 }
 
+// Whether something has that name there: a link too, even one to nothing (exists follows it, and a
+// link to nothing looked free, so the link that's made next failed for ever).
+const taken = (p) => fsp.lstat(p).then(() => true, () => false)
 // "final.mp4", or "final 2.mp4" when that's taken (a folder: "renders 2").
 async function freeName(dir, name, isDir) {
   const ext = isDir ? '' : path.extname(name)
   const stem = ext && ext !== name ? name.slice(0, -ext.length) : name
   for (let n = 1; n < 1000; n++) {
     const cand = n === 1 ? name : `${stem} ${n}${ext && ext !== name ? ext : ''}`
-    if (!(await exists(path.join(dir, cand)))) return cand
+    if (!(await taken(path.join(dir, cand)))) return cand
   }
   throw fail('Too many files with that name there')
 }
@@ -358,7 +367,7 @@ export async function finish(id) {
         // A file: linked under its name, which fails if something took that name meanwhile (a rename
         // would replace it). A folder, or a disk that has no links (FAT): renamed.
         if (!inc.dir) {
-          try { await fsp.link(inc.stage, to); await fsp.unlink(inc.stage) } catch (e) { if (e.code === 'EEXIST') throw e; if (await exists(to)) throw Object.assign(new Error('taken'), { code: 'EEXIST' }); await fsp.rename(inc.stage, to) }
+          try { await fsp.link(inc.stage, to); await fsp.unlink(inc.stage) } catch (e) { if (e.code === 'EEXIST') throw e; if (await taken(to)) throw Object.assign(new Error('taken'), { code: 'EEXIST' }); await fsp.rename(inc.stage, to) }
         } else await fsp.rename(inc.stage, to)
         Object.assign(inc, { state: 'done', final: to, renamed: name !== inc.name, endedAt: Date.now() })
         break
@@ -372,7 +381,7 @@ export async function finish(id) {
   })
 }
 // On a Mac, marked as from elsewhere, as a download is (Gatekeeper asks before anything in it runs).
-const quarantine = (file) => (!IS_MAC ? Promise.resolve() : new Promise((resolve) => execFile('xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Bridge AI;`, file], { timeout: 5000 }, () => resolve())))
+const quarantine = (file) => (!IS_MAC ? Promise.resolve() : new Promise((resolve) => execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Bridge AI;`, file], { timeout: 5000 }, () => resolve())))
 const landed = (inc) => ({ path: tilde(inc.final), name: path.basename(inc.final), folder: tilde(inc.dest), where: inc.where, renamed: !!inc.renamed, checked: inc.files.every((f) => f.checked === 'sha256') ? 'sha256' : 'size' })
 
 // Stopped at the other end: what came so far is thrown away.
