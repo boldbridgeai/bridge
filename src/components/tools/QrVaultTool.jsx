@@ -349,11 +349,11 @@ export default function QrVaultTool({ onClose }) {
 
       {tab === 'make' && (
         <>
-          <div className="qrv-make-modes">
-            <button type="button" className={`btn small${makeKind === 'text' ? ' primary' : ''}`} onClick={() => setMakeKind('text')}>
+          <div className="seg tl-seg qrv-make-modes" role="group" aria-label={t('Make')}>
+            <button type="button" className={makeKind === 'text' ? 'on' : ''} aria-pressed={makeKind === 'text'} onClick={() => setMakeKind('text')}>
               <Icon name="link" size={12} /> {t('Link or Text')}
             </button>
-            <button type="button" className={`btn small${makeKind === 'wifi' ? ' primary' : ''}`} onClick={() => setMakeKind('wifi')}>
+            <button type="button" className={makeKind === 'wifi' ? 'on' : ''} aria-pressed={makeKind === 'wifi'} onClick={() => setMakeKind('wifi')}>
               <Icon name="wifi" size={12} /> {t('Wi-Fi Network')}
             </button>
           </div>

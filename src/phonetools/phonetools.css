@@ -16,11 +16,13 @@
   padding: calc(env(safe-area-inset-top, 0px) + 10px) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--line); background: var(--pane);
 }
-.pt-back { display: grid; place-items: center; width: 40px; height: 40px; margin-left: -8px; border-radius: 10px; color: var(--ink-2); }
+.pt-back { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -10px; border-radius: 10px; color: var(--ink-2); }
 .pt-back:hover, .pt-back:focus-visible { background: var(--pane-2); color: var(--ink); }
 .pt-title { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .pt-title h1 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.25; }
 .pt-title .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pt-pair { flex: none; min-height: 36px; }
+.pt-pair { flex: none; min-height: 44px; }
+/* The narrowest phones: what the page is says it whole, on two lines if it must. */
+@media (max-width: 360px) { .pt-title .small { white-space: normal; } }
 .pt-app .tl-page { min-height: 0; }
 .pt-app .tl-body { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }

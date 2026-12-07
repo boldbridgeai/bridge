@@ -198,7 +198,7 @@ function NetSpeed({ s, job, last, kept, running }) {
       {!running && last && <Calls d={last} />}
       <p className="muted small tl-runs">
         {running ? (phase === 'relay' ? t('Timing how quickly your relay answers…') : apple ? t('This Mac\'s own test measures download and upload together, for about 20 seconds.') : phase === 'latency' ? t('Measuring how quickly it answers…') : phase === 'upload' ? t('Measuring the upload…') : t('Measuring the download…'))
-          : last ? <>{t('Tested {when} with {how}', { when: when(last.at), how: last.via === 'apple' ? t('the Mac\'s own networkQuality') : t('Cloudflare\'s speed test') })}{last.iface ? ` · ${last.iface}` : ''}{earlier.length > 0 && <><br />{t('Earlier: {list}', { list: earlier.map((k) => t('{n} Mbps {when}', { n: speed(k.down), when: when(k.at) })).join(' · ') })}</>}</>
+          : last ? <>{t('Tested {when} with {how}', { when: when(last.at), how: last.via === 'apple' ? t('the Mac\'s own speed test') : t('Cloudflare\'s speed test') })}{earlier.length > 0 && <><br />{t('Earlier: {list}', { list: earlier.map((k) => t('{n} Mbps {when}', { n: speed(k.down), when: when(k.at) })).join(' · ') })}</>}</>
             : t('Not tested yet.')}
       </p>
       {running && <span className={`tl-bar${job.fraction == null ? ' busy' : ''}`}><i style={job.fraction == null ? undefined : { width: `${Math.round(job.fraction * 100)}%` }} /></span>}

@@ -403,7 +403,7 @@ export function MeetingsHome({ onOpen }) {
         </div>
         {!m?.rec && <VideoChoice m={m} hint={false} />}
         {!m?.rec && tab === 'list' && <TranscribeButton compact={narrow} />}
-        {!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})}><Icon name="mic" size={13} /> {t('Start recording')}</button>}
+        {!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})} aria-label={t('Start recording')}><Icon name="mic" size={13} /> <span className="mt-rec-word">{t('Start recording')}</span></button>}
         <span className="menu-anchor">
           <button type="button" className="win-btn mt-home-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('More')}><Icon name="more" size={14} /></button>
           {more && <Menu onClose={() => setMore(false)} items={[{ icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) }]} />}

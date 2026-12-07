@@ -46,7 +46,8 @@
 @media (max-width: 760px) {
   .sh-sheet { padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
   .sh-say input, .sh-folder select, .sh-who { font-size: 16px; }
-  .sh-sheet .modal-foot .btn { min-height: 40px; padding: 0 16px; }
-  .sh-sheet .modal-head .win-btn { min-width: 40px; min-height: 40px; }
+  .sh-sheet .modal-foot .btn { min-height: 44px; padding: 0 16px; }
+  .sh-sheet .modal-head .win-btn { min-width: 44px; min-height: 44px; }
+  .sh-menu button, .sh-scan { min-height: 44px; }
   .sh-what { display: none; }
 }

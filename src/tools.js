@@ -219,14 +219,14 @@ export const TOOLS = [
       { id: 'where', type: 'choice', label: tx('Where'), choices: [['corner', tx('Bottom right')], ['center', tx('Across the middle')], ['tile', tx('All over')]], default: 'corner' },
       { id: 'strength', type: 'choice', label: tx('How strong'), choices: [['light', tx('Mild')], ['medium', tx('Medium')], ['strong', tx('Strong')]], default: 'medium' },
     ] },
-  { id: 'img-rotate', group: 'pictures', icon: 'rotate', name: tx('Rotate & Flip'), about: tx('Pictures turned to any angle, or flipped horizontally or vertically.'), takes: PICTURES, files: 'each',
+  { id: 'img-rotate', group: 'pictures', icon: 'rotate', name: tx('Rotate and Flip'), about: tx('Pictures turned to any angle, or flipped horizontally or vertically.'), takes: PICTURES, files: 'each',
     words: 'rotate flip mirror flop turn sideways upside down angle horizontal vertical', say: ['rotate', 'rotate it', 'flip it'],
     opts: [
       { id: 'angle', type: 'choice', label: tx('Turn'), choices: [['0', tx('No turn')], ['90', tx('90° right')], ['180', tx('180° (upside down)')], ['270', tx('90° left')], ['custom', tx('Custom angle')]], default: '90' },
       { id: 'customAngle', type: 'number', label: tx('Angle (degrees)'), default: 45, min: -360, max: 360, when: { angle: 'custom' } },
       { id: 'flip', type: 'choice', label: tx('Flip'), choices: [['none', tx('No flip')], ['horizontal', tx('Horizontal (left to right)')], ['vertical', tx('Vertical (top to bottom)')], ['both', tx('Both')]], default: 'none' },
     ] },
-  { id: 'img-crop', group: 'pictures', icon: 'crop', name: tx('Crop Pictures'), about: tx('Crop to an aspect ratio preset or a custom area, safely inside the picture.'), takes: PICTURES, files: 'each', askFirst: true,
+  { id: 'img-crop', group: 'pictures', icon: 'crop', name: tx('Crop Pictures'), about: tx('Pictures cut to a shape, square, wide or tall, or to an area you set.'), takes: PICTURES, files: 'each', askFirst: true,
     words: 'crop trim cut aspect ratio square 1:1 16:9 4:3 4:5 9:16 rectangle', say: ['crop', 'crop it'],
     opts: [
       { id: 'preset', type: 'choice', label: tx('Shape'), choices: [['1:1', tx('Square (1:1)')], ['16:9', tx('Widescreen (16:9)')], ['4:3', tx('Standard (4:3)')], ['4:5', tx('Portrait (4:5)')], ['9:16', tx('Vertical (9:16)')], ['custom', tx('Custom area')]], default: '1:1' },

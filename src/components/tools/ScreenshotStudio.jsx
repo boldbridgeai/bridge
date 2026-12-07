@@ -6,7 +6,7 @@ import { t, tx } from '../../i18n/index.js'
 import { add as countUse } from '../../counts.js'
 import { download, iosApp } from '../../download.js'
 import { rawUrl } from '../files/fsapi.js'
-import { groupColor } from './toolsapi.js'
+import { groupColor, groupName } from './toolsapi.js'
 import { makeStitcher, rowSigs, frameLayout, unitFor, numbered, shotName } from './shotkit.js'
 import { COLORS, BACKDROPS, picture, framed, outSize, exportPng, calloutBox, norm, canvasOf } from './shotdraw.js'
 import './screenshot.css'
@@ -427,7 +427,8 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
     <header className="modal-head">
       <span className="tl-head-ico" data-c={tool?.color || groupColor('pictures')}><Icon name={tool?.icon || 'camera'} size={16} /></span>
       <h3>{t('Screenshot Studio')}</h3>
-      {src && <span className="tl-head-group muted small shot-dim num">{out ? t('{w} × {h} px', { w: num(out.W), h: num(out.H) }) : ''}</span>}
+      {src ? <span className="tl-head-group muted small shot-dim num">{out ? t('{w} × {h} px', { w: num(out.W), h: num(out.H) }) : ''}</span>
+        : <span className="tl-head-group muted small">{groupName(null, tool?.group || 'pictures')}</span>}
       <button type="button" className="win-btn" onClick={() => { if (busy?.what === 'scrolling') stopScrolling(); else onClose() }} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
     </header>
   )

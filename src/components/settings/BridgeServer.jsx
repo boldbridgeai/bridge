@@ -168,7 +168,7 @@ function ToolSwitches({ here }) {
       {error && <p className="mcp-error" role="alert"><Icon name="alert" size={13} />{error}</p>}
       {list && (
         <details className="mcp-tools">
-          <summary>{list.length ? t('{n} of {all} tools, as bridge_tool and in Terminal', { n, all: list.length }) : t('No tools here to offer')}</summary>
+          <summary><Icon name="chevron" size={11} />{list.length ? t('{n} of {all} tools, for AI apps and in Terminal', { n, all: list.length }) : t('No tools here to offer')}</summary>
           {list.length > 1 && (here || list.length > 8) && (
             <div className="mcp-tools-bar">
               {list.length > 8 && (

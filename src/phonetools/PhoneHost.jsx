@@ -50,6 +50,7 @@ function Away({ tool, pair, onClose }) {
         <header className="modal-head">
           <span className="tl-head-ico" data-c={color}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>
+          <span className="tl-head-group muted small">{t('Needs a computer')}</span>
           <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
         </header>
         <p className="tl-about muted">{t(tool.about)}</p>

@@ -176,7 +176,11 @@
 
 /* Tools They Can Run: a switch each, in two columns where there's room; one that touches files says
    why it's off. In Terminal: the command, and Add the Command. */
-.mcp-tools summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); }
+.mcp-tools summary { list-style: none; display: flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; font-size: 12.5px; color: var(--ink-2); }
+.mcp-tools summary::-webkit-details-marker { display: none; }
+.mcp-tools summary .icon { flex: none; color: var(--ink-3); transition: transform .15s; }
+.mcp-tools[open] summary .icon { transform: rotate(90deg); }
+.app.narrow :is(.mcp-tools, .mcp-byhand) summary { min-height: 44px; }
 .mcp-tools[open] summary { margin-bottom: 8px; }
 .mcp-tool-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 14px; }
 .mcp-tool { display: flex; align-items: flex-start; gap: 9px; min-height: 30px; padding: 4px 0; font-size: 12.5px; cursor: pointer; }
