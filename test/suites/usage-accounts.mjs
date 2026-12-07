@@ -665,10 +665,11 @@ try {
       pages.push(w)
       const p = w.p
       if (look.narrowest) await p.setViewportSize({ width: 320, height: 760 }) // the narrowest phones
+      // (The app up before Usage is asked for, or the ask goes unheard: WebKit was slower to it.)
       if (look.phone) {
         await p.waitForSelector('.tabbar button', { timeout: 15000 })
         await p.locator('.tabbar button', { hasText: 'Today' }).click()
-      }
+      } else await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
       const card = await openUsage(p)
       const heads = card.locator('.prov-list > .prov > .prov-head')
       await until(async () => (await heads.count()) === 4, 10000)
@@ -677,6 +678,7 @@ try {
         const pct = el.querySelector('.prov-pct')
         return {
           name: el.querySelector('.prov-name b')?.textContent, bar: box(el.querySelector('.prov-meter > :is(.u-bar, .seg-bar)')), value: box(pct),
+          nameEnd: Math.max(...[...el.querySelectorAll('.prov-name > *')].map((x) => box(x).r)),
           text: pct?.textContent, valueClass: pct?.className, tip: el.querySelector('.prov-meter')?.getAttribute('title') || '',
           fills: [...el.querySelectorAll('.prov-meter .u-fill')].map((f) => ({ cls: f.className, bg: f.style.background })),
           parts: [...el.querySelectorAll('.seg-part')].map((s) => ({ id: s.dataset.acct, tip: s.getAttribute('title'), fill: s.querySelector('.u-fill')?.className || '' })),
@@ -686,6 +688,7 @@ try {
       const same = (k, side) => rows.every((x) => x[k] && Math.abs(x[k][side] - rows[0][k][side]) <= 0.5)
       ok(rows.length === 4 && same('bar', 'l') && same('bar', 'r'), `${t}: every row's bar starts and ends at the same place`, rows.map((x) => [x.name, x.bar]))
       ok(same('value', 'l') && same('value', 'r'), `${t}: and every row's figure is in the same column`, rows.map((x) => [x.name, x.value, x.text]))
+      ok(rows.every((x) => x.nameEnd <= x.bar.l), `${t}: a name and its tags end before the bar (a tag gives way, not run under it)`, rows.map((x) => [x.name, x.nameEnd, x.bar.l]))
       const fills = rows.flatMap((x) => x.fills)
       ok(fills.length === 5 && fills.every((f) => /\bf-(good|warning|critical|unknown)\b/.test(f.cls) && !f.bg), `${t}: every bar is filled by its level, never an account's color`, fills)
       ok(by.Claude?.text === '60%' && /\bt-good\b/.test(by.Claude.valueClass) && !by.Claude.parts.length && /^5-hour: 60% left · resets in/.test(by.Claude.tip), `${t}: Claude's one account reads as a single agent's row: 60%, its level's color, its 5-hour window named on hover`, by.Claude)
