@@ -12,6 +12,7 @@
 // A transcript can pass 500 MB, so it's read in pieces (logread.js): all of it the first time, then
 // only what's been added.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { readAdded, readSlice, tailLines } from './logread.js'
 
@@ -296,8 +297,425 @@ function settle(all, foot, now) {
     }))
 }
 
-const ORDER = { running: 0, failed: 1, killed: 1, stopped: 2, ended: 2, done: 3 }
+const ORDER = { waiting: 0, running: 1, failed: 2, killed: 2, stopped: 3, ended: 3, done: 4 }
 const byState = (a, b) => (ORDER[a.status] ?? 2) - (ORDER[b.status] ?? 2) || (b.startedAt || '').localeCompare(a.startedAt || '')
+
+// --- Antigravity CLI (agy) and Gemini CLI subagents, background tasks & shortcut banners -----
+
+const agyBrainRoot = () => path.join(process.env.AGY_HOME || path.join(os.homedir(), '.gemini', 'antigravity-cli'), 'brain')
+
+function agyTranscriptOf(brainDir, id) {
+  if (!/^[\w-]{8,64}$/.test(String(id || ''))) return null
+  const dir = path.join(brainDir, id, '.system_generated', 'logs')
+  for (const n of ['transcript_full.jsonl', 'transcript.jsonl']) {
+    const f = path.join(dir, n)
+    if (fs.existsSync(f)) return f
+  }
+  return null
+}
+
+function agyUnwrapArgs(raw, compact) {
+  if (!raw || typeof raw !== 'object') return {}
+  if (!compact) return raw
+  const out = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith('[') && v.endsWith(']')) || (v.startsWith('{') && v.endsWith('}')))) {
+      try { out[k] = JSON.parse(v); continue } catch { /* keep string */ }
+    }
+    out[k] = v
+  }
+  return out
+}
+
+const agyToolHint = (a = {}) => {
+  for (const k of ['toolSummary', 'CommandLine', 'Description', 'Role', 'Path', 'ScriptPath', 'query', 'pattern', 'url', 'Prompt']) {
+    if (a[k]) return String(a[k]).split('\n')[0].slice(0, 160)
+  }
+  return ''
+}
+
+async function agyReadTailJsonl(file, maxBytes = 4 * 1024 * 1024) {
+  const st = await fs.promises.stat(file)
+  const lines = await tailLines(file, st.size, maxBytes)
+  const out = []
+  for (const l of lines) { try { out.push(JSON.parse(l)) } catch { /* partial */ } }
+  return { entries: out, st }
+}
+
+async function agyTaskOutput(logPath, brainDir) {
+  if (!logPath) return null
+  const clean = String(logPath).replace(/^file:\/\//i, '')
+  const resolved = path.resolve(clean)
+  const root = path.resolve(brainDir)
+  // Only read task logs inside Antigravity's own brain/<id>/.system_generated/tasks/ folder.
+  if (!resolved.startsWith(root + path.sep) || !/\.system_generated[/\\]tasks[/\\]task-\d+\.log$/.test(resolved)) return null
+  try {
+    const st = await fs.promises.stat(resolved)
+    const text = (await tailLines(resolved, st.size, 16 * 1024)).join('\n').replace(ANSI, '')
+    const lines = text.split('\n').map((l) => l.split('\r').filter(Boolean).pop() || '').map((l) => l.trimEnd())
+    while (lines.length && !lines.at(-1)) lines.pop()
+    return { mtimeMs: st.mtimeMs, lines: lines.slice(-40).map((l) => l.slice(0, 400)) }
+  } catch { return null }
+}
+
+// Parse Antigravity / Gemini terminal bottom lines for live subagent activity and pending
+// keyboard-shortcut approval banners (e.g. "ctrl+k approve", "alt+j jump to approval").
+export function agyFooterOf(screen) {
+  const lines = String(screen || '').replace(ANSI, '').split('\n').map((l) => l.replace(/\r$/, '').trimEnd())
+  const nonEmpty = lines.filter((l) => l.trim()).slice(-24)
+  const rows = []
+  const actions = []
+  const seenKey = new Set()
+  const addAct = (key, badge, label, primary = false) => {
+    if (seenKey.has(key)) return
+    seenKey.add(key)
+    actions.push({ key, badge, label, ...(primary ? { primary: true } : {}) })
+  }
+  let approvalLine = null
+  for (let i = nonEmpty.length - 1; i >= Math.max(0, nonEmpty.length - 10); i--) {
+    const l = nonEmpty[i]
+    const hasCtrlK = /\b(?:ctrl\+k|\^k|⌃k)\b/i.test(l) && /\b(?:approve|allow|confirm|accept)\b/i.test(l)
+    const hasAltJ = /\b(?:alt\+j|⌥j)\b/i.test(l) && /\b(?:jump|approve|review|next|subagent|pending)\b/i.test(l)
+    if (hasCtrlK || hasAltJ) {
+      if (hasCtrlK) addAct('ctrl+k', '⌃K', 'Approve', true)
+      if (hasAltJ) addAct('alt+j', '⌥J', 'Next approval')
+      if (/\btab\b[^\n]{0,20}\bamend\b/i.test(l)) addAct('tab', 'Tab', 'Amend')
+      if (/\besc\b[^\n]{0,20}\b(?:cancel|deny|reject|dismiss)\b/i.test(l)) addAct('esc', 'Esc', 'Cancel')
+      // Use the banner line (or the descriptive line just above it) as the approval summary.
+      const prev = nonEmpty[i - 1]
+      const cleanCur = l.replace(/[│┃╭╰╮╯─━]/g, '').trim()
+      const cleanPrev = prev && !/^[─━╭╰]+$/.test(prev.trim()) && /subagent|approval|waiting|command|permission|agent|worker/i.test(prev)
+        ? prev.replace(/[│┃╭╰╮╯─━]/g, '').trim() : ''
+      approvalLine = cleanPrev || cleanCur
+      break
+    }
+  }
+  // Subagent / background worker rows drawn in the terminal status strip or panel.
+  for (const l of nonEmpty.slice(-14)) {
+    const clean = l.replace(/[│┃]/g, '').trim()
+    // Explicit row: "● Researcher  Scanning files  12s" or "⠋ Subagent: Codebase Researcher · waiting for approval"
+    const row = /^[◯●◉○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏▸◆]\s+(?:(?:subagent|agent|worker)\s*[:·-]\s*)?([A-Za-z][\w .-]{1,40}?)(?:\s{2,}|\s*[·—-]\s+)(.+?)(?:\s{2,}(\d[\dhms ]*))?$/.exec(clean)
+    if (row && /subagent|worker|researcher|swarm|waiting|approval|running|working|task/i.test(clean) && !/esc to cancel|for shortcuts|shift\+tab/i.test(clean)) {
+      const waiting = /approval|waiting|ctrl\+k|permission/i.test(clean)
+      rows.push({ type: row[1].trim(), doing: row[2].trim().slice(0, 140), elapsed: row[3]?.trim() || null, status: waiting ? 'waiting' : 'running' })
+      continue
+    }
+    // Count badge in footer: "2 subagents running" / "1 subagent waiting for approval" / "2 background tasks"
+    const badge = /\b(\d+)\s+(subagents?|workers?|background tasks?)\b([^\n·|]*)/i.exec(clean)
+    if (badge && Number(badge[1]) > 0 && !rows.length) {
+      const n = Number(badge[1])
+      const what = /task/i.test(badge[2]) ? (n === 1 ? 'Background task' : `${n} background tasks`) : (n === 1 ? 'Subagent' : `${n} subagents`)
+      const detail = `${badge[0]}${badge[3] || ''}`.trim().slice(0, 140)
+      const waiting = /approval|waiting|ctrl\+k/i.test(clean)
+      rows.push({ type: what, doing: detail, elapsed: null, status: waiting ? 'waiting' : 'running' })
+    }
+  }
+  const approval = actions.length ? { text: (approvalLine || 'Pending subagent approval').slice(0, 200), actions } : null
+  return { rows, approval }
+}
+
+async function agySubagentDetails(brainDir, convId, fallbackStatus, fallbackStarted, now) {
+  const f = agyTranscriptOf(brainDir, convId)
+  if (!f) return { status: fallbackStatus, updatedAt: fallbackStarted || new Date(now).toISOString(), tools: 0, steps: [], result: null }
+  try {
+    const { entries, st } = await agyReadTailJsonl(f, 512 * 1024)
+    const compact = !f.endsWith('transcript_full.jsonl')
+    const stepsList = []
+    let tools = 0
+    for (const e of entries) {
+      if (e?.type !== 'PLANNER_RESPONSE') continue
+      const ts = e.created_at
+      const text = typeof e.content === 'string' ? e.content.trim() : ''
+      if (text) stepsList.push({ kind: 'text', text: text.slice(0, 600), ts })
+      for (const c of Array.isArray(e.tool_calls) ? e.tool_calls : []) {
+        if (!c?.name) continue
+        tools++
+        stepsList.push({ kind: 'tool', tool: c.name, hint: agyToolHint(agyUnwrapArgs(c.args, compact)), ts })
+      }
+    }
+    let status = fallbackStatus
+    if (status === 'running' && now - st.mtimeMs > 20 * 60 * 1000) status = 'stopped'
+    const result = status !== 'running' ? [...stepsList].reverse().find((s) => s.kind === 'text')?.text || null : null
+    return { status, updatedAt: new Date(st.mtimeMs).toISOString(), tools, steps: stepsList.slice(-12), result: result && result.slice(0, 4000) }
+  } catch {
+    return { status: fallbackStatus, updatedAt: fallbackStarted || new Date(now).toISOString(), tools: 0, steps: [], result: null }
+  }
+}
+
+async function agyListSubagents(mainFile, screen, now) {
+  const brainDir = mainFile ? path.resolve(path.dirname(mainFile), '..', '..', '..') : agyBrainRoot()
+  const items = []
+  const tasks = []
+  if (mainFile) {
+    try {
+      const { entries } = await agyReadTailJsonl(mainFile)
+      const compact = !mainFile.endsWith('transcript_full.jsonl')
+      const subMap = new Map() // id -> { id, convId, description, type, brief, startedAt, status, endAt }
+      const taskMap = new Map() // taskId -> { id, description, command, logPath, startedAt, status, summary }
+      const lastCmd = { summary: '', cmd: '' }
+
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i]
+        if (!e || typeof e !== 'object') continue
+        const ts = e.created_at || new Date(now).toISOString()
+
+        if (e.type === 'PLANNER_RESPONSE' && Array.isArray(e.tool_calls)) {
+          for (let j = 0; j < e.tool_calls.length; j++) {
+            const c = e.tool_calls[j]
+            if (!c?.name) continue
+            const a = agyUnwrapArgs(c.args, compact)
+            if (c.name === 'run_command') {
+              lastCmd.summary = String(a.toolSummary || '').slice(0, 140)
+              lastCmd.cmd = String(a.CommandLine || '').slice(0, 2000)
+            } else if (c.name === 'invoke_subagent') {
+              const res = entries[i + 1 + j]?.type === 'GENERIC' ? String(entries[i + 1 + j].content || '') : ''
+              const cid = /conversationId["']?\s*[:=]\s*["']?([\w-]{8,64})/i.exec(res)?.[1]
+                || /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(res)?.[1]
+                || `sub-${e.step_index ?? i}-${j}`
+              subMap.set(cid, {
+                id: cid,
+                convId: /^[\w-]{8,64}$/.test(cid) && !cid.startsWith('sub-') ? cid : null,
+                description: String(a.Role || a.TypeName || 'Subagent').slice(0, 120),
+                type: String(a.TypeName || 'subagent').slice(0, 48),
+                brief: String(a.Prompt || '').slice(0, 1200),
+                startedAt: ts,
+                status: 'running',
+                endAt: 0,
+              })
+            } else if (c.name === 'send_message' && a.Recipient && subMap.has(a.Recipient)) {
+              const s = subMap.get(a.Recipient)
+              s.status = 'running'
+              s.endAt = 0
+            } else if (c.name === 'manage_subagents') {
+              if (a.Action === 'kill_all') for (const s of subMap.values()) { if (s.status === 'running') { s.status = 'stopped'; s.endAt = Date.parse(ts) || now } }
+              else if (a.Action === 'kill' && Array.isArray(a.ConversationIds)) {
+                for (const cid of a.ConversationIds) {
+                  const s = subMap.get(cid)
+                  if (s) { s.status = 'stopped'; s.endAt = Date.parse(ts) || now }
+                }
+              }
+            } else if (c.name === 'swarm') {
+              const act = String(a.action || '')
+              const baseName = String(a.name || 'worker').slice(0, 48)
+              if (act === 'add') {
+                const count = Array.isArray(a.tasks) && a.tasks.length ? a.tasks.length : Number(a.n) > 1 ? Number(a.n) : 1
+                const names = count > 1 ? Array.from({ length: count }, (_, idx) => `${baseName}-${idx + 1}`) : [baseName]
+                for (const wn of names) {
+                  subMap.set(`swarm:${wn}`, {
+                    id: `swarm:${wn}`,
+                    convId: null,
+                    description: wn,
+                    type: 'swarm',
+                    brief: String(a.brief || '').slice(0, 1200),
+                    startedAt: ts,
+                    status: 'running',
+                    endAt: 0,
+                  })
+                }
+              } else if (act === 'kill') {
+                const s = subMap.get(`swarm:${baseName}`)
+                if (s) { s.status = 'stopped'; s.endAt = Date.parse(ts) || now }
+              }
+            }
+          }
+        } else if (e.type === 'GENERIC' && typeof e.content === 'string') {
+          const text = e.content
+          const bg = /Tool is running as a background task with task id:\s*(\S+)/i.exec(text)
+          if (bg) {
+            const tid = bg[1].replace(/["',.]+$/, '')
+            const desc = /Task Description:\s*(.+)/i.exec(text)?.[1]?.trim() || lastCmd.summary || lastCmd.cmd || 'Background command'
+            const logUrl = /Task logs are available at:\s*(\S+)/i.exec(text)?.[1] || null
+            taskMap.set(tid, {
+              id: tid,
+              kind: 'shell',
+              description: (lastCmd.summary || desc).slice(0, 140),
+              command: (lastCmd.cmd || desc).slice(0, 2000),
+              logPath: logUrl,
+              startedAt: ts,
+              status: 'running',
+              summary: null,
+            })
+          }
+          const cancelled = /Task "([^"]+)" cancelled\./i.exec(text)
+          if (cancelled && taskMap.has(cancelled[1])) {
+            const t = taskMap.get(cancelled[1])
+            t.status = 'stopped'
+            t.summary = 'Cancelled'
+          }
+        } else if (e.type === 'SYSTEM_MESSAGE' && typeof e.content === 'string') {
+          const text = e.content
+          const sender = /sender=([^\s\]]+)/.exec(text)?.[1]
+          if (sender && subMap.has(sender)) {
+            const s = subMap.get(sender)
+            s.status = 'done'
+            s.endAt = Date.parse(ts) || now
+          }
+          const fin = /Task id "([^"]+)" (finished with result|was canceled)/i.exec(text)
+          const tid = fin?.[1] || (sender && taskMap.has(sender) ? sender : null)
+          if (tid && taskMap.has(tid)) {
+            const t = taskMap.get(tid)
+            if (/was canceled/i.test(text)) {
+              t.status = 'stopped'
+              t.summary = 'Cancelled'
+            } else {
+              const code = /Command exited with code (\d+)/i.exec(text)?.[1]
+              t.status = code && code !== '0' ? 'failed' : 'done'
+              t.summary = code != null ? `Command exited with code ${code}` : 'Finished'
+            }
+          }
+        }
+      }
+
+      for (const s of [...subMap.values()].reverse()) {
+        const startedMs = Date.parse(s.startedAt) || now
+        if (s.status !== 'running' && now - (s.endAt || startedMs) > RECENT_MS) continue
+        const det = s.convId
+          ? await agySubagentDetails(brainDir, s.convId, s.status, s.startedAt, now)
+          : { status: s.status === 'running' && now - startedMs > 20 * 60 * 1000 ? 'stopped' : s.status, updatedAt: s.startedAt, tools: 0, steps: [], result: null }
+        // Subagent transcript written after its last parent message: active again.
+        let status = det.status
+        if (s.convId && status === 'done' && s.endAt && Date.parse(det.updatedAt) > s.endAt + 5000) status = 'running'
+        items.push({
+          id: s.id,
+          description: s.description,
+          type: s.type,
+          background: true,
+          status,
+          startedAt: s.startedAt,
+          updatedAt: det.updatedAt,
+          tools: det.tools,
+          brief: s.brief,
+          steps: det.steps,
+          result: det.result,
+        })
+        if (items.length >= MAX) break
+      }
+
+      for (const t of [...taskMap.values()].reverse()) {
+        const startedMs = Date.parse(t.startedAt) || now
+        const out = await agyTaskOutput(t.logPath, brainDir)
+        const lastMs = Math.max(startedMs, out?.mtimeMs || 0)
+        if (t.status !== 'running' && now - lastMs > RECENT_MS) continue
+        let status = t.status
+        if (status === 'running' && now - lastMs > RECENT_MS) status = 'ended'
+        tasks.push({
+          id: t.id,
+          kind: 'shell',
+          description: t.description,
+          command: t.command,
+          by: null,
+          status,
+          startedAt: t.startedAt,
+          updatedAt: new Date(lastMs).toISOString(),
+          summary: t.summary,
+          output: out?.lines || null,
+          event: null,
+        })
+        if (tasks.length >= MAX) break
+      }
+    } catch { /* log unreadable or being rotated */ }
+  }
+
+  const foot = agyFooterOf(await screenOf(screen))
+  if (!items.some((i) => i.status === 'running' || i.status === 'waiting') && foot.rows.length) {
+    for (let i = 0; i < foot.rows.length; i++) {
+      const r = foot.rows[i]
+      items.unshift({ id: `screen-${i}`, description: r.doing, type: r.type, status: r.status, fromScreen: true, elapsed: r.elapsed, steps: [], tools: 0 })
+    }
+  } else if (foot.approval && items.some((i) => i.status === 'running')) {
+    const first = items.find((i) => i.status === 'running')
+    if (first) first.status = 'waiting'
+  }
+  items.sort(byState)
+  tasks.sort(byState)
+  const running = items.filter((i) => i.status === 'running' || i.status === 'waiting').length + tasks.filter((t) => t.status === 'running').length
+  return { items, tasks, running, ...(foot.approval ? { approval: foot.approval } : {}) }
+}
+
+async function geminiListSubagents(mainFile, screen, now) {
+  const items = []
+  const tasks = []
+  if (mainFile) {
+    try {
+      let records = []
+      if (mainFile.endsWith('.json')) {
+        records = JSON.parse(await fs.promises.readFile(mainFile, 'utf8')).messages || []
+      } else {
+        records = (await agyReadTailJsonl(mainFile)).entries
+      }
+      const byId = new Map()
+      const order = []
+      for (const r of records) {
+        if (!r?.id || !r.type) continue
+        if (!byId.has(r.id)) order.push(r.id)
+        byId.set(r.id, r)
+      }
+      const seen = new Set()
+      for (const id of [...order].reverse()) {
+        const r = byId.get(id)
+        if (r.type !== 'gemini') continue
+        const ts = r.timestamp || new Date(now).toISOString()
+        for (const c of [...(r.toolCalls || [])].reverse()) {
+          if (!c?.name) continue
+          const cid = c.id || `${id}:${c.name}`
+          if (seen.has(cid)) continue
+          seen.add(cid)
+          const st = String(c.status || '').toLowerCase()
+          const mapped = st === 'awaiting_approval' || st === 'confirming' ? 'waiting'
+            : st === 'executing' || st === 'scheduled' || st === 'validating' ? 'running'
+            : st === 'success' ? 'done'
+            : st === 'cancelled' || st === 'canceled' ? 'stopped'
+            : st === 'error' ? 'failed' : 'done'
+          const a = c.args || {}
+          const isSub = /agent|subagent|investigator|generalist|delegate/i.test(c.name)
+          const isShell = /shell|bash|command/i.test(c.name)
+          if (isSub && items.length < MAX) {
+            const startedMs = Date.parse(ts) || now
+            if (mapped !== 'running' && mapped !== 'waiting' && now - startedMs > RECENT_MS) continue
+            items.push({
+              id: cid,
+              description: String(a.description || a.objective || a.prompt || c.name).split('\n')[0].slice(0, 120),
+              type: c.name,
+              background: true,
+              status: mapped,
+              startedAt: ts,
+              updatedAt: ts,
+              tools: 1,
+              brief: String(a.prompt || a.objective || '').slice(0, 1200),
+              steps: [],
+              result: typeof c.resultDisplay === 'string' ? c.resultDisplay.slice(0, 4000) : null,
+            })
+          } else if (isShell && (mapped === 'running' || mapped === 'waiting') && tasks.length < MAX) {
+            tasks.push({
+              id: cid,
+              kind: 'shell',
+              description: String(a.description || a.command || 'Shell command').split('\n')[0].slice(0, 140),
+              command: String(a.command || '').slice(0, 2000),
+              by: null,
+              status: mapped === 'waiting' ? 'running' : mapped,
+              startedAt: ts,
+              updatedAt: ts,
+              summary: null,
+              output: null,
+              event: null,
+            })
+          }
+        }
+      }
+    } catch { /* unreadable */ }
+  }
+  const foot = agyFooterOf(await screenOf(screen))
+  if (!items.some((i) => i.status === 'running' || i.status === 'waiting') && foot.rows.length) {
+    for (let i = 0; i < foot.rows.length; i++) {
+      const r = foot.rows[i]
+      items.unshift({ id: `screen-${i}`, description: r.doing, type: r.type, status: r.status, fromScreen: true, elapsed: r.elapsed, steps: [], tools: 0 })
+    }
+  }
+  items.sort(byState)
+  tasks.sort(byState)
+  const running = items.filter((i) => i.status === 'running' || i.status === 'waiting').length + tasks.filter((t) => t.status === 'running').length
+  return { items, tasks, running, ...(foot.approval ? { approval: foot.approval } : {}) }
+}
 
 // Running in the terminal but not in its logs (a Claude Code that keeps them somewhere new): the
 // footer's rows, so you still see what each one is doing.
@@ -312,9 +730,11 @@ function withFooter(items, foot) {
 const screenOf = async (screen) => (typeof screen === 'function' ? screen() : screen)
 
 // mainFile: the session's own transcript (or null); screen: its terminal's last lines, or how to
-// read them.
-export async function listSubagents(mainFile, screen = '') {
+// read them; kind: 'claude' (default), 'agy', or 'gemini'.
+export async function listSubagents(mainFile, screen = '', kind = 'claude') {
   const now = Date.now()
+  if (kind === 'agy') return agyListSubagents(mainFile, screen, now)
+  if (kind === 'gemini') return geminiListSubagents(mainFile, screen, now)
   let items = []
   let tasks = []
   let found = []
@@ -348,16 +768,21 @@ const doingOf = (it) => {
   return (last.kind === 'tool' ? `${last.tool} ${last.hint || ''}` : last.text.split('\n')[0]).trim().slice(0, 140) || null
 }
 
-async function summaryOf(file, screen) {
+async function summaryOf(file, screen, kind = 'claude') {
   const now = Date.now()
   let items = []
-  if (file) {
-    const c = await scan(file)
-    items = (await subagents(file, c, now)).map((s) => s.item)
+  if (kind === 'agy' || kind === 'gemini') {
+    const r = await listSubagents(file, screen, kind)
+    items = r.items || []
+  } else {
+    if (file) {
+      const c = await scan(file)
+      items = (await subagents(file, c, now)).map((s) => s.item)
+    }
+    items = withFooter(items, footerOf(await screenOf(screen))).sort(byState)
   }
-  items = withFooter(items, footerOf(await screenOf(screen))).sort(byState)
-  const on = items.filter((i) => i.status === 'running')
-  const just = items.filter((i) => i.status !== 'running' && !i.fromScreen && now - Date.parse(i.updatedAt) < JUST_MS)
+  const on = items.filter((i) => i.status === 'running' || i.status === 'waiting')
+  const just = items.filter((i) => i.status !== 'running' && i.status !== 'waiting' && !i.fromScreen && now - Date.parse(i.updatedAt) < JUST_MS)
   if (!on.length && !just.length) return null
   return {
     running: on.length,
@@ -369,15 +794,16 @@ async function summaryOf(file, screen) {
 // a: an agent from the fleet. locate(a): its transcript; read(paneId): its screen. What's known
 // now (null for none), with a fresh look started when it's due.
 export function runningFor(a, { locate, read }) {
-  if (!a.caps?.subagents || !a.sessionId) { looks.delete(a.paneId); return null }
-  const key = `${a.sessionId}|${a.status}`
+  if (!a.caps?.subagents || (!a.sessionId && a.kind === 'claude')) { looks.delete(a.paneId); return null }
+  if (!a.sessionId && a.status !== 'working' && a.status !== 'blocked') { looks.delete(a.paneId); return null }
+  const key = `${a.kind}|${a.sessionId || ''}|${a.status}`
   let s = looks.get(a.paneId)
   if (!s) looks.set(a.paneId, (s = { key: null, when: 0, busy: false, v: null }))
-  const due = s.key !== key || Date.now() - s.when > (a.status === 'working' || s.v ? 3000 : 30000)
+  const due = s.key !== key || Date.now() - s.when > (a.status === 'working' || a.status === 'blocked' || s.v ? 3000 : 30000)
   if (due && !s.busy) {
     s.busy = true
     s.key = key
-    ;(async () => { s.v = await summaryOf(locate(a), () => read(a.paneId).catch(() => '')) })()
+    ;(async () => { s.v = await summaryOf(a.sessionId ? locate(a) : null, () => read(a.paneId).catch(() => ''), a.kind) })()
       .catch(() => { /* its logs aren't readable now: as it was */ })
       .finally(() => { s.busy = false; s.when = Date.now() })
   }
