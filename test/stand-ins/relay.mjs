@@ -36,6 +36,10 @@
 //                        computer never hears the hello
 //   POST /_test/honest   neither, as before
 //   POST /_test/count    start counting again
+//   PUT  /_test/shared/<id>/<n>?type=…   a file the phone app holds of what was shared from another
+//                        app (mobile/: SharedFiles), which the app itself answers at
+//                        /_relay/shared/<id>/<n> (with Range), never the relay: stood in for here, for
+//                        the page in a browser (the relay of your own and Bridge AI's answer 404 there)
 //   GET  /_test/state    how many computers and phones are connected, the phones' messages each way
 //                        (up, down and their bytes) and the bytes of the page's files (page), and
 //                        each of the phone page's own files asked for (asked: its path, when, and
@@ -176,7 +180,35 @@ const request = (req, at = port) => {
   return r
 }
 
+// What the phone app holds of what was shared (PUT /_test/shared/…), served as the app serves it.
+const shared = new Map() // `${id}/${n}` -> { body, type }
+const ranges = [] // the parts asked for, for a test to see they came a part at a time
+const SHARED = /^\/_relay\/shared\/([\w-]+)\/(\d+)$/
 const server = http.createServer(async (req, res) => {
+  const sh = SHARED.exec(new URL(req.url, 'http://x').pathname)
+  if (sh && req.method === 'GET') {
+    const f = shared.get(`${sh[1]}/${sh[2]}`)
+    if (!f) { res.writeHead(404, { 'cache-control': 'no-store' }); return res.end() }
+    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '')
+    if (m && Number(m[1]) < f.body.length) {
+      const a = Number(m[1])
+      const z = m[2] ? Math.min(Number(m[2]), f.body.length - 1) : f.body.length - 1
+      ranges.push(`${sh[1]}/${sh[2]} ${req.headers.range}`)
+      res.writeHead(206, { 'content-type': f.type, 'content-range': `bytes ${a}-${z}/${f.body.length}`, 'content-length': z - a + 1, 'cache-control': 'no-store' })
+      return res.end(f.body.subarray(a, z + 1))
+    }
+    res.writeHead(200, { 'content-type': f.type, 'content-length': f.body.length, 'cache-control': 'no-store' })
+    return res.end(f.body)
+  }
+  if (req.url.startsWith('/_test/shared/') && req.method === 'PUT') {
+    const u = new URL(req.url, 'http://x')
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    shared.set(u.pathname.slice('/_test/shared/'.length), { body: Buffer.concat(chunks), type: u.searchParams.get('type') || 'application/octet-stream' })
+    res.setHeader('content-type', 'application/json')
+    return res.end(JSON.stringify({ ok: true }))
+  }
+  if (req.url === '/_test/ranges') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify(ranges)) }
   if (req.url.startsWith('/_test/')) {
     const what = req.url.slice(7)
     if (what === 'freeze') frozen = true

@@ -1449,12 +1449,14 @@ app.get('/api/frames/:id', (req, res) => {
 const tx = (fn) => async (req, res) => {
   try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.missing ? { missing: true } : {}) }) }
 }
-// Who's sending: another of your devices, a paired phone (through the relay), or this computer.
+// Who's sending: another of your devices, a paired phone (through the relay), or this computer. One
+// this computer doesn't have (removed meanwhile) is unknown, and turned away (transfers.js begin).
 const sender = (req) => {
   const id = req.headers['x-bridge-relay']
   if (!id) return fromHere(req) ? { kind: 'here', id: 'here', here: true } : { kind: 'browser', id: 'browser' }
   const d = relay.deviceOf(id)
-  return { kind: d?.kind === 'computer' ? 'machine' : 'phone', id: String(id), name: d?.name || null }
+  if (!d) return { kind: 'unknown', id: String(id) }
+  return { kind: d.kind === 'computer' ? 'machine' : 'phone', id: String(id), name: d.name || null }
 }
 transfers.use({
   rootOf,

@@ -94,6 +94,26 @@ try {
   ok(!/https?:\/\/|URLSession|HttpURLConnection|openConnection/.test(toolsSwift.replace(/\/\/.*$/gm, '')) && !/HttpURLConnection|openConnection|URL\(/.test(toolsKt.replace(/\/\/.*$/gm, '')), 'and neither app\'s side of the tools reaches the network', null)
   ok(/<provider[\s\S]*?android:authorities="\$\{applicationId\}\.tools"[\s\S]*?android:exported="false"/.test(manifest) && /<cache-path name="tools" path="tools\/" \/>/.test(read(...ANDROID, 'src', 'main', 'res', 'xml', 'tool_files.xml')), 'Android shares what a tool made from one folder of its cache, given only to the app picked', null)
 
+  // ---------- Android: Bridge AI in other apps' share sheets ----------
+  // ShareActivity takes ACTION_SEND and ACTION_SEND_MULTIPLE of any kind; SharedFiles copies only
+  // content:// addresses of other apps (a file:// one could name this app's own files, its pairing
+  // among them), each 2 GB at most and 50 at once, and serves them to the page at
+  // /_relay/shared/<id>/<n> itself, never the relay, only the batch it holds; the page says when
+  // they're sent or let go, from its main frame, and they're deleted.
+  const share = read(...KT, 'ShareActivity.kt')
+  const held = read(...KT, 'SharedFiles.kt')
+  const act = /<activity\s+android:name="\.ShareActivity"[\s\S]*?<\/activity>/.exec(manifest)?.[0] || ''
+  ok(/android:exported="true"/.test(act) && /android\.intent\.action\.SEND"/.test(act) && /android\.intent\.action\.SEND_MULTIPLE"/.test(act) && (act.match(/<data android:mimeType="\*\/\*" \/>/g) || []).length === 2 && /category\.DEFAULT/.test(act),
+    'Android: the share target takes one thing or many, of any kind (ShareActivity)', act)
+  ok(/it\.scheme == "content" && it\.authority\?\.startsWith\(BuildConfig\.APPLICATION_ID\) != true/.test(held) && !/openInputStream\(Uri\.fromFile|scheme == "file"/.test(held),
+    'it reads only content:// addresses of other apps, never a file:// one (which could name the app\'s own files)', null)
+  ok(/const val EACH = 2L \* 1024 \* 1024 \* 1024/.test(held) && /const val MOST = 50/.test(held) && /if \(n > EACH\) return -n/.test(held) && /SharedFiles\.take\(applicationContext, shared\)/.test(share),
+    'one file 2 GB at most, stopped as it copies when it says no size, and 50 things at once', null)
+  ok(/if \(path\.startsWith\("\/_relay\/shared\/"\) && \(method == null \|\| method == "GET"\)\) return SharedFiles\.serve\(/.test(page) && /parts\[2\] == batch\.optString\("id"\)/.test(held),
+    'the page reads each file from the app at /_relay/shared/<id>/<n> (never the relay), only the batch it holds', null)
+  ok(handler.indexOf('"sharedDone" ->') > handler.indexOf('if (origin == null || origin != relay) return') && /shared: \(\) => JSON\.stringify\(shared\)/.test(js) && /sharedDone: \(id\) => post\('sharedDone'/.test(js),
+    'only the page showing, from its main frame, says they\'re sent or let go (and they\'re deleted)', null)
+
   // ---------- The apps' scanner, for Bridge AI's Scan QR code ----------
   // A page can open the scanner and no more: what's scanned pairs as an opened pairing link does
   // (asking first), or, asked for a link (Link a device), goes back to the page that asked, and only a

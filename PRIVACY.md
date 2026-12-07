@@ -954,6 +954,12 @@ and, through it, end to end to your computer. Tools on the phone (below) send no
   scan paper into a PDF in Tools. The scanner's pictures stay on the phone; a photo you attach goes
   end-to-end encrypted to your computer, like the message. Bridge AI in a phone's browser uses the camera only while you Scan QR
   code, after the browser asks, and reads the code on the phone too.
+- **Shared from another app**: what you share to Bridge AI from another app's share sheet (photos,
+  files, links, words) is copied into the app's own storage (on iPhone, through a folder the share
+  extension and the app share, emptied as soon as the app takes it), kept on the phone only until
+  you send it or let it go, and deleted then (or after a day). Sent, it goes end-to-end encrypted to
+  the computer you pick, into its Bridge AI Inbox (in the home folder there) or the folder you pick,
+  for a tool or Chief of Staff there if you ask. Nothing is sent anywhere else.
 - **Microphone**: only while you dictate a message, record a voice note or take notes in a
   meeting. The sound goes end-to-end encrypted to your computer, which turns it into text there
   (or, for a meeting, with the speech service you picked on it). The phone asks for the microphone

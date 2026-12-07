@@ -1,0 +1,52 @@
+/* What you shared from another app on the phone, and where it goes (SharedSheet.jsx): the tools'
+   sheet, its rows quiet with the colour on their icons, one picked at a time. */
+.sh-sheet { width: min(480px, 100%); gap: 12px; align-content: start; }
+.sh-sheet .modal-head h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sh-thumbs { display: flex; gap: 8px; min-width: 0; }
+.sh-thumbs img, .sh-thumb { width: 56px; height: 56px; border-radius: 10px; flex: none; object-fit: cover; background: var(--pane-2); border: 1px solid var(--line); }
+.sh-thumb { display: grid; place-items: center; color: var(--ink-3); }
+.sh-more-n { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.sh-size { margin: -6px 0 0; }
+.sh-left { margin: 0; color: var(--ink-2); }
+.sh-left .icon { vertical-align: -1px; color: var(--ink-3); }
+.sh-to { display: flex; align-items: center; gap: 10px; }
+.sh-to-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: inherit; font-size: 13.5px; min-width: 0; }
+.sh-to-btn b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-to-btn .icon { color: var(--ink-3); flex: none; }
+.sh-menu { display: grid; gap: 2px; padding: 4px; margin-top: -6px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--pane); box-shadow: 0 10px 30px -12px rgba(16, 24, 40, .3); }
+.sh-menu button { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; }
+.sh-menu button > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-menu button:hover, .sh-menu button[aria-checked="true"] { background: var(--pane-2); }
+.sh-menu .icon { color: var(--ink-3); flex: none; }
+.sh-list { display: grid; gap: 4px; min-width: 0; }
+.sh-head { margin: 10px 2px 2px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.sh-row { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 48px; padding: 6px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background .12s, border-color .12s; }
+.sh-row:hover:not(:disabled) { background: var(--pane-2); }
+.sh-row.on { background: var(--pane-2); border-color: var(--line-2); }
+.sh-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sh-ico { width: 28px; height: 28px; border-radius: 8px; }
+.sh-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.sh-text b { font-size: 13.5px; font-weight: 500; }
+.sh-text .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-check { width: 18px; flex: none; display: grid; place-items: center; color: var(--accent); }
+.sh-folder { margin: 0 0 4px 49px; }
+.sh-more { justify-self: start; margin-left: 49px; }
+.sh-say { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink-3); }
+.sh-say.on, .sh-say:focus-within { border-color: var(--accent); background: var(--pane); }
+.sh-say input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: 13.5px var(--font); }
+.sh-who { flex: none; max-width: 40%; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--pane); color: var(--ink-2); font: inherit; font-size: 12.5px; }
+.sh-scan { justify-self: start; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; margin-top: 6px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; }
+.sh-scan .icon { color: var(--ink-3); }
+.sh-away { margin: 0 0 4px; color: var(--ink-2); }
+.sh-going { display: grid; gap: 6px; }
+.sh-said { margin: 0; font-size: 14px; }
+.sh-where { margin: -6px 0 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.sh-what { flex: 1; min-width: 0; }
+
+@media (max-width: 760px) {
+  .sh-sheet { padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .sh-say input, .sh-folder select, .sh-who { font-size: 16px; }
+  .sh-sheet .modal-foot .btn { min-height: 40px; padding: 0 16px; }
+  .sh-sheet .modal-head .win-btn { min-width: 40px; min-height: 40px; }
+  .sh-what { display: none; }
+}

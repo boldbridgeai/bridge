@@ -60,6 +60,27 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/tool_files" />
         </provider>
+        <!-- Bridge AI in the share sheet of other apps: photos, videos, files, links and words, one
+             thing or many (ShareActivity), handed to the app, which asks where they go. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="Bridge AI"
+            android:theme="@style/Theme.BridgeAI.Share"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <!-- The QR scanner: zxing's, upright (it would open sideways) and clear of the bars. -->
         <activity
             android:name=".ScanActivity"

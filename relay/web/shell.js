@@ -24,17 +24,25 @@
 // When Bridge AI on your computer is updated while this page is open, Bridge AI in the frame loads
 // its new version by itself (src/fresh.js); one from before that can't, and this page does it for
 // it (fresh() below).
+//
+// In the apps, what you share to Bridge AI from another app (photos, files, links, words) is held by
+// the app and handed to Bridge AI in the frame from here (bridgeRelay.shared, below), which shows
+// where it can go.
 import { phoneHello, phoneFinish, newKey, rawPublic, b64u, splitCode, normCode, formatCode, plainFrame, readPlain, K, pack, unpack, json, text, utf8, CHUNK, WINDOW, more, granter } from './link.js'
 import * as offline from './offline.js'
 
 const $ = (id) => document.getElementById(id)
 // A start screen in front of Bridge AI (or Bridge AI, with null). Bridge AI stays loaded behind it,
 // so its banner goes with it, and comes back with it (showApp).
-const show = (id) => { for (const s of ['pair', 'wait', 'home']) $(s).hidden = s !== id; $('use-app').hidden = true; if (id) { $('app').hidden = true; $('away').hidden = true; bar(null); listOthers(); offerDemo() } }
+const show = (id) => { for (const s of ['pair', 'wait', 'home']) $(s).hidden = s !== id; $('use-app').hidden = true; if (id) { $('app').hidden = true; $('away').hidden = true; bar(null); listOthers(); offerDemo() } sharedCard() }
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 const onAndroid = /Android/.test(navigator.userAgent)
 // The iPhone app; the Android app runs this same page, and says so in its user agent.
 const native = window.bridgeNative || null
+// What you shared from another app, while the app holds it (below): { id, items, left } or null.
+let shared = null
+let sharedHeard = false // Bridge AI in the frame took it (subscribed) since the frame last loaded
+let sharedStuck = false // ...or didn't, a while after it loaded: Bridge AI there is from before
 // The iPhone app opens this page at an address of its own each time (?load=…), so WebKit loads it as
 // a new page rather than the same one again in place: in a page loaded again in place, Back to where
 // Bridge AI had opened in it took Bridge AI's frame to a blank page, a black screen. The address is
@@ -560,6 +568,94 @@ function linkOnly() {
   $('code').placeholder = 'https://…/#pair=…'
   $('code').style.textTransform = 'none'
 }
+
+// ---------- what you shared from another app (the apps) ----------
+// Photos, files, links or words shared to Bridge AI from another app on the phone: the iPhone's share
+// extension and Android's share target (mobile/). The app holds them in a folder of its own (the
+// iPhone's taken out of the extension's shared container as soon as the app has them) until you
+// send them or let them go, and gives them here: bridgeNative.shared as the page loads (iPhone),
+// bridgeAndroid.shared() (Android), and bridgeShared(it) when more come while the page is open. It's
+// { id, items: [{ n, kind: 'file' | 'text' | 'link', name, type, size, text }], left: [{ name, size,
+// why }] }, left being what the phone didn't take (too big, too many). Bridge AI in the frame (from
+// your computer: src/share) shows where they can go, reads each file from the app at
+// /_relay/shared/<id>/<n> (a part at a time, with Range), and says when they've gone (done), so the
+// app lets go of them. With no Bridge AI to show it (no computer paired yet, one that isn't
+// answering, or Bridge AI there from before this), a card here says so, with Let Them Go.
+const SHARED_MAX = 100
+const SHARED_ID = /^[A-Za-z0-9_-]{8,64}$/
+const sharedText = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '')
+function sharedOf(b) {
+  if (!b || typeof b !== 'object' || !SHARED_ID.test(String(b.id || ''))) return null
+  const items = (Array.isArray(b.items) ? b.items : []).slice(0, SHARED_MAX).map((x, i) => ({
+    n: Number.isSafeInteger(x?.n) ? x.n : i,
+    kind: ['file', 'text', 'link'].includes(x?.kind) ? x.kind : 'file',
+    name: sharedText(x?.name, 255) || 'file',
+    type: sharedText(x?.type, 120) || 'application/octet-stream',
+    size: Number.isSafeInteger(x?.size) && x.size >= 0 ? x.size : 0,
+    text: sharedText(x?.text, 100000),
+  })).filter((x) => x.kind === 'file' || x.text)
+  const left = (Array.isArray(b.left) ? b.left : []).slice(0, SHARED_MAX).map((x) => ({ name: sharedText(x?.name, 255) || 'file', size: Number(x?.size) || 0, why: sharedText(x?.why, 40) || 'big' }))
+  return items.length || left.length ? { id: b.id, items, left, from: sharedText(b.from, 80) || null } : null
+}
+const sharedSubs = new Set()
+function sharedChanged() {
+  for (const fn of [...sharedSubs]) { try { fn(shared) } catch { sharedSubs.delete(fn) } } // (a frame that's gone)
+  sharedCard()
+}
+// The app: more shared while this page is open (it holds only the newest).
+window.bridgeShared = (b) => {
+  shared = sharedOf(b)
+  sharedStuck = false
+  sharedChanged()
+  if (shared && appShown && !$('app').hidden) watchShared()
+}
+// Sent, or let go: the app deletes its copies.
+function sharedDone(id) {
+  if (!shared || shared.id !== id) return
+  shared = null
+  sharedStuck = false
+  if (native) native.post({ type: 'shared-done', id })
+  else window.bridgeAndroid?.sharedDone?.(id)
+  sharedChanged()
+}
+// Bridge AI in the frame from before this doesn't take it: said, a while after it loaded.
+let sharedTimer = 0
+function watchShared() {
+  clearTimeout(sharedTimer)
+  sharedTimer = setTimeout(() => { if (shared && !sharedHeard && appShown && !$('app').hidden) { sharedStuck = true; sharedCard() } }, 8000)
+}
+const sharedApi = {
+  get: () => shared,
+  // fn(shared or null) each time it changes; the way to stop hearing it.
+  subscribe: (fn) => { sharedHeard = true; if (sharedStuck) { sharedStuck = false; sharedCard() } sharedSubs.add(fn); return () => { sharedSubs.delete(fn) } },
+  // Where Bridge AI reads file n of it (the app answers, never the relay or the computer).
+  url: (n) => (shared ? `/_relay/shared/${shared.id}/${Math.max(0, Number(n) | 0)}` : null),
+  done: (id) => sharedDone(id),
+}
+function sharedWhat(b) {
+  const files = b.items.filter((x) => x.kind === 'file')
+  if (b.items.length === 1) return b.items[0].kind === 'link' ? 'A link' : b.items[0].kind === 'text' ? 'Some words' : b.items[0].name
+  if (files.length === b.items.length && files.every((x) => /^image\//.test(x.type))) return `${files.length} pictures`
+  return files.length === b.items.length ? `${files.length} files` : `${b.items.length} things`
+}
+function sharedCard() {
+  const el = $('shared')
+  if (!el) return
+  const showing = !!shared && ($('app').hidden || sharedStuck)
+  el.hidden = !showing
+  if (!showing) return
+  const what = shared.items.length ? sharedWhat(shared) : 'Nothing'
+  const name = thisComputer() === 'Your computer' ? 'your computer' : thisComputer()
+  $('shared-title').textContent = shared.items.length ? `${what} from another app` : 'Nothing could be taken from that app'
+  const left = shared.left.length ? ` ${shared.left.length === 1 ? `${shared.left[0].name} was` : `${shared.left.length} files were`} too big to take from the phone (2 GB at most).` : ''
+  $('shared-text').textContent = (sharedStuck
+    ? `Bridge AI on ${name} can't take things shared from the phone yet. Update Bridge AI there, then share again.`
+    : !paired?.hostKey && !$('pair').hidden
+      ? 'Pair a computer to send them to it. They wait here meanwhile.'
+      : `They wait here until Bridge AI on ${name} opens, then it asks where they go.`) + left
+}
+$('shared-go').onclick = () => { if (shared) sharedDone(shared.id) }
+shared = sharedOf(native ? native.shared : (() => { try { return JSON.parse(window.bridgeAndroid?.shared?.() || 'null') } catch { return null } })())
 
 // ---------- agents at work, on the lock screen (the apps) ----------
 // Bridge AI tells this page about its agents (bridgeRelay.activity). While any are working or
@@ -1679,6 +1775,8 @@ window.bridgeRelay = {
   tools: toolsIos || toolsAndroid ? phoneTools : null,
   // The apps' QR code scanner ({ pair, link }, above; null in a browser).
   scan: scanner,
+  // What you shared from another app ({ get, subscribe, url, done }, above).
+  shared: sharedApi,
   // Bridge AI's new version, once the computer has one (src/fresh.js).
   reload: () => { reloadApp().catch(() => reloadFrame()) },
   // The relay this page reaches its computer through, and following the computer to another one,
@@ -1816,6 +1914,7 @@ function showApp() {
   clearTimeout(stuckTimer)
   const f = $('app')
   f.hidden = false
+  sharedCard()
   if (away) awayBanner() // back from a start screen to what it last sent
   if (appShown) return
   appShown = true
@@ -1836,6 +1935,9 @@ function showApp() {
   // Match the app's background and bar colour around it (the notch and the Home indicator area).
   f.onload = () => {
     if (appShown && n === shown && frameSrc && frameBlank(f)) { recoverFrame(n); return }
+    // (Bridge AI there takes what you shared, or this says it can't.)
+    sharedHeard = false
+    if (shared) watchShared()
     try {
       const d = f.contentDocument
       d.documentElement.classList.toggle('bridge-saved', away)
