@@ -1390,3 +1390,5 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-insights-on { flex-wrap: wrap; }
 .app.narrow .mt-insights-acts { width: 100%; justify-content: flex-end; }
 .app.narrow .mt-insights-acts :is(.btn, .ghost-btn) { min-height: 40px; min-width: 40px; justify-content: center; font-size: 13px; }
+/* The narrowest phones (320 px): Meetings' name has its head's room; recording keeps its mic. */
+@container (max-width: 360px) { .mt-rec-word { display: none; } }

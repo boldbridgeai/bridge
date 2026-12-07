@@ -698,9 +698,9 @@ export function MateEmpty({ onLaunch, launching, error, code }) {
   const missing = code?.startsWith('install:') ? code.slice(8) : null
   return (
     <div className="mate-hero">
-      <div className="hero-mark"><Icon name="helm" size={30} /></div>
-      <h3>{t('No chief of staff running')}</h3>
-      <p>{t('Your chief of staff is the one agent you talk to. It sends each request to the agent already working on that topic, starts a new one in the right space when nothing fits, and reports back when the work is done.')}</p>
+      <div className="hero-mark" data-c="purple"><Icon name="helm" size={30} /></div>
+      <h3>{t('Chief of Staff isn\'t running')}</h3>
+      <p>{t('Your Chief of Staff is the one agent you talk to. It sends each request to the agent already working on that topic, starts a new one in the right space when nothing fits, and reports back when the work is done.')}</p>
       <button className="btn primary" onClick={onLaunch} disabled={launching}><Icon name="helm" /> {launching ? t('Launching…') : t('Start Chief of Staff')}</button>
       {error && <p className={missing ? 'muted' : 'error-text'}>{error}</p>}
       {missing && <InstallAgentButton kind={missing} label={t('Install it')} onCheck={onLaunch} />}
