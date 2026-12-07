@@ -63,6 +63,7 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
   const can = (x) => !x.advice && (here || x.kind !== 'apps')
   const on = useMemo(() => new Set(ticked ?? items.filter((x) => x.tick && can(x)).map((x) => x.id)), [ticked, items]) // eslint-disable-line react-hooks/exhaustive-deps
   const picked = items.filter((x) => on.has(x.id) && can(x))
+  const count = picked.reduce((n, x) => n + x.paths.length, 0)
   const tick = (id) => setTicked(() => { const n = new Set(on); if (n.has(id)) n.delete(id); else n.add(id); return [...n] })
 
   const start = async (opts = {}) => {
@@ -128,7 +129,7 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
         {asking && last ? (
           <section className="tl-confirm" role="alertdialog" aria-labelledby="tl-confirm-q">
             <h4 id="tl-confirm-q">{picked.length === 1 ? t('Move this to the Trash on {computer}?', { computer }) : t('Move these {n} to the Trash on {computer}?', { n: picked.length, computer })}</h4>
-            <p className="muted small">{t('{size} in all, {n} paths, each listed below. Nothing is deleted: each can be put back from the Trash, and the room comes back once the Trash is emptied.', { size: bytes(sizeOf(picked)), n: picked.reduce((n, x) => n + x.paths.length, 0) })}</p>
+            <p className="muted small">{count === 1 ? t('{size}, one path, listed below. Nothing is deleted: it can be put back from the Trash, and the room comes back once the Trash is emptied.', { size: bytes(sizeOf(picked)) }) : t('{size} in all, {n} paths, each listed below. Nothing is deleted: each can be put back from the Trash, and the room comes back once the Trash is emptied.', { size: bytes(sizeOf(picked)), n: count })}</p>
             <ul className="tl-confirm-list">
               {picked.map((x) => <li key={x.id} data-rec={x.id}><div><b>{nameOf(x)}</b><span className="tl-rec-size">{bytes(x.size)}</span></div><Paths list={x.paths} all /></li>)}
             </ul>
