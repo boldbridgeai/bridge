@@ -71,10 +71,12 @@ const saveNow = () => { clearTimeout(saveTimer); saveTimer = null; try { ensureD
 // Progress is saved every few seconds, not with every piece.
 const saveSoon = () => { if (!saveTimer) { saveTimer = setTimeout(saveNow, 3000); saveTimer.unref?.() } }
 
-// What this server's index.js knows: an agent's folder by its pane, and the agents here.
+// What this server's index.js knows: an agent's folder by its pane, the agents here, and how to say
+// that files landed in the Inbox (inbox: the desktop app's own notification).
 let rootOf = async () => { throw new Error('Not ready') }
 let agentsHere = async () => []
-export function use(o) { if (o.rootOf) rootOf = o.rootOf; if (o.agents) agentsHere = o.agents }
+let sayInbox = () => {}
+export function use(o) { if (o.rootOf) rootOf = o.rootOf; if (o.agents) agentsHere = o.agents; if (o.inbox) sayInbox = o.inbox }
 
 const fail = (message, { status = 400, code } = {}) => Object.assign(new Error(message), { status, code, fatal: true })
 const tilde = (p) => (p === HOME || p.startsWith(HOME + path.sep) ? `~${p.slice(HOME.length)}` : p)
@@ -198,7 +200,8 @@ async function closeFile(inc) {
 }
 const serial = (inc, fn) => { const s = slot(inc); const p = s.q.then(fn); s.q = p.catch(() => {}); return p }
 
-const fromOf = (who) => ({ kind: who?.kind || 'here', name: who?.name || null, id: who?.id || 'here' })
+// (forName: the phone another of your computers says it sends for, to name it as it lands.)
+const fromOf = (who) => ({ kind: who?.kind || 'here', name: who?.name || null, id: who?.id || 'here', ...(who?.forName ? { forName: String(who.forName).slice(0, 60) } : {}) })
 
 // A copy starts (or, with the same key from the same sender, carries on): how much of each file is
 // here already. { key, name, dir, files: [{ rel, size }], dirs, to }.
@@ -377,7 +380,53 @@ export async function finish(id) {
     if (inc.phone && !inc.dir) { await fsp.chmod(inc.final, 0o644).catch(() => {}); await quarantine(inc.final) }
     open.delete(inc.id)
     saveNow()
+    landedInInbox(inc)
     return landed(inc)
+  })
+}
+
+// ---------- what lands in the Inbox, said ----------
+// What one of your devices sends to the Inbox (a phone's share sheet, another computer's Send to) is
+// said on this computer, so nothing lands there unseen: once for each batch, naming the file (or how
+// many) and the device. A phone sends its files one after another, so it's said a moment after the
+// last of them lands, and not while more from that device is still coming in (for two minutes at
+// most). Not what this computer copied itself (a pull), nor what someone here put there.
+const SAY_MS = Number(process.env.BRIDGE_INBOX_SAY_MS) || 2500
+const SAY_MOST = 120_000
+const batches = new Map() // sender -> { from, landed: [{ id, name }], first, timer }
+// (A phone through another of your computers is a sender of its own, apart from that computer.)
+const senderOf = (f) => (f.forName ? `${f.id}|${f.forName}` : f.id)
+function landedInInbox(inc) {
+  if (inc.dest !== INBOX || inc.from.kind === 'here' || inc.from.id.startsWith('pull:')) return
+  const key = senderOf(inc.from)
+  const b = batches.get(key) || { from: inc.from, landed: [], first: Date.now() }
+  b.landed.push({ id: inc.id, name: path.basename(inc.final) })
+  batches.set(key, b)
+  sayLater(key, b)
+}
+function sayLater(key, b) {
+  clearTimeout(b.timer)
+  b.timer = setTimeout(() => sayBatch(key), SAY_MS)
+  b.timer.unref?.()
+}
+// A name as a notification shows it: nothing that turns text round or shows as nothing.
+const plain = (s, most = 60) => String(s || '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim().slice(0, most)
+function sayBatch(key) {
+  const b = batches.get(key)
+  if (!b) return
+  const coming = st.incoming.some((x) => senderOf(x.from) === key && x.state === 'coming' && x.dest === INBOX && Date.now() - (x.touched || x.at) < 30_000)
+  if (coming && Date.now() - b.first < SAY_MOST) return sayLater(key, b)
+  batches.delete(key)
+  const f = b.from
+  const who = f.forName ? `${plain(f.forName) || 'a phone'}, through ${plain(f.name) || 'another computer'}` : plain(f.name) || (f.kind === 'phone' ? 'your phone' : f.kind === 'machine' ? 'another computer' : 'another device')
+  const names = b.landed.map((x) => plain(x.name, 100) || 'A file')
+  const n = names.length
+  sayInbox({
+    id: b.landed[0].id, count: n,
+    title: n === 1 ? `${names[0]} from ${who}` : `${n} files from ${who}`,
+    body: n === 1 ? `In ${INBOX_NAME}.` : `${n === 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${n - 2} more`}, in ${INBOX_NAME}.`,
+    // (Clicked: the last of them shown where it landed, in the Inbox: reveal.)
+    reveal: b.landed.at(-1).id,
   })
 }
 // On a Mac, marked as from elsewhere, as a download is (Gatekeeper asks before anything in it runs).

@@ -13,8 +13,9 @@
 //
 // Never what a password manager copies: clipboard.js never reads past its marks, on any system, and
 // the phone apps check theirs (the iPhone's types, Android's EXTRA_IS_SENSITIVE) before anything
-// leaves the phone. A phone can't change anything here (Copy Here, Paste There, or whether phones may
-// take what you copied): only this computer itself can.
+// leaves the phone. Its settings (Copy Here, Paste There, or whether phones may take what you copied)
+// are changed only by a person: in this computer's own app window, or on a phone paired with it
+// (index.js), never by a program with the key, a browser tab, Tailscale or another computer.
 //
 // Kept in ~/.bridge-ai/passit/ (only you can read it): passit.json (the list and its settings) and
 // files/<id>, the bytes of what's passed.
@@ -59,13 +60,15 @@ const quarantine = (file) => (process.platform !== 'darwin' ? Promise.resolve() 
 let deps = { tellApp: () => {}, changed: () => {}, notifyPhone: () => {}, admits: () => true }
 export const use = (o) => { deps = { ...deps, ...o } }
 
-// ---------- settings: only from this computer itself (index.js) ----------
+// ---------- settings: only from this computer's window or a phone of yours (index.js) ----------
 //   toClipboard  what arrives goes on this computer's clipboard (on unless turned off)
-//   phonesTake   a phone of yours may take what you copied here, on a tap there (on unless turned off)
+//   phonesTake   a phone of yours may take what you copied here, on a tap there (off unless you turn
+//                it on: kept only once chosen, so one never chosen, as on an install from before this
+//                was off by default, is off, and one you turned on stays on)
 //   auto         Copy Here, Paste There: the linked computers what you copy here goes to by itself
 export function settings() {
   const s = state().settings
-  return { toClipboard: s.toClipboard !== false, phonesTake: s.phonesTake !== false, auto: Array.isArray(s.auto) ? s.auto.filter((id) => machines.list().some((m) => m.id === id && m.state === 'linked')) : [] }
+  return { toClipboard: s.toClipboard !== false, phonesTake: s.phonesTake === true, auto: Array.isArray(s.auto) ? s.auto.filter((id) => machines.list().some((m) => m.id === id && m.state === 'linked')) : [] }
 }
 export function setSettings(next = {}) {
   const s = state().settings
@@ -112,7 +115,9 @@ const shown = (it, asker) => ({
   ...(it.text != null && (asker.kind === 'here' || it.to.id === asker.id) ? { text: it.text } : {}),
   hasFile: !!it.file,
 })
-export function list(asker) {
+// canSet: the one asking may change the settings (index.js: this computer's own window, or a phone
+// paired here), so it's given them whole; a browser tab here sees them too, to say where they change.
+export function list(asker, { canSet = false } = {}) {
   tidy()
   const items = state().items.filter((it) => mine(asker, it)).sort((a, b) => b.at - a.at).map((it) => shown(it, asker))
   const s = settings()
@@ -121,8 +126,9 @@ export function list(asker) {
     here: relay.thisName(), items, targets: targets(asker), limits: LIMITS, keepHours: KEEP_HOURS,
     // What this computer's clipboard can do, and why not (said, never a button that does nothing).
     clipboard: { read: c.read, write: c.write, watch: c.watch, why: c.why || null, os: c.os },
-    settings: asker.kind === 'here' ? s : { phonesTake: s.phonesTake },
-    auto: asker.kind === 'here' ? autoState() : null,
+    settings: asker.kind === 'here' || canSet ? s : { phonesTake: s.phonesTake },
+    auto: asker.kind === 'here' || canSet ? autoState() : null,
+    canSet: !!canSet,
   }
 }
 
@@ -296,7 +302,7 @@ export async function receive(asker, what, { auto = false } = {}) {
 // tap there (asker: that phone, to itself), when this computer lets phones take it.
 export async function copied(asker, to) {
   const forPhone = asker.kind === 'phone'
-  if (forPhone && !settings().phonesTake) throw Object.assign(new Error(`${relay.thisName()} doesn't let phones take what's copied there. That's changed on ${relay.thisName()} itself, in Pass It.`), { status: 403, code: 'phonesTakeOff' })
+  if (forPhone && !settings().phonesTake) throw Object.assign(new Error(`${relay.thisName()} doesn't let phones take what's copied there. Turn that on in Pass It, on ${relay.thisName()} or a phone paired with it.`), { status: 403, code: 'phonesTakeOff' })
   if (forPhone && asker.through) throw Object.assign(new Error(`Open ${relay.thisName()} on the phone to take what's copied there.`), { status: 403 })
   const got = await clipboard.read({ asked: forPhone, dir: tmpDir() })
   const say = (msg, code, status = 409) => { throw Object.assign(new Error(msg), { status, code }) }

@@ -772,16 +772,16 @@ Its Pass It tab:
 
 - [Pass to a Device](#setting-passit-send): Settings › Devices & Access › Pass It › Pass to a Device. Found by: pass it send copy paste clipboard universal clipboard phone computer link text picture file another device handoff.
 - [Passed Today](#setting-passit-list): Settings › Devices & Access › Pass It › Passed Today. Found by: pass it passed sent received clipboard history today list.
-- [Copy Here, Paste There](#setting-passit-auto): Settings › Devices & Access › Pass It › Copy Here, Paste There. Found by: copy here paste there automatic clipboard sync universal clipboard every copy by itself.
+- [Copy Here, Paste There](#setting-passit-auto): Settings › Devices & Access › Pass It › Copy Here, Paste There. Found by: copy here paste there automatic clipboard sync universal clipboard every copy by itself phones take copied paste from.
 - [Paste From Your Computer](#setting-passit-from): Settings › Devices & Access › Pass It › Paste From Your Computer. Found by: pass it paste from computer copied there phone clipboard take.
-- [What Arrives Here](#setting-passit-options): Settings › Devices & Access › Pass It › What Arrives Here. Found by: pass it clipboard arrives phones take copied paste from.
+- [What Arrives Here](#setting-passit-options): Settings › Devices & Access › Pass It › What Arrives Here. Found by: pass it clipboard arrives put on the clipboard.
 
 ### Notifications
 
 What you're told about, on which devices, and with what sound.
 
 - [Notifications on this device](#setting-this-device): Settings › Notifications › Notifications on this device. Found by: notifications push turn on test.
-- [What to notify about](#setting-notify): Settings › Notifications › What to notify about. Found by: notify needs you finished usage low.
+- [What to notify about](#setting-notify): Settings › Notifications › What to notify about. Found by: notify needs you finished usage low files arrive bridge ai inbox phone.
 - [Notification sounds](#setting-notify-sounds): Settings › Notifications › Notification sounds. Found by: sound sounds silent mute speaker.
 - [Screen Sharing Notifications](#setting-remote-notify): Settings › Notifications › Screen Sharing Notifications. Found by: screen sharing notifications notify phone told stop block remote.
 - [Answer buttons for simple questions (yes or no, or two short choices)](#setting-notify-more): Settings › Notifications › Answer buttons for simple questions (yes or no, or two short choices). Found by: answer buttons phone at computer muted unmute.

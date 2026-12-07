@@ -6,7 +6,8 @@
 // url, tag, actions?, onlyHere?, skip? }. actions are answer buttons ({ action, title, token }); onlyHere
 // means you're at the computer, so only its own devices get it; skip, devices left out (push.js).
 // Settings: "notify": { "needsYou": true, "finished": true, "quotaBelow": 15 (percent left; 0 = off),
-// "phoneAtComputer": false, "actions": true }.
+// "phoneAtComputer": false, "actions": true, "inbox": true (files landed in Bridge AI Inbox, said by
+// the desktop app: transfers.js) }.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
