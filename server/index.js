@@ -1037,22 +1037,29 @@ app.get('/api/files/search', fsWrap(async (req, res) => { const q = await fsAt(r
 
 // ---------- AI File Map (server/filemap/): local async folder index & entity-linked search ----------
 // (A device sees what's indexed, never the folders it could add: those are picked here, hereOnly.)
-app.get('/api/filemap/status', fsWrap(async (req) => filemap.status({ suggest: fromHere(req) })))
+// Each answer names the model Chief of Staff runs on (chief: its provider, as ofAgent says it), which
+// can search the index: the panel says file names and short passages can reach it.
+const withChief = async (st) => {
+  const kind = mainChief(lastFleet)?.kind || cfg.chief?.kind || 'claude'
+  const p = aiConsent.ofAgent(kind, adapter(kind)?.label)
+  return { ...(await st), chief: p ? { name: p.name, via: p.via, ...(p.setUp ? { setUp: true } : {}) } : null }
+}
+app.get('/api/filemap/status', fsWrap(async (req) => withChief(filemap.status({ suggest: fromHere(req) }))))
 app.post('/api/filemap/folders', fsWrap(async (req) => {
   hereOnly(req, 'Manage AI File Map folders')
   const body = req.body || {}
   const wait = body.wait === true
-  if (typeof body.remove === 'string' && body.remove.trim()) return filemap.removeFolder(body.remove)
-  if (typeof body.add === 'string' && body.add.trim()) return filemap.addFolder(body.add, { wait, here: fromHere(req) })
-  if (Array.isArray(body.folders)) return filemap.setFolders(body.folders, { wait, here: fromHere(req) })
+  if (typeof body.remove === 'string' && body.remove.trim()) return withChief(filemap.removeFolder(body.remove))
+  if (typeof body.add === 'string' && body.add.trim()) return withChief(filemap.addFolder(body.add, { wait, here: fromHere(req) }))
+  if (Array.isArray(body.folders)) return withChief(filemap.setFolders(body.folders, { wait, here: fromHere(req) }))
   throw Object.assign(new Error('Send add, remove, or folders'), { status: 400 })
 }))
 app.post('/api/filemap/reindex', fsWrap(async (req) => {
   hereOnly(req, 'Refresh AI File Map')
   const force = req.body?.force === true
-  if (req.body?.wait === true) return filemap.reindex({ force })
+  if (req.body?.wait === true) return withChief(filemap.reindex({ force }))
   void filemap.triggerReindex({ force })
-  return filemap.status()
+  return withChief(filemap.status())
 }))
 app.get('/api/filemap/search', fsWrap(async (req) => filemap.search(String(req.query.q || '').slice(0, 200), {
   entity: String(req.query.entity || '').slice(0, 120),

@@ -7,6 +7,7 @@ import { StandardFonts, degrees, rgb } from 'pdf-lib'
 import { load, pagesOf } from './pdf.js'
 import { getPdfjs, pdfjsCheck, winAnsiSafe } from './pdfforms.js'
 import { translateAll, languageName } from './text.js'
+import { inBoxes, stripPage } from './pdfunder.js'
 import { why } from './why.js'
 
 let sharpMod = null
@@ -429,6 +430,48 @@ async function renderBlockPng(text, widthPt, heightPt, fs, { bold, italic, mono 
   return canvas.toBuffer('image/png')
 }
 
+// A page's words as pdf.js reads them, where each starts: [{ str, x, y }].
+const itemsOf = (tc) => tc.items.filter((it) => typeof it.str === 'string' && it.str.trim()).map((it) => ({ str: it.str, x: it.transform[4], y: it.transform[5] }))
+
+// The original words taken out of each page where a translation goes over them (pdfunder.js), then
+// the pages read again: a page whose other words aren't all where they were is put back as it was.
+// The pages (0-based) where some of the original words are still in the file, under the translation.
+async function takeOutOriginals(doc, pdfjs, flat, translated, pageItems) {
+  const boxes = new Map()
+  flat.forEach(({ pageIdx, block: b }, i) => {
+    if (!translated[i] || translated[i] === b.text) return
+    if (!boxes.has(pageIdx)) boxes.set(pageIdx, [])
+    for (const ln of b.lines) boxes.get(pageIdx).push({ x: ln.x, y: ln.y, width: ln.width, fs: ln.fs, angle: ln.angle })
+  })
+  const left = new Set()
+  const done = new Map()
+  for (const [i, list] of boxes) {
+    const r = stripPage(doc, doc.getPage(i), list)
+    if (r?.removed) done.set(i, r.undo)
+    else left.add(i)
+  }
+  if (done.size) {
+    const bytes = await doc.save({ addDefaultPage: false, updateFieldAppearances: false, useObjectStreams: false })
+    const task = pdfjs.getDocument({ data: bytes, verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: true })
+    try {
+      const pdf = await task.promise
+      for (const [i, undo] of done) {
+        const now = itemsOf(await (await pdf.getPage(i + 1)).getTextContent())
+        const under = (it) => inBoxes(boxes.get(i), it.x, it.y)
+        const was = pageItems[i].filter((it) => !under(it))
+        const kept = now.filter((it) => !under(it))
+        const same = was.length === kept.length && was.every((w, k) => w.str === kept[k].str && Math.abs(w.x - kept[k].x) < 1 && Math.abs(w.y - kept[k].y) < 1)
+        if (!same) { undo(); left.add(i) } else if (now.some(under)) left.add(i)
+      }
+    } catch {
+      for (const [i, undo] of done) { undo(); left.add(i) }
+    } finally {
+      await task.destroy().catch(() => {})
+    }
+  }
+  return [...left].sort((a, b) => a - b)
+}
+
 export async function pdfTranslate(ctx) {
   const lang = languageName(String(ctx.opts.to || '').trim())
   if (!lang) throw why('Pick the language to translate into.', null)
@@ -440,6 +483,7 @@ export async function pdfTranslate(ctx) {
     await pdfjsCheck(buf, input)
     const task = pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: true })
     let pageBlocks = []
+    const pageItems = []
     try {
       const pdf = await task.promise
       for (let i = 0; i < pdf.numPages; i++) {
@@ -447,6 +491,7 @@ export async function pdfTranslate(ctx) {
         const tc = await page.getTextContent()
         const box = pageBox(doc.getPage(i))
         pageBlocks.push(groupTextBlocks(tc.items, tc.styles, box.x + box.width - 18))
+        pageItems.push(itemsOf(tc))
       }
     } finally {
       await task.destroy().catch(() => {})
@@ -459,6 +504,12 @@ export async function pdfTranslate(ctx) {
     }
 
     const translated = await translateAll(ctx, flat.map((x) => x.block.text), lang)
+    const left = await takeOutOriginals(doc, pdfjs, flat, translated, pageItems)
+    if (left.length) {
+      const pages = left.map((i) => i + 1)
+      const said = pages.length === 1 ? `page ${pages[0]}` : `pages ${pages.slice(0, -1).join(', ')} and ${pages.at(-1)}`
+      ctx.note(`${ctx.inputs.length > 1 ? `${input.name}: the` : 'The'} original words are still in the file, under the translation (${said}).`)
+    }
 
     const fonts = {
       regular: await doc.embedFont(StandardFonts.Helvetica),
@@ -475,8 +526,10 @@ export async function pdfTranslate(ctx) {
       if (!text || text === b.text) continue
       const page = doc.getPage(pageIdx)
 
-      // 1. Whiteout every original text line box cleanly without erasing nearby images or table borders.
-      for (const ln of b.lines) {
+      // 1. Whiteout every original text line box cleanly without erasing nearby images or table borders,
+      // on a page whose original words are still there (elsewhere they're gone, and the page's own
+      // background shows through).
+      for (const ln of (left.includes(pageIdx) ? b.lines : [])) {
         if (Math.abs(ln.angle) <= 2) {
           page.drawRectangle({
             x: ln.x - 1,
