@@ -1300,6 +1300,48 @@ try {
     await idle()
   })
 
+  // Screen Activity's "seen" is the app's own to say; a flood of mouse-ups and key-ups counts toward
+  // a session's input limit (past it, only what it was holding is let go of, where the pointer is);
+  // and "stopped from" a device only with that device's proof.
+  await part('Screen Activity seen by the app only; releases count toward the input limit; "stopped from" a device proven', async () => {
+    const seenKey = await raw(studio, 'POST', '/api/remote/seen', { headers: { authorization: `Bearer ${studio.key}` }, body: {} })
+    ok(seenKey.status === 403 && seenKey.json?.code === 'window', 'a program here with the key alone can\'t mark Screen Activity seen', { status: seenKey.status, code: seenKey.json?.code })
+    ok(!!(await studio.app('/remote/seen', {}).catch(() => null)), 'the app\'s window can')
+    await studio.app('/remote/control', { on: true })
+    const v = ph.socket(`${V}&control=1`)
+    await through(v)
+    const n0 = lines(inputs).length
+    // (Held, then 600 events with the releases last: past the limit unless a second goes by meanwhile.)
+    const moves = (n) => Array.from({ length: n }, () => ({ t: 'move', x: 0.25, y: 0.25 }))
+    await v.send({ t: 'input', evs: [{ t: 'key', code: 'ShiftLeft', down: true }, { t: 'down', x: 0.25, y: 0.25, b: 0 }, ...moves(198)] })
+    await v.send({ t: 'input', evs: moves(200) })
+    await v.send({ t: 'input', evs: [...moves(198), { t: 'key', code: 'ShiftLeft', down: false }, { t: 'up', x: 0.9, y: 0.9, b: 0 }] })
+    for (let i = 0; i < 8; i++) await v.send({ t: 'input', evs: Array.from({ length: 200 }, (_, j) => ({ t: 'up', x: (j % 100) / 100, y: 0.75, b: 2 })) })
+    await sleep(800)
+    const wrote = lines(inputs).slice(n0)
+    const span = wrote.length ? (wrote.at(-1).at - wrote[0].at) / 1000 : 0
+    ok(wrote.length > 0 && wrote.length <= 300 + 300 * span + 10, 'a flood of mouse-ups counts toward the limit (300 a second): most go nowhere', { wrote: wrote.length, seconds: span })
+    const lastMove = wrote.filter((x) => x.t === 'move').at(-1)
+    const shiftUp = wrote.find((x) => x.t === 'key' && x.code === 'ShiftLeft' && x.down === false)
+    const leftUp = wrote.find((x) => x.t === 'up' && x.b === 0)
+    ok(!!shiftUp && !!leftUp && !!lastMove && leftUp.x === lastMove.x && leftUp.y === lastMove.y, 'past it, what it was holding is still let go of, where the pointer already was', { shiftUp, leftUp, lastMove })
+    // A program here naming Phone, without Phone's proof: it may end the session, but it isn't Phone.
+    const sid = (await studio.api('/remote')).sessions.find((x) => x.by?.id === PHONE)?.id
+    const forged = await raw(studio, 'POST', `/api/remote/sessions/${encodeURIComponent(sid)}/end`, { headers: { authorization: `Bearer ${studio.key}`, 'x-bridge-relay': PHONE }, body: {} })
+    await v.wait((s) => msg(s, 'ended') || s.closed, 5000)
+    const said = msg(v, 'ended')
+    ok(forged.status === 200 && !!said && said.by !== 'Phone' && !/Phone/.test(said.text || ''), 'ended by a program here naming Phone: not "Stopped from Phone"', said)
+    // Phone itself, proven through the relay: from Phone.
+    const v2 = ph.socket(V)
+    await through(v2)
+    const sid2 = await until(async () => (await studio.api('/remote')).sessions.find((x) => x.by?.id === PHONE)?.id, 5000, 100)
+    await ph.request('POST', `/api/remote/sessions/${encodeURIComponent(sid2)}/end`, {})
+    await v2.wait((s) => msg(s, 'ended') || s.closed, 5000)
+    ok(msg(v2, 'ended')?.by === 'Phone' && /Stopped from Phone/.test(msg(v2, 'ended')?.text || ''), 'ended from Phone itself: "Stopped from Phone"', msg(v2, 'ended'))
+    await studio.app('/remote/control', { on: false })
+    await idle()
+  })
+
   await part('device removal immediately revokes active sessions, asks, and @screen readiness', async () => {
     const temp = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'TempPhone', about: { name: 'TempPhone' } }))
     const td = await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.name === 'TempPhone'), 8000, 200)

@@ -677,6 +677,14 @@ out.status = await m.screenStatus()
 
 // ---------- the real helper ----------
 const hasSwift = IS_MAC && spawnSync('swiftc', ['--version']).status === 0
+// bridgekeys takes a key code (0 to 127) or a button (0 to 2) only once it's checked as the number it
+// was sent, before it's made an Int: Swift stops a program at one past Int's range, and a helper that
+// stops there lets go of nothing it held. (Built below, never run against the screen.)
+try {
+  const src = fs.readFileSync(path.join(ROOT, 'native', 'bridgekeys.swift'), 'utf8')
+  ok(/guard rawK\.isFinite, rawK >= 0, rawK <= 127 else \{ break \}\s*\n\s*let k = Int\(rawK\)/.test(src) && /guard rawB\.isFinite else \{ break \}\s*\n\s*let b = Int\(max\(0, min\(2, rawB\)\)\)/.test(src) && !/Int\(num\(d, "[kb]"\)\)/.test(src), 'bridgekeys checks a key code and a button before making either an Int')
+} catch (e) { ok(false, `bridgekeys' source check crashed: ${e.stack}`) }
+
 if (!IS_MAC) skip('native/bridgescreen', 'macOS only')
 else if (!hasSwift && !process.env.CI) skip('native/bridgescreen', 'no swiftc here (Xcode\'s command line tools)')
 else {
