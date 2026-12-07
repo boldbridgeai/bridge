@@ -488,8 +488,9 @@ function statusOf(p) {
   // (One whose working line is right over its box reads only its last lines for it, so what it
   // printed above, a permission prompt answered, doesn't keep it "working": agents.js busyLines.)
   const busy = !!a.busy?.test(a.busyLines ? tail.split('\n').slice(-a.busyLines).join('\n') : tail)
-  // (What it asks you is the last thing on its screen while it asks.)
-  const asks = !!a.asks?.test(tail.split('\n').slice(-4).join('\n'))
+  // (What it asks you is the last thing on its screen while it asks, including subagent approval
+  // banners like Antigravity's ctrl+k even when the main turn's OSC 7501 state is still working.)
+  const asks = !!a.asks?.test(tail.split('\n').slice(-6).join('\n'))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   const setup = knows(p.kind) && !p.pastSetup ? firstRun(p.kind, screenRows(p)) : null
   const key = setup ? `${setup.step} ${setup.url || ''} ${setup.code || ''}` : null
@@ -500,7 +501,7 @@ function statusOf(p) {
   let s = 'idle'
   // What it says itself (OSC 7501), past its first-run screens: working, waiting on you, or done.
   const said = !setup && p.said?.state
-  if (setup || (said ? said === 'blocked' : ASKING.test(tail) || asks)) s = 'blocked'
+  if (setup || asks || (said ? said === 'blocked' : ASKING.test(tail))) s = 'blocked'
   else if (said ? said === 'working' : busy) { s = 'working'; p.pastSetup = true }
   // No busy indicator to read: fall back to "output is streaming that you didn't type".
   else if (a.busyFromOutput && Date.now() - p.lastOutput < 1200 && Date.now() - p.lastInput > 1500 && Date.now() - p.startedAt > 4000) s = 'working'

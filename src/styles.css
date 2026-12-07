@@ -2278,7 +2278,13 @@ button.ue-row:hover { background: var(--pane-2); }
 .sa-state.s-failed, .sa-state.s-killed { color: #c2413f; }
 .sa-time { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sa-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); display: inline-block; }
+.sa-dot.s-waiting { background: var(--warning, #d9822b); animation: sa-pulse 1.2s ease-in-out infinite; }
 .sa-dot.s-running { background: var(--accent-fill); animation: sa-pulse 1.4s ease-in-out infinite; }
+.sa-tray.needs-approval { border-color: color-mix(in srgb, var(--warning, #d9822b) 55%, var(--line-2)); }
+.sa-approval { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; padding: 8px 12px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--warning, #d9822b) 9%, var(--pane)); font-size: 12.5px; }
+.sa-approval-text { flex: 1 1 180px; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.sa-approval-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sa-approval kbd, .blocked-actions kbd { font: 600 10.5px var(--font-mono); padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, currentColor 14%, transparent); margin-right: 4px; }
 .sa-dot.s-done { background: #1baf7a; }
 .sa-dot.s-failed, .sa-dot.s-killed { background: #e34948; }
 @keyframes sa-pulse { 50% { opacity: .35; } }
