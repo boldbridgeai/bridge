@@ -130,7 +130,7 @@ await part('the built app', async () => {
   ok(/menuBar\?\.calls\(c, \{ bar: p\.bar, instead: p\.instead, forShare: p\.moved \}\)/.test(main) && /menuBar\?\.fleet\(f\)/.test(main) && !/new Tray\(/.test(main), 'main.js tells it what /api/calls says and what the feed says of agents, and makes no tray of its own')
   const names = Object.values(mb.COUNTS)
   const listed = Object.keys(SCHEMA.counters).filter((k) => k.startsWith('menuBar.'))
-  ok(names.length === 11 && names.every((x) => SCHEMA.counters[x]) && listed.every((x) => names.includes(x)), 'every kind of use it counts is on the public list (shared/telemetry-schema.json), and nothing else of it', { names, listed })
+  ok(names.length === 12 && names.every((x) => SCHEMA.counters[x]) && listed.every((x) => names.includes(x)), 'every kind of use it counts is on the public list (shared/telemetry-schema.json), and nothing else of it', { names, listed })
   const raw = fs.readFileSync(path.join(ROOT, 'shared', 'telemetry-schema.json'), 'utf8')
   ok(raw === `${JSON.stringify(JSON.parse(raw), null, 2)}\n` && /[^\x00-\x7f]/.test(raw), 'the list kept as it\'s written (two spaces, its own characters, a newline at the end)')
 })

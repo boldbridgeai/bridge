@@ -67,6 +67,7 @@ import { authHeaders, localKey } from './apitoken.js'
 import { HEADER as PROOF, proofOf, ITSELF } from './relayproof.js'
 import { plainName } from '../shared/remote.js'
 import { placeEn } from '../shared/places.js'
+import { awakeProcess, CAN_AWAKE } from './awake.js'
 
 const FILE = dataFile('relay.json')
 const WRANGLER = 'wrangler@4.149.0'
@@ -1501,25 +1502,13 @@ export async function fromPhone(deviceId, body) {
 // While a paired phone or another of your computers can reach this one (through the relay or
 // Tailscale), it doesn't go to sleep when you walk away, so your agents stay a tap away. The screen
 // still turns off and locks. On unless you turn it off (conf.awake: false). Each way ends with this
-// server, so a crash never leaves the computer kept awake. In Docker the host decides.
-const CAN_AWAKE = !process.env.BRIDGE_DOCKER
+// server, so a crash never leaves the computer kept awake (awake.js, which a long tool job uses too).
+// In Docker the host decides.
 const reachable = () => tailnet || (!!(conf.url && conf.token) && (conf.devices || []).length > 0)
-// Windows: the system-required flag, which holds while the thread that set it runs: a hidden
-// PowerShell that waits for this server to end. Encoded, so nothing in it needs quoting.
-const winAwake = (pid) => Buffer.from([
-  '$k = Add-Type -Name Power -Namespace BridgeAI -PassThru -MemberDefinition \'[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);\'',
-  '[void]$k::SetThreadExecutionState(2147483649)', // ES_CONTINUOUS | ES_SYSTEM_REQUIRED
-  `while (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 30 }`,
-].join('\n'), 'utf16le').toString('base64')
 function holdAwake() {
   if (!(CAN_AWAKE && conf.awake !== false && reachable()) || awakeBroken) { awakeProc?.kill(); awakeProc = null; return }
   if (awakeProc) return
-  const pid = String(process.pid)
-  // macOS: -i, no idle sleep (on battery too); -s, no sleep at all while on power. Linux: systemd's
-  // inhibitor, around a wait for this server to end.
-  const p = IS_MAC ? spawn('caffeinate', ['-i', '-s', '-w', pid], { stdio: 'ignore' })
-    : IS_WIN ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', winAwake(pid)], { stdio: 'ignore', windowsHide: true })
-      : spawn('systemd-inhibit', ['--what=idle:sleep', '--who=Bridge AI', '--why=Keeping your agents reachable from your phone', 'tail', `--pid=${pid}`, '-f', '/dev/null'], { stdio: 'ignore' })
+  const p = awakeProcess('Keeping your agents reachable from your phone')
   const at = Date.now()
   awakeProc = p
   // Gone at once (no such program, or PowerShell not allowed to load the flag): don't try on every save.

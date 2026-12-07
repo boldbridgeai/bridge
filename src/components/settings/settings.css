@@ -131,3 +131,6 @@ textarea.st-code-grow { overflow-y: hidden; resize: none; }
   .modal.settings.phone input.tg::after { top: 2px; left: 2px; width: 24px; height: 24px; }
   .modal.settings.phone input.tg:checked::after { transform: translateX(18px); }
 }
+/* Settings › You › Tools: Keep Your Work under it, and what's kept with Clear. */
+.st-tools-keep { display: grid; gap: 6px; margin: 10px 0 0 24px; }
+.st-tools-kept { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 0 24px; }

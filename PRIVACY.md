@@ -67,6 +67,12 @@ turn on Allow remote images / Allow remote images & assets, and Web Page to PDF 
 address only when you enter one. **Translate PDF** sends only the PDF's text to your AI Assist model
 (as Translate does); the PDF itself stays on your computer.
 
+**Keep Your Work** (Tools): what you leave in a tool's form (where its files are, its options and
+what you typed, never a password, never a file's contents) is kept in Bridge AI's data folder on
+the computer that runs the tool, readable only by you, for 7 days, and goes nowhere: not in a backup
+or a move, not to the project. Your phone shows it from there. Clear, or Keep Your Work off in
+Settings › You › Tools, lets go of it at once.
+
 When you install something from Bridge AI, it comes from where it's published, under that
 publisher's terms: Node.js from nodejs.org, a coding agent from its maker's own installer or from
 npm, Homebrew from GitHub, and on a Mac, Apple's developer tools from Apple. Links in Bridge AI (where

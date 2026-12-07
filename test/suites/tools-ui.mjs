@@ -443,7 +443,8 @@ try {
   await part('its switch', async () => {
     // (Your Features went with Home's tiles: Tools' switch is in Settings › You, and its tile's menu.)
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'tools' } })))
-    const c = p.locator('.modal.settings [data-setting="tools"] input[type="checkbox"]')
+    // (Its own switch: Keep Your Work's is under it once it's on.)
+    const c = p.locator('.modal.settings [data-setting="tools"] > .st-check input[type="checkbox"]')
     await c.waitFor({ timeout: 10000 })
     ok(await c.isChecked(), 'Tools\' switch in Settings › You: on')
     await c.uncheck()

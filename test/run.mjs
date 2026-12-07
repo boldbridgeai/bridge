@@ -270,6 +270,12 @@ const SUITES = [
   { name: 'calc-ui', build: 'dist', browser: true, minutes: 5, covers: [/^shared\/calc\//, /^src\/components\/tools\/(Calculate\.jsx|calc\.css|ToolDialog\.jsx|ToolsPage\.jsx|toolsapi\.js)$/, /^src\/components\/(Palette|Icon)\.jsx$/, /^src\/(tools|copy|counts)\.js$/, /^server\/rates\.js$/] },
   { name: 'tools-mac', build: null, minutes: 6, covers: [/^native\/bridgetools\.swift$/, /^scripts\/calltap\.js$/, /^server\/tools\/(pdf|pictures|text|index)\.js$/, /^test\/lib\/toolfiles\.mjs$/] },
   { name: 'tools-doors', build: null, covers: [/^server\/tools\/index\.js$/, /^server\/(mcptools|mcpdefs|places|explorer|index)\.js$/, /^chief\/(bin\/bridge|INSTRUCTIONS\.md)$/, /^src\/tools\.js$/] },
+  // Tools that keep your work (kept.js), long jobs (awake.js, the Dock: desktop/toolprogress.js and the
+  // menu bar), the switch for each tool AI apps and Terminal may run, and `bridge-ai tool`.
+  { name: 'tools-keep', build: null, minutes: 3, covers: [/^server\/tools\/(index|kept)\.js$/, /^server\/(awake|mcptools|mcp|notify|relay|index)\.js$/, /^scripts\/(cli|localapi)\.js$/, /^src\/tools\.js$/, /^desktop\/(toolprogress|menubar)\.js$/] },
+  // ...and in the app: the form as you left it, Running and Recent, Home, a job that keeps going with
+  // the window closed, the phone, Settings' switches and the wider form.
+  { name: 'tools-keep-ui', build: 'dist', browser: true, minutes: 4, covers: [/^server\/tools\/(index|kept)\.js$/, /^src\/components\/tools\//, /^src\/components\/tiles\/(parts\.jsx|home\.css)$/, /^src\/components\/settings\/(You|BridgeServer|search)\.jsx?$/, /^src\/components\/settings\/(mcp|settings)\.css$/, /^src\/(tools|pwa)\.js$/] },
   // This computer's readings, the tools with screens of their own (server/tools/machine.js): what
   // each reads (networkQuality, a battery's reports, dd), a folder measured, the tiny disk test, with
   // stand-ins for the network test and the battery; and their screens, on a computer and a phone.

@@ -1,7 +1,7 @@
 // Bridge AI in the menu bar all day (a Mac), or in the system tray (Windows, and Linux where the
 // desktop shows one): its glyph, and in its menu your next meeting with Join and Take notes, what
-// needs you (each opening at it in the app), Ask Chief of Staff, Start or Stop recording and Open
-// Bridge AI. On unless turned off: Settings › You › Menu Bar (System Tray on Windows and Linux), or
+// needs you (each opening at it in the app), a tool's long job while it runs (how far it's got, Stop,
+// and Tools), Ask Chief of Staff, Start or Stop recording and Open Bridge AI. On unless turned off: Settings › You › Menu Bar (System Tray on Windows and Linux), or
 // Hide from the menu bar in its menu.
 // It's the same item as the meeting's time in the menu bar (Settings › Meetings & Voice › The
 // floating card, In the menu bar instead, or the card moved up there for a share: floatshare.js
@@ -13,7 +13,8 @@
 //     next meetings from the calendar as last read for the app (server/meetprep.js upcoming), and
 //     whether it's turned on;
 //   the app's own feed (the fleet), which says when an agent starts or stops waiting on you: then,
-//     and as the menu closes (so it's current the next time), /api/needs-you, as the inbox reads it.
+//     and as the menu closes (so it's current the next time), /api/needs-you, as the inbox reads it;
+//     and the tools' jobs as they move (event: tools: jobs()).
 // The meeting's time ticks once a second only while it records up there, as before.
 //
 // create({ Tray, Menu, nativeImage, platform, api, tellMain, openLink, ask, quiet, showCard, showApp,
@@ -42,6 +43,7 @@ const ASKS = new Set(['permission', 'question'])
 const COUNTS = {
   opened: 'menuBar.opened', join: 'menuBar.join', takeNotes: 'menuBar.takeNotes', record: 'menuBar.record', stop: 'menuBar.stop',
   meeting: 'menuBar.meeting', needsYou: 'menuBar.needsYou', ask: 'menuBar.ask', openApp: 'menuBar.openApp', calendar: 'menuBar.calendar', hidden: 'menuBar.hidden',
+  tools: 'menuBar.tools',
 }
 
 // Cut at a word, with "…", past n characters.
@@ -86,6 +88,12 @@ function needsOf(d, quiet = () => false) {
     review: items.filter((i) => i.type === 'review' || i.type === 'failed').length,
   }
 }
+// A job's line: "Compress PDF · Contract.pdf: 64%".
+function jobLine(j) {
+  const f = j.fraction != null ? j.fraction : j.total > 1 ? j.done / j.total : null
+  const what = j.files?.length ? `${j.name} · ${j.files.length > 1 ? `${j.files.length} files` : j.files[0]}` : j.name
+  return `${clip(what, 56)}: ${f == null ? 'working…' : `${Math.round(f * 100)}%`}`
+}
 const askLine = (a) => {
   const who = `${a.agent || 'An agent'}${a.device ? ` on ${a.device}` : ''}`
   return clip(a.text ? `${who}: ${a.text}` : `${who} ${a.type === 'permission' ? 'asks for your OK' : 'has a question'}`, 72)
@@ -124,6 +132,19 @@ function template(s, act, now = Date.now()) {
     items.push({ label: 'Not now', click: () => act.meeting('dismiss', null) })
   }
   if (!s.allDay) return items
+
+  // A tool's job running (or more), wherever it was started: how far it's got, Stop, and Tools.
+  const jobs = Array.isArray(s.jobs) ? s.jobs : []
+  if (jobs.length) {
+    sep()
+    for (const j of jobs.slice(0, 3)) {
+      items.push({ label: jobLine(j), enabled: false })
+      items.push({ label: 'Stop', click: () => act.stopJob(j), ref: j.id })
+    }
+    if (jobs.length > 3) items.push({ label: `${jobs.length - 3} more running`, enabled: false })
+    items.push({ label: s.awake ? 'Keeping this computer awake until it\'s done' : 'Keeps going with the window closed', enabled: false })
+    items.push({ label: 'Open Tools', click: () => act.tools() })
+  }
 
   // Your next meetings (on a Mac, from its calendar as Bridge AI last read it). calendar: null where
   // there's no calendar to read (Windows, Linux), and nothing's said of one.
@@ -210,7 +231,7 @@ function create(o = {}) {
   }
   if (can === null) host()
 
-  const st = { calls: null, bar: false, instead: false, forShare: false, allDay: false, needs: null }
+  const st = { calls: null, bar: false, instead: false, forShare: false, allDay: false, needs: null, jobs: [], awake: false }
   let tray = null
   let imaged = null // whether it has its glyph (all day) or only the meeting's time (the bar alone)
   let glyph = null
@@ -253,9 +274,12 @@ function create(o = {}) {
     const c = st.calls || {}
     const r = st.bar ? c.recording : null
     const n = st.allDay ? st.needs?.count || 0 : 0
-    const t = r ? `${r.status === 'paused' ? '❚❚' : '●'} ${clock(shown())}` : st.bar && c.prompt ? 'Take notes?' : n ? String(n) : ''
+    // (Else a tool's job's percent, while one runs.)
+    const f = st.allDay && st.jobs.length ? (() => { const x = st.jobs[0]; return x.fraction != null ? x.fraction : x.total > 1 ? x.done / x.total : null })() : undefined
+    const job = f === undefined ? '' : f == null ? '…' : `${Math.round(f * 100)}%`
+    const t = r ? `${r.status === 'paused' ? '❚❚' : '●'} ${clock(shown())}` : st.bar && c.prompt ? 'Take notes?' : n ? String(n) : job
     if (MAC) { try { tray.setTitle(t, { fontType: 'monospacedDigit' }) } catch { /* gone */ } }
-    const said = [name, r ? `${r.status === 'paused' ? 'Paused' : 'Recording'} ${clock(shown())}` : null, n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : null].filter(Boolean).join(' · ')
+    const said = [name, r ? `${r.status === 'paused' ? 'Paused' : 'Recording'} ${clock(shown())}` : null, n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : null, job ? `${st.jobs[0].name} ${job}` : null].filter(Boolean).join(' · ')
     if (said !== tip) { tip = said; try { tray.setToolTip(said) } catch { /* gone */ } }
   }
   // Once a second only while a meeting records up here.
@@ -311,6 +335,9 @@ function create(o = {}) {
     // Needs You, at that one (on whichever computer it waits).
     needs: (a) => { count('needsYou'); show(event('bridge-needs-you', a ? { paneId: a.paneId, machine: a.machine } : {})) },
     ask: () => { count('ask'); show(event('bridge-open-agent', { paneId: 'chief', view: 'chat' })) },
+    // A tool's job: stopped (nothing it made is left), or Tools opened, where it shows.
+    stopJob: (j) => { count('tools'); Promise.resolve(api(`/tools/jobs/${encodeURIComponent(j.id)}/stop`, { method: 'POST' })).catch(() => {}) },
+    tools: () => { count('tools'); show(event('bridge-open-agent', { paneId: 'view:tools' })) },
     showApp: () => { count('openApp'); o.showApp?.() },
     hide: async () => {
       const where = `${o.settingsAt?.() || 'Settings › You'} › ${label}`
@@ -428,6 +455,14 @@ function create(o = {}) {
       refresh()
     },
     refresh,
+    // The tools' jobs as they move (main.js, from the app's feed: server/tools/index.js active()).
+    jobs(state) {
+      if (gone || !state) return
+      st.jobs = Array.isArray(state.running) ? state.running : []
+      st.awake = !!state.awake
+      title()
+      build()
+    },
     // For Settings (preload.js menuBar): whether it can show here, and what it's called. Linux asks
     // again, a minute apart at most, while it couldn't (a panel that started after Bridge AI).
     async status() {
@@ -443,4 +478,4 @@ function create(o = {}) {
   }
 }
 
-module.exports = { create, template, needsOf, meetingLine, linuxTray, COUNTS, ICONS }
+module.exports = { create, template, needsOf, meetingLine, jobLine, linuxTray, COUNTS, ICONS }

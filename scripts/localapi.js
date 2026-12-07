@@ -15,7 +15,7 @@ export async function api(p, opts = {}) {
     res = await fetch(`${BASE}/api${p}`, { method: opts.method || 'GET', headers: { ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...authHeaders(readToken()) }, body: opts.body ? JSON.stringify(opts.body) : undefined, ...(opts.signal ? { signal: opts.signal } : {}) })
   } catch { throw Object.assign(new Error(DOWN), { down: true }) }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status }, data.code ? { code: data.code } : {})
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status }, data.code ? { code: data.code } : {}, data.fix ? { fix: data.fix } : {})
   return data
 }
 export const wsHeaders = () => authHeaders(readToken())

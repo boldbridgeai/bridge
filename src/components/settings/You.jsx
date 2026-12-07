@@ -7,6 +7,7 @@ import { Advanced, Line, More } from './Advanced.jsx'
 import { t, tx } from '../../i18n/index.js'
 import { enterKeyOf, modEnter } from '../../enter.js'
 import { BetaSwitch, useFeatureSwitch } from './Beta.jsx'
+import { useKept, clearKept } from '../tools/toolsapi.js'
 
 // Settings › You: who you are and where (your name, your place, for the weather and the morning
 // brief), the layout and Home (home.on: on unless you turn it off; Bridge AI opens where you were
@@ -57,7 +58,7 @@ export default function You() {
           <span><b>{t('Home')}</b> <span className="muted small">{t("What needs you, and what's coming up, a click away in the sidebar and the phone's first tab.")} <More>{t("What needs you on every computer, answered right there, then what's ready to look at and what's coming up, with Everything a click away. Bridge AI opens where you were, and at Home when there's nowhere to go back to: a new install, or a phone's first open.")}</More></span></span></label>
       </section>
 
-      <ToolsSwitch />
+      <ToolsSwitch keep={eff.tools?.keepWork !== false} save={save} />
       <BetaSwitch id="home-widgets" disabled={!homeOn ? t('Turn on Home first: widgets are tiles on it.') : null} />
 
       <MenuBar on={eff.desktop?.menuBar !== false} save={(on) => save({ desktop: { menuBar: on } })} />
@@ -80,14 +81,34 @@ export default function You() {
 }
 
 // Tools (server/tools/): PDFs, pictures and text, on this computer, a new file each time, nothing
-// sent. On unless you turn it off, here or in its tile's menu on Home.
-function ToolsSwitch() {
+// sent. On unless you turn it off, here or in its tile's menu on Home. With it, Keep Your Work
+// (tools.keepWork: on unless you turn it off): the tools you used last keep their files, options and
+// typed text for 7 days on this computer (server/tools/kept.js); off lets go of what was kept, and
+// Clear does at once.
+function ToolsSwitch({ keep, save }) {
   const { on, set, err, known } = useFeatureSwitch('tools', (v) => ({ tools: { on: v } }))
+  const [keepOn, setKeep] = useSwitch(keep, (v) => save({ tools: { keepWork: v } }))
+  const kept = useKept()
+  const n = kept?.items?.length || 0
+  const [cleared, setCleared] = useState(null)
+  const clear = async () => { try { await clearKept(); setCleared(t('Cleared.')) } catch (e) { setCleared(e.message) } }
   return (
     <section className="st-sec" data-setting="tools">
       <label className="st-check"><input type="checkbox" checked={on} disabled={!known} onChange={(e) => set(e.target.checked)} />
         <span><b>{t('Tools')}</b> <span className="muted small">{t('PDFs, pictures and text, on this computer: a new file each time, nothing sent.')}</span></span></label>
       {err && <p className="error-text small" role="alert">{err}</p>}
+      {on && (
+        <div className="st-tools-keep" data-setting="tools-keep">
+          <label className="st-check"><input type="checkbox" checked={keepOn} onChange={(e) => { setCleared(null); setKeep(e.target.checked) }} />
+            <span><b>{t('Keep Your Work')}</b> <span className="muted small">{t('The tools you used last keep their files, options and typed text for 7 days, on this computer only. Never a password.')}</span></span></label>
+          {keepOn && (n > 0 || cleared) && (
+            <p className="muted small st-tools-kept">
+              {cleared || (n === 1 ? t('1 tool has work kept.') : t('{n} tools have work kept.', { n }))}
+              {n > 0 && <button type="button" className="link-btn" onClick={clear}>{t('Clear')}</button>}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   )
 }

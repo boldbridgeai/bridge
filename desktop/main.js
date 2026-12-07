@@ -26,6 +26,7 @@ const strainDesk = require('./strain.js')
 const meetPowerDesk = require('./meetpower.js')
 const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
+const toolProgressDesk = require('./toolprogress.js')
 const senders = require('./senders.js')
 const screenpick = require('./screenpick.js')
 const look = require('./look.js')
@@ -1433,14 +1434,29 @@ async function connect() {
 
 // The page title carries the "needs you" count: "(2) Bridge AI". Mirror it on the Dock icon (macOS)
 // or the taskbar (Windows, Linux).
+// While a tool's long job runs and nothing needs you, the badge says how far it's got (a Mac:
+// toolprogress.js), with the window closed too.
 let lastCount = 0
 function updateBadge(title) {
   const n = Number(/^\((\d+)\)/.exec(title || '')?.[1] || 0)
-  if (app.dock) app.dock.setBadge(n ? String(n) : '')
-  else app.setBadgeCount?.(n)
+  paintBadge(n)
   if (n > lastCount && !win?.isFocused()) app.dock?.bounce('informational')
   lastCount = n
 }
+function paintBadge(n = lastCount) {
+  if (app.dock) app.dock.setBadge(n ? String(n) : toolProgress?.badge() || '')
+  else app.setBadgeCount?.(n)
+}
+// A tool's long job (server/tools/): the Dock's progress bar and badge, and a notification as it
+// ends (toolprogress.js), from the app's feed (event: tools); the menu bar shows it too.
+const toolProgress = toolProgressDesk.create({
+  app, BrowserWindow, Notification,
+  repaint: () => paintBadge(),
+  focused: () => !!(win && !win.isDestroyed() && win.isFocused() && win.isVisible()),
+  open: () => {
+    tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {})
+  },
+})
 
 // Agent notifications come from Bridge AI itself: watch the server's live fleet feed and post one
 // when an agent starts waiting on you (with what it's asking) or finishes. Clicking it opens that
@@ -1515,12 +1531,15 @@ async function watchFleet() {
           const over = /^event: sign-start-over$/m.test(block)
           const foot = /^event: footprint$/m.test(block)
           const callsSaid = /^event: calls$/m.test(block)
-          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !/^event: fix-ask$/m.test(block)) continue
+          const toolsSaid = /^event: tools$/m.test(block)
+          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !/^event: fix-ask$/m.test(block)) continue
           const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')
           // (Only from the server the app proved it started: servergate.js.)
           if (!gate.feed()) continue
           // The card's calls changed (or, as it connects, that it says so): looked at now (watchCalls).
           if (callsSaid) { callsPushed = true; floatLook?.(); continue }
+          // A tool's job moved, started or ended (server/tools/index.js active()).
+          if (toolsSaid) { try { const st = JSON.parse(data); toolProgress.update(st); menuBar?.jobs(st) } catch { /* partial frame */ } continue }
           // What Bridge AI Uses: the page is looking (the app says its processes now), or Close that window.
           if (foot) { try { const f = JSON.parse(data); if (f.close) footprint?.close(f.close); else footprint?.ask() } catch { /* partial frame */ } continue }
           if (over) { if (BUNDLED && appKeys().startOver()) startOverServer().catch(() => {}); continue }
@@ -1529,6 +1548,8 @@ async function watchFleet() {
       }
     } catch { /* server down or restarting; retry */ }
     callsPushed = false // (a server that comes back says so again)
+    // (And its tools' jobs: none shown running while it's gone; it says them again as it comes back.)
+    toolProgress.update({ running: [], ended: [] }); menuBar?.jobs({ running: [] })
     // (Checked again before the windows send it anything, once the feed is back.)
     serverGone()
     // The feed gone: nobody is known to be viewing this screen until it says so again (it does as it
