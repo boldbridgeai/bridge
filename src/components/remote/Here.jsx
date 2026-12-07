@@ -152,7 +152,9 @@ export function RemoteHere() {
             {unseen.length > 1 && <span className="muted"> {unseen.length === 2 ? t('(and once before)') : t('(and {n} times before)', { n: unseen.length - 1 })}</span>}</span>
           <span className="ask-btns">
             <button type="button" className="btn small" onClick={settings}>{t('See all')}</button>
-            <button type="button" className="btn small primary" onClick={() => act('/seen')}>{t('Got it')}</button>
+            {data.window
+              ? <button type="button" className="btn small primary" onClick={() => act('/seen')}>{t('Got it')}</button>
+              : <span className="muted small">{t('Mark it seen in this computer\'s own Bridge AI window.')}</span>}
           </span>
         </div>
       )}
@@ -236,7 +238,8 @@ export function ScreenLive() {
 
 // Settings' record: who connected to this computer, from which device, at what, when, for how long,
 // whether they controlled it and how it came; and each one turned away, and why.
-export function Sessions({ log, here }) {
+// inWindow: this computer's own app window, the one place what was seen can be marked so.
+export function Sessions({ log, here, inWindow = false }) {
   if (!log?.length) return <p className="muted small">{t('Nobody has viewed this computer\'s screen yet.')}</p>
   const how = (e) => (e.end === 'here' ? t('stopped here') : e.end === 'device' ? t('stopped: not allowed any more')
     : e.end === 'stopped' ? t('stopped from {device}', { device: e.stoppedBy || t('another of your devices') }) : e.end === 'blocked' ? t('blocked from {device}', { device: e.stoppedBy || t('another of your devices') })
@@ -273,7 +276,9 @@ export function Sessions({ log, here }) {
           <Told told={e.told} />
         </li>
       )))}
-      {here && log.some((e) => !e.seen) && <li className="rs-log-seen"><button type="button" className="ghost-btn small" onClick={() => remoteDo('', '/seen').then(() => window.dispatchEvent(new Event('bridge-remote')), () => {})}>{t('Mark all as seen')}</button></li>}
+      {here && log.some((e) => !e.seen) && <li className="rs-log-seen">{inWindow
+        ? <button type="button" className="ghost-btn small" onClick={() => remoteDo('', '/seen').then(() => window.dispatchEvent(new Event('bridge-remote')), () => {})}>{t('Mark all as seen')}</button>
+        : <span className="muted small">{t('Mark them seen in this computer\'s own Bridge AI window.')}</span>}</li>}
     </ul>
   )
 }

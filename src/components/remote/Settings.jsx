@@ -353,7 +353,7 @@ export function RemoteAccess() {
         <section className="st-sec" data-setting="remote-sessions">
           <h4>{t('Screen Activity')}</h4>
           <p className="muted small">{t('Each time a device connected, or was turned away. Kept on this computer, the last 200.')} <MoreLine>{t('Who connected to this computer, from which device, when, for how long and whether they used control; and each one turned away, and why. Kept on this computer only, the last 200.')}</MoreLine></p>
-          {c.here ? <Sessions log={data.log} here={c.here} /> : <p className="muted small">{t('Kept at {name} itself: see it there.', { name: data.name })}</p>}
+          {c.here ? <Sessions log={data.log} here={c.here} inWindow={!!data.window} /> : <p className="muted small">{t('Kept at {name} itself: see it there.', { name: data.name })}</p>}
         </section>
       )}
     </div>
