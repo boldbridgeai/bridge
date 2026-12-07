@@ -913,11 +913,14 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (s.provider !== 'capture') return
     await askSources(2000).catch(() => {})
     if (!sessions.has(s.id) || s.lockedAt) return
+    // (Gone over to pictures while it was locked: told first.)
+    if (s.fallBack) { s.fallBack = false; tell(capture?.ws, fallbackOf(s)) }
     const list = sourceList()
     const main = list.length && !list.some((x) => x.id === s.source.id && x.kind === s.source.kind) && (list.find((x) => x.kind === 'screen' && x.primary) || list.find((x) => x.kind === 'screen'))
     if (main) return switchTo(s, `screen:${main.id}`, { again: true })
     tell(capture?.ws, resumeOf(s))
   }
+  const fallbackOf = (s) => ({ t: 'fallback', session: s.id, rate: rate(s), max: MAX_FRAME })
   // (Peer-to-peer again only while the viewer hasn't gone over to pictures meanwhile.)
   const resumeOf = (s) => ({ t: 'resume', session: s.id, source: s.source, p2p: s.via === 'relay' ? null : s.ice || null, rate: rate(s), max: MAX_FRAME })
   // Before the guardrails, with this computer's screen locked: the viewer told (nobody types a
@@ -1197,7 +1200,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   function fromViewer(s, m) {
     if (m.t === 'answer' || m.t === 'ice') { if (s.provider === 'capture') tell(capture?.ws, { t: m.t, session: s.id, ...(m.sdp ? { sdp: String(m.sdp) } : {}), ...(m.c ? { c: m.c } : {}) }); return }
     if (m.t === 'p2p' && m.state === 'connected') return via(s, 'p2p')
-    if (m.t === 'fallback') { via(s, 'relay'); if (s.provider === 'capture' && !s.lockedAt && !screenLocked()) tell(capture?.ws, { t: 'fallback', session: s.id, rate: rate(s), max: MAX_FRAME }); return }
+    // (Locked: kept, and said once it's unlocked, before the screen is taken again (takeAgain), so
+    // nothing is taken meanwhile and the capture page doesn't come back on a connection the viewer closed.)
+    if (m.t === 'fallback') { via(s, 'relay'); if (s.provider === 'capture') { if (s.lockedAt || screenLocked()) s.fallBack = true; else tell(capture?.ws, fallbackOf(s)) } return }
     if (m.t === 'ack') { s.acked = true; sendPending(s); return }
     if (m.t === 'input') return applyInput(s, m.evs)
     if (m.t === 'clip' || m.t === 'clip?') return clip(s, m)
