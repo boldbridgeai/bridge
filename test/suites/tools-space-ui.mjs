@@ -12,6 +12,9 @@
 //   every one ticked and names the computer; Cancel moves nothing; OK moves exactly those, to the
 //   Trash (never deleted), says how much and that emptying the Trash gives the room back, and they
 //   come off the list. Home's Tools tile then says how much came back.
+//   On Linux and Windows (no Xcode, no Applications to look at, and nobody asks about Downloads):
+//   what comes back by itself is npm's and Cargo's, Downloads' old disk images and second copies are
+//   there from the start, and the move is npm's cache and the old disk image.
 //   Who may: in a browser tab, Move to Trash is off, saying where it works, and the computer refuses
 //   it (the tab's cookie, a program's key, the key with a relay header made up); Look in Downloads
 //   from a program isn't done. On the paired phone: the computer's look, the OK naming the computer
@@ -93,21 +96,25 @@ try {
     const back = await ids(group(d, 'Comes back by itself'), 'li[data-rec]')
     const first = await ids(group(d, 'Look first'), 'li[data-rec]')
     const apps = await ids(group(d, 'Apps not opened in 6 months'), 'li[data-rec]')
-    ok(back.join() === 'xcode,npm,cargo' && first.includes('docker') && (IS_MAC ? apps.length === 1 && apps[0].endsWith('/Old Editor.app') : !apps.length), 'what comes back by itself (biggest first), what to look at first, and (on a Mac) the app not opened in 6 months, not the one used last week', { back, first, apps })
+    // (Xcode's build files and apps are a Mac's; elsewhere Downloads is looked in from the start.)
+    const regrow = IS_MAC ? 'xcode,npm,cargo' : 'npm,cargo'
+    ok(back.join() === regrow && first.includes('docker') && (IS_MAC ? apps.length === 1 && apps[0].endsWith('/Old Editor.app') : !apps.length && first.includes('disk-images') && first.includes('duplicates')), 'what comes back by itself (biggest first), what to look at first, and (on a Mac) the app not opened in 6 months, not the one used last week', { back, first, apps })
     const ticked = await d.locator('.tl-recs-list input[type="checkbox"]:checked').evaluateAll((l) => l.map((e) => e.closest('li').dataset.rec))
-    ok(ticked.join() === 'xcode,npm,cargo', 'what comes back by itself is ticked to start with; nothing to look at first is', ticked)
+    ok(ticked.join() === regrow, 'what comes back by itself is ticked to start with; nothing to look at first is', ticked)
     const docker = d.locator('li[data-rec="docker"]')
     ok(!(await docker.locator('input').count()) && /docker system prune/.test(await docker.innerText()) && await docker.locator('button', { hasText: 'Copy' }).count() === 1, 'Docker\'s: said with its command to copy, nothing to tick (Docker frees its own)', await docker.innerText())
     const tip = await d.locator('.tl-tip').innerText()
     ok(/[\d.]+ MB can go/.test(tip) && /[\d.]+ MB of it comes back by itself/.test(tip), 'how much can go, and how much of it comes back by itself', tip)
-    ok(/Xcode's build files\s*Made again on the next build · 2 projects/.test(await d.locator('li[data-rec="xcode"]').innerText()), 'each says what it is and whether it comes back', await d.locator('li[data-rec="xcode"]').innerText())
+    const one = IS_MAC ? 'xcode' : 'npm'
+    const said = await d.locator(`li[data-rec="${one}"]`).innerText()
+    ok((IS_MAC ? /Xcode's build files\s*Made again on the next build · 2 projects/ : /npm's cache\s*Downloaded again when a project needs it/).test(said), 'each says what it is and whether it comes back', said)
     if (IS_MAC) {
       ok(/Last opened .* · with 2 files it left in Library/.test(await d.locator('li[data-rec$="/Old Editor.app"]').innerText()), 'an app: when it was last opened, and the files it left', await d.locator('li[data-rec$="/Old Editor.app"]').innerText())
       ok(/macOS asks before Bridge AI looks there/.test(await d.locator('[data-skip="downloads"]').innerText()), 'Downloads: not looked in, and said why, with Look in Downloads')
     } else skip('Downloads left alone until asked', 'only a Mac asks')
-    await d.locator('li[data-rec="xcode"] .tl-rec-more').click()
-    const shown = await d.locator('li[data-rec="xcode"] .tl-paths code').allInnerTexts()
-    ok(shown.join() === '~/Library/Developer/Xcode/DerivedData/Shop-abcdef,~/Library/Developer/Xcode/DerivedData/Widgets-ghijkl', 'what goes, a click away: each path', shown)
+    await d.locator(`li[data-rec="${one}"] .tl-rec-more`).click()
+    const shown = await d.locator(`li[data-rec="${one}"] .tl-paths code`).allInnerTexts()
+    ok(shown.join() === (IS_MAC ? '~/Library/Developer/Xcode/DerivedData/Shop-abcdef,~/Library/Developer/Xcode/DerivedData/Widgets-ghijkl' : '~/.npm/_cacache'), 'what goes, a click away: each path', shown)
     ok(/To the Trash after your OK, never deleted outright/.test(await d.locator('.modal-foot').innerText()), 'the footer says how things go')
     await shot(p, `${tag}tools-space-recs`)
     if (IS_MAC) {
@@ -122,12 +129,13 @@ try {
     const d = p.locator('.tl-screen[data-tool="space"]')
     await d.locator('li[data-rec="cargo"] input').uncheck()
     if (IS_MAC) await d.locator('li[data-rec$="/Old Editor.app"] input').check()
+    else await d.locator('li[data-rec="disk-images"] input').check()
     const btn = d.locator('.modal-foot .btn.primary')
     ok(/^Move to Trash \([\d.]+ MB\)$/.test(await btn.innerText()), 'Move to Trash says how much', await btn.innerText())
     await btn.click()
     const c = d.locator('.tl-confirm')
     await c.waitFor({ timeout: 3000 })
-    const want = IS_MAC ? ['xcode', 'npm', 'apps'] : ['xcode', 'npm']
+    const want = IS_MAC ? ['xcode', 'npm', 'apps'] : ['npm', 'disk-images']
     const listed = await c.locator('.tl-confirm-list code').allInnerTexts()
     const expect = (await kit.api('/tools/screen/space-recs')).kept[0].items.filter((x) => want.includes(x.id) || want.includes(x.kind)).flatMap((x) => x.paths.map((q) => q.p))
     ok(listed.length === expect.length && expect.every((x) => listed.includes(x)) && !listed.some((x) => /cargo/.test(x)), 'the OK lists every path of every one ticked, and nothing else', { listed, expect })
@@ -141,16 +149,16 @@ try {
     const said = await d.locator('.tl-done').innerText()
     ok(new RegExp('[\\d.]+ MB moved to the Trash on ').test(said) && /Empty the Trash to get the room back/.test(said), 'it says how much went, and that emptying the Trash gives the room back', said)
     const moved = trashed()
-    ok(moved.length === expect.length && !fs.existsSync(H('.npm/_cacache')) && !fs.existsSync(H('Library/Developer/Xcode/DerivedData/Shop-abcdef')) && fs.existsSync(H('.cargo/registry/cache')) && fs.existsSync(H('.cargo/bin/cargo')) && fs.readdirSync(trashDir).includes('_cacache'), 'exactly those moved, to the Trash (the kit\'s own); what wasn\'t ticked stays', moved)
+    ok(moved.length === expect.length && !fs.existsSync(H('.npm/_cacache')) && (IS_MAC ? !fs.existsSync(H('Library/Developer/Xcode/DerivedData/Shop-abcdef')) : !fs.existsSync(H('Downloads/Old Installer.dmg')) && fs.existsSync(H('Library/Developer/Xcode/DerivedData/Shop-abcdef'))) && fs.existsSync(H('.cargo/registry/cache')) && fs.existsSync(H('.cargo/bin/cargo')) && fs.readdirSync(trashDir).includes('_cacache'), 'exactly those moved, to the Trash (the kit\'s own); what wasn\'t ticked stays', moved)
     const left = await ids(d)
-    ok(!left.includes('xcode') && !left.includes('npm') && left.includes('cargo'), 'and they come off the list', left)
+    ok(!left.includes('xcode') && !left.includes('npm') && (IS_MAC || !left.includes('disk-images')) && left.includes('cargo'), 'and they come off the list', left)
     await shot(p, `${tag}tools-space-moved`)
     await d.locator('.modal-head button[aria-label="Close"]').click()
   })
 
   await part('Home says how much came back', async () => {
     const cat = await kit.api('/tools')
-    ok(cat.freed?.bytes > 0 && cat.freed.n >= 3, 'the tools say what came back this month', cat.freed)
+    ok(cat.freed?.bytes > 0 && cat.freed.n >= (IS_MAC ? 3 : 2), 'the tools say what came back this month', cat.freed)
     await p.locator('.rail-nav-btn', { hasText: 'Home' }).click()
     const line = p.locator('[data-tile="tools"]')
     ok(await until(async () => /MB back this month with What's Using Space/.test(await line.innerText().catch(() => '')), 10000, 250), 'Home\'s Tools tile: how much came back this month', await line.innerText().catch(() => ''))
