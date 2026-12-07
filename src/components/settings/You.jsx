@@ -93,12 +93,14 @@ function ToolsSwitch({ keep, save }) {
   const [cleared, setCleared] = useState(null)
   const clear = async () => { try { await clearKept(); setCleared(t('Cleared.')) } catch (e) { setCleared(e.message) } }
   return (
-    <section className="st-sec" data-setting="tools">
-      <label className="st-check"><input type="checkbox" checked={on} disabled={!known} onChange={(e) => set(e.target.checked)} />
-        <span><b>{t('Tools')}</b> <span className="muted small">{t('PDFs, pictures and text, on this computer: a new file each time, nothing sent.')}</span></span></label>
-      {err && <p className="error-text small" role="alert">{err}</p>}
+    <>
+      <section className="st-sec" data-setting="tools">
+        <label className="st-check"><input type="checkbox" checked={on} disabled={!known} onChange={(e) => set(e.target.checked)} />
+          <span><b>{t('Tools')}</b> <span className="muted small">{t('PDFs, pictures and text, on this computer: a new file each time, nothing sent.')}</span></span></label>
+        {err && <p className="error-text small" role="alert">{err}</p>}
+      </section>
       {on && (
-        <div className="st-tools-keep" data-setting="tools-keep">
+        <section className="st-sec st-tools-keep" data-setting="tools-keep">
           <label className="st-check"><input type="checkbox" checked={keepOn} onChange={(e) => { setCleared(null); setKeep(e.target.checked) }} />
             <span><b>{t('Keep Your Work')}</b> <span className="muted small">{t('The tools you used last keep their files, options and typed text for 7 days, on this computer only. Never a password.')}</span></span></label>
           {keepOn && (n > 0 || cleared) && (
@@ -107,9 +109,9 @@ function ToolsSwitch({ keep, save }) {
               {n > 0 && <button type="button" className="link-btn" onClick={clear}>{t('Clear')}</button>}
             </p>
           )}
-        </div>
+        </section>
       )}
-    </section>
+    </>
   )
 }
 
