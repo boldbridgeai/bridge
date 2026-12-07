@@ -57,8 +57,16 @@ const hkdf = async (ikm, salt, info, usage) => {
 // Shown on the computer as a QR code and as text: <id>-<secret>, 4 + 16 letters and digits.
 const ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789' // no 0/O, 1/I/L, U
 export function newPairCode() {
-  const r = globalThis.crypto.getRandomValues(new Uint8Array(20))
-  const s = Array.from(r, (x) => ALPHABET[x % ALPHABET.length]).join('')
+  // Rejection sampling over 240 = floor(256 / 30) * 30 so every symbol in ALPHABET is uniform.
+  const limit = Math.floor(256 / ALPHABET.length) * ALPHABET.length
+  const chars = []
+  while (chars.length < 20) {
+    const buf = globalThis.crypto.getRandomValues(new Uint8Array(32))
+    for (const x of buf) {
+      if (x < limit) { chars.push(ALPHABET[x % ALPHABET.length]); if (chars.length === 20) break }
+    }
+  }
+  const s = chars.join('')
   return `${s.slice(0, 4)}-${s.slice(4)}`
 }
 export const normCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -107,16 +115,20 @@ export async function phoneFinish(state, device, welcome, { hostKey, pair }) {
 // `known(d)` finds a paired phone by its key; `pairing(id)` returns a live code ({ secret }) or null.
 export async function computerWelcome(host, hello, { known, pairing }) {
   if (hello?.t !== 'hello' || hello.v !== 1) return { refuse: 'unsupported' }
-  const e = unb64u(hello.e)
-  const d = unb64u(hello.d)
-  if (e.byteLength !== 65 || d.byteLength !== 65) return { refuse: 'bad-key' }
+  if (typeof hello.e !== 'string' || typeof hello.d !== 'string') return { refuse: 'bad-key' }
+  let e, d
+  try { e = unb64u(hello.e); d = unb64u(hello.d) } catch { return { refuse: 'bad-key' } }
+  if (e.byteLength !== 65 || d.byteLength !== 65 || e[0] !== 4 || d[0] !== 4 || same(e, host.public) || same(d, host.public)) return { refuse: 'bad-key' }
   let device = known(hello.d)
   let pk = null
   if (!device) {
-    const p = hello.pair && pairing(hello.pair.id)
+    const p = hello.pair && typeof hello.pair.id === 'string' && pairing(hello.pair.id)
     if (!p) return { refuse: hello.pair ? 'code-expired' : 'not-paired' }
+    if (typeof hello.pair.proof !== 'string') return { refuse: 'wrong-code', pairId: hello.pair.id }
+    let proof
+    try { proof = unb64u(hello.pair.proof) } catch { return { refuse: 'wrong-code', pairId: hello.pair.id } }
     pk = await pairKey(p.secret)
-    if (!(await macOk(pk, 'phone', cat(e, d), unb64u(hello.pair.proof)))) return { refuse: 'wrong-code', pairId: hello.pair.id }
+    if (!(await macOk(pk, 'phone', cat(e, d), proof))) return { refuse: 'wrong-code', pairId: hello.pair.id }
   }
   const eph = await newKey(true)
   const eH = await rawPublic(eph)
@@ -174,12 +186,13 @@ export async function viewerFinish(state, secret, welcome) {
 // (ended, stopped, never made): refused then, in the clear, as is a proof that doesn't check out.
 export async function computerShareWelcome(host, hello, secretOf) {
   if (hello?.t !== 'hello' || hello.v !== 1 || hello.view !== 1 || typeof hello.s !== 'string' || typeof hello.e !== 'string' || typeof hello.proof !== 'string') return { refuse: 'unsupported' }
-  const e = unb64u(hello.e)
-  if (e.byteLength !== 65) return { refuse: 'bad-key' }
+  let e, proof
+  try { e = unb64u(hello.e); proof = unb64u(hello.proof) } catch { return { refuse: 'bad-key' } }
+  if (e.byteLength !== 65 || e[0] !== 4 || same(e, host.public)) return { refuse: 'bad-key' }
   const secret = secretOf(hello.s)
   if (!secret) return { refuse: 'no-share' }
   const k = await shareMac(secret)
-  if (!(await macOk(k, 'viewer', e, unb64u(hello.proof)))) return { refuse: 'no-share' }
+  if (!(await macOk(k, 'viewer', e, proof))) return { refuse: 'no-share' }
   const eph = await newKey(true)
   const eH = await rawPublic(eph)
   const th = await sha256(cat(e, eH, host.public))
@@ -339,7 +352,8 @@ export function pack(kind, id, body) {
 }
 export function unpack(buf) {
   const b = new Uint8Array(buf)
-  return { kind: b[0], id: new DataView(b.buffer, b.byteOffset).getUint32(1), body: b.subarray(5) }
+  if (b.byteLength < 5) throw new Error('short record')
+  return { kind: b[0], id: new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(1), body: b.subarray(5) }
 }
 export const json = (body) => JSON.parse(dec.decode(body))
 export const text = (body) => dec.decode(body)

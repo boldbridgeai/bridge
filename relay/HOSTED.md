@@ -298,7 +298,7 @@ per computer unless it says it's per account or for the whole relay.
 | `WORKERS_PAID` | `1` | The account is on Workers Paid (it must be before going live), so `/_relay/stats` measures use against its allowance. `0` while trying it on Workers Free. |
 | `APPLE_APP_ID` | `K6QK66LQDM.dev.bridge-ai.phone` | The iPhone app, as `<team id>.<bundle id>` (`mobile/ios/project.yml`), named in `/.well-known/apple-app-site-association`, so a pairing link opens the app when it's installed (Pairing links open the apps, below). Empty, that file isn't served. |
 | `ANDROID_PACKAGE` | `dev.bridgeai.phone` | The Android app's package, named in `/.well-known/assetlinks.json` with `ANDROID_CERT_SHA256`, for the same on Android. |
-| `ANDROID_CERT_SHA256` | | The SHA-256 of the certificate the Android app is signed with (the release key: `npm run android:key` prints it, `AB:CD:…`); several comma-separated (a debug build's, while trying it). Empty, `assetlinks.json` isn't served. |
+| `ANDROID_CERT_SHA256` | `CA:55:F7:68:61:4D:8B:EA:91:84:66:33:5D:20:B6:59:F1:29:4F:03:70:3E:2A:50:8E:AB:C8:B0:25:5A:3A:0E` | The SHA-256 of the certificate the Android app is signed with (the release key: `npm run android:key` prints it, `AB:CD:…`); several comma-separated (a debug build's, while trying it). Empty, `assetlinks.json` isn't served. |
 
 Two secrets, each set with `npx wrangler@4.149.0 secret put <name> -c relay/wrangler.hosted.toml` and
 never written in the file.
