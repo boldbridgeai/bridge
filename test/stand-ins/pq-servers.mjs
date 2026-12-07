@@ -46,7 +46,10 @@ function certificate({ pub, signer, subject, issuer, from, until, ca = false, na
   const exts = ca
     ? [extn('2.5.29.19', true, seq(tlv(0x01, Buffer.from([0xff])))), extn('2.5.29.15', true, tlv(0x03, Buffer.from([0x01, 0x06])))]
     : [extn('2.5.29.15', true, tlv(0x03, Buffer.from([0x07, 0x80]))), extn('2.5.29.37', false, seq(oid('1.3.6.1.5.5.7.3.1'))), extn('2.5.29.17', false, seq(...names.map((n) => tlv(0x82, Buffer.from(n)))))]
-  const tbs = seq(tlv(0xa0, int(Buffer.from([2]))), int(crypto.randomBytes(12)), ECDSA_SHA256, name(...issuer), seq(time(from), time(until)), name(...subject), pub.export({ type: 'spki', format: 'der' }), tlv(0xa3, seq(...exts)))
+  // (A serial's first byte from 1 to 127: DER's minimal form, positive, which OpenSSL insists on.)
+  const serial = crypto.randomBytes(12)
+  serial[0] = (serial[0] & 0x7f) | 0x01
+  const tbs = seq(tlv(0xa0, int(Buffer.from([2]))), int(serial), ECDSA_SHA256, name(...issuer), seq(time(from), time(until)), name(...subject), pub.export({ type: 'spki', format: 'der' }), tlv(0xa3, seq(...exts)))
   const sig = crypto.sign('sha256', tbs, signer)
   const der = seq(tbs, ECDSA_SHA256, tlv(0x03, Buffer.concat([Buffer.from([0]), sig])))
   return `-----BEGIN CERTIFICATE-----\n${der.toString('base64').match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----\n`

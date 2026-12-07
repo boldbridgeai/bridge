@@ -37,7 +37,7 @@ import { near } from '../../server/tools/webget.js'
 
 const { ok, done } = checks('tools-pq')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
-const DIR = path.join(OUT, 'tools-pq')
+const DIR = path.join(OUT, `tools-pq-${process.pid}`)
 fs.rmSync(DIR, { recursive: true, force: true })
 fs.mkdirSync(DIR, { recursive: true })
 
@@ -363,5 +363,6 @@ try {
   ok(false, `crashed: ${e.stack}`)
 } finally {
   pq.stop()
+  fs.rmSync(DIR, { recursive: true, force: true })
 }
 process.exit(done().fail ? 1 : 0)

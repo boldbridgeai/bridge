@@ -26,7 +26,8 @@ import { withheld } from '../../shared/passit.js'
 
 const { ok, done } = checks('tools-pq-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
-const DIR = path.join(OUT, 'tools-pq-ui')
+// (A folder of this run's own: Chromium's and WebKit's may run at once.)
+const DIR = path.join(OUT, `tools-pq-ui-${process.env.BRIDGE_TEST_BROWSER || 'chromium'}-${process.pid}`)
 fs.rmSync(DIR, { recursive: true, force: true })
 const pq = await startPq(DIR)
 const P = {
@@ -294,5 +295,6 @@ try {
   kit.stop()
   relay.stop()
   pq.stop()
+  fs.rmSync(DIR, { recursive: true, force: true })
 }
 process.exit(done().fail ? 1 : 0)
