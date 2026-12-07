@@ -7,42 +7,43 @@
   max-width: 100%;
 }
 
+/* Scan, Make and Saved: the app's segmented control (.seg), as Password Generator and What's
+   Using Space have it; the count beside Saved neutral, as a category's on the Tools page. */
 .qrv-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding: 4px;
-  border-radius: 12px;
+  display: inline-flex;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: 9px;
   background: var(--pane-2);
   border: 1px solid var(--line);
 }
 .qrv-tab {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  min-height: 36px;
-  padding: 0 8px;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ink-2);
-  font: 600 13px var(--font);
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--ink-3);
+  font: 500 12.5px var(--font);
   cursor: pointer;
+  transition: background .14s, color .14s;
 }
+.qrv-tab:hover:not(.on) { color: var(--ink); }
 .qrv-tab.on {
   background: var(--pane);
-  border-color: var(--line-2);
   color: var(--ink);
-  box-shadow: var(--shadow);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .08), 0 0 0 1px var(--line-2);
 }
 .qrv-badge {
   font-size: 11px;
-  font-weight: 650;
-  padding: 1px 6px;
+  font-weight: 600;
+  padding: 0 6px;
   border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--pane-3);
+  color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -61,7 +62,7 @@
   gap: 8px;
 }
 .qrv-scan-acts .btn {
-  min-height: 40px;
+  min-height: 34px;
   flex: 1 1 150px;
   justify-content: center;
 }
@@ -111,8 +112,8 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: .04em;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--pane-2);
+  color: var(--ink-2);
 }
 .qrv-payload {
   margin: 0;
@@ -161,13 +162,13 @@
   width: 100%;
   flex: none;
   min-width: 0;
-  height: 40px;
+  height: 36px;
   padding: 0 11px;
   border-radius: 10px;
   border: 1px solid var(--line-2);
   background: var(--pane);
   color: var(--ink);
-  font: 400 16px var(--font);
+  font: 400 13px var(--font);
   box-sizing: border-box;
 }
 .qrv-save-row .qrv-input {
@@ -182,15 +183,7 @@ textarea.qrv-input {
   resize: vertical;
 }
 
-.qrv-make-modes {
-  display: flex;
-  gap: 6px;
-}
-.qrv-make-modes .btn {
-  flex: 1;
-  justify-content: center;
-  min-height: 36px;
-}
+.qrv-make-modes { align-self: flex-start; }
 .qrv-qr-stage {
   display: flex;
   flex-direction: column;
@@ -232,7 +225,8 @@ textarea.qrv-input {
   background: var(--pane);
 }
 .qrv-item.pinned {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-color: var(--line-2);
+  background: var(--pane-2);
 }
 .qrv-item-main {
   flex: 1;
@@ -274,4 +268,11 @@ textarea.qrv-input {
   flex-direction: column;
   align-items: center;
   gap: 8px;
+}
+
+/* On a phone: a finger's room (44 px) and text that doesn't zoom the page. */
+@media (max-width: 760px) {
+  .qrv-tab { height: 44px; padding: 0 14px; font-size: 13px; }
+  .qrv-scan-acts .btn, .qrv-make-modes button { min-height: 44px; }
+  .qrv-input { height: 44px; font-size: 16px; }
 }
