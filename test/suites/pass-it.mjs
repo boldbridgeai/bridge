@@ -9,7 +9,10 @@
 //     and words from Studio to a phone: each relay looked through everything that passed it (and all
 //     it kept) for what was passed, and never saw it.
 //   - What's for a phone: that phone alone sees and takes it. A phone takes what's copied on Studio
-//     only while Studio lets it, and can't change that, nor Copy Here, Paste There.
+//     only while Studio lets it: off unless it's turned on (a fresh install, and one from before that
+//     never chose, are off; one turned on stays on).
+//   - Pass It's settings change only in Studio's own app window or on a phone paired with it: not
+//     by a program with the key, a browser tab, a phone not kept, or another of your computers.
 //   - Limits, said in words; a device that isn't yours (not proven, not kept, removed, or an id that
 //     isn't one of yours) refused. What waits for a phone that never looks can't fill Studio: words
 //     count as files do, and past 200 things kept, more is refused.
@@ -21,7 +24,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { ROOT, OUT, IS_MAC, startKit, startRelay, checks, until, sleep } from '../lib/harness.mjs'
+import { ROOT, OUT, IS_MAC, startKit, startRelay, checks, until, sleep, rawFetch } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { withheld, kindOfText, cleanName, MAC_MARKS, WIN_EXCLUDE, WIN_HISTORY, LINUX_HINT, OWN_MARK, LIMITS } from '../../shared/passit.js'
 
@@ -53,6 +56,7 @@ const kitWith = async (name, rel) => {
   fs.mkdirSync(path.dirname(clip), { recursive: true })
   fs.writeFileSync(clip, JSON.stringify({ os: 'mac', types: [], count: 0 }))
   const k = await startKit(`pass-it-${name.toLowerCase()}`, {
+    window: true,
     env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500', BRIDGE_TEST_CLIPBOARD: clip, BRIDGE_PASSIT_RETRY_MS: '1000' } },
   })
   k.clip = clip
@@ -97,7 +101,8 @@ try {
   ok(names.includes('computer:Laptop') && names.includes('phone:Pocket') && names.includes('phone:Spare') && !names.some((n) => n.startsWith('here')), 'Studio can pass to Laptop and its two phones (not to itself)', names)
   ok(st0.clipboard.read && st0.clipboard.write && st0.keepHours === 24 && st0.limits.fileMB === LIMITS.fileMB, 'and says what its clipboard can do, how long anything is kept (a day) and its limits', st0.clipboard)
   const fromPhone = (await pocket.request('GET', '/api/passit')).json
-  ok(fromPhone?.targets?.[0]?.kind === 'here' && fromPhone.targets[0].name === 'Studio' && fromPhone.targets.some((t) => t.name === 'Laptop') && !fromPhone.targets.some((t) => t.name === 'Pocket') && !fromPhone.settings.auto && fromPhone.auto === null, 'a phone can pass to Studio first, and Laptop; not to itself; and sees none of Studio\'s settings but whether it may take what\'s copied there', fromPhone && { targets: fromPhone.targets, settings: fromPhone.settings })
+  ok(fromPhone?.targets?.[0]?.kind === 'here' && fromPhone.targets[0].name === 'Studio' && fromPhone.targets.some((t) => t.name === 'Laptop') && !fromPhone.targets.some((t) => t.name === 'Pocket') && fromPhone.canSet === true && Array.isArray(fromPhone.settings.auto) && fromPhone.auto?.can != null, 'a phone can pass to Studio first, and Laptop; not to itself; and, paired with Studio, sees Studio\'s settings to change them', fromPhone && { targets: fromPhone.targets, settings: fromPhone.settings, canSet: fromPhone.canSet })
+  ok(st0.settings.phonesTake === false && st0.settings.toClipboard === true && st0.canSet === false && (await a.app('/passit')).canSet === true, 'a fresh install: phones can\'t take what\'s copied on Studio until that\'s turned on (what arrives still goes on the clipboard); a program with the key sees the settings, not to change, and Studio\'s window to change', { settings: st0.settings, canSet: st0.canSet })
 
   // ---------- words from Studio's clipboard to Laptop's ----------
   const words = `Gate 32, boarding 10:05 ${randomBytes(9).toString('base64url')}`
@@ -151,18 +156,28 @@ try {
   const took = await pocket.request('POST', `/api/passit/${waiting.id}/take`, {})
   ok(took.status === 200 && took.json.text === forPocket && (await list(a)).items.find((i) => i.id === waiting.id)?.state === 'delivered', 'Pocket takes it, and on Studio it\'s delivered', took.json)
 
-  // ---------- a phone takes what's copied on Studio, while Studio lets it ----------
+  // ---------- a phone takes what's copied on Studio, once it's let ----------
   const copiedHere = `Copied on Studio ${randomBytes(6).toString('hex')}`
   setClip(a.clip, { text: copiedHere })
+  const offFirst = await pocket.request('POST', '/api/passit/copied', {})
+  ok(offFirst.status === 403 && offFirst.json?.code === 'phonesTakeOff' && /Turn that on in Pass It, on Studio or a phone paired with it/.test(offFirst.json.error), 'off by default: a phone is told it can\'t, and where that\'s turned on', offFirst.json)
+  const onFromPhone = await pocket.request('PUT', '/api/passit/settings', { phonesTake: true })
+  ok(onFromPhone.status === 200 && onFromPhone.json?.phonesTake === true && (await list(a)).settings.phonesTake === true, 'turned on from Pocket, a phone paired with Studio (the relay proving it)', onFromPhone.json)
   const pulled = await pocket.request('POST', '/api/passit/copied', {})
   ok(pulled.status === 200 && pulled.json.text === copiedHere, 'Paste from Studio on Pocket: what\'s copied on Studio, on a tap', pulled.json)
   ok((await list(a)).items.some((i) => i.pulled && i.to.name === 'Pocket' && i.state === 'delivered'), 'and Studio lists that Pocket took it (never silent)')
-  const turnOn = await pocket.request('PUT', '/api/passit/settings', { phonesTake: true, auto: [laptop] })
-  ok(turnOn.status === 403 && turnOn.json?.code === 'computerOnly' && (await list(a)).settings.auto.length === 0, 'a phone can\'t change Pass It\'s settings (it could have what\'s copied on Studio sent to it): only Studio itself', turnOn.json)
-  await a.api('/passit/settings', { phonesTake: false }, 'PUT')
+  // ---------- who may change Pass It's settings ----------
+  // (Copy Here, Paste There could have everything copied on Studio sent on: a person only.)
+  const prog = await refusal(a.api('/passit/settings', { auto: [laptop] }, 'PUT'))
+  const tab = await rawFetch(`${a.url}/api/passit/settings`, { method: 'PUT', headers: { 'content-type': 'application/json', cookie: `${a.cookie.name}=${a.cookie.value}` }, body: JSON.stringify({ phonesTake: false }) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }))
+  const viaLaptop = await fetch(`${b.url}/m/${studio}/api/passit/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ auto: [laptop] }) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }))
+  const sNow = (await list(a)).settings
+  ok(/changed in the Bridge AI app on Studio, or on a phone paired with it/.test(prog.error || '') && tab.status === 403 && tab.json?.code === 'person' && viaLaptop.status === 403 && viaLaptop.json?.code === 'person' && sNow.auto.length === 0 && sNow.phonesTake === true, 'refused, saying where they change: a program on Studio with Bridge AI\'s key, a browser tab there (its cookie), and Laptop\'s page of Studio\'s through their link', { prog, tab, viaLaptop, sNow })
+  await a.app('/passit/settings', { phonesTake: false }, 'PUT')
+  ok((await list(a)).settings.phonesTake === false, 'from Studio\'s own app window: changed')
   const shut = await pocket.request('POST', '/api/passit/copied', {})
-  ok(shut.status === 403 && shut.json?.code === 'phonesTakeOff' && /Studio itself/.test(shut.json.error), 'turned off on Studio: a phone is told it can\'t, and where that\'s changed', shut.json)
-  await a.api('/passit/settings', { phonesTake: true }, 'PUT')
+  ok(shut.status === 403 && shut.json?.code === 'phonesTakeOff', 'turned off: a phone is told it can\'t', shut.json)
+  await a.app('/passit/settings', { phonesTake: true }, 'PUT')
 
   // ---------- never what a password manager copies ----------
   const secret = `hunter2-${randomBytes(9).toString('base64url')}`
@@ -202,6 +217,8 @@ try {
   const fresh = await phone('Fresh', false)
   const freshTry = await fresh.request('POST', '/api/passit/in', { kind: 'text', text: 'from a phone not kept' })
   ok(freshTry.status === 403 && /Keep this device/.test(freshTry.json?.error || ''), 'a phone paired but not kept on Studio is refused, and told why', freshTry.json)
+  const freshSet = await fresh.request('PUT', '/api/passit/settings', { phonesTake: false })
+  ok(freshSet.status === 403 && freshSet.json?.code === 'person' && (await list(a)).settings.phonesTake === true, 'nor can it change Pass It\'s settings', freshSet.json)
   const notMine = await refusal(a.api('/passit/send', { to: 'some-strangers-phone', kind: 'text', text: 'hi' }))
   ok(/isn't one of yours/.test(notMine.error || ''), 'to a device that isn\'t one of yours: refused', notMine)
   const stranger = await linkAs(ra.url, { code: 'AAAA-AAAA-AAAA-AAAA-AAAA', name: 'Stranger' })
@@ -223,8 +240,8 @@ try {
   ok(!!back && !!(await inOf(b, later)), 'Laptop back: it goes by itself', (await list(a)).items.find((i) => i.id === w.id))
 
   // ---------- Copy Here, Paste There ----------
-  await b.api('/passit/settings', { auto: [studio] }, 'PUT')
-  const auto = await a.api('/passit/settings', { auto: [laptop] }, 'PUT')
+  await b.app('/passit/settings', { auto: [studio] }, 'PUT')
+  const auto = await a.app('/passit/settings', { auto: [laptop] }, 'PUT')
   ok(auto.auto.length === 1 && auto.auto[0] === laptop, 'Copy Here, Paste There on, on Studio for Laptop (and on Laptop for Studio)')
   const copied = `Copied by itself ${randomBytes(6).toString('hex')}`
   for (const r of relays) await watch(r, Buffer.from(copied), 'auto')
@@ -240,8 +257,8 @@ try {
   await sleep(3000)
   const sa2 = await list(a)
   ok(!(await list(b)).items.some((i) => i.text === autoSecret) && sa2.auto.last?.ok === false && /password/.test(sa2.auto.last.why), 'a password manager\'s copy isn\'t sent by itself either, and Studio says why', sa2.auto.last)
-  await a.api('/passit/settings', { auto: [] }, 'PUT')
-  await b.api('/passit/settings', { auto: [] }, 'PUT')
+  await a.app('/passit/settings', { auto: [] }, 'PUT')
+  await b.app('/passit/settings', { auto: [] }, 'PUT')
 
   // ---------- what waits can't fill Studio ----------
   // Phones that never look: what's for them waits on Studio, words as well as files.
@@ -270,6 +287,19 @@ try {
   ok(wa.hits.control > 0 && wa.messages > 20 && wb.messages > 20, `each relay looked through everything that passed it (${wa.messages} and ${wb.messages} messages, ${Math.round((wa.bytes + wb.bytes) / 1024)} KB) and found what does go in the clear (a hello)`, { wa, wb })
   const leaked = ['words', 'picture', 'forPocket', 'secret', 'later', 'auto'].filter((x) => wa.hits[x] || wb.hits[x])
   ok(!leaked.length, 'and never what was passed, in any form (as it is, base64 or hex), going or kept: only ciphertext', { leaked, wa: wa.hits, wb: wb.hits })
+
+  // ---------- an install from before phones were off by default ----------
+  // What it chose is kept: one that never chose whether phones may take what's copied is off now, and
+  // one where that was turned on stays on.
+  const keptFile = (data) => path.join(data, 'passit', 'passit.json')
+  fs.writeFileSync(clipOf('kept'), JSON.stringify({ os: 'mac', types: [], count: 0 }))
+  const kept = await startKit('pass-it-kept', { env: ({ data }) => { fs.mkdirSync(path.dirname(keptFile(data)), { recursive: true }); fs.writeFileSync(keptFile(data), JSON.stringify({ items: [], settings: { toClipboard: false } })); return { BRIDGE_COMPUTER_NAME: 'Kept', BRIDGE_TEST_CLIPBOARD: clipOf('kept') } } })
+  kits.push(kept)
+  const k1 = (await kept.api('/passit')).settings
+  ok(k1.phonesTake === false && k1.toClipboard === false, 'an install that never chose whether phones may take what\'s copied: off now; what it did choose, kept', k1)
+  await kept.restart(() => fs.writeFileSync(keptFile(kept.data), JSON.stringify({ items: [], settings: { phonesTake: true } })))
+  const k2 = (await kept.api('/passit')).settings
+  ok(k2.phonesTake === true && k2.toClipboard === true, 'one where it was turned on: still on', k2)
 
   // ---------- the Mac's own clipboard helper, on a pasteboard of its own ----------
   if (IS_MAC) {
@@ -336,6 +366,6 @@ try {
 } finally {
   for (const k of kits) k.stop()
   for (const r of relays) r.stop()
-  for (const n of ['studio', 'laptop']) fs.rmSync(clipOf(n), { force: true })
+  for (const n of ['studio', 'laptop', 'kept']) fs.rmSync(clipOf(n), { force: true })
 }
 process.exit(done().fail ? 1 : 0)

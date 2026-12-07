@@ -28,6 +28,7 @@ const meetPowerDesk = require('./meetpower.js')
 const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
 const toolProgressDesk = require('./toolprogress.js')
+const inboxNoteDesk = require('./inboxnote.js')
 const senders = require('./senders.js')
 const screenpick = require('./screenpick.js')
 const look = require('./look.js')
@@ -1459,6 +1460,13 @@ const toolProgress = toolProgressDesk.create({
   },
 })
 
+// Files from one of your devices landed in Bridge AI Inbox (server/transfers.js): said once for each
+// batch, quietly; a click shows the file in Finder, where it landed (inboxnote.js).
+const inboxNote = inboxNoteDesk.create({
+  Notification,
+  reveal: (id) => fetch(`${URL_BASE}/api/transfers/${encodeURIComponent(id)}/reveal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
+})
+
 // Pass It: something passed to this computer from another of your devices (server/passit.js),
 // said once, quietly; a click opens Settings › Devices & Access › Pass It, where it's listed.
 const passedLive = new Map() // id -> Notification (kept so macOS doesn't drop the click handler)
@@ -1547,7 +1555,8 @@ async function watchFleet() {
           const callsSaid = /^event: calls$/m.test(block)
           const toolsSaid = /^event: tools$/m.test(block)
           const passed = /^event: passed$/m.test(block)
-          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !/^event: fix-ask$/m.test(block)) continue
+          const inboxSaid = /^event: inbox$/m.test(block)
+          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !inboxSaid && !/^event: fix-ask$/m.test(block)) continue
           const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')
           // (Only from the server the app proved it started: servergate.js.)
           if (!gate.feed()) continue
@@ -1557,6 +1566,8 @@ async function watchFleet() {
           if (toolsSaid) { try { const st = JSON.parse(data); toolProgress.update(st); menuBar?.jobs(st) } catch { /* partial frame */ } continue }
           // Something passed to this computer from another of your devices (server/passit.js).
           if (passed) { try { notifyPassed(JSON.parse(data)) } catch { /* partial frame */ } continue }
+          // Files from one of your devices landed in Bridge AI Inbox (server/transfers.js).
+          if (inboxSaid) { try { inboxNote.say(JSON.parse(data)) } catch { /* partial frame */ } continue }
           // What Bridge AI Uses: the page is looking (the app says its processes now), or Close that window.
           if (foot) { try { const f = JSON.parse(data); if (f.close) footprint?.close(f.close); else footprint?.ask() } catch { /* partial frame */ } continue }
           if (over) { if (BUNDLED && appKeys().startOver()) startOverServer().catch(() => {}); continue }
