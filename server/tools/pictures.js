@@ -145,7 +145,7 @@ export async function watermark(ctx) {
   })
 }
 
-// ---------- Rotate & Flip ----------
+// ---------- Rotate and Flip ----------
 export async function rotate(ctx) {
   const angleChoice = String(ctx.opts.angle ?? '90')
   let deg = angleChoice === 'custom' ? Number(ctx.opts.customAngle ?? 0) : Number(angleChoice)
