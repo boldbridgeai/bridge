@@ -4,7 +4,7 @@ import { usePersisted, useShared, useWidth, useMedia } from './layout.jsx'
 import { api, usePoll, fmtTime, settingsChanged, refetch, useFleet } from '../api.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
 import { Menu } from './Rail.jsx'
-import { AllowKeychain, level, statusText, lapsed, Left, weekResets, slotsOf, sameAs, sameText, usingIt, nameOf, asList, makeDefault, removeAccount, removeTwin, signOut, DefaultTag, maskEmail, acctColor, ColorPick, NOT_KNOWN, providerName, validReset, poolGroupsOf } from './AccountMenu.jsx'
+import { AllowKeychain, statusText, lapsed, Left, weekResets, slotsOf, sameAs, sameText, usingIt, nameOf, asList, makeDefault, removeAccount, removeTwin, signOut, DefaultTag, maskEmail, acctColor, ColorPick, NOT_KNOWN, providerName, validReset, poolGroupsOf } from './AccountMenu.jsx'
 import { addAccount } from './AddAccount.jsx'
 import { t, tx, locale, midSentence } from '../i18n/index.js'
 
@@ -54,6 +54,14 @@ function PaceBar({ w, level, pace = true }) {
       {paceAt != null && <span className="u-pace" style={{ left: `${Math.min(99, Math.max(1, paceAt))}%` }} title={t('Even pace would leave {pct}% now', { pct: Math.round(paceAt) })} />}
     </div>
   )
+}
+
+// The window a row shows: the 5-hour (session) one, or the first other on a plan without one.
+const mainOf = (ws) => ws.find((w) => w.kind === 'session') || ws.find((w) => w.kind !== 'credits') || ws[0]
+// A row's meter on hover: which window it is, what's left and when it resets (who: an account's name).
+function windowTip(w, who) {
+  const reset = validReset(w.resetsAt)
+  return [who, t('{label}: {pct}% left', { label: w.label, pct: w.percentRemaining }), reset && t('resets in {time}', { time: fmtIn(reset) })].filter(Boolean).join(' · ')
 }
 
 export function WindowRow({ w }) {
@@ -269,7 +277,7 @@ function ProviderRow({ p, open, onToggle, best, isPrimary, onMakePrimary }) {
   const nonCredits = p.windows.filter((w) => w.kind !== 'credits' && w.percentRemaining != null)
   const main = multiPool
     ? nonCredits.reduce((m, w) => (!m || w.percentRemaining < m.percentRemaining ? w : m), null) || p.windows[0]
-    : p.windows.find((w) => w.kind === 'session') || p.windows.find((w) => w.kind !== 'credits') || p.windows[0]
+    : mainOf(p.windows)
   const rest = p.windows.filter((w) => w !== main && (w.kind !== 'credits' || w.percentRemaining < 100))
   const ordered = multiPool ? p.windows.filter((w) => w.kind !== 'credits' || w.percentRemaining < 100) : [main, ...rest].filter(Boolean)
   const h = main ? health(main) : { level: 'unknown' }
@@ -284,9 +292,9 @@ function ProviderRow({ p, open, onToggle, best, isPrimary, onMakePrimary }) {
           {best && <span className="best-tag" title={t('Most budget expiring soonest')}>{t('spend first')}</span>}
         </span>
         {p.usable && main ? (
-          <span className="prov-meter">
+          <span className="prov-meter" title={windowTip(main)}>
             <PaceBar w={main} level={h.level} pace={false} />
-            <span className={`prov-pct t-${h.level}`}>{main.percentRemaining}%</span>
+            <span className={`prov-pct t-${h.level}`}>{main.percentRemaining ?? '—'}%</span>
           </span>
         ) : <span className="prov-status">{signedOut(p) ? t('not signed in') : p.status.replace(/_/g, ' ')}</span>}
         <Icon name="chevron" size={12} className={`caret ${open ? 'rot90' : ''}`} />
@@ -337,7 +345,7 @@ function TopBarPick({ on, onClick }) {
 function combine(accounts, kind) {
   const parts = accounts.filter((a) => !a.usable || a.windows.some((x) => x.kind === kind)).map((a) => {
     const w = a.usable ? a.windows.find((x) => x.kind === kind) : null
-    return { id: a.id, label: nameOf(a), color: acctColor(a), pct: w?.percentRemaining ?? null, resetsAt: w?.resetsAt || null }
+    return { id: a.id, label: nameOf(a), pct: w?.percentRemaining ?? null, resetsAt: w?.resetsAt || null }
   })
   const known = parts.filter((x) => x.pct != null)
   const resets = known.map((x) => x.resetsAt).filter(Boolean).sort((a, b) => new Date(a) - new Date(b))
@@ -353,14 +361,36 @@ function combinedText(c, what) {
   return [total, c.soonest && t('next reset in {time}', { time: fmtIn(c.soonest) }), c.missing && t('{n} not read', { n: c.missing })].filter(Boolean).join(' · ')
 }
 
-// Each account's part in its color; one nearly out (under 10% left) has a red edge, and its name
-// and what's left say so on hover and on its row.
+// The head of an agent's accounts, read as a single agent's row is: each account's own window (its
+// 5-hour one, or its week on a plan without one), not the week for all because one has no 5-hour
+// window. One not read is a part with no data.
+function headOf(accounts) {
+  const parts = accounts.map((a) => {
+    const w = a.usable ? mainOf(a.windows) : null
+    const pct = w?.percentRemaining ?? null
+    return { id: a.id, label: nameOf(a), w, pct, level: pct == null ? 'unknown' : health(w).level }
+  })
+  const known = parts.filter((x) => x.pct != null)
+  const least = known.reduce((m, x) => (!m || x.pct < m.pct ? x : m), null)
+  return { parts, known, least, sum: known.reduce((s, x) => s + x.pct / 100, 0) }
+}
+// Several accounts' head on hover: their total, in the window they share (or just windows), and each one's.
+function headTip(h, sess, week) {
+  const kinds = [...new Set(h.known.map((x) => x.w.kind))]
+  const total = kinds.length === 1 && kinds[0] === 'session' ? combinedText(sess, '5h window')
+    : kinds.length === 1 && kinds[0] === 'weekly' ? combinedText(week, 'weekly window')
+    : t("{sum} of {n} accounts' windows left", { sum: fmtSum(h.sum), n: h.known.length })
+  return [total, ...h.parts.map((x) => (x.pct == null ? t('{label}: no data', { label: x.label }) : windowTip(x.w, x.label)))].join('\n')
+}
+
+// Each account's part, kept apart, in its level's fill as a single agent's bar is (the account's
+// own color is on its dot in the list); its name and what's left say so on hover.
 function SegBar({ parts }) {
   return (
     <span className="seg-bar" role="img" aria-label={parts.map((x) => (x.pct == null ? t('{label} no data', { label: x.label }) : t('{label} {pct}% left', { label: x.label, pct: x.pct }))).join(', ')}>
       {parts.map((x) => (
-        <span key={x.id} className={`seg-part ${x.pct == null ? 'unread' : ''} ${level(x.pct) === 'critical' ? 'low' : ''}`} data-acct={x.id} title={x.pct == null ? t('{label}: no data', { label: x.label }) : t('{label}: {pct}% left', { label: x.label, pct: x.pct })}>
-          {x.pct != null && <span className="u-fill" style={{ width: `${Math.max(x.pct ? 4 : 0, x.pct)}%`, background: x.color }} />}
+        <span key={x.id} className={`seg-part ${x.pct == null ? 'unread' : ''}`} data-acct={x.id} title={x.pct == null ? t('{label}: no data', { label: x.label }) : windowTip(x.w, x.label)}>
+          {x.pct != null && <span className={`u-fill f-${x.level}`} style={{ width: `${Math.max(x.pct ? 4 : 0, x.pct)}%` }} />}
         </span>
       ))}
     </span>
@@ -375,7 +405,7 @@ function AccountUsage({ a, auto, open, onToggle, inUse, only, slots, others }) {
   const [reveal, setReveal] = usePersisted('cc-usage-reveal', false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
-  const main = a.windows.find((w) => w.kind === 'session') || a.windows.find((w) => w.kind !== 'credits') || a.windows[0]
+  const main = mainOf(a.windows)
   const rest = a.windows.filter((w) => w !== main && (w.kind !== 'credits' || w.percentRemaining < 100))
   const kind = a.id.replace(/-[^-]+$/, '')
   const reset = weekResets(a)
@@ -444,8 +474,8 @@ function AccountsRow({ g, open, onToggle, isPrimary, onMakePrimary }) {
   const [busy, setBusy] = useState(false)
   const sess = combine(g.accounts, 'session')
   const week = combine(g.accounts, 'weekly')
-  // The windows every account has: the week, when some plan has no 5-hour window.
-  const head = sess.n && sess.n >= week.n ? sess : week.n ? week : sess
+  const head = headOf(g.accounts)
+  const one = head.known.length === 1 && g.accounts.length === 1 ? head.known[0] : null
   const several = g.accounts.length > 1
   const auto = g.setting === 'auto' && several
   const { fleet } = useFleet()
@@ -461,11 +491,16 @@ function AccountsRow({ g, open, onToggle, isPrimary, onMakePrimary }) {
           <b>{nice(g.kind)}</b>
           <span className="grp-count">{several ? t('{n} accounts', { n: g.accounts.length }) : nameOf(g.accounts[0])}</span>
         </span>
-        {/* The 5-hour windows together, or the weeks' for plans that have none. */}
-        {head.n ? (
-          <span className="prov-meter" title={combinedText(head, head === sess ? '5h window' : 'weekly window')}>
+        {/* One account reads as a single agent's row; several, each one's part and what's left of them together. */}
+        {one ? (
+          <span className="prov-meter" title={windowTip(one.w)}>
+            <PaceBar w={one.w} level={one.level} pace={false} />
+            <span className={`prov-pct t-${one.level}`}>{one.pct}%</span>
+          </span>
+        ) : head.known.length ? (
+          <span className="prov-meter" title={headTip(head, sess, week)}>
             <SegBar parts={head.parts} />
-            <span className="prov-pct">{fmtSum(head.sum)}<small className="muted">/{head.n} {head === sess ? t('5h left') : t('wk left')}</small></span>
+            <span className={`prov-pct t-${head.least.level}`}>{fmtSum(head.sum)}/{head.known.length}</span>
           </span>
         ) : <span className="prov-status">{t('no data')}</span>}
         <Icon name="chevron" size={12} className={`caret ${open ? 'rot90' : ''}`} />
