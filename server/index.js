@@ -128,6 +128,7 @@ import * as windowkey from './windowkey.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import * as doctext from './doctext.js'
 import * as tools from './tools/index.js'
+import * as spaceRecs from './tools/space.js'
 import * as studioFound from './studiofound.js'
 import * as commentAssist from './commentassist.js'
 import * as explorer from './explorer.js'
@@ -4156,10 +4157,18 @@ app.get('/api/upload/raw', (req, res) => {
 // live feed (changed: tools) as it moves, and what it made can come to the device that asked. Off
 // in Settings › You (or its tile's menu on Home): no tool runs, and none is offered.
 const atComputer = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req)
-// A person's own ask: a page (this computer's window, or a browser let in, by its cookie) or a device
-// of yours through the relay or Tailscale; never a program with the key (Chief of Staff's `bridge`,
-// a routine, a bot). What moves files to the Trash, or has macOS ask about a folder, waits for one.
-const byPerson = (req) => !!req.headers['x-bridge-relay'] || guard.viaTailnet(req) || (!req.headers.authorization && !!req.headers.cookie)
+// Who may move Recommendations to the Trash, or have macOS ask about Downloads (tools/space.js
+// personOf), as Ask From Any App and signing check: one of this computer's own app windows (its
+// proof over the request: windowkey.js), never while an agent has the screen with nobody at it
+// lately (@screen: it could press OK), or a phone of yours paired here, kept and let in, the relay
+// proving it ran the request for it. Never a program with the key, a browser tab, Tailscale or
+// another of your computers. 'window', 'phone', or null.
+const spacePerson = spaceRecs.personOf({
+  window: (req) => windowkey.fromWindow(req, atThisComputer(req)), held: () => remote.heldForAgent(),
+  phone: (req) => { const id = signPhoneOf(req); return id ? relay.deviceOf(id) : null },
+})
+// A move from a phone: every window here says so, naming it (ToolHost.jsx), as a screen session's card does.
+const spaceMoved = () => { for (const c of clients) if (c.fleetDeltas) c.write('event: changed\ndata: {"what":"space-moved"}\n\n') }
 let toolsTold = 0
 const toolsChanged = () => {
   // (A word a few times a second at most: each window asks for the jobs once it hears it.)
@@ -4197,7 +4206,7 @@ app.post('/api/tools/run', toolsOff, async (req, res) => {
     const b = req.body || {}
     if (typeof b.tool !== 'string') return res.status(400).json({ error: 'Which tool?' })
     // (Look in Downloads, which has macOS ask, only when a person pressed it.)
-    const opts = b.tool === 'space-recs' && !byPerson(req) ? { ...b.opts, downloads: false } : b.opts || {}
+    const opts = b.tool === 'space-recs' && spacePerson(req)?.as !== 'window' ? { ...b.opts, downloads: false } : b.opts || {}
     res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts, door: String(b.door || 'page'), here: atComputer(req), phone: isPhone(req) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
   } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
 })
@@ -4213,16 +4222,18 @@ app.post('/api/tools/jobs/:id/stop', toolsOff, wrap((req) => tools.stop(req.para
 // what it found last, kept here, and how the run now is going, for this computer's window and a
 // phone alike. ?folder: the one picked (What's Using Space, Disk Speed), for its disk.
 app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
-  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req) })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req), person: req.params.id === 'space-recs' ? spacePerson(req)?.as || null : null })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
 })
 // What's Using Space's Recommendations, ticked and OK'd, to the Trash (tools/space.js): from this
 // computer's window or a phone, each path as the person saw it, and only one the last look found.
 app.post('/api/tools/space/trash', toolsOff, async (req, res) => {
   try {
-    if (!byPerson(req)) return res.status(403).json({ error: 'Only you move these to the Trash, from What\'s Using Space in Bridge AI, after seeing each one.', code: 'person' })
+    const who = spacePerson(req)
+    if (!who) return res.status(403).json({ error: 'These go to the Trash only from this computer\'s own Bridge AI window, or your phone.', code: 'person' })
     const b = req.body || {}
-    const r = await tools.spaceTrash({ at: String(b.at || ''), items: Array.isArray(b.items) ? b.items : [], here: atComputer(req) })
+    const r = await tools.spaceTrash({ at: String(b.at || ''), items: Array.isArray(b.items) ? b.items : [], here: who.as === 'window', by: who.as === 'phone' ? { name: who.name, kind: 'phone' } : null })
     if (r.moved.length) counts.add('tools.space.trashed')
+    if (r.moved.length && who.as === 'phone') spaceMoved()
     res.json(r)
   } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null }) }
 })

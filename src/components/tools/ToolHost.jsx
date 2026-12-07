@@ -4,6 +4,8 @@ import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
 import { ToolDialog, ToolPicker, JobTray, AskForm, MachineTool } from '../../lazy.jsx'
 import { useTools, useJobs, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
+import { api, refetch } from '../../api.js'
+import { fmtSize } from '../files/fsapi.js'
 import { MEDIA, asksFirst, TOOLS } from '../../tools.js'
 import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
 import './tools.css'
@@ -69,6 +71,19 @@ export default function ToolHost() {
     window.addEventListener('bridge-tool', on)
     return () => window.removeEventListener('bridge-tool', on)
   }, [cat, start])
+
+  // Something moved to this computer's Trash from a phone (What's Using Space's Recommendations):
+  // every window here says so, naming the phone, as a screen session's card does.
+  useEffect(() => {
+    const on = async (e) => {
+      if (e.detail !== 'space-moved') return
+      refetch('/tools')
+      const last = (await api('/tools').catch(() => null))?.freed?.last
+      if (last?.by) { const x = t('{size} moved to the Trash on this computer from {name}, in What\'s Using Space.', { size: fmtSize(last.bytes), name: last.by.name }); setNote(x); setTimeout(() => setNote((y) => (y === x ? null : y)), 12000) }
+    }
+    window.addEventListener('bridge-changed', on)
+    return () => window.removeEventListener('bridge-changed', on)
+  }, [])
 
   // Dropped on the window: the tools for them.
   useEffect(() => {

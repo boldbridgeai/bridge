@@ -54,7 +54,7 @@ let deps = {}
 export function configure(d) {
   deps = d
   machine.configure({ kept: d.kept, guardOf: d.guardOf, cloudOf: d.cloudOf, mayLook: d.mayLook, noteAsked: d.noteAsked, keptOut: d.keptOut, drives: d.drives, locate: d.locate, notFromAfar: d.notFromAfar, relay: d.relay })
-  space.configure({ guardOf: d.guardOf, mayLook: d.mayLook, noteAsked: d.noteAsked, notFromAfar: d.notFromAfar, keptOut: d.keptOut, downloads: d.downloads, fullDisk: d.fullDisk, trash: d.trash })
+  space.configure({ guardOf: d.guardOf, mayLook: d.mayLook, noteAsked: d.noteAsked, notFromAfar: d.notFromAfar, keptOut: d.keptOut, cloudOf: d.cloudOf, downloads: d.downloads, fullDisk: d.fullDisk, trash: d.trash })
 }
 
 // ---------- What this computer can run ----------
@@ -202,16 +202,17 @@ const latestOf = (tool) => [...jobs.values()].filter((j) => j.tool === tool).at(
 // A screen's state (machine.js): what it found the last few times, kept on this computer; the job
 // running now or how the last one ended; and what it shows before anything runs (the disk a folder
 // is on, where the network test goes). The same for this computer's window and a phone.
-export async function screen(id, { folder = '', here = true } = {}) {
+// person (Recommendations): whether whoever asks may move to the Trash: 'window', 'phone' or null.
+export async function screen(id, { folder = '', here = true, person = null } = {}) {
   const t = await toolOf(id)
   if (!t?.screen) throw Object.assign(why(TOOLS.some((x) => x.id === id && x.screen) ? 'That tool isn\'t on this computer.' : 'There\'s no screen by that name.', null), { status: 404 })
-  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })), ...(id === 'space-recs' ? { freed: space.freed(), here } : {}) }
+  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })), ...(id === 'space-recs' ? { freed: space.freed(), here, person } : {}) }
 }
 // Recommendations' ticked ones, to the Trash (space.js): only after the person saw every path and
 // said OK, on the computer or a phone. Not while a look is running (what it finds would change).
-export async function spaceTrash({ at, items, here = true }) {
+export async function spaceTrash({ at, items, here = true, by = null }) {
   if (latestOf('space-recs')?.state === 'running') throw why('Recommendations are still looking.', 'Wait for it to finish, then pick again.')
-  const r = await space.trash({ at, items, here })
+  const r = await space.trash({ at, items, here, by })
   deps.changed?.(null)
   return { ...r, computer: deps.name?.() || null }
 }
