@@ -397,13 +397,13 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 @media (max-width: 760px) {
   /* A phone's sheet scrolls to its last line, clear of the home indicator. */
   .tl-rec-main { min-height: 56px; }
-  .tl-rec-more, .tl-confirm-acts .btn, .tl-confirm-acts .ghost-btn, .tl-foot-acts .btn, .tl-tabs button { min-height: 40px; }
-  .tl-rec-more { min-width: 40px; }
+  .tl-rec-more, .tl-confirm-acts .btn, .tl-confirm-acts .ghost-btn, .tl-foot-acts .btn, .tl-tabs button { min-height: 44px; }
+  .tl-rec-more { min-width: 44px; }
   .tl-foot-acts { flex: 1 1 100%; flex-wrap: wrap; }
   .tl-paths { margin-left: 12px; }
   .tl-rec-advice { margin-left: 12px; }
   .tl-tip { flex-wrap: wrap; }
-  .tl-tip > .btn { min-height: 40px; margin-left: 23px; }
+  .tl-tip > .btn { min-height: 44px; margin-left: 23px; }
   .modal.tl-screen { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
   .tl-screen .na-dir input { font-size: 16px; }
   .tl-reading { grid-template-columns: minmax(0, 1fr); }
@@ -447,8 +447,8 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 .pq-runs .link-btn { font-size: inherit; padding: 0; }
 .pq-empty > .icon { color: var(--accent); }
 @media (max-width: 760px) {
-  .pq-host, .pq-in > .btn { height: 40px; }
-  .pq-host input { height: 38px; font-size: 16px; }
+  .pq-host, .pq-in > .btn { height: 44px; }
+  .pq-host input { height: 42px; font-size: 16px; }
   .pq-rows > li { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 9px 12px; }
   .pq-c { flex-wrap: wrap; gap: 1px 8px; }
   .pq-k { min-width: 0; }
@@ -530,6 +530,6 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 .tl-rr-row .btn { flex: none; }
 @media (max-width: 760px) {
   .tl-rr-row { min-height: 52px; }
-  .tl-rr-row .btn.small { min-height: 40px; }
-  .tl-rr-clear { min-height: 40px; padding: 0 6px; }
+  .tl-rr-row .btn.small { min-height: 44px; }
+  .tl-rr-clear { min-height: 44px; padding: 0 6px; }
 }
