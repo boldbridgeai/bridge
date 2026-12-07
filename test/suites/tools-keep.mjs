@@ -228,6 +228,11 @@ try {
   await part('Tools They Can Run', async () => {
     ok(appsMay({ id: 'x' }) === true && appsMay({ id: 'x', touches: 'moves files to the Trash' }) === false && appsMay({ id: 'x', touches: 'moves files to the Trash' }, { x: true }) === true && appsMay({ id: 'x' }, { x: false }) === false, 'a tool that touches files besides making new ones is off for AI apps until you turn it on; any other, on until you turn it off')
     ok(TOOLS.filter((t) => t.touches).every((t) => typeof t.touches === 'string' && t.touches.length > 5), 'each that touches files says how, beside its switch')
+    // (What's Using Space's Recommendations answers with every path and app it found: off for them too.)
+    const recs = TOOLS.find((t) => t.id === 'space-recs')
+    ok(recs?.touches === 'lists your apps and files' && !appsMay(recs), 'Recommendations is off for AI apps and Terminal until you turn it on: it lists your apps and files', recs?.touches)
+    const recsCli = await raw('/tools/run', { tool: 'space-recs', inputs: [], door: 'cli' })
+    ok(recsCli.status === 403 && recsCli.j.code === 'toolOff' && /Recommendations is turned off for AI apps and Terminal/.test(recsCli.j.error), 'and the API refuses it for Terminal\'s door, so no list of paths and apps goes out', recsCli)
     const list = (await kit.api('/tools/apps')).tools
     ok(list.some((t) => t.id === 'pdf-rotate' && t.on) && !list.some((t) => ['text-translate', 'text-capture', 'case', 'net-speed'].includes(t.id)) && list.every((t) => t.on === !t.touches), 'the tools offered to AI apps and Terminal, each with its switch as it starts', list.map((t) => `${t.id}:${t.on}`))
     const phone = await raw('/tools/apps', { id: 'pdf-rotate', on: false }, 'POST', { 'x-bridge-relay': 'phone-1' })

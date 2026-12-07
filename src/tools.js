@@ -285,8 +285,11 @@ export const TOOLS = [
     words: 'storage explorer disk space usage big files large folders full free up clean up recommendations caches uninstall old apps',
     opts: [{ id: 'folder', type: 'folder', label: tx('Folder'), default: '' }] },
   // What's Using Space's Recommendations: a part of its screen (within), not a tool of its own.
-  // downloads: Look in Downloads, pressed at the computer (macOS asks then).
+  // downloads: Look in Downloads, pressed at the computer (macOS asks then). touches: it answers with
+  // every path and app it found (Chief of Staff gets counts only), so AI apps and Terminal don't run it
+  // unless you turn it on.
   { id: 'space-recs', group: 'computer', within: 'space', color: 'blue', icon: 'drive', name: tx('Recommendations'), about: tx('What can go from this computer, how much comes back, and whether it comes back by itself.'), files: 'none', screen: true,
+    touches: tx('lists your apps and files'),
     words: 'storage recommendations clean up free space caches build files old apps uninstall',
     opts: [{ id: 'downloads', type: 'check', label: tx('Look in Downloads'), default: false }] },
   { id: 'battery', group: 'computer', color: 'green', icon: 'battery', name: tx('Battery Health'), about: tx('How much the battery holds compared with new, its condition and charge cycles.'), files: 'none', screen: true, needs: ['battery'],
