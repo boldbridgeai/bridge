@@ -72,9 +72,10 @@ Try the demo has made-up cloud agents too, one per provider.
 The start screen, paired or not, also offers **Tools on This iPhone** (This Phone on Android), and
 so does a long press on the app icon: the tools the phone does itself, with no computer and no
 network, so someone who finds the app can use it the same minute. Scan Paper; Merge PDFs, Split PDF,
-Extract Pages and Pictures to PDF; Convert, Compress and Resize Pictures and Remove Location &
-Details; Extract Text and Remove Background; Password Generator; Calculate and Convert; and the 14
-text and developer tools. What needs a computer (Translate, Make Searchable, Black Out Text,
+Extract Pages, Delete Pages, Rotate Pages, Reorder Pages and Pictures to PDF; Convert, Compress and
+Resize Pictures, Remove Location & Details and Watermark; Extract Text (pictures, and on iPhone PDFs
+too) and Remove Background; Password Generator; Calculate and Convert; and the 14 text and
+developer tools. On iPhone, Convert Pictures also makes HEIC. What needs a computer (Translate, Make Searchable, Black Out Text,
 Transcribe, Read Aloud…) is listed after them, with Pair a Computer.
 
 It's a third bundled UI, `npm run tools:build` (`src/phonetools/`), on the computer's own manifests

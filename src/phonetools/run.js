@@ -1,12 +1,12 @@
 // The phone's own tools, run in the page with nothing sent anywhere: the PDF tools on pdf-lib, with
 // the computer's own code for pages (shared/pdfpages.js), the picture tools on a canvas
-// (pictures.js), and what only the app can do through it (native.js: the scanner, reading text,
-// cutting out). Each takes the files picked on the phone (File or Blob, with a name) and the form's
+// (pictures.js), and what only the app can do through it (native.js: the scanner, reading text in a
+// picture or a PDF, cutting out, writing HEIC). Each takes the files picked on the phone (File or Blob, with a name) and the form's
 // options, and gives back what it made, never changing a file it was given:
 //   { outputs: [{ name, blob }], notes: [said], text?: what it read }
 // step(done, total) says how far it's got; stop: an AbortSignal, looked at between files.
 import { PDFDocument } from 'pdf-lib'
-import { readPdf, savePdf, pagesOf, splitParts, partName, copied, pictureAsPage, prune } from '../../shared/pdfpages.js'
+import { readPdf, savePdf, pagesOf, splitParts, partName, copied, pictureAsPage, prune, turnPages, putInOrder, leaveOut } from '../../shared/pdfpages.js'
 import { readPicture, drawn, seeThrough, canWrite, stripJpeg, stripPng, extOf, baseOf, KIND, EXT } from './pictures.js'
 import * as app from './native.js'
 
@@ -51,6 +51,31 @@ async function extract({ files, opts }) {
   }
   const label = String(opts.pages).replace(/\s+/g, '').replace(/,/g, ', ').slice(0, 40)
   return { outputs: [{ name: `${base} (pages ${label}).pdf`, blob: pdfBlob(await savePdf(await copied(doc, which))) }], notes: [plural(which.length, '1 page.', '{n} pages.')] }
+}
+// Rotate Pages, each PDF in turn; Reorder Pages and Delete Pages, one: the computer's own work on
+// pages (shared/pdfpages.js).
+async function rotate({ files, opts, step, stop }) {
+  const outputs = []
+  for (const [i, f] of files.entries()) {
+    if (stop?.aborted) break
+    const doc = await readPdf(await bytesOf(f), f.name)
+    turnPages(doc, opts)
+    outputs.push({ name: `${baseOf(f.name)} (rotated).pdf`, blob: pdfBlob(await savePdf(doc)) })
+    step(i + 1, files.length)
+  }
+  return { outputs, notes: [] }
+}
+async function reorder({ files, opts }) {
+  const f = files[0]
+  const doc = await readPdf(await bytesOf(f), f.name)
+  putInOrder(doc, opts)
+  return { outputs: [{ name: `${baseOf(f.name)} (reordered).pdf`, blob: pdfBlob(await savePdf(doc)) }], notes: [] }
+}
+async function remove({ files, opts }) {
+  const f = files[0]
+  const doc = await readPdf(await bytesOf(f), f.name)
+  const gone = await leaveOut(doc, opts.pages)
+  return { outputs: [{ name: `${baseOf(f.name)} (pages deleted).pdf`, blob: pdfBlob(await savePdf(doc)) }], notes: [plural(gone, '1 page left out.', '{n} pages left out.')] }
 }
 // A picture as a PDF's page: as it shows (turned as the camera says), JPEG unless it has see-through
 // parts (then PNG).
@@ -110,6 +135,13 @@ async function each(files, step, stop, fn) {
 const writable = (kind) => (kind === 'webp' ? canWrite('webp') : kind === 'jpeg' || kind === 'png')
 const fittedNote = (f, r) => (r.fitted ? `${f.name} was bigger than this phone can draw, so it was made ${r.width} × ${r.height}.` : null)
 async function convert({ files, opts, step, stop }) {
+  // HEIC: written by the iPhone app (ImageIO), the right way up and with no details in it.
+  if (opts.to === 'heic') {
+    return each(files, step, stop, async (f) => {
+      const heic = await app.toHeic(f).catch((e) => { throw why(`${f.name} couldn't be made a HEIC picture: ${e.message}`, null) })
+      return { output: { name: `${baseOf(f.name)}${KIND[extOf(f.name)] === 'heic' ? ' (converted)' : ''}.heic`, blob: heic } }
+    })
+  }
   const to = writable(opts.to) ? opts.to : 'jpeg'
   return each(files, step, stop, async (f) => {
     const pic = await readPicture(f)
@@ -176,6 +208,50 @@ async function strip({ files, step, stop }) {
     } finally { pic.close() }
   })
 }
+// Watermark: the words over each picture, as the computer puts them (server/tools/pictures.js): in
+// the bottom right corner, across the middle, or all over, white with a dark edge, as strong as
+// asked. Each kept as its kind where this browser writes it.
+const STRENGTH = { light: 0.3, medium: 0.5, strong: 0.75 }
+async function watermark({ files, opts, step, stop }) {
+  const words = String(opts.text || '').trim().slice(0, 120)
+  if (!words) throw why('Type the words to put on them.', null)
+  const alpha = STRENGTH[opts.strength] || STRENGTH.medium
+  const paint = (x, W, H) => {
+    const stamp = (size, px, py, align, turn = 0) => {
+      x.save()
+      x.font = `600 ${size}px Helvetica, Arial, sans-serif`
+      x.textAlign = align
+      x.textBaseline = 'alphabetic'
+      x.lineJoin = 'round'
+      x.lineWidth = Math.max(1, size / 22)
+      x.translate(px, py)
+      if (turn) x.rotate((turn * Math.PI) / 180)
+      x.strokeStyle = `rgba(0, 0, 0, ${alpha * 0.55})`
+      x.strokeText(words, 0, 0)
+      x.fillStyle = `rgba(255, 255, 255, ${alpha})`
+      x.fillText(words, 0, 0)
+      x.restore()
+    }
+    if (opts.where === 'center') stamp(Math.round(Math.min(W, H) * 0.1), W / 2, H / 2, 'center', -25)
+    else if (opts.where === 'tile') {
+      const size = Math.max(14, Math.round(Math.min(W, H) * 0.045))
+      const gap = size * Math.max(6, words.length * 0.75)
+      for (let y = size * 2, r = 0; y < H + size; y += size * 5, r++) for (let px = (r % 2) * gap / 2; px < W + gap; px += gap) stamp(size, Math.round(px), Math.round(y), 'left', -25)
+    } else {
+      const size = Math.max(14, Math.round(Math.min(W, H) * 0.045))
+      stamp(size, W - size, H - size, 'right')
+    }
+  }
+  return each(files, step, stop, async (f) => {
+    const pic = await readPicture(f)
+    try {
+      const own = KIND[extOf(f.name)]
+      const kind = writable(own) ? own : seeThrough(pic) ? 'png' : 'jpeg'
+      const r = await drawn(pic, { kind, q: 0.88, paint })
+      return { output: { name: `${baseOf(f.name)} (watermarked).${EXT[kind]}`, blob: r.blob }, note: fittedNote(f, r) }
+    } finally { pic.close() }
+  })
+}
 // Remove Background: the app finds what's in front (Vision, ML Kit) and keeps it, see-through
 // around it.
 async function cutout({ files, step, stop }) {
@@ -184,23 +260,32 @@ async function cutout({ files, step, stop }) {
     return { output: { name: `${baseOf(f.name)} (cut out).png`, blob: png } }
   })
 }
-// Extract Text: the app reads each picture (Vision, ML Kit); what it read is shown, and kept as a
-// text file to save.
+// Extract Text: the app reads each picture (Vision, ML Kit), and on an iPhone each PDF (the text it
+// has, and its scanned pages drawn and read); what it read is shown, and kept as a text file to save.
 async function readText({ files, step, stop }) {
   const parts = []
   const r = await each(files, step, stop, async (f) => {
+    if (extOf(f.name) === 'pdf') {
+      const got = await app.readPdfText(f).catch((e) => { throw why(`${f.name}: ${e.message}`, /locked/i.test(e.message) ? 'Take its password off first on your computer (Remove Password), then try again.' : null) })
+      const text = got.text.trim()
+      parts.push({ name: f.name, text })
+      const short = got.read < got.pages ? `Only the first ${got.read} of the ${got.pages} pages of ${f.name} were read: Extract Pages makes a PDF of the rest to read next.` : null
+      return { note: text ? short : `No text was found in ${f.name}.` }
+    }
     const text = (await app.readText(f)).trim()
     parts.push({ name: f.name, text })
     return text ? null : { note: `No text was found in ${f.name}.` }
   })
   const text = parts.length === 1 ? parts[0].text : parts.filter((p) => p.text).map((p) => `${p.name}\n\n${p.text}`).join('\n\n\n')
-  if (text) r.outputs.push({ name: `${baseOf(files[0].name)}${files.length > 1 ? ` (${files.length} pictures)` : ''}.txt`, blob: new Blob([`${text}\n`], { type: 'text/plain' }) })
+  const many = files.every((f) => extOf(f.name) !== 'pdf') ? 'pictures' : 'files'
+  if (text) r.outputs.push({ name: `${baseOf(files[0].name)}${files.length > 1 ? ` (${files.length} ${many})` : ''}.txt`, blob: new Blob([`${text}\n`], { type: 'text/plain' }) })
   return { ...r, text }
 }
 
 export const RUN = {
-  'pdf-merge': merge, 'pdf-split': split, 'pdf-extract': extract, 'images-to-pdf': fromPictures, scan: scanPaper,
-  'img-convert': convert, 'img-compress': compress, 'img-resize': resize, 'img-strip': strip, 'img-cutout': cutout,
+  'pdf-merge': merge, 'pdf-split': split, 'pdf-extract': extract, 'pdf-delete': remove, 'pdf-rotate': rotate, 'pdf-reorder': reorder,
+  'images-to-pdf': fromPictures, scan: scanPaper,
+  'img-convert': convert, 'img-compress': compress, 'img-resize': resize, 'img-strip': strip, 'img-watermark': watermark, 'img-cutout': cutout,
   'text-extract': readText,
 }
 export async function runOnPhone(id, { files = [], opts = {}, step = () => {}, stop = null } = {}) {

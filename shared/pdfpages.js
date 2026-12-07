@@ -1,8 +1,9 @@
 // The PDF tools' work on pages, shared by the computer's tools (server/tools/pdf.js) and the phone's
 // own (src/phonetools/run.js), which run the same code on the same pdf-lib: a PDF read from its
 // bytes, pages as people write them, the pages picked as a PDF of their own with nothing of the rest
-// left in it, and a picture as a page. No Node and no page: bytes in, bytes out.
-import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFNumber, PDFNull } from 'pdf-lib'
+// left in it, pages turned, put in a new order or left out, and a picture as a page. No Node and no
+// page: bytes in, bytes out.
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFNumber, PDFNull, degrees } from 'pdf-lib'
 
 // A failure said for the person: one plain sentence, and what would fix it (or null). Shown as it is
 // (server/tools/why.js makes the same).
@@ -70,6 +71,40 @@ export async function copied(doc, indices) {
   for (const p of await out.copyPages(doc, indices)) out.addPage(p)
   await prune(out)
   return out
+}
+
+// Rotate Pages ({ angle: 90 | 180 | 270, pages: which, or every page when empty }): turned from the
+// way each is now.
+export function turnPages(doc, opts) {
+  const which = String(opts.pages || '').trim() ? pagesOf(opts.pages, doc.getPageCount()) : doc.getPageIndices()
+  const by = Number(opts.angle) || 90
+  for (const i of new Set(which)) { const p = doc.getPage(i); p.setRotation(degrees(((p.getRotation().angle || 0) + by) % 360)) }
+}
+
+// Reorder Pages ({ reverse, order }): in the same PDF (its bookmarks, links and form stay), its pages
+// taken out and put back in the order given, the pages not named after them as they were.
+export function putInOrder(doc, opts) {
+  let order
+  if (opts.reverse) order = doc.getPageIndices().reverse()
+  else {
+    const given = pagesOf(opts.order, doc.getPageCount())
+    const twice = given.find((x, i) => given.indexOf(x) !== i)
+    if (twice != null) throw why(`Page ${twice + 1} is in the new order twice.`, 'Name each page once (Extract Pages makes copies of pages).')
+    order = [...given, ...doc.getPageIndices().filter((i) => !given.includes(i))]
+  }
+  const pages = doc.getPages()
+  for (let i = pages.length - 1; i >= 0; i--) doc.removePage(i)
+  for (const i of order) doc.addPage(pages[i])
+}
+
+// Delete Pages: the pages named taken out, and with them what pointed at them. -> how many
+export async function leaveOut(doc, spec) {
+  const n = doc.getPageCount()
+  const gone = new Set(pagesOf(spec, n))
+  if (gone.size >= n) throw why('That\'s every page, so there\'d be nothing left.', 'Leave at least one page in.')
+  for (const i of [...gone].sort((a, b) => b - a)) doc.removePage(i)
+  await prune(doc)
+  return gone.size
 }
 
 // Pictures to a PDF: one as a page, its own size (at 72 to the inch, no bigger than 20 inches a side)

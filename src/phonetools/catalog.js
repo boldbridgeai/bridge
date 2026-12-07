@@ -5,7 +5,7 @@
 // on this phone (an older iPhone for Remove Background, a phone's browser for the scanner) isn't
 // offered. Everything else runs on a computer (computerOnly).
 import { useEffect, useState } from 'react'
-import { TOOLS, GROUPS, PICTURES } from '../tools.js'
+import { TOOLS, GROUPS, PICTURES, PDF } from '../tools.js'
 import { caps as appCaps } from './native.js'
 import { canWrite } from './pictures.js'
 import { t } from '../i18n/index.js'
@@ -14,10 +14,12 @@ import { t } from '../i18n/index.js'
 const tx = (s) => s
 
 // The computer's tools, as they are, worked out in the page.
-const SAME = ['pdf-merge', 'pdf-split', 'pdf-extract', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip',
+const SAME = ['pdf-merge', 'pdf-split', 'pdf-extract', 'pdf-delete', 'pdf-rotate', 'pdf-reorder', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip', 'img-watermark',
   'words', 'case', 'links', 'qr', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json', 'password']
-// ...and the ones the phone's own Vision or ML Kit does, for pictures.
+// ...and the ones the phone's own Vision or ML Kit does, for pictures (and on an iPhone, PDFs too:
+// pdftext, its pages drawn by PDFKit and read by Vision).
 const BY_APP = { 'text-extract': { native: 'ocr', takes: PICTURES, about: tx('The text out of pictures, read on this phone, to copy or save.') }, 'img-cutout': { native: 'cutout' } }
+const PDF_TOO = { takes: [...PICTURES, ...PDF], about: tx('The text out of pictures and PDFs, read on this phone, to copy or save.') }
 const OWN = [
   { id: 'scan', group: 'pdf', icon: 'scan', name: tx('Scan Paper'), about: tx('Pages photographed with the camera, straightened and made into one PDF.'), files: 'none', native: 'scan',
     words: 'scan scanner document paper camera receipt photograph pages to pdf',
@@ -41,10 +43,11 @@ export function phoneTools(caps = {}) {
   for (const x of OWN) if (!x.native || caps[x.native]) tools.push(x.id === 'scan' ? { ...x, opts: x.opts.map((o) => ({ ...o, default: paper() })) } : x)
   for (const x of TOOLS) {
     const by = BY_APP[x.id]
-    if (by) { if (caps[by.native]) tools.push({ ...x, needs: [], ...by }); continue }
+    if (by) { if (caps[by.native]) tools.push({ ...x, needs: [], ...by, ...(x.id === 'text-extract' && caps.pdftext ? PDF_TOO : {}) }); continue }
     if (!SAME.includes(x.id)) continue
-    // Convert Pictures makes what this browser writes: no HEIC, and WebP only where it can.
-    if (x.id === 'img-convert') { tools.push({ ...x, opts: x.opts.map((o) => (o.id === 'to' ? { ...o, choices: o.choices.filter(([v]) => v === 'jpeg' || v === 'png' || (v === 'webp' && canWrite('webp'))) } : o)) }); continue }
+    // Convert Pictures makes what this browser writes, WebP only where it can, and HEIC where the
+    // app writes it (an iPhone's).
+    if (x.id === 'img-convert') { tools.push({ ...x, opts: x.opts.map((o) => (o.id === 'to' ? { ...o, choices: o.choices.filter(([v]) => v === 'jpeg' || v === 'png' || (v === 'webp' && canWrite('webp')) || (v === 'heic' && !!caps.heic)) } : o)) }); continue }
     tools.push(x)
   }
   const order = PHONE_GROUPS.map((g) => g.id)

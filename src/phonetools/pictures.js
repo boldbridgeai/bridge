@@ -60,8 +60,9 @@ export async function readPicture(file) {
 
 // ---------- Writing one ----------
 // Drawn at w × h (smaller, when that's more than a canvas holds), as kind (jpeg, png, webp), at
-// quality q (0 to 1). JPEG has no see-through parts: those go white. -> { blob, width, height, fitted }
-export async function drawn(pic, { width = pic.width, height = pic.height, kind = 'jpeg', q = 0.9 } = {}) {
+// quality q (0 to 1). JPEG has no see-through parts: those go white. paint(x, w, h): drawn over the
+// picture (a watermark). -> { blob, width, height, fitted }
+export async function drawn(pic, { width = pic.width, height = pic.height, kind = 'jpeg', q = 0.9, paint = null } = {}) {
   let w = Math.max(1, Math.round(width))
   let h = Math.max(1, Math.round(height))
   let fitted = false
@@ -85,6 +86,7 @@ export async function drawn(pic, { width = pic.width, height = pic.height, kind 
   if (kind === 'jpeg') { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h) }
   x.imageSmoothingQuality = 'high'
   x.drawImage(src, 0, 0, w, h)
+  if (paint) { x.save(); paint(x, w, h); x.restore() }
   const type = TYPE[kind] || 'image/jpeg'
   const blob = await new Promise((ok) => c.toBlob(ok, type, q))
   if (!blob || !blob.size) throw why('This phone ran out of room to draw the picture.', 'Close other apps and try again, or try a smaller picture.')

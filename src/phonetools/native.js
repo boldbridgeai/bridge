@@ -1,7 +1,8 @@
 // The phone app's own abilities, for the tools the phone runs itself: Scan Paper (VisionKit's
 // document camera on iPhone, ML Kit's document scanner on Android), reading the text in a picture
-// and cutting out what's in front (Vision, ML Kit), reading a picture the page can't (HEIC on
-// Android), saving or sharing what a tool made (the share sheet, Files), and copying a password so it
+// (and on iPhone a PDF's, PDFKit drawing its pages for Vision) and cutting out what's in front
+// (Vision, ML Kit), reading a picture the page can't (HEIC on Android), writing one as HEIC (iPhone),
+// saving or sharing what a tool made (the share sheet, Files), and copying a password so it
 // leaves the clipboard after 90 seconds and never reaches your other devices. Nothing here goes off
 // the phone: the app does each on the phone and answers the page.
 //
@@ -12,11 +13,16 @@
 //   relay/web/shell.js), the app's own page and the only one in it the app answers.
 // - Tests stand one in: window.bridgeToolsStub(op, args) -> Promise.
 //
-//   caps                      -> { scan, ocr, cutout, decode, save, share, copy }  what this phone can
+//   caps                      -> { scan, ocr, pdftext, cutout, decode, heic, save, share, copy }  what
+//                                this phone can (pdftext and heic: iPhone only)
 //   scan                      -> { pages: [base64 JPEG] }, or { cancelled: true }
 //   ocr { data }              -> { text }                   data: the picture, base64
+//   pdftext { data }          -> { text, pages, read }      data: the PDF; read: how many pages were
+//                                read (the first 60 at most), of pages
 //   cutout { data }           -> { data }                   a PNG, base64, see-through around it
 //   decode { data }           -> { data, type }             a JPEG the page can read
+//   heic { data, q }          -> { data, type }             it as HEIC, the right way up, with no
+//                                details; q: quality, 0 to 1
 //   save { files }            -> { done } or { cancelled }  files: [{ name, type, data }]
 //   share { files }           -> the same
 //   copy { text }             -> { done, clears }           clears: seconds until it's gone
@@ -89,6 +95,11 @@ export async function readText(blob) {
   const r = await call('ocr', { data: await blobData(blob) })
   return String(r?.text || '')
 }
+// A PDF's text: what it has in it, and its scanned pages read. -> { text, pages, read }
+export async function readPdfText(blob) {
+  const r = await call('pdftext', { data: await blobData(blob) })
+  return { text: String(r?.text || ''), pages: Number(r?.pages) || 0, read: Number(r?.read) || 0 }
+}
 export async function cutOut(blob) {
   const r = await call('cutout', { data: await blobData(blob) })
   if (!r?.data) throw new Error('The phone found nothing in front to keep.')
@@ -98,6 +109,12 @@ export async function decode(blob) {
   const r = await call('decode', { data: await blobData(blob) })
   if (!r?.data) return null
   return new Blob([fromBase64(r.data)], { type: r.type || 'image/jpeg' })
+}
+// A picture as HEIC (the iPhone app's ImageIO).
+export async function toHeic(blob, q = 0.9) {
+  const r = await call('heic', { data: await blobData(blob), q })
+  if (!r?.data) throw new Error('The HEIC picture couldn\'t be written.')
+  return new Blob([fromBase64(r.data)], { type: 'image/heic' })
 }
 // What a tool made, to Files (save) or another app (share): { done } or { cancelled }.
 export async function hand(op, outputs) {

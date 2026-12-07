@@ -6,10 +6,10 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFNumber, PDFString, PDFHexString, degrees } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFNumber, PDFString, PDFHexString } from 'pdf-lib'
 import { lock, unlock, locked, WrongPassword } from './pdfcrypt.js'
 import { why } from './why.js'
-import { readPdf, savePdf as save, pagesOf, splitParts, partName, copied, pictureAsPage, prune, gc } from '../../shared/pdfpages.js'
+import { readPdf, savePdf as save, pagesOf, splitParts, partName, copied, pictureAsPage, prune, gc, turnPages, putInOrder, leaveOut } from '../../shared/pdfpages.js'
 
 // (The work on pages is shared with the phone's own tools: shared/pdfpages.js.)
 export { pagesOf, prune, gc }
@@ -42,36 +42,20 @@ export async function split(ctx) {
   return `${parts.length} PDFs, in a folder beside it.`
 }
 
+// (Rotate, Reorder and Delete Pages work on the pages as the phone's own do: shared/pdfpages.js.)
 export async function rotate(ctx) {
   for (const input of ctx.inputs) {
     const doc = await load(input)
-    const which = String(ctx.opts.pages || '').trim() ? pagesOf(ctx.opts.pages, doc.getPageCount()) : doc.getPageIndices()
-    const by = Number(ctx.opts.angle) || 90
-    for (const i of new Set(which)) { const p = doc.getPage(i); p.setRotation(degrees(((p.getRotation().angle || 0) + by) % 360)) }
+    turnPages(doc, ctx.opts)
     await ctx.save(`${input.base} (rotated).pdf`, await save(doc), { from: input })
     ctx.step()
   }
 }
 
-// In the same PDF (its bookmarks, links and form stay), its pages taken out and put back in order.
-function arrange(doc, order) {
-  const pages = doc.getPages()
-  for (let i = pages.length - 1; i >= 0; i--) doc.removePage(i)
-  for (const i of order) doc.addPage(pages[i])
-}
 export async function reorder(ctx) {
   const input = ctx.inputs[0]
   const doc = await load(input)
-  const n = doc.getPageCount()
-  let order
-  if (ctx.opts.reverse) order = doc.getPageIndices().reverse()
-  else {
-    const given = pagesOf(ctx.opts.order, n)
-    const twice = given.find((x, i) => given.indexOf(x) !== i)
-    if (twice != null) throw why(`Page ${twice + 1} is in the new order twice.`, 'Name each page once (Extract Pages makes copies of pages).')
-    order = [...given, ...doc.getPageIndices().filter((i) => !given.includes(i))]
-  }
-  arrange(doc, order)
+  putInOrder(doc, ctx.opts)
   await ctx.save(`${input.base} (reordered).pdf`, await save(doc), { from: input })
 }
 
@@ -91,13 +75,9 @@ export async function extract(ctx) {
 export async function remove(ctx) {
   const input = ctx.inputs[0]
   const doc = await load(input)
-  const n = doc.getPageCount()
-  const gone = new Set(pagesOf(ctx.opts.pages, n))
-  if (gone.size >= n) throw why('That\'s every page, so there\'d be nothing left.', 'Leave at least one page in.')
-  for (const i of [...gone].sort((a, b) => b - a)) doc.removePage(i)
-  await prune(doc)
+  const gone = await leaveOut(doc, ctx.opts.pages)
   await ctx.save(`${input.base} (pages deleted).pdf`, await save(doc), { from: input })
-  return plural(gone.size, '1 page left out.', '{n} pages left out.')
+  return plural(gone, '1 page left out.', '{n} pages left out.')
 }
 
 // ---------- Pictures to a PDF ----------

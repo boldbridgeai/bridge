@@ -72,7 +72,8 @@ export default function PhoneTool({ tool, caps = {}, files: given = [], onClose 
   const add = (picked) => setFiles((fs) => { const have = new Set(fs.map((x) => x.key)); return [...fs, ...picked.map((f) => ({ f, key: keyOf(f) })).filter((x) => !have.has(x.key))] })
   const move = (i, d) => setFiles((fs) => { const n = [...fs]; const j = i + d; if (j < 0 || j >= n.length) return fs; [n[i], n[j]] = [n[j], n[i]]; return n })
   const takes = local ? (tool.id === 'hash' ? null : READS_TEXT[tool.id]) : tool.takes
-  const accept = !takes ? undefined : takes === PICTURES || takes.every((x) => PICTURES.includes(x)) ? `image/*,${takes.map((x) => `.${x}`).join(',')}` : takes.map((x) => `.${x}`).join(',')
+  // (Pictures from Photos as well as Files, when it takes any.)
+  const accept = !takes ? undefined : [takes.some((x) => PICTURES.includes(x)) && 'image/*', ...takes.map((x) => `.${x}`)].filter(Boolean).join(',')
 
   const run = async () => {
     if (wrong || state === 'running') return
@@ -203,11 +204,14 @@ export default function PhoneTool({ tool, caps = {}, files: given = [], onClose 
   )
 }
 
-// A picture made, shown small (a cut-out on a checkerboard, so what's see-through shows).
+// A picture made, shown small (a cut-out on a checkerboard, so what's see-through shows); one this
+// page can't show (HEIC, where the browser doesn't draw it) as a tick, like any other file.
 function Preview({ blob }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob])
+  const [bad, setBad] = useState(false)
   useEffect(() => () => URL.revokeObjectURL(url), [url])
-  return <img className="pt-preview" src={url} alt="" />
+  if (bad) return <Icon name="check" size={13} className="tl-ok" />
+  return <img className="pt-preview" src={url} alt="" onError={() => setBad(true)} />
 }
 
 // What it made: each file, to save or share, and what it says about them.

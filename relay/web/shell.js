@@ -478,19 +478,22 @@ function offerDemo() {
   for (const el of document.querySelectorAll('.demo-try')) el.hidden = !bundledUis.includes('demo') || adding
   for (const el of document.querySelectorAll('.cloud-try')) el.hidden = !bundledUis.includes('cloud') || adding
   for (const el of document.querySelectorAll('.tools-try')) el.hidden = !bundledUis.includes('tools') || adding
+  // (No computer to pair yet? is asked once: above Tools when it's offered, else above the demo.)
+  for (const el of document.querySelectorAll('.demo-try-lead')) el.hidden = bundledUis.includes('tools') && !adding
 }
 const openBundled = (name) => (native ? native.post({ type: 'open', name }) : window.bridgeAndroid.openBundled(name))
 for (const b of document.querySelectorAll('.demo-open')) b.onclick = () => openBundled('demo')
 for (const b of document.querySelectorAll('.cloud-open')) b.onclick = () => openBundled('cloud')
 for (const b of document.querySelectorAll('.tools-open')) b.onclick = () => openBundled('tools')
-// The device's name on the button: Tools on This iPhone.
+// The device's name on the card: Tools on This iPhone.
 const thisDevice = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Phone'
-for (const el of document.querySelectorAll('.tools-open')) el.textContent = `Tools on This ${thisDevice}`
+for (const el of document.querySelectorAll('.tools-open-title')) el.textContent = `Tools on This ${thisDevice}`
 
 // ---------- the phone's own tools, for Bridge AI ----------
 // Bridge AI's frame runs the phone's own tools itself (src/phonetools), and asks the app, through
 // this page, for what only the app can do: the scanner, reading text, cutting out a background,
-// saving what a tool made, copying a password for 90 seconds. The app answers this page alone (its
+// saving what a tool made, copying a password for 90 seconds, and on an iPhone reading a PDF's text
+// and writing a picture as HEIC. The app answers this page alone (its
 // main frame), never a frame, so a frame's request goes through here: the iPhone's handler, which
 // answers (webkit.messageHandlers.tools), or Android's channel (window.bridgeTools). Each says
 // only what it was asked, and nothing leaves the phone. null where there's no app (a browser).
@@ -508,7 +511,7 @@ if (toolsAndroid) {
     if (m.error) w.no(new Error(m.error)); else w.ok(m.result)
   }
 }
-const TOOL_OPS = new Set(['caps', 'scan', 'ocr', 'cutout', 'decode', 'save', 'share', 'copy'])
+const TOOL_OPS = new Set(['caps', 'scan', 'ocr', 'pdftext', 'cutout', 'decode', 'heic', 'save', 'share', 'copy'])
 function phoneTools(op, args = {}) {
   if (!TOOL_OPS.has(op)) return Promise.reject(new Error('Not a tool the phone has'))
   const m = { ...(args && typeof args === 'object' ? args : {}), op }

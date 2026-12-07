@@ -5,16 +5,20 @@
 // runs, and while it does nothing is asked of any address but the page's own files: no request, no
 // computer. What it lists: On this iPhone (Works offline), Scan Paper first; what needs a computer
 // last, with Pair a Computer, which goes back to the app's start screen. Each tool: Merge PDFs, Split
-// PDF, Extract Pages, Pictures to PDF and Scan Paper (pages and their order checked in what was
-// saved), Convert, Compress and Resize Pictures, Remove Location & Details (the location, camera and
-// date gone, which way up kept), Extract Text and Remove Background (through the app), Password
+// PDF, Extract Pages, Delete, Rotate and Reorder Pages, Pictures to PDF and Scan Paper (pages, their
+// order and their turn checked in what was saved), Convert (and HEIC, through the iPhone app),
+// Compress and Resize Pictures, Remove Location & Details (the location, camera and date gone, which
+// way up kept), Watermark, Extract Text (pictures, and PDFs through the iPhone app, saying when a
+// long one was read only in part) and Remove Background (through the app), Password
 // Generator (characters and words, copied through the app for 90 seconds), Calculate and Convert,
 // and the 14 text and developer tools, with a text file read from the phone. What goes wrong says
 // so: a file that isn't a PDF, one locked with a password, one page to split. In a phone's browser
 // (no app): the app's tools aren't offered, and Save downloads. Then a computer paired, through the
 // relay: the Tools tab lists the phone's own first and the computer's after (Translate there, Merge
 // PDFs not twice), and Merge PDFs runs on the phone with nothing sent to the computer, through the
-// phone page to the app for the scanner (bridgeRelay.tools). Pictures in light and dark.
+// phone page to the app for the scanner (bridgeRelay.tools). And the app's start screen offers Tools
+// on This iPhone as a card (what it does, Offline), asking No computer to pair yet? once. Pictures in
+// light and dark.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -54,6 +58,7 @@ const PHOTO = await sharp(noise(1600, 1200), { raw: { width: 1600, height: 1200,
   .withMetadata({ orientation: 6 }).toBuffer()
 const LOGO = await sharp({ create: { width: 400, height: 300, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: await sharp({ create: { width: 200, height: 100, channels: 4, background: { r: 30, g: 90, b: 200, alpha: 1 } } }).png().toBuffer(), left: 100, top: 100 }]).png().toBuffer()
 const SCANNED = await Promise.all([1, 2].map((s) => sharp(noise(850, 1100, 3, s), { raw: { width: 850, height: 1100, channels: 3 } }).jpeg({ quality: 70 }).toBuffer()))
+const WHITE = await sharp({ create: { width: 800, height: 600, channels: 3, background: { r: 255, g: 255, b: 255 } } }).jpeg({ quality: 95 }).toBuffer()
 const CUT = await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer()
 const file = (name, buffer, mimeType) => ({ name, buffer, mimeType })
 
@@ -66,9 +71,12 @@ const stubApp = (ctx) => ctx.addInitScript(({ pages, cut }) => {
   window.bridgeNative = { platform: 'ios', post: (m) => window.__posted.push(m) }
   window.bridgeToolsStub = async (op, args) => {
     window.__asked.push(op)
-    if (op === 'caps') return { scan: true, ocr: true, cutout: true, decode: true, save: true, share: false, copy: true }
+    if (op === 'caps') return { scan: true, ocr: true, pdftext: true, cutout: true, decode: true, heic: true, save: true, share: false, copy: true }
     if (op === 'scan') return { pages }
     if (op === 'ocr') return { text: 'Receipt\nTotal 12.50' }
+    // (A PDF's pages: window.__pdfPages of them, the first 60 read.)
+    if (op === 'pdftext') { const n = window.__pdfPages || 2; return { text: 'Invoice 42\n\nPaid in full', pages: n, read: Math.min(n, 60) } }
+    if (op === 'heic') return { data: btoa('....ftypheic....'), type: 'image/heic' }
     if (op === 'cutout') return { data: cut }
     if (op === 'save') { window.__saved.push(...args.files); return { done: true } }
     if (op === 'copy') { window.__copied = args.text; return { done: true, clears: 90 } }
@@ -135,8 +143,8 @@ try {
   const mine = tiles.filter((x) => x.where === 'phone').map((x) => x.id)
   const away = tiles.filter((x) => x.where === 'away').map((x) => x.id)
   const LOCAL = ['words', 'case', 'links', 'qr', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json']
-  const WANT = ['scan', 'pdf-merge', 'pdf-split', 'pdf-extract', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip', 'img-cutout', 'text-extract', 'password', 'calc', ...LOCAL]
-  ok(mine[0] === 'scan' && WANT.every((id) => mine.includes(id)) && mine.length === WANT.length, 'on this iPhone: Scan Paper first, the PDF and picture tools, Extract Text, Remove Background, Password Generator, Calculate and Convert and the 14 text and developer tools', mine)
+  const WANT = ['scan', 'pdf-merge', 'pdf-split', 'pdf-extract', 'pdf-delete', 'pdf-rotate', 'pdf-reorder', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip', 'img-watermark', 'img-cutout', 'text-extract', 'password', 'calc', ...LOCAL]
+  ok(mine[0] === 'scan' && WANT.every((id) => mine.includes(id)) && mine.length === WANT.length, 'on this iPhone: Scan Paper first, the PDF tools (Delete, Rotate and Reorder Pages too) and picture tools (Watermark too), Extract Text, Remove Background, Password Generator, Calculate and Convert and the 14 text and developer tools', mine)
   ok(['text-translate', 'pdf-searchable', 'pdf-redact', 'transcribe', 'text-speak'].every((id) => away.includes(id)) && !away.some((id) => mine.includes(id)) && !away.includes('text-capture'), 'what needs a computer is listed after (Translate, Make Searchable, Black Out Text, Transcribe, Read Aloud), none twice', away)
   const places = await p.$$eval('.tl-place', (l) => l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()))
   ok(places.length === 2 && /^On this iPhone\s*Works offline$/.test(places[0]) && /^On a computer/.test(places[1]), 'two places: On this iPhone (Works offline), then On a computer', places)
@@ -190,6 +198,43 @@ try {
   ok(/locked with a password/.test(r.error), 'one locked with a password says so, and what to do', r)
   await close(p)
 
+  await open(p, 'pdf-delete')
+  await form(p).locator('input[type=file]').setInputFiles([file('Appendix.pdf', B, 'application/pdf')])
+  await form(p).locator('#tl-pages').fill('2')
+  r = await quietly(net, 'Delete Pages', () => run(p))
+  out = await saved(p)
+  ok(r.names.join() === 'Appendix (pages deleted).pdf' && /1 page left out/.test(r.notes) && JSON.stringify(await pagesIn(out[0].bytes)) === '[300,320]', 'Delete Pages: a copy without the page named', { r, pages: await pagesIn(out[0].bytes) })
+  await close(p)
+  await open(p, 'pdf-delete')
+  await form(p).locator('input[type=file]').setInputFiles([file('Appendix.pdf', B, 'application/pdf')])
+  await form(p).locator('#tl-pages').fill('1-3')
+  r = await run(p)
+  ok(/every page, so there'd be nothing left/.test(r.error), 'and every page named says there\'d be nothing left', r)
+  await close(p)
+
+  await open(p, 'pdf-rotate')
+  await form(p).locator('input[type=file]').setInputFiles([file('Report.pdf', A, 'application/pdf')])
+  await form(p).locator('#tl-pages').fill('2')
+  r = await quietly(net, 'Rotate Pages', () => run(p))
+  out = await saved(p)
+  const turns = (await PDFDocument.load(out[0].bytes)).getPages().map((x) => x.getRotation().angle)
+  ok(r.names.join() === 'Report (rotated).pdf' && turns.join() === '0,90', 'Rotate Pages: the page named turned a quarter right, the other as it was', { r, turns })
+  await close(p)
+
+  await open(p, 'pdf-reorder')
+  await form(p).locator('input[type=file]').setInputFiles([file('Appendix.pdf', B, 'application/pdf')])
+  await form(p).locator('#tl-order').fill('3, 1')
+  r = await quietly(net, 'Reorder Pages', () => run(p))
+  out = await saved(p)
+  ok(r.names.join() === 'Appendix (reordered).pdf' && JSON.stringify(await pagesIn(out[0].bytes)) === '[320,300,310]', 'Reorder Pages: the pages named first, in that order, the rest after', { r, pages: await pagesIn(out[0].bytes) })
+  await close(p)
+  await open(p, 'pdf-reorder')
+  await form(p).locator('input[type=file]').setInputFiles([file('Appendix.pdf', B, 'application/pdf')])
+  await form(p).locator('#tl-order').fill('1, 1')
+  r = await run(p)
+  ok(/Page 1 is in the new order twice/.test(r.error), 'and a page named twice says so', r)
+  await close(p)
+
   await open(p, 'images-to-pdf')
   r = await quietly(net, 'Pictures to PDF', () => run(p, [file('Photo.jpg', PHOTO, 'image/jpeg'), file('Logo.png', LOGO, 'image/png')]))
   out = await saved(p)
@@ -209,12 +254,21 @@ try {
   // ---------- Pictures ----------
   await open(p, 'img-convert')
   const tos = await form(p).locator('#tl-to option').evaluateAll((l) => l.map((x) => x.value))
-  ok(!tos.includes('heic') && tos.includes('jpeg') && tos.includes('png'), 'Convert Pictures offers what this browser writes (no HEIC)', tos)
+  ok(tos.includes('heic') && tos.includes('jpeg') && tos.includes('png'), 'Convert Pictures offers what this browser writes, and HEIC, which the iPhone app writes', tos)
   await form(p).locator('#tl-to').selectOption('jpeg')
   r = await quietly(net, 'Convert Pictures', () => run(p, [file('Logo.png', LOGO, 'image/png')]))
   out = await saved(p)
   const conv = await sharp(out[0].bytes).metadata()
   ok(r.names.join() === 'Logo.jpg' && conv.format === 'jpeg' && conv.width === 400 && conv.height === 300, 'Convert Pictures: a PNG as a JPEG, the same size', { r, conv: [conv.format, conv.width, conv.height] })
+  await close(p)
+  await open(p, 'img-convert')
+  await form(p).locator('#tl-to').selectOption('heic')
+  r = await quietly(net, 'Convert Pictures to HEIC', () => run(p, [file('Logo.png', LOGO, 'image/png'), file('Photo.jpg', PHOTO, 'image/jpeg')]))
+  // (What the stand-in app gives back isn't a picture: shown as a file, not a broken one.)
+  const broken = await until(async () => (await form(p).locator('.tl-out .pt-preview').count()) === 0, 4000, 100)
+  out = await saved(p, true)
+  ok(r.names.join() === 'Logo.heic,Photo.heic' && out.every((x) => x.type === 'image/heic') && (await p.evaluate(() => window.__asked.filter((x) => x === 'heic').length)) === 2, 'HEIC: each picture written by the iPhone app, saved as .heic', { r, types: out.map((x) => x.type) })
+  ok(!!broken, 'and one this page can\'t show is listed as a file, not a broken picture')
   await close(p)
 
   await open(p, 'img-compress')
@@ -241,6 +295,18 @@ try {
   ok(/Logo\.png had no location or details/.test(r.notes), 'and a picture with none says so', r.notes)
   await close(p)
 
+  await open(p, 'img-watermark')
+  await form(p).locator('#tl-text').fill('© Bold Bridge')
+  r = await quietly(net, 'Watermark', () => run(p, [file('Blank.jpg', WHITE, 'image/jpeg')]))
+  out = await saved(p)
+  const marked = await sharp(out[0].bytes).metadata()
+  // (sharp's stats are of what it's given: the part cut out first.)
+  const part = async (left, top) => sharp(await sharp(out[0].bytes).extract({ left, top, width: 260, height: 60 }).toBuffer()).stats()
+  const corner = await part(520, 520)
+  const clear = await part(20, 20)
+  ok(r.names.join() === 'Blank (watermarked).jpg' && marked.width === 800 && marked.height === 600 && corner.channels[0].min < 200 && clear.channels[0].min > 245, 'Watermark: the words in the bottom right corner, the rest of the picture as it was, the same size', { r, corner: corner.channels[0].min, clear: clear.channels[0].min })
+  await close(p)
+
   await open(p, 'img-cutout')
   r = await quietly(net, 'Remove Background', () => run(p, [file('Photo.jpg', PHOTO, 'image/jpeg')]))
   out = await saved(p)
@@ -252,6 +318,19 @@ try {
   out = await saved(p)
   ok(/Total 12\.50/.test(r.text) && r.names.join() === 'Receipt.txt' && out[0].bytes.toString() === 'Receipt\nTotal 12.50\n', 'Extract Text: what the app read, shown and as a text file', r)
   await shot(p, `${tag}phone-tools-text`)
+  await close(p)
+  // A PDF too, on an iPhone: its text read by the app (PDFKit and Vision).
+  await open(p, 'text-extract')
+  const takes = await form(p).locator('input[type=file]').getAttribute('accept')
+  ok(/image\/\*/.test(takes) && /\.pdf\b/.test(takes), 'Extract Text takes pictures from Photos and PDFs from Files', takes)
+  r = await quietly(net, 'Extract Text from a PDF', () => run(p, [file('Invoice.pdf', A, 'application/pdf')]))
+  ok(/Invoice 42/.test(r.text) && r.names.join() === 'Invoice.txt' && !r.notes && (await p.evaluate(() => window.__asked)).includes('pdftext'), 'Extract Text: a PDF\'s text, read by the app, shown and as a text file', r)
+  await close(p)
+  await p.evaluate(() => { window.__pdfPages = 75 })
+  await open(p, 'text-extract')
+  r = await run(p, [file('Long.pdf', A, 'application/pdf'), file('Receipt.jpg', PHOTO, 'image/jpeg')])
+  ok(/Only the first 60 of the 75 pages of Long\.pdf were read/.test(r.notes) && r.names.join() === 'Long (2 files).txt' && /Long\.pdf\s+Invoice 42[\s\S]*Receipt\.jpg\s+Receipt/.test(r.text), 'a long PDF says how much of it was read, and a PDF and a picture are read into one text file', r)
+  await p.evaluate(() => { window.__pdfPages = 0 })
   await close(p)
 
   // ---------- Password Generator ----------
@@ -335,7 +414,11 @@ try {
   // ---------- A phone's browser: no app ----------
   const web = await phonePage({ app: false, locale: 'en-US' })
   const webTools = await web.p.$$eval('.tl-tile[data-where="phone"]', (l) => l.map((x) => x.dataset.tool))
-  ok(!['scan', 'text-extract', 'img-cutout'].some((id) => webTools.includes(id)) && webTools.includes('pdf-merge') && webTools.includes('password'), 'in a phone\'s browser: what needs the app isn\'t offered; the page\'s own tools are', webTools)
+  ok(!['scan', 'text-extract', 'img-cutout'].some((id) => webTools.includes(id)) && webTools.includes('pdf-merge') && webTools.includes('img-watermark') && webTools.includes('password'), 'in a phone\'s browser: what needs the app isn\'t offered; the page\'s own tools are', webTools)
+  await open(web.p, 'img-convert')
+  const webTos = await form(web.p).locator('#tl-to option').evaluateAll((l) => l.map((x) => x.value))
+  ok(!webTos.includes('heic') && webTos.includes('jpeg'), 'and Convert Pictures offers no HEIC there (no app to write it)', webTos)
+  await close(web.p)
   await open(web.p, 'pdf-merge')
   await run(web.p, [file('Report.pdf', A, 'application/pdf'), file('Appendix.pdf', B, 'application/pdf')])
   const [dl] = await Promise.all([web.p.waitForEvent('download', { timeout: 8000 }), form(web.p).locator('.tl-out .btn').first().click()])
@@ -345,6 +428,35 @@ try {
   // ---------- A computer paired, through the relay ----------
   const ra = await startRelay('phone-tools')
   relays.push(ra)
+
+  // ---------- The app's start screen ----------
+  // Tools on This iPhone as a card: what it does and Offline; No computer to pair yet? asked once,
+  // above it (the demo's own question then not asked again).
+  for (const mode of ['light', 'dark']) {
+    const sctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2, userAgent: UA, colorScheme: mode })
+    await sctx.addInitScript(() => { if (window !== window.top) return; window.__posted = []; window.bridgeNative = { platform: 'ios', bundled: ['tools', 'demo', 'cloud'], post: (m) => window.__posted.push(m) } })
+    const sp = await sctx.newPage()
+    await sp.goto(`${ra.url}/`)
+    const card = sp.locator('#pair .tools-open')
+    await card.waitFor({ timeout: 15000 })
+    const look = await sp.evaluate(() => {
+      const shown = (el) => !!el && !el.closest('[hidden]') && el.getBoundingClientRect().height > 0
+      const c = document.querySelector('#pair .tools-open')
+      const r = c.getBoundingClientRect()
+      return {
+        title: c.querySelector('.tools-open-title').textContent, sub: c.querySelector('.tools-open-sub').textContent, tag: c.querySelector('.tools-open-tag').textContent,
+        asks: [...document.querySelectorAll('#pair .try .small')].filter(shown).map((x) => x.textContent),
+        demo: shown(document.querySelector('#pair .demo-open')), h: r.height, fits: r.left >= 0 && r.right <= window.innerWidth,
+        bg: getComputedStyle(c).backgroundColor, ico: getComputedStyle(c.querySelector('.tools-open-ico')).color,
+      }
+    })
+    ok(look.title === 'Tools on This iPhone' && /PDFs, pictures, text and passwords/.test(look.sub) && look.tag === 'Offline' && look.h >= 44 && look.fits, `start screen (${mode}): Tools on This iPhone as a card, what it does and Offline, a whole target on screen`, look)
+    ok(look.asks.filter((x) => x === 'No computer to pair yet?').length === 1 && look.demo && /rgba\(0, 0, 0, 0\)|transparent/.test(look.bg), 'No computer to pair yet? asked once, the demo still offered; the card calm, colour on its icon alone', look)
+    await shot(sp, `${tag}phone-tools-start-${mode}`)
+    await card.click()
+    ok((await sp.evaluate(() => window.__posted)).some((m) => m.type === 'open' && m.name === 'tools'), 'the card opens the phone\'s own tools')
+    await sctx.close()
+  }
   const k = await startKit('phone-tools', { env: (dirs) => { fs.writeFileSync(path.join(dirs.data, 'relay.json'), JSON.stringify(ra.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio' } } })
   kits.push(k)
   await k.api('/setup', { name: 'Tester' })

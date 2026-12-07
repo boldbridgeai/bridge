@@ -950,7 +950,8 @@ no computer and no network, from the start screen or the Tools tab.
   it. Nothing is sent to your computer, your relay, the project or anyone else, and nothing is kept
   once you close the tool. With a computer paired, a tool the phone can do still runs on the phone.
 - **What the app does for them**, on the phone too: on iPhone, the camera's document scanner
-  (VisionKit), and reading text and cutting out a background with iOS's own Vision. On Android,
+  (VisionKit), reading text (in a picture, or a PDF's pages drawn by PDFKit) and cutting out a
+  background with iOS's own Vision, and writing HEIC pictures with ImageIO. On Android,
   Google's ML Kit: its document scanner and background cut-out come with Google Play services, which
   gets their models the first time; the text reader is inside the app. Your pictures never leave the
   phone. Like other apps that use it, ML Kit can send Google anonymous figures on how its features
