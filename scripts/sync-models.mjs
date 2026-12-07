@@ -132,11 +132,13 @@ async function syncFromOpenRouter(cat) {
   const changes = []
   const warnings = []
 
-  // Collect every model id currently referenced in defaults, names, prices, or cliFallbacks.
+  // Collect model ids referenced in defaults (active choices) and prices (including historical models).
+  const activeTracked = new Map() // `${route}:${slug}` -> true
   const tracked = new Map() // `${route}:${slug}` -> true
   for (const [route, def] of Object.entries(cat.defaults || {})) {
     if (route === 'vertex') continue
     for (const m of [def?.model, ...(def?.also || []), ...(def?.fixed || []), ...(def?.fallback || [])].filter(Boolean)) {
+      activeTracked.set(`${route}:${m}`, true)
       tracked.set(`${route}:${m}`, true)
     }
   }
@@ -153,9 +155,10 @@ async function syncFromOpenRouter(cat) {
     const route = OR_VENDOR_TO_ROUTE[vendor]
     if (!route || !slug) continue
 
-    // Clean display name (strip vendor prefix like "Anthropic: Claude Opus 5.5" -> "Claude Opus 5.5").
+    // Clean display name (strip vendor prefix like "Anthropic: Claude Opus 5.5" -> "Claude Opus 5.5")
+    // for active catalog models only (keep legacy price-table ids untouched).
     const rawName = String(m.name || '').replace(/^[^:]{2,32}:\s+/, '').trim()
-    if (tracked.has(`${route}:${slug}`) && rawName && !next.names[slug]) {
+    if (activeTracked.has(`${route}:${slug}`) && rawName && !next.names[slug]) {
       next.names[slug] = rawName
       changes.push(`+ name ${slug} = "${rawName}"`)
     }
