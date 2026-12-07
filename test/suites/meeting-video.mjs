@@ -312,8 +312,9 @@ try {
   await keepFree(0)
   ok(!!(await until(async () => /The video of the screen ends at .*Stopped with .* free/.test(await p.locator('.mt-video-why').first().innerText().catch(() => '')), 15000)), 'the meeting says why its video ends early', await p.locator('.mt-page').innerText().catch(() => ''))
   // Its details say how much room the video takes, a click from the Video view (Delete video there).
+  // (In the header's line under its name, which a narrow window cuts short: there by its words.)
   const room = p.locator('.mt-video-room')
-  ok(!!(await until(async () => /^[\d.]+ MB$/.test((await room.first().innerText().catch(() => '')).trim()), 10000, 200)), "the meeting's details say how big its video of the screen is", { chip: await room.first().innerText().catch(() => ''), head: await p.locator('.mt-view').first().innerText().then((x) => x.slice(0, 400)).catch(() => ''), videos: (await api(`/meetings/${R2.id}`)).videos })
+  ok(!!(await until(async () => /^[\d.]+ MB$/.test(((await room.count()) ? await room.first().textContent({ timeout: 1000 }).catch(() => '') : '').trim()), 10000, 200)), "the meeting's details say how big its video of the screen is", { chip: await room.first().textContent({ timeout: 1000 }).catch(() => ''), head: await p.locator('.mt-view').first().innerText().then((x) => x.slice(0, 400)).catch(() => ''), videos: (await api(`/meetings/${R2.id}`)).videos })
 
   // ---------- Off ----------
   // (Settings changed on another device: this window looks again when they change here.)
