@@ -35,6 +35,7 @@ export const GROUPS = [
   { id: 'files', label: tx('Files'), icon: 'folder', color: 'blue' },
   { id: 'computer', label: tx('This Computer'), icon: 'laptop', color: 'green' },
   { id: 'dev', label: tx('Developer'), icon: 'code', color: 'indigo' },
+  { id: 'calc', label: tx('Calculate'), icon: 'calculator', color: 'green' },
 ]
 export const groupLabel = (g, platform = 'darwin') => (platform === 'win32' ? g.win : platform === 'linux' ? g.linux : null) || g.label
 export const groupColor = (id) => GROUPS.find((g) => g.id === id)?.color || 'blue'
@@ -260,6 +261,15 @@ export const TOOLS = [
     opts: [
       { id: 'header', type: 'check', label: tx('The first row names the columns'), default: true },
     ] },
+
+  // ---------- Calculate ----------
+  // One box for sums, units, dates and time zones, percentages, loans, grades and business sums, and
+  // a small form for each of its calculators (shared/calc, drawn by Calculate.jsx): worked out in the
+  // window as you type, on the computer and the phone alike, with no model and nothing sent (but
+  // currency rates, fetched only when asked). Never a job for the computer: it takes no file.
+  { id: 'calc', group: 'calc', icon: 'calculator', name: tx('Calculate and Convert'), about: tx('Sums, units, dates and time zones, percentages, loans, grades and business sums, worked out as you type.'), local: true, files: 'none',
+    words: 'calculator calculate convert converter units unit conversion percent percentage maths math sum loan emi mortgage interest compound savings date days until age time zone hours gpa grade bmi tip discount margin markup gst vat mrr churn runway',
+    fields: [{ id: 'text', type: 'text', label: tx('Sum or conversion'), placeholder: tx('15% of 2400, 3 ft in cm, 9am PT in London') }] },
 ]
 
 // The jobs Chief of Staff does. about: what it will do, said on its form and its icon. fields: what

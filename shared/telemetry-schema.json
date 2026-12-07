@@ -165,6 +165,7 @@
     "tools.run.hash": "Times Hash a File ran (Tools: worked out in the window, or on the computer for a file)",
     "tools.run.uuid": "Times New UUIDs ran (Tools: worked out in the window)",
     "tools.run.timestamp": "Times Convert a Timestamp ran (Tools: worked out in the window)",
+    "tools.run.calc": "Times Calculate and Convert worked something out (Tools or ⌘K: worked out in the window; never what was typed)",
     "tools.run.diff": "Times Compare Two Texts ran (Tools: worked out in the window, or on the computer for a file)",
     "tools.run.regex": "Times Test a Regex ran (Tools: worked out in the window)",
     "tools.run.unicode": "Times Inspect Characters ran (Tools: worked out in the window)",

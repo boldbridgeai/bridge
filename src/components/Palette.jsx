@@ -6,6 +6,8 @@ import { t, locale } from '../i18n/index.js'
 import { findable, placeOf } from './settings/search.js'
 import { loadManual, findIn } from './manualData.js'
 import { useTools, selection, toolsFor, asksFor, openTool, openAsk, atOnce, groupName, filesLabel, fits } from './tools/toolsapi.js'
+import { copyText } from '../copy.js'
+import { add as countUse } from '../counts.js'
 
 // A chief of staff's thread other than Main goes by its topic.
 const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} · ${a.title}` : t('Chief of Staff'))
@@ -18,6 +20,9 @@ const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} �
 // name, what it's also called or its group ("pdf", "pictures"), with its icon and group. A tool that
 // asks nothing runs at once on the files picked (its name said, no model), else its form opens; a
 // job opens its form (with the folder picked in it), or Chief of Staff with it started.
+// And Calculate and Convert (tools/Calculate.jsx): a sum, a unit, a date, a time somewhere else or a
+// loan typed here is worked out as it's typed, on this device, and shown first; Return copies the
+// answer, ⌘Return it with its working; its calculators by name open at their form.
 // Fuzzy, keyboard-first; full screen on the phone.
 function score(q, text) {
   if (!q) return 1
@@ -46,6 +51,8 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
   const [files, setFiles] = useState([])
   const [flash, setFlash] = useState(null)
   const [man, setMan] = useState(null) // the manual, once something's typed (manualData.js)
+  const [calc, setCalc] = useState(null) // Calculate and Convert, loaded as ⌘K opens
+  const [ratesAt, setRatesAt] = useState(0) // when currency rates were got, here
   const inputRef = useRef(null)
   const listRef = useRef(null)
   // Where the pointer was last seen over the list: the list appearing under a pointer that hasn't
@@ -66,6 +73,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
 
   useEffect(() => { inputRef.current?.focus(); api('/routines').then((d) => setRoutines(d.routines || [])).catch(() => {}) }, [])
   useEffect(() => { if (q.trim().length >= 3 && !man) loadManual().then(setMan, () => {}) }, [q, man])
+  useEffect(() => { import('./tools/Calculate.jsx').then(setCalc, () => {}) }, [])
   useEffect(() => {
     if (!active || q.length < 2) { setFiles([]); return }
     const t = setTimeout(() => api(`/agents/${encodeURIComponent(active.paneId)}/find?q=${encodeURIComponent(q)}`).then((d) => setFiles((d.files || []).slice(0, 6))).catch(() => setFiles([])), 120)
@@ -107,6 +115,8 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
       const fitting = sel0.length ? toolsFor(cat, sel0, { any: true }) : []
       const runIt = (x) => {
         if (x.link === 'transcribe') { openTool(x.id, [], 'palette'); return }
+        // (Calculate and Convert opens with what's typed in its box.)
+        if (x.id === 'calc' && calc) { calc.openCalc({ line: q.trim() }); return }
         const files = x.files !== 'none' && !sel0.some((f) => f.dir) && fits(x, sel0.map((f) => f.name), x) ? sel0 : []
         openTool(x.id, files, 'palette', { now: atOnce(x) && (files.length > 0 || x.files === 'none') })
       }
@@ -117,6 +127,28 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
         const fitAsks = new Set(asksFor(cat, sel0).map((a) => a.id))
         for (const a of cat.asks) out.push({ id: `k:${a.id}`, group: t('Ask Chief of Staff'), label: t(a.name), sub: `${groupName(cat, a.group)} · ${fitAsks.has(a.id) ? filesLabel(sel0) : t('Chief of Staff does it')}`, icon: a.icon, text: `${t(a.name)} ${a.name} ${a.words || ''} ${groupName(cat, a.group)} chief`, run: () => openAsk(a.id, fitAsks.has(a.id) ? sel0 : [], 'palette') })
       }
+    }
+    // Calculate and Convert: what's typed, worked out, when it reads as a sum or a conversion (a
+    // number in it, or words it knows: "days until christmas"), first; and its calculators by name.
+    if (calc && cat && ql) {
+      const r = calc.answer(q)
+      if (r && !r.trivial && (/\d/.test(q) || r.id !== 'sum')) {
+        out.push({ id: 'calc', group: t('Calculate'), calc: r, label: r.answer || t(r.why, r), icon: 'calculator', score: 1000, more: r.why ? null : calc.working(r),
+          run: async () => {
+            if (r.needsRates) {
+              setFlash(t('Getting today\'s rates…'))
+              await calc.getRates().then(() => { setFlash(null); setRatesAt(Date.now()) }, (e) => setFlash(e.message))
+              return 'keep'
+            }
+            if (r.why) return 'keep'
+            const ok = await copyText(r.copy)
+            if (ok) countUse('tools.run.calc')
+            setFlash(ok ? t('Copied {what}', { what: r.copy }) : t('Couldn\'t copy it here.'))
+            if (ok) setTimeout(onClose, 700)
+            return 'keep'
+          } })
+      }
+      if (ql.length >= 3) for (const f of calc.find(q).slice(0, 3)) out.push({ id: `c:${f.id}:${f.as || ''}`, group: t('Calculators'), label: t(f.as || f.name), sub: t(f.about), icon: 'calculator', score: 55, run: () => calc.openCalc({ calc: f.id, preset: f.preset }) })
     }
     for (const f of files) out.push({ id: `f:${f}`, group: active?.label ? t('Files in {name}', { name: active.label }) : t('Files in folder'), label: f.split('/').pop(), sub: f, icon: 'file', text: f, score: 30, run: () => onOpenFile(active.id, f) })
     // The manual's parts that answer it, a few words or more typed: Help opens at the one picked.
@@ -134,7 +166,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
     const best = {}
     for (const it of scored) best[it.group] = Math.max(best[it.group] || 0, it.s)
     return scored.sort((a, b) => (best[b.group] - best[a.group]) || (a.group === b.group ? b.s - a.s : a.group.localeCompare(b.group))).slice(0, 40)
-  }, [fleet, routines, files, q, actions, conf, man, cat]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fleet, routines, files, q, actions, conf, man, cat, calc, ratesAt]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setSel(0) }, [q])
   useEffect(() => { listRef.current?.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])
@@ -147,7 +179,11 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
   const onKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, items.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)) }
-    else if (e.key === 'Enter') { e.preventDefault(); run(items[sel]) }
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && items[sel]?.more) {
+      // ⌘Return: the answer with its working.
+      e.preventDefault()
+      copyText(items[sel].more).then((ok) => { setFlash(ok ? t('Copied with its working') : t('Couldn\'t copy it here.')); if (ok) setTimeout(onClose, 700) })
+    } else if (e.key === 'Enter') { e.preventDefault(); run(items[sel]) }
     else if (e.key === 'Escape') onClose()
   }
 
@@ -169,7 +205,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
             return [head, (
               <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
                 <span className="pal-ico">{it.status ? <StatusDot status={it.status} size={8} /> : <Icon name={it.icon || 'command'} size={13} />}</span>
-                <span className="pal-text"><b>{it.label}</b>{it.sub && <span>{it.sub}</span>}</span>
+                {it.calc && calc ? <calc.PaletteAnswer r={it.calc} /> : <span className="pal-text"><b>{it.label}</b>{it.sub && <span>{it.sub}</span>}</span>}
                 {it.hint && <kbd>{it.hint}</kbd>}
               </button>
             )]

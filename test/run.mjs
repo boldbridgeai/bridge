@@ -251,6 +251,10 @@ const SUITES = [
   { name: 'tools-text', build: null, covers: [/^server\/tools\/(text|index|why)\.js$/, /^src\/tools\.js$/, /^server\/(voicespeak|doctext|chatmodels|modeljobs|usagelog)\.js$/, /^test\/stand-ins\/(bridgetools\.cjs|model\.mjs)$/, /^test\/lib\/toolfiles\.mjs$/] },
   // The local tools (src/textkit.js): the rules themselves, on odd input, and on files on the computer.
   { name: 'tools-local', build: null, covers: [/^src\/(textkit|tools)\.js$/, /^server\/tools\/(local|index)\.js$/, /^server\/(doctext|counts)\.js$/, /^shared\/telemetry-schema\.json$/, /^chief\/INSTRUCTIONS\.md$/, /^test\/lib\/toolfiles\.mjs$/] },
+  // Calculate and Convert's engine (shared/calc): every calculator against answers worked out another way, with no browser.
+  { name: 'calc', build: null, covers: [/^shared\/calc\//] },
+  // ...in the app: ⌘K as you type, the Tools page's box, chips and forms, currency only when asked (a stand-in bank), the phone.
+  { name: 'calc-ui', build: 'dist', browser: true, minutes: 5, covers: [/^shared\/calc\//, /^src\/components\/tools\/(Calculate\.jsx|calc\.css|ToolDialog\.jsx|ToolsPage\.jsx|toolsapi\.js)$/, /^src\/components\/(Palette|Icon)\.jsx$/, /^src\/(tools|copy|counts)\.js$/, /^server\/rates\.js$/] },
   { name: 'tools-mac', build: null, minutes: 6, covers: [/^native\/bridgetools\.swift$/, /^scripts\/calltap\.js$/, /^server\/tools\/(pdf|pictures|text|index)\.js$/, /^test\/lib\/toolfiles\.mjs$/] },
   { name: 'tools-doors', build: null, covers: [/^server\/tools\/index\.js$/, /^server\/(mcptools|mcpdefs|places|explorer|index)\.js$/, /^chief\/(bin\/bridge|INSTRUCTIONS\.md)$/, /^src\/tools\.js$/] },
   // This computer's readings, the tools with screens of their own (server/tools/machine.js): what

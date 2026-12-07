@@ -53,6 +53,7 @@ import * as savedPrompts from './prompts.js'
 import { search as searchSessions } from './search.js'
 import http from 'node:http'
 import { makeQuota, makeWeather, makeMortgage } from './feeds.js'
+import * as calcRates from './rates.js'
 import * as mk from './market.js'
 import * as routines from './routines.js'
 import * as cmdHistory from './cmdhistory.js'
@@ -4222,6 +4223,9 @@ app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
   res.json(tools.get(req.params.id))
 })
 app.post('/api/tools/jobs/:id/stop', toolsOff, wrap((req) => tools.stop(req.params.id)))
+// Calculate and Convert's currency rates (rates.js): fetched only when asked (?fresh=1 asks again);
+// ?kept=1 says what's kept without fetching.
+app.get('/api/calc/rates', toolsOff, wrap((req) => (req.query.kept === '1' ? { rates: calcRates.last() } : calcRates.rates({ fresh: req.query.fresh === '1' }).then((r) => ({ rates: r })))))
 // A tool with a screen of its own (Network Speed, What's Using Space, Battery Health, Disk Speed):
 // what it found last, kept here, and how the run now is going, for this computer's window and a
 // phone alike. ?folder: the one picked (What's Using Space, Disk Speed), for its disk.
