@@ -202,7 +202,7 @@ export function JobView({ job, here, onBack = null, onClose = null, compact = fa
           <span className="muted small">{job.total > 1 ? t('{done} of {n}…', { done: job.done, n: job.total }) : t('Working on it…')}</span>
           <button type="button" className="btn small" onClick={() => stopJob(job)}>{t('Stop')}</button>
         </div>
-        {slow && <p className="muted small tl-done-note">{t('The first time, this Mac gets its reader of words and pictures ready, which can take a minute or two.')}</p>}
+        {slow && <p className="muted small tl-done-note">{t('The first time, this computer gets its reader of words and pictures ready, which can take a minute or two.')}</p>}
       </div>
     )
   }

@@ -5,8 +5,8 @@
    homeGlass), drawn once: no backdrop-filter, nothing drawn again while Home sits idle. */
 .hm { background: var(--bg); }
 .hm .hm-in { max-width: 1400px; }
-/* (Home fills its pane, however little is on it.) */
-.pane.view-pane:has(> .hm) { flex: 1; }
+/* (Home, Everything, Agent Map and Issues fill their pane, however little is on them.) */
+.pane.view-pane:has(> .hm, > .ey, > .am, > .issues) { flex: 1; }
 :root[data-home-tiles="glass"] .hm.glass { background: linear-gradient(var(--home-veil), var(--home-veil)), var(--wall-img) center / cover no-repeat; }
 
 /* (The app icons, .gi, and their colours are everyone's: styles.css, App icons.) */

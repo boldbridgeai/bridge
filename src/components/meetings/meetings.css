@@ -563,7 +563,8 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
    PaneHeader): the name, when, who and where the notes are, changed or opened in place. */
 .mt-view { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100%; min-height: 0; min-width: 0; background: var(--pane); }
 .mt-view > .mt-page, .mt-view > .mt-home { height: auto; min-height: 0; overflow: auto; }
-.mt-view .pane-titles h2 { padding-left: 4px; }
+/* (Only a name you can change in place sits in from the edge, to line up with its box.) */
+.mt-view .pane-titles h2:has(.mt-title) { padding-left: 4px; }
 .mt-view .menu .menu-item { white-space: nowrap; }
 .mt-view .pane-titles .mt-title { display: block; max-width: 100%; field-sizing: content; min-width: 4ch; margin-left: -4px; padding: 1px 4px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 600 13.5px var(--font); outline: none; text-overflow: ellipsis; }
 .mt-view .pane-titles .mt-title:hover, .mt-view .pane-titles .mt-title:focus { background: var(--pane-2); }

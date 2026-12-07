@@ -412,7 +412,7 @@ export function MeetingsHome({ onOpen }) {
       {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => { setTab('insights'); setPerson(null) }} />}
       {tab === 'insights' && <InsightsView onPerson={(pid) => { setTab('people'); setPerson(pid) }} onOpen={onOpen} onPeople={() => { setTab('people'); setPerson(null) }} />}
       {tab === 'people' && <PeopleView onOpen={onOpen} person={person} setPerson={setPerson} />}
-      {tab === 'todos' && <TodosView onOpen={onOpen} />}
+      {tab === 'todos' && <TodosView onOpen={onOpen} onMeetings={() => setTab('list')} />}
       {tab === 'list' && <>
       {first ? <MeetingsSetup onDone={doneSetup} /> : <SpeechSetup recording={!!m?.rec} />}
       <FilesPanel />
@@ -451,8 +451,14 @@ export function MeetingsHome({ onOpen }) {
       )}
       <TagFilter meetings={inPlace} tag={tag} onTag={setTag} />
       {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
-      {q.trim() && hits?.q === q && !list.length && <p className="muted small">{t('Nothing matches "{q}".', { q: q.trim() })}</p>}
-      {tag && !q.trim() && !list.length && <p className="muted small">{t('No meetings with {name} here.', { name: tag })}</p>}
+      {q.trim() && hits?.q === q && !list.length && (
+        <NextStep inline className="mt-filter-empty" icon="search" color="gray" title={t('Nothing matches "{q}".', { q: q.trim() })}
+          actions={<button type="button" className="btn small" onClick={() => setQ('')}><Icon name="x" size={12} /> {t('Clear search')}</button>} />
+      )}
+      {tag && !q.trim() && !list.length && (
+        <NextStep inline className="mt-filter-empty" icon="tag" color="gray" title={t('No meetings with {name} here.', { name: tag })}
+          actions={<button type="button" className="btn small" onClick={() => setTag(null)}>{t('Show all meetings')}</button>} />
+      )}
       {list.length > 1 && (
         <div className="mt-pickbar muted small">
           <button type="button" className="link-btn" onClick={sel.size === list.length ? selection.clear : selection.all}>{sel.size === list.length ? t('Unpick all') : t('Pick all')}</button>

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
-import { usePersisted } from '../layout.jsx'
+import { usePersisted, NextStep } from '../layout.jsx'
 import { api, usePoll, refetch, machineId } from '../../api.js'
 import { t, tx } from '../../i18n/index.js'
 import { Fold, MEM_BY, memGroups, shortDay } from '../meetings/tools.jsx'
@@ -137,21 +137,18 @@ export default function Memory({ from = 'meetings' }) {
           {error && data && <p className="mm-note muted small" role="status"><Icon name="alert" size={13} /> {t('Couldn\'t look at memory again just now ({error}), so this is how it was.', { error })}</p>}
           {!data && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
           {data && !any && (
-            <div className="mm-empty">
-              <Icon name="book" size={22} />
-              <p><b>{t('Nothing in memory yet.')}</b></p>
-              <p className="muted small">{how}</p>
-              <p className="muted small">{t('It fills as your meetings are summarized and as you fix a misheard word with Remember on. Or add a name yourself.')}</p>
-            </div>
+            <NextStep className="mm-empty" icon="book" title={t('Nothing in memory yet.')}
+              actions={!adding && <button type="button" className="btn small primary" onClick={() => setAdding(true)}><Icon name="plus" size={12} /> {t('Add a name')}</button>}>
+              <p>{how}</p>
+              <p>{t('It fills as your meetings are summarized and as you fix a misheard word with Remember on. Or add a name yourself.')}</p>
+            </NextStep>
           )}
           {/* Memory has names, none of them from here yet: said, with the way to all of them. */}
           {data && any && !anyHere && (
-            <div className="mm-empty mm-none-here">
-              <Icon name={at.icon} size={22} />
-              <p><b>{t(at.empty)}</b></p>
-              <p className="muted small">{t(at.fills)}</p>
-              <button type="button" className="btn small" onClick={() => showAll(true)}><Icon name="book" size={12} /> {t('Show all memory')}</button>
-            </div>
+            <NextStep className="mm-empty mm-none-here" icon={at.icon} title={t(at.empty)}
+              actions={<button type="button" className="btn small" onClick={() => showAll(true)}><Icon name="book" size={12} /> {t('Show all memory')}</button>}>
+              {t(at.fills)}
+            </NextStep>
           )}
           {data && here.length > 0 && !shown.length && (
             <p className="muted small mm-none">

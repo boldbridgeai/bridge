@@ -11,6 +11,7 @@ import { split, reason, isQuiet, activeAt, projectOf, QUIET_DAYS, TOP } from '..
 import { FileRow } from './bots/BotFiles.jsx'
 import { where as placeIn } from './settings/search.js'
 import { plainOf, whole } from '../../shared/excerpt.js'
+import { NextStep } from './layout.jsx'
 import './needsyou.css'
 
 // The needs-you inbox: everything waiting on you, on this computer, your other devices and the
@@ -944,7 +945,10 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
           </section>
         )}
         {data && !items.length && !outside.length && !slack.length && !letIn.length && !folders.length && (
-          <div className="ny-empty"><Icon name="check" size={20} /><p>{t('Nothing needs you right now.')}</p><small className="muted">{quiet.length ? t('Only what has been quiet for a while, folded below.') : t('Questions, permissions, failed runs and finished work from all your devices show here.')}</small></div>
+          <NextStep className="ny-empty" icon="check" color="green" title={t('Nothing needs you right now.')}
+            actions={!quiet.length && <button type="button" className="btn small" onClick={() => { onClose?.(); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } })) }}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
+            {quiet.length ? t('Only what has been quiet for a while, folded below.') : t('Questions, permissions, failed runs and finished work from all your devices show here.')}
+          </NextStep>
         )}
         {by === 'urgent'
           ? GROUPS.map(([g, label]) => {

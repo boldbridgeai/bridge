@@ -244,8 +244,8 @@ export default function Meetings({ onOpenAgent }) {
 
       <section className="st-sec" data-setting="transcribe">
         <h4>{t('Transcribe with')}</h4>
-        <p className="muted small">{t('On this computer it\'s free and private; a service costs a little per hour of audio.')} <More>{t("Speech is turned into text as you talk, a few seconds at a time. On this computer it's free and never leaves your Mac; a service is quicker on an older computer and costs a little per hour of audio.")}</More></p>
-        {d.auto && <p className="small">{d.engine === 'apple' ? t("Using the Mac's own speech until the speech model is on this computer. Pick one to keep it.") : t("Using the speech model on this computer when it's ready, else the Mac's own speech. Pick one to keep it.")}</p>}
+        <p className="muted small">{t('On this computer it\'s free and private; a service costs a little per hour of audio.')} <More>{t("Speech is turned into text as you talk, a few seconds at a time. On this computer it's free and never leaves this computer; a service is quicker on an older computer and costs a little per hour of audio.")}</More></p>
+        {d.auto && (d.apple?.available || d.engine === 'apple') && <p className="small">{d.engine === 'apple' ? t("Using the Mac's own speech until the speech model is on this computer. Pick one to keep it.") : t("Using the speech model on this computer when it's ready, else the Mac's own speech. Pick one to keep it.")}</p>}
         <div className="mt-engines" role="radiogroup" aria-label={t('Speech engine')}>
           <label className={`mt-engine ${d.engine === 'local' ? 'on' : ''}`}>
             <input type="radio" name="engine" checked={d.engine === 'local'} onChange={() => set({ engine: 'local' })} />
