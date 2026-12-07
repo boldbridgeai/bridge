@@ -1,0 +1,122 @@
+/* Screenshot Studio (ScreenshotStudio.jsx): what to capture or a picture to open, then the picture
+   with its marks on a quiet stage, the frame's choices beside it, and Copy, Share and Save. The bar
+   over everything while a scrolling page is captured (ShotBar.jsx). */
+.modal-backdrop:has(.modal.shot) { padding-top: 5vh; }
+.modal.shot { width: min(620px, 100%); max-height: 90vh; gap: 12px; }
+.modal.shot.editing { width: min(1180px, 100%); height: min(860px, 90vh); grid-template-rows: auto minmax(0, 1fr) auto; }
+.modal.shot.editing > .tl-error, .modal.shot.editing > .shot-note { grid-row: auto; }
+.shot-dim { white-space: nowrap; }
+.modal.shot .modal-head > .win-btn:last-child { margin-left: auto; }
+.modal.shot .modal-head > .tl-head-group + .win-btn:last-child { margin-left: 0; }
+
+/* ---------- What to capture ---------- */
+.shot-start { display: grid; gap: 14px; }
+.shot-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.shot-kind {
+  display: grid; justify-items: start; align-content: start; gap: 6px; min-height: 112px; padding: 14px 12px;
+  border-radius: 13px; border: 1px solid var(--line); background: var(--pane-2); color: var(--ink); text-align: left;
+  transition: background .14s, border-color .14s, box-shadow .14s;
+}
+.shot-kind:hover:not(:disabled) { background: var(--pane); border-color: var(--line-2); box-shadow: 0 10px 24px -14px rgba(16, 24, 40, .3); }
+.shot-kind:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shot-kind:disabled { opacity: .55; cursor: default; }
+.shot-kind b { font-size: 13.5px; font-weight: 600; }
+.shot-kind .muted { line-height: 1.35; }
+.shot-kind-ico {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: #fff;
+  background: linear-gradient(160deg, #ff9bce, #de4a98);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .36), 0 2px 6px -1px rgba(16, 24, 40, .22);
+}
+.shot-how, .shot-cant { margin: 0; }
+.shot-open {
+  display: grid; justify-items: center; gap: 6px; padding: 22px 16px; border-radius: 14px;
+  border: 1.5px dashed var(--line-2); background: var(--pane-2); color: var(--ink-3); text-align: center;
+  transition: border-color .14s, background .14s;
+}
+.shot-open b { color: var(--ink); font-size: 13.5px; font-weight: 600; }
+.shot-open .btn { margin-top: 6px; }
+.shot-open.over { border-color: var(--accent); background: var(--accent-soft); }
+
+/* ---------- A window or a screen to pick ---------- */
+.shot-pick { display: grid; gap: 10px; }
+.shot-pick > p { margin: 0; }
+.shot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 50vh; overflow-y: auto; }
+.shot-row { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 0 12px; border-radius: 9px; background: var(--pane-2); color: var(--ink); font-size: 13px; text-align: left; }
+.shot-row:hover { background: var(--pane-3); }
+.shot-row > .icon { flex: none; color: var(--ink-3); }
+.shot-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot-row .muted { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- A scrolling page going ---------- */
+.shot-busy { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 12px; background: var(--pane-2); }
+.shot-busy > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.shot-busy p { margin: 0; }
+.shot-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--critical); box-shadow: 0 0 0 3px color-mix(in srgb, var(--critical) 25%, transparent); animation: shot-pulse 1.6s ease-in-out infinite; }
+.shot-dot.off { background: var(--line-2); box-shadow: none; animation: none; }
+@keyframes shot-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .shot-dot { animation: none; } }
+
+/* ---------- The editor ---------- */
+.shot-ed { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 236px; grid-template-rows: auto minmax(0, 1fr); gap: 10px 14px; }
+.shot-tools { grid-column: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.shot-tools .win-btn { width: 32px; height: 32px; }
+.shot-sep { width: 1px; height: 20px; margin: 0 6px; background: var(--line-2); }
+.shot-swatch { width: 20px; height: 20px; border-radius: 50%; background: var(--sw); border: 2px solid var(--pane); box-shadow: 0 0 0 1px var(--line-2); margin: 0 1px; }
+.shot-swatch.on { box-shadow: 0 0 0 2px var(--accent); }
+.shot-stage {
+  grid-column: 1; grid-row: 2; min-height: 0; min-width: 0; position: relative; overflow: hidden; border-radius: 12px;
+  display: grid; place-items: center;
+  background-color: var(--pane-2);
+  background-image: linear-gradient(45deg, var(--pane-3) 25%, transparent 25%, transparent 75%, var(--pane-3) 75%), linear-gradient(45deg, var(--pane-3) 25%, transparent 25%, transparent 75%, var(--pane-3) 75%);
+  background-size: 16px 16px; background-position: 0 0, 8px 8px;
+}
+.shot-canvas-wrap { position: relative; line-height: 0; }
+.shot-canvas { display: block; touch-action: none; cursor: crosshair; box-shadow: 0 1px 2px rgba(16, 24, 40, .12); }
+.shot-canvas.tool-select { cursor: default; }
+.shot-text { position: absolute; z-index: 2; padding: 0 .7em; border: 0; border-radius: 999px; color: #fff; font-weight: 600; outline: 2px solid var(--accent); line-height: 1; }
+.shot-look { grid-column: 2; grid-row: 1 / span 2; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 14px; padding: 2px 2px 2px 0; }
+.shot-field { display: grid; gap: 7px; }
+.shot-field input[type="range"] { width: 100%; accent-color: var(--accent); }
+.shot-bds { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.shot-bd { aspect-ratio: 1; border-radius: 8px; border: 1px solid var(--line-2); }
+.shot-bd.none { background: linear-gradient(135deg, transparent 46%, var(--critical) 46%, var(--critical) 54%, transparent 54%), var(--pane); }
+.shot-bd.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shot-seg { display: flex; justify-self: stretch; }
+.shot-seg button { flex: 1; justify-content: center; }
+.shot-out { margin: 0; line-height: 1.45; }
+.shot-plain { justify-self: start; }
+.shot-foot { flex-wrap: wrap; }
+.shot-hint { flex: 1; min-width: 0; margin: 0; }
+.shot-again .icon { margin-right: 2px; }
+.shot-note { margin: 0; }
+.shot-held { position: absolute; inset: 0; z-index: 5; display: grid; justify-items: center; align-content: center; gap: 12px; padding: 16px; background: var(--pane); border-radius: inherit; }
+.shot-held img { max-width: 100%; max-height: 60vh; border-radius: 10px; box-shadow: var(--shadow-lg); }
+
+/* ---------- The bar over everything (its own small window) ---------- */
+.is-shot-bar, .is-shot-bar body { background: var(--pane); overflow: hidden; }
+.shot-barwin { display: flex; align-items: center; gap: 10px; height: 100vh; padding: 0 12px; font-size: 13px; -webkit-app-region: drag; }
+.shot-barwin button { -webkit-app-region: no-drag; }
+.shot-barwin-text { flex: 1; min-width: 0; display: grid; }
+.shot-barwin-text b, .shot-barwin-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-barwin-text small { color: var(--ink-2); }
+
+@media (max-width: 760px) {
+  .modal.shot, .modal.shot.editing { width: 100%; height: 100%; max-height: none; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .modal.shot.editing { grid-template-rows: none; grid-auto-rows: max-content; overflow-y: auto; }
+  .shot-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shot-ed { min-height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; }
+  .shot-field input[type="range"] { height: 40px; font-size: 16px; }
+  .shot-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .shot-tools::-webkit-scrollbar { display: none; }
+  .shot-tools .win-btn { flex: none; width: 40px; height: 40px; }
+  .shot-swatch { flex: none; width: 28px; height: 28px; }
+  .shot-stage { grid-row: 2; height: 52vh; }
+  .shot-look { grid-column: 1; grid-row: 3; overflow: visible; }
+  .shot-bds { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .shot-bd { min-height: 40px; }
+  .shot-seg button { min-height: 40px; }
+  .shot-foot .btn.small, .shot-open .btn.small, .shot-plain { min-height: 40px; }
+  .shot-hint { flex-basis: 100%; order: -1; }
+  .shot-row { min-height: 44px; }
+  .shot-text { font-size: 16px !important; }
+}

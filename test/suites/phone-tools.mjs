@@ -143,8 +143,8 @@ try {
   const mine = tiles.filter((x) => x.where === 'phone').map((x) => x.id)
   const away = tiles.filter((x) => x.where === 'away').map((x) => x.id)
   const LOCAL = ['words', 'case', 'links', 'qr', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json']
-  const WANT = ['scan', 'pdf-merge', 'pdf-split', 'pdf-extract', 'pdf-delete', 'pdf-rotate', 'pdf-reorder', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip', 'img-watermark', 'img-cutout', 'text-extract', 'password', 'calc', 'qr-vault', ...LOCAL]
-  ok(mine[0] === 'scan' && WANT.every((id) => mine.includes(id)) && mine.length === WANT.length, 'on this iPhone: Scan Paper first, the PDF tools (Delete, Rotate and Reorder Pages too) and picture tools (Watermark too), Extract Text, Remove Background, Password Generator, Calculate and Convert, Scan and Save QR and the 14 text and developer tools', mine)
+  const WANT = ['scan', 'pdf-merge', 'pdf-split', 'pdf-extract', 'pdf-delete', 'pdf-rotate', 'pdf-reorder', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip', 'img-watermark', 'screenshot', 'img-cutout', 'text-extract', 'password', 'calc', 'qr-vault', ...LOCAL]
+  ok(mine[0] === 'scan' && WANT.every((id) => mine.includes(id)) && mine.length === WANT.length, 'on this iPhone: Scan Paper first, the PDF tools (Delete, Rotate and Reorder Pages too) and picture tools (Watermark and Screenshot Studio too), Extract Text, Remove Background, Password Generator, Calculate and Convert, Scan and Save QR and the 14 text and developer tools', mine)
   ok(['text-translate', 'pdf-searchable', 'pdf-redact', 'transcribe', 'text-speak'].every((id) => away.includes(id)) && !away.some((id) => mine.includes(id)) && !away.includes('text-capture'), 'what needs a computer is listed after (Translate, Make Searchable, Black Out Text, Transcribe, Read Aloud), none twice', away)
   const places = await p.$$eval('.tl-place', (l) => l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()))
   ok(places.length === 2 && /^On this iPhone\s*Works offline$/.test(places[0]) && /^On a computer/.test(places[1]), 'two places: On this iPhone (Works offline), then On a computer', places)
@@ -156,6 +156,13 @@ try {
   ok(await awayForm.waitFor({ timeout: 4000 }).then(() => true, () => false) && /runs on your computer/.test(await awayForm.innerText()), 'Translate, here, says it runs on your computer', await awayForm.innerText().catch(() => ''))
   await awayForm.locator('button', { hasText: 'Pair a Computer' }).click()
   ok((await p.evaluate(() => window.__posted)).some((m) => m.type === 'home'), 'and Pair a Computer goes back to the app\'s start screen')
+  await p.keyboard.press('Escape')
+  // Screenshot Studio, for the phone's own pictures: here with no computer, saying the computer's
+  // screen is captured on the computer.
+  await p.locator('.tl-tile[data-tool="screenshot"]').click()
+  const studio = p.locator('.modal.shot')
+  const studioSaid = await studio.locator('.shot-cant').innerText({ timeout: 5000 }).catch(() => '')
+  ok(/use Bridge AI on the computer/.test(studioSaid) && (await studio.locator('.shot-open button').count()) === 1 && !(await studio.locator('.shot-kind').count()), 'Screenshot Studio opens on the phone with no computer: a picture from the phone to mark up and frame, the computer\'s screen captured on the computer', studioSaid)
   await p.keyboard.press('Escape')
   // Search finds one.
   await p.fill('.tl-search input', 'scan')

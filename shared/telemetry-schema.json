@@ -163,6 +163,7 @@
     "tools.run.img-rotate": "Times Rotate & Flip ran (Tools)",
     "tools.run.img-crop": "Times Crop Pictures ran (Tools)",
     "tools.run.img-redact": "Times Black Out Part ran (Tools)",
+    "tools.run.screenshot": "Times Screenshot Studio made a picture (Tools: copied, saved or shared, made in the window; never the picture or what's in it)",
     "tools.run.text-capture": "Times Capture Text ran (Tools)",
     "tools.run.text-extract": "Times Extract Text ran (Tools)",
     "tools.run.text-translate": "Times Translate ran (Tools)",

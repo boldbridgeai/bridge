@@ -24,22 +24,24 @@ watchScrolling()
 // apps (ask/Ask.jsx). ?remote=capture and ?remote=badge: Remote
 // Screen and Preview's window that takes the screen (never shown) and its badge, while this screen is
 // seen from another of your devices; ?remote=view&machine=<id>&name=<name>: another computer's
-// screen in a window of its own (desktop/remote.js).
+// screen in a window of its own (desktop/remote.js). ?shot=bar: Screenshot Studio's bar over
+// everything while it captures a scrolling page (desktop/screenshot.js).
 const solo = new URLSearchParams(location.search).get('window')
 const float = new URLSearchParams(location.search).get('float') === '1'
 const hud = new URLSearchParams(location.search).get('dictate') === '1'
 const ask = new URLSearchParams(location.search).get('anywhere') === '1'
 const remoteWin = /^(capture|badge|view)$/.exec(new URLSearchParams(location.search).get('remote') || '')?.[1] || null
+const shotBar = new URLSearchParams(location.search).get('shot') === 'bar'
 const viewOf = () => { const q = new URLSearchParams(location.search); return { machine: q.get('machine') || null, name: q.get('name') || '' } }
 if (float) document.documentElement.classList.add('is-float')
 if (hud) document.documentElement.classList.add('is-hud')
 if (ask) document.documentElement.classList.add('is-ask')
 registerServiceWorker()
-if (!float && !hud && !ask && !remoteWin) { reportPresence(); countActiveTime() }
+if (!float && !hud && !ask && !remoteWin && !shotBar) { reportPresence(); countActiveTime() }
 // The Mac's desktop picture as the wallpaper: looked at again, once, a moment after the window opens.
-if (!float && !hud && !ask && !remoteWin) setTimeout(freshDesktop, 4000)
+if (!float && !hud && !ask && !remoteWin && !shotBar) setTimeout(freshDesktop, 4000)
 // Messages the last page left on their way to an agent go now (sendbox.js).
-if (!float && !hud && !ask && !remoteWin) resumeSending()
+if (!float && !hud && !ask && !remoteWin && !shotBar) resumeSending()
 // Every window of the desktop app says what an update would lose in it (busy.js).
 answerBusy()
 
@@ -58,16 +60,17 @@ const subLoader = remoteWin === 'capture' ? () => import('./components/remote/Ca
   : float ? () => import('./components/meetings/FloatCard.jsx')
   : hud ? () => import('./dictation/Hud.jsx')
   : ask ? () => import('./ask/Ask.jsx')
+  : shotBar ? () => import('./components/tools/ShotBar.jsx')
   : null
 
 // Drawn once its language's words are in (Settings › Appearance › Language).
 Promise.all([loadLang().catch(() => {}), subLoader ? subLoader().then((m) => m.default) : null]).then(([, Sub]) => createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <ErrorBoundary name="Bridge AI" full={!float && !hud && !ask && !remoteWin}>
+    <ErrorBoundary name="Bridge AI" full={!float && !hud && !ask && !remoteWin && !shotBar}>
       <TestCrash />
       {/* A device the computer it shows hasn't let in: one card for the whole window (NotLetIn.jsx). */}
       <NotLetIn>
-        {remoteWin === 'capture' ? <Sub /> : remoteWin === 'badge' ? <Badge /> : remoteWin === 'view' ? <Sub {...viewOf()} windowed onClose={() => window.close()} /> : float ? <Sub /> : hud ? <Sub /> : ask ? <Sub /> : solo ? <Solo paneId={solo} /> : <App />}
+        {remoteWin === 'capture' ? <Sub /> : remoteWin === 'badge' ? <Badge /> : remoteWin === 'view' ? <Sub {...viewOf()} windowed onClose={() => window.close()} /> : float ? <Sub /> : hud ? <Sub /> : ask ? <Sub /> : shotBar ? <Sub /> : solo ? <Solo paneId={solo} /> : <App />}
       </NotLetIn>
     </ErrorBoundary>
   </StrictMode>,
