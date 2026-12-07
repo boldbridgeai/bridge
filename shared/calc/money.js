@@ -249,7 +249,7 @@ export const CALCS = [
       // (How often it's compounded, said: monthly when the line didn't say.)
       const how = COMPOUNDED[v.n || '12'] || COMPOUNDED['12']
       return result({ answer: money(value, cur, L), value: cents(value), unit: cur || '', line: `${given(p, cur, L)} at ${pct(r, L)} for ${plural(y, 'year', 'years', L)}, compounded ${how[1]} = ${money(value, cur, L)}`,
-        rows: [[tx('Interest earned'), money(value - put, cur, L)], each && [tx('Put in'), money(put, cur, L)], [tx('Grew by'), `${upTo(put ? ((value - put) / put) * 100 : 0, 2, L)}%`], [tx('Compounded'), how[0]]] })
+        rows: [[tx('Interest earned'), money(value - put, cur, L)], each && [tx('Paid in'), money(put, cur, L)], [tx('Grew by'), `${upTo(put ? ((value - put) / put) * 100 : 0, 2, L)}%`], [tx('Compounded'), how[0]]] })
     },
   },
   {
@@ -293,7 +293,7 @@ export const CALCS = [
       const g = grow(start, r, Math.round(y * 12), { each, n: 12 })
       const cur = v.cur || null
       return result({ answer: money(g.value, cur, L), value: cents(g.value), line: `${given(each, cur, L)} a month${start ? ` plus ${money(start, cur, L)}` : ''} at ${pct(r, L)} for ${plural(y, 'year', 'years', L)} = ${money(g.value, cur, L)}`,
-        rows: [[tx('Put in'), money(g.put, cur, L)], [tx('Earned'), money(g.gain, cur, L)]], note: tx('Added at the end of each month, compounded monthly.') })
+        rows: [[tx('Paid in'), money(g.put, cur, L)], [tx('Earned'), money(g.gain, cur, L)]], note: tx('Added at the end of each month, compounded monthly.') })
     },
   },
   {
@@ -476,7 +476,7 @@ export const CALCS = [
       const income = payment(g.value, r / 1200, Math.round(last * 12))
       const cur = v.cur || null
       return result({ answer: money(g.value, cur, L), value: cents(g.value), line: `At ${at}: ${money(g.value, cur, L)}, about ${money(income, cur, L)} a month for ${last} years`,
-        rows: [[tx('Monthly income'), money(income, cur, L)], [tx('Put in'), money(g.put, cur, L)], [tx('Growth'), money(g.gain, cur, L)]], note: tx('In money of the day, at the return you give; inflation isn\'t taken off.') })
+        rows: [[tx('Monthly income'), money(income, cur, L)], [tx('Paid in'), money(g.put, cur, L)], [tx('Growth'), money(g.gain, cur, L)]], note: tx('In money of the day, at the return you give; inflation isn\'t taken off.') })
     },
   },
   {
