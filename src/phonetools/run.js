@@ -184,7 +184,7 @@ async function resize({ files, opts, step, stop }) {
     } finally { pic.close() }
   })
 }
-// Remove Location & Details: a JPEG or PNG without its details, the picture itself as it was; any
+// Remove Location and Details: a JPEG or PNG without its details, the picture itself as it was; any
 // other kind drawn again as a JPEG (or PNG), which keeps nothing but the picture.
 const hadWords = (had) => {
   const l = [had.location && 'its location', had.camera && 'the camera', had.date && 'the date'].filter(Boolean)

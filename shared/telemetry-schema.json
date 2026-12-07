@@ -156,7 +156,7 @@
     "tools.run.img-convert": "Times Convert Pictures ran (Tools)",
     "tools.run.img-compress": "Times Compress Pictures ran (Tools)",
     "tools.run.img-resize": "Times Resize Pictures ran (Tools)",
-    "tools.run.img-strip": "Times Remove Location & Details ran (Tools)",
+    "tools.run.img-strip": "Times Remove Location and Details ran (Tools)",
     "tools.run.img-cutout": "Times Remove Background ran (Tools)",
     "tools.run.img-faces": "Times Blur Faces ran (Tools)",
     "tools.run.img-watermark": "Times Watermark ran (Tools)",

@@ -417,7 +417,7 @@ try {
     ok(/Tools for Ball\.png/.test(await picker.locator('input').getAttribute('placeholder')), 'dropped: the tools for it')
     await picker.locator('input').fill('location')
     await p.keyboard.press('Enter')
-    await card(p, 'Remove Location & Details').locator('.tl-out').waitFor({ timeout: 15000 })
+    await card(p, 'Remove Location and Details').locator('.tl-out').waitFor({ timeout: 15000 })
     ok(fs.existsSync(path.join(downloads, 'Ball (details removed).png')), 'picked: one that asks nothing runs at once, made in Downloads')
   })
 

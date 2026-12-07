@@ -5748,7 +5748,7 @@
   "Remove \"{name}\" (your initials) from this computer?": "¿Quitar \"{name}\" (tus iniciales) de este ordenador?",
   "Remove \"{name}\" (your signature) from this computer?": "¿Quitar \"{name}\" (tu firma) de este ordenador?",
   "Remove Background": "Quitar el fondo",
-  "Remove Location & Details": "Quitar ubicación y detalles",
+  "Remove Location and Details": "Quitar ubicación y detalles",
   "Remove PIN": "Quitar PIN",
   "Remove Password": "Quitar contraseña",
   "Remove all {n}": "Quitar los {n}",

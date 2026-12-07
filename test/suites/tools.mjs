@@ -9,7 +9,7 @@
 //   Add Password (pdf.js asks for it, opens with it) and Remove Password (Bridge AI's own lock, and
 //   one macOS's PDFKit made, by its password or its owner's); Rotate, Reorder, Extract (one or each
 //   on its own) and Delete Pages, with their bookmarks kept; Pictures to PDF, a photo the right way up.
-//   Pictures: Convert, Compress, Resize, Remove Location & Details (no GPS, no camera after) and
+//   Pictures: Convert, Compress, Resize, Remove Location and Details (no GPS, no camera after) and
 //   Watermark, many at once.
 //   Never over a file: the same run twice makes "name 2"; a file sent from a device goes in Downloads.
 //   Failures that say why, and what would fix it: a damaged PDF, a locked one, a wrong password, a
@@ -212,7 +212,7 @@ try {
     const before = await detailsOf(D('Beach.jpg'))
     const strip = await run('img-strip', [at('Beach.jpg')])
     const after = await detailsOf(D('Beach (details removed).jpg'))
-    ok(before.gps && before.camera && strip.state === 'done' && !after.gps && !after.camera && after.height > after.width && after.orientation === 1, 'Remove Location & Details: where it was taken and the camera gone, still the right way up', { before, after })
+    ok(before.gps && before.camera && strip.state === 'done' && !after.gps && !after.camera && after.height > after.width && after.orientation === 1, 'Remove Location and Details: where it was taken and the camera gone, still the right way up', { before, after })
     const wm = await run('img-watermark', [at('Ball.png')], { text: '© Bridge Test', where: 'corner', strength: 'strong' })
     const [a, b] = await Promise.all([D('Ball.png'), D('Ball (watermarked).png')].map((f) => sharp(f).extract({ left: 560, top: 540, width: 220, height: 50 }).raw().toBuffer()))
     let diff = 0

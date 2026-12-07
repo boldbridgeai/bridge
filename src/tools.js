@@ -204,7 +204,7 @@ export const TOOLS = [
       { id: 'side', type: 'number', label: tx('Longest side (pixels)'), default: 2000, min: 16, max: 20000, when: { by: 'side' } },
       { id: 'percent', type: 'number', label: tx('Percent of their size'), default: 50, min: 1, max: 100, when: { by: 'percent' } },
     ] },
-  { id: 'img-strip', group: 'pictures', icon: 'pin-off', name: tx('Remove Location & Details'), about: tx('Copies without where they were taken, the camera or the date.'), takes: PICTURES, files: 'each',
+  { id: 'img-strip', group: 'pictures', icon: 'pin-off', name: tx('Remove Location and Details'), about: tx('Copies without where they were taken, the camera or the date.'), takes: PICTURES, files: 'each',
     words: 'metadata exif gps location strip remove details privacy camera', say: ['remove the location', 'strip the details'] },
   { id: 'img-cutout', group: 'pictures', color: 'purple', icon: 'cutout', name: tx('Remove Background'), about: tx('What\'s in front kept, the background made see-through.'), takes: PICTURES, files: 'each', needs: ['mac14'],
     words: 'remove background cut out cutout transparent subject lift', say: ['remove the background', 'cut it out'] },

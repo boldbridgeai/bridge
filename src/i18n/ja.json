@@ -5748,7 +5748,7 @@
   "Remove \"{name}\" (your initials) from this computer?": "このコンピューターからイニシャル「{name}」を削除しますか?",
   "Remove \"{name}\" (your signature) from this computer?": "このコンピューターから署名「{name}」を削除しますか?",
   "Remove Background": "背景を削除",
-  "Remove Location & Details": "位置情報と詳細を削除",
+  "Remove Location and Details": "位置情報と詳細を削除",
   "Remove PIN": "PIN を削除",
   "Remove Password": "パスワードを削除",
   "Remove all {n}": "{n}件すべて削除",

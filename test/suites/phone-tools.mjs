@@ -7,7 +7,7 @@
 // last, with Pair a Computer, which goes back to the app's start screen. Each tool: Merge PDFs, Split
 // PDF, Extract Pages, Delete, Rotate and Reorder Pages, Pictures to PDF and Scan Paper (pages, their
 // order and their turn checked in what was saved), Convert (and HEIC, through the iPhone app),
-// Compress and Resize Pictures, Remove Location & Details (the location, camera and date gone, which
+// Compress and Resize Pictures, Remove Location and Details (the location, camera and date gone, which
 // way up kept), Watermark, Extract Text (pictures, and PDFs through the iPhone app, saying when a
 // long one was read only in part) and Remove Background (through the app), Password
 // Generator (characters and words, copied through the app for 90 seconds), Calculate and Convert,
@@ -286,12 +286,12 @@ try {
   await close(p)
 
   await open(p, 'img-strip')
-  r = await quietly(net, 'Remove Location & Details', () => run(p, [file('Photo.jpg', PHOTO, 'image/jpeg'), file('Logo.png', LOGO, 'image/png')]))
+  r = await quietly(net, 'Remove Location and Details', () => run(p, [file('Photo.jpg', PHOTO, 'image/jpeg'), file('Logo.png', LOGO, 'image/png')]))
   out = await saved(p, true)
   const clean = await sharp(out[0].bytes).metadata()
   const exifText = clean.exif ? clean.exif.toString('latin1') : ''
   ok(r.names.join() === 'Photo (no details).jpg,Logo (no details).png' && /its location, the camera and the date taken out/.test(r.notes) && !/TestCam|Pocket|2026:12:06/.test(exifText) && clean.orientation === 6 && out[0].bytes.length <= PHOTO.length,
-    'Remove Location & Details: the photo without where, the camera or the date, still the right way up, the picture itself untouched', { r, orientation: clean.orientation, exif: exifText.length })
+    'Remove Location and Details: the photo without where, the camera or the date, still the right way up, the picture itself untouched', { r, orientation: clean.orientation, exif: exifText.length })
   ok(/Logo\.png had no location or details/.test(r.notes), 'and a picture with none says so', r.notes)
   await close(p)
 

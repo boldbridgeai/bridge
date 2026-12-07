@@ -5748,7 +5748,7 @@
   "Remove \"{name}\" (your initials) from this computer?": "从这台电脑上移除“{name}”（你的简签）？",
   "Remove \"{name}\" (your signature) from this computer?": "从这台电脑上移除“{name}”（你的签名）？",
   "Remove Background": "移除背景",
-  "Remove Location & Details": "移除位置与详细信息",
+  "Remove Location and Details": "移除位置与详细信息",
   "Remove PIN": "移除 PIN",
   "Remove Password": "移除密码",
   "Remove all {n}": "全部移除 {n} 个",
