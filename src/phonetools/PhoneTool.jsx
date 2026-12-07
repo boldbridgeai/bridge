@@ -162,8 +162,8 @@ export default function PhoneTool({ tool, caps = {}, files: given = [], onClose 
                         <span className="muted small">{pretty(f.size)}</span>
                         {tool.files === 'join' && files.length > 1 && (
                           <span className="tl-file-order">
-                            <button type="button" className="win-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('Move {name} up', { name: f.name })} title={t('Earlier')}><Icon name="up" size={12} /></button>
-                            <button type="button" className="win-btn" disabled={i === files.length - 1} onClick={() => move(i, 1)} aria-label={t('Move {name} down', { name: f.name })} title={t('Later')}><Icon name="down" size={12} /></button>
+                            <button type="button" className="win-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('Move {name} up', { name: f.name })} title={t('Move up')}><Icon name="up" size={12} /></button>
+                            <button type="button" className="win-btn" disabled={i === files.length - 1} onClick={() => move(i, 1)} aria-label={t('Move {name} down', { name: f.name })} title={t('Move down')}><Icon name="down" size={12} /></button>
                           </span>
                         )}
                         <button type="button" className="win-btn" onClick={() => setFiles((fs) => fs.filter((x) => x.key !== key))} aria-label={t('Remove {name}', { name: f.name })} title={t('Remove')}><Icon name="x" size={12} /></button>

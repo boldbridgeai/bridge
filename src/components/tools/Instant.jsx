@@ -307,7 +307,7 @@ function Regex({ f, onClose }) {
 }
 
 // ---------- Inspect Characters ----------
-const KINDS = { letter: tx('Letter of another alphabet'), mark: tx('Accent or mark'), digit: tx('Digit'), number: tx('Number'), punctuation: tx('Punctuation'), symbol: tx('Symbol'), emoji: tx('Emoji'), space: tx('Space character'), control: tx('Control character'), format: tx('Invisible character'), private: tx('Private-use character'), unassigned: tx('Not a character Unicode has given a meaning'), broken: tx('Half of a character') }
+const KINDS = { letter: tx('Letter of another alphabet'), mark: tx('Accent or mark'), digit: tx('Digit'), number: tx('Number character'), punctuation: tx('Punctuation'), symbol: tx('Symbol'), emoji: tx('Emoji'), space: tx('Space character'), control: tx('Control character'), format: tx('Invisible character'), private: tx('Private-use character'), unassigned: tx('Not a character Unicode has given a meaning'), broken: tx('Half of a character') }
 const what = (p) => p.name ? t(p.name) : p.kind === 'letter' && p.script ? t('{script} letter', { script: p.script }) : p.kind === 'mark' && p.script ? t('{script} mark', { script: p.script }) : t(KINDS[p.kind])
 const ROWS = 400
 function Chars({ r, cut }) {
