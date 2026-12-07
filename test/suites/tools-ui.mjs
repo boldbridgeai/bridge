@@ -79,8 +79,7 @@ try {
     await p.locator('.rail-nav-btn', { hasText: 'Tools' }).click()
     await p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 })
     const groups = await p.locator('.tl-group-name').allInnerTexts()
-    const mine = { darwin: 'THIS MAC', win32: 'THIS PC', linux: 'THIS COMPUTER' }[(await kit.api('/config')).platform]
-    ok(groups.map((g) => g.split(' · ')[0].toUpperCase()).join('|') === ['PDF', 'PICTURES', 'TEXT', 'AUDIO & VIDEO', 'FILES', mine, 'DEVELOPER'].join('|'), 'the groups, the computer\'s named for it (This Mac, This PC, This Computer)', groups)
+    ok(groups.map((g) => g.split(' · ')[0].toUpperCase()).join('|') === ['PDF', 'PICTURES', 'TEXT', 'AUDIO & VIDEO', 'FILES', 'THIS COMPUTER', 'DEVELOPER'].join('|'), 'the groups, the computer\'s "This Computer" on every one', groups)
     const tools = await p.locator('.tl-tile[data-tool]').count()
     const jobs = await p.locator('.tl-tile[data-ask]').count()
     const helms = await p.locator('.tl-tile[data-ask] .tl-helm').count()

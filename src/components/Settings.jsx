@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import Icon from './Icon.jsx'
+import Icon, { Gi } from './Icon.jsx'
 import { useMedia } from './layout.jsx'
 import Appearance from './Appearance.jsx'
 import You from './settings/You.jsx'
@@ -62,6 +62,9 @@ export const SECTIONS = [
     tabs: [{ id: 'account', label: tx('Account'), accounts: true }, { id: 'backup', label: tx('Back Up & Move') }] },
   { id: 'about', label: tx('About & Updates'), icon: 'info', hint: tx('Version, updates, beta features, privacy, and reporting a problem') },
 ]
+// Each section's app-icon colour, as Apple's System Settings has them: in the list, on the phone's
+// list and beside its name.
+const COLOR = { you: 'indigo', 'agents-models': 'blue', 'meetings-voice': 'red', mail: 'blue', studio: 'orange', bots: 'purple', devices: 'green', notifications: 'pink', 'account-backup': 'gray', about: 'gray', cloud: 'indigo' }
 // Account & Backup before Bold Bridge accounts exist: Back Up & Move alone, by that name.
 const NO_ACCOUNTS = { 'account-backup': { label: tx('Back Up & Move'), hint: tx('Your meetings and dictations to a folder, and your setup to a file or straight to another computer') } }
 
@@ -216,7 +219,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
               {sections.map((s) => (
                 <li key={s.id}>
                   <button type="button" className="m-more-row st-list-row" data-id={s.id} onClick={() => open(s)}>
-                    <span className="m-more-ico"><Icon name={s.icon} size={17} /></span>
+                    <Gi icon={s.icon} color={COLOR[s.id]} size={16} className="gi-m" />
                     <span className="m-more-text"><b>{t(s.label)}{beta(s)}</b>{s.hint && <span>{t(s.hint)}</span>}</span>
                     <Icon name="chevron" size={13} className="muted" />
                   </button>
@@ -243,12 +246,13 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
           <div className="st-nav-title">{t('Settings')}</div>
           {sections.map((s) => (
             <button key={s.id} type="button" className={`st-nav-item ${cur === s ? 'on' : ''}`} aria-current={cur === s ? 'page' : undefined} onClick={() => open(s)}>
-              <Icon name={s.icon} size={15} /><span>{t(s.label)}</span>{beta(s)}
+              <Gi icon={s.icon} color={COLOR[s.id]} size={12} className="gi-s" /><span>{t(s.label)}</span>{beta(s)}
             </button>
           ))}
         </nav>
         <section className="st-body">
           <header className="st-head">
+            <Gi icon={cur.icon} color={COLOR[cur.id]} size={17} className="gi-m st-head-ico" />
             <div>
               <div className="st-title"><h3>{t(cur.label)}</h3>{beta(cur)}</div>
               {strip || <p className="muted small">{t(cur.hint)}</p>}

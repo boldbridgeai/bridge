@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import Icon from '../Icon.jsx'
+import Icon, { Gi } from '../Icon.jsx'
 import { api, refetch, usePoll, useFleet, onThisComputer } from '../../api.js'
 import { PaneHeader, useMedia, store } from '../layout.jsx'
 import { WhiteboardPage } from '../../lazy.jsx'
@@ -42,6 +42,8 @@ const EDITORS = {
 // Your signature and initials for AI Assist's Sign this (Sign PDFs), on the home page.
 const SignatureHome = lazy(() => import('./pdf/Signatures.jsx'))
 const ICON = { doc: 'doc', sheet: 'grid', deck: 'screen', pdf: 'file', page: 'code', board: 'shapes' }
+// Each kind's app-icon colour, as its New card's picture has it (Markdown's is plain).
+const KIND_COLOR = { doc: 'blue', md: 'gray', sheet: 'green', deck: 'orange', pdf: 'red', page: 'purple', board: 'teal' }
 const KIND_LABEL = { doc: tx('Document'), sheet: tx('Sheet'), deck: tx('Deck'), pdf: tx('PDF'), page: tx('Page'), board: tx('Whiteboard') }
 // What a file is, in words, by its extension ("Word document"); a Markdown file that's a deck says so.
 // Kinds Studio doesn't open, listed in Files to open in their own app, are named the same way.
@@ -218,7 +220,7 @@ export function StudioHome({ onOpen }) {
       <div className="sd-home-view">
         {head}
         <div className="sd-empty" role="status">
-          <Icon name="eye" size={20} />
+          <Gi icon="eye" color="orange" size={22} className="gi-l" />
           <b>{t('Nothing open in Preview yet')}</b>
           <span className="muted small">{t('Pick a file in Files: it opens here in its own editor, a document as pages, a sheet as a grid, a deck as slides, a PDF as itself and a whiteboard as a board.')}</span>
           <span className="sd-empty-acts"><button type="button" className="btn small" onClick={() => setView('files')}><Icon name="folder" size={12} /> {t('Show Files')}</button></span>
@@ -241,7 +243,7 @@ export function StudioHome({ onOpen }) {
           {NEW.map((n) => (
             <button key={n.label} type="button" className={`sd-new-btn${making === n ? ' on' : ''}`} onClick={() => pick(n)} disabled={!folders.length} aria-pressed={making === n} title={t(n.hint)}>
               <span className={`sd-new-thumb ${n.deck ? 'deck' : n.ext === '.md' ? 'md' : n.kind}`} aria-hidden="true"><i /><i /><i /><i /></span>
-              <span className="sd-new-ic"><Icon name={ICON[n.kind]} size={16} /></span><b>{t(n.label)}</b><small className="muted">{t(n.hint)}</small>
+              <Gi icon={ICON[n.kind]} color={KIND_COLOR[n.deck ? 'deck' : n.ext === '.md' ? 'md' : n.kind]} size={16} className="gi-m sd-new-ic" /><b>{t(n.label)}</b><small className="muted">{t(n.hint)}</small>
             </button>
           ))}
         </div>}
@@ -855,7 +857,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
     </div>
   )
 }
-const BackBtn = ({ onBack, icon }) => <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('Back to Studio')} title={t('Back to Studio')}><Icon name="chevron" size={16} className="flip" /></button><span className="pane-icon"><Icon name={icon} size={15} /></span></>
+const BackBtn = ({ onBack, icon }) => <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('Back to Studio')} title={t('Back to Studio')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon={icon} color="orange" size={14} className="pane-icon" /></>
 
 // keep: how many versions Studio keeps of this file (server/studio.js keepFor): fewer of a big one,
 // none of one too big to save; said at the top of the list.

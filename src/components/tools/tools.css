@@ -2,16 +2,7 @@
    form for every tool, the tools for some files, and a corner for the jobs that run. */
 .tl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ---------- Squircle color palette (matches Home's macOS squircle icons) ---------- */
-.tl-ico[data-c="blue"], .tl-head-ico[data-c="blue"], .tl-group-ico[data-c="blue"], .tl-cat[data-c="blue"] { --g1: #6aa5ff; --g2: #2a5fe4; }
-.tl-ico[data-c="indigo"], .tl-head-ico[data-c="indigo"], .tl-group-ico[data-c="indigo"], .tl-cat[data-c="indigo"] { --g1: #9497ff; --g2: #4a4ed6; }
-.tl-ico[data-c="purple"], .tl-head-ico[data-c="purple"], .tl-group-ico[data-c="purple"], .tl-cat[data-c="purple"] { --g1: #bb95ff; --g2: #7246de; }
-.tl-ico[data-c="red"], .tl-head-ico[data-c="red"], .tl-group-ico[data-c="red"], .tl-cat[data-c="red"] { --g1: #ff8494; --g2: #de3450; }
-.tl-ico[data-c="orange"], .tl-head-ico[data-c="orange"], .tl-group-ico[data-c="orange"], .tl-cat[data-c="orange"] { --g1: #ffb963; --g2: #ee6614; }
-.tl-ico[data-c="pink"], .tl-head-ico[data-c="pink"], .tl-group-ico[data-c="pink"], .tl-cat[data-c="pink"] { --g1: #ff9bce; --g2: #de4a98; }
-.tl-ico[data-c="green"], .tl-head-ico[data-c="green"], .tl-group-ico[data-c="green"], .tl-cat[data-c="green"] { --g1: #5ae0a2; --g2: #129c5e; }
-.tl-ico[data-c="teal"], .tl-head-ico[data-c="teal"], .tl-group-ico[data-c="teal"], .tl-cat[data-c="teal"] { --g1: #5adfee; --g2: #0a90a6; }
-.tl-ico[data-c="gray"], .tl-head-ico[data-c="gray"], .tl-group-ico[data-c="gray"], .tl-cat[data-c="gray"] { --g1: #bcc3ce; --g2: #6d7586; }
+/* (The squircles' colours, data-c, are the app's: styles.css, App icons.) */
 
 /* ---------- The page ---------- */
 .tl-page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--pane); }

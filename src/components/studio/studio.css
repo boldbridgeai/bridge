@@ -32,12 +32,15 @@
 .sd-none { max-width: 560px; line-height: 1.5; }
 /* New: one card per kind, each the same shape (its icon, its name, what it is). */
 .sd-new { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
-.sd-new-btn { display: grid; grid-template-rows: auto auto 1fr; align-content: start; gap: 3px; justify-items: start; min-height: 112px; padding: 12px 14px; border: 1px solid var(--line-2, var(--line)); border-radius: 12px; background: var(--pane-2); color: var(--ink); text-align: left; transition: border-color .12s, background .12s; }
-.sd-new-btn:hover, .sd-new-btn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--pane-2)); }
+.sd-new-btn { display: grid; grid-template-rows: auto auto 1fr; align-content: start; gap: 3px; justify-items: start; min-height: 112px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--pane-2); color: var(--ink); text-align: left; transition: border-color .14s, background .14s, box-shadow .14s, transform .14s; }
+.sd-new-btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 42%, var(--line-2)); background: var(--pane); box-shadow: var(--shadow-lift); transform: translateY(-1px); }
+.sd-new-btn.on { border-color: var(--accent); background: var(--accent-soft); }
+@media (prefers-reduced-motion: reduce) { .sd-new-btn { transition: none; } .sd-new-btn:hover:not(:disabled) { transform: none; } }
 .sd-new-btn b { margin-top: 8px; font-weight: 600; font-size: 13.5px; }
 .sd-new-btn small { font-size: 12px; line-height: 1.4; }
 .sd-new-btn:disabled { opacity: .55; cursor: default; }
-.sd-new-ic { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+/* (A kind's app icon, Icon.jsx Gi, on the phone's New buttons.) */
+.sd-new-ic { flex: none; }
 .sd-new-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--pane-2); }
 .sd-field { display: grid; gap: 4px; flex: 1 1 200px; min-width: 0; }
 .sd-field.wide { flex: 2 1 280px; }
@@ -110,6 +113,7 @@
 .sd-empty > b { max-width: 520px; font-weight: 600; color: var(--ink); line-height: 1.4; }
 .sd-empty > span { max-width: 520px; line-height: 1.5; }
 .sd-empty > svg { color: var(--ink-3); }
+.sd-empty > .gi { margin-bottom: 4px; }
 .sd-empty[role="alert"] > svg { color: var(--critical); }
 .sd-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
 .sd-file a.btn { text-decoration: none; }

@@ -40,6 +40,11 @@
   --shadow-lg: 0 12px 32px rgba(16, 24, 40, .12);
   --r: 14px;
   --r-sm: 9px;
+  /* Surfaces, as 3.25.0's Home and Tools have them: a tile's corner and a card's, and the lift of
+     one you can open as the pointer comes over it. */
+  --r-tile: 20px;
+  --r-card: 16px;
+  --shadow-lift: 0 6px 20px -10px rgba(16, 24, 40, .22);
   --font: "Geist Variable", Geist, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: light;
@@ -79,6 +84,7 @@
     --term-fg: #e2e5eb;
     --shadow: none;
     --shadow-lg: 0 16px 40px rgba(0, 0, 0, .5);
+    --shadow-lift: 0 10px 24px -12px rgba(0, 0, 0, .55);
     color-scheme: dark;
   }
 }
@@ -111,6 +117,7 @@
   --term-fg: #e2e5eb;
   --shadow: none;
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, .5);
+  --shadow-lift: 0 10px 24px -12px rgba(0, 0, 0, .55);
   color-scheme: dark;
 }
 
@@ -162,6 +169,56 @@ kbd { font: 11px var(--font-mono); padding: 1px 5px; border-radius: 4px; backgro
     ::-webkit-scrollbar-corner { background: transparent; }
   }
 }
+
+/* ============ App icons, surfaces and next steps ============ */
+/* Every screen has 3.25.0's Home and Tools look: colour on the icons and the accent on primary
+   buttons, everything else neutral, and state a small dot, never a coloured card. */
+
+/* An app icon (Icon.jsx Gi): a white glyph on a gradient squircle, a count as a badge on it. Each
+   place has its colour (Icon.jsx AREA_COLOR), the same in the sidebar, its pane's head and Settings
+   as on its tile on Home. 26 px; gi-s 20 (a row in a list), gi-m 30, gi-l 44 (an app's tile, a next
+   step). */
+.gi { position: relative; flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: #fff;
+  background: linear-gradient(160deg, var(--g1, #6aa5ff), var(--g2, #2a5fe4)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -1px 0 rgba(0, 0, 0, .08), 0 1px 2px rgba(16, 24, 40, .2); }
+.gi.gi-click { cursor: pointer; }
+.gi .icon { stroke-width: 2.1; }
+.gi.gi-s { width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .34), 0 1px 2px rgba(16, 24, 40, .18); }
+.gi.gi-s .icon { stroke-width: 2.15; }
+.gi.gi-m { width: 30px; height: 30px; border-radius: 9px; }
+.gi.gi-l { width: 44px; height: 44px; border-radius: 12px; }
+.gi.gi-l .icon { stroke-width: 1.9; }
+.gi-b { position: absolute; top: -6px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--critical-fill); color: #fff; font: 700 10.5px/18px var(--font); font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--pane); white-space: nowrap; }
+[data-c="blue"] { --g1: #6aa5ff; --g2: #2a5fe4; }
+[data-c="indigo"] { --g1: #9497ff; --g2: #4a4ed6; }
+[data-c="purple"] { --g1: #bb95ff; --g2: #7246de; }
+[data-c="red"] { --g1: #ff8494; --g2: #de3450; }
+[data-c="orange"] { --g1: #ffb963; --g2: #ee6614; }
+[data-c="pink"] { --g1: #ff9bce; --g2: #de4a98; }
+[data-c="green"] { --g1: #5ae0a2; --g2: #129c5e; }
+[data-c="teal"] { --g1: #5adfee; --g2: #0a90a6; }
+[data-c="gray"] { --g1: #bcc3ce; --g2: #6d7586; }
+
+/* A Solid surface: a card on the pane, as Home's tiles and Tools' are (Glass is Home's own, over a
+   wallpaper: tiles/home.css). One you can open lifts a little as the pointer comes over it. */
+.surface { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.surface.lift { transition: border-color .14s ease, box-shadow .14s ease, transform .14s ease; }
+.surface.lift:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line-2)); box-shadow: var(--shadow-lift); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .surface.lift { transition: none; } .surface.lift:hover { transform: none; } }
+/* A group's heading in a list, as Tools' groups and Home's are. */
+.sec-head { margin: 0; font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+
+/* What an empty place says (layout.jsx NextStep): what goes here and what to do next, under its
+   icon, with the way to do it. inline: a row in a list or a card instead of the middle of a pane. */
+.next { display: grid; justify-items: center; align-content: center; gap: 12px; max-width: 440px; margin: 0 auto; padding: 36px 20px; text-align: center; }
+.next-t { display: grid; gap: 4px; min-width: 0; }
+.next-t h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.next-t p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.next-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.next.inline { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; gap: 4px 12px; max-width: none; margin: 0; padding: 14px 16px; border-radius: 14px; border: 1px dashed var(--line-2); text-align: left; }
+.next.inline .next-t h3 { font-size: 13.5px; font-weight: 600; }
+.next.inline .next-t p { font-size: 12.5px; color: var(--ink-3); }
+.next.inline .next-acts { grid-column: 2; justify-content: flex-start; margin-top: 4px; }
+.app.narrow .next-acts .btn { min-height: 40px; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -259,7 +316,8 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .pane.is-min .pane-head { border-bottom: 0; }
 .pane-title { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; }
 .pane-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--pane-3); color: var(--ink-2); flex: none; }
-.v-mate .pane-icon { background: var(--accent-soft); color: var(--accent); }
+/* (A pane's own: its place's app icon. A provider's mark keeps the plain tile under it.) */
+.pane-icon.gi { background: linear-gradient(160deg, var(--g1, #6aa5ff), var(--g2, #2a5fe4)); color: #fff; }
 .pane-titles { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .pane-titles h2 { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-sub { font-size: 11.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -310,12 +368,13 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .rail-sec .caret { flex: none; }
 .rail-sec:hover .rail-label { color: inherit; }
 .rail-head .ws-count { margin-left: -4px; }
-.rail-nav-btn { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 9px; border-radius: 8px; color: var(--ink-2); font: 500 13px var(--font); text-align: left; }
+/* Each place with its app icon, as on Home (Icon.jsx NavIcon): the only colour in the sidebar. */
+.rail-nav-btn { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 9px; color: var(--ink-2); font: 500 13px var(--font); text-align: left; }
 .rail-nav-btn:hover { background: var(--pane); color: var(--ink); }
 .rail-nav-btn.on { background: var(--pane); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .rail-home .mc-needs { margin-left: auto; }
 .rail-nav-btn .rec-dot { margin-left: auto; width: 7px; height: 7px; }
-.mini-nav { position: relative; display: grid; place-items: center; width: 32px; height: 30px; border-radius: 8px; color: var(--ink-3); }
+.mini-nav { position: relative; display: grid; place-items: center; width: 34px; height: 32px; border-radius: 9px; color: var(--ink-3); }
 .mini-nav:hover, .mini-nav.on { background: var(--pane); color: var(--ink); }
 .mini-rec { position: absolute; top: 4px; right: 5px; width: 6px; height: 6px; }
 .mini-needs { position: absolute; top: 4px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--needs); }
@@ -449,10 +508,11 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .fcount { font-variant-numeric: tabular-nums; color: var(--ink-3); font-size: 11px; }
 .board-grid { flex: 1; overflow-y: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; align-content: start; }
 .board-grid.compact { grid-template-columns: 1fr; padding: 12px 14px 16px; }
+.board-grid > .next { grid-column: 1 / -1; }
 .empty-note { grid-column: 1 / -1; text-align: center; padding: 20px; }
 /* The phone's Agents: every state in one row that fits (Board.jsx), each a filter, and All grouped. */
 .board-stats { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 8px 14px 4px; }
-.bstat { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; height: 52px; padding: 0 2px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane); color: var(--ink-3); }
+.bstat { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; height: 54px; padding: 0 2px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); color: var(--ink-3); }
 .bstat b { font-size: 18px; font-weight: 650; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
 .bstat span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 500; }
 .bstat.s-blocked b { color: var(--needs); }
@@ -463,14 +523,15 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .board-group { display: grid; gap: 10px; }
 .board-group + .board-group { margin-top: 8px; }
 .bgroup-head { display: flex; align-items: center; gap: 7px; margin: 2px 2px -2px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+/* An agent's card: a Solid surface, as Home's tiles are, lifting a little under the pointer. */
 .tile {
-  display: flex; flex-direction: column; border-radius: 12px; background: var(--pane-2); border: 1px solid var(--line);
+  display: flex; flex-direction: column; border-radius: var(--r-card); background: var(--pane-2); border: 1px solid var(--line);
   transition: border-color .15s, transform .15s, box-shadow .15s; min-width: 0;
 }
-.tile:hover { border-color: var(--line-2); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+.tile:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line-2)); box-shadow: var(--shadow-lift); transform: translateY(-1px); }
 .tile.on { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .tile-blocked { border-color: color-mix(in srgb, var(--needs) 50%, transparent); background: color-mix(in srgb, var(--needs) 6%, var(--pane-2)); }
-.tile-main { text-align: left; padding: 12px 13px 6px; display: grid; gap: 5px; min-width: 0; }
+.tile-main { text-align: left; padding: 14px 15px 6px; display: grid; gap: 6px; min-width: 0; }
 .tile-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .tile-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-meta { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-3); min-width: 0; white-space: nowrap; overflow: hidden; }
@@ -490,7 +551,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .ts-done.s-failed svg, .ts-done.s-killed svg { color: #e34948; }
 .ts-when { flex: none; font-size: 11px; }
 .tab-subs { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 10.5px; font-weight: 600; color: var(--working); }
-.tile-foot { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 7px 13px; font-size: 11.5px; }
+.tile-foot { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 8px 15px; font-size: 11.5px; }
 .tile-acts { display: flex; gap: 2px; opacity: .0; transition: opacity .15s; }
 .tile:hover .tile-acts, .tile:focus-within .tile-acts, .compact .tile-acts { opacity: 1; }
 
@@ -502,10 +563,10 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .strip-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--ink-3); }
 .strip-btn:hover { background: var(--pane-3); color: var(--ink); }
 
-.card { border-radius: 12px; background: var(--pane-2); border: 1px solid var(--line); padding: 4px 12px; }
+.card { border-radius: 14px; background: var(--pane-2); border: 1px solid var(--line); padding: 6px 14px; }
 .card.closed { padding-bottom: 4px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
-.card-toggle { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink-2); }
+.card-toggle { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink-2); }
 .card-toggle h3 { font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .caret { color: var(--ink-3); transition: transform .15s; }
 .card-summary { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; text-transform: none; }
@@ -2539,6 +2600,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .st-nav-item.on { background: var(--accent-soft); color: var(--accent); }
 .st-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .st-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 22px 12px; border-bottom: 1px solid var(--line); }
+.st-head .st-head-ico { margin-top: 1px; }
 .st-head > div { flex: 1; min-width: 0; }
 .st-head h3 { font-size: 17px; margin: 0; }
 .st-head p { margin: 2px 0 0; }
@@ -3686,7 +3748,6 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .m-more-list li + li { border-top: 1px solid var(--line); }
 .m-more-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 9px 14px; text-align: left; color: var(--ink); }
 .m-more-row:active { background: var(--pane-2); }
-.m-more-ico { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
 .m-more-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .m-more-text b { font-size: 15px; font-weight: 600; }
 .m-more-text span { font-size: 12.5px; color: var(--ink-3); overflow-wrap: anywhere; } /* on two lines rather than cut off */
@@ -3980,7 +4041,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .rail-chief-row { position: relative; }
 .rail-chief-text { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
 .rail-chief-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font: 400 11px var(--font); }
-.rail-nav-btn.rail-chief.fresh { height: auto; min-height: 30px; padding-top: 5px; padding-bottom: 5px; }
+.rail-nav-btn.rail-chief.fresh { height: auto; min-height: 32px; padding-top: 5px; padding-bottom: 5px; }
 .rail-chief-row .rail-nav-fold { opacity: 0; }
 .rail-chief-row:hover .rail-nav-fold, .rail-chief-row .rail-nav-fold:focus-visible { opacity: 1; }
 /* Its board (the Tasks view), one click from its row: how many of its helpers are at work on it. */
