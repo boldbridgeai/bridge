@@ -80,7 +80,7 @@ try {
   for (const f of ['src/App.jsx', 'src/demo/DemoBar.jsx', 'src/components/meetings/recording.jsx', 'src/phonetools/main.jsx']) for (const m of read(f).matchAll(/window\.bridgeAndroid\??\.(\w+)/g)) calls.add(m[1])
   const missing = [...calls].filter((c) => !new RegExp(`\\b${c}[:,]`).test(js))
   ok(calls.size >= 12 && !missing.length, 'its script gives every call the pages make (relay/web/shell.js, Bridge AI\'s frame and the bundled UIs)', { calls: [...calls], missing })
-  ok(/if \(window !== window\.top\) \{ window\.bridgeAndroid = \{ recording \}; return \}/.test(js) && /home: \(\) => post\('home'\), recording \}; return \}/.test(js), 'and a frame gets only recording, a bundled UI only home (the phone\'s own tools also what you shared: below)', null)
+  ok(/if \(window !== window\.top\) \{\s+if \(location\.origin !== \$\{JSONObject\.quote\(own \?: ""\)\}\) \{ window\.bridgeAndroid = \{ recording \}; return \}[\s\S]{0,400}?window\.bridgeAndroid = \{ recording, clip: \(id\) => post\('clip', \{ id: String\(id\) \}\) \}\s+return\s+\}/.test(js) && /home: \(\) => post\('home'\), recording \}; return \}/.test(js), 'and a frame gets only recording (Bridge AI\'s own frame also clip, for Pass It), a bundled UI only home (the phone\'s own tools also what you shared: below)', null)
 
   // ---------- The phone's own tools: what only the app can do for them ----------
   // Android: their own channel, for the page of tools (an address of its own) and the phone page
@@ -156,7 +156,7 @@ try {
   ok(/case "scan": scan\(link: m\["for"\] as\? String == "link"\)/.test(wvc) && /let ok = text\.map \{ link \? Self\.pairingLink\(\$0\) != nil : self\.usePairingLink\(\$0\) \} \?\? false/.test(iosScan) && /if link \{ self\.giveScan\(ok \? text : nil\) \}/.test(iosScan) && /CustomEvent\('bridge-scan', \{ detail: \{ link: \\\(Self\.js\(link\)\) \} \}\)/.test(iosScan),
     'iPhone: the same: a scan for a link gives the page a pairing link or nothing, any other pairs', iosScan)
   const pageAt = wvc.indexOf('let page = message.frameInfo.isMainFrame')
-  ok(pageAt > 0 && wvc.indexOf('case "scan"') > pageAt && /guard type == "log" \|\| page \|\| \(\(type == "recording" \|\| type == "save"\) && origin\.protocol == Self\.scheme\) else \{ return \}/.test(wvc), 'iPhone: only the app\'s own page (its main frame) can ask for one', null)
+  ok(pageAt > 0 && wvc.indexOf('case "scan"') > pageAt && /guard type == "log" \|\| page \|\| \(\(type == "recording" \|\| type == "save" \|\| type == "clipboard"\) && origin\.protocol == Self\.scheme\) else \{ return \}/.test(wvc), 'iPhone: only the app\'s own page (its main frame) can ask for one', null)
   ok(/const scanner = native \|\| window\.bridgeAndroid\s+\?/.test(shell) && /scan: scanner,/.test(shell) && /\$\('scan'\)\.onclick = \(\) => scanner\.pair\(\)/.test(shell), 'the phone page offers Bridge AI the app\'s scanner (bridgeRelay.scan), as its own Scan the QR code uses it; in a browser, none', null)
 
   // ---------- Pairing links open the apps ----------
