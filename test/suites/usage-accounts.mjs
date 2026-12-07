@@ -679,6 +679,9 @@ try {
         return {
           name: el.querySelector('.prov-name b')?.textContent, bar: box(el.querySelector('.prov-meter > :is(.u-bar, .seg-bar)')), value: box(pct),
           nameEnd: Math.max(...[...el.querySelectorAll('.prov-name > *')].map((x) => box(x).r)),
+          cut: [...el.querySelectorAll('.prov-name > *')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent),
+          tagUnder: (() => { const n = el.querySelector('.prov-name b'), g = el.querySelector('.prov-name > .best-tag'); return g ? g.getBoundingClientRect().top >= n.getBoundingClientRect().bottom - 1 : null })(),
+          listW: el.closest('.prov-list').getBoundingClientRect().width,
           text: pct?.textContent, valueClass: pct?.className, tip: el.querySelector('.prov-meter')?.getAttribute('title') || '',
           fills: [...el.querySelectorAll('.prov-meter .u-fill')].map((f) => ({ cls: f.className, bg: f.style.background })),
           parts: [...el.querySelectorAll('.seg-part')].map((s) => ({ id: s.dataset.acct, tip: s.getAttribute('title'), fill: s.querySelector('.u-fill')?.className || '' })),
@@ -688,7 +691,11 @@ try {
       const same = (k, side) => rows.every((x) => x[k] && Math.abs(x[k][side] - rows[0][k][side]) <= 0.5)
       ok(rows.length === 4 && same('bar', 'l') && same('bar', 'r'), `${t}: every row's bar starts and ends at the same place`, rows.map((x) => [x.name, x.bar]))
       ok(same('value', 'l') && same('value', 'r'), `${t}: and every row's figure is in the same column`, rows.map((x) => [x.name, x.value, x.text]))
-      ok(rows.every((x) => x.nameEnd <= x.bar.l), `${t}: a name and its tags end before the bar (a tag gives way, not run under it)`, rows.map((x) => [x.name, x.nameEnd, x.bar.l]))
+      ok(rows.every((x) => x.nameEnd <= x.bar.l), `${t}: a name and its tags end before the bar`, rows.map((x) => [x.name, x.nameEnd, x.bar.l]))
+      // A narrow card, on a computer too (Home's or Today's): by the list's own width, a tag that
+      // doesn't fit beside the name goes under it, and neither is cut.
+      ok(rows.every((x) => !x.cut.length), `${t}: no name or tag is cut (…)`, rows.map((x) => [x.name, x.cut]))
+      ok(rows[0].listW <= 480 && by.Antigravity?.tagUnder === true, `${t}: a narrow card${look.phone ? '' : ' on a computer'} (${Math.round(rows[0].listW)} px): Antigravity's "spend first" goes under its name`, by.Antigravity)
       const fills = rows.flatMap((x) => x.fills)
       ok(fills.length === 5 && fills.every((f) => /\bf-(good|warning|critical|unknown)\b/.test(f.cls) && !f.bg), `${t}: every bar is filled by its level, never an account's color`, fills)
       ok(by.Claude?.text === '60%' && /\bt-good\b/.test(by.Claude.valueClass) && !by.Claude.parts.length && /^5-hour: 60% left · resets in/.test(by.Claude.tip), `${t}: Claude's one account reads as a single agent's row: 60%, its level's color, its 5-hour window named on hover`, by.Claude)
