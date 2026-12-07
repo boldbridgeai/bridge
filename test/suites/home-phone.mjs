@@ -15,7 +15,10 @@ import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST 
 
 const { ok, done } = checks('home-phone')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
-const kit = await startKit('home-phone', { config: { home: { on: true } } })
+// (A computer's name as people give it, long enough not to fit beside a card's kind at 320 px, the
+// same on every machine rather than the one the tests run on.)
+const NAME = 'Alexandra\'s MacBook Pro'
+const kit = await startKit('home-phone', { config: { home: { on: true } }, env: () => ({ BRIDGE_COMPUTER_NAME: NAME }) })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 // A finger: pointer events as a touch screen sends them.
@@ -332,6 +335,12 @@ try {
       await sleep(100)
       const f = await phoneFaults(p, '.hm')
       ok(!Object.keys(f).length, `${width}: no phone layout faults while scrolled`, f)
+      // A card's computer said whole (a phone has no pointer to show its title): on a line of its own
+      // under the card's kind when there's no room beside it, never ending in "…".
+      const chips = await p.$$eval('.hm .ny-top > .ny-device', (l) => l.filter((e) => e.offsetParent).map((e) => { const top = e.parentElement.firstElementChild.getBoundingClientRect(); const r = e.getBoundingClientRect(); return { text: e.textContent.trim(), cut: e.scrollWidth > e.clientWidth + 1, under: r.top >= top.bottom - 1 } }))
+      ok(chips.length > 0 && chips.every((c) => !c.cut && c.text.includes(NAME)) && (width > 320 || chips.some((c) => c.under)), `${width}: each card's computer is said whole, under its kind where there's no room beside it`, chips)
+      await p.locator('.hm .ny-top > .ny-device').first().evaluate((e) => e.closest('.ny-item').scrollIntoView({ block: 'center' })).catch(() => {})
+      await shot(p, `${tag}home-phone-${width}-card`)
       ok(!errors.filter((e) => !/access control checks/.test(e)).length, `${width}: no page errors during phone scrolling`, errors)
       await ctx.close()
     }
