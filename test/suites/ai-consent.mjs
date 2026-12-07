@@ -147,6 +147,37 @@ try {
   ok(((await kit.api('/meetings')).meetings?.length ?? 0) === meetings0, 'no meeting was started')
   ok(model.asked().length === asked0, 'the stand-in OpenAI was asked nothing', model.asked().slice(asked0))
   ok(!((await kit.api('/fleet')).agents || []).some((a) => /Phone agent/.test(a.title || '')), 'no agent was started')
+  {
+    // A widget's model is asked about as the one it runs on: with Codex first for quick jobs, which
+    // can't answer with its tools off, widgets go to the next that can (Claude Code), so it's
+    // Anthropic the phone is asked about, not OpenAI, for one kept to run later too.
+    const jobs = (tidy) => kit.api('/settings', { jobModels: { notes: ['openai:gpt-5'], live: ['openai:gpt-5'], diagrams: ['openai:gpt-5'], tidy, assist: ['openai:gpt-5'] } }, 'PATCH')
+    const codex = kit.program('codex', fs.readFileSync(path.join(TEST, 'stand-ins', 'codex.cjs'), 'utf8'))
+    fs.mkdirSync(path.join(kit.home, '.codex'), { recursive: true })
+    fs.writeFileSync(path.join(kit.home, '.codex', 'auth.json'), JSON.stringify({ tokens: { id_token: 'stand-in' } }))
+    const creds = path.join(kit.home, '.claude', '.credentials.json')
+    fs.mkdirSync(path.dirname(creds), { recursive: true })
+    fs.writeFileSync(creds, '{}')
+    await kit.api('/agents/catalog')
+    await kit.api('/subscriptions?refresh=1')
+    await jobs(['cli:codex', 'cli:claude'])
+    const listed = (await kit.api('/chat/models?refresh=1')).models.map((m) => m.id)
+    const named = []
+    for (const [u, body] of [
+      ['/api/home-widgets', { widget: { title: 'Evening brief', kind: 'agent', view: 'text', prompt: 'A short brief of my evening', refresh: { schedule: 'weekdays at 18:00' } } }],
+      ['/api/home-widgets/make', { words: 'My agents that wait on me' }],
+      [`/api/home-widgets/${brief.id}/refresh`, {}],
+      [`/api/routines/${brief.routine}/run`, {}],
+    ]) { const r = await ask('POST', u, body); named.push({ u, status: r.status, provider: r.json?.consent?.provider?.id, feature: r.json?.consent?.feature }) }
+    ok(listed.includes('cli:codex') && listed.includes('cli:claude') && named.every((x) => x.status === 409 && x.provider === 'anthropic' && x.feature === 'widgets'),
+      'from a phone, a widget is asked about for the model it runs on: quick jobs on Codex, which can\'t answer with its tools off, so Claude Code (Anthropic), not OpenAI', { listed, named })
+    ok(!(await kit.api('/home-widgets')).widgets.some((w) => w.title === 'Evening brief'), 'and the widget isn\'t kept')
+    for (const f of [codex, path.join(path.dirname(codex), 'codex.cjs'), path.join(kit.home, '.codex', 'auth.json'), creds]) fs.rmSync(f, { force: true })
+    await jobs(['openai:gpt-5'])
+    await kit.api('/agents/catalog')
+    await kit.api('/subscriptions?refresh=1')
+    await kit.api('/chat/models?refresh=1')
+  }
 
   // Not sent, so not asked: typing with no Enter (the live mirror of what you write), a first-run
   // screen's answer; and a model on this computer.

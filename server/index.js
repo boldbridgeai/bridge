@@ -4925,6 +4925,9 @@ const chiefGoes = () => kindGoes(mainChief(lastFleet)?.kind || cfg.chief?.kind |
 const defaultGoes = (feature) => kindGoes(cfg.defaultAgent || 'claude', null, feature)
 // A model job's (Settings › Models for Each Task), or a meeting's job.
 const jobGoes = async (job, feature, o = {}) => ({ provider: aiConsent.ofModel((await pickFor(job, o).catch(() => null))?.id), feature })
+// A widget's (the maker's, an Agent widget's runs): the model it's asked on, which for quick jobs set
+// to a sign-in that can't answer with its tools off is the next that can (widgetModel.pick).
+const widgetGoes = async () => ({ provider: aiConsent.ofModel((await widgetModel.pick(null).catch(() => null))?.id), feature: 'widgets' })
 const meetingGoes = async (id, job, feature, model = null) => ({ provider: aiConsent.ofModel(await meetings.modelFor(id, job, model)), feature })
 // A meeting's transcription with this engine (none: the one set), and what runs by itself once it's
 // transcribed (the cleanup and the summary, unless they're off).
@@ -5019,18 +5022,18 @@ const PHONE_GATES = [
   // Routines: one run now, or one made or changed to run later (its command goes as it's set).
   [/^POST \/api\/routines\/([^/]+)\/run$/, (req, m) => {
     const def = routines.readDefs().find((d) => d.id === decodeURIComponent(m[1]))
-    return !def ? null : def.to === 'widget' ? jobGoes('tidy', 'widgets') : def.to === 'bot' ? botGoes(def.bot) : def.to === 'chief' ? chiefGoes() : kindGoes(kindOr(def.kind))
+    return !def ? null : def.to === 'widget' ? widgetGoes() : def.to === 'bot' ? botGoes(def.bot) : def.to === 'chief' ? chiefGoes() : kindGoes(kindOr(def.kind))
   }],
-  [/^(POST \/api\/routines|PATCH \/api\/routines\/[^/]+)$/, (req) => (req.body?.command == null ? null : req.body?.to === 'widget' ? jobGoes('tidy', 'widgets') : req.body?.to === 'chief' ? chiefGoes() : req.body?.to === 'bot' ? botGoes(req.body?.bot) : kindGoes(kindOr(req.body?.kind)))],
+  [/^(POST \/api\/routines|PATCH \/api\/routines\/[^/]+)$/, (req) => (req.body?.command == null ? null : req.body?.to === 'widget' ? widgetGoes() : req.body?.to === 'chief' ? chiefGoes() : req.body?.to === 'bot' ? botGoes(req.body?.bot) : kindGoes(kindOr(req.body?.kind)))],
   // Bots: Try It and a session started or steered from here; AI Assist setting one up in words.
   [/^POST \/api\/bots\/([^/]+)\/(try|sessions)$/, (req, m) => botGoes(decodeURIComponent(m[1]))],
   [/^POST \/api\/bots\/sessions\/[^/]+\/steer$/, () => kindGoes('claude', null, 'bot')],
   [/^POST \/api\/bots\/(assist|quick|[^/]+\/assist)$/, async () => (cfg.studio?.model ? { provider: aiConsent.ofModel(cfg.studio.model), feature: 'bot' } : jobGoes('assist', 'bot'))],
   // Home's widgets: one made from your words, an Agent one kept (its routine) or run now, a button
   // that sends Chief of Staff its words.
-  [/^POST \/api\/home-widgets\/make$/, () => jobGoes('tidy', 'widgets')],
-  [/^POST \/api\/home-widgets$/, (req) => (req.body?.widget?.kind === 'agent' ? jobGoes('tidy', 'widgets') : null)],
-  [/^POST \/api\/home-widgets\/([^/]+)\/refresh$/, (req, m) => (widgets.get(decodeURIComponent(m[1]))?.kind === 'agent' ? jobGoes('tidy', 'widgets') : null)],
+  [/^POST \/api\/home-widgets\/make$/, () => widgetGoes()],
+  [/^POST \/api\/home-widgets$/, (req) => (req.body?.widget?.kind === 'agent' ? widgetGoes() : null)],
+  [/^POST \/api\/home-widgets\/([^/]+)\/refresh$/, (req, m) => (widgets.get(decodeURIComponent(m[1]))?.kind === 'agent' ? widgetGoes() : null)],
   [/^POST \/api\/home-widgets\/[^/]+\/press$/, () => chiefGoes()],
   // Cloud agents this computer runs: one started, a message to one.
   [/^POST \/api\/cloud\/launch$/, (req) => ({ provider: aiConsent.ofCloud(req.body?.provider), feature: 'cloud' })],
@@ -5491,12 +5494,13 @@ app.post('/api/home-layout', featureOff('home'), wrap((req) => {
 // The tiles' own: This Week (what your models cost, from Usage Across Every Provider).
 app.get('/api/home-week', featureOff('home'), featureOff('usage-everywhere'), wrap(() => weekOf(7)))
 // Widgets you make (widgets.js). Each with what it last read (a Live one reads again once that's
-// older than its refresh; force: Try again), and the MCP servers you added, for Add.
+// older than its refresh; force: Try again), and the MCP servers you added, for Add (not one for
+// mail, which a widget never reads).
 app.get('/api/home-widgets', featureOff('home'), wrap(async () => {
   const list = widgets.list()
   const out = await Promise.all(list.map(async (w) => ({ ...w, ...(await widgets.dataOf(widgetRead, w, { counted: widgetCounted })) })))
   let mcp = []
-  try { mcp = botMcp.names().slice(0, 30) } catch { /* none */ }
+  try { mcp = botMcp.widgetServers().slice(0, 30) } catch { /* none */ }
   return { widgets: out, mcp }
 }))
 app.post('/api/home-widgets/:id/refresh', featureOff('home'), wrap(async (req) => {
