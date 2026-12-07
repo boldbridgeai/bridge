@@ -106,20 +106,48 @@ func screenInfo(_ d: SCDisplay) -> [String: Any] {
   let mode = CGDisplayCopyDisplayMode(id)
   let pw = mode?.pixelWidth ?? d.width
   let ph = mode?.pixelHeight ?? d.height
-  return ["id": "screen:\(id)", "display_id": "\(id)", "name": displayName(id), "w": pw, "h": ph, "scale": b.width > 0 ? Double(pw) / Double(b.width) : 1,
-          "primary": CGDisplayIsMain(id) != 0, "bounds": ["x": Double(b.origin.x), "y": Double(b.origin.y), "width": Double(b.width), "height": Double(b.height)]]
+  // Built a key at a time: one big mixed literal is too slow for some compilers to type-check.
+  let scale: Double = b.width > 0 ? Double(pw) / Double(b.width) : 1
+  var bounds: [String: Double] = [:]
+  bounds["x"] = Double(b.origin.x)
+  bounds["y"] = Double(b.origin.y)
+  bounds["width"] = Double(b.width)
+  bounds["height"] = Double(b.height)
+  var info: [String: Any] = [:]
+  info["id"] = "screen:\(id)"
+  info["display_id"] = "\(id)"
+  info["name"] = displayName(id)
+  info["w"] = pw
+  info["h"] = ph
+  info["scale"] = scale
+  info["primary"] = CGDisplayIsMain(id) != 0
+  info["bounds"] = bounds
+  return info
 }
 // Windows a person would pick: on screen, at the normal level, of an app, not tiny.
-func pickable(_ w: SCWindow) -> Bool { w.isOnScreen && w.windowLayer == 0 && w.owningApplication != nil && w.frame.width >= 40 && w.frame.height >= 40 }
+func pickable(_ w: SCWindow) -> Bool {
+  guard w.isOnScreen, w.windowLayer == 0, w.owningApplication != nil else { return false }
+  return w.frame.width >= 40 && w.frame.height >= 40
+}
+func windowInfo(_ w: SCWindow) -> [String: Any] {
+  var info: [String: Any] = [:]
+  info["id"] = "window:\(w.windowID)"
+  info["name"] = w.title ?? ""
+  info["app"] = w.owningApplication?.applicationName ?? ""
+  info["bundle"] = w.owningApplication?.bundleIdentifier ?? ""
+  info["x"] = Int(w.frame.origin.x)
+  info["y"] = Int(w.frame.origin.y)
+  info["w"] = Int(w.frame.width)
+  info["h"] = Int(w.frame.height)
+  return info
+}
 func content() async throws -> SCShareableContent { try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) }
 
 func list() async {
   if test { return out(["screens": FAKE_SCREENS, "windows": [["id": "window:7", "name": "Test Window", "app": "Test", "bundle": "dev.bridge-ai.test", "x": 100, "y": 80, "w": 1200, "h": 800]]]) }
   do {
     let c = try await content()
-    let windows: [[String: Any]] = c.windows.filter(pickable).prefix(60).map { w in
-      ["id": "window:\(w.windowID)", "name": w.title ?? "", "app": w.owningApplication?.applicationName ?? "", "bundle": w.owningApplication?.bundleIdentifier ?? "", "x": Int(w.frame.origin.x), "y": Int(w.frame.origin.y), "w": Int(w.frame.width), "h": Int(w.frame.height)]
-    }
+    let windows: [[String: Any]] = c.windows.filter(pickable).prefix(60).map(windowInfo)
     out(["screens": c.displays.map(screenInfo), "windows": windows])
   } catch { out(["error": "failed", "why": String(describing: error).prefix(200)]); exit(1) }
 }
