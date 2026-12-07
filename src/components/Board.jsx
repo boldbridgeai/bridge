@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import { PaneHeader, NextStep, usePersisted } from './layout.jsx'
-import { usePoll, fmtRelative } from '../api.js'
+import { api, usePoll, fmtRelative } from '../api.js'
 import { t, tx } from '../i18n/index.js'
 import { ownTitle } from '../agentTitle.js'
 import { plainOf } from '../../shared/excerpt.js'
+import './board-mobile.css'
 
 const FILTERS = [
   ['all', tx('All')],
@@ -12,6 +14,18 @@ const FILTERS = [
   ['done', tx('Done')],
   ['idle', tx('Idle')],
 ]
+const GROUP_MODES = [
+  ['status', tx('Status')],
+  ['space', tx('Space')],
+  ['none', tx('None')],
+]
+const SORT_MODES = [
+  ['needs', tx('Needs you')],
+  ['recent', tx('Recent')],
+  ['name', tx('Name A–Z')],
+  ['space', tx('Space')],
+]
+const STATUS_RANK = { blocked: 0, working: 1, done: 2, idle: 3 }
 // A status the filters don't name (unknown) counts as idle.
 const bucket = (s) => (s === 'blocked' || s === 'working' || s === 'done' ? s : 'idle')
 
@@ -81,22 +95,142 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
 // issues and pull requests of the repos these agents work in (Issues.jsx).
 export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, onIssues, minimized, maximized, onMinimize, onMaximize, compact, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
   const [rawFilter, setFilter] = usePersisted('cc-board-filter', 'all')
+  const [rawSpace, setSpace] = usePersisted('cc-board-space', 'all')
+  const [rawGroup, setGroup] = usePersisted(compact ? 'cc-board-group-phone' : 'cc-board-group', compact ? 'status' : 'none')
+  const [rawSort, setSort] = usePersisted('cc-board-sort', 'needs')
+  const [addingSpace, setAddingSpace] = useState(false)
+  const [newSpaceName, setNewSpaceName] = useState('')
+  const [savingSpace, setSavingSpace] = useState(false)
+  const [spaceErr, setSpaceErr] = useState('')
+
   const filter = FILTERS.some(([id]) => id === rawFilter) ? rawFilter : 'all'
+  const groupBy = GROUP_MODES.some(([id]) => id === rawGroup) ? rawGroup : (compact ? 'status' : 'none')
+  const sortBy = SORT_MODES.some(([id]) => id === rawSort) ? rawSort : 'needs'
   const previews = usePoll('/previews', 5000, { enabled: !minimized })
   const all = (fleet?.agents || []).filter((a) => !a.chief)
-  const counts = all.reduce((c, a) => ({ ...c, [bucket(a.status)]: (c[bucket(a.status)] || 0) + 1 }), {})
-  const shown = (filter === 'all' ? all : all.filter((a) => bucket(a.status) === filter))
-    .sort((x, y) => (y.crew - x.crew))
+
+  // Spaces from fleet (same filtering as desktop sidebar: hide bot-only spaces that have no visible agents/tabs).
+  const hasSpaces = !tally && Array.isArray(fleet?.workspaces)
+  const bots = new Set((fleet?.tabs || []).filter((x) => x.bot).map((x) => x.tabId))
+  const visibleTabs = (fleet?.tabs || []).filter((x) => !x.bot && !x.chief)
+  const spaces = hasSpaces
+    ? fleet.workspaces.filter((w) => {
+      const wsTabs = (fleet?.tabs || []).filter((x) => x.workspaceId === w.id)
+      const chiefOnly = wsTabs.length > 0 && wsTabs.every((x) => x.chief)
+      if (chiefOnly && !all.some((a) => a.workspaceId === w.id)) return false
+      return !bots.size || visibleTabs.some((x) => x.workspaceId === w.id) || all.some((a) => a.workspaceId === w.id) || !wsTabs.length
+    })
+    : []
+  const spaceOrder = new Map(spaces.map((w, i) => [w.id, i]))
+  const activeSpace = rawSpace === 'all' || spaces.some((w) => w.id === rawSpace) ? rawSpace : 'all'
+
+  // Counts for the status pills reflect the currently selected space (or all spaces).
+  const inSpace = activeSpace === 'all' ? all : all.filter((a) => a.workspaceId === activeSpace)
+  const counts = inSpace.reduce((c, a) => ({ ...c, [bucket(a.status)]: (c[bucket(a.status)] || 0) + 1 }), {})
+
+  const tsOf = (a) => {
+    const raw = previews.data?.[a.paneId]?.ts
+    if (!raw) return 0
+    const n = typeof raw === 'number' ? raw : Date.parse(raw)
+    return Number.isFinite(n) ? n : 0
+  }
+  const titleOf = (a) => (ownTitle(a) || a.tab || '').toLowerCase()
+  const spaceIdxOf = (a) => (spaceOrder.has(a.workspaceId) ? spaceOrder.get(a.workspaceId) : 9999)
+
+  const shown = (filter === 'all' ? inSpace : inSpace.filter((a) => bucket(a.status) === filter))
+    .slice()
+    .sort((x, y) => {
+      if (sortBy === 'recent') {
+        const dt = tsOf(y) - tsOf(x)
+        if (dt) return dt
+      } else if (sortBy === 'name') {
+        const cmp = titleOf(x).localeCompare(titleOf(y))
+        if (cmp) return cmp
+      } else if (sortBy === 'space') {
+        const ds = spaceIdxOf(x) - spaceIdxOf(y)
+        if (ds) return ds
+      } else {
+        // Default: Needs you first, then crew, then recent activity.
+        const dr = STATUS_RANK[bucket(x.status)] - STATUS_RANK[bucket(y.status)]
+        if (dr) return dr
+        const dc = (y.crew ? 1 : 0) - (x.crew ? 1 : 0)
+        if (dc) return dc
+        const dt = tsOf(y) - tsOf(x)
+        if (dt) return dt
+      }
+      return (y.crew ? 1 : 0) - (x.crew ? 1 : 0) || titleOf(x).localeCompare(titleOf(y))
+    })
+
+  const createSpace = async (e) => {
+    e.preventDefault()
+    const label = newSpaceName.trim()
+    if (!label || savingSpace) return
+    setSavingSpace(true)
+    setSpaceErr('')
+    try {
+      const res = await api('/workspaces', { method: 'POST', body: { label } })
+      setNewSpaceName('')
+      setAddingSpace(false)
+      if (res?.id) setSpace(res.id)
+    } catch (err) {
+      setSpaceErr(err?.message || t("Couldn't create space"))
+    } finally {
+      setSavingSpace(false)
+    }
+  }
+
   const tile = (a) => <Tile key={a.paneId} a={a} p={previews.data?.[a.paneId]} selected={selected === a.paneId} onOpen={onOpen} onOpenInHerdr={onOpenInHerdr} onOpenSide={compact ? null : (id) => onOpen(id, { toSide: true })} />
+
+  // Build grouped sections according to groupBy ('status' | 'space' | 'none').
+  const renderGrouped = () => {
+    if (groupBy === 'status' && filter === 'all') {
+      return FILTERS.slice(1).map(([id, label]) => {
+        const group = shown.filter((a) => bucket(a.status) === id)
+        return group.length > 0 && (
+          <section key={id} className="board-group" aria-label={t(label)}>
+            <h3 className="bgroup-head"><StatusDot status={id} size={7} />{t(label)}<span className="fcount">{group.length}</span></h3>
+            {group.map(tile)}
+          </section>
+        )
+      })
+    }
+    if (groupBy === 'space' && hasSpaces) {
+      const buckets = []
+      const seen = new Set()
+      for (const w of spaces) {
+        const group = shown.filter((a) => a.workspaceId === w.id)
+        if (!group.length) continue
+        seen.add(w.id)
+        buckets.push({ id: w.id, label: w.label, group })
+      }
+      const rest = shown.filter((a) => !seen.has(a.workspaceId))
+      if (rest.length) buckets.push({ id: '__other', label: t('Other'), group: rest })
+      return buckets.map(({ id, label, group }) => {
+        const needN = group.filter((a) => bucket(a.status) === 'blocked').length
+        return (
+          <section key={id} className="board-group" data-space-group={id} aria-label={label}>
+            <h3 className="bgroup-head">
+              <Icon name="folder" size={12} className="bgroup-space-icon" />
+              <span>{label}</span>
+              <span className="fcount">{group.length}</span>
+              {needN > 0 && <span className="bgroup-needs">{t('{n} need you', { n: needN })}</span>}
+            </h3>
+            {group.map(tile)}
+          </section>
+        )
+      })
+    }
+    return shown.map(tile)
+  }
 
   return (
     <section className={`pane board ${minimized ? 'is-min' : ''}`} aria-label={t('Agents')}>
-      <PaneHeader icon={icon} title={title} subtitle={minimized || tally ? summary(counts) : t('{n} running', { n: all.length })}
+      <PaneHeader icon={icon} title={title} subtitle={minimized || tally ? summary(counts) : t('{n} running', { n: inSpace.length })}
         minimized={minimized} maximized={maximized} onMinimize={onMinimize} onMaximize={onMaximize}>
         {!minimized && !compact && (
           <div className="chips" role="tablist" aria-label={t('Filter agents')}>
             {FILTERS.map(([id, label]) => {
-              const n = id === 'all' ? all.length : counts[id] || 0
+              const n = id === 'all' ? inSpace.length : counts[id] || 0
               if (id !== 'all' && !n && filter !== id) return null
               return (
                 <button key={id} role="tab" aria-selected={filter === id} className={`fchip ${filter === id ? 'on' : ''} f-${id}`} onClick={() => setFilter(filter === id ? 'all' : id)}>
@@ -110,11 +244,44 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
         {onMap && !compact && <button type="button" className="ghost-btn board-map" onClick={onMap} title={t("What's running on each of your computers")}><Icon name="grid" size={12} /> {t('Map')}</button>}
         {action}
       </PaneHeader>
+      {/* Spaces strip on phone (where there is no desktop sidebar) so users can browse, filter, and create Spaces. */}
+      {!minimized && compact && hasSpaces && (
+        <>
+          <div className="board-spaces" role="tablist" aria-label={t('Spaces')}>
+            <button type="button" role="tab" aria-selected={activeSpace === 'all'} className={`bspace-chip ${activeSpace === 'all' ? 'on' : ''}`} onClick={() => setSpace('all')}>
+              <span>{t('All spaces')}</span>
+              <span className="fcount">{all.length}</span>
+            </button>
+            {spaces.map((w) => {
+              const list = all.filter((a) => a.workspaceId === w.id)
+              const hasNeed = list.some((a) => bucket(a.status) === 'blocked')
+              return (
+                <button key={w.id} type="button" role="tab" aria-selected={activeSpace === w.id} data-space-chip={w.id} className={`bspace-chip ${activeSpace === w.id ? 'on' : ''}`} onClick={() => setSpace(activeSpace === w.id ? 'all' : w.id)}>
+                  {hasNeed && <span className="bspace-dot" aria-hidden="true" />}
+                  <span>{w.label}</span>
+                  <span className="fcount">{list.length}</span>
+                </button>
+              )
+            })}
+            <button type="button" className="bspace-chip bspace-add" onClick={() => { setAddingSpace((v) => !v); setSpaceErr('') }} aria-label={t('New space')} title={t('New space (group agents by folder or topic)')}>
+              <Icon name="plus" size={12} /><span>{t('Space')}</span>
+            </button>
+          </div>
+          {addingSpace && (
+            <form className="bspace-new" onSubmit={createSpace}>
+              <input type="text" value={newSpaceName} onChange={(e) => setNewSpaceName(e.target.value)} placeholder={t('New space name…')} aria-label={t('New space name')} maxLength={60} autoFocus />
+              <button type="submit" className="btn small primary" disabled={!newSpaceName.trim() || savingSpace}>{t('Add')}</button>
+              <button type="button" className="btn small" onClick={() => { setAddingSpace(false); setNewSpaceName(''); setSpaceErr('') }}>{t('Cancel')}</button>
+            </form>
+          )}
+          {spaceErr && <p className="muted small" style={{ padding: '2px 14px 0', color: 'var(--needs)' }} role="alert">{spaceErr}</p>}
+        </>
+      )}
       {/* A phone: every state at a glance, all five in one row that fits, each a filter. */}
       {!minimized && compact && (
         <div className="board-stats" role="tablist" aria-label={t('Filter agents')}>
           {FILTERS.map(([id, label]) => {
-            const n = id === 'all' ? all.length : counts[id] || 0
+            const n = id === 'all' ? inSpace.length : counts[id] || 0
             return (
               <button key={id} role="tab" aria-selected={filter === id} className={`bstat s-${id} ${filter === id ? 'on' : ''} ${n ? '' : 'none'}`} onClick={() => setFilter(id)}>
                 <b>{n}</b><span>{t(label)}</span>
@@ -123,22 +290,39 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
           })}
         </div>
       )}
+      {/* Group by & Sort by controls (compact/phone always when agents exist, plus desktop when > 1 agent). */}
+      {!minimized && (compact || all.length > 1) && (
+        <div className="board-controls" aria-label={t('Group and sort agents')}>
+          <label className="board-ctrl">
+            <Icon name="layers" size={13} />
+            <span className="board-ctrl-label">{t('Group')}</span>
+            <select className="board-group-select" value={groupBy} onChange={(e) => setGroup(e.target.value)} aria-label={t('Group by')}>
+              {GROUP_MODES.filter(([id]) => id !== 'space' || hasSpaces).map(([id, label]) => (
+                <option key={id} value={id}>{t(label)}</option>
+              ))}
+            </select>
+          </label>
+          <label className="board-ctrl">
+            <Icon name="sort" size={13} />
+            <span className="board-ctrl-label">{t('Sort')}</span>
+            <select className="board-sort-select" value={sortBy} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort by')}>
+              {SORT_MODES.filter(([id]) => id !== 'space' || hasSpaces).map(([id, label]) => (
+                <option key={id} value={id}>{t(label)}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       {!minimized && (
         <div className={`board-grid ${compact ? 'compact' : ''}`}>
-          {/* All, on a phone: grouped by state, the ones that need you first. */}
-          {compact && filter === 'all'
-            ? FILTERS.slice(1).map(([id, label]) => {
-              const group = shown.filter((a) => bucket(a.status) === id)
-              return group.length > 0 && (
-                <section key={id} className="board-group" aria-label={t(label)}>
-                  <h3 className="bgroup-head"><StatusDot status={id} size={7} />{t(label)}<span className="fcount">{group.length}</span></h3>
-                  {group.map(tile)}
-                </section>
-              )
-            })
-            : shown.map(tile)}
-          {fleet && !shown.length && (filter === 'all' && empty ? empty
-            : filter === 'all' ? (
+          {renderGrouped()}
+          {fleet && !shown.length && (filter === 'all' && activeSpace === 'all' && empty ? empty
+            : activeSpace !== 'all' ? (
+              <NextStep inline className="empty-note" icon="folder" color="gray" title={t('No agents in this space right now.')}
+                actions={<button type="button" className="btn small" onClick={() => setSpace('all')}>{t('Show all spaces')}</button>}>
+                {t('Start an agent in it, or pick another space.')}
+              </NextStep>
+            ) : filter === 'all' ? (
               <NextStep inline icon="grid" color="blue" title={t('No other agents running.')}
                 actions={<button type="button" className="btn small primary" onClick={() => onOpen('view:new')}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
                 {t('Give one a task in a folder of yours, or ask Chief of Staff to hand it to the right one.')}
