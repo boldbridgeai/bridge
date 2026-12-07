@@ -512,6 +512,57 @@ async function openCmd(args) {
   console.log(`Open this in a browser on this computer, within two minutes (it works once):\n${url}`)
 }
 
+// AI File Map from the terminal: find locally indexed files by name, content, person/customer, or meeting.
+async function filesCmd(args) {
+  const [sub = 'status', ...rest] = args
+  const asJson = rest.includes('--json')
+  if (sub === 'status') {
+    const st = await api('/filemap/status')
+    if (asJson) return console.log(JSON.stringify(st, null, 2))
+    if (!st.folders?.length) return console.log('AI File Map has no indexed folders yet. Add folders in Bridge AI (⌘K › Manage AI File Map).')
+    console.log(`AI File Map: ${st.fileCount} files indexed across ${st.folders.length} folder${st.folders.length === 1 ? '' : 's'}${st.lastIndexedAt ? ` (updated ${ago(st.lastIndexedAt)})` : ''}.`)
+    for (const f of st.folders) console.log(`  [${f.source}] ${f.displayPath}  ${DIM(`(${f.fileCount} files)`)}`)
+    return
+  }
+  if (sub === 'reindex') {
+    const wait = rest.includes('--wait')
+    const st = await api('/filemap/reindex', { method: 'POST', body: { wait } })
+    if (asJson) return console.log(JSON.stringify(st, null, 2))
+    return console.log(wait ? `Re-indexed ${st.fileCount} files across ${st.folders?.length || 0} folders.` : 'Started AI File Map refresh in the background.')
+  }
+  if (sub !== 'find') throw new Error('Usage: bridge-ai files find <query> [--entity <name>] [--meeting <id>] [--limit <n>] [--json]\n       bridge-ai files status [--json]\n       bridge-ai files reindex [--wait]')
+  const entity = flag(rest, 'entity')
+  const meetingId = flag(rest, 'meeting')
+  const limit = flag(rest, 'limit')
+  const folder = flag(rest, 'folder')
+  const terms = []
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]
+    if (a === '--json') continue
+    if (['--entity', '--meeting', '--limit', '--folder'].includes(a)) { i++; continue }
+    if (/^--(entity|meeting|limit|folder)=/.test(a)) continue
+    terms.push(a)
+  }
+  const q = terms.join(' ').trim()
+  const params = new URLSearchParams()
+  if (q) params.set('q', q)
+  if (entity && typeof entity === 'string') params.set('entity', entity)
+  if (meetingId && typeof meetingId === 'string') params.set('meetingId', meetingId)
+  if (folder && typeof folder === 'string') params.set('folder', folder)
+  if (limit && typeof limit === 'string') params.set('limit', limit)
+  const r = await api(`/filemap/search?${params.toString()}`)
+  if (asJson) return console.log(JSON.stringify(r, null, 2))
+  if (!r.configured) return console.log('AI File Map has no indexed folders yet. Add folders in Bridge AI (⌘K › Manage AI File Map).')
+  if (!r.results?.length) return console.log(`No indexed files match${q ? ` "${q}"` : ''}.`)
+  for (const it of r.results) {
+    console.log(`${it.name}  ${DIM(`[${it.source}]`)}`)
+    console.log(`  ${it.path}`)
+    const detail = [it.why, it.entities?.length ? `entities: ${it.entities.slice(0, 4).join(', ')}` : ''].filter(Boolean).join(' · ')
+    if (detail) console.log(`  ${DIM(detail)}`)
+    if (it.snippet) console.log(`  ${it.snippet}`)
+  }
+}
+
 const [cmd = 'help', ...args] = process.argv.slice(2)
 const run = {
   start: () => { spawn(process.execPath, [path.join(HERE, 'start.js'), ...args], { stdio: 'inherit' }).on('exit', (c) => process.exit(c ?? 0)) },
@@ -524,6 +575,7 @@ const run = {
   // A window the app opened runs this first (a herdr session's): it's open.
   opened: () => tell('attached'),
   status: () => statusCmd(),
+  files: () => filesCmd(args),
   // Bridge AI as an MCP server for another app (Claude Code, Claude Desktop, Cursor, Codex), on
   // stdin and stdout: that app runs this (Settings › Agents & Models › MCP Servers adds it).
   mcp: async () => { const { serve } = await import('./mcp.js'); await serve() },
@@ -543,6 +595,9 @@ const run = {
                                 target: a number from list, a pane id like w1:p3, or a tab name
 
   bridge-ai status              is it running, which agents, the relay and paired phones
+  bridge-ai files find <query> [--entity <name>] [--meeting <id>] [--json]
+                                search locally indexed work files in AI File Map
+  bridge-ai files status [--json]  show indexed folders and file count in AI File Map
   bridge-ai mcp                 Bridge AI as an MCP server, on stdin and stdout, for Claude Code,
                                 Claude Desktop, Cursor or Codex (${placeEn('mcp')} adds it)
   bridge-ai relay setup         put your phone relay on Cloudflare with an API token

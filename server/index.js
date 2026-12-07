@@ -131,6 +131,7 @@ import * as tools from './tools/index.js'
 import * as studioFound from './studiofound.js'
 import * as commentAssist from './commentassist.js'
 import * as explorer from './explorer.js'
+import * as filemap from './filemap/index.js'
 import * as studioApps from './studioapps.js'
 import * as openIn from './openin.js'
 import { terminals, autoTerminal, openAttach, openCommand, opened as terminalOpened } from './terminal.js'
@@ -1024,6 +1025,35 @@ app.get('/api/files/list', fsWrap(async (req) => {
 app.get('/api/files/info', fsWrap(async (req) => { const q = await fsAt(req); return explorer.info(q.root, q.dir, q.path) }))
 app.get('/api/files/size', fsWrap(async (req, res) => { const q = await fsAt(req); return explorer.size(q.dir, q.path, { signal: leaving(req, res) }) }))
 app.get('/api/files/search', fsWrap(async (req, res) => { const q = await fsAt(req); return explorer.search(q.root, q.dir, q.path, String(req.query.q || '').slice(0, 100), { hidden: req.query.hidden === '1', signal: leaving(req, res) }) }))
+
+// ---------- AI File Map (server/filemap/): local async folder index & entity-linked search ----------
+app.get('/api/filemap/status', fsWrap(async () => filemap.status()))
+app.post('/api/filemap/folders', fsWrap(async (req) => {
+  hereOnly(req, 'Manage AI File Map folders')
+  const body = req.body || {}
+  const wait = body.wait === true
+  if (typeof body.remove === 'string' && body.remove.trim()) return filemap.removeFolder(body.remove)
+  if (typeof body.add === 'string' && body.add.trim()) return filemap.addFolder(body.add, { wait, here: fromHere(req) })
+  if (Array.isArray(body.folders)) return filemap.setFolders(body.folders, { wait, here: fromHere(req) })
+  throw Object.assign(new Error('Send add, remove, or folders'), { status: 400 })
+}))
+app.post('/api/filemap/reindex', fsWrap(async (req) => {
+  hereOnly(req, 'Refresh AI File Map')
+  const force = req.body?.force === true
+  if (req.body?.wait === true) return filemap.reindex({ force })
+  void filemap.triggerReindex({ force })
+  return filemap.status()
+}))
+app.get('/api/filemap/search', fsWrap(async (req) => filemap.search(String(req.query.q || '').slice(0, 200), {
+  entity: String(req.query.entity || '').slice(0, 120),
+  meetingId: String(req.query.meetingId || '').slice(0, 120),
+  folder: String(req.query.folder || '').slice(0, 500),
+  limit: Number(req.query.limit) || 20,
+})))
+app.post('/api/filemap/open', fsWrap(async (req) => {
+  hereOnly(req, 'Open a file')
+  return filemap.openFile(String(req.body?.path || ''), { reveal: req.body?.reveal === true })
+}))
 
 // ---------- Studio (studio.js) ----------
 // Its files are named as Files names them: root (an agent's pane, or place:<id>) and a path in it.
@@ -6670,7 +6700,7 @@ mcpRoutes(app, { cfg, installed })
 const mcpOn = () => featureOn('mcp-server')
 const outside = makeOutside({ apply: (it) => mcpTools.apply(it) })
 const mcpTools = makeMcpTools({
-  on: mcpOn, sendOn: () => cfg.mcpServer?.sendToAgents === true, toolsOn: () => featureOn('tools'), tools, boards, meetings, places, files, studio, doctext, tasks: chiefTasks, outside,
+  on: mcpOn, sendOn: () => cfg.mcpServer?.sendToAgents === true, toolsOn: () => featureOn('tools'), tools, filemap, boards, meetings, places, files, studio, doctext, tasks: chiefTasks, outside,
   agents: async () => ((await fleetView().catch(() => null))?.agents || []).filter((a) => a.paneId && !a.shellTab && a.kind !== 'shell' && !a.cloud)
     .map((a) => ({ paneId: a.paneId, name: needsYou.nameOf(a), kind: a.kindLabel || a.kind, status: a.status, folder: a.cwd ? path.basename(a.cwd) : null })),
   // As a message from the app is: typed in now, or held until the agent is free.

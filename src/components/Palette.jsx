@@ -6,6 +6,12 @@ import { t, locale } from '../i18n/index.js'
 import { findable, placeOf } from './settings/search.js'
 import { loadManual, findIn } from './manualData.js'
 import { useTools, selection, toolsFor, asksFor, openTool, openAsk, atOnce, groupName, filesLabel, fits } from './tools/toolsapi.js'
+import './filemap.css'
+
+const extBadge = (name, ext) => {
+  const e = String(ext || (name || '').split('.').pop() || '').replace(/^\./, '').toUpperCase()
+  return e ? e.slice(0, 4) : 'FILE'
+}
 
 // A chief of staff's thread other than Main goes by its topic.
 const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} · ${a.title}` : t('Chief of Staff'))
@@ -44,6 +50,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
   const [sel, setSel] = useState(0)
   const [routines, setRoutines] = useState([])
   const [files, setFiles] = useState([])
+  const [mapFiles, setMapFiles] = useState([])
   const [flash, setFlash] = useState(null)
   const [man, setMan] = useState(null) // the manual, once something's typed (manualData.js)
   const inputRef = useRef(null)
@@ -71,6 +78,16 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
     const t = setTimeout(() => api(`/agents/${encodeURIComponent(active.paneId)}/find?q=${encodeURIComponent(q)}`).then((d) => setFiles((d.files || []).slice(0, 6))).catch(() => setFiles([])), 120)
     return () => clearTimeout(t)
   }, [q, active?.paneId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const trimmed = q.trim()
+    if (cloudOnly || trimmed.length < 2) { setMapFiles([]); return undefined }
+    const id = setTimeout(() => {
+      api(`/filemap/search?q=${encodeURIComponent(trimmed)}&limit=6`)
+        .then((d) => setMapFiles(d?.configured ? (d.results || []) : []))
+        .catch(() => setMapFiles([]))
+    }, 120)
+    return () => clearTimeout(id)
+  }, [q])
 
   const items = useMemo(() => {
     const ql = q.trim().toLowerCase()
@@ -119,6 +136,31 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
       }
     }
     for (const f of files) out.push({ id: `f:${f}`, group: active?.label ? t('Files in {name}', { name: active.label }) : t('Files in folder'), label: f.split('/').pop(), sub: f, icon: 'file', text: f, score: 30, run: () => onOpenFile(active.id, f) })
+    if (ql.length >= 2 && mapFiles.length) {
+      const openMapped = async (filePath, reveal = false) => {
+        if (!onThisComputer()) { setFlash(filePath); return 'keep' }
+        try {
+          await api('/filemap/open', { method: 'POST', body: { path: filePath, reveal } })
+        } catch (e) {
+          setFlash(e.message)
+          return 'keep'
+        }
+        return undefined
+      }
+      mapFiles.forEach((f, idx) => {
+        out.push({
+          id: `fm:${f.path}`,
+          group: t('Files (File Map)'),
+          label: f.name,
+          sub: f.sourceLabel || f.displayPath,
+          fileMap: f,
+          text: `${f.name} ${f.relPath} ${(f.entities || []).join(' ')}`,
+          score: 115 - idx,
+          run: () => openMapped(f.path, false),
+          reveal: () => openMapped(f.path, true),
+        })
+      })
+    }
     // The manual's parts that answer it, a few words or more typed: Help opens at the one picked.
     // (Settings' own lines are the Settings group's already.)
     if (ql.length >= 3 && man) {
@@ -134,20 +176,20 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
     const best = {}
     for (const it of scored) best[it.group] = Math.max(best[it.group] || 0, it.s)
     return scored.sort((a, b) => (best[b.group] - best[a.group]) || (a.group === b.group ? b.s - a.s : a.group.localeCompare(b.group))).slice(0, 40)
-  }, [fleet, routines, files, q, actions, conf, man, cat]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fleet, routines, files, mapFiles, q, actions, conf, man, cat]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setSel(0) }, [q])
   useEffect(() => { listRef.current?.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])
 
-  const run = async (it) => {
+  const run = async (it, { reveal = false } = {}) => {
     if (!it) return
-    const r = await it.run()
+    const r = await (reveal && it.reveal ? it.reveal() : it.run())
     if (r !== 'keep') onClose()
   }
   const onKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, items.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)) }
-    else if (e.key === 'Enter') { e.preventDefault(); run(items[sel]) }
+    else if (e.key === 'Enter') { e.preventDefault(); run(items[sel], { reveal: e.metaKey || e.ctrlKey }) }
     else if (e.key === 'Escape') onClose()
   }
 
@@ -166,6 +208,34 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
           {items.map((it, i) => {
             const head = it.group !== lastGroup ? <div className="pal-group" key={`g-${it.group}`}>{it.group}</div> : null
             lastGroup = it.group
+            if (it.fileMap) {
+              const fm = it.fileMap
+              const detail = fm.why || fm.snippet || ''
+              return [head, (
+                <div key={it.id} data-id={it.id} role="option" tabIndex={-1} aria-selected={i === sel} className={`pal-item pal-fm-item ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
+                  <span className="fm-ext" data-kind={fm.kind}>{extBadge(fm.name, fm.ext)}</span>
+                  <span className="pal-text">
+                    <span className="pal-fm-top">
+                      <b>{fm.name}</b>
+                      <span className="fm-source" data-kind={fm.sourceKind}>{fm.source}</span>
+                    </span>
+                    <span className="pal-fm-sub">{fm.sourceLabel || fm.displayPath}</span>
+                    {detail && <span className="pal-fm-why">{detail}</span>}
+                    {(fm.entities?.length > 0 || fm.meetings?.length > 0) && (
+                      <span className="fm-pills">
+                        {(fm.entities || []).slice(0, 3).map((ent) => <span key={`e-${ent}`} className="fm-pill">{ent}</span>)}
+                        {(fm.meetings || []).slice(0, 1).map((m) => <span key={`m-${m.id}`} className="fm-pill">{m.title}</span>)}
+                      </span>
+                    )}
+                  </span>
+                  {onThisComputer() && (
+                    <button type="button" className="pal-fm-reveal" onClick={(e) => { e.stopPropagation(); run(it, { reveal: true }) }} aria-label={t('Reveal {name} in Finder', { name: fm.name })} title={t('Show in Finder (⌘↵)')}>
+                      <Icon name="folder-open" size={13} />
+                    </button>
+                  )}
+                </div>
+              )]
+            }
             return [head, (
               <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
                 <span className="pal-ico">{it.status ? <StatusDot status={it.status} size={8} /> : <Icon name={it.icon || 'command'} size={13} />}</span>
