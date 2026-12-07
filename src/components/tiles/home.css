@@ -70,6 +70,10 @@ button.ht-n:hover { color: var(--accent); }
 .ht.narrow .ht-n { font-size: 13px; overflow-wrap: normal; }
 .ht.narrow .ht-r { gap: 4px; font-size: 12px; }
 .ht.narrow .ht-more { width: 22px; height: 22px; margin: -2px -4px -2px 0; }
+/* An empty tile of two rows or more, one row on a phone (Grid.jsx): what it says, whole in that row. */
+.ht.ht-empty-compact { gap: 6px; }
+.ht.ht-empty-compact .hm-none { margin: 0; }
+.ht.ht-empty-compact .hm-none small { display: block; line-height: 1.35; }
 /* What shows at which size: by its real width (roomy at 370 px, wide at 560) and by rows. */
 .ht:not(.h2) .if-h2, .ht:not(.h3) .if-h3, .ht:not(.roomy) .if-roomy, .ht:not(.wide) .if-wide { display: none !important; }
 
@@ -330,6 +334,12 @@ button.ht-n:hover { color: var(--accent); }
 .hm.phone :is(.ht-row-t, .htl-chip, .ht-more-link, .hd .win-btn) { min-height: 40px; min-width: 40px; }
 .hm.phone .ht-tick { width: 40px; height: 40px; margin: -9px -9px -9px -9px; }
 .hm.phone .ht-pop button { min-height: 40px; }
+/* On the smallest phones (320 px), a column's tile has room for its icon, name and menu only: the
+   count beside the name gives way (what's in the tile says it). */
+@media (max-width: 359px) {
+  .ht-wrap.phone .ht.narrow .ht-h { gap: 4px; }
+  .ht-wrap.phone .ht.narrow .ht-r { display: none; }
+}
 .hm.phone .ht-ask-pill { height: 44px; border-radius: 12px; }
 .hm.phone .ht-x { top: 0; left: 0; background: none; box-shadow: none; }
 .hm.phone .ht-x::before { content: ""; position: absolute; top: 8px; left: 8px; width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 74%, transparent); box-shadow: 0 2px 6px rgba(16, 24, 40, .25); }

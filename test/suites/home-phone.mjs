@@ -174,10 +174,11 @@ try {
     const size = () => p.$eval('[data-tile="todos"]', (x) => {
       const r = x.getBoundingClientRect()
       const said = x.querySelector('.ht-none')?.getBoundingClientRect()
-      return { h: Math.round(r.height), rh: parseFloat(x.closest('.ht-wrap').style.getPropertyValue('--rh')), text: x.querySelector('.ht-b').innerText.trim(), inside: !!said && said.bottom <= r.bottom }
+      const body = x.querySelector('.ht-b')
+      return { h: Math.round(r.height), rh: parseFloat(x.closest('.ht-wrap').style.getPropertyValue('--rh')), text: body.innerText.trim(), inside: !!said && said.bottom <= r.bottom, whole: body.scrollHeight <= body.clientHeight + 1 }
     })
     const small = await size()
-    ok(small.h <= small.rh + 1 && /Nothing to do/.test(small.text) && small.inside, 'an empty two-row tile is one row on a phone, saying what it is', small)
+    ok(small.h <= small.rh + 1 && /Nothing to do/.test(small.text) && small.inside && small.whole, 'an empty two-row tile is one row on a phone, saying what it is, whole', small)
     await p.locator('.hm-edit-btn').tap()
     await p.waitForSelector('.ht-wrap.editing', { timeout: 3000 })
     const big = await size()
