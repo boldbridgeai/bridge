@@ -5,6 +5,7 @@
 // fills values, and optionally flattens them permanently onto the page. Zero network; works via UI,
 // Chief of Staff and bridge_tool MCP.
 import fsp from 'node:fs/promises'
+import zlib from 'node:zlib'
 import { PDFDocument, StandardFonts, PDFName, PDFArray, PDFDict, PDFRef, PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, rgb } from 'pdf-lib'
 import { load } from './pdf.js'
 import { why } from './why.js'
@@ -13,6 +14,45 @@ let pdfjsMod = null
 export async function getPdfjs() {
   if (!pdfjsMod) pdfjsMod = await import('pdfjs-dist/legacy/build/pdf.mjs')
   return pdfjsMod
+}
+
+// pdf.js unpacks a stream whole, so a small PDF whose page unpacks to hundreds of megabytes would
+// fill this computer's memory. Before it reads one, each of its streams is unpacked here and counted
+// with nothing kept (64 MB a stream, 512 MB in all); one that isn't zlib's fails at once and isn't
+// counted (pictures: their size is pdf.js's own limit). A filter that can't be counted here (LZW,
+// run-length, or zlib under ASCII hex or 85: old and rare) turns it away too. (As AI File Map's
+// filemap/extract.js pdfFits does.)
+const STREAM_MOST = 64 * 1024 * 1024
+const PDF_MOST = 512 * 1024 * 1024
+const unpackedSize = (packed, most) => new Promise((resolve) => {
+  const z = zlib.createInflate()
+  let n = 0
+  z.on('data', (c) => { n += c.length; if (n > most) { z.destroy(); resolve(-1) } })
+  z.on('end', () => resolve(n))
+  z.on('error', () => resolve(n > 0 ? n : -2))
+  z.end(packed)
+})
+export async function pdfjsFits(buf) {
+  const s = buf.toString('latin1')
+  if (/\/(LZWDecode|RunLengthDecode)\b/.test(s)) return false
+  const re = /(?<!end)stream\r?\n/g
+  let total = 0
+  for (let m; (m = re.exec(s));) {
+    const start = m.index + m[0].length
+    const end = s.indexOf('endstream', start)
+    if (end < 0) break
+    re.lastIndex = end + 9
+    const dict = s.slice(Math.max(0, m.index - 1024), m.index)
+    const own = dict.slice(dict.lastIndexOf('obj') + 1)
+    if (/\/(ASCIIHexDecode|ASCII85Decode)\b/.test(own) && /\/FlateDecode\b/.test(own)) return false
+    const n = await unpackedSize(buf.subarray(start, end), STREAM_MOST)
+    if (n === -1 || (n > 0 && (total += n) > PDF_MOST)) return false
+  }
+  return true
+}
+// The same, said: throws for a PDF that unpacks to too much.
+export async function pdfjsCheck(buf, input) {
+  if (!(await pdfjsFits(buf))) throw why(`${input.name} unpacks to too much inside to open here (one part of it more than ${STREAM_MOST / 1024 / 1024} MB, or more than ${PDF_MOST / 1024 / 1024} MB in all).`, 'Open it in Preview, export it as a PDF again, and try that copy.')
 }
 
 // WinAnsi safe text for StandardFonts Helvetica (avoids pdf-lib encoding throws on fancy dashes/symbols).
@@ -619,6 +659,7 @@ export async function forms(ctx) {
   for (const input of ctx.inputs) {
     const buf = await fsp.readFile(input.abs)
     const doc = await load(input)
+    if (wantDetect) await pdfjsCheck(buf, input)
     const font = await doc.embedFont(StandardFonts.Helvetica)
     let existing = listFields(doc)
 

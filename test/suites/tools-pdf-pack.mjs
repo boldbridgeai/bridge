@@ -346,6 +346,25 @@ try {
   })
 
   // ---------- 5. Crop PDF (pdf-crop) ----------
+  await part('pdf.js tools: a small PDF whose page unpacks to 100 MB is turned away first', async () => {
+    // One page whose content stream (zlib) unpacks to 100 MB of spaces: about 100 KB on disk.
+    const stream = zlib.deflateSync(Buffer.concat([Buffer.from('BT /F1 12 Tf 72 720 Td (bomb) Tj ET\n'), Buffer.alloc(100 * 1024 * 1024, 0x20)]), { level: 1 })
+    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', null, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+    const parts = [Buffer.from('%PDF-1.4\n')], offs = []
+    let pos = parts[0].length
+    objs.forEach((o, i) => {
+      offs.push(pos)
+      const b = o ? Buffer.from(`${i + 1} 0 obj\n${o}\nendobj\n`) : Buffer.concat([Buffer.from(`${i + 1} 0 obj\n<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n`), stream, Buffer.from('\nendstream\nendobj\n')])
+      parts.push(b); pos += b.length
+    })
+    parts.push(Buffer.from(`xref\n0 6\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pos}\n%%EOF\n`))
+    fs.writeFileSync(D('Bomb.pdf'), Buffer.concat(parts))
+    const pics = await run('pdf-to-images', [at('Bomb.pdf')])
+    const detect = await run('pdf-forms', [at('Bomb.pdf')], { action: 'detect' })
+    ok(fs.statSync(D('Bomb.pdf')).size < 1024 * 1024 && pics.state === 'failed' && /unpacks to too much/.test(pics.error?.why || '') && detect.state === 'failed' && /unpacks to too much/.test(detect.error?.why || ''),
+      'PDF to Pictures and Detect Fields turn away a PDF whose page unpacks to 100 MB before pdf.js reads it', { pics: pics.error || pics.state, detect: detect.error || detect.state })
+  })
+
   await part('pdf-crop: auto-trim whitespace and rotated 90° custom margins', async () => {
     await makeRotatedMultiPagePdf(D('ToCrop.pdf'))
     // Auto-trim whitespace on page 1 (text centered around x=140, y=400 with generous margins).
