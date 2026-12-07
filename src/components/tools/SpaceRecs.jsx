@@ -13,7 +13,7 @@ import { bytes, when, useScreen } from './MachineTool.jsx'
 // only then are they moved to its Trash, never deleted outright. The same on a phone, for the computer
 // it shows. It looks as it opens when it hasn't looked for a while: it only reads names and sizes.
 const STALE = 6 * 3600e3
-const NAME = { xcode: tx('Xcode\'s build files'), simulators: tx('Simulators not used in 6 months'), npm: tx('npm\'s cache'), pnpm: tx('pnpm\'s store'), cargo: tx('Cargo\'s cache'), homebrew: tx('Homebrew\'s downloads'), docker: tx('Docker\'s images and build cache'), iphone: tx('Older iPhone and iPad backups'), 'disk-images': tx('Old disk images in Downloads'), duplicates: tx('Second copies of downloads') }
+const NAME = { xcode: tx('Xcode\'s build files'), simulators: tx('Simulators not used in 6 months'), npm: tx('npm\'s cache'), pnpm: tx('pnpm\'s store'), cargo: tx('Cargo\'s cache'), homebrew: tx('Homebrew\'s downloads'), yarn: tx('Yarn\'s cache'), pip: tx('pip\'s cache'), devicesupport: tx('Xcode\'s iPhone symbols'), docker: tx('Docker\'s images and build cache'), iphone: tx('Older iPhone and iPad backups'), 'disk-images': tx('Old disk images in Downloads'), duplicates: tx('Second copies of downloads') }
 const PHASE = { xcode: tx('Xcode\'s build files'), simulators: tx('simulators'), caches: tx('caches'), docker: tx('Docker'), iphone: tx('iPhone backups'), downloads: tx('Downloads'), apps: tx('apps') }
 const nameOf = (x) => (x.kind === 'apps' ? x.name : t(NAME[x.kind] || x.name))
 const day = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })
@@ -22,7 +22,9 @@ function subOf(x) {
   switch (x.kind) {
     case 'xcode': return n > 1 ? t('Made again on the next build · {n} projects', { n }) : t('Made again on the next build')
     case 'simulators': return n === 1 ? t('One simulator · Xcode makes a new one when you need it') : t('{n} simulators · Xcode makes new ones when you need them', { n })
-    case 'npm': case 'pnpm': return t('Downloaded again when a project needs it')
+    case 'npm': case 'pnpm': case 'yarn': return t('Downloaded again when a project needs it')
+    case 'pip': return t('Downloaded again when a package is installed')
+    case 'devicesupport': return t('Copied again from your iPhone when you next connect it')
     case 'cargo': return t('Crates downloaded again on the next build')
     case 'homebrew': return t('Downloaded again when something is installed')
     case 'docker': return t('Docker says it can free this · it frees its own')
@@ -37,8 +39,11 @@ function subOf(x) {
   }
 }
 const sizeOf = (l) => l.reduce((n, x) => n + x.size, 0)
-// A path as it is, with nothing in it that turns text around or hides: those shown as ⟨U+202E⟩.
-const shown = (p) => String(p).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`)
+// A path as it is, with nothing in it that turns text around, hides or looks like nothing: control
+// characters, direction marks, invisible joiners, line and paragraph separators, soft hyphens,
+// variation selectors, tag characters and Hangul fillers, each shown as ⟨U+202E⟩.
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu
+const shown = (p) => String(p).replace(HIDDEN, (c) => `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`)
 
 export default function SpaceRecs({ door = 'page', here, onOverview }) {
   const [s, load, loadErr] = useScreen('space-recs', '')
@@ -58,6 +63,9 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
   const failed = job && job.state === 'failed' && (!last || Date.parse(job.ended || job.at) > Date.parse(last.at)) ? job.error : null
   const items = useMemo(() => last?.items || [], [last])
   const computer = s?.computer || t('this computer')
+  // Who may move them: this computer's own window, or your phone (s.person); a browser tab or another
+  // of your computers sees what's there, and is told where to move them from.
+  const mover = !!s?.person
   useEffect(() => { setTicked(null); setAsking(false) }, [last?.at])
   // (An app goes to the Trash from the computer itself: macOS may ask there first.)
   const can = (x) => !x.advice && (here || x.kind !== 'apps')
@@ -129,7 +137,7 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
         {asking && last ? (
           <section className="tl-confirm" role="alertdialog" aria-labelledby="tl-confirm-q">
             <h4 id="tl-confirm-q">{picked.length === 1 ? t('Move this to the Trash on {computer}?', { computer }) : t('Move these {n} to the Trash on {computer}?', { n: picked.length, computer })}</h4>
-            <p className="muted small">{count === 1 ? t('{size}, one path, listed below. Nothing is deleted: it can be put back from the Trash, and the room comes back once the Trash is emptied.', { size: bytes(sizeOf(picked)) }) : t('{size} in all, {n} paths, each listed below. Nothing is deleted: each can be put back from the Trash, and the room comes back once the Trash is emptied.', { size: bytes(sizeOf(picked)), n: count })}</p>
+            <p className="muted small">{count === 1 ? t('{size}, one path, listed below. Nothing is deleted: it stays in the Trash until the Trash is emptied, which gives the room back.', { size: bytes(sizeOf(picked)) }) : t('{size} in all, {n} paths, each listed below. Nothing is deleted: they stay in the Trash until the Trash is emptied, which gives the room back.', { size: bytes(sizeOf(picked)), n: count })}</p>
             <ul className="tl-confirm-list">
               {picked.map((x) => <li key={x.id} data-rec={x.id}><div><b>{nameOf(x)}</b><span className="tl-rec-size">{bytes(x.size)}</span></div><Paths list={x.paths} all /></li>)}
             </ul>
@@ -143,7 +151,7 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
           <>
             {done && (
               <div className="tl-done" role="status">
-                {done.moved.length > 0 && <p><Icon name="check" size={13} /> <span><b>{t('{size} moved to the Trash on {computer}.', { size: bytes(done.bytes), computer: done.computer || computer })}</b> <span className="muted small">{t('Empty the Trash to get the room back; until then each can be put back.')}</span></span></p>}
+                {done.moved.length > 0 && <p><Icon name="check" size={13} /> <span><b>{t('{size} moved to the Trash on {computer}.', { size: bytes(done.bytes), computer: done.computer || computer })}</b> <span className="muted small">{t('Empty the Trash to get the room back; until then it\'s all there.')}</span></span></p>}
                 {done.failed.length > 0 && (
                   <div className="tl-error" role="alert"><b>{done.failed.length === 1 ? t('One couldn\'t be moved:') : t('{n} couldn\'t be moved:', { n: done.failed.length })}</b>
                     <ul className="tl-failed">{done.failed.slice(0, 12).map((f) => <li key={f.path}><code>{shown(f.path)}</code> <span className="muted small">{f.why}</span></li>)}</ul>
@@ -164,7 +172,8 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
             {group(t('Comes back by itself'), regrow)}
             {group(t('Look first'), look)}
             {group(t('Apps not opened in 6 months'), apps, here ? t('Each with the files it left in Library') : t('These go to the Trash from the computer itself'))}
-            {last && <Skipped skip={skip} skipAll={(id) => (last.skipped || []).filter((x) => x.id === id)} here={here} start={start} running={running} />}
+            {last && <Skipped skip={skip} skipAll={(id) => (last.skipped || []).filter((x) => x.id === id)} here={here && s?.person === 'window'} start={start} running={running} />}
+            {last && items.some((x) => !x.advice) && !mover && <p className="small tl-line muted" data-why="person"><Icon name="info" size={12} /> <span>{t('Move to Trash works in this computer\'s own Bridge AI window, or on your phone.')}</span></p>}
             {last && <p className="muted small tl-runs">{t('Looked {when}. Only names, sizes and dates are read, never what a file says.', { when: when(last.at) })}</p>}
           </>
         )}
@@ -178,7 +187,7 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
             ? <button type="button" className="btn small" onClick={stop}>{t('Stop')}</button>
             : <span className="tl-foot-acts">
               <button type="button" className="btn small" disabled={busy} onClick={() => start()}>{busy ? t('Starting…') : last ? t('Look Again') : t('Look')}</button>
-              <button type="button" className="btn small primary" disabled={!picked.length || busy} onClick={() => { setDone(null); setAsking(true) }}>{picked.length ? t('Move to Trash ({size})', { size: bytes(sizeOf(picked)) }) : t('Move to Trash')}</button>
+              <button type="button" className="btn small primary" disabled={!picked.length || busy || !mover} onClick={() => { setDone(null); setAsking(true) }}>{picked.length ? t('Move to Trash ({size})', { size: bytes(sizeOf(picked)) }) : t('Move to Trash')}</button>
             </span>}
         </footer>
       )}
@@ -207,13 +216,14 @@ function Skipped({ skip, skipAll, here, start, running }) {
       {dl && (
         <p className="small tl-line muted" data-skip="downloads"><Icon name="info" size={12} /> <span>{t('Old disk images and second copies in Downloads: macOS asks before Bridge AI looks there.')} {here
           ? <button type="button" className="link-btn" disabled={running} onClick={() => start({ downloads: true })}>{t('Look in Downloads')}</button>
-          : t('Look in Downloads from Bridge AI on the computer itself, where macOS asks.')}</span></p>
+          : t('Look in Downloads from Bridge AI\'s own window on the computer, where macOS asks.')}</span></p>
       )}
       {fda && (here
         ? <PermissionFix pane="full-disk" onCheck={() => start()}><p className="small">{t('Older iPhone and iPad backups: Bridge AI needs Full Disk Access to look at them. Nothing leaves this computer.')}</p></PermissionFix>
         : <p className="small tl-line muted" data-skip="iphone"><Icon name="info" size={12} /> <span>{t('Older iPhone and iPad backups need Full Disk Access to look at: allow it on the computer, in System Settings › Privacy & Security › Full Disk Access.')}</span></p>)}
       {docker && <p className="small tl-line muted" data-skip="docker"><Icon name="info" size={12} /> <span>{t('Docker isn\'t running, so what it could free isn\'t known: open Docker, then look again.')}</span></p>}
-      {linked.length > 0 && <p className="small tl-line muted" data-skip="linked"><Icon name="info" size={12} /> <span>{t('Not looked in: {list}. Each links to a folder macOS asks about first.', { list: linked.map((x) => shown(x.p)).join(', ') })}</span></p>}
+      {linked.some((x) => x.why !== 'cloud') && <p className="small tl-line muted" data-skip="linked"><Icon name="info" size={12} /> <span>{t('Not looked in: {list}. Each links to a folder macOS asks about first.', { list: linked.filter((x) => x.why !== 'cloud').map((x) => shown(x.p)).join(', ') })}</span></p>}
+      {linked.some((x) => x.why === 'cloud') && <p className="small tl-line muted" data-skip="cloud"><Icon name="info" size={12} /> <span>{t('Not looked in: {list}. Each is in a cloud drive, whose files may not all be on this computer.', { list: linked.filter((x) => x.why === 'cloud').map((x) => shown(x.p)).join(', ') })}</span></p>}
       {spot && <p className="small tl-line muted" data-skip="apps"><Icon name="info" size={12} /> <span>{t('Spotlight isn\'t keeping when apps were last opened here, so no app is suggested.')}</span></p>}
     </div>
   )

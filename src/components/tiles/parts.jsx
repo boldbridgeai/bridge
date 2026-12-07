@@ -350,7 +350,7 @@ export function ToolsBody({ on, onOpen, onTurnOn }) {
 function Freed({ freed }) {
   return (
     <button type="button" className="htl-freed" onClick={(e) => { e.stopPropagation(); openTool('space', [], 'page', { tab: 'recs' }) }}>
-      <Icon name="drive" size={13} /><span><b>{t('{size} back this month', { size: fmtSize(freed.bytes) })}</b> <span className="muted">{t('with What\'s Using Space, in the Trash until it\'s emptied')}</span></span>
+      <Icon name="drive" size={13} /><span><b>{t('{size} back this month', { size: fmtSize(freed.bytes) })}</b> <span className="muted">{freed.last?.by ? t('with What\'s Using Space, the last from {name}, in the Trash until it\'s emptied', { name: freed.last.by.name }) : t('with What\'s Using Space, in the Trash until it\'s emptied')}</span></span>
     </button>
   )
 }

@@ -222,9 +222,11 @@ function Battery({ job, last, running }) {
         <Kv k={t('Charge cycles')}>{d.cycles != null ? nf(d.cycles) : '—'}</Kv>
         <Kv k={t('Charge now')}>{charge}</Kv>
         {d.plugged && d.watts != null && <Kv k={t('Charger')}>{t('{n} W', { n: nf(d.watts) })}{d.charger ? <span className="muted small tl-sub"> {d.charger}</span> : null}</Kv>}
+        {d.temperature != null && <Kv k={t('Temperature')}>{t('{n} °C', { n: nf(d.temperature, 1) })}</Kv>}
       </div>
       {last && (d.max != null && d.max < 80 ? <p className="tl-tip warn"><Icon name="alert" size={14} /> <span><b>{t('It holds {n}% of what it did new', { n: nf(d.max) })}</b><span className="muted small">{t('Under 80%, Apple suggests a battery service: System Settings › Battery shows where.')}</span></span></p>
         : d.apps?.length > 0 && !d.plugged ? <p className="tl-tip"><Icon name="battery" size={14} /> <span><b>{t('{app} uses the most power now', { app: d.apps[0].name })}</b><span className="muted small">{t('Quit what you aren\'t using to make the charge last.')}</span></span></p> : null)}
+      {last && d.advice && <ChargerTip a={d.advice} />}
       {low.length > 0 && <p className="tl-tip warn"><Icon name="alert" size={14} /> <span><b>{low.length === 1 ? t('{name} needs charging soon', { name: low[0].name }) : t('{n} accessories need charging soon', { n: low.length })}</b><span className="muted small">{t('Under 20% left.')}</span></span></p>}
       {d.apps?.length > 0 && (
         <section className="tl-power" aria-label={t('Using the most power now')}>
@@ -249,7 +251,33 @@ function Battery({ job, last, running }) {
   )
 }
 
+// What to do about the charger (server/tools/machine.js batteryAdvice): draining while plugged in,
+// or a slow one it isn't charging on.
+function ChargerTip({ a }) {
+  const draining = a.kind === 'draining'
+  return (
+    <p className="tl-tip warn" data-tip={a.kind}><Icon name="alert" size={14} />
+      <span><b>{draining ? t('Draining while plugged in') : t('Not charging on a {n} W charger', { n: nf(a.watts) })}</b>
+        <span className="muted small">{draining ? (a.watts ? t('Its {n} W charger gives less than this computer is using now. A charger with more watts keeps up.', { n: nf(a.watts) }) : t('The charger gives less than this computer is using now. A charger with more watts keeps up.')) : t('A charger with more watts charges it, even while it works hard.')}</span></span>
+    </p>
+  )
+}
+
 // ---------- Disk Speed ----------
+// How fast that is for its kind of drive (machine.js diskVerdict): the computer's own, or external.
+const SPEED = {
+  'fast-internal': ['good', 'check', tx('Fast for the computer\'s own disk'), tx('Plenty of speed for builds, big media files and memory swap.')],
+  'healthy-internal': ['good', 'check', tx('Healthy for the computer\'s own disk'), tx('Solid everyday speed for apps and documents.')],
+  'slow-internal': ['warn', 'alert', tx('Slower than the computer\'s own SSD usually is'), tx('Something else reading or writing a lot (a backup, a big copy, a sync) slows it. Test again once that\'s done.')],
+  'fast-external': ['good', 'check', tx('Fast for an external drive'), tx('It runs at USB-C or Thunderbolt\'s full speed.')],
+  'healthy-external': ['', 'info', tx('Usual for an external USB drive'), tx('Fine for backups and everyday files, though slower than the computer\'s own disk.')],
+  'slow-external': ['warn', 'alert', tx('Slow for an external drive'), tx('Try a faster USB-C cable, or plug it straight into the computer instead of a hub.')],
+}
+function Speed({ verdict }) {
+  const v = SPEED[verdict]
+  if (!v) return null
+  return <p className={`tl-tip${v[0] ? ` ${v[0]}` : ''}`} data-tip={verdict}><Icon name={v[1]} size={14} /> <span><b>{t(v[2])}</b><span className="muted small">{t(v[3])}</span></span></p>
+}
 function DiskSpeed({ s, job, last, kept, running, folder, setFolder, opts, setOpts, tool }) {
   const d = running ? job.data || {} : last || {}
   const live = running && d.now != null
@@ -258,6 +286,7 @@ function DiskSpeed({ s, job, last, kept, running, folder, setFolder, opts, setOp
   const frac = running ? (live ? logFrac(d.now, 10000) : 0) : logFrac(d.read, 10000)
   const size = tool.opts.find((o) => o.id === 'size')
   const earlier = kept.filter((k) => k.at !== last?.at).slice(0, 3)
+  const fullness = s.disk || (last && { free: last.free, total: last.total, name: last.disk })
   return (
     <div className="tl-reading tl-disk">
       <Dial frac={frac} big={big} unit={unit} busy={running} ends={['0', '10 GB/s']} label={running ? t('Testing the disk') : last ? t('Read {n} MB/s, write {w} MB/s', { n: nf(last.read), w: nf(last.write) }) : t('Not tested yet')} />
@@ -272,7 +301,8 @@ function DiskSpeed({ s, job, last, kept, running, folder, setFolder, opts, setOp
             : t('Not tested yet.')}
       </p>
       {running && <span className={`tl-bar${job.fraction == null ? ' busy' : ''}`}><i style={job.fraction == null ? undefined : { width: `${Math.round(job.fraction * 100)}%` }} /></span>}
-      {!running && <Fullness disk={s.disk || (last && { free: last.free, total: last.total, name: last.disk })} />}
+      {!running && <Fullness disk={fullness} />}
+      {!running && last?.verdict && !nearlyFull(fullness) && <Speed verdict={last.verdict} />}
       {!running && (
         <div className="tl-screen-form">
           <FolderField f={{ id: 'folder', label: 'Folder', placeholder: 'The computer\'s temporary folder', title: s.home }} value={folder} set={setFolder} />

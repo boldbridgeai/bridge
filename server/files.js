@@ -477,26 +477,46 @@ export async function trash(root, rel) {
   return { ok: true }
 }
 // A path, to the Trash: macOS's own trash (15 and later), else through Finder; the Recycle Bin; gio.
-// BRIDGE_TRASH (tests): a program that stands in for each, so no test reaches anyone's Trash.
+// Each program by where the system keeps it, never one found first on PATH. BRIDGE_TRASH (tests): a
+// program that stands in for each, so no test reaches anyone's Trash.
+export const TRASHERS = { mac: '/usr/bin/trash', finder: '/usr/bin/osascript', gio: ['/usr/bin/gio', '/bin/gio'] }
+// Windows sends to the Recycle Bin what fits it, and deletes outright, without a word, what doesn't
+// (its Recycle Bin off for that drive, the file bigger than it holds, a drive with none: a network or
+// removable one). So that's asked first, and such a one is left as it is, said why (exit 3, 4, 5).
+// The path goes in the environment, never in the command: PowerShell takes curly quotes as quotes too,
+// so a name with one can't end the string and run what follows.
+export const RECYCLE = `$p = $env:BRIDGE_TRASH_PATH
+$root = [IO.Path]::GetPathRoot($p)
+$vol = Get-CimInstance Win32_Volume | Where-Object { $_.DriveLetter -and ($_.DriveLetter + '\') -eq $root } | Select-Object -First 1
+if (-not $vol -or $vol.DriveType -ne 3) { exit 5 }
+$guid = [regex]::Match([string]$vol.DeviceID, '\{[^}]+\}').Value
+$k = Get-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$guid" -ErrorAction SilentlyContinue
+if ($k -and $k.NukeOnDelete -eq 1) { exit 3 }
+$max = if ($k -and $k.MaxCapacity) { [double]$k.MaxCapacity * 1MB } else { [double]$vol.Capacity * 0.05 }
+$item = Get-Item -LiteralPath $p -Force
+$size = if ($item.PSIsContainer) { (Get-ChildItem -LiteralPath $p -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } else { $item.Length }
+if ([double]$size -ge $max) { exit 4 }
+Add-Type -AssemblyName Microsoft.VisualBasic
+if ($item.PSIsContainer) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') } else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }`
+const RECYCLE_WHY = { 3: 'Windows deletes outright on this drive (its Recycle Bin is off for it), so it\'s left as it is.', 4: 'It\'s bigger than this drive\'s Recycle Bin holds, so Windows would delete it outright: it\'s left as it is.', 5: 'This drive has no Recycle Bin (a network or removable one), so Windows would delete it outright: it\'s left as it is.' }
 export async function toTrash(real) {
   const own = process.env.BRIDGE_TRASH
   if (own) await (/\.[cm]?js$/.test(own) ? run(process.execPath, [own, real]) : run(own, [real]))
   else if (IS_MAC) {
-    if (fs.existsSync('/usr/bin/trash')) await run('/usr/bin/trash', [real])
+    if (fs.existsSync(TRASHERS.mac)) await run(TRASHERS.mac, [real])
     // Older macOS: through Finder, which macOS asks you to allow once (Automation).
     else {
-      await run('osascript', ['-e', 'on run argv', '-e', 'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)', '-e', 'end run', real]).catch((e) => {
+      await run(TRASHERS.finder, ['-e', 'on run argv', '-e', 'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)', '-e', 'end run', real]).catch((e) => {
         if (/-1743|not authori[sz]ed to send apple events/i.test(e.message)) throw Object.assign(new Error('macOS didn\'t let Bridge AI ask Finder to move it to the Trash.'), { code: 'automation' })
         throw e
       })
     }
   } else if (IS_WIN) {
-    const kind = (await fsp.stat(real)).isDirectory() ? 'DeleteDirectory' : 'DeleteFile'
-    // (The path goes in the environment, never in the command: PowerShell takes curly quotes as
-    // quotes too, so a name with one can't end the string and run what follows.)
-    await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::${kind}($env:BRIDGE_TRASH_PATH, 'OnlyErrorDialogs', 'SendToRecycleBin')`], { timeout: 30000, windowsHide: true, env: { ...process.env, BRIDGE_TRASH_PATH: real } }, (err, _o, stderr) => (err ? reject(new Error(String(stderr || err.message).trim().split('\n')[0])) : resolve())))
+    await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', RECYCLE], { timeout: 60000, windowsHide: true, env: { ...process.env, BRIDGE_TRASH_PATH: real } }, (err, _o, stderr) => (err ? reject(Object.assign(new Error(RECYCLE_WHY[err.code] || String(stderr || err.message).trim().split('\n')[0]), RECYCLE_WHY[err.code] ? { code: 'noRecycle' } : {})) : resolve())))
   } else {
-    await run('gio', ['trash', real]).catch(() => { throw new Error("Couldn't move it to the Trash (gio isn't available)") })
+    const gio = TRASHERS.gio.find((p) => fs.existsSync(p))
+    if (!gio) throw new Error("Couldn't move it to the Trash (gio isn't available)")
+    await run(gio, ['trash', real])
   }
   return { ok: true }
 }

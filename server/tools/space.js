@@ -1,8 +1,9 @@
 // What's Using Space's Recommendations (src/tools.js space-recs, a part of What's Using Space's
 // screen): what can go from this computer, how much each gives back, and whether it comes back by
 // itself (a cache refills, a build is made again). It only reads names, sizes and dates, never what
-// a file says, in a fixed list of places: Xcode's build files and unused simulators, older iPhone
-// backups, npm's, pnpm's, Cargo's and Homebrew's caches, what Docker says it could free, disk images
+// a file says, in a fixed list of places: Xcode's build files, unused simulators and the iPhone
+// symbols it copies, older iPhone backups, npm's, pnpm's, Yarn's, pip's, Cargo's and Homebrew's
+// caches, what Docker says it could free, disk images
 // in Downloads you haven't touched in 90 days and the second copies of downloads, and apps not
 // opened in six months with the files they leave in your Library. Sizes are worked out here, file by
 // file (the room each takes on the disk), as What's Using Space measures.
@@ -13,9 +14,9 @@
 // what would let it in.
 //
 // What's ticked goes to the Trash (never deleted outright) only after you've seen every path and
-// said OK: on this computer or from your phone, which names the computer. Only a path this look
-// found, of the kind it found, still the very file it found, is moved (trash below).
-import fs from 'node:fs'
+// said OK, in this computer's own window or on your phone, which names the computer (personOf). Only
+// a path this look found, of the kind it found, still the very file it found and unchanged since, is
+// moved, and only once it's been moved aside in its own folder and checked again (trash below).
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -32,10 +33,24 @@ const UNUSED_DAYS = 180 // an app or a simulator not used in six months
 const OLD_DAYS = 90 // a disk image left in Downloads, and an iPhone backup not made again, this long
 // The least an item is worth suggesting (a test says its own: BRIDGE_SPACE_MIN).
 const least = () => (process.env.BRIDGE_SPACE_MIN != null ? Number(process.env.BRIDGE_SPACE_MIN) : 1e6)
+// A look older than this isn't acted on: what it found may have changed, or another file taken its
+// place (a file's number can be used again).
+const LOOK_MS = 6 * 3600e3
+
+// ---------- Who may move ----------
+// A person's own ask: one of this computer's app windows, but not while an agent has the screen with
+// nobody at it lately (@screen: it could press OK), or a phone of yours paired here and let in, the
+// relay proving it. window(req), held(), phone(req) -> its device: index.js's. { as, name } or null.
+export const personOf = ({ window, held, phone }) => (req) => {
+  if (window(req)) return held() ? null : { as: 'window', name: null }
+  const d = phone(req)
+  return d ? { as: 'phone', name: String(d.name || 'Your phone').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g, '').slice(0, 60) } : null
+}
 
 // What the server gives it (index.js): the folders macOS asks about (guardOf, mayLook, noteAsked,
-// notFromAfar), the folders Bridge AI keeps out of (keptOut), Downloads, whether it has Full Disk
-// Access (fullDisk), and how a path goes to the Trash (trash). A test gives its own, and its home.
+// notFromAfar), the cloud drives (cloudOf), the folders Bridge AI keeps out of (keptOut), Downloads,
+// whether it has Full Disk Access (fullDisk), and how a path goes to the Trash (trash). A test gives
+// its own, and its home.
 let deps = {}
 export function configure(d) { deps = { ...deps, ...d } }
 const HOME = () => deps.home?.() || os.homedir()
@@ -92,8 +107,8 @@ const there = (p) => fsp.lstat(p).then(() => true, () => false)
 // Where a path really is, its links followed one at a time from the top, never looking inside a
 // folder macOS asks about first (Desktop, Documents, Downloads, a removable or network drive) that
 // Bridge AI hasn't been let into: { asks: that folder } instead, so a folder of these linked there
-// (a developer's Library/Developer on an external drive) raises no question. { real } otherwise, the
-// path as it would be (there or not).
+// (a developer's Library/Developer on an external drive) raises no question; nor a cloud drive's
+// ({ cloud }). { real } otherwise, the path as it would be (there or not).
 export async function whereIs(p) {
   if (process.platform === 'win32') return { real: path.resolve(p) }
   let parts = path.resolve(p).split(path.sep).filter(Boolean)
@@ -101,6 +116,8 @@ export async function whereIs(p) {
   for (let hops = 0; parts.length;) {
     const next = path.join(at, parts.shift())
     if (deps.guardOf?.(next) && !deps.mayLook?.(next)) return { asks: next }
+    // (A cloud drive's files may be stand-ins, fetched when read: never looked in.)
+    if (deps.cloudOf?.(next)) return { cloud: next }
     const st = await fsp.lstat(next).catch(() => null)
     if (!st) return { real: path.join(next, ...parts) }
     if (st.isSymbolicLink()) {
@@ -115,10 +132,12 @@ export async function whereIs(p) {
   }
   return { real: at }
 }
-// The real folder to look in, or null (and said, when it's linked to one macOS would ask about).
+// The real folder to look in, or null (and said, when it's linked to one macOS would ask about, or
+// it's in a cloud drive).
 async function root(dir, skipped) {
   const w = await whereIs(dir)
-  if (w.asks) { if (!skipped.some((x) => x.id === 'linked' && x.p === tilde(dir))) skipped.push({ id: 'linked', why: 'asks', p: tilde(dir) }); return null }
+  const why = w.asks ? 'asks' : w.cloud ? 'cloud' : null
+  if (why) { if (!skipped.some((x) => x.id === 'linked' && x.p === tilde(dir))) skipped.push({ id: 'linked', why, p: tilde(dir) }); return null }
   return w.real
 }
 const kids = async (dir) => { try { return (await fsp.readdir(dir, { withFileTypes: true })).filter((e) => !e.isSymbolicLink()) } catch (e) { return e.code === 'EPERM' || e.code === 'EACCES' ? 'denied' : [] } }
@@ -132,19 +151,37 @@ const CACHES = {
   pnpm: { name: 'pnpm\'s store', sub: 'Downloaded again when a project needs it', where: () => (isMac() ? [path.join(LIB(), 'pnpm', 'store'), path.join(LIB(), 'Caches', 'pnpm')] : isWin() ? [path.join(local(), 'pnpm', 'store'), path.join(local(), 'pnpm-cache')] : [path.join(HOME(), '.local', 'share', 'pnpm', 'store'), path.join(HOME(), '.cache', 'pnpm')]) },
   cargo: { name: 'Cargo\'s cache', sub: 'Crates downloaded again on the next build', where: () => [path.join(HOME(), '.cargo', 'registry', 'cache'), path.join(HOME(), '.cargo', 'registry', 'src'), path.join(HOME(), '.cargo', 'git', 'checkouts')] },
   homebrew: { name: 'Homebrew\'s downloads', sub: 'Downloaded again when something is installed', where: () => (isMac() ? [path.join(LIB(), 'Caches', 'Homebrew')] : isWin() ? [] : [path.join(HOME(), '.cache', 'Homebrew')]) },
+  // (Yarn 1's: a project's node_modules are copies. Not Yarn 2 and later's ~/.yarn/berry/cache: a
+  // Plug'n'Play project runs from it, and wouldn't until installed again.)
+  yarn: { name: 'Yarn\'s cache', sub: 'Downloaded again when a project needs it', where: () => [isMac() ? path.join(LIB(), 'Caches', 'Yarn') : isWin() ? path.join(local(), 'Yarn', 'Cache') : path.join(HOME(), '.cache', 'yarn')] },
+  pip: { name: 'pip\'s cache', sub: 'Downloaded again when a package is installed', where: () => [isMac() ? path.join(LIB(), 'Caches', 'pip') : isWin() ? path.join(local(), 'pip', 'Cache') : path.join(HOME(), '.cache', 'pip')] },
+  // The symbols Xcode copies from each iPhone and iPad you've run an app on, copied again when it's
+  // next connected.
+  devicesupport: { name: 'Xcode\'s iPhone symbols', sub: 'Copied again from your iPhone when you next connect it', where: () => (isMac() ? [path.join(LIB(), 'Developer', 'Xcode', 'iOS DeviceSupport')] : []) },
 }
 const DERIVED = () => path.join(LIB(), 'Developer', 'Xcode', 'DerivedData')
 const SIMS = () => path.join(LIB(), 'Developer', 'CoreSimulator', 'Devices')
 const BACKUPS = () => path.join(LIB(), 'Application Support', 'MobileSync', 'Backup')
-// Where an app leaves its files in your Library, by its bundle id (B) or its name (N). Never
+// Where an app leaves its files in your Library, named by its bundle id and nothing else (a folder by
+// an app's name can be another's: Firefox's holds Firefox Developer Edition's profiles). Never
 // Containers or Group Containers: macOS asks before an app looks in another's.
-const LEFTOVERS = [['Application Support', 'B'], ['Application Support', 'N'], ['Caches', 'B'], ['Preferences', 'B.plist'], ['Saved Application State', 'B.savedState'], ['HTTPStorages', 'B'], ['HTTPStorages', 'B.binarycookies'], ['WebKit', 'B'], ['Logs', 'B'], ['Logs', 'N']]
+const LEFTOVERS = [['Application Support', ''], ['Caches', ''], ['Preferences', '.plist'], ['Saved Application State', '.savedState'], ['HTTPStorages', ''], ['HTTPStorages', '.binarycookies'], ['WebKit', ''], ['Logs', '']]
 // Folders in Library macOS asks about first (machine.js PRIVATE's, in the folders above): never looked in.
 const ASKED_FIRST = new Set(['application support/addressbook', 'application support/callhistorydb', 'application support/com.apple.tcc', 'application support/mobilesync', 'application support/knowledge', 'application support/fileprovider'])
 const LEFTOVER_DIRS = () => [...new Set(LEFTOVERS.map(([d]) => path.join(LIB(), d)))]
+// A bundle id whose files can be told apart: reverse-DNS (letters, digits and dashes, in parts with
+// dots between), not Apple's own (the system's, and Safari's web apps: com.apple.Safari.WebApp.…).
+export const idOk = (id) => typeof id === 'string' && id.length <= 155 && /^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$/.test(id) && !/^com\.apple\./i.test(id)
+// What an app with this id may leave in that Library folder: its names there, or none.
+const leavesOf = (d, id) => (idOk(id) ? LEFTOVERS.filter(([x]) => x === d).map(([, ext]) => `${id}${ext}`).filter((leaf) => !ASKED_FIRST.has(`${d}/${leaf}`.toLowerCase())) : [])
 const IMAGE = /\.(dmg|iso|img|pkg|mpkg|xip|msi)$/i
-// A second copy of a download: "Report (1).pdf", "Report 2.pdf", "Report copy.pdf", "Report-1.pdf".
-const COPY = /^(.+?)(?: \(\d{1,3}\)| \d{1,3}| copy(?: \d{1,3})?|-\d{1,2})(\.[^.\s]{1,8})?$/i
+// A second copy of a download, as a browser or Finder names one: "Report (1).pdf", "Report 2.pdf",
+// "Report copy.pdf". Told by its name and size only (what's in it is never read), so only from 1 MB
+// up (two files that size are the same size by chance hardly ever) and never a key, a certificate or
+// a profile (two of those can be the same size and say different things).
+const COPY = /^(.+?)(?: \(\d{1,3}\)| \d{1,3}| copy(?: \d{1,3})?)(\.[^.\s]{1,8})?$/i
+const DUP_LEAST = 1e6
+const SECRETLIKE = /\.(key|pem|p12|pfx|crt|cer|der|csr|asc|gpg|pgp|sig|kdbx|keychain|ovpn|mobileprovision|provisionprofile|jks|keystore|env)$/i
 export const originalOf = (name) => { const m = COPY.exec(name); return m ? `${m[1]}${m[2] || ''}` : null }
 
 // ---------- Apps: when each was last opened (Spotlight's own record) ----------
@@ -169,10 +206,10 @@ export function parseMdls(text) {
   }
   return out
 }
-const prog = (bin, args, { timeout = 30_000, signal } = {}) => new Promise((resolve) => {
+const prog = (bin, args, { timeout = 30_000, signal, env = null } = {}) => new Promise((resolve) => {
   const js = /\.[cm]?js$/.test(bin)
   let p
-  try { p = spawn(js ? process.execPath : bin, js ? [bin, ...args] : args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }) } catch { return resolve({ code: -1, out: '' }) }
+  try { p = spawn(js ? process.execPath : bin, js ? [bin, ...args] : args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, ...(env ? { env } : {}) }) } catch { return resolve({ code: -1, out: '' }) }
   let out = ''
   const stop = () => { try { p.kill() } catch { /* gone */ } }
   const timer = setTimeout(stop, timeout)
@@ -182,6 +219,14 @@ const prog = (bin, args, { timeout = 30_000, signal } = {}) => new Promise((reso
   p.on('error', () => { clearTimeout(timer); resolve({ code: -1, out: '' }) })
   p.on('close', (code) => { clearTimeout(timer); signal?.removeEventListener('abort', stop); resolve({ code, out }) })
 })
+// Every app Spotlight knows with this bundle id, anywhere (an in-use copy in a subfolder, or on another
+// disk): mdfind's paths. BRIDGE_MDFIND (tests): a stand-in, or "none".
+const mdfindBin = async () => (process.env.BRIDGE_MDFIND === 'none' ? null : process.env.BRIDGE_MDFIND || (await there('/usr/bin/mdfind') ? '/usr/bin/mdfind' : null))
+async function withId(id, signal) {
+  const bin = await mdfindBin()
+  if (!bin || !idOk(id)) return []
+  return (await prog(bin, [`kMDItemCFBundleIdentifier == "${id}"`], { timeout: 15_000, signal })).out.split('\n').map((l) => l.trim()).filter((l) => l && !/\/\.Trash(es)?\//.test(l))
+}
 async function spotlight(apps, signal) {
   const all = []
   for (let i = 0; i < apps.length; i += 40) {
@@ -200,10 +245,19 @@ async function spotlight(apps, signal) {
 // its own (docker system prune). BRIDGE_DOCKER (tests): a stand-in, or "none".
 // Only Docker Desktop's own (inside its app, which macOS guards) or the system's: never one in a folder
 // any program of yours could put another in, run with what Bridge AI may read.
-const dockerBin = () => {
+const dockerBin = async () => {
   const own = process.env.BRIDGE_DOCKER
   if (own) return own === 'none' ? null : own
-  return ['/Applications/Docker.app/Contents/Resources/bin/docker', '/usr/bin/docker'].find((p) => fs.existsSync(p)) || null
+  for (const p of ['/Applications/Docker.app/Contents/Resources/bin/docker', '/usr/bin/docker']) if (await there(p)) return p
+  return null
+}
+// Run with nothing of yours: the system's PATH, an empty settings folder (no contexts that run other
+// programs, no plugins, no credentials), and its own socket named.
+async function dockerEnv() {
+  const own = path.join(HOME(), '.docker', 'run', 'docker.sock')
+  const host = process.env.BRIDGE_DOCKER ? process.env.DOCKER_HOST || `unix://${own}` : await there(own) ? `unix://${own}` : 'unix:///var/run/docker.sock'
+  const config = await fsp.mkdtemp(path.join(os.tmpdir(), 'bridge-docker-'))
+  return { env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: config, DOCKER_CONFIG: config, DOCKER_HOST: host, ...(process.env.BRIDGE_TEST_DOCKER ? { BRIDGE_TEST_DOCKER: process.env.BRIDGE_TEST_DOCKER, BRIDGE_TEST_DOCKER_ENV: process.env.BRIDGE_TEST_DOCKER_ENV || '' } : {}) }, done: () => fsp.rm(config, { recursive: true, force: true }).catch(() => {}) }
 }
 const UNIT = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, kB: 1e3 }
 export const dockerBytes = (s) => { const m = /([\d.]+)\s*([kKMGT]?B)\b/.exec(String(s || '')); return m ? Math.round(Number(m[1]) * (UNIT[m[2]] || UNIT[m[2].toUpperCase()] || 1)) : 0 }
@@ -212,6 +266,11 @@ export function parseDockerDf(text) {
   if (!rows.length) return null
   return { reclaim: rows.reduce((n, r) => n + dockerBytes(r.Reclaimable), 0), size: rows.reduce((n, r) => n + dockerBytes(r.Size), 0) }
 }
+
+// Not opened in six months (or, never opened, added that long ago), by Spotlight's dates.
+const unused = (s, now) => (s.used ? now - s.used > UNUSED_DAYS * DAY : !!s.added && now - s.added > UNUSED_DAYS * DAY)
+// Every program running now, by its path (yours and the system's: ps).
+const runningNow = async (signal) => (await prog(process.env.BRIDGE_PS || '/bin/ps', ['-axo', 'comm='], { timeout: 10_000, signal })).out.split('\n').map((l) => l.trim()).filter(Boolean)
 
 // ---------- The look ----------
 // A job (index.js runs it as any screen's): what it found, kept for the screen and the phone, and in
@@ -254,9 +313,10 @@ export async function recommend(c) {
 
   // Docker: what it says it could free, said with how (it isn't moved: Docker frees its own).
   say('docker')
-  const docker = dockerBin()
+  const docker = await dockerBin()
   if (docker) {
-    const r = await prog(docker, ['system', 'df', '--format', '{{json .}}'], { timeout: 15_000, signal: c.signal })
+    const de = await dockerEnv()
+    const r = await prog(docker, ['system', 'df', '--format', '{{json .}}'], { timeout: 15_000, signal: c.signal, env: de.env }).finally(de.done)
     const df = r.code === 0 ? parseDockerDf(r.out) : null
     if (df && df.reclaim >= least()) push({ id: 'docker', kind: 'docker', name: 'Docker\'s images and build cache', sub: 'Docker frees these itself', advice: 'docker system prune', regrows: false, tick: false, size: df.reclaim, paths: [] })
     else if (!df) skipped.push({ id: 'docker', why: 'off' })
@@ -300,56 +360,63 @@ export async function recommend(c) {
         if (st.isDirectory()) { if (depth < 2 && !/\.(app|photoslibrary)$/i.test(e.name)) await look(abs, depth + 1); continue }
         const orig = originalOf(e.name)
         const twin = orig && orig !== e.name && byName.get(orig)
-        if (twin && st.size > 0 && twin.size === st.size) copies.push({ abs, st, of: orig })
+        // (The copy made after the original, where the disk keeps when each was made.)
+        if (twin && st.size >= DUP_LEAST && twin.size === st.size && !SECRETLIKE.test(e.name) && !(st.birthtimeMs && twin.birthtimeMs && st.birthtimeMs < twin.birthtimeMs)) copies.push({ abs, st, of: orig })
       }
     }
     await look(dl, 0)
     const pathsOf = async (l) => (await Promise.all(l.map((x) => found(x.abs, o)))).filter(Boolean)
     const imgs = (await pathsOf(images.filter((x) => !copies.some((y) => y.abs === x.abs)))).filter((p) => now - p.newest > OLD_DAYS * DAY)
     if (imgs.length) push({ id: 'disk-images', kind: 'disk-images', name: 'Old disk images in Downloads', sub: `Older than ${OLD_DAYS} days · look first`, n: imgs.length, regrows: false, tick: false, size: sum(imgs), paths: imgs })
-    const dups = await pathsOf(copies)
+    // (What it's a copy of, and its exact size, for the move to check again.)
+    const dups = (await Promise.all(copies.map(async (x) => { const p = await found(x.abs, o); return p && { ...p, of: x.of, bytes: x.st.size } }))).filter(Boolean)
     if (dups.length) push({ id: 'duplicates', kind: 'duplicates', name: 'Second copies of downloads', sub: 'The same name and size as a file beside them · look first', n: dups.length, regrows: false, tick: false, size: sum(dups), paths: dups })
   }
 
   // Apps not opened in six months, each with what it left in your Library.
   if (isMac()) {
     say('apps')
-    const apps = []
+    // Each app directly in an Applications folder (what may be suggested), and those a folder down
+    // (Utilities, a vendor's folder), whose bundle ids count as in use too.
+    const apps = [], deeper = []
     for (const dir of appDirs()) {
       const ents = (await root(dir, skipped)) ? await kids(dir) : []
-      if (Array.isArray(ents)) for (const e of ents) if (e.isDirectory() && /\.app$/i.test(e.name) && !/^Bridge AI\b/i.test(e.name)) apps.push(path.join(dir, e.name))
+      if (!Array.isArray(ents)) continue
+      for (const e of ents) {
+        if (!e.isDirectory()) continue
+        if (/\.app$/i.test(e.name)) { if (!/^Bridge AI\b/i.test(e.name)) apps.push(path.join(dir, e.name)); continue }
+        const inner = await kids(path.join(dir, e.name))
+        if (Array.isArray(inner)) for (const x of inner) if (x.isDirectory() && /\.app$/i.test(x.name)) deeper.push(path.join(dir, e.name, x.name))
+      }
     }
-    const spot = apps.length ? await spotlight(apps, c.signal) : []
+    const spot = apps.length ? await spotlight([...apps, ...deeper], c.signal) : []
     // (Spotlight keeping no dates at all: it isn't indexing, so nothing can be said of any app.)
-    if (apps.length && !spot.some((s) => s?.used || s?.added)) skipped.push({ id: 'apps', why: 'spotlight' })
-    else {
+    if (apps.length && !spot.slice(0, apps.length).some((s) => s?.used || s?.added)) skipped.push({ id: 'apps', why: 'spotlight' })
+    else if (apps.length) {
       // Running now (a menu bar app, a login item: Spotlight may never say it was opened): never.
-      const running = apps.length ? (await prog(process.env.BRIDGE_PS || '/bin/ps', ['-axo', 'comm='], { timeout: 10_000, signal: c.signal })).out.split('\n').map((l) => l.trim()).filter(Boolean) : []
-      const unused = (s) => (s.used ? now - s.used > UNUSED_DAYS * DAY : !!s.added && now - s.added > UNUSED_DAYS * DAY)
+      const running = await runningNow(c.signal)
       const pick = apps.map((app, i) => ({ app, s: spot[i] || {}, name: path.basename(app, '.app') }))
-        .filter(({ app, s }) => s.id !== 'dev.bridge-ai.app' && !/^com\.apple\.(Safari|systempreferences|finder)$/i.test(s.id || '') && unused(s) && !running.some((r) => under(r, app)))
-      // What another app could be using too (one in use, or another copy, with its bundle id or name)
-      // isn't counted as left behind.
-      const ids = new Map(), names = new Map()
-      for (const [i, app] of apps.entries()) { const s = spot[i] || {}; if (s.id) ids.set(s.id, (ids.get(s.id) || 0) + 1); const n = path.basename(app, '.app'); names.set(n, (names.get(n) || 0) + 1) }
+        .filter(({ app, s }) => s.id !== 'dev.bridge-ai.app' && !/^com\.apple\.(Safari|systempreferences|finder)$/i.test(s.id || '') && unused(s, now) && !running.some((r) => under(r, app)))
+      // A bundle id another app has too (another copy, in use or not, here, a folder down, or anywhere
+      // Spotlight knows) leaves nothing counted as this one's.
+      const ids = new Map()
+      for (const s of spot) if (s?.id) ids.set(s.id, (ids.get(s.id) || 0) + 1)
       const leftDirs = []
       for (const d of [...new Set(LEFTOVERS.map(([x]) => x))]) if (await root(path.join(LIB(), d), skipped)) leftDirs.push(d)
       for (const { app, s, name } of pick) {
         const self = await found(app, o)
         if (!self) continue
         const left = []
-        for (const [d, f] of LEFTOVERS) {
-          if (!leftDirs.includes(d)) continue
-          // (Apple's own keep theirs in Containers; and never one of the folders macOS asks about.)
-          if (f.startsWith('B') && (!s.id || /^com\.apple\./i.test(s.id) || ids.get(s.id) > 1)) continue
-          if (!f.startsWith('B') && names.get(name) > 1) continue
-          const leaf = f.startsWith('B') ? `${s.id}${f.slice(1)}` : name
-          if (!leaf || /[\\/]/.test(leaf) || leaf.length < 3 || /^\.+$/.test(leaf)) continue
-          if (ASKED_FIRST.has(`${d}/${leaf}`.toLowerCase())) continue
-          const p = await found(path.join(LIB(), d, leaf), o)
-          if (p && !left.some((x) => x.p === p.p)) left.push(p)
+        const shared = ids.get(s.id) > 1 || (await withId(s.id, c.signal)).some((x) => x !== app)
+        if (!shared) {
+          for (const d of leftDirs) {
+            for (const leaf of leavesOf(d, s.id)) {
+              const p = await found(path.join(LIB(), d, leaf), o)
+              if (p && !left.some((x) => x.p === p.p)) left.push(p)
+            }
+          }
         }
-        push({ id: `app:${tilde(app)}`, kind: 'apps', name, last: s.used || null, regrows: false, tick: false, size: self.size + sum(left), left: left.length, paths: [self, ...left] })
+        push({ id: `app:${tilde(app)}`, kind: 'apps', name, bid: idOk(s.id) ? s.id : null, last: s.used || null, regrows: false, tick: false, size: self.size + sum(left), left: left.length, paths: [self, ...left] })
       }
     }
   }
@@ -367,53 +434,107 @@ export async function recommend(c) {
   c.text(said(result))
   keep('space-recs', result)
 }
-// In a line, for Chief of Staff (`bridge tool run space-recs`).
+// In a line, for Chief of Staff (`bridge tool run space-recs`): how much and how many, never what
+// (an app's name, a file's, goes no further than this computer's own screens).
 export function said(r) {
   if (!r.items.length) return 'Nothing to suggest: no big caches, build files, old downloads or unused apps were found.'
-  const list = r.items.slice(0, 8).map((x) => `${x.kind === 'apps' ? `${x.name} (an app not opened in 6 months)` : x.name} ${fmtBytes(x.size)}`).join(', ')
-  return `${fmtBytes(r.total)} can go, ${fmtBytes(r.regrows)} of it comes back by itself: ${list}. Nothing goes until you tick it and say OK in What's Using Space's Recommendations.`
+  const can = r.items.filter((x) => !x.advice)
+  const apps = can.filter((x) => x.kind === 'apps').length
+  return `${fmtBytes(r.total)} can go, in ${can.length} recommendation${can.length === 1 ? '' : 's'}${apps ? ` (${apps} of them apps not opened in 6 months)` : ''}, ${fmtBytes(r.regrows)} of it coming back by itself. Nothing goes until you tick it and say OK in What's Using Space's Recommendations, on this computer or your phone.`
 }
 
 // ---------- To the Trash ----------
 // Whether abs is a path of this kind, where it was found: an item of DerivedData, a simulator, a
 // backup, one of the caches as it is, in Downloads, an app in an Applications folder or what it left
 // in Library. Checked against where each is now (the real folders), so nothing else can be named.
-// Settles with the path as it really is (to move), or null.
-async function allowed(kind, abs) {
+// Settles with the path as it really is (to move), or null. item: the row it's in (an app's own
+// bundle id, for what it left: only a name made from it, as the look made them).
+async function allowed(item, abs) {
+  const kind = item.kind
   const real = async (p) => { const w = await whereIs(p); return w.real && await there(w.real) ? w.real : null }
   const parent = await real(path.dirname(abs))
   if (!parent) return null
   const at = path.join(parent, path.basename(abs))
   const childOf = async (dir) => { const d = await real(dir); return !!d && parent === d }
   const oneOf = async (list) => (await Promise.all(list.map(real))).some((r) => r && r === at)
+  const leftover = async () => {
+    for (const d of [...new Set(LEFTOVERS.map(([x]) => x))]) if (await childOf(path.join(LIB(), d)) && leavesOf(d, item.bid).includes(path.basename(at))) return true
+    return false
+  }
   const ok = kind === 'xcode' ? await childOf(DERIVED())
     : kind === 'simulators' ? await childOf(SIMS())
       : kind === 'iphone' ? await childOf(BACKUPS())
         : CACHES[kind] ? await oneOf(CACHES[kind].where())
           : kind === 'disk-images' || kind === 'duplicates' ? await (async () => { const d = await real(downloads()); return !!d && at !== d && under(at, d) })()
             // An app directly in an Applications folder, or what it left directly in one of Library's.
-            : kind === 'apps' ? ((/\.app$/i.test(at) && (await Promise.all(appDirs().map(childOf))).some(Boolean)) || (await Promise.all(LEFTOVER_DIRS().map(childOf))).some(Boolean))
+            : kind === 'apps' ? ((/\.app$/i.test(at) && (await Promise.all(appDirs().map(childOf))).some(Boolean)) || await leftover())
               : false
   return ok ? at : null
 }
 const forbidden = (abs) => (deps.keptOut?.() || []).some((k) => under(abs, k) || under(k, abs))
+// What a row can't be moved for now, though it's where the look found it: an app opened since, or
+// running; something that isn't to come back by itself changed since (a backup made again, a
+// simulator used, a download touched); a second copy whose original isn't beside it at its size.
+async function stillSo(item, real, kept, running) {
+  // (The app itself is its row's first path; what it left comes after, whatever it's called.)
+  if (item.kind === 'apps' && kept.p === item.paths[0]?.p) {
+    if (running.some((r) => under(r, real))) return 'It\'s open now: quit it first, then look again.'
+    const s = (await spotlight([real]))[0] || {}
+    if (!unused(s, Date.now())) return 'It\'s been opened since the look.'
+  }
+  if (!item.regrows || item.kind === 'simulators') {
+    const m = await sizeOf(real)
+    if (!m) return 'It isn\'t there any more.'
+    if (m.newest > Date.parse(kept.at) + 2000) return item.kind === 'simulators' ? 'It\'s been used since the look.' : 'It\'s changed since the look: look again.'
+  }
+  if (item.kind === 'duplicates') {
+    const twin = await fsp.lstat(path.join(path.dirname(real), String(kept.of || ''))).catch(() => null)
+    const self = await fsp.lstat(real).catch(() => null)
+    if (!kept.of || !twin || twin.isSymbolicLink() || !self || twin.size !== self.size || self.size !== kept.bytes) return 'The file it\'s a copy of isn\'t beside it at the same size any more.'
+  }
+  return null
+}
+// Moved aside first, into a folder of its own made just now in the folder it was checked in, and
+// checked again there (the same file, and that folder still where it was checked: nothing swapped
+// for a link meanwhile), so what goes to the Trash is what was checked. Settles with { at, dir }; put
+// back and thrown when it isn't so. (In a folder only the system may change, /Applications, it goes
+// from where it is: nothing else can swap it.)
+async function stage(real, id) {
+  const parent = path.dirname(real)
+  let dir
+  try { dir = await fsp.mkdtemp(path.join(parent, '.bridge-moving-')) } catch (e) {
+    const st = await fsp.lstat(parent).catch(() => null)
+    if (st && !st.isSymbolicLink() && st.uid === 0 && !(st.mode & 0o002)) return { at: real, dir: null }
+    throw e
+  }
+  const at = path.join(dir, path.basename(real))
+  const back = async () => { await fsp.rename(at, real).catch(() => {}); await fsp.rmdir(dir).catch(() => {}) }
+  try { await fsp.rename(real, at) } catch (e) { await fsp.rmdir(dir).catch(() => {}); throw e }
+  const w = await whereIs(at)
+  const st = await fsp.lstat(at, { bigint: true }).catch(() => null)
+  if (w.real !== at || !st || st.isSymbolicLink() || `${st.dev}:${st.ino}` !== id) { await back(); throw new Error('It moved while it was being checked: look again.') }
+  return { at, dir }
+}
 
 // Moves what was ticked and shown to the Trash: { at, items: [{ id, paths }] } as the person saw
-// them, here (at the computer) or not. Each path must be one this look found for that item, still
-// there as the same file, and of its kind (allowed); anything else is refused, said, and left. What
-// went comes off the kept look, and what came back is kept for Home (freed).
+// them, here (in this computer's window) or from a phone (by: { name, kind }). Each path must be one
+// this look found for that item, still there as the same file, of its kind (allowed), unchanged since
+// (stillSo), and the look not older than LOOK_MS; anything else is refused, said, and left. What went
+// comes off the kept look, and what came back is kept for Home (freed), with the phone that did it.
 let moving = null
 export const isMoving = () => !!moving
-export async function trash({ at, items, here = true } = {}) {
+export async function trash({ at, items, here = true, by = null } = {}) {
   if (moving) throw why('Moving to the Trash already: one at a time.', 'Wait for it to finish.')
   const look = keptOf('space-recs')[0]
   if (!look || look.at !== at) throw why('These recommendations have changed since you looked.', 'Look again, and pick them again.')
+  if (Date.now() - Date.parse(look.at) > LOOK_MS) throw why('These recommendations are from over 6 hours ago.', 'Look again, and pick them again.')
   if (!Array.isArray(items) || !items.length) throw why('Nothing was picked to move to the Trash.', null)
   // (More than any look finds: refused whole, so nothing is left out unsaid.)
   if (items.length > 500 || items.some((x) => (Array.isArray(x?.paths) ? x.paths.length : 0) > 10_000)) throw why('That\'s more than one look finds.', 'Look again, and pick them again.')
-  if (isMac() && !here && !process.env.BRIDGE_TRASH && !fs.existsSync('/usr/bin/trash')) throw why('On this Mac, Finder moves things to the Trash, and macOS asks about that at the computer first.', 'Move them to the Trash from Bridge AI on the computer itself.')
+  if (isMac() && !here && !process.env.BRIDGE_TRASH && !(await there('/usr/bin/trash'))) throw why('On this computer, Finder moves things to the Trash, and macOS asks about that at the computer first.', 'Move them to the Trash from Bridge AI on the computer itself.')
   moving = (async () => {
     const moved = [], failed = []
+    const running = items.some((x) => String(x?.id || '').startsWith('app:')) ? await runningNow() : []
     for (const want of items) {
       const item = look.items.find((x) => x.id === want?.id)
       const asked = Array.isArray(want?.paths) ? want.paths.map(String) : []
@@ -421,6 +542,13 @@ export async function trash({ at, items, here = true } = {}) {
       // An app from another device: macOS may ask at the computer before one goes (App Management),
       // with nobody there to answer.
       if (item.kind === 'apps' && !here) { for (const p of asked) failed.push({ path: p, why: 'An app goes to the Trash from Bridge AI on the computer itself, where macOS may ask first.' }); continue }
+      // (An app open now, or opened since: none of it goes, what it left included.)
+      const self = item.kind === 'apps' && item.paths[0]
+      if (self && asked.length) {
+        const real = await allowed(item, path.resolve(untilde(self.p)))
+        const no = real ? await stillSo(item, real, self, running) : null
+        if (no) { for (const p of asked) failed.push({ path: p, why: no }); continue }
+      }
       for (const p of asked) {
         const kept = item.paths.find((x) => x.p === p)
         if (!kept) { failed.push({ path: p, why: 'It isn\'t one this look found.' }); continue }
@@ -428,14 +556,23 @@ export async function trash({ at, items, here = true } = {}) {
         try {
           if (forbidden(abs)) throw new Error('Bridge AI keeps out of that folder.')
           deps.notFromAfar?.(abs, { here })
-          const real = await allowed(item.kind, abs)
+          const real = await allowed(item, abs)
           if (!real || forbidden(real)) throw new Error('It isn\'t where this look found it any more.')
           const st = await fsp.lstat(real, { bigint: true }).catch(() => null)
           if (!st) throw new Error('It isn\'t there any more.')
           if (st.isSymbolicLink() || `${st.dev}:${st.ino}` !== kept.id) throw new Error('Another file is there now: look again.')
-          await deps.trash(real)
+          const no = await stillSo(item, real, kept, running)
+          if (no) throw new Error(no)
+          const staged = await stage(real, kept.id)
+          try {
+            await deps.trash(staged.at)
+          } catch (e) {
+            // (Not taken: back where it was.)
+            if (staged.dir) await fsp.rename(staged.at, real).catch(() => {})
+            throw e
+          } finally { if (staged.dir) await fsp.rmdir(staged.dir).catch(() => {}) }
           // (Gone from where it was, or it didn't move.)
-          if (await there(real)) throw new Error('The Trash didn\'t take it.')
+          if (await there(staged.at)) throw new Error('The Trash didn\'t take it.')
           moved.push({ id: item.id, p, size: kept.size })
         } catch (e) {
           failed.push({ path: p, why: plain(e, item) })
@@ -449,7 +586,7 @@ export async function trash({ at, items, here = true } = {}) {
     // (A look made meanwhile is newer: it stays.)
     if (keptOf('space-recs')[0]?.at === look.at) keep('space-recs', { ...look, items: left, total: can.reduce((n, x) => n + x.size, 0), regrows: can.filter((x) => x.regrows).reduce((n, x) => n + x.size, 0) })
     const bytes = moved.reduce((n, m) => n + m.size, 0)
-    if (moved.length) keep('space-freed', { at: new Date().toISOString(), bytes, n: moved.length, from: here ? 'computer' : 'phone' })
+    if (moved.length) keep('space-freed', { at: new Date().toISOString(), bytes, n: moved.length, from: here ? 'computer' : 'phone', ...(by ? { by: { name: String(by.name || '').slice(0, 60), kind: 'phone' } } : {}) })
     return { moved: moved.map(({ p, size }) => ({ path: p, size })), failed, bytes }
   })()
   try { return await moving } finally { moving = null }
@@ -466,5 +603,5 @@ function plain(e, item) {
 // What came back, for Home: what went to the Trash in the last 30 days, and when last.
 export function freed() {
   const list = keptOf('space-freed').filter((x) => Date.now() - Date.parse(x.at) < 30 * DAY)
-  return list.length ? { bytes: list.reduce((n, x) => n + x.bytes, 0), n: list.reduce((n, x) => n + x.n, 0), at: list[0].at } : null
+  return list.length ? { bytes: list.reduce((n, x) => n + x.bytes, 0), n: list.reduce((n, x) => n + x.n, 0), at: list[0].at, last: { bytes: list[0].bytes, at: list[0].at, by: list[0].by || null } } : null
 }

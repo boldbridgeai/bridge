@@ -1,0 +1,15 @@
++-o AppleSmartBattery  <class AppleSmartBattery, id 0x100000abc, registered, matched, active, busy 0 (0 ms), retain 8>
+    {
+      "ExternalConnected" = Yes
+      "MaxCapacity" = 100
+      "CurrentCapacity" = 52
+      "CycleCount" = 418
+      "Temperature" = 3150
+      "VirtualTemperature" = 3600
+      "InstantAmperage" = 18446744073709550116
+      "Amperage" = 18446744073709550316
+      "AdapterDetails" = {"Watts"=20,"Name"="20W USB-C Power Adapter","Current"=1000}
+      "BatteryData" = {"CurrentCapacity"=52,"AppleRawMaxCapacity"=4120,"DesignCapacity"=4629,"NominalChargeCapacity"=4166,"MaxCapacity"=100}
+      "FullyCharged" = No
+      "IsCharging" = No
+    }
