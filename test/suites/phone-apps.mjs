@@ -80,7 +80,7 @@ try {
   for (const f of ['src/App.jsx', 'src/demo/DemoBar.jsx', 'src/components/meetings/recording.jsx', 'src/phonetools/main.jsx']) for (const m of read(f).matchAll(/window\.bridgeAndroid\??\.(\w+)/g)) calls.add(m[1])
   const missing = [...calls].filter((c) => !new RegExp(`\\b${c}[:,]`).test(js))
   ok(calls.size >= 12 && !missing.length, 'its script gives every call the pages make (relay/web/shell.js, Bridge AI\'s frame and the bundled UIs)', { calls: [...calls], missing })
-  ok(/if \(window !== window\.top\) \{ window\.bridgeAndroid = \{ recording \}; return \}/.test(js) && /home: \(\) => post\('home'\), recording \}; return \}/.test(js), 'and a frame gets only recording, a bundled UI only home', null)
+  ok(/if \(window !== window\.top\) \{ window\.bridgeAndroid = \{ recording \}; return \}/.test(js) && /home: \(\) => post\('home'\), recording \}; return \}/.test(js), 'and a frame gets only recording, a bundled UI only home (the phone\'s own tools also what you shared: below)', null)
 
   // ---------- The phone's own tools: what only the app can do for them ----------
   // Android: their own channel, for the page of tools (an address of its own) and the phone page
@@ -113,6 +113,34 @@ try {
     'the page reads each file from the app at /_relay/shared/<id>/<n> (never the relay), only the batch it holds', null)
   ok(handler.indexOf('"sharedDone" ->') > handler.indexOf('if (origin == null || origin != relay) return') && /shared: \(\) => JSON\.stringify\(shared\)/.test(js) && /sharedDone: \(id\) => post\('sharedDone'/.test(js),
     'only the page showing, from its main frame, says they\'re sent or let go (and they\'re deleted)', null)
+  // With no computer paired, what's shared opens the phone's own tools (bundled in assets/tools, when
+  // the app has them) instead of only waiting on the start screen; there, too, Open in Tools. Those
+  // tools alone are given the batch and its files, on the app's own addresses, only while they show,
+  // and say from their main frame that it's gone to one of them or was let go.
+  const came = main.slice(main.indexOf('private fun sharedCame()'), main.indexOf('private fun tellShared()'))
+  ok(/r == null && sharedToTools\(\) -> openBundled\(TOOLS\)\s+r == null -> showStart\(null\)/.test(came) && /if \(r == null && intent\.hasExtra\(SHARED\) && sharedToTools\(\)\) return openBundled\(TOOLS\)/.test(main) && /private fun sharedToTools\(\) = bridgeOn && hasBundled\(TOOLS\)/.test(main),
+    'Android: shared with no computer paired opens the phone\'s own tools with it, when the app has them (else the start screen says it waits)', came)
+  ok(/if \(tools\) box\.addView\(Button\(this\)\.apply \{ text = "Open in Tools"; setOnClickListener \{ openBundled\(TOOLS\) \} \}, wide\)/.test(main) && /TOOLS -> if \(hasBundled\(TOOLS\)\) openBundled\(TOOLS\)/.test(handler),
+    'the start screen and the phone page can open them in Tools', null)
+  ok(/location\.origin !== \$\{JSONObject\.quote\(own \?: ""\)\} && location\.pathname\.startsWith\('\/assets\/\$TOOLS\/'\)\) \{ const shared = \$\{SharedFiles\.json\(this\)\}; window\.bridgeAndroid = \{ home: \(\) => post\('home'\), recording, shared: \(\) => JSON\.stringify\(shared\), sharedDone: /.test(js),
+    'the bundled tools page alone (not the demo, not Cloud agents) gets the batch, and a way to say it\'s gone', null)
+  ok(/isAppOwn\(request\.url\) && \(request\.url\.path \?: ""\)\.startsWith\("\/_relay\/shared\/"\) ->\s+if \(lastBundled == TOOLS && \(request\.method == null \|\| request\.method == "GET"\)\) SharedFiles\.serve\(/.test(main) && /private fun isAppOwn\(url: Uri\) = url\.scheme == "https" && \(url\.host == BUNDLED_HOST \|\| url\.host\?\.endsWith\("\.\$BUNDLED_HOST"\) == true\)/.test(main),
+    'their files come from the app on its own addresses (never the web), only while the tools show', null)
+  const bundledAt = handler.slice(handler.indexOf('if (origin == BUNDLED_ORIGIN'), handler.indexOf('if (origin == null || origin != relay) return'))
+  ok(/if \(type == "sharedDone" && showingBundled && lastBundled == TOOLS\) SharedFiles\.done\(/.test(bundledAt) && handler.indexOf('if (origin == BUNDLED_ORIGIN') > frameAt,
+    'and say it\'s gone from their main frame, while they show', bundledAt)
+  // The iPhone app the same way: its own tools (bridge-ui://tools, when it has them) open with what's
+  // shared when no computer is paired; they alone get the batch (bridgeNative.shared) and its files
+  // (BundledUI, only for tools, only while they show), and only they, from their main frame, say
+  // it's gone.
+  const bui = read('mobile', 'ios', 'BridgeAI', 'BundledUI.swift')
+  const take = wvc.slice(wvc.indexOf('func takeShared(_ id: String?)'), wvc.indexOf('// ---------- the computers ----------'))
+  ok(/if relay == nil, BundledUI\.has\("tools"\) \{ return openBundled\("tools"\) \}\s+guard !showingBundled, pageReady/.test(take) && /if shared\.take\(nil\), relay == nil, BundledUI\.has\("tools"\) \{ return openBundled\("tools"\) \}/.test(wvc),
+    'iPhone: shared with no computer paired opens the phone\'s own tools with it, when the app has them (as it opens, or while it\'s open)', take)
+  ok(/let given = name == "tools" \? ", shared: \\\(shared\.json\(\)\)" : ""/.test(wvc) && /if name == "tools", url\.path\.hasPrefix\("\/_relay\/shared\/"\)/.test(bui) && /bundled\.shared = \{ \[weak self\] path, range in self\?\.bundledName == "tools" \? self\?\.shared\.serve\(path, range: range\) : nil \}/.test(wvc),
+    'iPhone: only the tools page gets the batch, and its files, only while it shows', null)
+  ok(/let toolsSaid = type == "shared-done" && bundledName == "tools" && origin\.protocol == BundledUI\.scheme && origin\.host == "tools"/.test(wvc) && /if showingBundled && type != "home" && type != "log" && !toolsSaid \{ return \}/.test(wvc) && wvc.indexOf('let toolsSaid') > wvc.indexOf('let page = message.frameInfo.isMainFrame'),
+    'iPhone: and only it, from its main frame, says it\'s gone; the demo and Cloud agents still only go back to the start', null)
 
   // ---------- The apps' scanner, for Bridge AI's Scan QR code ----------
   // A page can open the scanner and no more: what's scanned pairs as an opened pairing link does

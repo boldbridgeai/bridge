@@ -9,7 +9,8 @@ import WebKit
 // agents on Cursor, Copilot, Jules or Claude with your own keys, kept by the app (CloudBridge), and
 // the phone's own tools, with what only the app can do for them (PhoneTools).
 // What you share to Bridge AI from another app (the share extension, Share/) is held by the app
-// (SharedFiles) and given to the phone page, which hands it to Bridge AI to say where it goes.
+// (SharedFiles) and given to the phone page, which hands it to Bridge AI to say where it goes; with
+// no computer paired, to the phone's own tools instead, when the app has them (bundled: tools/).
 final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, UIGestureRecognizerDelegate {
     static let scheme = "bridge-app"
     private static let shell = URL(string: "bridge-app://app/_relay/shell")!
@@ -60,6 +61,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         tunnel.web = web
         tools.host = self
         tunnel.shared = { [weak self] path, range in self?.shared.serve(path, range: range) }
+        bundled.shared = { [weak self] path, range in self?.bundledName == "tools" ? self?.shared.serve(path, range: range) : nil }
         view = web
         addBackSwipe()
         // Back from the background with the page's process gone (iOS ends it for memory): it starts again.
@@ -68,8 +70,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // Shared from another app before the app opened (the extension couldn't open it): it opens with them.
-        shared.take(nil)
+        // Shared from another app before the app opened (the extension couldn't open it): it opens with
+        // them; with no computer paired, in the phone's own tools.
+        if shared.take(nil), relay == nil, BundledUI.has("tools") { return openBundled("tools") }
         #if DEBUG
         // For testing on the simulator, which has no camera: launch with -pair <link>.
         if let link = UserDefaults.standard.string(forKey: "pair"), usePairingLink(link) { return }
@@ -94,8 +97,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         // main frame alone).
         ucc.addScriptMessageHandler(tools, contentWorld: .page, name: PhoneTools.name)
         let pairing = Keychain.computers().first(where: { $0["relay"] as? String == relay })?["pairing"]
-        // bundled: the UIs in the app the page can offer (the demo, Cloud agents, the phone's tools).
-        // shared: what you shared from another app, held now (SharedFiles).
+        // bundled: the UIs in the app the page can offer (the demo, Cloud agents, the phone's own
+        // tools). shared: what you shared from another app, held now (SharedFiles).
         ucc.addUserScript(WKUserScript(source: """
             window.bridgeNative = { platform: 'ios', relay: \(Self.js(relay)), pairing: \(Self.js(pairing)), computers: \(Self.js(listed())), bundled: \(Self.js(["demo", "cloud", "tools"].filter(BundledUI.has))), shared: \(shared.json()), post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -125,10 +128,13 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     // A UI bundled in the app (BundledUI), in place of the phone page. It knows nothing of your
     // computers, and can only ask to go back to the start (bridgeNative.post({ type: 'home' })).
     // Cloud agents alone also gets its channel for keys and requests (CloudBridge), and the phone's
-    // tools theirs (PhoneTools).
+    // tools theirs (PhoneTools). The phone's own tools alone are given what you shared from another
+    // app (shared, and its files: BundledUI), and can say it's gone to one of them or you let it go
+    // (shared-done).
     private func openBundled(_ name: String) {
         guard BundledUI.has(name) else { return }
         bundledName = name
+        if name == "tools" { givenShared = shared.current?.id }
         UIApplication.shared.isIdleTimerDisabled = false
         let ucc = web.configuration.userContentController
         ucc.removeAllUserScripts()
@@ -136,8 +142,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         ucc.removeScriptMessageHandler(forName: PhoneTools.name, contentWorld: .page)
         if name == "cloud" { ucc.addScriptMessageHandler(cloud, contentWorld: .page, name: CloudBridge.name) }
         if name == "tools" { ucc.addScriptMessageHandler(tools, contentWorld: .page, name: PhoneTools.name) }
+        let given = name == "tools" ? ", shared: \(shared.json())" : ""
         ucc.addUserScript(WKUserScript(source: """
-            window.bridgeNative = { platform: 'ios', post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
+            window.bridgeNative = { platform: 'ios'\(given), post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         logConsole(ucc)
         web.load(URLRequest(url: BundledUI.url(name)))
@@ -164,8 +171,10 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         let origin = message.frameInfo.securityOrigin
         let page = message.frameInfo.isMainFrame && [Self.scheme, BundledUI.scheme].contains(origin.protocol)
         guard type == "log" || page || ((type == "recording" || type == "save") && origin.protocol == Self.scheme) else { return }
-        // A bundled UI can only go back to the start.
-        if showingBundled && type != "home" && type != "log" { return }
+        // A bundled UI can only go back to the start, and the phone's own tools say what you shared
+        // went to one of them, or you let it go.
+        let toolsSaid = type == "shared-done" && bundledName == "tools" && origin.protocol == BundledUI.scheme && origin.host == "tools"
+        if showingBundled && type != "home" && type != "log" && !toolsSaid { return }
         switch type {
         case "open": if let name = m["name"] as? String { openBundled(name) }
         case "home": load(fragment: nil)
@@ -264,9 +273,11 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     // What you shared from another app, out of the extension's container (by its id, or the newest
     // there): the phone page hears of it now, or, with another page showing (a bundled UI) or this one
     // still loading, it's loaded again with it.
+    // With no computer paired, the phone's own tools open with it instead, when the app has them.
     func takeShared(_ id: String?) {
         shared.take(id)
         guard let batch = shared.current, batch.id != givenShared else { return }
+        if relay == nil, BundledUI.has("tools") { return openBundled("tools") }
         guard !showingBundled, pageReady else { return load(fragment: nil) }
         givenShared = batch.id
         web.evaluateJavaScript("window.bridgeShared && window.bridgeShared(\(shared.json()))")

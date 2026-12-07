@@ -19,6 +19,7 @@ import { askText, toolSaid } from '../tools.js'
 import { sendFiles, stopSending, intoOptions, intoBody, HostedNote, fmtSize } from '../components/Transfers.jsx'
 import { useShared, letGo, filesOf, whatOf, EACH } from './shared.js'
 import { phoneSide, openOnPhone, scanPaper, thisPhone } from './phone.js'
+import Thumbs from './Thumbs.jsx'
 import './share.css'
 
 export default function SharedHost() {
@@ -37,9 +38,6 @@ function useComputers() {
   useEffect(() => api_?.subscribe(() => setList(api_.list())), [api_])
   return { list, open: (r) => api_?.open(r) }
 }
-
-const IMAGE = /^image\/(jpeg|png|gif|webp|heic|heif|avif|bmp)$/
-const PICTURE_MAX = 15 * 1024 * 1024 // a thumbnail is read whole: not of a bigger one
 
 function SharedSheet({ batch, onClose }) {
   const [things, setThings] = useState(() => filesOf(batch))
@@ -287,29 +285,5 @@ function SharedSheet({ batch, onClose }) {
       </div>
     </div>,
     document.body,
-  )
-}
-
-// The pictures shared, small, and an icon for anything else (a few at most).
-function Thumbs({ things }) {
-  const [urls, setUrls] = useState({})
-  const few = things.slice(0, 4)
-  useEffect(() => {
-    let live = true
-    const made = []
-    for (const f of few) {
-      if (!IMAGE.test(f.type || '') || f.size > PICTURE_MAX) continue
-      ;(f.blob ? f.blob() : Promise.resolve(f)).then((b) => { if (!live) return; const u = URL.createObjectURL(b); made.push(u); setUrls((x) => ({ ...x, [f.name]: u })) }, () => {})
-    }
-    return () => { live = false; for (const u of made) URL.revokeObjectURL(u) }
-  }, [things]) // eslint-disable-line react-hooks/exhaustive-deps
-  const more = things.length - few.length
-  return (
-    <div className="sh-thumbs" aria-hidden="true">
-      {few.map((f, i) => (urls[f.name]
-        ? <img key={i} src={urls[f.name]} alt="" onError={() => setUrls((x) => ({ ...x, [f.name]: null }))} />
-        : <span key={i} className="sh-thumb"><Icon name={/^image\//.test(f.type || '') ? 'image' : /pdf$/.test(f.type || '') ? 'file' : f.words ? (f.words.some((w) => w.kind === 'link') ? 'link' : 'type') : 'doc'} size={18} /></span>))}
-      {more > 0 && <span className="sh-thumb sh-more-n">+{more}</span>}
-    </div>
   )
 }

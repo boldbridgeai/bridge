@@ -580,7 +580,9 @@ function linkOnly() {
 // your computer: src/share) shows where they can go, reads each file from the app at
 // /_relay/shared/<id>/<n> (a part at a time, with Range), and says when they've gone (done), so the
 // app lets go of them. With no Bridge AI to show it (no computer paired yet, one that isn't
-// answering, or Bridge AI there from before this), a card here says so, with Let Them Go.
+// answering, or Bridge AI there from before this), a card here says so, with Let Them Go, and Open in
+// Tools where the app has the phone's own tools (bundled: src/phonetools), which take them there
+// (src/share/OnPhone.jsx). With no computer paired the app opens those tools with them itself.
 const SHARED_MAX = 100
 const SHARED_ID = /^[A-Za-z0-9_-]{8,64}$/
 const sharedText = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '')
@@ -646,15 +648,21 @@ function sharedCard() {
   if (!showing) return
   const what = shared.items.length ? sharedWhat(shared) : 'Nothing'
   const name = thisComputer() === 'Your computer' ? 'your computer' : thisComputer()
+  // (The phone's own tools take files: words and links go to a computer.)
+  const tools = bundledUis.includes('tools') && shared.items.some((x) => x.kind === 'file')
+  $('shared-tools').hidden = !tools
   $('shared-title').textContent = shared.items.length ? `${what} from another app` : 'Nothing could be taken from that app'
   const left = shared.left.length ? ` ${shared.left.length === 1 ? `${shared.left[0].name} was` : `${shared.left.length} files were`} too big to take from the phone (2 GB at most).` : ''
   $('shared-text').textContent = (sharedStuck
-    ? `Bridge AI on ${name} can't take things shared from the phone yet. Update Bridge AI there, then share again.`
+    ? `Bridge AI on ${name} can't take things shared from the phone yet. Update Bridge AI there, then share again${tools ? ', or open them in one of this phone\'s own tools' : ''}.`
     : !paired?.hostKey && !$('pair').hidden
-      ? 'Pair a computer to send them to it. They wait here meanwhile.'
+      ? (tools ? 'Open them in one of this phone\'s own tools, or pair a computer to send them to it. They wait here meanwhile.' : 'Pair a computer to send them to it. They wait here meanwhile.')
       : `They wait here until Bridge AI on ${name} opens, then it asks where they go.`) + left
 }
 $('shared-go').onclick = () => { if (shared) sharedDone(shared.id) }
+// The phone's own tools, with them (the app gives them to that page: it lets go of them once one
+// of its tools has them, or you let them go there).
+$('shared-tools').onclick = () => { if (shared) openBundled('tools') }
 shared = sharedOf(native ? native.shared : (() => { try { return JSON.parse(window.bridgeAndroid?.shared?.() || 'null') } catch { return null } })())
 
 // ---------- agents at work, on the lock screen (the apps) ----------

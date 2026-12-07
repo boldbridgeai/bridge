@@ -7,23 +7,31 @@ import { openTool } from '../components/tools/toolsapi.js'
 import { PHONE_TOOL } from './shared.js'
 
 // (Empty in a build without the phone's own tools.)
-const mods = import.meta.glob('../phonetools/catalog.js')
+const mods = import.meta.glob(['../phonetools/catalog.js', '../phonetools/native.js'])
 const relayTools = (() => { try { return typeof window.parent.bridgeRelay?.tools === 'function' ? window.parent.bridgeRelay.tools : null } catch { return null } })()
+// Whether this build has the phone's own tools at all.
+export const hasPhoneTools = !!mods['../phonetools/catalog.js']
 
 // This phone, in a word, for the sheet's list: "This iPhone".
 export const thisPhone = () => (/iPad/.test(navigator.userAgent) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : null)
 
-// What the phone can do with these files: { tools: its own tools that take them, scan }.
+// What the phone can do with these files: { tools: its own tools that take them, scan, big: the
+// first too big for them (they work on a file in the phone's memory), or null }. What the app can
+// do on this phone (caps) is asked of the app: through the phone page from Bridge AI's frame, or
+// from the page of the phone's own tools itself (their native.js).
 export async function phoneSide(files) {
   let caps = {}
   if (relayTools) caps = (await relayTools('caps').catch(() => null)) || {}
+  else if (mods['../phonetools/native.js']) caps = (await (await mods['../phonetools/native.js']()).caps().catch(() => null)) || {}
   const cat = mods['../phonetools/catalog.js']
-  if (!cat) return { tools: [], scan: !!caps.scan }
+  const big = files.find((f) => f.size > PHONE_TOOL) || null
+  if (!cat) return { tools: [], scan: !!caps.scan, big }
   const { phoneTools } = await cat()
   const names = files.map((f) => f.name)
-  // (They work on a file in the phone's memory: not a big one.)
-  const small = files.length > 0 && files.every((f) => f.size <= PHONE_TOOL)
-  return { tools: small ? phoneTools(caps).filter((x) => x.files !== 'none' && fits(x, names, x)) : [], scan: !!caps.scan }
+  // (A tool worked out as you type reads only a file picked in its form: not one of these. One that
+  // joins files needs as many as it joins.)
+  const tools = files.length > 0 && !big ? phoneTools(caps).filter((x) => x.files !== 'none' && !x.local && !(x.files === 'join' && names.length < (x.min || 1)) && fits(x, names, x)) : []
+  return { tools, scan: !!caps.scan, big }
 }
 
 // One of them opened on the files (each a File, read from the app first).
