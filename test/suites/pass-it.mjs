@@ -11,7 +11,8 @@
 //   - What's for a phone: that phone alone sees and takes it. A phone takes what's copied on Studio
 //     only while Studio lets it, and can't change that, nor Copy Here, Paste There.
 //   - Limits, said in words; a device that isn't yours (not proven, not kept, removed, or an id that
-//     isn't one of yours) refused.
+//     isn't one of yours) refused. What waits for a phone that never looks can't fill Studio: words
+//     count as files do, and past 200 things kept, more is refused.
 //   - A computer that's off: what's for it waits, and goes once it's back.
 //   - Copy Here, Paste There: what's copied goes by itself, a password manager's doesn't, and what
 //     arrived from another of your devices isn't sent back.
@@ -38,6 +39,7 @@ const CONCEALED = 'org.nspasteboard.ConcealedType'
   ok(withheld({ os: 'linux', types: ['text/plain', LINUX_HINT], hint: 'secret' }) === 'concealed' && withheld({ os: 'linux', types: ['text/plain'] }) === null, 'Linux: KeePassXC\'s x-kde-passwordManagerHint (secret) is never passed')
   ok(kindOfText(' https://example.com/a?b=1 ') === 'link' && kindOfText('see https://example.com') === 'text' && kindOfText('javascript:alert(1)') === 'text' && kindOfText('file:///etc/passwd') === 'text', 'a link is one web address alone; anything else is words (never a script or a file address as a link)')
   ok(cleanName('../../etc/passwd') === 'passwd' && cleanName('..\\..\\x.exe') === 'x.exe' && cleanName('.hidden') === 'hidden' && cleanName('') === 'File', 'a file\'s name keeps no folders and nothing hidden')
+  ok(cleanName('invoice\u202Efdp.exe') === 'invoicefdp.exe' && cleanName('Re\u2028port\u3164\ufe0f.pdf') === 'Report.pdf' && cleanName('CON') === '_CON' && cleanName('nul.txt') === '_nul.txt', 'nor anything that shows as nothing or turns what follows round (a right-to-left mark hiding ".exe"), nor one of Windows\' own names (CON)', [cleanName('invoice\u202Efdp.exe'), cleanName('CON')])
 }
 
 const relays = []
@@ -240,6 +242,24 @@ try {
   ok(!(await list(b)).items.some((i) => i.text === autoSecret) && sa2.auto.last?.ok === false && /password/.test(sa2.auto.last.why), 'a password manager\'s copy isn\'t sent by itself either, and Studio says why', sa2.auto.last)
   await a.api('/passit/settings', { auto: [] }, 'PUT')
   await b.api('/passit/settings', { auto: [] }, 'PUT')
+
+  // ---------- what waits can't fill Studio ----------
+  // Phones that never look: what's for them waits on Studio, words as well as files.
+  const idle = await phone('Idle')
+  const drawer = await phone('Drawer')
+  const filler = await phone('Filler')
+  const f24 = Buffer.alloc(Math.floor(24.9 * 1048576), 7)
+  for (let i = 0; i < 4; i++) await filler.request('POST', `/api/passit/send?to=${idle.deviceId}&kind=file&name=big${i}.bin&type=application/octet-stream`, new Uint8Array(f24))
+  const onTop = await filler.request('POST', '/api/passit/send', { to: idle.deviceId, kind: 'text', text: 'w'.repeat(LIMITS.textKB * 1024 - 64) })
+  ok(onTop.status === 413 && onTop.json?.code === 'waitingFull', `words waiting for a phone count towards what may wait for it (${LIMITS.waitingMB} MB), as a file does`, { status: onTop.status, json: onTop.json })
+  const senders = []
+  for (let i = 0; i < 7; i++) senders.push(await phone(`Sender ${i}`))
+  const answers = []
+  await Promise.all(senders.map(async (ph) => { for (let i = 0; i < LIMITS.perMinute - 1; i++) answers.push((await ph.request('POST', '/api/passit/send', { to: drawer.deviceId, kind: 'text', text: `note ${i}` })).json?.code || 'passed') }))
+  const keptNow = (await list(a)).items.length
+  const full = (await refusal(a.api('/passit/send', { to: drawer.deviceId, kind: 'text', text: 'one more' }))).error || ''
+  ok(answers.includes('full') && keptNow <= LIMITS.items && /keeps up to .* 200 things on Studio/.test(full), `what waits never takes Studio past ${LIMITS.items} things: past that, more is refused, saying why`, { keptNow, refused: answers.filter((x) => x === 'full').length, full })
+  for (const ph of [idle, drawer, filler, ...senders]) await a.api(`/relay/devices/${ph.deviceId}`, null, 'DELETE')
 
   // ---------- what the relays saw ----------
   const stranger2 = await linkAs(ra.url, { name: 'Stranger 2' })

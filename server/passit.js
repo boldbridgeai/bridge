@@ -51,7 +51,7 @@ const newId = () => randomBytes(12).toString('base64url')
 const tmpDir = () => { const d = ensureDir(path.join(DIR, 'tmp')); for (const x of [DIR, d]) { try { fs.chmodSync(x, 0o700) } catch { /* as it is */ } } return d }
 // A file that came in is marked on a Mac as from elsewhere (com.apple.quarantine, as a download is),
 // so opening one asks first, as for anything downloaded.
-const quarantine = (file) => (process.platform !== 'darwin' ? Promise.resolve() : new Promise((resolve) => execFile('xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Bridge AI;`, file], { timeout: 5000 }, () => resolve())))
+const quarantine = (file) => (process.platform !== 'darwin' ? Promise.resolve() : new Promise((resolve) => execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Bridge AI;`, file], { timeout: 5000 }, () => resolve())))
 
 // What index.js gives: tellApp (the desktop app's own feed: a notification as something arrives),
 // changed() (every window looks again), notifyPhone(id, note) (a phone's notification, when it has
@@ -140,31 +140,38 @@ function tidy() {
   if (changed) save()
 }
 
-// Room for n more bytes: what came in or was delivered longest ago goes first; what waits stays.
+// What an item holds here: its bytes, or its words (kept until they're there, and what came in for
+// its day), each counted towards every limit alike.
+const held = (it) => (it.file || it.text != null ? Number(it.size) || 0 : 0)
+// Room for one more of n bytes: what came in or was delivered longest ago goes first; what waits
+// stays, and once what waits takes all the room (bytes or items), nothing more is taken.
 function makeRoom(n, waitingFor = null) {
   const items = state().items
   if (waitingFor) {
-    const waiting = items.filter((it) => it.to.id === waitingFor && it.state === 'waiting' && it.file).reduce((s, it) => s + it.size, 0)
+    const waiting = items.filter((it) => it.to.id === waitingFor && (it.state === 'waiting' || it.state === 'sending')).reduce((s, it) => s + held(it), 0)
     if (waiting + n > LIMITS.waitingMB * 1048576) throw Object.assign(new Error(`${sizeWords(waiting)} is waiting for that device already, and Pass It keeps up to ${LIMITS.waitingMB} MB for one that's off. Try again once it has taken what's waiting.`), { status: 413, code: 'waitingFull' })
   }
-  const kept = () => items.filter((it) => it.file).reduce((s, it) => s + it.size, 0)
+  const kept = () => items.reduce((s, it) => s + held(it), 0)
   for (const it of [...items].sort((a, b) => a.at - b.at)) {
     if (kept() + n <= LIMITS.keptMB * 1048576 && items.length < LIMITS.items) break
     if (it.state === 'waiting' || it.state === 'sending') continue
     dropBytes(it)
-    if (items.length >= LIMITS.items) items.splice(items.indexOf(it), 1)
+    // (Words are let go with their line.)
+    if (items.length >= LIMITS.items || it.text != null) items.splice(items.indexOf(it), 1)
   }
-  if (kept() + n > LIMITS.keptMB * 1048576) throw Object.assign(new Error(`Pass It keeps up to ${LIMITS.keptMB} MB on ${relay.thisName()}, and what's waiting to be passed takes that now.`), { status: 413, code: 'full' })
+  if (kept() + n > LIMITS.keptMB * 1048576 || items.length >= LIMITS.items) throw Object.assign(new Error(`Pass It keeps up to ${LIMITS.keptMB} MB and ${LIMITS.items} things on ${relay.thisName()}, and what's waiting to be passed takes that now. Try again once your devices have taken what's waiting.`), { status: 413, code: 'full' })
 }
 
-// Each device's items in the last minute (a device can't fill this computer).
+// Each device's items in the last minute (a device can't fill this computer), and all the phones
+// another of your computers passes on for, together, twice that (it says which phone each is for,
+// so a new one each time would be a new limit each time).
 const recent = new Map()
 function rate(asker) {
   const now = Date.now()
-  const ts = (recent.get(asker.id) || []).filter((t) => t > now - 60000)
-  if (ts.length >= LIMITS.perMinute) throw Object.assign(new Error(`${asker.name || 'That device'} passed ${LIMITS.perMinute} things in the last minute. Wait a moment, then try again.`), { status: 429, code: 'busy' })
-  ts.push(now)
-  recent.set(asker.id, ts)
+  const counts = [[asker.id, LIMITS.perMinute, asker.name || 'That device'], ...(asker.via ? [[`via:${asker.via}`, 2 * LIMITS.perMinute, `Your phones through ${asker.through}`]] : [])]
+  const seen = counts.map(([k]) => (recent.get(k) || []).filter((t) => t > now - 60000))
+  for (const [i, [, most, who]] of counts.entries()) if (seen[i].length >= most) throw Object.assign(new Error(`${who} passed ${most} things in the last minute. Wait a moment, then try again.`), { status: 429, code: 'busy' })
+  for (const [i, [k]] of counts.entries()) { seen[i].push(now); recent.set(k, seen[i]) }
 }
 
 // What's passed, checked: { kind, text } or { kind: 'image' | 'file', name, type, buf | from (a path) }.
@@ -206,7 +213,7 @@ export async function send(asker, to, what, { auto = false, pulled = false } = {
   rate(asker)
   // (A phone of another computer's, passing on through this one: one hop only.)
   if (asker.kind === 'phone' && asker.through && target.kind === 'computer') throw Object.assign(new Error(`Pass it from ${asker.through} instead: it goes one step from the phone.`), { status: 403 })
-  makeRoom(c.kind === 'text' || c.kind === 'link' ? 0 : c.size, target.kind === 'phone' || !target.online ? target.id : null)
+  makeRoom(c.size, target.kind === 'phone' || !target.online ? target.id : null)
   const it = { id: newId(), way: 'out', ...c, from: fromOf(asker), to: { kind: target.kind, id: target.id, name: target.name }, state: target.kind === 'phone' ? 'waiting' : 'sending', at: Date.now(), ...(auto ? { auto: true } : {}), ...(pulled ? { pulled: true } : {}) }
   if (c.kind !== 'text' && c.kind !== 'link') { keepBytes(it, what); it.file = true }
   state().items.push(it)
@@ -270,7 +277,7 @@ export async function retry() {
 export async function receive(asker, what, { auto = false } = {}) {
   const c = check(what)
   rate(asker)
-  makeRoom(c.kind === 'text' || c.kind === 'link' ? 0 : c.size)
+  makeRoom(c.size)
   const it = { id: newId(), way: 'in', ...c, from: fromOf(asker), to: { kind: 'here', id: 'here', name: relay.thisName() }, state: 'delivered', at: Date.now(), done: Date.now(), ...(auto ? { auto: true } : {}) }
   if (c.kind !== 'text' && c.kind !== 'link') { keepBytes(it, what); it.file = true; await quarantine(bytesOf(it)) }
   state().items.push(it)
