@@ -13,7 +13,7 @@ import { fontCss, lookOfPack } from './look.js'
 import { withKeys, keys } from './keys.js'
 import { useFocus, canFullScreen } from './focus.js'
 import { useBusy } from '../../busy.js'
-import { YourFiles, useYourFiles, kindsHere, KIND_ICON } from './HomeFiles.jsx'
+import { YourFiles, useYourFiles, kindsHere, KIND_ICON, KIND_COLOR } from './HomeFiles.jsx'
 import Explorer from '../files/Explorer.jsx'
 import AiAssist from '../AiAssist.jsx'
 import { ShareDialog, SharesList } from '../Share.jsx'
@@ -42,8 +42,6 @@ const EDITORS = {
 // Your signature and initials for AI Assist's Sign this (Sign PDFs), on the home page.
 const SignatureHome = lazy(() => import('./pdf/Signatures.jsx'))
 const ICON = { doc: 'doc', sheet: 'grid', deck: 'screen', pdf: 'file', page: 'code', board: 'shapes' }
-// Each kind's app-icon colour, as its New card's picture has it (Markdown's is plain).
-const KIND_COLOR = { doc: 'blue', md: 'gray', sheet: 'green', deck: 'orange', pdf: 'red', page: 'purple', board: 'teal' }
 const KIND_LABEL = { doc: tx('Document'), sheet: tx('Sheet'), deck: tx('Deck'), pdf: tx('PDF'), page: tx('Page'), board: tx('Whiteboard') }
 // What a file is, in words, by its extension ("Word document"); a Markdown file that's a deck says so.
 // Kinds Studio doesn't open, listed in Files to open in their own app, are named the same way.
@@ -205,6 +203,9 @@ export function StudioHome({ onOpen }) {
     } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   const pick = (n) => { setMaking(n); setErr(null); setView('files'); setWhere(shown.current ? SHOWN : folders[0]?.root || '') }
+  // An empty list's way to start one (YourFiles): New of its kind, or a document on Recent; none
+  // while there's no folder to make it in, or for a kind New doesn't make (PDFs).
+  const newOf = (kind) => { const n = folders.length ? NEW.find((x) => x.kind === (kind || 'doc')) : null; return n ? { label: t('New {kind}', { kind: t(n.label) }), run: () => pick(n) } : null }
   const closeMenu = useCallback(() => setMenuAt(null), [])
   // New, beside Files and Preview: a menu of what it makes, and its name and folder asked under it.
   const head = (
@@ -295,7 +296,7 @@ export function StudioHome({ onOpen }) {
       : id === 'signature' ? <Suspense fallback={null}><SignatureHome /></Suspense>
         : <>
           {id === 'recent' && !q && <p className="muted small sd-home-say">{t('Your folders on every computer, and these lists of your documents. Documents, sheets, decks, PDFs and pages open here to edit, by you or your agents, with every version kept; anything else opens in Quick Look or its own app.')}</p>}
-          <YourFiles files={files} group={id} q={q} refreshRecent={refresh} onOpen={onOpen} describe={describe} tap={tap} keys={keys} focus={focus} />
+          <YourFiles files={files} group={id} q={q} refreshRecent={refresh} onOpen={onOpen} describe={describe} tap={tap} keys={keys} focus={focus} newOf={newOf} />
         </>),
   }
   return <Explorer className="sd-home-view sd-home" head={head} shelves={shelves} onOpenDoc={onOpen} above={above} />
@@ -703,7 +704,10 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
   const at = whereOf(folders, root, rel)
   // On a computer, Files and Preview in the header; on a phone, the way back to Files.
   const tabs = wide && onBack ? <StudioTabs on="preview" onFiles={onBack} name={name} /> : null
-  const back = (icon) => (!wide && onBack ? <BackBtn onBack={onBack} icon={icon} /> : null)
+  // Its kind's colour at the head, on a computer and with the way back on a phone (orange, Studio's,
+  // while it opens).
+  const kc = KIND_COLOR[kind] || 'orange'
+  const back = (icon, color) => (!wide && onBack ? <BackBtn onBack={onBack} icon={icon} color={color} /> : null)
   const title = <MidName name={name} />
   if (err) {
     // Too big, or a lock file: Try again wouldn't change it; Download (and its app, on its computer) would.
@@ -754,7 +758,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
       {/* In Focus, Studio's header folds away (on a Mac's desktop app, out of full screen, a strip
           for the window's buttons instead). */}
       {focus.on ? MAC_APP && !focus.full && <div className="sd-focus-title" title={name}><span>{name}</span></div> : (
-        <PaneHeader icon={ICON[kind] || 'layers'} title={title} leading={back(ICON[kind] || 'layers')}
+        <PaneHeader icon={ICON[kind] || 'layers'} color={kc} title={title} leading={back(ICON[kind] || 'layers', kc)}
           subtitle={<>
             <span className="sd-sub-kind">{meta ? `${kindName(kind, meta.ext)} · ${sizeOf(meta.size)}` : t('Opening…')}</span>
             {at && <span className="path-chip sd-sub-where" title={`${at.label} · ${at.full}`}><Icon name="folder" size={10} /> <span>{at.path}</span></span>}
@@ -857,7 +861,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
     </div>
   )
 }
-const BackBtn = ({ onBack, icon }) => <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('Back to Studio')} title={t('Back to Studio')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon={icon} color="orange" size={14} className="pane-icon" /></>
+const BackBtn = ({ onBack, icon, color = 'orange' }) => <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('Back to Studio')} title={t('Back to Studio')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon={icon} color={color} size={14} className="pane-icon" /></>
 
 // keep: how many versions Studio keeps of this file (server/studio.js keepFor): fewer of a big one,
 // none of one too big to save; said at the top of the list.

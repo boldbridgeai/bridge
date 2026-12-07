@@ -20,6 +20,7 @@ import { Gi, TileHead, switchItems, NowBody, TodosBody, IssuesBody, WeekBody, Ag
 import { useTools, GROUPS, groupName, offerTools } from './tools/toolsapi.js'
 import { useWidgets, WidgetBody, widgetMenu, AddDrawer } from './tiles/Widgets.jsx'
 import { whole, gist } from '../../shared/excerpt.js'
+import { NextStep } from './layout.jsx'
 import './needshome.css'
 import './tiles/home.css'
 
@@ -1017,7 +1018,12 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         {outside.map((x) => <OutsideItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`outside|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
         {needs.length > 0 ? grouped(needs, sort, devices, cards) : outside.length || slack.length || letIn.length || folders.length ? null
           : pinnedOf('needs') ? <p className="muted small hm-none">{t('Pinned, at the top.')}</p>
-            : <div className="hm-empty"><Icon name="check" size={16} /><span>{focus ? t('Nothing needs you on this computer right now.') : t('Nothing waits on you.')}</span></div>}
+            : (
+              <NextStep inline className="hm-empty" icon="check" color="green" title={focus ? t('Nothing needs you on this computer right now.') : t('Nothing waits on you.')}
+                actions={<button type="button" className="btn small" onClick={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
+                {t('Questions, approvals and finished work appear here.')}
+              </NextStep>
+            )}
         <QuietFold items={quiet} open={quietOpen} setOpen={setQuietOpen} {...quietProps} />
       </section>
     ),
@@ -1405,7 +1411,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
 // meetings this week, the Chief of Staff's tasks and its whiteboards, in a lane per computer, or a
 // lane per kind. A computer that's offline keeps its lane with what it last said.
 const LANES = [['agent', tx('Agents')], ['needs', tx('Questions')], ['meeting', tx('Meetings')], ['task', tx('Chief of Staff tasks')], ['board', tx('Whiteboards')]]
-export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBoard, onOpenChief, onBack }) {
+export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBoard, onOpenChief, onBack, onView = null, onMoreAgent = null }) {
   const home = useHome(true)
   const map = useAgentMap(true)
   const [by, setBy] = useState(() => { try { return localStorage.getItem('cc-every-by') || 'device' } catch { return 'device' } })
@@ -1460,6 +1466,9 @@ export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBo
     ? devices.map((d) => ({ key: d.id || 'here', d, list: shown.filter((x) => (x.machine || null) === (d.id || null)) }))
     : mine && kinds.some((l) => l.list.length) ? kinds.filter((l) => l.list.length) : kinds
   const error = home.error && map.error ? home.error : null
+  // Both asked and answered (or failed): until then an empty list is only half the story, so it
+  // isn't said to be empty.
+  const settled = !!(home.data || home.error) && !!(map.data || map.error)
   return (
     <div className={`ey ${phone ? 'phone' : ''}`}>
       <div className="hm-in">
@@ -1493,8 +1502,23 @@ export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBo
             </Notice>
           </div>
         )}
-        {!home.data && !map.data && !error && <div className="skeleton-rows pad" role="status" aria-label={t('Loading everything on each computer…')}><div /><div /><div /></div>}
-        {(home.data || map.data) && (
+        {!error && !settled && !things.length && <div className="skeleton-rows pad" role="status" aria-label={t('Loading everything on each computer…')}><div /><div /><div /></div>}
+        {/* Nothing anywhere yet, on the only computer: what shows here, and the way to start. A
+            filter that lets nothing through: said, with the way back to everything. */}
+        {error && !things.length ? null : settled && !things.length && devices.length <= 1 ? (
+          <NextStep className="ey-empty" icon="grid" title={t('Nothing running or waiting on you yet.')}
+            actions={onView && <>
+              <button type="button" className="btn small primary" onClick={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>
+              <button type="button" className="btn small" onClick={() => onView('view:tools')}><Icon name="toolbox" size={12} /> {t('Open Tools')}</button>
+            </>}>
+            {t('Agents, questions, meetings, tasks and whiteboards across your computers show up here.')}
+          </NextStep>
+        ) : things.length > 0 && !shown.length ? (
+          <NextStep className="ey-empty" icon="search" color="gray" title={t('Nothing matches this filter.')}
+            actions={<button type="button" className="btn small" onClick={() => { setKind('all'); setMine(false) }}>{t('Show all')}</button>}>
+            {t('Show everything across your computers to see agents, meetings and tasks again.')}
+          </NextStep>
+        ) : (settled || things.length > 0) && (
           <div className="ey-lanes">
             {lanes.map((l) => (
               <section key={l.key} className={`ey-lane ${l.d && !l.d.online ? 'off' : ''}`} aria-label={l.d ? l.d.name : l.label}>

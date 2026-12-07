@@ -50,8 +50,7 @@
   :root:not([data-theme="light"]) .tl-tile:hover:not(:disabled),
   :root:not([data-theme="light"]) .tl-tile:focus-visible { background: var(--pane-3); box-shadow: 0 10px 24px -12px rgba(0, 0, 0, .55); }
 }
-.tl-hint, .tl-none, .tl-foot { margin: 0; }
-.tl-none-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.tl-hint, .tl-foot { margin: 0; }
 .tl-foot { max-width: 760px; }
 .tl-for { display: flex; align-items: center; gap: 8px; min-height: 34px; max-width: 520px; padding: 0 6px 0 10px; border-radius: 10px; background: var(--accent-soft); color: var(--ink); font-size: 13px; }
 .tl-for span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

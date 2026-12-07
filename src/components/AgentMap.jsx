@@ -5,6 +5,7 @@ import { ago, onFor, goMachine } from './Machines.jsx'
 import { t, tx } from '../i18n/index.js'
 import { whyNot } from './machineWhy.js'
 import { plainOf } from '../../shared/excerpt.js'
+import { NextStep } from './layout.jsx'
 import './agentmap.css'
 
 // The agent map: what's running on which of your computers (server/agentmap.js), and in the
@@ -169,6 +170,7 @@ export default function AgentMap({ onOpen, phone = false, controls = null }) {
   const everyone = [...lanes.flatMap((l) => l.list), ...cloud]
   const counts = everyone.reduce((c, a) => ({ ...c, [bucket(a.status)]: (c[bucket(a.status)] || 0) + 1 }), {})
   const online = devices.filter((d) => d.online).length
+  const visible = filter === 'all' ? everyone.length : counts[filter] || 0
   // A Chief of Staff thread's hand-off, or the agent it went to: scrolled to and lit up.
   const show = (d, thread, pane) => {
     const target = pane || d.agents.find((x) => x.chief && x.thread?.name === thread)?.paneId
@@ -204,7 +206,20 @@ export default function AgentMap({ onOpen, phone = false, controls = null }) {
       </header>
       {error && !data && <p className="error-text small am-err">{error}</p>}
       {!data && !error && <div className="skeleton-rows pad"><div /><div /><div /></div>}
-      {data && (
+      {/* Nothing the search or filter lets through: said, with the way back to all of them. None at
+          all on the only computer: what goes here, and starting one. (More computers keep their lanes,
+          each saying it has none, or what it last said.) */}
+      {data && !visible && (q.trim() || filter !== 'all') ? (
+        <NextStep className="am-empty" icon="search" color="gray" title={t('No agents match your search.')}
+          actions={<button type="button" className="btn small" onClick={() => { setQ(''); setFilter('all') }}>{t('Show all agents')}</button>}>
+          {t('Clear the search or filter to see every agent across your computers.')}
+        </NextStep>
+      ) : data && !everyone.length && devices.length <= 1 ? (
+        <NextStep className="am-empty" icon="grid" title={t('No agents running yet.')}
+          actions={<button type="button" className="btn small primary" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } }))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
+          {t('Start an agent in any folder and watch its live status across your computers here.')}
+        </NextStep>
+      ) : data && (
         <div className="am-lanes">
           {lanes.map(({ d, list }) => <Lane key={d.id || 'here'} d={d} list={list} filter={filter} hl={hl} onOpen={onOpen} onShow={show} />)}
           {cloud.length > 0 && <Lane d={{ id: 'cloud', name: t('Cloud Agents'), online: true }} list={cloud} cloud filter={filter} hl={hl} onOpen={onOpen} onShow={show} />}

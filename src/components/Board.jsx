@@ -143,7 +143,12 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
                 actions={<button type="button" className="btn small primary" onClick={() => onOpen('view:new')}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
                 {t('Give one a task in a folder of yours, or ask Chief of Staff to hand it to the right one.')}
               </NextStep>
-            ) : <p className="muted empty-note">{t('Nothing here right now.')}</p>)}
+            ) : (
+              <NextStep inline className="empty-note" icon="search" color="gray" title={t('Nothing matches this filter.')}
+                actions={<button type="button" className="btn small" onClick={() => setFilter('all')}>{t('Show all')}</button>}>
+                {t('No agent is in this state right now.')}
+              </NextStep>
+            ))}
         </div>
       )}
     </section>

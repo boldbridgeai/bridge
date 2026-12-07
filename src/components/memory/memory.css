@@ -28,7 +28,10 @@
 .mm-empty p { margin: 0; max-width: 480px; line-height: 1.5; }
 .mm-empty > svg { color: var(--ink-3); margin-bottom: 4px; }
 .mm-cant > svg { color: var(--warning, var(--ink-3)); }
-.mm-empty .btn { margin-top: 6px; }
+.mm-cant .btn { margin-top: 6px; }
+/* Nothing in memory (layout.jsx NextStep): the same dashed card, across the column. */
+.mm-empty.next { max-width: none; margin: 12px 0 0; color: var(--ink); }
+.mm-empty .next-t { max-width: 480px; }
 
 /* About You, what to look over and adding one: cards. */
 .mm-card { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2); min-width: 0; }

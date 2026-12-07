@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
-import { PaneHeader } from '../layout.jsx'
+import { PaneHeader, NextStep } from '../layout.jsx'
 import { onThisComputer } from '../../api.js'
 import { t } from '../../i18n/index.js'
 import { useTools, groupName, groupColor, openTool, openAsk, fits, filesLabel } from './toolsapi.js'
@@ -154,18 +154,21 @@ export default function ToolsPage({ phone = false }) {
             : <p className="muted small tl-hint">{phone ? t('Pick a tool. One for files takes them from this phone; jobs with a helm are done by Chief of Staff.') : t('Drop files here to see the tools for them. Jobs with a helm are done by Chief of Staff.')}</p>}
         </div>
         {!shown && (
-          <div className="tl-none-wrap">
-            <p className="muted small tl-none">
-              {activeGroup !== 'all' && allMatchCount > 0
-                ? t('Nothing in {group} matches “{q}”.', { group: groupName(cat, activeGroup), q: q.trim() })
-                : t('Nothing matches “{q}”.', { q })}
-            </p>
-            {activeGroup !== 'all' && allMatchCount > 0 && (
-              <button type="button" className="btn small" onClick={() => setGroup('all')}>
-                {allMatchCount === 1 ? t('Show 1 match in All') : t('Show {n} matches in All', { n: allMatchCount })}
-              </button>
-            )}
-          </div>
+          <NextStep className="tl-none-wrap" icon="search" color="gray"
+            title={<span className="tl-none">{activeGroup !== 'all' && allMatchCount > 0
+              ? t('Nothing in {group} matches “{q}”.', { group: groupName(cat, activeGroup), q: q.trim() })
+              : t('Nothing matches “{q}”.', { q: q.trim() })}</span>}
+            actions={<>
+              {activeGroup !== 'all' && allMatchCount > 0 && (
+                <button type="button" className="btn small primary" onClick={() => setGroup('all')}>
+                  {allMatchCount === 1 ? t('Show 1 match in All') : t('Show {n} matches in All', { n: allMatchCount })}
+                </button>
+              )}
+              {q.trim() && <button type="button" className="btn small" onClick={() => { setQ(''); searchRef.current?.focus() }}><Icon name="x" size={12} /> {t('Clear search')}</button>}
+              <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'chief' } }))}><Icon name="helm" size={12} /> {t('Ask Chief of Staff')}</button>
+            </>}>
+            {t('Try another word, clear the search, or ask Chief of Staff to do a one-off job.')}
+          </NextStep>
         )}
         {groups.map(({ g, items }) => {
           const gc = g.color || groupColor(g.id)
