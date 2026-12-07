@@ -20,6 +20,7 @@ targets:
     sources:
       - path: BridgeAI
       - path: Shared
+      - path: Sharing
       - path: ../../relay/web
         type: folder
         buildPhase: resources
@@ -77,13 +78,20 @@ targets:
     # encrypting is the app's own; the relay names the app in /.well-known/apple-app-site-association
     # (relay/HOSTED.md, Going live). The App ID needs the Associated Domains capability, which Xcode
     # adds when it signs (Automatic). A relay of your own isn't here: its links open in Safari.
+    # What you share from another app (the Share extension below) reaches the app through an App
+    # Group both have, group.dev.bridge-ai.phone (Sharing/SharedItems.swift): the App ID needs the App
+    # Groups capability with that group, which Xcode adds when it signs (Automatic), as for the widget.
     entitlements:
       path: BridgeAI/BridgeAI.entitlements
       properties:
         com.apple.developer.associated-domains:
           - applinks:*.boldbridge.app
+        com.apple.security.application-groups:
+          - group.dev.bridge-ai.phone
     dependencies:
       - target: Widgets
+        embed: true
+      - target: Share
         embed: true
   # The lock screen card and the Dynamic Island (Live Activities).
   Widgets:
@@ -103,4 +111,28 @@ targets:
         INFOPLIST_FILE: Widgets/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+  # Bridge AI in the share sheet of other apps: photos, videos, files, links and words, handed to the
+  # app through the App Group (Share/ShareViewController.swift), which asks where they go.
+  Share:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+      - path: Sharing
+    entitlements:
+      path: Share/Share.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.dev.bridge-ai.phone
+    settings:
+      base:
+        DEVELOPMENT_TEAM: K6QK66LQDM
+        CODE_SIGN_STYLE: Automatic
+        PRODUCT_BUNDLE_IDENTIFIER: dev.bridge-ai.phone.share
+        PRODUCT_NAME: Share
+        INFOPLIST_FILE: Share/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES

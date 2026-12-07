@@ -271,7 +271,7 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios" \
             CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build
           app="$RUNNER_TEMP/ios/Build/Products/Release-iphonesimulator/Bridge AI.app"
-          for f in PrivacyInfo.xcprivacy demo/index.html cloud/index.html cloud/providers.json web/index.html PlugIns/Widgets.appex/Widgets; do
+          for f in PrivacyInfo.xcprivacy demo/index.html cloud/index.html cloud/providers.json web/index.html PlugIns/Widgets.appex/Widgets PlugIns/Share.appex/Share; do
             [ -e "$app/$f" ] || { echo "::error::The iPhone app has no $f"; exit 1; }
           done
 

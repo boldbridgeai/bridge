@@ -8,8 +8,11 @@ import WebKit
 // over the app (FileViewer) is asked for here too, and goes through the same page. A video comes
 // the same way: WebKit asks for it a part at a time, and the page reads those parts in blocks.
 // A file you save (save(), for Save to Files…) comes through the same page, into a file here.
+// What you shared from another app comes from the app itself (/_relay/shared/: SharedFiles).
 final class Tunnel: NSObject, WKURLSchemeHandler {
     weak var web: WKWebView? // the app's own, with the phone page in it
+    // What you shared from another app, a file at a time (SharedFiles.serve): /_relay/shared/<id>/<n>.
+    var shared: ((String, String?) -> (status: Int, headers: [String: String], body: Data)?)?
     private var tasks: [Int: Pending] = [:]
     private var saving: [Int: Saving] = [:]
     private var next = 1
@@ -61,6 +64,12 @@ final class Tunnel: NSObject, WKURLSchemeHandler {
             let ext = path == "/_relay/shell" ? "html" : (path as NSString).pathExtension
             let file = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: dir)
             return reply(task, status: file == nil ? 404 : 200, type: type, body: file.flatMap { try? Data(contentsOf: $0) } ?? Data())
+        }
+        if path.hasPrefix("/_relay/shared/"), task.request.httpMethod ?? "GET" == "GET",
+           let (status, headers, body) = shared?(path, task.request.value(forHTTPHeaderField: "Range")) {
+            task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!)
+            task.didReceive(body)
+            return task.didFinish()
         }
         if path.hasPrefix("/_relay/") { return reply(task, status: 404, type: "text/plain", body: Data()) }
 

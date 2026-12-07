@@ -61,6 +61,9 @@ import org.json.JSONObject
 // It also runs Cloud agents with no computer at all: Bridge AI's UI for them, bundled in the app,
 // with your keys kept by the app (CloudBridge) and a background check (CloudCheck). From the start
 // screen, the app's long-press shortcut, or the phone page when it offers it, paired or not.
+//
+// What you share to Bridge AI from another app (ShareActivity) is held by the app (SharedFiles) and
+// given to the phone page, which hands it to Bridge AI to say where it goes.
 class MainActivity : Activity() {
     private var web: PageView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -111,6 +114,7 @@ class MainActivity : Activity() {
     // A tap on the agents notification while the app is open.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.hasExtra(SHARED)) return sharedCame()
         pairingLinkIn(intent)?.let { return openLink(it) }
         if (intent.hasExtra(CLOUD_AGENT) || intent.action == CLOUD_ACTION) return openCloud(intent.getStringExtra(CLOUD_AGENT))
         val id = intent.getStringExtra(AgentsService.AGENT) ?: return
@@ -155,6 +159,23 @@ class MainActivity : Activity() {
             v.setPadding(0, 0, 0, keyboard)
             insets.inset(0, 0, 0, keyboard)
         }
+    }
+
+    // ---------- what you shared from another app ----------
+    // Shared while the app was open: the phone page showing hears it at once; a bundled UI or the
+    // start screen gives way to it (the page reads it as it loads: bridgeJs).
+    private fun sharedCame() {
+        val r = relay
+        when {
+            r == null -> showStart(null)
+            web == null || showingBundled -> openPage(r)
+            else -> tellShared()
+        }
+    }
+
+    private fun tellShared() {
+        pageReply?.let { p -> runCatching { p.postMessage(JSONObject().put("shared", SharedFiles.current(this) ?: JSONObject.NULL).toString()) } }
+        web?.let { offerBridge(it) }
     }
 
     // ---------- before the first pairing ----------
@@ -208,6 +229,18 @@ class MainActivity : Activity() {
         box.addView(field, wide)
         box.addView(Button(this).apply { text = "Pair"; setOnClickListener { usePairingLink(field.text.toString().trim()) } }, wide)
         if (error != null) box.addView(TextView(this).apply { text = error; setTextColor(Color.parseColor("#F87171")); gravity = Gravity.CENTER }, wide)
+        // Shared from another app with no computer paired yet: they wait here, or go.
+        SharedFiles.current(this)?.let { held ->
+            val n = held.optJSONArray("items")?.length() ?: 0
+            box.addView(TextView(this).apply {
+                text = "${if (n == 1) "1 thing" else "$n things"} shared from another app wait here. Pair a computer to send them to it."
+                textSize = 14f
+                setTextColor(Color.parseColor("#E6E8EC"))
+                gravity = Gravity.CENTER
+                setPadding(0, (22 * dp).toInt(), 0, 0)
+            })
+            box.addView(Button(this).apply { text = "Let them go"; setOnClickListener { SharedFiles.done(this@MainActivity, held.optString("id")); showStart(null) } }, wide)
+        }
         // No computer yet: look around Bridge AI on made-up agents first.
         if (hasBundled("demo")) {
             box.addView(TextView(this).apply {
@@ -431,7 +464,7 @@ class MainActivity : Activity() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = when {
                     request.url.host == BUNDLED_HOST -> bundled.shouldInterceptRequest(request.url)
                     request.url.host == CloudBridge.HOST -> CloudBridge.serve(cloudPages, request.url)
-                    RelayPage.isRelay(this@MainActivity, request.url) -> RelayPage.serve(this@MainActivity, request.url, request.method)
+                    RelayPage.isRelay(this@MainActivity, request.url) -> RelayPage.serve(this@MainActivity, request.url, request.method, request.requestHeaders)
                     else -> null
                 }
 
@@ -527,10 +560,12 @@ class MainActivity : Activity() {
               if (window !== window.top) { window.bridgeAndroid = { recording }; return }
               if (location.origin !== ${JSONObject.quote(own ?: "")}) { window.bridgeAndroid = { home: () => post('home'), recording }; return }
               let list = ${computers}
+              let shared = ${SharedFiles.json(this)}
               port.addEventListener('message', (e) => {
                 try {
                   const m = JSON.parse(e.data)
                   if (Array.isArray(m.computers)) list = m.computers
+                  if ('shared' in m) { shared = m.shared; if (window.bridgeShared) window.bridgeShared(m.shared) }
                   if ('scanned' in m) window.dispatchEvent(new CustomEvent('bridge-scan', { detail: { link: typeof m.scanned === 'string' ? m.scanned : null } }))
                 } catch (_) {}
               })
@@ -547,6 +582,9 @@ class MainActivity : Activity() {
                 forget: (url) => post('forget', { url: String(url) }),
                 activity: (state) => post('activity', { state: String(state) }),
                 openBundled: (name) => post('openBundled', { name: String(name) }),
+                // What you shared from another app (SharedFiles), and that it's sent or let go.
+                shared: () => JSON.stringify(shared),
+                sharedDone: (id) => post('sharedDone', { id: String(id) }),
                 recording,
               }
               post('hello')
@@ -593,6 +631,8 @@ class MainActivity : Activity() {
                 // The UIs bundled in the app that the phone page can open (Cloud agents; the demo is
                 // on the app's own start screen).
                 "openBundled" -> if (m.optString("name") == CLOUD) openCloud(null)
+                // What you shared went where you picked, or you let it go: deleted.
+                "sharedDone" -> { SharedFiles.done(this@MainActivity, m.optString("id")); web?.let { offerBridge(it) } }
             }
         }
     }
@@ -732,6 +772,8 @@ class MainActivity : Activity() {
 
     companion object {
         const val CLOUD_AGENT = "cloudAgent"
+        // From ShareActivity: something was shared (SharedFiles holds it).
+        const val SHARED = "shared"
         private const val CLOUD_ACTION = "dev.bridgeai.phone.CLOUD"
         private const val CLOUD = "cloud"
         @Volatile var cloudShowing = false

@@ -52,6 +52,7 @@ import SessionSwitcher from './components/Sessions.jsx'
 import { MachineMenu, AskBanner, AwayNote, SwitchedHere, useMachines, goMachine, isRemote, remoteOf, openRemote, useAsksIn } from './components/Machines.jsx'
 import { useNeedsYou, NeedsYouChip, NeedsYouPanel, waitingOn, quietPanes } from './components/NeedsYou.jsx'
 import { isQuiet } from '../shared/focus.js'
+import { canShare, useShared as useSharedFromApps } from './share/shared.js'
 import { DEFAULT_SIDEBAR } from '../shared/homelayout.js'
 import AgentMap from './components/AgentMap.jsx'
 import NeedsHome, { Everything, useHome, needCount, editHome } from './components/NeedsHome.jsx'
@@ -390,6 +391,15 @@ const noop = () => {}
 const PhoneSign = lazy(() => import('./components/studio/pdf/PhoneSign.jsx'))
 // Tools (Your Features: on unless turned off): the page of them, loaded the first time it's opened.
 const ToolsPage = lazy(() => import('./components/tools/ToolsPage.jsx'))
+// What you shared to Bridge AI from another app on the phone (src/share): where it goes, in a sheet
+// loaded the first time something is shared.
+const SharedHost = lazy(() => import('./share/SharedSheet.jsx'))
+function SharedFromApps() {
+  const batch = useSharedFromApps()
+  const [on, setOn] = useState(false)
+  useEffect(() => { if (batch) setOn(true) }, [batch])
+  return on ? <Suspense fallback={null}><SharedHost /></Suspense> : null
+}
 function SignHere() {
   const [on, setOn] = useState(() => signsLive.get().length > 0 || !!signsLive.opened())
   useEffect(() => signsLive.subscribe((l) => { if (l.length || signsLive.opened()) setOn(true) }), [])
@@ -1198,6 +1208,7 @@ function App() {
       {/* (Tools' first: what it doesn't take, audio and video, is Transcribe's.) */}
       {toolsOn && <ToolHost />}
       {!cloudOnly && <TranscribeHost />}
+      {canShare && !cloudOnly && <Quiet name="Shared from another app"><SharedFromApps /></Quiet>}
       {!cloudOnly && <Quiet name="Crash notice"><CrashNotice /></Quiet>}
       {!cloudOnly && conf?.setupDone && !onboarding && <Quiet name="Stats notice"><StatsNotice /></Quiet>}
       {inbox && !cloudOnly && !phoneTabs && <NeedsYouPanel data={ny.data} refresh={ny.refresh} phone={!wide} focus={inbox.focus} onClose={() => setInbox(null)} onOpen={openItem} />}

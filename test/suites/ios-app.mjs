@@ -1,7 +1,7 @@
 // What the App Store asks of the iPhone app (mobile/ios), checked from its files on any platform:
 // its privacy manifest says no tracking and no data collected (as mobile/README.md answers App
 // Privacy), and gives an approved reason for each kind of required reason API the app's own code
-// uses, and the widget's; iOS's question for the microphone says what it's for (dictation, voice
+// uses, and the widget's and the share extension's; iOS's question for the microphone says what it's for (dictation, voice
 // notes, meetings) and so does PRIVACY.md; the start screen links to the privacy policy; and its
 // pairing steps name a Settings section and a button the computer has. And what sends it to the App
 // Store (npm run mobile:ios:release, scripts/ios-release.js): export compliance answered in
@@ -62,15 +62,34 @@ try {
   ok(Array.isArray(m.NSPrivacyCollectedDataTypes) && !m.NSPrivacyCollectedDataTypes.length, 'and collects no data, as mobile/README.md answers App Privacy (Data Not Collected)', m.NSPrivacyCollectedDataTypes)
   const reasons = (x) => Object.fromEntries((x.NSPrivacyAccessedAPITypes || []).map((d) => [d.NSPrivacyAccessedAPIType, d.NSPrivacyAccessedAPITypeReasons || []]))
   const fits = (code, declared) => code.every((k) => declared[k]?.length && declared[k].every((r) => KINDS[k].reasons.includes(r))) && Object.keys(declared).every((k) => code.includes(k))
-  // The app (UserDefaults: which computer is showing), and the widget, a bundle of its own, which
-  // would need a manifest of its own for any it used (it uses none).
-  const app = used(swift('BridgeAI', 'Shared'))
+  // The app (UserDefaults: which computer is showing), and the widget and the share extension, each a
+  // bundle of its own, which would need a manifest of its own for any it used (they use none).
+  const app = used(swift('BridgeAI', 'Shared', 'Sharing'))
   const declared = reasons(m)
   const widget = used(swift('Widgets', 'Shared'))
   const wAt = path.join(IOS, 'Widgets', 'PrivacyInfo.xcprivacy')
   const wDeclared = fs.existsSync(wAt) ? reasons(plist(fs.readFileSync(wAt, 'utf8'))) : {}
-  ok(app.includes('NSPrivacyAccessedAPICategoryUserDefaults') && fits(app, declared) && fits(widget, wDeclared),
-    `each kind of required reason API the app's code uses (${app.map((k) => k.replace('NSPrivacyAccessedAPICategory', '')).join(', ')}) has an approved reason in its manifest, and only those; the widget's (${widget.length ? widget.join(', ') : 'none'}) in its own`, { app, declared, widget, wDeclared })
+  const share = used(swift('Share', 'Sharing'))
+  const sAt = path.join(IOS, 'Share', 'PrivacyInfo.xcprivacy')
+  const sDeclared = fs.existsSync(sAt) ? reasons(plist(fs.readFileSync(sAt, 'utf8'))) : {}
+  ok(app.includes('NSPrivacyAccessedAPICategoryUserDefaults') && fits(app, declared) && fits(widget, wDeclared) && fits(share, sDeclared),
+    `each kind of required reason API the app's code uses (${app.map((k) => k.replace('NSPrivacyAccessedAPICategory', '')).join(', ')}) has an approved reason in its manifest, and only those; the widget's (${widget.length ? widget.join(', ') : 'none'}) and the share extension's (${share.length ? share.join(', ') : 'none'}) in their own`, { app, declared, widget, wDeclared, share, sDeclared })
+
+  // ---------- The share extension (Bridge AI in other apps' share sheets) ----------
+  const ext = plist(read(IOS, 'Share', 'Info.plist')).NSExtension || {}
+  const rule = ext.NSExtensionAttributes?.NSExtensionActivationRule
+  const most = Number(/static let most = (\d+)/.exec(read(IOS, 'Sharing', 'SharedItems.swift'))?.[1])
+  ok(ext.NSExtensionPointIdentifier === 'com.apple.share-services' && ext.NSExtensionPrincipalClass === '$(PRODUCT_MODULE_NAME).ShareViewController',
+    'the share extension is a share extension, its own screen ShareViewController', ext)
+  ok(!!rule && typeof rule === 'object' && ['File', 'Image', 'Movie', 'Attachments'].every((k) => rule[`NSExtensionActivationSupports${k}WithMaxCount`] === most) && rule.NSExtensionActivationSupportsWebURLWithMaxCount === 1 && rule.NSExtensionActivationSupportsText === true,
+    `it says what it takes (files, photos, videos, a web link, words; ${most} at most, as it takes), never TRUEPREDICATE, which App Review turns away`, rule)
+  const yml = read(IOS, 'project.yml')
+  const group = /static let group = "([^"]+)"/.exec(read(IOS, 'Sharing', 'SharedItems.swift'))?.[1]
+  const groupsOf = (target) => { const block = yml.split(/^ {2}(?=\w[\w-]*:\s*$)/m).find((b) => b.startsWith(`${target}:`)) || ''; return [...block.matchAll(/com\.apple\.security\.application-groups:\s*\n\s+- ([\w.-]+)/g)].map((x) => x[1]) }
+  ok(!!group && groupsOf('BridgeAI').includes(group) && groupsOf('Share').includes(group) && /- target: Share\s+embed: true/.test(yml) && /PRODUCT_BUNDLE_IDENTIFIER: dev\.bridge-ai\.phone\.share\n/.test(yml),
+    `the app and the extension share one App Group (${group}), the one the code uses, and the app carries the extension (dev.bridge-ai.phone.share)`, { group, app: groupsOf('BridgeAI'), share: groupsOf('Share') })
+  const sharedFiles = read(IOS, 'BridgeAI', 'SharedFiles.swift')
+  ok(/for d in there \{ try\? fm\.removeItem\(at: d\) \}/.test(sharedFiles) && /moveItem\(at: from, to: to\)/.test(sharedFiles), 'the app takes what was shared out of the shared container at once, and leaves nothing there', null)
 
   // ---------- What iOS says when it asks ----------
   const info = plist(read(IOS, 'BridgeAI', 'Info.plist'))
@@ -105,8 +124,8 @@ try {
   const R = rel || { project: () => ({ version: '', targets: {} }), exportOptions: () => '<plist version="1.0"><dict/></plist>', commands: () => ({ archive: [], upload: [] }), buildNumber: () => '', apiKey: () => undefined, xcodeTeams: () => [], XCODEGEN: {} }
   // Both targets signed by the project's team, with Xcode making the certificates and profiles.
   const { version, targets } = R.project(read(IOS, 'project.yml'))
-  ok(Object.keys(targets).sort().join() === 'BridgeAI,Widgets' && Object.values(targets).every((t) => /^[A-Z0-9]{10}$/.test(t.team) && t.team === targets.BridgeAI?.team && t.style === 'Automatic'),
-    `project.yml gives the app and the widget the same team (${targets.BridgeAI?.team}), with Automatic signing`, targets)
+  ok(Object.keys(targets).sort().join() === 'BridgeAI,Share,Widgets' && Object.values(targets).every((t) => /^[A-Z0-9]{10}$/.test(t.team) && t.team === targets.BridgeAI?.team && t.style === 'Automatic'),
+    `project.yml gives the app, the widget and the share extension the same team (${targets.BridgeAI?.team}), with Automatic signing`, targets)
   ok(version === read(IOS, 'project.yml').match(/MARKETING_VERSION: "([\d.]+)"/)?.[1], `and the release reads its version (${version})`)
   // Uploaded to App Store Connect, signed by that team.
   const opts = plist(R.exportOptions(targets.BridgeAI?.team))

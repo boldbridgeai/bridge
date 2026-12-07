@@ -7,6 +7,8 @@ import WebKit
 // for an address that's different for everyone, so Tunnel does that job here. With no computer,
 // the phone page can offer the demo instead, which is bundled in too (BundledUI), and Cloud agents:
 // agents on Cursor, Copilot, Jules or Claude with your own keys, kept by the app (CloudBridge).
+// What you share to Bridge AI from another app (the share extension, Share/) is held by the app
+// (SharedFiles) and given to the phone page, which hands it to Bridge AI to say where it goes.
 final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, UIGestureRecognizerDelegate {
     static let scheme = "bridge-app"
     private static let shell = URL(string: "bridge-app://app/_relay/shell")!
@@ -20,6 +22,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     private var bundledName: String? // the bundled UI showing (BundledUI), or nil for the phone page
     private var showingBundled: Bool { bundledName != nil }
     private let store = OfflineStore() // what the page keeps for when your computer is offline
+    private let shared = SharedFiles() // what you shared from another app, until it's sent or let go
+    private var givenShared: String? // the one the page showing has (its id)
+    private var pageReady = false // the page showing has loaded (it hears more shared at once)
 
     // The computer showing now, by its relay (from its pairing link). The others are in the Keychain.
     private var relay: String? {
@@ -51,6 +56,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         if #available(iOS 16.4, *) { web.isInspectable = true }
         #endif
         tunnel.web = web
+        tunnel.shared = { [weak self] path, range in self?.shared.serve(path, range: range) }
         view = web
         addBackSwipe()
         // Back from the background with the page's process gone (iOS ends it for memory): it starts again.
@@ -59,6 +65,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Shared from another app before the app opened (the extension couldn't open it): it opens with them.
+        shared.take(nil)
         #if DEBUG
         // For testing on the simulator, which has no camera: launch with -pair <link>.
         if let link = UserDefaults.standard.string(forKey: "pair"), usePairingLink(link) { return }
@@ -72,14 +80,17 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
 
     private func load(fragment: String?) {
         bundledName = nil
+        pageReady = false
+        givenShared = shared.current?.id
         UIApplication.shared.isIdleTimerDisabled = false // a meeting recording in the page before ends with it
         let ucc = web.configuration.userContentController
         ucc.removeAllUserScripts()
         ucc.removeScriptMessageHandler(forName: CloudBridge.name, contentWorld: .page)
         let pairing = Keychain.computers().first(where: { $0["relay"] as? String == relay })?["pairing"]
-        // bundled: the UIs in the app the page can offer (the demo, Cloud agents).
+        // bundled: the UIs in the app the page can offer (the demo, Cloud agents). shared: what you
+        // shared from another app, held now (SharedFiles).
         ucc.addUserScript(WKUserScript(source: """
-            window.bridgeNative = { platform: 'ios', relay: \(Self.js(relay)), pairing: \(Self.js(pairing)), computers: \(Self.js(listed())), bundled: \(Self.js(["demo", "cloud"].filter(BundledUI.has))), post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
+            window.bridgeNative = { platform: 'ios', relay: \(Self.js(relay)), pairing: \(Self.js(pairing)), computers: \(Self.js(listed())), bundled: \(Self.js(["demo", "cloud"].filter(BundledUI.has))), shared: \(shared.json()), post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // Bridge AI itself, from your computer, is a frame in the page. It tells the app from Safari by
         // a bridgeNative of its own, and says through it when a meeting is recording (the only message
@@ -159,6 +170,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         // A meeting recording: the screen stays on, since a locked iPhone stops the page's microphone.
         case "recording": UIApplication.shared.isIdleTimerDisabled = (m["on"] as? Bool) ?? false
         case "save": save(m, from: message.frameInfo)
+        // What you shared went where you picked, or you let it go: deleted.
+        case "shared-done": if let id = m["id"] as? String { shared.done(id) }
         #if DEBUG
         case "log": NSLog("[page] %@", m["text"] as? String ?? "")
         #endif
@@ -222,6 +235,10 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     // page in Safari handed its link over (bridgeai://pair?link=<the link>: its Open the Bridge AI
     // app), which pairs as a scanned code does, asking first as ever.
     func open(_ url: URL) {
+        // From the share extension: what you shared, to say where it goes.
+        if url.scheme == SharedItems.scheme, url.host == "shared" {
+            return takeShared(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value)
+        }
         if url.scheme == "bridgeai", url.host == "pair" {
             let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "link" })?.value
             if let link, usePairingLink(link) { return }
@@ -230,6 +247,17 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         guard url.scheme == "bridgeai", url.host == "agent",
               let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value else { return }
         web.evaluateJavaScript("window.bridgeOpenAgent && window.bridgeOpenAgent(\(Self.js(id)))")
+    }
+
+    // What you shared from another app, out of the extension's container (by its id, or the newest
+    // there): the phone page hears of it now, or, with another page showing (a bundled UI) or this one
+    // still loading, it's loaded again with it.
+    func takeShared(_ id: String?) {
+        shared.take(id)
+        guard let batch = shared.current, batch.id != givenShared else { return }
+        guard !showingBundled, pageReady else { return load(fragment: nil) }
+        givenShared = batch.id
+        web.evaluateJavaScript("window.bridgeShared && window.bridgeShared(\(shared.json()))")
     }
 
     // ---------- the computers ----------
@@ -368,9 +396,15 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         if let name = bundledName { openBundled(name) } else { load(fragment: nil) }
     }
 
-    // (An ended process leaves the web view with no page at all, even when it wasn't told.)
+    // (An ended process leaves the web view with no page at all, even when it wasn't told.) And
+    // something shared meanwhile that couldn't open the app (the extension says to open it) is taken.
     @objc private func cameBack() {
         if web.url == nil { restart() }
+        takeShared(nil)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === web, !showingBundled { pageReady = true }
     }
 
     // ---------- Back: a swipe from the left edge ----------

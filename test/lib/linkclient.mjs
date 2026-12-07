@@ -8,7 +8,7 @@
 // code: a pairing code (the first time); hostKey: the computer's key from then (after). about: sent
 // sealed first, as a phone does now (old: none, and no seal in the hello, as before).
 import WebSocket from 'ws'
-import { newKey, phoneHello, phoneFinish, plainFrame, readPlain, splitCode, K, pack, unpack, json, text } from '../../relay/web/link.js'
+import { newKey, phoneHello, phoneFinish, plainFrame, readPlain, splitCode, K, pack, unpack, json, text, CHUNK } from '../../relay/web/link.js'
 
 // (A relay at <id>.localhost, Bridge AI's relay stood in for, is reached on this computer, as a
 // browser reaches such names.)
@@ -57,10 +57,16 @@ export async function linkAs(relayUrl, { device = null, code = null, hostKey = n
     send: async (kind, id, body) => ws.send(await session.seal(pack(kind, id, body))),
     next: async (wait = ms) => unpack(await session.open(await next(wait))),
     // A request through the link, as the phone page makes one; its answer, or why there was none.
-    async request(m, u, body) {
+    // A body that's bytes (a Uint8Array or Buffer) goes as they are, with headers of its own (h).
+    async request(m, u, body, h = null) {
       const id = ids++
-      await c.send(K.REQ, id, { m, u, h: [['content-type', 'application/json']], body: !!body })
-      if (body) { await c.send(K.BODY, id, new TextEncoder().encode(JSON.stringify(body))); await c.send(K.END, id) }
+      const raw = body instanceof Uint8Array
+      await c.send(K.REQ, id, { m, u, h: h || [['content-type', raw ? 'application/octet-stream' : 'application/json']], body: !!body })
+      if (body) {
+        const b = raw ? new Uint8Array(body) : new TextEncoder().encode(JSON.stringify(body))
+        for (let o = 0; o < b.byteLength; o += CHUNK) await c.send(K.BODY, id, b.subarray(o, o + CHUNK))
+        await c.send(K.END, id)
+      }
       let head = null
       let out = ''
       for (;;) {
