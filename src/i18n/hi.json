@@ -97,6 +97,7 @@
   "1 action item is on the Chief of Staff's task list.": "1 करने का काम चीफ़ ऑफ़ स्टाफ़ की टास्क सूची में है।",
   "1 action item not handed on yet": "1 काम अभी किसी को नहीं सौंपा गया",
   "1 agent in other sessions needs you": "दूसरे सेशन में 1 एजेंट को आपकी ज़रूरत है",
+  "1 agent working": "1 एजेंट काम में",
   "1 agent working: {name}": "1 एजेंट काम में: {name}",
   "1 answer": "1 जवाब",
   "1 answer didn't say how many tokens it took.": "1 जवाब ने नहीं बताया कि उसमें कितने टोकन लगे।",
