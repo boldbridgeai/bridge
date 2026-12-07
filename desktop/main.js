@@ -2322,10 +2322,13 @@ app.whenReady().then(async () => {
     onControlAnswer: (ev) => phoneAnsweredControl(ev),
   })
   // Screenshot Studio's captures (screenshot.js): Bridge AI Screen's pictures on a Mac, for the app's
-  // own page only; macOS asked about Screen Recording the first time someone captures, never before.
+  // own page only, in a window that has Screenshot Studio (the main window, or this computer in a
+  // window of its own: not the floating card, an agent popped out, Remote Screen's or dictation's
+  // windows); macOS asked about Screen Recording the first time someone captures, never before.
   screenshotDesk.create({
     helper: IS_MAC ? bridgeScreen : null, ipc, BrowserWindow, globalShortcut, screen, nativeTheme, URL_BASE, preload: path.join(__dirname, 'preload.js'),
     allowScreen: () => askFor('screen'), allowControl: () => askFor('accessibility'),
+    studio: (wc) => !!wc && (wc === win?.webContents || wc === machineWins.get('')?.webContents),
   })
   // How hard the computer is pushed (strain.js: macOS's thermal state, the CPU speed limit), told to
   // the server, so a meeting recording does less of its own work while it's hot, and says so.

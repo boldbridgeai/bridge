@@ -16,6 +16,7 @@
 //   bridgecapture shot <id>
 //     one picture of the screen or window (a window even with others over it, without its shadow), at
 //     its own pixels, the pointer left out, as PNG on stdout (Screenshot Studio: desktop/screenshot.js).
+//     Only a window list offers (never a panel, a menu or another level's).
 //     {"error":"gone"} on stderr when there's no such screen or window (closed, minimized), or
 //     {"error":"failed","why":…}, then it exits 4.
 //   bridgecapture stream <id> <max width> <max height> <fps> <quality 1-100> [h264|jpeg]
@@ -174,7 +175,7 @@ func shot(_ id: String) async {
       let info = screenInfo(d)
       cfg.width = info["w"] as? Int ?? d.width
       cfg.height = info["h"] as? Int ?? d.height
-    } else if id.hasPrefix("window:"), let wid = UInt32(id.dropFirst(7)), let w = c.windows.first(where: { $0.windowID == wid }) {
+    } else if id.hasPrefix("window:"), let wid = UInt32(id.dropFirst(7)), let w = c.windows.first(where: { $0.windowID == wid && pickable($0) }) {
       filter = SCContentFilter(desktopIndependentWindow: w)
       let k = Double(filter.pointPixelScale)
       cfg.width = max(1, Int((w.frame.width * k).rounded()))

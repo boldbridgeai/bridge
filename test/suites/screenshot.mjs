@@ -197,7 +197,7 @@ try {
 
   // ---------- The app's part, with Bridge AI Screen and Electron stood in for ----------
   const PNG = (w, h) => { const b = Buffer.alloc(33); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b }
-  function helperOf({ screen = true, control = false, askGives = true, list = null, shot = null, picker = 'drag' } = {}) {
+  function helperOf({ screen = true, control = false, askGives = true, list = null, shot = null, picker = 'drag', ready = null, readyAfter = 0 } = {}) {
     const h = { runs: [], spawns: [], asked: [], sent: [], allowedSeen: [], st: { ready: true } }
     h.state = () => h.st
     h.allowed = async (kinds) => { h.allowedSeen.push(kinds.join()); const v = kinds.includes('screen') ? screen : control; return { helper: v, own: false, any: v } }
@@ -217,7 +217,8 @@ try {
       c.stdin.on('data', (d) => { for (const l of String(d).split('\n').filter(Boolean)) h.sent.push(JSON.parse(l)) })
       c.kill = () => { c.killed = true; c.emit('close', null, 'SIGTERM') }
       h.spawns.push({ tool, args, c })
-      setImmediate(() => c.stdout.write(control ? '{"ready":true}\n' : '{"error":"accessibility"}\n'))
+      c.stdin.on('finish', () => { c.ended = true })
+      setTimeout(() => c.stdout.write(ready || (control ? '{"ready":true}\n' : '{"error":"accessibility"}\n')), readyAfter)
       return c
     }
     return h
@@ -225,7 +226,7 @@ try {
   // Electron, stood in for: the window asking (hidden and shown), the bar's window, Esc.
   function electronOf() {
     const e = { log: [], bars: [], keys: new Map() }
-    const win = { hidden: false, isDestroyed: () => false, isVisible: () => !win.hidden, hide: () => { win.hidden = true; e.log.push('hide') }, show: () => { win.hidden = false; e.log.push('show') }, focus: () => {} }
+    const win = { hidden: false, focused: true, isDestroyed: () => false, isVisible: () => !win.hidden, isFocused: () => win.focused, hide: () => { win.hidden = true; e.log.push('hide') }, show: () => { win.hidden = false; e.log.push('show') }, focus: () => {} }
     e.win = win
     e.BrowserWindow = class {
       constructor(o) { this.o = o; this.destroyed = false; e.bars.push(this) }
@@ -268,16 +269,18 @@ try {
     const { d, handlers, allowed } = make(h)
     const c = await handlers['bridge:shot-can']()
     ok(c.can && c.screen === 'ask' && !h.asked.length && !h.runs.length, 'opening Screenshot Studio asks macOS nothing (a fresh install never sees a question): it only looks', { c, asked: h.asked })
-    const t = await handlers['bridge:shot-take'](ev, { kind: 'window', id: 'window:42' })
+    const t = await handlers['bridge:shot-sources'](ev)
     ok(h.asked.join() === 'screen' && t.error === 'screen' && /Screen & System Audio Recording/.test(t.fix) && !h.runs.some((r) => r[0] === 'bridgecapture'), 'the first capture asks macOS (as Bridge AI Screen), and still not allowed, it\'s said where to allow it, with nothing taken', { asked: h.asked, t })
-    const t2 = await d.sources()
+    const t2 = await d.take(ev, { kind: 'area' })
     const c2 = await d.can()
     ok(h.asked.length === 1 && t2.error === 'screen' && c2.screen === 'off', 'asked once a run: after that it says so (System Settings), never asks again', { asked: h.asked, c2 })
     await handlers['bridge:shot-allow'](ev, 'screen')
     await handlers['bridge:shot-allow'](ev, 'accessibility')
     ok(allowed.join() === 'screen,accessibility', 'Open System Settings at Screen Recording, or Accessibility, from the page', allowed)
     const h2 = helperOf({ screen: false, askGives: true })
-    const ok2 = await make(h2).d.take(ev, { kind: 'window', id: 'window:42' })
+    const d2 = make(h2).d
+    await d2.sources(ev)
+    const ok2 = await d2.take(ev, { kind: 'window', id: 'window:42' })
     ok(ok2.png?.length > 8 && h2.asked.join() === 'screen', 'allowed at that question, the capture goes on', ok2)
   })
 
@@ -291,19 +294,24 @@ try {
     const esc = await make(helperOf({ picker: 'esc' })).d.take(ev, { kind: 'area' })
     ok(esc.none === true, 'Esc in the picker: nothing captured, said as such (no error)', esc)
     const e2 = electronOf()
-    const w = await make(h, e2).d.take(ev, { kind: 'window', id: 'window:42' })
+    const d2 = make(h, e2).d
+    await d2.sources(ev)
+    const w = await d2.take(ev, { kind: 'window', id: 'window:42' })
     ok(w.png?.length && h.runs.some((r) => r.join(' ') === 'bridgecapture shot window:42') && !e2.log.length, 'a window: taken by itself (bridgecapture shot), so the app\'s window needn\'t move', h.runs)
     const e3 = electronOf()
-    const s = await make(h, e3).d.take(ev, { kind: 'screen', id: 'screen:1' })
+    const d3 = make(h, e3).d
+    await d3.sources(ev)
+    const s = await d3.take(ev, { kind: 'screen', id: 'screen:1' })
     ok(s.png?.length && e3.log.join() === 'hide,show', 'a whole screen: Bridge AI\'s window out of it, and back', e3.log)
     const refused = []
     for (const o of [{ kind: 'window', id: 'window:42;rm' }, { kind: 'window', id: 'screen:1' }, { kind: 'screen', id: '../x' }, { kind: 'stream', id: 'screen:1' }]) refused.push((await d.take(ev, o)).error)
     ok(refused.every((x) => x === 'bad') && !h.runs.some((r) => /rm|\.\./.test(r.join(' '))), 'only a screen or a window by its number: nothing else reaches Bridge AI Screen', refused)
-    const gone = await make(helperOf({ shot: () => ({ code: 4, stdout: '', stderr: '{"error":"gone"}\n' }) })).d.take(ev, { kind: 'window', id: 'window:5' })
+    const listed = async (h2) => { const x = make(h2).d; await x.sources(ev); return x }
+    const gone = await (await listed(helperOf({ shot: () => ({ code: 4, stdout: '', stderr: '{"error":"gone"}\n' }) }))).take(ev, { kind: 'window', id: 'window:42' })
     ok(gone.error === 'gone' && /closed|minimized/.test(gone.why) && gone.fix, 'a window that closed: said, with what to do', gone)
-    const nope = await make(helperOf({ shot: () => ({ code: 1, stdout: '', stderr: '{"error":"not-allowed"}\n' }) })).d.take(ev, { kind: 'window', id: 'window:5' })
+    const nope = await (await listed(helperOf({ shot: () => ({ code: 1, stdout: '', stderr: '{"error":"not-allowed"}\n' }) }))).take(ev, { kind: 'window', id: 'window:42' })
     ok(nope.error === 'screen', 'Screen Recording taken away since: said as not allowed', nope)
-    const src = await d.sources()
+    const src = await d.sources(ev)
     ok(src.windows.length === 1 && src.windows[0].id === 'window:42' && src.windows[0].app === 'Safari' && src.screens[0].name === 'Built-in Retina Display', 'the windows to pick, by name and app (never the scrolling bar\'s own)', src)
   })
 
@@ -311,7 +319,7 @@ try {
     // Without Accessibility: you scroll it; Bridge AI only takes its pictures.
     const h = helperOf({ control: false })
     const { d, handlers, e } = make(h)
-    await d.sources()
+    await d.sources(ev)
     const b = await handlers['bridge:shot-scroll'](ev, { op: 'begin', id: 'window:42' })
     ok(b.ok && b.auto === false && !h.spawns.length && !h.asked.includes('accessibility'), 'with no Accessibility for Bridge AI Screen, you scroll it: nothing presses anything, nothing\'s asked', { b, spawns: h.spawns.length, asked: h.asked })
     ok(e.log.join() === 'hide' && e.bars.length === 1 && /\/\?shot=bar$/.test(e.bars[0].url) && e.bars[0].o.alwaysOnTop && e.keys.has('Escape'), 'Bridge AI\'s window steps aside; the bar over everything shows instead, and Esc stops it', { log: e.log, bars: e.bars.map((x) => x.url) })
@@ -329,10 +337,9 @@ try {
     // With Accessibility: Bridge AI scrolls that window, with the wheel only, until you take over.
     const h2 = helperOf({ control: true })
     const m2 = make(h2)
-    await m2.d.sources()
+    await m2.d.sources(ev)
     const b2 = await m2.handlers['bridge:shot-scroll'](ev, { op: 'begin', id: 'window:42' })
-    await m2.handlers['bridge:shot-scroll'](ev, { op: 'move', dy: 480 })
-    await m2.handlers['bridge:shot-scroll'](ev, { op: 'move', dy: 480 })
+    for (let i = 0; i < 2; i++) { await m2.handlers['bridge:shot-scroll'](ev, { op: 'frame' }); await m2.handlers['bridge:shot-scroll'](ev, { op: 'move', dy: 480 }) }
     await new Promise((r) => setTimeout(r, 30))
     ok(b2.auto && h2.spawns[0]?.tool === 'bridgekeys' && h2.spawns[0].args.join() === 'control', 'with Accessibility for Bridge AI Screen: it scrolls the page for you (bridgekeys control)', { b2, spawns: h2.spawns.map((x) => x.tool) })
     ok(JSON.stringify(h2.sent) === JSON.stringify([{ t: 'move', x: 700, y: 450 }, { t: 'wheel', dx: 0, dy: 480 }, { t: 'wheel', dx: 0, dy: 480 }]), 'only over that window\'s middle, and only the wheel: no click, no key', h2.sent)
@@ -344,6 +351,7 @@ try {
     child.stdout.write('{"local":1}\n')
     await new Promise((r) => setTimeout(r, 30))
     Date.now = real
+    await m2.handlers['bridge:shot-scroll'](ev, { op: 'frame' })
     const m3 = await m2.handlers['bridge:shot-scroll'](ev, { op: 'move', dy: 480 })
     ok(m3.manual && /took over/.test(m3.note) && h2.sent.length === 3, 'moving the mouse hands it back to you: Bridge AI presses nothing more', { m3, sent: h2.sent.length })
     await m2.handlers['bridge:shot-bar'](ev, { op: 'stop' })
@@ -354,13 +362,13 @@ try {
     const wc = new EventEmitter()
     wc.once = wc.once.bind(wc)
     const m4 = make(helperOf())
-    await m4.d.sources()
+    await m4.d.sources({ sender: wc })
     await m4.d.scrollBegin({ sender: wc }, { id: 'window:42' })
     wc.emit('render-process-gone')
     ok(!m4.d.busy() && m4.e.bars[0].destroyed && m4.e.log.join() === 'hide,show' && !m4.e.keys.has('Escape'), 'the page running it gone: it ends anyway, the bar gone, Esc given back, the window back', m4.e.log)
     // Stop with no page asking for the next picture (it reloaded): ended a moment later all the same.
     const m5 = make(helperOf())
-    await m5.d.sources()
+    await m5.d.sources(ev)
     await m5.d.scrollBegin(ev, { id: 'window:42' })
     await m5.handlers['bridge:shot-bar'](ev, { op: 'stop' })
     await new Promise((r) => setTimeout(r, 5300))
@@ -368,11 +376,160 @@ try {
     const unknown = await make(helperOf()).handlers['bridge:shot-scroll'](ev, { op: 'begin', id: 'window:42' })
     ok(unknown.error === 'bad', 'only a window just listed for it (its place known) is scrolled', unknown)
     const busy = make(helperOf())
-    await busy.d.sources()
+    await busy.d.sources(ev)
     await busy.d.scrollBegin(ev, { id: 'window:42' })
     const again = await busy.d.take(ev, { kind: 'area' })
     ok(again.error === 'busy' && (await busy.d.scrollBegin(ev, { id: 'window:42' })).error === 'busy', 'one capture at a time', again)
     busy.d.scrollEnd()
+  })
+
+  await part('who may capture: Screenshot Studio\'s own window, with a person at it', async () => {
+    // Windows of their own, each a page of the app's (main.js's guard lets each through): the main
+    // window, which has Screenshot Studio, and others that never show it (the floating card, the
+    // dictation window, Remote Screen's capture window, an agent popped out...).
+    const windows = (e) => {
+      const wins = new Map()
+      e.BrowserWindow = class extends e.BrowserWindow { static fromWebContents(wc) { return wins.get(wc) || null } }
+      return (wc, focused = true) => { const w = { wc, hidden: false, focused, isDestroyed: () => false, isVisible: () => !w.hidden, isFocused: () => w.focused, hide: () => { w.hidden = true; e.log.push(`hide ${wc.name}`) }, show: () => { w.hidden = false; e.log.push(`show ${wc.name}`) }, focus: () => {} }; wins.set(wc, w); return w }
+    }
+    const wcOf = (name) => Object.assign(new EventEmitter(), { name })
+    const main = wcOf('main')
+    const card = wcOf('card')
+    const at = (wc) => ({ sender: wc })
+    const ran = (h) => h.runs.filter((r) => r[0] === 'bridgecapture' && r[1] !== 'list' || r[0] === 'screencapture').length
+
+    // Only the window that has Screenshot Studio (studio: main.js's), not any other of the app's.
+    {
+      const h = helperOf({ control: true })
+      const e = electronOf()
+      const win = windows(e)
+      win(main); win(card)
+      const { handlers } = make(h, e, { studio: (wc) => wc === main })
+      const said = []
+      said.push(await handlers['bridge:shot-sources'](at(card)))
+      said.push(await handlers['bridge:shot-take'](at(card), { kind: 'area' }))
+      said.push(await handlers['bridge:shot-take'](at(card), { kind: 'window', id: 'window:42' }))
+      said.push(await handlers['bridge:shot-scroll'](at(card), { op: 'begin', id: 'window:42' }))
+      ok(said.every((x) => x?.error === 'refused') && !h.runs.length && !h.asked.length && !h.spawns.length, 'another of the app\'s windows (the floating card, the dictation window, Remote Screen\'s...) lists nothing, takes nothing and scrolls nothing: only the window with Screenshot Studio', said.map((x) => x?.error))
+    }
+    // A person at it: the window in front when it lists what there is, or drags out an area.
+    {
+      const h = helperOf()
+      const e = electronOf()
+      const win = windows(e)
+      const w = win(main, false)
+      const { d } = make(h, e, { studio: (wc) => wc === main })
+      const s = await d.sources(at(main))
+      const a = await d.take(at(main), { kind: 'area' })
+      ok(s.error === 'away' && a.error === 'away' && /Click/.test(s.fix) && !h.runs.length && !h.asked.length, 'with Bridge AI\'s window not in front (someone working in another app), nothing is listed or taken, and macOS isn\'t asked', { s, a })
+      w.focused = true
+      ok((await d.sources(at(main))).windows?.length === 1, 'in front, as a click in it leaves it, it lists them')
+    }
+    // Only a window or a screen from the list that window was just shown.
+    {
+      const h = helperOf()
+      const e = electronOf()
+      const win = windows(e)
+      win(main); win(card)
+      let now = 1_000_000
+      const { d } = make(h, e, { now: () => now })
+      const never = await d.take(at(main), { kind: 'window', id: 'window:7' })
+      await d.sources(at(main))
+      const notListed = await d.take(at(main), { kind: 'window', id: 'window:7' })
+      const theBar = await d.take(at(main), { kind: 'window', id: 'window:9' })
+      const others = await d.take(at(card), { kind: 'window', id: 'window:42' })
+      ok([never, notListed, theBar, others].every((x) => x.error === 'bad') && !ran(h), 'a window that wasn\'t in the list (any other on the screen, the scrolling bar\'s own), or one listed for another window, isn\'t taken', [never, notListed, theBar, others].map((x) => x.error))
+      const good = await d.take(at(main), { kind: 'window', id: 'window:42' })
+      const screen = await d.take(at(main), { kind: 'screen', id: 'screen:1' })
+      now += 10 * 60_000
+      const old = await d.take(at(main), { kind: 'window', id: 'window:42' })
+      const oldScroll = await d.scrollBegin(at(main), { id: 'window:42' })
+      ok(good.png && screen.png && old.error === 'stale' && /again/.test(old.fix) && oldScroll.error === 'stale', 'one from the list just shown is taken; a list from minutes ago isn\'t good any more (pick again)', { old, oldScroll })
+    }
+    // A scrolling capture is the window's that began it: no other may take its pictures, scroll or end it.
+    {
+      const h = helperOf({ control: true })
+      const e = electronOf()
+      const win = windows(e)
+      win(main); win(card)
+      const { d, handlers } = make(h, e)
+      await d.sources(at(main))
+      await handlers['bridge:shot-scroll'](at(main), { op: 'begin', id: 'window:42' })
+      const f = await handlers['bridge:shot-scroll'](at(card), { op: 'frame', after: 0 })
+      const m = await handlers['bridge:shot-scroll'](at(card), { op: 'move', dy: 4000 })
+      const pr = await handlers['bridge:shot-scroll'](at(card), { op: 'progress', px: 99, note: 'Not yours' })
+      const end = await handlers['bridge:shot-scroll'](at(card), { op: 'end' })
+      await new Promise((r) => setTimeout(r, 30))
+      ok(!f?.png && !m?.ok && !pr && !end && d.busy() && !h.sent.some((x) => x.t === 'wheel') && d.barState().note == null, 'another window gets none of its pictures, can\'t scroll the wheel, say how far it\'s got or end it', { f, m, pr, end })
+      const mine = await handlers['bridge:shot-scroll'](at(main), { op: 'frame', after: 0 })
+      await handlers['bridge:shot-scroll'](at(main), { op: 'end' })
+      ok(mine.png && !d.busy(), 'the window that began it goes on, and ends it')
+    }
+    // Scrolled for you only while Bridge AI Screen can tell someone here moved the mouse.
+    {
+      const h = helperOf({ control: true, ready: '{"ready":true,"watch":false}\n' })
+      const { d, handlers } = make(h)
+      await d.sources(ev)
+      const b = await handlers['bridge:shot-scroll'](ev, { op: 'begin', id: 'window:42' })
+      await handlers['bridge:shot-scroll'](ev, { op: 'frame' })
+      const m = await handlers['bridge:shot-scroll'](ev, { op: 'move', dy: 480 })
+      await new Promise((r) => setTimeout(r, 30))
+      ok(b.ok && !b.auto && m.manual && !h.sent.some((x) => x.t === 'wheel') && h.spawns[0].c.ended, 'bridgekeys can\'t watch for someone here (watch off): nothing is scrolled for you (you scroll it), and it\'s let go', { b, m })
+      d.scrollEnd()
+      const h2 = helperOf({ control: true })
+      const m2 = make(h2)
+      await m2.d.sources(ev)
+      await m2.handlers['bridge:shot-scroll'](ev, { op: 'begin', id: 'window:42' })
+      h2.spawns[0].c.stdout.write('{"watch":false}\n')
+      await new Promise((r) => setTimeout(r, 30))
+      await m2.handlers['bridge:shot-scroll'](ev, { op: 'frame' })
+      const after = await m2.handlers['bridge:shot-scroll'](ev, { op: 'move', dy: 480 })
+      ok(after.manual && !h2.sent.some((x) => x.t === 'wheel') && h2.spawns[0].c.ended && /yourself/.test(after.note), 'its watch turned off by macOS mid-capture: Bridge AI stops scrolling at once, and says to scroll it yourself', after)
+      m2.d.scrollEnd()
+    }
+    // Stopped while Bridge AI Screen's wheel was starting: that wheel goes too.
+    {
+      const h = helperOf({ control: true, readyAfter: 60 })
+      const { d } = make(h)
+      await d.sources(ev)
+      const begun = d.scrollBegin(ev, { id: 'window:42' })
+      await new Promise((r) => setTimeout(r, 10))
+      d.scrollEnd()
+      const b = await begun
+      await new Promise((r) => setTimeout(r, 30))
+      ok(b.error === 'stopped' && (h.spawns[0].c.killed || h.spawns[0].c.ended), 'stopped while bridgekeys control was starting: it\'s ended, not left running with nothing to stop it', b)
+    }
+    // The page that began it loaded afresh: it ends, as when the page goes.
+    {
+      const wc = new EventEmitter()
+      const m = make(helperOf())
+      await m.d.sources({ sender: wc })
+      await m.d.scrollBegin({ sender: wc }, { id: 'window:42' })
+      wc.emit('did-navigate')
+      ok(!m.d.busy() && m.e.log.join() === 'hide,show' && !m.e.keys.has('Escape') && m.e.bars[0].destroyed, 'the page that began it loaded afresh (nothing left to ask for its pictures): it ends, the window comes back, Esc is given back', m.e.log)
+    }
+    // The wheel at most once for each picture taken.
+    {
+      const h = helperOf({ control: true })
+      const { d, handlers } = make(h)
+      await d.sources(ev)
+      await handlers['bridge:shot-scroll'](ev, { op: 'begin', id: 'window:42' })
+      const said = []
+      const move = async () => said.push((await handlers['bridge:shot-scroll'](ev, { op: 'move', dy: 4000 })).ok === true)
+      for (let i = 0; i < 20; i++) await move()
+      await handlers['bridge:shot-scroll'](ev, { op: 'frame' })
+      await move(); await move()
+      await handlers['bridge:shot-scroll'](ev, { op: 'frame' })
+      await move()
+      await new Promise((r) => setTimeout(r, 30))
+      const wheels = h.sent.filter((x) => x.t === 'wheel')
+      ok(wheels.length === 2 && said.slice(0, 20).every((x) => !x) && said.slice(20).join() === 'true,false,true', 'the wheel once for each picture taken (none before the first), never a flood of it', { wheels: wheels.length, said: said.slice(20) })
+      d.scrollEnd()
+    }
+    const main_ = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+    ok(/screenshotDesk\.create\(\{[\s\S]{0,400}studio: \(wc\) => [^\n]*win\?\.webContents[^\n]*machineWins\.get\(''\)/.test(main_), 'main.js names the windows with Screenshot Studio: the main window, and this computer\'s in a window of its own')
+    const swift = fs.readFileSync(path.join(ROOT, 'native', 'bridgecapture.swift'), 'utf8')
+    ok(/c\.windows\.first\(where: \{ \$0\.windowID == wid && pickable\(\$0\) \}\)/.test(swift), 'bridgecapture shot takes only a window a person would pick (as list offers), never a panel, a menu or another level\'s')
   })
 
   await part('who may ask: the app\'s own page, never the server', async () => {
