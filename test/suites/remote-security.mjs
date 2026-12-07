@@ -1269,6 +1269,37 @@ try {
     for (const c of spawned) c.kill()
   })
 
+  // A viewer whose peer-to-peer connection went while the screen was locked (a phone changing
+  // networks) goes over to pictures: the capture page takes none while it's locked, and is told to
+  // send them once it's unlocked, before it takes the screen again (or it resumes on a connection the
+  // viewer closed, and no picture ever comes).
+  await part('a viewer that went over to pictures while the screen was locked gets them once it\'s unlocked', async () => {
+    if (process.platform === 'linux') return skip('pictures after a lock', 'Linux does not track screen lock state')
+    const cap = local(studio, `/api/remote/capture?token=${CAPTOKEN}`)
+    await until(() => cap.ws.readyState === 1, 4000, 50)
+    cap.send({ t: 'hello', sources: [{ id: 'cap-1', name: 'Main', kind: 'screen', w: 1280, h: 800, primary: true, bounds: { x: 0, y: 0, width: 1280, height: 800 } }], permission: 'ok', p2p: true })
+    const v = ph.socket(`${V}&p2p=1`)
+    await through(v)
+    await cap.wait((s) => s.msgs.some((m) => m.t === 'start'))
+    const sid = cap.msgs.find((m) => m.t === 'start').session
+    await studio.app('/remote/screen-lock', { locked: true })
+    await v.wait((s) => msg(s, 'locked'), 4000)
+    const n0 = cap.msgs.length
+    await v.send({ t: 'fallback' })
+    await sleep(400)
+    ok(!cap.msgs.slice(n0).some((m) => m.t === 'fallback'), 'while locked, the capture page isn\'t told to take pictures', cap.msgs.slice(n0))
+    const n1 = cap.msgs.length
+    await studio.app('/remote/screen-lock', { locked: false })
+    await cap.wait((s) => s.msgs.slice(n1).some((m) => m.t === 'resume' && m.session === sid), 4000)
+    const after = cap.msgs.slice(n1).filter((m) => m.session === sid)
+    const fb = after.findIndex((m) => m.t === 'fallback')
+    const re = after.findIndex((m) => m.t === 'resume')
+    ok(fb >= 0 && fb < re && after[re].p2p == null, 'unlocked: told to send pictures first, then to take the screen again without peer-to-peer', after.map((m) => ({ t: m.t, p2p: m.p2p })))
+    await v.close()
+    cap.close()
+    await idle()
+  })
+
   await part('device removal immediately revokes active sessions, asks, and @screen readiness', async () => {
     const temp = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'TempPhone', about: { name: 'TempPhone' } }))
     const td = await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.name === 'TempPhone'), 8000, 200)
