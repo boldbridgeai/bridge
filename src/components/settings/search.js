@@ -177,9 +177,9 @@ export const SETTINGS = [
   ...at('passit', [
     ['passit-send', tx('Pass to a Device'), 'pass it send copy paste clipboard universal clipboard phone computer link text picture file another device handoff'],
     ['passit-list', tx('Passed Today'), 'pass it passed sent received clipboard history today list'],
-    ['passit-auto', tx('Copy Here, Paste There'), 'copy here paste there automatic clipboard sync universal clipboard every copy by itself'],
+    ['passit-auto', tx('Copy Here, Paste There'), 'copy here paste there automatic clipboard sync universal clipboard every copy by itself phones take copied paste from'],
     ['passit-from', tx('Paste From Your Computer'), 'pass it paste from computer copied there phone clipboard take', { when: 'phone' }],
-    ['passit-options', tx('What Arrives Here'), 'pass it clipboard arrives phones take copied paste from'],
+    ['passit-options', tx('What Arrives Here'), 'pass it clipboard arrives put on the clipboard'],
   ]),
   ...at('sharing', [
     ['share-links-on', tx('Share Links'), 'share link sharing shared public url outside people file folder document app'],
@@ -187,7 +187,7 @@ export const SETTINGS = [
   ]),
   ...at('notifications', [
     ['this-device', tx('Notifications on this device'), 'notifications push turn on test'],
-    ['notify', tx('What to notify about'), 'notify needs you finished usage low'],
+    ['notify', tx('What to notify about'), 'notify needs you finished usage low files arrive bridge ai inbox phone'],
     ['notify-sounds', tx('Notification sounds'), 'sound sounds silent mute speaker'],
     ['remote-notify', tx('Screen Sharing Notifications'), 'screen sharing notifications notify phone told stop block remote'],
     ['notify-more', tx('Answer buttons for simple questions (yes or no, or two short choices)'), 'answer buttons phone at computer muted unmute', { near: 'notify' }],

@@ -1455,17 +1455,24 @@ const tx = (fn) => async (req, res) => {
 // Who's sending: another of your devices, a paired phone (through the relay), or this computer. One
 // this computer doesn't have (removed meanwhile) is unknown, and turned away (transfers.js begin). A
 // phone of another of your computers' through it (as that computer says: machines.js forHeaders) is
-// sending what its share sheet took, so what it sends is taken as a phone's is (viaPhone).
+// sending what its share sheet took, so what it sends is taken as a phone's is (viaPhone), named as
+// that computer names it (forName, for what's said as it lands).
 const sender = (req) => {
   const id = req.headers['x-bridge-relay']
   if (!id) return fromHere(req) ? { kind: 'here', id: 'here', here: true } : { kind: 'browser', id: 'browser' }
   const d = relay.deviceOf(id)
   if (!d) return { kind: 'unknown', id: String(id) }
-  return { kind: d.kind === 'computer' ? 'machine' : 'phone', id: String(id), name: d.name || null, ...(d.kind === 'computer' && req.headers['x-bridge-for-kind'] === 'phone' ? { viaPhone: true } : {}) }
+  let forName = ''
+  if (d.kind === 'computer' && req.headers['x-bridge-for-kind'] === 'phone') { try { forName = decodeURIComponent(String(req.headers['x-bridge-for-name'] || '')).slice(0, 60) } catch { /* as it came */ } }
+  return { kind: d.kind === 'computer' ? 'machine' : 'phone', id: String(id), name: d.name || null, ...(d.kind === 'computer' && req.headers['x-bridge-for-kind'] === 'phone' ? { viaPhone: true, forName: forName || 'Phone' } : {}) }
 }
 transfers.use({
   rootOf,
   agents: async () => (await fleetView()).agents.filter((a) => a.cwd && !a.plainChat && !a.chief).map((a) => ({ paneId: a.paneId, title: a.title || a.tab || null, cwd: a.cwd })),
+  // Files from your devices landed in the Inbox: a quiet notification from the desktop app, as Pass
+  // It's (desktop/inboxnote.js: a click shows it in Finder), unless that's turned off in Settings ›
+  // Notifications (notify.inbox).
+  inbox: (x) => { if (cfg.notify?.inbox !== false) tellApp('inbox', x) },
 })
 // What's to be copied, for its sending: each file in it (with its size) and each folder. Its SHA-256,
 // worked out off the main thread, to check a copy of it against.
@@ -1580,8 +1587,17 @@ const passWhat = (req) => {
   const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
   return kind === 'text' || kind === 'link' ? { kind, text: buf.toString('utf8') } : { kind, name: String(req.query.name || ''), type: String(req.query.type || ''), buf }
 }
+// Who may change Pass It's settings (Copy Here, Paste There could have everything you copy here sent
+// on; whether your phones may take what's copied here), as Trash and signing check: one of this
+// computer's own app windows (windowkey.js), never while an agent has this screen with nobody at it
+// lately (@screen: it could tick them), or a phone of yours paired here, kept and let in, the relay
+// proving it (signPhoneOf). Never a program with the key, a browser tab, Tailscale or another of your
+// computers. (canSet, for the view: the window or the phone, which shows them to change; a refusal
+// while an agent has the screen says why: agentHold.)
+const passPerson = (req) => (windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()) || !!signPhoneOf(req)
+const passCanSet = (req) => signWindow(req) || !!signPhoneOf(req)
 // What's passed, kept, and where it can go: this computer's whole list; a phone's own.
-app.get('/api/passit', wrap(async (req) => { const a = passAsker(req); await passit.retry().catch(() => {}); return passit.list(a) }))
+app.get('/api/passit', wrap(async (req) => { const a = passAsker(req); await passit.retry().catch(() => {}); return passit.list(a, { canSet: passCanSet(req) }) }))
 // To one of your devices (to: its id, or 'here').
 app.post('/api/passit/send', passBody, wrap((req) => passit.send(passAsker(req), String(req.query.to || req.body?.to || ''), passWhat(req))))
 // To this computer: from another of yours, or a phone.
@@ -1609,11 +1625,10 @@ app.get('/api/passit/:id/file', (req, res) => {
 app.post('/api/passit/:id/clipboard', wrap((req) => { if (passAsker(req).kind !== 'here') throw Object.assign(new Error(`Put it on the clipboard in Bridge AI on ${relay.thisName()} itself.`), { status: 403 }); return passit.again(req.params.id) }))
 app.delete('/api/passit/:id', wrap((req) => passit.remove(passAsker(req), req.params.id)))
 app.post('/api/passit/clear', wrap((req) => passit.clear(passAsker(req))))
-// Copy Here, Paste There and the rest: only at this computer itself, never from a phone or another
-// computer (one that could turn it on could have everything you copy here sent to it).
+// Copy Here, Paste There and the rest: from a person only (passPerson).
 app.put('/api/passit/settings', wrap((req) => {
-  if (!atThisComputer(req)) throw Object.assign(new Error(`Pass It's settings are changed in Bridge AI on ${relay.thisName()} itself.`), { status: 403, code: 'computerOnly' })
   agentHold(req)
+  if (!passPerson(req)) throw Object.assign(new Error(`Pass It's settings are changed in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' })
   return passit.setSettings(req.body || {})
 }))
 

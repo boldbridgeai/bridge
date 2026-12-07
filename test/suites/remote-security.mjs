@@ -37,6 +37,10 @@
 //     have this computer updated; the password's hash at OWASP's cost, an older one made again
 //     once typed; an app drawn off screen follows no redirect or frame to anything else on the
 //     computer;
+//   Pass It's settings (passit.js: Copy Here, Paste There could have what's copied here sent on) change
+//     only from Studio's own app window or a phone paired with it, as Trash and signing: never a
+//     program with the key, a browser tab, Tailscale, Laptop (its window or a program there, through
+//     their link), Laptop's phone through it, nor a phone paired but not kept;
 //   in the app (Chromium, or WebKit as the iPhone app): a phone paired once a password is set is
 //     one card saying Studio hasn't let it in and where; Allow in Studio's Needs You lets it in, and
 //     its page opens by itself.
@@ -783,6 +787,41 @@ try {
     await studio.app('/remote/devices', { id: PHONE, allowed: true })
     const back = await ph.request('GET', '/api/fleet')
     ok(back.status === 200, 'ticked again: it may', back.status)
+  })
+
+  await part('Pass It\'s settings: from Studio\'s own window or a phone paired with it, nothing else', async () => {
+    const P = '/api/passit/settings'
+    const body = { phonesTake: true }
+    const json = JSON.stringify(body)
+    const c = kitCookie(studio.port)
+    const key = { authorization: `Bearer ${studio.key}` }
+    const person = (r) => r.status === 403 && r.json?.code === 'person' && /changed in the Bridge AI app on Studio, or on a phone paired with it/.test(r.json.error || '')
+    const prog = await raw(studio, 'PUT', P, { headers: key, body })
+    const tab = await raw(studio, 'PUT', P, { headers: { cookie: `${c.name}=${c.value}` }, body })
+    const ts = await raw(studio, 'PUT', P, { headers: { host: TS, 'tailscale-user-login': OWNER, ...key }, body })
+    const tsWin = await raw(studio, 'PUT', P, { headers: { host: TS, 'tailscale-user-login': OWNER, ...key, 'x-bridge-window': windowHeader(studio.windowSecret, 'PUT', `${studio.url}${P}`, json) }, body })
+    const lp = `${laptop.url}/m/${S.id}${P}`
+    const viaLaptop = await fetch(lp, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: json }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }))
+    const laptopWin = await fetch(lp, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-bridge-window': windowHeader(laptop.windowSecret, 'PUT', lp, json) }, body: json }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }))
+    const pocket = await pk.request('PUT', `/m/${S.id}${P}`, body)
+    const still = (await studio.api('/passit')).settings.phonesTake
+    ok([prog, tab, ts, tsWin, viaLaptop, laptopWin, pocket].every(person) && still === false, 'refused, saying where they change: a program on Studio with its key, a browser tab (its cookie), Tailscale (with the key, and with a window\'s proof), Laptop through their link (a program there, and its own app window), and Laptop\'s phone through it', [prog, tab, ts, tsWin, viaLaptop, laptopWin, pocket].map((r) => [r.status, r.json?.code]))
+    // A phone paired with Studio, kept there and ticked (Phone, paired before, was never kept: as one
+    // not kept, it's refused too).
+    const kc = await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Keeper', about: { name: 'Keeper' } })
+    const keeper = over(kc)
+    await keeper.request('GET', '/api/version')
+    await studio.api(`/relay/devices/${kc.deviceId}/keep`, {})
+    await until(async () => (await studio.api('/remote')).access.devices.some((d) => d.id === kc.deviceId), 8000, 200)
+    await studio.app('/remote/devices', { id: kc.deviceId, allowed: true })
+    const notKept = await ph.request('PUT', P, body)
+    const looks = [(await studio.api('/passit')).canSet, (await studio.app('/passit')).canSet, (await keeper.request('GET', '/api/passit')).json?.canSet]
+    ok(person(notKept) && looks.join() === 'false,true,true', 'a phone not kept on Studio: refused too; and the view says where they change: in Studio\'s window and on the phone, not to a program with the key (nor a browser tab)', { notKept: notKept.json, looks })
+    const fromPhone = await keeper.request('PUT', P, body)
+    ok(fromPhone.status === 200 && fromPhone.json?.phonesTake === true, 'from Keeper, paired with Studio and kept (the relay proving it): changed', fromPhone.json)
+    await studio.api(`/relay/devices/${kc.deviceId}`, null, 'DELETE')
+    keeper.stop()
+    ok((await studio.app('/passit/settings', { phonesTake: false }, 'PUT')).phonesTake === false, 'from Studio\'s own app window: changed')
   })
 
   await part('through a linked computer: its own list first, then this one checks that computer', async () => {

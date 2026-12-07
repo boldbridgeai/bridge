@@ -12,13 +12,17 @@
 .pi-box { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 .pi-box textarea.st-input { flex: 1 1 260px; height: auto; min-height: 58px; padding: 8px 11px; resize: vertical; font-family: var(--font); line-height: 1.45; }
 .pi-limits { margin: 2px 0 0; }
-.pi-bad { color: var(--critical); }
+.pi-bad { color: var(--ink-2); }
+/* Not passed: a small dot says so (colour stays on icons and dots, calm). */
+.pi-state.bad::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 5px 1px 0; border-radius: 50%; background: var(--critical); vertical-align: middle; }
+.pi-none { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pi-none p { margin: 0; }
 
 .pi-list { list-style: none; margin: 2px 0 0; padding: 0; display: grid; }
 .pi-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .pi-item:first-child { border-top: 0; }
-.pi-kind { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--pane-2); color: var(--accent); }
-.pi-item.bad .pi-kind { color: var(--critical); }
+.pi-kind { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--pane-2); color: var(--ink-2); }
+.pi-item.bad .pi-kind { color: var(--ink-3); }
 .pi-main { display: grid; gap: 2px; min-width: 0; }
 .pi-what { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pi-sub { overflow-wrap: anywhere; }
@@ -32,6 +36,6 @@
 }
 /* A thumb's target: 40 px on a phone. */
 @media (pointer: coarse) {
-  .pi-dev, .pi-acts .btn, .pi-acts .ghost-btn, .pi-box .btn, .pi-from .btn, .pi-item-acts .ghost-btn, .pi-clear { min-height: 40px; }
+  .pi-dev, .pi-acts .btn, .pi-acts .ghost-btn, .pi-box .btn, .pi-from .btn, .pi-item-acts .ghost-btn, .pi-clear, .pi .next-acts .btn, .pi-none .btn { min-height: 40px; }
   .pi-item-acts .icon-btn { width: 40px; height: 40px; }
 }

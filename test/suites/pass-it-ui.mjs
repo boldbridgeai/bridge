@@ -1,13 +1,16 @@
 // Pass It's screens (src/components/settings/PassIt.jsx): Settings › Devices & Access › Pass It on
 // the computer, light and dark, wide and at a phone's width; and on a phone paired through the relay
 // (stand-ins/relay.mjs), in the browser that runs this (WebKit and Chromium): where things can go,
-// what was passed today, Paste From the computer, the box, and what's for the phone, to copy. Then
+// what was passed today, Paste From the computer, the box, and what's for the phone, to copy. Its
+// settings: in a browser tab on the computer, as they are and not to be ticked, saying where they
+// change; in the computer's own app window and on the phone, to change (phones taking what's copied
+// there is off until it's ticked, and Paste From the computer shows only then). Then
 // the phone apps' own clipboard, stood in for: what Android marks sensitive and what the iPhone's
 // pasteboard marks Concealed never leave the phone, even when the app hands it over; plain words do.
 // Nothing wider than the screen, no page errors; pictures of each in test/.out/shots.
 import fs from 'node:fs'
 import path from 'node:path'
-import { OUT, startKit, startRelay, checks, until, browser, page, shot, browserNotice, phoneSaw, phoneNotes, withoutLinkDrop } from '../lib/harness.mjs'
+import { OUT, startKit, startRelay, checks, until, browser, page, shot, asWindow, browserNotice, phoneSaw, phoneNotes, withoutLinkDrop } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('pass-it-ui')
@@ -20,7 +23,7 @@ try {
   fs.mkdirSync(path.dirname(clip), { recursive: true })
   setClip({ text: '' })
   ra = await startRelay('pass-it-ui')
-  a = await startKit('pass-it-ui', { config: { setupDone: true }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(ra.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_CLIPBOARD: clip, BRIDGE_PASSIT_RETRY_MS: '1000' } } })
+  a = await startKit('pass-it-ui', { window: true, config: { setupDone: true }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(ra.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_CLIPBOARD: clip, BRIDGE_PASSIT_RETRY_MS: '1000' } } })
   ok(!!(await until(async () => (await a.api('/relay')).online, 20000)), 'Studio is connected to its relay')
   // A phone of Studio's to pass to (paired in Node, kept).
   const pocket = await linkAs(ra.url, { code: (await a.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
@@ -41,6 +44,12 @@ try {
       ok(await sec.getByRole('radio', { name: /Pocket/ }).count() === 1 && await sec.getByRole('button', { name: 'Pass What I Copied' }).isVisible() && await sec.getByRole('button', { name: 'Choose a File' }).isVisible(), 'where things can go (Pocket), Pass What I Copied and Choose a File')
       ok(await p.getByText('Nothing passed yet.', { exact: false }).isVisible(), 'an empty list says what to do')
       ok(await p.locator('[data-setting="passit-auto"]').isVisible() && await p.getByText('Link another computer in Computers', { exact: false }).isVisible(), 'Copy Here, Paste There is here, and with no other computer it says how to get one')
+      // A browser tab here isn't the app's window: the settings as they are, none to tick, and where
+      // they change.
+      const phones = p.locator('[data-setting="passit-phones"] input')
+      const why = p.locator('[data-setting="passit-auto"] [data-why="person"]')
+      ok(await why.isVisible() && /changed in the Bridge AI app on Studio, or on a phone paired with it/.test(await why.innerText()) && await phones.isDisabled() && !(await phones.isChecked()) && await p.getByText('Your phones can take what\'s copied on Studio', { exact: false }).isVisible(), 'in a browser tab: the settings as they are (phones taking what\'s copied on Studio: off, as a fresh install has it), saying where they change', await why.innerText().catch(() => null))
+      ok(await p.locator('.pi input[type="checkbox"]:not([disabled])').count() === 0, 'and nothing there to tick that would do nothing')
       setClip({ text: 'https://example.com/boarding-pass' })
       await sec.getByRole('button', { name: 'Pass What I Copied' }).click()
       await p.getByText('Waiting for Pocket', { exact: false }).first().waitFor({ timeout: 10000 })
@@ -58,6 +67,20 @@ try {
     ok(await wide(p) <= 0, `nothing wider than the window (${mode})`)
     await shot(p, `pass-it-computer-${mode}-${which}`)
     ok(!errors.length, `no page errors (${mode})`, errors)
+    await ctx.close()
+  }
+  // The computer's own app window: the settings to change, and nothing said about where.
+  for (const mode of ['light', 'dark']) {
+    const { ctx, p, errors } = await page(b, `${a.url}/?settings=passit`, { mode, before: (c) => asWindow(c, a.windowSecret) })
+    const phones = p.locator('[data-setting="passit-phones"] input')
+    await phones.waitFor({ timeout: 20000 })
+    if (mode === 'light') {
+      ok(!(await p.locator('[data-why="person"]').count()) && await phones.isEnabled() && !(await phones.isChecked()), 'in Studio\'s own app window: the settings to change')
+      await phones.click()
+      ok(!!(await until(async () => (await a.api('/passit')).settings.phonesTake === true, 8000)) && !!(await until(() => phones.isChecked(), 5000, 100)), 'Your phones can take what\'s copied on Studio: ticked in the window, it\'s on')
+    }
+    await shot(p, `pass-it-window-${mode}-${which}`)
+    ok(!errors.length, `no page errors in the window (${mode})`, errors)
     await ctx.close()
   }
   // The computer's page at a phone's width (a browser on a phone through Tailscale, a narrow window).
@@ -105,7 +128,14 @@ try {
       const radios = await sec.getByRole('radio').allInnerTexts()
       ok(/Studio/.test(radios[0] || '') && radios.some((r) => /Pocket/.test(r)), 'on the phone: Studio first, then Studio\'s other devices', radios)
       ok(!(await sec.getByRole('button', { name: 'Pass What I Copied' }).count()) && await sec.getByRole('textbox').isVisible(), 'in a phone\'s browser, no clipboard read: the box to paste into instead')
-      ok(await f.getByRole('button', { name: 'Paste From Studio' }).isVisible() && !(await f.locator('[data-setting="passit-auto"]').count()) && await f.getByText('are set on Studio itself', { exact: false }).isVisible(), 'Paste From Studio is there; Copy Here, Paste There isn\'t (it\'s set on Studio itself), and it says so')
+      const phones = f.locator('[data-setting="passit-phones"] input')
+      ok(await f.getByRole('button', { name: 'Paste From Studio' }).isVisible() && await phones.isEnabled() && await phones.isChecked() && !(await f.locator('[data-why="person"]').count()), 'Paste From Studio is there, and Pass It\'s settings, to change from this phone (paired with Studio)')
+      await phones.click()
+      await f.getByRole('button', { name: 'Paste From Studio' }).waitFor({ state: 'detached', timeout: 10000 }).catch(() => {})
+      ok((await a.api('/passit')).settings.phonesTake === false && !(await f.getByRole('button', { name: 'Paste From Studio' }).count()), 'unticked on the phone: off on Studio, and Paste From Studio goes')
+      await phones.click()
+      await f.getByRole('button', { name: 'Paste From Studio' }).waitFor({ timeout: 10000 }).catch(() => {})
+      ok((await a.api('/passit')).settings.phonesTake === true && await f.getByRole('button', { name: 'Paste From Studio' }).isVisible(), 'ticked again on the phone: on, and Paste From Studio is back')
       // What Studio passes to this phone: there to copy.
       await a.api('/passit/send', { to: ph.id, kind: 'text', text: 'Copied on Studio for this phone' })
       await f.getByText('Copied on Studio for this phone').waitFor({ timeout: 15000 })
