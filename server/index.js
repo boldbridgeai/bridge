@@ -1895,7 +1895,7 @@ async function startChief({ prompt, said } = {}) {
 async function chiefKind() {
   if (!(await exists(CHIEF_DIR))) throw new Error(`Chief of Staff folder not found at ${CHIEF_DIR}`)
   const kind = cfg.chief?.kind || 'claude'
-  if (!(await installed()).some((k) => k.kind === kind)) throw cantStart(kind, `The chief of staff runs on ${adapter(kind).label}, which isn't installed yet.`)
+  if (!(await installed()).some((k) => k.kind === kind)) throw cantStart(kind, `Chief of Staff runs on ${adapter(kind).label}, which isn't installed yet.`)
   return kind
 }
 // A new thread: another chief in the same folder, in a tab of the Chief of Staff space named for
