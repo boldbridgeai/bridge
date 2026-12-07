@@ -181,7 +181,7 @@ import { makeModels, forLaunch, validModel, remember as rememberModel } from './
 import { planOf, recommend, suggestEffort, isEffort } from '../src/recommended.js'
 import { makeHandoff } from './handoff.js'
 import { makeAutoHandoff } from './autohandoff.js'
-import { normalizeModelRouter, normalizeHandoffFlow, hasCustomModelRouter, suggestHandoffSteps, AUTO, autoOrder } from '../shared/router.js'
+import { normalizeModelRouter, normalizeHandoffFlow, hasCustomModelRouter, suggestHandoffSteps, AUTO, autoOrder, autoShort } from '../shared/router.js'
 import * as asks from './asks.js'
 import * as askApp from './askapp.js'
 import { make as makeRemindMe } from './remindme.js'
@@ -4833,7 +4833,7 @@ const whoAsks = (req, from) => {
 // Auto: every provider it may go to, in its order (a phone OKs each before any of it is sent).
 async function kindGoes(kind, model, feature = 'agent', cwd = null) {
   if (!kind || kind === 'shell') return null
-  if (kind === 'chat' && model === AUTO) return (await chatAuto({ project: chatInFolder(cwd) })).order.map((m) => ({ provider: aiConsent.ofModel(m.id), feature: 'chat' }))
+  if (kind === 'chat' && model === AUTO) { const a = await chatAuto({ project: chatInFolder(cwd) }); return [...(a.short ? [a.short] : []), ...a.order].map((m) => ({ provider: aiConsent.ofModel(m.id), feature: 'chat' })) }
   if (kind === 'chat') return { provider: aiConsent.ofModel(model || (await chatModels.models().catch(() => []))[0]?.id), feature: 'chat' }
   return { provider: aiConsent.ofAgent(kind, adapter(kind).label), feature }
 }
@@ -6542,13 +6542,18 @@ app.post('/api/signin/:kind', wrap(async (req) => {
 const CHAT_NOTE = `# Chat\n\nThis is a plain conversation with the user, not a project. Answer directly and helpfully. There are no project files here; only read or change files elsewhere if the user asks.\n`
 // Auto in a chat (chatagent.js, router.js autoOrder), as it would go now: order, the models it tries
 // in turn; first, the one it starts with ({ id, label }); local, the model on this computer it falls
-// back on last, or null (only one that runs here is ever listed). project: a chat in a folder, which
-// needs tools (a sign-in's one-shot mode has none).
+// back on last, or null (only one that runs here is ever listed, and only when your Default Model
+// Flow falls back to one); short, the model a short, plain question goes to first when the flow says
+// so (not in a folder), or null. project: a chat in a folder, which needs tools (a sign-in's one-shot
+// mode has none).
 async function chatAuto({ project = false, list = null } = {}) {
   const all = list || await chatModels.models().catch(() => [])
-  const order = autoOrder(all, { chain: normalizeModelRouter(cfg.modelRouter).chain, project, locals: [await llm.current().catch(() => null), cfg.localModel] })
+  const router = normalizeModelRouter(cfg.modelRouter)
+  const locals = [await llm.current().catch(() => null), cfg.localModel]
+  const order = autoOrder(all, { chain: router.chain, project, locals, offlineLocal: router.offlineLocal })
+  const short = project ? null : autoShort(all, { router: cfg.modelRouter, locals })
   const name = (m) => (m ? { id: m.id, label: m.label } : null)
-  return { order, first: name(order[0]), local: name(order.find((m) => chatModels.isLocal(m.id))) }
+  return { order, short, first: name(order[0]), local: name(order.find((m) => chatModels.isLocal(m.id))) }
 }
 const chatInFolder = (cwd) => !!cwd && path.resolve(String(cwd)) !== path.join(DATA, 'chats')
 // kind 'chat': Bridge AI's own chat with any model (chatmodels.js), on the model picked. automatic:

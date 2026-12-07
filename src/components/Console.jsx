@@ -133,12 +133,14 @@ function MermaidBoard({ text }) {
 }
 
 // Under a reply in Bridge AI's own chat (server/chatagent.js): the model that gave it, and when
-// Auto went past your smartest one first, which and why, in a line of its own.
+// Auto went past your smartest one first, which and why, in a line of its own; when Auto gave a
+// short question to your flow's model for short work, so.
 function answeredBy(m) {
   const name = m.by.local ? t('{model}, on this computer', { model: m.by.name }) : m.by.name
   const i = m.instead
-  if (!i) return name
+  if (!i) return m.short ? t('{model}, for a short question', { model: name }) : name
   const why = i.kind === 'limit' ? (i.resets ? t("{model}'s limit is reached until {time}", { model: i.name, time: i.resets }) : t("{model}'s limit is reached", { model: i.name }))
+    : i.kind === 'overload' ? t('{model} is too busy to answer now', { model: i.name })
     : i.kind === 'offline' ? t("{model} couldn't be reached", { model: i.name }) : t("{model} couldn't answer", { model: i.name })
   return t('Answered by {model}: {why}', { model: name, why })
 }

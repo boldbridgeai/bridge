@@ -409,8 +409,9 @@ function replyText(text) {
 }
 // Bridge AI's own chat (chatagent.js) logs which model gave each answer: by, the label under it
 // ({ name, local }; a log from before has only the model's id); instead, when Auto went past a model
-// first, which and why ({ name, kind: 'limit'|'offline'|'error', resets }); failed, Bridge AI's
-// own words for an answer that couldn't be had (no model, every one failing).
+// first, which and why ({ name, kind: 'limit'|'overload'|'offline'|'error', resets }); short, when
+// Auto gave a short, plain question to the flow's model for short work; failed, Bridge AI's own words
+// for an answer that couldn't be had (no model, every one failing).
 const LOCAL_ID = /^(ollama|lmstudio|bridge):/
 const clip = (v, n = 80) => String(v ?? '').slice(0, n)
 function answeredBy(p) {
@@ -419,8 +420,8 @@ function answeredBy(p) {
   const by = p.by?.name ? { name: clip(p.by.name), local: !!p.by.local } : id ? { name: clip(id.split(':').slice(1).join(':') || id), local: LOCAL_ID.test(id) } : null
   if (!by) return null
   const i = p.instead
-  const instead = i?.name && ['limit', 'offline', 'error'].includes(i.kind) ? { name: clip(i.name), kind: i.kind, resets: i.resets ? clip(i.resets, 60) : null } : null
-  return { by, ...(p.auto && { auto: true }), ...(instead && { instead }) }
+  const instead = i?.name && ['limit', 'overload', 'offline', 'error'].includes(i.kind) ? { name: clip(i.name), kind: i.kind, resets: i.resets ? clip(i.resets, 60) : null } : null
+  return { by, ...(p.auto && { auto: true }), ...(instead && { instead }), ...(p.auto && p.short && !instead && { short: true }) }
 }
 function codexMessages(entries) {
   const out = []
