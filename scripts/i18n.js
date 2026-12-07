@@ -99,12 +99,15 @@ export function prune(lang) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const [cmd = 'check', lang, file] = process.argv.slice(2)
   const needLang = () => { if (!okLang(lang || '')) { console.error(`Which language? A code like es, pt-BR or zh-CN (not en, the app's own words).`); process.exit(2) } }
-  if (cmd === 'keys') { process.stdout.write(`${JSON.stringify(keys(), null, 2)}\n`); process.exit(0) }
+  // (Written to a pipe, stdout goes out after this on a Mac: it exits once all of it has, or what
+  // reads it gets the first 64 KB.)
+  const say = (text) => new Promise((done) => process.stdout.write(text, done))
+  if (cmd === 'keys') { await say(`${JSON.stringify(keys(), null, 2)}\n`); process.exit(0) }
   if (cmd === 'todo') {
     needLang()
     const list = todo(lang)
     const out = `${JSON.stringify(list, null, 1)}\n`
-    if (file) { fs.writeFileSync(file, out); console.log(`${list.length} strings for ${lang} to translate, in ${file}`) } else process.stdout.write(out)
+    if (file) { fs.writeFileSync(file, out); console.log(`${list.length} strings for ${lang} to translate, in ${file}`) } else await say(out)
     process.exit(0)
   }
   if (cmd === 'add') {
