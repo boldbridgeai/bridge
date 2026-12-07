@@ -331,6 +331,9 @@ try {
     const put = (rel, text) => { const f = path.join(kit.home, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f }
     put('Library/Application Support/SomeChat/storage/session.json', '{"token":"xoxc-libprobe-token"}\n')
     put('Library/CloudStorage/OneDrive-Personal/Finance/budget.txt', 'cloudprobe budget figures\n')
+    // Other apps' files on Linux (and their settings anywhere): in folders whose names start with a dot.
+    put('.config/SomeChat/storage/session.json', '{"token":"xoxc-dotprobe-token"}\n')
+    put('.local/share/SomeChat/notes.txt', 'dotprobe notes\n')
     put('Work/plan.md', '# Plan\n\nQuarterly plan for the zephyrprobe launch.\n')
     put('Work/deploy/config.yaml', 'service: billing\nzephyrprobe_secret_key: AKIAPROBESECRET01\n')
     put('Work/Re- Wire instructions.eml', 'Subject: Re: Wire instructions\n\nPlease wire the money to mailprobe account today.\n')
@@ -373,8 +376,13 @@ try {
     ok((await find('bombprobe')).length === 0 && (await find('Invoice')).length === 1, 'a Word file that unpacks too big (a zip bomb) is found by name only, never unpacked', await find('Invoice'))
     ok((await find('pagebloatmarker')).length === 0 && (await find('Statement')).length === 1, 'a PDF whose page unpacks too big is found by name only, never unpacked', await find('Statement'))
     ok((await find('zephyrprobe')).length === 2, 'what it does index there is searchable here (the plan and the settings file)')
+    ok((await find('dotprobe')).length === 0, 'a walk from the home folder doesn\'t go into ~/.config or ~/.local (other apps\' files on Linux)')
+    // (Your Library and CloudStorage are only a Mac's: on Linux and Windows a folder named Library in
+    // the home folder is one of yours, and walked like any other.)
+    if (!mac) ok((await find('cloudprobe')).length === 1, 'on Linux and Windows, a folder named Library is your own, and is walked')
     const indexNow = fs.readFileSync(indexFile, 'utf8')
-    ok(!/libprobe|cloudprobe|mailprobe|bombprobe|pagebloatmarker/.test(indexNow), 'filemap-index.json holds none of it')
+    const held = ['mailprobe', 'bombprobe', 'pagebloatmarker', 'dotprobe', ...(mac ? ['libprobe', 'cloudprobe'] : [])].filter((w) => indexNow.includes(w))
+    ok(!held.length, 'filemap-index.json holds none of it', held)
 
     // MCP: the settings file's key and the mail never reach another app, even with Work a Place.
     await kit.api('/places', { path: path.join(kit.home, 'Work') })
