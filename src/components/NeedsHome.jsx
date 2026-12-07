@@ -820,7 +820,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     if (!el || !phone) { setScrolled(false); return undefined }
     const on = () => {
       const y = el.scrollTop
-      setScrolled((was) => (was ? y > 24 : y > 48))
+      setScrolled((was) => (was ? y > 44 : y > 60))
     }
     on()
     el.addEventListener('scroll', on, { passive: true })
@@ -830,7 +830,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     const el = scroller.current
     if (!el || !phone) return
     const y = el.scrollTop
-    setScrolled((was) => (was ? y > 24 : y > 48))
+    setScrolled((was) => (was ? y > 44 : y > 60))
   }, [phone, cat, arranging])
   const cal = useComing(calendar)
   const devices = data?.devices || []

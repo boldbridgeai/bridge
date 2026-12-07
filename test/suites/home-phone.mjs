@@ -109,6 +109,8 @@ try {
       await until(async () => !!(await p.$('.hm-head.scrolled')), 3000)
       ok(!!(await p.$('.hm-head.scrolled')), `${width}: scrolled, the large Home shrinks into the bar`)
       await p.evaluate(() => { document.querySelector('.hm').scrollTop = 0 })
+      await until(async () => !(await p.$('.hm-head.scrolled')), 3000)
+      await sleep(180)
       await shot(p, `${tag}home-phone-${width}`)
       ok(!errors.filter((e) => !/access control checks/.test(e)).length, `${width}: no page errors`, errors)
       await ctx.close()
@@ -178,7 +180,7 @@ try {
       // scrollTop must never snap back, scrollHeight and header height must stay constant, and
       // grid content must not jump.
       const mid = Math.round(maxScroll / 2)
-      const targets = [0, 10, 20, 25, 30, 40, 48, 52, 60, 100, 200, mid, maxScroll, 200, 60, 40, 30, 24, 20, 10, 0]
+      const targets = [0, 10, 20, 30, 40, 44, 52, 62, 80, 120, 200, mid, maxScroll, 200, 80, 60, 44, 40, 30, 20, 10, 0]
       const badSteps = []
       let sawScrolledOn = false
       let sawScrolledOff = false
@@ -193,6 +195,8 @@ try {
           const grid = document.querySelector('.ht-grid')
           const hmR = hm.getBoundingClientRect()
           const barR = bar.getBoundingClientRect()
+          const mini = document.querySelector('.hm-mini')
+          const big = document.querySelector('.hm-big')
           return {
             actual: Math.round(hm.scrollTop),
             scrollH: hm.scrollHeight,
@@ -200,15 +204,16 @@ try {
             barH: Math.round(barR.height),
             gridTop: Math.round(grid.getBoundingClientRect().top),
             scrolled: head.classList.contains('scrolled') && bar.classList.contains('scrolled'),
+            bothShown: mini && big && bar.classList.contains('scrolled') && !head.classList.contains('scrolled'),
           }
         })
-        if (target >= 52 && s.scrolled) sawScrolledOn = true
-        if (idx > 10 && target <= 24 && !s.scrolled) sawScrolledOff = true
+        if (target >= 62 && s.scrolled) sawScrolledOn = true
+        if (idx > 10 && target <= 40 && !s.scrolled) sawScrolledOff = true
         const drift = Math.abs(s.actual - target)
         const jump = Math.abs((s.gridTop + s.actual) - init.gridTop)
         const hShift = Math.abs(s.scrollH - init.scrollH)
         const barBad = Math.abs(s.barTopRel) > 1 || Math.abs(s.barH - init.barH) > 1
-        if (drift > 2 || jump > 2 || hShift > 1 || barBad) badSteps.push({ target, ...s, drift, jump, hShift })
+        if (drift > 2 || jump > 2 || hShift > 1 || barBad || s.bothShown) badSteps.push({ target, ...s, drift, jump, hShift })
       }
       ok(!badSteps.length && sawScrolledOn && sawScrolledOff,
         `${width}: scrolling across sticky header transition (on and off) never traps, bounces or shifts layout`, { badSteps: badSteps.slice(0, 5), sawScrolledOn, sawScrolledOff })
