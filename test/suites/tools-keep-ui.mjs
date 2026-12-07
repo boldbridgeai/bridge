@@ -1,0 +1,231 @@
+// Tools that keep your work, and long jobs, in the app, in the browser BRIDGE_TEST_BROWSER names
+// (Chromium or WebKit), a Mac's Vision stood in for (slow, so a job takes a while):
+//   The form as you left it: Format JSON's pasted text and options, kept as you type; opened again
+//   from Recent's Resume (kept 7 days on this computer), as it was, with Start Afresh; a PDF tool's
+//   file kept by where it is, and its password never; Clear in one click.
+//   A long job that keeps going with the window closed: started in a window, seen running on Home's
+//   Tools tile and on the Tools page (with Keeps going with the window closed), every window
+//   closed, still running on the computer, the computer kept awake, then done, with what it made and
+//   a notification; opened again, the Tools page says what it made.
+//   The phone, looking at the computer: its Tools tab's Recent is the computer's, Resume opens the
+//   form as it was left there.
+//   Settings: Keep Your Work off (Recent gone, nothing kept), on again; Bridge AI as an MCP Server's
+//   Tools They Can Run (a switch off, kept) and In Terminal (Add the Command, and the line to add).
+//   The form widens on a wide window. Light and dark, computer and phone, each screenshot looked at.
+import fs from 'node:fs'
+import path from 'node:path'
+import { startKit, checks, until, sleep, browser, page, shot, TEST } from '../lib/harness.mjs'
+import { textPdf, ballPng } from '../lib/toolfiles.mjs'
+
+const { ok, done } = checks('tools-keep-ui')
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+let pushed = null
+const kit = await startKit('tools-keep-ui', {
+  config: { home: { on: true } },
+  env: ({ bin }) => {
+    const h = path.join(bin, 'bridgetools')
+    fs.writeFileSync(h, `#!/bin/sh\nsleep "$(cat "${path.join(bin, 'slow-s')}" 2>/dev/null || echo 0)"\nexec "${process.execPath}" "${path.join(TEST, 'stand-ins', 'bridgetools.cjs')}" "$@"\n`, { mode: 0o755 })
+    pushed = path.join(bin, 'pushed.jsonl')
+    return { BRIDGE_TOOLS_HELPER: h, BRIDGE_TEST_PUSH: pushed }
+  },
+})
+for (const n of ['caffeinate', 'systemd-inhibit']) kit.program(n, 'setInterval(() => {}, 1000); process.on("SIGTERM", () => process.exit(0))\n')
+const bin = path.join(path.dirname(kit.home), 'bin')
+const slow = (s) => fs.writeFileSync(path.join(bin, 'slow-s'), String(s))
+const { b, which } = await browser()
+const tag = which === 'webkit' ? 'webkit-' : ''
+const docs = path.join(kit.home, 'Documents')
+fs.mkdirSync(docs, { recursive: true })
+const D = (...p) => path.join(docs, ...p)
+const settle = (p) => p.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getComputedTiming?.().iterations !== Infinity).map((x) => x.finished.catch(() => {})))).catch(() => {})
+const snap = async (p, name) => { await settle(p); return shot(p, `${tag}${name}`) }
+const toTools = async (p) => { await p.locator('.rail-nav-btn', { hasText: 'Tools' }).click({ timeout: 20000 }); await p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 }) }
+const JSON_TEXT = '{"team": "Bridge",\n"members": ["Ana", "Ben"],\n"size": 2}'
+
+try {
+  await kit.api('/setup', { name: 'Tester' })
+  await textPdf(D('Contract.pdf'), [['Contract page one'], ['Contract page two']])
+  for (const n of ['A', 'B', 'C']) await ballPng(D(`Team ${n}.png`))
+
+  await part('the form as you left it', async () => {
+    const { ctx, p, errors } = await page(b, kit.url)
+    await toTools(p)
+    ok(!(await p.locator('.tl-recent').count()), 'nothing kept yet: no Running or Recent, nothing in the way')
+    await p.locator('.tl-tile[data-tool="json"]').click()
+    const d = p.locator('.tl-dialog[data-tool="json"]')
+    await d.locator('textarea').first().fill(JSON_TEXT)
+    await d.getByRole('radio', { name: '4 spaces' }).click().catch(() => d.locator('button', { hasText: '4 spaces' }).click())
+    const kept = await until(async () => (await kit.api('/tools/work')).items.find((w) => w.tool === 'json' && w.opts.indent === '4' && w.typed.text === JSON_TEXT), 8000)
+    ok(!!kept, 'what you type and pick is kept on the computer as you go (not the browser\'s)', (await kit.api('/tools/work')).items)
+    await d.locator('.win-btn[aria-label="Close"]').click()
+    await p.locator('.tl-recent .tl-rr-row[data-kept="json"]').waitFor({ timeout: 8000 })
+    const row = await p.locator('.tl-rr-row[data-kept="json"]').innerText()
+    ok(/Format JSON/.test(row) && /3 lines kept/.test(row) && /kept 7 days on this computer/.test(await p.locator('.tl-recent').innerText()), 'Recent: the tool, what was kept, for how long and where', row)
+    await snap(p, 'tools-keep-recent-light')
+    await p.locator('.tl-rr-row[data-kept="json"]').getByRole('button', { name: 'Resume' }).click()
+    await d.waitFor({ timeout: 5000 })
+    const back = await until(async () => (await d.locator('textarea').first().inputValue()) === JSON_TEXT && /As you left it/.test(await d.innerText()) && /"members": \[\n {8}"Ana"/.test(await d.locator('.tl-out-pre').innerText().catch(() => '')), 5000)
+    ok(!!back, 'Resume: as you left it, its options too (laid out with 4 spaces), and it says so', await d.innerText())
+    await snap(p, 'tools-keep-resumed-light')
+    await d.locator('button', { hasText: 'Start Afresh' }).click()
+    ok((await d.locator('textarea').first().inputValue()) === '' && !!(await until(async () => !(await kit.api('/tools/work')).items.some((w) => w.tool === 'json'), 5000)), 'Start Afresh: an empty form, and nothing kept')
+    await d.locator('.win-btn[aria-label="Close"]').click()
+    // A PDF tool: its file kept by where it is; its password never.
+    await kit.api('/tools/work/pdf-protect', { files: [{ root: 'home', path: 'Documents/Contract.pdf', name: 'Contract.pdf', size: 900 }] }, 'PUT')
+    await p.reload()
+    await toTools(p)
+    await p.locator('.tl-rr-row[data-kept="pdf-protect"]').getByRole('button', { name: 'Resume' }).click()
+    const pd = p.locator('.tl-dialog[data-tool="pdf-protect"]')
+    await pd.waitFor({ timeout: 5000 })
+    ok(!!(await until(async () => /Contract\.pdf/.test(await pd.locator('.tl-file-list').innerText().catch(() => '')), 5000)), 'a tool with a file: the file is there again', await pd.innerText())
+    await pd.locator('input[type="password"]').first().fill('hunter22')
+    await pd.locator('input[type="password"]').nth(1).fill('hunter22')
+    await sleep(1500)
+    ok(!fs.readFileSync(path.join(kit.data, 'tools-work.json'), 'utf8').includes('hunter22'), 'a password typed in it is never kept')
+    await pd.locator('.win-btn[aria-label="Close"]').click()
+    ok(!errors.length, 'no page errors', errors)
+    await ctx.close()
+  })
+
+  await part('the form widens on a wide window', async () => {
+    const width = async (w) => {
+      const { ctx, p } = await page(b, kit.url, { width: w, height: 900 })
+      await toTools(p)
+      await p.locator('.tl-tile[data-tool="regex"]').click()
+      const dd = p.locator('.tl-dialog[data-tool="regex"]')
+      await dd.waitFor({ timeout: 5000 })
+      const px = (await dd.boundingBox()).width
+      if (w >= 1680) await snap(p, 'tools-keep-wide-form')
+      await ctx.close()
+      return px
+    }
+    const [narrow, wide, widest] = [await width(1100), await width(1440), await width(1760)]
+    ok(narrow <= 562 && wide >= 670 && widest > wide, 'the options form: as it was on a smaller window, wider at 1280 px and up, wider still at 1680', { narrow, wide, widest })
+  })
+
+  await part('a long job keeps going with the window closed', async () => {
+    slow(8)
+    await kit.api('/push/subscribe', { subscription: { endpoint: 'https://push.example/phone', keys: { p256dh: 'p', auth: 'a' } }, label: 'Phone' })
+    await kit.api('/tools/work/img-faces', { files: ['A', 'B', 'C'].map((n) => ({ root: 'home', path: `Documents/Team ${n}.png`, name: `Team ${n}.png` })) }, 'PUT')
+    const w1 = await page(b, kit.url)
+    const home = await page(b, kit.url)
+    await toTools(w1.p)
+    await w1.p.locator('.tl-rr-row[data-kept="img-faces"]').getByRole('button', { name: 'Resume' }).click()
+    const d = w1.p.locator('.tl-dialog[data-tool="img-faces"]')
+    await d.waitFor({ timeout: 5000 })
+    ok(!!(await until(async () => (await d.locator('.tl-file').count()) === 3, 5000)), 'its three pictures, as they were left')
+    await d.locator('.btn.primary').click()
+    await d.locator('.tl-job.running').waitFor({ timeout: 8000 })
+    await d.locator('.win-btn[aria-label="Close"]').click()
+    const job = (await kit.api('/tools/jobs')).running[0]
+    // Home, in another window: the Tools tile says how far it's got.
+    await home.p.waitForSelector('.ht-grid [data-tile="tools"]', { timeout: 20000 })
+    const homeRun = await until(async () => { const tx = await home.p.locator('[data-tile="tools"]').innerText(); return /Blur Faces/.test(tx) && tx }, 10000)
+    ok(!!homeRun, 'Home\'s Tools tile: the job, and how far it\'s got', homeRun)
+    await snap(home.p, 'tools-keep-home-running')
+    // The window it was started in shows it in its corner; any other, on its Tools page.
+    ok(await w1.p.locator(`.tl-tray .tl-card[data-job="${job.id}"]`).isVisible(), 'the window it was started in: in its corner, as it goes')
+    await toTools(home.p)
+    const running = await until(async () => { const tx = await home.p.locator('.tl-recent').innerText().catch(() => ''); return /running/i.test(tx) && /Blur Faces/.test(tx) && /Keeps going with the window closed/.test(tx) && tx }, 10000)
+    ok(!!running, 'another window\'s Tools page: Running, with how far it\'s got and that it keeps going with the window closed', running)
+    await snap(home.p, 'tools-keep-running-light')
+    // Every window closed.
+    await w1.ctx.close()
+    await home.ctx.close()
+    await sleep(2500)
+    const after = await kit.api('/tools/jobs')
+    ok(after.running.some((x) => x.id === job.id) && after.awake === true, 'with every window closed it keeps going on the computer, kept awake', after)
+    const end = await until(async () => { const x = await kit.api(`/tools/jobs/${job.id}`); return x.state !== 'running' && x }, 40000)
+    ok(end?.state === 'done' && end.outputs.length === 3 && fs.existsSync(D('Team C (faces blurred).png')), 'and finishes, with what it made', end?.state)
+    const note = await until(() => { try { return fs.readFileSync(pushed, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((x) => x.note.tag === `tool-${job.id}`) } catch { return null } }, 5000)
+    ok(note?.note.title === 'Blur Faces finished', 'a notification as it ends, with what it made', note?.note)
+    ok(!!(await until(async () => !(await kit.api('/tools/jobs')).awake, 8000)), 'and the computer is let sleep again')
+    // Opened again: what it made, on the Tools page.
+    for (const mode of ['light', 'dark']) {
+      const w2 = await page(b, kit.url, { mode })
+      await toTools(w2.p)
+      const fin = w2.p.locator(`.tl-rr-row[data-job="${job.id}"]`)
+      await fin.waitFor({ timeout: 10000 })
+      const words = await fin.innerText()
+      ok(/Blur Faces/.test(words) && /Done/.test(words) && /Team A \(faces blurred\)\.png/.test(words), `(${mode}) opened again, the Tools page says what it made`, words)
+      await snap(w2.p, `tools-keep-finished-${mode}`)
+      ok(!w2.errors.length, `(${mode}) no page errors`, w2.errors)
+      await w2.ctx.close()
+    }
+    slow(0)
+  })
+
+  await part('the phone sees the computer\'s', async () => {
+    await kit.api('/tools/work/json', { typed: { text: JSON_TEXT }, opts: { indent: 'tab' } }, 'PUT')
+    for (const mode of ['light', 'dark']) {
+      const ph = await page(b, kit.url, { phone: true, mode })
+      await ph.p.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 20000 })
+      await ph.p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 })
+      const row = ph.p.locator('.tl-rr-row[data-kept="json"]')
+      await row.waitFor({ timeout: 10000 })
+      const wide = await ph.p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+      const small = await ph.p.locator('.tl-recent button').evaluateAll((l) => l.filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.height < 40) }).length)
+      ok(!wide && small === 0, `(${mode}) the phone's Tools tab: Recent from the computer, nothing wider than the screen, each button big enough`, { wide, small })
+      await snap(ph.p, `tools-keep-phone-${mode}`)
+      await row.getByRole('button', { name: 'Resume' }).tap()
+      const d = ph.p.locator('.tl-dialog[data-tool="json"]')
+      await d.waitFor({ timeout: 5000 })
+      ok((await d.locator('textarea').first().inputValue()) === JSON_TEXT && /As you left it/.test(await d.innerText()), `(${mode}) Resume on the phone: the form as it was left on the computer`, await d.innerText())
+      if (mode === 'light') await snap(ph.p, 'tools-keep-phone-resumed')
+      ok(!ph.errors.length, `(${mode}) no page errors on the phone`, ph.errors)
+      await ph.ctx.close()
+    }
+  })
+
+  await part('Settings', async () => {
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark' })
+    await p.locator('button[aria-label="Settings"]').first().click({ timeout: 20000 })
+    await p.waitForSelector('.st-nav-item', { timeout: 8000 })
+    const keep = p.locator('[data-setting="tools-keep"]')
+    await keep.waitFor({ timeout: 8000 })
+    ok(/Keep Your Work/.test(await keep.innerText()) && /7 days, on this computer only/.test(await keep.innerText()) && await keep.locator('input[type="checkbox"]').isChecked() && /tools? ha(s|ve) work kept/.test(await keep.innerText()), 'Settings › You › Tools: Keep Your Work, on, saying what and for how long, and what\'s kept', await keep.innerText())
+    await keep.scrollIntoViewIfNeeded()
+    await snap(p, 'tools-keep-settings-dark')
+    await keep.locator('input[type="checkbox"]').uncheck()
+    ok(!!(await until(async () => { const w = await kit.api('/tools/work'); return w.on === false && !w.items.length && !fs.existsSync(path.join(kit.data, 'tools-work.json')) }, 8000)), 'turned off: nothing kept, and what was is let go')
+    await keep.locator('input[type="checkbox"]').check()
+    ok(!!(await until(async () => (await kit.api('/tools/work')).on === true, 8000)), 'on again')
+    // Bridge AI as an MCP Server: Tools They Can Run, In Terminal.
+    await kit.api('/settings', { mcpServer: { on: true } }, 'PATCH')
+    await p.locator('.st-nav-item', { hasText: 'Agents & Models' }).first().click()
+    await p.locator('.st-tabs [role="tab"]', { hasText: 'MCP Servers' }).click()
+    const tools = p.locator('[data-setting="mcp-tools"]')
+    await tools.waitFor({ timeout: 15000 })
+    await tools.locator('summary').click()
+    const sum = await tools.locator('summary').innerText()
+    ok(/^(\d+) of \1 tools, as bridge_tool and in Terminal$/.test(sum), 'Tools They Can Run: every tool on as it starts (none here touches files besides making new ones)', sum)
+    await tools.locator('li[data-tool="pdf-rotate"] input').uncheck()
+    ok(!!(await until(async () => (await kit.api('/tools/apps')).tools.find((x) => x.id === 'pdf-rotate')?.on === false, 8000)) && /^(\d+) of (?!\1)\d+ tools/.test(await tools.locator('summary').innerText()), 'a switch turned off: kept, and counted', await tools.locator('summary').innerText())
+    const term = p.locator('[data-setting="mcp-terminal"]')
+    ok(/bridge-ai tool list/.test(await term.innerText()) && /Puts bridge-ai on your Terminal's PATH, at ~\/\.local\/bin\/bridge-ai/.test(await term.innerText()), 'In Terminal: the command, and Add the Command with where it would go', await term.innerText())
+    await term.getByRole('button', { name: 'Add the Command' }).click()
+    await term.locator('.mcp-app-said.ok').waitFor({ timeout: 10000 })
+    ok(/Added: ~\/\.local\/bin\/bridge-ai/.test(await term.innerText()) && /export PATH="\$HOME\/\.local\/bin:\$PATH"/.test(await term.innerText()) && fs.lstatSync(path.join(kit.home, '.local', 'bin', 'bridge-ai')).isSymbolicLink(), 'Add the Command: added, and the line to put its folder on PATH', await term.innerText())
+    await tools.scrollIntoViewIfNeeded()
+    await snap(p, 'tools-keep-mcp-dark')
+    ok(!errors.length, 'no page errors', errors)
+    await ctx.close()
+    const lt = await page(b, kit.url, { mode: 'light' })
+    await lt.p.locator('button[aria-label="Settings"]').first().click({ timeout: 20000 })
+    await lt.p.locator('.st-nav-item', { hasText: 'Agents & Models' }).first().click()
+    await lt.p.locator('.st-tabs [role="tab"]', { hasText: 'MCP Servers' }).click()
+    const t2 = lt.p.locator('[data-setting="mcp-tools"]')
+    await t2.waitFor({ timeout: 15000 })
+    await t2.locator('summary').click()
+    await t2.scrollIntoViewIfNeeded()
+    await snap(lt.p, 'tools-keep-mcp-light')
+    await lt.ctx.close()
+  })
+} catch (e) {
+  ok(false, `crashed: ${e.stack}`)
+  console.log(kit.log().slice(-3000))
+} finally {
+  await b.close()
+  kit.stop()
+}
+process.exit(done().fail ? 1 : 0)

@@ -14,8 +14,10 @@
 // saying where to turn it on; turned on only at the computer itself (a device through the relay
 // can't, either way of saying it, but can turn it off). Bridge AI not running: each tool says so.
 // /mcp over HTTP: only with the key, never from a page, headers checked, 405 for GET. Added in one
-// click to Claude Code, Claude Desktop, Cursor and Codex (their configs in a stand-in home,
-// BRIDGE_MCP_HOME), each as its docs say, and the command it's given answers. And Settings › Agents
+// click to Claude Code, Claude Desktop, Cursor, Codex, VS Code, Windsurf and LM Studio (made-up
+// configs in a stand-in home, BRIDGE_MCP_HOME), each as its docs say, every other server and setting
+// in them kept, each file backed up first, and one with comments left alone (they'd be lost); and the
+// command it's given answers. And Settings › Agents
 // & Models › MCP Servers' card in the browser (BRIDGE_TEST_BROWSER), light and dark, with no Beta
 // mark, and a suggestion in Needs You.
 import fs from 'node:fs'
@@ -26,6 +28,8 @@ import { parse as parseToml } from 'smol-toml'
 import { ROOT, TEST, IS_WIN, startKit, checks, until, sleep, browser, page, shot, rawFetch } from '../lib/harness.mjs'
 
 const { ok, done } = checks('mcp-server')
+// Where each app's own folder of settings is (VS Code's user folder): Application Support, AppData or .config.
+const APPDATA = process.platform === 'darwin' ? ['Library', 'Application Support'] : process.platform === 'win32' ? ['AppData', 'Roaming'] : ['.config']
 const MODERN = '2026-07-28'
 const META = { 'io.modelcontextprotocol/protocolVersion': MODERN, 'io.modelcontextprotocol/clientCapabilities': {}, 'io.modelcontextprotocol/clientInfo': { name: 'Test Client', version: '1.0' } }
 const procs = []
@@ -69,6 +73,13 @@ try {
       for (const d of [path.join(mh, '.cursor'), path.join(mh, '.codex'), path.join(mh, ...(process.platform === 'darwin' ? ['Library', 'Application Support', 'Claude'] : process.platform === 'win32' ? ['AppData', 'Roaming', 'Claude'] : ['.config', 'Claude']))]) fs.mkdirSync(d, { recursive: true })
       fs.writeFileSync(path.join(mh, '.claude.json'), '{}\n')
       fs.writeFileSync(path.join(mh, '.codex', 'config.toml'), '')
+      // VS Code, Windsurf and LM Studio, each with a server of its own already (and VS Code's with a
+      // comment, as its own files may have).
+      const code = path.join(mh, ...APPDATA, 'Code', 'User')
+      for (const d of [code, path.join(mh, '.codeium', 'windsurf'), path.join(mh, '.lmstudio')]) fs.mkdirSync(d, { recursive: true })
+      fs.writeFileSync(path.join(code, 'mcp.json'), '{\n  // my servers\n  "servers": { "github": { "type": "http", "url": "https://api.githubcopilot.com/mcp/" } }\n}\n')
+      fs.writeFileSync(path.join(mh, '.codeium', 'windsurf', 'mcp_config.json'), JSON.stringify({ mcpServers: { figma: { command: 'npx', args: ['-y', 'figma-mcp'], env: { FIGMA_TOKEN: 'figd_secret' } } } }, null, 2))
+      fs.writeFileSync(path.join(mh, '.lmstudio', 'mcp.json'), JSON.stringify({ mcpServers: { 'hf-mcp-server': { url: 'https://huggingface.co/mcp', headers: { Authorization: 'Bearer hf_x' } } } }, null, 4))
       // A Place with files, a meeting with a summary (and a transcript that's never shared).
       const place = path.join(home, 'Projects')
       fs.mkdirSync(path.join(place, 'notes'), { recursive: true })
@@ -275,9 +286,22 @@ try {
   // ---------- Added to the apps ----------
   const mh = path.join(path.dirname(kit.data), 'mcp-home')
   const appsBefore = (await kit.api('/mcp-server')).apps
-  ok(['claude-code', 'claude-desktop', 'cursor', 'codex'].every((id) => appsBefore.find((a) => a.id === id)?.there && !appsBefore.find((a) => a.id === id).added), 'Claude Code, Claude Desktop, Cursor and Codex: each found here, none with Bridge AI yet', appsBefore)
+  const ALL_APPS = ['claude-code', 'claude-desktop', 'cursor', 'codex', 'vscode', 'windsurf', 'lmstudio']
+  ok(ALL_APPS.every((id) => appsBefore.find((a) => a.id === id)?.there && !appsBefore.find((a) => a.id === id).added), 'Claude Code, Claude Desktop, Cursor, Codex, VS Code, Windsurf and LM Studio: each found here, none with Bridge AI yet', appsBefore)
+  // VS Code's file has a comment: left as it is, and said.
+  const codeFile = path.join(mh, ...APPDATA, 'Code', 'User', 'mcp.json')
+  const withComment = fs.readFileSync(codeFile, 'utf8')
+  const refused = await kit.api('/mcp-server/add', { app: 'vscode' }).catch((e) => ({ error: e.message }))
+  ok(/has comments; edit it by hand so they aren't lost/.test(refused.error || '') && fs.readFileSync(codeFile, 'utf8') === withComment, 'a file with comments: left as it is (they\'d be lost), saying why', refused)
+  const codeBefore = `${JSON.stringify({ servers: { github: { type: 'http', url: 'https://api.githubcopilot.com/mcp/' } }, inputs: [{ type: 'promptString', id: 'gh-token', description: 'GitHub token', password: true }] }, null, 2)}\n`
+  fs.writeFileSync(codeFile, codeBefore)
+  fs.rmSync(`${codeFile}.bridge-ai.bak`, { force: true })
+  const surfFile = path.join(mh, '.codeium', 'windsurf', 'mcp_config.json')
+  const lmFile = path.join(mh, '.lmstudio', 'mcp.json')
+  const surfBefore = fs.readFileSync(surfFile, 'utf8')
+  const lmBefore = fs.readFileSync(lmFile, 'utf8')
   const added = {}
-  for (const id of ['claude-code', 'claude-desktop', 'cursor', 'codex']) added[id] = await kit.api('/mcp-server/add', { app: id }).catch((e) => ({ error: e.message }))
+  for (const id of ALL_APPS) added[id] = await kit.api('/mcp-server/add', { app: id }).catch((e) => ({ error: e.message }))
   ok(Object.values(added).every((r) => r.ok && /Added to/.test(r.note)), 'each added in one click, saying where and what to do next', added)
   const cmd = (await kit.api('/mcp-server')).command
   const want = { command: cmd.command, args: cmd.args }
@@ -289,6 +313,13 @@ try {
   ok(desktop && !('type' in desktop) && desktop.command === want.command && path.isAbsolute(desktop.command), 'Claude Desktop: claude_desktop_config.json\'s mcpServers, with an absolute command', desktop)
   ok(cursor?.type === 'stdio' && cursor.command === want.command, 'Cursor: ~/.cursor/mcp.json\'s mcpServers', cursor)
   ok(codex?.command === want.command && Array.isArray(codex.args), 'Codex: config.toml\'s [mcp_servers.bridge-ai]', codex)
+  const code = JSON.parse(fs.readFileSync(codeFile, 'utf8'))
+  ok(code.servers?.['bridge-ai']?.type === 'stdio' && code.servers['bridge-ai'].command === want.command && JSON.stringify(code.servers['bridge-ai'].args) === JSON.stringify(want.args) && code.servers.github?.url === 'https://api.githubcopilot.com/mcp/' && code.inputs?.[0]?.id === 'gh-token' && fs.readFileSync(codeFile, 'utf8').startsWith('{\n  "servers"'), 'VS Code: its user mcp.json\'s servers, a stdio server, beside its own server and inputs, in its layout', code)
+  const surf = JSON.parse(fs.readFileSync(surfFile, 'utf8')).mcpServers
+  ok(surf?.['bridge-ai']?.command === want.command && !('type' in surf['bridge-ai']) && surf.figma?.env?.FIGMA_TOKEN === 'figd_secret' && JSON.stringify(surf.figma.args) === '["-y","figma-mcp"]', 'Windsurf: ~/.codeium/windsurf/mcp_config.json\'s mcpServers, beside its own (its token untouched)', surf)
+  const lm = JSON.parse(fs.readFileSync(lmFile, 'utf8')).mcpServers
+  ok(lm?.['bridge-ai']?.command === want.command && lm['hf-mcp-server']?.headers?.Authorization === 'Bearer hf_x' && fs.readFileSync(lmFile, 'utf8').startsWith('{\n    "mcpServers"'), 'LM Studio: ~/.lmstudio/mcp.json\'s mcpServers, beside its own, in its four-space layout', lm)
+  ok(fs.readFileSync(`${codeFile}.bridge-ai.bak`, 'utf8') === codeBefore && fs.readFileSync(`${surfFile}.bridge-ai.bak`, 'utf8') === surfBefore && fs.readFileSync(`${lmFile}.bridge-ai.bak`, 'utf8') === lmBefore, 'each file backed up as it was, before Bridge AI first changed it')
   ok((await kit.api('/mcp-server')).apps.every((a) => a.added) && (await kit.api('/mcp-server/add', { app: 'cursor' })).already, 'then each shows it\'s added, and adding again changes nothing')
   // The command they were given starts Bridge AI's MCP server, wherever it's run from.
   const viaCmd = spawn(want.command, want.args, { env: { PATH: process.env.PATH, HOME: kit.home, ...(IS_WIN ? cmd.env : {}) }, cwd: '/', stdio: ['pipe', 'pipe', 'pipe'] })
@@ -323,11 +354,11 @@ try {
     // Each line one sentence, its verb in bold (in a language's own order once translated).
     const lines = await card.locator('.mcp-shared li').evaluateAll((ls) => ls.map((l) => ({ b: l.querySelector('b')?.innerText.trim(), text: l.innerText.trim() })))
     ok(JSON.stringify(lines.map((l) => l.b)) === '["Read","Make","Suggest","Never"]' && lines.every((l) => l.text.startsWith(`${l.b} `) && !l.text.includes('*')), `(${mode}) each thing they can do starts with its verb in bold`, lines)
-    ok(['Claude Code', 'Claude Desktop', 'Cursor', 'Codex'].every((n) => words.includes(n)) && (await card.locator('.mcp-apps .mcp-tag.good').count()) === 4, 'each app here, shown added', words)
+    ok(['Claude Code', 'Claude Desktop', 'Cursor', 'Codex', 'VS Code', 'Windsurf', 'LM Studio'].every((n) => words.includes(n)) && (await card.locator('.mcp-apps .mcp-tag.good').count()) === 7, 'each app here, shown added', words)
     ok(/Let them send work to your agents/.test(words) && await card.getByRole('checkbox', { name: /Let them send work/ }).isChecked(), 'sending to agents: on, with what it means')
     ok((await card.locator('.mcp-calls li').count()) > 0 && /Test Client|HTTP Client|Old HTTP/.test(words), 'the recent calls: which app and what')
     await card.locator('.mcp-byhand summary').click()
-    ok(/bridge-ai-mcp|cli\.js/.test(await card.locator('.mcp-cmd code').innerText()), 'and how to add it by hand')
+    ok(/bridge-ai-mcp|cli\.js/.test(await card.locator('.mcp-byhand .mcp-cmd code').innerText()), 'and how to add it by hand')
     await card.scrollIntoViewIfNeeded()
     await shot(p, `${tag}mcp-server-card-${mode}`)
     ok(!errors.length, 'no page errors', errors)

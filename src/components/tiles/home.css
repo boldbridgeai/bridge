@@ -402,3 +402,9 @@ button.ht-n:hover { color: var(--accent); }
   .ht-wrap:not(.editing) .ht.ht-click, .hm-cat-view .ht.ht-click, .hm-cat, .hm-tcat, .hm-qcard, .hm-tcat-go { transition: none; }
   .ht-wrap:not(.editing) .ht.ht-click:hover, .hm-cat-view .ht.ht-click:hover, .hm-tcat:hover, .hm-qcard:hover, .hm-tcat:hover .hm-tcat-go, .hm-qcard:hover .hm-tcat-go { transform: none; }
 }
+/* A tool's job running, on the Tools tile: its name, how far, and a bar. */
+.htl-run { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; min-width: 0; }
+.htl-run:hover { border-color: var(--line-2); }
+.htl-run-t { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.htl-run-t b { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.htl-run-t .muted { flex: none; font-variant-numeric: tabular-nums; }

@@ -3,7 +3,9 @@ import Icon from '../Icon.jsx'
 import { PaneHeader } from '../layout.jsx'
 import { onThisComputer } from '../../api.js'
 import { t } from '../../i18n/index.js'
-import { useTools, groupName, groupColor, openTool, openAsk, fits, filesLabel } from './toolsapi.js'
+import { useTools, groupName, groupColor, openTool, openAsk, fits, filesLabel, useRunning, useKept, useJobs, keptLine, clearKept, fractionOf, stopJob } from './toolsapi.js'
+import { JobView } from './ToolDialog.jsx'
+import { ago } from '../Machines.jsx'
 import './tools.css'
 
 // The Tools page (the sidebar's Tools, ⌘K's Tools, the phone's Tools tab): everything Bridge AI
@@ -12,6 +14,9 @@ import './tools.css'
 // Staff's helm opens its own (what it will do, what it needs), or Chief of Staff with it started
 // when it needs nothing. Type to find one, filter by category at the top, or drop files on the page
 // to see which fit them (the rest go pale), then pick one. A tool this computer can't run isn't here.
+// At the top, once there's any: the jobs running on this computer (wherever they were started: they
+// keep going with the window closed) and the ones that just ended, and the tools you used last, as
+// you left them, to resume (kept 7 days on this computer), with Clear.
 const ASK_GROUPS = new Set(['files', 'computer', 'dev'])
 const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
 
@@ -153,6 +158,7 @@ export default function ToolsPage({ phone = false }) {
             ? <div className="tl-for" role="status"><Icon name="file" size={13} /><span>{t('For {what}: pick a tool', { what: filesLabel(files) })}</span><button type="button" className="win-btn" onClick={() => setFiles([])} aria-label={t('Forget these files')} title={t('Forget these files')}><Icon name="x" size={12} /></button></div>
             : <p className="muted small tl-hint">{phone ? t('Pick a tool. One for files takes them from this phone; jobs with a helm are done by Chief of Staff.') : t('Drop files here to see the tools for them. Jobs with a helm are done by Chief of Staff.')}</p>}
         </div>
+        {!q.trim() && !files.length && <RunningRecent cat={cat} here={here} />}
         {!shown && (
           <div className="tl-none-wrap">
             <p className="muted small tl-none">
@@ -199,3 +205,74 @@ export default function ToolsPage({ phone = false }) {
   )
 }
 
+
+// ---------- Running and Recent ----------
+// The jobs on this computer now and just ended (each a bar and Stop; what one made, or why not), and
+// the tools you used last with what you left in them, each to resume. Nothing at all when there's
+// neither. (Not the jobs this window started: its own corner shows those, JobTray.)
+function RunningRecent({ cat, here }) {
+  const run = useRunning()
+  const kept = useKept()
+  const own = new Set(useJobs().map((j) => j.id))
+  const [busy, setBusy] = useState(false)
+  const running = (run?.running || []).filter((j) => !own.has(j.id))
+  const ended = (run?.ended || []).filter((j) => !own.has(j.id)).slice(0, 3)
+  const items = (kept?.items || []).map((w) => ({ w, tool: cat.tools.find((x) => x.id === w.tool) })).filter((x) => x.tool).slice(0, 6)
+  if (!running.length && !ended.length && !items.length) return null
+  const clear = async () => { setBusy(true); try { await clearKept() } finally { setBusy(false) } }
+  const toolOf = (id) => cat.tools.find((x) => x.id === id)
+  return (
+    <section className="tl-recent" aria-label={t('Running and Recent')}>
+      {(running.length > 0 || ended.length > 0) && (
+        <div className="tl-rr">
+          <div className="tl-group-head">
+            <span className="tl-group-ico" data-c="teal" aria-hidden="true"><Icon name="working" size={12} /></span>
+            <h3 className="tl-group-name">{running.length ? t('Running') : t('Just Finished')}</h3>
+            {running.length > 0 && <span className="muted small tl-rr-sub">{run?.awake ? t('Keeps going with the window closed, and keeps this computer awake') : t('Keeps going with the window closed')}</span>}
+          </div>
+          <ul className="tl-rr-list">
+            {running.map((j) => {
+              const f = fractionOf(j)
+              const tool = toolOf(j.tool)
+              return (
+                <li key={j.id} className="tl-rr-row running" data-job={j.id}>
+                  <span className="tl-ico sm" data-c={tool?.color || groupColor(tool?.group)} aria-hidden="true"><Icon name={tool?.icon || 'toolbox'} size={14} /></span>
+                  <span className="tl-rr-text">
+                    <b>{t(j.name)}{j.files?.length ? <span className="muted"> · {j.files.length > 1 ? t('{n} files', { n: j.files.length }) : j.files[0]}</span> : null}</b>
+                    <span className={`tl-bar${f == null ? ' busy' : ''}`}><i style={f == null ? undefined : { width: `${Math.round(f * 100)}%` }} /></span>
+                  </span>
+                  <span className="muted small num tl-rr-pct">{f == null ? t('Working…') : `${Math.round(f * 100)}%`}</span>
+                  <button type="button" className="btn small" onClick={() => stopJob(j)}>{t('Stop')}</button>
+                </li>
+              )
+            })}
+            {ended.map((j) => (
+              <li key={j.id} className={`tl-rr-row ended s-${j.state}`} data-job={j.id}>
+                <div className="tl-rr-end-head"><b>{t(j.name)}</b><span className="muted small">{j.state === 'done' ? t('Done {when}', { when: ago(j.ended) }) : j.state === 'stopped' ? t('Stopped') : t('Couldn\'t finish')}</span></div>
+                <JobView job={j} here={here} compact />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {items.length > 0 && (
+        <div className="tl-rr">
+          <div className="tl-group-head">
+            <span className="tl-group-ico" data-c="gray" aria-hidden="true"><Icon name="clock" size={12} /></span>
+            <h3 className="tl-group-name">{t('Recent')}<span className="muted"> · {t('kept {n} days on this computer', { n: kept?.days || 7 })}</span></h3>
+            <button type="button" className="link-btn tl-rr-clear" disabled={busy} onClick={clear}>{t('Clear')}</button>
+          </div>
+          <ul className="tl-rr-list">
+            {items.map(({ w, tool }) => (
+              <li key={w.tool} className="tl-rr-row kept" data-kept={w.tool}>
+                <span className="tl-ico sm" data-c={tool.color || groupColor(tool.group)} aria-hidden="true"><Icon name={tool.icon} size={14} /></span>
+                <span className="tl-rr-text"><b>{t(tool.name)}</b><span className="muted small">{keptLine(w)} · {ago(w.at)}</span></span>
+                <button type="button" className="btn small" onClick={() => openTool(tool.id, [], 'page')}>{t('Resume')}</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}

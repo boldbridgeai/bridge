@@ -65,6 +65,9 @@ const LEVELS = [['small', tx('Smallest file')], ['balanced', tx('Balanced')], ['
 // Battery Health's). say: what saying it
 // sounds like (⌘K and Chief of Staff's message box run it at once from these, with no model).
 // words: what else people call it, for ⌘K. makes: what comes of it, in a word, for the form's button.
+// touches: what it does to files besides making new ones (moves or trashes them, or writes outside
+// the folder it's given), in a few words: AI apps and Terminal (bridge_tool, `bridge-ai tool`) may
+// run it only once you turn it on for them (appsMay).
 export const TOOLS = [
   // ---------- PDF ----------
   { id: 'pdf-merge', group: 'pdf', icon: 'merge', name: tx('Merge PDFs'), about: tx('Join PDFs into one, in the order you pick.'), takes: PDF, files: 'join', min: 2,
@@ -329,6 +332,27 @@ const ASKS_FIRST = new Set(['password', 'language'])
 export const atOnce = (tool) => { if (tool.local || tool.screen) return false; const v = defaults(tool); return !(tool.opts || []).some((o) => shows(o, v) && (ASKS_FIRST.has(o.type) || o.required || o.any)) }
 // A local tool's fields as its form starts.
 export const starts = (tool) => Object.fromEntries((tool.fields || []).map((f) => [f.id, f.default ?? '']))
+
+// ---------- AI apps and Terminal ----------
+// Whether other AI apps (Bridge AI as an MCP Server's bridge_tool) and Terminal (`bridge-ai tool`)
+// may run a tool: as you set its switch (toolsForApps in the settings, by id), else on, but for one
+// that touches files besides making new ones (touches), which is off until you turn it on.
+export const appsMay = (tool, set = {}) => (typeof set?.[tool.id] === 'boolean' ? set[tool.id] : !tool.touches)
+
+// ---------- Kept work ----------
+// The tools you used last keep what you left in their forms (server/tools/kept.js): its files, its
+// options (never a password) and what you typed, for 7 days on the computer that runs them.
+export const KEPT_DAYS = 7
+// What a tool's kept work is, for Recent on the Tools page (which words it): its first file and how
+// many more, else how many lines were typed, or the start of one.
+export function keptOf(w) {
+  const files = (w?.files || []).map((f) => f.name).filter(Boolean)
+  if (files.length) return { file: files[0], more: files.length - 1 }
+  const typed = Object.values(w?.typed || {}).map(String).find((s) => s.trim()) || ''
+  if (!typed) return {}
+  const lines = typed.replace(/\n+$/, '').split('\n').length
+  return lines > 1 ? { lines } : { text: typed.trim().slice(0, 40) }
+}
 
 // ---------- Jobs for Chief of Staff ----------
 // Whether a job asks something first (its form), or starts at once.

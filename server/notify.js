@@ -2,7 +2,7 @@
 // you on every channel you've set up (phone and browser push today; chat apps can plug in the same
 // way). Each channel is { name, ready(), send(note) }.
 //
-// A note is { kind: 'needs-you' | 'finished' | 'quota' | 'routine' | 'screen' | 'test', title, body, paneId?,
+// A note is { kind: 'needs-you' | 'finished' | 'quota' | 'routine' | 'screen' | 'tool' | 'test', title, body, paneId?,
 // url, tag, actions?, onlyHere?, skip? }. actions are answer buttons ({ action, title, token }); onlyHere
 // means you're at the computer, so only its own devices get it; skip, devices left out (push.js).
 // Settings: "notify": { "needsYou": true, "finished": true, "quotaBelow": 15 (percent left; 0 = off),
@@ -222,6 +222,19 @@ export function onFleet(fleet, cfg = {}) {
     }
   }
   primed = true
+}
+
+// ---------- Tools ----------
+// A long tool job ended (tools/index.js, one of 10 seconds or more; a quick one you're watching
+// needs no word): what it made, or why it couldn't, opening Tools. Not one you stopped. With
+// Finished (notify.finished: false turns it off, as for agents).
+export const LONG_TOOL_MS = 10_000
+export function onTool(j, ms, cfg = {}) {
+  if (!j || ms < LONG_TOOL_MS || j.state === 'stopped' || cfg.notify?.finished === false) return
+  const outs = j.outputs || []
+  const made = outs.length === 1 ? `${outs[0].name}, in ${outs[0].where}` : outs.length ? `${outs.length} new files, in ${outs[0].where}` : null
+  const body = j.state === 'done' ? made || String(j.text || j.notes?.[0] || 'Open Bridge AI to see what it found').split('\n')[0].slice(0, 200) : `${j.error?.why || 'It stopped.'}${j.error?.fix ? ` ${j.error.fix}` : ''}`
+  return send({ kind: 'tool', title: j.state === 'done' ? `${j.name} finished` : `${j.name} couldn't finish`, body, url: `/?tools=${encodeURIComponent(j.id)}`, tag: `tool-${j.id}`, ...reach(cfg) })
 }
 
 // ---------- Usage quotas ----------

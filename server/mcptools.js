@@ -282,20 +282,26 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
   }
 
   // ---------- Bridge AI's tools ----------
-  // Not here: what needs someone at the computer (Capture Text), what sends a document to a model
-  // (Translate: the app calling can translate it itself), and what opens a place in the app.
-  const NOT_HERE = new Set(['text-capture', 'text-translate'])
+  // The ones offered to AI apps (tools/index.js forApps: not Capture Text, which needs someone at the
+  // computer, nor Translate, which would send a document to a model), and of those, the ones the
+  // user lets them run (on: Tools They Can Run).
   const optLine = (o) => `${o.id} (${o.type === 'choice' ? `one of ${o.choices.map(([v]) => `"${v}"`).join(', ')}` : o.type === 'check' ? 'true or false' : o.type === 'number' ? 'a number' : o.type === 'pages' ? 'pages, like "1-3, 5"' : o.type === 'lines' ? 'text, one item a line' : 'text'}${o.default !== undefined && o.default !== '' ? `, default ${JSON.stringify(o.default)}` : ''}${o.required ? ', needed' : ''}${o.when ? `, when ${Object.entries(o.when).map(([k, v]) => `${k} is ${JSON.stringify(v)}`).join(' and ')}` : ''})`
-  async function usable() { return (await tools.catalog()).tools.filter((t) => !t.link && t.files !== 'none' && !NOT_HERE.has(t.id) && !t.note?.blocked) }
+  const usable = () => tools.forApps()
   async function tool({ action = 'run', tool: id, files: addrs = [], options = {} }) {
     if (!tools || !toolsOn()) throw why(`Tools are turned off in Bridge AI. The user can turn them on in ${placeEn('tools')}.`)
-    const list = await usable()
+    const every = await usable()
+    // (Only the ones the user lets AI apps run are listed; one that's off, asked for, says so.)
+    const list = every.filter((t) => t.on)
     if (action === 'list' || !id) {
+      const off = every.filter((t) => !t.on).map((t) => t.name)
+      const offLine = off.length ? `\n(Turned off for AI apps by the user: ${off.join(', ')}.)` : ''
+      if (!list.length) return say(`The user has turned off every Bridge AI tool for AI apps. They can turn them on in Bridge AI: ${placeEn('mcp-server')} › Tools They Can Run.${offLine}`)
       const lines = list.map((t) => `${t.id}: ${t.name}. ${t.about} Takes ${t.files === 'join' ? (t.max === t.min ? `${t.min} files` : `${t.min || 1} or more files, made into one`) : t.files === 'one' ? 'one file' : 'one or more files, each on its own'} (${t.takes.includes('*') ? 'any kind' : t.takes.join(', ')}).${t.opts?.length ? ` Options: ${t.opts.map(optLine).join('; ')}.` : ''}`)
-      return say(`Bridge AI's tools on this computer. Run one with action "run", its id, files (bridge:// addresses of files in Places) and options.\n${lines.join('\n')}`)
+      return say(`Bridge AI's tools on this computer. Run one with action "run", its id, files (bridge:// addresses of files in Places) and options.\n${lines.join('\n')}${offLine}`)
     }
-    const t = list.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase())
+    const t = every.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase())
     if (!t) throw why(`There's no tool "${clean(id).slice(0, 60)}" here. Its ids: ${list.map((x) => x.id).join(', ')}.`)
+    if (!t.on) throw why(`${t.name} is turned off for AI apps: the user can turn it on in Bridge AI, ${placeEn('mcp-server')} › Tools They Can Run.`)
     if (!Array.isArray(addrs) || !addrs.length) throw why('Give the files, as bridge:// addresses of files in the user\'s Places.')
     const inputs = []
     for (const a of addrs) {

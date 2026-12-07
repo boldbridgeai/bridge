@@ -128,13 +128,16 @@ import * as windowkey from './windowkey.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import * as doctext from './doctext.js'
 import * as tools from './tools/index.js'
+import * as keptWork from './tools/kept.js'
+import { keeper as awakeKeeper } from './awake.js'
+import { appsMay, KEPT_DAYS, TOOLS as TOOL_LIST } from '../src/tools.js'
 import * as studioFound from './studiofound.js'
 import * as commentAssist from './commentassist.js'
 import * as explorer from './explorer.js'
 import * as studioApps from './studioapps.js'
 import * as openIn from './openin.js'
 import { terminals, autoTerminal, openAttach, openCommand, opened as terminalOpened } from './terminal.js'
-import { mcpRoutes, bridgeMcp } from './mcp.js'
+import { mcpRoutes, bridgeMcp, terminalCommand } from './mcp.js'
 import { make as makeMcpTools } from './mcptools.js'
 import { make as makeOutside } from './outside.js'
 import { makeFrontDesk, SPACE as BOT_RUNS } from './frontdesk.js'
@@ -2584,6 +2587,8 @@ app.get('/api/events', (req, res) => {
   // asks this computer to allow something (fixes.js askHere).
   // (Only from this computer itself: never a device's, nor a browser through Tailscale.)
   const appFeed = req.headers['x-bridge-desktop'] && atThisComputer(req)
+  // ...and the tool jobs as they move, for the Dock and the menu bar (desktop/toolprogress.js).
+  if (appFeed) res.write(`event: tools\ndata: ${JSON.stringify(tools.active())}\n\n`)
   const off = appFeed ? fixes.onAsk((a) => res.write(`event: fix-ask\ndata: ${JSON.stringify(a)}\n\n`)) : null
   // ...and what Remote Screen and Preview needs of it (remote.js): its capture window, a project's
   // app drawn off screen for a phone, and the badge that says this screen is being seen.
@@ -4157,12 +4162,19 @@ app.get('/api/upload/raw', (req, res) => {
 // in Settings › You (or its tile's menu on Home): no tool runs, and none is offered.
 const atComputer = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req)
 let toolsTold = 0
+let toolsLater = null
 const toolsChanged = () => {
-  // (A word a few times a second at most: each window asks for the jobs once it hears it.)
-  if (Date.now() - toolsTold < 250) return
+  // (A word a few times a second at most: each window asks for the jobs once it hears it; the last
+  // word of a burst is said too, a moment later, so a job that ends is never missed.)
+  if (Date.now() - toolsTold < 250) { if (!toolsLater) { toolsLater = setTimeout(() => { toolsLater = null; toolsChanged() }, 260); toolsLater.unref?.() } return }
   toolsTold = Date.now()
   for (const c of clients) if (c.fleetDeltas) c.write('event: changed\ndata: {"what":"tools"}\n\n')
+  // The desktop app's own feed: the jobs as they are, for the Dock and the menu bar.
+  const line = `event: tools\ndata: ${JSON.stringify(tools.active())}\n\n`
+  for (const c of appFeeds) c.write(line)
 }
+// A long job keeps the computer awake while it runs (awake.js, as a reachable phone does).
+const toolsAwake = awakeKeeper('Finishing a tool\'s job in Bridge AI')
 tools.configure({
   root: ROOT, rootOf, safePath: files.safePath, locate: explorer.locate, notFromAfar: explorer.notFromAfar, uploads: UPLOADS,
   downloads: () => process.env.BRIDGE_DOWNLOADS || path.join(os.homedir(), 'Downloads'),
@@ -4173,6 +4185,12 @@ tools.configure({
   counted: (id, door, phone) => { counts.toolRan(id, door); if (phone) counts.add('tools.phone') },
   failed: () => counts.add('fail.tool'),
   changed: () => toolsChanged(),
+  awake: toolsAwake,
+  // A long job that ended: a notification, on your phone too (notify.js onTool), and the app's own
+  // (desktop/toolprogress.js) from its feed.
+  ended: (j, ms) => { notify.onTool(j, ms, cfg)?.catch?.(() => {}); toolsChanged() },
+  // AI apps and Terminal: only the tools you let them run (Settings › MCP Servers › Tools They Can Run).
+  appMay: (t) => appsMay(t, cfg.toolsForApps),
   // The screens (tools/machine.js): what they found, kept here; the folders What's Using Space
   // leaves alone unless picked (those macOS asks about, cloud drives, the ones that hold keys); the
   // drives by name; this computer's name, on the phone.
@@ -4187,9 +4205,43 @@ app.post('/api/tools/run', toolsOff, async (req, res) => {
   try {
     const b = req.body || {}
     if (typeof b.tool !== 'string') return res.status(400).json({ error: 'Which tool?' })
-    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts: b.opts || {}, door: String(b.door || 'page'), here: atComputer(req), phone: isPhone(req) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
-  } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
+    const door = String(b.door || 'page')
+    // Terminal's `bridge-ai tool run` (door cli): at this computer only, where it may name a folder
+    // for what's made (out); only the tools you let AI apps and Terminal run (tools/index.js).
+    if (door === 'cli' && !fromHere(req)) return res.status(403).json({ error: 'Only on the computer Bridge AI runs on' })
+    const out = door === 'cli' && typeof b.out === 'string' && b.out ? b.out : null
+    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts: b.opts || {}, door, here: atComputer(req), phone: isPhone(req), out }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
+  } catch (e) { res.status(e.code === 'toolOff' ? 403 : e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.code === 'toolOff' ? { code: 'toolOff' } : {}), ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
 })
+// The jobs running here and the ones that ended lately, wherever they were started, and whether the
+// computer is kept awake for them (Home, the Tools page, the phone).
+app.get('/api/tools/jobs', toolsOff, (req, res) => res.json(tools.active()))
+// Kept work (tools/kept.js): what you left in each tool's form, 7 days, on this computer; Keep Your
+// Work off (tools.keepWork: false), nothing. The same for this computer's window and a phone.
+keptWork.configure({ file: () => path.join(DATA, 'tools-work.json'), on: () => cfg.tools?.keepWork !== false })
+app.get('/api/tools/work', toolsOff, (req, res) => res.json({ on: cfg.tools?.keepWork !== false, days: KEPT_DAYS, items: keptWork.list() }))
+app.put('/api/tools/work/:id', toolsOff, (req, res) => {
+  try { res.json({ item: keptWork.put(String(req.params.id), req.body || {}) }) } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
+})
+app.delete('/api/tools/work', toolsOff, (req, res) => { keptWork.clear(); res.json({ ok: true }) })
+app.delete('/api/tools/work/:id', toolsOff, (req, res) => { keptWork.clear(String(req.params.id)); res.json({ ok: true }) })
+// The tools AI apps and Terminal are offered, each with its switch (Settings › MCP Servers › Tools
+// They Can Run; Terminal's `bridge-ai tool list`). A switch turned on only at this computer (one
+// that lets an app touch your files is a guardrail, as the MCP server's own is); off from anywhere.
+app.get('/api/tools/apps', toolsOff, wrap(async () => ({ tools: (await tools.forApps()).map((t) => ({ id: t.id, name: t.name, about: t.about, group: t.group, icon: t.icon, color: t.color || null, files: t.files, min: t.min || null, max: t.max || null, takes: t.takes, opts: t.opts || [], on: t.on, touches: t.touches || null })) })))
+const TOOLS_BY_ID = new Map(TOOL_LIST.map((t) => [t.id, t]))
+app.post('/api/tools/apps', toolsOff, wrap(async (req) => {
+  const id = String(req.body?.id || '')
+  const on = req.body?.on === true
+  if (!TOOLS_BY_ID.has(id)) throw Object.assign(new Error('There\'s no tool by that name.'), { status: 404 })
+  if (on) onComputer(req)
+  afterChange(settings.patch({ toolsForApps: { [id]: on } }))
+  return { id, on: appsMay(TOOLS_BY_ID.get(id), cfg.toolsForApps) }
+}))
+// The bridge-ai command in Terminal (mcp.js terminalCommand): whether it's on PATH, and added on PATH
+// only when you press Add the Command, at this computer.
+app.get('/api/tools/command', wrap(() => terminalCommand.status()))
+app.post('/api/tools/command', wrap(async (req) => { onComputer(req); return terminalCommand.add() }))
 app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
   const j = tools.job(req.params.id)
   if (!j) return res.status(404).json({ error: 'That job isn\'t here any more' })
@@ -6007,6 +6059,8 @@ const afterChange = (changed) => {
   syncCalls()
   tellCalls(true) // (the card's settings: the app looks again)
   if (changed.includes('letGo')) letGo.rearm() // each model's idle wait, with the new one
+  // Keep Your Work turned off: what the tools kept is let go at once.
+  if (changed.includes('tools') && cfg.tools?.keepWork === false) keptWork.clear()
   rt.setKeep?.(cfg.keepAgents !== false) // applies right away
   const restart = changed.filter((k) => settings.RESTART_KEYS.includes(k))
   const now = settings.readUser()
@@ -8300,6 +8354,7 @@ server.listen(cfg.port, cfg.host, () => {
   phone.status(cfg.port).then(tailnetSaid).catch(() => {})
   machines.start()
   if (mcpOn()) bridgeMcp.command() // where Bridge AI is now, for the apps it was added to (mcp.js)
+  terminalCommand.refresh() // and for the bridge-ai command in Terminal, once it's been added
   desk.sync() // the bots, while their beta feature is on
   pages.start(app, onUpgrade) // each linked computer's port, for its pages
   transfers.resume() // copies that were going carry on

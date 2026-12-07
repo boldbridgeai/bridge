@@ -1,0 +1,91 @@
+// A tool's long job in the Dock and the system's notifications. The job runs in Bridge AI's server
+// (server/tools/), so it keeps going with the window closed, and the server keeps the computer awake
+// while it runs (server/awake.js). What it shows comes from the app's own feed (event: tools, which
+// main.js hears), as the job moves; nothing here runs on a timer.
+//   The Dock's progress bar (a Mac; the taskbar's on Windows, the launcher's on Linux where one shows
+//   it): BrowserWindow's setProgressBar, on every window there is, the jobs' fraction, or busy when
+//   one can't say how far it's got; gone when none runs.
+//   The Dock's badge (a Mac): the jobs' percent while they run, unless something needs you (main.js's
+//   count goes first: badge()), so it shows with the window closed too.
+//   As a job that ran 10 seconds or more ends (one you stopped aside): a notification with what it
+//   made or why it couldn't, unless a Bridge AI window is in front; clicking it opens Tools.
+//
+// create({ app, BrowserWindow, Notification, platform, open, repaint, focused }): Electron's (a
+// test's stand-ins); open(): Tools in the main window, shown; repaint(): main.js sets the Dock's
+// badge again (badge() is part of it); focused(): a Bridge AI window is in front.
+// Returns { update(state), badge(), state(), stop() }.
+const LONG_MS = 10_000
+
+// The jobs running, as one fraction: each job's own (or its files done of all), or null when one
+// can't say.
+function fractionOf(list) {
+  if (!list.length) return null
+  let sum = 0
+  for (const j of list) {
+    const f = j.fraction != null ? j.fraction : j.total > 1 ? j.done / j.total : null
+    if (f == null) return null
+    sum += f
+  }
+  return Math.max(0, Math.min(1, sum / list.length))
+}
+// What a job made or why not, in one line, for its notification.
+function sayEnd(j) {
+  const outs = j.outputs || []
+  if (j.state === 'done') {
+    const body = outs.length === 1 ? `${outs[0].name}, in ${outs[0].where}` : outs.length ? `${outs.length} new files, in ${outs[0].where}` : String(j.text || j.notes?.[0] || 'Done').split('\n')[0]
+    return { title: `${j.name} finished`, body: body.slice(0, 200) }
+  }
+  return { title: `${j.name} couldn't finish`, body: `${j.error?.why || 'It stopped.'}${j.error?.fix ? ` ${j.error.fix}` : ''}`.slice(0, 240) }
+}
+
+function create(o = {}) {
+  const { app, BrowserWindow, Notification } = o
+  const MAC = (o.platform || process.platform) === 'darwin'
+  let running = []
+  let pct = null
+  let seen = null // ids of the jobs that ended, as first heard (none are news then)
+  const shown = new Map() // id -> Notification (kept so macOS doesn't drop the click)
+  const windows = () => { try { return (BrowserWindow?.getAllWindows?.() || []).filter((w) => !w.isDestroyed?.()) } catch { return [] } }
+
+  function paint() {
+    const f = fractionOf(running)
+    // -1: none; 2 (above 1): busy, the bar that can't say how far.
+    const v = !running.length ? -1 : f == null ? 2 : f
+    for (const w of windows()) { try { w.setProgressBar(v) } catch { /* closing */ } }
+    const was = pct
+    pct = running.length ? (f == null ? '…' : `${Math.round(f * 100)}%`) : null
+    if (pct !== was) o.repaint?.()
+  }
+
+  function tell(j) {
+    if (!Notification || j.state === 'stopped') return
+    const ms = Date.parse(j.ended || 0) - Date.parse(j.at || 0)
+    if (!(ms >= LONG_MS) || o.focused?.()) return
+    const { title, body } = sayEnd(j)
+    let n
+    try { n = new Notification({ title, body, silent: j.state === 'done' }) } catch { return }
+    n.on?.('click', () => { shown.delete(j.id); o.open?.() })
+    n.on?.('close', () => shown.delete(j.id))
+    shown.set(j.id, n)
+    try { n.show() } catch { /* no notifications here */ }
+  }
+
+  return {
+    // What the server says now: { running, ended, awake } (server/tools/index.js active()).
+    update(st) {
+      if (!st || typeof st !== 'object') return
+      running = Array.isArray(st.running) ? st.running : []
+      const ended = Array.isArray(st.ended) ? st.ended : []
+      // (The first word, as the app starts or the server comes back: what had ended is old news.)
+      if (seen === null) seen = new Set(ended.map((j) => j.id))
+      for (const j of ended) if (!seen.has(j.id)) { seen.add(j.id); tell(j) }
+      paint()
+    },
+    // The badge's text while jobs run (a Mac); '' otherwise.
+    badge: () => (MAC && pct ? pct : ''),
+    state: () => ({ running: running.length, fraction: fractionOf(running), badge: MAC && pct ? pct : '' }),
+    stop() { running = []; paint(); for (const n of shown.values()) { try { n.close() } catch { /* gone */ } } shown.clear() },
+  }
+}
+
+module.exports = { create, fractionOf, sayEnd, LONG_MS }

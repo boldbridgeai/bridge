@@ -4,7 +4,7 @@ import { api, usePoll, onThisComputer, settingsChanged } from '../../api.js'
 import { t, locale } from '../../i18n/index.js'
 import { useMeetings } from '../meetings/recording.jsx'
 import { PrepCard } from '../meetings/prep.jsx'
-import { useTools, groupName, offerTools } from '../tools/toolsapi.js'
+import { useTools, groupName, offerTools, useRunning, fractionOf } from '../tools/toolsapi.js'
 import { openSettings } from '../SignIn.jsx'
 import { NAMES, LOOK, SWITCHES, ABOUT as ABOUT_LINE } from './tiles.js'
 import { plainOf as plain } from '../../../shared/excerpt.js'
@@ -333,15 +333,26 @@ export function AgentsBody({ fleet, onOpen }) {
 
 // ---------- Tools ----------
 // An app tile; bigger, its groups and "drop files here": a file dropped on it opens Tools with it.
+// While a tool's job runs on this computer (wherever it was started), how far it's got, first: it
+// keeps going with the window closed.
 const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
 export function ToolsBody({ on, onOpen, onTurnOn }) {
   const cat = useTools()
+  const run = useRunning({ enabled: !!on })
   const [over, setOver] = useState(false)
   if (!on) return <Off what={t('Tools')} onTurnOn={onTurnOn} />
   const n = (g) => (cat?.tools || []).filter((x) => x.group === g).length
+  const j = run?.running?.[0]
+  const f = j ? fractionOf(j) : null
   return (
     <div className={`htl${over ? ' over' : ''}`} onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); if (!e.dataTransfer?.files?.length) return; e.preventDefault(); e.stopPropagation(); offerTools([...e.dataTransfer.files].map(asFile), 'drop') }}>
+      {j && (
+        <button type="button" className="htl-run" onClick={() => onOpen('all')} title={t('Keeps going with the window closed')}>
+          <span className="htl-run-t"><b>{t(j.name)}</b><span className="muted">{f == null ? t('Working…') : `${Math.round(f * 100)}%`}{run.running.length > 1 ? ` · ${t('{n} running', { n: run.running.length })}` : ''}</span></span>
+          <span className={`tl-bar${f == null ? ' busy' : ''}`}><i style={f == null ? undefined : { width: `${Math.round(f * 100)}%` }} /></span>
+        </button>
+      )}
       <div className="htl-g if-h2">
         {['pdf', 'pictures', 'text'].map((g) => <button key={g} type="button" className="htl-chip" onClick={() => onOpen(g)}><Icon name={LOOK[g][0]} size={13} />{groupName(cat, g)}{cat ? ` · ${n(g)}` : ''}</button>)}
       </div>
@@ -413,6 +424,7 @@ export function AppLine({ id, conf, big = false }) {
   const offOf = { tools: f.tools === false, routines: f.routines === false, links: f['share-links'] === false, remote: f['remote-screen'] !== true, mcp: f['mcp-server'] !== true }
   const ask = (path, on = true) => (on && !offOf[id] ? path : null)
   const tools = useTools()
+  const run = useRunning({ enabled: id === 'tools' && !offOf.tools })
   const shares = usePoll(id === 'links' ? ask('/shares') : null, 5 * 60_000).data
   const remote = usePoll(id === 'remote' ? ask('/remote') : null, 5 * 60_000).data
   const bots = usePoll(id === 'bots' ? ask('/bots', conf?.trials?.['slack-bot'] === true) : null, 5 * 60_000).data
@@ -422,7 +434,9 @@ export function AppLine({ id, conf, big = false }) {
   const meet = useMeetings()
   if (offOf[id]) return <p className="ht-line muted">{t('Off')}</p>
   let line = null
-  if (id === 'tools') line = tools ? count((tools.tools || []).filter((x) => !x.link).length, '{n} tool · drop a file here', '{n} tools · drop a file here') : null
+  const job = run?.running?.[0]
+  if (id === 'tools' && job) { const f = fractionOf(job); line = t('{name}: {how}', { name: t(job.name), how: f == null ? t('working…') : `${Math.round(f * 100)}%` }) }
+  else if (id === 'tools') line = tools ? count((tools.tools || []).filter((x) => !x.link).length, '{n} tool · drop a file here', '{n} tools · drop a file here') : null
   else if (id === 'links' && shares) { const n = (shares.shares || []).filter((x) => !x.ended).length; line = n ? count(n, '{n} link open', '{n} links open') : t('None shared now') }
   else if (id === 'remote' && remote) line = [remote.access ? (remote.access.password ? t('password set') : t('no password')) : null, remote.control?.on ? t('control on') : t('control off')].filter(Boolean).join(' · ')
   else if (id === 'bots' && bots) line = count((bots.bots || []).length, '{n} bot', '{n} bots')

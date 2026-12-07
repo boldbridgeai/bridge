@@ -6,10 +6,10 @@ import { useEffect, useState } from 'react'
 import { api, apiOn, apiUrl, cloudOnly, usePoll, refetch, viaRelay } from '../../api.js'
 import { useFeature } from '../../trials.js'
 import { t } from '../../i18n/index.js'
-import { TOOLS, ASKS, GROUPS, fits, extOf, toolSaid, atOnce, askText, asksFirst, groupLabel, groupColor } from '../../tools.js'
+import { TOOLS, ASKS, GROUPS, fits, extOf, toolSaid, atOnce, askText, asksFirst, groupLabel, groupColor, keptOf } from '../../tools.js'
 import { asked } from '../../counts.js'
 
-export { TOOLS, ASKS, GROUPS, fits, extOf, atOnce, askText, asksFirst, groupLabel, groupColor }
+export { TOOLS, ASKS, GROUPS, fits, extOf, atOnce, askText, asksFirst, groupLabel, groupColor, keptOf }
 
 // ---------- The catalog ----------
 // What this computer offers (null until it's in, or while Tools is off): { tools, asks, groups,
@@ -149,6 +149,65 @@ export function useJobs() {
   return list
 }
 export const jobOf = (list, id) => list.find((j) => j.id === id) || null
+// How far a job has got, 0 to 1, or null when it can't say.
+export const fractionOf = (j) => (j.fraction != null ? j.fraction : j.total > 1 ? j.done / j.total : null)
+
+// ---------- Every job on the computer ----------
+// The jobs running on this computer, and the ones that ended in the last few minutes, wherever they
+// were started (another window, the phone, an AI app, Terminal), and whether the computer is kept
+// awake for them (server/tools/index.js active()): for the Tools page and Home. Asked again each
+// second while one runs, when the computer says tools changed, and else every half minute. null
+// while Tools is off.
+export function useRunning({ enabled = true } = {}) {
+  const on = useFeature('tools') && !cloudOnly && enabled
+  const [busy, setBusy] = useState(false)
+  const { data, refresh } = usePoll(on ? '/tools/jobs' : null, busy ? 1000 : 30_000)
+  useEffect(() => { setBusy(!!data?.running?.length) }, [data])
+  useEffect(() => {
+    if (!on) return undefined
+    const f = (e) => { if (e.detail === 'tools') refresh() }
+    window.addEventListener('bridge-changed', f)
+    return () => window.removeEventListener('bridge-changed', f)
+  }, [on, refresh])
+  return on ? data : null
+}
+
+// ---------- Kept work ----------
+// What each tool's form was left with (server/tools/kept.js): its files, options and typed text, for
+// 7 days, on the computer that runs it, so this computer's window and the phone see the same. Off in
+// Settings › You › Tools (Keep Your Work). { on, days, items: [{ tool, at, files, opts, typed }] }.
+export function useKept() {
+  const on = useFeature('tools') && !cloudOnly
+  const { data } = usePoll(on ? '/tools/work' : null, 60_000)
+  return on ? data : null
+}
+// One tool's, as it was left (null: nothing kept, or Keep Your Work is off).
+export const keptFor = (id, machine = null) => apiOn(machine, '/tools/work').then((d) => (d?.on === false ? null : d?.items?.find((w) => w.tool === id) || null), () => null)
+// A form's work, kept a moment after it changes (a file of this device's own, not on the computer,
+// can't be: only where it is on the computer is kept, never a file's contents).
+const saving = new Map() // tool -> timer
+export function keepWork(id, { files = [], opts = {}, typed = {} }, machine = null) {
+  clearTimeout(saving.get(id))
+  saving.set(id, setTimeout(() => {
+    saving.delete(id)
+    const list = files.filter((f) => !f.blob).map((f) => ({ root: f.root, path: f.path, file: f.file, upload: f.upload, name: f.name, size: f.size, machine: f.machine || null }))
+    apiOn(machine, `/tools/work/${encodeURIComponent(id)}`, { method: 'PUT', body: { files: list, opts, typed } }).then(() => refetch('/tools/work'), () => {})
+  }, 600))
+}
+// One tool's kept work let go (Start Afresh), or all of it (Clear).
+export async function clearKept(id = null, machine = null) {
+  if (id) clearTimeout(saving.get(id))
+  await apiOn(machine, id ? `/tools/work/${encodeURIComponent(id)}` : '/tools/work', { method: 'DELETE' })
+  refetch('/tools/work')
+}
+// A kept tool's line for Recent: its file, or what was typed, in your words.
+export function keptLine(w) {
+  const k = keptOf(w)
+  if (k.file) return k.more ? t('{name} and {n} more', { name: k.file, n: k.more }) : k.file
+  if (k.lines) return t('{n} lines kept', { n: k.lines })
+  if (k.text) return `“${k.text}”`
+  return t('Its options kept')
+}
 
 // A file a job made: opened in Studio when Studio opens it, else in its own app on the computer;
 // shown in Finder; or downloaded to this device (a phone, another computer's window).

@@ -20,6 +20,7 @@ export const SETTINGS = [
     ['layout', tx('Layout'), 'simple everything panels today board'],
     ['home', tx('Home'), 'home where bridge ai opens needs you start page open where you were tiles'],
     ['tools', tx('Tools'), 'tools pdf pictures text translate compress merge your features'],
+    ['tools-keep', tx('Keep Your Work'), 'tools keep work kept recent resume files options typed text 7 days clear forget history', { near: 'tools' }],
     ['beta-home-widgets', tx('Widgets You Make'), 'beta widgets home make your own sentence live agent button'],
     ['menu-bar', tx('Menu Bar'), 'menu bar system tray tray taskbar notification area icon next meeting join take notes needs you ask chief of staff start recording hide', { when: 'desktop', near: 'home' }],
     ['enter-key', tx('Enter Key'), 'enter return key send new line line break message box smart command ctrl shift typing'],
@@ -76,7 +77,9 @@ export const SETTINGS = [
     ['models-elsewhere', tx('Speech and Dictation'), 'speech model parakeet whisper edit by voice tidy rewritten tidied'],
   ]),
   ...at('mcp', [
-    ['mcp-server', tx('Bridge AI as an MCP Server'), 'mcp server claude desktop cursor codex boards files meeting summaries other apps'],
+    ['mcp-server', tx('Bridge AI as an MCP Server'), 'mcp server claude desktop cursor codex vs code vscode windsurf lm studio boards files meeting summaries other apps'],
+    ['mcp-tools', tx('Tools They Can Run'), 'tools ai apps terminal bridge_tool switch per tool allow block files trash move', { near: 'mcp-server' }],
+    ['mcp-terminal', tx('In Terminal'), 'terminal command line bridge-ai tool list run script path shell add the command cli', { near: 'mcp-server' }],
     ['mcp-list', tx('MCP Servers'), 'mcp servers tools add install playwright github browser'],
   ]),
   ...at('meetings', [

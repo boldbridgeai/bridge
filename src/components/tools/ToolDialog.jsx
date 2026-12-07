@@ -5,7 +5,8 @@ import { api, apiOn, viaRelay, onThisComputer } from '../../api.js'
 import { t, currentLang } from '../../i18n/index.js'
 import { STUDIO_OPENS } from '../files/fsapi.js'
 import { toPhone, download as saveHere, canDownload } from '../../download.js'
-import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce } from './toolsapi.js'
+import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce, keptFor, keepWork, clearKept } from './toolsapi.js'
+import { ago } from '../Machines.jsx'
 import { defaults, shows, starts, PICTURES, TOOLS } from '../../tools.js'
 import { Field, FolderField, PathsField, pathsOk } from './fields.jsx'
 import Instant, { Found } from './Instant.jsx'
@@ -18,6 +19,9 @@ import { tildePath } from '../Rail.jsx'
 // runs, it carries on, in the tray (JobTray). A local tool with no file is worked out as you type
 // (Instant.jsx); with one, it runs as any tool does, and one that only reads it (Hash a File) runs
 // as the form opens. A job for Chief of Staff has a form of the same look (AskForm).
+// What you leave in it is kept (server/tools/kept.js: its files, options and typed text, never a
+// password, 7 days on the computer that runs it): opened again, from here or the phone, it's as you
+// left it, with Start Afresh. On a wide window the form is wider (tools.css).
 
 const VISION = new Set(['pdf-searchable', 'pdf-redact', 'text-extract', 'text-capture', 'img-cutout', 'img-faces'])
 // The local tools that only read their files (Hash a File): Another starts afresh, without them.
@@ -77,6 +81,9 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
   const [busy, setBusy] = useState(false)
   const [near, setNear] = useState(null) // the same folder's files, to add (a tool that joins them)
   const [typed, setTyped] = useState(() => starts(tool)) // a local tool's fields, with no file
+  const [kept, setKept] = useState(null) // the work it was left with, once it's back
+  const ready = useRef(false) // what was kept has been looked for (so an empty form doesn't write over it)
+  const touched = useRef(false)
   const jobs = useJobs()
   const job = jobOf(jobs, jobId)
   // Closed: what it finished in the form has been seen, and doesn't come up again in the tray.
@@ -90,6 +97,31 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
 
   // Esc closes it (while it runs, it carries on in the tray).
   useEscape(close)
+
+  // As it was left: its options and what was typed, and its files when it was opened with none.
+  useEffect(() => {
+    let dead = false
+    keptFor(tool.id, machine).then((w) => {
+      if (dead) return
+      if (w && !touched.current) {
+        setV({ ...defaults(tool), ...w.opts })
+        setTyped({ ...starts(tool), ...w.typed })
+        if (!given.length && w.files?.length) setFiles(w.files.map((f) => ({ ...f, key: keyOf(f) })))
+        setKept(w)
+      }
+      ready.current = true
+    })
+    return () => { dead = true }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // ...and kept as it changes.
+  useEffect(() => { if (ready.current) keepWork(tool.id, { files, opts: v, typed }, machine) }, [files, v, typed]) // eslint-disable-line react-hooks/exhaustive-deps
+  const afresh = () => {
+    clearKept(tool.id, machine).catch(() => {})
+    setV(defaults(tool))
+    setTyped(starts(tool))
+    if (!given.length) setFiles([])
+    setKept(null)
+  }
 
   // The same folder's other files of a kind it takes, for a tool that makes several into one.
   const first = files.find((f) => f.root != null && f.path != null)
@@ -123,7 +155,7 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
 
   return createPortal(
     <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
-      <div ref={box} className="modal tl-dialog" role="dialog" aria-label={t(tool.name)} onKeyDown={onKey} data-tool={tool.id}>
+      <div ref={box} className="modal tl-dialog" role="dialog" aria-label={t(tool.name)} onKeyDown={onKey} onInput={() => { touched.current = true }} data-tool={tool.id}>
         <header className="modal-head">
           <span className="tl-head-ico" data-c={tool.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>
@@ -131,6 +163,7 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
           <button type="button" className="win-btn" onClick={close} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
         </header>
         <p className="tl-about muted">{t(tool.about)}</p>
+        {kept && !job && <p className="tl-kept-note muted small" role="status"><Icon name="clock" size={12} /><span>{t('As you left it, {when}.', { when: ago(kept.at) })}</span><button type="button" className="link-btn" onClick={afresh}>{t('Start Afresh')}</button></p>}
 
         {instant && <Instant tool={tool} f={typed} setF={setTyped} v={v} setV={setV} onClose={close} onChoose={tool.files !== 'none' ? () => pickRef.current?.click() : null} />}
         {instant && tool.files !== 'none' && <input ref={pickRef} type="file" hidden multiple={tool.files !== 'one'} accept={accept} onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; add(l.map(asFile)) }} />}
