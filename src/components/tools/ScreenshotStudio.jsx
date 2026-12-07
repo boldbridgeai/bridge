@@ -443,7 +443,7 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
     ? (phone ? t('To capture the screen, use Bridge AI on the computer: Tools › Screenshot Studio there. Here, mark up and frame a picture from this phone.') : onThisComputer() ? t('Capturing the screen works in the Bridge AI app on this computer. Here, mark up and frame a picture.') : t('To capture the screen, use Bridge AI on that computer. Here, mark up and frame a picture.'))
     : cap && !cap.can ? `${cap.why}${cap.fix ? ` ${cap.fix}` : ''}` : null
   const KINDS = [
-    { id: 'area', icon: 'crop', label: t('Area'), hint: t('Drag over part of the screen') },
+    { id: 'area', icon: 'crop', label: t('Part of Screen'), hint: t('Drag over part of the screen') },
     { id: 'window', icon: 'window-mark', label: t('Window'), hint: t('One window, even behind others') },
     { id: 'scrolling', icon: 'scroll-mark', label: t('Scrolling Page'), hint: cap?.control ? t('A whole page, scrolled for you') : t('A whole page, as you scroll it') },
     { id: 'screen', icon: 'screen', label: t('Whole Screen'), hint: t('Everything on one screen') },

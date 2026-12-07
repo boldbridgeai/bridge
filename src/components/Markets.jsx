@@ -130,7 +130,7 @@ function Detail({ q }) {
       <div className="q-stats">
         <Range label={t('Day range')} low={q.dayLow} high={q.dayHigh} value={q.price} />
         <Range label={t('52-week range')} low={q.yearLow} high={q.yearHigh} value={q.price} />
-        <div className="q-kv"><span className="muted">{t('Volume')}</span><b>{fmtVol(q.volume)}</b></div>
+        <div className="q-kv"><span className="muted">{t('Trading volume')}</span><b>{fmtVol(q.volume)}</b></div>
         {q.monthChangePercent != null && <div className="q-kv"><span className="muted">{t('1 month')}</span><b className={q.monthChangePercent >= 0 ? 'pos' : 'neg'}>{pct(q.monthChangePercent)}</b></div>}
       </div>
       <div className="q-links">

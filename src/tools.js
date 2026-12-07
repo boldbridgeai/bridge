@@ -89,7 +89,7 @@ export const TOOLS = [
     ] },
   { id: 'pdf-compress', group: 'pdf', icon: 'shrink', name: tx('Compress PDF'), about: tx('A smaller copy, with its pictures made lighter.'), takes: PDF, files: 'each',
     words: 'compress shrink smaller reduce size optimize email attach', say: ['compress', 'compress this', 'compress these', 'compress it', 'make it smaller', 'shrink it'],
-    opts: [{ id: 'level', type: 'choice', label: tx('Make it'), choices: LEVELS, default: 'balanced' }] },
+    opts: [{ id: 'level', type: 'choice', label: tx('Aim for'), choices: LEVELS, default: 'balanced' }] },
   { id: 'pdf-searchable', group: 'pdf', icon: 'scan-text', name: tx('Make Searchable'), about: tx('Scanned pages get text under them, to search, select and copy.'), takes: PDF, files: 'each', needs: ['mac'],
     words: 'ocr searchable scan text recognize recognise select copy', say: ['make searchable', 'make it searchable', 'make these searchable', 'ocr', 'ocr this'] },
   { id: 'pdf-protect', group: 'pdf', color: 'red', icon: 'lock', name: tx('Add Password'), about: tx('A copy that asks for a password before it opens.'), takes: PDF, files: 'each',
@@ -190,7 +190,7 @@ export const TOOLS = [
     opts: [{ id: 'pageSize', type: 'choice', label: tx('Page size'), choices: PAPER, default: 'a4' }] },
   { id: 'pdf-translate', group: 'pdf', color: 'indigo', icon: 'languages', name: tx('Translate PDF'), about: tx('A PDF translated into another language, keeping its layout, pictures and tables.'), takes: PDF, files: 'each', needs: ['model'],
     words: 'translate pdf translation language spanish french german japanese chinese english layout', say: [],
-    opts: [{ id: 'to', type: 'language', label: tx('Into'), required: true }] },
+    opts: [{ id: 'to', type: 'language', label: tx('Language'), required: true }] },
 
   // ---------- Pictures ----------
   { id: 'img-convert', group: 'pictures', icon: 'convert', name: tx('Convert Pictures'), about: tx('Pictures as JPEG, PNG, WebP or HEIC.'), takes: PICTURES, files: 'each',
@@ -217,7 +217,7 @@ export const TOOLS = [
     opts: [
       { id: 'text', type: 'text', label: tx('Words'), placeholder: tx('© Your name'), required: true },
       { id: 'where', type: 'choice', label: tx('Where'), choices: [['corner', tx('Bottom right')], ['center', tx('Across the middle')], ['tile', tx('All over')]], default: 'corner' },
-      { id: 'strength', type: 'choice', label: tx('How strong'), choices: [['light', tx('Light')], ['medium', tx('Medium')], ['strong', tx('Strong')]], default: 'medium' },
+      { id: 'strength', type: 'choice', label: tx('How strong'), choices: [['light', tx('Mild')], ['medium', tx('Medium')], ['strong', tx('Strong')]], default: 'medium' },
     ] },
   { id: 'img-rotate', group: 'pictures', icon: 'rotate', name: tx('Rotate and Flip'), about: tx('Pictures turned to any angle, or flipped horizontally or vertically.'), takes: PICTURES, files: 'each',
     words: 'rotate flip mirror flop turn sideways upside down angle horizontal vertical', say: ['rotate', 'rotate it', 'flip it'],
@@ -230,7 +230,7 @@ export const TOOLS = [
     words: 'crop trim cut aspect ratio square 1:1 16:9 4:3 4:5 9:16 rectangle', say: ['crop', 'crop it'],
     opts: [
       { id: 'preset', type: 'choice', label: tx('Shape'), choices: [['1:1', tx('Square (1:1)')], ['16:9', tx('Widescreen (16:9)')], ['4:3', tx('Standard (4:3)')], ['4:5', tx('Portrait (4:5)')], ['9:16', tx('Vertical (9:16)')], ['custom', tx('Custom area')]], default: '1:1' },
-      { id: 'gravity', type: 'choice', label: tx('Keep'), choices: [['center', tx('Center')], ['top', tx('Top')], ['bottom', tx('Bottom')], ['left', tx('Left')], ['right', tx('Right')], ['attention', tx('Smart focus')]], default: 'center', when: { preset: ['1:1', '16:9', '4:3', '4:5', '9:16'] } },
+      { id: 'gravity', type: 'choice', label: tx('Focus on'), choices: [['center', tx('Center')], ['top', tx('Top')], ['bottom', tx('Bottom')], ['left', tx('Left')], ['right', tx('Right')], ['attention', tx('Smart focus')]], default: 'center', when: { preset: ['1:1', '16:9', '4:3', '4:5', '9:16'] } },
       { id: 'unit', type: 'choice', label: tx('Unit'), choices: [['percent', tx('Percent (0–100)')], ['px', tx('Pixels')]], default: 'percent', when: { preset: 'custom' } },
       { id: 'left', type: 'number', label: tx('Left'), default: 10, min: 0, max: 50000, when: { preset: 'custom' } },
       { id: 'top', type: 'number', label: tx('Top'), default: 10, min: 0, max: 50000, when: { preset: 'custom' } },
@@ -257,7 +257,7 @@ export const TOOLS = [
     words: 'extract text ocr read words scan picture pdf to text', say: ['extract the text', 'get the text'] },
   { id: 'text-translate', group: 'text', color: 'indigo', icon: 'languages', name: tx('Translate'), about: tx('A copy in another language, laid out as it was: Word, PowerPoint, Markdown, text and subtitles.'), takes: TO_TRANSLATE, files: 'each', needs: ['model'],
     words: 'translate translation language spanish french german japanese chinese english subtitles', say: [],
-    opts: [{ id: 'to', type: 'language', label: tx('Into'), required: true }] },
+    opts: [{ id: 'to', type: 'language', label: tx('Language'), required: true }] },
   { id: 'text-speak', group: 'text', color: 'purple', icon: 'volume', name: tx('Read Aloud'), about: tx('A document read aloud, saved as audio.'), takes: TO_READ, files: 'each', needs: ['voice'],
     words: 'read aloud speak text to speech tts audio listen voice narrate', say: ['read it aloud', 'read this aloud'],
     opts: [{ id: 'voice', type: 'choice', label: tx('Voice'), choices: [], default: '' }] },
@@ -268,7 +268,7 @@ export const TOOLS = [
   { id: 'case', group: 'text', icon: 'case', name: tx('Change Case'), about: tx('Text in Title Case, UPPERCASE, lowercase, camelCase and more.'), local: true, files: 'none',
     words: 'case converter uppercase lowercase title case sentence case camel snake kebab pascal',
     fields: [{ id: 'text', type: 'paste', label: tx('Text'), placeholder: tx('Paste or type the text') }],
-    opts: [{ id: 'to', type: 'choice', buttons: true, label: tx('Make it'), choices: [['title', tx('Title Case')], ['sentence', tx('Sentence case')], ['upper', tx('UPPERCASE')], ['lower', tx('lowercase')], ['camel', tx('camelCase')], ['pascal', tx('PascalCase')], ['snake', tx('snake_case')], ['kebab', tx('kebab-case')], ['constant', tx('CONSTANT_CASE')]], default: 'title' }] },
+    opts: [{ id: 'to', type: 'choice', buttons: true, label: tx('Change to'), choices: [['title', tx('Title Case')], ['sentence', tx('Sentence case')], ['upper', tx('UPPERCASE')], ['lower', tx('lowercase')], ['camel', tx('camelCase')], ['pascal', tx('PascalCase')], ['snake', tx('snake_case')], ['kebab', tx('kebab-case')], ['constant', tx('CONSTANT_CASE')]], default: 'title' }] },
   { id: 'links', group: 'text', icon: 'link', name: tx('Clean Links'), about: tx('Links without the parts that only track where you came from.'), local: true, files: 'none',
     words: 'clean links tracking utm parameters remove url shorten fbclid',
     fields: [{ id: 'text', type: 'paste', label: tx('Links, or text with links in it'), placeholder: tx('https://example.com/page?utm_source=newsletter') }] },
@@ -320,7 +320,7 @@ export const TOOLS = [
     words: 'base64 encode decode',
     fields: [{ id: 'text', type: 'paste', label: tx('Text or Base64'), placeholder: tx('Paste or type it') }],
     opts: [
-      { id: 'way', type: 'choice', buttons: true, label: tx('Make it'), choices: [['encode', tx('Base64')], ['decode', tx('Text again')]], default: 'encode' },
+      { id: 'way', type: 'choice', buttons: true, label: tx('Turn it into'), choices: [['encode', tx('Base64')], ['decode', tx('Text again')]], default: 'encode' },
       { id: 'url', type: 'check', label: tx('For a web address (- and _, no =)'), default: false, when: { way: 'encode' } },
     ] },
   { id: 'hash', group: 'dev', icon: 'fingerprint', name: tx('Hash a File'), about: tx('A file\'s SHA-256, SHA-1 and MD5, to check it against the one you were given.'), local: true, reads: true, takes: ANY, files: 'each',
@@ -387,13 +387,13 @@ export const TOOLS = [
   { id: 'password', group: 'security', icon: 'password', name: tx('Password Generator'), about: tx('A strong password or passphrase, made on this device and kept nowhere.'), local: true, files: 'none',
     words: 'password generator passphrase random strong secure diceware passcode',
     opts: [
-      { id: 'mode', type: 'choice', buttons: true, label: tx('Make'), choices: [['chars', tx('Characters')], ['words', tx('Words')]], default: 'chars' },
+      { id: 'mode', type: 'choice', buttons: true, label: tx('Make'), choices: [['chars', tx('Random characters')], ['words', tx('Random words')]], default: 'chars' },
       { id: 'length', type: 'number', slider: true, label: tx('Length'), default: 18, min: 8, max: 64, when: { mode: 'chars' } },
       { id: 'numbers', type: 'check', label: tx('Numbers'), default: true, when: { mode: 'chars' } },
       { id: 'symbols', type: 'check', label: tx('Symbols'), default: true, when: { mode: 'chars' } },
       { id: 'plain', type: 'check', label: tx('No look-alikes (0 O 1 l)'), default: false, when: { mode: 'chars' } },
       { id: 'words', type: 'number', slider: true, label: tx('Words'), default: 6, min: 3, max: 12, when: { mode: 'words' } },
-      { id: 'separator', type: 'choice', buttons: true, label: tx('Between them'), choices: [['-', tx('Dashes')], ['space', tx('Spaces')], ['.', tx('Dots')]], default: '-', when: { mode: 'words' } },
+      { id: 'separator', type: 'choice', buttons: true, label: tx('Between them'), choices: [['-', tx('Dashes')], ['space', tx('Blank spaces')], ['.', tx('Dots')]], default: '-', when: { mode: 'words' } },
     ] },
 ]
 

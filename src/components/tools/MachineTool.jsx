@@ -291,8 +291,8 @@ function DiskSpeed({ s, job, last, kept, running, folder, setFolder, opts, setOp
     <div className="tl-reading tl-disk">
       <Dial frac={frac} big={big} unit={unit} busy={running} ends={['0', '10 GB/s']} label={running ? t('Testing the disk') : last ? t('Read {n} MB/s, write {w} MB/s', { n: nf(last.read), w: nf(last.write) }) : t('Not tested yet')} />
       <div className="tl-kv">
-        <Kv k={t('Write')}>{d.write != null ? `${nf(d.write)} MB/s` : '—'}</Kv>
-        <Kv k={t('Read')}>{d.read != null ? `${nf(d.read)} MB/s` : '—'}</Kv>
+        <Kv k={t('Write speed')}>{d.write != null ? `${nf(d.write)} MB/s` : '—'}</Kv>
+        <Kv k={t('Read speed')}>{d.read != null ? `${nf(d.read)} MB/s` : '—'}</Kv>
         <Kv k={t('Test file')}>{last?.size || d.size ? t('{size} in {folder}', { size: bytes(running ? d.size : last.size), folder: running ? (folder || s.folder) : last.folder }) : '—'}</Kv>
       </div>
       <p className="muted small tl-runs">
