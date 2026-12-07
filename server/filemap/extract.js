@@ -7,8 +7,10 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import zlib from 'node:zlib'
 import { ROOT } from '../paths.js'
 import * as office from '../office.js'
+import { entriesIn, packedOf } from '../zip.js'
 
 export const DEFAULT_MAX_BYTES = 64 * 1024
 export const DEFAULT_MAX_CHARS = 64 * 1024
@@ -16,10 +18,24 @@ const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024 // cap .docx / .xlsx / .pptx / .pdf 
 const MAX_PDF_PAGES = 40
 const MAX_XLSX_SHEETS = 20
 const MAX_XLSX_ROWS = 400
+// What an Office file (a zip) may unpack to before mammoth or exceljs read it: they unpack each part
+// whole, with no limit, so a small file that unpacks to gigabytes (a zip bomb) would fill memory.
+const ZIP_PART_MAX = 64 * 1024 * 1024
+const ZIP_TOTAL_MAX = 160 * 1024 * 1024
+// A part's size, unpacked and counted as it comes (nothing kept): -1 past max, -2 when it won't
+// unpack (raw: a zip's deflate; else zlib's, as a PDF's FlateDecode).
+const unpackedSize = (packed, max, raw = true) => new Promise((resolve) => {
+  const z = raw ? zlib.createInflateRaw() : zlib.createInflate()
+  let n = 0
+  z.on('data', (c) => { n += c.length; if (n > max) { z.destroy(); resolve(-1) } })
+  z.on('end', () => resolve(n))
+  z.on('error', () => resolve(n > 0 ? n : -2))
+  z.end(packed)
+})
 
 export const PLAIN_EXTS = new Set([
   '.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.jsonl',
-  '.yaml', '.yml', '.xml', '.html', '.htm', '.eml', '.vtt', '.srt',
+  '.yaml', '.yml', '.xml', '.html', '.htm', '.vtt', '.srt',
   '.log', '.rtf', '.ini', '.conf', '.toml',
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
   '.py', '.rb', '.go', '.rs', '.java', '.kt', '.swift',
@@ -28,6 +44,9 @@ export const PLAIN_EXTS = new Set([
 ])
 
 export const OFFICE_EXTS = new Set(['.docx', '.xlsx', '.xlsm', '.pptx'])
+// Saved mail is never read into the index (nor named in it: filemap/index.js): agents get mail only
+// when someone @-mentions it, and the index is what the CLI, the Chief of Staff and MCP search.
+export const MAIL_FILE = /\.(eml|emlx|msg|mbox|mbx|pst|ost|olm|nws)$/i
 export const PDF_EXTS = new Set(['.pdf'])
 
 export const KIND_BY_EXT = {
@@ -56,8 +75,47 @@ export function kindOfFile(filePath) {
 
 export function isExtractable(filePath) {
   const ext = path.extname(String(filePath || '')).toLowerCase()
+  if (MAIL_FILE.test(String(filePath || ''))) return false
   return PLAIN_EXTS.has(ext) || OFFICE_EXTS.has(ext) || PDF_EXTS.has(ext)
 }
+
+// Whether an Office file's every part unpacks within bounds (each actually unpacked and counted, off
+// the main thread, as the size it states can lie): false for a zip bomb, or what isn't a zip.
+export async function zipFits(buf) {
+  const parts = entriesIn(buf)
+  if (!parts) return false
+  let total = 0
+  for (const e of parts.values()) {
+    if (e.size > ZIP_PART_MAX || (total += e.size) > ZIP_TOTAL_MAX) return false
+    if (e.method === 0) continue
+    if (e.method !== 8) return false
+    const packed = packedOf(buf, e)
+    if (!packed) return false
+    if ((await unpackedSize(packed, ZIP_PART_MAX)) !== e.size) return false
+  }
+  return true
+}
+// The same for a PDF, whose streams pdf.js unpacks whole: each of its streams counted as above (one
+// that isn't packed with zlib's deflate fails at once and isn't counted), pictures too (a dictionary
+// can say anything), within a larger total. A filter that can't be counted here (LZW, run-length: old,
+// and rare) leaves it to be found by its name only.
+const PDF_TOTAL_MAX = 512 * 1024 * 1024
+export async function pdfFits(buf) {
+  const s = buf.toString('latin1')
+  if (/\/(LZWDecode|RunLengthDecode)\b/.test(s)) return false
+  const re = /(?<!end)stream\r?\n/g
+  let total = 0
+  for (let m; (m = re.exec(s));) {
+    const start = m.index + m[0].length
+    const end = s.indexOf('endstream', start)
+    if (end < 0) break
+    re.lastIndex = end + 9
+    const n = await unpackedSize(buf.subarray(start, end), ZIP_PART_MAX, false)
+    if (n === -1 || (n > 0 && (total += n) > PDF_TOTAL_MAX)) return false
+  }
+  return true
+}
+const bounded = async (buf) => { if (!(await zipFits(buf))) throw Object.assign(new Error('unpacks too big'), { code: 'zipBomb' }) }
 
 function looksBinary(buf) {
   const len = Math.min(buf.length, 4096)
@@ -163,6 +221,7 @@ async function extractPlain(filePath, ext, maxBytes, maxChars) {
 
 async function extractDocx(filePath, maxChars) {
   const buf = await fsp.readFile(filePath)
+  await bounded(buf)
   const mammoth = await loadMammoth()
   if (mammoth?.extractRawText) {
     try {
@@ -176,6 +235,7 @@ async function extractDocx(filePath, maxChars) {
 }
 
 async function extractPptx(filePath, maxChars) {
+  await bounded(await fsp.readFile(filePath))
   const o = await office.outline(filePath)
   const text = (o.sections || []).map((s) => [s.title || '', ...(s.blocks || []).map((b) => b.text), s.notes || ''].filter(Boolean).join('\n')).join('\n\n')
   return normalizeText(text, maxChars)
@@ -195,10 +255,11 @@ function cellToString(val) {
 }
 
 async function extractXlsx(filePath, maxChars) {
+  const buf = await fsp.readFile(filePath)
+  await bounded(buf)
   const ExcelJS = await loadExcelJs()
   if (ExcelJS?.Workbook) {
     try {
-      const buf = await fsp.readFile(filePath)
       const wb = new ExcelJS.Workbook()
       await wb.xlsx.load(buf)
       const parts = []
@@ -237,6 +298,7 @@ async function extractPdf(filePath, maxChars) {
   const pdfjs = await loadPdfJs()
   if (!pdfjs?.getDocument) return ''
   const buf = await fsp.readFile(filePath)
+  if (!(await pdfFits(buf))) throw Object.assign(new Error('unpacks too big'), { code: 'pdfBomb' })
   const loadingTask = pdfjs.getDocument({
     data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
     useSystemFonts: true,

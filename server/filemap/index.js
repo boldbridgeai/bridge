@@ -14,12 +14,13 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { DATA, IS_MAC, IS_WIN, dataFile, expand } from '../paths.js'
 import { canOpen } from '../files.js'
-import { cloudOf, guardOf, notFromAfar } from '../explorer.js'
+import { cloudOf, guardOf, notFromAfar, skipFor } from '../explorer.js'
+import { noteAsked } from '../projects.js'
 import { isLockFile } from '../../shared/lockfile.js'
 import * as settings from '../settings.js'
 import * as meetmemory from '../meetmemory.js'
 import * as meetings from '../meetings.js'
-import { extractText, isExtractable, kindOfFile } from './extract.js'
+import { extractText, isExtractable, kindOfFile, MAIL_FILE } from './extract.js'
 
 const INDEX_VERSION = 1
 const INDEX_FILE = dataFile('filemap-index.json')
@@ -29,6 +30,9 @@ const MAX_FILES_PER_FOLDER = 15000
 const WALK_CONCURRENCY = 4
 const EXTRACT_MAX_BYTES = 64 * 1024
 const EXTRACT_MAX_CHARS = 64 * 1024
+// All the words the index keeps, across every file: past it, a file is found by its name only (kept
+// in memory, written whole to filemap-index.json and gone through on every search).
+const INDEX_MAX_CHARS = 48 * 1024 * 1024
 
 const homeDir = () => os.homedir()
 const slash = (p) => String(p || '').split(path.sep).join('/')
@@ -64,6 +68,9 @@ async function keptOutDirs() {
       path.join(h, 'Library', 'Cookies'),
       path.join(h, 'Library', 'Containers'),
       path.join(h, 'Library', 'Group Containers'),
+      // Your mail and messages: agents get mail only when someone @-mentions it.
+      path.join(h, 'Library', 'Mail'),
+      path.join(h, 'Library', 'Messages'),
       '/System', '/usr', '/etc', '/private/etc', '/private/var/db', '/dev',
     ] : IS_WIN ? [
       'C:\\Windows', 'C:\\Program Files', 'C:\\Program Files (x86)',
@@ -91,14 +98,14 @@ export async function isKeptOut(targetPath) {
 
 function shouldSkipDirName(name) {
   if (!name || name.startsWith('.') || IGNORED_DIRS.has(name)) return true
-  if (name.endsWith('.noindex')) return true
+  if (name.endsWith('.noindex') || MAIL_FILE.test(name)) return true
   if (IS_MAC && MAC_SKIP_BUNDLE.test(name)) return true
   return false
 }
 
 function shouldSkipFileName(name) {
   if (!name || name.startsWith('.') || isLockFile(name) || PARTIAL_EXT.test(name)) return true
-  if (SECRET_FILE.test(name) || SECRET_EXT.test(name)) return true
+  if (SECRET_FILE.test(name) || SECRET_EXT.test(name) || MAIL_FILE.test(name)) return true
   if (name === '.DS_Store' || name === 'Thumbs.db' || name === 'desktop.ini') return true
   return false
 }
@@ -531,6 +538,7 @@ let folders = [] // canonical resolved folder paths
 let entries = new Map() // absPath -> FileEntry
 let lastIndexedAt = null
 let folderErrors = {} // folderPath -> { code, message }
+let folderSkipped = {} // folderPath -> what its walk didn't go into (Library, a cloud drive, Documents…)
 let indexing = false
 let activeRun = null
 let rerunQueued = false
@@ -561,6 +569,7 @@ async function loadState() {
     folders = cleanFolders
     lastIndexedAt = saved?.lastIndexedAt || null
     folderErrors = (saved?.errors && typeof saved.errors === 'object') ? saved.errors : {}
+    folderSkipped = (saved?.skipped && typeof saved.skipped === 'object') ? saved.skipped : {}
     entries = new Map()
 
     if (Array.isArray(saved?.entries)) {
@@ -583,6 +592,7 @@ async function persistState() {
     folders,
     lastIndexedAt,
     errors: folderErrors,
+    skipped: folderSkipped,
     entries: [...entries.values()],
   }
   await writeIndexAtomic(INDEX_FILE, JSON.stringify(payload))
@@ -601,7 +611,8 @@ export function hasFolders() {
   return Array.isArray(cfgFolders) && cfgFolders.length > 0
 }
 
-async function indexSingleFolder(rootPath, { force = false, seen, ctx, runStats }) {
+// keep: what this run may still keep ({ budget: words left, skipped: folder -> what it didn't go into }).
+async function indexSingleFolder(rootPath, { force = false, seen, ctx, runStats, keep }) {
   const realRoot = await fsp.realpath(rootPath).catch((e) => { throw e })
   if (await isKeptOut(realRoot)) {
     throw Object.assign(new Error('Bridge AI keeps out of this folder: it holds sensitive files'), { code: 'keptOut', status: 403 })
@@ -613,6 +624,11 @@ async function indexSingleFolder(rootPath, { force = false, seen, ctx, runStats 
   const inCloud = !!cloudOf(rootPath) || srcInfo.sourceKind === 'cloud'
   const kept = await keptOutDirs()
   const isKeptFast = (p) => hasKeptOutSegment(p) || kept.some((k) => under(p, k))
+  // What a walk from above doesn't go into, as Files' own (explorer.js skipFor): your Library (other
+  // apps' files), a cloud drive (its stand-ins would download), a folder macOS hasn't asked about, other
+  // drives. Added on its own, it's walked. Each is named in the folder's status (skipped).
+  const skipAbove = skipFor(realRoot)
+  const skipped = new Set()
 
   const discovered = []
   const walk = async (dir, depth) => {
@@ -631,6 +647,8 @@ async function indexSingleFolder(rootPath, { force = false, seen, ctx, runStats 
       if (isKeptFast(full)) continue
 
       if (d.isDirectory()) {
+        const away = skipAbove(full)
+        if (away) { skipped.add(away); continue }
         if (IS_MAC && MAC_DOC_PACKAGE.test(d.name)) {
           // Record Keynote/Pages/Numbers packages by name only without walking inside.
           const st = await fsp.lstat(full).catch(() => null)
@@ -649,6 +667,7 @@ async function indexSingleFolder(rootPath, { force = false, seen, ctx, runStats 
   }
 
   await walk(realRoot, 0)
+  keep.skipped[rootPath] = [...skipped]
 
   const runOne = limiter(WALK_CONCURRENCY)
   await Promise.all(discovered.map((item) => runOne(async () => {
@@ -658,7 +677,7 @@ async function indexSingleFolder(rootPath, { force = false, seen, ctx, runStats 
     seen.add(full)
     const relPath = slash(path.relative(realRoot, full))
     const ext = path.extname(name).toLowerCase()
-    const onlineOnly = Boolean(inCloud && !IS_WIN && !isPackage && st.size > 0 && st.blocks === 0)
+    const onlineOnly = Boolean((inCloud || cloudOf(full)) && !IS_WIN && !isPackage && st.size > 0 && st.blocks === 0)
 
     const prev = entries.get(full)
     const unchanged = !force && prev && prev.rootPath === rootPath && prev.mtimeMs === st.mtimeMs && prev.size === st.size && prev.onlineOnly === onlineOnly
@@ -678,6 +697,8 @@ async function indexSingleFolder(rootPath, { force = false, seen, ctx, runStats 
       progress.extractedFiles = runStats.extractedFiles
     }
 
+    if (text.length > keep.budget) text = ''
+    keep.budget -= text.length
     const dirRel = path.dirname(relPath)
     const folderCrumb = dirRel && dirRel !== '.' ? dirRel.split('/').join(' › ') : ''
     const sourceLabel = folderCrumb ? `${srcInfo.rootLabel} › ${folderCrumb}` : srcInfo.rootLabel
@@ -717,6 +738,7 @@ export async function reindex({ force = false } = {}) {
     const t0 = Date.now()
     indexing = true
     const runStats = { scannedFiles: 0, extractedFiles: 0, skippedUnchanged: 0, prunedFiles: 0 }
+    const keep = { budget: INDEX_MAX_CHARS, skipped: {} }
     progress = { totalFolders: folders.length, doneFolders: 0, ...runStats }
 
     try {
@@ -727,7 +749,7 @@ export async function reindex({ force = false } = {}) {
 
       for (const folderPath of activeFolders) {
         try {
-          await indexSingleFolder(folderPath, { force, seen, ctx, runStats })
+          await indexSingleFolder(folderPath, { force, seen, ctx, runStats, keep })
         } catch (e) {
           nextErrors[folderPath] = {
             code: e.code || 'error',
@@ -757,6 +779,7 @@ export async function reindex({ force = false } = {}) {
       }
       progress.prunedFiles = runStats.prunedFiles
       folderErrors = nextErrors
+      folderSkipped = keep.skipped
       lastIndexedAt = new Date().toISOString()
       await persistState()
       return { ...runStats, durationMs: Date.now() - t0 }
@@ -806,6 +829,8 @@ export async function addFolder(rawPath, { wait = false, here = true } = {}) {
     throw Object.assign(new Error('Bridge AI keeps out of this folder: it holds sensitive keys or system files'), { status: 403, code: 'keptOut' })
   }
 
+  // Picked here, where macOS's question about it (Desktop, Documents…) comes up now, with you at it.
+  if (here) noteAsked(real)
   if (!folders.includes(real)) {
     if (folders.length >= MAX_FOLDERS) throw Object.assign(new Error(`AI File Map supports up to ${MAX_FOLDERS} folders. Remove one first.`), { status: 400 })
     folders = [...folders, real]
@@ -866,6 +891,7 @@ export async function setFolders(list = [], { wait = false, here = true } = {}) 
       throw Object.assign(new Error(`Permission denied accessing ${tilde(abs)}`), { status: 403, code: 'EPERM' })
     }
     if (!st?.isDirectory?.()) throw Object.assign(new Error(`Folder not found: ${tilde(abs)}`), { status: 404 })
+    if (here) noteAsked(real)
     if (!next.includes(real)) next.push(real)
   }
   if (next.length > MAX_FOLDERS) throw Object.assign(new Error(`AI File Map supports up to ${MAX_FOLDERS} folders.`), { status: 400 })
@@ -887,7 +913,8 @@ export async function setFolders(list = [], { wait = false, here = true } = {}) 
   return status()
 }
 
-export async function status() {
+// suggest: the folders it could add, for the computer itself only (a device can't add one: index.js).
+export async function status({ suggest = true } = {}) {
   await loadState()
   const countsByFolder = new Map()
   for (const e of entries.values()) {
@@ -903,9 +930,10 @@ export async function status() {
       sourceKind: src.sourceKind,
       fileCount: countsByFolder.get(f) || 0,
       error: folderErrors[f] || null,
+      skipped: folderSkipped[f] || [],
     }
   })
-  const suggested = await detectSuggestedFolders(folders)
+  const suggested = suggest ? await detectSuggestedFolders(folders) : []
   return {
     configured: folders.length > 0,
     folders: folderList,
@@ -919,6 +947,11 @@ export async function status() {
 }
 
 // ---------- Ranked Search Engine ----------
+// A file's words as search compares them, worked out once per entry (an entry is replaced when its
+// file changes), not again for every file on every search.
+const lows = new WeakMap()
+const lowOf = (e) => { let x = lows.get(e); if (x === undefined) { x = normStr(e.text || ''); lows.set(e, x) } return x }
+
 function parseQuery(rawQuery) {
   const raw = String(rawQuery || '').trim()
   const low = normStr(raw)
@@ -942,13 +975,16 @@ function parseQuery(rawQuery) {
   return { raw, low, tokens, kindHints, kindTokens, phrase: content.length >= 2 ? content.join(' ') : low }
 }
 
-export async function search(query = '', { entity = '', meetingId = '', folder = '', limit = 20 } = {}) {
+// only(path): whether a file may be in the answer at all (MCP's: in a Place, a kind it shares).
+export async function search(query = '', { entity = '', meetingId = '', folder = '', limit = 20, only = null } = {}) {
   await loadState()
   const cap = Math.max(1, Math.min(100, Number(limit) || 20))
   const parsed = parseQuery(query)
   const entFilter = normStr(entity).trim()
   const mtgId = String(meetingId || '').trim()
-  const folderFilter = folder ? await fsp.realpath(path.resolve(expand(folder))).catch(() => path.resolve(expand(folder))) : ''
+  // Matched against the folders as they're kept (real paths), never looked up on disk: a device's
+  // folder= mustn't reach into a folder macOS asks about.
+  const folderFilter = folder ? path.resolve(expand(folder)) : ''
 
   // Load meeting details on demand if searching by meetingId (handles meetings created since last reindex).
   let targetMeeting = null
@@ -965,13 +1001,14 @@ export async function search(query = '', { entity = '', meetingId = '', folder =
   for (const e of entries.values()) {
     if (hasKeptOutSegment(e.path) || kept.some((k) => under(e.path, k))) continue
     if (folderFilter && e.rootPath !== folderFilter && !under(e.path, folderFilter)) continue
+    if (only && !only(e.path)) continue
 
     const nameLow = normStr(e.name)
     const stemLow = normStr(path.parse(e.name).name)
     const nameWords = nameLow.replace(/[_.-]+/g, ' ')
     const pathLow = normStr(e.relPath)
     const pathWords = pathLow.replace(/[/\\_.-]+/g, ' ')
-    const bodyLow = normStr(e.text || '')
+    const bodyLow = lowOf(e)
     const entityListLow = (e.entities || []).map(normStr)
 
     let score = 0

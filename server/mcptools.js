@@ -336,19 +336,28 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, filemap 
   }
 
   // ---------- AI File Map ----------
+  // Only what MCP reads anyway: files in the user's Places, of the kinds Bridge AI shares (documents,
+  // sheets, decks, PDFs and pages: studio.opens), each named by its bridge:// address. The File Map's
+  // other folders, and the rest of what it indexes there (code, settings files, anything else), stay
+  // on this computer: they were added to search here, not to hand to another app.
   async function findFiles({ query = '', entity = '', meetingId = '', folder = '', limit = 10 }) {
     if (!filemap) throw why('AI File Map is not available on this server.')
-    const res = await filemap.search(String(query || ''), { entity: String(entity || ''), meetingId: String(meetingId || ''), folder: String(folder || ''), limit: Math.min(50, Math.max(1, Number(limit) || 10)) })
+    const all = await Promise.all(placeList().map(async (p) => ({ p, real: await fsp.realpath(p.path).catch(() => p.path) })))
+    if (!all.length) return say(noPlaces)
+    const placeOfFile = (f) => all.find((x) => f === x.real || f.startsWith(x.real.endsWith(path.sep) ? x.real : x.real + path.sep))
+    const only = (f) => !!placeOfFile(f) && studio.opens(f)
+    const res = await filemap.search(String(query || ''), { entity: String(entity || ''), meetingId: String(meetingId || ''), folder: String(folder || ''), limit: Math.min(50, Math.max(1, Number(limit) || 10)), only })
     if (!res.configured) return say('AI File Map has no indexed folders yet. The user can add folders in Bridge AI (⌘K › Manage AI File Map, or Studio › File Map).')
     if (!res.results.length) {
       const what = [query && `"${clean(query).slice(0, 100)}"`, entity && `entity "${clean(entity)}"`, meetingId && `meeting ${clean(meetingId)}`].filter(Boolean).join(', ')
-      return say(`No indexed files match ${what || 'that query'} (${res.fileCount} files indexed across ${res.folders.length} folder${res.folders.length === 1 ? '' : 's'}).`)
+      return say(`No indexed files in the user's Places match ${what || 'that query'}.`)
     }
     const lines = res.results.map((r, i) => {
+      const at = placeOfFile(r.path)
       const meta = [r.sourceLabel || r.source, r.entities?.length ? `entities: ${r.entities.slice(0, 4).join(', ')}` : null, r.why || null].filter(Boolean).join(' · ')
-      return `${i + 1}. ${r.name} [${r.source}]\n   path: ${r.path}${meta ? `\n   ${meta}` : ''}${r.snippet ? `\n   snippet: ${clean(r.snippet).slice(0, 180)}` : ''}`
+      return `${i + 1}. ${r.name}\n   address: ${fileAddress(at.p, path.relative(at.real, r.path))}${meta ? `\n   ${meta}` : ''}${r.snippet ? `\n   snippet: ${clean(r.snippet).slice(0, 180)}` : ''}`
     })
-    const about = `AI File Map found ${res.total} file${res.total === 1 ? '' : 's'}${query ? ` for "${clean(query).slice(0, 100)}"` : ''}${entity ? ` linked to "${clean(entity)}"` : ''} (showing ${res.results.length}).`
+    const about = `AI File Map found ${res.total} file${res.total === 1 ? '' : 's'} in the user's Places${query ? ` for "${clean(query).slice(0, 100)}"` : ''}${entity ? ` linked to "${clean(entity)}"` : ''} (showing ${res.results.length}). Read one with bridge_read and its address.`
     return say(asData({ source: 'bridge://filemap', about, text: lines.join('\n') }))
   }
 

@@ -191,6 +191,7 @@ export default function FileMapPanel({ onClose = null, inline = false }) {
                   </div>
                   <span className="fm-folder-path" title={f.path}>{f.displayPath}</span>
                   {f.error && <span className="fm-folder-err">{f.error.message}</span>}
+                  {f.skipped?.length > 0 && <span className="fm-folder-note">{t('Not read from here: {list}. Add one on its own to include it.', { list: f.skipped.join(', ') })}</span>}
                 </div>
                 <span className="fm-folder-meta">{f.fileCount === 1 ? t('{n} file', { n: f.fileCount }) : t('{n} files', { n: f.fileCount })}</span>
                 {here && (
