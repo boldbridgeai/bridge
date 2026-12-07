@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -606,7 +608,16 @@ class MainActivity : Activity() {
               if (!port || window.bridgeAndroid) return
               const post = (type, more) => port.postMessage(JSON.stringify(Object.assign({ type }, more)))
               const recording = (on) => post('recording', { on: !!on })
-              if (window !== window.top) { window.bridgeAndroid = { recording }; return }
+              // Bridge AI's frame (the relay's own address): Pass It reads the phone's clipboard on a tap
+              // (clip), and hears back what the app read (bridge-clipboard).
+              if (window !== window.top) {
+                if (location.origin !== ${JSONObject.quote(own ?: "")}) { window.bridgeAndroid = { recording }; return }
+                port.addEventListener('message', (e) => {
+                  try { const m = JSON.parse(e.data); if (m.clip) window.dispatchEvent(new CustomEvent('bridge-clipboard', { detail: m.clip })) } catch (_) {}
+                })
+                window.bridgeAndroid = { recording, clip: (id) => post('clip', { id: String(id) }) }
+                return
+              }
               // The phone's own tools (bundled): home, and what you shared from another app, for one of
               // them (src/share/OnPhone.jsx).
               if (location.origin !== ${JSONObject.quote(own ?: "")} && location.pathname.startsWith('/assets/$TOOLS/')) { const shared = ${SharedFiles.json(this)}; window.bridgeAndroid = { home: () => post('home'), recording, shared: () => JSON.stringify(shared), sharedDone: (id) => post('sharedDone', { id: String(id) }) }; return }
@@ -661,6 +672,11 @@ class MainActivity : Activity() {
                 if (m.optBoolean("on")) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 return
             }
+            // Pass It, from Bridge AI's frame at the relay showing now: the clipboard, on a tap there.
+            if (type == "clip") {
+                if (origin != null && origin == relay) runCatching { reply.postMessage(JSONObject().put("clip", readClip(m.optString("id").take(80))).toString()) }
+                return
+            }
             if (!isMainFrame) return
             // Back to the start screen (or your computer's page), from a bundled UI: the demo's
             // "Pair a computer", Cloud agents' computer button.
@@ -692,6 +708,24 @@ class MainActivity : Activity() {
                 "sharedDone" -> { SharedFiles.done(this@MainActivity, m.optString("id")); web?.let { offerBridge(it) } }
             }
         }
+    }
+
+    // Pass It: the phone's clipboard, read once on a tap (Android lets an app read it only while it's
+    // in front, and says so). A clip marked sensitive (ClipDescription.EXTRA_IS_SENSITIVE, which
+    // password managers set) is never read past its description, and nothing of it goes to the page;
+    // the description is read first, which Android never tells about. Words and links only (a
+    // picture there is a content address of another app's).
+    private fun readClip(id: String): JSONObject {
+        val out = JSONObject().put("id", id).put("os", "android")
+        val cm = getSystemService(ClipboardManager::class.java) ?: return out.put("kind", "empty")
+        val desc = cm.primaryClipDescription ?: return out.put("kind", "empty")
+        if (isSensitive(desc.extras)) return out.put("withheld", "sensitive").put("sensitive", true)
+        val clip = cm.primaryClip ?: return out.put("kind", "empty")
+        if (clip.itemCount == 0) return out.put("kind", "empty")
+        val text = clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+        if (text.isBlank()) return out.put("kind", "empty")
+        if (text.toByteArray().size > 512 * 1024) return out.put("error", "That's more than 512 KB of text. Send it as a file instead.")
+        return out.put("sensitive", false).put("kind", "text").put("text", text)
     }
 
     // The agents at work, for the lock screen (AgentsService).
@@ -849,6 +883,9 @@ class MainActivity : Activity() {
         // Bridge AI's hosted relay (relay/wrangler.hosted.toml HOSTED_DOMAIN): its pairing links
         // open the app (AndroidManifest.xml).
         private const val HOSTED_DOMAIN = "boldbridge.app"
+        // ClipDescription.EXTRA_IS_SENSITIVE (Android 13), the key password managers set before it too.
+        private const val SENSITIVE = "android.content.extra.IS_SENSITIVE"
+        fun isSensitive(extras: PersistableBundle?): Boolean = extras?.getBoolean(SENSITIVE, false) == true
     }
 }
 

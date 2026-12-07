@@ -73,7 +73,7 @@ try {
   const backup = await pp.p.locator('.modal.settings [data-setting="backup"]').first().waitFor({ timeout: 10000 }).then(() => true, () => false)
   ok(backup && !(await tabsOf(pp.p)).length && (await pp.p.locator('.st-head h3').innerText()) === 'Back Up & Move', 'and what would be Account & Backup is Back Up & Move, with no tabs (no Account tab)', { tabs: await tabsOf(pp.p), h3: await pp.p.locator('.st-head h3').innerText(), backup })
   await pp.p.locator('.st-nav-item', { hasText: DEV }).click()
-  ok(JSON.stringify(await tabsOf(pp.p)) === JSON.stringify(['Phone', 'Computers', 'Remote Access', 'Share Links']) && (await pp.p.locator('.st-head h3').innerText()) === DEV, 'and Devices & Access has Phone, Computers, Remote Access and Share Links', await tabsOf(pp.p))
+  ok(JSON.stringify(await tabsOf(pp.p)) === JSON.stringify(['Phone', 'Computers', 'Remote Access', 'Share Links', 'Pass It']) && (await pp.p.locator('.st-head h3').innerText()) === DEV, 'and Devices & Access has Phone, Computers, Remote Access, Share Links and Pass It', await tabsOf(pp.p))
   await pp.ctx.close()
 
   // ---------- Signing in ----------

@@ -35,6 +35,7 @@ export const TABS = {
   machines: ['devices', 'Computers'],
   remote: ['devices', 'Remote Access'],
   sharing: ['devices', 'Share Links'],
+  passit: ['devices', 'Pass It'],
   account: ['account-backup', 'Account'],
   backup: ['account-backup', 'Back Up & Move'],
 }

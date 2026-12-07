@@ -1458,6 +1458,19 @@ const toolProgress = toolProgressDesk.create({
   },
 })
 
+// Pass It: something passed to this computer from another of your devices (server/passit.js),
+// said once, quietly; a click opens Settings › Devices & Access › Pass It, where it's listed.
+const passedLive = new Map() // id -> Notification (kept so macOS doesn't drop the click handler)
+function notifyPassed(x) {
+  if (!Notification.isSupported() || typeof x?.title !== 'string') return
+  const n = new Notification({ title: x.title.slice(0, 120), body: String(x.body || '').slice(0, 200), silent: true })
+  n.on('click', () => { tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'passit' } }))`, true).catch(() => {}); passedLive.delete(x.id) })
+  n.on('close', () => passedLive.delete(x.id))
+  passedLive.set(x.id, n)
+  if (passedLive.size > 20) passedLive.delete(passedLive.keys().next().value)
+  n.show()
+}
+
 // Agent notifications come from Bridge AI itself: watch the server's live fleet feed and post one
 // when an agent starts waiting on you (with what it's asking) or finishes. Clicking it opens that
 // agent, at its question.
@@ -1532,7 +1545,8 @@ async function watchFleet() {
           const foot = /^event: footprint$/m.test(block)
           const callsSaid = /^event: calls$/m.test(block)
           const toolsSaid = /^event: tools$/m.test(block)
-          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !/^event: fix-ask$/m.test(block)) continue
+          const passed = /^event: passed$/m.test(block)
+          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !/^event: fix-ask$/m.test(block)) continue
           const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')
           // (Only from the server the app proved it started: servergate.js.)
           if (!gate.feed()) continue
@@ -1540,6 +1554,8 @@ async function watchFleet() {
           if (callsSaid) { callsPushed = true; floatLook?.(); continue }
           // A tool's job moved, started or ended (server/tools/index.js active()).
           if (toolsSaid) { try { const st = JSON.parse(data); toolProgress.update(st); menuBar?.jobs(st) } catch { /* partial frame */ } continue }
+          // Something passed to this computer from another of your devices (server/passit.js).
+          if (passed) { try { notifyPassed(JSON.parse(data)) } catch { /* partial frame */ } continue }
           // What Bridge AI Uses: the page is looking (the app says its processes now), or Close that window.
           if (foot) { try { const f = JSON.parse(data); if (f.close) footprint?.close(f.close); else footprint?.ask() } catch { /* partial frame */ } continue }
           if (over) { if (BUNDLED && appKeys().startOver()) startOverServer().catch(() => {}); continue }
@@ -1944,6 +1960,7 @@ function startMenuBar() {
     showApp: () => { if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
     quit: () => app.quit(),
     settingsAt: () => placeNames?.placeEn('you') || 'Settings › You',
+    notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body, silent: true }).show() },
   })
 }
 // Settings › You › Menu Bar (System Tray on Windows and Linux): whether it can show on this computer

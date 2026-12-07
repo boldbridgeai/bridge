@@ -1155,6 +1155,8 @@ function App() {
     { id: 'a:accounts', label: t('Accounts…'), icon: 'users', keywords: 'account switch work personal sign in login claude codex auto', run: () => setSettings('accounts') },
     { id: 'a:add-account', label: t('Add another account…'), icon: 'plus', keywords: 'account second work personal sign in login claude codex both two', run: () => setAddAcct({}) },
     { id: 'a:mcp', label: t('MCP Servers'), icon: 'tool', keywords: 'tools mcp github playwright', run: () => setSettings('mcp') },
+    // Pass It (Settings › Devices & Access › Pass It): what you copied, to one of your devices.
+    !cloudOnly && { id: 'a:passit', label: t('Pass It'), sub: t('Copy on one of your devices, paste on another'), icon: 'send', keywords: 'pass it send to phone iphone android computer mac windows linux clipboard copy paste universal clipboard link picture photo file another device what i copied', run: () => setSettings('passit') },
     bots.on && { id: 'a:bots', label: t('Bots'), sub: t('Connections, bots and sessions'), icon: 'bot', keywords: 'bot bots slack discord teams sessions threads connections chief specialists', run: () => openAgent(botsView('bots')) },
     bots.on && { id: 'a:new-bot', label: t('New bot'), sub: t('What it\'s for, its folder, where it answers'), icon: 'bot', keywords: 'bot bots slack discord teams answer questions people colleagues front desk assistant', run: () => openAgent(botsView('new')) },
     { id: 'a:config', label: t('Edit config file'), icon: 'braces', keywords: 'json config.json settings', run: () => setSettings('config') },

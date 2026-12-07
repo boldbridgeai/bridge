@@ -57,26 +57,35 @@ export async function linkAs(relayUrl, { device = null, code = null, hostKey = n
     send: async (kind, id, body) => ws.send(await session.seal(pack(kind, id, body))),
     next: async (wait = ms) => unpack(await session.open(await next(wait))),
     // A request through the link, as the phone page makes one; its answer, or why there was none.
-    // A body that's bytes (a Uint8Array or Buffer) goes as they are, with headers of its own (h).
-    async request(m, u, body, h = null) {
+    // body: JSON, or bytes (a Uint8Array or Buffer, sent as they are in the link's pieces). opt: the
+    // request's own headers ([[name, value]…]), or { h, bytes }: bytes, the answer's own bytes too (no
+    // more than the link's first window of it: WINDOW).
+    async request(m, u, body, opt = null) {
       const id = ids++
       const raw = body instanceof Uint8Array
+      const h = Array.isArray(opt) ? opt : opt?.h || null
+      const bytes = !Array.isArray(opt) && !!opt?.bytes
       await c.send(K.REQ, id, { m, u, h: h || [['content-type', raw ? 'application/octet-stream' : 'application/json']], body: !!body })
       if (body) {
-        const b = raw ? new Uint8Array(body) : new TextEncoder().encode(JSON.stringify(body))
-        for (let o = 0; o < b.byteLength; o += CHUNK) await c.send(K.BODY, id, b.subarray(o, o + CHUNK))
+        const all = raw ? new Uint8Array(body) : new TextEncoder().encode(JSON.stringify(body))
+        for (let o = 0; o < all.byteLength || o === 0; o += CHUNK) await c.send(K.BODY, id, all.subarray(o, o + CHUNK))
         await c.send(K.END, id)
       }
       let head = null
-      let out = ''
+      const parts = []
       for (;;) {
         const r = await c.next()
         if (r.kind === K.GONE) return { gone: true }
         if (r.id !== id) continue
         if (r.kind === K.HEAD) head = json(r.body)
-        else if (r.kind === K.BODY) out += text(r.body)
+        else if (r.kind === K.BODY) parts.push(new Uint8Array(r.body))
         else if (r.kind === K.ERR) return { error: text(r.body) }
-        else if (r.kind === K.END) { let j = null; try { j = JSON.parse(out) } catch { /* not JSON */ } return { status: head?.s, json: j } }
+        else if (r.kind === K.END) {
+          const all = Buffer.concat(parts)
+          let j = null
+          try { j = JSON.parse(all.toString('utf8')) } catch { /* not JSON */ }
+          return { status: head?.s, json: j, ...(bytes ? { bytes: all, headers: head?.h || [] } : {}) }
+        }
       }
     },
     close: () => ws.close(),
