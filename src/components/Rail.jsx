@@ -227,7 +227,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const launch = async () => {
     setLaunching(true)
     setError(null)
-    try { onOpen((await api('/chief/launch', { method: 'POST' })).paneId) } catch (e) { setError(e.message) } finally { setLaunching(false) }
+    try { onOpen((await api('/chief/launch', { method: 'POST' })).paneId) } catch (e) { setError({ message: e.message, install: String(e.code || '').startsWith('install:') }) } finally { setLaunching(false) }
   }
   const goChief = () => { setChiefKnown(true); if (chief) onOpen(chief.paneId); else launch() }
   // Its board (the Tasks view): one click from its row, with how many of its helpers are at work.
@@ -381,7 +381,12 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
               )}
             </div>
           )}
-          {error && <p className="error-text small rail-rec-err" role="alert">{error}</p>}
+          {/* Its agent not installed yet: said quietly, with where to install it (Settings › Agents). */}
+          {error && (
+            <p className={`${error.install ? 'muted' : 'error-text'} small rail-rec-err`} role="alert">{error.message}
+              {error.install && <> <button type="button" className="link-btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'agents' } }))}>{t('Install it')}</button></>}
+            </p>
+          )}
           {threads.length > 0 && (
             <div className="rail-threads" aria-label={t('Threads')}>
               {threads.map((a) => (
