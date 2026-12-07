@@ -55,6 +55,20 @@ jobs:
               --body "Automated daily refresh of \`shared/model-catalog.json\` verified against \`provider-contracts\` and \`model-lists\`."
           fi
 
+  verify-local:
+    name: Verify curated Hugging Face local models
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Verify pinned Hugging Face revisions, sizes and SHA-256 checksums
+        run: node scripts/sync-models.mjs --verify-local
+
   smoke:
     name: Live provider smoke check
     runs-on: ubuntu-latest
