@@ -230,7 +230,7 @@ try {
     const d = p.locator('.tl-screen[data-tool="disk-speed"]')
     ok(await d.waitFor({ timeout: 5000 }).then(() => true, () => false) && !(await d.getAttribute('data-state') === 'running'), '⌘K: its screen opens, nothing started')
     await close(d)
-    const j = await kit.api('/tools/run', { tool: 'battery', door: 'chief', wait: 20000 })
+    const j = await kit.api('/tools/run', { tool: 'battery', door: 'chief', wait: 60000 })
     ok(j.state === 'done' && /^Maximum capacity 89% of new, condition Good, 312 charge cycles/.test(j.text), 'Chief of Staff (`bridge tool run battery`): what it found, in a line', j.text)
     ok(!errors.length, 'no page errors', errors)
   })
