@@ -126,7 +126,7 @@ export function strip(s, boxes) {
   let ctm = ID, tm = ID, tlm = ID, tl = 0, rise = 0, mode = 0
   const saved = []
   const cut = [] // [start, end, put in its place]
-  const marks = [] // marked content open now: { at (its op), actual: has an /ActualText, cut }
+  const marks = [] // marked content open now: { o (its operator), actual: it has an /ActualText, cut }
   let run = null // the shows since the text was last placed: whether they go
   const num = (o, k) => o.args[k]?.num ?? 0
   const move = (tx, ty) => { tlm = mul([1, 0, 0, 1, tx, ty], tlm); tm = tlm }
@@ -147,6 +147,7 @@ export function strip(s, boxes) {
     else if (op === 'BDC' || op === 'BMC') marks.push({ o, actual: op === 'BDC' && /\/ActualText\b/.test(s.slice(o.start, o.end)), cut: false })
     else if (op === 'EMC') { const m = marks.pop(); if (m?.actual && m.cut) cut.push([m.o.start, m.o.end, `${m.o.args[0]?.name || '/Span'} BMC`]) }
     if (!SHOWS.has(op)) continue
+    if (op === '"' && o.args.length < 3) bail('a " without its spacing')
     if (op === '\'' || op === '"') move(0, -tl)
     if (!run) {
       // Where this run starts: the text's origin, raised by Ts, on the page. (Drawn as a clip, it stays.)
@@ -154,7 +155,8 @@ export function strip(s, boxes) {
       run = { goes: mode < 4 && inBoxes(boxes, at[4], at[5]) }
     }
     if (!run.goes) continue
-    cut.push([o.start, o.end, op === '\'' ? 'T*' : op === '"' ? `${s.slice(o.args[0]?.start, o.args[0]?.end)} Tw ${s.slice(o.args[1]?.start, o.args[1]?.end)} Tc T*` : ''])
+    if (mode >= 4) bail('text that clips what\'s drawn after it')
+    cut.push([o.start, o.end, op === '\'' ? 'T*' : op === '"' ? `${s.slice(o.args[0].start, o.args[0].end)} Tw ${s.slice(o.args[1].start, o.args[1].end)} Tc T*` : ''])
     for (const m of marks) m.cut = true
   }
   if (!cut.length) return { text: s, removed: 0 }

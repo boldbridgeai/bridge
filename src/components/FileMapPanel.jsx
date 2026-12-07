@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import Icon from './Icon.jsx'
+import Icon, { Gi, areaColor } from './Icon.jsx'
 import { whoGets } from './AiConsent.jsx'
 import { api, onThisComputer } from '../api.js'
 import { t, locale } from '../i18n/index.js'
@@ -316,7 +316,7 @@ export default function FileMapPanel({ onClose = null, inline = false }) {
       <div className="fm-modal" role="dialog" aria-modal="true" aria-label={t('AI File Map')}>
         <header className="fm-head">
           <div className="fm-title-wrap">
-            <Icon name="map" size={16} />
+            <Gi icon="map" color={areaColor('map')} size={16} className="gi-m" />
             <h3>{t('AI File Map')}</h3>
           </div>
           <div className="fm-head-actions">

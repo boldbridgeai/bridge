@@ -236,7 +236,7 @@ try {
     const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'shared', 'telemetry-schema.json'), 'utf8'))
     ok(want.every((id) => !!schema.counters[`tools.run.${id}`]), 'all 11 new tools are registered in telemetry-schema.json')
     const mcpList = await mcp({ action: 'list' })
-    ok(!mcpList.isError && /^pdf-forms: Fill & Detect Fields\./m.test(mcpList.text) && /^pdf-crop:/m.test(mcpList.text) && /^img-redact:/m.test(mcpList.text) && !/^pdf-translate:/m.test(mcpList.text), 'MCP bridge_tool exposes the new local tools including pdf-forms and excludes pdf-translate', mcpList.text.match(/^(pdf-forms|pdf-crop|img-redact|pdf-translate):.*$/gm))
+    ok(!mcpList.isError && /^pdf-forms: Fill and Detect Fields\./m.test(mcpList.text) && /^pdf-crop:/m.test(mcpList.text) && /^img-redact:/m.test(mcpList.text) && !/^pdf-translate:/m.test(mcpList.text), 'MCP bridge_tool exposes the new local tools including pdf-forms and excludes pdf-translate', mcpList.text.match(/^(pdf-forms|pdf-crop|img-redact|pdf-translate):.*$/gm))
   })
 
   // ---------- 2. Fill & Flatten Forms + Detect Fields (pdf-forms) ----------
