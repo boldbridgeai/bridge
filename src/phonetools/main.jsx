@@ -2,7 +2,9 @@
 // no computer and no network (`npm run tools:build`, served by the apps like the demo and Cloud
 // Agents). The start screen offers it before any computer is paired, so someone who finds the app
 // can use it the same minute. What needs a computer is listed after, with the way to pair one.
-// ?tool=<id>: that tool's form, open from the start (the apps' shortcuts).
+// ?tool=<id>: that tool's form, open from the start (the apps' shortcuts). What was shared to Bridge AI
+// from another app, with no computer paired, opens here too, in a sheet of the tools that take it
+// (src/share/OnPhone.jsx).
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import ErrorBoundary from '../components/ErrorBoundary.jsx'
@@ -13,6 +15,7 @@ import { apply } from '../appearance.js'
 import { loadLang, t } from '../i18n/index.js'
 import { usePhoneTools, computerOnly, deviceName } from './catalog.js'
 import PhoneHost from './PhoneHost.jsx'
+import SharedOnPhone from '../share/OnPhone.jsx'
 import '../styles.css'
 import './phonetools.css'
 
@@ -40,6 +43,8 @@ function PhoneTools() {
       </header>
       {mine ? <ToolsGrid mine={mine} away={away} phone /> : <section className="tl-page"><div className="skeleton-rows"><div /><div /><div /></div></section>}
       <PhoneHost pair={toStart} />
+      {/* What was shared to Bridge AI from another app, with no computer: the tools here that take it. */}
+      <SharedOnPhone pair={toStart} />
     </div>
   )
 }
