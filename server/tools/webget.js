@@ -14,7 +14,10 @@ import zlib from 'node:zlib'
 const NEAR4 = new net.BlockList()
 const NEAR6 = new net.BlockList() // (apart: a list with both checks IPv4 against its IPv6 ranges too)
 for (const [a, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]) NEAR4.addSubnet(a, n, 'ipv4')
-for (const [a, n] of [['::', 127], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8], ['2002::', 16]]) NEAR6.addSubnet(a, n, 'ipv6')
+// (Also IPv4 inside IPv6 however it's spelt, which INSIDE below reads only as DNS and URLs write it:
+// 0::ffff:7f00:1 reaches this computer as ::ffff:127.0.0.1 does. And the old IPv4-compatible ::/96,
+// a network's own NAT64 prefix 64:ff9b:1::/48, and site-local fec0::/10.)
+for (const [a, n] of [['::', 96], ['::ffff:0:0', 96], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8], ['2002::', 16]]) NEAR6.addSubnet(a, n, 'ipv6')
 // IPv4 inside IPv6 is as near as that IPv4 address: ::ffff:<IPv4> (mapped), and 64:ff9b::<IPv4>
 // (an IPv6-only network's NAT64).
 const INSIDE = /^(?:::ffff:|64:ff9b::)(?:([0-9a-f]{1,4}):([0-9a-f]{1,4})|(\d+\.\d+\.\d+\.\d+))$/i

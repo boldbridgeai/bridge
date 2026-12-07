@@ -14,8 +14,10 @@ import { t } from '../i18n/index.js'
 const tx = (s) => s
 
 // The computer's tools, as they are, worked out in the page (Calculate and Convert too: shared/calc,
-// drawn by Calculate.jsx; and Scan and Save QR, its codes kept on this device: QrVaultTool.jsx).
-const SAME = ['pdf-merge', 'pdf-split', 'pdf-extract', 'pdf-delete', 'pdf-rotate', 'pdf-reorder', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip', 'img-watermark',
+// drawn by Calculate.jsx; Scan and Save QR, its codes kept on this device: QrVaultTool.jsx; and
+// Screenshot Studio's marks and frame for the phone's own pictures: ScreenshotStudio.jsx, which says to
+// capture the computer's screen on the computer).
+const SAME = ['pdf-merge', 'pdf-split', 'pdf-extract', 'pdf-delete', 'pdf-rotate', 'pdf-reorder', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip', 'img-watermark', 'screenshot',
   'words', 'case', 'links', 'qr', 'qr-vault', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json', 'password', 'calc']
 // ...and the ones the phone's own Vision or ML Kit does, for pictures (and on an iPhone, PDFs too:
 // pdftext, its pages drawn by PDFKit and read by Vision).
