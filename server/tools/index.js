@@ -126,7 +126,7 @@ async function shape(t) {
   if (t.id === 'net-speed') {
     // Where its test goes, said before it starts.
     const via = machine.netVia()
-    return { ...t, via, note: { text: via === 'apple' ? 'The test sends data to Apple\'s servers (the Mac\'s own networkQuality) to measure the connection. Nothing else is sent.' : 'The test sends data to Cloudflare\'s speed test (speed.cloudflare.com) to measure the connection. Nothing else is sent.' } }
+    return { ...t, via, note: { text: via === 'apple' ? 'The test sends data to Apple\'s servers (the Mac\'s own speed test) to measure the connection. Nothing else is sent.' : 'The test sends data to Cloudflare\'s speed test (speed.cloudflare.com) to measure the connection. Nothing else is sent.' } }
   }
   if ((needs.includes('mac') || needs.includes('mac14')) && !hasHelper()) return null
   if (needs.includes('mac14') && !macOS14()) return null

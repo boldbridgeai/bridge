@@ -25,6 +25,9 @@
 @container (max-width: 620px) { .sd-home-view :is(.sd-new-open, .fm-open-btn) .sd-btn-label { display: none; } .sd-home-view :is(.sd-new-open, .fm-open-btn) { padding: 0 9px; gap: 0; } }
 .app.narrow .sd-home-view .pane-head :is(.sd-new-open, .fm-open-btn) { width: 40px; height: 40px; padding: 0; justify-content: center; }
 .app.narrow .sd-home-view .pane-head { padding-right: max(10px, env(safe-area-inset-right)); }
+/* The narrowest phones (320 px): with File Map beside New there's no room for Files' and Preview's
+   words too, so their icons alone, and the page fits the screen. */
+@container (max-width: 360px) { .app.narrow .pane-head .sd-tabs span { display: none; } .app.narrow .pane-head .sd-tabs button { padding: 0 8px; } }
 @media (max-width: 899px) { .ctx-menu.sd-new-menu button { height: 44px; font-size: 15px; } }
 .sd-sec { margin: 0 0 28px; }
 .sd-sec h3 { margin: 0 0 10px; font: 600 10.5px var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); }

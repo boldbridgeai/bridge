@@ -253,7 +253,7 @@ try {
     await tools.waitFor({ timeout: 15000 })
     await tools.locator('summary').click()
     const sum = await tools.locator('summary').innerText()
-    ok(/^(\d+) of \1 tools, as bridge_tool and in Terminal$/.test(sum), 'Tools They Can Run: every tool on as it starts (none here touches files besides making new ones)', sum)
+    ok(/^(\d+) of \1 tools, for AI apps and in Terminal$/.test(sum), 'Tools They Can Run: every tool on as it starts (none here touches files besides making new ones)', sum)
     await tools.locator('li[data-tool="pdf-rotate"] input').uncheck()
     ok(!!(await until(async () => (await kit.api('/tools/apps')).tools.find((x) => x.id === 'pdf-rotate')?.on === false, 8000)) && /^(\d+) of (?!\1)\d+ tools/.test(await tools.locator('summary').innerText()), 'a switch turned off: kept, and counted', await tools.locator('summary').innerText())
     // Find a tool by name; All Off, All On.

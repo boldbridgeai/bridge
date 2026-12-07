@@ -228,7 +228,7 @@ export default function ModelRouter({ stamp = '' }) {
           <label className="st-check">
             <input type="checkbox" checked={!!router.localForShort} disabled={busy} onChange={(e) => saveRouter({ localForShort: e.target.checked })} data-router-opt="localForShort" />
             <span>
-              <b>{t('Use a local or fast model for short & lightweight work')}</b>{' '}
+              <b>{t('Use a local or fast model for short, light work')}</b>{' '}
               <span className="muted small">{t('Short tools, disk/folder inventory, tidy-ups, quick assists and short questions in an Auto chat run on a local or fast model instead of a flagship model.')}</span>
             </span>
           </label>

@@ -221,26 +221,33 @@
   .tl-cats { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
   :root .tl-cats { scrollbar-width: none; }
   .tl-cats::-webkit-scrollbar { display: none; }
-  .tl-cat { min-height: 40px; padding: 0 13px; font-size: 13px; }
+  .tl-cat { min-height: 44px; padding: 0 13px; font-size: 13px; }
   .tl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .tl-tile { min-height: 96px; padding: 11px 6px 10px; gap: 7px; border-radius: 13px; }
   .tl-ico { width: 42px; height: 42px; border-radius: 12px; }
   .tl-name { font-size: 11.5px; }
-  .tl-search { height: 40px; }
+  .tl-search { height: 44px; }
   .tl-search input { font-size: 16px; }
   .tl-file, .tl-out { min-height: 44px; }
   .tl-dialog .modal-foot { flex-wrap: wrap; }
   .tl-where { flex-basis: 100%; }
-  .tl-dialog .btn.small, .tl-out .btn.small { min-height: 40px; }
-  .tl-dialog .win-btn, .tl-out .win-btn { width: 40px; height: 40px; }
+  .tl-dialog .btn.small, .tl-out .btn.small { min-height: 44px; }
+  .tl-dialog .win-btn, .tl-out .win-btn { width: 44px; height: 44px; }
   .tl-tray { right: 8px; left: 8px; width: auto; bottom: calc(var(--safe-bottom, 0px) + 72px); }
-  .tl-seg button { min-height: 40px; }
+  .tl-seg button { min-height: 44px; }
+  .tl-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select) { min-height: 44px; }
+  .tl-check { min-height: 44px; }
   .tl-rows > div { grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 6px 2px 6px 12px; }
   .tl-rows dd { grid-column: 1; }
   .tl-rows dt { grid-column: 1 / -1; }
   .tl-ch { grid-template-columns: 2em 5em minmax(0, 1fr); }
   .tl-ch > :last-child { display: none; }
   .tl-dl { grid-template-columns: 2.6em 2.6em 1.2em minmax(0, 1fr); }
+}
+/* The narrowest phones (320 px): a form's name has its head's room, not the group's. */
+@media (max-width: 360px) {
+  .tl-dialog .modal-head .tl-head-group { display: none; }
+  .tl-dialog .modal-head h3 { flex: 1 1 auto; }
 }
 /* A phone's header for an open file has room for Versions and Share; its tools are a long press in
    Studio's folders, or the Tools tab. */
@@ -390,13 +397,13 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 @media (max-width: 760px) {
   /* A phone's sheet scrolls to its last line, clear of the home indicator. */
   .tl-rec-main { min-height: 56px; }
-  .tl-rec-more, .tl-confirm-acts .btn, .tl-confirm-acts .ghost-btn, .tl-foot-acts .btn, .tl-tabs button { min-height: 40px; }
-  .tl-rec-more { min-width: 40px; }
+  .tl-rec-more, .tl-confirm-acts .btn, .tl-confirm-acts .ghost-btn, .tl-foot-acts .btn, .tl-tabs button { min-height: 44px; }
+  .tl-rec-more { min-width: 44px; }
   .tl-foot-acts { flex: 1 1 100%; flex-wrap: wrap; }
   .tl-paths { margin-left: 12px; }
   .tl-rec-advice { margin-left: 12px; }
   .tl-tip { flex-wrap: wrap; }
-  .tl-tip > .btn { min-height: 40px; margin-left: 23px; }
+  .tl-tip > .btn { min-height: 44px; margin-left: 23px; }
   .modal.tl-screen { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
   .tl-screen .na-dir input { font-size: 16px; }
   .tl-reading { grid-template-columns: minmax(0, 1fr); }
@@ -440,8 +447,8 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 .pq-runs .link-btn { font-size: inherit; padding: 0; }
 .pq-empty > .icon { color: var(--accent); }
 @media (max-width: 760px) {
-  .pq-host, .pq-in > .btn { height: 40px; }
-  .pq-host input { height: 38px; font-size: 16px; }
+  .pq-host, .pq-in > .btn { height: 44px; }
+  .pq-host input { height: 42px; font-size: 16px; }
   .pq-rows > li { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 9px 12px; }
   .pq-c { flex-wrap: wrap; gap: 1px 8px; }
   .pq-k { min-width: 0; }
@@ -469,7 +476,7 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 .tl-place { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 4px; font-size: 15px; font-weight: 650; letter-spacing: -.005em; color: var(--ink); }
 .tl-group.tl-first:not(:first-of-type) { margin-top: 10px; }
 .tl-place-note { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 550; color: var(--ink-3); background: var(--pane-2); border: 1px solid var(--line); }
-.tl-place-note.ok { color: var(--good); }
+.tl-place-note.ok .icon { color: var(--good); }
 .tl-tile.away .tl-ico { filter: saturate(.35); opacity: .7; }
 .tl-tile.away .tl-name { color: var(--ink-2); }
 
@@ -523,6 +530,6 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 .tl-rr-row .btn { flex: none; }
 @media (max-width: 760px) {
   .tl-rr-row { min-height: 52px; }
-  .tl-rr-row .btn.small { min-height: 40px; }
-  .tl-rr-clear { min-height: 40px; padding: 0 6px; }
+  .tl-rr-row .btn.small { min-height: 44px; }
+  .tl-rr-clear { min-height: 44px; padding: 0 6px; }
 }

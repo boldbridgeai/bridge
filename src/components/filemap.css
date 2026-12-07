@@ -473,4 +473,8 @@
     width: 100%;
     justify-content: flex-end;
   }
+  /* A finger's room, as every tool's form on a phone. */
+  .fm-modal :is(.btn.small, .ghost-btn.small, .fm-head .win-btn) { min-height: 44px; }
+  .fm-head .win-btn { width: 44px; }
+  .fm-add-form input { min-height: 44px; font-size: 16px; }
 }

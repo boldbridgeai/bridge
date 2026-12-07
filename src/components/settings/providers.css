@@ -237,6 +237,8 @@
 .mr-opts { display: grid; gap: 8px; margin-top: 10px; min-width: 0; }
 .mr-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-width: 0; }
 .mr-row .st-input { width: auto; min-width: 160px; max-width: 100%; flex: 0 1 280px; }
+/* A phone: the choice on a line of its own, its whole name shown. */
+.app.narrow .mr-row .st-input { flex: 1 1 100%; }
 .mr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .mr-local-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 10px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--pane-2); border: 1px solid var(--line); min-width: 0; }
 .mr-local-hint span { flex: 1 1 200px; min-width: 0; }

@@ -135,8 +135,8 @@ try {
     let g = await dial(d)
     ok(g.num === '398' && g.unit === 'Mbps down' && g.frac > 0.8 && g.frac < 0.9, 'the last run on its dial (a log scale to 1 Gbps), as it opens', g)
     const text = await d.innerText()
-    ok(/Upload\s*36 Mbps/.test(text) && /Responsiveness\s*Good\s*1,180 RPM/.test(text) && /Idle latency\s*22\.1 ms/.test(text) && /with the Mac's own networkQuality · en0/.test(text) && /Earlier: 121 Mbps/.test(text), 'the rest beside it: upload, responsiveness in words and RPM, idle latency; how it was tested; the earlier run under it', text)
-    ok(/The test sends data to Apple's servers \(the Mac's own networkQuality\) to measure the connection\. Nothing else is sent\./.test(await d.locator('.modal-foot').innerText()) && (await d.locator('.btn.primary').innerText()) === 'Test Again', 'where its test goes, said before it starts; Test Again', await d.locator('.modal-foot').innerText())
+    ok(/Upload\s*36 Mbps/.test(text) && /Responsiveness\s*Good\s*1,180 RPM/.test(text) && /Idle latency\s*22\.1 ms/.test(text) && /with the Mac's own speed test$/m.test(text) && /Earlier: 121 Mbps/.test(text), 'the rest beside it: upload, responsiveness in words and RPM, idle latency; how it was tested; the earlier run under it', text)
+    ok(/The test sends data to Apple's servers \(the Mac's own speed test\) to measure the connection\. Nothing else is sent\./.test(await d.locator('.modal-foot').innerText()) && (await d.locator('.btn.primary').innerText()) === 'Test Again', 'where its test goes, said before it starts; Test Again', await d.locator('.modal-foot').innerText())
     ok(!fs.existsSync(path.join(kit.bin, 'networkquality.log')), 'nothing tested as it opens')
     await shot(p, `${tag}tools-screens-net`)
     await d.locator('.btn.primary').click()
@@ -287,7 +287,7 @@ try {
         if (id === 'space') {
           ok(await d.locator('.tl-folders > li[data-folder]').count() === 5 && /612 GB\s*of 994 GB used/.test(await d.innerText()) && !(await d.locator('.tl-folders .win-btn').count()) && /Show in Finder works on the computer itself|Show in Files works|Show in File Explorer works/.test(await d.innerText()), 'the computer\'s last result, read-only: no Show in Finder on the phone, and said where it works', await d.locator('.tl-folders').innerText())
         } else if (id === 'net-speed' && mode === 'light') {
-          ok(!!(await runs(d)) && (await dial(d)).num === '412' && /Tested .* with the Mac's own networkQuality/.test(await d.innerText()), 'Network Speed started from the phone: tested on the computer, its numbers on the phone')
+          ok(!!(await runs(d)) && (await dial(d)).num === '412' && /Tested .* with the Mac's own speed test/.test(await d.innerText()), 'Network Speed started from the phone: tested on the computer, its numbers on the phone')
         } else if (id === 'battery') await until(async () => (await dial(d)).num === '89%', 8000, 200)
         const f = await frame().evaluate(() => ({ wide: document.documentElement.scrollWidth > innerWidth + 1, dial: document.querySelector('.tl-dial')?.getBoundingClientRect().width || null }))
         const faults = await phoneFaults(frame(), '.tl-screen')

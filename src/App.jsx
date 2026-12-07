@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
-import Icon, { StatusDot } from './components/Icon.jsx'
+import Icon, { StatusDot, Gi, areaColor } from './components/Icon.jsx'
 import { useAppearance, fillFor } from './appearance.js'
 import { usePins } from './pins.js'
 import ErrorBoundary, { Quiet } from './components/ErrorBoundary.jsx'
@@ -229,11 +229,11 @@ const BOARD = 'view:whiteboard:'
 // whiteboard in Studio's Preview is root board, its name the path.
 // A beta feature's tab (Bots'), or Home's, left open from before it was turned off (or opened on
 // another computer where it's on): says so, with the way to turn it on. setting: its own switch, for
-// one that isn't a beta feature (Home's, in Settings › You).
-function TrialOff({ name, setting = null }) {
+// one that isn't a beta feature (Home's, in Settings › You). icon: its place's, as its squircle.
+function TrialOff({ name, icon = 'bot', setting = null }) {
   return (
     <div className="trial-off" role="status">
-      <Icon name="layers" size={20} />
+      <Gi icon={icon} color={areaColor(icon)} size={22} className="gi-l" />
       <b>{setting ? t('{name} is turned off here.', { name }) : t('{name} is a beta feature, off here.', { name })}</b>
       <p className="muted small">{t('Turn it on in {place}.', { place: where(setting || 'beta') })}</p>
       <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: setting || 'about' } }))}>{t('Open Settings')}</button>
@@ -1330,7 +1330,7 @@ function App() {
   // Home off says how to turn it on, once the settings say it's off (until they're in, nothing).
   const viewFor = (id, { onBack } = {}) => (
     <ErrorBoundary key={id} name="This view" resetKey={id}>
-      {(id === 'view:home' || id === 'view:everything') && !homeOn ? <section className="pane view-pane" data-area={viewArea(id)}>{conf && <TrialOff name={t('Home')} setting="home" />}</section>
+      {(id === 'view:home' || id === 'view:everything') && !homeOn ? <section className="pane view-pane" data-area={viewArea(id)}>{conf && <TrialOff name={t('Home')} icon="home" setting="home" />}</section>
         : id === 'view:home' ? <section className="pane view-pane" data-area={viewArea(id)}><NeedsHome {...homeProps} onEverything={openEverything} /></section>
         : id === 'view:everything' ? <section className="pane view-pane" data-area={viewArea(id)}><Everything {...homeProps} onOpenAgent={(x) => openOn(x.machine, x.a.paneId, { device: x.device, title: x.a.name || x.a.title, kind: x.a.kind })} onBack={wide ? null : () => setHomeView('home')} /></section>
         : id === 'view:new' ? <Home fleet={fleet} onLaunched={fromHome} onMore={(init) => setNewAgent(init)} />
@@ -1338,7 +1338,7 @@ function App() {
           controls={wide ? { maximized: !!L.max, onMaximize: () => set({ max: L.max ? null : 'main' }) } : null} /></section>
         : id === 'view:issues' ? <section className="pane view-pane" data-area={viewArea(id)}><IssuesView phone={!wide} onOpenAgent={(p) => openAgent(p)} /></section>
         : id === 'view:meetings' ? <section className="pane view-pane" data-area={viewArea(id)}><MeetingsHome onOpen={(mid) => openAgent(`view:meeting:${mid}`, wide ? { replace: 'view:meetings' } : {})} /></section>
-        : id === 'view:tools' ? <section className="pane view-pane" data-area={viewArea(id)}>{toolsOn ? <Suspense fallback={null}><ToolsPage phone={!wide} /></Suspense> : conf && <TrialOff name={t('Tools')} setting="features" />}</section>
+        : id === 'view:tools' ? <section className="pane view-pane" data-area={viewArea(id)}>{toolsOn ? <Suspense fallback={null}><ToolsPage phone={!wide} /></Suspense> : conf && <TrialOff name={t('Tools')} icon="toolbox" setting="features" />}</section>
         : id === 'view:studio' && StudioHome ? <section className="pane view-pane" data-area={viewArea(id)}><StudioHome onOpen={(f) => openAgent(studioId(f), wide ? { replace: 'view:studio' } : {})} /></section>
         : id.startsWith(STUDIO) && StudioPage ? <section className="pane view-pane" data-area={viewArea(id)}><StudioPage {...studioOf(id)} onBack={() => openAgent('view:studio', { replace: id })} onOpen={(f, o) => openAgent(studioId(f), o?.replace ? { replace: id } : {})} /></section>
         : id.startsWith(BOTS_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotsHome tab={id.slice(BOTS_VIEW.length)} phone={!wide} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} /> : conf && <TrialOff name={t('Bots')} />}</section>

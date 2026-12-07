@@ -1,9 +1,13 @@
 /* Screenshot Studio (ScreenshotStudio.jsx): what to capture or a picture to open, then the picture
    with its marks on a quiet stage, the frame's choices beside it, and Copy, Share and Save. The bar
    over everything while a scrolling page is captured (ShotBar.jsx). */
-.modal-backdrop:has(.modal.shot) { padding-top: 5vh; }
-.modal.shot { width: min(620px, 100%); max-height: 90vh; gap: 12px; }
-.modal.shot.editing { width: min(1180px, 100%); height: min(860px, 90vh); grid-template-rows: auto minmax(0, 1fr) auto; }
+/* What to capture sits where every tool's form does; the editor, taller, starts higher (not on a
+   phone, where it fills the screen). */
+@media (min-width: 761px) { .modal-backdrop:has(.modal.shot.editing) { padding-top: 5vh; } }
+.modal.shot { gap: 12px; }
+/* Under 1280 px a form is 500 wide; what to capture keeps its four kinds side by side. */
+@media (min-width: 761px) and (max-width: 1279px) { .modal.shot { width: min(620px, 100%); } }
+.modal.shot.editing { width: min(1180px, 100%); height: min(860px, 90vh); max-height: 90vh; grid-template-rows: auto minmax(0, 1fr) auto; }
 .modal.shot.editing > .tl-error, .modal.shot.editing > .shot-note { grid-row: auto; }
 .shot-dim { white-space: nowrap; }
 .modal.shot .modal-head > .win-btn:last-child { margin-left: auto; }
@@ -105,17 +109,17 @@
   .modal.shot.editing { grid-template-rows: none; grid-auto-rows: max-content; overflow-y: auto; }
   .shot-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shot-ed { min-height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; }
-  .shot-field input[type="range"] { height: 40px; font-size: 16px; }
+  .shot-field input[type="range"] { height: 44px; font-size: 16px; }
   .shot-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .shot-tools::-webkit-scrollbar { display: none; }
-  .shot-tools .win-btn { flex: none; width: 40px; height: 40px; }
+  .shot-tools .win-btn { flex: none; width: 44px; height: 44px; }
   .shot-swatch { flex: none; width: 28px; height: 28px; }
   .shot-stage { grid-row: 2; height: 52vh; }
   .shot-look { grid-column: 1; grid-row: 3; overflow: visible; }
   .shot-bds { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .shot-bd { min-height: 40px; }
-  .shot-seg button { min-height: 40px; }
-  .shot-foot .btn.small, .shot-open .btn.small, .shot-plain { min-height: 40px; }
+  .shot-bd { min-height: 44px; }
+  .shot-seg button { min-height: 44px; }
+  .shot-foot .btn.small, .shot-open .btn.small, .shot-plain { min-height: 44px; }
   .shot-hint { flex-basis: 100%; order: -1; }
   .shot-row { min-height: 44px; }
   .shot-text { font-size: 16px !important; }

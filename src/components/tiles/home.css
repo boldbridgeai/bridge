@@ -329,6 +329,10 @@ button.ht-n:hover { color: var(--accent); }
 .hm.phone :is(.ht-more, .ht-send, .ht-x, .hd-plus, .hd-del) { width: 40px; height: 40px; }
 .hm.phone .ht-more { margin: -10px -10px -10px 0; }
 .ht-wrap.phone .ht.ht-app .ht-menu { top: 2px; right: 2px; }
+/* A phone's app tile is a row high and a whole target itself: its name only as tall as its words,
+   and its line one line, ended with … rather than cut at the tile's edge. */
+.hm.phone .ht.ht-app button.ht-n { min-height: 0; }
+.ht-wrap.phone .ht.ht-app .ht-line { -webkit-line-clamp: 1; line-clamp: 1; }
 .hm.phone button.ht-n { min-height: 40px; min-width: 40px; }
 .hm.phone .ht-h { margin: -6px 0; }
 .hm.phone :is(.ht-row-t, .htl-chip, .ht-more-link, .hd .win-btn) { min-height: 40px; min-width: 40px; }
