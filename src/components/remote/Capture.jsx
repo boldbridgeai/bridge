@@ -159,6 +159,21 @@ export default function Capture() {
       s.stream?.stopDraw?.()
       setSaid(sessions.size ? `${sessions.size}` : '')
     }
+    const pause = (id) => {
+      starting.delete(id)
+      const s = sessions.get(id)
+      if (!s) return
+      s.gen = (s.gen || 0) + 1
+      clearTimeout(s.timer)
+      s.timer = null
+      s.framing = false
+      const old = s.stream
+      s.stream = null
+      if (s.video) s.video.srcObject = null
+      if (s.videoSender) s.videoSender.replaceTrack(null).catch(() => {})
+      old?.getTracks().forEach((x) => x.stop())
+      old?.stopDraw?.()
+    }
     // Pictures, a few a second: each as good as fits in one message. Too big, it's made again at a
     // lower quality (then narrower) straight away; well under, the next one is better (then wider).
     const frames = (id, rate) => {
@@ -169,7 +184,7 @@ export default function Capture() {
       const g = c.getContext('2d')
       const type = pictureType()
       const tick = async () => {
-        if (!sessions.has(id)) return
+        if (!sessions.has(id) || !s.framing) return
         const v = s.video
         if (v.videoWidth) {
           for (let tries = 0; tries < 4; tries++) {
@@ -179,7 +194,7 @@ export default function Capture() {
             g.imageSmoothingQuality = 'high'
             g.drawImage(v, 0, 0, w, h)
             const blob = await new Promise((ok) => c.toBlob(ok, type, s.q))
-            if (!blob || !sessions.has(id)) break
+            if (!blob || !sessions.has(id) || !s.framing) break
             const bytes = new Uint8Array(await blob.arrayBuffer())
             if (bytes.byteLength > MAX_FRAME) {
               if (s.q > PICTURE.worst) s.q = Math.max(PICTURE.worst, s.q - 0.1)
@@ -195,7 +210,7 @@ export default function Capture() {
             break
           }
         }
-        s.timer = setTimeout(tick, 1000 / Math.max(0.5, rate))
+        if (sessions.has(id) && s.framing) s.timer = setTimeout(tick, 1000 / Math.max(0.5, rate))
       }
       tick()
     }
@@ -232,9 +247,15 @@ export default function Capture() {
       try {
         const pc = new RTCPeerConnection({ iceServers: m.p2p.ice || [] })
         s.pc = pc
-        stream.getTracks().forEach((x) => pc.addTrack(x, stream))
+        stream.getTracks().forEach((x) => { const sender = pc.addTrack(x, stream); if (x.kind === 'video') s.videoSender = sender })
         const dc = pc.createDataChannel('input', { ordered: true })
-        dc.onmessage = (e) => { try { send({ t: 'input', session: m.session, evs: JSON.parse(e.data) }) } catch { /* not that */ } }
+        dc.onmessage = (e) => {
+          if (typeof e.data !== 'string' || e.data.length > 65536) return
+          try {
+            const evs = JSON.parse(e.data)
+            if (Array.isArray(evs)) send({ t: 'input', session: m.session, evs: evs.slice(0, 200) })
+          } catch { /* not that */ }
+        }
         pc.onicecandidate = (e) => { if (e.candidate) send({ t: 'ice', session: m.session, c: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }) }
         const offer = await pc.createOffer()
         await pc.setLocalDescription(offer)
@@ -258,20 +279,24 @@ export default function Capture() {
     const switchTo = async (m) => {
       const s = sessions.get(m.session)
       if (!s) return
-      const got = await take(m.source, () => sessions.get(m.session) !== s)
-      if (!got.stream) return sessions.get(m.session) === s && (got.lock ? send({ t: 'locked', session: m.session, kept: true, lock: got.lock }) : failed(m.session, got))
+      const gen = (s.gen = (s.gen || 0) + 1)
+      const stale = () => sessions.get(m.session) !== s || s.gen !== gen
+      const got = await take(m.source, stale)
+      if (!got.stream) return !stale() && (got.lock ? send({ t: 'locked', session: m.session, kept: true, lock: got.lock }) : failed(m.session, got))
       const stream = got.stream
-      if (sessions.get(m.session) !== s) { stream.getTracks().forEach((x) => x.stop()); stream.stopDraw?.(); return }
+      if (stale()) { stream.getTracks().forEach((x) => x.stop()); stream.stopDraw?.(); return }
       const old = s.stream
       const track = forScreen(stream)
       s.stream = stream
       s.video.srcObject = stream
       await s.video.play().catch(() => {})
+      if (stale()) { stream.getTracks().forEach((x) => x.stop()); stream.stopDraw?.(); return }
       const set = track?.getSettings?.() || {}
       s.size = { w: set.width || s.video.videoWidth || m.source.w || 0, h: set.height || s.video.videoHeight || m.source.h || 0 }
       s.width = PICTURE.width
-      const sender = s.pc?.getSenders?.().find((x) => x.track?.kind === 'video')
+      const sender = s.videoSender || s.pc?.getSenders?.().find((x) => x.track?.kind === 'video')
       if (sender) { await sender.replaceTrack(track).catch(() => {}); await tune(s.pc, s.size.w, s.size.h) }
+      else if (!s.pc && !s.framing) frames(m.session, m.rate || 4)
       watchEnd(m.session, track)
       old?.getTracks().forEach((x) => x.stop())
       old?.stopDraw?.()
@@ -338,13 +363,15 @@ export default function Capture() {
         else if (m.t === 'still' && typeof m.id === 'string') still(m).then((r) => send({ t: 'still', id: m.id, ...r }), (e) => send({ t: 'still', id: m.id, error: String(e?.message || e).slice(0, 120) }))
         else if (m.t === 'start') start(m).catch(() => {})
         else if (m.t === 'stop') stop(m.session)
+        else if (m.t === 'lock') pause(m.session)
+        else if (m.t === 'locked') { for (const id of [...kept.keys()]) letGo(id) }
         else if (m.t === 'switch' && s) switchTo(m).catch(() => {})
         // Unlocked: the screen again, over the session's own connection when it has one still.
         else if (m.t === 'resume') (s ? switchTo(m) : start(m)).catch(() => {})
         // Told to start sharp rather than climb from a blur, with a floor that keeps text readable.
         else if (m.t === 'answer' && s?.pc) s.pc.setRemoteDescription({ type: 'answer', sdp: sdpBitrate(m.sdp, { startKbps: Math.min(4000, bitrateFor(s.size?.w, s.size?.h) / 3000), minKbps: 500 }) }).then(() => tune(s.pc, s.size?.w, s.size?.h), () => {})
         else if (m.t === 'ice' && s?.pc) s.pc.addIceCandidate(m.c).catch(() => {})
-        else if (m.t === 'fallback' && s) { try { s.pc?.close() } catch { /* closed */ } s.pc = null; frames(m.session, m.rate) }
+        else if (m.t === 'fallback' && s) { try { s.pc?.close() } catch { /* closed */ } s.pc = null; s.videoSender = null; frames(m.session, m.rate) }
         else if (m.t === 'smaller' && s) { s.q = Math.max(PICTURE.worst, s.q - 0.1); s.width = Math.max(PICTURE.narrowest, Math.round(s.width * 0.85)) }
       }
       // (Another capture page took this one's place: it doesn't take it back. Turned away a few times

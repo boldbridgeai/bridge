@@ -3,4 +3,7 @@
     <!-- The app shortcut to Cloud agents (res/xml/shortcuts.xml). -->
     <string name="cloud_short">Cloud agents</string>
     <string name="cloud_long">Cloud agents on this phone</string>
+    <!-- ...and to the phone's own tools. -->
+    <string name="tools_short">Tools</string>
+    <string name="tools_long">Tools on this phone</string>
 </resources>

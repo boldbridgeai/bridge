@@ -96,6 +96,7 @@ import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import * as input from './remoteinput.js'
 import { cleanInput, iceServers, RATE, MAX_FRAME, PAUSE_MS, ACCESS, LOCKED_WAIT_MINUTES, AGENT_SHOT, captureSize, packFrame, plainName } from '../shared/remote.js'
 import { placeEn } from '../shared/places.js'
+import { provenDevice } from './relayproof.js'
 
 const FILE = dataFile('remote.json')
 const LOG_MAX = 200
@@ -135,6 +136,12 @@ const ASK_MS = Number(process.env.BRIDGE_REMOTE_ASK_MS) || ACCESS.askSeconds * 1
 const CONTROL_IDLE_MS = Number(process.env.BRIDGE_REMOTE_CONTROL_IDLE_MS) || ACCESS.idleMinutes * 60000
 const PASSWORD_WAIT_MS = 2 * 60000 // a password not typed in this long: the session goes
 const PENDING_MAX = 2 // sessions of one device waiting at the password or for Allow, at once
+const PENDING_TOTAL_MAX = 20 // sessions waiting at guardrails or starting across all devices
+const SESSIONS_MAX = 12 // concurrent active remote viewer sessions across all devices
+const INPUT_EVENTS_PER_SEC = 300 // per-session input event budget (past it, only releases of what's held go)
+const INPUT_CHARS_PER_SEC = 4000 // per-session typed text character budget
+const CLIP_PER_WINDOW = 6 // per-session clipboard operations per window
+const CLIP_WINDOW_MS = 10000
 // Wrong passwords through another of your computers, for every device it speaks for together, before
 // all of them are locked out through it (each device has its own ACCESS.tries too): those within one
 // lockout's time (LOCK_MS) count, so one device's tries, a lockout apart, never add up to it.
@@ -522,7 +529,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     ws.on('message', (data, binary) => {
       if (capture !== c) return
       if (binary) {
-        const s = sessions.get(c.next)
+        const target = c.next
+        c.next = null
+        const s = sessions.get(target)
         if (s) frameIn(s, data)
         return
       }
@@ -867,6 +876,10 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const was = lock.locked
     lock = { locked, id, n }
     if (locked === was) return true
+    if (locked) {
+      tell(capture?.ws, { t: 'locked' })
+      for (const s of agents()) { sink?.releaseAll(s.source?.bounds); s.last = null }
+    }
     for (const s of watchers()) { if (locked) lockOn(s); else lockOff(s) }
     poke()
     onChange()
@@ -881,6 +894,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     s.lockedAt = Date.now()
     if (s.may) sink?.releaseAll(s.source.bounds)
     s.pending = null
+    if (s.provider === 'capture') tell(capture?.ws, { t: 'lock', session: s.id })
     tell(s.viewer, { t: 'locked', os, ms: LOCKED_MS })
     clearInterval(s.lockTimer)
     s.lockTimer = setInterval(() => { if (Date.now() - s.lockedAt >= LOCKED_MS) end(s, 'screenLocked', lockedLong()) }, LOCK_LOOK_MS)
@@ -899,11 +913,14 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (s.provider !== 'capture') return
     await askSources(2000).catch(() => {})
     if (!sessions.has(s.id) || s.lockedAt) return
+    // (Gone over to pictures while it was locked: told first.)
+    if (s.fallBack) { s.fallBack = false; tell(capture?.ws, fallbackOf(s)) }
     const list = sourceList()
     const main = list.length && !list.some((x) => x.id === s.source.id && x.kind === s.source.kind) && (list.find((x) => x.kind === 'screen' && x.primary) || list.find((x) => x.kind === 'screen'))
     if (main) return switchTo(s, `screen:${main.id}`, { again: true })
     tell(capture?.ws, resumeOf(s))
   }
+  const fallbackOf = (s) => ({ t: 'fallback', session: s.id, rate: rate(s), max: MAX_FRAME })
   // (Peer-to-peer again only while the viewer hasn't gone over to pictures meanwhile.)
   const resumeOf = (s) => ({ t: 'resume', session: s.id, source: s.source, p2p: s.via === 'relay' ? null : s.ice || null, rate: rate(s), max: MAX_FRAME })
   // Before the guardrails, with this computer's screen locked: the viewer told (nobody types a
@@ -1066,7 +1083,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       setTimeout(() => { try { ws.close(1008, 'refused') } catch { /* closed */ } }, 50)
     }
     const fixes = q.get('fixes') === '1'
-    const dev = deviceOf(req.headers['x-bridge-relay'])
+    const dev = deviceOf(provenDevice(req))
     if (dev) who = { by: { id: dev.id, name: clean(dev.name) || 'A device' }, key: dev.id, for: dev.kind === 'computer' ? clean(q.get('for')) || null : null }
     if (!dev) return fail(`This is ${thisName()} itself: view its screen from another of your devices.`, 'here')
     if (!trialOn()) return fail(screenStatus().why, 'trial')
@@ -1106,6 +1123,8 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     // Nothing is taken (nor macOS asked about the screen) before the guardrails let it in; a few at
     // a time from one device. Unticked here meanwhile, it ends (setDevice).
     // (Those waiting on the screen to start, or on a fix, are counted too.)
+    if (sessions.size >= SESSIONS_MAX) return fail(`Too many remote sessions are already open on ${thisName()}. Close one first.`, 'busy')
+    if (pending.size + opening.size >= PENDING_TOTAL_MAX) return fail(`${thisName()} is busy handling other connection attempts. Try again in a moment.`, 'busy')
     if ([...pending, ...opening].filter((x) => x.key === s.key).length >= PENDING_MAX) return fail(`This device is already waiting to connect to ${thisName()}. Finish that first, or close it.`, 'busy')
     s.fail = fail
     s.mayView = mayView
@@ -1181,7 +1200,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   function fromViewer(s, m) {
     if (m.t === 'answer' || m.t === 'ice') { if (s.provider === 'capture') tell(capture?.ws, { t: m.t, session: s.id, ...(m.sdp ? { sdp: String(m.sdp) } : {}), ...(m.c ? { c: m.c } : {}) }); return }
     if (m.t === 'p2p' && m.state === 'connected') return via(s, 'p2p')
-    if (m.t === 'fallback') { via(s, 'relay'); if (s.provider === 'capture') tell(capture?.ws, { t: 'fallback', session: s.id, rate: rate(s), max: MAX_FRAME }); return }
+    // (Locked: kept, and said once it's unlocked, before the screen is taken again (takeAgain), so
+    // nothing is taken meanwhile and the capture page doesn't come back on a connection the viewer closed.)
+    if (m.t === 'fallback') { via(s, 'relay'); if (s.provider === 'capture') { if (s.lockedAt || screenLocked()) s.fallBack = true; else tell(capture?.ws, fallbackOf(s)) } return }
     if (m.t === 'ack') { s.acked = true; sendPending(s); return }
     if (m.t === 'input') return applyInput(s, m.evs)
     if (m.t === 'clip' || m.t === 'clip?') return clip(s, m)
@@ -1195,6 +1216,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // Another of its screens (or windows), in the same session: nothing to reconnect, nor to ask again.
   // again: taken again once it's unlocked (its own screen gone meanwhile: this one instead).
   function switchTo(s, want, { again = false } = {}) {
+    if (!again && (s.lockedAt || screenLocked())) return
     const [kind, ...rest] = want.split(':')
     const sid = rest.join(':')
     const src = sourceList().find((x) => x.id === sid && x.kind === (kind === 'window' ? 'window' : 'screen'))
@@ -1231,21 +1253,34 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (s.taking) return
     s.taking = true
     try {
+      const stay = (why) => sessions.has(s.id) && tell(s.viewer, { t: 'control', ...controlInfo(s), why })
+      const ended = (why, code, more = {}) => { tell(s.viewer, { t: 'error', why, code, ...more }); end(s, code) }
+      if (s.source.kind !== 'screen') return stay(controlWhy(s))
+      if (onLockedScreen(s)) return stay(`${thisName()} is locked: control comes back once it's unlocked there.`)
+      if (!stillIn(s, s.mayView, ended)) return
       const st = controlOn() ? await input.status() : null
       if (!sessions.has(s.id)) return
       if (!st?.can) return tell(s.viewer, { t: 'control', ...controlInfo(s), ...(st?.why ? { why: st.why } : {}) })
-      const stay = (why) => sessions.has(s.id) && tell(s.viewer, { t: 'control', ...controlInfo(s), why })
-      const ended = (why, code, more = {}) => { tell(s.viewer, { t: 'error', why, code, ...more }); end(s, code) }
       if (s.idled && conf.password && !(await passwordFrom(s, ended, { again: true }))) return stay(`Still view only: control comes back with ${thisName()}'s password.`)
       if (!sessions.has(s.id)) return
+      if (onLockedScreen(s)) return stay(`${thisName()} is locked: control comes back once it's unlocked there.`)
+      if (!stillIn(s, s.mayView, ended)) return
       if (conf.askFirst && (s.idled || !s.okControl)) {
         tell(s.viewer, { t: 'asking', ms: ASK_MS, until: new Date(Date.now() + ASK_MS).toISOString(), control: true })
         const said = await askHere(s, { control: true })
         if (!sessions.has(s.id) || said === 'gone') return
+        if (said === 'blocked') {
+          refuse(s, 'blocked', { stoppedBy: s.stoppedBy })
+          ended(`${s.blockedAt || thisName()} stopped letting this device connect.`, 'blocked', s.blockedAt ? { at: s.blockedAt } : {})
+          return
+        }
+        if (said === 'stopped') return stay(`Denied from ${s.stoppedBy}, so it's still view only.`)
         if (said !== 'allow') return stay(said === 'timeout' ? `Nobody at ${thisName()} answered within ${Math.round(ASK_MS / 1000)} seconds, so it's still view only.` : `Someone at ${thisName()} said no to control.`)
         s.okControl = true
       }
-      if (!controlOn()) return stay(null)
+      if (!sessions.has(s.id) || !controlOn()) return stay(null)
+      if (onLockedScreen(s)) return stay(`${thisName()} is locked: control comes back once it's unlocked there.`)
+      if (!stillIn(s, s.mayView, ended)) return
       s.may = true
       s.idled = false
       s.lastInput = Date.now()
@@ -1260,7 +1295,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // that comes meanwhile takes the place of one still waiting, so what's shown is never behind.
   function frameIn(s, data) {
     // (Its screen locked: none, so the viewer keeps the last one, which was this screen's.)
-    if (s.lockedAt) return
+    if (s.kind === 'screen' && (s.lockedAt || screenLocked())) return
     const b = Buffer.isBuffer(data) ? data : Buffer.from(data)
     if (b.byteLength > MAX_FRAME + 64) { tell(capture?.ws, { t: 'smaller', session: s.id }); return }
     s.pending = b
@@ -1323,9 +1358,38 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (!Array.isArray(evs) || !ctl(s)) return
     if (onLockedScreen(s)) return
     if (s.kind === 'screen' && Date.now() < pausedUntil) return
-    const list = evs.slice(0, 200).map(cleanInput).filter(Boolean)
+    const cleaned = evs.slice(0, 200).map(cleanInput).filter(Boolean)
+    if (!cleaned.length) return
+    const now = Date.now()
+    const isRelease = (ev) => ev.t === 'up' || (ev.t === 'key' && !ev.down)
+    if (!s.inputRate) s.inputRate = { at: now, evs: INPUT_EVENTS_PER_SEC, chars: INPUT_CHARS_PER_SEC }
+    const dt = Math.max(0, (now - s.inputRate.at) / 1000)
+    s.inputRate.at = now
+    s.inputRate.evs = Math.min(INPUT_EVENTS_PER_SEC, s.inputRate.evs + dt * INPUT_EVENTS_PER_SEC)
+    s.inputRate.chars = Math.min(INPUT_CHARS_PER_SEC, s.inputRate.chars + dt * INPUT_CHARS_PER_SEC)
+    const list = []
+    const held = (s.held ||= new Set()) // what it pressed and hasn't let go of: keys, buttons
+    const id = (ev) => (ev.t === 'key' ? `k:${ev.code}` : `b:${ev.b}`)
+    for (const ev of cleaned) {
+      // A release counts too. Past the limit only one of what it's holding still goes (nothing is
+      // left down), where the pointer already is.
+      if (s.inputRate.evs < 1) {
+        if (isRelease(ev) && held.delete(id(ev))) list.push(ev.t === 'up' && s.pointer ? { ...ev, ...s.pointer } : ev)
+        continue
+      }
+      if (ev.t === 'text') {
+        const n = ev.s.length
+        if (s.inputRate.chars < n) continue
+        s.inputRate.chars -= n
+      }
+      s.inputRate.evs -= 1
+      if (ev.t === 'down' || (ev.t === 'key' && ev.down)) held.add(id(ev))
+      else if (isRelease(ev)) held.delete(id(ev))
+      if (ev.x != null) s.pointer = { x: ev.x, y: ev.y }
+      list.push(ev)
+    }
     if (!list.length) return
-    s.lastInput = Date.now()
+    s.lastInput = now
     if (!s.controlled) { s.controlled = true; s.entry.controlled = true; save(); if (s.kind === 'screen') { toBadge(); announce(s, 'control', s.id) } }
     if (s.kind === 'page') {
       if (s.provider === 'desktop') toDesktop({ t: 'page-input', session: s.id, evs: list })
@@ -1338,10 +1402,23 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   async function clip(s, m) {
     if (!ctl(s) || s.kind !== 'screen') return tell(s.viewer, { t: 'error', code: 'clipboard', why: controlWhy(s) || 'The clipboard goes along only while you control the computer.', keep: true })
     if (onLockedScreen(s)) return tell(s.viewer, { t: 'error', code: 'clipboard', why: `${thisName()} is locked: the clipboard goes along again once it's unlocked there.`, keep: true })
-    s.lastInput = Date.now()
+    const now = Date.now()
+    s.clipAt = (s.clipAt || []).filter((t) => now - t < CLIP_WINDOW_MS)
+    if (s.clipBusy || s.clipAt.length >= CLIP_PER_WINDOW) return tell(s.viewer, { t: 'error', code: 'clipboard', why: 'Too many clipboard requests at once. Try again in a moment.', keep: true })
+    s.clipAt.push(now)
+    s.clipBusy = true
+    s.lastInput = now
+    if (!s.controlled) { s.controlled = true; s.entry.controlled = true; save(); toBadge(); announce(s, 'control', s.id) }
     try {
-      if (m.t === 'clip') { await input.writeClipboard(String(m.text ?? '')); tell(s.viewer, { t: 'clip-sent', n: String(m.text ?? '').length }) } else tell(s.viewer, { t: 'clip', text: (await input.readClipboard()).slice(0, 1_000_000) })
+      if (m.t === 'clip') {
+        const text = String(m.text ?? '').slice(0, 1_000_000)
+        await input.writeClipboard(text)
+        tell(s.viewer, { t: 'clip-sent', n: text.length })
+      } else {
+        tell(s.viewer, { t: 'clip', text: (await input.readClipboard()).slice(0, 1_000_000) })
+      }
     } catch (e) { tell(s.viewer, { t: 'error', code: 'clipboard', why: e.message, keep: true }) }
+    finally { s.clipBusy = false }
   }
 
   // ---------- the end ----------
@@ -1406,7 +1483,11 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       if (block) endWaiting(w, 'blocked', `${hop?.name || thisName()} stopped letting this device connect.`, hop ? { at: hop.name } : {})
       else endWaiting(w, 'stopped', `Stopped from ${from}.`, { by: from })
     }
-    if (a) { a.s.stoppedBy = from; a.done(block ? 'blocked' : 'stopped') }
+    if (a) {
+      a.s.stoppedBy = from
+      a.done(block ? 'blocked' : 'stopped')
+      if (block && sessions.has(a.s.id)) end(a.s, 'blocked', `${hop?.name || thisName()} stopped letting this device connect.`)
+    }
     if (!block) return { ok: true, said: `Stopped: ${x.for || who.name} isn't viewing ${thisName()}'s screen now.` }
     if (hop) {
       try { await blockThere(hop.id, x.forId) } catch (e) { return { ok: false, said: `Stopped, but ${x.for} couldn't be blocked on ${hop.name}: ${e.message}` } }
@@ -1697,14 +1778,30 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
         const its = (s) => s.by.id === x || s.key === x
         for (const s of [...sessions.values()]) if (its(s)) end(s, 'device', why)
         for (const a of [...asks.values()]) if (a.s ? its(a.s) : a.by.id === x) a.done('gone')
-        for (const s of [...pending]) if (its(s)) { pending.delete(s); refuse(s, 'device'); s.fail(why, 'device') }
+        for (const s of [...pending]) if (its(s)) { s.over = 'device'; pending.delete(s); refuse(s, 'device'); s.fail(why, 'device') }
         for (const s of [...opening]) if (its(s)) { refuse(s, 'device'); endWaiting(s, 'device', why) }
+        for (const k of [...tickets.keys()]) if (k.startsWith(`${x}\n`) || k.startsWith(`${x}/`)) tickets.delete(k)
         onBlocked(x)
         onUntick(x)
       }
     } else for (const x of ids) onTick(x)
     onChange()
     return accessStatus()
+  }
+  // A paired device removed from this computer (DELETE /api/relay/devices/:id): end every active
+  // session of its (including @screen agent sessions granted by it), cancel pending asks/connects,
+  // and revoke any unused @screen tickets immediately.
+  function deviceRemoved(id) {
+    if (!id) return
+    const why = `${thisName()} stopped letting this device connect.`
+    const its = (s) => s.by?.id === id || s.key === id || !!s.key?.startsWith(`${id}/`)
+    for (const s of [...sessions.values()]) if (its(s)) end(s, 'device', why)
+    for (const a of [...asks.values()]) if (a.s ? its(a.s) : a.by?.id === id) a.done('gone')
+    for (const s of [...pending]) if (its(s)) { s.over = 'device'; pending.delete(s); s.fail(why, 'device') }
+    for (const s of [...opening]) if (its(s)) endWaiting(s, 'device', why)
+    for (const k of [...tickets.keys()]) if (k.startsWith(`${id}\n`) || k.startsWith(`${id}/`)) tickets.delete(k)
+    tried.delete(id)
+    onChange()
   }
   // (A phone that paired with the code another of your computers handed it: as it comes through that
   // computer too, the same phone.)
@@ -1749,13 +1846,18 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   }
   // Let in here as a session of its would be (Which Devices May Connect; through another of your
   // computers, that computer and the device it's for).
-  const mayGive = (s) => allows(s.by.id) && !((s.forId || s.unknown) && shutFor(s.by.id, s.unknown ? { unknown: true } : { id: s.forId, name: s.for, kind: s.forKind, key: s.forKey }))
+  const mayGive = (s) => !!deviceOf(s.by.id) && allows(s.by.id) && !((s.forId || s.unknown) && shutFor(s.by.id, s.unknown ? { unknown: true } : { id: s.forId, name: s.for, kind: s.forKind, key: s.forKey }))
   // Its own session that may control this screen now, past the guardrails as they are, control
   // allowed, with that session's proof (hand: said only to its viewer, over the session's own
   // socket), so a program on the device (or on the computer it comes through) holding only a key
   // can't use a session a person opened there.
-  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && a.length > 0 && timingSafeEqual(Buffer.from(a), Buffer.from(b))
-  const ownControl = (s, hand) => !!hand && watchers().find((x) => x.key === s.key && same(x.hand, hand) && ctl(x) && !x.lockedAt && x.guards && (conf.password?.at || null) === x.guards.pw && (!conf.askFirst || x.guards.ask))
+  const same = (a, b) => {
+    if (typeof a !== 'string' || typeof b !== 'string' || !a.length) return false
+    const ba = Buffer.from(a)
+    const bb = Buffer.from(b)
+    return ba.length === bb.length && timingSafeEqual(ba, bb)
+  }
+  const ownControl = (s, hand) => !!hand && !screenLocked() && watchers().find((x) => x.key === s.key && same(x.hand, hand) && ctl(x) && !x.lockedAt && x.guards && (conf.password?.at || null) === x.guards.pw && (!conf.askFirst || x.guards.ask))
   // device key and pane -> { until, pw, ask, nonce }: past the guardrails for that agent; the message
   // that gives it carries the nonce, which only the page that got past them was told.
   const tickets = new Map()
@@ -1832,6 +1934,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     }
     if (!r.ok) { refuse(s, 'password', { tries: 1 }); return no('password', `That isn't ${thisName()}'s Remote Access Password.`, { wrong: true, left: r.left, tries: ACCESS.tries }) }
     if (conf.askFirst) {
+      if ([...asks.values()].filter((a) => a.s?.key === s.key).length >= PENDING_MAX || asks.size >= PENDING_TOTAL_MAX) {
+        return no('busy', `This device is already waiting on ${thisName()}. Answer or close that first.`)
+      }
       const said = await askHere(s, { control: true })
       if (said === 'stopped' || said === 'blocked') { refuse(s, said, { stoppedBy: s.stoppedBy }); return no(said, said === 'blocked' ? `${thisName()} stopped letting this device connect.` : `Stopped from ${s.stoppedBy}.`) }
       if (said !== 'allow') { refuse(s, said === 'deny' ? 'denied' : 'unanswered'); return no(said === 'deny' ? 'denied' : 'unanswered', said === 'deny' ? `Someone at ${thisName()} said no to this.` : `Nobody at ${thisName()} answered within ${Math.round(ASK_MS / 1000)} seconds, so it wasn't allowed.`) }
@@ -2058,9 +2163,15 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (kind === 'capture') {
       let token = null
       try { token = new URL(req.url, 'http://x').searchParams.get('token') } catch { /* none */ }
-      const good = !!token && (tokens.has(token) ? Date.now() - tokens.get(token) <= TOKEN_MS : !!TEST_TOKEN && token === TEST_TOKEN)
+      let matched = null
+      if (token) {
+        for (const [k, at] of tokens) {
+          if (same(k, token) && Date.now() - at <= TOKEN_MS) matched = k
+        }
+      }
+      const good = !!matched || (!!TEST_TOKEN && !!token && same(TEST_TOKEN, token))
       if (!here(req) || !good) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy() }
-      tokens.delete(token)
+      if (matched) tokens.delete(matched)
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.on('error', () => {})
@@ -2168,7 +2279,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return { ok: true }
   }
 
-  return { tellDesktop: (ev) => toDesktop(ev), status, setControl, setPassword, clearPassword, setAskFirst, setDevice, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
+  return { tellDesktop: (ev) => toDesktop(ev), status, setControl, setPassword, clearPassword, setAskFirst, setDevice, deviceRemoved, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
     // An agent on this screen (@screen: screenuse.js).
     agentNeeds, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen }
 }

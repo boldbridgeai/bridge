@@ -1,5 +1,5 @@
 import { t, tx } from '../../i18n/index.js'
-import { cloudOnly, peek } from '../../api.js'
+import { cloudOnly, peek, viaRelay } from '../../api.js'
 import { placePath } from '../../../shared/places.js'
 
 // Every setting ⌘K finds (Palette.jsx), first in its section or under Advanced: where it is, its
@@ -7,7 +7,8 @@ import { placePath } from '../../../shared/places.js'
 // Settings at it, Advanced too (Settings.jsx; bridge-open-settings with section: its id). Every
 // data-setting Settings shows is one of these (test/suites/settings-ui.mjs checks), so nothing in
 // Settings is out of ⌘K's reach. near: what to show instead when it isn't there just now. when:
-// only in the desktop app ('desktop'), with the desktop's top bar ('wide'), on a Mac ('mac'), or with
+// only in the desktop app ('desktop'), with the desktop's top bar ('wide'), on a Mac ('mac'), on a
+// phone through the relay ('phone'), or with
 // a beta feature on (its id, src/trials.js), or a feature out of beta (Scheduled Routines: routines;
 // /config features). A setting that needs another on, shown greyed with Turn On (Advanced.jsx Needs),
 // is found either way. Where it is: a section, or the tab it's in (shared/places.js).
@@ -20,6 +21,7 @@ export const SETTINGS = [
     ['layout', tx('Layout'), 'simple everything panels today board'],
     ['home', tx('Home'), 'home where bridge ai opens needs you start page open where you were tiles'],
     ['tools', tx('Tools'), 'tools pdf pictures text translate compress merge your features'],
+    ['tools-keep', tx('Keep Your Work'), 'tools keep work kept recent resume files options typed text 7 days clear forget history', { near: 'tools' }],
     ['beta-home-widgets', tx('Widgets You Make'), 'beta widgets home make your own sentence live agent button'],
     ['menu-bar', tx('Menu Bar'), 'menu bar system tray tray taskbar notification area icon next meeting join take notes needs you ask chief of staff start recording hide', { when: 'desktop', near: 'home' }],
     ['enter-key', tx('Enter Key'), 'enter return key send new line line break message box smart command ctrl shift typing'],
@@ -76,7 +78,9 @@ export const SETTINGS = [
     ['models-elsewhere', tx('Speech and Dictation'), 'speech model parakeet whisper edit by voice tidy rewritten tidied'],
   ]),
   ...at('mcp', [
-    ['mcp-server', tx('Bridge AI as an MCP Server'), 'mcp server claude desktop cursor codex boards files meeting summaries other apps'],
+    ['mcp-server', tx('Bridge AI as an MCP Server'), 'mcp server claude desktop cursor codex vs code vscode windsurf lm studio boards files meeting summaries other apps'],
+    ['mcp-tools', tx('Tools They Can Run'), 'tools ai apps terminal bridge_tool switch per tool allow block files trash move', { near: 'mcp-server' }],
+    ['mcp-terminal', tx('In Terminal'), 'terminal command line bridge-ai tool list run script path shell add the command cli', { near: 'mcp-server' }],
     ['mcp-list', tx('MCP Servers'), 'mcp servers tools add install playwright github browser'],
   ]),
   ...at('meetings', [
@@ -170,6 +174,13 @@ export const SETTINGS = [
     ['remote-ask-first', tx('Ask Here First'), 'ask here first allow deny', { when: 'remote-screen', near: 'remote-access' }],
     ['remote-sessions', tx('Screen Activity'), 'screen activity record sessions who viewed controlled lockout denied', { when: 'remote-screen' }],
   ]),
+  ...at('passit', [
+    ['passit-send', tx('Pass to a Device'), 'pass it send copy paste clipboard universal clipboard phone computer link text picture file another device handoff'],
+    ['passit-list', tx('Passed Today'), 'pass it passed sent received clipboard history today list'],
+    ['passit-auto', tx('Copy Here, Paste There'), 'copy here paste there automatic clipboard sync universal clipboard every copy by itself'],
+    ['passit-from', tx('Paste From Your Computer'), 'pass it paste from computer copied there phone clipboard take', { when: 'phone' }],
+    ['passit-options', tx('What Arrives Here'), 'pass it clipboard arrives phones take copied paste from'],
+  ]),
   ...at('sharing', [
     ['share-links-on', tx('Share Links'), 'share link sharing shared public url outside people file folder document app'],
     ['shares', tx('Links You Shared'), 'share link sharing shared public url outside people password email code expire stop qr', { when: 'share-links' }],
@@ -241,5 +252,5 @@ export const placeOf = (x) => placePath(x.section, { accounts: !!x.accounts }).s
 // beta's) while it's on.
 // (Each says whether there are accounts, for its section's name.)
 export const findable = (conf) => (cloudOnly ? [] : SETTINGS.filter((x) => (x.section !== 'mail' || conf?.mail) && (x.section !== 'account' || conf?.accounts)
-  && (x.when !== 'desktop' || !!window.bridgeApp?.desktop) && (x.when !== 'wide' || matchMedia('(min-width: 900px)').matches) && (x.when !== 'mac' || conf?.platform === 'darwin')
-  && (!x.when || ['desktop', 'wide', 'mac'].includes(x.when) || conf?.trials?.[x.when] === true || conf?.features?.[x.when] === true)).map((x) => ({ ...x, accounts: !!conf?.accounts })))
+  && (x.when !== 'desktop' || !!window.bridgeApp?.desktop) && (x.when !== 'wide' || matchMedia('(min-width: 900px)').matches) && (x.when !== 'mac' || conf?.platform === 'darwin') && (x.when !== 'phone' || viaRelay)
+  && (!x.when || ['desktop', 'wide', 'mac', 'phone'].includes(x.when) || conf?.trials?.[x.when] === true || conf?.features?.[x.when] === true)).map((x) => ({ ...x, accounts: !!conf?.accounts })))

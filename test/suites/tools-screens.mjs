@@ -6,10 +6,19 @@
 //   for networkQuality (stand-ins/networkquality.cjs: its JSON, how far it's got by the time, Stop)
 //   and for Cloudflare's speed test (stand-ins/speedtest.mjs: __down and __up, live speeds as it
 //   goes, upload and download, a refusal said, Stop), each kept for Test Again and the phone.
+//   Whether calls will be smooth (upload, download, delay and jitter against what a video call
+//   needs, and responsiveness), the jitter worked out, and how quickly the relay answers (a stand-in
+//   relay's health check; none set up; one that doesn't answer).
 //   Battery Health: a Mac's report (an Apple silicon Mac's, an Intel Mac's with its battery's own
 //   numbers from ioreg, a Mac with no battery), Windows' powercfg report and Linux's
-//   /sys/class/power_supply, read from fixtures; and a battery found or not (hidden without one).
-//   Disk Speed: dd's own words (a Mac's and Linux's) read; a 4 MB test in a folder of the test's,
+//   /sys/class/power_supply, read from fixtures; and a battery found or not (hidden without one). On
+//   a Mac, the charger's watts, the apps using the most power (top's, added up by app, never the
+//   system's own) and the accessories' batteries (Bluetooth's report and the registry's, each once
+//   by its Bluetooth address: a keyboard renamed; a level said as Combined); from the battery's
+//   registry, its temperature and draining while plugged in (its current printed unsigned), and
+//   what to do about the charger (draining, or a slow one it isn't charging on), said in a line.
+//   Disk Speed: how fast for its kind of drive (the computer's own or external; the write alone
+//   when the read may be from memory); dd's own words (a Mac's and Linux's) read; a 4 MB test in a folder of the test's,
 //   its file gone after; Stop midway, its file gone too; a disk that's nearly full refused, with
 //   nothing written; a folder that isn't there, or holds keys, refused.
 //   What's Using Space: a made folder measured by kind (a file with two names once, links not
@@ -20,6 +29,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { checks, OUT, TEST } from '../lib/harness.mjs'
 import { startSpeedtest } from '../stand-ins/speedtest.mjs'
@@ -143,6 +153,35 @@ await part('Network Speed elsewhere (Cloudflare\'s speed test stood in for)', as
   } finally { await st.stop() }
 })
 
+await part('will calls be smooth, and the relay', async () => {
+  ok(m.parseNetworkQuality(fx('nq-parallel.json')).jitter === 1.5 && m.jitterOf([20, 20]) === null && m.jitterOf([10, 30, 10, 30]) === 20, 'jitter: how much the time to answer moves from one request to the next (the Mac\'s idle requests), the mean of the differences', m.parseNetworkQuality(fx('nq-parallel.json')))
+  const c = (x) => m.callsOf({ down: 400, up: 40, latency: 20, jitter: 2, rpm: 1200, ...x })
+  ok(c({}).level === 'smooth' && !c({}).why.length, 'plenty each way, quick and steady: smooth')
+  ok(c({ up: 2.4 }).level === 'may' && c({ up: 2.4 }).why.join() === 'upload' && c({ up: 1.2 }).level === 'poor' && c({ down: 2 }).why.join() === 'download', 'under the 3 Mbps a video call sends: may stutter; under 1.5: will struggle', [c({ up: 2.4 }), c({ up: 1.2 })])
+  ok(c({ latency: 140 }).level === 'may' && c({ latency: 300 }).level === 'poor' && c({ jitter: 45 }).level === 'may' && c({ jitter: 80 }).level === 'poor' && c({ rpm: 250 }).why.join() === 'busy' && c({ rpm: 250 }).level === 'may', 'over 100 ms to answer, or jitter over 30 ms: may stutter (250 ms and 60 ms: will struggle); poor responsiveness: stutters when the connection is busy')
+  ok(c({ up: 1, latency: 140 }).why.join() === 'upload,latency' && m.callsOf({ latency: 20 }) === null, 'the worst reason first; nothing measured each way: nothing said')
+  ok(m.callsLine(c({ up: 1 })) === 'Calls will struggle: the upload is under what a video call sends.' && m.callsLine(c({})) === 'Calls will be smooth.', 'said in a line')
+  // The relay: a stand-in health check, timed.
+  let hits = 0
+  const relay = http.createServer((q, r) => { if (q.url === '/_relay/health') { hits++; setTimeout(() => r.end('{"ok":true}'), 15) } else { r.statusCode = 404; r.end() } })
+  await new Promise((ok) => relay.listen(0, '127.0.0.1', ok))
+  try {
+    m.configure({ relay: () => `http://127.0.0.1:${relay.address().port}` })
+    const t = await m.relayTime({ signal: new AbortController().signal })
+    ok(t?.ms >= 10 && t.ms < 2000 && hits === 5, 'your relay: five requests to its health check, the middle one\'s time', { t, hits })
+    m.configure({ relay: () => null })
+    ok(await m.relayTime({}) === null, 'no relay set up: nothing timed')
+    m.configure({ relay: () => 'http://127.0.0.1:9' })
+    ok((await m.relayTime({}))?.error === true, 'a relay that doesn\'t answer: said')
+    await env({ BRIDGE_NETWORKQUALITY: NQ, BRIDGE_TEST_NQ: path.join(FX, 'nq-parallel.json'), BRIDGE_TEST_NQ_MS: '200' }, async () => {
+      m.configure({ relay: () => `http://127.0.0.1:${relay.address().port}` })
+      const x = ctx()
+      await m.netSpeed(x)
+      ok(x.out.calls?.level === 'smooth' && x.out.jitter === 1.5 && x.out.relay?.ms > 0 && /Calls will be smooth\. Your relay answers in \d+ ms\./.test(x.said) && x.seen.some((d) => d.phase === 'relay'), 'Network Speed says whether calls will be smooth and how quickly the relay answers, and keeps it', x.said)
+    })()
+  } finally { m.configure({ relay: () => null }); relay.close() }
+})
+
 // ---------- Battery Health ----------
 await part('a battery\'s report, read', async () => {
   const a = m.parseSystemProfiler(fx('sp-apple.json'))
@@ -167,10 +206,10 @@ await part('a battery\'s report, read', async () => {
 const REPORT = path.join(TEST, 'stand-ins', 'battery-report.cjs')
 await part('Battery Health run (its report stood in for)', async () => {
   m.forgetKept()
-  await env({ BRIDGE_SYSTEM_PROFILER: REPORT, BRIDGE_IOREG: REPORT, BRIDGE_TEST_SP: path.join(FX, 'sp-apple.json'), BRIDGE_TEST_IOREG: path.join(FX, 'ioreg-apple.txt') }, async () => {
+  await env({ BRIDGE_SYSTEM_PROFILER: REPORT, BRIDGE_IOREG: REPORT, BRIDGE_TOP: REPORT, BRIDGE_PS: REPORT, BRIDGE_TEST_SP: path.join(FX, 'sp-apple.json'), BRIDGE_TEST_IOREG: path.join(FX, 'ioreg-apple.txt') }, async () => {
     const c = ctx()
     await m.battery(c)
-    ok(c.out.max === 89 && c.out.condition === 'Good' && /^Maximum capacity 89% of new, condition Good, 312 charge cycles, charged to 78% and charging\.$/.test(c.said), 'a Mac\'s, in its own words, said in a line', c.said)
+    ok(c.out.max === 89 && c.out.condition === 'Good' && /^Maximum capacity 89% of new, condition Good, 312 charge cycles, charged to 78% and charging\.( On a 60 W charger\.)?$/.test(c.said), 'a Mac\'s, in its own words, said in a line', c.said)
     ok(m.keptOf('battery')[0]?.max === 89, 'kept')
     process.env.BRIDGE_TEST_SP = path.join(FX, 'sp-intel.json')
     process.env.BRIDGE_TEST_IOREG = path.join(FX, 'ioreg-intel.txt')
@@ -197,6 +236,43 @@ await part('Battery Health run (its report stood in for)', async () => {
       ok(c.out.source === 'linux' && c.out.max === 88, 'Linux\'s, from /sys/class/power_supply (its first battery)', c.out)
     })()
   } else skip('Battery Health from Linux\'s /sys, run', 'only on Linux (parsed above on every computer)')
+  // On a Mac: the charger, the apps using the most power, the accessories.
+  await env({ BRIDGE_SYSTEM_PROFILER: REPORT, BRIDGE_IOREG: REPORT, BRIDGE_TOP: REPORT, BRIDGE_PS: REPORT, BRIDGE_TEST_SP: path.join(FX, 'sp-apple.json'), BRIDGE_TEST_BT: path.join(FX, 'bt.json'), BRIDGE_TEST_HID: path.join(FX, 'hid.txt'), BRIDGE_TEST_TOP: path.join(FX, 'top.txt'), BRIDGE_TEST_PS: path.join(FX, 'ps.txt') }, async () => {
+    if (!IS_MAC) { skip('the charger, power and accessories, read', 'a Mac\'s (parsed below on every computer)'); return }
+    const c = ctx()
+    await m.battery(c)
+    const r = c.out
+    ok(r.watts === 60 && r.charger === 'USB-C Power Adapter', 'the charger\'s watts and name', r)
+    ok(r.apps.map((a) => `${a.name} ${a.power}`).join(', ') === 'Google Chrome 20, Slack 8.5, zoom.us 2.2', 'the apps using the most power now: from top\'s second sample, each app\'s helpers added up, never the system\'s own or a command', r.apps)
+    ok(r.accessories.map((a) => a.name).join() === 'Test AirPods Pro,Magic Keyboard,Magic Trackpad' && r.accessories[0].left === 85 && r.accessories[0].right === 80 && r.accessories[0].case === 62 && r.accessories[2].main === 12, 'the accessories\' batteries: each earbud and the case, the keyboard once, the trackpad from the registry; one with no battery, or not connected, left out', r.accessories)
+    ok(/On a 60 W charger\. Using the most power now: Google Chrome, Slack, zoom\.us\. Accessories: Test AirPods Pro left 85%, right 80%, case 62%; Magic Keyboard 74%; Magic Trackpad 12%\./.test(c.said), 'said in a line', c.said)
+  })()
+  ok(m.parseIoreg('"AppleSmartBattery" "CycleCount" = 3 "DesignCapacity"=5000 "NominalChargeCapacity"=4800 "AdapterDetails" = {"Watts"=96,"Name"="96W USB-C Power Adapter","Current"=4700}').watts === 96 && m.parseIoreg(fx('ioreg-apple.txt')).watts === null, 'the charger\'s watts from the battery\'s registry too, when the report hasn\'t them')
+  ok(m.appOf('/Applications/Slack.app/Contents/Frameworks/Slack Helper.app/Contents/MacOS/Slack Helper') === 'Slack' && m.appOf('/System/Applications/Notes.app/Contents/MacOS/Notes') === null && m.appOf('/opt/homebrew/bin/claude') === null, 'an app by its program\'s path; the system\'s own and commands aren\'t apps')
+  ok(!m.parseBluetooth('not json').length && !m.parseHidBatteries('').length && !m.parseTopPower('nothing').length, 'nothing read from what isn\'t theirs')
+  // Draining while plugged in, a slow charger, the battery's temperature.
+  const dr = m.parseIoreg(fx('ioreg-draining.txt'))
+  ok(dr.draining && dr.plugged && dr.temperature === 31.5 && dr.watts === 20 && !m.parseIoreg(fx('ioreg-apple.txt')).draining && m.parseIoreg(fx('ioreg-apple.txt')).temperature === null, 'the registry: its temperature in °C (hundredths of a degree; VirtualTemperature isn\'t it), and draining while plugged in from the current into it, printed as 64 bits unsigned (-1,500 mA)', dr)
+  ok(!m.parseIoreg('"AppleSmartBattery" "CycleCount" = 3 "ExternalConnected" = No "InstantAmperage" = 18446744073709550116').draining && !m.parseIoreg('"AppleSmartBattery" "CycleCount" = 3 "ExternalConnected" = Yes "InstantAmperage" = 18446744073709551566').draining && m.parseIoreg('"AppleSmartBattery" "CycleCount" = 3 "ExternalConnected" = Yes "Amperage" = -800').draining && m.parseIoreg('"AppleSmartBattery" "CycleCount" = 3 "Temperature" = 12').temperature === null, 'not draining on battery alone, nor at -50 mA (a charger keeping up); a signed current read too; a temperature out of reason left out')
+  const adv = (x) => m.batteryAdvice({ plugged: true, charging: false, full: false, charge: 55, watts: 20, ...x })?.kind ?? null
+  ok(adv({ draining: true }) === 'draining' && adv({}) === 'slow-charger' && adv({ watts: 30 }) === null && adv({ charge: 80 }) === null && adv({ charging: true }) === null && adv({ full: true }) === null && adv({ watts: null }) === null && adv({ plugged: false, draining: true }) === null, 'what to do about the charger: draining while plugged in; a charger under 30 W it isn\'t charging on, under 80% (not one macOS holds at 80%); nothing on battery, or charging', [adv({ draining: true }), adv({})])
+  await env({ BRIDGE_SYSTEM_PROFILER: REPORT, BRIDGE_IOREG: REPORT, BRIDGE_TOP: REPORT, BRIDGE_PS: REPORT, BRIDGE_TEST_SP: path.join(FX, 'sp-slow.json'), BRIDGE_TEST_IOREG: path.join(FX, 'ioreg-draining.txt') }, async () => {
+    const c = ctx()
+    await m.battery(c)
+    ok(c.out.draining && c.out.temperature === 31.5 && c.out.advice?.kind === 'draining' && c.out.advice.watts === 20 && /On a 20 W charger\. It's draining while plugged in: its 20 W charger gives less than this computer uses\. A charger with more watts keeps up\. The battery is at 31\.5 °C\./.test(c.said), 'draining while plugged in, read from the battery itself with its report: said with what to do, and its temperature', c.said)
+    process.env.BRIDGE_TEST_IOREG = path.join(FX, 'ioreg-apple.txt')
+    const c2 = ctx()
+    await m.battery(c2)
+    ok(!c2.out.draining && c2.out.advice?.kind === 'slow-charger' && /It isn't charging on its 20 W charger\. A charger with more watts keeps up\./.test(c2.said), 'a 20 W charger it isn\'t charging on: said with what to do', c2.said)
+    process.env.BRIDGE_TEST_SP = path.join(FX, 'sp-apple.json')
+    const c3 = ctx()
+    await m.battery(c3)
+    ok(c3.out.advice === null && !/draining|isn't charging/.test(c3.said), 'charging on its 60 W charger: nothing to do', c3.said)
+  })()
+  // Each accessory once, by its Bluetooth address.
+  const merged = m.mergeAccessories(m.parseBluetooth(fx('bt-renamed.json')), m.parseHidBatteries(fx('hid-renamed.txt')))
+  ok(merged.map((a) => `${a.name} ${a.main}`).join() === 'Desk Keyboard 74,Test Beats Solo 55,Magic Trackpad 40' && merged.every((a) => !('address' in a)), 'accessories: a keyboard renamed in Bluetooth (the registry calls it Magic Keyboard) once, by its address; one level said as Combined; the address goes no further', merged)
+  ok(m.mergeAccessories(m.parseBluetooth(fx('bt.json')), m.parseHidBatteries(fx('hid.txt'))).map((a) => a.name).join() === 'Test AirPods Pro,Magic Keyboard,Magic Trackpad', 'with no address in either: by name, as before')
   const told = (s) => async () => s
   ok(await env({ BRIDGE_TOOLS_BATTERY: '1' }, () => m.hasBattery(told('')))() === true && await env({ BRIDGE_TOOLS_BATTERY: '0' }, () => m.hasBattery(told('InternalBattery')))() === false, 'a test says whether there\'s a battery')
   if (IS_MAC) {
@@ -219,6 +295,9 @@ await part('dd\'s words', async () => {
   ok(gnu.bytes === 1073741824 && gnu.secs === 0.512, 'Linux\'s (GNU): its last line', gnu)
   ok(m.parseDd('dd: unknown operand oflag') === null, 'an error: nothing read')
   const T = 1e12
+  ok(m.diskVerdict({ write: 2500, read: 3000 }) === 'fast-internal' && m.diskVerdict({ write: 500, read: 550 }) === 'healthy-internal' && m.diskVerdict({ write: 200, read: 2000 }) === 'slow-internal' && m.diskVerdict({ write: 900, read: 950, drive: 'external' }) === 'fast-external' && m.diskVerdict({ write: 120, read: 140, drive: 'external' }) === 'healthy-external' && m.diskVerdict({ write: 30, read: 40, drive: 'external' }) === 'slow-external', 'how fast for its kind of drive: the computer\'s own SSD, or an external one')
+  ok(m.diskVerdict({ write: 400, read: 9000, cached: true }) === 'healthy-internal' && m.diskVerdict({ write: null, read: 3 }) === null, 'a read that may be from memory: the write alone says; nothing measured, nothing said')
+  ok(m.driveClassOf('/Volumes/T7/x', { dir: '/Volumes/T7', boot: false }) === 'external' && m.driveClassOf('/opt/data', { dir: '/', boot: true }) === 'internal' && (IS_MAC ? m.driveClassOf('/Volumes/T7') === 'external' && m.driveClassOf('/tmp') === 'internal' : true), 'the computer\'s own drive (its startup disk) or another, by the drives known, else by where it is')
   ok(!m.nearlyFull({ total: T, free: 60e9 }, 1e9) && m.nearlyFull({ total: T, free: 40e9 }, 1e9) && !m.nearlyFull({ total: 32e9, free: 3e9 }, 0.5e9) && m.nearlyFull({ total: 32e9, free: 2.2e9 }, 0.5e9), 'nearly full: under 5% of the disk, or under 2 GB, left after the test file')
 })
 
@@ -234,6 +313,7 @@ await part('Disk Speed, a tiny one', env({ BRIDGE_TOOLS_DISKSPEED_BYTES: String(
   ok(IS_WIN ? r.cached : !r.cached, IS_WIN ? 'on Windows, read by Node: said it may be from memory' : 'dd with the cache bypassed (direct): the read is the disk\'s', r.cached)
   ok(!leftovers(dir).length && fs.readdirSync(dir).length === 0, 'its test file deleted after', fs.readdirSync(dir))
   ok(/^Write [\d,.]+ MB\/s, read [\d,.]+ MB\/s, with a 4\.19 MB test file in .*disk \(deleted after\)\./.test(c.said) && m.keptOf('disk-speed')[0]?.write === r.write, 'said in a line, and kept', c.said)
+  ok(r.drive === 'internal' && r.verdict === m.diskVerdict({ write: r.write, read: r.read, cached: r.cached }) && / (Fast|Healthy|Slower than|Usual|Slow) /.test(c.said), 'how fast that is for the computer\'s own disk, kept and said', { drive: r.drive, verdict: r.verdict })
   // Nearly full: refused, nothing written.
   process.env.BRIDGE_TOOLS_STATFS = JSON.stringify({ total: 100e9, free: 1.5e9 })
   const full = await fails(m.diskSpeed(ctx({ folder: dir })))

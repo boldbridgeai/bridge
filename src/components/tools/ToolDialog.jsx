@@ -5,7 +5,8 @@ import { api, apiOn, viaRelay, onThisComputer } from '../../api.js'
 import { t, currentLang } from '../../i18n/index.js'
 import { STUDIO_OPENS } from '../files/fsapi.js'
 import { toPhone, download as saveHere, canDownload } from '../../download.js'
-import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce } from './toolsapi.js'
+import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce, keptFor, keepWork, clearKept } from './toolsapi.js'
+import { ago } from '../Machines.jsx'
 import { defaults, shows, starts, PICTURES, TOOLS } from '../../tools.js'
 import { Field, FolderField, PathsField, pathsOk } from './fields.jsx'
 import Instant, { Found } from './Instant.jsx'
@@ -18,6 +19,11 @@ import { tildePath } from '../Rail.jsx'
 // runs, it carries on, in the tray (JobTray). A local tool with no file is worked out as you type
 // (Instant.jsx); with one, it runs as any tool does, and one that only reads it (Hash a File) runs
 // as the form opens. A job for Chief of Staff has a form of the same look (AskForm).
+// What you leave in it is kept (server/tools/kept.js: its files, options and typed text, never a
+// password, 7 days on the computer that runs it): opened again, from here or the phone, it's as you
+// left it, with Start Afresh. On a wide window the form is wider (tools.css), and wider still with
+// its Wider button (kept for next time, in this browser), its options then side by side. Files that
+// come back with what was kept don't start a tool that only reads them: you give it files, or Run.
 
 const VISION = new Set(['pdf-searchable', 'pdf-redact', 'text-extract', 'text-capture', 'img-cutout', 'img-faces'])
 // The local tools that only read their files (Hash a File): Another starts afresh, without them.
@@ -28,6 +34,11 @@ const LANGS = ['ar', 'bn', 'cs', 'da', 'de', 'el', 'en', 'es', 'fa', 'fi', 'fr',
 const langList = () => { let dn; try { dn = new Intl.DisplayNames([currentLang() === 'en' ? 'en' : currentLang()], { type: 'language' }) } catch { dn = null } return LANGS.map((c) => [c, dn?.of(c) || c]).sort((a, b) => a[1].localeCompare(b[1])) }
 // A file as the form lists it: its name, and how it's reached (a root and path, this device's own, a path here).
 const keyOf = (f) => f.blob ? `b:${f.blob.name}:${f.blob.size}:${f.blob.lastModified}` : f.file ? `f:${f.file}` : f.upload ? `u:${f.upload}` : `r:${f.machine || ''}:${f.root}:${f.path}`
+// Wider: the form at its widest, options side by side (remembered in this browser: a look, not work).
+const WIDE_KEY = 'bridge-tools-wide'
+// An option across the whole form even when they're side by side: one alone, text in lines, a box to
+// paste in, a switch, a row of buttons.
+const fullWidth = (o, n) => n <= 1 || o.type === 'lines' || o.type === 'paste' || o.type === 'check' || !!o.buttons
 const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
 
 // Esc closes a form, wherever the focus is. (Listened for once: a listener put back as the window
@@ -53,7 +64,11 @@ function useFirstField(ref, on = true) {
 
 // What's wrong before it can run, or null.
 function problem(tool, files, v) {
-  if (tool.files !== 'none' && !files.length) return tool.files === 'join' ? t('Add the files to use.') : t('Add a file to use.')
+  if (tool.files !== 'none' && !files.length && !tool.optionalFiles) return tool.files === 'join' ? t('Add the files to use.') : t('Add a file to use.')
+  if (tool.optionalFiles && !files.length) {
+    const alt = (tool.opts || []).find((o) => o.orFiles && shows(o, v))
+    if (alt && !String(v[alt.id] ?? '').trim()) return t('Add a file or fill in {field}.', { field: t(alt.label) })
+  }
   if (tool.files === 'join' && files.length < (tool.min || 1)) return tool.max === tool.min ? t('Add {n} files.', { n: tool.min }) : t('Add at least {n} files.', { n: tool.min })
   if (tool.max && files.length > tool.max) return t('{name} takes {n} files at a time.', { name: t(tool.name), n: tool.max })
   if (tool.files === 'one' && files.length > 1) return t('{name} takes one file at a time.', { name: t(tool.name) })
@@ -77,6 +92,12 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
   const [busy, setBusy] = useState(false)
   const [near, setNear] = useState(null) // the same folder's files, to add (a tool that joins them)
   const [typed, setTyped] = useState(() => starts(tool)) // a local tool's fields, with no file
+  const [kept, setKept] = useState(null) // the work it was left with, once it's back
+  const ready = useRef(false) // what was kept has been looked for (so an empty form doesn't write over it)
+  const touched = useRef(false)
+  const fromKept = useRef(false) // its files came back with what was kept (not given, nor added)
+  const [wide, setWide] = useState(() => { try { return localStorage.getItem(WIDE_KEY) === '1' } catch { return false } })
+  const toggleWide = () => setWide((w) => { try { localStorage.setItem(WIDE_KEY, w ? '0' : '1') } catch { /* no storage: this time only */ } return !w })
   const jobs = useJobs()
   const job = jobOf(jobs, jobId)
   // Closed: what it finished in the form has been seen, and doesn't come up again in the tray.
@@ -91,6 +112,31 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
   // Esc closes it (while it runs, it carries on in the tray).
   useEscape(close)
 
+  // As it was left: its options and what was typed, and its files when it was opened with none.
+  useEffect(() => {
+    let dead = false
+    keptFor(tool.id, machine).then((w) => {
+      if (dead) return
+      if (w && !touched.current) {
+        setV({ ...defaults(tool), ...w.opts })
+        setTyped({ ...starts(tool), ...w.typed })
+        if (!given.length && w.files?.length) { fromKept.current = true; setFiles(w.files.map((f) => ({ ...f, key: keyOf(f) }))) }
+        setKept(w)
+      }
+      ready.current = true
+    })
+    return () => { dead = true }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // ...and kept as it changes.
+  useEffect(() => { if (ready.current) keepWork(tool.id, { files, opts: v, typed }, machine) }, [files, v, typed]) // eslint-disable-line react-hooks/exhaustive-deps
+  const afresh = () => {
+    clearKept(tool.id, machine).catch(() => {})
+    setV(defaults(tool))
+    setTyped(starts(tool))
+    if (!given.length) { setFiles([]); fromKept.current = false }
+    setKept(null)
+  }
+
   // The same folder's other files of a kind it takes, for a tool that makes several into one.
   const first = files.find((f) => f.root != null && f.path != null)
   useEffect(() => {
@@ -100,7 +146,7 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
       .then((d) => setNear((d.entries || []).filter((e) => !e.dir && fits(tool, [e.name], tool)).map((e) => ({ root: first.root, path: e.path, name: e.name, size: e.size, machine: first.machine || null }))), () => setNear(null))
   }, [tool, first?.root, first?.path]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const add = (list) => setFiles((fs) => { const have = new Set(fs.map((f) => f.key)); return [...fs, ...list.map((f) => ({ ...f, key: keyOf(f) })).filter((f) => !have.has(f.key))] })
+  const add = (list) => { fromKept.current = false; setFiles((fs) => { const have = new Set(fs.map((f) => f.key)); return [...fs, ...list.map((f) => ({ ...f, key: keyOf(f) })).filter((f) => !have.has(f.key))] }) }
   const move = (i, d) => setFiles((fs) => { const n = [...fs]; const j = i + d; if (j < 0 || j >= n.length) return fs; [n[i], n[j]] = [n[j], n[i]]; return n })
   const accept = (tool.takes || []).includes('*') ? undefined : (tool.takes || []).map((x) => `.${x}`).join(',')
   const run = async () => {
@@ -115,22 +161,26 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
   const onKey = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !(tool.local && !files.length)) { e.preventDefault(); run() } }
   const uploads = files.some((f) => f.blob || f.upload)
   // A local tool that only reads its files (Hash a File, Count Words, Compare Two Texts) says what it
-  // found as the form opens with them.
+  // found as the form opens with them, or as you add them; not with files that only came back with
+  // what was kept (its button runs it).
   const ran = useRef(false)
-  useEffect(() => { if (tool.local && tool.reads && files.length && !wrong && !blocked && !ran.current) { ran.current = true; run() } }) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tool.local && tool.reads && files.length && !fromKept.current && !wrong && !blocked && !ran.current) { ran.current = true; run() } }) // eslint-disable-line react-hooks/exhaustive-deps
   const instant = tool.local && !files.length && !job
+  const shownOpts = (tool.opts || []).filter((o) => shows(o, v))
   useFirstField(box, instant)
 
   return createPortal(
     <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
-      <div ref={box} className="modal tl-dialog" role="dialog" aria-label={t(tool.name)} onKeyDown={onKey} data-tool={tool.id}>
+      <div ref={box} className={`modal tl-dialog${wide ? ' tl-wide' : ''}`} role="dialog" aria-label={t(tool.name)} onKeyDown={onKey} onInput={() => { touched.current = true }} data-tool={tool.id}>
         <header className="modal-head">
           <span className="tl-head-ico" data-c={tool.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>
           <span className="tl-head-group muted small">{groupName(cat, tool.group)}</span>
+          <button type="button" className="win-btn tl-wide-btn" onClick={toggleWide} aria-pressed={wide} aria-label={wide ? t('Narrower') : t('Wider')} title={wide ? t('Narrower') : t('Wider')}><Icon name={wide ? 'shrink' : 'maximize'} size={13} /></button>
           <button type="button" className="win-btn" onClick={close} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
         </header>
         <p className="tl-about muted">{t(tool.about)}</p>
+        {kept && !job && <p className="tl-kept-note muted small" role="status"><Icon name="clock" size={12} /><span>{t('As you left it, {when}.', { when: ago(kept.at) })}</span><button type="button" className="link-btn" onClick={afresh}>{t('Start Afresh')}</button></p>}
 
         {instant && <Instant tool={tool} f={typed} setF={setTyped} v={v} setV={setV} onClose={close} onChoose={tool.files !== 'none' ? () => pickRef.current?.click() : null} />}
         {instant && tool.files !== 'none' && <input ref={pickRef} type="file" hidden multiple={tool.files !== 'one'} accept={accept} onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; add(l.map(asFile)) }} />}
@@ -169,7 +219,11 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
                 </div>
               </div>
             )}
-            {(tool.opts || []).filter((o) => shows(o, v)).map((o) => <Field key={o.id} o={o} v={v[o.id]} set={(x) => setV((s) => ({ ...s, [o.id]: x }))} langs={langs} />)}
+            {shownOpts.length > 0 && (
+              <div className="tl-opts">
+                {shownOpts.map((o) => <div key={o.id} className={fullWidth(o, shownOpts.length) ? 'tl-opt full' : 'tl-opt'}><Field o={o} v={v[o.id]} set={(x) => setV((s) => ({ ...s, [o.id]: x }))} langs={langs} /></div>)}
+              </div>
+            )}
             {tool.note && <p className={`tl-note small ${blocked ? 'warn' : 'muted'}`}><Icon name={blocked ? 'alert' : 'info'} size={12} /> <span>{tool.note.text}{tool.note.fix ? ` ${tool.note.fix}` : ''}</span></p>}
             {err && <div className="tl-error" role="alert"><b>{err.why}</b>{err.fix && <span className="muted small">{err.fix}</span>}</div>}
             <footer className="modal-foot">
@@ -202,7 +256,7 @@ export function JobView({ job, here, onBack = null, onClose = null, compact = fa
           <span className="muted small">{job.total > 1 ? t('{done} of {n}…', { done: job.done, n: job.total }) : t('Working on it…')}</span>
           <button type="button" className="btn small" onClick={() => stopJob(job)}>{t('Stop')}</button>
         </div>
-        {slow && <p className="muted small tl-done-note">{t('The first time, this Mac gets its reader of words and pictures ready, which can take a minute or two.')}</p>}
+        {slow && <p className="muted small tl-done-note">{t('The first time, this computer gets its reader of words and pictures ready, which can take a minute or two.')}</p>}
       </div>
     )
   }

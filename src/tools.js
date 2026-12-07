@@ -33,8 +33,10 @@ export const GROUPS = [
   { id: 'text', label: tx('Text'), icon: 'type', color: 'teal' },
   { id: 'media', label: tx('Audio & Video'), icon: 'wave', color: 'purple' },
   { id: 'files', label: tx('Files'), icon: 'folder', color: 'blue' },
-  { id: 'computer', label: tx('This Mac'), win: tx('This PC'), linux: tx('This Computer'), icon: 'laptop', color: 'green' },
+  { id: 'computer', label: tx('This Computer'), icon: 'laptop', color: 'green' },
   { id: 'dev', label: tx('Developer'), icon: 'code', color: 'indigo' },
+  { id: 'calc', label: tx('Calculate'), icon: 'calculator', color: 'green' },
+  { id: 'security', label: tx('Security'), icon: 'shield', color: 'red' },
 ]
 export const groupLabel = (g, platform = 'darwin') => (platform === 'win32' ? g.win : platform === 'linux' ? g.linux : null) || g.label
 export const groupColor = (id) => GROUPS.find((g) => g.id === id)?.color || 'blue'
@@ -42,6 +44,9 @@ export const groupColor = (id) => GROUPS.find((g) => g.id === id)?.color || 'blu
 // What a tool takes, by the file's ending.
 export const PDF = ['pdf']
 export const PICTURES = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'tif', 'tiff', 'gif', 'avif', 'bmp']
+export const MARKDOWN = ['md', 'markdown']
+export const HTML_FILES = ['html', 'htm']
+export const OFFICE_TO_PDF = ['docx', 'xlsx', 'xlsm', 'csv', 'tsv', 'pptx', 'doc', 'xls', 'ppt', 'rtf', 'odt', 'ods', 'odp']
 export const TO_TRANSLATE = ['docx', 'pptx', 'md', 'markdown', 'txt', 'srt', 'vtt']
 export const TO_READ = ['docx', 'pptx', 'md', 'markdown', 'txt', 'pdf', 'rtf', 'html', 'htm']
 export const MEDIA = ['mp3', 'm4a', 'aac', 'wav', 'aiff', 'aif', 'caf', 'flac', 'ogg', 'opus', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi']
@@ -53,6 +58,7 @@ export const ANY = ['*']
 export const TEXTS = ['txt', 'text', 'md', 'markdown', 'json', 'jsonl', 'csv', 'tsv', 'xml', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env', 'properties', 'log', 'html', 'htm', 'css', 'scss', 'less', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'vue', 'svelte', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'swift', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'php', 'pl', 'lua', 'r', 'dart', 'scala', 'ex', 'exs', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'sql', 'graphql', 'proto', 'tex', 'rst', 'adoc', 'org', 'srt', 'vtt', 'diff', 'patch', 'gradle', 'lock']
 
 const LEVELS = [['small', tx('Smallest file')], ['balanced', tx('Balanced')], ['quality', tx('Best quality')]]
+const PAPER = [['a4', tx('A4')], ['letter', tx('Letter')]]
 
 // Each tool. files: how it takes them: each (one or many, each on its own), one (one at a time), join
 // (many made into one; min, the fewest; max, the most), none (it takes no file). opts: its form, in
@@ -65,6 +71,9 @@ const LEVELS = [['small', tx('Smallest file')], ['balanced', tx('Balanced')], ['
 // Battery Health's). say: what saying it
 // sounds like (⌘K and Chief of Staff's message box run it at once from these, with no model).
 // words: what else people call it, for ⌘K. makes: what comes of it, in a word, for the form's button.
+// touches: what it does to files besides making new ones (moves or trashes them, or writes outside
+// the folder it's given), in a few words: AI apps and Terminal (bridge_tool, `bridge-ai tool`) may
+// run it only once you turn it on for them (appsMay).
 export const TOOLS = [
   // ---------- PDF ----------
   { id: 'pdf-merge', group: 'pdf', icon: 'merge', name: tx('Merge PDFs'), about: tx('Join PDFs into one, in the order you pick.'), takes: PDF, files: 'join', min: 2,
@@ -121,6 +130,65 @@ export const TOOLS = [
   { id: 'images-to-pdf', group: 'pdf', icon: 'image-pdf', name: tx('Pictures to PDF'), about: tx('Pictures made into one PDF, a page each, in the order you pick.'), takes: PICTURES, files: 'join', min: 1,
     words: 'images pictures photos scans jpg png heic to pdf make a pdf', say: ['make a pdf', 'make these a pdf', 'make these one pdf'],
     opts: [{ id: 'size', type: 'choice', label: tx('Pages'), choices: [['fit', tx('The size of each picture')], ['a4', tx('A4')], ['letter', tx('Letter')]], default: 'fit' }] },
+  { id: 'pdf-forms', group: 'pdf', icon: 'edit', name: tx('Fill & Detect Fields'), about: tx('Read, detect, fill and flatten PDF form fields — turns flat or scanned forms into fillable PDFs.'), takes: PDF, files: 'one', askFirst: true,
+    words: 'fill flatten forms acroform detect fields checkbox interactive fillable pdf-fill', say: ['detect fields', 'fill form', 'fill this form'],
+    opts: [
+      { id: 'action', type: 'choice', label: tx('What to do'), choices: [['fill', tx('Fill & detect fields')], ['detect', tx('Detect fillable fields')], ['list', tx('List existing fields')]], default: 'fill' },
+      { id: 'detectFields', type: 'check', label: tx('Detect fields on flat pages'), default: true, when: { action: 'fill' } },
+      { id: 'values', type: 'lines', label: tx('Field values'), placeholder: tx('name = Ada Lovelace\ndate = 2026-12-07\nagree = true'), help: tx('One per line as field = value (leave empty to detect or list fields).'), when: { action: 'fill' } },
+      { id: 'flatten', type: 'check', label: tx('Flatten (lock values onto the page)'), default: false, when: { action: 'fill' } },
+    ] },
+  { id: 'pdf-to-images', group: 'pdf', icon: 'image', name: tx('PDF to Pictures'), about: tx('Each PDF page saved as a crisp PNG or JPEG picture.'), takes: PDF, files: 'each',
+    words: 'pdf to images pictures png jpeg jpg render export pages rasterize', say: ['pdf to pictures', 'pdf to images', 'make pictures'],
+    opts: [
+      { id: 'format', type: 'choice', label: tx('Format'), choices: [['png', tx('PNG')], ['jpeg', tx('JPEG')]], default: 'png' },
+      { id: 'dpi', type: 'choice', label: tx('Resolution'), choices: [['72', tx('72 DPI (screen)')], ['150', tx('150 DPI (standard)')], ['300', tx('300 DPI (print)')]], default: '150' },
+      { id: 'quality', type: 'number', label: tx('JPEG quality'), default: 88, min: 10, max: 100, when: { format: 'jpeg' } },
+      { id: 'pages', type: 'pages', label: tx('Pages'), placeholder: tx('Every page') },
+    ] },
+  { id: 'pdf-crop', group: 'pdf', icon: 'crop', name: tx('Crop PDF'), about: tx('Trim blank whitespace or custom margins off every page or the ones you pick.'), takes: PDF, files: 'each',
+    words: 'crop trim margins whitespace border cut pdf pages', say: ['crop this pdf', 'trim margins'],
+    opts: [
+      { id: 'mode', type: 'choice', label: tx('Crop'), choices: [['auto', tx('Auto-trim whitespace')], ['custom', tx('Custom margins')]], default: 'auto' },
+      { id: 'padding', type: 'number', label: tx('Keep padding (pt)'), default: 12, min: 0, max: 144, when: { mode: 'auto' } },
+      { id: 'unit', type: 'choice', label: tx('Unit'), choices: [['pt', tx('Points (pt)')], ['mm', tx('Millimetres (mm)')], ['in', tx('Inches (in)')]], default: 'pt', when: { mode: 'custom' } },
+      { id: 'top', type: 'number', label: tx('Top margin'), default: 0, min: 0, max: 1000, when: { mode: 'custom' } },
+      { id: 'right', type: 'number', label: tx('Right margin'), default: 0, min: 0, max: 1000, when: { mode: 'custom' } },
+      { id: 'bottom', type: 'number', label: tx('Bottom margin'), default: 0, min: 0, max: 1000, when: { mode: 'custom' } },
+      { id: 'left', type: 'number', label: tx('Left margin'), default: 0, min: 0, max: 1000, when: { mode: 'custom' } },
+      { id: 'pages', type: 'pages', label: tx('Pages'), placeholder: tx('Every page') },
+    ] },
+  { id: 'pdf-page-numbers', group: 'pdf', icon: 'hash', name: tx('Page Numbers'), about: tx('Add page numbers at the top or bottom of each page.'), takes: PDF, files: 'each',
+    words: 'page numbers numbering stamp footer header paginate pdf', say: ['add page numbers', 'number pages'],
+    opts: [
+      { id: 'position', type: 'choice', label: tx('Position'), choices: [['bottom-center', tx('Bottom center')], ['bottom-right', tx('Bottom right')], ['bottom-left', tx('Bottom left')], ['top-center', tx('Top center')], ['top-right', tx('Top right')], ['top-left', tx('Top left')]], default: 'bottom-center' },
+      { id: 'format', type: 'choice', label: tx('Format'), choices: [['number', tx('1, 2, 3')], ['of', tx('1 of N')], ['page-of', tx('Page 1 of N')]], default: 'number' },
+      { id: 'start', type: 'number', label: tx('Start at'), default: 1, min: 0, max: 99999 },
+      { id: 'skipFirst', type: 'check', label: tx('Skip first page'), default: false },
+      { id: 'fontSize', type: 'number', label: tx('Font size (pt)'), default: 10, min: 6, max: 36 },
+      { id: 'margin', type: 'number', label: tx('Margin from edge (pt)'), default: 28, min: 8, max: 144 },
+      { id: 'pages', type: 'pages', label: tx('Pages'), placeholder: tx('Every page') },
+    ] },
+  { id: 'md-to-pdf', group: 'pdf', icon: 'doc', name: tx('Markdown to PDF'), about: tx('Private Markdown to PDF: blocks external URLs and remote images by default.'), takes: MARKDOWN, files: 'each', optionalFiles: true,
+    words: 'markdown md to pdf export print document private offline', say: ['markdown to pdf', 'make a pdf'],
+    opts: [
+      { id: 'markdown', type: 'paste', orFiles: true, rows: 5, label: tx('Or paste Markdown'), placeholder: tx('# Title\n\nWrite or paste Markdown here…') },
+      { id: 'pageSize', type: 'choice', label: tx('Page size'), choices: PAPER, default: 'a4' },
+      { id: 'allowRemoteImages', type: 'check', label: tx('Allow remote images (off by default)'), default: false },
+    ] },
+  { id: 'web-to-pdf', group: 'pdf', icon: 'globe', name: tx('Web Page to PDF'), about: tx('Save a local HTML file or a web address as a clean PDF.'), takes: HTML_FILES, files: 'each', optionalFiles: true,
+    words: 'web page html url website to pdf print save', say: ['web page to pdf', 'html to pdf'],
+    opts: [
+      { id: 'url', type: 'text', orFiles: true, label: tx('Or web address'), placeholder: tx('https://example.com/article') },
+      { id: 'pageSize', type: 'choice', label: tx('Page size'), choices: PAPER, default: 'a4' },
+      { id: 'allowRemoteAssets', type: 'check', label: tx('Allow remote images & assets (off by default)'), default: false },
+    ] },
+  { id: 'office-to-pdf', group: 'pdf', icon: 'file', name: tx('Office to PDF'), about: tx('Word, Excel, CSV and PowerPoint files saved as PDF on this computer.'), takes: OFFICE_TO_PDF, files: 'each',
+    words: 'office word docx excel xlsx spreadsheet csv powerpoint pptx rtf to pdf convert', say: ['office to pdf', 'convert to pdf'],
+    opts: [{ id: 'pageSize', type: 'choice', label: tx('Page size'), choices: PAPER, default: 'a4' }] },
+  { id: 'pdf-translate', group: 'pdf', color: 'indigo', icon: 'languages', name: tx('Translate PDF'), about: tx('A PDF translated into another language, keeping its layout, pictures and tables.'), takes: PDF, files: 'each', needs: ['model'],
+    words: 'translate pdf translation language spanish french german japanese chinese english layout', say: [],
+    opts: [{ id: 'to', type: 'language', label: tx('Into'), required: true }] },
 
   // ---------- Pictures ----------
   { id: 'img-convert', group: 'pictures', icon: 'convert', name: tx('Convert Pictures'), about: tx('Pictures as JPEG, PNG, WebP or HEIC.'), takes: PICTURES, files: 'each',
@@ -136,7 +204,7 @@ export const TOOLS = [
       { id: 'side', type: 'number', label: tx('Longest side (pixels)'), default: 2000, min: 16, max: 20000, when: { by: 'side' } },
       { id: 'percent', type: 'number', label: tx('Percent of their size'), default: 50, min: 1, max: 100, when: { by: 'percent' } },
     ] },
-  { id: 'img-strip', group: 'pictures', icon: 'pin-off', name: tx('Remove Location & Details'), about: tx('Copies without where they were taken, the camera or the date.'), takes: PICTURES, files: 'each',
+  { id: 'img-strip', group: 'pictures', icon: 'pin-off', name: tx('Remove Location and Details'), about: tx('Copies without where they were taken, the camera or the date.'), takes: PICTURES, files: 'each',
     words: 'metadata exif gps location strip remove details privacy camera', say: ['remove the location', 'strip the details'] },
   { id: 'img-cutout', group: 'pictures', color: 'purple', icon: 'cutout', name: tx('Remove Background'), about: tx('What\'s in front kept, the background made see-through.'), takes: PICTURES, files: 'each', needs: ['mac14'],
     words: 'remove background cut out cutout transparent subject lift', say: ['remove the background', 'cut it out'] },
@@ -148,6 +216,32 @@ export const TOOLS = [
       { id: 'text', type: 'text', label: tx('Words'), placeholder: tx('© Your name'), required: true },
       { id: 'where', type: 'choice', label: tx('Where'), choices: [['corner', tx('Bottom right')], ['center', tx('Across the middle')], ['tile', tx('All over')]], default: 'corner' },
       { id: 'strength', type: 'choice', label: tx('How strong'), choices: [['light', tx('Light')], ['medium', tx('Medium')], ['strong', tx('Strong')]], default: 'medium' },
+    ] },
+  { id: 'img-rotate', group: 'pictures', icon: 'rotate', name: tx('Rotate & Flip'), about: tx('Pictures turned to any angle, or flipped horizontally or vertically.'), takes: PICTURES, files: 'each',
+    words: 'rotate flip mirror flop turn sideways upside down angle horizontal vertical', say: ['rotate', 'rotate it', 'flip it'],
+    opts: [
+      { id: 'angle', type: 'choice', label: tx('Turn'), choices: [['0', tx('No turn')], ['90', tx('90° right')], ['180', tx('180° (upside down)')], ['270', tx('90° left')], ['custom', tx('Custom angle')]], default: '90' },
+      { id: 'customAngle', type: 'number', label: tx('Angle (degrees)'), default: 45, min: -360, max: 360, when: { angle: 'custom' } },
+      { id: 'flip', type: 'choice', label: tx('Flip'), choices: [['none', tx('No flip')], ['horizontal', tx('Horizontal (left to right)')], ['vertical', tx('Vertical (top to bottom)')], ['both', tx('Both')]], default: 'none' },
+    ] },
+  { id: 'img-crop', group: 'pictures', icon: 'crop', name: tx('Crop Pictures'), about: tx('Crop to an aspect ratio preset or a custom area, safely inside the picture.'), takes: PICTURES, files: 'each', askFirst: true,
+    words: 'crop trim cut aspect ratio square 1:1 16:9 4:3 4:5 9:16 rectangle', say: ['crop', 'crop it'],
+    opts: [
+      { id: 'preset', type: 'choice', label: tx('Shape'), choices: [['1:1', tx('Square (1:1)')], ['16:9', tx('Widescreen (16:9)')], ['4:3', tx('Standard (4:3)')], ['4:5', tx('Portrait (4:5)')], ['9:16', tx('Vertical (9:16)')], ['custom', tx('Custom area')]], default: '1:1' },
+      { id: 'gravity', type: 'choice', label: tx('Keep'), choices: [['center', tx('Center')], ['top', tx('Top')], ['bottom', tx('Bottom')], ['left', tx('Left')], ['right', tx('Right')], ['attention', tx('Smart focus')]], default: 'center', when: { preset: ['1:1', '16:9', '4:3', '4:5', '9:16'] } },
+      { id: 'unit', type: 'choice', label: tx('Unit'), choices: [['percent', tx('Percent (0–100)')], ['px', tx('Pixels')]], default: 'percent', when: { preset: 'custom' } },
+      { id: 'left', type: 'number', label: tx('Left'), default: 10, min: 0, max: 50000, when: { preset: 'custom' } },
+      { id: 'top', type: 'number', label: tx('Top'), default: 10, min: 0, max: 50000, when: { preset: 'custom' } },
+      { id: 'width', type: 'number', label: tx('Width'), default: 80, min: 1, max: 50000, when: { preset: 'custom' } },
+      { id: 'height', type: 'number', label: tx('Height'), default: 80, min: 1, max: 50000, when: { preset: 'custom' } },
+    ] },
+  { id: 'img-redact', group: 'pictures', color: 'red', icon: 'redact', name: tx('Black Out Part'), about: tx('Permanently burn solid black, pixelation or blur onto parts of a picture.'), takes: PICTURES, files: 'each',
+    words: 'redact black out censor hide blur pixelate sensitive privacy screenshot part', say: ['black out', 'redact'],
+    opts: [
+      { id: 'regions', type: 'lines', label: tx('Areas to black out'), placeholder: tx('x, y, width, height — one box per line\n0.1, 0.2, 0.5, 0.15'), help: tx('Pixels (100, 200, 300, 80) or fractions 0–1 (0.1, 0.2, 0.5, 0.15).'), required: true },
+      { id: 'style', type: 'choice', label: tx('Cover with'), choices: [['black', tx('Solid black')], ['pixelate', tx('Pixelate')], ['blur', tx('Heavy blur')]], default: 'black' },
+      { id: 'units', type: 'choice', label: tx('Coordinates'), choices: [['auto', tx('Auto (0–1 or pixels)')], ['px', tx('Pixels')], ['normalized', tx('Normalized (0–1)')]], default: 'auto' },
+      { id: 'stripMetadata', type: 'check', label: tx('Remove metadata (EXIF, camera, GPS)'), default: true },
     ] },
 
   // ---------- Text ----------
@@ -175,6 +269,8 @@ export const TOOLS = [
   { id: 'qr', group: 'text', color: 'indigo', icon: 'qr', name: tx('Make a QR Code'), about: tx('A QR code for a link or some text, to show or save as a picture.'), local: true, files: 'none',
     words: 'qr code generator link barcode scan',
     fields: [{ id: 'text', type: 'paste', rows: 2, label: tx('Link or text'), placeholder: tx('https://example.com') }] },
+  { id: 'qr-vault', group: 'text', color: 'indigo', icon: 'scan', name: tx('Scan and Save QR'), about: tx('Scan QR codes with your camera or from a photo, make Wi-Fi or link codes, and keep them offline on this device.'), local: true, files: 'none',
+    words: 'qr scan scanner save vault wallet wifi barcode camera photo pass ticket card offline' },
 
   // ---------- Audio & Video ----------
   // Bridge AI's own Transcribe, here too (Meetings' dialog opens for it).
@@ -185,9 +281,17 @@ export const TOOLS = [
   // Screens of their own (MachineTool.jsx; server/tools/machine.js), each once Jobs for Chief of Staff.
   { id: 'net-speed', group: 'computer', color: 'green', icon: 'wifi', name: tx('Network Speed'), about: tx('Download, upload and how quickly the connection answers, on a dial.'), files: 'none', screen: true,
     words: 'network speed test internet download upload latency responsiveness rpm wifi speedtest' },
-  { id: 'space', group: 'computer', color: 'blue', icon: 'drive', name: tx('What\'s Using Space'), about: tx('The disk as one bar by kind, and the biggest folders in the one you pick.'), files: 'none', screen: true,
-    words: 'storage explorer disk space usage big files large folders full',
+  { id: 'space', group: 'computer', color: 'blue', icon: 'drive', name: tx('What\'s Using Space'), about: tx('What can go and how much comes back, the disk as one bar by kind, and its biggest folders.'), files: 'none', screen: true,
+    words: 'storage explorer disk space usage big files large folders full free up clean up recommendations caches uninstall old apps',
     opts: [{ id: 'folder', type: 'folder', label: tx('Folder'), default: '' }] },
+  // What's Using Space's Recommendations: a part of its screen (within), not a tool of its own.
+  // downloads: Look in Downloads, pressed at the computer (macOS asks then). touches: it answers with
+  // every path and app it found (Chief of Staff gets counts only), so AI apps and Terminal don't run it
+  // unless you turn it on.
+  { id: 'space-recs', group: 'computer', within: 'space', color: 'blue', icon: 'drive', name: tx('Recommendations'), about: tx('What can go from this computer, how much comes back, and whether it comes back by itself.'), files: 'none', screen: true,
+    touches: tx('lists your apps and files'),
+    words: 'storage recommendations clean up free space caches build files old apps uninstall',
+    opts: [{ id: 'downloads', type: 'check', label: tx('Look in Downloads'), default: false }] },
   { id: 'battery', group: 'computer', color: 'green', icon: 'battery', name: tx('Battery Health'), about: tx('How much the battery holds compared with new, its condition and charge cycles.'), files: 'none', screen: true, needs: ['battery'],
     words: 'battery health cycle count condition capacity' },
   { id: 'disk-speed', group: 'computer', color: 'teal', icon: 'gauge', name: tx('Disk Speed'), about: tx('How fast a disk writes and reads, with a test file that\'s deleted after.'), files: 'none', screen: true,
@@ -255,6 +359,29 @@ export const TOOLS = [
     opts: [
       { id: 'header', type: 'check', label: tx('The first row names the columns'), default: true },
     ] },
+
+  // ---------- Calculate ----------
+  // One box for sums, units, dates and time zones, percentages, loans, grades and business sums, and
+  // a small form for each of its calculators (shared/calc, drawn by Calculate.jsx): worked out in the
+  // window as you type, on the computer and the phone alike, with no model and nothing sent (but
+  // currency rates, fetched only when asked). Never a job for the computer: it takes no file.
+  { id: 'calc', group: 'calc', icon: 'calculator', name: tx('Calculate and Convert'), about: tx('Sums, units, dates and time zones, percentages, loans, grades and business sums, worked out as you type.'), local: true, files: 'none',
+    words: 'calculator calculate convert converter units unit conversion percent percentage maths math sum loan emi mortgage interest compound savings date days until age time zone hours gpa grade bmi tip discount margin markup gst vat mrr churn runway',
+    fields: [{ id: 'text', type: 'text', label: tx('Sum or conversion'), placeholder: tx('15% of 2400, 3 ft in cm, 9am PT in London') }] },
+  // ---------- Security ----------
+  // Worked out in the window, on the computer and on the phone alike (src/textkit.js password), and
+  // never a job for Chief of Staff or an agent: a password made for you never reaches a model.
+  { id: 'password', group: 'security', icon: 'password', name: tx('Password Generator'), about: tx('A strong password or passphrase, made on this device and kept nowhere.'), local: true, files: 'none',
+    words: 'password generator passphrase random strong secure diceware passcode',
+    opts: [
+      { id: 'mode', type: 'choice', buttons: true, label: tx('Make'), choices: [['chars', tx('Characters')], ['words', tx('Words')]], default: 'chars' },
+      { id: 'length', type: 'number', label: tx('Length'), default: 18, min: 8, max: 64, when: { mode: 'chars' } },
+      { id: 'numbers', type: 'check', label: tx('Numbers'), default: true, when: { mode: 'chars' } },
+      { id: 'symbols', type: 'check', label: tx('Symbols'), default: true, when: { mode: 'chars' } },
+      { id: 'plain', type: 'check', label: tx('No look-alikes (0 O 1 l)'), default: false, when: { mode: 'chars' } },
+      { id: 'words', type: 'number', label: tx('Words'), default: 6, min: 3, max: 12, when: { mode: 'words' } },
+      { id: 'separator', type: 'choice', buttons: true, label: tx('Between them'), choices: [['-', tx('Dashes')], ['space', tx('Spaces')], ['.', tx('Dots')]], default: '-', when: { mode: 'words' } },
+    ] },
 ]
 
 // The jobs Chief of Staff does. about: what it will do, said on its form and its icon. fields: what
@@ -320,15 +447,36 @@ export function toolSaid(text, names, list = TOOLS) {
 // An option's value as the form starts: its default, else none.
 export const defaults = (tool) => Object.fromEntries((tool.opts || []).map((o) => [o.id, o.default ?? (o.type === 'check' ? false : '')]))
 // Whether an option shows, for the values the form has (when: another's value it waits for).
-export const shows = (o, v) => !o.when || Object.entries(o.when).every(([k, want]) => v[k] === want)
+export const shows = (o, v) => !o.when || Object.entries(o.when).every(([k, want]) => (Array.isArray(want) ? want.includes(v[k]) : v[k] === want))
 // A tool that runs at once, with no question: as it starts, its form needs nothing from you (a
 // field it can do without, Rotate Pages' pages, is every page left empty; a password always asks).
 // (A local tool opens its form, which works it out as you type, or, for one that only reads a file,
 // as it opens; a tool with a screen opens it.)
 const ASKS_FIRST = new Set(['password', 'language'])
-export const atOnce = (tool) => { if (tool.local || tool.screen) return false; const v = defaults(tool); return !(tool.opts || []).some((o) => shows(o, v) && (ASKS_FIRST.has(o.type) || o.required || o.any)) }
+export const atOnce = (tool) => { if (tool.local || tool.screen || tool.optionalFiles || tool.askFirst) return false; const v = defaults(tool); return !(tool.opts || []).some((o) => shows(o, v) && (ASKS_FIRST.has(o.type) || o.required || o.any)) }
 // A local tool's fields as its form starts.
 export const starts = (tool) => Object.fromEntries((tool.fields || []).map((f) => [f.id, f.default ?? '']))
+
+// ---------- AI apps and Terminal ----------
+// Whether other AI apps (Bridge AI as an MCP Server's bridge_tool) and Terminal (`bridge-ai tool`)
+// may run a tool: as you set its switch (toolsForApps in the settings, by id), else on, but for one
+// that touches files besides making new ones (touches), which is off until you turn it on.
+export const appsMay = (tool, set = {}) => (typeof set?.[tool.id] === 'boolean' ? set[tool.id] : !tool.touches)
+
+// ---------- Kept work ----------
+// The tools you used last keep what you left in their forms (server/tools/kept.js): its files, its
+// options (never a password) and what you typed, for 7 days on the computer that runs them.
+export const KEPT_DAYS = 7
+// What a tool's kept work is, for Recent on the Tools page (which words it): its first file and how
+// many more, else how many lines were typed, or the start of one.
+export function keptOf(w) {
+  const files = (w?.files || []).map((f) => f.name).filter(Boolean)
+  if (files.length) return { file: files[0], more: files.length - 1 }
+  const typed = Object.values(w?.typed || {}).map(String).find((s) => s.trim()) || ''
+  if (!typed) return {}
+  const lines = typed.replace(/\n+$/, '').split('\n').length
+  return lines > 1 ? { lines } : { text: typed.trim().slice(0, 40) }
+}
 
 // ---------- Jobs for Chief of Staff ----------
 // Whether a job asks something first (its form), or starts at once.

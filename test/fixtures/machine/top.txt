@@ -1,0 +1,17 @@
+Processes: 512 total, 3 running, 509 sleeping, 2401 threads 
+Disks: 1/1G read, 1/1G written.
+
+PID    POWER COMMAND         
+101    55.0  WindowServer    
+202    12.0  Google Chrome He
+Processes: 512 total, 3 running, 509 sleeping, 2401 threads 
+Disks: 1/1G read, 1/1G written.
+
+PID    POWER COMMAND         
+101    19.0  WindowServer    
+202    13.9  Google Chrome He
+203    6.1   Google Chrome   
+304    8.5   Slack Helper (Re
+405    2.2   zoom.us         
+506    1.0   claude          
+607    0.0   Notes           

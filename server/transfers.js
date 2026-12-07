@@ -20,6 +20,17 @@
 // would find it), an agent's folder there, or one of its Places. On a Mac, macOS asks before
 // anything is put in Downloads the first time; a copy from elsewhere (nobody may be at that Mac to
 // answer) doesn't go there until Bridge AI has been let in (projects.mayLook), and says so instead.
+// Or its Inbox (Bridge AI Inbox in the home folder, made the first time), where what you share from
+// another app on your phone goes unless you pick a folder: no system asks before anything is put
+// there, so it works the first time, with nobody at the computer.
+//
+// What a phone sends comes from another app's share sheet, so its name is anyone's: one is made
+// safe here (phoneName: nothing that hides what it is, no dot to start it, none of Windows' own
+// names), one file is at most PHONE_EACH, and it's marked on a Mac as from elsewhere, as a download
+// is (Gatekeeper asks before anything in it runs). Nothing that lands is ever opened by itself. A
+// phone sends a file at a time, never a folder (whose names would be taken as they came). A file a
+// phone of another of your computers' sends through it (that computer says so: viaPhone) is named
+// and marked the same way; one that computer copies of its own for that phone, as big as it is.
 //
 // Never a blocking call on your folders (fs.promises throughout), and the hashing runs off the
 // server's main thread (files.hashFile). Kept in ~/.bridge-ai/transfers.json.
@@ -45,6 +56,11 @@ const KEEP_DONE = 24 * 3600e3 // finished copies stay in the list this long
 const STALE_IN = 7 * 24 * 3600e3 // a copy coming in that nobody carried on with: let go
 const RUNNING = 2 // copies run at once; the rest wait their turn
 const DOCKER = !!process.env.BRIDGE_DOCKER || fs.existsSync('/.dockerenv')
+// What you share from your phone lands here unless you pick a folder.
+export const INBOX_NAME = 'Bridge AI Inbox'
+export const INBOX = path.join(HOME, INBOX_NAME)
+// The most one file from a phone can be (a phone's own limit is the same: mobile/).
+export const PHONE_EACH = 2 * 1024 * 1024 * 1024
 const DRYRUN = process.env.BRIDGE_FIX_DRYRUN === '1'
 const enc = encodeURIComponent
 
@@ -105,6 +121,7 @@ export async function destinations() {
     device: thisName(),
     os: IS_MAC ? 'mac' : IS_WIN ? 'windows' : 'linux',
     downloads: dlDir ? { path: tilde(dlDir), asks: !noQuestion(dlDir) } : null,
+    inbox: { path: tilde(INBOX) },
     agents: agents.slice(0, 30),
     places: pickedPlaces(),
     // The home folder's disk (never a look into Downloads before you send something there).
@@ -112,10 +129,17 @@ export async function destinations() {
   }
 }
 
-// to: { where: 'downloads' } | { where: 'pane', pane, dir } | { where: 'place', place, dir }. here:
-// asked from this computer (someone is here to answer macOS).
+// to: { where: 'downloads' } | { where: 'inbox' } | { where: 'pane', pane, dir } | { where: 'place',
+// place, dir }. here: asked from this computer (someone is here to answer macOS).
 async function resolveDest(to = {}, { here = false } = {}) {
   const where = to.where || 'downloads'
+  if (where === 'inbox') {
+    // Made the first time, as a plain folder (a link or a file in its place is never followed).
+    await fsp.mkdir(INBOX, { recursive: true }).catch(() => {})
+    const s = await fsp.lstat(INBOX).catch(() => null)
+    if (!s?.isDirectory()) throw fail(`${INBOX_NAME} couldn't be made in the home folder on ${thisName()}: something else has its name there.`, { status: 409, code: 'inbox' })
+    return { dir: INBOX, label: INBOX_NAME }
+  }
   if (where === 'downloads') {
     if (DOCKER) throw fail('Downloads isn\'t somewhere you can get to in Docker. Pick an agent\'s folder instead.')
     const d = await downloads()
@@ -144,6 +168,21 @@ function cleanName(n) {
   return n
 }
 const cleanRel = (rel) => String(rel).split('/').map(cleanName).join('/')
+// A name from a phone, made safe rather than turned away (it came from another app, and you only
+// picked it): format characters out (a right-to-left mark makes "fdp.exe" look like "exe.pdf"),
+// and whatever else shows as nothing (a line separator, a Hangul filler, a variation selector);
+// whatever can't be in a name everywhere (a folder's separator among them, so it never climbs out),
+// no dot or space to start it (nothing hidden: no .zshrc, no .htaccess), none at its end (Windows
+// drops them), and none of Windows' own names (CON, NUL, COM1…). "file" when nothing's left.
+const WIN_OWN = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)/i
+export function phoneName(n) {
+  let s = String(n ?? '').normalize('NFC').replace(/[\p{Cf}\p{Zl}\p{Zp}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu, '').replace(/[\\/:*?"<>|\x00-\x1f\x7f]+/g, '-') // eslint-disable-line no-control-regex
+  s = s.trim().replace(/^[.\s]+/, '').replace(/[.\s]+$/, '')
+  if (WIN_OWN.test(s)) s = `_${s}`
+  // At most 200 characters, keeping its kind (".pdf") at the end.
+  if (s.length > 200) { const ext = path.extname(s).slice(0, 16); s = `${s.slice(0, 200 - ext.length).trim()}${ext}` }
+  return s || 'file'
+}
 const partOf = (inc, i) => (inc.dir ? path.join(inc.stage, ...inc.files[i].rel.split('/')) : inc.stage)
 
 // In memory only: each copy's open file and the order its pieces are written in.
@@ -167,9 +206,16 @@ export async function begin(body = {}, who = {}) {
   const from = fromOf(who)
   const key = String(body.key || '').slice(0, 80)
   if (!key) throw fail('Which copy is this?')
+  // Only your own devices: a phone this computer paired and still has (relay.js), another computer
+  // linked with it, or this computer. (Through the relay nothing else gets this far; this is the gate
+  // all the same.)
+  if (from.kind === 'unknown') throw fail(`This device isn't paired with ${thisName()} any more. Pair it again in Settings › Devices & Access there.`, { status: 403, code: 'notPaired' })
   const had = st.incoming.find((x) => x.key === key && x.from.id === from.id && x.state !== 'failed')
   if (had && (had.state === 'done' || await settle(had))) return { id: had.id, have: had.files.map((f) => f.have), where: had.where }
-  const name = cleanName(body.name)
+  const fromPhone = from.kind === 'phone' || from.kind === 'browser'
+  if (fromPhone && body.dir) throw fail('A phone sends one file at a time, not a folder.')
+  const phoneSent = (fromPhone || !!who.viaPhone) && !body.dir
+  const name = phoneSent ? phoneName(body.name) : cleanName(body.name)
   const dir = !!body.dir
   const list = Array.isArray(body.files) ? body.files : []
   if (list.length > files.MAX_COPY) throw fail(`More than ${files.MAX_COPY} files at once`, { status: 413 })
@@ -179,6 +225,7 @@ export async function begin(body = {}, who = {}) {
     return { rel: dir ? cleanRel(f.rel) : '', size, have: 0, done: false }
   })
   if (!dir && items.length !== 1) throw fail('One file at a time')
+  if (fromPhone && items.some((f) => f.size > PHONE_EACH)) throw fail(`${name} is ${fmtSize(items.reduce((n, f) => Math.max(n, f.size), 0))}: a file from a phone can be ${fmtSize(PHONE_EACH)} at most. Send it from a computer, or make it smaller first.`, { status: 413, code: 'tooBig' })
   const dirs = dir ? (Array.isArray(body.dirs) ? body.dirs : []).slice(0, files.MAX_COPY).map(cleanRel) : []
   const total = items.reduce((n, f) => n + f.size, 0)
   const dest = await resolveDest(body.to, { here: who.here })
@@ -201,7 +248,7 @@ export async function begin(body = {}, who = {}) {
     throw e
   }
   if (dest.protectedRoot) noteAsked(dest.dir) // macOS let it in (it asked, and you said yes)
-  const inc = { id, key, name, dir, files: items, dirs, dest: dest.dir, where: dest.label, stage, total, from, here: !!who.here, at: Date.now(), touched: Date.now(), state: 'coming' }
+  const inc = { id, key, name, dir, files: items, dirs, dest: dest.dir, where: dest.label, stage, total, from, here: !!who.here, at: Date.now(), touched: Date.now(), state: 'coming', ...(phoneSent ? { phone: true } : {}) }
   st.incoming.push(inc)
   saveNow()
   return { id, have: items.map(() => 0), where: dest.label }
@@ -291,13 +338,16 @@ export async function fileDone(id, i, sha = null) {
   })
 }
 
+// Whether something has that name there: a link too, even one to nothing (exists follows it, and a
+// link to nothing looked free, so the link that's made next failed for ever).
+const taken = (p) => fsp.lstat(p).then(() => true, () => false)
 // "final.mp4", or "final 2.mp4" when that's taken (a folder: "renders 2").
 async function freeName(dir, name, isDir) {
   const ext = isDir ? '' : path.extname(name)
   const stem = ext && ext !== name ? name.slice(0, -ext.length) : name
   for (let n = 1; n < 1000; n++) {
     const cand = n === 1 ? name : `${stem} ${n}${ext && ext !== name ? ext : ''}`
-    if (!(await exists(path.join(dir, cand)))) return cand
+    if (!(await taken(path.join(dir, cand)))) return cand
   }
   throw fail('Too many files with that name there')
 }
@@ -317,17 +367,21 @@ export async function finish(id) {
         // A file: linked under its name, which fails if something took that name meanwhile (a rename
         // would replace it). A folder, or a disk that has no links (FAT): renamed.
         if (!inc.dir) {
-          try { await fsp.link(inc.stage, to); await fsp.unlink(inc.stage) } catch (e) { if (e.code === 'EEXIST') throw e; if (await exists(to)) throw Object.assign(new Error('taken'), { code: 'EEXIST' }); await fsp.rename(inc.stage, to) }
+          try { await fsp.link(inc.stage, to); await fsp.unlink(inc.stage) } catch (e) { if (e.code === 'EEXIST') throw e; if (await taken(to)) throw Object.assign(new Error('taken'), { code: 'EEXIST' }); await fsp.rename(inc.stage, to) }
         } else await fsp.rename(inc.stage, to)
         Object.assign(inc, { state: 'done', final: to, renamed: name !== inc.name, endedAt: Date.now() })
         break
       } catch (e) { if (e.code !== 'EEXIST' && e.code !== 'ENOTEMPTY') throw e }
     }
+    // From a phone: nothing in it may run as a program, and on a Mac it's marked as from elsewhere.
+    if (inc.phone && !inc.dir) { await fsp.chmod(inc.final, 0o644).catch(() => {}); await quarantine(inc.final) }
     open.delete(inc.id)
     saveNow()
     return landed(inc)
   })
 }
+// On a Mac, marked as from elsewhere, as a download is (Gatekeeper asks before anything in it runs).
+const quarantine = (file) => (!IS_MAC ? Promise.resolve() : new Promise((resolve) => execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Bridge AI;`, file], { timeout: 5000 }, () => resolve())))
 const landed = (inc) => ({ path: tilde(inc.final), name: path.basename(inc.final), folder: tilde(inc.dest), where: inc.where, renamed: !!inc.renamed, checked: inc.files.every((f) => f.checked === 'sha256') ? 'sha256' : 'size' })
 
 // Stopped at the other end: what came so far is thrown away.

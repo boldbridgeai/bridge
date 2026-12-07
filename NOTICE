@@ -81,6 +81,12 @@ Copyright Lovell Fuller and contributors), installed with the app through npm wi
 License 3.0 or later (its source and licence are at https://github.com/lovell/sharp-libvips), and on
 PDFs with pdf-lib (https://github.com/Hopding/pdf-lib, MIT). On a Mac, reading pages and pictures,
 cutting out a background and finding faces use macOS's own Vision, PDFKit and Core Image.
+On a phone, the tools run in the app's page on the same pdf-lib and the browser's own pictures; the
+iPhone app scans paper, reads text and cuts out a background with iOS's own VisionKit and Vision,
+and the Android app with Google's ML Kit (https://developers.google.com/ml-kit, its own terms),
+through the Android app's Gradle dependencies. Password Generator's Words come from the EFF's long
+word list for passphrases (https://www.eff.org/dice), by the Electronic Frontier Foundation, under
+the Creative Commons Attribution 3.0 United States License.
 
 Scan QR code in a phone's browser reads the code with jsQR (https://github.com/cozmo/jsQR, Apache
 License 2.0) where the browser has no QR code reader of its own.

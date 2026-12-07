@@ -108,7 +108,11 @@ export function cleanInput(ev) {
     return { t: 'wheel', dx: c(ev.dx), dy: c(ev.dy), ...(at.x == null || at.y == null ? {} : at) }
   }
   if (ev.t === 'key') return typeof ev.code === 'string' && Object.hasOwn(KEYS, ev.code) ? { t: 'key', code: ev.code, down: ev.down === true } : null
-  if (ev.t === 'text') return typeof ev.s === 'string' && ev.s.length ? { t: 'text', s: ev.s.slice(0, 2000) } : null
+  if (ev.t === 'text') {
+    if (typeof ev.s !== 'string') return null
+    const s = ev.s.replace(/\0/g, '').slice(0, 2000)
+    return s.length ? { t: 'text', s } : null
+  }
   return null
 }
 

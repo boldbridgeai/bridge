@@ -38,20 +38,26 @@ span.rec-dot { animation: none; }
 .app.narrow .rec-name { display: none; }
 .app.narrow .rec-pill { padding: 0 9px; gap: 6px; }
 
-.mt-home, .mt-page { height: 100%; overflow: auto; padding: 22px clamp(14px, 3vw, 32px) 28px; background: var(--pane); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; }
+.mt-home, .mt-page { height: 100%; overflow: auto; padding: 22px clamp(14px, 3vw, 32px) 28px; background: var(--pane); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; }
 .mt-home { max-width: 860px; width: 100%; margin: 0 auto; }
-.mt-next { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line-2)); background: color-mix(in srgb, var(--accent) 6%, var(--pane)); }
+/* The next meeting, a list's day and the first-time setup: Solid cards, as Home's tiles are, with
+   colour on their icons only. */
+.mt-next { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }
 .mt-next > div { display: grid; flex: 1; min-width: 0; }
 .mt-next b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-empty { display: grid; justify-items: center; gap: 4px; padding: 36px 16px; text-align: center; border-radius: 14px; border: 1px dashed var(--line-2); color: var(--ink-2); }
-.mt-empty p { margin: 0; max-width: 460px; }
-.mt-empty > svg { color: var(--ink-3); margin-bottom: 6px; }
-.mt-search { height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 13px var(--font); }
-.mt-group { display: grid; gap: 2px; }
-.mt-group h3 { margin: 8px 0 4px; font: 600 11px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
-.mt-row { display: flex; align-items: center; gap: 10px; padding: 0 0 0 10px; border-radius: 9px; color: var(--ink); }
+.mt-empty.next { max-width: none; margin: 0; border-radius: var(--r-card); border: 1px dashed var(--line-2); }
+.mt-empty .next-t { max-width: 480px; gap: 6px; }
+.mt-search { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 13.5px var(--font); }
+.mt-search:focus { border-color: var(--accent); background: var(--pane); outline: none; }
+/* (Not overflow: hidden for its corners: in the list, a scroll container of its own, a long list
+   would squeeze each day to nothing. The last row's corners are rounded instead.) */
+.mt-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }
+.mt-group h3 { margin: 0; padding: 10px 14px 6px; font: 650 11.5px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.mt-row { display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; color: var(--ink); border-top: 1px solid var(--line); }
+.mt-group h3 + .mt-row { border-top: 0; }
+.mt-group > .mt-row:last-child { border-radius: 0 0 calc(var(--r-card) - 1px) calc(var(--r-card) - 1px); }
 .mt-row:hover, .mt-row:focus-within { background: var(--pane-2); }
-.mt-row-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; padding: 9px 10px 9px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; outline: none; }
+.mt-row-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; padding: 11px 14px 11px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; outline: none; }
 .mt-pickbar { margin: -4px 0 -6px; }
 .mt-row-main { display: grid; flex: 1; min-width: 0; }
 .mt-row-main b { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -159,7 +165,7 @@ span.rec-dot { animation: none; }
 .mt-cite:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .mt-ask-clear { justify-self: start; }
 /* Ask about your meetings, at the top of the Meetings page. */
-.mt-askall { border-top: 0; padding: 10px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--pane-2); }
+.mt-askall { border-top: 0; padding: 10px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--pane-2); }
 .mt-askall .mt-askbox { background: var(--pane); }
 /* A search hit: where it was found, and the words around it. */
 .mt-hit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
@@ -225,7 +231,7 @@ span.rec-dot { animation: none; }
 /* In the sidebar, kept in sight above Spaces' heading while you pick down a long list. */
 .rail-meetings .mt-bulk.compact { position: sticky; bottom: 44px; z-index: 2; }
 .mt-pick { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-.mt-row.picked { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.mt-row.picked { background: var(--accent-soft); }
 
 /* "Zoom call started. Take notes?" and "The call ended. Stop recording?" (CallPrompt). */
 .call-prompt { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 70; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; width: max-content; max-width: min(620px, calc(100vw - 24px)); padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .18); animation: call-in .18s ease-out; }
@@ -557,7 +563,8 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
    PaneHeader): the name, when, who and where the notes are, changed or opened in place. */
 .mt-view { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100%; min-height: 0; min-width: 0; background: var(--pane); }
 .mt-view > .mt-page, .mt-view > .mt-home { height: auto; min-height: 0; overflow: auto; }
-.mt-view .pane-titles h2 { padding-left: 4px; }
+/* (Only a name you can change in place sits in from the edge, to line up with its box.) */
+.mt-view .pane-titles h2:has(.mt-title) { padding-left: 4px; }
 .mt-view .menu .menu-item { white-space: nowrap; }
 .mt-view .pane-titles .mt-title { display: block; max-width: 100%; field-sizing: content; min-width: 4ch; margin-left: -4px; padding: 1px 4px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 600 13.5px var(--font); outline: none; text-overflow: ellipsis; }
 .mt-view .pane-titles .mt-title:hover, .mt-view .pane-titles .mt-title:focus { background: var(--pane-2); }
@@ -644,16 +651,16 @@ span.mt-when { cursor: default; }
 .mt-row-file { flex: none; color: var(--ink-3); }
 
 /* Speech to text not set up yet (SpeechSetup.jsx) */
-.mt-setup { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warning) 10%, var(--pane)); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); color: var(--ink); }
+.mt-setup { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px; background: var(--pane-2); border: 1px solid var(--line); color: var(--ink); }
 .mt-setup > svg { flex: none; margin-top: 2px; color: var(--warning); }
 .mt-setup-main { flex: 1 1 240px; min-width: 0; display: grid; gap: 2px; }
 .mt-setup-main b { font-size: 13px; }
 .mt-setup-btns { display: flex; gap: 6px; flex-wrap: wrap; }
 /* The first time in Meetings: the setup, each step a tick or one button. */
-.mt-first { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; background: var(--pane); border: 1px solid var(--line); color: var(--ink); }
-.mt-first-head { display: flex; align-items: flex-start; gap: 10px; }
-.mt-first-head > svg { flex: none; margin-top: 2px; color: var(--accent); }
+.mt-first { display: grid; gap: 12px; padding: 16px 18px; border-radius: var(--r-card); background: var(--pane); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ink); }
+.mt-first-head { display: flex; align-items: center; gap: 12px; }
 .mt-first-head > div { display: grid; gap: 2px; }
+.mt-first-head b { font-size: 14px; font-weight: 650; }
 .mt-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .mt-step { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .mt-step:first-child { border-top: 0; }
@@ -737,7 +744,7 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-archived svg { margin-right: 2px; }
 .mt-in svg { vertical-align: -1px; }
 .mt-places { display: flex; flex-wrap: wrap; gap: 6px; }
-.mt-places button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink-2); font: 500 12.5px var(--font); }
+.mt-places button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--pane-2); color: var(--ink-2); font: 500 12.5px var(--font); }
 .mt-places button:hover { color: var(--ink); }
 .mt-places button.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); background: color-mix(in srgb, var(--accent) 12%, var(--pane)); color: var(--ink); }
 /* The tags to show only the meetings with (tags.jsx), under the folders: quieter than them, the
@@ -1040,7 +1047,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-tick-hit { display: inline-grid; place-items: center; flex: none; cursor: pointer; }
 .app.narrow .mt-view .mt-tick-hit { width: 40px; height: 40px; margin: -8px -6px -8px -10px; }
 .app.narrow .mt-view .mt-tick-hit > input { width: 20px; height: 20px; margin: 0; }
-.app.narrow .mt-view .mt-row { padding-left: 4px; }
+.app.narrow .mt-view .mt-row { padding-left: 14px; }
 /* A meeting's name in the list wraps rather than being cut off. */
 .app.narrow .mt-view .mt-row-main b { white-space: normal; overflow-wrap: anywhere; }
 .app.narrow .mt-view .mt-assist-on { min-height: 40px; }

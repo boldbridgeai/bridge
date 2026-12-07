@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
-import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, forget as forgetLog } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
@@ -53,6 +53,7 @@ import * as savedPrompts from './prompts.js'
 import { search as searchSessions } from './search.js'
 import http from 'node:http'
 import { makeQuota, makeWeather, makeMortgage } from './feeds.js'
+import * as calcRates from './rates.js'
 import * as mk from './market.js'
 import * as routines from './routines.js'
 import * as cmdHistory from './cmdhistory.js'
@@ -128,13 +129,18 @@ import * as windowkey from './windowkey.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import * as doctext from './doctext.js'
 import * as tools from './tools/index.js'
+import * as spaceRecs from './tools/space.js'
+import * as keptWork from './tools/kept.js'
+import { keeper as awakeKeeper } from './awake.js'
+import { appsMay, KEPT_DAYS, TOOLS as TOOL_LIST } from '../src/tools.js'
 import * as studioFound from './studiofound.js'
 import * as commentAssist from './commentassist.js'
 import * as explorer from './explorer.js'
+import * as filemap from './filemap/index.js'
 import * as studioApps from './studioapps.js'
 import * as openIn from './openin.js'
 import { terminals, autoTerminal, openAttach, openCommand, opened as terminalOpened } from './terminal.js'
-import { mcpRoutes, bridgeMcp } from './mcp.js'
+import { mcpRoutes, bridgeMcp, terminalCommand } from './mcp.js'
 import { make as makeMcpTools } from './mcptools.js'
 import { make as makeOutside } from './outside.js'
 import { makeFrontDesk, SPACE as BOT_RUNS } from './frontdesk.js'
@@ -164,6 +170,8 @@ import * as machines from './machines.js'
 import { machine } from './machine.js'
 import { osVersion, chipOf, memoryRange, coreRange } from './system.js'
 import * as transfers from './transfers.js'
+import * as passit from './passit.js'
+import { LIMITS as PASS_LIMITS, FILE_MAX as PASS_FILE_MAX, IMAGE_TYPES as PASS_IMAGE_TYPES } from '../shared/passit.js'
 import * as backup from './backup.js'
 import * as backupFolder from './backupfolder.js'
 import * as botfiles from './botfiles.js'
@@ -181,7 +189,7 @@ import { makeModels, forLaunch, validModel, remember as rememberModel } from './
 import { planOf, recommend, suggestEffort, isEffort } from '../src/recommended.js'
 import { makeHandoff } from './handoff.js'
 import { makeAutoHandoff } from './autohandoff.js'
-import { normalizeModelRouter, normalizeHandoffFlow, hasCustomModelRouter, suggestHandoffSteps } from '../shared/router.js'
+import { normalizeModelRouter, normalizeHandoffFlow, hasCustomModelRouter, suggestHandoffSteps, AUTO, autoOrder, autoShort } from '../shared/router.js'
 import * as asks from './asks.js'
 import * as askApp from './askapp.js'
 import { make as makeRemindMe } from './remindme.js'
@@ -494,7 +502,7 @@ app.use(async (req, res, next) => {
   let goes = []
   // Not worked out (the agents' list didn't answer, say): nothing goes from the phone, rather than
   // going without the question (App Review 5.1.2(i): never sent before it's allowed).
-  try { goes = [].concat((await gate[1](req, gate[0].exec(at))) || []).filter((x) => x?.provider) } catch { return res.status(503).json({ error: 'Bridge AI couldn\'t tell which AI provider this would go to, so nothing was sent. Try again in a moment.', code: 'consentUnknown' }) }
+  try { goes = [].concat((await gate[1](req, gate[0].exec(at))) || []).flat().filter((x) => x?.provider) } catch { return res.status(503).json({ error: 'Bridge AI couldn\'t tell which AI provider this would go to, so nothing was sent. Try again in a moment.', code: 'consentUnknown' }) }
   try { for (const g of goes) aiConsent.need(g.provider, g.feature) } catch (e) { if (aiConsent.isConsent(e)) return res.status(409).json({}); throw e }
   next()
 })
@@ -1026,6 +1034,36 @@ app.get('/api/files/info', fsWrap(async (req) => { const q = await fsAt(req); re
 app.get('/api/files/size', fsWrap(async (req, res) => { const q = await fsAt(req); return explorer.size(q.dir, q.path, { signal: leaving(req, res) }) }))
 app.get('/api/files/search', fsWrap(async (req, res) => { const q = await fsAt(req); return explorer.search(q.root, q.dir, q.path, String(req.query.q || '').slice(0, 100), { hidden: req.query.hidden === '1', signal: leaving(req, res) }) }))
 
+// ---------- AI File Map (server/filemap/): local async folder index & entity-linked search ----------
+// (A device sees what's indexed, never the folders it could add: those are picked here, hereOnly.)
+app.get('/api/filemap/status', fsWrap(async (req) => filemap.status({ suggest: fromHere(req) })))
+app.post('/api/filemap/folders', fsWrap(async (req) => {
+  hereOnly(req, 'Manage AI File Map folders')
+  const body = req.body || {}
+  const wait = body.wait === true
+  if (typeof body.remove === 'string' && body.remove.trim()) return filemap.removeFolder(body.remove)
+  if (typeof body.add === 'string' && body.add.trim()) return filemap.addFolder(body.add, { wait, here: fromHere(req) })
+  if (Array.isArray(body.folders)) return filemap.setFolders(body.folders, { wait, here: fromHere(req) })
+  throw Object.assign(new Error('Send add, remove, or folders'), { status: 400 })
+}))
+app.post('/api/filemap/reindex', fsWrap(async (req) => {
+  hereOnly(req, 'Refresh AI File Map')
+  const force = req.body?.force === true
+  if (req.body?.wait === true) return filemap.reindex({ force })
+  void filemap.triggerReindex({ force })
+  return filemap.status()
+}))
+app.get('/api/filemap/search', fsWrap(async (req) => filemap.search(String(req.query.q || '').slice(0, 200), {
+  entity: String(req.query.entity || '').slice(0, 120),
+  meetingId: String(req.query.meetingId || '').slice(0, 120),
+  folder: String(req.query.folder || '').slice(0, 500),
+  limit: Number(req.query.limit) || 20,
+})))
+app.post('/api/filemap/open', fsWrap(async (req) => {
+  hereOnly(req, 'Open a file')
+  return filemap.openFile(String(req.body?.path || ''), { reveal: req.body?.reveal === true })
+}))
+
 // ---------- Studio (studio.js) ----------
 // Its files are named as Files names them: root (an agent's pane, or place:<id>) and a path in it.
 // Ask an agent sends the change to the agent you pick (pane), or starts one in the file's folder.
@@ -1413,12 +1451,16 @@ app.get('/api/frames/:id', (req, res) => {
 const tx = (fn) => async (req, res) => {
   try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.missing ? { missing: true } : {}) }) }
 }
-// Who's sending: another of your devices, a paired phone (through the relay), or this computer.
+// Who's sending: another of your devices, a paired phone (through the relay), or this computer. One
+// this computer doesn't have (removed meanwhile) is unknown, and turned away (transfers.js begin). A
+// phone of another of your computers' through it (as that computer says: machines.js forHeaders) is
+// sending what its share sheet took, so what it sends is taken as a phone's is (viaPhone).
 const sender = (req) => {
   const id = req.headers['x-bridge-relay']
   if (!id) return fromHere(req) ? { kind: 'here', id: 'here', here: true } : { kind: 'browser', id: 'browser' }
   const d = relay.deviceOf(id)
-  return { kind: d?.kind === 'computer' ? 'machine' : 'phone', id: String(id), name: d?.name || null }
+  if (!d) return { kind: 'unknown', id: String(id) }
+  return { kind: d.kind === 'computer' ? 'machine' : 'phone', id: String(id), name: d.name || null, ...(d.kind === 'computer' && req.headers['x-bridge-for-kind'] === 'phone' ? { viaPhone: true } : {}) }
 }
 transfers.use({
   rootOf,
@@ -1495,6 +1537,84 @@ app.put('/api/transfers/in/:id/:i', express.raw({ type: () => true, limit: '9mb'
 app.post('/api/transfers/in/:id/:i/done', tx((req) => transfers.fileDone(req.params.id, req.params.i, req.body?.sha256 || null)))
 app.post('/api/transfers/in/:id/done', tx((req) => transfers.finish(req.params.id)))
 app.delete('/api/transfers/in/:id', tx((req) => transfers.drop(req.params.id, sender(req))))
+
+// ---------- Pass It: copy on one of your devices, paste on another (passit.js) ----------
+// Who's passing or taking: this computer itself (its own windows), a phone paired here (kept and let
+// in), a phone of another of your computers' through it (as that computer says which: the phone's own
+// pairing here through it, when it has one), or a linked computer itself. Nothing else: no page
+// showing another computer's Bridge AI here, no browser over Tailscale, no device not kept here.
+function passAsker(req) {
+  if (atThisComputer(req)) return { kind: 'here', id: 'here', name: relay.thisName() }
+  const no = (msg) => { throw Object.assign(new Error(msg), { status: 403, code: 'notYours' }) }
+  const id = provenDevice(req)
+  const d = id ? relay.deviceOf(id) : null
+  if (!d) return no(req.machinePage ? `Open Pass It in Bridge AI on ${relay.thisName()} itself.` : 'Pass It works between your own devices through your relay. Pair this one with your computer first, in Settings › Devices & Access › Phone there.')
+  if (d.fresh) return no(`Keep this device in Bridge AI on ${relay.thisName()} first.`)
+  if (d.kind !== 'computer') return remote.admits(d.id) ? { kind: 'phone', id: d.id, name: d.name } : no(`${relay.thisName()} hasn't let this phone in.`)
+  const m = machines.ofDevice(d)
+  if (!m) return no('That computer isn\'t linked with this one.')
+  if (computerItself(req)) return { kind: 'computer', id: m.id, name: m.name }
+  const forId = req.headers['x-bridge-for-id']
+  if (req.headers['x-bridge-for-kind'] === 'phone' && typeof forId === 'string' && /^[\w-]{1,40}$/.test(forId)) {
+    let name = ''
+    try { name = decodeURIComponent(String(req.headers['x-bridge-for-name'] || '')).slice(0, 60) } catch { /* as it came */ }
+    const own = relay.pairedThrough(d.id, forId).find((x) => remote.admits(x))
+    return { kind: 'phone', id: own || `${d.id}.${forId}`, name: (own && relay.deviceOf(own)?.name) || name || 'Phone', through: m.name, via: d.id }
+  }
+  return no(`Open Pass It in Bridge AI on ${relay.thisName()} itself.`)
+}
+passit.use({
+  tellApp: (event, data) => tellApp(event, data),
+  changed: () => { for (const c of clients) if (c.fleetDeltas) c.write('event: changed\ndata: {"what":"passit"}\n\n') },
+  notifyPhone: (device, note) => { notify.send({ kind: 'passit', ...note, only: { devices: [device] } }).catch(() => {}) },
+  admits: (id) => remote.admits(id),
+})
+// A picture or a file comes as it is (its kind, name and type in the address); words and links as
+// JSON, { kind, text }, or as text.
+const passRaw = express.raw({ type: () => true, limit: PASS_FILE_MAX + 64 * 1024 })
+const passBody = (req, res, next) => passRaw(req, res, (e) => (e ? res.status(e.status === 413 ? 413 : 400).json(e.status === 413 ? { error: `That's too big: Pass It takes up to ${PASS_LIMITS.fileMB} MB.`, code: 'tooBig' } : { error: 'It didn\'t come through whole. Try again.' }) : next()))
+const passWhat = (req) => {
+  if (req.body && !Buffer.isBuffer(req.body) && typeof req.body === 'object') return { kind: req.body.kind === 'link' ? 'link' : 'text', text: req.body.text }
+  const kind = String(req.query.kind || 'text')
+  const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
+  return kind === 'text' || kind === 'link' ? { kind, text: buf.toString('utf8') } : { kind, name: String(req.query.name || ''), type: String(req.query.type || ''), buf }
+}
+// What's passed, kept, and where it can go: this computer's whole list; a phone's own.
+app.get('/api/passit', wrap(async (req) => { const a = passAsker(req); await passit.retry().catch(() => {}); return passit.list(a) }))
+// To one of your devices (to: its id, or 'here').
+app.post('/api/passit/send', passBody, wrap((req) => passit.send(passAsker(req), String(req.query.to || req.body?.to || ''), passWhat(req))))
+// To this computer: from another of yours, or a phone.
+app.post('/api/passit/in', passBody, wrap(async (req) => ({ item: await passit.receive(passAsker(req), passWhat(req), { auto: req.query.auto === '1' }) })))
+// What's copied on this computer: passed from here to one of your devices, or taken by a phone of
+// yours on a tap there (when this computer lets phones take it).
+app.post('/api/passit/copied', wrap(async (req) => {
+  const a = passAsker(req)
+  if (a.kind === 'computer') throw Object.assign(new Error('Another computer passes what\'s copied on it, not what\'s copied here.'), { status: 403 })
+  const it = await passit.copied(a, String(req.body?.to || ''))
+  return a.kind === 'phone' ? passit.take(a, it.id) : { item: it }
+}))
+app.post('/api/passit/:id/take', wrap((req) => passit.take(passAsker(req), req.params.id)))
+app.get('/api/passit/:id/file', (req, res) => {
+  try {
+    const f = passit.file(passAsker(req), req.params.id)
+    // Shown in place only as a picture (never as a page: nothing passed runs here), else saved.
+    const picture = PASS_IMAGE_TYPES.includes(f.type) && req.query.save !== '1'
+    res.set({ 'Content-Type': picture ? f.type : 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", 'Content-Disposition': `${picture ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}` })
+    // (The data folder is a dot folder: allowed for this one file.)
+    res.sendFile(f.path, { dotfiles: 'allow' }, (e) => { if (!e) f.done(); else if (!res.headersSent) res.status(404).json({ error: 'It isn\'t kept here any more.' }) })
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }) }
+})
+// What came in, on this computer's clipboard again; and what's kept, removed.
+app.post('/api/passit/:id/clipboard', wrap((req) => { if (passAsker(req).kind !== 'here') throw Object.assign(new Error(`Put it on the clipboard in Bridge AI on ${relay.thisName()} itself.`), { status: 403 }); return passit.again(req.params.id) }))
+app.delete('/api/passit/:id', wrap((req) => passit.remove(passAsker(req), req.params.id)))
+app.post('/api/passit/clear', wrap((req) => passit.clear(passAsker(req))))
+// Copy Here, Paste There and the rest: only at this computer itself, never from a phone or another
+// computer (one that could turn it on could have everything you copy here sent to it).
+app.put('/api/passit/settings', wrap((req) => {
+  if (!atThisComputer(req)) throw Object.assign(new Error(`Pass It's settings are changed in Bridge AI on ${relay.thisName()} itself.`), { status: 403, code: 'computerOnly' })
+  agentHold(req)
+  return passit.setSettings(req.body || {})
+}))
 
 // ---------- Dev servers (the Preview tab) ----------
 // The web servers running from the agent's folder, and the project's own ways to start one.
@@ -1943,7 +2063,7 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
 }))
 app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req.params.pane, req.params.id); screenUse.forget(req.params.id); pushFleet(); return { ok: true } }))
 // The message box's model menu: what the agent is on, and switching it (models.js).
-makeModels({ rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet() }).routes(app, wrap)
+makeModels({ rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet(), autoOf: (a) => chatAuto({ project: chatInFolder(a.cwd) }) }).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
 const handoff = makeHandoff({ rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) })
 handoff.routes(app, wrap)
@@ -2585,10 +2705,15 @@ app.get('/api/events', (req, res) => {
   // asks this computer to allow something (fixes.js askHere).
   // (Only from this computer itself: never a device's, nor a browser through Tailscale.)
   const appFeed = req.headers['x-bridge-desktop'] && atThisComputer(req)
+  // ...and the tool jobs as they move, for the Dock and the menu bar (desktop/toolprogress.js).
+  if (appFeed) res.write(`event: tools\ndata: ${JSON.stringify(tools.active())}\n\n`)
   const off = appFeed ? fixes.onAsk((a) => res.write(`event: fix-ask\ndata: ${JSON.stringify(a)}\n\n`)) : null
   // ...and what Remote Screen and Preview needs of it (remote.js): its capture window, a project's
   // app drawn off screen for a phone, and the badge that says this screen is being seen.
-  const offRemote = appFeed ? remote.onDesktop((ev) => res.write(`event: remote\ndata: ${JSON.stringify(ev)}\n\n`)) : null
+  // Gated on the app's window MAC (signWindow) so a local program with only api-token cannot hijack
+  // the desktop feed, steal need-capture tokens, or forge capture/control state.
+  const remoteAppFeed = req.headers['x-bridge-desktop'] && signWindow(req)
+  const offRemote = remoteAppFeed ? remote.onDesktop((ev) => res.write(`event: remote\ndata: ${JSON.stringify(ev)}\n\n`)) : null
   // ...and your signatures' list's version and whether Ask Before Signing is on, which the app keeps
   // where a copy of the list put back can't reach (signstore.js, appkeys.js).
   const offSign = appFeed ? signStore.onChange((st) => res.write(`event: sign-state\ndata: ${JSON.stringify(st)}\n\n`)) : null
@@ -4157,13 +4282,35 @@ app.get('/api/upload/raw', (req, res) => {
 // live feed (changed: tools) as it moves, and what it made can come to the device that asked. Off
 // in Settings › You (or its tile's menu on Home): no tool runs, and none is offered.
 const atComputer = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req)
+// Who may move Recommendations to the Trash, or have macOS ask about Downloads (tools/space.js
+// personOf), as Ask From Any App and signing check: one of this computer's own app windows (its
+// proof over the request: windowkey.js), never while an agent has the screen with nobody at it
+// lately (@screen: it could press OK), or a phone of yours paired here, kept and let in, the relay
+// proving it ran the request for it. Never a program with the key, a browser tab, Tailscale or
+// another of your computers. 'window', 'phone', or null.
+const spacePerson = spaceRecs.personOf({
+  window: (req) => windowkey.fromWindow(req, atThisComputer(req)), held: () => remote.heldForAgent(),
+  phone: (req) => { const id = signPhoneOf(req); return id ? relay.deviceOf(id) : null },
+})
+// A move from a phone: every window here says so, naming it (ToolHost.jsx), as a screen session's card does.
+const spaceMoved = () => { for (const c of clients) if (c.fleetDeltas) c.write('event: changed\ndata: {"what":"space-moved"}\n\n') }
 let toolsTold = 0
+let toolsLater = null
 const toolsChanged = () => {
-  // (A word a few times a second at most: each window asks for the jobs once it hears it.)
-  if (Date.now() - toolsTold < 250) return
+  // (A word a few times a second at most: each window asks for the jobs once it hears it; the last
+  // word of a burst is said too, a moment later, so a job that ends is never missed.)
+  if (Date.now() - toolsTold < 250) { if (!toolsLater) { toolsLater = setTimeout(() => { toolsLater = null; toolsChanged() }, 260); toolsLater.unref?.() } return }
   toolsTold = Date.now()
   for (const c of clients) if (c.fleetDeltas) c.write('event: changed\ndata: {"what":"tools"}\n\n')
+  // The desktop app's own feed: the jobs as they are, for the Dock and the menu bar.
+  const line = `event: tools\ndata: ${JSON.stringify(tools.active())}\n\n`
+  for (const c of appFeeds) c.write(line)
 }
+// A long job keeps the computer awake while it runs (awake.js, as a reachable phone does).
+const toolsAwake = awakeKeeper('Finishing a tool\'s job in Bridge AI')
+// The folders the tools (and what they keep of your work) stay out of: Bridge AI's own, and the ones
+// that hold keys.
+const toolsKeptOut = () => [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(os.homedir(), d))]
 tools.configure({
   root: ROOT, rootOf, safePath: files.safePath, locate: explorer.locate, notFromAfar: explorer.notFromAfar, uploads: UPLOADS,
   downloads: () => process.env.BRIDGE_DOWNLOADS || path.join(os.homedir(), 'Downloads'),
@@ -4174,23 +4321,82 @@ tools.configure({
   counted: (id, door, phone) => { counts.toolRan(id, door); if (phone) counts.add('tools.phone') },
   failed: () => counts.add('fail.tool'),
   changed: () => toolsChanged(),
+  awake: toolsAwake,
+  // A long job that ended: a notification, on your phone too (notify.js onTool), and the app's own
+  // (desktop/toolprogress.js) from its feed.
+  ended: (j, ms) => { notify.onTool(j, ms, cfg)?.catch?.(() => {}); toolsChanged() },
+  // AI apps and Terminal: only the tools you let them run (Settings › MCP Servers › Tools They Can Run).
+  appMay: (t) => appsMay(t, cfg.toolsForApps),
   // The screens (tools/machine.js): what they found, kept here; the folders What's Using Space
   // leaves alone unless picked (those macOS asks about, cloud drives, the ones that hold keys); the
   // drives by name; this computer's name, on the phone.
   kept: () => path.join(DATA, 'tools-kept.json'),
   guardOf: explorer.guardOf, cloudOf: explorer.cloudOf, mayLook: projects.mayLook, noteAsked: projects.noteAsked, drives: explorer.drives,
-  keptOut: () => [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(os.homedir(), d))],
+  keptOut: toolsKeptOut,
   name: () => relay.thisName(),
+  // Network Speed's relay, timed; Recommendations' iPhone backups (Full Disk Access, never asked
+  // for), and what goes to the Trash from it.
+  relay: () => relay.relayUrl(),
+  fullDisk: async () => !IS_MAC || (await fixes.check('full-disk')).state === 'ok',
+  trash: (abs) => files.toTrash(abs),
+  // Where the Trash keeps what it takes, to see the very file went there: this disk's, read only with
+  // Full Disk Access on a Mac (macOS keeps it from apps without); none on Windows (the Recycle Bin
+  // renames what it takes). A test's stand-in Trash keeps its own.
+  trashDir: async () => (process.env.BRIDGE_TRASH ? process.env.BRIDGE_TEST_TRASH_DIR || null
+    : IS_MAC ? ((await fixes.check('full-disk')).state === 'ok' ? path.join(os.homedir(), '.Trash') : null)
+      : IS_WIN ? null : path.join(os.homedir(), '.local', 'share', 'Trash', 'files')),
 })
+// What a stopped server left set aside as it moved Recommendations to the Trash: back, or said.
+tools.settleSpace().catch(() => {})
 const toolsOff = featureOff('tools')
 app.get('/api/tools', toolsOff, wrap(async () => tools.catalog()))
 app.post('/api/tools/run', toolsOff, async (req, res) => {
   try {
     const b = req.body || {}
     if (typeof b.tool !== 'string') return res.status(400).json({ error: 'Which tool?' })
-    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts: b.opts || {}, door: String(b.door || 'page'), here: atComputer(req), phone: isPhone(req) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
-  } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
+    const door = String(b.door || 'page')
+    // Terminal's `bridge-ai tool run` (door cli): at this computer only, where it may name a folder
+    // for what's made (out); only the tools you let AI apps and Terminal run (tools/index.js).
+    if (door === 'cli' && !fromHere(req)) return res.status(403).json({ error: 'Only on the computer Bridge AI runs on' })
+    const out = door === 'cli' && typeof b.out === 'string' && b.out ? b.out : null
+    // (Look in Downloads, which has macOS ask, only when a person pressed it.)
+    const opts = b.tool === 'space-recs' && spacePerson(req)?.as !== 'window' ? { ...b.opts, downloads: false } : b.opts || {}
+    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts, door, here: atComputer(req), phone: isPhone(req), out }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
+  } catch (e) { res.status(e.code === 'toolOff' ? 403 : e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.code === 'toolOff' ? { code: 'toolOff' } : {}), ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
 })
+// The jobs running here and the ones that ended lately, wherever they were started, and whether the
+// computer is kept awake for them (Home, the Tools page, the phone).
+app.get('/api/tools/jobs', toolsOff, (req, res) => res.json(tools.active()))
+// Kept work (tools/kept.js): what you left in each tool's form, 7 days, on this computer; Keep Your
+// Work off (tools.keepWork: false), nothing. The same for this computer's window and a phone.
+// Read back, each with only its files still there (one gone, or now in a folder Bridge AI keeps out
+// of, let go; from a device, one macOS hasn't let Bridge AI into yet not shown).
+keptWork.configure({ file: () => path.join(DATA, 'tools-work.json'), on: () => cfg.tools?.keepWork !== false, rootOf, safePath: files.safePath, notFromAfar: explorer.notFromAfar, keptOut: toolsKeptOut })
+app.get('/api/tools/work', toolsOff, wrap(async (req) => ({ on: cfg.tools?.keepWork !== false, days: KEPT_DAYS, items: await keptWork.list({ here: atComputer(req) }) })))
+app.put('/api/tools/work/:id', toolsOff, (req, res) => {
+  try { res.json({ item: keptWork.put(String(req.params.id), req.body || {}) }) } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
+})
+app.delete('/api/tools/work', toolsOff, (req, res) => { keptWork.clear(); res.json({ ok: true }) })
+app.delete('/api/tools/work/:id', toolsOff, (req, res) => { keptWork.clear(String(req.params.id)); res.json({ ok: true }) })
+// The tools AI apps and Terminal are offered, each with its switch (Settings › MCP Servers › Tools
+// They Can Run; Terminal's `bridge-ai tool list`). A switch turned on only at this computer (one
+// that lets an app touch your files is a guardrail, as the MCP server's own is); off from anywhere.
+app.get('/api/tools/apps', toolsOff, wrap(async () => ({ tools: (await tools.forApps()).map((t) => ({ id: t.id, name: t.name, about: t.about, group: t.group, icon: t.icon, color: t.color || null, files: t.files, min: t.min || null, max: t.max || null, takes: t.takes, opts: t.opts || [], on: t.on, touches: t.touches || null })) })))
+const TOOLS_BY_ID = new Map(TOOL_LIST.map((t) => [t.id, t]))
+// { id, on }, or several at once ({ ids, on }: All On and All Off).
+app.post('/api/tools/apps', toolsOff, wrap(async (req) => {
+  const on = req.body?.on === true
+  const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(String))].slice(0, TOOL_LIST.length) : [String(req.body?.id || '')]
+  if (!ids.length || ids.some((id) => !TOOLS_BY_ID.has(id))) throw Object.assign(new Error('There\'s no tool by that name.'), { status: 404 })
+  if (on) onComputer(req)
+  afterChange(settings.patch({ toolsForApps: Object.fromEntries(ids.map((id) => [id, on])) }))
+  const said = ids.map((id) => ({ id, on: appsMay(TOOLS_BY_ID.get(id), cfg.toolsForApps) }))
+  return Array.isArray(req.body?.ids) ? { tools: said } : said[0]
+}))
+// The bridge-ai command in Terminal (mcp.js terminalCommand): whether it's on PATH, and added on PATH
+// only when you press Add the Command, at this computer.
+app.get('/api/tools/command', wrap(() => terminalCommand.status()))
+app.post('/api/tools/command', wrap(async (req) => { onComputer(req); return terminalCommand.add() }))
 app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
   const j = tools.job(req.params.id)
   if (!j) return res.status(404).json({ error: 'That job isn\'t here any more' })
@@ -4199,11 +4405,27 @@ app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
   res.json(tools.get(req.params.id))
 })
 app.post('/api/tools/jobs/:id/stop', toolsOff, wrap((req) => tools.stop(req.params.id)))
+// Calculate and Convert's currency rates (rates.js): fetched only when asked (?fresh=1 asks again);
+// ?kept=1 says what's kept without fetching. (Not Tools': the calculator works with Tools off.)
+app.get('/api/calc/rates', wrap((req) => (req.query.kept === '1' ? { rates: calcRates.last() } : calcRates.rates({ fresh: req.query.fresh === '1' }).then((r) => ({ rates: r })))))
 // A tool with a screen of its own (Network Speed, What's Using Space, Battery Health, Disk Speed):
 // what it found last, kept here, and how the run now is going, for this computer's window and a
 // phone alike. ?folder: the one picked (What's Using Space, Disk Speed), for its disk.
 app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
-  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req) })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req), person: req.params.id === 'space-recs' ? spacePerson(req)?.as || null : null })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+})
+// What's Using Space's Recommendations, ticked and OK'd, to the Trash (tools/space.js): from this
+// computer's window or a phone, each path as the person saw it, and only one the last look found.
+app.post('/api/tools/space/trash', toolsOff, async (req, res) => {
+  try {
+    const who = spacePerson(req)
+    if (!who) return res.status(403).json({ error: 'These go to the Trash only from this computer\'s own Bridge AI window, or your phone.', code: 'person' })
+    const b = req.body || {}
+    const r = await tools.spaceTrash({ at: String(b.at || ''), items: Array.isArray(b.items) ? b.items : [], here: who.as === 'window', by: who.as === 'phone' ? { name: who.name, kind: 'phone' } : null })
+    if (r.moved.length) counts.add('tools.space.trashed')
+    if (r.moved.length && who.as === 'phone') spaceMoved()
+    res.json(r)
+  } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null }) }
 })
 // A file a job made, to the device that asked (the phone's Save, a browser's Download).
 app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
@@ -4822,17 +5044,22 @@ function answeredFrom(req, paneId) {
 }
 // Who a Stop or Block came from, for the record: this computer, a device paired here, or one of
 // another computer's devices, as that computer says (from); names as they're shown (plainName).
-const whoAsks = (req, from) => {
-  const d = relay.deviceOf(req.headers['x-bridge-relay'])
-  if (!d) return req.headers['x-bridge-relay'] ? 'a device' : guard.viaTailnet(req) ? 'a device through Tailscale' : relay.thisName()
+const whoAsks = (req, from, id = req.headers['x-bridge-relay']) => {
+  const d = relay.deviceOf(id)
+  if (!d) return id ? 'a device' : guard.viaTailnet(req) ? 'a device through Tailscale' : relay.thisName()
   const f = plainName(from)
   return d.kind === 'computer' && f && f !== d.name ? `${f}, through ${plainName(d.name)}` : plainName(d.name)
 }
+// (For Remote Screen's record, a device only with its proof (relayproof.js): a program here that names
+// one is this computer.)
+const whoProven = (req, from) => whoAsks(req, from, provenDevice(req))
 // ---------- What a phone's request would send to an AI provider (aiconsent.js) ----------
 // For PHONE_GATES: { provider, feature } for each provider a route would send to now.
 // An agent by its kind ('chat': the model it talks to, else the first you reach, as it picks).
-async function kindGoes(kind, model, feature = 'agent') {
+// Auto: every provider it may go to, in its order (a phone OKs each before any of it is sent).
+async function kindGoes(kind, model, feature = 'agent', cwd = null) {
   if (!kind || kind === 'shell') return null
+  if (kind === 'chat' && model === AUTO) { const a = await chatAuto({ project: chatInFolder(cwd) }); return [...(a.short ? [a.short] : []), ...a.order].map((m) => ({ provider: aiConsent.ofModel(m.id), feature: 'chat' })) }
   if (kind === 'chat') return { provider: aiConsent.ofModel(model || (await chatModels.models().catch(() => []))[0]?.id), feature: 'chat' }
   return { provider: aiConsent.ofAgent(kind, adapter(kind).label), feature }
 }
@@ -4844,12 +5071,18 @@ async function paneGoes(paneId, feature = 'agent') {
   const cloud = /^cloud:([a-z]+):/.exec(id)
   if (cloud) return { provider: aiConsent.ofCloud(cloud[1]), feature: 'cloud' }
   const a = await paneOf(id)
-  return a ? kindGoes(a.kind, a.model, a.chief ? 'chief' : feature) : null
+  return a ? kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : feature, a.cwd) : null
 }
+// What a chat is on now: its log's newest (a /model typed in its terminal too, Auto's included),
+// else what it started on.
+const modelNow = (a) => { if (a.kind !== 'chat') return a.model; try { return loggedModel(a)?.reply?.model || a.model } catch { return a.model } }
 const chiefGoes = () => kindGoes(mainChief(lastFleet)?.kind || cfg.chief?.kind || 'claude', null, 'chief')
 const defaultGoes = (feature) => kindGoes(cfg.defaultAgent || 'claude', null, feature)
 // A model job's (Settings › Models for Each Task), or a meeting's job.
 const jobGoes = async (job, feature, o = {}) => ({ provider: aiConsent.ofModel((await pickFor(job, o).catch(() => null))?.id), feature })
+// A widget's (the maker's, an Agent widget's runs): the model it's asked on, which for quick jobs set
+// to a sign-in that can't answer with its tools off is the next that can (widgetModel.pick).
+const widgetGoes = async () => ({ provider: aiConsent.ofModel((await widgetModel.pick(null).catch(() => null))?.id), feature: 'widgets' })
 const meetingGoes = async (id, job, feature, model = null) => ({ provider: aiConsent.ofModel(await meetings.modelFor(id, job, model)), feature })
 // A meeting's transcription with this engine (none: the one set), and what runs by itself once it's
 // transcribed (the cleanup and the summary, unless they're off).
@@ -4877,17 +5110,17 @@ const PHONE_GATES = [
   [/^POST \/api\/panes\/([^/]+)\/input$/, async (req, m) => {
     if (req.body?.setup || !submits(req.body?.steps)) return null
     const a = await paneOf(decodeURIComponent(m[1]))
-    return a && !(a.status === 'blocked' && !freeText(req.body?.steps)) ? kindGoes(a.kind, a.model, a.chief ? 'chief' : 'agent') : null
+    return a && !(a.status === 'blocked' && !freeText(req.body?.steps)) ? kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : 'agent', a.cwd) : null
   }],
   [/^POST \/api\/panes\/([^/]+)\/text$/, (req, m) => (req.body?.enter || /[\r\n]/.test(String(req.body?.text ?? '')) ? paneGoes(decodeURIComponent(m[1])) : null)],
   [/^POST \/api\/(agents|panes)\/([^/]+)\/keys$/, async (req, m) => {
     if (!(req.body?.keys || []).some((k) => /^enter$/i.test(String(k)))) return null
     const a = await paneOf(decodeURIComponent(m[2]))
-    return a && a.status !== 'blocked' ? kindGoes(a.kind, a.model, a.chief ? 'chief' : 'agent') : null
+    return a && a.status !== 'blocked' ? kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : 'agent', a.cwd) : null
   }],
   // Starting one with something to do: a new agent (and the one it's compared with), a chat, Ask an
   // agent in Studio, a handoff to another kind, an email or the day's calendar to an agent.
-  [/^POST \/api\/agents\/launch$/, async (req) => (String(req.body?.prompt || '').trim() ? [await kindGoes(kindOr(req.body?.kind), req.body?.model), ...(req.body?.alsoKind ? [await kindGoes(req.body.alsoKind, req.body?.alsoModel)] : [])] : null)],
+  [/^POST \/api\/agents\/launch$/, async (req) => (String(req.body?.prompt || '').trim() ? [await kindGoes(kindOr(req.body?.kind), req.body?.model, 'agent', req.body?.cwd), ...(req.body?.alsoKind ? [await kindGoes(req.body.alsoKind, req.body?.alsoModel)] : [])] : null)],
   [/^POST \/api\/chats$/, (req) => (String(req.body?.prompt || '').trim() ? kindGoes(kindOr(req.body?.kind), req.body?.model) : null)],
   [/^POST \/api\/studio\/ask$/, (req) => (req.body?.pane ? paneGoes(req.body.pane, 'studio') : kindGoes(kindOr(req.body?.agent), null, 'studio'))],
   [/^POST \/api\/agents\/([^/]+)\/handoff$/, (req) => kindGoes(String(req.body?.to || ''), req.body?.model)],
@@ -4929,8 +5162,8 @@ const PHONE_GATES = [
   [/^POST \/api\/meetings\/files$/, async (req) => [speechGoes(req.body?.with?.engine), ...(await afterGoes(null))]],
   [/^POST \/api\/meetings\/([^/]+)\/assist$/, (req, m) => (req.body?.on === true || (req.body?.on == null && req.body?.level == null) ? liveGoes(decodeURIComponent(m[1]), req.body?.model) : null)],
   [/^POST \/api\/meetings\/([^/]+)\/board$/, (req, m) => (req.body?.on === true ? boardGoes(decodeURIComponent(m[1]), req.body?.model) : null)],
-  // Translate (Tools): the document's words go to AI Assist's model once the run starts.
-  [/^POST \/api\/tools\/run$/, (req) => (String(req.body?.tool ?? '') === 'text-translate' ? jobGoes('assist', 'tools') : null)],
+  // Translate & Translate PDF (Tools): the document's words go to AI Assist's model once the run starts.
+  [/^POST \/api\/tools\/run$/, (req) => (['text-translate', 'pdf-translate'].includes(String(req.body?.tool ?? '')) ? jobGoes('assist', 'tools') : null)],
   // AI Assist in a folder (it runs on after answering), and Insights on your agents' sessions.
   [/^POST \/api\/files\/insights\/[^/]+\/ask$/, async (req) => {
     const explicit = req.body?.model || cfg.filesAssist?.model || null
@@ -4944,18 +5177,18 @@ const PHONE_GATES = [
   // Routines: one run now, or one made or changed to run later (its command goes as it's set).
   [/^POST \/api\/routines\/([^/]+)\/run$/, (req, m) => {
     const def = routines.readDefs().find((d) => d.id === decodeURIComponent(m[1]))
-    return !def ? null : def.to === 'widget' ? jobGoes('tidy', 'widgets') : def.to === 'bot' ? botGoes(def.bot) : def.to === 'chief' ? chiefGoes() : kindGoes(kindOr(def.kind))
+    return !def ? null : def.to === 'widget' ? widgetGoes() : def.to === 'bot' ? botGoes(def.bot) : def.to === 'chief' ? chiefGoes() : kindGoes(kindOr(def.kind))
   }],
-  [/^(POST \/api\/routines|PATCH \/api\/routines\/[^/]+)$/, (req) => (req.body?.command == null ? null : req.body?.to === 'widget' ? jobGoes('tidy', 'widgets') : req.body?.to === 'chief' ? chiefGoes() : req.body?.to === 'bot' ? botGoes(req.body?.bot) : kindGoes(kindOr(req.body?.kind)))],
+  [/^(POST \/api\/routines|PATCH \/api\/routines\/[^/]+)$/, (req) => (req.body?.command == null ? null : req.body?.to === 'widget' ? widgetGoes() : req.body?.to === 'chief' ? chiefGoes() : req.body?.to === 'bot' ? botGoes(req.body?.bot) : kindGoes(kindOr(req.body?.kind)))],
   // Bots: Try It and a session started or steered from here; AI Assist setting one up in words.
   [/^POST \/api\/bots\/([^/]+)\/(try|sessions)$/, (req, m) => botGoes(decodeURIComponent(m[1]))],
   [/^POST \/api\/bots\/sessions\/[^/]+\/steer$/, () => kindGoes('claude', null, 'bot')],
   [/^POST \/api\/bots\/(assist|quick|[^/]+\/assist)$/, async () => (cfg.studio?.model ? { provider: aiConsent.ofModel(cfg.studio.model), feature: 'bot' } : jobGoes('assist', 'bot'))],
   // Home's widgets: one made from your words, an Agent one kept (its routine) or run now, a button
   // that sends Chief of Staff its words.
-  [/^POST \/api\/home-widgets\/make$/, () => jobGoes('tidy', 'widgets')],
-  [/^POST \/api\/home-widgets$/, (req) => (req.body?.widget?.kind === 'agent' ? jobGoes('tidy', 'widgets') : null)],
-  [/^POST \/api\/home-widgets\/([^/]+)\/refresh$/, (req, m) => (widgets.get(decodeURIComponent(m[1]))?.kind === 'agent' ? jobGoes('tidy', 'widgets') : null)],
+  [/^POST \/api\/home-widgets\/make$/, () => widgetGoes()],
+  [/^POST \/api\/home-widgets$/, (req) => (req.body?.widget?.kind === 'agent' ? widgetGoes() : null)],
+  [/^POST \/api\/home-widgets\/([^/]+)\/refresh$/, (req, m) => (widgets.get(decodeURIComponent(m[1]))?.kind === 'agent' ? widgetGoes() : null)],
   [/^POST \/api\/home-widgets\/[^/]+\/press$/, () => chiefGoes()],
   // Cloud agents this computer runs: one started, a message to one.
   [/^POST \/api\/cloud\/launch$/, (req) => ({ provider: aiConsent.ofCloud(req.body?.provider), feature: 'cloud' })],
@@ -5004,7 +5237,8 @@ const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new 
 // never a program that only holds the key, nor a browser tab, which can't be told from one.
 const remoteWindow = (req) => { if (!signWindow(req)) throw Object.assign(new Error(`Do this in the Bridge AI app on ${relay.thisName()} itself.`), { status: 403, code: 'window' }) }
 const sayErr = (res, e) => res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
-app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
+// window: asked from this computer's own app window, where what was seen can be marked so (/seen).
+app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), window: !!signWindow(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
 // Control from your devices, as the desktop app keeps it (desktop/main.js askControl): when it was on
 // before the app kept it, the app asks once whether to allow it, here (its own dialog or window) or
 // from a phone paired with this computer before it asked, which it keeps, sealed, with the question:
@@ -5015,13 +5249,16 @@ app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.s
 let controlQuestion = null // { since }
 const pairedPhones = (since) => (relay.status().devices || []).filter((d) => (d.kind || 'phone') === 'phone' && Date.parse(d.addedAt || '') <= since).map((d) => ({ id: d.id, key: relay.deviceOf(d.id)?.key || null })).filter((d) => d.key)
 app.post('/api/remote/control-question', (req, res) => {
-  if (!atThisComputer(req)) return res.status(403).json({ error: `Only Bridge AI on ${relay.thisName()} itself asks this.` })
-  if (req.body?.open !== true) { controlQuestion = null; return res.json({ ok: true }) }
-  // (Asked again, as the app starts: since the first time, never later.)
-  const asked = Number(req.body.since)
-  const since = Math.min(asked > 0 ? asked : Date.now(), controlQuestion?.since ?? Infinity)
-  controlQuestion = { since }
-  res.json({ since, phones: pairedPhones(since) })
+  try {
+    remoteHere(req)
+    remoteWindow(req)
+    if (req.body?.open !== true) { controlQuestion = null; return res.json({ ok: true }) }
+    // (Asked again, as the app starts: since the first time, never later.)
+    const asked = Number(req.body.since)
+    const since = Math.min(asked > 0 ? asked : Date.now(), controlQuestion?.since ?? Infinity)
+    controlQuestion = { since }
+    res.json({ since, phones: pairedPhones(since) })
+  } catch (e) { sayErr(res, e) }
 })
 app.post('/api/remote/control-answer', (req, res) => {
   const id = provenDevice(req)
@@ -5035,7 +5272,7 @@ app.post('/api/remote/control-answer', (req, res) => {
 app.post('/api/remote/control', async (req, res) => { try { remoteHere(req); if (req.body?.on === true) remoteWindow(req); res.json(await remote.setControl(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/sessions/:id/stop', (req, res) => { try { remoteHere(req); res.json({ ok: remote.stop(req.params.id) }) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/stop', (req, res) => { try { remoteHere(req); remote.stopAll(); res.json({ ok: true }) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/seen', (req, res) => { try { remoteHere(req); res.json(remote.seen()) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/seen', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(remote.seen()) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/password', async (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(req.body?.remove === true ? remote.clearPassword() : await remote.setPassword(req.body?.password)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/ask-first', (req, res) => { try { remoteHere(req); if (req.body?.on !== true) remoteWindow(req); res.json(remote.setAskFirst(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); if (req.body?.allow === true) remoteWindow(req); res.json({ ok: remote.answer(req.params.id, req.body?.allow === true) }) } catch (e) { sayErr(res, e) } })
@@ -5048,20 +5285,21 @@ app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); if (req.bo
 app.post('/api/remote/app-quit', (req, res) => {
   try {
     remoteHere(req)
+    remoteWindow(req)
     const update = updates.installStarted()
     res.json(update && Date.now() - update < 10 * 60000 && remote.desktopSince() < update ? { ok: true, update: true } : remote.appQuit())
   } catch (e) { sayErr(res, e) }
 })
 // The desktop app here saying this computer's screen is locked, or unlocked (desktop/remote.js): a
-// device waits for it rather than trying a screen no app may take. Only from this computer.
-app.post('/api/remote/screen-lock', (req, res) => { try { remoteHere(req); res.json({ ok: remote.setLocked(req.body || {}) }) } catch (e) { sayErr(res, e) } })
+// device waits for it rather than trying a screen no app may take. Only from the desktop app here.
+app.post('/api/remote/screen-lock', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setLocked(req.body || {}) }) } catch (e) { sayErr(res, e) } })
 // Another computer's screen that didn't show here, or on a device of this one's (ScreenView.jsx): a
 // line in this log, with why, as that computer's own log has one.
-app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res.json(remote.didntShow({ name: b.name, code: b.code, cause: b.cause, why: b.why, version: b.version }, atThisComputer(req) ? null : relay.deviceOf(req.headers['x-bridge-relay'])?.name || 'a device')) })
+app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res.json(remote.didntShow({ name: b.name, code: b.code, cause: b.cause, why: b.why, version: b.version }, atThisComputer(req) ? null : relay.deviceOf(provenDevice(req))?.name || 'a device')) })
 // Your devices told (screentell.js). Stop, or Block This Device, from any of your devices: carried out
 // here (remote.js endFrom), as it only narrows who may connect; letting a device back in is above,
 // here only. From another computer, it says which of its devices it came from, for the record.
-app.post('/api/remote/sessions/:id/end', async (req, res) => { try { res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoAsks(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/sessions/:id/end', async (req, res) => { try { res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoProven(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
 // A device that came through this computer to another of yours, blocked from there (Block This
 // Device on that one's session): unticked here, so it reaches none of them through this one. Asked
 // by that computer itself, linked with this one (screentell.js blockThere), never a page or device
@@ -5084,7 +5322,7 @@ app.post('/api/remote/live/end', async (req, res) => {
   try {
     const machine = typeof req.body?.machine === 'string' && req.body.machine ? req.body.machine : null
     if (machine && viaMachine(req)) throw Object.assign(new Error('Not through another device'), { status: 403 })
-    res.json(await screenTell.end({ machine, id: String(req.body?.id || ''), block: req.body?.block === true }, whoAsks(req), onBehalf(req)))
+    res.json(await screenTell.end({ machine, id: String(req.body?.id || ''), block: req.body?.block === true }, whoProven(req), onBehalf(req)))
   } catch (e) { sayErr(res, e) }
 })
 // ---------- @screen: an agent on this computer's screen, for one task (screenuse.js) ----------
@@ -5100,7 +5338,7 @@ app.post('/api/screen-use/act', wrap((req) => {
   return screenUse.act(req.screenPane, req.body || {}, req.screenGrant === true)
 }))
 // Stop, from the agent's own view, on any of your devices (it only narrows, as the cards' Stop does).
-app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.pane || ''), whoAsks(req))))
+app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.pane || ''), whoProven(req))))
 // An agent started before it could have the screen tools (before this version, or before Remote
 // Screen and Preview was on): started again in its conversation, with them. As restarting on another
 // model is (models.js): not while it works or waits on you, nor with other panes in its tab.
@@ -5129,10 +5367,13 @@ app.post('/api/remote/heard', async (req, res) => {
   } catch (e) { sayErr(res, e) }
 })
 // A picture of a project's app, drawn off screen by the desktop app here for a phone (desktop/remote.js).
-app.post('/api/remote/sessions/:id/frame', express.raw({ type: () => true, limit: '2mb' }), (req, res) => {
-  if (!atThisComputer(req)) return res.status(403).json({ error: 'Only the desktop app here sends these' })
-  const ok = remote.pageFrame(req.params.id, { type: String(req.headers['content-type'] || 'image/jpeg').slice(0, 40), w: Number(req.headers['x-frame-w']) || 0, h: Number(req.headers['x-frame-h']) || 0, body: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) })
-  res.status(ok ? 200 : 404).json({ ok })
+app.post('/api/remote/sessions/:id/frame', express.raw({ type: () => true, limit: '2mb', verify: bodyHash }), (req, res) => {
+  try {
+    remoteHere(req)
+    remoteWindow(req)
+    const ok = remote.pageFrame(req.params.id, { type: String(req.headers['content-type'] || 'image/jpeg').slice(0, 40), w: Number(req.headers['x-frame-w']) || 0, h: Number(req.headers['x-frame-h']) || 0, body: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) })
+    res.status(ok ? 200 : 404).json({ ok })
+  } catch (e) { sayErr(res, e) }
 })
 // May another of your computers show this port of this computer's (devpreview.js)? It asks first.
 app.get('/api/remote/preview-check', async (req, res) => {
@@ -5152,7 +5393,7 @@ relay.whenPaired((d) => {
 })
 // A device removed: its notifications stop too. A phone: the ones it paired on your other computers
 // through this one go too (machines.js forgetPhone), as they came only through it.
-relay.whenRemoved((id, d) => { push.forgetDevice(id); if (d && d.kind !== 'computer') machines.forgetPhone(id, d.name) })
+relay.whenRemoved((id, d) => { remote.deviceRemoved(id); push.forgetDevice(id); if (d && d.kind !== 'computer') machines.forgetPhone(id, d.name) })
 // What this device tells the others: its agents, for their sidebars and agent maps (agentmap.js),
 // and what waits on you here, for their needs-you inboxes.
 // With Home asked for (a device with Home on asks), everything Home lists from here too (home.js).
@@ -5409,12 +5650,13 @@ app.post('/api/home-layout', featureOff('home'), wrap((req) => {
 // The tiles' own: This Week (what your models cost, from Usage Across Every Provider).
 app.get('/api/home-week', featureOff('home'), featureOff('usage-everywhere'), wrap(() => weekOf(7)))
 // Widgets you make (widgets.js). Each with what it last read (a Live one reads again once that's
-// older than its refresh; force: Try again), and the MCP servers you added, for Add.
+// older than its refresh; force: Try again), and the MCP servers you added, for Add (not one for
+// mail, which a widget never reads).
 app.get('/api/home-widgets', featureOff('home'), wrap(async () => {
   const list = widgets.list()
   const out = await Promise.all(list.map(async (w) => ({ ...w, ...(await widgets.dataOf(widgetRead, w, { counted: widgetCounted })) })))
   let mcp = []
-  try { mcp = botMcp.names().slice(0, 30) } catch { /* none */ }
+  try { mcp = botMcp.widgetServers().slice(0, 30) } catch { /* none */ }
   return { widgets: out, mcp }
 }))
 app.post('/api/home-widgets/:id/refresh', featureOff('home'), wrap(async (req) => {
@@ -6008,6 +6250,8 @@ const afterChange = (changed) => {
   syncCalls()
   tellCalls(true) // (the card's settings: the app looks again)
   if (changed.includes('letGo')) letGo.rearm() // each model's idle wait, with the new one
+  // Keep Your Work turned off: what the tools kept is let go at once.
+  if (changed.includes('tools') && cfg.tools?.keepWork === false) keptWork.clear()
   rt.setKeep?.(cfg.keepAgents !== false) // applies right away
   const restart = changed.filter((k) => settings.RESTART_KEYS.includes(k))
   const now = settings.readUser()
@@ -6536,10 +6780,27 @@ app.post('/api/signin/:kind', wrap(async (req) => {
 // A plain chat: an agent with no project, like talking to Claude or Codex directly. Chats share
 // one empty folder (each is its own session), so the agent asks to trust it only once.
 const CHAT_NOTE = `# Chat\n\nThis is a plain conversation with the user, not a project. Answer directly and helpfully. There are no project files here; only read or change files elsewhere if the user asks.\n`
+// Auto in a chat (chatagent.js, router.js autoOrder), as it would go now: order, the models it tries
+// in turn; first, the one it starts with ({ id, label }); local, the model on this computer it falls
+// back on last, or null (only one that runs here is ever listed, and only when your Default Model
+// Flow falls back to one); short, the model a short, plain question goes to first when the flow says
+// so (not in a folder), or null. project: a chat in a folder, which needs tools (a sign-in's one-shot
+// mode has none).
+async function chatAuto({ project = false, list = null } = {}) {
+  const all = list || await chatModels.models().catch(() => [])
+  const router = normalizeModelRouter(cfg.modelRouter)
+  const locals = [await llm.current().catch(() => null), cfg.localModel]
+  const order = autoOrder(all, { chain: router.chain, project, locals, offlineLocal: router.offlineLocal })
+  const short = project ? null : autoShort(all, { router: cfg.modelRouter, locals })
+  const name = (m) => (m ? { id: m.id, label: m.label } : null)
+  return { order, short, first: name(order[0]), local: name(order.find((m) => chatModels.isLocal(m.id))) }
+}
+const chatInFolder = (cwd) => !!cwd && path.resolve(String(cwd)) !== path.join(DATA, 'chats')
 // kind 'chat': Bridge AI's own chat with any model (chatmodels.js), on the model picked. automatic:
 // the one meeting notes are written with when none is picked (pickFor, as for a long meeting), for
 // Settings › Voice & Meetings to say which it is and where it runs; short: with Auto, the model on
-// this computer that writes short ones, and up to how many minutes.
+// this computer that writes short ones, and up to how many minutes. auto: what a chat's Auto would
+// start with and fall back on, in a plain chat and in a folder (chatAuto).
 app.get('/api/chat/models', wrap(async (req) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
   if (q) {
@@ -6554,7 +6815,8 @@ app.get('/api/chat/models', wrap(async (req) => {
     const limit = local && await localLimit(local).catch(() => null)
     if (local && limit) short = { id: local.id, label: local.label, minutes: Math.floor(limit.tokens / modelJobs.PER_MINUTE) }
   }
-  return { models, runtime: rt.name, automatic, short }
+  const [plain, folder] = await Promise.all([chatAuto({ list: models }), chatAuto({ list: models, project: true })])
+  return { models, runtime: rt.name, automatic, short, auto: { chat: { first: plain.first, local: plain.local }, project: { first: folder.first, local: folder.local } } }
 }))
 app.post('/api/chats', wrap(async (req) => {
   const kind = String(req.body?.kind || cfg.defaultAgent || 'claude')
@@ -6677,7 +6939,7 @@ mcpRoutes(app, { cfg, installed })
 const mcpOn = () => featureOn('mcp-server')
 const outside = makeOutside({ apply: (it) => mcpTools.apply(it) })
 const mcpTools = makeMcpTools({
-  on: mcpOn, sendOn: () => cfg.mcpServer?.sendToAgents === true, toolsOn: () => featureOn('tools'), tools, boards, meetings, places, files, studio, doctext, tasks: chiefTasks, outside,
+  on: mcpOn, sendOn: () => cfg.mcpServer?.sendToAgents === true, toolsOn: () => featureOn('tools'), tools, filemap, boards, meetings, places, files, studio, doctext, tasks: chiefTasks, outside,
   agents: async () => ((await fleetView().catch(() => null))?.agents || []).filter((a) => a.paneId && !a.shellTab && a.kind !== 'shell' && !a.cloud)
     .map((a) => ({ paneId: a.paneId, name: needsYou.nameOf(a), kind: a.kindLabel || a.kind, status: a.status, folder: a.cwd ? path.basename(a.cwd) : null })),
   // As a message from the app is: typed in now, or held until the agent is free.
@@ -6708,6 +6970,8 @@ app.get('/api/mcp-server', wrap(async () => ({
   calls: outside.recent(25), clients: outside.clients(), waiting: outside.waiting().length,
 })))
 app.post('/api/mcp-server/add', wrap((req) => { onComputer(req); return bridgeMcp.add(String(req.body?.app || ''), installed) }))
+// Taken out of an app again: only Bridge AI's own entry, at this computer only.
+app.post('/api/mcp-server/remove', wrap((req) => { onComputer(req); return bridgeMcp.remove(String(req.body?.app || ''), installed) }))
 // What other apps asked of you, answered from Needs You: keep or send (yes), discard or don't (no).
 app.post('/api/outside/:id', async (req, res) => {
   try { res.json(await outside.decide(req.params.id, req.body?.yes === true)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message }) }
@@ -8307,9 +8571,11 @@ server.listen(cfg.port, cfg.host, () => {
   phone.status(cfg.port).then(tailnetSaid).catch(() => {})
   machines.start()
   if (mcpOn()) bridgeMcp.command() // where Bridge AI is now, for the apps it was added to (mcp.js)
+  terminalCommand.refresh() // and for the bridge-ai command in Terminal, once it's been added
   desk.sync() // the bots, while their beta feature is on
   pages.start(app, onUpgrade) // each linked computer's port, for its pages
   transfers.resume() // copies that were going carry on
+  passit.start() // what waits for one of your devices is passed once it's back
   counts.start()
   crashes.started().catch(() => {})
 })

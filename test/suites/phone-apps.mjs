@@ -6,7 +6,9 @@
 // with a 404 of its own, to the page and its service worker alike. window.bridgeAndroid is a message
 // channel offered only to the relay showing now and the bundled UIs, with every call the pages make,
 // and no JavaScript interface; the app answers the page only from its main frame, a frame only that
-// a meeting is recording. The scanner a page asks for (both apps) pairs as an opened pairing link
+// a meeting is recording. The phone's own tools' channel (window.bridgeTools on Android, the tools
+// handler on iPhone) answers only the page of tools in the app and the phone page, from their main
+// frame, and the phone page passes on only the tools' own requests for Bridge AI's frame. The scanner a page asks for (both apps) pairs as an opened pairing link
 // does, or hands a pairing link alone back to the page that asked for one. Both apps claim *.<the hosted relay's domain> (Android verified, iOS
 // with #pair= alone), with the same app ids the relay names, and pair from the link. Then, in the
 // browser named by BRIDGE_TEST_BROWSER: the phone page on Bridge AI's relay (<id>.localhost, as
@@ -36,6 +38,8 @@ const shell = read('relay', 'web', 'shell.js')
 const yml = read('mobile', 'ios', 'project.yml')
 const app = read('mobile', 'ios', 'BridgeAI', 'App.swift')
 const wvc = read('mobile', 'ios', 'BridgeAI', 'WebViewController.swift')
+const toolsKt = read(...KT, 'PhoneTools.kt')
+const toolsSwift = read('mobile', 'ios', 'BridgeAI', 'PhoneTools.swift')
 const vars = Object.fromEntries([...toml.matchAll(/^([A-Z0-9_]+) = "([^"]*)"/gm)].map((m) => [m[1], m[2]]))
 const DOMAIN = vars.HOSTED_DOMAIN
 
@@ -66,17 +70,77 @@ try {
 
   // ---------- Android: window.bridgeAndroid, for the app's own pages only ----------
   ok(!/addJavascriptInterface|@JavascriptInterface/.test(main), 'there\'s no JavaScript interface: nothing every frame can reach', null)
-  ok(/val rules = setOfNotNull\(own, BUNDLED_ORIGIN, CloudBridge\.ORIGIN\)/.test(main) && /WebViewCompat\.addWebMessageListener\(w, PORT, rules, PageBridge\(\)\)/.test(main) && /WebViewCompat\.addDocumentStartJavaScript\(w, bridgeJs\(own\), rules\)/.test(main), 'the channel is offered to the relay showing now and the bundled UIs alone, before each page loads', null)
+  ok(/val rules = setOfNotNull\(own, BUNDLED_ORIGIN, CloudBridge\.ORIGIN, PhoneTools\.ORIGIN\)/.test(main) && /WebViewCompat\.addWebMessageListener\(w, PORT, rules, PageBridge\(\)\)/.test(main) && /WebViewCompat\.addDocumentStartJavaScript\(w, bridgeJs\(own\), rules\)/.test(main), 'the channel is offered to the relay showing now and the bundled UIs alone, before each page loads', null)
   const handler = main.slice(main.indexOf('override fun onPostMessage'), main.indexOf('// The agents at work, for the lock screen'))
   const frameAt = handler.indexOf('if (!isMainFrame) return')
   const recAt = handler.indexOf('if (type == "recording")')
   ok(recAt > 0 && frameAt > recAt && handler.indexOf('"forget" ->') > frameAt && handler.indexOf('if (origin == null || origin != relay) return') > frameAt && /if \(type == "home" && showingBundled\) leaveBundled\(\)\s+return/.test(handler), 'the app answers the page only from its main frame at the relay showing now (a frame can only say a meeting is recording; a bundled UI only go back to the start)', null)
   const js = main.slice(main.indexOf('private fun bridgeJs'), main.indexOf('// The list changed'))
   const calls = new Set([...shell.matchAll(/\bandroid\.(\w+)\??\.?\(/g), ...shell.matchAll(/window\.bridgeAndroid\??\.(\w+)/g)].map((m) => m[1]))
-  for (const f of ['src/App.jsx', 'src/demo/DemoBar.jsx', 'src/components/meetings/recording.jsx']) for (const m of read(f).matchAll(/window\.bridgeAndroid\??\.(\w+)/g)) calls.add(m[1])
+  for (const f of ['src/App.jsx', 'src/demo/DemoBar.jsx', 'src/components/meetings/recording.jsx', 'src/phonetools/main.jsx']) for (const m of read(f).matchAll(/window\.bridgeAndroid\??\.(\w+)/g)) calls.add(m[1])
   const missing = [...calls].filter((c) => !new RegExp(`\\b${c}[:,]`).test(js))
   ok(calls.size >= 12 && !missing.length, 'its script gives every call the pages make (relay/web/shell.js, Bridge AI\'s frame and the bundled UIs)', { calls: [...calls], missing })
-  ok(/if \(window !== window\.top\) \{ window\.bridgeAndroid = \{ recording \}; return \}/.test(js) && /home: \(\) => post\('home'\), recording \}; return \}/.test(js), 'and a frame gets only recording, a bundled UI only home', null)
+  ok(/if \(window !== window\.top\) \{\s+if \(location\.origin !== \$\{JSONObject\.quote\(own \?: ""\)\}\) \{ window\.bridgeAndroid = \{ recording \}; return \}[\s\S]{0,400}?window\.bridgeAndroid = \{ recording, clip: \(id\) => post\('clip', \{ id: String\(id\) \}\) \}\s+return\s+\}/.test(js) && /home: \(\) => post\('home'\), recording \}; return \}/.test(js), 'and a frame gets only recording (Bridge AI\'s own frame also clip, for Pass It), a bundled UI only home (the phone\'s own tools also what you shared: below)', null)
+
+  // ---------- The phone's own tools: what only the app can do for them ----------
+  // Android: their own channel, for the page of tools (an address of its own) and the phone page
+  // showing now alone, answered from the main frame only; iPhone: the same, by origin and main frame.
+  ok(/WebViewCompat\.addWebMessageListener\(w, PhoneTools\.PORT, setOfNotNull\(own, PhoneTools\.ORIGIN\), tools\)/.test(main) && /const val HOST = "tools\.appassets\.androidplatform\.net"/.test(toolsKt) && /if \(!isMainFrame \|\| origin == null \|\| \(origin != ORIGIN && origin != relay\)\) return/.test(toolsKt) && /tools\.relay = own/.test(main),
+    'Android: the tools\' channel is offered to the page of tools and the phone page showing now, and answers their main frame alone', null)
+  ok(/guard message\.frameInfo\.isMainFrame, ours,/.test(toolsSwift) && /let ours = \(origin\.protocol == BundledUI\.scheme && origin\.host == "tools"\) \|\| origin\.protocol == WebViewController\.scheme/.test(toolsSwift) && /if name == "tools" \{ ucc\.addScriptMessageHandler\(tools, contentWorld: \.page, name: PhoneTools\.name\) \}/.test(wvc),
+    'iPhone: the tools\' handler answers the page of tools and the phone page, from their main frame alone', null)
+  ok(/const TOOL_OPS = new Set\(\['caps', 'scan', 'ocr', 'pdftext', 'cutout', 'decode', 'heic', 'save', 'share', 'copy'\]\)/.test(shell) && /if \(!TOOL_OPS\.has\(op\)\) return Promise\.reject/.test(shell) && /tools: toolsIos \|\| toolsAndroid \? phoneTools : null,/.test(shell),
+    'the phone page passes on only the tools\' own requests, for Bridge AI\'s frame (bridgeRelay.tools); none in a browser', null)
+  ok(!/https?:\/\/|URLSession|HttpURLConnection|openConnection/.test(toolsSwift.replace(/\/\/.*$/gm, '')) && !/HttpURLConnection|openConnection|URL\(/.test(toolsKt.replace(/\/\/.*$/gm, '')), 'and neither app\'s side of the tools reaches the network', null)
+  ok(/<provider[\s\S]*?android:authorities="\$\{applicationId\}\.tools"[\s\S]*?android:exported="false"/.test(manifest) && /<cache-path name="tools" path="tools\/" \/>/.test(read(...ANDROID, 'src', 'main', 'res', 'xml', 'tool_files.xml')), 'Android shares what a tool made from one folder of its cache, given only to the app picked', null)
+
+  // ---------- Android: Bridge AI in other apps' share sheets ----------
+  // ShareActivity takes ACTION_SEND and ACTION_SEND_MULTIPLE of any kind; SharedFiles copies only
+  // content:// addresses of other apps (a file:// one could name this app's own files, its pairing
+  // among them), each 2 GB at most and 50 at once, and serves them to the page at
+  // /_relay/shared/<id>/<n> itself, never the relay, only the batch it holds; the page says when
+  // they're sent or let go, from its main frame, and they're deleted.
+  const share = read(...KT, 'ShareActivity.kt')
+  const held = read(...KT, 'SharedFiles.kt')
+  const act = /<activity\s+android:name="\.ShareActivity"[\s\S]*?<\/activity>/.exec(manifest)?.[0] || ''
+  ok(/android:exported="true"/.test(act) && /android\.intent\.action\.SEND"/.test(act) && /android\.intent\.action\.SEND_MULTIPLE"/.test(act) && (act.match(/<data android:mimeType="\*\/\*" \/>/g) || []).length === 2 && /category\.DEFAULT/.test(act),
+    'Android: the share target takes one thing or many, of any kind (ShareActivity)', act)
+  ok(/it\.scheme == "content" && it\.authority\?\.startsWith\(BuildConfig\.APPLICATION_ID\) != true/.test(held) && !/openInputStream\(Uri\.fromFile|scheme == "file"/.test(held),
+    'it reads only content:// addresses of other apps, never a file:// one (which could name the app\'s own files)', null)
+  ok(/const val EACH = 2L \* 1024 \* 1024 \* 1024/.test(held) && /const val MOST = 50/.test(held) && /if \(n > EACH\) return -n/.test(held) && /SharedFiles\.take\(applicationContext, shared\)/.test(share),
+    'one file 2 GB at most, stopped as it copies when it says no size, and 50 things at once', null)
+  ok(/if \(path\.startsWith\("\/_relay\/shared\/"\) && \(method == null \|\| method == "GET"\)\) return SharedFiles\.serve\(/.test(page) && /parts\[2\] == batch\.optString\("id"\)/.test(held),
+    'the page reads each file from the app at /_relay/shared/<id>/<n> (never the relay), only the batch it holds', null)
+  ok(handler.indexOf('"sharedDone" ->') > handler.indexOf('if (origin == null || origin != relay) return') && /shared: \(\) => JSON\.stringify\(shared\)/.test(js) && /sharedDone: \(id\) => post\('sharedDone'/.test(js),
+    'only the page showing, from its main frame, says they\'re sent or let go (and they\'re deleted)', null)
+  // With no computer paired, what's shared opens the phone's own tools (bundled in assets/tools, when
+  // the app has them) instead of only waiting on the start screen; there, too, Open in Tools. Those
+  // tools alone are given the batch and its files, on the app's own addresses, only while they show,
+  // and say from their main frame that it's gone to one of them or was let go.
+  const came = main.slice(main.indexOf('private fun sharedCame()'), main.indexOf('private fun tellShared()'))
+  ok(/r == null && sharedToTools\(\) -> openBundled\(TOOLS\)\s+r == null -> showStart\(null\)/.test(came) && /if \(r == null && intent\.hasExtra\(SHARED\) && sharedToTools\(\)\) return openBundled\(TOOLS\)/.test(main) && /private fun sharedToTools\(\) = bridgeOn && hasBundled\(TOOLS\)/.test(main),
+    'Android: shared with no computer paired opens the phone\'s own tools with it, when the app has them (else the start screen says it waits)', came)
+  ok(/if \(tools\) box\.addView\(Button\(this\)\.apply \{ text = "Open in Tools"; setOnClickListener \{ openBundled\(TOOLS\) \} \}, wide\)/.test(main) && /TOOLS -> if \(hasBundled\(TOOLS\)\) openBundled\(TOOLS\)/.test(handler),
+    'the start screen and the phone page can open them in Tools', null)
+  ok(/location\.origin !== \$\{JSONObject\.quote\(own \?: ""\)\} && location\.pathname\.startsWith\('\/assets\/\$TOOLS\/'\)\) \{ const shared = \$\{SharedFiles\.json\(this\)\}; window\.bridgeAndroid = \{ home: \(\) => post\('home'\), recording, shared: \(\) => JSON\.stringify\(shared\), sharedDone: /.test(js),
+    'the bundled tools page alone (not the demo, not Cloud agents) gets the batch, and a way to say it\'s gone', null)
+  ok(/isAppOwn\(request\.url\) && \(request\.url\.path \?: ""\)\.startsWith\("\/_relay\/shared\/"\) ->\s+if \(lastBundled == TOOLS && \(request\.method == null \|\| request\.method == "GET"\)\) SharedFiles\.serve\(/.test(main) && /private fun isAppOwn\(url: Uri\) = url\.scheme == "https" && \(url\.host == BUNDLED_HOST \|\| url\.host\?\.endsWith\("\.\$BUNDLED_HOST"\) == true\)/.test(main),
+    'their files come from the app on its own addresses (never the web), only while the tools show', null)
+  const bundledAt = handler.slice(handler.indexOf('if (origin == BUNDLED_ORIGIN'), handler.indexOf('if (origin == null || origin != relay) return'))
+  ok(/if \(type == "sharedDone" && showingBundled && lastBundled == TOOLS\) SharedFiles\.done\(/.test(bundledAt) && handler.indexOf('if (origin == BUNDLED_ORIGIN') > frameAt,
+    'and say it\'s gone from their main frame, while they show', bundledAt)
+  // The iPhone app the same way: its own tools (bridge-ui://tools, when it has them) open with what's
+  // shared when no computer is paired; they alone get the batch (bridgeNative.shared) and its files
+  // (BundledUI, only for tools, only while they show), and only they, from their main frame, say
+  // it's gone.
+  const bui = read('mobile', 'ios', 'BridgeAI', 'BundledUI.swift')
+  const take = wvc.slice(wvc.indexOf('func takeShared(_ id: String?)'), wvc.indexOf('// ---------- the computers ----------'))
+  ok(/if relay == nil, BundledUI\.has\("tools"\) \{ return openBundled\("tools"\) \}\s+guard !showingBundled, pageReady/.test(take) && /if shared\.take\(nil\), relay == nil, BundledUI\.has\("tools"\) \{ return openBundled\("tools"\) \}/.test(wvc),
+    'iPhone: shared with no computer paired opens the phone\'s own tools with it, when the app has them (as it opens, or while it\'s open)', take)
+  ok(/let given = name == "tools" \? ", shared: \\\(shared\.json\(\)\)" : ""/.test(wvc) && /if name == "tools", url\.path\.hasPrefix\("\/_relay\/shared\/"\)/.test(bui) && /bundled\.shared = \{ \[weak self\] path, range in self\?\.bundledName == "tools" \? self\?\.shared\.serve\(path, range: range\) : nil \}/.test(wvc),
+    'iPhone: only the tools page gets the batch, and its files, only while it shows', null)
+  ok(/let toolsSaid = type == "shared-done" && bundledName == "tools" && origin\.protocol == BundledUI\.scheme && origin\.host == "tools"/.test(wvc) && /if showingBundled && type != "home" && type != "log" && !toolsSaid \{ return \}/.test(wvc) && wvc.indexOf('let toolsSaid') > wvc.indexOf('let page = message.frameInfo.isMainFrame'),
+    'iPhone: and only it, from its main frame, says it\'s gone; the demo and Cloud agents still only go back to the start', null)
 
   // ---------- The apps' scanner, for Bridge AI's Scan QR code ----------
   // A page can open the scanner and no more: what's scanned pairs as an opened pairing link does
@@ -92,7 +156,7 @@ try {
   ok(/case "scan": scan\(link: m\["for"\] as\? String == "link"\)/.test(wvc) && /let ok = text\.map \{ link \? Self\.pairingLink\(\$0\) != nil : self\.usePairingLink\(\$0\) \} \?\? false/.test(iosScan) && /if link \{ self\.giveScan\(ok \? text : nil\) \}/.test(iosScan) && /CustomEvent\('bridge-scan', \{ detail: \{ link: \\\(Self\.js\(link\)\) \} \}\)/.test(iosScan),
     'iPhone: the same: a scan for a link gives the page a pairing link or nothing, any other pairs', iosScan)
   const pageAt = wvc.indexOf('let page = message.frameInfo.isMainFrame')
-  ok(pageAt > 0 && wvc.indexOf('case "scan"') > pageAt && /guard type == "log" \|\| page \|\| \(\(type == "recording" \|\| type == "save"\) && origin\.protocol == Self\.scheme\) else \{ return \}/.test(wvc), 'iPhone: only the app\'s own page (its main frame) can ask for one', null)
+  ok(pageAt > 0 && wvc.indexOf('case "scan"') > pageAt && /guard type == "log" \|\| page \|\| \(\(type == "recording" \|\| type == "save" \|\| type == "clipboard"\) && origin\.protocol == Self\.scheme\) else \{ return \}/.test(wvc), 'iPhone: only the app\'s own page (its main frame) can ask for one', null)
   ok(/const scanner = native \|\| window\.bridgeAndroid\s+\?/.test(shell) && /scan: scanner,/.test(shell) && /\$\('scan'\)\.onclick = \(\) => scanner\.pair\(\)/.test(shell), 'the phone page offers Bridge AI the app\'s scanner (bridgeRelay.scan), as its own Scan the QR code uses it; in a browser, none', null)
 
   // ---------- Pairing links open the apps ----------

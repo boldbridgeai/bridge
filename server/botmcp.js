@@ -494,14 +494,21 @@ export function usedOf(calls, servers = []) {
 
 // One of a server's tools that only reads (its readOnlyHint), called for a widget on Home
 // (widgets.js): what it said, as text. One that isn't there, or could change something, isn't called;
-// nor one that reads mail (a server or tool named for mail, or a tool that says it reads email), as
-// mail reaches an agent or a widget only when you name a thread.
+// nor one that reads mail (a server or tool named for mail, a server that runs or is reached at one,
+// or a tool that says it reads email), as mail reaches an agent or a widget only when you name a thread.
 export const MAILISH = /e-?mails?|g-?mail|\bmail|mailbox|inbox|outlook|imap|smtp|\bexchange\b|\bm365\b|microsoft[ _-]?365|office[ _-]?365/i
+// (By what it runs or where it's reached too, whatever it's called: a Gmail server named work is mail.)
+export const mailServer = (name, raw) => {
+  const v = claudeServerView(name, raw)
+  return MAILISH.test(name) || MAILISH.test([v.command, ...v.args, v.url].filter(Boolean).join(' '))
+}
+// The servers a widget may read, for Home's Add: none for mail.
+export const widgetServers = () => Object.entries(claudeServers()).filter(([name, raw]) => !mailServer(name, raw)).map(([name]) => name)
 export async function readTool(name, tool, input = '') {
   const all = claudeServers()
   const raw = typeof name === 'string' && Object.hasOwn(all, name) ? all[name] : null
   if (!raw) throw Object.assign(new Error(`There's no MCP server called ${String(name).slice(0, 60)} here`), { code: 'missing' })
-  if (MAILISH.test(name) || MAILISH.test(String(tool || ''))) throw Object.assign(new Error('A widget doesn\'t read mail: mail reaches Bridge AI only when you name a thread'), { code: 'missing' })
+  if (mailServer(name, raw) || MAILISH.test(String(tool || ''))) throw Object.assign(new Error('A widget doesn\'t read mail: mail reaches Bridge AI only when you name a thread'), { code: 'missing' })
   const r = await toolsOf(name, raw)
   if (!r.tools) throw Object.assign(new Error(`${name} didn't answer: ${r.problem || 'no tools'}`), { code: /sign-in|401/.test(r.problem || '') ? 'signedOut' : 'other' })
   const t = r.tools.find((x) => x.name === tool)

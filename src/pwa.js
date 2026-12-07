@@ -30,7 +30,8 @@ function screenDraft(pane) {
 // needs-you inbox instead, at that agent's question; &file=<path>: its Files at that file, a video
 // it made, say, which plays there); ?card=<id> shows a Today card; ?settings=<section> opens Settings
 // there; ?meeting=<id> opens that meeting; ?sign=<id> the pad your computer asked this phone to sign
-// on (Sign on Phone); ?issues=<repo>#<n> Issues at that pull request. Used by notifications.
+// on (Sign on Phone); ?issues=<repo>#<n> Issues at that pull request; ?tools=<job> Tools, where a
+// long job that ended is. Used by notifications.
 // &screen=1 with ?agent: that agent's message box with @screen in it (Remote Screen's Hand to an
 // agent, from another of your devices).
 export function openLink(href = location.href) {
@@ -56,8 +57,11 @@ export function openLink(href = location.href) {
   // ?issues=<repo>#<n>: Issues, at that pull request (a ready card).
   const issues = url.searchParams.get('issues')
   if (issues != null && /^([\w.-]+\/[\w.-]+\/[\w.-]+#\d+)?$/.test(issues)) window.dispatchEvent(new CustomEvent('bridge-open-issues', { detail: { pr: issues || null } }))
+  // ?tools=<job>: Tools, where a long job that ended is (a notification of one).
+  const tools = url.searchParams.get('tools')
+  if (tools != null && /^[\w-]{0,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))
   // (What history keeps for this page stays: Back and Forward's step, src/backForward.js.)
-  if (agent || card || settings || meeting || sign || issues != null) history.replaceState(history.state, '', url.pathname)
+  if (agent || card || settings || meeting || sign || issues != null || tools != null) history.replaceState(history.state, '', url.pathname)
 }
 
 // Say when you're using Bridge AI on this computer (its window in front, or you typed or clicked in

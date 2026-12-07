@@ -147,8 +147,6 @@
 .hm-cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 26px 32px; align-items: start; }
 .hm-side { display: grid; gap: 26px; min-width: 0; align-content: start; }
 @container (max-width: 860px) { .hm-cols { grid-template-columns: minmax(0, 1fr); } }
-.hm-empty { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 11px; border: 1px dashed var(--line-2); color: var(--good); font-size: 13px; }
-.hm-empty span { color: var(--ink-2); }
 .hm-none { margin: 2px 2px 8px; }
 .hm-none p { margin: 0 0 2px; font-size: 13px; color: var(--ink-2); }
 .hm-none small { font-size: 12px; }

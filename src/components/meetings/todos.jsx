@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Icon from '../Icon.jsx'
 import PermissionFix from '../PermissionFix.jsx'
+import { NextStep } from '../layout.jsx'
 import { api, usePoll, refetch } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
@@ -36,7 +37,7 @@ function groupOf(x, today) {
 }
 const plain = (s) => { const x = String(s || '').replace(/[*_`~]/g, '').replace(/^\s*(you|me|i)\s*:\s*/i, ''); return x.charAt(0).toUpperCase() + x.slice(1) }
 
-export function TodosView({ onOpen }) {
+export function TodosView({ onOpen, onMeetings = null }) {
   const { data, error, refresh } = usePoll('/todos', 20_000)
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -120,11 +121,10 @@ export function TodosView({ onOpen }) {
       )}
       {msg && <p className={`small ${msg.error ? 'error-text' : 'muted'}`} role="status">{msg.text}</p>}
       {!data.open.length && (
-        <div className="td-empty">
-          <Icon name="check" size={22} />
-          <p><b>{t('Nothing of yours is open.')}</b></p>
-          <p className="muted small">{t('When a meeting\'s notes are written, the action items that are yours ("You: send the quote") come here, due when their words say.')}</p>
-        </div>
+        <NextStep className="td-empty" icon="check" color="green" title={t('Nothing of yours is open.')}
+          actions={onMeetings && <button type="button" className="btn small" onClick={onMeetings}><Icon name="mic" size={12} /> {t('Show meetings')}</button>}>
+          {t('When a meeting\'s notes are written, the action items that are yours ("You: send the quote") come here, due when their words say.')}
+        </NextStep>
       )}
       {groups.map(([g, label, xs]) => (
         <section key={g} className="td-group" aria-label={t(label)}>

@@ -73,7 +73,7 @@ const TABS = ['Meetings', 'Dictation', 'Ask From Any App', 'Speech Models', 'Spo
 const TABBED = {
   'Agents & Models': ['Agents', 'Model Providers', 'Which Model Does What', 'MCP Servers'],
   'Meetings & Voice': TABS,
-  'Devices & Access': ['Phone', 'Computers', 'Remote Access', 'Share Links'],
+  'Devices & Access': ['Phone', 'Computers', 'Remote Access', 'Share Links', 'Pass It'],
 }
 const SECTIONS = ['You', 'Agents & Models', 'Meetings & Voice', ...(IS_MAC ? ['Mail & Calendar'] : []), 'Studio', 'Bots', 'Devices & Access', 'Notifications', 'Back Up & Move', 'About & Updates']
 const FIRST = {
@@ -204,7 +204,7 @@ try {
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
     await p.locator('button[aria-label="Settings"]').first().click()
     await p.waitForSelector('.st-nav-item', { timeout: 8000 })
-    const navs = (await p.locator('.st-nav-item > span:not(.st-chip)').allInnerTexts()).map((x) => x.trim())
+    const navs = (await p.locator('.st-nav-item > span:not(.st-chip):not(.gi)').allInnerTexts()).map((x) => x.trim())
     ok(JSON.stringify(navs) === JSON.stringify(SECTIONS), 'Settings\' sections, by what you\'re doing', navs)
     ok((await p.locator('.st-nav-item.on').innerText()).trim() === 'You' && (await p.locator('.st-head h3').innerText()).trim() === 'You', 'Settings opens on You')
     ok(await p.locator('.st-nav-item', { hasText: 'Bots' }).locator('.st-chip.beta').count() === 1, 'Bots is marked Beta in the list, not hidden while it\'s off')
@@ -289,7 +289,7 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: asWindow })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
-    const at = () => p.evaluate(() => ({ nav: document.querySelector('.st-nav-item.on > span')?.innerText.trim(), tab: document.querySelector('.st-tabs [role="tab"][aria-selected="true"]')?.innerText.trim() || null }))
+    const at = () => p.evaluate(() => ({ nav: document.querySelector('.st-nav-item.on > span:not(.gi)')?.innerText.trim(), tab: document.querySelector('.st-tabs [role="tab"][aria-selected="true"]')?.innerText.trim() || null }))
     const lands = async (section, nav, tab, sel) => {
       await p.evaluate((s) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: s } })), section)
       return !!(await until(async () => { const a = await at(); return a.nav === nav && a.tab === tab && await p.locator(`.modal.settings .st-scroll ${sel}`).first().isVisible() }, 8000, 100))
@@ -589,16 +589,16 @@ try {
     await p.locator('.st-list-row', { hasText: 'Meetings & Voice' }).click()
     ok(!!(await until(async () => (await p.locator('.st-tabs [role="tab"][aria-selected="true"]').innerText().catch(() => '')) === 'Meetings', 5000, 100)), 'and its row opens it at Meetings')
     ok(await p.locator('.modal.settings.phone .st-lede').count() === 0, 'phone: no line under the bar where the tabs are (the list keeps it)')
-    // Devices on a phone: its three tabs across the top, each fitting.
+    // Devices on a phone: its tabs across the top, two by two, each fitting.
     await p.locator('.st-back').click()
     await p.locator('.st-list-row', { hasText: 'Devices & Access' }).click()
-    for (const [tab, sel] of [['Phone', '[data-setting="relay"]'], ['Computers', '#st-machines'], ['Remote Access', '[data-setting="remote-devices"]'], ['Share Links', '[data-setting="shares"]']]) {
+    for (const [tab, sel] of [['Phone', '[data-setting="relay"]'], ['Computers', '#st-machines'], ['Remote Access', '[data-setting="remote-devices"]'], ['Share Links', '[data-setting="shares"]'], ['Pass It', '[data-setting="passit-send"]']]) {
       await p.locator('.st-tabs [role="tab"]', { hasText: tab }).click()
       await p.locator(`.modal.settings.phone .st-scroll ${sel}`).waitFor({ timeout: 8000 }).catch(() => {})
       await settled(p)
       const f = await phoneFaults(p, '.modal.settings .st-scroll')
       const dt = await p.locator('.st-tabs [role="tab"]').evaluateAll((l) => l.map((e) => { const r = e.getBoundingClientRect(); return { name: e.innerText.trim(), h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth } }))
-      ok(await p.locator(`.modal.settings.phone .st-scroll ${sel}`).isVisible() && dt.map((x) => x.name).join('|') === 'Phone|Computers|Remote Access|Share Links' && dt.every((x) => x.h >= 40 && x.inside) && !f.wider && !f.past && !f.sideways && !f.cut, `phone: Devices & Access' ${tab} tab, its tabs two by two across the top, nothing wider than the screen, past its edge or cut off`, { f, dt })
+      ok(await p.locator(`.modal.settings.phone .st-scroll ${sel}`).isVisible() && dt.map((x) => x.name).join('|') === 'Phone|Computers|Remote Access|Share Links|Pass It' && dt.every((x) => x.h >= 40 && x.inside) && !f.wider && !f.past && !f.sideways && !f.cut, `phone: Devices & Access' ${tab} tab, its tabs two by two across the top, nothing wider than the screen, past its edge or cut off`, { f, dt })
     }
     await shot(p, `${tag}settings-ui-phone-devices`)
     await p.locator('.st-back').click()

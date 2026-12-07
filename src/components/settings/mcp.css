@@ -154,6 +154,9 @@
 .mcp-app-name { font-size: 13px; font-weight: 600; color: var(--ink); flex: none; }
 .mcp-app-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; }
 .mcp-apps .btn, .mcp-apps .mcp-tag { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+/* Added, with Remove beside it (at this computer). */
+.mcp-app-acts { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.mcp-apps .mcp-app-acts .mcp-tag, .mcp-apps .mcp-app-acts .btn { margin-left: 0; }
 .mcp-app-said { flex-basis: 100%; margin: 0; display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
 .mcp-app-said .icon { flex: none; margin-top: 2px; }
 .mcp-app-said.ok .icon { color: var(--good); }
@@ -170,3 +173,28 @@
 .mcp-call-who { flex: none; font-weight: 600; color: var(--ink); max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-call-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11.5px; }
 .mcp-calls time { flex: none; }
+
+/* Tools They Can Run: a switch each, in two columns where there's room; one that touches files says
+   why it's off. In Terminal: the command, and Add the Command. */
+.mcp-tools summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); }
+.mcp-tools[open] summary { margin-bottom: 8px; }
+.mcp-tool-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 14px; }
+.mcp-tool { display: flex; align-items: flex-start; gap: 9px; min-height: 30px; padding: 4px 0; font-size: 12.5px; cursor: pointer; }
+.mcp-tool input { flex: none; margin-top: 2px; }
+.mcp-tool > span { display: grid; gap: 2px; min-width: 0; }
+.mcp-tool b { font-weight: 500; color: var(--ink); }
+.mcp-tool-why { line-height: 1.4; }
+/* Find a tool, and All On / All Off. */
+.mcp-tools-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 10px; }
+.mcp-tools-find { flex: 1 1 200px; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink-3); min-width: 0; }
+.mcp-tools-find:focus-within { border-color: var(--accent); }
+.mcp-tools-find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--ink); font: 12.5px var(--font); }
+.mcp-tools-find input::-webkit-search-cancel-button { display: none; }
+.mcp-tools-all { display: inline-flex; gap: 6px; margin-left: auto; }
+.mcp-term-add { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.mcp-term-add .btn { display: inline-flex; align-items: center; gap: 5px; }
+@media (max-width: 760px) {
+  .mcp-tools-bar .btn.small, .mcp-app-acts .btn.small { min-height: 40px; }
+  .mcp-tools-find { height: 40px; }
+  .mcp-tools-find input { font-size: 16px; }
+}

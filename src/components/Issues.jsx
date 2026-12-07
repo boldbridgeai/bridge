@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon, { StatusDot } from './Icon.jsx'
 import { api, usePoll, fmtRelative, viaRelay, machineId } from '../api.js'
-import { usePersisted } from './layout.jsx'
+import { usePersisted, NextStep } from './layout.jsx'
 import { InstallFix } from './PermissionFix.jsx'
 import { PrDialog } from '../lazy.jsx'
 import { wantedNow, shown } from '../issuesLink.js'
@@ -407,10 +407,10 @@ export default function Issues({ phone = false, onOpenAgent = null }) {
   ) : null
 
   const empty = d && !fix && !repos.length && !d.elsewhere?.length ? (
-    <div className="is-empty">
-      <Icon name="issue" size={22} />
-      <p>{d.git === false ? t('Issues needs git, which isn\'t on this computer yet.') : t('No GitHub repositories yet. Issues lists the GitHub issues of the repos your agents work in and of your projects: start an agent in one, or add it as a project.')}</p>
-    </div>
+    <NextStep className="is-empty" icon="issue" title={d.git === false ? t('Git is not installed yet') : t('No GitHub repositories yet')}
+      actions={d.git !== false && onOpenAgent && <button type="button" className="btn small primary" onClick={() => onOpenAgent('view:new')}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
+      {d.git === false ? t('Issues needs git, which isn\'t on this computer yet.') : t('Issues lists the GitHub issues of the repos your agents work in and of your projects: start an agent in one, or add it as a project.')}
+    </NextStep>
   ) : null
 
   const rowFor = (i) => (
@@ -456,7 +456,12 @@ export default function Issues({ phone = false, onOpenAgent = null }) {
       {d?.gh && !d.signIn && repos.length > 0 && (
         <>
           <h3 className="is-sec">{t('Issues')}</h3>
-          {issues.length ? <ul className="is-rows">{issues.map(rowFor)}</ul> : <p className="muted small is-none">{t('None assigned to you. Pick one to work on, and it stays here.')}</p>}
+          {issues.length ? <ul className="is-rows">{issues.map(rowFor)}</ul> : (
+            <NextStep inline className="is-none" icon="issue" title={t('None assigned to you.')}
+              actions={<button type="button" className="btn small" onClick={() => setPicking(true)}><Icon name="plus" size={12} /> {t('Pick an issue')}</button>}>
+              {t('Pick one to work on, and it stays here.')}
+            </NextStep>
+          )}
           {loose.length > 0 && <><h3 className="is-sec">{t('Pull Requests')}</h3><ul className="is-rows">{loose.map(prRow)}</ul></>}
           {prs.data?.error && !prs.data.signIn && <p className="small muted">{prs.data.error}</p>}
           <label className="is-auto small" title={d.canAct === false ? t('Changed in the Bridge AI app on the computer, or on a phone paired with it') : undefined}>

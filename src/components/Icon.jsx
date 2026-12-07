@@ -31,6 +31,7 @@ const PATHS = {
   'fold-all': <><path d="M3 5h9M3 12h9M3 19h9"/><path d="m15 5 3 3 3-3"/><path d="m15 19 3-3 3 3"/></>,
   'unfold-all': <><path d="M3 5h9M3 12h9M3 19h9"/><path d="m15 8 3-3 3 3"/><path d="m15 16 3 3 3-3"/></>,
   calendar: <><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></>,
+  calculator: <><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M16 14v4M16 10h.01M12 10h.01M8 10h.01M12 14h.01M8 14h.01M12 18h.01M8 18h.01"/></>,
   video: <><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></>,
   user: <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></>,
   users: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></>,
@@ -160,9 +161,12 @@ const PATHS = {
   power: <><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></>,
   binary: <><rect x="14" y="14" width="4" height="6" rx="2"/><rect x="6" y="4" width="4" height="6" rx="2"/><path d="M6 20h4M14 10h4M6 14h2v6M14 4h2v6"/></>,
   key: <><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></>,
+  shield: <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>,
+  password: <><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 10v4M5.3 11l3.4 2M5.3 13l3.4-2M12 10v4M10.3 11l3.4 2M10.3 13l3.4-2M16 14h3"/></>,
   diff: <><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M12 4v16"/><path d="M5.5 12h3.5"/><path d="M15 12h3.5M16.75 10.25v3.5"/></>,
   regex: <><path d="M17 3v10"/><path d="m12.7 5.5 8.6 5"/><path d="m12.7 10.5 8.6-5"/><rect x="3" y="15" width="6" height="6" rx="2"/></>,
   pilcrow: <><path d="M13 4.5v15M16.5 4.5v15"/><path d="M18.5 4.5H10a4 4 0 0 0 0 8h3"/></>,
+  globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14.5 14.5 0 0 0 0 18 14.5 14.5 0 0 0 0-18"/></>,
 }
 
 export default function Icon({ name, size = 16, className = '' }) {
@@ -173,6 +177,32 @@ export default function Icon({ name, size = 16, className = '' }) {
     </svg>
   )
 }
+
+// An app-style icon: a white glyph on a gradient squircle, in one of Bridge AI's colours
+// (styles.css, App icons), a count as a badge on it. It's where colour lives: everything else is
+// neutral. size: the glyph's; the squircle is 26 px unless its class (gi-s, gi-m, gi-l) or a rule
+// of its place says.
+export function Gi({ icon, color, badge = 0, size = 15, onClick = null, title = undefined, className = '' }) {
+  return (
+    <span className={`gi${onClick ? ' gi-click' : ''}${className ? ` ${className}` : ''}`} data-c={color} aria-hidden="true" onClick={onClick || undefined} title={title}>
+      <Icon name={icon} size={size} />
+      {badge > 0 && <i className="gi-b">{badge > 99 ? '99+' : badge}</i>}
+    </span>
+  )
+}
+
+// Each place's colour, as its app tile on Home has it (tiles/tiles.js LOOK), by the icon it's shown
+// with: the same squircle in the sidebar, at the head of its pane, and in Settings.
+export const AREA_COLOR = {
+  home: 'blue', edit: 'blue', helm: 'purple', mic: 'red', wave: 'red', layers: 'orange', toolbox: 'teal', laptop: 'green',
+  bot: 'blue', grid: 'blue', terminal: 'gray', cloud: 'indigo', today: 'red', calendar: 'red', shapes: 'purple', issue: 'blue',
+  map: 'green', bell: 'pink', user: 'indigo', mail: 'blue', signature: 'orange', chat: 'purple', archive: 'gray', info: 'gray',
+  gauge: 'indigo', clock: 'gray', settings: 'gray', help: 'gray', book: 'orange', file: 'orange', folder: 'blue', link: 'green',
+  sun: 'orange', trend: 'green', repeat: 'indigo', sparkle: 'purple', bulb: 'pink',
+}
+export const areaColor = (icon) => AREA_COLOR[icon] || 'gray'
+// A place in the sidebar: its small squircle.
+export const NavIcon = ({ icon, color }) => <Gi icon={icon} color={color || areaColor(icon)} size={12} className="gi-s" />
 
 const STATUS = {
   blocked: { icon: 'alert', label: 'Needs you' },

@@ -12,13 +12,17 @@
 //   node chatagent.js --session-id <id> [first message]     a new chat
 //   node chatagent.js --resume <id>                          the same chat, after a restart
 // The model comes from BRIDGE_CHAT_MODEL, else the one the chat last used, else the first you
-// can reach. In the chat: /model to switch, /models to list.
+// can reach. In the chat: /model to switch, /models to list. "auto" is Auto: your smartest model
+// first, and the next at once when it can't answer (below).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { DATA, dataFile, ensureDir } from './paths.js'
-import { models, describe, reply, canUseTools, SYSTEM } from './chatmodels.js'
+import { DATA, dataFile, ensureDir, loadConfig } from './paths.js'
+import { models, describe, reply, canUseTools, routeInfo, SYSTEM } from './chatmodels.js'
+import { explain, whyNot } from './modellist.js'
+import * as llm from './llm.js'
+import { AUTO, autoOrder, autoWhy, autoLeftOut, autoShort, isShortPlainAsk, isLocalModel, normalizeModelRouter } from '../shared/router.js'
 import { placeEn } from '../shared/places.js'
 import * as letGo from './letgo.js'
 
@@ -92,7 +96,7 @@ function box() {
   if (asking) return
   const shown = buf.replace(/\n/g, ' ⏎ ')
   const fit = shown.length > C() - 4 ? `…${shown.slice(-(C() - 5))}` : shown
-  out(`\x1b[${R() - 2};1H\x1b[2K${RULE()}\x1b[${R()};1H\x1b[2K${RULE()}\x1b[${R() - 1};1H\x1b[2K❯ ${fit || dim(`Message ${model ? describe(model) : 'a model'}`)}\x1b[${R() - 1};${3 + fit.length}H`)
+  out(`\x1b[${R() - 2};1H\x1b[2K${RULE()}\x1b[${R()};1H\x1b[2K${RULE()}\x1b[${R() - 1};1H\x1b[2K❯ ${fit || dim(`Message ${model ? named(model) : 'a model'}`)}\x1b[${R() - 1};${3 + fit.length}H`)
 }
 const draw = () => { out(`\x1b[2J\x1b[1;${R() - 4}r`); box() }
 process.stdout.on('resize', draw)
@@ -274,12 +278,23 @@ async function runTool(c0, signal) {
 
 // ---------- Talking to the model ----------
 const NONE = `No model to talk to yet. Add an API key in ${placeEn('providers')}, start Ollama or LM Studio, or sign in to an agent like Claude Code or Codex. Then send your message again.`
+// Where this computer runs the local model built in and none is downloaded yet: that it would keep a
+// chat going with no connection. Nothing where it can't run here (llm.js status: offered).
+async function localTip() {
+  const st = await llm.status().catch(() => null)
+  return st?.offered && !st.using && st.model?.label ? ` Or download ${st.model.label} in ${placeEn('providers')}: it runs on this computer, even offline.` : ''
+}
 const MAX_STEPS = 40
-let noTools = false // the model turned tools down once: it only talks from then on
-const tools = () => (PROJECT && !noTools && canUseTools(model) ? TOOLS : null)
+let using = null // the model answering now (Auto's pick for this step, else the chat's model)
+const talkOnly = new Set() // models that turned tools down once: they only talk from then on
+const tools = () => (PROJECT && !talkOnly.has(using) && canUseTools(using) ? TOOLS : null)
 const system = () => (tools()
   ? `${SYSTEM}\n\nYou are working in the project folder ${WORK} on ${process.platform}. Use your tools to look at files before you change them, keep changes small and to the point, and run the project's own checks when it has them. Paths are relative to the project folder. The user is asked before each change and command; when they say no, stop and ask what they want instead. Today is ${new Date().toDateString()}.`
   : SYSTEM)
+// The chat's model as it reads here: Auto by its name, any other as chatmodels.js describes it.
+const named = (id, list) => (id === AUTO ? 'Auto (your smartest model first)' : describe(id, list))
+// What a reply's label says of the model that gave it (Chat shows it under the reply).
+const byOf = (id, list = []) => ({ name: list.find((m) => m.id === id)?.label || String(id).split(':').slice(1).join(':') || String(id), local: isLocalModel(id) })
 async function pick() {
   if (model) return model
   const list = await models({ fresh: true }).catch(() => [])
@@ -287,44 +302,168 @@ async function pick() {
   if (best) { model = best.id; write('turn_context', { model }) }
   return model
 }
-async function next(signal) {
-  settle()
+// One model's next turn: { text, calls }. One that can't take tools (some local and hosted ones)
+// carries on just talking. instead: { of, why }, when Auto went past another for it (the usage log
+// notes it, as for a job's fallback: usagelog.js).
+async function answerOf(id, signal, instead = null) {
+  const o = { signal, system: system(), think: true, feature: 'chat', ...(instead && { instead }) }
   try {
     // think: a model that thinks before answering may here (Bridge AI's own jobs turn it off).
-    return await reply(model, messages, { signal, tools: tools(), system: system(), think: true, feature: 'chat' })
+    return await reply(id, messages, { ...o, tools: tools() })
   } catch (e) {
-    // A model that can't take tools (some local and hosted ones): carry on just talking.
     if (tools() && e.status === 400 && /tool|function/i.test(e.message)) {
-      noTools = true
-      say(dim(`${describe(model)} can't use tools here, so it can only talk, not work on files. /models lists others.`))
-      return reply(model, messages, { signal, tools: null, system: system(), think: true, feature: 'chat' })
+      talkOnly.add(id)
+      say(dim(`${describe(id)} can't use tools here, so it can only talk, not work on files.${model === AUTO ? '' : ' /models lists others.'}`))
+      return reply(id, messages, { ...o, tools: null, system: SYSTEM })
     }
     throw e
   }
 }
+
+// ---------- Auto ----------
+// Picked as /model auto (Auto in the model menu): each step goes to the first in router.js
+// autoOrder that answers: your smartest model first (your Default Model Flow's order, when you've
+// set one), one on this computer last, and only those that run here. One that can't answer (its
+// limit, no connection, its provider busy or failing) is passed over for the next at once, and held back
+// (HOLD) so the steps after don't wait on it again; then it's first again, so Auto goes back to it
+// by itself once it resets. With no connection, straight to a model on this computer. Each answer
+// is logged with the model that gave it and, when Auto went past others, the first of them and why
+// (Chat says so under the answer). Auto keeps to your Default Model Flow when you've set one: only
+// its models, and one on this computer only when the flow falls back to it (router.js autoOrder).
+// A short, plain question goes first to a model on this computer (or the flow's fast model) when the
+// flow says so (localForShort); when that one can't, Auto carries on down its order without a word.
+const HOLD = { limit: 15 * 60_000, overload: 2 * 60_000, offline: 60_000, error: 60_000 }
+const held = new Map() // id -> { until, kind, resets, why }
+async function autoList() {
+  const cfg = loadConfig()
+  const list = await models().catch(() => [])
+  const built = await llm.current().catch(() => null)
+  const router = normalizeModelRouter(cfg.modelRouter)
+  const locals = [built, cfg.localModel]
+  return { list, cfg, router, locals, order: autoOrder(list, { chain: router.chain, project: PROJECT, locals, offlineLocal: router.offlineLocal }) }
+}
+const provider = (route) => routeInfo(route).label
+// Why Auto has nothing to try, or nothing more, in words, with what to do: the models in your flow
+// it leaves out and why, and a model on this computer your flow doesn't fall back to.
+function leftOutWhy({ list, router }) {
+  const out = autoLeftOut(list, { chain: router.chain, project: PROJECT })
+    .map((x) => (x.why === 'talk-only' ? `${byOf(x.id, list).name} can only talk, and this chat works on files in a folder` : whyNot(x.id, list, provider)))
+  const here = list.find((m) => isLocalModel(m.id))
+  const noLocal = router.chain.length && !router.offlineLocal && here && !router.chain.includes(here.id)
+    ? ` Your flow doesn't fall back to ${byOf(here.id, list).name} on this computer (Fall back to local model when offline is off).` : ''
+  return { out, noLocal }
+}
+async function noneToTry(auto) {
+  const { list, router } = auto
+  if (!list.length) return NONE + await localTip()
+  if (router.chain.length) {
+    const { out, noLocal } = leftOutWhy(auto)
+    return `Auto keeps to your Default Model Flow, and none of its models can answer here: ${out.join('; ')}.${noLocal} Change the flow in ${placeEn('models')}, or pick a model with /model.`
+  }
+  // (No flow: in a folder, with only sign-ins, which can't work on files.)
+  return `Auto has no model that can work on files in this folder: a sign-in (${list.filter((m) => !isLocalModel(m.id)).map((m) => m.label).slice(0, 3).join(', ')}) can only talk. Add an API key in ${placeEn('providers')}, or start Ollama or LM Studio, then send your message again.${await localTip()}`
+}
+async function viaAuto(signal, ask = null) {
+  const auto = await autoList()
+  const { list, order } = auto
+  if (!order.length) throw Object.assign(new Error(await noneToTry(auto)), { said: true })
+  for (const [id, h] of held) if (h.until <= Date.now()) held.delete(id)
+  const passed = [] // [{ id, name, kind, resets, why }], in the order passed over
+  const tried = new Set()
+  let offline = false
+  const pass = (m, w) => { if (!passed.some((p) => p.id === m.id)) passed.push({ id: m.id, name: byOf(m.id, list).name, kind: w.kind, resets: w.resets || null, why: String(w.why || '').split('\n')[0].slice(0, 240) }) }
+  const insteadOf = (id) => { const p = passed.find((x) => x.id !== id); return p ? { of: p.id, why: p.why || p.kind } : null }
+  const attempt = async (m) => {
+    tried.add(m.id)
+    using = m.id
+    status(waitLine())
+    try { const r = await answerOf(m.id, signal, insteadOf(m.id)); held.delete(m.id); return r } catch (raw) {
+      if (signal?.aborted) throw raw
+      const e = explain(m.id, raw, provider)
+      const w = { ...autoWhy(e), why: e.message }
+      held.set(m.id, { until: Date.now() + HOLD[w.kind], ...w })
+      if (w.kind === 'offline' && !isLocalModel(m.id)) offline = true
+      pass(m, w)
+      say(dim(`${describe(m.id, list)} couldn't answer: ${w.why.split('\n')[0].slice(0, 200)}`))
+      return null
+    }
+  }
+  const answered = (m, r) => ({ ...r, model: m.id, by: byOf(m.id, list), auto: true, instead: passed.find((p) => p.id !== m.id) || null })
+  // A short, plain question (the first step of a turn, in a chat with no folder): the flow's model
+  // for short work first, when it says so. Not held back or named when it can't: it's only quicker
+  // (and when it's in the order too, it has its turn there, said as any other).
+  const short = ask && !PROJECT && isShortPlainAsk({ text: ask.text, messages: ask.before }) ? autoShort(list, { router: auto.cfg.modelRouter, locals: auto.locals }) : null
+  if (short && short.id !== order[0]?.id && !held.has(short.id)) {
+    using = short.id
+    status(waitLine())
+    try { return { ...(await answerOf(short.id, signal)), model: short.id, by: byOf(short.id, list), auto: true, short: true } } catch (e) {
+      if (signal?.aborted) throw e
+    }
+  }
+  for (const m of order) {
+    const h = held.get(m.id)
+    if (h) { pass(m, h); continue }
+    if (offline && !isLocalModel(m.id)) { pass(m, { kind: 'offline', why: 'No connection' }); continue }
+    const r = await attempt(m)
+    if (r) return answered(m, r)
+  }
+  // Nothing else answered: the ones held back from before, after all.
+  for (const m of order) {
+    if (tried.has(m.id) || (offline && !isLocalModel(m.id))) continue
+    const r = await attempt(m)
+    if (r) return answered(m, r)
+  }
+  const each = passed.map((p) => `${p.name}: ${p.kind === 'limit' ? `at its limit${p.resets ? ` until ${p.resets}` : ''}` : p.kind === 'offline' ? 'couldn\'t be reached' : p.kind === 'overload' ? 'too busy to answer now' : p.why}`)
+  // (With a flow: its models that can't run here, and a model here it doesn't fall back to.)
+  const { out, noLocal } = auto.router.chain.length ? leftOutWhy(auto) : { out: [], noLocal: '' }
+  const here = order.some((m) => isLocalModel(m.id))
+  const tip = here || noLocal ? '' : await localTip()
+  const fix = offline ? `Check this computer's connection.${noLocal}${tip}`
+    : `Auto tries them again with your next message, or ${auto.router.chain.length ? `change your Default Model Flow in ${placeEn('models')}` : `add another model in ${placeEn('providers')}`}.${noLocal}${tip}`
+  throw Object.assign(new Error(`Auto couldn't get an answer from any of your models. ${[...each, ...out].join('; ')}. ${fix}`), { said: true })
+}
+
+// This step's answer, from the chat's model or Auto's pick: { text, calls, model, by, auto?, instead? }.
+// ask: the turn's message and the conversation before it, on its first step (a short question).
+async function step(signal, ask = null) {
+  settle()
+  if (model === AUTO) return viaAuto(signal, ask)
+  using = model
+  const list = await models().catch(() => [])
+  return { ...(await answerOf(model, signal)), model, by: byOf(model, list) }
+}
 // While it waits: thinking, or, while the local model loads again (it lets go of its memory when it's
 // been idle: letgo.js), saying so, so Chat shows "Loading the model…" rather than a silent wait.
 let waitingNow = false
-const waitLine = () => (/^bridge:/.test(String(model || '')) && letGo.loading().some((x) => x.kind === 'llm') ? `✻ Loading the model… (esc to interrupt) · ${describe(model)}` : `✻ Thinking… (esc to interrupt) · ${describe(model)}`)
+const waitLine = () => { const on = using || model; return /^bridge:/.test(String(on || '')) && letGo.loading().some((x) => x.kind === 'llm') ? `✻ Loading the model… (esc to interrupt) · ${describe(on)}` : `✻ Thinking… (esc to interrupt) · ${model === AUTO && on !== AUTO ? 'Auto: ' : ''}${named(on)}` }
 letGo.onChange(() => { if (waitingNow) status(waitLine()) })
 async function pump() {
   if (busy || !queue.length) return
   busy = true
   const text = queue.shift()
   say(`\x1b[1m> ${text.split('\n').join('\n  ')}\x1b[0m`)
-  if (!(await pick())) { say(NONE); say(); busy = false; box(); return pump() }
+  // No model at all: said in Chat too, with what to do, rather than only here.
+  if (!(await pick())) {
+    const none = NONE + await localTip()
+    said('user', text)
+    said('assistant', none, { bridge_error: true })
+    say(none); say(); busy = false; box(); return pump()
+  }
   said('user', text)
+  const before = messages.slice()
   remember({ role: 'user', text })
   state('working')
   const started = Date.now()
   ctrl = new AbortController()
+  let last = model
   try {
     for (let steps = 1; ; steps++) {
       waitingNow = true
       status(waitLine())
-      const r = await next(ctrl.signal).finally(() => { waitingNow = false })
+      const r = await step(ctrl.signal, steps === 1 ? { text, before } : null).finally(() => { waitingNow = false })
       status('') // done before the answer shows in Chat, so it never looks still busy
-      if (r.text) { said('assistant', r.text, { model }); say(r.text) }
+      last = r.model
+      if (r.text) { said('assistant', r.text, { model: r.model, by: r.by, ...(r.auto && { auto: true }), ...(r.instead && { instead: r.instead }), ...(r.short && { short: true }) }); say(r.text) }
       remember({ role: 'assistant', text: r.text || '', ...(r.calls.length && { calls: r.calls }) })
       if (!r.calls.length) break
       let stop = false
@@ -337,12 +476,12 @@ async function pump() {
       if (ctrl.signal.aborted) throw new Error('stopped')
       if (steps >= MAX_STEPS) { say(dim(`That took ${MAX_STEPS} steps, so it stopped here. Send a message to carry on.`)); break }
     }
-    say(dim(`${describe(model)} · ${Math.round((Date.now() - started) / 1000)}s`))
+    say(dim(`${describe(last)} · ${Math.round((Date.now() - started) / 1000)}s`))
   } catch (e) {
     if (ctrl.signal.aborted) say(dim('Stopped.'))
     else {
-      // (A model it doesn't know, or over its limit: here, /model switches.)
-      const msg = `Couldn't get an answer from ${describe(model)}. ${e.message}${e.status === 404 || e.status === 429 ? ' Switch with /model.' : ''}`
+      // (A model it doesn't know, or over its limit: here, /model switches. Auto's says what each did.)
+      const msg = e.said ? e.message : `Couldn't get an answer from ${describe(model)}. ${e.message}${e.status === 404 || e.status === 429 ? ' Switch with /model.' : ''}`
       said('assistant', msg, { bridge_error: true })
       say(`\x1b[31m${msg}\x1b[0m`)
     }
@@ -362,15 +501,20 @@ async function command(line) {
   const arg = rest.join(' ')
   if (cmd === '/models' || (cmd === '/model' && !arg)) {
     const list = await models({ fresh: true }).catch(() => [])
-    say(model ? `Talking to ${describe(model, list)}.` : 'No model picked yet.')
+    say(model ? `Talking to ${named(model, list)}.` : 'No model picked yet.')
     if (!list.length) say(NONE)
+    else say(`     auto  ${dim('Auto: your smartest model first, the next one at a limit or with no connection')}`)
     list.forEach((m, i) => say(`  ${i + 1}. ${m.id}  ${dim(`${m.label}, ${m.provider}${PROJECT && !canUseTools(m.id) ? ', talk only' : ''}`)}`))
-    say('Switch with /model <number or name>. Any model a provider has works by name, e.g. /model openai:gpt-6-luna')
+    say('Switch with /model <number or name>, or /model auto. Any model a provider has works by name, e.g. /model openai:gpt-6-luna')
+  } else if (cmd === '/model' && arg.toLowerCase() === AUTO) {
+    // (Picked again: everything held back is tried again, from your smartest.)
+    model = AUTO; held.clear(); write('turn_context', { model })
+    say(`Set model to auto: ${named(AUTO)}.`) // the words models.js looks for
   } else if (cmd === '/model') {
     const list = await models().catch(() => [])
     const pickd = /^\d+$/.test(arg) ? list[Number(arg) - 1]?.id : arg.includes(':') ? arg : list.find((m) => m.label.toLowerCase() === arg.toLowerCase() || m.id.endsWith(`:${arg}`))?.id
     if (!pickd) say(`No model "${arg}". Type /models to see what you can use.`)
-    else { model = pickd; noTools = false; write('turn_context', { model }); say(`Set model to ${model}: ${describe(model, list)}.`) } // the words models.js looks for
+    else { model = pickd; write('turn_context', { model }); say(`Set model to ${model}: ${describe(model, list)}.`) } // the words models.js looks for
   } else say('Commands: /models lists what you can talk to; /model <number or name> switches. Everything else goes to the model.')
   say()
   box()
@@ -425,10 +569,11 @@ draw()
   if (process.env.BRIDGE_CHAT_MODEL && process.env.BRIDGE_CHAT_MODEL !== model && !resuming) { model = process.env.BRIDGE_CHAT_MODEL; write('turn_context', { model }) }
   await pick()
   const list = await models().catch(() => [])
-  say(`\x1b[1mBridge AI chat\x1b[0m · ${model ? describe(model, list) : 'no model yet'}`)
+  say(`\x1b[1mBridge AI chat\x1b[0m · ${model ? named(model, list) : 'no model yet'}`)
   if (PROJECT) say(dim(model && !canUseTools(model) ? `In ${WORK}. Through a sign-in it can only talk; pick a model with an API key (/models) to work on files.` : `Working in ${WORK}. It asks before it changes a file or runs a command.`))
   say(dim('Type a message. /models lists what you can talk to; /model switches.'))
-  if (!model) say(NONE)
+  if (!model) say(NONE + await localTip())
+  else if (model === AUTO) { const auto = await autoList(); if (!auto.order.length) say(await noneToTry(auto)) }
   if (resuming) for (const m of messages.filter((x) => x.role !== 'tool' && x.text).slice(-6)) say(`${m.role === 'user' ? '> ' : ''}${m.text.length > 400 ? `${m.text.slice(0, 400)}…` : m.text}`)
   say()
   box()

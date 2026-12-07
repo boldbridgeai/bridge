@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import Icon, { StatusDot } from '../Icon.jsx'
+import Icon, { StatusDot, Gi } from '../Icon.jsx'
 import { copyText } from '../../copy.js'
 import Lightbox from '../Lightbox.jsx'
 import { Menu } from '../Rail.jsx'
 import { api, usePoll, onThisComputer, refetch } from '../../api.js'
 import { t, tx, locale, tn } from '../../i18n/index.js'
-import { usePersisted, Handle, PaneHeader, useMedia, store } from '../layout.jsx'
+import { usePersisted, Handle, PaneHeader, NextStep, useMedia, store } from '../layout.jsx'
 import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
 import { byDay, day, timeOf, useSelection, BulkBar } from './bulk.jsx'
 import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, chiefSaid } from './actions.jsx'
@@ -15,6 +15,7 @@ import { AskPanel, md } from './ask.jsx'
 import { FixWord, TranscribeAgain, useChatModels, NOTE_LANGS, Dialog, openMemory } from './tools.jsx'
 import { Menu as AtMenu } from '../FileExtras.jsx'
 import { FilesPane, linkFiles } from './context.jsx'
+import FileMapRelated from '../FileMapRelated.jsx'
 import { AssistPane, setAssist } from './assist.jsx'
 import { BoardPane, BoardLink, setBoard } from './board.jsx'
 import { openBoard, whiteboards as studioHere } from '../whiteboard/links.js'
@@ -412,7 +413,7 @@ export function MeetingsHome({ onOpen }) {
       {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => { setTab('insights'); setPerson(null) }} />}
       {tab === 'insights' && <InsightsView onPerson={(pid) => { setTab('people'); setPerson(pid) }} onOpen={onOpen} onPeople={() => { setTab('people'); setPerson(null) }} />}
       {tab === 'people' && <PeopleView onOpen={onOpen} person={person} setPerson={setPerson} />}
-      {tab === 'todos' && <TodosView onOpen={onOpen} />}
+      {tab === 'todos' && <TodosView onOpen={onOpen} onMeetings={() => setTab('list')} />}
       {tab === 'list' && <>
       {first ? <MeetingsSetup onDone={doneSetup} /> : <SpeechSetup recording={!!m?.rec} />}
       <FilesPanel />
@@ -420,8 +421,8 @@ export function MeetingsHome({ onOpen }) {
       {!m?.rec && <VideoAllow m={m} className="mt-video-allow-home" />}
       {next && !m?.rec && (
         <div className="mt-next">
-          <Icon name="calendar" size={15} />
-          <div><b>{next.title}</b><span className="muted small">{timeOf(next.start)}{next.attendees?.length ? ` · ${t('{n} people', { n: next.attendees.length })}` : ''}</span></div>
+          <Gi icon="calendar" color="red" size={14} />
+          <div><b>{next.title}</b><span className="muted small">{timeOf(next.start)}{next.attendees?.length ? ` · ${(next.attendees.length === 1 ? t('{n} person', { n: 1 }) : t('{n} people', { n: next.attendees.length }))}` : ''}</span></div>
           <button type="button" className={`btn small${nextNotes ? ' on' : ''}`} onClick={() => setNextNotes(!nextNotes)} aria-expanded={nextNotes} title={t('Your notes on it, before it starts: they\'re the notes it opens with')}><Icon name="edit" size={12} /> {t('Notes')}</button>
           <button type="button" className="btn small primary" onClick={() => go({ title: next.title, event: next })}>{t('Take notes')}</button>
         </div>
@@ -431,13 +432,12 @@ export function MeetingsHome({ onOpen }) {
       {err && (err.code === 'mic' ? <MicFix stale={err.stale} onClose={() => setErr(null)} onAllowed={() => go(last.current || {})} /> : <p className="error-text small" role="alert">{err.message}</p>)}
       {error && !data && <p className="error-text small">{error}</p>}
       {data && !all.length && !first && (
-        <div className="mt-empty">
-          <Icon name="mic" size={22} />
-          <p><b>{t('Record a meeting, get notes you can act on.')}</b></p>
-          <p className="muted small">{t("Your mic and the call's sound, turned into a transcript as you talk, then a summary with decisions and action items. Write your own notes alongside if you like; they shape the summary.")}</p>
+        <NextStep className="mt-empty" icon="mic" title={t('Record a meeting, get notes you can act on.')}
+          actions={!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})}><Icon name="mic" size={13} /> {t('Record a meeting')}</button>}>
+          <p>{t("Your mic and the call's sound, turned into a transcript as you talk, then a summary with decisions and action items. Write your own notes alongside if you like; they shape the summary.")}</p>
           <p className="muted small">{touch ? t('Or transcribe a recording on this device: tap Transcribe a file.') : t('Or transcribe a recording you have: drop audio or video here, or use Transcribe a file.')}</p>
           {!granola && <p className="muted small">{t('Coming from Granola?')} <button type="button" className="link-btn" onClick={openGranola}>{t('Bring In From Granola')}</button></p>}
-        </div>
+        </NextStep>
       )}
       {n > 0 && (
         <AskPanel path="/meetings/ask" body={sel.size ? { ids: [...sel] } : null} onOpen={onOpen} className="mt-askall"
@@ -452,8 +452,14 @@ export function MeetingsHome({ onOpen }) {
       )}
       <TagFilter meetings={inPlace} tag={tag} onTag={setTag} />
       {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
-      {q.trim() && hits?.q === q && !list.length && <p className="muted small">{t('Nothing matches "{q}".', { q: q.trim() })}</p>}
-      {tag && !q.trim() && !list.length && <p className="muted small">{t('No meetings with {name} here.', { name: tag })}</p>}
+      {q.trim() && hits?.q === q && !list.length && (
+        <NextStep inline className="mt-filter-empty" icon="search" color="gray" title={t('Nothing matches "{q}".', { q: q.trim() })}
+          actions={<button type="button" className="btn small" onClick={() => setQ('')}><Icon name="x" size={12} /> {t('Clear search')}</button>} />
+      )}
+      {tag && !q.trim() && !list.length && (
+        <NextStep inline className="mt-filter-empty" icon="tag" color="gray" title={t('No meetings with {name} here.', { name: tag })}
+          actions={<button type="button" className="btn small" onClick={() => setTag(null)}>{t('Show all meetings')}</button>} />
+      )}
       {list.length > 1 && (
         <div className="mt-pickbar muted small">
           <button type="button" className="link-btn" onClick={sel.size === list.length ? selection.clear : selection.all}>{sel.size === list.length ? t('Unpick all') : t('Pick all')}</button>
@@ -474,7 +480,7 @@ export function MeetingsHome({ onOpen }) {
                   {x.file && <span className="mt-row-file" title={t('Transcribed from {name}', { name: x.file.name })}><Icon name="wave" size={13} /></span>}
                   <span className="mt-row-main">
                     <b>{hit?.where === 'title' ? <Marked text={x.title} terms={hits.terms} /> : x.title}</b>
-                    <span className="muted small">{timeOf(x.startedAt)} · {x.status === 'recording' ? t('recording') : x.status === 'paused' ? t('paused') : length(x.seconds)}{x.event?.attendees?.length ? ` · ${t('{n} people', { n: x.event.attendees.length })}` : ''}{!place && x.folder ? <span className="mt-in"> · <Icon name="folder" size={10} /> {x.folder}</span> : null}{x.tags?.length ? <span className="mt-in mt-row-tags"> · <Icon name="tag" size={10} /> {x.tags.slice(0, 2).map((y) => y.name).join(', ')}{x.tags.length > 2 ? ` +${x.tags.length - 2}` : ''}</span> : null}{x.parts ? <span className="mt-in mt-nparts"> · <Icon name="layers" size={10} /> {t('{n} parts', { n: x.parts.length })}</span> : null}{x.mergeHint ? <span className="mt-in mt-rest" title={t('Open it to merge them into one meeting')}> · <Icon name="branch" size={10} /> {t('The rest of {title}', { title: x.mergeHint.title })}</span> : null}</span>
+                    <span className="muted small">{timeOf(x.startedAt)} · {x.status === 'recording' ? t('recording') : x.status === 'paused' ? t('paused') : length(x.seconds)}{x.event?.attendees?.length ? ` · ${(x.event.attendees.length === 1 ? t('{n} person', { n: 1 }) : t('{n} people', { n: x.event.attendees.length }))}` : ''}{!place && x.folder ? <span className="mt-in"> · <Icon name="folder" size={10} /> {x.folder}</span> : null}{x.tags?.length ? <span className="mt-in mt-row-tags"> · <Icon name="tag" size={10} /> {x.tags.slice(0, 2).map((y) => y.name).join(', ')}{x.tags.length > 2 ? ` +${x.tags.length - 2}` : ''}</span> : null}{x.parts ? <span className="mt-in mt-nparts"> · <Icon name="layers" size={10} /> {t('{n} parts', { n: x.parts.length })}</span> : null}{x.mergeHint ? <span className="mt-in mt-rest" title={t('Open it to merge them into one meeting')}> · <Icon name="branch" size={10} /> {t('The rest of {title}', { title: x.mergeHint.title })}</span> : null}</span>
                     {hit?.snippet && <span className="mt-hit small"><b>{hit.where === 'transcript' ? `${hit.who} ${hit.t}` : t(WHERE[hit.where])}</b> <Marked text={hit.snippet} terms={hits.terms} /></span>}
                   </span>
                   {x.status === 'recording' && <span className="rec-dot" aria-label={t('Recording')} />}
@@ -1260,7 +1266,7 @@ export function MeetingPage({ id, onBack }) {
   const addable = combined ? every.filter((x) => x.id !== id && !x.parts && !x.archived && x.status !== 'recording' && x.status !== 'paused' && !every.some((y) => y.id === x.partOf && y.parts?.includes(x.id))) : []
   const head = (
     <PaneHeader icon="mic" title={<input className="mt-title" value={title ?? data.title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitle(null); e.currentTarget.blur() } }} aria-label={t('Meeting title')} title={t('Click to rename')} />}
-      leading={onBack && <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('All meetings')} title={t('All meetings')}><Icon name="chevron" size={16} className="flip" /></button><span className="pane-icon"><Icon name="mic" size={15} /></span></>}
+      leading={onBack && <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('All meetings')} title={t('All meetings')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon="mic" color="red" size={14} className="pane-icon" /></>}
       subtitle={phone ? null : meta}>
       <span className={`state-tag mt-state st-${state[0]}`}>{state[0] === 'rec' ? <span className="rec-dot" aria-hidden="true" /> : <StatusDot status={state[0] === 'paused' ? 'idle' : state[0]} size={7} />}{state[1]}</span>
       {canResume && recent && !phone && resumeBtn}
@@ -1513,6 +1519,7 @@ export function MeetingPage({ id, onBack }) {
           {recording && main}
           {transcriptPane}
         </div>
+        {!combined && !recording && <FileMapRelated meetingId={id} links={data.links} onLinked={refresh} onMsg={setMsg} />}
         {(lines.length > 0 || data.summary || combined) && <AskPanel key={id} path={`/meetings/${encodeURIComponent(id)}/ask`} placeholder={combined ? t('Ask about these meetings') : fromFile ? t('Ask about this recording') : t('Ask about this meeting')} suggestions={done ? (fromFile ? ASK_FILE : ASK_ONE) : []} />}
         {fix && <FixWord id={id} from={fix.from} onClose={() => setFix(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
         {history && <HistoryDialog id={id} onClose={() => setHistory(false)} onRestored={(what) => { known.current = null; setNotes(null); refresh(); setView(what === 'summary' ? 'summary' : 'mine'); if (what === 'notes') setEditMine(true); setMsg({ text: what === 'summary' ? t('The summary is back as it was. What was there is in History.') : t('Your notes are back as they were. What was there is in History.') }) }} />}
@@ -1541,7 +1548,7 @@ export function MeetingPage({ id, onBack }) {
           ? <PickSheet title={t('Who said it?')} items={whoItems(whoAt.l)} onClose={() => setWhoAt(null)} />
           : <AtMenu x={whoAt.x} y={whoAt.y} items={whoItems(whoAt.l)} onClose={() => setWhoAt(null)} />)}
         {evMenu && (() => {
-          const items = (evMenu.others ? otherEvents : events || []).map((ev) => ({ icon: 'calendar', label: `${ev.title} · ${timeOf(ev.start)}${ev.attendees?.length ? ` · ${t('{n} people', { n: ev.attendees.length })}` : ''}`, run: () => takeEvent(ev) }))
+          const items = (evMenu.others ? otherEvents : events || []).map((ev) => ({ icon: 'calendar', label: `${ev.title} · ${timeOf(ev.start)}${ev.attendees?.length ? ` · ${(ev.attendees.length === 1 ? t('{n} person', { n: 1 }) : t('{n} people', { n: ev.attendees.length }))}` : ''}`, run: () => takeEvent(ev) }))
           return sheet ? <PickSheet title={evMenu.others ? t('Which meeting was it?') : t('From the calendar')} items={items} onClose={() => setEvMenu(null)} /> : <AtMenu x={evMenu.x} y={evMenu.y} onClose={() => setEvMenu(null)} items={items} />
         })()}
         {naming && (

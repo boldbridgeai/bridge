@@ -83,7 +83,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import WebSocket, { WebSocketServer } from 'ws'
-import { startKit, startRelay, checks, until, browser, page, sleep, shot, asWindow, changeAnswer, noServiceWorker, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, TEST, IS_WIN, freePort, stopTree } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, sleep, shot, asWindow, windowHeader, changeAnswer, noServiceWorker, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, TEST, IS_WIN, freePort, stopTree } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text } from '../../relay/web/link.js'
 import { unpackFrame, keyFor, fitIn, pointAt, captureSize, bitrateFor, sdpBitrate } from '../../shared/remote.js'
@@ -198,7 +198,7 @@ function deskApp(kit, how = {}) {
   d.quit = () => { d.gone = true; ac.abort(); d.drop() }
   d.feedDrop = () => ac.abort()
   d.feedBack = () => { ac = new AbortController(); feed() }
-  const feed = () => fetch(`${kit.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.22.0', authorization: `Bearer ${kit.key}` }, signal: ac.signal }).then(async (r) => {
+  const feed = () => fetch(`${kit.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.22.0', authorization: `Bearer ${kit.key}`, ...(kit.windowSecret ? { 'x-bridge-window': windowHeader(kit.windowSecret, 'GET', `${kit.url}/api/events`) } : {}) }, signal: ac.signal }).then(async (r) => {
     const dec = new TextDecoder()
     let buf = ''
     for await (const c of r.body) {
@@ -652,8 +652,9 @@ try {
     ok(st.unseen.length >= 3, 'each is a notice at Studio until it\'s seen', st.unseen.length)
     const fromPhone = await ph.request('POST', '/api/remote/seen')
     ok(fromPhone.status === 403 && (await studio.api('/remote')).unseen.length >= 3, 'a device can\'t clear them')
-    await studio.api('/remote/seen', {})
-    ok(!(await studio.api('/remote')).unseen.length, 'Studio itself can')
+    // (Only the app's own window there: server/index.js remoteWindow.)
+    await studio.app('/remote/seen', {})
+    ok(!(await studio.api('/remote')).unseen.length, 'Studio itself can, in its own window')
     lph.stop()
   })
 
@@ -1137,7 +1138,7 @@ try {
 
       // You quit Bridge AI at Desk (the app says so as it goes): no device opens it again until it's
       // opened at Desk; opened there, Open is offered again once it's closed some other way.
-      await desk.api('/remote/app-quit', {})
+      await desk.app('/remote/app-quit', {})
       aw.quit()
       await sleep(2700)
       const sq = (await dp.request('GET', '/api/remote?sources=1')).json
@@ -1678,8 +1679,9 @@ try {
     await shot(p, `${tag}remote-screen-portrait`)
     await pickScreen(p, 'Test screen')
     await until(async () => fills(await boxes(p), 1280, 800), 8000)
-    // Studio: the line saying it's being seen, with Stop.
-    const st = await page(b, studio.url)
+    // Studio: the line saying it's being seen, with Stop (in the app's own window, whose Got it is
+    // the only one that clears what was seen).
+    const st = await page(b, studio.url, { before: (c) => asWindow(c, studio.windowSecret) })
     errors.push(...st.errors)
     const line = st.p.locator('.rs-here')
     await line.waitFor({ timeout: 10000 })
@@ -1699,6 +1701,11 @@ try {
     await shot(p, `${tag}remote-screen-ended`)
     const notice = st.p.locator('.rs-here')
     ok(!!(await until(async () => /Laptop (viewed|controlled) this screen for/.test(await notice.innerText().catch(() => '')), 8000)), 'and Studio says afterwards who looked, and for how long', await notice.innerText().catch(() => ''))
+    // (A plain browser tab on the computer can't mark it seen: it says where, with no Got it.)
+    const tab = await page(b, studio.url)
+    const tabNote = tab.p.locator('.rs-here')
+    ok(!!(await until(async () => /own Bridge AI window/.test(await tabNote.innerText().catch(() => '')), 8000)) && !(await tabNote.getByRole('button', { name: 'Got it' }).count()), 'in a browser tab on the computer, it says to mark it seen in the app\'s own window, with no Got it', await tabNote.innerText().catch(() => ''))
+    await tab.ctx.close()
     await notice.getByRole('button', { name: 'Got it' }).click()
     ok(!!(await until(async () => !(await st.p.locator('.rs-here').count()), 6000)), 'Got it clears it')
     await devices(st.p, 'remote')
@@ -2533,7 +2540,7 @@ try {
     }
     const LOCKED = 15 * 60000
     const VIEW = '/api/remote/view?source=screen:&control=1'
-    const lockSet = (locked) => office.api('/remote/screen-lock', { locked })
+    const lockSet = (locked) => office.app('/remote/screen-lock', { locked })
     // What the capture page hears from its app: { locked } or nothing (window.bridgeTestLock).
     let cap = null
     const capLock = (locked) => cap.evaluate((l) => { window.bridgeTestLock = l == null ? undefined : { locked: l } }, locked)
@@ -2711,8 +2718,14 @@ try {
       const row = sa.p.locator('.rs-log li', { hasText: 'ended: this screen stayed locked for 15 minutes' })
       ok(!!(await row.first().waitFor({ timeout: 10000 }).then(() => true, () => false)), 'Office\'s Screen Activity says so', await sa.p.locator('.rs-log').innerText().catch(() => ''))
       await sa.ctx.close()
+      // (Office's clock back first, as its server reads it a tenth of a second late at most: the app's
+      // MAC on screen-lock is refused a minute or more off its clock.)
+      fs.writeFileSync(clockFile, '0')
+      await sleep(300)
       await lockSet(false)
     } finally {
+      fs.writeFileSync(clockFile, '0')
+      await sleep(300)
       await capCtx?.close().catch(() => {})
       await cb?.close().catch(() => {})
       pg.stop()
@@ -2727,7 +2740,7 @@ try {
   // unlocked, the picture back by itself, in the same session.
   await part('a locked screen, as the viewer shows it: before the password, in a session, unlocked again; light and dark, on a computer and a phone', async () => {
     if (!LOCKS) { skip('a locked screen in the viewer', 'Linux says nothing of a lock'); return }
-    const lockSet = (locked) => studio.api('/remote/screen-lock', { locked })
+    const lockSet = (locked) => studio.app('/remote/screen-lock', { locked })
     for (const phone of [false, true]) {
       for (const mode of ['light', 'dark']) {
         const sfx = `${phone ? '-phone' : ''}${mode === 'dark' ? '-dark' : ''}`

@@ -5,45 +5,33 @@
    homeGlass), drawn once: no backdrop-filter, nothing drawn again while Home sits idle. */
 .hm { background: var(--bg); }
 .hm .hm-in { max-width: 1400px; }
-/* (Home fills its pane, however little is on it.) */
-.pane.view-pane:has(> .hm) { flex: 1; }
+/* (Home, Everything, Agent Map and Issues fill their pane, however little is on them.) */
+.pane.view-pane:has(> .hm, > .ey, > .am, > .issues) { flex: 1; }
 :root[data-home-tiles="glass"] .hm.glass { background: linear-gradient(var(--home-veil), var(--home-veil)), var(--wall-img) center / cover no-repeat; }
 
-/* An app-style icon: a white glyph on a gradient squircle, a count as a badge on it. */
-.gi { position: relative; flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: #fff;
-  background: linear-gradient(160deg, var(--g1, #6aa5ff), var(--g2, #2a5fe4)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -1px 0 rgba(0, 0, 0, .08), 0 1px 2px rgba(16, 24, 40, .2); }
-.gi.gi-click { cursor: pointer; }
-.gi .icon { stroke-width: 2.1; }
-.gi-b { position: absolute; top: -6px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--critical-fill); color: #fff; font: 700 10.5px/18px var(--font); font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--pane); white-space: nowrap; }
-[data-c="blue"] { --g1: #6aa5ff; --g2: #2a5fe4; }
-[data-c="indigo"] { --g1: #9497ff; --g2: #4a4ed6; }
-[data-c="purple"] { --g1: #bb95ff; --g2: #7246de; }
-[data-c="red"] { --g1: #ff8494; --g2: #de3450; }
-[data-c="orange"] { --g1: #ffb963; --g2: #ee6614; }
-[data-c="pink"] { --g1: #ff9bce; --g2: #de4a98; }
-[data-c="green"] { --g1: #5ae0a2; --g2: #129c5e; }
-[data-c="teal"] { --g1: #5adfee; --g2: #0a90a6; }
-[data-c="gray"] { --g1: #bcc3ce; --g2: #6d7586; }
+/* (The app icons, .gi, and their colours are everyone's: styles.css, App icons.) */
 
-/* The head: Add and Edit Home beside the count; on a phone the date over a large Home, which shrinks
-   into the bar as Home scrolls, with Add and Edit as round buttons. */
+/* The head: Add and Edit Home beside the count; on a phone a fixed-height sticky bar for Add and
+   Edit (showing a compact Home title once scrolled), over the scrolling date and large Home so
+   scrolling never changes header height or triggers scroll-anchoring jumps. */
 .hm-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hm-acts .btn { height: 30px; gap: 5px; margin: 0; }
 .hm-acts .btn.round { min-width: 40px; height: 40px; padding: 0 12px; border-radius: 20px; }
-.hm.phone { scroll-padding-top: 72px; }
+.hm.phone { scroll-padding-top: 72px; overflow-x: hidden; container-type: normal; -webkit-overflow-scrolling: touch; }
 .hm.phone .ht, .hm.phone .ny-item { scroll-margin-top: 72px; }
-.hm.phone .hm-head { position: sticky; top: -14px; z-index: 5; margin: -14px -12px 12px; padding: 10px 12px 8px; background: var(--bg); flex-direction: column-reverse; align-items: stretch; gap: 2px; }
-.hm.phone .hm-acts { justify-content: flex-end; }
-.hm.phone .hm-head.scrolled { flex-direction: row; align-items: center; }
-.hm.phone .hm-head.scrolled .hm-title h2 { display: none; }
-:root[data-home-tiles="glass"] .hm.phone.glass .hm-head { background: linear-gradient(var(--home-veil), var(--home-veil)), var(--wall-img) center / cover no-repeat; }
+.hm.phone .hm-bar-top { position: sticky; top: -14px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -14px -12px 0; padding: 10px 12px 6px; background: var(--bg); border-bottom: 1px solid transparent; transition: border-color .15s ease; }
+.hm.phone .hm-bar-top.scrolled { border-bottom-color: var(--line); }
+.hm.phone .hm-mini { min-width: 0; font-size: 19px; line-height: 1.1; font-weight: 750; letter-spacing: -.03em; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+.hm.phone .hm-bar-top.scrolled .hm-mini { opacity: 1; }
+.hm.phone .hm-acts { flex: none; flex-wrap: nowrap; justify-content: flex-end; }
+.hm.phone .hm-head { margin: 2px 0 12px; padding: 0; flex-direction: column; align-items: stretch; gap: 2px; }
+:root[data-home-tiles="glass"] .hm.phone.glass .hm-bar-top { background: linear-gradient(var(--home-veil), var(--home-veil)), var(--wall-img) center / cover no-repeat; }
 .hm-date { margin: 0; font-size: 13px; }
-.hm-big { margin: 2px 0 4px; font-size: 32px; line-height: 1.1; font-weight: 750; letter-spacing: -.03em; transition: font-size .2s ease; }
-.hm-head.scrolled .hm-big { font-size: 19px; }
-.hm-head.scrolled .hm-date { display: none; }
+.hm-big { margin: 2px 0 4px; font-size: 32px; line-height: 1.1; font-weight: 750; letter-spacing: -.03em; transition: opacity .15s ease; }
+.hm.phone .hm-head.scrolled .hm-big { opacity: 0; }
 .hm.phone .hm-title h2 { font-size: 15px; font-weight: 600; }
 .hm-hint { margin: 0 0 12px; padding: 9px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); color: var(--ink-2); font-size: 12.5px; line-height: 1.45; }
-@media (prefers-reduced-motion: reduce) { .hm-big { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .hm.phone .hm-bar-top, .hm.phone .hm-mini, .hm-big { transition: none; } }
 
 /* The grid: as many columns as fit (--cols), rows of --rh, packed densely so resizing never leaves a hole. */
 .ht-wrap { position: relative; --cols: 4; --rh: 132px; --gap: 18px; }
@@ -57,7 +45,9 @@
 .ht { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 14px 16px; border-radius: 20px; overflow: hidden;
   background: var(--pane); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ink); font-size: 13.5px; line-height: 1.45; }
 .ht-wrap:not(.editing) .ht.ht-click, .hm-cat-view .ht.ht-click { cursor: pointer; transition: border-color .14s ease, box-shadow .14s ease, transform .14s ease; }
-.ht-wrap:not(.editing) .ht.ht-click:hover, .hm-cat-view .ht.ht-click:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line-2)); box-shadow: 0 6px 20px -10px rgba(16, 24, 40, .22); transform: translateY(-1px); }
+@media (hover: hover) {
+  .ht-wrap:not(.editing) .ht.ht-click:hover, .hm-cat-view .ht.ht-click:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line-2)); box-shadow: 0 6px 20px -10px rgba(16, 24, 40, .22); transform: translateY(-1px); }
+}
 :root[data-home-tiles="glass"] .hm.glass .ht { background: var(--home-glass); border-color: color-mix(in srgb, var(--pane) 60%, transparent); }
 .ht-h { display: flex; align-items: center; gap: 10px; min-width: 0; flex: none; }
 .ht-n { min-width: 0; flex: 0 1 auto; font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
@@ -69,6 +59,9 @@ button.ht-n:hover { color: var(--accent); }
 .ht-beta { flex: none; font-size: 10.5px; font-weight: 500; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 6px; padding: 0 5px; white-space: nowrap; }
 .ht-mine { flex: none; display: inline-grid; place-items: center; color: var(--ink-3); }
 .ht-b { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* On touch screens and phones, allow scroll inside a tile to chain out to Home instead of trapping gestures. */
+.hm.phone .ht-b, .hm.phone .hn-prep { overscroll-behavior: auto; -webkit-overflow-scrolling: touch; }
+@media (pointer: coarse) { .ht-b, .hn-prep { overscroll-behavior: auto; } }
 .ht.narrow { padding: 12px; gap: 8px; }
 .ht.narrow .ht-h { gap: 8px; }
 .ht.narrow .ht-n { font-size: 13px; }
@@ -217,6 +210,9 @@ button.ht-n:hover { color: var(--accent); }
 .htl-chip .icon { color: var(--ink-3); flex: none; }
 .htl-drop { margin-top: auto; padding: 10px; border: 1.5px dashed var(--line-2); border-radius: 12px; color: var(--ink-3); font-size: 12.5px; text-align: center; }
 .htl.over .htl-drop { border-color: var(--accent); color: var(--accent); }
+.htl-freed { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; font-size: 12.5px; line-height: 1.4; text-align: left; color: var(--ink); }
+.htl-freed > .icon { flex: none; margin-top: 2px; color: var(--accent); }
+.htl-freed b { font-weight: 600; }
 
 /* A widget: its view, a footer saying its kind and when it reads (an Agent's: when it ran, what it cost). */
 .hw-in { display: flex; flex-direction: column; min-height: 0; flex: 1; }
@@ -358,7 +354,9 @@ button.ht-n:hover { color: var(--accent); }
 .hm-tool-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; min-width: 0; }
 .hm-quick-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; min-width: 0; }
 .hm-tcat, .hm-qcard { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: border-color .14s ease, box-shadow .14s ease, transform .14s ease; }
-.hm-tcat:hover, .hm-qcard:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line-2)); box-shadow: 0 6px 20px -10px rgba(16, 24, 40, .22); transform: translateY(-1px); }
+@media (hover: hover) {
+  .hm-tcat:hover, .hm-qcard:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line-2)); box-shadow: 0 6px 20px -10px rgba(16, 24, 40, .22); transform: translateY(-1px); }
+}
 .hm-tcat:focus-visible, .hm-qcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hm-tcat .gi, .hm-qcard .gi { width: 44px; height: 44px; border-radius: 12px; }
 .hm-tcat .gi .icon, .hm-qcard .gi .icon { width: 22px; height: 22px; stroke-width: 1.9; }
@@ -402,3 +400,9 @@ button.ht-n:hover { color: var(--accent); }
   .ht-wrap:not(.editing) .ht.ht-click, .hm-cat-view .ht.ht-click, .hm-cat, .hm-tcat, .hm-qcard, .hm-tcat-go { transition: none; }
   .ht-wrap:not(.editing) .ht.ht-click:hover, .hm-cat-view .ht.ht-click:hover, .hm-tcat:hover, .hm-qcard:hover, .hm-tcat:hover .hm-tcat-go, .hm-qcard:hover .hm-tcat-go { transform: none; }
 }
+/* A tool's job running, on the Tools tile: its name, how far, and a bar. */
+.htl-run { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; min-width: 0; }
+.htl-run:hover { border-color: var(--line-2); }
+.htl-run-t { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.htl-run-t b { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.htl-run-t .muted { flex: none; font-variant-numeric: tabular-nums; }

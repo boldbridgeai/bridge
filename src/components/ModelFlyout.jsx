@@ -14,6 +14,28 @@ const HOVER_OPEN_MS = 65
 const HOVER_SWITCH_MS = 100
 const HOVER_CLOSE_MS = 140
 
+// Auto, at the top of a chat's model list (server/chatagent.js): what it does with the models you
+// have now. auto: { first, local } (the server's chatAuto), each { id, label } or null.
+export function autoSays(auto) {
+  const first = auto?.first?.label
+  const local = auto?.local?.label
+  if (!first) return t('Your smartest model first')
+  if (auto.first.id === auto.local?.id) return t('{model}, on this computer', { model: first })
+  return local ? t('{model} first, then {local} on this computer at a limit or offline', { model: first, local }) : t('{model} first, then your next model at a limit')
+}
+// Auto as a row in the flyout's style (Home's Any model list), with what it does under its name.
+export function AutoItem({ auto, on, onPick }) {
+  return (
+    <button type="button" role="menuitemradio" aria-checked={on} data-mf-item="" data-mf-model="auto" className={`mf-item mf-auto ${on ? 'on' : ''}`} onClick={onPick}>
+      <span className="mf-check">{on && <Icon name="check" size={13} />}</span>
+      <span className="mf-item-main">
+        <span className="mf-item-name">{t('Auto')}</span>
+        <span className="mf-item-sub">{autoSays(auto)}</span>
+      </span>
+    </button>
+  )
+}
+
 // Group Any-model (`chat`) items by provider/route for the left column.
 export function groupChatModels(items = [], selectedId = '') {
   const by = new Map()

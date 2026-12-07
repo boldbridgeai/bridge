@@ -533,6 +533,18 @@ export async function addRaw(installed, { kind, name, raw }) {
 //                   ~/.config/Claude (Linux); read when it starts (modelcontextprotocol.io, connect local servers)
 //   Cursor          ~/.cursor/mcp.json mcpServers: { type: "stdio", command, args, env } (cursor.com/docs/mcp)
 //   Codex           ~/.codex/config.toml [mcp_servers.bridge-ai] command, args, env: `codex mcp add bridge-ai -- <command>`
+// and (read December 2026), by a file edit each:
+//   VS Code         its user profile's mcp.json, "servers": { type: "stdio", command, args, env }, beside
+//                   "inputs" and the rest; ~/Library/Application Support/Code/User (macOS),
+//                   %APPDATA%\Code\User (Windows), ~/.config/Code/User (Linux)
+//                   (code.visualstudio.com/docs/copilot/reference/mcp-configuration)
+//   Windsurf        ~/.codeium/windsurf/mcp_config.json mcpServers: { command, args, env }, Claude
+//                   Desktop's shape (docs.windsurf.com, Cascade › MCP)
+//   LM Studio       ~/.lmstudio/mcp.json mcpServers: { command, args, env }, Cursor's notation
+//                   (lmstudio.ai/docs/app/mcp)
+// Each file is backed up once before Bridge AI first changes it (<file>.bridge-ai.bak), written whole
+// beside it and moved over it, and only bridge-ai's entry is added: every other server and setting
+// stays as it was. One with comments in it is left for you to edit (they'd be lost).
 // The command they're given: on a Mac and Linux a small script in Bridge AI's data folder (bin/
 // bridge-ai-mcp), written again each time Bridge AI starts with where its Node and code are now, so
 // an update or a move doesn't leave them pointing at nothing; on Windows, the app's own Node with
@@ -551,6 +563,10 @@ export function bridgeCommand({ data = DATA } = {}) {
 const appSupport = () => (process.platform === 'darwin' ? path.join(HOME, 'Library', 'Application Support')
   : process.platform === 'win32' ? (!TEST_HOME && process.env.APPDATA) || path.join(HOME, 'AppData', 'Roaming') : XDG())
 const desktopSpec = { file: () => path.join(appSupport(), 'Claude', 'claude_desktop_config.json'), format: 'json', key: 'mcpServers', read: readStd, transports: ['stdio'], entry: (s) => stdEntry(s, { typed: false }) }
+// (VS Code's mcp.json is JSON with comments, as its settings are: one that has them is refused.)
+const vscodeSpec = { file: () => path.join(appSupport(), 'Code', 'User', 'mcp.json'), format: 'jsonc', key: 'servers', read: readStd, transports: ['stdio'], entry: (s) => stdEntry(s) }
+const windsurfSpec = { file: () => path.join(HOME, '.codeium', 'windsurf', 'mcp_config.json'), format: 'json', key: 'mcpServers', read: readStd, transports: ['stdio'], entry: (s) => stdEntry(s, { typed: false }) }
+const lmstudioSpec = { file: () => path.join(HOME, '.lmstudio', 'mcp.json'), format: 'json', key: 'mcpServers', read: readStd, transports: ['stdio'], entry: (s) => stdEntry(s, { typed: false }) }
 // Whether the app is on this computer: its config folder, or (not in tests) the app itself.
 const appThere = (dir, apps = []) => fs.existsSync(dir) || (!TEST_HOME && process.platform === 'darwin' && apps.some((a) => fs.existsSync(path.join('/Applications', a))))
 const BRIDGE_APPS = [
@@ -558,6 +574,9 @@ const BRIDGE_APPS = [
   { id: 'claude-desktop', label: 'Claude Desktop', spec: desktopSpec, there: () => appThere(path.dirname(desktopSpec.file()), ['Claude.app']), restart: 'Quit Claude Desktop completely and open it again to use it.' },
   { id: 'cursor', label: 'Cursor', kind: 'cursor', there: () => appThere(path.join(HOME, '.cursor'), ['Cursor.app']), restart: 'Restart Cursor to use it.' },
   { id: 'codex', label: 'Codex', kind: 'codex', restart: 'Start Codex again to use it.' },
+  { id: 'vscode', label: 'VS Code', spec: vscodeSpec, there: () => appThere(path.dirname(vscodeSpec.file()), ['Visual Studio Code.app']), restart: 'In VS Code, start it from the MCP Servers list to use it in Chat\'s agent mode.' },
+  { id: 'windsurf', label: 'Windsurf', spec: windsurfSpec, there: () => appThere(path.dirname(windsurfSpec.file()), ['Windsurf.app']), restart: 'In Windsurf, press Refresh in Cascade\'s MCP servers to use it.' },
+  { id: 'lmstudio', label: 'LM Studio', spec: lmstudioSpec, there: () => appThere(path.dirname(lmstudioSpec.file()), ['LM Studio.app']), restart: 'Restart LM Studio, then use it with a model that can call tools.' },
 ]
 const hasBridge = (spec) => { try { const { data } = readConfig(spec.file(), spec.format); return !!data?.[spec.key]?.[BRIDGE] } catch { return false } }
 export const bridgeMcp = {
@@ -573,7 +592,7 @@ export const bridgeMcp = {
   },
   async add(id, installed) {
     const a = BRIDGE_APPS.find((x) => x.id === id)
-    if (!a) throw new Error('Bridge AI can be added to Claude Code, Claude Desktop, Cursor and Codex')
+    if (!a) throw new Error(`Bridge AI can be added to ${BRIDGE_APPS.map((x) => x.label).join(', ').replace(/, ([^,]+)$/, ' and $1')}`)
     const spec = a.spec || SPECS[a.kind]
     if (hasBridge(spec)) return { ok: true, already: true, note: `${a.label} has Bridge AI already. ${a.restart}` }
     const s = { name: BRIDGE, transport: 'stdio', ...bridgeCommand() }
@@ -586,6 +605,95 @@ export const bridgeMcp = {
       await editJson(spec.file(), spec.format, spec.key, (map) => { map[BRIDGE] = spec.entry(s) })
     }
     return { ok: true, note: `Added to ${a.label} (${short(spec.file())}). ${a.restart}` }
+  },
+  // Taken out of an app again (Remove beside Added): only Bridge AI's own entry (bridge-ai), as the
+  // app's own CLI removes it (user scope) or by the same edit Add makes, backed up first, every other
+  // server and setting kept; a VS Code file with comments is left for you to edit, as Add leaves it.
+  // At this computer only (the route says).
+  async remove(id, installed) {
+    const a = BRIDGE_APPS.find((x) => x.id === id)
+    if (!a) throw new Error(`Bridge AI can be removed from ${BRIDGE_APPS.map((x) => x.label).join(', ').replace(/, ([^,]+)$/, ' and $1')}`)
+    const spec = a.spec || SPECS[a.kind]
+    if (!hasBridge(spec)) return { ok: true, already: true, note: `${a.label} doesn't have Bridge AI.` }
+    if (a.kind) {
+      const agent = (await agentsWithMcp(installed)).find((x) => x.kind === a.kind) || { kind: a.kind, label: a.label, path: null }
+      await removeFrom(agent, BRIDGE)
+    } else {
+      await editJson(spec.file(), spec.format, spec.key, (map) => { if (!Object.hasOwn(map, BRIDGE)) return false; delete map[BRIDGE] })
+    }
+    return { ok: true, note: `Removed from ${a.label} (${short(spec.file())}). Its other servers are as they were. Once ${a.label} starts again, it won't use Bridge AI.` }
+  },
+}
+
+// ---------- The bridge-ai command, in Terminal ----------
+// `bridge-ai` (scripts/cli.js: `bridge-ai tool list`, `bridge-ai tool run …` and the rest) on your
+// Terminal's PATH, only once you press Add the Command (Settings › MCP Servers), never at setup: a
+// link to a small script in Bridge AI's data folder (bin/bridge-ai), written again each time Bridge
+// AI starts with where its Node and code are now, as bridge-ai-mcp is. The link goes in a folder on
+// your login shell's PATH you can write without a password (~/.local/bin or ~/bin, else Homebrew's
+// /opt/homebrew/bin or /usr/local/bin); with none, in ~/.local/bin, and the line that puts it on
+// PATH is said. A bridge-ai there already that isn't this link (npm link's, say) is left alone, and
+// said. Windows: bin\bridge-ai.cmd in the data folder, and that folder to add to PATH, said.
+const CMD = 'bridge-ai'
+function cliScript({ data = DATA } = {}) {
+  const env = { ...NODE.env, ...(process.env.BRIDGE_HOME ? { BRIDGE_HOME: data } : {}), ...(process.env.BRIDGE_PORT ? { BRIDGE_PORT: process.env.BRIDGE_PORT } : {}) }
+  const cli = path.join(ROOT, 'scripts', 'cli.js')
+  const file = path.join(data, 'bin', process.platform === 'win32' ? `${CMD}.cmd` : CMD)
+  const text = process.platform === 'win32'
+    ? `@echo off\r\nrem Bridge AI in Terminal: Bridge AI writes this again each time it starts.\r\n${Object.entries(env).map(([k, v]) => `set "${k}=${v}"\r\n`).join('')}"${NODE.bin}" "${cli}" %*\r\n`
+    : `#!/bin/sh\n# Bridge AI in Terminal (bridge-ai), for the link ${placeEn('mcp-server')} › Add the Command made.\n# Bridge AI writes this again each time it starts, with where it is now.\n${Object.entries(env).map(([k, v]) => `${k}=${sh(v)} `).join('')}exec ${sh(NODE.bin)} ${sh(cli)} "$@"\n`
+  if (readText(file) !== text) { fs.mkdirSync(path.dirname(file), { recursive: true }); writeFileAtomic(file, text, { mode: 0o700 }) }
+  return file
+}
+// Your login shell's own PATH (not with the usual folders Bridge AI adds for agents: agents.js).
+let shellSaid = null
+function shellPath() {
+  if (process.env.BRIDGE_PATH) return Promise.resolve(process.env.BRIDGE_PATH)
+  if (shellSaid && Date.now() - shellSaid.at < 60_000) return shellSaid.path
+  shellSaid = { at: Date.now(), path: shellAsk() }
+  return shellSaid.path
+}
+function shellAsk() {
+  if (process.platform === 'win32') return Promise.resolve(process.env.PATH || '')
+  return new Promise((resolve) => execFile(process.env.SHELL || '/bin/sh', ['-lic', 'printf "%s" "$PATH"'], { timeout: 8000 }, (err, out) => resolve(!err && out ? out.trim().split('\n').pop() : process.env.PATH || '')))
+}
+const canWrite = (d) => { try { return fs.statSync(d).isDirectory() && (fs.accessSync(d, fs.constants.W_OK), true) } catch { return false } }
+async function commandPlace() {
+  if (process.platform === 'win32') { const dir = path.join(DATA, 'bin'); return { dir, onPath: (await shellPath()).toLowerCase().split(';').includes(dir.toLowerCase()) } }
+  const on = (await shellPath()).split(path.delimiter).filter(Boolean).map((d) => path.resolve(d))
+  const dir = [path.join(HOME, '.local', 'bin'), path.join(HOME, 'bin'), '/opt/homebrew/bin', '/usr/local/bin'].find((d) => on.includes(d) && canWrite(d))
+  return dir ? { dir, onPath: true } : { dir: path.join(HOME, '.local', 'bin'), onPath: false }
+}
+const linkOf = (file) => { try { return fs.lstatSync(file).isSymbolicLink() ? path.resolve(path.dirname(file), fs.readlinkSync(file)) : 'file' } catch { return null } }
+export const terminalCommand = {
+  // As Bridge AI starts: the script the link names, with where Bridge AI is now (only once added).
+  refresh() { try { if (fs.existsSync(path.join(DATA, 'bin', process.platform === 'win32' ? `${CMD}.cmd` : CMD))) cliScript() } catch { /* said when it runs */ } },
+  // { added, at, onPath, line, folder, other }: whether it's there, where, and if that isn't on PATH,
+  // the line for your shell's profile (Windows: the folder to add to PATH); other: a bridge-ai there
+  // that isn't Bridge AI's link.
+  async status() {
+    const { dir, onPath } = await commandPlace()
+    const script = path.join(DATA, 'bin', CMD)
+    if (process.platform === 'win32') {
+      const added = fs.existsSync(`${script}.cmd`)
+      return { added, at: short(`${script}.cmd`), onPath, ...(!onPath ? { folder: dir } : {}) }
+    }
+    const file = path.join(dir, CMD)
+    const link = linkOf(file)
+    const added = link === script
+    // (Bridge AI where it is now, in the script the link names.)
+    if (added) { try { cliScript() } catch { /* said when it runs */ } }
+    return { added, at: short(file), onPath, ...(!onPath ? { line: `export PATH="${dir.startsWith(HOME + path.sep) ? `$HOME${dir.slice(HOME.length)}` : dir}:$PATH"` } : {}), ...(link && !added ? { other: short(file) } : {}) }
+  },
+  async add() {
+    const script = cliScript()
+    if (process.platform === 'win32') return this.status()
+    const { dir } = await commandPlace()
+    const file = path.join(dir, CMD)
+    const link = linkOf(file)
+    if (link && link !== script) throw new Error(`There's a bridge-ai command in ${short(dir)} already that isn't Bridge AI's link (npm link makes one), so it's left as it is.`)
+    if (!link) { fs.mkdirSync(dir, { recursive: true }); fs.symlinkSync(script, file) }
+    return this.status()
   },
 }
 

@@ -160,6 +160,11 @@ const SUITES = [
   // tab bar's count and recording dot, the last tile clear of the bar, solid with Reduce Transparency,
   // and the owner's phone checks (plain text, field sizes, no pill on what wraps, nothing cut at 320).
   { name: 'home-phone', build: 'dist', browser: true, minutes: 5, covers: [/^src\/components\/tiles\//, /^src\/components\/(NeedsHome|PhoneTabs)\.jsx$/, /^src\/components\/phonetabs\.css$/, /^src\/App\.jsx$/] },
+  // Agents on the phone (Board.jsx): the Spaces bar (a new space made there), Group (Status, Space,
+  // None) and Sort (Needs you, Recent, Name, Space), and the device switcher's caret and menu, at 390
+  // and 320 px.
+  { name: 'phone-spaces-sort', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/(Board|Machines)\.jsx$/, /^src\/components\/board-mobile\.css$/] },
+  { name: 'empty-states-ui', build: 'dist', browser: true, minutes: 5, covers: [/^src\/components\/(layout|AgentMap|Board|Issues|NeedsHome|NeedsYou)\.jsx$/, /^src\/components\/meetings\/(Meetings|todos)\.jsx$/, /^src\/components\/memory\/Memory\.jsx$/, /^src\/components\/tools\/ToolsPage\.jsx$/, /^src\/components\/studio\/(HomeFiles|Studio)\.jsx$/] },
   { name: 'agent-map', build: 'dist', browser: true, covers: [/^server\/(agentmap|machines|needsyou|subagents|index)\.js$/, /^shared\/cloud\/follow\.js$/, /^src\/components\/(AgentMap|Machines|Board)\.jsx$/, /^src\/components\/agentmap\.css$/, /^src\/App\.jsx$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'devices-ui', build: 'dist', browser: true, covers: [/^src\/components\/(Machines|OnboardingPhone)\.jsx$/, /^src\/components\/settings\/(Relay|Phone)\.jsx$/, /^server\/(machines|relay)\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   // How long the phone takes to open Bridge AI and get back to it: alone, as perf, so what it measures
@@ -182,6 +187,12 @@ const SUITES = [
   { name: 'remote-screen', build: 'dist', browser: true, minutes: 10, covers: [/^server\/(remote|remoteinput|letin|screentell|notify|push|devpreview|servers|machines|machinepages|relay|index)\.js$/, /^shared\/remote\.js$/, /^src\/components\/remote\//, /^src\/components\/(Preview|Machines|RemoteAgent)\.jsx$/, /^src\/(api|App|main)\.jsx?$/, /^desktop\/remote\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   // What a security review of remote access found, each kept found: Tailscale's headers, the lockout, the device list, what a device is told, previews.
   { name: 'remote-security', build: 'dist', browser: true, covers: [/^desktop\/controlask\.js$/, /^src\/components\/remote\/ControlQuestion\.jsx$/, /^server\/(remote|letin|screentell|devpreview|servers|machines|machinepages|apiauth|guard|phone|relay|push|transfers|inbox|attach|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^shared\/remote\.js$/, /^desktop\/remote\.js$/, /^src\/components\/remote\/(NotLetIn|Settings)\.jsx$/, /^src\/components\/(NeedsYou|Machines)\.jsx$/, /^src\/components\/settings\/About\.jsx$/, /^src\/(api|main)\.jsx?$/, /^relay\/web\//, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
+  // Pass It: words, links, pictures and files between your devices, end to end through two relays; a
+  // password manager's copies never passed; limits; only your own devices; Copy Here, Paste There.
+  { name: 'pass-it', build: null, minutes: 3, covers: [/^server\/(passit|clipboard|machines|relay|relayproof|letin|remote|index)\.js$/, /^shared\/passit\.js$/, /^native\/bridgeclip\.swift$/, /^scripts\/calltap\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
+  // Pass It's screens: Settings › Devices & Access › Pass It on the computer and on a phone paired
+  // through the relay, and the phone apps' clipboard (stood in for), in both browsers.
+  { name: 'pass-it-ui', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/settings\/(PassIt\.jsx|passit\.css|search\.js)$/, /^src\/(passit|copy|download)\.js$/, /^src\/components\/Settings\.jsx$/, /^server\/(passit|clipboard)\.js$/, /^shared\/(passit|places)\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'devices', build: null, covers: [/^server\/(machines|relay|index)\.js$/, /^relay\//, /^test\/stand-ins\/relay\.mjs$/] },
   // Another of your computers that can't reach this one: said as it is, and back by itself where it can.
   { name: 'devices-reach', build: null, covers: [/^server\/(machines|relay|letin|remote|index)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
@@ -211,6 +222,7 @@ const SUITES = [
   { name: 'mention-mail', build: 'dist', browser: true, covers: [/^src\/components\/Composer\.jsx$/, /^src\/styles\.css$/, /^server\/(mail|mailparse|machines|index)\.js$/, /^test\/stand-ins\/(relay|mailbox)\.mjs$/, /^test\/stand-ins\/claude\.cjs$/] },
   // @screen: an agent given this computer's screen for a task (screenuse.js and what it uses).
   { name: 'screen-use', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(screenuse|screentools|screenmcp|remote|remoteinput|screentell|apiauth|queue|windowkey|relayproof|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^shared\/remote\.js$/, /^src\/components\/(ScreenUse|Composer|Console|Machines)\.jsx$/, /^src\/components\/remote\/(Capture|Here|ScreenView)\.jsx$/, /^src\/components\/remote\/remote\.css$/, /^src\/(pwa\.js|styles\.css)$/, /^desktop\/(main|preload)\.js$/, /^test\/stand-ins\/(relay\.mjs|claude\.cjs)$/, /^test\/lib\/linkclient\.mjs$/] },
+  { name: 'phone-tools', build: ['dist-tools', 'dist'], browser: true, minutes: 6, covers: [/^src\/phonetools\//, /^src\/(textkit|tools|calc|effwords|counts|download)\.js$/, /^src\/components\/tools\/(ToolsPage|ToolHost|Instant|fields|Calculate|CalcHost)\.jsx$/, /^shared\/calc\//, /^src\/components\/tools\/tools\.css$/, /^src\/components\/Icon\.jsx$/, /^shared\/pdfpages\.js$/, /^relay\/web\/(shell\.js|index\.html)$/, /^vite\.config\.js$/] },
   { name: 'demo-ui', build: 'dist-demo', browser: true, covers: [/^src\/demo\//, /^src\/standalone\//, /^src\/components\/meetings\//, /^src\/(App|api)\.jsx?$/, /^src\/chatmd\.js$/, /^src\/components\/(AiConsent|NeedsHome|NeedsYou|Console)\.jsx$/, /^src\/components\/(needshome|needsyou)\.css$/, /^src\/components\/tools\/ToolsPage\.jsx$/, /^vite\.config\.js$/] },
   // What an agent's reply is made of, as Chat draws it: lists, nested, numbered, and what only looks like one.
   { name: 'chat-markdown', build: null, covers: [/^src\/chatmd\.js$/, /^src\/components\/Console\.jsx$/] },
@@ -241,22 +253,46 @@ const SUITES = [
   { name: 'local-models', build: null, covers: [/^server\/(chatmodels|consult|meetings|insights|pr|providers|index)\.js$/, /^test\/stand-ins\/local-model\.mjs$/] },
   { name: 'model-lists', build: 'dist', browser: true, covers: [/^server\/(livemodels|chatmodels|consult|modellist|providers|meetings|agents|commands|prices|index)\.js$/, /^src\/components\/settings\/Providers\.jsx$/] },
   { name: 'model-jobs', build: 'dist', browser: true, covers: [/^server\/(modeljobs|modellist|botanswer|chatmodels|usagelog|meetings|meetprep|boards|signing|mailassist|pr|index)\.js$/, /^src\/components\/settings\/(Providers\.jsx|providers\.css|search\.js)$/, /^test\/stand-ins\/(model|local-model)\.mjs$/] },
+  // Auto in Bridge AI's own chat (chatagent.js, router.js autoOrder): its order, failing over at a
+  // limit and with no connection, the label under each reply, no model at all; on a computer and a phone.
+  { name: 'chat-auto', build: 'dist', browser: true, covers: [/^shared\/router\.js$/, /^server\/(chatagent|chatmodels|models|modellist|transcripts|index)\.js$/, /^src\/components\/(ModelChip|ModelFlyout|Home|NewAgent|Console)\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/(model|local-model)\.mjs$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'model-router', build: 'dist', browser: true, covers: [/^shared\/router\.js$/, /^server\/(autohandoff|modeljobs|modellist|meetings|handoff|transcripts|needsyou|fileinsights|backup|tools\/index|index)\.js$/, /^src\/components\/settings\/(ModelRouter\.jsx|Providers\.jsx|providers\.css|search\.js)$/, /^src\/components\/SetupAll\.jsx$/, /^test\/stand-ins\/(model|local-model|claude|codex)\.m?c?js$/] },
   { name: 'speech', build: null, covers: [/^server\/(speech|voice|asr|asr-worker|machine|meetmemory|meetings)\.js$/, /^test\/stand-ins\/(sherpa|whisper-cli)\.cjs$/] },
   // Bridge AI's tools (server/tools/, src/tools.js): each one's function on real files, every way in,
   // the launcher (⌘K and the Tools page), and the failures that say why. tools-mac: the Mac's own
   // helper (native/bridgetools), built and run on real files.
-  { name: 'tools', build: null, covers: [/^server\/tools\//, /^src\/tools\.js$/, /^server\/(files|explorer|counts|usagelog)\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/lib\/toolfiles\.mjs$/, /^test\/fixtures\/locked-rc4\.pdf$/] },
+  { name: 'tools', build: null, covers: [/^server\/tools\//, /^src\/tools\.js$/, /^shared\/pdfpages\.js$/, /^server\/(files|explorer|counts|usagelog)\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/lib\/toolfiles\.mjs$/, /^test\/fixtures\/locked-rc4\.pdf$/] },
+  // Scan and Save QR (QrVaultTool.jsx, qrVaultStore.js): what a code holds read safely (Wi-Fi, links,
+  // contacts; never a javascript: link), codes read from photos, Wi-Fi and link codes made, and the
+  // vault kept on the device only, on a phone.
+  { name: 'qr-vault', build: 'dist', browser: true, minutes: 3, covers: [/^src\/components\/tools\/(QrVaultTool\.jsx|qrVaultStore\.js|qr-vault\.css|Instant\.jsx)$/] },
+  { name: 'tools-pdf-pack', build: null, covers: [/^server\/tools\/(pdf|pdfforms|docpdf|pdfextra|pictures|text|index|why)\.js$/, /^src\/tools\.js$/, /^server\/(mcptools|mcpdefs|office|index)\.js$/, /^shared\/telemetry-schema\.json$/, /^PRIVACY\.md$/, /^test\/lib\/toolfiles\.mjs$/] },
   { name: 'tools-text', build: null, covers: [/^server\/tools\/(text|index|why)\.js$/, /^src\/tools\.js$/, /^server\/(voicespeak|doctext|chatmodels|modeljobs|usagelog)\.js$/, /^test\/stand-ins\/(bridgetools\.cjs|model\.mjs)$/, /^test\/lib\/toolfiles\.mjs$/] },
   // The local tools (src/textkit.js): the rules themselves, on odd input, and on files on the computer.
   { name: 'tools-local', build: null, covers: [/^src\/(textkit|tools)\.js$/, /^server\/tools\/(local|index)\.js$/, /^server\/(doctext|counts)\.js$/, /^shared\/telemetry-schema\.json$/, /^chief\/INSTRUCTIONS\.md$/, /^test\/lib\/toolfiles\.mjs$/] },
+  // Calculate and Convert's engine (shared/calc): every calculator against answers worked out another way, with no browser.
+  { name: 'calc', build: null, covers: [/^shared\/calc\//] },
+  // ...in the app: ⌘K as you type, the Tools page's box, chips and forms, currency only when asked (a stand-in bank), the phone.
+  { name: 'calc-ui', build: 'dist', browser: true, minutes: 5, covers: [/^shared\/calc\//, /^src\/components\/tools\/(Calculate\.jsx|calc\.css|ToolDialog\.jsx|ToolsPage\.jsx|toolsapi\.js)$/, /^src\/components\/(Palette|Icon)\.jsx$/, /^src\/(tools|copy|counts)\.js$/, /^server\/rates\.js$/] },
   { name: 'tools-mac', build: null, minutes: 6, covers: [/^native\/bridgetools\.swift$/, /^scripts\/calltap\.js$/, /^server\/tools\/(pdf|pictures|text|index)\.js$/, /^test\/lib\/toolfiles\.mjs$/] },
   { name: 'tools-doors', build: null, covers: [/^server\/tools\/index\.js$/, /^server\/(mcptools|mcpdefs|places|explorer|index)\.js$/, /^chief\/(bin\/bridge|INSTRUCTIONS\.md)$/, /^src\/tools\.js$/] },
+  // Tools that keep your work (kept.js), long jobs (awake.js, the Dock: desktop/toolprogress.js and the
+  // menu bar), the switch for each tool AI apps and Terminal may run, and `bridge-ai tool`.
+  { name: 'tools-keep', build: null, minutes: 3, covers: [/^server\/tools\/(index|kept)\.js$/, /^server\/(awake|mcptools|mcp|notify|relay|index)\.js$/, /^scripts\/(cli|localapi)\.js$/, /^src\/tools\.js$/, /^desktop\/(toolprogress|menubar)\.js$/] },
+  // ...and in the app: the form as you left it, Running and Recent, Home, a job that keeps going with
+  // the window closed, the phone, Settings' switches and the wider form.
+  { name: 'tools-keep-ui', build: 'dist', browser: true, minutes: 4, covers: [/^server\/tools\/(index|kept)\.js$/, /^src\/components\/tools\//, /^src\/components\/tiles\/(parts\.jsx|home\.css)$/, /^src\/components\/settings\/(You|BridgeServer|search)\.jsx?$/, /^src\/components\/settings\/(mcp|settings)\.css$/, /^src\/(tools|pwa)\.js$/] },
   // This computer's readings, the tools with screens of their own (server/tools/machine.js): what
   // each reads (networkQuality, a battery's reports, dd), a folder measured, the tiny disk test, with
   // stand-ins for the network test and the battery; and their screens, on a computer and a phone.
   { name: 'tools-screens', build: null, covers: [/^server\/tools\/(machine|why)\.js$/, /^test\/stand-ins\/(networkquality\.cjs|battery-report\.cjs|speedtest\.mjs)$/, /^test\/fixtures\/machine\//] },
-  { name: 'tools-screens-ui', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/tools\/(MachineTool|ToolHost|ToolsPage|toolsapi|fields)\.jsx?$/, /^src\/components\/tools\/tools\.css$/, /^src\/tools\.js$/, /^src\/components\/Palette\.jsx$/, /^server\/tools\/(machine|index)\.js$/, /^server\/(explorer|projects)\.js$/, /^test\/stand-ins\/(networkquality\.cjs|battery-report\.cjs|speedtest\.mjs|open\.cjs)$/, /^test\/fixtures\/machine\//] },
+  // What's Using Space's Recommendations (server/tools/space.js): what it finds and its maths, where
+  // it can't run, and the Trash (only what was found and shown), on a made-up home with stand-ins.
+  { name: 'tools-space', build: null, covers: [/^server\/tools\/(space|machine|why)\.js$/, /^server\/files\.js$/, /^test\/stand-ins\/(trash|mdls|mdfind|docker|battery-report)\.cjs$/, /^test\/fixtures\/machine\/docker-df\.txt$/] },
+  // Who may move them from another of your computers, linked, and through Tailscale (no browser).
+  { name: 'tools-space-across', build: null, minutes: 3, covers: [/^server\/tools\/(space|index)\.js$/, /^server\/(windowkey|relayproof|guard|machines|index)\.js$/] },
+  { name: 'tools-space-ui', build: 'dist', browser: true, minutes: 5, covers: [/^src\/components\/tools\/(SpaceRecs|MachineTool|ToolHost)\.jsx$/, /^src\/components\/tools\/tools\.css$/, /^src\/components\/tiles\/(parts\.jsx|home\.css)$/, /^server\/tools\/(space|index)\.js$/, /^server\/(files|windowkey|relayproof|index)\.js$/, /^test\/stand-ins\/(trash|mdls|mdfind|docker)\.cjs$/] },
+  { name: 'tools-screens-ui', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/tools\/(MachineTool|ToolHost|ToolsPage|toolsapi|fields)\.jsx?$/, /^src\/components\/tools\/tools\.css$/, /^src\/tools\.js$/, /^src\/components\/Palette\.jsx$/, /^server\/tools\/(machine|index)\.js$/, /^server\/(explorer|projects)\.js$/, /^test\/stand-ins\/(networkquality\.cjs|battery-report\.cjs|speedtest\.mjs|open\.cjs|mdls\.cjs)$/, /^test\/fixtures\/machine\//] },
   { name: 'tools-ui', build: 'dist', browser: true, minutes: 6, covers: [/^src\/components\/tools\//, /^src\/tools\.js$/, /^src\/components\/(Palette|Rail|FileExtras|Files|Composer|Icon)\.jsx$/, /^src\/components\/files\/(Explorer|views)\.jsx$/, /^src\/components\/studio\/(Studio|HomeFiles)\.jsx$/, /^src\/components\/settings\/Features\.jsx$/, /^src\/App\.jsx$/, /^server\/tools\//, /^test\/stand-ins\/bridgetools\.cjs$/, /^test\/lib\/toolfiles\.mjs$/] },
   { name: 'transcribe-files', build: null, covers: [/^server\/(meetfiles|audiofile|meetings|speech|asr|asr-worker|voices|machine|index)\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/(afconvert|sherpa)\.cjs$/, /^test\/lib\/harness\.mjs$/] },
   { name: 'transcribe-files-ui', build: 'dist', browser: true, covers: [/^src\/components\/meetings\/(TranscribeFiles|transcribehost|Meetings|exporting|tools)\.jsx?$/, /^src\/components\/meetings\/(transcribefiles|exporting)\.js$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/(App|download|api)\.jsx?$/, /^src\/styles\.css$/, /^server\/(meetfiles|audiofile|meetings|index)\.js$/, /^test\/stand-ins\/(afconvert|sherpa)\.cjs$/, /^test\/fixtures\/tone\.ogg$/] },
@@ -279,8 +315,12 @@ const SUITES = [
   { name: 'machine-window', build: 'dist', browser: true, minutes: 12, covers: [/^server\/(machines|machinepages|relay)\.js$/, /^relay\/web\/link\.js$/, /^src\/api\.js$/, /^src\/components\/Machines\.jsx$/, /^desktop\/main\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'remote-files', build: 'dist', browser: true, covers: [/^src\/components\/(Files|FileMedia|FileExtras)\.jsx$/, /^server\/(files|machines|relay|index)\.js$/, /^relay\/web\//, /^test\/fixtures\//] },
   { name: 'files-ui', build: 'dist', browser: true, minutes: 8, covers: [/^src\/components\/files\//, /^server\/(explorer|files|transfers|projects|index)\.js$/, /^src\/components\/(Files|FileMedia|FileExtras|Rail|Icon)\.jsx$/, /^src\/components\/studio\/pdf\/pdfjs\.js$/, /^src\/components\/studio\/(Studio|HomeFiles)\.jsx$/, /^src\/components\/studio\/(studio|home)\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/trials\.js$/, /^scripts\/tcc-sim\.mjs$/] },
+  { name: 'share-receive', build: null, covers: [/^server\/(transfers|relay)\.js$/, /^test\/lib\/linkclient\.mjs$/] },
+  { name: 'phone-share', build: 'dist', browser: true, minutes: 5, covers: [/^src\/share\//, /^src\/components\/(Transfers|tools\/toolsapi)\.jsx?$/, /^relay\/web\/(shell\.js|index\.html)$/, /^server\/transfers\.js$/, /^src\/App\.jsx$/] },
   { name: 'files-across', build: 'dist', browser: true, covers: [/^server\/(transfers|files|places|machines|notify|index)\.js$/, /^src\/components\/(Transfers|Files|FileExtras|FileMedia)\.jsx$/, /^src\/components\/transfers\.css$/, /^src\/(pwa|App)\.jsx?$/, /^shared\/media\.js$/, /^scripts\/tcc-sim\.mjs$/, /^desktop\/(main|preload)\.js$/] },
   { name: 'files-assist', build: 'dist', browser: true, covers: [/^server\/(fileinsights|files|places|projects|index)\.js$/, /^src\/components\/files\//, /^src\/components\/(Files|FileExtras)\.jsx$/, /^src\/trials\.js$/, /^scripts\/tcc-sim\.mjs$/, /^test\/stand-ins\/(model|llama-server)\.mjs$/] },
+  // AI File Map (v1): local async indexer, text extraction, entity/meeting links, CLI/Chief/MCP, and UI.
+  { name: 'filemap', build: 'dist', browser: true, minutes: 6, covers: [/^server\/filemap\//, /^server\/(index|mcptools|mcpdefs|meetmemory|meetings|explorer)\.js$/, /^scripts\/cli\.js$/, /^chief\/(bin\/bridge|INSTRUCTIONS\.md)$/, /^src\/components\/(FileMapPanel|FileMapRelated|Palette)\.jsx$/, /^src\/components\/filemap\.css$/, /^src\/components\/meetings\/Meetings\.jsx$/, /^src\/components\/studio\/Studio\.jsx$/, /^src\/App\.jsx$/] },
   { name: 'dictation-cleanup', build: 'dist', browser: true, covers: [/^server\/(dictation|dictations|llm|chatmodels|index)\.js$/, /^src\/dictation\//, /^src\/components\/dictations\//, /^src\/components\/settings\/Dictation\.jsx$/, /^src\/trials\.js$/] },
   // A style for each app (Formal, Casual, Exact) and snippets with the dictionary: the rules, the
   // server, the dictation window, Settings (and a phone's), and Back Up & Move carrying them.
@@ -462,12 +502,14 @@ if (flag('--list')) {
 // reads outside src (shared/, the whiteboard's build step) and the packages installed: a build made
 // before `npm ci` can be missing a package, which Vite reports and still writes a page for.
 const newest = (dirs) => { let t = 0; const walk = (p) => { let st; try { st = fs.statSync(p) } catch { return } if (st.isDirectory()) { for (const f of fs.readdirSync(p)) walk(path.join(p, f)) } else t = Math.max(t, st.mtimeMs) }; for (const d of dirs) walk(path.join(ROOT, d)); return t }
-for (const out of [...new Set(pick.map((s) => s.build).filter(Boolean))]) {
+for (const out of [...new Set(pick.flatMap((s) => [].concat(s.build || [])))]) {
   const built = (() => { try { return fs.statSync(path.join(ROOT, out, 'index.html')).mtimeMs } catch { return 0 } })()
   if (newest(['src', 'public', 'shared', 'index.html', 'vite.config.js', 'scripts/whiteboard-assets.js', 'package-lock.json', 'node_modules/.package-lock.json']) > built) {
     console.log(`Building ${out} (the source is newer)…`)
-    const r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', out === 'dist' ? 'build' : 'demo:build'], { cwd: ROOT, stdio: 'ignore', shell: process.platform === 'win32' })
-    if (r.status !== 0) { console.error(`npm run ${out === 'dist' ? 'build' : 'demo:build'} failed`); process.exit(1) }
+    // (dist-demo: npm run demo:build; dist-tools: tools:build.)
+    const script = out === 'dist' ? 'build' : `${out.replace(/^dist-/, '')}:build`
+    const r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', script], { cwd: ROOT, stdio: 'ignore', shell: process.platform === 'win32' })
+    if (r.status !== 0) { console.error(`npm run ${script} failed`); process.exit(1) }
   }
 }
 

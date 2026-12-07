@@ -454,7 +454,7 @@ func toolRequirement(_ name: String) -> SecRequirement? {
 // (not scaled) beside it, into one .png named last. Anything else (the whole screen at once, a window
 // by id, the clipboard) is refused.
 func screencaptureArgsOk(_ args: [String]) -> Bool {
-  guard args.count >= 2, args.contains("-i"), let file = args.last, file.hasPrefix("/"), file.lowercased().hasSuffix(".png"), !file.contains("\0") else { return false }
+  guard args.count >= 2, args.contains("-i"), let file = args.last, file.hasPrefix("/"), file.lowercased().hasSuffix(".png"), !file.contains("\0"), !file.split(separator: "/").contains("..") else { return false }
   return args.dropLast().allSatisfy { ["-i", "-x", "-o", "-r"].contains($0) }
 }
 func resolveTool(_ name: String, _ args: [String]) -> (String?, String?) {
@@ -492,11 +492,16 @@ func childEnv() -> [String] {
   for (k, v) in env where k.hasPrefix("LC_") { out[k] = v }
   return out.map { "\($0.key)=\($0.value)" }
 }
+func closeIn(_ c: Child) {
+  c.inQueue.async {
+    if c.inFd >= 0 { close(c.inFd); c.inFd = -1 }
+  }
+}
 // Once its output has all been said and it has exited: its exit, then it's forgotten.
 func maybeDone(_ c: Child) {
   guard c.outDone && c.errDone && c.exited && !c.told else { return }
   c.told = true
-  if c.inFd >= 0 { let fd = c.inFd; c.inFd = -1; c.inQueue.async { close(fd) } }
+  closeIn(c)
   let sig = c.status & 0x7f
   say(["t": "exit", "ch": c.ch, "code": sig == 0 ? Int((c.status >> 8) & 0xff) : NSNull(), "signal": sig == 0 ? NSNull() : signalName(sig)])
   for s in c.sources { s.cancel() }
@@ -758,13 +763,13 @@ func handle(_ m: [String: Any]) {
     spawnTool(ch, tool, args)
   case "in":
     guard chOk, let c = children[ch], let b = m["b"] as? String, let d = Data(base64Encoded: b) else { return }
-    let fd = c.inFd
-    c.inQueue.async { if fd >= 0 && !writeAll(fd, d) { close(fd) } }
+    c.inQueue.async {
+      guard c.inFd >= 0 else { return }
+      if !writeAll(c.inFd, d) { close(c.inFd); c.inFd = -1 }
+    }
   case "eof":
     guard chOk, let c = children[ch] else { return }
-    let fd = c.inFd
-    c.inFd = -1
-    c.inQueue.async { if fd >= 0 { close(fd) } }
+    closeIn(c)
   case "kill":
     guard chOk, let c = children[ch], let sig = SIGNALS[m["sig"] as? String ?? "SIGTERM"] else { return }
     signalChild(c, sig)

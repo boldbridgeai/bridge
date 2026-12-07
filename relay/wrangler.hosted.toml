@@ -100,7 +100,7 @@ WORKERS_PAID = "1"
 # it; several comma-separated). Android's is served only once ANDROID_CERT_SHA256 is set.
 APPLE_APP_ID = "K6QK66LQDM.dev.bridge-ai.phone"
 ANDROID_PACKAGE = "dev.bridgeai.phone"
-ANDROID_CERT_SHA256 = ""
+ANDROID_CERT_SHA256 = "CA:55:F7:68:61:4D:8B:EA:91:84:66:33:5D:20:B6:59:F1:29:4F:03:70:3E:2A:50:8E:AB:C8:B0:25:5A:3A:0E"
 # Secrets, never here (npx wrangler@4.149.0 secret put <name> -c relay/wrangler.hosted.toml):
 #   ID_SECRET    keys the checksum at the end of every computer's id; unset, the relay answers 500
 #   STATS_TOKEN  reads GET /_relay/stats; unset, it isn't there at all

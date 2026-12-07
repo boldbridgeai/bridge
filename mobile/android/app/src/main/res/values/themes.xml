@@ -7,4 +7,9 @@
         <item name="android:navigationBarColor">@color/background</item>
         <item name="android:colorAccent">#3B82F6</item>
     </style>
+    <!-- Getting what you shared ready (ShareActivity): a small card over the app you shared from. -->
+    <style name="Theme.BridgeAI.Share" parent="android:Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowCloseOnTouchOutside">false</item>
+        <item name="android:colorAccent">#3B82F6</item>
+    </style>
 </resources>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import Icon from './Icon.jsx'
+import Icon, { Gi } from './Icon.jsx'
 import { useMedia } from './layout.jsx'
 import Appearance from './Appearance.jsx'
 import You from './settings/You.jsx'
@@ -10,6 +10,7 @@ import Bots from './settings/Bots.jsx'
 import Phone from './settings/Phone.jsx'
 import Notifications from './settings/Notifications.jsx'
 import Sharing from './settings/Sharing.jsx'
+import PassIt from './settings/PassIt.jsx'
 import About from './settings/About.jsx'
 import Account from './settings/Account.jsx'
 import Meetings from './settings/Meetings.jsx'
@@ -55,13 +56,16 @@ export const SECTIONS = [
   { id: 'mail', label: tx('Mail & Calendar'), icon: 'mail', hint: tx('How You Write, and the hours AI Assist offers times in'), mac: true },
   { id: 'studio', label: tx('Studio'), icon: 'signature', hint: tx('Your signatures and initials, and Ask Before Signing') },
   { id: 'bots', label: tx('Bots'), icon: 'chat', hint: tx('Turned on here, then made and run in Bots, in the sidebar'), beta: true },
-  { id: 'devices', label: tx('Devices & Access'), icon: 'laptop', hint: tx('Your phone, your other computers, who may see this screen, and Share Links'),
-    tabs: [{ id: 'phone', label: tx('Phone') }, { id: 'machines', label: tx('Computers') }, { id: 'remote', label: tx('Remote Access') }, { id: 'sharing', label: tx('Share Links') }] },
+  { id: 'devices', label: tx('Devices & Access'), icon: 'laptop', hint: tx('Your phone, your other computers, who may see this screen, Share Links, and passing things between them'),
+    tabs: [{ id: 'phone', label: tx('Phone') }, { id: 'machines', label: tx('Computers') }, { id: 'remote', label: tx('Remote Access') }, { id: 'sharing', label: tx('Share Links') }, { id: 'passit', label: tx('Pass It') }] },
   { id: 'notifications', label: tx('Notifications'), icon: 'bell', hint: tx('What you\'re told about, on which devices, and with what sound') },
   { id: 'account-backup', label: tx('Account & Backup'), icon: 'archive', hint: tx('Your Bold Bridge account, your meetings and dictations to a folder, and your setup to a file or another computer'),
     tabs: [{ id: 'account', label: tx('Account'), accounts: true }, { id: 'backup', label: tx('Back Up & Move') }] },
   { id: 'about', label: tx('About & Updates'), icon: 'info', hint: tx('Version, updates, beta features, privacy, and reporting a problem') },
 ]
+// Each section's app-icon colour, as Apple's System Settings has them: in the list, on the phone's
+// list and beside its name.
+const COLOR = { you: 'indigo', 'agents-models': 'blue', 'meetings-voice': 'red', mail: 'blue', studio: 'orange', bots: 'purple', devices: 'green', notifications: 'pink', 'account-backup': 'gray', about: 'gray', cloud: 'indigo' }
 // Account & Backup before Bold Bridge accounts exist: Back Up & Move alone, by that name.
 const NO_ACCOUNTS = { 'account-backup': { label: tx('Back Up & Move'), hint: tx('Your meetings and dictations to a folder, and your setup to a file or straight to another computer') } }
 
@@ -184,6 +188,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
     {(at === 'phone' || at === 'machines') && <Phone tab={at} focus={section === 'machines' ? 'machines' : null} />}
     {at === 'remote' && <RemoteAccess />}
     {at === 'sharing' && <Sharing />}
+    {at === 'passit' && <PassIt />}
     {at === 'notifications' && <Notifications />}
     {at === 'account' && <Account />}
     {at === 'backup' && <BackUp />}
@@ -216,7 +221,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
               {sections.map((s) => (
                 <li key={s.id}>
                   <button type="button" className="m-more-row st-list-row" data-id={s.id} onClick={() => open(s)}>
-                    <span className="m-more-ico"><Icon name={s.icon} size={17} /></span>
+                    <Gi icon={s.icon} color={COLOR[s.id]} size={16} className="gi-m" />
                     <span className="m-more-text"><b>{t(s.label)}{beta(s)}</b>{s.hint && <span>{t(s.hint)}</span>}</span>
                     <Icon name="chevron" size={13} className="muted" />
                   </button>
@@ -243,12 +248,13 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
           <div className="st-nav-title">{t('Settings')}</div>
           {sections.map((s) => (
             <button key={s.id} type="button" className={`st-nav-item ${cur === s ? 'on' : ''}`} aria-current={cur === s ? 'page' : undefined} onClick={() => open(s)}>
-              <Icon name={s.icon} size={15} /><span>{t(s.label)}</span>{beta(s)}
+              <Gi icon={s.icon} color={COLOR[s.id]} size={12} className="gi-s" /><span>{t(s.label)}</span>{beta(s)}
             </button>
           ))}
         </nav>
         <section className="st-body">
           <header className="st-head">
+            <Gi icon={cur.icon} color={COLOR[cur.id]} size={17} className="gi-m st-head-ico" />
             <div>
               <div className="st-title"><h3>{t(cur.label)}</h3>{beta(cur)}</div>
               {strip || <p className="muted small">{t(cur.hint)}</p>}

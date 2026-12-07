@@ -11,10 +11,11 @@ const { port = 7420 } = loadConfig()
 
 // Builds of the UI that run with no computer behind them, on a backend in the page
 // (src/standalone): `vite build --mode demo` (npm run demo:build) makes the demo in dist-demo/,
-// and `--mode cloud` (npm run cloud:build) the phone apps' Cloud agents in dist-cloud/.
+// `--mode cloud` (npm run cloud:build) the phone apps' Cloud agents in dist-cloud/, and `--mode
+// tools` (npm run tools:build) the phone's own tools, with no computer, in dist-tools/.
 // Paths are relative and nothing loads from the network, so the folder works from any address,
 // and inside the phone apps.
-const STANDALONE = { demo: 'src/demo/main.jsx', cloud: 'src/cloud/main.jsx' }
+const STANDALONE = { demo: 'src/demo/main.jsx', cloud: 'src/cloud/main.jsx', tools: 'src/phonetools/main.jsx' }
 
 // For the phone apps, next to Cloud agents: each provider's API address and the header its key
 // goes in, from the adapters (shared/cloud). The apps send a key only there, and add it themselves.

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import Icon, { StatusDot } from './Icon.jsx'
+import Icon, { StatusDot, NavIcon } from './Icon.jsx'
 import { api, hostApi, machineId, machineUrl, apart, phoneComputers, phoneDevicesChanged, phoneApp, viaRelay, feed } from '../api.js'
 import { passOn } from '../passed.js'
 import { t, tx, locale, tn } from '../i18n/index.js'
@@ -215,7 +215,7 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
   const screens = useFeature('remote-screen')
   const ctl = useControl(open)
   const linked = (data?.machines || []).filter((m) => m.state === 'linked')
-  if (!data || (!linked.length && !machineId && !app && !scans)) return null
+  if (!data || (!phone && !linked.length && !machineId && !app && !scans)) return null
   const cur = machineId ? linked.find((m) => m.id === machineId) : null
   const needs = elsewhere ?? linked.filter((m) => m.id !== machineId).reduce((n, m) => n + needing(m.counts), 0)
   // The computers this phone is paired with, besides the one it's connected to (each opened through
@@ -249,7 +249,7 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
         <Icon name={going ? 'refresh' : 'laptop'} size={phone ? 16 : 13} className={going ? 'spin' : undefined} />
         <span className="mc-name" title={cur ? cur.name : data.here.name} aria-live="polite">{going || (cur ? cur.name : data.here.name)}</span>
         {needs > 0 && !going && <span className="mc-needs" title={needs === 1 ? t('{n} on your other devices needs you', { n: needs }) : t('{n} on your other devices need you', { n: needs })}>{needs}</span>}
-        <Icon name="down" size={11} />
+        <Icon name="down" size={11} className="mc-caret" />
       </button>
       {open && (
         <div className={`menu left mc-menu ${phone ? 'phone' : ''}`} role="menu" aria-label={t('Your Devices')}>
@@ -306,7 +306,7 @@ export function MiniMachines({ selected }) {
   }
   return (
     <button type="button" className={`mini-nav ${selected === 'view:map' ? 'on' : ''}`} onClick={go} aria-label={t('Devices')} title={t('Devices')}>
-      <Icon name="laptop" size={15} />
+      <NavIcon icon="laptop" />
       {needs > 0 && <span className="mini-needs" />}
     </button>
   )
@@ -334,7 +334,7 @@ export function RailMachines() {
       <div className="rail-machines">
         <div className="rail-nav-row">
           <button type="button" className="rail-nav-btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'machines' } }))} title={t('Your phone, your other computers, who may see this screen, and Share Links')}>
-            <Icon name="laptop" size={14} /> {t('Devices')}
+            <NavIcon icon="laptop" /> {t('Devices')}
           </button>
         </div>
       </div>
@@ -345,7 +345,7 @@ export function RailMachines() {
     <div className="rail-machines">
       <div className="rail-nav-row">
         <button type="button" className="rail-nav-btn" onClick={() => fold(!open)}>
-          <Icon name="laptop" size={14} /> {t('Devices')}{needs > 0 && <span className="rm-badge" title={needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}>{needs}</span>}
+          <NavIcon icon="laptop" /> {t('Devices')}{needs > 0 && <span className="rm-badge" title={needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}>{needs}</span>}
         </button>
         <button type="button" className="rmc-map" onClick={openMap} aria-label={t('Agent Map')} title={t("What's running on each of your computers")}><Icon name="grid" size={12} /></button>
         <button type="button" className="rail-nav-fold" onClick={() => fold(!open)} aria-expanded={open} aria-label={open ? t('Hide your devices') : t('Show your devices')}>

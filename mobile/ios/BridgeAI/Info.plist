@@ -38,11 +38,13 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>Bridge AI uses the camera to scan the pairing code your computer shows, and to take photos you attach to messages for your agents.</string>
+	<string>Bridge AI uses the camera to scan the pairing code your computer shows, to take photos you attach to messages for your agents, and to scan paper into a PDF in Tools, on this phone.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Bridge AI uses the microphone while you dictate a message, record a voice note or take notes in a meeting. What you say goes end-to-end encrypted to your computer, which turns it into text there, or, for a meeting set to use one, sends it to the cloud speech service you chose, only after you allow it.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Bridge AI uses the photos you pick to attach them to messages for your agents.</string>
+	<string>Bridge AI uses the photos you pick to attach them to messages for your agents, or to work on them in Tools, on this phone.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Bridge AI saves a picture a tool made to your photos when you choose Save Image.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
@@ -89,6 +91,16 @@
 			<string>On this phone, with your own keys</string>
 			<key>UIApplicationShortcutItemIconSymbolName</key>
 			<string>cloud</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>dev.bridge-ai.phone.tools</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Tools</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>PDFs, pictures and text, on this phone</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>doc.viewfinder</string>
 		</dict>
 	</array>
 </dict>

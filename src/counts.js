@@ -4,9 +4,9 @@ import { api } from './api.js'
 // or dismissed, by where (assist.accepted.studio, assist.dismissed.mail…), Appearance's look
 // (look.accent.on…), a job handed to Chief of Staff from Tools (tools.ask.rename…), and a local
 // tool worked out in the window (tools.run.json…). The server counts only those, only while usage
-// stats are on; nothing in the demo.
+// stats are on; nothing in the demo, or on the phone with no computer (src/phonetools).
 export function add(name) {
-  if (import.meta.env.MODE === 'demo') return
+  if (import.meta.env.MODE === 'demo' || import.meta.env.MODE === 'tools') return
   api('/counts/add', { method: 'POST', body: { name } }).catch(() => {})
 }
 // AI Assist's suggestion in `area` (studio, mail, meetings, dictation, board, files), kept or not.
