@@ -24,6 +24,7 @@ import http from 'node:http'
 import WebSocket, { WebSocketServer } from 'ws'
 import { PREVIEW, PREVIEW_HEADERS as H } from '../shared/remote.js'
 import { placeEn } from '../shared/places.js'
+import { provenDevice } from './relayproof.js'
 
 const HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'host', 'content-length', 'accept-encoding', 'cookie', 'authorization', 'origin', 'referer'])
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
@@ -42,7 +43,7 @@ export function serve({ trialOn, deviceOf, may: maySee = () => null, isDevPort, 
   async function check(req, url) {
     const m = PREVIEW.exec(new URL(url, 'http://x').pathname)
     if (!m) return { status: 404, error: 'Not found' }
-    const dev = deviceOf(req.headers['x-bridge-relay'])
+    const dev = deviceOf(provenDevice(req))
     if (!dev) return { status: 403, error: 'Previews are for your other devices, through their link to this computer.' }
     if (!trialOn()) return { status: 404, error: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('remote-screen-on')}.`, trial: 'remote-screen' }
     const port = Number(m[1])

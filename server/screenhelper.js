@@ -57,6 +57,7 @@ if (sock) {
   let buf = ''
   sock.on('data', (d) => {
     buf += dec.write(d)
+    if (buf.length > 8 * 1024 * 1024) { buf = ''; return }
     for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
       const line = buf.slice(0, i)
       buf = buf.slice(i + 1)
