@@ -152,7 +152,7 @@ export const TOOLS = [
   // A screen of its own, worked in the window (ScreenshotStudio.jsx): a capture of the screen (in the
   // Mac app) or any picture, marked up and framed. Never a job for the computer, nor an agent's.
   { id: 'screenshot', group: 'pictures', icon: 'camera', name: tx('Screenshot Studio'), about: tx('Capture an area, a window or a whole scrolling page, then add arrows, steps and blur, and frame it for a post or a slide.'), takes: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'], files: 'one', link: 'screenshot',
-    words: 'screenshot screen shot capture scrolling capture full page window area annotate markup mark up arrow callout numbered steps highlight blur redact hide beautify frame backdrop padding rounded corners shadow social post slide 16:9 4:5 cleanshot' },
+    words: 'screenshot screen shot capture scrolling capture full page window area annotate markup mark up arrow callout numbered steps highlight blur redact hide beautify frame backdrop padding rounded corners shadow social post slide 16:9 4:5' },
 
   // ---------- Text ----------
   { id: 'text-capture', group: 'text', icon: 'text-select', name: tx('Capture Text'), about: tx('Drag over any part of the screen to copy the text in it.'), files: 'none', needs: ['mac', 'here'],
