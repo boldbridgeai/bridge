@@ -132,17 +132,65 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
   // is a scroll; one held still starts arranging (on a phone).
   const hold = useRef(null)
   const held = useRef(false) // a long press just started arranging: the click that ends it is swallowed
+  const cancelHold = useCallback(() => {
+    const h = hold.current
+    if (!h) return
+    clearTimeout(h.t)
+    h.off?.()
+    hold.current = null
+  }, [])
   const cellW = () => (grid.current ? (grid.current.clientWidth - g.gap * (g.cols - 1)) / g.cols : g.colW)
   const down = (e, id) => {
     if (e.button > 0) return
     held.current = false
     if (!editing) {
       // A long press with a finger or a pen, anywhere on a tile but in a field: Edit Home, as on a
-      // phone's home screen (the tap that ends it doesn't press what it was on).
-      if (e.pointerType === 'mouse' || e.target.closest('input, textarea, select, [contenteditable="true"]')) return
+      // phone's home screen (the tap that ends it doesn't press what it was on). Any scroll, second
+      // finger, release outside the grid or small drag cancels it so scrolling never trips Edit Home.
+      if (e.pointerType === 'mouse' || e.isPrimary === false || e.target.closest('input, textarea, select, [contenteditable="true"]')) {
+        cancelHold()
+        return
+      }
+      if (hold.current) { cancelHold(); return }
       const from = { x: e.clientX, y: e.clientY }
-      clearTimeout(hold.current?.t)
-      hold.current = { from, t: setTimeout(() => { hold.current = null; held.current = true; onEdit(true, { press: true }); say(t('Arranging Home. Drag a tile to move it, or its corner to resize it.')) }, HOLD) }
+      const pid = e.pointerId
+      const onMove = (ev) => {
+        if (ev.pointerId !== pid) return
+        if (Math.abs(ev.clientY - from.y) > 6 || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > 8) cancelHold()
+      }
+      const onTouchMove = (ev) => {
+        if (ev.touches.length > 1) { cancelHold(); return }
+        const pt = ev.touches[0]
+        if (pt && (Math.abs(pt.clientY - from.y) > 6 || Math.hypot(pt.clientX - from.x, pt.clientY - from.y) > 8)) cancelHold()
+      }
+      const onEnd = (ev) => { if (ev.pointerId === pid) cancelHold() }
+      const onOther = (ev) => { if (ev.pointerId !== pid) cancelHold() }
+      const off = () => {
+        window.removeEventListener('pointermove', onMove, true)
+        window.removeEventListener('pointerup', onEnd, true)
+        window.removeEventListener('pointercancel', onEnd, true)
+        window.removeEventListener('pointerdown', onOther, true)
+        window.removeEventListener('touchmove', onTouchMove, true)
+        window.removeEventListener('touchcancel', cancelHold, true)
+        window.removeEventListener('scroll', cancelHold, true)
+      }
+      window.addEventListener('pointermove', onMove, { capture: true, passive: true })
+      window.addEventListener('pointerup', onEnd, { capture: true, passive: true })
+      window.addEventListener('pointercancel', onEnd, { capture: true, passive: true })
+      window.addEventListener('pointerdown', onOther, { capture: true, passive: true })
+      window.addEventListener('touchmove', onTouchMove, { capture: true, passive: true })
+      window.addEventListener('touchcancel', cancelHold, { capture: true, passive: true })
+      window.addEventListener('scroll', cancelHold, { capture: true, passive: true })
+      hold.current = {
+        pid, from, off,
+        t: setTimeout(() => {
+          off()
+          hold.current = null
+          held.current = true
+          onEdit(true, { press: true })
+          say(t('Arranging Home. Drag a tile to move it, or its corner to resize it.'))
+        }, HOLD),
+      }
       return
     }
     if (e.target.closest('.ht-x')) return
@@ -155,7 +203,7 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
   }
   const moveP = (e) => {
     const h = hold.current
-    if (h && Math.hypot(e.clientX - h.from.x, e.clientY - h.from.y) > 10) { clearTimeout(h.t); hold.current = null }
+    if (h && e.pointerId === h.pid && (Math.abs(e.clientY - h.from.y) > 6 || Math.hypot(e.clientX - h.from.x, e.clientY - h.from.y) > 8)) cancelHold()
     const d = drag.current
     if (!d || e.pointerId !== d.pid) return
     const dx = e.clientX - d.x
@@ -223,8 +271,7 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
     setOrder(next)
   }
   const up = (e, cancel = false) => {
-    const h = hold.current
-    if (h) { clearTimeout(h.t); hold.current = null }
+    cancelHold()
     const d = drag.current
     if (!d || e.pointerId !== d.pid) return
     drag.current = null
@@ -252,7 +299,8 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
   })
-  useEffect(() => () => { clearTimeout(hold.current?.t); drag.current?.float?.remove() }, [])
+  useEffect(() => { if (editing) cancelHold(); else held.current = false }, [editing, cancelHold])
+  useEffect(() => () => { cancelHold(); drag.current?.float?.remove() }, [cancelHold])
 
   // The faint cells while arranging: enough rows for what's there, and one more to grow into.
   const cells = useCallback(() => {
@@ -284,7 +332,7 @@ export default function Grid({ ids, sizeOf, limitsOf, nameOf, tile, editing, onE
                 x.onClick()
               } : undefined}
               onClickCapture={(e) => { if (held.current) { held.current = false; e.preventDefault(); e.stopPropagation() } }}
-              onContextMenu={(e) => { if (hold.current || (editing && e.pointerType !== 'mouse')) e.preventDefault() }}>
+              onContextMenu={(e) => { if (hold.current || held.current || (editing && e.pointerType !== 'mouse')) e.preventDefault() }}>
               {x.head}
               <div className="ht-b">{x.body}</div>
               {editing && (

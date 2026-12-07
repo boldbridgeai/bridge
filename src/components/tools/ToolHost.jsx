@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
 import { ToolDialog, ToolPicker, JobTray, AskForm, MachineTool, ScreenshotStudio } from '../../lazy.jsx'
 import { useTools, useJobs, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
+import { api, refetch, viaRelay, phoneApp } from '../../api.js'
+import { fmtSize } from '../files/fsapi.js'
 import { MEDIA, asksFirst, TOOLS } from '../../tools.js'
 import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
 import './tools.css'
+
+// The phone's own tools (src/phonetools), through the relay: their forms, run on the phone.
+const PhoneHost = viaRelay ? lazy(() => import('../../phonetools/PhoneHost.jsx')) : null
 
 // Mounted once (App.jsx), in every window with this computer's tools: a tool's form or the tools for
 // some files, from wherever they're asked for (toolsapi.js openTool, offerTools: a right-click,
@@ -15,8 +20,9 @@ import './tools.css'
 // meeting take their own; audio and video are Transcribe's: transcribehost.jsx), with a sign while
 // they're over it; a job for Chief of Staff (openAsk): its form, or Chief of Staff started on one
 // that asks nothing; a tool with a screen of its own (Network Speed, What's Using Space, Battery
-// Health, Disk Speed: MachineTool.jsx), also when it's asked for by its old name as a job for Chief
-// of Staff; Screenshot Studio, with the picture it was opened for (ScreenshotStudio.jsx); and the tray
+// Health, Disk Speed: MachineTool.jsx; tab: the part of it to open at, What's Using Space's
+// Recommendations or Overview), also when it's asked for by its old name as a job for Chief of
+// Staff; Screenshot Studio, with the picture it was opened for (ScreenshotStudio.jsx); and the tray
 // of jobs run from this window.
 
 // A file of this device's, as a tool takes it: its path when the desktop app has one (so what's made
@@ -49,12 +55,15 @@ export default function ToolHost() {
 
   useEffect(() => {
     const on = (e) => {
-      if (!cat) return
       const d = e.detail || {}
+      // (Calculate and Convert is CalcHost.jsx's, which needs none of this computer's tools.)
+      if (d.id === 'calc' || !cat) return
+      // (The phone's own, run on the phone: PhoneHost.)
+      if (d.where === 'phone' || d.where === 'away') return
       const files = d.files || []
       // (A job that's a tool with a screen now opens its screen.)
       const screen = cat.tools.find((x) => x.screen && x.id === (d.id || d.ask))
-      if (screen) { setOpen({ screen, door: d.door || 'page' }); return }
+      if (screen) { setOpen({ screen, door: d.door || 'page', tab: d.tab || null }); return }
       if (d.ask) {
         const ask = d.ask === 'other' ? OTHER : cat.asks.find((x) => x.id === d.ask)
         if (!ask) { say(TOOLS.some((x) => x.id === d.ask) ? t('That tool can\'t run on this computer.') : t('Chief of Staff can\'t do that on this computer.')); return }
@@ -72,6 +81,19 @@ export default function ToolHost() {
     window.addEventListener('bridge-tool', on)
     return () => window.removeEventListener('bridge-tool', on)
   }, [cat, start])
+
+  // Something moved to this computer's Trash from a phone (What's Using Space's Recommendations):
+  // every window here says so, naming the phone, as a screen session's card does.
+  useEffect(() => {
+    const on = async (e) => {
+      if (e.detail !== 'space-moved') return
+      refetch('/tools')
+      const last = (await api('/tools').catch(() => null))?.freed?.last
+      if (last?.by) { const x = t('{size} moved to the Trash on this computer from {name}, in What\'s Using Space.', { size: fmtSize(last.bytes), name: last.by.name }); setNote(x); setTimeout(() => setNote((y) => (y === x ? null : y)), 12000) }
+    }
+    window.addEventListener('bridge-changed', on)
+    return () => window.removeEventListener('bridge-changed', on)
+  }, [])
 
   // Dropped on the window: the tools for them.
   useEffect(() => {
@@ -97,7 +119,8 @@ export default function ToolHost() {
     return () => { window.removeEventListener('dragover', dragover); window.removeEventListener('drop', drop); clearTimeout(hide) }
   }, [cat])
 
-  if (!cat) return null
+  const phoneHost = PhoneHost && <Suspense fallback={null}><PhoneHost pair={phoneApp?.start || null} /></Suspense>
+  if (!cat) return phoneHost
   const picked = async (row) => {
     const files = open.pick
     const door = open.door
@@ -115,11 +138,12 @@ export default function ToolHost() {
       {over && createPortal(<div className="tf-over tl-over" aria-hidden="true"><div><Icon name="toolbox" size={22} /><b>{t('Drop for tools')}</b><span className="small">{t('PDFs, pictures and documents')}</span></div></div>, document.body)}
       {open?.tool && <ToolDialog cat={cat} tool={open.tool} files={open.files} door={open.door} onClose={() => setOpen(null)} onJob={(id) => setInForm((s) => new Set([...s, id]))} />}
       {open?.ask && <AskForm cat={cat} ask={open.ask} files={open.files} onClose={() => setOpen(null)} />}
-      {open?.screen && <MachineTool cat={cat} tool={open.screen} door={open.door} onClose={() => setOpen(null)} />}
+      {open?.screen && <MachineTool key={`${open.screen.id}:${open.tab || ''}`} cat={cat} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />}
       {open?.studio && <ScreenshotStudio tool={open.studio} files={open.files} onClose={() => setOpen(null)} />}
       {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
       {jobs.length > 0 && <JobTray hidden={open?.tool ? inForm : new Set()} />}
       {note && createPortal(<div className="tl-toast" role="alert">{note}</div>, document.body)}
+      {phoneHost}
     </>
   )
 }

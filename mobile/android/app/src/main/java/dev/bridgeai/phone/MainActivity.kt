@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -60,7 +62,12 @@ import org.json.JSONObject
 //
 // It also runs Cloud agents with no computer at all: Bridge AI's UI for them, bundled in the app,
 // with your keys kept by the app (CloudBridge) and a background check (CloudCheck). From the start
-// screen, the app's long-press shortcut, or the phone page when it offers it, paired or not.
+// screen, the app's long-press shortcut, or the phone page when it offers it, paired or not. And the
+// phone's own tools, the same way (PhoneTools): PDFs, pictures, text and passwords, on the phone.
+//
+// What you share to Bridge AI from another app (ShareActivity) is held by the app (SharedFiles) and
+// given to the phone page, which hands it to Bridge AI to say where it goes; with no computer paired,
+// to the phone's own tools instead, when the app has them (bundled: assets/tools).
 class MainActivity : Activity() {
     private var web: PageView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -97,22 +104,27 @@ class MainActivity : Activity() {
         CloudCheck.schedule(this)
         // A pairing link on Bridge AI's relay, opened from the camera or a browser (an App Link).
         pairingLinkIn(intent)?.let { return openLink(it) }
-        // A cloud agent's notification, or the Cloud agents shortcut.
+        // A cloud agent's notification, or the Cloud agents shortcut; the Tools shortcut.
         if (intent.hasExtra(CLOUD_AGENT) || intent.action == CLOUD_ACTION) return openCloud(intent.getStringExtra(CLOUD_AGENT))
+        if (intent.action == TOOLS_ACTION && hasBundled(TOOLS)) return openBundled(TOOLS)
         // ...and --es open demo goes straight to a bundled UI.
         val testOpen = if (BuildConfig.DEBUG) intent.getStringExtra("open") else null
         if (testOpen == CLOUD) return openCloud(null)
         if (testOpen != null && hasBundled(testOpen)) return openBundled(testOpen)
         pendingAgent = intent.getStringExtra(AgentsService.AGENT)
         val r = relay
+        // Shared from another app with no computer paired: the phone's own tools, with them.
+        if (r == null && intent.hasExtra(SHARED) && sharedToTools()) return openBundled(TOOLS)
         if (r == null) showStart(null) else openPage(r)
     }
 
     // A tap on the agents notification while the app is open.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.hasExtra(SHARED)) return sharedCame()
         pairingLinkIn(intent)?.let { return openLink(it) }
         if (intent.hasExtra(CLOUD_AGENT) || intent.action == CLOUD_ACTION) return openCloud(intent.getStringExtra(CLOUD_AGENT))
+        if (intent.action == TOOLS_ACTION && hasBundled(TOOLS)) return openBundled(TOOLS)
         val id = intent.getStringExtra(AgentsService.AGENT) ?: return
         val w = web ?: return
         w.evaluateJavascript("window.bridgeOpenAgent && window.bridgeOpenAgent(${JSONObject.quote(id)})", null)
@@ -155,6 +167,33 @@ class MainActivity : Activity() {
             v.setPadding(0, 0, 0, keyboard)
             insets.inset(0, 0, 0, keyboard)
         }
+    }
+
+    // ---------- what you shared from another app ----------
+    // Shared while the app was open: the phone page showing hears it at once; a bundled UI or the
+    // start screen gives way to it (the page reads it as it loads: bridgeJs). With no computer
+    // paired, the phone's own tools open with it, when the app has them (opened again, with the new
+    // one, when they're showing).
+    private fun sharedCame() {
+        val r = relay
+        when {
+            r == null && sharedToTools() -> openBundled(TOOLS)
+            r == null -> showStart(null)
+            web == null || showingBundled -> openPage(r)
+            else -> tellShared()
+        }
+    }
+
+    // (The tools are given it through the app's channel, as the phone page is.)
+    private fun sharedToTools() = bridgeOn && hasBundled(TOOLS)
+
+    // The app's own addresses for what's bundled in it (WebViewAssetLoader's, kept for apps: the
+    // demo's, Cloud agents', the phone's tools').
+    private fun isAppOwn(url: Uri) = url.scheme == "https" && (url.host == BUNDLED_HOST || url.host?.endsWith(".$BUNDLED_HOST") == true)
+
+    private fun tellShared() {
+        pageReply?.let { p -> runCatching { p.postMessage(JSONObject().put("shared", SharedFiles.current(this) ?: JSONObject.NULL).toString()) } }
+        web?.let { offerBridge(it) }
     }
 
     // ---------- before the first pairing ----------
@@ -208,7 +247,36 @@ class MainActivity : Activity() {
         box.addView(field, wide)
         box.addView(Button(this).apply { text = "Pair"; setOnClickListener { usePairingLink(field.text.toString().trim()) } }, wide)
         if (error != null) box.addView(TextView(this).apply { text = error; setTextColor(Color.parseColor("#F87171")); gravity = Gravity.CENTER }, wide)
-        // No computer yet: look around Bridge AI on made-up agents first.
+        // Shared from another app with no computer paired yet: they wait here, go to one of the phone's
+        // own tools (when the app has them, and they're files), or go.
+        SharedFiles.current(this)?.let { held ->
+            val items = held.optJSONArray("items")
+            val n = items?.length() ?: 0
+            val files = (0 until n).any { items?.optJSONObject(it)?.optString("kind") == "file" }
+            val tools = files && sharedToTools()
+            box.addView(TextView(this).apply {
+                text = "${if (n == 1) "1 thing" else "$n things"} shared from another app wait here. " +
+                    if (tools) "Open them in one of this phone's own tools, or pair a computer to send them to it." else "Pair a computer to send them to it."
+                textSize = 14f
+                setTextColor(Color.parseColor("#E6E8EC"))
+                gravity = Gravity.CENTER
+                setPadding(0, (22 * dp).toInt(), 0, 0)
+            })
+            if (tools) box.addView(Button(this).apply { text = "Open in Tools"; setOnClickListener { openBundled(TOOLS) } }, wide)
+            box.addView(Button(this).apply { text = "Let them go"; setOnClickListener { SharedFiles.done(this@MainActivity, held.optString("id")); showStart(null) } }, wide)
+        }
+        // No computer yet: the phone's own tools, the same minute.
+        if (hasBundled(TOOLS)) {
+            box.addView(TextView(this).apply {
+                text = "PDFs, pictures, text and passwords, worked out on this phone with no computer:"
+                textSize = 14f
+                setTextColor(Color.parseColor("#9AA1AD"))
+                gravity = Gravity.CENTER
+                setPadding(0, (22 * dp).toInt(), 0, 0)
+            })
+            box.addView(Button(this).apply { text = "Tools on This Phone"; setOnClickListener { openBundled(TOOLS) } }, wide)
+        }
+        // Or look around Bridge AI on made-up agents first.
         if (hasBundled("demo")) {
             box.addView(TextView(this).apply {
                 text = "No computer to pair yet?"
@@ -240,7 +308,9 @@ class MainActivity : Activity() {
     private var showingBundled = false
     private var lastBundled: String? = null // the one the app opened last (the demo, CLOUD), or null for your computer's page
 
-    private fun hasBundled(name: String) = runCatching { assets.list(name)?.contains("index.html") == true }.getOrDefault(false)
+    // (The tools need the message channel for what only the app can do.)
+    private fun hasBundled(name: String) = runCatching { assets.list(name)?.contains("index.html") == true }.getOrDefault(false) &&
+        (name != TOOLS || bridgeOn)
 
     private fun openBundled(name: String) {
         leavePage()
@@ -248,8 +318,11 @@ class MainActivity : Activity() {
         lastBundled = name
         val w = web ?: makeWebView().also { web = it; setContentView(it) }
         offerBridge(w)
-        w.loadUrl("https://$BUNDLED_HOST/assets/$name/index.html")
+        // The tools at an address of their own (PhoneTools), like Cloud agents.
+        w.loadUrl(if (name == TOOLS) PhoneTools.PAGE else "https://$BUNDLED_HOST/assets/$name/index.html")
     }
+    private val toolsPages by lazy { PhoneTools.loader(this) }
+    private val tools by lazy { PhoneTools(this) }
 
     // Cloud agents (CloudBridge), at an address of its own; agent: open that one (a notification).
     private val cloudPages by lazy { CloudBridge.loader(this) }
@@ -411,7 +484,7 @@ class MainActivity : Activity() {
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     // Back can lead from a bundled UI to your computer's page, and the other way.
                     val host = Uri.parse(url ?: "").host
-                    showingBundled = host == BUNDLED_HOST || host == CloudBridge.HOST
+                    showingBundled = host == BUNDLED_HOST || host == CloudBridge.HOST || host == PhoneTools.HOST
                     updateCloudShowing()
                     updateBack()
                 }
@@ -429,9 +502,15 @@ class MainActivity : Activity() {
 
                 // The bundled UIs' files, and the phone page's, from the app.
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = when {
+                    // What you shared, for the phone's own tools (bridgeJs gives them the batch): the
+                    // app's own addresses alone, never a page on the web, and only while they show.
+                    isAppOwn(request.url) && (request.url.path ?: "").startsWith("/_relay/shared/") ->
+                        if (lastBundled == TOOLS && (request.method == null || request.method == "GET")) SharedFiles.serve(this@MainActivity, request.url.path!!, request.requestHeaders?.entries?.find { it.key.equals("Range", ignoreCase = true) }?.value)
+                        else WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf("Cache-Control" to "no-store"), java.io.ByteArrayInputStream(ByteArray(0)))
                     request.url.host == BUNDLED_HOST -> bundled.shouldInterceptRequest(request.url)
                     request.url.host == CloudBridge.HOST -> CloudBridge.serve(cloudPages, request.url)
-                    RelayPage.isRelay(this@MainActivity, request.url) -> RelayPage.serve(this@MainActivity, request.url, request.method)
+                    request.url.host == PhoneTools.HOST -> CloudBridge.serve(toolsPages, request.url)
+                    RelayPage.isRelay(this@MainActivity, request.url) -> RelayPage.serve(this@MainActivity, request.url, request.method, request.requestHeaders)
                     else -> null
                 }
 
@@ -439,7 +518,7 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return false
                     // Your computer's page and the UIs bundled in the app stay here.
-                    if (request.url.host in setOf(BUNDLED_HOST, CloudBridge.HOST, Uri.parse(relay ?: "").host)) return false
+                    if (request.url.host in setOf(BUNDLED_HOST, CloudBridge.HOST, PhoneTools.HOST, Uri.parse(relay ?: "").host)) return false
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
                     return true
                 }
@@ -500,37 +579,56 @@ class MainActivity : Activity() {
     private fun offerBridge(w: WebView) {
         if (!bridgeOn) return
         val own = relay
-        val rules = setOfNotNull(own, BUNDLED_ORIGIN, CloudBridge.ORIGIN)
+        val rules = setOfNotNull(own, BUNDLED_ORIGIN, CloudBridge.ORIGIN, PhoneTools.ORIGIN)
         runCatching {
             if (bridgeAt != (own ?: "")) {
-                if (bridgeAt != null) WebViewCompat.removeWebMessageListener(w, PORT)
+                if (bridgeAt != null) { WebViewCompat.removeWebMessageListener(w, PORT); WebViewCompat.removeWebMessageListener(w, PhoneTools.PORT) }
                 WebViewCompat.addWebMessageListener(w, PORT, rules, PageBridge())
+                // The phone's own tools' channel: for their page, and the phone page showing now
+                // (for Bridge AI's frame); PhoneTools answers their main frame alone.
+                WebViewCompat.addWebMessageListener(w, PhoneTools.PORT, setOfNotNull(own, PhoneTools.ORIGIN), tools)
                 bridgeAt = own ?: ""
             }
+            tools.relay = own
             bridgeScript?.remove()
             bridgeScript = WebViewCompat.addDocumentStartJavaScript(w, bridgeJs(own), rules)
         }.onFailure {
             runCatching { WebViewCompat.removeWebMessageListener(w, PORT) }
+            runCatching { WebViewCompat.removeWebMessageListener(w, PhoneTools.PORT) }
             bridgeAt = null
             bridgeScript = null
         }
     }
 
     private fun bridgeJs(own: String?): String {
-        val bundledUis = JSONArray().apply { if (CloudBridge.available(this@MainActivity)) put(CLOUD) }.toString()
+        val bundledUis = JSONArray().apply { if (CloudBridge.available(this@MainActivity)) put(CLOUD); if (hasBundled(TOOLS)) put(TOOLS) }.toString()
         return """
             (() => {
               const port = window.$PORT
               if (!port || window.bridgeAndroid) return
               const post = (type, more) => port.postMessage(JSON.stringify(Object.assign({ type }, more)))
               const recording = (on) => post('recording', { on: !!on })
-              if (window !== window.top) { window.bridgeAndroid = { recording }; return }
+              // Bridge AI's frame (the relay's own address): Pass It reads the phone's clipboard on a tap
+              // (clip), and hears back what the app read (bridge-clipboard).
+              if (window !== window.top) {
+                if (location.origin !== ${JSONObject.quote(own ?: "")}) { window.bridgeAndroid = { recording }; return }
+                port.addEventListener('message', (e) => {
+                  try { const m = JSON.parse(e.data); if (m.clip) window.dispatchEvent(new CustomEvent('bridge-clipboard', { detail: m.clip })) } catch (_) {}
+                })
+                window.bridgeAndroid = { recording, clip: (id) => post('clip', { id: String(id) }) }
+                return
+              }
+              // The phone's own tools (bundled): home, and what you shared from another app, for one of
+              // them (src/share/OnPhone.jsx).
+              if (location.origin !== ${JSONObject.quote(own ?: "")} && location.pathname.startsWith('/assets/$TOOLS/')) { const shared = ${SharedFiles.json(this)}; window.bridgeAndroid = { home: () => post('home'), recording, shared: () => JSON.stringify(shared), sharedDone: (id) => post('sharedDone', { id: String(id) }) }; return }
               if (location.origin !== ${JSONObject.quote(own ?: "")}) { window.bridgeAndroid = { home: () => post('home'), recording }; return }
               let list = ${computers}
+              let shared = ${SharedFiles.json(this)}
               port.addEventListener('message', (e) => {
                 try {
                   const m = JSON.parse(e.data)
                   if (Array.isArray(m.computers)) list = m.computers
+                  if ('shared' in m) { shared = m.shared; if (window.bridgeShared) window.bridgeShared(m.shared) }
                   if ('scanned' in m) window.dispatchEvent(new CustomEvent('bridge-scan', { detail: { link: typeof m.scanned === 'string' ? m.scanned : null } }))
                 } catch (_) {}
               })
@@ -547,6 +645,9 @@ class MainActivity : Activity() {
                 forget: (url) => post('forget', { url: String(url) }),
                 activity: (state) => post('activity', { state: String(state) }),
                 openBundled: (name) => post('openBundled', { name: String(name) }),
+                // What you shared from another app (SharedFiles), and that it's sent or let go.
+                shared: () => JSON.stringify(shared),
+                sharedDone: (id) => post('sharedDone', { id: String(id) }),
                 recording,
               }
               post('hello')
@@ -571,10 +672,17 @@ class MainActivity : Activity() {
                 if (m.optBoolean("on")) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 return
             }
+            // Pass It, from Bridge AI's frame at the relay showing now: the clipboard, on a tap there.
+            if (type == "clip") {
+                if (origin != null && origin == relay) runCatching { reply.postMessage(JSONObject().put("clip", readClip(m.optString("id").take(80))).toString()) }
+                return
+            }
             if (!isMainFrame) return
             // Back to the start screen (or your computer's page), from a bundled UI: the demo's
             // "Pair a computer", Cloud agents' computer button.
-            if (origin == BUNDLED_ORIGIN || origin == CloudBridge.ORIGIN) {
+            if (origin == BUNDLED_ORIGIN || origin == CloudBridge.ORIGIN || origin == PhoneTools.ORIGIN) {
+                // The phone's own tools have what you shared in one of them now, or you let it go.
+                if (type == "sharedDone" && showingBundled && lastBundled == TOOLS) SharedFiles.done(this@MainActivity, m.optString("id"))
                 if (type == "home" && showingBundled) leaveBundled()
                 return
             }
@@ -590,11 +698,34 @@ class MainActivity : Activity() {
                 "pair" -> usePairingLink(m.optString("link"))
                 "activity" -> activity(m.optString("state"))
                 "forget" -> forget(m.optString("url"))
-                // The UIs bundled in the app that the phone page can open (Cloud agents; the demo is
-                // on the app's own start screen).
-                "openBundled" -> if (m.optString("name") == CLOUD) openCloud(null)
+                // The UIs bundled in the app that the phone page can open (Cloud agents and the
+                // phone's tools; the demo is on the app's own start screen).
+                "openBundled" -> when (m.optString("name")) {
+                    CLOUD -> openCloud(null)
+                    TOOLS -> if (hasBundled(TOOLS)) openBundled(TOOLS)
+                }
+                // What you shared went where you picked, or you let it go: deleted.
+                "sharedDone" -> { SharedFiles.done(this@MainActivity, m.optString("id")); web?.let { offerBridge(it) } }
             }
         }
+    }
+
+    // Pass It: the phone's clipboard, read once on a tap (Android lets an app read it only while it's
+    // in front, and says so). A clip marked sensitive (ClipDescription.EXTRA_IS_SENSITIVE, which
+    // password managers set) is never read past its description, and nothing of it goes to the page;
+    // the description is read first, which Android never tells about. Words and links only (a
+    // picture there is a content address of another app's).
+    private fun readClip(id: String): JSONObject {
+        val out = JSONObject().put("id", id).put("os", "android")
+        val cm = getSystemService(ClipboardManager::class.java) ?: return out.put("kind", "empty")
+        val desc = cm.primaryClipDescription ?: return out.put("kind", "empty")
+        if (isSensitive(desc.extras)) return out.put("withheld", "sensitive").put("sensitive", true)
+        val clip = cm.primaryClip ?: return out.put("kind", "empty")
+        if (clip.itemCount == 0) return out.put("kind", "empty")
+        val text = clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+        if (text.isBlank()) return out.put("kind", "empty")
+        if (text.toByteArray().size > 512 * 1024) return out.put("error", "That's more than 512 KB of text. Send it as a file instead.")
+        return out.put("sensitive", false).put("kind", "text").put("text", text)
     }
 
     // The agents at work, for the lock screen (AgentsService).
@@ -635,6 +766,7 @@ class MainActivity : Activity() {
     private fun isKnown(url: String) = (0 until computers.length()).any { computers.getJSONObject(it).optString("relay") == url }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (tools.onResult(requestCode, resultCode, data)) return
         if (requestCode == FILES) {
             fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
             fileCallback = null
@@ -732,8 +864,12 @@ class MainActivity : Activity() {
 
     companion object {
         const val CLOUD_AGENT = "cloudAgent"
+        // From ShareActivity: something was shared (SharedFiles holds it).
+        const val SHARED = "shared"
         private const val CLOUD_ACTION = "dev.bridgeai.phone.CLOUD"
         private const val CLOUD = "cloud"
+        private const val TOOLS = "tools"
+        private const val TOOLS_ACTION = "dev.bridgeai.phone.TOOLS"
         @Volatile var cloudShowing = false
         private const val FILES = 1
         private const val MIC = 2
@@ -747,6 +883,9 @@ class MainActivity : Activity() {
         // Bridge AI's hosted relay (relay/wrangler.hosted.toml HOSTED_DOMAIN): its pairing links
         // open the app (AndroidManifest.xml).
         private const val HOSTED_DOMAIN = "boldbridge.app"
+        // ClipDescription.EXTRA_IS_SENSITIVE (Android 13), the key password managers set before it too.
+        private const val SENSITIVE = "android.content.extra.IS_SENSITIVE"
+        fun isSensitive(extras: PersistableBundle?): Boolean = extras?.getBoolean(SENSITIVE, false) == true
     }
 }
 

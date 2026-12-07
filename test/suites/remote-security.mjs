@@ -47,10 +47,10 @@ import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import WebSocket from 'ws'
-import { startKit, startRelay, checks, until, sleep, freePort, stopTree, browser, page, asWindow, kitCookie, TEST, ROOT, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, freePort, stopTree, browser, page, asWindow, windowHeader, kitCookie, TEST, ROOT, IS_WIN } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text, newKey } from '../../relay/web/link.js'
-import { unpackFrame, packFrame, ACCESS } from '../../shared/remote.js'
+import { unpackFrame, packFrame, cleanInput, ACCESS } from '../../shared/remote.js'
 
 const { ok, skip, done } = checks('remote-security')
 const relays = []
@@ -182,10 +182,12 @@ try {
   }
   const inputs = path.join(TEST, '.out', `remote-security-input-${process.pid}.jsonl`)
   fs.rmSync(inputs, { force: true })
+  const clipFile = path.join(TEST, '.out', `remote-security-clip-${process.pid}.txt`)
+  fs.rmSync(clipFile, { force: true })
   const pushed = path.join(TEST, '.out', `remote-security-push-${process.pid}.jsonl`)
   fs.rmSync(pushed, { force: true })
   // Ask Here First waits 3 s for an answer here, and control idles back to view-only after 4 s.
-  const studio = await kitWith('Studio', ra, { BRIDGE_TEST_CAPTURE_TOKEN: CAPTOKEN, BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_PUSH: pushed, BRIDGE_TAILNET_OWNER: OWNER, BRIDGE_REMOTE_ASK_MS: '3000', BRIDGE_REMOTE_CONTROL_IDLE_MS: '4000' })
+  const studio = await kitWith('Studio', ra, { BRIDGE_TEST_CAPTURE_TOKEN: CAPTOKEN, BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_CLIPBOARD: clipFile, BRIDGE_TEST_PUSH: pushed, BRIDGE_TAILNET_OWNER: OWNER, BRIDGE_REMOTE_ASK_MS: '3000', BRIDGE_REMOTE_CONTROL_IDLE_MS: '4000' })
   studio.program('tailscale', TAILSCALE)
 
   // ---------- Tailscale's headers, sent by a program on this computer ----------
@@ -267,14 +269,14 @@ try {
   await part('control from your devices answered from a phone paired before it was asked, never otherwise', async () => {
     const ac = new AbortController()
     const heard = []
-    fetch(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.25.0', authorization: `Bearer ${studio.key}` }, signal: ac.signal }).then(async (r) => {
+    fetch(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.25.0', authorization: `Bearer ${studio.key}`, 'x-bridge-window': windowHeader(studio.windowSecret, 'GET', `${studio.url}/api/events`) }, signal: ac.signal }).then(async (r) => {
       const dec = new TextDecoder()
       for await (const c of r.body) heard.push(dec.decode(c))
     }).catch(() => {})
     const answers = () => heard.join('').split('\n').filter((l) => l.startsWith('data: ') && l.includes('control-answer')).map((l) => { try { return JSON.parse(l.slice(6)) } catch { return null } }).filter(Boolean)
     const none = await ph.request('POST', '/api/remote/control-answer', { on: true })
     ok(none.status === 409, 'nothing asked: nothing to answer', none)
-    const q = await studio.api('/remote/control-question', { open: true })
+    const q = await studio.app('/remote/control-question', { open: true })
     const ids = (q.phones || []).map((x) => x.id)
     ok(ids.includes(PHONE) && ids.includes(PHONE2) && !ids.includes(LAPTOP) && q.phones.every((x) => typeof x.key === 'string' && x.key.length > 20) && (await studio.api('/remote')).controlQuestion === true, 'asked: the app gets the phones paired with this computer now (each with its key, which it keeps), and the question shows on the phone', q)
     // A program here, with Bridge AI's key, and no relay proof (or a made-up one): refused.
@@ -292,7 +294,7 @@ try {
     const fromPhone = await ph.request('POST', '/api/remote/control-answer', { on: true })
     const got = await until(() => answers().find((a) => a.t === 'control-answer'), 5000, 100)
     ok(fromPhone.status === 200 && got?.on === true && got.device?.id === PHONE && got.device.key === q.phones.find((x) => x.id === PHONE).key, 'a phone paired before it was asked: its answer, proven through the relay, goes to the app with that phone\'s id and key (which the app holds to the ones it kept)', { fromPhone, got })
-    await studio.api('/remote/control-question', { open: false })
+    await studio.app('/remote/control-question', { open: false })
     ok((await studio.api('/remote')).controlQuestion === false, 'answered: the question closes')
     late.close?.()
     ac.abort()
@@ -611,6 +613,11 @@ try {
     const yes = await ph.request('GET', `/_preview/${P}/x`)
     const head = (k) => yes.headers.find(([x]) => x.toLowerCase() === k)?.[1]
     ok(yes.status === 200 && /^sandbox /.test(head('content-security-policy') || '') && !/allow-same-origin/.test(head('content-security-policy')) && !head('clear-site-data'), 'then it comes, in a sandbox (an origin of no one\'s), and can\'t clear anything', yes.headers)
+    // A local program holding api-token forging x-bridge-relay without a valid relay proof can't
+    // ride on Phone's preview session.
+    const spoofedNoProof = await raw(studio, 'GET', `/_preview/${P}/x`, { headers: { authorization: `Bearer ${studio.key}`, 'x-bridge-relay': PHONE } })
+    const spoofedBadProof = await raw(studio, 'GET', `/_preview/${P}/x`, { headers: { authorization: `Bearer ${studio.key}`, 'x-bridge-relay': PHONE, 'x-bridge-relay-proof': 'x'.repeat(43) } })
+    ok(spoofedNoProof.status === 403 && spoofedBadProof.status === 403, 'a local request forging x-bridge-relay without valid x-bridge-relay-proof cannot access /_preview', { no: spoofedNoProof.status, bad: spoofedBadProof.status })
     await g.close()
     ok(!!(await until(async () => (await ph.request('GET', `/_preview/${P}/x`)).status === 403, 4000, 200)), 'closed: refused again')
     // A page session (pictures) is behind the password too.
@@ -1003,10 +1010,11 @@ try {
     await idle()
   })
 
-  // The desktop app's own feed is from this computer itself: a browser through Tailscale saying it's
-  // the app (x-bridge-desktop) gets nothing of the app's (its capture tokens, its asks).
-  await part('the desktop app\'s feed: this computer\'s own only', async () => {
-    const heard = { own: '', ts: '', status: {} }
+  // The desktop app's own remote feed requires this computer AND the app's window MAC (not merely
+  // api-token or Tailscale): neither a local process with api-token nor a browser through Tailscale
+  // receives event: remote (its capture tokens, asks, control answers).
+  await part('the desktop app\'s feed: requires app window MAC, not just api-token or Tailscale', async () => {
+    const heard = { own: '', localNoWin: '', ts: '', status: {} }
     // (A request as it comes, any Host: Tailscale's name and your login, with the key, is let in.)
     const feed = (headers, k) => {
       const r = http.request({ host: '127.0.0.1', port: studio.port, path: '/api/events', headers: { accept: 'text/event-stream', 'x-bridge-desktop': '3.22.0', authorization: `Bearer ${studio.key}`, ...headers } }, (res) => { heard.status[k] = res.statusCode; res.on('data', (c) => { heard[k] += String(c) }) })
@@ -1014,12 +1022,14 @@ try {
       r.end()
       return r
     }
-    const own = feed({}, 'own')
+    const own = feed({ 'x-bridge-window': windowHeader(studio.windowSecret, 'GET', `${studio.url}/api/events`) }, 'own')
+    const localNoWin = feed({}, 'localNoWin')
     const ts = feed({ host: TS, 'tailscale-user-login': OWNER }, 'ts')
-    await until(() => /event: remote/.test(heard.own) && heard.status.ts, 4000, 50)
+    await until(() => /event: remote/.test(heard.own) && heard.status.localNoWin && heard.status.ts, 4000, 50)
     await sleep(300)
-    ok(/event: remote/.test(heard.own) && heard.status.ts === 200 && /event: screen/.test(heard.ts) && !/event: remote/.test(heard.ts), 'this computer\'s own feed hears what the app does; one through Tailscale, let in, doesn\'t', { own: /event: remote/.test(heard.own), ts: heard.status.ts, tsRemote: /event: remote/.test(heard.ts) })
+    ok(/event: remote/.test(heard.own) && heard.status.localNoWin === 200 && /event: screen/.test(heard.localNoWin) && !/event: remote/.test(heard.localNoWin) && heard.status.ts === 200 && /event: screen/.test(heard.ts) && !/event: remote/.test(heard.ts), 'only the desktop app with a valid window MAC receives event: remote; a local process with api-token alone or a Tailscale client does not', { own: /event: remote/.test(heard.own), localRemote: /event: remote/.test(heard.localNoWin), ts: heard.status.ts, tsRemote: /event: remote/.test(heard.ts) })
     own.destroy()
+    localNoWin.destroy()
     ts.destroy()
   })
 
@@ -1105,7 +1115,7 @@ try {
   await part('no screens to share: why, and Reopen Bridge AI from the session', async () => {
     const ac = new AbortController()
     const heard = []
-    const feed = fetch(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.21.0', authorization: `Bearer ${studio.key}` }, signal: ac.signal }).then(async (r) => {
+    const feed = fetch(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.21.0', authorization: `Bearer ${studio.key}`, 'x-bridge-window': windowHeader(studio.windowSecret, 'GET', `${studio.url}/api/events`) }, signal: ac.signal }).then(async (r) => {
       const dec = new TextDecoder()
       for await (const c of r.body) heard.push(dec.decode(c))
     }).catch(() => {})
@@ -1127,6 +1137,298 @@ try {
     ac.abort()
     await feed
     cap.close()
+    await idle()
+  })
+
+  // ---------- adversarial security review regressions (BR-014) ----------
+  await part('forged x-bridge-relay without relay proof is rejected on /api/remote/view', async () => {
+    const spoof = (headers) => new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${studio.port}/api/remote/view?source=screen:&control=1`, { headers: { authorization: `Bearer ${studio.key}`, ...headers } })
+      const got = []
+      ws.on('message', (d) => { try { got.push(JSON.parse(String(d))) } catch { /* bin */ } })
+      ws.on('close', () => resolve(got))
+      ws.on('error', () => resolve(got))
+      setTimeout(() => { try { ws.close() } catch { /* closed */ } resolve(got) }, 3000)
+    })
+    const noProof = await spoof({ 'x-bridge-relay': PHONE })
+    const badProof = await spoof({ 'x-bridge-relay': PHONE, 'x-bridge-relay-proof': 'x'.repeat(43) })
+    ok(noProof.some((m) => m.t === 'error' && m.code === 'here') && !noProof.some((m) => m.t === 'password' || m.t === 'hello'), 'local WS forging x-bridge-relay with no proof is refused as "here" (never reaches password/session)', noProof)
+    ok(badProof.some((m) => m.t === 'error' && m.code === 'here') && !badProof.some((m) => m.t === 'password' || m.t === 'hello'), 'local WS forging x-bridge-relay with invalid x-bridge-relay-proof is refused as "here"', badProof)
+  })
+
+  await part('desktop-only remote routes require X-Bridge-Window MAC (local api-token alone rejected)', async () => {
+    const auth = { authorization: `Bearer ${studio.key}` }
+    const rLock = await raw(studio, 'POST', '/api/remote/screen-lock', { headers: auth, body: { locked: false } })
+    const rAsk = await raw(studio, 'POST', '/api/remote/control-question', { headers: auth, body: { open: true } })
+    const rQuit = await raw(studio, 'POST', '/api/remote/app-quit', { headers: auth, body: {} })
+    const rFrame = await raw(studio, 'POST', '/api/remote/sessions/fake-session/frame', { headers: { ...auth, 'content-type': 'image/jpeg' }, body: 'not-a-jpg' })
+    ok([rLock, rAsk, rQuit, rFrame].every((r) => r.status === 403 && r.json?.code === 'window'), 'screen-lock, control-question, app-quit, and sessions/:id/frame all refuse local api-token without valid X-Bridge-Window MAC', [rLock, rAsk, rQuit, rFrame].map((r) => ({ s: r.status, c: r.json?.code })))
+    // With a valid X-Bridge-Window MAC over the raw binary body, frame route passes auth (returns 404 for unknown session, never 403).
+    const rawBody = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+    const frameUrl = `${studio.url}/api/remote/sessions/fake-session/frame`
+    const signedFrame = await fetch(frameUrl, { method: 'POST', headers: { authorization: `Bearer ${studio.key}`, 'content-type': 'image/jpeg', 'x-bridge-window': windowHeader(studio.windowSecret, 'POST', frameUrl, rawBody) }, body: rawBody })
+    ok(signedFrame.status === 404, 'sessions/:id/frame accepts valid X-Bridge-Window MAC over raw frame bytes (404 for absent session)', signedFrame.status)
+  })
+
+  await part('lock-screen enforcement: stops capture, blocks switch/fallback/control/input/clipboard while locked', async () => {
+    if (process.platform === 'linux') {
+      skip('server lock-screen enforcement', 'Linux does not track screen lock state')
+    } else {
+      await studio.app('/remote/control', { on: true })
+      const cap = local(studio, `/api/remote/capture?token=${CAPTOKEN}`)
+      await until(() => cap.ws.readyState === 1, 4000, 50)
+      cap.send({ t: 'hello', sources: [
+        { id: 'cap-1', name: 'Main', kind: 'screen', w: 1280, h: 800, primary: true, bounds: { x: 0, y: 0, width: 1280, height: 800 } },
+        { id: 'cap-2', name: 'Side', kind: 'screen', w: 1280, h: 800, bounds: { x: 1280, y: 0, width: 1280, height: 800 } },
+      ], permission: 'ok', p2p: true })
+      const v = ph.socket(`${V}&control=1&p2p=1`)
+      await through(v)
+      await cap.wait((s) => s.msgs.some((m) => m.t === 'start'))
+      const sid = cap.msgs.find((m) => m.t === 'start').session
+      const nIn0 = lines(inputs).length
+      const nCap0 = cap.msgs.length
+      await studio.app('/remote/screen-lock', { locked: true })
+      await v.wait((s) => msg(s, 'locked'), 4000)
+      await cap.wait((s) => s.msgs.slice(nCap0).some((m) => m.t === 'lock' && m.session === sid), 4000)
+      ok(cap.msgs.slice(nCap0).some((m) => m.t === 'locked') && cap.msgs.slice(nCap0).some((m) => m.t === 'lock' && m.session === sid), 'locking the screen immediately tells the capture page to pause the session and drop cached streams', cap.msgs.slice(nCap0))
+      const nCap1 = cap.msgs.length
+      await v.send({ t: 'source', source: 'screen:cap-2' })
+      await v.send({ t: 'fallback' })
+      await v.send({ t: 'control', on: true })
+      await v.send({ t: 'input', evs: [{ t: 'down', x: 0.5, y: 0.5, b: 0 }, { t: 'text', s: 'secret-unlock' }] })
+      await v.send({ t: 'clip?' })
+      await sleep(400)
+      const afterCap = cap.msgs.slice(nCap1)
+      ok(!afterCap.some((m) => m.t === 'switch' || m.t === 'fallback' || m.t === 'start'), 'while locked, viewer source switch and fallback cannot restart capture', afterCap)
+      ok(lines(inputs).length === nIn0, 'while locked, zero input reaches the input helper', lines(inputs).slice(nIn0))
+      ok(msgs(v, 'error').some((e) => e.code === 'clipboard'), 'while locked, clipboard access is refused', msgs(v, 'error'))
+      const nCap2 = cap.msgs.length
+      await studio.app('/remote/screen-lock', { locked: false })
+      await cap.wait((s) => s.msgs.slice(nCap2).some((m) => m.t === 'resume' && m.session === sid), 4000)
+      ok(cap.msgs.slice(nCap2).some((m) => m.t === 'resume' && m.session === sid), 'unlocking resumes capture cleanly', cap.msgs.slice(nCap2))
+      await v.close()
+      cap.close()
+      await idle()
+      await studio.app('/remote/control', { on: false })
+    }
+    // desktop/remote.js lock-screen & IPC enforcement (platform-independent unit check)
+    const { create } = createRequire(import.meta.url)(path.join(ROOT, 'desktop', 'remote.js'))
+    const { EventEmitter } = await import('node:events')
+    const pm = new EventEmitter()
+    let idleState = 'active'
+    pm.getSystemIdleState = () => idleState
+    let killed = 0
+    const spawned = []
+    const fakeHelper = {
+      status: async () => ({ screen: true }),
+      allowed: async () => ({ any: true }),
+      run: async () => ({ stdout: JSON.stringify([{ id: 'screen:1', data: 'data:image/jpeg;base64,/9j/' }]) }),
+      spawn: () => {
+        const c = new EventEmitter()
+        c.stdout = new EventEmitter()
+        c.stderr = new EventEmitter()
+        c.stdin = { write: () => {} }
+        c.kill = () => { killed++; c.emit('close', 0) }
+        spawned.push(c)
+        setTimeout(() => c.stderr.emit('data', '{"ready":true,"w":1280,"h":800,"codec":"jpeg"}\n'), 10)
+        return c
+      },
+    }
+    const wins = []
+    class Win {
+      constructor() { wins.push(this); this.webContents = Object.assign(new EventEmitter(), { send: () => {}, isDestroyed: () => false }) }
+      loadURL() { return Promise.resolve() }
+      on() {}
+      once() {}
+      isDestroyed() { return false }
+      destroy() {}
+    }
+    const desk = create({
+      BrowserWindow: Win, desktopCapturer: { getSources: async () => [] }, screen: { getAllDisplays: () => [], getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 } }) },
+      session: { fromPartition: () => ({ setPermissionRequestHandler: () => {} }) }, systemPreferences: { getMediaAccessStatus: () => 'granted' },
+      nativeTheme: { shouldUseDarkColors: false }, URL_BASE: 'http://127.0.0.1:1', preload: '/preload.js', platform: 'darwin', keyFor: () => null, fetch: async () => ({ status: 200 }), powerMonitor: pm, helper: fakeHelper,
+    })
+    desk.onEvent({ t: 'need-capture', token: 'tok' })
+    const capWc = wins[0].webContents
+    const otherWc = new EventEmitter()
+    ok(desk.isCapture(capWc) && !desk.isCapture(otherWc), 'desktop/remote.js isCapture distinguishes the active capture window from arbitrary renderer windows')
+    const st1 = await desk.streamStart(capWc, { id: 'screen:1' })
+    ok(!!st1.sid && desk.streams() === 1, 'stream starts when unlocked', st1)
+    idleState = 'locked'
+    pm.emit('lock-screen')
+    ok(desk.streams() === 0 && killed === 1, 'locking the screen immediately kills active capture-window streams', { streams: desk.streams(), killed })
+    const blockedStart = await desk.streamStart(capWc, { id: 'screen:1' })
+    const blockedThumbs = await desk.thumbs()
+    ok(blockedStart.error === 'locked' && Array.isArray(blockedThumbs) && blockedThumbs.length === 0, 'while locked, desktop/remote.js refuses new streams and returns empty thumbnails', { blockedStart, blockedThumbs })
+    idleState = 'active'
+    pm.emit('unlock-screen')
+    const opened = []
+    for (let i = 0; i < 8; i++) opened.push(await desk.streamStart(capWc, { id: 'screen:1' }))
+    const ninth = await desk.streamStart(capWc, { id: 'screen:1' })
+    ok(opened.every((x) => !!x.sid) && ninth.error === 'busy', 'desktop/remote.js caps concurrent helper streams at 8', { n: opened.filter((x) => x.sid).length, ninth })
+    for (const c of spawned) c.kill()
+  })
+
+  // A viewer whose peer-to-peer connection went while the screen was locked (a phone changing
+  // networks) goes over to pictures: the capture page takes none while it's locked, and is told to
+  // send them once it's unlocked, before it takes the screen again (or it resumes on a connection the
+  // viewer closed, and no picture ever comes).
+  await part('a viewer that went over to pictures while the screen was locked gets them once it\'s unlocked', async () => {
+    if (process.platform === 'linux') return skip('pictures after a lock', 'Linux does not track screen lock state')
+    const cap = local(studio, `/api/remote/capture?token=${CAPTOKEN}`)
+    await until(() => cap.ws.readyState === 1, 4000, 50)
+    cap.send({ t: 'hello', sources: [{ id: 'cap-1', name: 'Main', kind: 'screen', w: 1280, h: 800, primary: true, bounds: { x: 0, y: 0, width: 1280, height: 800 } }], permission: 'ok', p2p: true })
+    const v = ph.socket(`${V}&p2p=1`)
+    await through(v)
+    await cap.wait((s) => s.msgs.some((m) => m.t === 'start'))
+    const sid = cap.msgs.find((m) => m.t === 'start').session
+    await studio.app('/remote/screen-lock', { locked: true })
+    await v.wait((s) => msg(s, 'locked'), 4000)
+    const n0 = cap.msgs.length
+    await v.send({ t: 'fallback' })
+    await sleep(400)
+    ok(!cap.msgs.slice(n0).some((m) => m.t === 'fallback'), 'while locked, the capture page isn\'t told to take pictures', cap.msgs.slice(n0))
+    const n1 = cap.msgs.length
+    await studio.app('/remote/screen-lock', { locked: false })
+    await cap.wait((s) => s.msgs.slice(n1).some((m) => m.t === 'resume' && m.session === sid), 4000)
+    const after = cap.msgs.slice(n1).filter((m) => m.session === sid)
+    const fb = after.findIndex((m) => m.t === 'fallback')
+    const re = after.findIndex((m) => m.t === 'resume')
+    ok(fb >= 0 && fb < re && after[re].p2p == null, 'unlocked: told to send pictures first, then to take the screen again without peer-to-peer', after.map((m) => ({ t: m.t, p2p: m.p2p })))
+    await v.close()
+    cap.close()
+    await idle()
+  })
+
+  // Screen Activity's "seen" is the app's own to say; a flood of mouse-ups and key-ups counts toward
+  // a session's input limit (past it, only what it was holding is let go of, where the pointer is);
+  // and "stopped from" a device only with that device's proof.
+  await part('Screen Activity seen by the app only; releases count toward the input limit; "stopped from" a device proven', async () => {
+    const seenKey = await raw(studio, 'POST', '/api/remote/seen', { headers: { authorization: `Bearer ${studio.key}` }, body: {} })
+    ok(seenKey.status === 403 && seenKey.json?.code === 'window', 'a program here with the key alone can\'t mark Screen Activity seen', { status: seenKey.status, code: seenKey.json?.code })
+    ok(!!(await studio.app('/remote/seen', {}).catch(() => null)), 'the app\'s window can')
+    await studio.app('/remote/control', { on: true })
+    const v = ph.socket(`${V}&control=1`)
+    await through(v)
+    const n0 = lines(inputs).length
+    // (Held, then 600 events with the releases last: past the limit unless a second goes by meanwhile.)
+    const moves = (n) => Array.from({ length: n }, () => ({ t: 'move', x: 0.25, y: 0.25 }))
+    await v.send({ t: 'input', evs: [{ t: 'key', code: 'ShiftLeft', down: true }, { t: 'down', x: 0.25, y: 0.25, b: 0 }, ...moves(198)] })
+    await v.send({ t: 'input', evs: moves(200) })
+    await v.send({ t: 'input', evs: [...moves(198), { t: 'key', code: 'ShiftLeft', down: false }, { t: 'up', x: 0.9, y: 0.9, b: 0 }] })
+    for (let i = 0; i < 8; i++) await v.send({ t: 'input', evs: Array.from({ length: 200 }, (_, j) => ({ t: 'up', x: (j % 100) / 100, y: 0.75, b: 2 })) })
+    await sleep(800)
+    const wrote = lines(inputs).slice(n0)
+    const span = wrote.length ? (wrote.at(-1).at - wrote[0].at) / 1000 : 0
+    ok(wrote.length > 0 && wrote.length <= 300 + 300 * span + 10, 'a flood of mouse-ups counts toward the limit (300 a second): most go nowhere', { wrote: wrote.length, seconds: span })
+    const lastMove = wrote.filter((x) => x.t === 'move').at(-1)
+    const shiftUp = wrote.find((x) => x.t === 'key' && x.code === 'ShiftLeft' && x.down === false)
+    const leftUp = wrote.find((x) => x.t === 'up' && x.b === 0)
+    ok(!!shiftUp && !!leftUp && !!lastMove && leftUp.x === lastMove.x && leftUp.y === lastMove.y, 'past it, what it was holding is still let go of, where the pointer already was', { shiftUp, leftUp, lastMove })
+    // A program here naming Phone, without Phone's proof: it may end the session, but it isn't Phone.
+    const sid = (await studio.api('/remote')).sessions.find((x) => x.by?.id === PHONE)?.id
+    const forged = await raw(studio, 'POST', `/api/remote/sessions/${encodeURIComponent(sid)}/end`, { headers: { authorization: `Bearer ${studio.key}`, 'x-bridge-relay': PHONE }, body: {} })
+    await v.wait((s) => msg(s, 'ended') || s.closed, 5000)
+    const said = msg(v, 'ended')
+    ok(forged.status === 200 && !!said && said.by !== 'Phone' && !/Phone/.test(said.text || ''), 'ended by a program here naming Phone: not "Stopped from Phone"', said)
+    // Phone itself, proven through the relay: from Phone.
+    const v2 = ph.socket(V)
+    await through(v2)
+    const sid2 = await until(async () => (await studio.api('/remote')).sessions.find((x) => x.by?.id === PHONE)?.id, 5000, 100)
+    await ph.request('POST', `/api/remote/sessions/${encodeURIComponent(sid2)}/end`, {})
+    await v2.wait((s) => msg(s, 'ended') || s.closed, 5000)
+    ok(msg(v2, 'ended')?.by === 'Phone' && /Stopped from Phone/.test(msg(v2, 'ended')?.text || ''), 'ended from Phone itself: "Stopped from Phone"', msg(v2, 'ended'))
+    await studio.app('/remote/control', { on: false })
+    await idle()
+  })
+
+  await part('device removal immediately revokes active sessions, asks, and @screen readiness', async () => {
+    const temp = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'TempPhone', about: { name: 'TempPhone' } }))
+    const td = await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.name === 'TempPhone'), 8000, 200)
+    await studio.app('/remote/devices', { id: td.id, allowed: true })
+    const v = temp.socket(V)
+    await through(v)
+    ok((await studio.api('/remote')).sessions.some((s) => s.by?.id === td.id), 'TempPhone has an active screen session')
+    await studio.api(`/relay/devices/${encodeURIComponent(td.id)}`, {}, 'DELETE')
+    await v.wait((s) => msg(s, 'error') || s.closed, 5000)
+    ok(msg(v, 'error')?.code === 'device' && !(await studio.api('/remote')).sessions.some((s) => s.by?.id === td.id), 'removing TempPhone immediately closes its active session with code "device"', msg(v, 'error'))
+    temp.stop()
+    await idle()
+  })
+
+  await part('input rate limiting, NUL stripping, clipboard concurrency & audit, and UTF-8 timingSafeEqual safety', async () => {
+    ok(cleanInput({ t: 'text', s: 'ab\0cd' })?.s === 'abcd' && cleanInput({ t: 'text', s: '\0\0' }) === null, 'cleanInput strips NUL bytes from injected text')
+    await studio.app('/remote/control', { on: true })
+    const v = ph.socket(`${V}&control=1`)
+    await through(v)
+    // Clipboard read marks session as controlled (audited/notified) and enforces concurrency/rate limit.
+    fs.writeFileSync(clipFile, 'clipboard-secret')
+    await v.send({ t: 'clip?' })
+    await v.wait((s) => msg(s, 'clip'), 4000)
+    const liveSess = (await studio.api('/remote')).sessions.find((s) => s.by?.id === PHONE)
+    ok(msg(v, 'clip')?.text === 'clipboard-secret' && liveSess?.controlled === true, 'clipboard access works when controlling and marks the session controlled for audit/notification', { clip: msg(v, 'clip'), controlled: liveSess?.controlled })
+    for (let i = 0; i < 8; i++) await v.send({ t: 'clip?' })
+    await v.wait((s) => msgs(s, 'error').some((e) => e.code === 'clipboard'), 4000)
+    ok(msgs(v, 'error').some((e) => e.code === 'clipboard'), 'rapid clipboard flood is rate-limited', msgs(v, 'error'))
+    // Flood of 200 x 2000-char text events is throttled, while trailing key-up / mouse-up release events are NEVER dropped.
+    const n0 = lines(inputs).length
+    const big = 'A'.repeat(2000)
+    const flood = [
+      ...Array.from({ length: 50 }, () => ({ t: 'text', s: big })),
+      { t: 'key', code: 'MetaLeft', down: false },
+      { t: 'up', x: 0.5, y: 0.5, b: 0 },
+    ]
+    await v.send({ t: 'input', evs: flood })
+    await sleep(400)
+    const wrote = lines(inputs).slice(n0)
+    const texts = wrote.filter((x) => x.t === 'text')
+    const keyUp = wrote.find((x) => x.t === 'key' && x.down === false)
+    const mouseUp = wrote.find((x) => x.t === 'up')
+    ok(texts.length >= 1 && texts.length <= 4 && !!keyUp && !!mouseUp, '400KB text flood is rate-limited while key-up and mouse-up release events are never dropped', { texts: texts.length, keyUp, mouseUp })
+    await v.close()
+    await idle()
+    // Multi-byte UTF-8 input matching secret character length must never throw RangeError in timingSafeEqual.
+    const utfCheck = (await import('node:child_process')).spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { makeRemote } from ${JSON.stringify(path.join(ROOT, 'server', 'remote.js'))}
+      import { keyLevel, configure, idleKey } from ${JSON.stringify(path.join(ROOT, 'server', 'screentools.js'))}
+      configure({ key: () => 'unit-test-api-key', url: () => 'http://127.0.0.1:1', trialOn: () => true })
+      const dev = { id: 'dev-utf', name: 'Phone', kind: 'phone' }
+      const r = makeRemote({ devices: () => [dev], deviceOf: (id) => (id === dev.id ? dev : null), byKey: () => null, thisName: () => 'UnitMac', trialOn: () => true, isDevPort: async () => false, here: () => true, onChange: () => {}, onBlocked: () => {}, log: () => {} })
+      await r.setPassword('correct horse 42')
+      await r.setControl(true)
+      const got = await r.agentReady({ dev }, { pane: 'p1', agent: 'Claude', password: 'correct horse 42' })
+      const badNonce = 'é'.repeat(got.nonce.length)
+      const r1 = await r.agentReady({ dev }, { pane: 'p1', agent: 'Claude', nonce: badNonce, hand: badNonce })
+      const r2 = r.agentTicket({ dev }, 'p1', badNonce)
+      const r3 = keyLevel('p1', 'é'.repeat(idleKey('p1').length))
+      console.log(JSON.stringify({ ok: !!got.ok && r1.code === 'password' && r2 === null && r3 === null, r1, r2, r3 }))
+    `], { env: { ...process.env, BRIDGE_HOME: path.join(studio.dir, 'utf-unit'), BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_SCREEN: 'fake' }, encoding: 'utf8' })
+    let utfJson = null
+    try { utfJson = JSON.parse((utfCheck.stdout || '').trim().split('\n').pop()) } catch { /* bad */ }
+    ok(utfCheck.status === 0 && utfJson?.ok === true, 'multi-byte UTF-8 nonce/hand/key matching exact secret char length returns clean refusal/null, never throws RangeError', { status: utfCheck.status, out: utfCheck.stdout, err: utfCheck.stderr })
+    const capUtf = await upgrade(studio, `/api/remote/capture?token=${encodeURIComponent('é'.repeat(CAPTOKEN.length))}`, { authorization: `Bearer ${studio.key}` })
+    ok(capUtf === 403, 'multi-byte UTF-8 capture token matching TEST_TOKEN char length returns clean 403', capUtf)
+    await studio.app('/remote/control', { on: false })
+  })
+
+  await part('Block This Device on a control ask for a proxied (hop) session immediately ends the live session', async () => {
+    await studio.app('/remote/control', { on: true })
+    await studio.app('/remote/ask-first', { on: true })
+    const w = pk.socket(`/m/${S.id}${V}`)
+    await w.wait((s) => msg(s, 'password'))
+    await w.send({ t: 'password', p: PW })
+    const viewAsk = await until(async () => (await studio.api('/remote')).asks.find((a) => a.for === 'Pocket'), 5000, 100)
+    await studio.app(`/remote/asks/${viewAsk.id}`, { allow: true })
+    await w.wait((s) => msg(s, 'hello'), 5000)
+    // Now request control -> creates a separate control ask id while live session stays open.
+    await w.send({ t: 'control', on: true })
+    const ctlAsk = await until(async () => (await studio.api('/remote')).asks.find((a) => a.for === 'Pocket' && a.control === true), 5000, 100)
+    const r = await ph.request('POST', `/api/remote/sessions/${ctlAsk.id}/end`, { block: true })
+    await w.wait((s) => msg(s, 'error') || s.closed, 6000)
+    ok(r.json?.ok === true && msg(w, 'error')?.code === 'blocked' && !(await studio.api('/remote')).sessions.some((s) => s.for === 'Pocket'), 'blocking on the control ask immediately terminates the live proxied session', { r: r.json, err: msg(w, 'error') })
+    await laptop.app('/remote/devices', { id: POCKET, allowed: true })
+    await studio.app('/remote/ask-first', { on: false })
+    await studio.app('/remote/control', { on: false })
     await idle()
   })
 
@@ -1176,6 +1478,7 @@ try {
     const stops = (ev, ...a) => { let s = false; on[ev]?.({ preventDefault: () => { s = true }, ...a[0] }, ...a.slice(1)); return s }
     ok(stops('will-redirect', { url: 'http://127.0.0.1:7420/' }, 'http://127.0.0.1:7420/', false, true) && !stops('will-redirect', { url: 'http://localhost:5173/next' }, 'http://localhost:5173/next', false, true), 'a redirect elsewhere isn\'t followed (to its own app, it is)')
     ok(stops('will-frame-navigate', { url: 'http://127.0.0.1:7420/api/relay', isMainFrame: false }) && !stops('will-frame-navigate', { url: 'http://localhost:5173/frame', isMainFrame: false }), 'nor a frame in it to anything else on this computer')
+    ok(stops('will-frame-navigate', { url: 'http://sub.localhost:7420/', isMainFrame: false }) && stops('will-frame-navigate', { url: 'http://localhost.:7420/', isMainFrame: false }) && stops('will-frame-navigate', { url: 'http://[::ffff:127.0.0.1]:7420/', isMainFrame: false }) && stops('will-frame-navigate', { url: 'file:///etc/passwd', isMainFrame: false }), 'nor subframes via *.localhost, trailing-dot localhost, IPv4-mapped IPv6 loopback, or file: scheme')
     ok(stops('will-frame-navigate', { url: 'https://elsewhere.example/', isMainFrame: true }), 'nor the page itself, any way it goes')
   })
 

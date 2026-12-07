@@ -1,0 +1,26 @@
+/* The phone's own tools (src/phonetools): their forms (PhoneTool.jsx), and the page of tools bundled
+   in the apps (main.jsx), on Tools' own look (tools.css, which has their place on the Tools page). */
+
+/* ---------- The form ---------- */
+.pt-preview {
+  flex: none; width: 44px; height: 44px; border-radius: 8px; object-fit: contain; border: 1px solid var(--line);
+  background: conic-gradient(var(--pane-3) 25%, var(--pane) 0 50%, var(--pane-3) 0 75%, var(--pane) 0) 0 0 / 12px 12px;
+}
+.pt-dialog .tl-out { gap: 10px; }
+.pt-away { margin: 0; color: var(--ink-2); }
+
+/* ---------- The page in the apps, with no computer ---------- */
+.pt-app { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
+.pt-top {
+  flex: none; display: flex; align-items: center; gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line); background: var(--pane);
+}
+.pt-back { display: grid; place-items: center; width: 40px; height: 40px; margin-left: -8px; border-radius: 10px; color: var(--ink-2); }
+.pt-back:hover, .pt-back:focus-visible { background: var(--pane-2); color: var(--ink); }
+.pt-title { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.pt-title h1 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.25; }
+.pt-title .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-pair { flex: none; min-height: 36px; }
+.pt-app .tl-page { min-height: 0; }
+.pt-app .tl-body { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }

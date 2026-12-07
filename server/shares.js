@@ -444,7 +444,11 @@ export async function answer(v, { m, u, h = [], body = null, content = false }) 
   if (p === '/.share/password' && method === 'POST') {
     if (!s.password) return json(400, { error: 'This link has no password' })
     const r = await checkPassword(s, v, typeof said.password === 'string' ? said.password : '')
-    if (r.ok) { letIn(s, v); return json(200, { ok: true, pass: passFor(s, v) }) }
+    if (r.ok) {
+      if (!v.passed && full(s)) return json(429, { error: FULL })
+      letIn(s, v)
+      return json(200, { ok: true, pass: passFor(s, v) })
+    }
     if (r.locked) return json(429, { error: r.link ? `Too many wrong passwords for this link, so it's locked for now. Try again in ${Math.max(1, Math.ceil((r.locked - now()) / 60000))} minutes.` : `Too many wrong tries from this page, so it's locked out for now. Try again in ${Math.max(1, Math.ceil((r.locked - now()) / 60000))} minutes.` })
     return json(403, { error: `That isn't the password. ${r.wrong === 1 ? '1 more try' : `${r.wrong} more tries`} before this page is locked out for ${LIMITS.password.lockMinutes} minutes.` })
   }
@@ -768,12 +772,13 @@ async function toApp(s, { method, rest, search, h, body }) {
   if (!s.content) return page(403, 'An app is shown only at an address of its own, which this link doesn\'t have.')
   const ours = hooks.ownPorts().includes(port)
   if (ours || !(await hooks.isDevPort(port))) return page(503, !ours && hooks.devPortWhy(port) === 'processes' ? 'The computer sharing this app couldn\'t check in time that it\'s still running from an agent\'s terminal, so it isn\'t shown just now. Try again in a moment.' : 'The app isn\'t running from an agent\'s terminal any more, so it can\'t be shown. Ask whoever shared it to start it again.')
+  if (!/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(method)) return page(405, 'That request method isn\'t allowed on a shared app.')
   if (body && body.byteLength > MAX_BODY) return page(413, 'That\'s more than a shared app takes at once (10 MB).')
   const headers = {}
   for (const [k0, v] of h) {
     const k = String(k0).toLowerCase()
-    if (HOP.has(k) || k.startsWith('x-bridge-') || k.startsWith('sec-') || k.startsWith('proxy-')) continue
-    headers[k] = String(v)
+    if (!/^[!#$%&'*+\-.^_`|~0-9a-z]+$/.test(k) || HOP.has(k) || k.startsWith('x-bridge-') || k.startsWith('sec-') || k.startsWith('proxy-')) continue
+    headers[k] = String(v).replace(/[\r\n]+/g, ' ')
   }
   headers.host = `localhost:${port}`
   headers['accept-encoding'] = 'identity'
@@ -807,9 +812,9 @@ async function toApp(s, { method, rest, search, h, body }) {
 // own path in front of; anywhere else, as it is.
 function where(loc, s) {
   let u
-  try { u = new URL(loc, `http://localhost:${s.target.port}/`) } catch { return loc }
+  try { u = new URL(loc, `http://localhost:${s.target.port}/`) } catch { return '/' }
   const own2 = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && Number(u.port || 80) === s.target.port
-  if (!own2 && /^[a-z]+:/i.test(loc)) return loc
+  if (!own2 && /^[a-z]+:/i.test(loc)) return /^https?:/i.test(loc) ? loc : '/'
   return `${u.pathname}${u.search}${u.hash}`
 }
 

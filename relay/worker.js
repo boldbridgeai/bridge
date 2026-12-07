@@ -62,7 +62,7 @@ const QUIET_MS = 40 * 1000
 
 export default {
   async fetch(req, env) {
-    if (on(env.HOSTED)) return appLinks(req, env) || hosted(req, env)
+    if (on(env.HOSTED)) return hosted(req, env)
     const url = new URL(req.url)
     const p = url.pathname
     // The Worker beside this one that Share Links open at (the same Hub): nothing else there.
@@ -365,7 +365,7 @@ const hub = (env, id) => env.HUB.get(env.HUB.idFromName(id))
 // A question for the registry (gate, left, tally, stats), and its answer.
 const registry = (env, what, body) => hub(env, 'registry').fetch(`https://hub/_hosted/${what}`, body ? { method: 'POST', body: JSON.stringify(body) } : {}).then((r) => r.json())
 // A word with an account's Account (check, tally, computer, left), and its answer.
-const toAccount = (env, a, what, body) => env.ACCOUNT.get(env.ACCOUNT.idFromName(a)).fetch(`https://account/_account/${what}`, { method: 'POST', body: JSON.stringify({ ...body, a }) }).then((r) => r.json())
+const toAccount = (env, a, what, body) => env.ACCOUNT.get(env.ACCOUNT.idFromName(a)).fetch(`https://account/_account/${what}`, { method: 'POST', body: JSON.stringify({ ...body, a }) }).then((r) => { if (!r.ok) throw new Error(`Account answered ${r.status}`); return r.json() })
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
 const notFound = () => new Response('Not found', { status: 404 })
 const REPORT_MS = 5 * 60000 // how often an Account reports its use while it's used
@@ -445,15 +445,19 @@ async function hosted(req, env) {
   if (!env.ID_SECRET) return new Response('ID_SECRET isn\'t set (HOSTED.md, Going live)', { status: 500 })
   const host = url.hostname.toLowerCase()
   // The share domain (SHARE_DOMAIN): a link's content address, <id>-<8 letters>.<share domain>, framed
-  // only by that link's own page at <id>-<8 letters>.<domain>. Not a Hub's: it serves only files.
-  const shareDomain = domainOf(env.SHARE_DOMAIN)
-  if (shareDomain && shareDomain !== domain && host.endsWith(`.${shareDomain}`)) {
+  // only by that link's own page at <id>-<8 letters>.<domain>. Must be a separate domain from the
+  // relay's own (never equal to, or a subdomain/parent of, HOSTED_DOMAIN). Not a Hub's: serves only files.
+  const rawShare = domainOf(env.SHARE_DOMAIN)
+  const shareDomain = rawShare && rawShare !== domain && !(domain.includes('.') && rawShare.endsWith(`.${domain}`)) && !(rawShare.includes('.') && domain.endsWith(`.${rawShare}`)) ? rawShare : ''
+  if (shareDomain && host.endsWith(`.${shareDomain}`)) {
     const label = host.slice(0, -shareDomain.length - 1)
     const m = /^([a-z2-7]{12})-[a-z2-7]{8}$/.exec(label)
     if (!m || !(await idOk(env, m[1]))) return notFound()
     return contentHost(req, url, `${url.protocol}//${label}.${domain}${url.port ? `:${url.port}` : ''}`)
   }
   if (host === domain) {
+    const wk = appLinks(req, env)
+    if (wk) return wk
     if (p === '/_relay/register') return req.method === 'POST' ? register(req, env, url) : new Response('Use POST', { status: 405 })
     if (p === '/_relay/health') return health(shareDomain || null, limits(env))
     if (p === '/_relay/stats') return stats(req, env, url)
@@ -473,6 +477,8 @@ async function hosted(req, env) {
   if (off) return refuse({ t: 'limit', why: 'off', text: off, until: Date.now() + 30 * 60000 }, 4009)
   if (!(await registered(env, id))) return notFound()
   if (shared) return shareHost(req, url, () => hub(env, id), shareDomain ? `${url.protocol}//${name}.${shareDomain}${url.port ? `:${url.port}` : ''}` : null)
+  const wk = appLinks(req, env)
+  if (wk) return wk
   if (sock) {
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
     return hub(env, id).fetch(req) // the Hub checks the computer's token, and its account
@@ -505,10 +511,12 @@ async function register(req, env, url) {
   if (!/^application\/json\b/i.test(req.headers.get('Content-Type') || '')) return json({ error: 'Send JSON' }, 415)
   const t = await relayToken(env, req.headers.get('Authorization'))
   if (!t.ok) { count(env, '', 'refused', ['token']); return json({ error: NO_TOKEN[t.why], why: 'token', token: t.why }, 401) }
+  const raw = await req.text()
+  if (raw.length > 4096) return json({ error: 'Too big' }, 413)
   let body = {}
-  try { body = JSON.parse(await req.text()) } catch { /* nothing said */ }
+  try { body = JSON.parse(raw) } catch { /* nothing said */ }
   const v = version(body?.version)
-  const acc = await toAccount(env, t.a, 'check', { d: t.d }).catch(() => null)
+  const acc = await toAccount(env, t.a, 'check', { d: t.d, strict: true }).catch(() => null)
   if (!acc) return json({ error: 'Bridge AI\'s relay couldn\'t check your account just now. Try again in a minute.' }, 503)
   if (acc.refused) {
     count(env, '', 'refused', [acc.refused.why])
@@ -664,13 +672,19 @@ export class Hub {
         const waiting = all.filter(([, a]) => !a.ok && !a.welcomed).sort((a, b) => (!!a[1].link - !!b[1].link) || (a[1].at || 0) - (b[1].at || 0))
         const mine = ip ? waiting.filter(([, a]) => a.ip === ip) : []
         const out = mine.length >= VIEW_WAITING_PER_IP ? mine[0] : waiting.length >= VIEW_WAITING ? waiting[0] : null
-        if (out) try { out[0].close(4004, 'make room') } catch { /* gone */ }
+        if (out) {
+          try { out[0].close(4004, 'make room') } catch { /* gone */ }
+          try { if (out[1].id != null) this.host()?.send(frame(OP.CLOSE, out[1].id)) } catch { /* gone */ }
+        }
       } else {
         const all = this.ctx.getWebSockets(tag)
         if (all.length >= (this.lim?.phones ?? MAX_PHONES)) {
-          const stranger = all.map((w) => [w, w.deserializeAttachment() || {}]).filter(([, a]) => !a.ok).sort((a, b) => (a[1].at || 0) - (b[1].at || 0))[0]
+          // Evict un-vouched connections first (unboxed strangers before offline-box-only ones);
+          // only computer-vouched (OP.OK) connections are protected from eviction.
+          const stranger = all.map((w) => [w, w.deserializeAttachment() || {}]).filter(([, a]) => !a.ok).sort((a, b) => (!!a[1].boxed - !!b[1].boxed) || (a[1].at || 0) - (b[1].at || 0))[0]
           if (!stranger) return this.lim ? this.full() : new Response('Too many connections', { status: 429 })
           try { stranger[0].close(4004, 'make room') } catch { /* gone */ }
+          try { if (stranger[1].id != null) this.host()?.send(frame(OP.CLOSE, stranger[1].id)) } catch { /* gone */ }
         }
       }
       const id = crypto.getRandomValues(new Uint32Array(1))[0]
@@ -689,11 +703,12 @@ export class Hub {
 
   async webSocketMessage(ws, msg) {
     // A Share Link's page says which link in its hello (the id made from the link's secret, not the
-    // secret): what it carries is counted to that link (viewMeter).
+    // secret): what it carries is counted to that link (viewMeter). Only decode small frames here so
+    // an oversize stranger frame never triggers unbounded JSON parsing before meter()/stranger().
     if (typeof msg !== 'string' && this.ctx.getTags(ws).includes('view') && !ws.deserializeAttachment()?.link) {
-      const b = new Uint8Array(msg)
+      const b = msg instanceof Uint8Array ? msg : new Uint8Array(msg)
       let link = '?'
-      if (b[0] === 0) try { const m = JSON.parse(new TextDecoder().decode(b.subarray(1))); if (/^[\w-]{22}$/.test(m?.s || '')) link = m.s } catch { /* not a hello */ }
+      if (b.byteLength > 0 && b.byteLength <= 4096 && b[0] === 0) try { const m = JSON.parse(new TextDecoder().decode(b.subarray(1))); if (/^[\w-]{22}$/.test(m?.s || '')) link = m.s } catch { /* not a hello */ }
       ws.serializeAttachment({ ...ws.deserializeAttachment(), link })
       const until = this.lim ? this.viewsOver(link, Date.now()) : 0
       if (until) return void this.cutView(ws, 'views', until)
@@ -702,8 +717,9 @@ export class Hub {
     if (this.ctx.getTags(ws).includes('host')) this.heardFrom(ws)
     if (typeof msg === 'string') return this.text(ws, msg) // keepalives are answered before here
     if (this.ctx.getTags(ws).includes('host')) {
-      const b = new Uint8Array(msg)
-      const id = new DataView(b.buffer, b.byteOffset).getUint32(1)
+      const b = msg instanceof Uint8Array ? msg : new Uint8Array(msg)
+      if (b.byteLength < 5) return
+      const id = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(1)
       const ph = this.ctx.getWebSockets(`p${id}`)[0]
       if (!ph) { if (b[0] !== OP.CLOSE) ws.send(frame(OP.CLOSE, id)); return }
       if (b[0] === OP.DATA && b[5] === 0 && this.ctx.getTags(ph).includes('view') && this.welcomed(ph, b.subarray(6)) === false) return
@@ -755,7 +771,8 @@ export class Hub {
     if (this.lim && this.day) {
       await this.saveDay(true)
       // (A stranger's connection ending waits for the next tally: connected(), below.)
-      if (this.ctx.getTags(ws).includes('host') || ws.deserializeAttachment()?.ok) this.tally()
+      const att = ws.deserializeAttachment() || {}
+      if (this.ctx.getTags(ws).includes('host') || att.ok || att.boxed) this.tally()
       this.tallyAccount()
     }
   }
@@ -815,7 +832,7 @@ export class Hub {
       const receipts = [...(await st.list({ prefix: `r:${m.box}:` })).values()].map((r) => r.note)
       ws.send(JSON.stringify({ t: 'box', waiting, receipts }))
     } else if (m.t === 'put') await this.put(ws, m.note)
-    else if ((m.t === 'got' || m.t === 'drop') && a.box && Array.isArray(m.ids)) {
+    else if ((m.t === 'got' || m.t === 'drop') && a.box && Array.isArray(m.ids) && (!this.lim || a.ok || a.boxed)) {
       await st.delete(m.ids.filter((id) => ID.test(id)).slice(0, 128).map((id) => `${m.t === 'got' ? 'r' : 'n'}:${a.box}:${id}`))
     }
   }
@@ -831,8 +848,9 @@ export class Hub {
     await this.purge()
     const roster = await st.get('roster')
     const mine = await st.list({ prefix: `n:${box}:` })
-    if (roster ? !roster.includes(box) : !mine.size && (await this.boxes()) >= Q.BOXES) return say(false, roster ? 'not-paired' : 'full')
+    if (roster ? !roster.includes(box) : this.lim || (!mine.size && (await this.boxes()) >= Q.BOXES)) return say(false, roster || this.lim ? 'not-paired' : 'full')
     const key = `n:${box}:${note.id}`
+    if (mine.has(key)) return say(true) // idempotent: never overwrite a queued note with the same id
     let bytes = size
     let count = 1
     for (const [k, v] of mine) if (k !== key) { bytes += v.size; count++ }
@@ -1017,12 +1035,18 @@ export class Hub {
     else if (!why && this.told && this.told !== 'all') this.told = null // reset, or raised
   }
 
-  // A phone said which it is: if it's one of this computer's paired phones (its box on the list the
-  // computer gave), it's vouched for by that, as by OK, and counted once a week.
+  // A phone said which it is: if its box is on the computer's roster, mark it `boxed` so offline note
+  // text commands work past STRANGER limits while the computer is offline, and count it once a week.
+  // Never sets `ok`: only the computer's cryptographically authenticated OP.OK vouches for live binary
+  // traffic and protects a slot from MAX_PHONES eviction.
   async phoneIn(ws, box) {
     const st = this.ctx.storage
     if (!(await st.get('roster'))?.includes(box)) return
-    this.vouch(ws)
+    const a = ws.deserializeAttachment() || {}
+    if (!a.boxed) {
+      ws.serializeAttachment({ ...a, boxed: true })
+      if (this.lim) this.tally()
+    }
     const w = Math.floor((Date.now() / DAY + 3) / 7) // weeks start on Monday
     const wk = (await st.get('wk')) || {}
     if (wk.w === w && wk.boxes.includes(box)) return
@@ -1127,10 +1151,14 @@ export class Hub {
     pend.bytes += size
     if (++pend.msgs >= 1000 || pend.bytes >= 4194304) this.tally()
     const housekeeping = fromHost && typeof msg === 'string'
-    const phone = !fromHost ? ws : !housekeeping && size >= 5 ? this.ctx.getWebSockets(`p${new DataView(msg).getUint32(1)}`)[0] : null
+    const bin = typeof msg === 'string' ? null : msg instanceof Uint8Array ? msg : new Uint8Array(msg)
+    const phone = !fromHost ? ws : bin && bin.byteLength >= 5 ? this.ctx.getWebSockets(`p${new DataView(bin.buffer, bin.byteOffset, bin.byteLength).getUint32(1)}`)[0] : null
     // A stranger's message, or the computer's data for one (its answer to a hello: OK and CLOSE are
-    // the computer's own say).
-    if (phone && !phone.deserializeAttachment()?.ok && (!fromHost || new Uint8Array(msg)[0] === OP.DATA)) return this.stranger(phone, size, now)
+    // the computer's own say). A `boxed`-only connection (roster match without OP.OK) only bypasses
+    // STRANGER for offline-note text messages, never for binary traffic.
+    const att = phone?.deserializeAttachment() || {}
+    const vouched = !!att.ok || (!fromHost && typeof msg === 'string' && !!att.boxed)
+    if (phone && !vouched && (!fromHost || (bin && bin[0] === OP.DATA))) return this.stranger(phone, size, now)
     // A Share Link's page, let in: its own pace, and what links may carry apart from the phones.
     if (phone && this.ctx.getTags(phone).includes('view') && !this.viewMeter(phone, now)) return false
     // Its account hears every 1,000 messages, every 3 minutes while any pass (so a suspension is
@@ -1139,7 +1167,7 @@ export class Hub {
     if (this.acctPend >= Math.max(1, Math.min(1000, Math.floor((this.acct?.left ?? 10000) / 10))) || now - (this.acctAt || 0) > 180000) this.tallyAccount()
     // For a phone that's just been let go: nowhere to go (its computer hears it's gone).
     if (fromHost && phone && phone.readyState !== 1) return false
-    if (!housekeeping && size > this.lim.messageKB * 1024) return this.cut(phone, 'size', now + 5000)
+    if (size > this.lim.messageKB * 1024) return housekeeping ? false : this.cut(phone, 'size', now + 5000)
     // (A Share Link page's go at their own pace, above: never the phones'.)
     if (!(phone && this.ctx.getTags(phone).includes('view'))) {
       this.tokens = Math.min(this.lim.burst, (this.tokens ?? this.lim.burst) + ((now - (this.tokAt ?? now)) * this.lim.rate) / 1000)
@@ -1227,6 +1255,7 @@ export class Hub {
     const mine = a.ip ? held.filter(([, x]) => x.ip === a.ip) : []
     if (mine.length >= VIEW_HELD_PER_IP) {
       try { mine[0][0].close(4004, 'make room') } catch { /* gone */ }
+      try { if (mine[0][1].id != null) this.host()?.send(frame(OP.CLOSE, mine[0][1].id)) } catch { /* gone */ }
     } else if (held.length >= VIEW_HELD_PER_LINK) {
       const until = Date.now() + 60000
       try { ws.send(JSON.stringify(this.lim ? this.limit('link-viewers', until) : { t: 'limit', why: 'link-viewers', text: linkFull, until })); ws.close(4005, 'limit') } catch { /* gone */ }
@@ -1503,8 +1532,12 @@ export class Account {
     const s = this.s
     if (p === '/_account/computer') { s.computers[b.d] = b.id; await this.save(); return json({ ok: true }) }
     if (p === '/_account/left') { if (s.computers[b.d] === b.id) delete s.computers[b.d]; if (s.first != null || Object.keys(s.computers).length) await this.save(); else { this.s = null; await this.ctx.storage.delete('s') } return json({ ok: true }) }
-    if (p === '/_account/check' || p === '/_account/tally') return json(await this.answer(b))
-    if (p === '/_account/move') return json(await this.move(b))
+    if (p === '/_account/check' || p === '/_account/tally') {
+      try { return json(await this.answer(b)) } catch { return json({ error: 'Account status unavailable' }, 503) }
+    }
+    if (p === '/_account/move') {
+      try { return json(await this.move(b)) } catch { return json({ ok: false }, 503) }
+    }
     return notFound()
   }
 
@@ -1517,7 +1550,7 @@ export class Account {
     const now = Date.now()
     const n = Math.max(0, Math.floor(Number(b.n) || 0))
     if (n) this.add(n, now)
-    const out = this.said(now, await this.status(now, b.d), b.id || null)
+    const out = this.said(now, await this.status(now, b.d, { strict: !!b.strict }), b.id || null)
     if (n) await this.reportSoon()
     await this.save()
     // A device removed from the account (or signed out there) is turned away on its own, as a computer
@@ -1560,9 +1593,10 @@ export class Account {
   }
 
   // What the accounts service says of the account, and of the device asking (d: whether it's still
-  // on the account), each asked at most once a minute. Can't ask just now: what it said last stands a
-  // little longer, or it's let through (its tokens say it was allowed).
-  async status(now, d = null) {
+  // on the account), each asked at most once a minute. Can't ask just now: if we already have a
+  // previously verified status (and aren't in strict registration mode for an unverified device), what
+  // it said last stands for 15 s; never fabricate an 'approved' status for an unverified account.
+  async status(now, d = null, { strict = false } = {}) {
     const s = this.s
     d = /^[a-z0-9]{12}$/.test(String(d)) ? String(d) : null
     const dev = d && s.devs?.[d]
@@ -1575,8 +1609,9 @@ export class Account {
       const j = await r.json()
       s.status = { status: String(j.status), relay: j.relay || null, at: now }
       if (d) s.devs[d] = { on: typeof j.device === 'boolean' ? j.device : null, at: now }
-    } catch {
-      s.status = { status: 'active', relay: 'approved', ...s.status, at: now - STATUS_MS + 15000 }
+    } catch (e) {
+      if (!s.status || (strict && d && !dev)) throw e
+      s.status = { ...s.status, at: now - STATUS_MS + 15000 }
       if (d) s.devs[d] = { on: dev?.on ?? null, at: now - STATUS_MS + 15000 }
     }
     return s.status

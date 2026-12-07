@@ -7,7 +7,7 @@ import { api, usePoll } from '../api.js'
 import { openSettings } from './SignIn.jsx'
 import { EffortChip, launchEffort } from './Recommended.jsx'
 import { modelLabel, modelOption } from './ModelChip.jsx'
-import ModelFlyout, { groupChatModels, groupCliModels } from './ModelFlyout.jsx'
+import ModelFlyout, { groupChatModels, groupCliModels, AutoItem } from './ModelFlyout.jsx'
 import { t, tn, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import { useEnter, EnterAt } from './EnterHint.jsx'
@@ -117,6 +117,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const [models, setModels] = useState(null)
+  const [autoInfo, setAutoInfo] = useState(null) // what Auto starts with and falls back on: { chat, project }
   const [agentModels, setAgentModels] = useState({}) // kind -> { models, labels, defaultModel }
   const [repo, setRepo] = useState(null)
   const [own, setOwn] = useState(false)
@@ -146,11 +147,12 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   // Any model: in a project it needs a model that can use tools (not a sign-in's one-shot mode).
   useEffect(() => {
     if ((kind === 'chat' || open === 'agent') && !models) {
-      api('/chat/models').then((r) => setModels(r.models || [])).catch(() => setModels([]))
+      api('/chat/models').then((r) => { setModels(r.models || []); setAutoInfo(r.auto || null) }).catch(() => setModels([]))
     }
   }, [kind, open, models])
   const usable = (models || []).filter((m) => noProject || !project || m.via !== 'sign-in')
-  const model = usable.find((m) => m.id === pref.model)?.id || usable[0]?.id || ''
+  // Auto (your smartest model first, the next at a limit or offline) once there's a model for it.
+  const model = pref.model === 'auto' && usable.length ? 'auto' : usable.find((m) => m.id === pref.model)?.id || usable[0]?.id || ''
   const chatGroups = useMemo(() => groupChatModels(usable, kind === 'chat' ? model : ''), [usable, kind, model])
   const cliGroups = useMemo(() => (hasModels ? groupCliModels(kind, cliInfo.models, cliInfo.labels, cliModel, modelLabel) : null), [hasModels, kind, cliInfo.models, cliInfo.labels, cliModel])
   const access = agent.access && project ? (ACCESS.find((a) => a.id === pref.access) || ACCESS[0]) : ACCESS[0]
@@ -229,7 +231,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
           <div className="home-chips">
             <span className="home-chip-wrap">
               <button type="button" className="home-chip" onClick={() => setOpen(open === 'agent' ? null : 'agent')} aria-haspopup="menu" aria-expanded={open === 'agent'}>
-                <AgentMark kind={kind} label={agent.label} size={15} /><span>{kind === 'chat' ? (usable.find((m) => m.id === model)?.label || t('Any model')) : agent.label}</span><Icon name="down" size={11} />
+                <AgentMark kind={kind} label={agent.label} size={15} /><span>{kind === 'chat' ? (model === 'auto' ? t('Auto') : usable.find((m) => m.id === model)?.label || t('Any model')) : agent.label}</span><Icon name="down" size={11} />
               </button>
               <Pop open={open === 'agent'} onClose={() => setOpen(null)} portal={tile}>
                 {(kinds || []).map((k) => (
@@ -248,6 +250,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
                     onSelect={(id) => { setPref((x) => ({ ...x, kind: 'chat', model: id })); setOpen(null) }}
                     onSearch={(q) => api(`/chat/models?q=${encodeURIComponent(q)}${project && !noProject ? '&tools=1' : ''}`).then((r) => r.models || [])}
                     ariaLabel={t('Any model')}
+                    header={<AutoItem auto={autoInfo?.[project ? 'project' : 'chat']} on={kind === 'chat' && model === 'auto'} onPick={() => { setPref((x) => ({ ...x, kind: 'chat', model: 'auto' })); setOpen(null) }} />}
                   />
                 )}
                 {models && !usable.length && <p className="muted small home-pop-note">{project ? tn('No model that can work on files yet: {add} or start Ollama or LM Studio.', { add: addKey }) : tn('No model yet: {add} or start Ollama or LM Studio.', { add: addKey })}</p>}

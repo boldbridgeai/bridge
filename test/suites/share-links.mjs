@@ -1007,6 +1007,24 @@ try {
     ok(!first.headers['set-cookie'] && /^sandbox allow-scripts allow-same-origin.*connect-src 'self'/.test(first.headers['content-security-policy'] || ''), 'its cookies aren\'t passed on; it\'s sandboxed, reaching only its own address', first.headers)
     const go = await v.request('GET', '/c/go')
     ok(go.status === 302 && go.headers.location === '/count', 'a redirect to itself stays on it (from its root, which the page puts its own path in front of)', go.headers)
+    // Duplicate stream IDs and invalid HTTP methods are rejected cleanly on Share Links.
+    const badMethod = await v.request('TRACE', '/c/count')
+    ok(badMethod.status === 405, 'non-standard HTTP methods (TRACE) are refused on shared apps', badMethod.status)
+    const countBefore = (await (await fetch(`http://127.0.0.1:${port}/count`)).json()).count
+    await v.send(K.REQ, 9991, { m: 'POST', u: '/c/add', h: [], body: true })
+    await v.send(K.REQ, 9991, { m: 'POST', u: '/c/add', h: [], body: false }) // duplicate stream id
+    await v.send(K.BODY, 9991, new TextEncoder().encode('1'))
+    await v.send(K.END, 9991)
+    await v.send(K.END, 9991) // duplicate K.END must not re-run the POST
+    let dupErr = false
+    for (let i = 0; i < 6; i++) {
+      const msg = await v.next(3000).catch(() => null)
+      if (!msg) break
+      if (msg.id === 9991 && msg.kind === K.ERR && /in use/.test(Buffer.from(msg.body).toString('utf8'))) dupErr = true
+      if (msg.id === 9991 && msg.kind === K.END) break
+    }
+    const countAfter = (await (await fetch(`http://127.0.0.1:${port}/count`)).json()).count
+    ok(dupErr && countAfter === countBefore + 1, 'duplicate stream IDs are refused and duplicate K.END does not execute a request twice', { dupErr, countBefore, countAfter })
     v.close()
     // Asked again once the last answer is a few seconds old: its server still the one its terminal
     // started, it answers at once, without every process listed again (Windows lists them through

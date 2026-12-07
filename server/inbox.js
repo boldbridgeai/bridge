@@ -15,7 +15,7 @@
 // Kept in ~/.bridge-ai/relay-inbox.json: each id, when, from which phone, and what became of it.
 import fs from 'node:fs'
 import path from 'node:path'
-import { dataFile, ensureDir } from './paths.js'
+import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { authHeaders, localKey } from './apitoken.js'
 import { HEADER as PROOF, proofOf } from './relayproof.js'
 import { parseScreen } from '../src/components/questionParse.js'
@@ -39,7 +39,7 @@ function save() {
   const now = Date.now()
   for (const [id, s] of Object.entries(seen)) if (now - s.at > KEEP) delete seen[id]
   ensureDir(path.dirname(FILE))
-  fs.writeFileSync(FILE, JSON.stringify(seen), { mode: 0o600 })
+  writeFileAtomic(FILE, JSON.stringify(seen), { mode: 0o600 })
 }
 const inflight = new Map() // id -> Promise of the outcome
 
@@ -89,6 +89,7 @@ async function once(id, note, device, plain, base) {
     return s.done ? pick(s) : fail('unsure')
   }
   const now = Date.now()
+  if (typeof note.at !== 'number' || !Number.isFinite(note.at)) return fail('bad')
   if (now - note.at > MAX_AGE) return fail('expired')
   if (note.at - now > DAY) return fail('clock')
   seen[id] = { at: note.at, device: device.id, done: false }

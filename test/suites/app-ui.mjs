@@ -59,7 +59,7 @@ try {
     await shot(p, `${tag}settings-${t}`)
     // Devices & Access: one section for the phone, your other devices, who may see this screen and Share
     // Links, each a tab of it. (A beta feature's section has its Beta chip beside its name.)
-    const navs = await p.locator('.st-nav-item').evaluateAll((l) => l.map((e) => e.querySelector(':scope > span:not(.st-chip)')?.innerText.trim()))
+    const navs = await p.locator('.st-nav-item').evaluateAll((l) => l.map((e) => e.querySelector(':scope > span:not(.st-chip):not(.gi)')?.innerText.trim()))
     ok(navs.filter((x) => x === 'Devices & Access').length === 1 && !navs.some((x) => /^(machines|Phone|Computers|Remote Access|Share Links|Sharing|Phone & notifications)$/i.test(x)), `${t}: Devices & Access is one section`, navs)
     // Names are in Title Case (Model Providers, About & Updates, Chief of Staff), short joining words aside.
     const titled = (x) => x.split(/\s+/).every((w, i) => (i > 0 && /^(a|an|and|as|at|by|for|in|of|on|or|the|to|&)$/.test(w)) || !/^\p{Ll}/u.test(w))
@@ -84,7 +84,7 @@ try {
       await p.locator('.st-tabs [role="tab"]', { hasText: tab }).click()
       order.push(await until(async () => { const h = await heads(); const w = await words(); return (h.some((x) => re.test(x)) || re.test(w)) && { h, w: w.slice(0, 400) } }, 6000) || { h: await heads(), w: (await words()).slice(0, 400) })
     }
-    ok(tabs.join('|') === 'Phone|Computers|Remote Access|Share Links' && /relay|Tailscale/i.test(order[0].h.join()) && !order[0].h.includes('Your Devices') && order[1].h.includes('Your Devices') && !order[1].h.some((x) => /relay|Notifications/i.test(x)) && /Which Devices May Connect/.test(order[2].w) && !order[2].h.includes('Your Devices') && /Nothing is shared now/.test(order[3].w), `${t}: Devices & Access' tabs: Phone (connect), Computers (your devices), Remote Access (which may connect), Share Links, each with its own`, { tabs, order })
+    ok(tabs.join('|') === 'Phone|Computers|Remote Access|Share Links|Pass It' && /relay|Tailscale/i.test(order[0].h.join()) && !order[0].h.includes('Your Devices') && order[1].h.includes('Your Devices') && !order[1].h.some((x) => /relay|Notifications/i.test(x)) && /Which Devices May Connect/.test(order[2].w) && !order[2].h.includes('Your Devices') && /Nothing is shared now/.test(order[3].w), `${t}: Devices & Access' tabs: Phone (connect), Computers (your devices), Remote Access (which may connect), Share Links, each with its own`, { tabs, order })
     // Notifications: a section of its own now, what and where.
     await p.locator('.st-nav-item', { hasText: 'Notifications' }).click()
     const told = await until(async () => { const h = await heads(); return h.includes('Notifications on this device') && h.includes('What to notify about') && h }, 6000)

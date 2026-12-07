@@ -80,8 +80,9 @@ const screenLines = (ansi) => plain(ansi).split('\n').map((l) => l.trim()).filte
 const SAID = /(set model to\b.*|kept model as\b.*|main model:\s*\S+.*)$/i
 
 // restart(a, { model }): the agent started again on that model, in its conversation and its tab's
-// place (index.js restartAgent).
-export function makeModels({ rt, cfg, findAgent, restart, pushFleet }) {
+// place (index.js restartAgent). autoOf(a): what a chat's Auto starts with and falls back on
+// (index.js chatAuto), for its menu to say.
+export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = null }) {
   // A switch in progress or just finished, per pane: { model, at, state, said, queueId }.
   // state: queued (waiting for the agent to be free), sent, confirm (the agent asks you to
   // confirm), done, failed, unconfirmed (no word back).
@@ -156,18 +157,21 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet }) {
     if (m?.switched?.arg && setAt > pickAt) checked = m.switched.arg
     // A reply since it was last asked for a short name says what that name stands for now.
     if (a.kind === 'claude' && replyAt > Math.max(setAt, pickAt)) learn(checked, m.reply)
-    // A chat with any model: every model you can reach now, by name ("gpt-5 (OpenAI)").
+    // A chat with any model: every model you can reach now, by name ("gpt-5 (OpenAI)"), and Auto
+    // (chatagent.js: your smartest model first, the next at a limit or with no connection).
     const reach = a.kind === 'chat' ? await chatModels.models().catch(() => []) : null
     const live = !reach ? await modelsFor(a.kind).catch(() => ({ models: ad.models || [], labels: {} })) : null
     if (reach && current) checked = current
+    const auto = reach && autoOf ? await autoOf(a).catch(() => null) : null
     const labels = reach
-      ? Object.fromEntries(reach.map((x) => [x.id, x.via === 'sign-in' ? `${x.label} (your sign-in)` : `${x.label} (${x.provider.replace(/, on this computer$/, '')})`]))
+      ? { ...Object.fromEntries(reach.map((x) => [x.id, x.via === 'sign-in' ? `${x.label} (your sign-in)` : `${x.label} (${x.provider.replace(/, on this computer$/, '')})`])), auto: 'Auto' }
       : (live?.labels && Object.keys(live.labels).length ? live.labels : null)
     return {
       kind: a.kind, label: ad.label, mode, current: current === 'default' ? null : current, source, checked: checked || 'default',
       models: reach ? reach.map((x) => x.id) : [...new Set([...(live?.models || ad.models || []), ...recent(a.kind)])],
       ...(labels && { labels }),
       ...(reach && { chatItems: reach.map((x) => ({ id: x.id, label: x.label, provider: x.provider, route: x.id.split(':')[0], via: x.via || null, builtin: !!x.builtin })) }),
+      ...(auto?.first && { auto: { first: auto.first, local: auto.local } }),
       ...(a.kind === 'claude' && { named: Object.fromEntries(Object.entries(named).map(([k, v]) => [k, v.id])) }),
       ...(a.modelFallback && { modelFallback: a.modelFallback }),
       canDefault: mode === 'restart' || (mode === 'switch' && !!ad.switchModel.dflt),

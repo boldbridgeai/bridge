@@ -113,7 +113,8 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
     const f = files[0]
     if (!f) return
     const name = `${baseOf(f.name)} (framed).png`
-    if (f.blob || f.src) { openPicture(f.blob || f.src, name); return }
+    const own = f instanceof Blob ? f : f.blob || f.src
+    if (own) { openPicture(own, name); return }
     if (f.root && f.path) {
       fetch(rawUrl(f.machine ? `/m/${f.machine}` : '', f.root, f.path)).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('gone')))).then((b) => openPicture(b, name), () => setErr({ why: t('{name} couldn\'t be opened.', { name: f.name }), fix: t('Choose it again with Choose a Picture.') }))
       return

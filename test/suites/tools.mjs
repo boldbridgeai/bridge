@@ -9,7 +9,7 @@
 //   Add Password (pdf.js asks for it, opens with it) and Remove Password (Bridge AI's own lock, and
 //   one macOS's PDFKit made, by its password or its owner's); Rotate, Reorder, Extract (one or each
 //   on its own) and Delete Pages, with their bookmarks kept; Pictures to PDF, a photo the right way up.
-//   Pictures: Convert, Compress, Resize, Remove Location & Details (no GPS, no camera after) and
+//   Pictures: Convert, Compress, Resize, Remove Location and Details (no GPS, no camera after) and
 //   Watermark, many at once.
 //   Never over a file: the same run twice makes "name 2"; a file sent from a device goes in Downloads.
 //   Failures that say why, and what would fix it: a damaged PDF, a locked one, a wrong password, a
@@ -56,8 +56,12 @@ try {
     const conv = c.tools.find((t) => t.id === 'img-convert')
     const heic = conv.opts[0].choices.some(([v]) => v === 'heic')
     ok(process.platform === 'darwin' ? heic && conv.takes.includes('heic') : !heic && !conv.takes.includes('heic'), 'HEIC, in and out, only where a Mac reads and writes it (sips)', conv.takes)
-    ok(c.asks.length >= 7 && c.asks.every((a) => a.name && a.icon && a.about && a.prompt) && c.groups.map((g) => g.id).join() === 'pdf,pictures,text,media,files,computer,dev', 'the jobs Chief of Staff does are listed beside them, each with what it will do and its words, in the groups', c.asks.length)
-    ok(ASKS.length === 7 && TOOLS.filter((t) => t.local).length === 14 && TOOLS.filter((t) => t.screen).length === 4, 'MacToolbox\'s 25 jobs: the 14 that are fixed rules and the 4 readings of this computer (with screens of their own) as tools of Bridge AI\'s own, the 7 that need the computer\'s own commands done by Chief of Staff', { asks: ASKS.map((a) => a.name), local: TOOLS.filter((t) => t.local).map((t) => t.name) })
+    ok(c.asks.length >= 7 && c.asks.every((a) => a.name && a.icon && a.about && a.prompt) && c.groups.map((g) => g.id).join() === 'pdf,pictures,text,media,files,computer,dev,calc,security', 'the jobs Chief of Staff does are listed beside them, each with what it will do and its words, in the groups', c.asks.length)
+    // (And Calculate and Convert, a box of Bridge AI's own, in Calculate: calc and calc-ui; Password
+    // Generator, a fixed rule of Bridge AI's own, in Security; and Scan and Save QR, in Text: qr-vault.)
+    ok(ASKS.length === 7 && TOOLS.filter((t) => t.local && !['calc', 'password', 'qr-vault'].includes(t.id)).length === 14 && TOOLS.filter((t) => t.screen && !t.within).length === 4, 'MacToolbox\'s 25 jobs: the 14 that are fixed rules and the 4 readings of this computer (with screens of their own) as tools of Bridge AI\'s own, the 7 that need the computer\'s own commands done by Chief of Staff', { asks: ASKS.map((a) => a.name), local: TOOLS.filter((t) => t.local).map((t) => t.name) })
+    const pw = c.tools.find((t) => t.id === 'password')
+    ok(!!pw && pw.local && pw.files === 'none' && pw.group === 'security', 'Password Generator is offered on every computer, worked out in the window, taking no file (so never a job for an agent or the MCP server)', pw)
     const missing = [...TOOLS.filter((t) => !t.link).map((t) => `tools.run.${t.id}`), ...ASKS.map((a) => `tools.ask.${a.id}`), 'tools.run.other', 'fail.tool', 'tools.phone', 'ai.tools', ...['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say', 'other'].map((d) => `tools.from.${d}`)].filter((n) => !SCHEMA.counters[n])
     ok(!missing.length && SCHEMA.features.tools?.values.join() === 'on,off', 'each tool, each way in and each job has its usage counter on the public list (counts only, never a file or its name), and Tools on or off', missing)
     const raw = fs.readFileSync(path.join(ROOT, 'shared', 'telemetry-schema.json'), 'utf8')
@@ -208,7 +212,7 @@ try {
     const before = await detailsOf(D('Beach.jpg'))
     const strip = await run('img-strip', [at('Beach.jpg')])
     const after = await detailsOf(D('Beach (details removed).jpg'))
-    ok(before.gps && before.camera && strip.state === 'done' && !after.gps && !after.camera && after.height > after.width && after.orientation === 1, 'Remove Location & Details: where it was taken and the camera gone, still the right way up', { before, after })
+    ok(before.gps && before.camera && strip.state === 'done' && !after.gps && !after.camera && after.height > after.width && after.orientation === 1, 'Remove Location and Details: where it was taken and the camera gone, still the right way up', { before, after })
     const wm = await run('img-watermark', [at('Ball.png')], { text: '© Bridge Test', where: 'corner', strength: 'strong' })
     const [a, b] = await Promise.all([D('Ball.png'), D('Ball (watermarked).png')].map((f) => sharp(f).extract({ left: 560, top: 540, width: 220, height: 50 }).raw().toBuffer()))
     let diff = 0

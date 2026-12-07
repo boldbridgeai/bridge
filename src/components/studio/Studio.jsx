@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import Icon from '../Icon.jsx'
+import Icon, { Gi } from '../Icon.jsx'
 import { api, refetch, usePoll, useFleet, onThisComputer } from '../../api.js'
 import { PaneHeader, useMedia, store } from '../layout.jsx'
 import { WhiteboardPage } from '../../lazy.jsx'
@@ -13,7 +13,7 @@ import { fontCss, lookOfPack } from './look.js'
 import { withKeys, keys } from './keys.js'
 import { useFocus, canFullScreen } from './focus.js'
 import { useBusy } from '../../busy.js'
-import { YourFiles, useYourFiles, kindsHere, KIND_ICON } from './HomeFiles.jsx'
+import { YourFiles, useYourFiles, kindsHere, KIND_ICON, KIND_COLOR } from './HomeFiles.jsx'
 import Explorer from '../files/Explorer.jsx'
 import AiAssist from '../AiAssist.jsx'
 import { ShareDialog, SharesList } from '../Share.jsx'
@@ -203,11 +203,15 @@ export function StudioHome({ onOpen }) {
     } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   const pick = (n) => { setMaking(n); setErr(null); setView('files'); setWhere(shown.current ? SHOWN : folders[0]?.root || '') }
+  // An empty list's way to start one (YourFiles): New of its kind, or a document on Recent; none
+  // while there's no folder to make it in, or for a kind New doesn't make (PDFs).
+  const newOf = (kind) => { const n = folders.length ? NEW.find((x) => x.kind === (kind || 'doc')) : null; return n ? { label: t('New {kind}', { kind: t(n.label) }), run: () => pick(n) } : null }
   const closeMenu = useCallback(() => setMenuAt(null), [])
   // New, beside Files and Preview: a menu of what it makes, and its name and folder asked under it.
   const head = (
     <PaneHeader icon="layers" title={t('Studio')}>
       <StudioTabs on={view} onFiles={() => setView('files')} onPreview={preview} name={last?.name} />
+      <button type="button" className="btn small sd-head-btn fm-open-btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-filemap'))} aria-label={t('Manage AI File Map')} title={t('Manage folders indexed locally for AI File Map')}><Icon name="map" size={12} /> <span className="sd-btn-label">{t('File Map')}</span></button>
       <button type="button" className="btn small sd-head-btn sd-new-open" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt(menuAt ? null : { x: r.right - 220, y: r.bottom + 4 }) }} disabled={!folders.length}
         aria-haspopup="menu" aria-expanded={!!menuAt} aria-label={t('New')} title={t('Make a new document, sheet, deck, page or whiteboard')}><Icon name="plus" size={12} /> <span className="sd-btn-label">{t('New')}</span></button>
       {menuAt && <Menu x={menuAt.x} y={menuAt.y} className="sd-new-menu" onClose={closeMenu} items={NEW.map((n) => ({ label: t(n.label), icon: n.deck ? 'screen' : n.ext === '.md' ? 'doc' : ICON[n.kind], run: () => pick(n) }))} />}
@@ -218,7 +222,7 @@ export function StudioHome({ onOpen }) {
       <div className="sd-home-view">
         {head}
         <div className="sd-empty" role="status">
-          <Icon name="eye" size={20} />
+          <Gi icon="eye" color="orange" size={22} className="gi-l" />
           <b>{t('Nothing open in Preview yet')}</b>
           <span className="muted small">{t('Pick a file in Files: it opens here in its own editor, a document as pages, a sheet as a grid, a deck as slides, a PDF as itself and a whiteboard as a board.')}</span>
           <span className="sd-empty-acts"><button type="button" className="btn small" onClick={() => setView('files')}><Icon name="folder" size={12} /> {t('Show Files')}</button></span>
@@ -241,7 +245,7 @@ export function StudioHome({ onOpen }) {
           {NEW.map((n) => (
             <button key={n.label} type="button" className={`sd-new-btn${making === n ? ' on' : ''}`} onClick={() => pick(n)} disabled={!folders.length} aria-pressed={making === n} title={t(n.hint)}>
               <span className={`sd-new-thumb ${n.deck ? 'deck' : n.ext === '.md' ? 'md' : n.kind}`} aria-hidden="true"><i /><i /><i /><i /></span>
-              <span className="sd-new-ic"><Icon name={ICON[n.kind]} size={16} /></span><b>{t(n.label)}</b><small className="muted">{t(n.hint)}</small>
+              <Gi icon={ICON[n.kind]} color={KIND_COLOR[n.deck ? 'deck' : n.ext === '.md' ? 'md' : n.kind]} size={16} className="gi-m sd-new-ic" /><b>{t(n.label)}</b><small className="muted">{t(n.hint)}</small>
             </button>
           ))}
         </div>}
@@ -293,7 +297,7 @@ export function StudioHome({ onOpen }) {
       : id === 'signature' ? <Suspense fallback={null}><SignatureHome /></Suspense>
         : <>
           {id === 'recent' && !q && <p className="muted small sd-home-say">{t('Your folders on every computer, and these lists of your documents. Documents, sheets, decks, PDFs and pages open here to edit, by you or your agents, with every version kept; anything else opens in Quick Look or its own app.')}</p>}
-          <YourFiles files={files} group={id} q={q} refreshRecent={refresh} onOpen={onOpen} describe={describe} tap={tap} keys={keys} focus={focus} />
+          <YourFiles files={files} group={id} q={q} refreshRecent={refresh} onOpen={onOpen} describe={describe} tap={tap} keys={keys} focus={focus} newOf={newOf} />
         </>),
   }
   return <Explorer className="sd-home-view sd-home" head={head} shelves={shelves} onOpenDoc={onOpen} above={above} />
@@ -701,7 +705,10 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
   const at = whereOf(folders, root, rel)
   // On a computer, Files and Preview in the header; on a phone, the way back to Files.
   const tabs = wide && onBack ? <StudioTabs on="preview" onFiles={onBack} name={name} /> : null
-  const back = (icon) => (!wide && onBack ? <BackBtn onBack={onBack} icon={icon} /> : null)
+  // Its kind's colour at the head, on a computer and with the way back on a phone (orange, Studio's,
+  // while it opens).
+  const kc = KIND_COLOR[kind] || 'orange'
+  const back = (icon, color) => (!wide && onBack ? <BackBtn onBack={onBack} icon={icon} color={color} /> : null)
   const title = <MidName name={name} />
   if (err) {
     // Too big, or a lock file: Try again wouldn't change it; Download (and its app, on its computer) would.
@@ -752,7 +759,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
       {/* In Focus, Studio's header folds away (on a Mac's desktop app, out of full screen, a strip
           for the window's buttons instead). */}
       {focus.on ? MAC_APP && !focus.full && <div className="sd-focus-title" title={name}><span>{name}</span></div> : (
-        <PaneHeader icon={ICON[kind] || 'layers'} title={title} leading={back(ICON[kind] || 'layers')}
+        <PaneHeader icon={ICON[kind] || 'layers'} color={kc} title={title} leading={back(ICON[kind] || 'layers', kc)}
           subtitle={<>
             <span className="sd-sub-kind">{meta ? `${kindName(kind, meta.ext)} · ${sizeOf(meta.size)}` : t('Opening…')}</span>
             {at && <span className="path-chip sd-sub-where" title={`${at.label} · ${at.full}`}><Icon name="folder" size={10} /> <span>{at.path}</span></span>}
@@ -855,7 +862,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
     </div>
   )
 }
-const BackBtn = ({ onBack, icon }) => <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('Back to Studio')} title={t('Back to Studio')}><Icon name="chevron" size={16} className="flip" /></button><span className="pane-icon"><Icon name={icon} size={15} /></span></>
+const BackBtn = ({ onBack, icon, color = 'orange' }) => <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('Back to Studio')} title={t('Back to Studio')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon={icon} color={color} size={14} className="pane-icon" /></>
 
 // keep: how many versions Studio keeps of this file (server/studio.js keepFor): fewer of a big one,
 // none of one too big to save; said at the top of the list.

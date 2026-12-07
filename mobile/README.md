@@ -67,6 +67,41 @@ announced twice.
 
 Try the demo has made-up cloud agents too, one per provider.
 
+## Tools on the phone
+
+The start screen, paired or not, also offers **Tools on This iPhone** (This Phone on Android), and
+so does a long press on the app icon: the tools the phone does itself, with no computer and no
+network, so someone who finds the app can use it the same minute. Scan Paper; Merge PDFs, Split PDF,
+Extract Pages, Delete Pages, Rotate Pages, Reorder Pages and Pictures to PDF; Convert, Compress and
+Resize Pictures, Remove Location and Details and Watermark; Extract Text (pictures, and on iPhone PDFs
+too) and Remove Background; Password Generator; Calculate and Convert; and the 14 text and
+developer tools. On iPhone, Convert Pictures also makes HEIC. What needs a computer (Translate, Make Searchable, Black Out Text,
+Transcribe, Read Aloud…) is listed after them, with Pair a Computer.
+
+It's a third bundled UI, `npm run tools:build` (`src/phonetools/`), on the computer's own manifests
+(`src/tools.js`) and forms. Most of the work is the page's own: the PDF tools on pdf-lib with the
+computer's code for pages (`shared/pdfpages.js`), the picture tools on a canvas, the text tools on
+`src/textkit.js`, sums and units on `src/calc.js`. The app does only what a page can't, through a
+channel of its own (`src/phonetools/native.js`):
+
+- iPhone (`PhoneTools.swift`, the `tools` message handler): VisionKit's document camera for Scan
+  Paper, Vision for Extract Text and Remove Background (iOS 17 and later), the share sheet to save,
+  and a password's copy on this iPhone only (never Universal Clipboard), gone after 90 seconds.
+- Android (`PhoneTools.kt`, `window.bridgeTools`): ML Kit's document scanner and subject
+  segmentation (with Google Play services) and its text recognition (inside the app); Android's Save
+  to for one file or a folder for several, the share sheet, and a password's copy marked sensitive,
+  cleared after 90 seconds. Android serves the page from
+  `https://tools.appassets.androidplatform.net/assets/tools/`, iPhone from `bridge-ui://tools/`.
+
+With a computer paired, the Tools tab lists the phone's own first (On this iPhone, Works offline),
+then the computer's, and a tool the phone can do runs on the phone. Bridge AI's frame reaches the
+app's tools through the phone page (`bridgeRelay.tools` in `relay/web/shell.js`), as the app answers
+its main frame alone. Files stay on the phone; nothing a tool does is sent anywhere. A tool only the
+app can do isn't offered in a phone's browser, or on a phone that can't (Remove Background before
+iOS 17, the scanner without Google Play services).
+
+Debug builds open it at once with `-open tools` (iPhone) or `--es open tools` (Android).
+
 ## Several computers
 
 Each computer running Bridge AI has its own relay and its own pairing, and one app can be paired
@@ -146,6 +181,35 @@ encrypted to the computer, which turns it into text. In the app that's WKWebView
   agent made, a meeting's file) open in a tab of Safari's through the page's link; the app shows
   them over itself (`FileViewer.swift`), through the same link, with Done to go back.
 
+## From other apps (the share sheet)
+
+Bridge AI is in the share sheet of other apps on both phones: photos, videos, PDFs and any file, a
+web page's link, and words, one thing or up to 50 at once. The app copies them into its own storage
+and opens with a sheet over Bridge AI (`src/share`) that asks where they go: the computer showing
+(its Bridge AI Inbox, `~/Bridge AI Inbox`, made the first time; a folder there: its Downloads, an
+agent's folder, a place; one of its tools for them, whose form opens on them there; or what you want
+in your words, for Chief of Staff or an agent there), another of your computers (Bridge AI opens
+there, and the sheet comes back with them), or the phone's own tools, when the app has them. Files
+go the way Files sends a photo (`server/transfers.js`), a part at a time, each checked where it
+lands, and the computer makes each name safe and marks each file as from elsewhere; links and words
+go as a note. Once they're on the computer, or you Cancel, the app deletes its copy; one nobody sent
+goes after a day.
+
+- **iPhone**: a share extension (`Share/`, `dev.bridge-ai.phone.share`) copies them into a folder of
+  the App Group the app and the extension share (`group.dev.bridge-ai.phone`), then opens the app at
+  `bridgeai://shared?id=…`. The app moves them out of the shared folder at once
+  (`BridgeAI/SharedFiles.swift`), so nothing stays where the extension can reach, and serves each to
+  the page at `bridge-app://app/_relay/shared/<id>/<n>` (with Range). If iOS doesn't let the
+  extension open the app, it says to open Bridge AI, which takes them as it comes to the front.
+- **Android**: `ShareActivity` (ACTION_SEND and ACTION_SEND_MULTIPLE, any kind) copies them into the
+  app's cache (`SharedFiles.kt`), reading only other apps' `content://` addresses (a `file://` one
+  could name the app's own files), and opens the app; `RelayPage` serves each at
+  `<relay>/_relay/shared/<id>/<n>` from the app, never the relay.
+- One file is 2 GB at most (the computer takes no more from a phone); one bigger, or past 50, is left
+  out, and the extension and the sheet say so. With no computer paired yet, the start screen says
+  they wait there, with Let them go; with Bridge AI on the computer from before this, the page says to
+  update it there.
+
 ## On the lock screen
 
 While any agents are working or waiting on you, the apps show them on the lock screen, with the
@@ -195,8 +259,8 @@ Simulators and emulators have no camera, so debug builds take the pairing link w
 - iPhone: `xcrun simctl launch booted dev.bridge-ai.phone -pair '<link>'`
 - Android: `adb shell "am start -n dev.bridgeai.phone/.MainActivity --es pair '<link>'"`
 
-They open the demo straight away with `-open demo` (iPhone) or `--es open demo` (Android), and
-Cloud agents with `open cloud`.
+They open the demo straight away with `-open demo` (iPhone) or `--es open demo` (Android),
+Cloud agents with `open cloud`, and the phone's own tools with `open tools`.
 
 To try Cloud agents without real keys, `npm run cloud:mocks` serves stand-in providers (the demo's,
 `src/demo/clouds.js`) on 127.0.0.1, ports 7701 to 7704, and debug builds use them when launched
@@ -267,9 +331,14 @@ that archives the app and uploads it.
    `npm run mobile:ios:release -- --check` says whether an account on the team is there.
 2. **App Store Connect › Apps › + › New App**: iOS, the name (Bridge AI, if it's free), English
    (U.S.), the bundle ID `dev.bridge-ai.phone`, a SKU, Full Access. If the bundle ID isn't in the list
-   yet, register it from the link under it (an explicit App ID, no capabilities: Live Activities need
-   only Info.plist's `NSSupportsLiveActivities`, and the Keychain needs no entitlement). Xcode
-   registers the widget's, `dev.bridge-ai.phone.widgets`, itself. Category Developer Tools
+   yet, register it from the link under it (an explicit App ID: Live Activities need only Info.plist's
+   `NSSupportsLiveActivities`, and the Keychain needs no entitlement). Xcode registers the widget's,
+   `dev.bridge-ai.phone.widgets`, itself.
+3. **The share sheet** (Certificates, Identifiers & Profiles): the App Group
+   `group.dev.bridge-ai.phone`, the App Groups capability with that group on `dev.bridge-ai.phone`, and
+   the App ID `dev.bridge-ai.phone.share` with the same. Xcode's Automatic signing makes them itself
+   when the account in Xcode may (an Admin or the Account Holder); otherwise make them there, then
+   archive again so the profiles carry the group. Category Developer Tools
    (Productivity second), free, and the trader status for the EU (Digital Services Act) on the
    account.
 
@@ -319,7 +388,8 @@ ASC_KEY_ID=<key id> ASC_ISSUER_ID=<issuer id> ASC_KEY_PATH=/path/to/AuthKey_<id>
 1. **TestFlight first**: internal testers (no review), on a real iPhone: pairing by QR code,
    dictation held on the mic button (iOS asks for the mic then, once), a voice note, a meeting with
    the screen kept on, a file opened in a new tab, the Live Activity, two computers with one off,
-   Cloud Agents with a real key.
+   Cloud Agents with a real key, and Bridge AI in the share sheet (photos from Photos, a PDF from
+   Files, a link from Safari) to the Inbox and to a tool.
 2. **The version page**: its number the same as `MARKETING_VERSION`; the screenshots; the build;
    App Review's notes (below) and a short video of pairing.
 3. **App Privacy**: Data Not Collected (below), the privacy policy URL

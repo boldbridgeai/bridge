@@ -49,7 +49,7 @@ const encode = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/
 const worth = (s) => /\p{L}/u.test(s)
 
 // Strings translated in batches (as JSON arrays, so each comes back in its place), by the model.
-async function translateAll(ctx, strings, lang) {
+export async function translateAll(ctx, strings, lang) {
   const out = [...strings]
   const todo = strings.map((s, i) => [s, i]).filter(([s]) => worth(s))
   const batches = []

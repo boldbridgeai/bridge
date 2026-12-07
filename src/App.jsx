@@ -23,6 +23,7 @@ import { FirstRunAnswers } from './components/FirstRun.jsx'
 import { MeetingsProvider, RecordingPill, CallPrompt, useMeetings } from './components/meetings/recording.jsx'
 import TranscribeHost from './components/meetings/transcribehost.jsx'
 import ToolHost from './components/tools/ToolHost.jsx'
+import CalcHost from './components/tools/CalcHost.jsx'
 import { pick as pickToTranscribe, canPickFolder } from './components/meetings/transcribefiles.js'
 import { memoryTab, meetingsAt } from './components/memory/open.js'
 import { openLink } from './pwa.js'
@@ -39,6 +40,7 @@ import { useRelayMove } from './moved.js'
 import RuntimeNotice from './components/RuntimeNotice.jsx'
 import { CHANNEL, nameOf, popOut, tell } from './components/Solo.jsx'
 import Palette from './components/Palette.jsx'
+import FileMapPanel from './components/FileMapPanel.jsx'
 import Tour from './components/Tour.jsx'
 import { NextMeetingChip } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday } from './components/Dock.jsx'
@@ -52,6 +54,7 @@ import SessionSwitcher from './components/Sessions.jsx'
 import { MachineMenu, AskBanner, AwayNote, SwitchedHere, useMachines, goMachine, isRemote, remoteOf, openRemote, useAsksIn } from './components/Machines.jsx'
 import { useNeedsYou, NeedsYouChip, NeedsYouPanel, waitingOn, quietPanes } from './components/NeedsYou.jsx'
 import { isQuiet } from '../shared/focus.js'
+import { canShare, useShared as useSharedFromApps } from './share/shared.js'
 import { DEFAULT_SIDEBAR } from '../shared/homelayout.js'
 import AgentMap from './components/AgentMap.jsx'
 import NeedsHome, { Everything, useHome, needCount, editHome } from './components/NeedsHome.jsx'
@@ -390,6 +393,15 @@ const noop = () => {}
 const PhoneSign = lazy(() => import('./components/studio/pdf/PhoneSign.jsx'))
 // Tools (Your Features: on unless turned off): the page of them, loaded the first time it's opened.
 const ToolsPage = lazy(() => import('./components/tools/ToolsPage.jsx'))
+// What you shared to Bridge AI from another app on the phone (src/share): where it goes, in a sheet
+// loaded the first time something is shared.
+const SharedHost = lazy(() => import('./share/SharedSheet.jsx'))
+function SharedFromApps() {
+  const batch = useSharedFromApps()
+  const [on, setOn] = useState(false)
+  useEffect(() => { if (batch) setOn(true) }, [batch])
+  return on ? <Suspense fallback={null}><SharedHost /></Suspense> : null
+}
 function SignHere() {
   const [on, setOn] = useState(() => signsLive.get().length > 0 || !!signsLive.opened())
   useEffect(() => signsLive.subscribe((l) => { if (l.length || signsLive.opened()) setOn(true) }), [])
@@ -484,6 +496,7 @@ function App() {
   }, [mtab])
   const [mateId, setMateId] = useState(null) // the phone's Chief tab: which thread it shows
   const [palette, setPalette] = useState(false)
+  const [fileMap, setFileMap] = useState(false)
   const [newAgent, setNewAgent] = useState(null) // null = closed, {} = open with defaults
   const [history, setHistory] = useState(false) // search every conversation, closed agents
   const [routineDraft, setRoutineDraft] = useState(null) // the New Routine dialog, filled in (Routines.jsx makeRoutine)
@@ -880,6 +893,11 @@ function App() {
     window.addEventListener('bridge-open-manual', on)
     return () => window.removeEventListener('bridge-open-manual', on)
   }, [])
+  useEffect(() => {
+    const on = () => { picked.current = true; setFileMap(true) }
+    window.addEventListener('bridge-open-filemap', on)
+    return () => window.removeEventListener('bridge-open-filemap', on)
+  }, [])
   // ...or another computer's screen (View screen, in Settings and the devices menu), over everything.
   useEffect(() => {
     const on = (e) => { setSettings(null); setScreenOf({ machine: e.detail?.machine || null, name: e.detail?.name || '' }) }
@@ -1076,7 +1094,7 @@ function App() {
   const device = wide ? 'desktop' : 'phone'
   // (The card asking about AI providers at setup, AiConsent.jsx, comes first too.)
   const asking = useSyncExternalStore(consentSetup.subscribe, consentSetup.get)
-  const covered = !!(onboarding || settings || newAgent || palette || history || asking)
+  const covered = !!(onboarding || settings || newAgent || palette || fileMap || history || asking)
   const ready = !!fleet && !!conf?.setupDone && view === 'command'
   // Not over the chief of staff's own setup card (sign-in, trust): that comes first.
   const chiefSetup = !!fleet?.agents?.some((a) => a.chief && a.setup)
@@ -1122,6 +1140,7 @@ function App() {
     { id: 'a:memory', label: t('Memory'), sub: t('In Meetings and Dictations'), icon: 'book', keywords: 'memory people organizations organisations companies projects products terms names words misheard about me about you persona context meeting memory', run: () => openAgent(MEMORY) },
     // Studio is also where your folders are (Folders until 3.19): found by their words too.
     StudioHome && { id: 'a:studio', label: t('Studio'), sub: t('Every file on your computers'), icon: 'layers', keywords: 'studio document word docx sheet excel xlsx spreadsheet deck slides powerpoint pptx pdf page html artifact markdown design pack folders files finder explorer browse desktop documents downloads home drive disk icloud onedrive dropbox quick look get info', run: () => openAgent('view:studio') },
+    !cloudOnly && { id: 'a:filemap', label: t('Manage AI File Map'), sub: t('Choose local folders to index for search'), icon: 'map', keywords: 'ai file map index folders onedrive dropbox icloud google drive desktop documents search local files', run: () => setFileMap(true) },
     toolsOn && { id: 'a:tools', label: t('Tools'), sub: t('PDFs, pictures and text, and jobs for Chief of Staff'), icon: 'toolbox', keywords: 'tools toolbox utilities pdf picture image photo text convert compress merge split ocr translate', run: () => openAgent('view:tools') },
     StudioHome && { id: 'a:boards', label: t('Whiteboards'), sub: t('In Studio'), icon: 'shapes', keywords: 'whiteboard board excalidraw draw sketch diagram flowchart architecture sequence org chart mermaid drawio canvas', run: () => openAgent('view:whiteboards') },
     { id: 'a:map', label: t('Agent Map'), icon: 'grid', keywords: 'what is running where devices computers machines all agents overview cloud subagents', run: openMap },
@@ -1136,6 +1155,8 @@ function App() {
     { id: 'a:accounts', label: t('Accounts…'), icon: 'users', keywords: 'account switch work personal sign in login claude codex auto', run: () => setSettings('accounts') },
     { id: 'a:add-account', label: t('Add another account…'), icon: 'plus', keywords: 'account second work personal sign in login claude codex both two', run: () => setAddAcct({}) },
     { id: 'a:mcp', label: t('MCP Servers'), icon: 'tool', keywords: 'tools mcp github playwright', run: () => setSettings('mcp') },
+    // Pass It (Settings › Devices & Access › Pass It): what you copied, to one of your devices.
+    !cloudOnly && { id: 'a:passit', label: t('Pass It'), sub: t('Copy on one of your devices, paste on another'), icon: 'send', keywords: 'pass it send to phone iphone android computer mac windows linux clipboard copy paste universal clipboard link picture photo file another device what i copied', run: () => setSettings('passit') },
     bots.on && { id: 'a:bots', label: t('Bots'), sub: t('Connections, bots and sessions'), icon: 'bot', keywords: 'bot bots slack discord teams sessions threads connections chief specialists', run: () => openAgent(botsView('bots')) },
     bots.on && { id: 'a:new-bot', label: t('New bot'), sub: t('What it\'s for, its folder, where it answers'), icon: 'bot', keywords: 'bot bots slack discord teams answer questions people colleagues front desk assistant', run: () => openAgent(botsView('new')) },
     { id: 'a:config', label: t('Edit config file'), icon: 'braces', keywords: 'json config.json settings', run: () => setSettings('config') },
@@ -1186,6 +1207,7 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
+      {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}
       {manual && !phoneTabs && <Manual at={manual.at} onClose={() => setManual(null)} />}
       {(fleet?.agents || []).filter((a) => a.chief && a.setup).map((a) => <FirstRunAnswers key={a.paneId} agent={a} />)}
@@ -1197,7 +1219,10 @@ function App() {
       <Quiet name="AI provider consent"><AiConsent local={cloudOnly} demo={import.meta.env.MODE === 'demo'} /></Quiet>
       {/* (Tools' first: what it doesn't take, audio and video, is Transcribe's.) */}
       {toolsOn && <ToolHost />}
+      {/* (Calculate and Convert needs none of the computer's tools: with Tools off, or no computer, too.) */}
+      <CalcHost />
       {!cloudOnly && <TranscribeHost />}
+      {canShare && !cloudOnly && <Quiet name="Shared from another app"><SharedFromApps /></Quiet>}
       {!cloudOnly && <Quiet name="Crash notice"><CrashNotice /></Quiet>}
       {!cloudOnly && conf?.setupDone && !onboarding && <Quiet name="Stats notice"><StatsNotice /></Quiet>}
       {inbox && !cloudOnly && !phoneTabs && <NeedsYouPanel data={ny.data} refresh={ny.refresh} phone={!wide} focus={inbox.focus} onClose={() => setInbox(null)} onOpen={openItem} />}

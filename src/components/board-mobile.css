@@ -1,0 +1,119 @@
+/* Spaces bar, grouping & sort controls for Board (especially phone/compact where there is no sidebar). */
+.board-spaces {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.board-spaces::-webkit-scrollbar { display: none; }
+
+.bspace-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--pane);
+  color: var(--ink-2);
+  font: 500 12.5px var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bspace-chip:hover { border-color: var(--line-2); color: var(--ink); }
+.bspace-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+.bspace-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--needs);
+  flex: none;
+}
+.bspace-add {
+  border-style: dashed;
+  color: var(--ink-3);
+}
+.bspace-add:hover { color: var(--ink); border-color: var(--accent); }
+
+.bspace-new {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px 2px;
+}
+.bspace-new input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--pane);
+  color: var(--ink);
+  font: 400 16px var(--font);
+}
+.bspace-new input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+.board-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 4px;
+  flex-wrap: wrap;
+}
+.board-ctrl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--pane);
+  color: var(--ink-2);
+  font: 500 12.5px var(--font);
+}
+.board-ctrl > .icon { flex: none; color: var(--ink-3); }
+.board-ctrl-label { flex: none; font-size: 11.5px; color: var(--ink-3); }
+.board-ctrl select {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 500 13px var(--font);
+  cursor: pointer;
+  outline: none;
+}
+/* 16px on narrow/touch screens so iOS Safari/WKWebView never auto-zooms on focus. */
+.app.narrow .board-ctrl select { font-size: 16px; }
+@media (max-width: 720px) {
+  .board-ctrl select { font-size: 16px; }
+}
+.app.narrow .board-ctrl { height: 40px; }
+.app.narrow .bspace-chip { height: 34px; }
+
+.bgroup-head .bgroup-space-icon { color: var(--accent); flex: none; }
+.bgroup-head .bgroup-needs {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--needs);
+}

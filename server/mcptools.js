@@ -35,7 +35,7 @@ const why = (e) => Object.assign(new Error(e), { said: true })
 // agents(): the agents running ({ paneId, name, kind, status, folder }); deliver(paneId, text): sends
 // a message to one, now or once it's free; outside: outside.js.
 // toolsOn(): Tools is on; tools: the tools' engine (tools/index.js).
-export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, meetings, places, files, studio, doctext, tasks, agents, deliver, outside }) {
+export function make({ on, sendOn, toolsOn = () => false, tools = null, filemap = null, boards, meetings, places, files, studio, doctext, tasks, agents, deliver, outside }) {
   const OFF = `Bridge AI's MCP server is turned off. The user can turn it on in Bridge AI: ${placeEn('mcp-server')}.`
 
   // ---------- Places, and where things are ----------
@@ -282,23 +282,36 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
   }
 
   // ---------- Bridge AI's tools ----------
-  // Not here: what needs someone at the computer (Capture Text), what sends a document to a model
-  // (Translate: the app calling can translate it itself), and what opens a place in the app.
-  const NOT_HERE = new Set(['text-capture', 'text-translate'])
+  // The ones offered to AI apps (tools/index.js forApps: not Capture Text, which needs someone at the
+  // computer, nor Translate, which would send a document to a model), and of those, the ones the
+  // user lets them run (on: Tools They Can Run).
   const optLine = (o) => `${o.id} (${o.type === 'choice' ? `one of ${o.choices.map(([v]) => `"${v}"`).join(', ')}` : o.type === 'check' ? 'true or false' : o.type === 'number' ? 'a number' : o.type === 'pages' ? 'pages, like "1-3, 5"' : o.type === 'lines' ? 'text, one item a line' : 'text'}${o.default !== undefined && o.default !== '' ? `, default ${JSON.stringify(o.default)}` : ''}${o.required ? ', needed' : ''}${o.when ? `, when ${Object.entries(o.when).map(([k, v]) => `${k} is ${JSON.stringify(v)}`).join(' and ')}` : ''})`
-  async function usable() { return (await tools.catalog()).tools.filter((t) => !t.link && t.files !== 'none' && !NOT_HERE.has(t.id) && !t.note?.blocked) }
+  const usable = () => tools.forApps()
   async function tool({ action = 'run', tool: id, files: addrs = [], options = {} }) {
     if (!tools || !toolsOn()) throw why(`Tools are turned off in Bridge AI. The user can turn them on in ${placeEn('tools')}.`)
-    const list = await usable()
+    const every = await usable()
+    // (Only the ones the user lets AI apps run are listed; one that's off, asked for, says so.)
+    const list = every.filter((t) => t.on)
     if (action === 'list' || !id) {
+      const off = every.filter((t) => !t.on).map((t) => t.name)
+      const offLine = off.length ? `\n(Turned off for AI apps by the user: ${off.join(', ')}.)` : ''
+      if (!list.length) return say(`The user has turned off every Bridge AI tool for AI apps. They can turn them on in Bridge AI: ${placeEn('mcp-server')} › Tools They Can Run.${offLine}`)
       const lines = list.map((t) => `${t.id}: ${t.name}. ${t.about} Takes ${t.files === 'join' ? (t.max === t.min ? `${t.min} files` : `${t.min || 1} or more files, made into one`) : t.files === 'one' ? 'one file' : 'one or more files, each on its own'} (${t.takes.includes('*') ? 'any kind' : t.takes.join(', ')}).${t.opts?.length ? ` Options: ${t.opts.map(optLine).join('; ')}.` : ''}`)
-      return say(`Bridge AI's tools on this computer. Run one with action "run", its id, files (bridge:// addresses of files in Places) and options.\n${lines.join('\n')}`)
+      return say(`Bridge AI's tools on this computer. Run one with action "run", its id, files (bridge:// addresses of files in Places) and options.\n${lines.join('\n')}${offLine}`)
     }
-    const t = list.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase())
+    const t = every.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase())
     if (!t) throw why(`There's no tool "${clean(id).slice(0, 60)}" here. Its ids: ${list.map((x) => x.id).join(', ')}.`)
-    if (!Array.isArray(addrs) || !addrs.length) throw why('Give the files, as bridge:// addresses of files in the user\'s Places.')
+    if (!t.on) throw why(`${t.name} is turned off for AI apps: the user can turn it on in Bridge AI, ${placeEn('mcp-server')} › Tools They Can Run.`)
+    const cleanOpts = options && typeof options === 'object' ? { ...options } : {}
+    // Keep MCP strictly local to the user's Places (no arbitrary outbound URL fetch over MCP): no web
+    // address, and no picture or asset fetched from the web either (tools/index.js holds to it too).
+    if (t.id === 'web-to-pdf' && cleanOpts.url) throw why('Over MCP, Web Page to PDF converts local HTML files in Places only (not external URLs).')
+    delete cleanOpts.allowRemoteImages
+    delete cleanOpts.allowRemoteAssets
+    const allowEmptyFiles = t.id === 'md-to-pdf' && typeof cleanOpts.markdown === 'string' && cleanOpts.markdown.trim().length > 0
+    if ((!Array.isArray(addrs) || !addrs.length) && !allowEmptyFiles) throw why('Give the files, as bridge:// addresses of files in the user\'s Places.')
     const inputs = []
-    for (const a of addrs) {
+    for (const a of (Array.isArray(addrs) ? addrs : [])) {
       const x = parse(a)
       if (x.type !== 'file') throw why(`${clean(a).slice(0, 100)} isn't a file in a Place.`)
       let at
@@ -306,7 +319,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
       inputs.push({ root: `place:${x.place.id}`, path: at.rel })
     }
     let j
-    try { j = await tools.run({ tool: t.id, inputs, opts: options && typeof options === 'object' ? options : {}, door: 'mcp', here: true }, { wait: 0 }) } catch (e) { throw why(`${e.message}${e.fix ? ` ${e.fix}` : ''}`) }
+    try { j = await tools.run({ tool: t.id, inputs, opts: cleanOpts, door: 'mcp', here: true }, { wait: 0 }) } catch (e) { throw why(`${e.message}${e.fix ? ` ${e.fix}` : ''}`) }
     const done = await tools.job(j.id).promise
     if (done.state !== 'done') throw why(`${t.name} didn't finish: ${String(done.error?.why || done.state).replace(/\.$/, '')}.${done.error?.fix ? ` ${done.error.fix}` : ''}`)
     const all = await Promise.all(placeList().map(async (p) => ({ p, real: await fsp.realpath(p.path).catch(() => p.path) })))
@@ -322,9 +335,36 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
     return say(made.length ? `${t.name} made ${made.length === 1 ? 'a new file' : `${made.length} new files`}; the originals are as they were:\n${made.join('\n')}${notes}` : `${t.name} made nothing new.${notes}`)
   }
 
+  // ---------- AI File Map ----------
+  // Only what MCP reads anyway: files in the user's Places, of the kinds Bridge AI shares (documents,
+  // sheets, decks, PDFs and pages: studio.opens), each named by its bridge:// address. The File Map's
+  // other folders, and the rest of what it indexes there (code, settings files, anything else), stay
+  // on this computer: they were added to search here, not to hand to another app.
+  async function findFiles({ query = '', entity = '', meetingId = '', folder = '', limit = 10 }) {
+    if (!filemap) throw why('AI File Map is not available on this server.')
+    const all = await Promise.all(placeList().map(async (p) => ({ p, real: await fsp.realpath(p.path).catch(() => p.path) })))
+    if (!all.length) return say(noPlaces)
+    const placeOfFile = (f) => all.find((x) => f === x.real || f.startsWith(x.real.endsWith(path.sep) ? x.real : x.real + path.sep))
+    const only = (f) => !!placeOfFile(f) && studio.opens(f)
+    const res = await filemap.search(String(query || ''), { entity: String(entity || ''), meetingId: String(meetingId || ''), folder: String(folder || ''), limit: Math.min(50, Math.max(1, Number(limit) || 10)), only })
+    if (!res.configured) return say('AI File Map has no indexed folders yet. The user can add folders in Bridge AI (⌘K › Manage AI File Map, or Studio › File Map).')
+    if (!res.results.length) {
+      const what = [query && `"${clean(query).slice(0, 100)}"`, entity && `entity "${clean(entity)}"`, meetingId && `meeting ${clean(meetingId)}`].filter(Boolean).join(', ')
+      return say(`No indexed files in the user's Places match ${what || 'that query'}.`)
+    }
+    const lines = res.results.map((r, i) => {
+      const at = placeOfFile(r.path)
+      const meta = [r.sourceLabel || r.source, r.entities?.length ? `entities: ${r.entities.slice(0, 4).join(', ')}` : null, r.why || null].filter(Boolean).join(' · ')
+      return `${i + 1}. ${r.name}\n   address: ${fileAddress(at.p, path.relative(at.real, r.path))}${meta ? `\n   ${meta}` : ''}${r.snippet ? `\n   snippet: ${clean(r.snippet).slice(0, 180)}` : ''}`
+    })
+    const about = `AI File Map found ${res.total} file${res.total === 1 ? '' : 's'} in the user's Places${query ? ` for "${clean(query).slice(0, 100)}"` : ''}${entity ? ` linked to "${clean(entity)}"` : ''} (showing ${res.results.length}). Read one with bridge_read and its address.`
+    return say(asData({ source: 'bridge://filemap', about, text: lines.join('\n') }))
+  }
+
   // ---------- Calls ----------
   const what = (name, x) => ({
     bridge_find: () => (x.query ? `find "${x.query}"` : 'list the latest') + (x.kind && x.kind !== 'any' ? ` (${x.kind}s)` : ''),
+    bridge_find_files: () => [x.query ? `find files "${x.query}"` : 'list indexed files', x.entity ? `for ${x.entity}` : '', x.meetingId ? `meeting ${x.meetingId}` : ''].filter(Boolean).join(' '),
     bridge_read: () => `read ${x.address}${x.page > 1 ? `, page ${x.page}` : ''}`,
     bridge_new_board: () => `new whiteboard "${x.title}"`,
     bridge_new_file: () => `new file ${[x.place, x.folder, x.name].filter(Boolean).join('/')}`,
@@ -333,7 +373,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
     bridge_send_to_agent: () => `ask to send a message to ${x.agent}`,
     bridge_tool: () => (x.action === 'list' || !x.tool ? 'list the tools' : `run ${x.tool} on ${(x.files || []).length === 1 ? x.files[0] : `${(x.files || []).length} files`}`),
   })[name]?.() || name
-  const RUN = { bridge_find: find, bridge_read: read, bridge_new_board: newBoard, bridge_new_file: newFile, bridge_suggest_change: suggest, bridge_add_task: addTask, bridge_send_to_agent: send, bridge_tool: tool }
+  const RUN = { bridge_find: find, bridge_find_files: findFiles, bridge_read: read, bridge_new_board: newBoard, bridge_new_file: newFile, bridge_suggest_change: suggest, bridge_add_task: addTask, bridge_send_to_agent: send, bridge_tool: tool }
   const rate = new Map() // client -> [times]
   async function call(name, args, client) {
     const t0 = Date.now()
@@ -379,6 +419,6 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
     }
   }
 
-  const state = () => ({ on: on(), send: on() && sendOn(), tools: on() && !!tools && toolsOn() })
+  const state = () => ({ on: on(), send: on() && sendOn(), tools: on() && !!tools && toolsOn(), fileMap: on() && !!filemap && filemap.hasFolders() })
   return { call, state, resources, read: readResource, apply, parse }
 }

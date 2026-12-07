@@ -1,4 +1,5 @@
-// What Bridge AI offers other apps as an MCP server (Claude Code, Claude Desktop, Cursor, Codex):
+// What Bridge AI offers other apps as an MCP server (Claude Code, Claude Desktop, Cursor, Codex, VS
+// Code, Windsurf, LM Studio):
 // its tools, its resources and what it tells their model, the same for `bridge-ai mcp` (stdio) and
 // /mcp (HTTP). Plain data, no I/O, so the stdio process can answer with it while Bridge AI isn't
 // running. What each tool does is in mcptools.js, on the server.
@@ -140,11 +141,11 @@ export const SEND_TOOL = {
 
 // Bridge AI's own tools (server/tools/), as one entry rather than one each: list them, then run one
 // on files in the user's Places. It makes new files beside them and never changes one. Only while
-// Tools is on in Bridge AI.
+// Tools is on in Bridge AI, and only the tools the user lets AI apps run (Tools They Can Run).
 export const TOOL_TOOL = {
   name: 'bridge_tool',
   title: 'Run a Bridge AI tool',
-  description: 'Bridge AI\'s own tools for files in the user\'s Places, done on their computer with nothing sent anywhere: merge, split, compress, rotate, reorder, extract or delete PDF pages, add or remove a PDF\'s password, make a scan searchable, black out text, pictures to PDF, convert, compress, resize or watermark pictures, take out their location and details, remove a background, blur faces, extract text, read a document aloud, count a document\'s words, format a JSON file, turn CSV into JSON and back, hash a file, compare two files. Call it with action "list" first: it says which tools this computer has, what each takes and its options. Then action "run" with the tool\'s id, the files as bridge:// addresses (from bridge_find, or bridge://files/<place>/<path>) and its options. It never changes a file: each makes new ones beside them, and answers with their addresses (or, for one that only reads, what it found).',
+  description: 'Bridge AI\'s own tools for files in the user\'s Places, done on their computer with nothing sent anywhere: merge, split, compress, crop, number, rotate, reorder, extract or delete PDF pages, fill, flatten and detect fillable form fields, convert PDF pages to pictures, convert Office files, local HTML or private Markdown to PDF, add or remove a PDF\'s password, make a scan searchable, black out text, pictures to PDF, convert, compress, resize, rotate, flip, crop, watermark or permanently black out parts of pictures, take out their location and details, remove a background, blur faces, extract text, read a document aloud, count a document\'s words, format a JSON file, turn CSV into JSON and back, hash a file, compare two files. Call it with action "list" first: it says which tools this computer has and the user lets you run, what each takes and its options. Then action "run" with the tool\'s id, the files as bridge:// addresses (from bridge_find, or bridge://files/<place>/<path>) and its options. It never changes a file: each makes new ones beside them, and answers with their addresses (or, for one that only reads, what it found).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -159,7 +160,26 @@ export const TOOL_TOOL = {
   annotations: { title: 'Run a Bridge AI tool', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 }
 
-export const toolsFor = ({ send = false, tools = false } = {}) => [...TOOLS, ...(tools ? [TOOL_TOOL] : []), ...(send ? [SEND_TOOL] : [])]
+// AI File Map: search the user's locally indexed work folders by filename, text, person/customer, or meeting.
+export const FILEMAP_TOOL = {
+  name: 'bridge_find_files',
+  title: 'Find files in AI File Map',
+  description: 'Search the documents in the user\'s Places that AI File Map has indexed (documents, sheets, decks, PDFs and pages) by filename, words inside, linked person or customer, or meeting. Answers with each file\'s bridge:// address (read it with bridge_read), where it is, linked people and meetings, and a matching snippet. Files outside the Places aren\'t searched here.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', maxLength: 200, description: 'Words to search for, like "Q4 pricing deck for Acme" or "renewal contract".' },
+      entity: { type: 'string', maxLength: 120, description: 'Filter to files mentioning or linked to this person, customer, company, or project (e.g. "Acme Corp" or "Priya").' },
+      meetingId: { type: 'string', maxLength: 120, description: 'Filter to files related to this meeting ID.' },
+      folder: { type: 'string', maxLength: 500, description: 'Restrict search to one indexed folder path.' },
+      limit: { type: 'integer', minimum: 1, maximum: 50, description: 'At most this many results (default 10).' },
+    },
+    additionalProperties: false,
+  },
+  annotations: { title: 'Find files in AI File Map', ...READ },
+}
+
+export const toolsFor = ({ send = false, tools = false, fileMap = false } = {}) => [...TOOLS, ...(tools ? [TOOL_TOOL] : []), ...(fileMap ? [FILEMAP_TOOL] : []), ...(send ? [SEND_TOOL] : [])]
 
 // Resources: the same things as addresses a client can name (Claude Code's @bridge-ai:...), and
 // the shapes a diagram spec can use.

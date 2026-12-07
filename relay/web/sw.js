@@ -173,7 +173,8 @@ async function clicked(n, action) {
     if (r?.ok) return answered(n, pick, r)
     url = r?.url || url
   }
-  return openApp(new URL(url, location.origin).href, n)
+  const target = new URL(url, location.origin)
+  return openApp(target.origin === location.origin ? target.href : `${location.origin}/`, n)
 }
 
 // What the relay page keeps (IndexedDB): the pairing, with this phone's key.

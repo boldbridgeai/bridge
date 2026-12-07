@@ -213,19 +213,48 @@ function emailOf(v) {
 // An email from Bold Bridge. A failure throws, and the caller says so.
 async function mail(env, to, subject, text) {
   if (!env.EMAIL || !env.FROM) throw new Error('email isn\'t set up (README.md, Going live)')
-  await env.EMAIL.send({ to, from: { email: env.FROM, name: 'Bold Bridge' }, subject, text })
+  const cleanSubject = String(subject ?? '').replace(/[\r\n]+/g, ' ').trim()
+  await env.EMAIL.send({ to, from: { email: env.FROM, name: 'Bold Bridge' }, subject: cleanSubject, text })
 }
 const WHAT = { early: 'Early Access', relay: 'Bridge AI\'s relay' }
 
 // ---------- Codes ----------
 // A network, as codes are limited by: an IPv4 address's /24, or an IPv6 address's /48.
 function networkOf(req) {
-  const ip = String(req.headers.get('CF-Connecting-IP') || '').toLowerCase()
+  let ip = String(req.headers.get('CF-Connecting-IP') || '').trim().toLowerCase()
+  if (!ip) return 'unknown'
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip)
+  if (mapped) ip = mapped[1]
   if (!ip.includes(':')) return ip.split('.').slice(0, 3).join('.')
   const [a, b = ''] = ip.split('::')
   const head = a ? a.split(':') : []
   const tail = b ? b.split(':') : []
   return [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail].slice(0, 3).map((x) => x.replace(/^0+(?=.)/, '')).join(':')
+}
+// Atomically reserve one slot per rate-limit key in `sent` before doing work (sending mail), so
+// concurrent bursts can't slip past a cap. On failure (or if mail() throws), releaseSent removes
+// the exact reserved rows by rowid so unsent emails don't count against the limits.
+async function releaseSent(db, held) {
+  if (held?.length) await db.batch(held.map((id) => db.prepare('DELETE FROM sent WHERE rowid = ?').bind(id))).catch(() => {})
+}
+async function reserveSent(db, limits, now) {
+  const held = []
+  try {
+    for (const [key, max, who, msg] of limits) {
+      const ins = await db.prepare('INSERT INTO sent (key, at) SELECT ?, ? WHERE (SELECT COUNT(*) FROM sent WHERE key = ? AND at > ?) < ? RETURNING rowid')
+        .bind(key, now, key, now - HOUR, max).first()
+      if (!ins) {
+        const r = await db.prepare('SELECT MIN(at) AS first FROM sent WHERE key = ? AND at > ?').bind(key, now - HOUR).first()
+        const retryAfter = Math.max(1, Math.ceil(((r?.first || now) + HOUR - now) / 1000))
+        refuse(429, 'too-many', msg ? msg(retryAfter) : `Too many codes for ${who} in the last hour. Try again in ${minutes(retryAfter)}.`, { retryAfter })
+      }
+      held.push(ins.rowid)
+    }
+    return held
+  } catch (e) {
+    await releaseSent(db, held)
+    throw e
+  }
 }
 // The limits a code is sent under, as keys of the sent table: this email, this network and, for the
 // website's form, its own. Past one: refused, saying when to try again. An email stopped for a day
@@ -236,14 +265,7 @@ async function mayCode(db, req, email, now, form) {
   const net = networkOf(req)
   const limits = [[`e:${(await sha(`email ${email}`)).slice(0, 32)}`, CODES_PER_EMAIL, 'this email'], [`n:${(await sha(`net ${net}`)).slice(0, 32)}`, CODES_PER_NETWORK, 'this network']]
   if (form) limits.push([`f:${(await sha(`form ${net}`)).slice(0, 32)}`, FORMS_PER_NETWORK, 'this network'])
-  for (const [key, max, who] of limits) {
-    const r = await db.prepare('SELECT COUNT(*) AS n, MIN(at) AS first FROM sent WHERE key = ? AND at > ?').bind(key, now - HOUR).first()
-    if ((r?.n || 0) >= max) {
-      const retryAfter = Math.max(1, Math.ceil((r.first + HOUR - now) / 1000))
-      refuse(429, 'too-many', `Too many codes for ${who} in the last hour. Try again in ${minutes(retryAfter)}.`, { retryAfter })
-    }
-  }
-  return limits.map(([k]) => k)
+  return reserveSent(db, limits, now)
 }
 // A suspended account's email is answered as any other's (whoever asked can't tell it has an
 // account, or that it's suspended), under the same limits; the email itself says it's suspended,
@@ -253,14 +275,14 @@ async function sendCode(req, env, email, purpose, data = null) {
   const now = Date.now()
   const acct = await byEmail(db, email)
   const off = acct?.status === 'suspended'
-  const keys = await mayCode(db, req, email, now, purpose === 'request')
+  const held = await mayCode(db, req, email, now, purpose === 'request')
   const code = sixDigits()
-  if (off) await db.prepare('DELETE FROM codes WHERE email = ?').bind(email).run()
-  else {
-    await db.prepare('INSERT INTO codes (email, hash, expires, tries, purpose, data) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT (email) DO UPDATE SET hash = excluded.hash, expires = excluded.expires, tries = 0, purpose = excluded.purpose, data = excluded.data')
-      .bind(email, await sha(`code ${email} ${code}`), now + CODE_MINUTES * 60000, purpose, data ? JSON.stringify(data) : null).run()
-  }
   try {
+    if (off) await db.prepare('DELETE FROM codes WHERE email = ?').bind(email).run()
+    else {
+      await db.prepare('INSERT INTO codes (email, hash, expires, tries, purpose, data) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT (email) DO UPDATE SET hash = excluded.hash, expires = excluded.expires, tries = 0, purpose = excluded.purpose, data = excluded.data')
+        .bind(email, await sha(`code ${email} ${code}`), now + CODE_MINUTES * 60000, purpose, data ? JSON.stringify(data) : null).run()
+    }
     if (off) await mail(env, email, 'Your Bold Bridge account is suspended', 'Someone, probably you, asked for a code for your Bold Bridge account. It\'s suspended, so there\'s no code to sign in with for now. If you think that\'s a mistake, reply to this email.\n\nBold Bridge')
     else {
       await mail(env, email, `${code} is your Bold Bridge code`, purpose === 'request'
@@ -268,11 +290,11 @@ async function sendCode(req, env, email, purpose, data = null) {
         : `Your code to sign in to Bold Bridge is:\n\n${code}\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, ignore this email: nobody can sign in without the code.\n\nBold Bridge`)
     }
   } catch (e) {
-    await db.prepare('DELETE FROM codes WHERE email = ?').bind(email).run()
+    await db.prepare('DELETE FROM codes WHERE email = ?').bind(email).run().catch(() => {})
+    await releaseSent(db, held)
     refuse(502, 'unsent', `The email with your code couldn't be sent just now (${e.message}). Try again in a minute.`)
   }
   await db.batch([
-    ...keys.map((k) => db.prepare('INSERT INTO sent (key, at) VALUES (?, ?)').bind(k, now)),
     db.prepare('DELETE FROM sent WHERE at < ?').bind(now - HOUR),
     db.prepare('INSERT INTO daily (day, what, n) VALUES (?, \'codes\', 1) ON CONFLICT DO UPDATE SET n = n + 1').bind(iso(now).slice(0, 10)),
   ])
@@ -360,9 +382,10 @@ async function create(db, email, by = 'self') {
   return acct
 }
 
+const plainLine = (v, max) => String(v ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max)
 function deviceOf(d) {
-  const name = String(d?.name ?? '').trim().slice(0, 60)
-  const platform = String(d?.platform ?? '').trim().slice(0, 24) || 'unknown'
+  const name = plainLine(d?.name, 60)
+  const platform = plainLine(d?.platform, 24) || 'unknown'
   if (!name || !['computer', 'phone'].includes(d?.kind)) refuse(400, 'invalid', 'Say which device this is: its name, and whether it\'s a computer or a phone.')
   return { name, kind: d.kind, platform }
 }
@@ -381,7 +404,7 @@ async function addDevice(env, acct, device, replace = null, claim = null) {
   const now = Date.now()
   const token = await deviceToken(env, acct.id, id, now)
   await db.batch([
-    ...(out ? [db.prepare('DELETE FROM devices WHERE id = ?').bind(out.id), noted(db, acct.id, 'self', `removed ${out.name} to sign in on ${device.name}`)] : []),
+    ...(out ? [db.prepare('DELETE FROM devices WHERE id = ? AND account = ?').bind(out.id, acct.id), db.prepare('DELETE FROM grants WHERE device = ? AND account = ?').bind(out.id, acct.id), noted(db, acct.id, 'self', `removed ${out.name} to sign in on ${device.name}`)] : []),
     db.prepare('INSERT INTO devices (id, account, name, kind, platform, created_at, last_seen, token_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, acct.id, device.name, device.kind, device.platform, now, now, await sha(token)),
     noted(db, acct.id, 'self', `signed in on ${device.name} (${device.kind}, ${device.platform})`),
   ])
@@ -408,6 +431,11 @@ async function signedIn(req, env) {
   if (!dev || (dev.token_hash !== hash && dev.prev_hash !== hash)) out()
   const acct = await byId(env.DB, p.a)
   if (!acct) out()
+  // Once the device authenticates with its renewed token, retire the previous token immediately.
+  if (dev.prev_hash && dev.token_hash === hash) {
+    await env.DB.prepare('UPDATE devices SET prev_hash = NULL WHERE id = ? AND account = ?').bind(dev.id, acct.id).run()
+    dev.prev_hash = null
+  }
   return { acct, dev, p, hash }
 }
 
@@ -487,11 +515,14 @@ async function v1(req, env, url) {
   if (p === '/v1/grant' && post) {
     const { acct, dev } = await signedIn(req, env)
     active(acct)
+    const now = Date.now()
     const grant = b64u(crypto.getRandomValues(new Uint8Array(32)))
-    const expires = Date.now() + GRANT_MINUTES * 60000
+    const expires = now + GRANT_MINUTES * 60000
     await db.batch([
-      db.prepare('DELETE FROM grants WHERE expires < ?').bind(Date.now()),
+      db.prepare('DELETE FROM grants WHERE expires < ?').bind(now),
       db.prepare('INSERT INTO grants (hash, account, device, expires) VALUES (?, ?, ?, ?)').bind(await sha(`grant ${grant}`), acct.id, dev.id, expires),
+      // Keep at most 10 active grants per account so a device can't stockpile unbounded grants.
+      db.prepare('DELETE FROM grants WHERE account = ? AND hash NOT IN (SELECT hash FROM grants WHERE account = ? ORDER BY expires DESC LIMIT 10)').bind(acct.id, acct.id),
     ])
     return json({ grant, expires: iso(expires) })
   }
@@ -503,6 +534,12 @@ async function v1(req, env, url) {
     if (!g || g.expires <= Date.now()) refuse(400, 'expired', `That sign-in from your other computer ran out (it lasts ${GRANT_MINUTES} minutes). Sign in here with your email instead, in Settings › Account & Backup › Account.`)
     const acct = await byId(db, g.account)
     if (!acct) refuse(400, 'expired', 'That account isn\'t there any more.')
+    // Verify the issuing device is still on the account: a removed or signed-out device's grants are dead.
+    const issuer = await db.prepare('SELECT id FROM devices WHERE id = ? AND account = ?').bind(g.device, acct.id).first()
+    if (!issuer) {
+      await db.prepare('DELETE FROM grants WHERE hash = ?').bind(hash).run()
+      refuse(400, 'expired', `That sign-in from your other computer is no longer valid. Sign in here with your email instead, in Settings › Account & Backup › Account.`)
+    }
     const claim = async () => { if ((await db.prepare('DELETE FROM grants WHERE hash = ?').bind(hash).run())?.meta?.changes !== 1) refuse(400, 'expired', 'That sign-in from your other computer was used already. Sign in here with your email instead, in Settings › Account & Backup › Account.') }
     return json(await addDevice(env, acct, device, b.replace, claim))
   }
@@ -548,16 +585,12 @@ async function v1(req, env, url) {
     const emails = Array.isArray(b.emails) ? [...new Set(b.emails.map(clean))] : []
     if (!LINK.test(link) || emails.length > SHARE_PEOPLE || emails.some((e) => e.length > 254 || !EMAIL.test(e))) refuse(400, 'invalid', `A link names 1 to ${SHARE_PEOPLE} email addresses.`)
     const now = Date.now()
+    const until = emails.length ? Math.min(Number(b.until) || 0, now + 8 * DAY) : 0
+    if (emails.length && !(until > now)) refuse(400, 'invalid', 'That link has ended.')
     const calls = `p:${(await keyed(env, `share people ${acct.id}`)).slice(0, 32)}`
-    const r = await db.prepare('SELECT COUNT(*) AS n, MIN(at) AS first FROM sent WHERE key = ? AND at > ?').bind(calls, now - HOUR).first()
-    if ((r?.n || 0) >= SHARE_PEOPLE_CALLS) {
-      const retryAfter = Math.max(1, Math.ceil((r.first + HOUR - now) / 1000))
-      refuse(429, 'too-many', `Too many links named people in the last hour. Try again in ${minutes(retryAfter)}.`, { retryAfter })
-    }
-    await db.batch([db.prepare('DELETE FROM share_people WHERE until < ? OR (account = ? AND link = ?)').bind(now, acct.id, link), db.prepare('INSERT INTO sent (key, at) VALUES (?, ?)').bind(calls, now)])
+    await reserveSent(db, [[calls, SHARE_PEOPLE_CALLS, null, (retryAfter) => `Too many links named people in the last hour. Try again in ${minutes(retryAfter)}.`]], now)
+    await db.prepare('DELETE FROM share_people WHERE until < ? OR (account = ? AND link = ?)').bind(now, acct.id, link).run()
     if (!emails.length) return json({ ok: true, people: 0 })
-    const until = Math.min(Number(b.until) || 0, now + 8 * DAY)
-    if (!(until > now)) refuse(400, 'invalid', 'That link has ended.')
     const live = await db.prepare('SELECT COUNT(DISTINCT link) AS links, COUNT(*) AS rows FROM share_people WHERE account = ?').bind(acct.id).first()
     if ((live?.links || 0) >= SHARE_LINKS || (live?.rows || 0) + emails.length > SHARE_LINKS * SHARE_PEOPLE) refuse(429, 'too-many', `${SHARE_LINKS} links naming people are open at once already. Stop one first.`)
     await db.batch(await Promise.all(emails.map(async (e) => db.prepare('INSERT INTO share_people (account, link, hash, until) VALUES (?, ?, ?, ?)').bind(acct.id, link, await keyed(env, `share person ${acct.id} ${link} ${e}`), until))))
@@ -582,17 +615,14 @@ async function v1(req, env, url) {
     const now = Date.now()
     if (!(await db.prepare('SELECT 1 FROM share_people WHERE account = ? AND link = ? AND hash = ? AND until > ?').bind(acct.id, link, await keyed(env, `share person ${acct.id} ${link} ${to}`), now).first())) refuse(403, 'not-named', 'That link doesn\'t name this email.')
     const limits = [[`s:${(await keyed(env, `share from ${acct.id}`)).slice(0, 32)}`, SHARE_CODES_PER_ACCOUNT, 'your links'], [`t:${(await keyed(env, `share to ${acct.id} ${to}`)).slice(0, 32)}`, CODES_PER_EMAIL, 'this email'], [`g:${(await keyed(env, `share to ${to}`)).slice(0, 32)}`, SHARE_CODES_PER_ADDRESS, 'this email']]
-    for (const [key, max, who] of limits) {
-      const r = await db.prepare('SELECT COUNT(*) AS n, MIN(at) AS first FROM sent WHERE key = ? AND at > ?').bind(key, now - HOUR).first()
-      if ((r?.n || 0) >= max) {
-        const retryAfter = Math.max(1, Math.ceil((r.first + HOUR - now) / 1000))
-        refuse(429, 'too-many', `Too many codes for ${who} in the last hour. Try again in ${minutes(retryAfter)}.`, { retryAfter })
-      }
-    }
+    const held = await reserveSent(db, limits, now)
     try {
       await mail(env, to, `${code} is your code to open a link from ${acct.email}`, `${acct.email} shared something with you from Bridge AI, and the link asked for your email. To open it, enter this code on that page:\n\n${code}\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, ignore this email: nothing opens without the code.\n\nBold Bridge`)
-    } catch (e) { refuse(502, 'unsent', `The email with the code couldn't be sent just now (${e.message}).`) }
-    await db.batch([...limits.map(([k]) => db.prepare('INSERT INTO sent (key, at) VALUES (?, ?)').bind(k, now)), db.prepare('DELETE FROM sent WHERE at < ?').bind(now - HOUR)])
+    } catch (e) {
+      await releaseSent(db, held)
+      refuse(502, 'unsent', `The email with the code couldn't be sent just now (${e.message}).`)
+    }
+    await db.prepare('DELETE FROM sent WHERE at < ?').bind(now - HOUR).run()
     return json({ sent: true })
   }
   const del = /^\/v1\/devices\/([a-z0-9]{12})$/.exec(p)
@@ -600,12 +630,20 @@ async function v1(req, env, url) {
     const { acct, dev } = await signedIn(req, env)
     const gone = (await devicesOf(db, acct.id)).find((x) => x.id === del[1])
     if (!gone) refuse(404, 'none', 'That device isn\'t on your account (it was removed already).')
-    await db.batch([db.prepare('DELETE FROM devices WHERE id = ?').bind(gone.id), noted(db, acct.id, 'self', `removed ${gone.name}${gone.id === dev.id ? '' : ` from ${dev.name}`}`)])
+    await db.batch([
+      db.prepare('DELETE FROM devices WHERE id = ? AND account = ?').bind(gone.id, acct.id),
+      db.prepare('DELETE FROM grants WHERE device = ? AND account = ?').bind(gone.id, acct.id),
+      noted(db, acct.id, 'self', `removed ${gone.name}${gone.id === dev.id ? '' : ` from ${dev.name}`}`),
+    ])
     return json({ account: accountView(acct), devices: (await devicesOf(db, acct.id)).map((x) => deviceView(x, dev.id)) })
   }
   if (p === '/v1/signout' && post) {
     const { acct, dev } = await signedIn(req, env)
-    await db.batch([db.prepare('DELETE FROM devices WHERE id = ?').bind(dev.id), noted(db, acct.id, 'self', `signed out on ${dev.name}`)])
+    await db.batch([
+      db.prepare('DELETE FROM devices WHERE id = ? AND account = ?').bind(dev.id, acct.id),
+      db.prepare('DELETE FROM grants WHERE device = ? AND account = ?').bind(dev.id, acct.id),
+      noted(db, acct.id, 'self', `signed out on ${dev.name}`),
+    ])
     return json({ ok: true })
   }
   if (p === '/v1/account' && req.method === 'DELETE') {
@@ -635,7 +673,7 @@ async function requestPublic(req, env) {
   const email = emailOf(b.email)
   const kind = kindOf(b.kind)
   const note = String(b.note ?? '').trim().slice(0, 500)
-  const os = String(b.os ?? '').trim().slice(0, 24)
+  const os = plainLine(b.os, 24)
   if (b.code == null) {
     await sendCode(req, env, email, 'request', { kind, note, os })
     return json({ sent: true })
@@ -732,7 +770,11 @@ async function inside(req, env, url) {
     if (one[2] && req.method === 'DELETE') {
       const dev = (await devicesOf(db, acct.id)).find((d) => d.id === one[2])
       if (!dev) refuse(404, 'none', 'That device isn\'t on this account.')
-      await db.batch([db.prepare('DELETE FROM devices WHERE id = ?').bind(dev.id), noted(db, acct.id, by, `removed ${dev.name}`)])
+      await db.batch([
+        db.prepare('DELETE FROM devices WHERE id = ? AND account = ?').bind(dev.id, acct.id),
+        db.prepare('DELETE FROM grants WHERE device = ? AND account = ?').bind(dev.id, acct.id),
+        noted(db, acct.id, by, `removed ${dev.name}`),
+      ])
       return json({ devices: (await devicesOf(db, acct.id)).map((d) => deviceView(d)) })
     }
     if (one[2]) return new Response('Not found\n', { status: 404 })
@@ -779,7 +821,8 @@ async function change(env, acct, b, by, { invite = false } = {}) {
   }
   const note = String(b.note ?? '').trim().slice(0, 500)
   if (want.status && !note) refuse(400, 'note', want.status === 'suspended' ? 'Say why it\'s suspended (a note): it goes in the account\'s history.' : 'Say why it\'s restored (a note): it goes in the account\'s history.')
-  if (want.relay === 'approved') {
+  const becomesActiveRelay = (want.relay ?? acct.relay) === 'approved' && (want.status ?? acct.status) === 'active' && !(acct.relay === 'approved' && acct.status === 'active')
+  if (becomesActiveRelay) {
     const max = relayMax(env)
     const n = (await db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE relay = \'approved\' AND status = \'active\' AND id != ?').bind(acct.id).first())?.n || 0
     if (n >= max) refuse(409, 'full', `Bridge AI's relay is full: ${n} accounts may use it, as many as it takes (MAX_ACCOUNTS). Raise it in relay/wrangler.hosted.toml and RELAY_MAX_ACCOUNTS in account/wrangler.toml, deploy both, or decline this one.`)
@@ -893,6 +936,7 @@ export default {
     await db.batch([
       db.prepare('DELETE FROM codes WHERE expires < ?').bind(now),
       db.prepare('DELETE FROM grants WHERE expires < ?').bind(now),
+      db.prepare('DELETE FROM share_people WHERE until < ?').bind(now),
       db.prepare('DELETE FROM sent WHERE at < ?').bind(now - HOUR),
       db.prepare('DELETE FROM misses WHERE at < ?').bind(now - DAY),
       db.prepare('DELETE FROM usage_days WHERE day < ?').bind(iso(now - KEEP_USE_DAYS * DAY).slice(0, 10)),

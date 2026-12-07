@@ -73,7 +73,9 @@ const str = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v
   // Control characters and invisible ones (a tag character a model reads that nobody sees) go.
   .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁯﻿]|[\u{e0000}-\u{e007f}]/gu, ' ')
   .replace(/\s+/g, ' ').trim().slice(0, n)
-const int = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d }
+// A number from anything, or NaN: an object with no prototype can't be made one, and Number throws.
+const num = (v) => { try { return Number(v) } catch { return NaN } }
+const int = (v, lo, hi, d) => { const n = Math.round(num(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d }
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null)
 // An address that may be opened: https only, with no name or password in it, else null.
 export function httpsOf(v) {
@@ -177,7 +179,7 @@ export function cleanData(source, d) {
     return out
   }).filter((r) => Object.keys(r).some((k) => k !== 'key'))
   const number = o.number == null || o.number === '' ? null : str(o.number, 12)
-  const series = (Array.isArray(o.series) ? o.series : []).slice(0, 14).map(Number).filter((n) => Number.isFinite(n) && n >= 0)
+  const series = (Array.isArray(o.series) ? o.series : []).slice(0, 14).map(num).filter((n) => Number.isFinite(n) && n >= 0)
   return { rows, number, label: str(o.label, 60), series, text: str(o.text, LIMITS.text) }
 }
 

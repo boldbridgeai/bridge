@@ -20,6 +20,7 @@ import { Gi, TileHead, switchItems, NowBody, TodosBody, IssuesBody, WeekBody, Ag
 import { useTools, GROUPS, groupName, offerTools } from './tools/toolsapi.js'
 import { useWidgets, WidgetBody, widgetMenu, AddDrawer } from './tiles/Widgets.jsx'
 import { whole, gist } from '../../shared/excerpt.js'
+import { NextStep } from './layout.jsx'
 import './needshome.css'
 import './tiles/home.css'
 
@@ -794,8 +795,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const edit = useCallback((on) => {
     setEditing(on)
     if (on) { setAdding(null); setCat('all') }
-    // Back from it, the keyboard is where it was (Edit Home).
-    if (!on) setTimeout(() => editBtn.current?.focus(), 0)
+    // Back from it, the keyboard is where it was (Edit Home), without jumping scroll on a phone.
+    if (!on) setTimeout(() => editBtn.current?.focus({ preventScroll: true }), 0)
   }, [])
   useEffect(() => {
     editNext = false
@@ -811,16 +812,27 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     return () => window.removeEventListener('keydown', key)
   }, [arranging, edit])
   useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(null), 6000); return () => clearTimeout(id) }, [note])
-  // The phone's large Home, shrinking into the bar as Home scrolls.
+  // The phone's large Home scrolls under a fixed-height sticky bar; hysteresis keeps its compact
+  // title from flickering near the threshold without changing header height or shifting scroll.
   const scroller = useRef(null)
   const [scrolled, setScrolled] = useState(false)
   useEffect(() => {
     const el = scroller.current
-    if (!el || !phone) return undefined
-    const on = () => setScrolled(el.scrollTop > 24)
+    if (!el || !phone) { setScrolled(false); return undefined }
+    const on = () => {
+      const y = el.scrollTop
+      setScrolled((was) => (was ? y > 44 : y > 60))
+    }
+    on()
     el.addEventListener('scroll', on, { passive: true })
     return () => el.removeEventListener('scroll', on)
   }, [phone])
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || !phone) return
+    const y = el.scrollTop
+    setScrolled((was) => (was ? y > 44 : y > 60))
+  }, [phone, cat, arranging])
   const cal = useComing(calendar)
   const devices = data?.devices || []
   const multi = devices.length > 1
@@ -1006,7 +1018,12 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         {outside.map((x) => <OutsideItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`outside|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
         {needs.length > 0 ? grouped(needs, sort, devices, cards) : outside.length || slack.length || letIn.length || folders.length ? null
           : pinnedOf('needs') ? <p className="muted small hm-none">{t('Pinned, at the top.')}</p>
-            : <div className="hm-empty"><Icon name="check" size={16} /><span>{focus ? t('Nothing needs you on this computer right now.') : t('Nothing waits on you.')}</span></div>}
+            : (
+              <NextStep inline className="hm-empty" icon="check" color="green" title={focus ? t('Nothing needs you on this computer right now.') : t('Nothing waits on you.')}
+                actions={<button type="button" className="btn small" onClick={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
+                {t('Questions, approvals and finished work appear here.')}
+              </NextStep>
+            )}
         <QuietFold items={quiet} open={quietOpen} setOpen={setQuietOpen} {...quietProps} />
       </section>
     ),
@@ -1265,9 +1282,31 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
       <Icon name="plus" size={18} /><span>{makeOn ? t('Make a Widget') : t('Add to Home')}</span>
     </button>
   )
+  const headActs = (
+    <div className="hm-acts">
+      {arranging ? (
+        <>
+          <button type="button" className="btn small hm-reset" onClick={() => { lay.reset(); setNote({ text: t('Home is back as it started') }) }} title={t('Every tile back, in its first place and size')}><Icon name="undo" size={12} /> {!phone && t('Reset')}</button>
+          <button type="button" className="btn small primary hm-done" onClick={() => edit(false)} autoFocus={!phone}>{t('Done')}</button>
+        </>
+      ) : (
+        <>
+          <button type="button" className={`btn small hm-add${phone ? ' round' : ''}`} disabled={!data} onClick={() => setAdding({})} aria-label={t('Add to Home')} title={t('Add a tile, or make a widget')}><Icon name="plus" size={13} />{!phone && ` ${t('Add')}`}</button>
+          <button type="button" ref={editBtn} className={`btn small hm-edit-btn${phone ? ' round' : ''}`} disabled={!lay.known} onClick={() => edit(true)} aria-label={t('Edit Home')} title={t('Move, resize or hide tiles')}>{phone ? t('Edit') : <><Icon name="edit" size={12} /> {t('Edit Home')}</>}</button>
+          {!phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')} <Icon name="chevron" size={11} /></button>}
+        </>
+      )}
+    </div>
+  )
   return (
     <div className={`hm by-${sort} ${phone ? 'phone' : ''} ${arranging ? 'editing' : ''} ${glass ? 'glass' : ''} ${compact ? 'compact' : ''}`} ref={scroller}>
       <div className="hm-in">
+        {phone && (
+          <div className={`hm-bar-top${scrolled ? ' scrolled' : ''}`}>
+            <span className="hm-mini" aria-hidden={!scrolled}>{t('Home')}</span>
+            {headActs}
+          </div>
+        )}
         <header className={`hm-head${phone && scrolled ? ' scrolled' : ''}`}>
           <div className="hm-title">
             {phone && <p className="muted hm-date">{date}</p>}
@@ -1277,20 +1316,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             {!data ? (!phone && <h2>{t('Home')}</h2>) : (!phone || needing.length > 0) && <NeedCount list={needing} devices={devices} quiet={quietHere} />}
             {!phone && <p className="muted">{date}{data && <><span className="hm-sep"> · </span><span className="hm-where">{where}</span></>}</p>}
           </div>
-          <div className="hm-acts">
-            {arranging ? (
-              <>
-                <button type="button" className="btn small hm-reset" onClick={() => { lay.reset(); setNote({ text: t('Home is back as it started') }) }} title={t('Every tile back, in its first place and size')}><Icon name="undo" size={12} /> {!phone && t('Reset')}</button>
-                <button type="button" className="btn small primary hm-done" onClick={() => edit(false)} autoFocus>{t('Done')}</button>
-              </>
-            ) : (
-              <>
-                <button type="button" className={`btn small hm-add${phone ? ' round' : ''}`} disabled={!data} onClick={() => setAdding({})} aria-label={t('Add to Home')} title={t('Add a tile, or make a widget')}><Icon name="plus" size={13} />{!phone && ` ${t('Add')}`}</button>
-                <button type="button" ref={editBtn} className={`btn small hm-edit-btn${phone ? ' round' : ''}`} disabled={!lay.known} onClick={() => edit(true)} aria-label={t('Edit Home')} title={t('Move, resize or hide tiles')}>{phone ? t('Edit') : <><Icon name="edit" size={12} /> {t('Edit Home')}</>}</button>
-                {!phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')} <Icon name="chevron" size={11} /></button>}
-              </>
-            )}
-          </div>
+          {!phone && headActs}
         </header>
         {arranging && <p className="hm-hint" role="note">{phone ? t('Drag a tile to move it, or its corner to resize it; − takes it off Home.') : t('Drag a tile to move it, or its corner to resize it; it snaps to the grid. With the keyboard: arrows move, Shift and arrows resize, Delete takes it off.')}</p>}
         {data && !arranging && !cloudOnly && (
@@ -1385,7 +1411,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
 // meetings this week, the Chief of Staff's tasks and its whiteboards, in a lane per computer, or a
 // lane per kind. A computer that's offline keeps its lane with what it last said.
 const LANES = [['agent', tx('Agents')], ['needs', tx('Questions')], ['meeting', tx('Meetings')], ['task', tx('Chief of Staff tasks')], ['board', tx('Whiteboards')]]
-export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBoard, onOpenChief, onBack }) {
+export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBoard, onOpenChief, onBack, onView = null, onMoreAgent = null }) {
   const home = useHome(true)
   const map = useAgentMap(true)
   const [by, setBy] = useState(() => { try { return localStorage.getItem('cc-every-by') || 'device' } catch { return 'device' } })
@@ -1440,6 +1466,9 @@ export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBo
     ? devices.map((d) => ({ key: d.id || 'here', d, list: shown.filter((x) => (x.machine || null) === (d.id || null)) }))
     : mine && kinds.some((l) => l.list.length) ? kinds.filter((l) => l.list.length) : kinds
   const error = home.error && map.error ? home.error : null
+  // Both asked and answered (or failed): until then an empty list is only half the story, so it
+  // isn't said to be empty.
+  const settled = !!(home.data || home.error) && !!(map.data || map.error)
   return (
     <div className={`ey ${phone ? 'phone' : ''}`}>
       <div className="hm-in">
@@ -1473,8 +1502,23 @@ export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBo
             </Notice>
           </div>
         )}
-        {!home.data && !map.data && !error && <div className="skeleton-rows pad" role="status" aria-label={t('Loading everything on each computer…')}><div /><div /><div /></div>}
-        {(home.data || map.data) && (
+        {!error && !settled && !things.length && <div className="skeleton-rows pad" role="status" aria-label={t('Loading everything on each computer…')}><div /><div /><div /></div>}
+        {/* Nothing anywhere yet, on the only computer: what shows here, and the way to start. A
+            filter that lets nothing through: said, with the way back to everything. */}
+        {error && !things.length ? null : settled && !things.length && devices.length <= 1 ? (
+          <NextStep className="ey-empty" icon="grid" title={t('Nothing running or waiting on you yet.')}
+            actions={onView && <>
+              <button type="button" className="btn small primary" onClick={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>
+              <button type="button" className="btn small" onClick={() => onView('view:tools')}><Icon name="toolbox" size={12} /> {t('Open Tools')}</button>
+            </>}>
+            {t('Agents, questions, meetings, tasks and whiteboards across your computers show up here.')}
+          </NextStep>
+        ) : things.length > 0 && !shown.length ? (
+          <NextStep className="ey-empty" icon="search" color="gray" title={t('Nothing matches this filter.')}
+            actions={<button type="button" className="btn small" onClick={() => { setKind('all'); setMine(false) }}>{t('Show all')}</button>}>
+            {t('Show everything across your computers to see agents, meetings and tasks again.')}
+          </NextStep>
+        ) : (settled || things.length > 0) && (
           <div className="ey-lanes">
             {lanes.map((l) => (
               <section key={l.key} className={`ey-lane ${l.d && !l.d.online ? 'off' : ''}`} aria-label={l.d ? l.d.name : l.label}>

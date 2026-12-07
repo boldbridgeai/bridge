@@ -11,7 +11,7 @@ import { where as placeIn } from './settings/search.js'
 import './transfers.css'
 
 const MB = 1048576
-const fmtSize = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= MB ? `${(n / MB).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`)
+export const fmtSize = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= MB ? `${(n / MB).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`)
 const enc = encodeURIComponent
 // What passes through Bridge AI's hosted relay counts towards the account's allowance there (every 8
 // hours and a week, relay/HOSTED.md), with everything else its computers do; a copy bigger than BIG
@@ -29,18 +29,20 @@ export const changed = () => window.dispatchEvent(new Event('bridge-transfers'))
 const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
 // ---------- where it goes ----------
-// The options for where a copy lands, from that computer's own list: its Downloads, its agents'
-// folders, its Places. asks: macOS asks there before Bridge AI can put a file in Downloads the first
-// time, which only works with someone at it (here: the person is).
-function intoOptions(d, here) {
+// The options for where a copy lands, from that computer's own list: its Downloads, its Bridge AI
+// Inbox (what you share from your phone's other apps goes there: src/share), its agents' folders, its
+// Places. asks: macOS asks there before Bridge AI can put a file in Downloads the first time, which
+// only works with someone at it (here: the person is).
+export function intoOptions(d, here) {
   if (!d) return []
   const out = []
   if (d.downloads) out.push({ v: 'downloads', label: t('Downloads'), sub: d.downloads.path, off: d.downloads.asks && !here })
+  if (d.inbox) out.push({ v: 'inbox', label: t('Bridge AI Inbox'), sub: d.inbox.path })
   for (const a of d.agents || []) out.push({ v: `pane:${a.pane}`, label: a.label === a.folder ? a.folder : `${a.folder} · ${a.label}`, sub: a.path, group: 'agents' })
   for (const p of d.places || []) out.push({ v: `place:${p.id}`, label: p.name, sub: p.path, group: 'places' })
   return out
 }
-const intoBody = (v) => (v === 'downloads' ? { where: 'downloads' } : v.startsWith('pane:') ? { where: 'pane', pane: v.slice(5) } : { where: 'place', place: v.slice(6) })
+export const intoBody = (v) => (v === 'downloads' || v === 'inbox' ? { where: v } : v.startsWith('pane:') ? { where: 'pane', pane: v.slice(5) } : { where: 'place', place: v.slice(6) })
 // The first that needs nothing asked: Downloads, else the first agent's folder there.
 const firstInto = (opts) => (opts.find((o) => !o.off) || {}).v || null
 
@@ -58,7 +60,7 @@ function IntoField({ opts, value, onChange, device, here, asks }) {
   )
 }
 
-function HostedNote({ hosted, total, device }) {
+export function HostedNote({ hosted, total, device }) {
   if (!hosted || !(total > BIG)) return null
   return (
     <p className="xfer-note small" role="note"><Icon name="info" size={12} /> <span>
@@ -198,15 +200,24 @@ async function sendOne(u) {
     }
   }
 }
-// files: a FileList or File[]; into: where (as the server takes it); device: what it's called.
+// files: a FileList or File[] (or anything with a name, a size and slice(): src/share's files the
+// phone holds); into: where (as the server takes it); device: what it's called. Each is sent in its
+// turn; what's returned is each one's copy, whose done settles once it's in (state 'done', with
+// result: where it landed) or isn't (its error).
 export function sendFiles(list, into, device) {
+  const out = []
   for (const file of [...list]) {
     const u = { key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, file, name: file.name, size: file.size, got: 0, into, device, state: 'queued', ctl: new AbortController(), at: Date.now() }
     uploads.set(u.key, u)
-    line = line.then(() => (u.ctl.signal.aborted ? null : sendOne(u)))
+    const turn = line.then(() => (u.ctl.signal.aborted ? null : sendOne(u)))
+    line = turn
+    u.done = turn.then(() => u, () => u)
+    out.push(u)
   }
   tell()
+  return out
 }
+export const stopSending = (u) => stopUpload(u)
 const stopUpload = (u) => { u.ctl.abort(); if (u.inc) fetch(apiUrl(`/transfers/in/${enc(u.inc)}`), { method: 'DELETE' }).catch(() => {}); u.state = 'stopped'; tell() }
 const againUpload = (u) => { if (!u.file) return; u.ctl = new AbortController(); u.state = 'queued'; line = line.then(() => sendOne(u)); tell() }
 function useUploads() {

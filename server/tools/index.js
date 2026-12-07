@@ -15,6 +15,14 @@
 // A tool with a screen of its own (Network Speed, What's Using Space, Battery Health, Disk Speed:
 // machine.js) takes no file either: it reads this computer, says how far it's got as it goes, and
 // what it found is kept, for the screen and the phone (screen). One of each runs at a time.
+//
+// A long job keeps going with the window closed (it runs here, not in the window): once it has run a
+// few seconds the computer is kept awake until no job runs (awake.js), its progress is said to the
+// desktop app (the Dock, the menu bar) and Home (jobs()), and as it ends, a notification (ended).
+//
+// AI apps (bridge_tool, door mcp) and Terminal (`bridge-ai tool`, door cli) run only the tools you
+// let them (appsMay, src/tools.js); Terminal may name a folder for what's made (out), and nothing
+// is written outside it.
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -23,11 +31,16 @@ import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { spawnTool } from '../screenhelper.js'
 import { TOOLS, ASKS, GROUPS, fits, extOf, PICTURES } from '../../src/tools.js'
+import { placeEn } from '../../shared/places.js'
 import * as pdf from './pdf.js'
+import * as pdfforms from './pdfforms.js'
+import * as docpdf from './docpdf.js'
+import * as pdfextra from './pdfextra.js'
 import * as pictures from './pictures.js'
 import * as text from './text.js'
 import * as local from './local.js'
 import * as machine from './machine.js'
+import * as space from './space.js'
 import { readable } from '../doctext.js'
 import { why, ToolError } from './why.js'
 
@@ -36,23 +49,34 @@ const RUN = {
   'pdf-merge': pdf.merge, 'pdf-split': pdf.split, 'pdf-compress': pdf.compress, 'pdf-searchable': pdf.searchable,
   'pdf-protect': pdf.protect, 'pdf-unlock': pdf.unprotect, 'pdf-redact': pdf.redact, 'pdf-rotate': pdf.rotate,
   'pdf-reorder': pdf.reorder, 'pdf-extract': pdf.extract, 'pdf-delete': pdf.remove, 'images-to-pdf': pdf.fromPictures,
+  'pdf-forms': pdfforms.forms, 'pdf-to-images': pdfextra.pdfToImages, 'pdf-crop': pdfextra.pdfCrop,
+  'pdf-page-numbers': pdfextra.pdfPageNumbers, 'md-to-pdf': docpdf.mdToPdf, 'web-to-pdf': docpdf.webToPdf,
+  'office-to-pdf': docpdf.officeToPdf, 'pdf-translate': pdfextra.pdfTranslate,
   'img-convert': pictures.convert, 'img-compress': pictures.compress, 'img-resize': pictures.resize, 'img-strip': pictures.strip,
   'img-cutout': pictures.cutout, 'img-faces': pictures.faces, 'img-watermark': pictures.watermark,
+  'img-rotate': pictures.rotate, 'img-crop': pictures.crop, 'img-redact': pictures.redact,
   'text-capture': text.capture, 'text-extract': text.extract, 'text-translate': text.translate, 'text-speak': text.speak,
   words: local.words, json: local.json, 'csv-json': local.csvJson, hash: local.hash, diff: local.diff,
-  'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed,
+  'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed, 'space-recs': space.recommend,
 }
-export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say']
+export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say', 'cli']
+// The doors other AI apps come in by: only the tools you let them run (appMay).
+export const APP_DOORS = new Set(['mcp', 'cli'])
+// The options that let a run fetch from the web (docpdf.js): never from another app (APP_DOORS).
+const OUTBOUND = ['allowRemoteImages', 'allowRemoteAssets']
 
 // What the server gives it (index.js): root ids to folders (rootOf), Studio's home's roots
 // (explorer.js), files.js's safePath, where files sent from a device are kept (uploads), Downloads,
 // the usage counts, AI Assist's model (model: { pick(text), reply }), the voices (voice), a
 // document's words (textOf), and this build's folder (root); and for the screens (machine.js), where
-// what they found is kept, the folders macOS asks about, the drives and this computer's name.
+// what they found is kept, the folders macOS asks about, the drives and this computer's name. For
+// long jobs: what keeps the computer awake (awake: awake.js keeper), and ended(job, ms), said as each
+// ends; appMay(tool): whether AI apps and Terminal may run it.
 let deps = {}
 export function configure(d) {
   deps = d
-  machine.configure({ kept: d.kept, guardOf: d.guardOf, cloudOf: d.cloudOf, mayLook: d.mayLook, noteAsked: d.noteAsked, keptOut: d.keptOut, drives: d.drives, locate: d.locate, notFromAfar: d.notFromAfar })
+  machine.configure({ kept: d.kept, guardOf: d.guardOf, cloudOf: d.cloudOf, mayLook: d.mayLook, noteAsked: d.noteAsked, keptOut: d.keptOut, drives: d.drives, locate: d.locate, notFromAfar: d.notFromAfar, relay: d.relay })
+  space.configure({ guardOf: d.guardOf, mayLook: d.mayLook, noteAsked: d.noteAsked, notFromAfar: d.notFromAfar, keptOut: d.keptOut, cloudOf: d.cloudOf, downloads: d.downloads, fullDisk: d.fullDisk, trash: d.trash, trashDir: d.trashDir })
 }
 
 // ---------- What this computer can run ----------
@@ -116,20 +140,38 @@ async function shape(t) {
     opts = [{ ...opts[0], choices: v.list.map((x) => [x.id, x.label]), default: v.list[0]?.id || '' }]
     takes = takes.filter((x) => (x === 'pdf' ? hasHelper() : x === 'rtf' ? IS_MAC : true))
   }
-  if (t.id === 'text-translate') {
+  if (t.id === 'text-translate' || t.id === 'pdf-translate') {
     const m = await deps.model?.pick?.('', { short: true }).catch((e) => ({ error: e.message })) || null
     note = m?.id ? { text: `The document's words go to ${m.label || 'your AI Assist model'} to be translated; the file stays here.` } : { text: m?.error || 'There\'s no model to translate with yet.', fix: 'Add one in Settings › Agents & Models › Model Providers.', blocked: true }
+  }
+  if (t.id === 'md-to-pdf') {
+    note = { text: 'External URLs and remote images are blocked by default. Nothing leaves this computer unless you turn on Allow remote images.' }
+  }
+  if (t.id === 'web-to-pdf') {
+    note = { text: 'Local HTML files stay on this computer with external resources blocked by default. Entering a web address fetches that page directly.' }
   }
   if (t.id === 'images-to-pdf' && !pictures.ok) takes = ['jpg', 'jpeg', 'png']
   // Count Words: the documents Bridge AI can read here (a PDF's words need a Mac's reader).
   if (t.id === 'words') takes = takes.filter((x) => ['txt', 'text', 'md', 'markdown'].includes(x) || readable(`x.${x}`))
   return { ...t, takes, opts, note }
 }
+// (A part of another's screen, within it, isn't offered on its own: Recommendations is What's Using
+// Space's.) freed: what went to the Trash from Recommendations lately, for Home.
 export async function catalog() {
-  const tools = (await Promise.all(TOOLS.map(shape))).filter(Boolean)
-  return { tools, asks: ASKS, groups: GROUPS, platform: process.platform, downloads: tilde(downloads()) }
+  const tools = (await Promise.all(TOOLS.filter((t) => !t.within).map(shape))).filter(Boolean)
+  return { tools, asks: ASKS, groups: GROUPS, platform: process.platform, downloads: tilde(downloads()), freed: space.freed() }
 }
 export const toolOf = async (id) => { const t = TOOLS.find((x) => x.id === id); return t ? shape(t) : null }
+// Whether AI apps and Terminal may run it (its switch in Tools They Can Run).
+export const appMay = (t) => !deps.appMay || !!deps.appMay(t)
+// The tools AI apps (bridge_tool) and Terminal (`bridge-ai tool`) are offered, each with whether
+// you let them run it (on): those that take files. Not here: what needs someone at the computer
+// (Capture Text), what sends a document to a model (Translate: the app calling can translate it
+// itself), one that opens its own place in the app, and one that can't run until something's set up.
+const NOT_FOR_APPS = new Set(['text-capture', 'text-translate', 'pdf-translate'])
+export async function forApps() {
+  return (await catalog()).tools.filter((t) => !t.link && t.files !== 'none' && !NOT_FOR_APPS.has(t.id) && !t.note?.blocked).map((t) => ({ ...t, on: appMay(t) }))
+}
 
 // ---------- Where files are ----------
 const HOME = os.homedir()
@@ -196,14 +238,49 @@ export const get = (id) => view(jobs.get(id))
 export const job = (id) => jobs.get(id)
 // A tool's latest job here (running, or how the last one ended).
 const latestOf = (tool) => [...jobs.values()].filter((j) => j.tool === tool).at(-1) || null
+// The jobs running here, and the ones that ended in the last 10 minutes (the latest 8), for Home,
+// the Tools page, the menu bar and the Dock: wherever they were started (another window, the
+// phone, an AI app), as they move. awake: whether the computer is kept awake for them now.
+const RECENT_MS = 10 * 60_000
+export function active() {
+  const all = [...jobs.values()].filter((j) => !j.tool || !TOOLS.find((t) => t.id === j.tool)?.screen)
+  const now = all.filter((j) => j.state === 'running')
+  const ended = all.filter((j) => j.state !== 'running' && Date.now() - Date.parse(j.ended || 0) < RECENT_MS).slice(-8).reverse()
+  return { running: now.map(view), ended: ended.map(view), awake: !!deps.awake?.now() }
+}
+
+// ---------- Long jobs ----------
+// Kept awake once one has run a few seconds (a quick one needs nothing), until none runs.
+const AWAKE_AFTER = 3000
+const LONG_MS = 10_000
+function awakeFor(j) {
+  if (!deps.awake) return
+  const t = setTimeout(() => { if (j.state === 'running') { deps.awake.hold('tools'); deps.changed?.(view(j)) } }, AWAKE_AFTER)
+  t.unref?.()
+  j.promise.finally(() => {
+    clearTimeout(t)
+    if (![...jobs.values()].some((x) => x.state === 'running')) deps.awake.letGo('tools')
+  })
+}
 
 // A screen's state (machine.js): what it found the last few times, kept on this computer; the job
 // running now or how the last one ended; and what it shows before anything runs (the disk a folder
 // is on, where the network test goes). The same for this computer's window and a phone.
-export async function screen(id, { folder = '', here = true } = {}) {
+// person (Recommendations): whether whoever asks may move to the Trash: 'window', 'phone' or null.
+export async function screen(id, { folder = '', here = true, person = null } = {}) {
   const t = await toolOf(id)
   if (!t?.screen) throw Object.assign(why(TOOLS.some((x) => x.id === id && x.screen) ? 'That tool isn\'t on this computer.' : 'There\'s no screen by that name.', null), { status: 404 })
-  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })) }
+  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })), ...(id === 'space-recs' ? { freed: space.freed(), here, person, aside: space.aside() } : {}) }
+}
+// What a stopped server left set aside as it moved Recommendations to the Trash: back, or said (space.js).
+export const settleSpace = () => space.settle()
+// Recommendations' ticked ones, to the Trash (space.js): only after the person saw every path and
+// said OK, on the computer or a phone. Not while a look is running (what it finds would change).
+export async function spaceTrash({ at, items, here = true, by = null }) {
+  if (latestOf('space-recs')?.state === 'running') throw why('Recommendations are still looking.', 'Wait for it to finish, then pick again.')
+  const r = await space.trash({ at, items, here, by })
+  deps.changed?.(null)
+  return { ...r, computer: deps.name?.() || null }
 }
 export function stop(id) {
   const j = jobs.get(id)
@@ -222,19 +299,21 @@ export function outFile(id, n) {
 
 // Runs a tool: { tool, inputs, opts, door, here, phone }. Settles with the job once it's done, or
 // after wait ms (a window asks again for the rest).
-export async function run({ tool: id, inputs = [], opts = {}, door = 'page', here = true, phone = false }, { wait = 1500 } = {}) {
+export async function run({ tool: id, inputs = [], opts = {}, door = 'page', here = true, phone = false, out = null }, { wait = 1500 } = {}) {
   const t = await toolOf(id)
   if (!t) throw why(TOOLS.some((x) => x.id === id) ? 'That tool can\'t run on this computer.' : 'There\'s no tool by that name.', null)
+  if (APP_DOORS.has(door) && deps.appMay && !deps.appMay(t)) throw Object.assign(why(`${t.name} is turned off for AI apps and Terminal.`, `You can turn it on in Bridge AI: ${placeEn('mcp-server')} › Tools They Can Run.`), { code: 'toolOff' })
   if (t.link) throw why(`${t.name} opens in its own place in Bridge AI.`, null)
   if (!RUN[t.id]) throw why(`${t.name} works in its form in Bridge AI, as you type or paste: it takes no file.`, null)
   if (t.note?.blocked) throw why(t.note.text, t.note.fix || null)
   if ((t.needs || []).includes('here') && !here) throw why(`${t.name} works at the computer itself.`, null)
   // One of each screen's at a time: asked again while it runs, it's the one running.
   if (t.screen) { const now = latestOf(t.id); if (now?.state === 'running') return view(now) }
+  if (t.id === 'space-recs' && space.isMoving()) throw why('Recommendations are moving what you picked to the Trash.', 'Look again once that\'s done.')
   const files = await Promise.all((Array.isArray(inputs) ? inputs : []).slice(0, 500).map((x) => resolve(x, { here })))
   const names = files.map((f) => f.name)
   if (t.files === 'none' && files.length) throw why(`${t.name} takes no files.`, null)
-  if (t.files !== 'none' && !files.length) throw why(`Pick ${t.files === 'join' ? 'the files' : 'a file'} for ${t.name}.`, null)
+  if (t.files !== 'none' && !files.length && !t.optionalFiles) throw why(`Pick ${t.files === 'join' ? 'the files' : 'a file'} for ${t.name}.`, null)
   if (t.files === 'join' && files.length < (t.min || 1)) throw why(`${t.name} needs ${t.max === t.min ? '' : 'at least '}${t.min} files.`, 'Add another.')
   if (t.max && files.length > t.max) throw why(`${t.name} takes ${t.max} files at a time.`, null)
   if (!fits(t, names, { takes: t.takes })) {
@@ -242,10 +321,17 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
     throw why(t.files === 'one' && files.length > 1 ? `${t.name} takes one file at a time.` : `${t.name} can't take ${odd ? odd.name : 'these files'}${odd?.ext ? `: it takes ${kinds(t.takes)}` : ''}.`, null)
   }
   const values = checked(t, opts)
+  const into = out ? await outFolder(out, here) : null
+  // Asked by another app (over MCP, mcptools.js, or Terminal's bridge-ai tool), a run fetches nothing
+  // from the web, whatever its options say: no web address, no remote pictures or assets.
+  if (APP_DOORS.has(door)) {
+    if (values.url) throw why(door === 'mcp' ? `Over MCP, ${t.name} converts files in Places only, not web addresses.` : `From Terminal, ${t.name} converts files only, not web addresses.`, null)
+    for (const k of OUTBOUND) if (k in values) values[k] = false
+  }
   if (waiting.length >= 20) throw why('Too many tools are waiting their turn already.', 'Try again once some of them are done.')
   const j = {
     id: crypto.randomBytes(6).toString('hex'), tool: t.id, name: t.name, state: 'running', at: new Date().toISOString(), door: DOORS.includes(door) ? door : 'page',
-    total: Math.max(1, files.length), done: 0, notes: [], text: null, error: null, files, outputs: [], ctl: new AbortController(),
+    total: Math.max(1, files.length), done: 0, notes: [], text: null, error: null, files, outputs: [], ctl: new AbortController(), into,
   }
   jobs.set(j.id, j)
   // The latest 40 kept (one running or waiting is never let go, so it can always be seen and stopped).
@@ -258,7 +344,7 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
       // Its own folder for its work, made new (no name another program could have made first).
       tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'bridge-tool-'))
       await prepare(j, t)
-      const said = await RUN[t.id](context(j, t, values, tmp, here))
+      const said = await RUN[t.id](context(j, t, values, tmp, here, into))
       if (typeof said === 'string' && said) j.notes.push(said)
       j.state = 'done'
     } catch (e) {
@@ -275,11 +361,28 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
       if (tmp) await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {})
       free()
       deps.changed?.(view(j))
+      deps.ended?.(view(j), Date.parse(j.ended) - Date.parse(j.at))
     }
     return view(j)
   })()
+  awakeFor(j)
   await Promise.race([j.promise, new Promise((ok) => setTimeout(ok, wait))])
   return view(j)
+}
+// A folder given for what's made (Terminal's --out): one that's there, on a disk Bridge AI reads,
+// not one that holds keys; asked from afar, not one macOS hasn't let Bridge AI into.
+async function outFolder(dir, here) {
+  const abs = path.resolve(String(dir).replace(/^~(?=$|[\\/])/, HOME))
+  const loc = await deps.locate?.(abs).catch(() => null)
+  if (!loc) throw why(`${path.basename(abs) || abs} isn't on a disk Bridge AI can read.`, null)
+  const root = await deps.rootOf(loc.root).catch((e) => { throw why(e.message, null) })
+  try { deps.notFromAfar?.(abs, { here }) } catch (e) { throw why(e.message, null) }
+  let at
+  try { at = await deps.safePath(root, loc.path) } catch (e) { throw e.code === 'keptOut' ? why('Bridge AI keeps out of that folder: it holds keys.', null) : why(`There's no folder ${path.basename(abs)}.`, 'Make it first, or give a folder that\'s there.') }
+  const st = await fsp.stat(at.real).catch(() => null)
+  if (!st) throw why(`There's no folder ${path.basename(abs)}.`, 'Make it first, or give a folder that\'s there.')
+  if (!st.isDirectory()) throw why(`${path.basename(abs)} isn't a folder.`, null)
+  return at.real
 }
 const safeName = (n) => { const x = String(n || '').replace(/[\\/:\u0000-\u001f]+/g, '_').trim().slice(0, 200); return !x || /^\.+$/.test(x) ? 'file' : x }
 const kinds = (list) => { const u = [...new Set((list || []).map((x) => x.toUpperCase().replace('JPEG', 'JPG')))]; return u.length > 4 ? `${u.slice(0, 4).join(', ')} and more` : u.join(', ') }
@@ -297,16 +400,19 @@ function checked(t, opts) {
     else if (o.type === 'choice') { x = String(x); if (o.choices.length && !o.choices.some(([c]) => c === x)) x = o.default }
     // A language by its code ("es", "pt-BR"), nothing else: it names the file, and goes to the model.
     else if (o.type === 'language') { x = String(x).trim(); if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/i.test(x)) x = '' }
-    else x = String(x).slice(0, o.type === 'lines' ? 20000 : 2000)
+    else {
+      const s = x && typeof x === 'object' ? JSON.stringify(x) : String(x)
+      x = s.slice(0, o.type === 'paste' ? 500000 : o.type === 'lines' ? 20000 : 2000)
+    }
     v[o.id] = x
   }
-  const shown = (o) => !o.when || Object.entries(o.when).every(([k, want]) => v[k] === want)
+  const shown = (o) => !o.when || Object.entries(o.when).every(([k, want]) => (Array.isArray(want) ? want.includes(v[k]) : v[k] === want))
   for (const o of t.opts || []) if (o.required && shown(o) && (v[o.id] === '' || v[o.id] == null)) throw why(`${o.label} is needed for ${t.name}.`, null)
   return v
 }
 
 // What a tool's function is given (pdf.js, pictures.js, text.js use it).
-function context(j, t, opts, tmpDir, here) {
+function context(j, t, opts, tmpDir, here, into = null) {
   const signal = j.ctl.signal
   const check = () => { if (signal.aborted) throw why('Stopped.', null) }
   // Where a file sent from a device goes: Downloads, or, asked from a device while macOS hasn't let
@@ -318,7 +424,10 @@ function context(j, t, opts, tmpDir, here) {
   }
   let away = false
   const notedAway = () => { if (!away) { away = true; j.notes.push('Kept on the computer in Bridge AI\'s own folder (macOS hasn\'t let Bridge AI into Downloads yet): Save brings it to this device.') } }
-  const outDir = async (from) => (from?.upload ? sentTo() : from?.dir || sentTo())
+  // (A folder given for what's made: there, and nowhere else. For an AI app or Terminal, beside the
+  // file or there, never Downloads instead: what it can't write there, it says.)
+  const outDir = async (from) => (into || (from?.upload ? sentTo() : from?.dir || sentTo()))
+  const strict = !!into || APP_DOORS.has(j.door)
   // A new file, never over one: name, then "name 2", "name 3"…; in Downloads when its folder can't be
   // written. data: bytes, or { file } (made elsewhere, copied in). A name is only ever a name: no
   // folder in it, never . or ..
@@ -342,6 +451,7 @@ function context(j, t, opts, tmpDir, here) {
         return out
       } catch (e) {
         if (e.code === 'EEXIST') continue
+        if (['EACCES', 'EPERM', 'EROFS'].includes(e.code) && strict) throw why(`Bridge AI can't write in the folder ${into ? path.basename(into) : `${from?.name || 'the file'} is in`}.`, into ? 'Give a folder it can write in.' : 'Give a folder it can write in (--out), or copy the file somewhere it can.')
         if (['EACCES', 'EPERM', 'EROFS'].includes(e.code) && !moved && !dir) { at = sentTo(); moved = true; n = 0; continue }
         throw why(`The new file couldn't be saved: ${e.code === 'ENOSPC' ? 'the disk is full' : plain(e)}.`, e.code === 'ENOSPC' ? 'Make some room on the disk and try again.' : null)
       }
@@ -413,7 +523,7 @@ const pbcopy = (text) => new Promise((resolve) => {
 
 // Before a run that needs one: the model a translation goes to, and the voices to read with.
 async function prepare(j, t) {
-  if (t.id === 'text-translate') {
+  if (t.id === 'text-translate' || t.id === 'pdf-translate') {
     const bytes = (j.files || []).reduce((n, f) => n + (f.size || 0), 0)
     const tokens = Math.ceil(bytes / 3.2) + 500
     const m = await deps.model.pick('', { tokens, short: bytes <= 24_000 }).catch((e) => { throw why(e.message, 'Add a model in Settings › Agents & Models › Model Providers.') })

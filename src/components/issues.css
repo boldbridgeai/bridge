@@ -37,9 +37,10 @@
 .is-menu { display: grid; }
 .is-err { flex-basis: 100%; }
 .is-fix { margin: 6px 2px 10px; }
-.is-empty { display: grid; justify-items: center; gap: 8px; margin: 32px 12px; text-align: center; color: var(--ink-2); font-size: 13px; }
-.is-empty p { max-width: 420px; margin: 0; }
-.is-none, .is-note, .is-repo-err { margin: 6px 4px; }
+/* No repositories yet, or no git: what Issues lists, and starting an agent (layout.jsx NextStep). */
+.next.is-empty { margin: 24px auto; }
+.is-note, .is-repo-err { margin: 6px 4px; }
+.next.inline.is-none { margin: 6px 0; }
 .is-issue { display: grid; gap: 8px; }
 .is-issue-title { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.35; }
 .is-issue-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

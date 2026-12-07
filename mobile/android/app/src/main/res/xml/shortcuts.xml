@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Long-press the app icon: Cloud agents, whether or not a computer is paired (MainActivity). -->
+<!-- Long-press the app icon: Cloud agents and the phone's own tools, whether or not a computer is
+     paired (MainActivity). -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="cloud"
@@ -9,6 +10,17 @@
         android:shortcutLongLabel="@string/cloud_long">
         <intent
             android:action="dev.bridgeai.phone.CLOUD"
+            android:targetPackage="dev.bridgeai.phone"
+            android:targetClass="dev.bridgeai.phone.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="tools"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_tools"
+        android:shortcutShortLabel="@string/tools_short"
+        android:shortcutLongLabel="@string/tools_long">
+        <intent
+            android:action="dev.bridgeai.phone.TOOLS"
             android:targetPackage="dev.bridgeai.phone"
             android:targetClass="dev.bridgeai.phone.MainActivity" />
     </shortcut>

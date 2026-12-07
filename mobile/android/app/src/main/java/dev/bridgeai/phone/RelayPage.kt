@@ -49,9 +49,11 @@ object RelayPage {
     private val RELAYS_OWN = setOf("/_relay/health")
 
     // A request to one of your relays' addresses: its answer, or null to let it go to the relay.
-    fun serve(context: Context, url: Uri, method: String?): WebResourceResponse? {
+    // What you shared from another app (/_relay/shared/<id>/<n>) comes from the app (SharedFiles).
+    fun serve(context: Context, url: Uri, method: String?, headers: Map<String, String>? = null): WebResourceResponse? {
         val path = url.path.takeUnless { it.isNullOrEmpty() } ?: "/"
         if (path in RELAYS_OWN) return null
+        if (path.startsWith("/_relay/shared/") && (method == null || method == "GET")) return SharedFiles.serve(context, path, headers?.entries?.find { it.key.equals("Range", ignoreCase = true) }?.value)
         val name = OWN[path]
         if (name == null || (method != null && method != "GET")) return missing()
         val bytes = runCatching { context.assets.open("relay/$name").use { it.readBytes() } }.getOrNull() ?: return missing()

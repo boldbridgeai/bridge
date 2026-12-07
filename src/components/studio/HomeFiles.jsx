@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
+import { NextStep } from '../layout.jsx'
 import { api, apiUrl, BASE, refetch, usePoll, onThisComputer } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { canAddPlace } from '../Transfers.jsx'
@@ -21,6 +22,8 @@ import { useTools, offerTools, toolsFor, shareSelection, dropSelection } from '.
 // folder's files are (a click picks one, a double-click opens it). Add a folder: one of your places
 // (the sidebar's Places), looked through from then on.
 export const KIND_ICON = { doc: 'doc', sheet: 'grid', deck: 'screen', pdf: 'file', page: 'code', board: 'shapes' }
+// Each kind's app-icon colour, as its New card's picture has it (Markdown's is plain).
+export const KIND_COLOR = { doc: 'blue', md: 'gray', sheet: 'green', deck: 'orange', pdf: 'red', page: 'purple', board: 'teal' }
 export const KINDS = [
   ['doc', tx('Documents'), tx('No documents found: Word, Markdown or text files.')],
   ['deck', tx('Presentations'), tx('No presentations found: PowerPoint files or Markdown decks.')],
@@ -99,7 +102,7 @@ export function useYourFiles(recent) {
 // double-click, Enter or ⌘↓ opens it, Space shows it in Quick Look, and the arrow keys go up and down
 // the list (keys: where Explorer.jsx hands them while it's shown; focus: back to it after Quick
 // Look). tap: a phone's, where a tap opens it. Open beside each opens it at once.
-export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpen, tap = false, keys = null, focus = null }) {
+export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpen, tap = false, keys = null, focus = null, newOf = null }) {
   const { found, looking, look, boards, rows, recentRows } = files
   const [note, setNote] = useState(null) // { text, error }: what came of Open in app
   useEffect(() => { if (!note || note.error) return undefined; const id = setTimeout(() => setNote(null), 4000); return () => clearTimeout(id) }, [note])
@@ -118,6 +121,9 @@ export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpe
       : !rows.length ? t('No documents, sheets, decks or PDFs yet. One you open from a folder here or an agent\'s Files, start with New, or keep in a folder you add shows here.')
         : t('Nothing opened or changed in the last 30 days. Pick a kind or a folder to see the rest.')
   const own = (!needle && kind && OWN_LIST[kind[0]]) || null
+  // The way to start one, where the list is empty (not a search, and not Recent while New's cards are
+  // on the page, before there are any files at all).
+  const make = !needle && newOf && (kind || rows.length) ? newOf(kind?.[0]) : null
   // What opening one does: Studio's editor; a kind Studio doesn't open (an older Word file,
   // Keynote…), its own app, from a window on its computer; else (null) Quick Look shows it.
   const openOf = (f) => (f.opens === false ? (inApp ? () => openInApp(f) : null) : () => onOpen({ root: f.root, path: f.path }))
@@ -172,7 +178,16 @@ export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpe
             )
           })}
           {looking && !found && <div className="sd-files-row wait" role="row"><span role="gridcell" className="muted small"><Icon name="refresh" size={12} className="spin" /> {t('Looking for your files…')}</span></div>}
-          {!shown.length && (found || !looking) && <div className="sd-files-none" role="row"><span role="gridcell">{none}</span></div>}
+          {!shown.length && (found || !looking) && (
+            <div className="sd-files-none" role="row">
+              <div role="gridcell">
+                <NextStep icon={needle ? 'search' : kind ? KIND_ICON[kind[0]] : 'clock'} color={needle ? 'gray' : kind ? KIND_COLOR[kind[0]] : 'orange'}
+                  actions={make && <button type="button" className="btn small primary" onClick={make.run}><Icon name="plus" size={12} /> {make.label}</button>}>
+                  {none}
+                </NextStep>
+              </div>
+            </div>
+          )}
         </div>}
       </div>
       {pick.look && (

@@ -27,6 +27,7 @@ const strainDesk = require('./strain.js')
 const meetPowerDesk = require('./meetpower.js')
 const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
+const toolProgressDesk = require('./toolprogress.js')
 const senders = require('./senders.js')
 const screenpick = require('./screenpick.js')
 const look = require('./look.js')
@@ -86,7 +87,25 @@ const machinePage = (u) => { try { const x = new URL(String(u)); return x.protoc
 // This server's API, or another computer's through it (/m/<id>/api/: @screen takes the window's proof
 // from there, server/machines.js personOf).
 const API_PATH = /^(\/m\/[A-Za-z0-9_-]{1,20})?\/api\//
-const fetch = (u, o = {}) => globalThis.fetch(u, ownServer(u) && (!BUNDLED || gate.proven) ? { ...o, headers: { ...(o.headers || {}), authorization: `Bearer ${apiKey()}` } } : o)
+const bodySha = (b) => {
+  if (b == null || b === '') return ''
+  if (typeof b === 'string') return crypto.createHash('sha256').update(b, 'utf8').digest('hex')
+  if (Buffer.isBuffer(b) || b instanceof Uint8Array) return b.byteLength ? crypto.createHash('sha256').update(b).digest('hex') : ''
+  return null
+}
+const ownHeaders = (u, o) => {
+  const headers = { ...(o.headers || {}), authorization: `Bearer ${apiKey()}` }
+  const hasWin = Object.keys(headers).some((k) => k.toLowerCase() === 'x-bridge-window')
+  if (!hasWin && rootOk && serverProven() && API_PATH.test(new URL(String(u)).pathname)) {
+    const sha = bodySha(o.body)
+    if (sha != null) {
+      const mac = windowAuth.windowHeader(appKeys().window, o.method || 'GET', String(u), { at: `127.0.0.1:${SERVER_PORT}`, body: sha })
+      if (mac) headers['X-Bridge-Window'] = mac
+    }
+  }
+  return headers
+}
+const fetch = (u, o = {}) => globalThis.fetch(u, ownServer(u) && (!BUNDLED || gate.proven) ? { ...o, headers: ownHeaders(u, o) } : o)
 // What's at the app's address (servergate.js): its server's ports and each linked computer's
 // (machines.json, below), by any way a window reaches them, and another name for this computer at one.
 const servergate = require('./servergate.js')
@@ -1306,7 +1325,7 @@ ipc.handle('bridge:screen-restart', async (e) => (fromApp(e) && IS_MAC ? bridgeS
 let remote = null
 let remoteShared = null
 ipc.handle('bridge:remote-sources', async (e) => (fromApp(e) && remote ? remote.sources() : null))
-ipc.handle('bridge:remote-thumbs', async (e) => (fromApp(e) && remote ? remote.thumbs() : null))
+ipc.handle('bridge:remote-thumbs', async (e) => (fromApp(e) && remote && remote.isCapture(e.sender) ? remote.thumbs() : null))
 ipc.handle('bridge:remote-control-ask', async (e) => {
   if (!fromApp(e) || !remote) return null
   if (!IS_MAC) return 'ok'
@@ -1416,13 +1435,41 @@ async function connect() {
 
 // The page title carries the "needs you" count: "(2) Bridge AI". Mirror it on the Dock icon (macOS)
 // or the taskbar (Windows, Linux).
+// While a tool's long job runs and nothing needs you, the badge says how far it's got (a Mac:
+// toolprogress.js), with the window closed too.
 let lastCount = 0
 function updateBadge(title) {
   const n = Number(/^\((\d+)\)/.exec(title || '')?.[1] || 0)
-  if (app.dock) app.dock.setBadge(n ? String(n) : '')
-  else app.setBadgeCount?.(n)
+  paintBadge(n)
   if (n > lastCount && !win?.isFocused()) app.dock?.bounce('informational')
   lastCount = n
+}
+function paintBadge(n = lastCount) {
+  if (app.dock) app.dock.setBadge(n ? String(n) : toolProgress?.badge() || '')
+  else app.setBadgeCount?.(n)
+}
+// A tool's long job (server/tools/): the Dock's progress bar and badge, and a notification as it
+// ends (toolprogress.js), from the app's feed (event: tools); the menu bar shows it too.
+const toolProgress = toolProgressDesk.create({
+  app, BrowserWindow, Notification,
+  repaint: () => paintBadge(),
+  focused: () => !!(win && !win.isDestroyed() && win.isFocused() && win.isVisible()),
+  open: () => {
+    tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {})
+  },
+})
+
+// Pass It: something passed to this computer from another of your devices (server/passit.js),
+// said once, quietly; a click opens Settings › Devices & Access › Pass It, where it's listed.
+const passedLive = new Map() // id -> Notification (kept so macOS doesn't drop the click handler)
+function notifyPassed(x) {
+  if (!Notification.isSupported() || typeof x?.title !== 'string') return
+  const n = new Notification({ title: x.title.slice(0, 120), body: String(x.body || '').slice(0, 200), silent: true })
+  n.on('click', () => { tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'passit' } }))`, true).catch(() => {}); passedLive.delete(x.id) })
+  n.on('close', () => passedLive.delete(x.id))
+  passedLive.set(x.id, n)
+  if (passedLive.size > 20) passedLive.delete(passedLive.keys().next().value)
+  n.show()
 }
 
 // Agent notifications come from Bridge AI itself: watch the server's live fleet feed and post one
@@ -1498,12 +1545,18 @@ async function watchFleet() {
           const over = /^event: sign-start-over$/m.test(block)
           const foot = /^event: footprint$/m.test(block)
           const callsSaid = /^event: calls$/m.test(block)
-          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !/^event: fix-ask$/m.test(block)) continue
+          const toolsSaid = /^event: tools$/m.test(block)
+          const passed = /^event: passed$/m.test(block)
+          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !/^event: fix-ask$/m.test(block)) continue
           const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')
           // (Only from the server the app proved it started: servergate.js.)
           if (!gate.feed()) continue
           // The card's calls changed (or, as it connects, that it says so): looked at now (watchCalls).
           if (callsSaid) { callsPushed = true; floatLook?.(); continue }
+          // A tool's job moved, started or ended (server/tools/index.js active()).
+          if (toolsSaid) { try { const st = JSON.parse(data); toolProgress.update(st); menuBar?.jobs(st) } catch { /* partial frame */ } continue }
+          // Something passed to this computer from another of your devices (server/passit.js).
+          if (passed) { try { notifyPassed(JSON.parse(data)) } catch { /* partial frame */ } continue }
           // What Bridge AI Uses: the page is looking (the app says its processes now), or Close that window.
           if (foot) { try { const f = JSON.parse(data); if (f.close) footprint?.close(f.close); else footprint?.ask() } catch { /* partial frame */ } continue }
           if (over) { if (BUNDLED && appKeys().startOver()) startOverServer().catch(() => {}); continue }
@@ -1512,6 +1565,8 @@ async function watchFleet() {
       }
     } catch { /* server down or restarting; retry */ }
     callsPushed = false // (a server that comes back says so again)
+    // (And its tools' jobs: none shown running while it's gone; it says them again as it comes back.)
+    toolProgress.update({ running: [], ended: [] }); menuBar?.jobs({ running: [] })
     // (Checked again before the windows send it anything, once the feed is back.)
     serverGone()
     // The feed gone: nobody is known to be viewing this screen until it says so again (it does as it
@@ -1906,6 +1961,7 @@ function startMenuBar() {
     showApp: () => { if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
     quit: () => app.quit(),
     settingsAt: () => placeNames?.placeEn('you') || 'Settings › You',
+    notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body, silent: true }).show() },
   })
 }
 // Settings › You › Menu Bar (System Tray on Windows and Linux): whether it can show on this computer

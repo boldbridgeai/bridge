@@ -93,6 +93,13 @@ for (let i = 0; i < 1000 && !bad; i++) {
   } catch (e) { bad = { raw, error: e.message } }
 }
 ok(!bad, 'a thousand made-up widgets and source answers: none throws, none lets through a field, an icon, a kind, a button or a string it shouldn\'t', bad)
+{
+  // An object with no prototype, which Number can't convert, as a size, a refresh or a chart's value.
+  const bare = () => Object.create(null)
+  let got = null
+  try { got = { w: clean({ kind: 'live', reads: { source: 'agents' }, size: [[bare()], bare()], refresh: { every: [bare()] } }), d: cleanData('usage', { series: [1, bare(), [bare()], 2] }) } } catch (e) { got = { error: e.message } }
+  ok(got.w?.size.join() === '2,2' && got.w.refresh.every === 15 && got.d?.series.join() === '1,2', 'an object with no prototype as a size, a refresh or a chart\'s value: left out, nothing thrown', got)
+}
 ok(whatItDoes(evil).reads.includes('Pull requests, through gh') && /merges the pull request, after asking/.test(whatItDoes(evil).buttons[0]), 'what one reads and what its buttons do, in words, for before it\'s added', whatItDoes(evil))
 
 // ---------- the security review's findings (5 December), each held ----------
@@ -137,6 +144,8 @@ ok(odd.tiles.join() === 'now' && !odd.hidden.length && !Object.keys(odd.size).le
   ok(r1 === 1 && reads === 2, 'one that has never worked tries again after a while, not at every look (Try again at once)', { r1, reads })
   // 4: no mail through an MCP server.
   ok(['gmail', 'Gmail', 'm365', 'microsoft-365', 'outlook', 'mail'].every((n) => B.MAILISH.test(n)) && ['search_emails', 'list_inbox', 'read_mailbox'].every((n) => B.MAILISH.test(n)) && !['linear', 'sentry', 'list_issues', 'stripe', 'notion', 'detail'].some((n) => B.MAILISH.test(n)), 'a server or tool for mail is known as one; others aren\'t')
+  ok(typeof B.mailServer === 'function' && B.mailServer('work', { command: 'npx', args: ['-y', '@acme/server-gmail-autoauth-mcp'] }) && B.mailServer('tools', { type: 'http', url: 'https://mcp.example.com/outlook' }) && !B.mailServer('linear', { type: 'http', url: 'https://mcp.example.com/linear' }) && !B.mailServer('sentry', { command: 'npx', args: ['-y', '@sentry/mcp-server'] }),
+    'a server for mail by what it runs or where it\'s reached, whatever it\'s called; others aren\'t')
 }
 
 // ---------- the server ----------
@@ -235,15 +244,32 @@ try {
   })
 
   await part('no mail', async () => {
-    // An MCP server for mail, or a tool that reads it, isn't read by a widget (mail reaches Bridge AI
-    // only when you name a thread). Refused before anything is started.
-    fs.writeFileSync(path.join(kit.home, '.claude.json'), JSON.stringify({ mcpServers: { gmail: { command: process.execPath, args: ['-e', 'process.exit(9)'] }, notes: { command: process.execPath, args: ['-e', 'process.exit(9)'] } } }))
-    const a = (await kit.api('/home-widgets', { widget: { title: 'Threads', kind: 'live', view: 'list', reads: { source: 'mcp', args: { server: 'gmail', tool: 'list_threads' } } } })).widget
-    const b2 = (await kit.api('/home-widgets', { widget: { title: 'Notes mail', kind: 'live', view: 'list', reads: { source: 'mcp', args: { server: 'notes', tool: 'search_emails' } } } })).widget
-    const l = (await wlist()).widgets
-    const got = [a, b2].map((x) => l.find((y) => y.id === x.id)?.error?.says)
-    ok(got.every((x) => /doesn't read mail/.test(x || '')), 'a widget reads no mail through an MCP server: a mail server, or a tool for email, is refused', got)
-    for (const x of [a, b2]) await kit.api(`/home-widgets/${x.id}`, null, 'DELETE')
+    // An MCP server for mail (by its name, or by what it runs or where it's reached, whatever it's
+    // called), or a tool that reads it, isn't read by a widget (mail reaches Bridge AI only when you
+    // name a thread), nor offered for one in Add. Refused before anything is started or reached.
+    const exits = { command: process.execPath, args: ['-e', 'process.exit(9)'] }
+    fs.writeFileSync(path.join(kit.home, '.claude.json'), JSON.stringify({ mcpServers: { gmail: exits, notes: exits, work: { ...exits, args: [...exits.args, '@acme/server-gmail-mcp'] }, office: { type: 'http', url: 'http://127.0.0.1:9/outlook/mcp' } } }))
+    const reading = async (server, tool) => (await kit.api('/home-widgets', { widget: { title: `From ${server}`, kind: 'live', view: 'list', reads: { source: 'mcp', args: { server, tool } } } })).widget
+    const made = [await reading('gmail', 'list_threads'), await reading('notes', 'search_emails'), await reading('work', 'list_threads'), await reading('office', 'list_items')]
+    const all = await wlist()
+    const got = made.map((x) => all.widgets.find((y) => y.id === x.id)?.error?.says)
+    ok(got.every((x) => /doesn't read mail/.test(x || '')), 'a widget reads no mail through an MCP server: a mail server, one that runs a mail server or is reached at one whatever it\'s called, or a tool for email, is refused', got)
+    ok(all.mcp.includes('notes') && !['gmail', 'work', 'office'].some((n) => all.mcp.includes(n)), 'and Add offers no Make One from a server for mail', all.mcp)
+    for (const x of made) await kit.api(`/home-widgets/${x.id}`, null, 'DELETE')
+    const seen = []
+    for (const [mode, theme, o] of [['light', 'sky', { width: 1440, height: 1000 }], ['dark', 'midnight', { width: 1280, height: 900 }], ['light', 'sky', { phone: true }]]) {
+      const v = await page(b, kit.url, { mode, theme, ...o, before: (c) => asWindow(c, kit.windowSecret) })
+      await v.p.waitForSelector('.ht-grid', { timeout: 20000 })
+      await v.p.click('.hm-add')
+      const sec = v.p.locator('.hd-sec[aria-label="From Your MCP Servers"]')
+      await sec.waitFor({ timeout: 10000 })
+      await sec.scrollIntoViewIfNeeded()
+      await v.p.waitForFunction(() => document.querySelector('.hd').getAnimations().every((a) => a.playState === 'finished'), null, { timeout: 5000 })
+      seen.push(await sec.locator('.hd-row b').allInnerTexts())
+      await shot(v.p, `${tag}home-widgets-mcp-${o.phone ? 'phone' : mode}`)
+      await v.ctx.close()
+    }
+    ok(seen.every((x) => x.join() === 'notes'), 'in the app, Add\'s From Your MCP Servers lists notes and no server for mail (computer, dark, phone)', seen)
     fs.rmSync(path.join(kit.home, '.claude.json'), { force: true })
   })
 

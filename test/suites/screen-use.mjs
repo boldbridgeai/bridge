@@ -446,11 +446,11 @@ try {
 
   await part('a locked screen', async () => {
     if (process.platform === 'linux') return skip('a locked screen', 'Linux says nothing of a locked screen, so nothing waits on one')
-    await studio.api('/remote/screen-lock', { locked: true })
+    await appCall('/remote/screen-lock', { locked: true })
     const s = await T.call('screenshot')
     const c = await T.call('click', { x: 10, y: 10 })
     ok(s.error && !s.image && /Studio's screen is locked, so nothing can be seen or pressed there until someone unlocks it/.test(s.text) && c.error && /locked/.test(c.text), 'locked: nothing seen or pressed, and it says so', [s.text, c.text])
-    await studio.api('/remote/screen-lock', { locked: false })
+    await appCall('/remote/screen-lock', { locked: false })
     ok(!(await T.call('screenshot')).error, 'unlocked: it sees it again')
   })
 
@@ -535,7 +535,7 @@ try {
   // ---------- the app here closing ----------
   await part('the Bridge AI app at Studio closing ends it', async () => {
     const ac = new AbortController()
-    const feed = fetch(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.23.0' }, signal: ac.signal }).then(async (r) => { for await (const _ of r.body) { /* read */ } }).catch(() => {})
+    const feed = win(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.23.0' }, signal: ac.signal }).then(async (r) => { for await (const _ of r.body) { /* read */ } }).catch(() => {})
     await sleep(500)
     await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen while the app is open' })
     ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given, the app open at Studio')

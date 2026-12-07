@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import Icon from './Icon.jsx'
+import Icon, { Gi, areaColor } from './Icon.jsx'
 import { t } from '../i18n/index.js'
 import { machineId } from '../api.js'
 
@@ -77,13 +77,14 @@ export function Handle({ axis = 'x', size, min, max, invert = false, onSize, onT
   )
 }
 
-// Window chrome shared by every pane: title, extras, and min/max/close controls.
-export function PaneHeader({ icon, title, subtitle, children, leading, minimized, maximized, onMinimize, onMaximize, onClose }) {
+// Window chrome shared by every pane: title, extras, and min/max/close controls. icon: its place's
+// app icon, in that place's colour (color, or Icon.jsx AREA_COLOR's for the icon).
+export function PaneHeader({ icon, color, title, subtitle, children, leading, minimized, maximized, onMinimize, onMaximize, onClose }) {
   return (
     <header className="pane-head" onDoubleClick={(e) => { if (e.target === e.currentTarget && onMaximize) onMaximize() }}>
       <div className="pane-title">
         {leading}
-        {icon && !leading && <span className="pane-icon"><Icon name={icon} size={15} /></span>}
+        {icon && !leading && <Gi icon={icon} color={color || areaColor(icon)} size={14} className="pane-icon" />}
         <div className="pane-titles">
           <h2>{title}</h2>
           {subtitle && <span className="pane-sub">{subtitle}</span>}
@@ -156,4 +157,20 @@ export function useWidth() {
     ro.current.observe(el)
   }, [])
   return [ref, w]
+}
+
+// What an empty place says: what goes here and what to do next (start one, try a sample, ask Chief
+// of Staff), under its place's icon, with the buttons that do it (actions). Its words: a line, or
+// paragraphs of their own. inline: a row in a list or a card rather than the middle of a pane.
+export function NextStep({ icon, color, title, children, actions, inline = false, className = '' }) {
+  return (
+    <div className={`next${inline ? ' inline' : ''}${className ? ` ${className}` : ''}`}>
+      {icon && <Gi icon={icon} color={color || areaColor(icon)} size={inline ? 15 : 22} className={inline ? 'gi-m' : 'gi-l'} />}
+      <div className="next-t">
+        {title && <h3>{title}</h3>}
+        {typeof children === 'string' ? <p>{children}</p> : children}
+      </div>
+      {actions && <div className="next-acts">{actions}</div>}
+    </div>
+  )
 }

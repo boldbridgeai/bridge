@@ -42,7 +42,8 @@ import { checks, ROOT, OUT, TEST, IS_MAC, IS_WIN, until, sleep } from '../lib/ha
 const { ok, skip, done } = checks('screen-helper')
 const require = createRequire(import.meta.url)
 const lib = require(path.join(ROOT, 'desktop', 'screenhelper.js'))
-const DIR = path.join(OUT, 'screen-helper')
+const tccDir = IS_MAC && ['Desktop', 'Documents', 'Downloads'].some((d) => { const p = path.join(os.homedir(), d); return OUT === p || OUT.startsWith(p + path.sep) })
+const DIR = tccDir ? path.join(os.tmpdir(), `bridge-screen-helper-${process.pid}`) : path.join(OUT, 'screen-helper')
 fs.rmSync(DIR, { recursive: true, force: true })
 fs.mkdirSync(DIR, { recursive: true })
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -676,6 +677,14 @@ out.status = await m.screenStatus()
 
 // ---------- the real helper ----------
 const hasSwift = IS_MAC && spawnSync('swiftc', ['--version']).status === 0
+// bridgekeys takes a key code (0 to 127) or a button (0 to 2) only once it's checked as the number it
+// was sent, before it's made an Int: Swift stops a program at one past Int's range, and a helper that
+// stops there lets go of nothing it held. (Built below, never run against the screen.)
+try {
+  const src = fs.readFileSync(path.join(ROOT, 'native', 'bridgekeys.swift'), 'utf8')
+  ok(/guard rawK\.isFinite, rawK >= 0, rawK <= 127 else \{ break \}\s*\n\s*let k = Int\(rawK\)/.test(src) && /guard rawB\.isFinite else \{ break \}\s*\n\s*let b = Int\(max\(0, min\(2, rawB\)\)\)/.test(src) && !/Int\(num\(d, "[kb]"\)\)/.test(src), 'bridgekeys checks a key code and a button before making either an Int')
+} catch (e) { ok(false, `bridgekeys' source check crashed: ${e.stack}`) }
+
 if (!IS_MAC) skip('native/bridgescreen', 'macOS only')
 else if (!hasSwift && !process.env.CI) skip('native/bridgescreen', 'no swiftc here (Xcode\'s command line tools)')
 else {
@@ -742,11 +751,12 @@ else {
       { t: 'spawn', ch: 5, tool: 'screencapture', args: ['-i', '-x', 'relative.png'] },
       { t: 'spawn', ch: 6, tool: 'screencapture', args: ['-i', '-l', '42', '/tmp/a-window.png'] },
       { t: 'spawn', ch: 7, tool: 'bridgekeys', args: [7] },
+      { t: 'spawn', ch: 8, tool: 'screencapture', args: ['-i', '-x', '/tmp/../etc/x.png'] },
       'not json',
       { t: 'whatever' },
     ], { wait: 1500 })
     const errs = no.lines.filter((x) => x.t === 'spawn-error').map((x) => x.ch).join()
-    ok(no.lines[0]?.t === 'ready' && errs === '1,2,3,4,5,6,7' && no.lines.some((x) => x.t === 'bad' && /JSON/.test(x.why)) && no.lines.some((x) => x.t === 'bad' && /unknown/.test(x.why)) && !no.lines.some((x) => x.t === 'spawned'), 'the helper itself refuses: any other program or a path, macOS\'s screencapture but as the picker you drag on (no whole screen, no window, no clipboard, a file named whole), arguments that aren\'t text, and what isn\'t its words', no.lines)
+    ok(no.lines[0]?.t === 'ready' && errs === '1,2,3,4,5,6,7,8' && no.lines.some((x) => x.t === 'bad' && /JSON/.test(x.why)) && no.lines.some((x) => x.t === 'bad' && /unknown/.test(x.why)) && !no.lines.some((x) => x.t === 'spawned'), 'the helper itself refuses: any other program or a path, macOS\'s screencapture but as the picker you drag on (no whole screen, no window, no clipboard, no path traversal, a file named whole), arguments that aren\'t text, and what isn\'t its words', no.lines)
     // The app's kept state, through the real helper's test build (a file of the test's, never a keychain).
     const kf = path.join(DIR, 'real-kept.txt')
     fs.rmSync(kf, { force: true })
@@ -927,6 +937,9 @@ else {
   const strs = fs.existsSync(relExe) ? spawnSync('strings', [relExe], { encoding: 'utf8' }).stdout : ''
   const testStrs = fs.existsSync(path.join(DIR, 'bin', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')) ? spawnSync('strings', [path.join(DIR, 'bin', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')], { encoding: 'utf8' }).stdout : ''
   ok(/BRIDGESCREEN_TOOLS/.test(testStrs) && !/BRIDGESCREEN_TOOLS|BRIDGESCREEN_TEST_STATUS|BRIDGESCREEN_TEST_OWN|BRIDGESCREEN_TEST_PIN|BRIDGESCREEN_TEST_KEPT/.test(strs) && ['SecItemCopyMatching', 'SecAccessCreate', 'SecACLSetContents', 'SecACLUpdateAuthorizations', 'SecTrustedApplicationCreateFromPath'].every((x) => spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout.includes(x)) && /responsibility_spawnattrs_setdisclaim/.test(strs) && /LOCAL_PEERTOKEN|getsockopt/.test(strs + spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout), 'the release build has none of the test build\'s ways in (another folder of tools, made-up answers, no pinning): they aren\'t in it', { release: (strs.match(/BRIDGESCREEN_\w+/g) || []) })
+  const relKeys = path.join(rb, 'Bridge AI Screen.app', 'Contents', 'MacOS', 'bridgekeys')
+  const relKeysStrs = fs.existsSync(relKeys) ? spawnSync('strings', [relKeys], { encoding: 'utf8' }).stdout : ''
+  ok(fs.existsSync(relKeys) && !/server\.pid/.test(relKeysStrs) && !/BRIDGEKEYS_ANY_PARENT/.test(relKeysStrs), 'the release build of bridgekeys has no obsolete server.pid parent exception and no test bypass')
   const relApp = lib.create({ bin: () => relExe, platform: 'darwin' })
   ok(await relApp.start() === false && relApp.state().error === 'parent', 'and the app says so, rather than run anything as Bridge AI', relApp.state())
 }
@@ -1347,4 +1360,5 @@ try {
   ok(/Bridge AI Screen is its own app, signed tight/.test(fs.readFileSync(path.join(ROOT, 'scripts', 'smoke.js'), 'utf8')), 'and the smoke test checks it\'s there, hardened, with the app\'s certificate and nothing extra')
 } catch (e) { ok(false, `the built app's checks crashed: ${e.stack}`) }
 
+if (tccDir) fs.rmSync(DIR, { recursive: true, force: true })
 process.exit(done().fail ? 1 : 0)

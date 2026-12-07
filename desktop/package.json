@@ -55,6 +55,7 @@
       "meetpower.js",
       "footprint.js",
       "menubar.js",
+      "toolprogress.js",
       "tray/*.png",
       "apitoken.js",
       "windowauth.js",
