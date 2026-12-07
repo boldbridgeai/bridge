@@ -21,6 +21,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import * as clipboard from './clipboard.js'
 import * as machines from './machines.js'
@@ -46,6 +47,11 @@ const save = () => { ensureDir(DIR); try { fs.chmodSync(DIR, 0o700) } catch { /*
 const bytesOf = (it) => path.join(FILES, it.id, it.name || 'File')
 const dropBytes = (it) => { if (it.file) { fs.rm(path.join(FILES, it.id), { recursive: true, force: true }, () => {}); it.file = false } }
 const newId = () => randomBytes(12).toString('base64url')
+// Where a picture read off the clipboard waits for a moment (only you can read it).
+const tmpDir = () => { const d = ensureDir(path.join(DIR, 'tmp')); for (const x of [DIR, d]) { try { fs.chmodSync(x, 0o700) } catch { /* as it is */ } } return d }
+// A file that came in is marked on a Mac as from elsewhere (com.apple.quarantine, as a download is),
+// so opening one asks first, as for anything downloaded.
+const quarantine = (file) => (process.platform !== 'darwin' ? Promise.resolve() : new Promise((resolve) => execFile('xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Bridge AI;`, file], { timeout: 5000 }, () => resolve())))
 
 // What index.js gives: tellApp (the desktop app's own feed: a notification as something arrives),
 // changed() (every window looks again), notifyPhone(id, note) (a phone's notification, when it has
@@ -266,7 +272,7 @@ export async function receive(asker, what, { auto = false } = {}) {
   rate(asker)
   makeRoom(c.kind === 'text' || c.kind === 'link' ? 0 : c.size)
   const it = { id: newId(), way: 'in', ...c, from: fromOf(asker), to: { kind: 'here', id: 'here', name: relay.thisName() }, state: 'delivered', at: Date.now(), done: Date.now(), ...(auto ? { auto: true } : {}) }
-  if (c.kind !== 'text' && c.kind !== 'link') { keepBytes(it, what); it.file = true }
+  if (c.kind !== 'text' && c.kind !== 'link') { keepBytes(it, what); it.file = true; await quarantine(bytesOf(it)) }
   state().items.push(it)
   if (settings().toClipboard && clipboard.can().write) {
     try { await clipboard.write(it.file ? { kind: it.kind, path: bytesOf(it), type: it.type } : { kind: it.kind, text: it.text }); it.onClipboard = true; lastOwn = hashOf(it) } catch (e) { it.why = `It didn't go on the clipboard: ${e.message}` }
@@ -285,8 +291,7 @@ export async function copied(asker, to) {
   const forPhone = asker.kind === 'phone'
   if (forPhone && !settings().phonesTake) throw Object.assign(new Error(`${relay.thisName()} doesn't let phones take what's copied there. That's changed on ${relay.thisName()} itself, in Pass It.`), { status: 403, code: 'phonesTakeOff' })
   if (forPhone && asker.through) throw Object.assign(new Error(`Open ${relay.thisName()} on the phone to take what's copied there.`), { status: 403 })
-  const dir = ensureDir(path.join(DIR, 'tmp'))
-  const got = await clipboard.read({ asked: forPhone, dir })
+  const got = await clipboard.read({ asked: forPhone, dir: tmpDir() })
   const say = (msg, code, status = 409) => { throw Object.assign(new Error(msg), { status, code }) }
   if (got.unavailable) say(got.unavailable, 'unavailable')
   if (got.withheld) say(got.said, 'withheld')
@@ -297,7 +302,10 @@ export async function copied(asker, to) {
   if (got.tooBig) say(tooBig(got.kind === 'text' || got.kind === 'link' ? got.kind : 'file', got.tooBig) || 'That\'s too big to pass.', 'tooBig', 413)
   try {
     const what = got.kind === 'image' ? { kind: 'image', name: `Picture.${got.type === 'image/png' ? 'png' : got.type.split('/')[1]}`, type: got.type, from: got.path } : got.kind === 'file' ? { kind: 'file', name: got.name, type: typeOfName(got.name), from: got.path } : { kind: got.kind, text: got.text }
-    return await send(forPhone ? { kind: 'here', id: 'here', name: relay.thisName() } : asker, forPhone ? asker.id : to, what, { pulled: forPhone })
+    const it = await send(forPhone ? { kind: 'here', id: 'here', name: relay.thisName() } : asker, forPhone ? asker.id : to, what, { pulled: forPhone })
+    // (Said here too, each time: a phone taking what's copied here is never silent.)
+    if (forPhone) deps.tellApp('passed', { id: it.id, title: `${asker.name || 'Your phone'} took what you copied`, body: it.preview })
+    return it
   } finally {
     if (got.kind === 'image') fs.rm(got.path, { force: true }, () => {})
   }
@@ -374,8 +382,7 @@ function autoState() {
 async function onCopy() {
   const to = settings().auto
   if (!to.length) return
-  const dir = ensureDir(path.join(DIR, 'tmp'))
-  const got = await clipboard.read({ asked: true, dir }).catch((e) => ({ unavailable: e.message }))
+  const got = await clipboard.read({ asked: true, dir: tmpDir() }).catch((e) => ({ unavailable: e.message }))
   const note = (o) => { autoLast = { at: Date.now(), ...o }; deps.changed() }
   try {
     if (got.withheld) return note({ ok: false, why: got.said })

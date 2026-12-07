@@ -165,7 +165,7 @@ import { machine } from './machine.js'
 import { osVersion, chipOf, memoryRange, coreRange } from './system.js'
 import * as transfers from './transfers.js'
 import * as passit from './passit.js'
-import { LIMITS as PASS_LIMITS, FILE_MAX as PASS_FILE_MAX } from '../shared/passit.js'
+import { LIMITS as PASS_LIMITS, FILE_MAX as PASS_FILE_MAX, IMAGE_TYPES as PASS_IMAGE_TYPES } from '../shared/passit.js'
 import * as backup from './backup.js'
 import * as backupFolder from './backupfolder.js'
 import * as botfiles from './botfiles.js'
@@ -1556,7 +1556,9 @@ app.post('/api/passit/:id/take', wrap((req) => passit.take(passAsker(req), req.p
 app.get('/api/passit/:id/file', (req, res) => {
   try {
     const f = passit.file(passAsker(req), req.params.id)
-    res.set({ 'Content-Type': f.type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", 'Content-Disposition': `${req.query.save === '1' || !f.type.startsWith('image/') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}` })
+    // Shown in place only as a picture (never as a page: nothing passed runs here), else saved.
+    const picture = PASS_IMAGE_TYPES.includes(f.type) && req.query.save !== '1'
+    res.set({ 'Content-Type': picture ? f.type : 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", 'Content-Disposition': `${picture ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}` })
     // (The data folder is a dot folder: allowed for this one file.)
     res.sendFile(f.path, { dotfiles: 'allow' }, (e) => { if (!e) f.done(); else if (!res.headersSent) res.status(404).json({ error: 'It isn\'t kept here any more.' }) })
   } catch (e) { res.status(e.status || 500).json({ error: e.message }) }

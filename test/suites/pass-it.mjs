@@ -126,6 +126,15 @@ try {
   const stray = await spare.request('GET', `/api/passit/${up.json.id}/file`, null, { bytes: true })
   ok(stray.status === 404, 'another phone can\'t have it: not passed by it, nor to it', stray.status)
 
+  // A file that would be a page or a script here: never shown as one, only saved; and marked on a Mac
+  // as from elsewhere, so opening it asks first.
+  const page = await pocket.request('POST', '/api/passit/send?to=here&kind=image&name=..%2F..%2Fcard.svg&type=image/svg%2Bxml', new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'))
+  ok(page.status === 200 && page.json.kind === 'file' && page.json.name === 'card.svg', 'an SVG passed as a picture is kept as a file, its name with no folders', page.json)
+  const served = await fetch(`${a.url}/api/passit/${page.json.id}/file`)
+  ok(served.headers.get('content-type') === 'application/octet-stream' && /^attachment/.test(served.headers.get('content-disposition') || '') && /sandbox/.test(served.headers.get('content-security-policy') || ''), 'and it\'s only ever saved, never shown in the app\'s own address (no page, no script)', Object.fromEntries(served.headers))
+  const landed = getClip(a.clip).files?.[0]
+  if (IS_MAC && landed) ok(spawnSync('xattr', ['-p', 'com.apple.quarantine', landed], { encoding: 'utf8' }).status === 0, 'on a Mac, a file that came in is marked as from elsewhere (as a download is)', landed)
+
   // ---------- from Studio to a phone: that phone alone ----------
   const forPocket = `For Pocket ${randomBytes(9).toString('base64url')}`
   for (const r of relays) await watch(r, Buffer.from(forPocket), 'forPocket')
