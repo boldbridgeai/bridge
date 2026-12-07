@@ -19,6 +19,8 @@ export const CURRENCY = {
   aed: 'AED', try: 'TRY', pln: 'PLN', czk: 'CZK', huf: 'HUF', ils: 'ILS', '₪': 'ILS', thb: 'THB', idr: 'IDR', php: 'PHP', myr: 'MYR', isk: 'ISK', ron: 'RON', bgn: 'BGN',
 }
 // How much a word after a number makes it: 300k, 1.2 million, 50 lakh, 2 cr.
+// (Lakh and crore are rupees: 50 lakh is ₹50,00,000.)
+export const INDIAN = /^(?:lakhs?|lacs?|crores?|cr)$/
 const TIMES = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, million: 1e6, b: 1e9, bn: 1e9, billion: 1e9, t: 1e12, trillion: 1e12, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, cr: 1e7 }
 const SIGNS = '(?:us\\$|a\\$|c\\$|[$€£₹¥₩₪]|rs\\.?(?=\\s*\\d))'
 const CODES = Object.keys(CURRENCY).filter((k) => /^[a-z.]+$/.test(k)).sort((a, b) => b.length - a.length).map((k) => k.replace('.', '\\.')).join('|')
@@ -41,7 +43,7 @@ export function amount(s) {
   if (!Number.isFinite(n)) return null
   if (times) n *= TIMES[times]
   if (neg1 || neg2) n = -n
-  const cur = CURRENCY[sign] || CURRENCY[after] || null
+  const cur = CURRENCY[sign] || CURRENCY[after] || (INDIAN.test(times || '') ? 'INR' : null)
   return { n, cur }
 }
 
@@ -62,8 +64,8 @@ export function tokens(line) {
     if (/,/.test(digits) && !/^-?\d{1,3}(,\d{2,3})*(\.\d+)?$/.test(digits)) return null
     let n = Number(digits.replace(/,/g, '') + (exp || ''))
     if (!Number.isFinite(n)) return null
-    const cur = CURRENCY[(sign || '').trim()] || CURRENCY[code] || null
     const a = (after || '').toLowerCase()
+    const cur = CURRENCY[(sign || '').trim()] || CURRENCY[code] || (INDIAN.test(a) ? 'INR' : null)
     if (/^(%|percent|pct|per cent)$/.test(a)) out.push({ k: 'pct', n })
     else if (TIME_UNITS[a]) out.push({ k: 'time', n, unit: TIME_UNITS[a] })
     else out.push({ k: 'num', n: TIMES[a] ? n * TIMES[a] : n, cur })

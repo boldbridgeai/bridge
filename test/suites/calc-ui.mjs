@@ -1,8 +1,11 @@
 // Calculate and Convert in the app, in the browser named by BRIDGE_TEST_BROWSER (Chromium and WebKit
 // in a full run), with a stand-in European Central Bank for currency rates.
 //   ⌘K as you type: a percentage, a unit, a time somewhere else, a loan and a date worked out and
-//   shown first, Return copying the answer and ⌘Return it with its working; a number alone, a word,
-//   or Tools switched off: no answer; a calculator by name opening at its form.
+//   shown first, as a card (its kind, the working, No Model, the keys, Open Calculator), Return
+//   copying the answer and ⌘Return it with its working; a number alone or a word: no answer; a
+//   calculator by name opening at its form. With Tools switched off (no tool list from the
+//   computer): still answered, the calculator still opens, and with no computer to fetch currency
+//   rates, it says so.
 //   The Tools page: Calculate and Convert in its own group, its box worked out as you type, Copy,
 //   an answer opened as its form (changed, worked out again), the chips and a calculator of each kind's
 //   form, a loan's schedule; currency saying it needs today's rates and fetching them only when asked
@@ -13,7 +16,7 @@
 //   Nothing sent: no request leaves for another host, and none goes to the computer for a sum.
 //   Screenshots in light and dark, on a computer and a phone.
 import http from 'node:http'
-import { startKit, checks, until, sleep, browser, page, shot as shotNow } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot as shotNow, noServiceWorker } from '../lib/harness.mjs'
 
 const { ok, done } = checks('calc-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -66,7 +69,8 @@ try {
     await typeIn(p, '15% of 2400')
     await p.locator('.pal-item[data-id="calc"]').waitFor({ timeout: 8000 })
     ok((await first(p).getAttribute('data-id')) === 'calc' && (await p.locator('.pal-group').first().innerText()).toUpperCase() === 'CALCULATE' && (await first(p).locator('.pal-calc-big').innerText()) === '360', 'typed "15% of 2400": the answer, 360, first, under Calculate', await first(p).innerText())
-    ok(/Return|↩/.test(await first(p).innerText()) && /Copy/.test(await first(p).innerText()) && /nothing sent/.test(await first(p).innerText()), 'it says Return copies it, and that it was worked out here with nothing sent')
+    ok(/Return|↩/.test(await first(p).innerText()) && /Copy/.test(await first(p).innerText()) && /No model · works offline/.test(await first(p).innerText()), 'it says Return copies it, and that it needs no model and works offline')
+    ok(/percentages/i.test(await first(p).locator('.pal-calc-tag').innerText()) && (await first(p).locator('.pal-calc-expr').innerText()) === '15% of 2,400' && (await first(p).locator('.pal-calc-bd-item').count()) === 2 && (await first(p).locator('.pal-calc-open').count()) === 1, 'the card: what was worked out and its kind (Percentages), the working under the answer, Open Calculator', await first(p).innerText())
     await shot(p, `${tag}calc-palette`)
     await p.keyboard.press('Enter')
     ok(!!(await until(async () => (await copied(p)).includes('360'), 3000)) && /Copied 360/.test(await p.locator('.pal-flash').innerText().catch(() => '')), 'Return copies 360, and says so', await copied(p))
@@ -82,6 +86,7 @@ try {
     await open(p)
     await typeIn(p, 'loan 300k 6.5% 30y')
     await p.locator('.pal-item[data-id="calc"]').waitFor({ timeout: 5000 })
+    ok(/money/i.test(await first(p).locator('.pal-calc-tag').innerText()) && /Interest/.test(await first(p).locator('.pal-calc-bd').innerText()) && /⌘↩/.test(await first(p).innerText()), 'a loan: Money, its interest under it, and ⌘↩ for the working', await first(p).innerText())
     await shot(p, `${tag}calc-palette-loan`)
     await p.keyboard.press(`${mod}+Enter`)
     ok(!!(await until(async () => (await copied(p)).some((x) => /= 1,896\.20 \/ month/.test(x) && /Interest: 382,636\.71/.test(x)), 3000)), '⌘Return copies the answer with its working (the interest, the total)', (await copied(p)).at(-1))
@@ -110,6 +115,15 @@ try {
     await dlg.locator('.cc-form[data-calc="convert"]').waitFor({ timeout: 8000 })
     ok((await dlg.locator('#cc-from').inputValue()) === 'kg' && (await dlg.locator('#cc-to').inputValue()) === 'lb', 'a converter by its other name ("kg to lbs converter") opens set up for it', [await dlg.locator('#cc-from').inputValue(), await dlg.locator('#cc-to').inputValue()])
     await p.keyboard.press('Escape')
+    await until(async () => !(await p.locator('.tl-dialog').count()), 3000)
+    // Open Calculator, from the card: the box with what was typed in it.
+    await open(p)
+    await typeIn(p, '$100 + 20%')
+    await p.locator('.pal-item[data-id="calc"] .pal-calc-big', { hasText: '$120' }).waitFor({ timeout: 5000 })
+    await p.locator('.pal-calc-open').click()
+    await dlg.locator('#cc-line').waitFor({ timeout: 8000 })
+    ok((await dlg.locator('#cc-line').inputValue()) === '$100 + 20%' && (await dlg.locator('.cc-big').innerText()) === '$120' && !(await p.locator('.palette').count()), 'Open Calculator: ⌘K closes, the calculator opens with "$100 + 20%" in it, $120', await dlg.innerText())
+    await p.keyboard.press('Escape')
     ok(!w.away.length && !w.calc.length, 'nothing sent while typing: no request to another host, none to the computer for a sum', w)
     ok(!errors.length, 'no page errors', errors)
     // Dark.
@@ -118,7 +132,9 @@ try {
     await open(d.p)
     await typeIn(d.p, 'EMI on ₹50 lakh at 9% for 20 years')
     await d.p.locator('.pal-item[data-id="calc"]').waitFor({ timeout: 5000 })
-    ok((await d.p.locator('.pal-calc-big').innerText()).replace(/ /g, ' ') === '₹44,986.30 / month', 'EMI on ₹50 lakh at 9% for 20 years: ₹44,986.30 a month, in dark too')
+    ok((await d.p.locator('.pal-calc-big').innerText()).replace(/ /g, ' ') === '₹44,986 / month' && /₹57\.97 lakh/.test((await d.p.locator('.pal-calc-bd').innerText()).replace(/ /g, ' ')), 'EMI on ₹50 lakh at 9% for 20 years: ₹44,986 a month, the interest in lakh, in dark too')
+    const card = await d.p.locator('.pal-calc-card').evaluate((e) => getComputedStyle(e).backgroundColor)
+    ok(!/255, 255, 255/.test(card), 'its card dark in dark', card)
     await shot(d.p, `${tag}calc-palette-dark`)
     await d.ctx.close()
     await ctx.close()
@@ -127,12 +143,35 @@ try {
   await part('Tools switched off', async () => {
     await kit.api('/settings', { tools: { on: false } }, 'PATCH')
     ok(!!(await until(async () => (await kit.api('/config')).features.tools === false, 5000)), 'Tools switched off (Settings › You)')
-    const { ctx, p } = await page(b, kit.url, { mode: 'light' })
+    // (No service worker, so a request can be made to fail here.)
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', before: async (c) => { await copies(c); await noServiceWorker(c) } })
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await open(p)
     await typeIn(p, '15% of 2400')
-    await sleep(400)
-    ok(!(await p.locator('.pal-item[data-id="calc"]').count()) && (await p.locator('.palette').count()) === 1, 'off: ⌘K works nothing out (and still opens)')
+    const got = await until(async () => (await p.locator('.pal-item[data-id="calc"] .pal-calc-big').innerText().catch(() => null)) === '360', 5000)
+    ok(!!got && (await first(p).getAttribute('data-id')) === 'calc', 'off (no tool list from the computer): ⌘K still works it out, first')
+    await p.keyboard.press('Enter')
+    ok(!!(await until(async () => (await copied(p)).includes('360'), 3000)), 'and Return copies it')
+    await until(async () => !(await p.locator('.palette').count()), 3000)
+    // The calculator by name, with no tool list: it opens.
+    await open(p)
+    await typeIn(p, 'calculate and convert')
+    await p.locator('.pal-item[data-id="t:calc"]').click({ timeout: 5000 })
+    const dlg = p.locator('.tl-dialog[data-tool="calc"]')
+    await dlg.locator('#cc-line').waitFor({ timeout: 8000 })
+    await dlg.locator('#cc-line').fill('2026-12-07')
+    ok(/December 7, 2026/.test(await dlg.locator('.cc-big').innerText()), 'off: Calculate and Convert still opens by name, and works (2026-12-07 is a date, not a sum)', await dlg.locator('.cc-big').innerText())
+    // No computer to fetch the rates: said, not a failed request.
+    await p.route('**/api/calc/rates*', (r) => r.abort())
+    await dlg.locator('#cc-line').fill('100 usd in eur')
+    await dlg.locator('.cc-need .btn', { hasText: 'Get today\'s rates' }).click({ timeout: 4000 })
+    ok(!!(await until(async () => /rates come through your computer, and there isn't one connected/.test(await dlg.locator('.cc-err').innerText().catch(() => '')), 5000)), 'no computer answering: Get Today\'s Rates says the rates come through the computer, and there isn\'t one', await dlg.innerText())
+    await shot(p, `${tag}calc-tools-off`)
+    await p.unroute('**/api/calc/rates*')
+    const kept = await kit.api('/calc/rates?kept=1').then(() => true, () => false)
+    ok(kept && asked === 0, 'with Tools off the computer still answers for the calculator\'s rates (asked here without fetching)', { kept, asked })
+    await p.keyboard.press('Escape')
+    ok(!errors.length, 'no page errors', errors)
     await ctx.close()
     await kit.api('/settings', { tools: { on: true } }, 'PATCH')
     ok(!!(await until(async () => (await kit.api('/config')).features.tools === true, 5000)), 'on again')
@@ -154,19 +193,19 @@ try {
     await dlg.locator('.cc-try button', { hasText: '3 ft in cm' }).click()
     ok((await dlg.locator('.cc-big').innerText()) === '91.44 cm', 'a line to try, tried')
     await dlg.locator('#cc-line').fill('EMI on ₹50 lakh at 9% for 20 years')
-    await dlg.locator('.cc-big').filter({ hasText: '44,986.30' }).waitFor({ timeout: 4000 })
+    await dlg.locator('.cc-big').filter({ hasText: '44,986' }).waitFor({ timeout: 4000 })
     ok((await dlg.locator('.cc-rows').innerText()).replace(/ /g, ' ').includes('₹57.97 lakh') && (await dlg.locator('.cc-table summary').count()) === 1, 'the EMI, the interest in lakh, and its schedule a year at a time')
     await dlg.locator('.cc-table summary').click()
     ok((await dlg.locator('.cc-table tbody tr').count()) === 20 && /₹0\.00$/.test((await dlg.locator('.cc-table tbody tr').last().innerText()).trim()), 'the schedule: 20 years, nothing left at the end')
     await shot(p, `${tag}calc-tools-emi`)
     await dlg.locator('.cc-ans .btn.primary').click()
-    ok(!!(await until(async () => (await copied(p)).some((x) => x.replace(/ /g, ' ') === '₹44,986.30'), 3000)) && /Copied/.test(await dlg.locator('.cc-ans .btn.primary').innerText()), 'Copy: the answer, and it says Copied', await copied(p))
+    ok(!!(await until(async () => (await copied(p)).some((x) => x.replace(/ /g, ' ') === '₹44,986'), 3000)) && /Copied/.test(await dlg.locator('.cc-ans .btn.primary').innerText()), 'Copy: the answer, and it says Copied', await copied(p))
     // As a form, changed.
     await dlg.locator('.btn', { hasText: 'Open as a form' }).click()
     await dlg.locator('.cc-form[data-calc="loan"]').waitFor({ timeout: 4000 })
     ok((await dlg.locator('#cc-amount').inputValue()) === '5000000' && (await dlg.locator('#cc-rate').inputValue()) === '9' && (await dlg.locator('#cc-years').inputValue()) === '20', 'Open as a form: the loan\'s form with what was typed in its fields')
     await dlg.locator('#cc-rate').fill('8.5')
-    ok(!!(await until(async () => /43,391\.16/.test(await dlg.locator('.cc-big').innerText()), 3000)), 'a field changed: worked out again (8.5%: ₹43,391.16)', await dlg.locator('.cc-big').innerText())
+    ok(!!(await until(async () => /43,391\D/.test(await dlg.locator('.cc-big').innerText()), 3000)), 'a field changed: worked out again (8.5%: ₹43,391)', await dlg.locator('.cc-big').innerText())
     await dlg.locator('#cc-years').fill('')
     ok(!!(await until(async () => /Fill in Years/.test(await dlg.locator('.cc-need').innerText().catch(() => '')), 3000)) && !(await dlg.locator('.tl-error').count()), 'a field emptied: it says which to fill in (not as an error)', await dlg.innerText())
     await dlg.locator('.cc-back').click()
@@ -181,6 +220,9 @@ try {
       await dlg.locator('.cc-back').click()
     }
     ok(!w.calc.length && !w.away.length, 'nothing sent: no request for any of it', w)
+    // What was copied, offered again while the box is empty.
+    await dlg.locator('#cc-line').fill('')
+    ok((await dlg.locator('.cc-earlier .btn', { hasText: 'EMI on ₹50 lakh at 9% for 20 years' }).count()) === 1, 'emptied: what was copied earlier, offered again', await dlg.locator('.cc').innerText())
 
     // Currency: only when asked.
     await dlg.locator('#cc-line').fill('100 usd in eur')

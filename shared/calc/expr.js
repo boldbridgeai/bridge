@@ -3,7 +3,7 @@
 // is 12), ! after one, mod, √, π, numbers as people write them (1,234.5, 1.5e3, 300k, 2 million),
 // mixed numbers (1 1/2), and functions: sqrt, cbrt, root(x, n), abs, round, floor, ceil, sin, cos,
 // tan and their inverses (in degrees, as a calculator has them), log (base 10), log2, ln,
-// log(x, base), exp, min, max, gcd, lcm, ncr, npr. A letter is a variable where one is asked for
+// log(x, base), exp, min, max, avg (mean), median, gcd, lcm, ncr, npr. A letter is a variable where one is asked for
 // (an equation's x), and an error anywhere else.
 //   A sum of whole numbers and fractions is also worked out exactly (1/2 + 1/3 = 5/6), and an
 //   expression in x can be differentiated (d/dx x^3 = 3x^2).
@@ -19,12 +19,15 @@ const FUNCS = {
   root: [2, (x, n) => (x < 0 && n % 2 === 1 ? -Math.pow(-x, 1 / n) : Math.pow(x, 1 / n))],
   min: [[1, 99], Math.min], max: [[1, 99], Math.max], gcd: [[2, 99], (...a) => a.reduce(gcd2)], lcm: [[2, 99], (...a) => a.reduce((x, y) => (x && y ? Math.abs(x * y) / gcd2(x, y) : 0))],
   ncr: [2, (n, k) => choose(n, k)], npr: [2, (n, k) => perm(n, k)],
+  avg: [[1, 99], (...a) => a.reduce((x, y) => x + y, 0) / a.length], median: [[1, 99], (...a) => median(a)],
 }
+FUNCS.mean = FUNCS.avg; FUNCS.average = FUNCS.avg
 FUNCS.arcsin = FUNCS.asin; FUNCS.arccos = FUNCS.acos; FUNCS.arctan = FUNCS.atan; FUNCS.sq = [1, (x) => x * x]
 const CONSTS = { pi: Math.PI, 'π': Math.PI, e: Math.E, tau: 2 * Math.PI, phi: (1 + Math.sqrt(5)) / 2 }
 const WORDS = { thousand: 1e3, k: 1e3, million: 1e6, mn: 1e6, billion: 1e9, bn: 1e9, trillion: 1e12, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7 }
 // sin 30 as 0.5, not 0.49999999999999994.
 const fuzz = (x) => (Math.abs(x - Math.round(x)) < 1e-12 ? Math.round(x) : Math.abs(x * 2 - Math.round(x * 2)) < 1e-12 ? Math.round(x * 2) / 2 : x)
+const median = (a) => { const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2 }
 export function gcd2(a, b) { a = Math.abs(a); b = Math.abs(b); if (!Number.isInteger(a) || !Number.isInteger(b)) return NaN; while (b) [a, b] = [b, a % b]; return a }
 export function choose(n, k) {
   if (!Number.isInteger(n) || !Number.isInteger(k) || k < 0 || n < 0 || k > n) return k > n && Number.isInteger(n) && Number.isInteger(k) && k >= 0 ? 0 : NaN
@@ -188,7 +191,8 @@ export function parse(src, { vars = null } = {}) {
 
 // ---------- Working it out ----------
 // rad: the trigonometry in radians (calculus has it so), not degrees.
-const RADS = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan }
+// (sin π as 0, not 1.2e-16; tan π/2 has no answer.)
+const RADS = { sin: (x) => fuzz(Math.sin(x)), cos: (x) => fuzz(Math.cos(x)), tan: (x) => (Math.abs(Math.cos(x)) < 1e-12 ? NaN : fuzz(Math.tan(x))), asin: Math.asin, acos: Math.acos, atan: Math.atan, arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan }
 export function evaluate(tree, env = {}, { rad = false } = {}) {
   const ev = (n) => {
     switch (n.t) {
@@ -218,11 +222,11 @@ export function evaluate(tree, env = {}, { rad = false } = {}) {
   return ev(tree)
 }
 // Whether the tree divides by nought anywhere (said, rather than ∞).
-export function dividesByZero(tree, env = {}) {
+export function dividesByZero(tree, env = {}, opts = {}) {
   let found = false
   const walk = (n) => {
     if (!n || found) return
-    if (n.t === 'bin' && (n.op === '/' || n.op === 'mod')) { try { if (evaluate(n.b, env) === 0) found = true } catch { /* not a number */ } }
+    if (n.t === 'bin' && (n.op === '/' || n.op === 'mod')) { try { if (evaluate(n.b, env, opts) === 0) found = true } catch { /* not a number */ } }
     for (const k of ['a', 'b']) walk(n[k])
     for (const x of n.args || []) walk(x)
   }
@@ -478,9 +482,11 @@ function fromPoly(c) {
   return out || N(0)
 }
 
-// The tree as a person writes it: 3x^2 + 2, 2sin(x), (x + 1)/(x - 1).
+// The tree as a person writes it: 3x^2 + 2, 2sin(x), (x + 1)/(x - 1). deg: a number an angle is
+// taken in degrees marked so (sin(30°)).
 const PREC = { '+': 1, '-': 1, '*': 2, '/': 2, mod: 2, '^': 4 }
-export function print(n, fmt = (v) => String(Number(v.toPrecision(10)))) {
+const ANGLED = new Set(['sin', 'cos', 'tan'])
+export function print(n, fmt = (v) => String(Number(v.toPrecision(10))), { deg = false } = {}) {
   const p = (n, outer = 0, right = false) => {
     let s, me
     switch (n.t) {
@@ -490,7 +496,7 @@ export function print(n, fmt = (v) => String(Number(v.toPrecision(10)))) {
       case 'neg': s = `-${p(n.a, 3)}`; me = 2; break
       case 'pct': s = `${p(n.a, 9)}%`; me = 5; break
       case 'fact': s = `${p(n.a, 9)}!`; me = 5; break
-      case 'call': s = `${n.f}(${n.args.map((x) => p(x)).join(', ')})`; me = 9; break
+      case 'call': s = `${n.f}(${n.args.map((x) => `${p(x)}${deg && ANGLED.has(n.f) && x.t === 'num' && !x.c ? '°' : ''}`).join(', ')})`; me = 9; break
       case 'bin': {
         me = PREC[n.op]
         const l = p(n.a, me, false), r = p(n.b, me + (n.op === '-' || n.op === '/' || n.op === '^' ? 0.5 : 0), true)

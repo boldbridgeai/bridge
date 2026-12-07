@@ -49,8 +49,9 @@ export default function ToolHost() {
 
   useEffect(() => {
     const on = (e) => {
-      if (!cat) return
       const d = e.detail || {}
+      // (Calculate and Convert is CalcHost.jsx's, which needs none of this computer's tools.)
+      if (d.id === 'calc' || !cat) return
       const files = d.files || []
       // (A job that's a tool with a screen now opens its screen.)
       const screen = cat.tools.find((x) => x.screen && x.id === (d.id || d.ask))

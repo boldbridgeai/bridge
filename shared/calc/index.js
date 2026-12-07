@@ -21,7 +21,7 @@ import { CALCS as MONEY } from './money.js'
 import { CALCS as GRADES } from './grades.js'
 import { CALCS as BUSINESS } from './business.js'
 import { UNITS, unitOf, readConversion, readOven, readRecipe, readShoe, kitchen, oven, scaleRecipe, shoe, INGREDIENTS } from './units.js'
-import { readZones, readDays, readAddDays, readAge, readWeekNumber, readWeekday, readLeap, readHoliday, readHours, readTimeSum, readTimeCard, readMilitary, timeCard, cardDays, readSpan } from './dates.js'
+import { readIsoDate, readZones, readDays, readAddDays, readAge, readWeekNumber, readWeekday, readLeap, readHoliday, readHours, readTimeSum, readTimeCard, readMilitary, timeCard, cardDays, readSpan } from './dates.js'
 
 export { shown } from './num.js'
 export { evaluate as evaluateTree, parse } from './expr.js'
@@ -40,7 +40,7 @@ export const MODES = [
 // A few lines to try, while the box is empty.
 export const EXAMPLES = ['15% of 2400', '3 ft in cm', '9am PT in London', 'loan 300k 6.5% 30y', 'days until 15 Dec']
 
-const KINDS = [['length', tx('Length')], ['mass', tx('Weight')], ['volume', tx('Volume')], ['area', tx('Area')], ['temp', tx('Temperature')], ['speed', tx('Speed')], ['time', tx('Time')], ['data', tx('Data')], ['energy', tx('Energy')], ['pressure', tx('Pressure')], ['power', tx('Power')], ['angle', tx('Angle')]]
+const KINDS = [['length', tx('Length')], ['mass', tx('Weight')], ['volume', tx('Volume')], ['area', tx('Area')], ['temp', tx('Temperature')], ['speed', tx('Speed')], ['time', tx('Time')], ['data', tx('Data')], ['rate', tx('Data Rate')], ['css', tx('Pixels and Rem')], ['energy', tx('Energy')], ['pressure', tx('Pressure')], ['power', tx('Power')], ['angle', tx('Angle')]]
 const unitChoices = (kind) => UNITS.filter((u) => u.kind === kind).map((u) => [u.names[0], `${u.sym}${u.names.find((n) => n.length > 3) ? ` (${u.names.find((n) => n.length > 3)})` : ''}`])
 const conv = (from, to, kind) => ({ kind, from, to })
 // The European Central Bank's list, the source of the rates.
@@ -59,7 +59,7 @@ const UNIT_CALCS = [
       'Length Converter': conv('m', 'ft', 'length'), 'Weight Converter': conv('kg', 'lb', 'mass'), 'Temperature Converter': conv('c', 'f', 'temp'), 'Volume Converter': conv('l', 'gallon', 'volume'), 'Area Converter': conv('m2', 'ft2', 'area'), 'Speed Converter': conv('km/h', 'mph', 'speed'),
     },
     fields: [F.choice('kind', tx('Measure'), KINDS, 'length'), F.num('x', tx('Amount'), 1), { id: 'from', label: tx('From'), type: 'unit', of: 'kind', default: 'ft' }, { id: 'to', label: tx('To'), type: 'unit', of: 'kind', default: 'cm' }],
-    examples: ['3 ft in cm', '5 kg in lb', '100 f to c', '5\'11" in cm', '1 GB in MB'],
+    examples: ['3 ft in cm', '5 kg in lb', '100 f to c', '5\'11" in cm', '1 GB in MB', '100 Mbps in MB/s', '24 px in rem'],
     units: unitChoices,
     solve(v, ctx) {
       const from = unitOf(v.from), to = unitOf(v.to)
@@ -135,13 +135,13 @@ const DATE_CALCS = [
     solve(v, ctx) { const n = Number(v.n); if (!Number.isInteger(n) || n < 0) throw new Need(tx('{field} needs a whole number.'), { field: tx('How many') }); return readAddDays(`${n} ${v.unit || 'days'} ${v.way === 'before' ? 'before' : 'after'} ${v.date || 'today'}`, ctx) || why(tx('That isn\'t a date it can read: try 15 Dec, or 2027-01-31.')) } },
   { id: 'age', mode: 'dates', name: tx('Age'), about: tx('Age in years, months and days, and the next birthday.'), covers: ['Age Calculator'],
     fields: [F.date('born', tx('Born')), F.date('on', tx('On (empty for today)'))],
-    examples: ['age 17 May 1990', 'age born 2000-02-29'],
+    examples: ['age 17 May 1990', 'age born 2000-02-29', 'age from 1995-04-12'],
     solve(v, ctx) { if (!v.born) throw new Need(tx('Pick the birthday.')); return readAge(`age ${v.born}${v.on ? ` on ${v.on}` : ''}`, ctx) || why(tx('That isn\'t a date it can read: try 15 Dec, or 2027-01-31.')) } },
   { id: 'week-number', mode: 'dates', name: tx('Week Number'), about: tx('The ISO week a date is in.'), covers: ['Week Number Calculator'],
     fields: [F.date('date', tx('Date (empty for today)'))], examples: ['week number', 'week number of 31 Dec 2026'],
     solve: (v, ctx) => readWeekNumber(v.date ? `week number of ${v.date}` : 'week number', ctx) || why(tx('That isn\'t a date it can read: try 15 Dec, or 2027-01-31.')) },
   { id: 'weekday', mode: 'dates', name: tx('Day of the Week'), about: tx('The day of the week any date falls on.'), covers: ['Day of the Week Calculator'],
-    fields: [F.date('date', tx('Date'))], examples: ['what day is 4 Jul 2027'],
+    fields: [F.date('date', tx('Date'))], examples: ['what day is 4 Jul 2027', '2026-12-07'],
     solve(v, ctx) { if (!v.date) throw new Need(tx('Pick a date.')); return readWeekday(`what day is ${v.date}`, ctx) || why(tx('That isn\'t a date it can read: try 15 Dec, or 2027-01-31.')) } },
   { id: 'leap-year', mode: 'dates', name: tx('Leap Year'), about: tx('Whether a year is a leap year.'), covers: ['Leap Year Checker'],
     fields: [F.num('y', tx('Year'), 2028)], examples: ['is 2100 a leap year'],
@@ -184,7 +184,7 @@ export const startValues = (c, preset = null) => ({ ...Object.fromEntries(c.fiel
 // What's typed, read by the first reader that knows it: the ones with words of their own first
 // (times in places, dates, loans), then units, then a sum.
 const READERS = [
-  ['time-zones', readZones], ['until', readDays], ['add-days', readAddDays], ['age', readAge], ['week-number', readWeekNumber], ['weekday', readWeekday], ['leap-year', readLeap], ['until', readHoliday],
+  ['weekday', readIsoDate], ['time-zones', readZones], ['until', readDays], ['add-days', readAddDays], ['age', readAge], ['week-number', readWeekNumber], ['weekday', readWeekday], ['leap-year', readLeap], ['until', readHoliday],
   ['military', readMilitary], ['time-card', readTimeCard], ['hours', readHours], ['time-sum', readTimeSum],
 ]
 const AFTER = [['percent', readPercent], ['oven', readOven], ['recipe', readRecipe], ['shoe', readShoe], ['currency', readCurrency], ['convert', readConversion]]

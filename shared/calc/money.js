@@ -77,6 +77,9 @@ const yrs = (t) => (t ? yearsOf(t) : null)
 const given = (n, cur, L) => money(n, cur, L, { whole: Number.isInteger(n) })
 const CUR_FIELD = F.cur()
 
+// How often interest is compounded: [as a row says it, as a line does].
+const COMPOUNDED = { 12: [tx('Monthly'), 'monthly'], 1: [tx('Yearly'), 'yearly'], 2: [tx('Every six months'), 'every six months'], 4: [tx('Every quarter'), 'every quarter'], 365: [tx('Daily'), 'daily'], inf: [tx('Continuously'), 'continuously'] }
+
 // ---------- The calculators ----------
 export const CALCS = [
   {
@@ -98,10 +101,12 @@ export const CALCS = [
       const cur = v.cur || null
       const months = Math.round(y * 12)
       const a = amortize(p, r, months, { extra })
-      const answer = `${money(a.pay, cur, L)} / month`
+      // (An EMI in rupees to the rupee, as banks quote it: ₹44,986 / month.)
+      const each = money(a.pay, cur, L, { whole: cur === 'INR' })
+      const answer = `${each} / month`
       return result({ answer, value: a.pay, unit: cur || '', line: `${given(p, cur, L)} at ${pct(r, L)} for ${plural(roundTo(y, 2), 'year', 'years', L)} = ${answer}`,
         rows: [[tx('Payments'), shown(a.months, L)], [tx('Interest'), money(a.interest, cur, L, { words: true })], [tx('Total paid'), money(a.total, cur, L, { words: true })], a.rows.at(-1).pay !== a.pay && [tx('The last payment'), money(a.rows.at(-1).pay, cur, L)], extra && [tx('Paid off in'), plural(a.months, 'month', 'months', L)]],
-        copy: money(a.pay, cur, L), more: { table: scheduleTable(a.rows, cur, L), schedule: a } })
+        copy: each, more: { table: scheduleTable(a.rows, cur, L), schedule: a } })
     },
   },
   {
@@ -241,8 +246,10 @@ export const CALCS = [
       // Whole years with no monthly additions: the formula itself (P(1 + r/n)^(nt)).
       const value = each ? grow(p, r, Math.round(months), { each, n }).value : n === Infinity ? p * Math.exp((r / 100) * y) : p * Math.pow(1 + r / 100 / n, n * y)
       const put = p + each * Math.round(months)
-      return result({ answer: money(value, cur, L), value: cents(value), unit: cur || '', line: `${given(p, cur, L)} at ${pct(r, L)} for ${plural(y, 'year', 'years', L)} = ${money(value, cur, L)}`,
-        rows: [[tx('Interest earned'), money(value - put, cur, L)], each && [tx('Put in'), money(put, cur, L)], [tx('Grew by'), `${upTo(put ? ((value - put) / put) * 100 : 0, 2, L)}%`]] })
+      // (How often it's compounded, said: monthly when the line didn't say.)
+      const how = COMPOUNDED[v.n || '12'] || COMPOUNDED['12']
+      return result({ answer: money(value, cur, L), value: cents(value), unit: cur || '', line: `${given(p, cur, L)} at ${pct(r, L)} for ${plural(y, 'year', 'years', L)}, compounded ${how[1]} = ${money(value, cur, L)}`,
+        rows: [[tx('Interest earned'), money(value - put, cur, L)], each && [tx('Put in'), money(put, cur, L)], [tx('Grew by'), `${upTo(put ? ((value - put) / put) * 100 : 0, 2, L)}%`], [tx('Compounded'), how[0]]] })
     },
   },
   {
