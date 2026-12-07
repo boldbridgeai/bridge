@@ -152,6 +152,7 @@
     "tools.run.img-cutout": "Times Remove Background ran (Tools)",
     "tools.run.img-faces": "Times Blur Faces ran (Tools)",
     "tools.run.img-watermark": "Times Watermark ran (Tools)",
+    "tools.run.screenshot": "Times Screenshot Studio made a picture (Tools: copied, saved or shared, made in the window; never the picture or what's in it)",
     "tools.run.text-capture": "Times Capture Text ran (Tools)",
     "tools.run.text-extract": "Times Extract Text ran (Tools)",
     "tools.run.text-translate": "Times Translate ran (Tools)",

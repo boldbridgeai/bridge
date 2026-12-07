@@ -13,7 +13,7 @@ import './tools.css'
 // when it needs nothing. Type to find one, filter by category at the top, or drop files on the page
 // to see which fit them (the rest go pale), then pick one. A tool this computer can't run isn't here.
 const ASK_GROUPS = new Set(['files', 'computer', 'dev'])
-const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
+const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size, src: blob } : { blob, name: blob.name, size: blob.size } }
 
 export default function ToolsPage({ phone = false }) {
   const cat = useTools()

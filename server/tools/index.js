@@ -92,6 +92,8 @@ async function voices() {
 // can't run here (a Mac's own, elsewhere) isn't in the list at all.
 async function shape(t) {
   const needs = t.needs || []
+  // (Screenshot Studio works in the window, wherever it's opened: nothing of this computer's decides it.)
+  if (t.link === 'screenshot') return { ...t, note: null }
   if (needs.includes('battery') && !(await hasBattery())) return null
   if (t.id === 'net-speed') {
     // Where its test goes, said before it starts.

@@ -1,17 +1,23 @@
 // bridgecapture: this Mac's screens and windows for Bridge AI (Remote Screen and Preview, an agent
-// given the screen with @screen, Watch a screen on macOS 14), through ScreenCaptureKit. Bridge AI runs
-// it only through Bridge AI Screen (native/bridgescreen.swift), so macOS counts it as that helper's:
-// it sees the screen when you've allowed Bridge AI Screen under Screen & System Audio Recording, and
-// never because of anything allowed to Bridge AI itself, which agents run under. It never asks:
-// without that permission it says {"error":"not-allowed"} and exits 1 (Bridge AI Screen asks, when
-// you choose to allow it).
+// given the screen with @screen, Watch a screen on macOS 14, Screenshot Studio), through
+// ScreenCaptureKit. Bridge AI runs it only through Bridge AI Screen (native/bridgescreen.swift), so
+// macOS counts it as that helper's: it sees the screen when you've allowed Bridge AI Screen under
+// Screen & System Audio Recording, and never because of anything allowed to Bridge AI itself, which
+// agents run under. It never asks: without that permission it says {"error":"not-allowed"} and exits
+// 1 (Bridge AI Screen asks, when you choose to allow it).
 //   bridgecapture list
 //     {"screens":[{"id":"screen:<display id>","display_id":"…","name":"Built-in Retina Display","w":3024,"h":1964,
 //       "scale":2,"primary":true,"bounds":{"x":0,"y":0,"width":1512,"height":982}}],
-//      "windows":[{"id":"window:<window id>","name":"…","app":"Safari","bundle":"com.apple.Safari","w":1200,"h":800}]}
-//     w and h in pixels; bounds in points on the whole desktop, as the system places displays.
+//      "windows":[{"id":"window:<window id>","name":"…","app":"Safari","bundle":"com.apple.Safari","x":0,"y":25,"w":1200,"h":800}]}
+//     A screen's w and h in pixels, its bounds in points on the whole desktop, as the system places
+//     displays; a window's x, y, w and h in points there (where a scrolling capture scrolls it).
 //   bridgecapture thumbs <px>
 //     a small still of each screen, inside px x px: [{"id":"screen:…","data":"data:image/jpeg;base64,…"}]
+//   bridgecapture shot <id>
+//     one picture of the screen or window (a window even with others over it, without its shadow), at
+//     its own pixels, the pointer left out, as PNG on stdout (Screenshot Studio: desktop/screenshot.js).
+//     {"error":"gone"} on stderr when there's no such screen or window (closed, minimized), or
+//     {"error":"failed","why":…}, then it exits 4.
 //   bridgecapture stream <id> <max width> <max height> <fps> <quality 1-100> [h264|jpeg]
 //     the screen or window, its shape kept, no bigger than asked, at most fps a second, a picture only
 //     when something changed: H.264 from the Mac's own encoder (VideoToolbox, hardware), or JPEG
@@ -60,6 +66,12 @@ func jpeg(_ image: CGImage, _ quality: Double) -> Data? {
   CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
   return CGImageDestinationFinalize(dest) ? data as Data : nil
 }
+func png(_ image: CGImage) -> Data? {
+  let data = NSMutableData()
+  guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+  CGImageDestinationAddImage(dest, image, nil)
+  return CGImageDestinationFinalize(dest) ? data as Data : nil
+}
 // Inside w x h, its shape kept, in even pixels (a video encoder's liking).
 func fit(_ w: Int, _ h: Int, _ maxW: Int, _ maxH: Int) -> (Int, Int) {
   guard w > 0, h > 0 else { return (max(2, maxW), max(2, maxH)) }
@@ -101,11 +113,11 @@ func pickable(_ w: SCWindow) -> Bool { w.isOnScreen && w.windowLayer == 0 && w.o
 func content() async throws -> SCShareableContent { try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) }
 
 func list() async {
-  if test { return out(["screens": FAKE_SCREENS, "windows": [["id": "window:7", "name": "Test Window", "app": "Test", "bundle": "dev.bridge-ai.test", "w": 1200, "h": 800]]]) }
+  if test { return out(["screens": FAKE_SCREENS, "windows": [["id": "window:7", "name": "Test Window", "app": "Test", "bundle": "dev.bridge-ai.test", "x": 100, "y": 80, "w": 1200, "h": 800]]]) }
   do {
     let c = try await content()
     let windows: [[String: Any]] = c.windows.filter(pickable).prefix(60).map { w in
-      ["id": "window:\(w.windowID)", "name": w.title ?? "", "app": w.owningApplication?.applicationName ?? "", "bundle": w.owningApplication?.bundleIdentifier ?? "", "w": Int(w.frame.width), "h": Int(w.frame.height)]
+      ["id": "window:\(w.windowID)", "name": w.title ?? "", "app": w.owningApplication?.applicationName ?? "", "bundle": w.owningApplication?.bundleIdentifier ?? "", "x": Int(w.frame.origin.x), "y": Int(w.frame.origin.y), "w": Int(w.frame.width), "h": Int(w.frame.height)]
     }
     out(["screens": c.displays.map(screenInfo), "windows": windows])
   } catch { out(["error": "failed", "why": String(describing: error).prefix(200)]); exit(1) }
@@ -136,6 +148,46 @@ func thumbs(_ px: Int) async {
     }
     out(list)
   } catch { out(["error": "failed", "why": String(describing: error).prefix(200)]); exit(1) }
+}
+
+// ---------- one picture (Screenshot Studio) ----------
+// At the screen's or window's own pixels (Retina's twice its points), as ScreenCaptureKit gives it:
+// a window by itself, so what's over it isn't in it, nor its shadow.
+func shot(_ id: String) async {
+  let gone = { () -> Never in note(["error": "gone"]); exit(4) }
+  let give = { (img: CGImage?) -> Never in
+    guard let img = img, let d = png(img) else { note(["error": "failed", "why": "the picture couldn't be made"]); exit(4) }
+    _ = writeAll(1, d)
+    exit(0)
+  }
+  if test {
+    if let s = FAKE_SCREENS.first(where: { $0["id"] as? String == id }) { give(fakePicture(s["w"] as! Int, s["h"] as! Int, 1)) }
+    if id == "window:7" { give(fakePicture(1200, 800, 2)) }
+    gone()
+  }
+  do {
+    let c = try await content()
+    let filter: SCContentFilter
+    let cfg = SCStreamConfiguration()
+    if id.hasPrefix("screen:"), let did = UInt32(id.dropFirst(7)), let d = c.displays.first(where: { $0.displayID == did }) {
+      filter = SCContentFilter(display: d, excludingWindows: [])
+      let info = screenInfo(d)
+      cfg.width = info["w"] as? Int ?? d.width
+      cfg.height = info["h"] as? Int ?? d.height
+    } else if id.hasPrefix("window:"), let wid = UInt32(id.dropFirst(7)), let w = c.windows.first(where: { $0.windowID == wid }) {
+      filter = SCContentFilter(desktopIndependentWindow: w)
+      let k = Double(filter.pointPixelScale)
+      cfg.width = max(1, Int((w.frame.width * k).rounded()))
+      cfg.height = max(1, Int((w.frame.height * k).rounded()))
+      cfg.ignoreShadowsSingleWindow = true
+    } else { gone() }
+    cfg.showsCursor = false
+    cfg.captureResolution = .best
+    give(try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg))
+  } catch {
+    note(["error": "failed", "why": String(describing: error).prefix(200)])
+    exit(4)
+  }
 }
 
 // ---------- a live picture ----------
@@ -348,15 +400,16 @@ term.resume()
 
 let cmd = args.first ?? ""
 let num = { (i: Int, d: Int) -> Int in args.count > i ? Int(args[i]) ?? d : d }
-if !["list", "thumbs", "stream"].contains(cmd) { FileHandle.standardError.write("usage: bridgecapture list | thumbs <px> | stream <id> <w> <h> <fps> <quality> [--test]\n".data(using: .utf8)!); exit(2) }
+if !["list", "thumbs", "stream", "shot"].contains(cmd) { FileHandle.standardError.write("usage: bridgecapture list | thumbs <px> | stream <id> <w> <h> <fps> <quality> | shot <id> [--test]\n".data(using: .utf8)!); exit(2) }
 if !allowed() {
-  if cmd == "stream" { note(["error": "not-allowed"]) } else { out(["error": "not-allowed"]) }
+  if cmd == "stream" || cmd == "shot" { note(["error": "not-allowed"]) } else { out(["error": "not-allowed"]) }
   exit(1)
 }
 Task {
   switch cmd {
   case "list": await list(); exit(0)
   case "thumbs": await thumbs(num(1, 320)); exit(0)
+  case "shot": await shot(args.count >= 2 ? args[1] : ""); exit(4)
   default:
     guard args.count >= 2 else { exit(2) }
     useH264 = args.count < 7 || args[6] != "jpeg"
