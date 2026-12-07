@@ -1,8 +1,8 @@
 // Settings › Devices & Access › Pass It (server/passit.js): copy on one of your devices, paste on
 // another. Pick one of your devices, then pass what you copied here, a file, or what you type or paste
 // in the box; what was passed today, each with where it went and how it's doing; and, on the computer
-// itself, Copy Here, Paste There (what you copy goes to the computers you tick, by itself) and what
-// arrives here. On a phone: the same, with Paste From the computer (what's copied there, on a tap) and
+// itself, Copy Here, Paste There (what you copy goes to the computers you tick, by itself) and, under
+// Advanced, what arrives here. On a phone: the same, with Paste From the computer (what's copied there, on a tap) and
 // what was passed to this phone, to copy or save. A phone reads its own clipboard only when you tap
 // (the apps; a browser has the box), and never what a password manager copied.
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -12,7 +12,7 @@ import { copyText } from '../../copy.js'
 import { iosApp, canDownload, toIphone } from '../../download.js'
 import { passFile, phoneCanRead, readPhoneClip } from '../../passit.js'
 import { sizeWords, tooBig } from '../../../shared/passit.js'
-import { More } from './Advanced.jsx'
+import { Advanced, More } from './Advanced.jsx'
 import { t } from '../../i18n/index.js'
 import './passit.css'
 
@@ -232,17 +232,19 @@ function Choices({ st, reload }) {
         ))}
         {auto.on && auto.last && <p className={`small ${auto.last.ok ? 'muted' : 'pi-bad'}`}>{auto.last.ok ? t('Last sent to {devices} at {time}.', { devices: auto.last.to.join(', '), time: fmtTime(new Date(auto.last.at).toISOString()) }) : t('Last copy at {time} wasn\'t sent: {why}', { time: fmtTime(new Date(auto.last.at).toISOString()), why: auto.last.why })}</p>}
         {auto.on && !auto.last && <p className="muted small">{t('On. Nothing copied since it was turned on.')}</p>}
-      </section>
-      <section className="st-sec" data-setting="passit-options">
-        <h4>{t('What Arrives Here')}</h4>
-        <label className="st-check"><input type="checkbox" checked={s.toClipboard} disabled={!st.clipboard.write} onChange={(e) => save({ toClipboard: e.target.checked })} />
-          <span>{t('Put what arrives on the clipboard')}<span className="muted small"> · {t('Paste it anywhere at once. Off, it waits in Passed Today.')}</span></span>
-        </label>
-        <label className="st-check"><input type="checkbox" checked={s.phonesTake} disabled={!st.clipboard.read} onChange={(e) => save({ phonesTake: e.target.checked })} />
-          <span>{t('Your phones can take what\'s copied here')}<span className="muted small"> · {t('With Paste From {computer} on the phone, on a tap there. Each time is listed.', { computer: st.here })}</span></span>
-        </label>
         {err && <p className="st-note bad" role="alert"><Icon name="alert" size={13} /> {err}</p>}
       </section>
+      <Advanced>
+        <section className="st-sec" data-setting="passit-options">
+          <h4>{t('What Arrives Here')}</h4>
+          <label className="st-check"><input type="checkbox" checked={s.toClipboard} disabled={!st.clipboard.write} onChange={(e) => save({ toClipboard: e.target.checked })} />
+            <span>{t('Put what arrives on the clipboard')}<span className="muted small"> · {t('Paste it anywhere at once. Off, it waits in Passed Today.')}</span></span>
+          </label>
+          <label className="st-check"><input type="checkbox" checked={s.phonesTake} disabled={!st.clipboard.read} onChange={(e) => save({ phonesTake: e.target.checked })} />
+            <span>{t('Your phones can take what\'s copied here')}<span className="muted small"> · {t('With Paste From {computer} on the phone, on a tap there. Each time is listed.', { computer: st.here })}</span></span>
+          </label>
+        </section>
+      </Advanced>
     </>
   )
 }

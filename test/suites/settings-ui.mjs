@@ -73,7 +73,7 @@ const TABS = ['Meetings', 'Dictation', 'Ask From Any App', 'Speech Models', 'Spo
 const TABBED = {
   'Agents & Models': ['Agents', 'Model Providers', 'Which Model Does What', 'MCP Servers'],
   'Meetings & Voice': TABS,
-  'Devices & Access': ['Phone', 'Computers', 'Remote Access', 'Share Links'],
+  'Devices & Access': ['Phone', 'Computers', 'Remote Access', 'Share Links', 'Pass It'],
 }
 const SECTIONS = ['You', 'Agents & Models', 'Meetings & Voice', ...(IS_MAC ? ['Mail & Calendar'] : []), 'Studio', 'Bots', 'Devices & Access', 'Notifications', 'Back Up & Move', 'About & Updates']
 const FIRST = {
@@ -589,16 +589,16 @@ try {
     await p.locator('.st-list-row', { hasText: 'Meetings & Voice' }).click()
     ok(!!(await until(async () => (await p.locator('.st-tabs [role="tab"][aria-selected="true"]').innerText().catch(() => '')) === 'Meetings', 5000, 100)), 'and its row opens it at Meetings')
     ok(await p.locator('.modal.settings.phone .st-lede').count() === 0, 'phone: no line under the bar where the tabs are (the list keeps it)')
-    // Devices on a phone: its three tabs across the top, each fitting.
+    // Devices on a phone: its tabs across the top, two by two, each fitting.
     await p.locator('.st-back').click()
     await p.locator('.st-list-row', { hasText: 'Devices & Access' }).click()
-    for (const [tab, sel] of [['Phone', '[data-setting="relay"]'], ['Computers', '#st-machines'], ['Remote Access', '[data-setting="remote-devices"]'], ['Share Links', '[data-setting="shares"]']]) {
+    for (const [tab, sel] of [['Phone', '[data-setting="relay"]'], ['Computers', '#st-machines'], ['Remote Access', '[data-setting="remote-devices"]'], ['Share Links', '[data-setting="shares"]'], ['Pass It', '[data-setting="passit-send"]']]) {
       await p.locator('.st-tabs [role="tab"]', { hasText: tab }).click()
       await p.locator(`.modal.settings.phone .st-scroll ${sel}`).waitFor({ timeout: 8000 }).catch(() => {})
       await settled(p)
       const f = await phoneFaults(p, '.modal.settings .st-scroll')
       const dt = await p.locator('.st-tabs [role="tab"]').evaluateAll((l) => l.map((e) => { const r = e.getBoundingClientRect(); return { name: e.innerText.trim(), h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth } }))
-      ok(await p.locator(`.modal.settings.phone .st-scroll ${sel}`).isVisible() && dt.map((x) => x.name).join('|') === 'Phone|Computers|Remote Access|Share Links' && dt.every((x) => x.h >= 40 && x.inside) && !f.wider && !f.past && !f.sideways && !f.cut, `phone: Devices & Access' ${tab} tab, its tabs two by two across the top, nothing wider than the screen, past its edge or cut off`, { f, dt })
+      ok(await p.locator(`.modal.settings.phone .st-scroll ${sel}`).isVisible() && dt.map((x) => x.name).join('|') === 'Phone|Computers|Remote Access|Share Links|Pass It' && dt.every((x) => x.h >= 40 && x.inside) && !f.wider && !f.past && !f.sideways && !f.cut, `phone: Devices & Access' ${tab} tab, its tabs two by two across the top, nothing wider than the screen, past its edge or cut off`, { f, dt })
     }
     await shot(p, `${tag}settings-ui-phone-devices`)
     await p.locator('.st-back').click()
