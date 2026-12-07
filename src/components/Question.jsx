@@ -14,11 +14,13 @@ import { parseScreen } from './questionParse.js'
 function asked(q) {
   if (q.kind !== 'menu') return ''
   const lines = [...(q.ask || [])].reverse()
-  return lines.find((l) => /\?\s*$/.test(l)) || (q.arrows && lines.map((l) => /^(.*?\?)\s/.exec(l)?.[1]).find(Boolean)) || ''
+  return lines.find((l) => /\?\s*$/.test(l)) || (q.arrows && lines.map((l) => /^(.*?\?)\s/.exec(l)?.[1]).find(Boolean)) || (q.shortcuts ? lines.at(-1) || '' : '')
 }
 
-// The keys for an answer: its number, or in a menu without numbers, the arrows to it and Enter.
+// The keys for an answer: an explicit shortcut key (e.g. ctrl+k), its number, or in a menu without
+// numbers, the arrows to it and Enter.
 function pickKeys(q, o) {
+  if (o.key) return [{ keys: [o.key] }]
   if (!q.arrows) return [{ keys: [o.n] }]
   const d = o.i - Math.max(0, q.at)
   return [...(d ? [{ keys: Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up') }] : []), { keys: ['enter'] }]
@@ -72,7 +74,7 @@ export default function Question({ q, send, busy }) {
       <div className={`q-options ${q.multi ? 'multi' : ''}`}>
         {q.options.map((o) => (
           <button key={o.n ?? o.i} className={`q-opt ${o.checked ? 'on' : ''}`} disabled={busy} onClick={() => send(pickKeys(q, o), o.label)}>
-            <span className="q-key">{q.multi ? (o.checked ? <Icon name="check" size={12} /> : '') : o.n ?? o.i + 1}</span>
+            <span className="q-key">{q.multi ? (o.checked ? <Icon name="check" size={12} /> : '') : o.badge ?? o.n ?? o.i + 1}</span>
             <span className="q-text"><b>{o.label}</b>{o.desc && o.desc !== o.label && <span>{o.desc}</span>}</span>
           </button>
         ))}
@@ -86,7 +88,7 @@ export default function Question({ q, send, busy }) {
       <div className="q-actions">
         {q.multi && <button className="btn primary" disabled={busy} onClick={() => send([{ keys: [q.tabs.length ? 'right' : 'enter'] }])}>{t('Next')}</button>}
         {q.chat && <button className="btn ghost" disabled={busy} onClick={() => send([{ keys: [q.chat.n] }])}>{t('Chat about this instead')}</button>}
-        <button className="btn ghost" disabled={busy} onClick={() => send([{ keys: ['esc'] }])}>{t('Cancel')}</button>
+        {!q.options.some((o) => o.key === 'esc') && <button className="btn ghost" disabled={busy} onClick={() => send([{ keys: ['esc'] }])}>{t('Cancel')}</button>}
       </div>
     </div>
   )

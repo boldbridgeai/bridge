@@ -56,6 +56,8 @@ export function modelLabel(m, labels = null) {
   if (x) return `Orchestrator (${x[1] ? cap(x[1]) : 'Carbon'})`
   x = /^gemini-(\d+(?:\.\d+)?)-([a-z0-9]+)(?:-(low|medium|high|xhigh|max))?$/i.exec(base)
   if (x) return `Gemini ${x[1]} ${cap(x[2])}${x[3] ? ` (${EFFORT_TAG[x[3].toLowerCase()]})` : ''}`
+  x = /^gpt-oss-(\d+[bm])(?:-(low|medium|high|xhigh|max))?$/i.exec(base)
+  if (x) return `GPT-OSS ${x[1].toUpperCase()}${x[2] ? ` (${EFFORT_TAG[x[2].toLowerCase()]})` : ''}`
   x = /^gpt-(\d+(?:\.\d+)?)-([a-z]+)$/i.exec(base)
   if (x) return `GPT-${x[1]} ${cap(x[2])}`
   x = /^grok-(\d+(?:\.\d+)?)$/i.exec(base)
