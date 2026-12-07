@@ -4825,12 +4825,15 @@ function answeredFrom(req, paneId) {
 }
 // Who a Stop or Block came from, for the record: this computer, a device paired here, or one of
 // another computer's devices, as that computer says (from); names as they're shown (plainName).
-const whoAsks = (req, from) => {
-  const d = relay.deviceOf(req.headers['x-bridge-relay'])
-  if (!d) return req.headers['x-bridge-relay'] ? 'a device' : guard.viaTailnet(req) ? 'a device through Tailscale' : relay.thisName()
+const whoAsks = (req, from, id = req.headers['x-bridge-relay']) => {
+  const d = relay.deviceOf(id)
+  if (!d) return id ? 'a device' : guard.viaTailnet(req) ? 'a device through Tailscale' : relay.thisName()
   const f = plainName(from)
   return d.kind === 'computer' && f && f !== d.name ? `${f}, through ${plainName(d.name)}` : plainName(d.name)
 }
+// (For Remote Screen's record, a device only with its proof (relayproof.js): a program here that names
+// one is this computer.)
+const whoProven = (req, from) => whoAsks(req, from, provenDevice(req))
 // ---------- What a phone's request would send to an AI provider (aiconsent.js) ----------
 // For PHONE_GATES: { provider, feature } for each provider a route would send to now.
 // An agent by its kind ('chat': the model it talks to, else the first you reach, as it picks).
@@ -5041,7 +5044,7 @@ app.post('/api/remote/control-answer', (req, res) => {
 app.post('/api/remote/control', async (req, res) => { try { remoteHere(req); if (req.body?.on === true) remoteWindow(req); res.json(await remote.setControl(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/sessions/:id/stop', (req, res) => { try { remoteHere(req); res.json({ ok: remote.stop(req.params.id) }) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/stop', (req, res) => { try { remoteHere(req); remote.stopAll(); res.json({ ok: true }) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/seen', (req, res) => { try { remoteHere(req); res.json(remote.seen()) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/seen', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(remote.seen()) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/password', async (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(req.body?.remove === true ? remote.clearPassword() : await remote.setPassword(req.body?.password)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/ask-first', (req, res) => { try { remoteHere(req); if (req.body?.on !== true) remoteWindow(req); res.json(remote.setAskFirst(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); if (req.body?.allow === true) remoteWindow(req); res.json({ ok: remote.answer(req.params.id, req.body?.allow === true) }) } catch (e) { sayErr(res, e) } })
@@ -5064,11 +5067,11 @@ app.post('/api/remote/app-quit', (req, res) => {
 app.post('/api/remote/screen-lock', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setLocked(req.body || {}) }) } catch (e) { sayErr(res, e) } })
 // Another computer's screen that didn't show here, or on a device of this one's (ScreenView.jsx): a
 // line in this log, with why, as that computer's own log has one.
-app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res.json(remote.didntShow({ name: b.name, code: b.code, cause: b.cause, why: b.why, version: b.version }, atThisComputer(req) ? null : relay.deviceOf(req.headers['x-bridge-relay'])?.name || 'a device')) })
+app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res.json(remote.didntShow({ name: b.name, code: b.code, cause: b.cause, why: b.why, version: b.version }, atThisComputer(req) ? null : relay.deviceOf(provenDevice(req))?.name || 'a device')) })
 // Your devices told (screentell.js). Stop, or Block This Device, from any of your devices: carried out
 // here (remote.js endFrom), as it only narrows who may connect; letting a device back in is above,
 // here only. From another computer, it says which of its devices it came from, for the record.
-app.post('/api/remote/sessions/:id/end', async (req, res) => { try { res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoAsks(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/sessions/:id/end', async (req, res) => { try { res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoProven(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
 // A device that came through this computer to another of yours, blocked from there (Block This
 // Device on that one's session): unticked here, so it reaches none of them through this one. Asked
 // by that computer itself, linked with this one (screentell.js blockThere), never a page or device
@@ -5091,7 +5094,7 @@ app.post('/api/remote/live/end', async (req, res) => {
   try {
     const machine = typeof req.body?.machine === 'string' && req.body.machine ? req.body.machine : null
     if (machine && viaMachine(req)) throw Object.assign(new Error('Not through another device'), { status: 403 })
-    res.json(await screenTell.end({ machine, id: String(req.body?.id || ''), block: req.body?.block === true }, whoAsks(req), onBehalf(req)))
+    res.json(await screenTell.end({ machine, id: String(req.body?.id || ''), block: req.body?.block === true }, whoProven(req), onBehalf(req)))
   } catch (e) { sayErr(res, e) }
 })
 // ---------- @screen: an agent on this computer's screen, for one task (screenuse.js) ----------
@@ -5107,7 +5110,7 @@ app.post('/api/screen-use/act', wrap((req) => {
   return screenUse.act(req.screenPane, req.body || {}, req.screenGrant === true)
 }))
 // Stop, from the agent's own view, on any of your devices (it only narrows, as the cards' Stop does).
-app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.pane || ''), whoAsks(req))))
+app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.pane || ''), whoProven(req))))
 // An agent started before it could have the screen tools (before this version, or before Remote
 // Screen and Preview was on): started again in its conversation, with them. As restarting on another
 // model is (models.js): not while it works or waits on you, nor with other panes in its tab.

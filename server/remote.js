@@ -138,7 +138,7 @@ const PASSWORD_WAIT_MS = 2 * 60000 // a password not typed in this long: the ses
 const PENDING_MAX = 2 // sessions of one device waiting at the password or for Allow, at once
 const PENDING_TOTAL_MAX = 20 // sessions waiting at guardrails or starting across all devices
 const SESSIONS_MAX = 12 // concurrent active remote viewer sessions across all devices
-const INPUT_EVENTS_PER_SEC = 300 // per-session input event budget (key/button releases never dropped)
+const INPUT_EVENTS_PER_SEC = 300 // per-session input event budget (past it, only releases of what's held go)
 const INPUT_CHARS_PER_SEC = 4000 // per-session typed text character budget
 const CLIP_PER_WINDOW = 6 // per-session clipboard operations per window
 const CLIP_WINDOW_MS = 10000
@@ -1368,15 +1368,24 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     s.inputRate.evs = Math.min(INPUT_EVENTS_PER_SEC, s.inputRate.evs + dt * INPUT_EVENTS_PER_SEC)
     s.inputRate.chars = Math.min(INPUT_CHARS_PER_SEC, s.inputRate.chars + dt * INPUT_CHARS_PER_SEC)
     const list = []
+    const held = (s.held ||= new Set()) // what it pressed and hasn't let go of: keys, buttons
+    const id = (ev) => (ev.t === 'key' ? `k:${ev.code}` : `b:${ev.b}`)
     for (const ev of cleaned) {
-      if (isRelease(ev)) { list.push(ev); continue }
-      if (s.inputRate.evs < 1) continue
+      // A release counts too. Past the limit only one of what it's holding still goes (nothing is
+      // left down), where the pointer already is.
+      if (s.inputRate.evs < 1) {
+        if (isRelease(ev) && held.delete(id(ev))) list.push(ev.t === 'up' && s.pointer ? { ...ev, ...s.pointer } : ev)
+        continue
+      }
       if (ev.t === 'text') {
         const n = ev.s.length
         if (s.inputRate.chars < n) continue
         s.inputRate.chars -= n
       }
       s.inputRate.evs -= 1
+      if (ev.t === 'down' || (ev.t === 'key' && ev.down)) held.add(id(ev))
+      else if (isRelease(ev)) held.delete(id(ev))
+      if (ev.x != null) s.pointer = { x: ev.x, y: ev.y }
       list.push(ev)
     }
     if (!list.length) return
