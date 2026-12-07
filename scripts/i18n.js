@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The words to translate, and how each language's pack stands. Every t('…'), tn('…') and tx('…') in
-// src is a string to translate, keyed by its English (src/i18n/index.js). The app is written in
-// English; a pack catches up whenever it's updated (CONTRIBUTING.md › Translations).
+// src, and in shared (the code the app shares with the server and the phone: Calculate and Convert's
+// engine is in shared/calc), is a string to translate, keyed by its English (src/i18n/index.js). The
+// app is written in English; a pack catches up whenever it's updated (CONTRIBUTING.md › Translations).
 //   node scripts/i18n.js check              each pack: how much is translated, strings no longer used,
 //                                           and a translation that drops or adds a {placeholder} (an error)
 //   node scripts/i18n.js todo <lang> [file] what <lang> doesn't have yet, with where each shows, as JSON
@@ -17,20 +18,23 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = path.join(ROOT, 'src')
 const I18N = path.join(SRC, 'i18n')
+// Where the app's words are: src, and shared, which the app bundles too.
+const SOURCES = [SRC, path.join(ROOT, 'shared')]
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.(jsx?|mjs)$/.test(e.name) ? [path.join(d, e.name)] : []))
 const CALL = /(?<![\w.$])t[xn]?\(\s*('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\$]|\\.)*`)/g
 const literal = (s) => (s[0] === '`' ? s.slice(1, -1).replace(/\\(.)/g, '$1') : JSON.parse(s[0] === "'" ? `"${s.slice(1, -1).replace(/\\'/g, "'").replace(/"/g, '\\"').replace(/\\\\"/g, '\\"')}"` : s))
 
-// Each string and the files it shows in (src/components/Rail.jsx is "components/Rail.jsx").
+// Each string and the files it shows in (src/components/Rail.jsx is "components/Rail.jsx", and
+// shared/calc/num.js is itself).
 export function strings() {
   const where = new Map()
-  for (const f of walk(SRC)) {
+  for (const f of SOURCES.flatMap(walk)) {
     if (f.startsWith(I18N)) continue
     for (const m of fs.readFileSync(f, 'utf8').matchAll(CALL)) {
       let k
       try { k = literal(m[1]) } catch { continue } // not a plain string
       if (!where.has(k)) where.set(k, new Set())
-      where.get(k).add(path.relative(SRC, f).replace(/\\/g, '/'))
+      where.get(k).add(path.relative(f.startsWith(SRC + path.sep) ? SRC : ROOT, f).replace(/\\/g, '/'))
     }
   }
   return where
