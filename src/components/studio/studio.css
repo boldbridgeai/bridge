@@ -20,10 +20,10 @@
 @container (max-width: 760px) { .pane-head .sd-tabs span { display: none; } .pane-head .sd-tabs button { padding: 0 8px; } }
 .app.narrow .pane-head .sd-tabs button { min-width: 40px; min-height: 40px; justify-content: center; padding: 0 12px; }
 .app.narrow .pane-head .sd-tabs span { display: inline; font-size: 13px; }
-/* New beside them: its word while there's room, its menu's rows a whole target on a phone (the menu
-   is drawn over the page, outside the app's own box). */
-@container (max-width: 620px) { .sd-home-view .sd-new-open .sd-btn-label { display: none; } .sd-home-view .sd-new-open { padding: 0 9px; gap: 0; } }
-.app.narrow .sd-home-view .pane-head .sd-new-open { width: 40px; height: 40px; padding: 0; justify-content: center; }
+/* New and File Map beside them: their words while there's room, then their icons alone, a whole
+   target on a phone (New's menu is drawn over the page, outside the app's own box). */
+@container (max-width: 620px) { .sd-home-view :is(.sd-new-open, .fm-open-btn) .sd-btn-label { display: none; } .sd-home-view :is(.sd-new-open, .fm-open-btn) { padding: 0 9px; gap: 0; } }
+.app.narrow .sd-home-view .pane-head :is(.sd-new-open, .fm-open-btn) { width: 40px; height: 40px; padding: 0; justify-content: center; }
 .app.narrow .sd-home-view .pane-head { padding-right: max(10px, env(safe-area-inset-right)); }
 @media (max-width: 899px) { .ctx-menu.sd-new-menu button { height: 44px; font-size: 15px; } }
 .sd-sec { margin: 0 0 28px; }
