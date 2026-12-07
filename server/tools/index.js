@@ -50,6 +50,8 @@ const RUN = {
   'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed,
 }
 export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say']
+// The options that let a run fetch from the web (docpdf.js): never over MCP.
+const OUTBOUND = ['allowRemoteImages', 'allowRemoteAssets']
 
 // What the server gives it (index.js): root ids to folders (rootOf), Studio's home's roots
 // (explorer.js), files.js's safePath, where files sent from a device are kept (uploads), Downloads,
@@ -253,6 +255,12 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
     throw why(t.files === 'one' && files.length > 1 ? `${t.name} takes one file at a time.` : `${t.name} can't take ${odd ? odd.name : 'these files'}${odd?.ext ? `: it takes ${kinds(t.takes)}` : ''}.`, null)
   }
   const values = checked(t, opts)
+  // Asked over MCP, a run fetches nothing from the web, whatever its options say (mcptools.js): no web
+  // address, no remote pictures or assets.
+  if (door === 'mcp') {
+    if (values.url) throw why(`Over MCP, ${t.name} converts files in Places only, not web addresses.`, null)
+    for (const k of OUTBOUND) if (k in values) values[k] = false
+  }
   if (waiting.length >= 20) throw why('Too many tools are waiting their turn already.', 'Try again once some of them are done.')
   const j = {
     id: crypto.randomBytes(6).toString('hex'), tool: t.id, name: t.name, state: 'running', at: new Date().toISOString(), door: DOORS.includes(door) ? door : 'page',

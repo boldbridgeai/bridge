@@ -259,6 +259,7 @@ function parseRegions(raw) {
   return boxes
 }
 
+const REDACT_MOST = 100e6
 export async function redact(ctx) {
   const rawBoxes = parseRegions(ctx.opts.regions)
   if (!rawBoxes.length) throw why('Say which areas to black out: one box per line as x, y, width, height.', 'Example: 0.1, 0.2, 0.5, 0.15 or 100, 200, 300, 80.')
@@ -268,6 +269,10 @@ export async function redact(ctx) {
 
   await each(ctx, async (input) => {
     const img = await open(ctx, input)
+    // Its pixels are held here twice as it's blacked out: a picture of more than 100 megapixels (one
+    // a few hundred KB can say it is) would take gigabytes, so it's turned away first.
+    const { width: mw = 0, height: mh = 0 } = await img.metadata()
+    if (mw * mh > REDACT_MOST) throw why(`${input.name} is too big to black out here (${Math.round((mw * mh) / 1e6)} megapixels; at most ${REDACT_MOST / 1e6}).`, 'Resize it first, then black out the copy.')
     const { data, info } = await img.raw().toBuffer({ resolveWithObject: true })
     const { width: W, height: H, channels } = info
     const buf = Buffer.from(data)
