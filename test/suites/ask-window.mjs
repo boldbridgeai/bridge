@@ -44,7 +44,7 @@ try {
   const env = { ...process.env, KIT_URL: kit.url, KIT_DATA: kit.data, KIT_WINDOW: kit.windowSecret, BRIDGE_KEYS: helper, BRIDGEKEYS_PRESS: '1', BRIDGEKEYS_HOLD: '60', BRIDGEKEYS_LOG: log, ...(screenOk.DISPLAY ? { DISPLAY: screenOk.DISPLAY } : {}) }
   delete env.ELECTRON_RUN_AS_NODE
   if (process.platform !== 'darwin') { skip('Ask From Any App in a real window, a Mac\'s helper', 'the helper stood in for is a Mac\'s: this checks the window on a Mac'); throw Object.assign(new Error('skip'), { skip: true }) }
-  el = await _electron.launch({ executablePath: electron, args: [path.join(TEST, 'stand-ins', 'ask-window.cjs')], env, timeout: 60000 })
+  el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []), path.join(TEST, 'stand-ins', 'ask-window.cjs')], env, timeout: 60000 })
   const ctx = el.context()
   // The chief's chat: your message, then its reply.
   let mark = null

@@ -243,7 +243,7 @@ try {
     const { _electron } = await import('playwright-core')
     const env = { ...process.env, KIT_URL: kit.url, KIT_DATA: kit.data, PAGES: JSON.stringify(wins) }
     delete env.ELECTRON_RUN_AS_NODE
-    el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(TEST, 'stand-ins', 'desktop-windows.cjs')], env, timeout: 60000 })
+    el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []), path.join(TEST, 'stand-ins', 'desktop-windows.cjs')], env, timeout: 60000 })
     // Each window's page, looked at from the app's side: the app's page (not the one saying how to
     // get in), and its API from that page.
     const look = () => el.evaluate(async (_e, deskApi) => {
