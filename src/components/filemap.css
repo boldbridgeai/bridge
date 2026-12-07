@@ -441,10 +441,18 @@
 
 /* ---------- Responsive (Phone) ---------- */
 @media (max-width: 640px) {
+  /* Full height from the top, as every other form on a phone. */
   .fm-modal {
-    width: calc(100vw - 16px);
-    max-height: 88vh;
-    border-radius: 14px;
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+  }
+  .fm-body {
+    flex: 1;
+    min-height: 0;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
   }
   .fm-head,
   .fm-body {

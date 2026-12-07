@@ -20,7 +20,7 @@
 //   big enough, a tool's form from a tile with a file from the phone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot as shotNow, TEST } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot as shotNow, TEST } from '../lib/harness.mjs'
 import { textPdf, ballPng, wordDoc } from '../lib/toolfiles.mjs'
 
 const { ok, skip, done } = checks('tools-ui')
@@ -515,6 +515,58 @@ try {
     await df.locator('button', { hasText: 'Cancel' }).tap()
     ok(!ph.errors.length, 'no page errors on the phone', ph.errors)
     await ph.ctx.close()
+  })
+
+  // What's safe, said before it runs: Black Out Part starts on Black, and Pixelate or Blur picked says
+  // they can sometimes be undone on text; Translate PDF says the original words are taken out, and
+  // what happens where they can't be. Light and dark, on a computer and a phone.
+  await part('Black Out Part and Translate PDF, before they run', async () => {
+    const line = 'Pixelate and Blur can sometimes be undone on text. Use Black for anything private.'
+    for (const look of [{ mode: 'light' }, { mode: 'dark' }, { mode: 'light', phone: true }]) {
+      const name = `${look.phone ? 'phone' : 'computer'} ${look.mode}`
+      const x = await page(b, kit.url, { ...look, theme: 'sky' })
+      if (look.phone) await x.p.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 20000 })
+      else { await x.p.waitForSelector('.rail-nav-btn', { timeout: 20000 }); await x.p.locator('.rail-nav-btn', { hasText: 'Tools' }).click() }
+      await x.p.locator('.tl-tile[data-tool="img-redact"]').click({ timeout: 15000 })
+      const d = x.p.locator('.tl-dialog[data-tool="img-redact"]')
+      await d.waitFor({ timeout: 5000 })
+      const pick = d.locator('#tl-style')
+      const first = await pick.inputValue()
+      const none = await d.locator('.tl-field-warn').count()
+      await pick.selectOption('pixelate')
+      const pix = await d.locator('.tl-field-warn').innerText({ timeout: 3000 }).catch(() => '')
+      await shot(x.p, `${tag}tools-redact-pixelate-${name.replace(' ', '-')}`)
+      await pick.selectOption('blur')
+      const blur = await d.locator('.tl-field-warn').innerText({ timeout: 3000 }).catch(() => '')
+      await pick.selectOption('black')
+      const back = await d.locator('.tl-field-warn').count()
+      const wide = await x.p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+      ok(first === 'black' && none === 0 && pix.trim() === line && blur.trim() === line && back === 0 && !wide,
+        `${name}: Black Out Part starts on Black; Pixelate or Blur picked says it can sometimes be undone on text, Black takes it away`, { first, none, pix, blur, back, wide })
+      ok(!x.errors.length, `${name}: no page errors`, x.errors)
+      await x.ctx.close()
+    }
+    // Translate PDF, with a model to translate with: its form says what becomes of the original words.
+    const model = await startModel('tools-ui')
+    try {
+      await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
+      for (const mode of ['light', 'dark']) {
+        const x = await page(b, kit.url, { mode, theme: 'sky' })
+        await x.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+        await x.p.locator('.rail-nav-btn', { hasText: 'Tools' }).click()
+        await x.p.locator('.tl-tile[data-tool="pdf-translate"]').click({ timeout: 15000 })
+        const d = x.p.locator('.tl-dialog[data-tool="pdf-translate"]')
+        await d.waitFor({ timeout: 5000 })
+        const note = await d.locator('.tl-note').innerText({ timeout: 5000 }).catch(() => '')
+        await shot(x.p, `${tag}tools-translate-pdf-${mode}`)
+        ok(/to be translated; the file stays here\. The original words are taken out where the translation replaces them\. Where they can't be, they stay in the file under it, and the result says so\./.test(note),
+          `${mode}: Translate PDF's form says the original words are taken out, and that the result says so where they can't be`, note)
+        await x.ctx.close()
+      }
+    } finally {
+      await kit.api('/providers/openai', { values: { OPENAI_API_KEY: '', OPENAI_BASE_URL: '' } }, 'PUT').catch(() => {})
+      model.stop()
+    }
   })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

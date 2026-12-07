@@ -48,7 +48,7 @@ export const CALCS = [
     read(line) { const m = /^weighted gpa:? (.+)$/i.exec(String(line).trim()); return m ? { courses: m[1] } : null },
     solve(v, { locale: L }) {
       const w = gpaOf(courses(v.courses, { weighted: true })), u = gpaOf(courses(v.courses))
-      return result({ answer: upTo(w.gpa, 2, L), value: roundTo(w.gpa, 2), line: `Weighted GPA ${upTo(w.gpa, 2, L)} (unweighted ${upTo(u.gpa, 2, L)})`, rows: [[tx('Unweighted'), upTo(u.gpa, 2, L)], [tx('Added'), tx('honours +0.5, AP and IB +1.0 (an F stays 0)')]] })
+      return result({ answer: upTo(w.gpa, 2, L), value: roundTo(w.gpa, 2), line: `Weighted GPA ${upTo(w.gpa, 2, L)} (unweighted ${upTo(u.gpa, 2, L)})`, rows: [[tx('Unweighted'), upTo(u.gpa, 2, L)], [tx('Points added'), tx('honours +0.5, AP and IB +1.0 (an F stays 0)')]] })
     },
   },
   {
@@ -123,7 +123,7 @@ export const CALCS = [
   {
     id: 'test-grade', mode: 'grades', name: tx('Test Grade'), about: tx('A test\'s percentage and letter from the questions right (or wrong) out of the total.'),
     covers: ['Test Grade Calculator'],
-    fields: [F.num('right', tx('Right'), 38), F.num('total', tx('Out of'), 45)],
+    fields: [F.num('right', tx('Correct answers'), 38), F.num('total', tx('Out of'), 45)],
     examples: ['test 38/45', 'test grade 7 wrong of 40'],
     read(line) {
       const s = norm(line)
@@ -134,7 +134,7 @@ export const CALCS = [
       return null
     },
     solve(v, { locale: L }) {
-      const r = N(v.right, tx('Right'), { min: 0 }), t = N(v.total, tx('Out of'), { min: 1 })
+      const r = N(v.right, tx('Correct answers'), { min: 0 }), t = N(v.total, tx('Out of'), { min: 1 })
       if (r > t) throw new Need(tx('More right than there were questions.'))
       const p = (r / t) * 100
       const [, letter] = letterOf(p)
@@ -144,7 +144,7 @@ export const CALCS = [
   {
     id: 'cgpa-percent', mode: 'grades', name: tx('CGPA and Percentage'), about: tx('A 10-point CGPA as a percentage, or back (CBSE\'s × 9.5, or your university\'s own).'),
     covers: ['CGPA to Percentage', 'Percentage to CGPA'],
-    fields: [F.num('x', tx('CGPA or percentage'), 8.4), F.choice('way', tx('Turn'), [['to-pct', tx('CGPA into a percentage')], ['to-cgpa', tx('A percentage into CGPA')]]), F.num('k', tx('Multiply by'), 9.5)],
+    fields: [F.num('x', tx('CGPA or percentage'), 8.4), F.choice('way', tx('Convert'), [['to-pct', tx('CGPA into a percentage')], ['to-cgpa', tx('A percentage into CGPA')]]), F.num('k', tx('Multiply by'), 9.5)],
     examples: ['cgpa 8.4 to percentage', '80% to cgpa'],
     read(line) {
       const s = norm(line)
@@ -165,7 +165,7 @@ export const CALCS = [
   {
     id: 'gpa-percent', mode: 'grades', name: tx('GPA and Percentage'), about: tx('A percentage as a letter and GPA on the 4.0 scale, or a GPA as its percentage range.'),
     covers: ['Percentage to GPA', 'GPA to Percentage'],
-    fields: [F.num('x', tx('Percentage or GPA'), 88), F.choice('way', tx('Turn'), [['to-gpa', tx('A percentage into GPA')], ['to-pct', tx('A GPA into a percentage')]])],
+    fields: [F.num('x', tx('Percentage or GPA'), 88), F.choice('way', tx('Convert'), [['to-gpa', tx('A percentage into GPA')], ['to-pct', tx('A GPA into a percentage')]])],
     examples: ['88% to gpa', 'gpa 3.3 to percentage'],
     read(line) {
       const s = norm(line)
@@ -182,11 +182,11 @@ export const CALCS = [
         const i = BANDS.findIndex(([, , p]) => p <= x + 1e-9)
         const [lo, letter] = BANDS[i]
         const hi = i > 0 ? BANDS[i - 1][0] - 1 : 100
-        return result({ answer: `${lo}–${hi}%`, value: lo, line: `GPA ${shown(x, L)} = ${letter} = ${lo}–${hi}%`, rows: [[tx('Letter'), letter]], note: tx('By the common US scale; your school\'s own wins.') })
+        return result({ answer: `${lo}–${hi}%`, value: lo, line: `GPA ${shown(x, L)} = ${letter} = ${lo}–${hi}%`, rows: [[tx('Letter grade'), letter]], note: tx('By the common US scale; your school\'s own wins.') })
       }
       if (x > 100) throw new Need(tx('A percentage up to 100.'))
       const [, letter, points] = letterOf(x)
-      return result({ answer: `${shown(points, L)} (${letter})`, value: points, line: `${pct(x, L)} = ${letter} = ${shown(points, L)} GPA`, rows: [[tx('Letter'), letter]], note: tx('By the common US scale; your school\'s own wins.') })
+      return result({ answer: `${shown(points, L)} (${letter})`, value: points, line: `${pct(x, L)} = ${letter} = ${shown(points, L)} GPA`, rows: [[tx('Letter grade'), letter]], note: tx('By the common US scale; your school\'s own wins.') })
     },
   },
 ]

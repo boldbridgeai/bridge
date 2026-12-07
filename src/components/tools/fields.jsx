@@ -7,7 +7,8 @@ import { extOf } from '../../tools.js'
 
 // The fields a tool's form and a job's form are made of (src/tools.js opts and fields): a choice (a
 // list, or buttons), a check, a number, a line, lines to paste, a password, a language; a folder on
-// the computer; files or a folder, as picked.
+// the computer; files or a folder, as picked. A choice can carry a line for some of its values (warn:
+// Black Out Part's, for Pixelate and Blur).
 
 export function Field({ o, v, set, langs }) {
   const id = `tl-${o.id}`
@@ -31,6 +32,7 @@ export function Field({ o, v, set, langs }) {
       <label className="na-label" htmlFor={id}>{t(o.label)}</label>
       {input}
       {o.help && <span className="muted small">{t(o.help)}</span>}
+      {o.warn?.on.includes(v) && <span className="tl-field-warn muted small" role="note"><Icon name="alert" size={12} /><span>{t(o.warn.text)}</span></span>}
     </div>
   )
 }

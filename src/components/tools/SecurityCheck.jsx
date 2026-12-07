@@ -23,7 +23,7 @@ const hostOf = (r) => (r.port && r.port !== 443 && r.role !== 'mail' && r.role !
 
 // One address's result, in a few words: { text, tone: good | bad | na, why }.
 export function verdict(r) {
-  if (r.state === 'waiting') return { text: t('Waiting'), tone: 'na' }
+  if (r.state === 'waiting') return { text: t('Queued'), tone: 'na' }
   if (r.state === 'checking') return { text: t('Checking…'), tone: 'na busy' }
   if (r.state === 'near') return { text: t('On your network: not checked'), tone: 'na', why: r.why }
   if (r.state === 'skipped') return { text: t('Not checked'), tone: 'na', why: r.why }
