@@ -1113,11 +1113,11 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     const head = (o = {}) => <TileHead id={id} menu={menuOf(id)} onOpen={open} {...o} />
     switch (id) {
       case 'now': return { cls: 'now', head: head({ right: lk.roomy ? <span className="muted small">{t('Follows your day')}</span> : null }), body: <NowBody now={data ? data.now || QUIET_NOW : null} items={all} waiting={needing.length} card={card} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} calendarHere={!!conf?.calendar} setNote={setNote} /> }
-      case 'needs': return { head: head({ badge: counts.needs }), body: bodies.needs, empty: !!data && counts.needs === 0 }
+      case 'needs': return { head: head({ badge: counts.needs }), body: bodies.needs }
       case 'ready': return { head: head({ right: counts.ready ? <span className="ht-count">{counts.ready}</span> : null }), body: bodies.ready, empty: !!data && counts.ready === 0 }
       case 'coming': return { head: head({ right: counts.coming ? <span className="ht-count">{counts.coming}</span> : null }), body: bodies.coming, empty: !!data && counts.coming === 0 }
-      case 'chief': return { head: head({ right: counts.chief ? <span className="ht-count">{counts.chief}</span> : null }), body: bodies.chief, empty: !!data && counts.chief === 0 }
-      case 'away': return { head: head({ badge: counts.away }), body: bodies.away, empty: !!data && counts.away === 0 }
+      case 'chief': return { head: head({ right: counts.chief ? <span className="ht-count">{counts.chief}</span> : null }), body: bodies.chief }
+      case 'away': return { head: head({ badge: counts.away }), body: bodies.away, empty: !!data && !awayBy.length }
       case 'todos': return { head: head(), body: <TodosBody setNote={setNote} onOpenMeeting={onOpenMeeting} onEmpty={onTodosEmpty} />, empty: !!emptyTiles.todos }
       case 'issues': return { head: head(), body: <IssuesBody setNote={setNote} onView={onView} onEmpty={onIssuesEmpty} />, empty: !!emptyTiles.issues }
       case 'usage': return { head: head(), body: <WeekBody conf={conf} onTurnOn={turnOn('usage')} /> }

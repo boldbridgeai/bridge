@@ -8,8 +8,8 @@
 // from its own card, Tools, and the agent map with the made-up computers: the busy Studio Mac's
 // agents by project, and the Linux workstation offline with what it last said. In dark, a narrower
 // window: a Home card's line under its title cut short ends in "…"; the agents' replies with their
-// lists drawn as lists, and a code block's "- " lines left as code. On a phone: Home is a tab, and
-// so is Tools.
+// lists drawn as lists, and a code block's "- " lines left as code. On a phone: Home is a tab (This
+// Week's line whole in its tile), and so is Tools.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -186,6 +186,14 @@ try {
     const wide = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     ok(wide <= 1, "Home fits the phone's width", wide)
     await shot(p, `${tag}demo-phone-home`)
+    // This Week, a column wide: its line under the total is inside the tile, not cut at its foot.
+    const week = await p.evaluate(() => {
+      const tile = document.querySelector('[data-tile="usage"]')
+      const line = tile?.querySelector('.hw p')
+      if (!line) return null
+      return { line: Math.round(line.getBoundingClientRect().bottom), foot: Math.round(tile.getBoundingClientRect().bottom - parseFloat(getComputedStyle(tile).paddingBottom)), text: line.innerText }
+    })
+    ok(!!week && week.line <= week.foot + 1, "This Week's line under its total is whole inside its tile on a phone", week)
     await p.locator('.tabbar [role="tab"][data-tab="tools"]').tap()
     const tl = p.locator('.tl-page')
     ok(!!(await until(async () => /Merge PDFs/.test(await tl.innerText().catch(() => '')), 6000)), 'its Tools tab lists the tools', await tl.innerText().catch(() => ''))

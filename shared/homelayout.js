@@ -172,11 +172,12 @@ export function gridOf(width, { compact = false, phone = false } = {}) {
   const cols = phone ? 2 : Math.max(2, Math.min(6, Math.floor((width + gap) / (min + gap))))
   const colW = Math.max(1, (width - gap * (cols - 1)) / cols)
   const rh = Math.round(compact ? Math.min(116, Math.max(92, colW * 0.74)) : Math.min(150, Math.max(116, colW * 0.66)))
-  return { cols, gap, colW, rh }
+  return { cols, gap, colW, rh, phone }
 }
-// What a tile shows goes by its real width: roomy at 370 px or more, wide at 560 or more.
+// What a tile shows goes by its real width: roomy at 370 px or more, wide at 560 or more, narrow
+// under 170 (on a phone under 210: a column of a phone's two, so its name fits beside its menu).
 export function looksOf([w, h], g) {
   const cw = Math.min(w, g.cols)
   const px = cw * g.colW + (cw - 1) * g.gap
-  return { w: cw, h, px, roomy: px >= 370, wide: px >= 560, narrow: px < 210 }
+  return { w: cw, h, px, roomy: px >= 370, wide: px >= 560, narrow: px < (g.phone ? 210 : 170) }
 }

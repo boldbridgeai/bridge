@@ -162,17 +162,17 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
         {!q.next && q.calendar !== 'ok' && calendarHere && <span>{t('Connect a calendar to see your next meeting here.')} <button type="button" className="link-btn" onClick={onCalendar}>{t('Calendar')}</button></span>}
       </p>
       {restMeetings.length > 0 && (
-        <ul className="hn-upcoming if-h2" aria-label={t('Later meetings')}>
+        <ul className="hn-upcoming if-h2">
           {restMeetings.map((e, i) => {
             const isToday = new Date(e.start).toDateString() === todayStr
             return (
               <li key={e.id || `${e.start}-${i}`} className="hn-up-row">
-                <span className="hn-up-time">{isToday ? fmtTime(e.start) : `${t('Tmrw')} ${fmtTime(e.start)}`}</span>
+                <span className="hn-up-time">{isToday ? fmtTime(e.start) : `${new Date(e.start).toLocaleDateString(locale(), { weekday: 'short' })} ${fmtTime(e.start)}`}</span>
                 <span className="hn-up-title">{e.title}</span>
               </li>
             )
           })}
-          {q.moreCount > 0 && <li className="hn-up-more muted small">{t('+{n} more', { n: q.moreCount })}</li>}
+          {q.moreCount > 0 && <li className="hn-up-more muted small">{t('{n} more', { n: q.moreCount })}</li>}
         </ul>
       )}
       <div className="hn-btns"><button type="button" className="btn small primary" disabled={busy === 'plan'} onClick={plan}><Icon name="calendar" size={12} /> {busy === 'plan' ? t('Planning…') : t('Plan My Day')}</button></div>
@@ -244,7 +244,7 @@ export function IssuesBody({ setNote, onView, onEmpty = null }) {
   const [busy, setBusy] = useState(null)
   const issuesList = (is.data?.issues || []).filter((i) => i.state !== 'CLOSED')
   const prsList = (pr.data?.prs || []).filter((p) => p.state === 'OPEN')
-  const isEmpty = !(is.error && !is.data) && is.data?.gh !== false && !is.data?.signIn && !!is.data && !issuesList.length && !prsList.length
+  const isEmpty = !!is.data && is.data.gh !== false && !is.data.signIn && !!(pr.data || pr.error) && !issuesList.length && !prsList.length
   useEffect(() => { onEmpty?.(isEmpty) }, [onEmpty, isEmpty])
   if ((is.error && !is.data) || (is.data && is.data.gh === false)) return <Failed what={t('Issues')} why={is.data?.gh === false ? t("GitHub's gh tool isn't installed here.") : is.error} retry={is.refresh} />
   if (is.data?.signIn) return <Failed what={t('Issues')} why={t("gh isn't signed in.")} retry={is.refresh} />

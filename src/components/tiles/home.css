@@ -62,17 +62,14 @@ button.ht-n:hover { color: var(--accent); }
 /* On touch screens and phones, allow scroll inside a tile to chain out to Home instead of trapping gestures. */
 .hm.phone .ht-b, .hm.phone .hn-prep { overscroll-behavior: auto; -webkit-overflow-scrolling: touch; }
 @media (pointer: coarse) { .ht-b, .hn-prep { overscroll-behavior: auto; } }
-.ht.narrow { padding: 11px 12px; gap: 6px; }
+/* A narrow tile (a phone's column): a smaller icon, and its name broken between words, never inside one. */
+.ht.narrow { padding: 12px; gap: 8px; }
 .ht.narrow .ht-h { gap: 6px; }
-.ht.narrow .ht-h .gi { width: 24px; height: 24px; border-radius: 7px; }
-.ht.narrow .ht-h .gi .icon { width: 13px; height: 13px; }
-.ht.narrow .ht-n { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ht.narrow:not(.ht-app) .ht-h .gi { width: 24px; height: 24px; border-radius: 7px; }
+.ht.narrow:not(.ht-app) .ht-h .gi .icon { width: 13px; height: 13px; }
+.ht.narrow .ht-n { font-size: 13px; overflow-wrap: normal; }
 .ht.narrow .ht-r { gap: 4px; font-size: 12px; }
 .ht.narrow .ht-more { width: 22px; height: 22px; margin: -2px -4px -2px 0; }
-.ht.ht-empty-compact { padding: 12px 14px; gap: 6px; }
-.ht.ht-empty-compact .hm-empty { padding: 8px 10px; gap: 8px; }
-.ht.ht-empty-compact .hm-empty .btn { display: none; }
-.ht.ht-empty-compact .ht-none { margin: 0; font-size: 13px; line-height: 1.4; }
 /* What shows at which size: by its real width (roomy at 370 px, wide at 560) and by rows. */
 .ht:not(.h2) .if-h2, .ht:not(.h3) .if-h3, .ht:not(.roomy) .if-roomy, .ht:not(.wide) .if-wide { display: none !important; }
 
