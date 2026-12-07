@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
-import { ToolDialog, ToolPicker, JobTray, AskForm, MachineTool } from '../../lazy.jsx'
+import { ToolDialog, ToolPicker, JobTray, AskForm, MachineTool, SecurityCheck, ScreenshotStudio } from '../../lazy.jsx'
 import { useTools, useJobs, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
 import { api, refetch, viaRelay, phoneApp } from '../../api.js'
 import { fmtSize } from '../files/fsapi.js'
@@ -22,11 +22,13 @@ const PhoneHost = viaRelay ? lazy(() => import('../../phonetools/PhoneHost.jsx')
 // that asks nothing; a tool with a screen of its own (Network Speed, What's Using Space, Battery
 // Health, Disk Speed: MachineTool.jsx; tab: the part of it to open at, What's Using Space's
 // Recommendations or Overview), also when it's asked for by its old name as a job for Chief of
-// Staff; and the tray of jobs run from this window.
+// Staff, and Post-Quantum Check (SecurityCheck.jsx); Screenshot Studio, with the picture it was
+// opened for (ScreenshotStudio.jsx); and the tray of jobs run from this window.
 
 // A file of this device's, as a tool takes it: its path when the desktop app has one (so what's made
 // goes beside it), else the file itself, sent when it runs.
-const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
+// (src: the file itself all the same, for what works in the window: Screenshot Studio.)
+const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size, src: blob } : { blob, name: blob.name, size: blob.size } }
 const isMedia = (type, name) => /^(audio|video)\//.test(type || '') || MEDIA.includes(extOf(name))
 // What's dragged is for the tools: files of a kind that says it isn't audio or video (a folder, or a
 // file with no kind given, is Transcribe's to look at).
@@ -35,13 +37,14 @@ const forTools = (dt) => [...(dt?.types || [])].includes('Files') && [...(dt?.it
 export default function ToolHost() {
   const cat = useTools()
   const jobs = useJobs()
-  const [open, setOpen] = useState(null) // { tool, files, door }, { ask, files, door }, { screen, door } or { pick: files, door }
+  const [open, setOpen] = useState(null) // { tool, files, door }, { ask, files, door }, { screen, door }, { studio, files, door } or { pick: files, door }
   const [over, setOver] = useState(false)
   const [inForm, setInForm] = useState(() => new Set()) // jobs a form is showing (not the tray)
   const [note, setNote] = useState(null)
   const say = (x) => { setNote(x); setTimeout(() => setNote((y) => (y === x ? null : y)), 4000) }
 
   const start = useCallback(async (tool, files, door) => {
+    if (tool.link === 'screenshot') { setOpen({ studio: tool, files, door }); return }
     // Nothing to ask: it runs now (its job in the tray); else its form.
     if (atOnce(tool) && (tool.files === 'none' || files.length) && toolsFor(cat, files).some((x) => x.id === tool.id || tool.files === 'none')) {
       try { await runTool({ id: tool.id, files, door, machine: files.find((f) => f.machine)?.machine || null }) } catch (e) { say(`${e.message}${e.data?.fix ? ` ${e.data.fix}` : ''}`) }
@@ -70,6 +73,7 @@ export default function ToolHost() {
         const tool = cat.tools.find((x) => x.id === d.id)
         if (!tool) { say(t('That tool can\'t run on this computer.')); return }
         if (tool.link === 'transcribe') { pickToTranscribe(); return }
+        if (tool.link === 'screenshot') { setOpen({ studio: tool, files, door: d.door || 'page' }); return }
         if (d.now) start(tool, files, d.door || 'page')
         else setOpen({ tool, files, door: d.door || 'page' })
       } else if (files.length) setOpen({ pick: files, door: d.door || 'menu' })
@@ -134,7 +138,10 @@ export default function ToolHost() {
       {over && createPortal(<div className="tf-over tl-over" aria-hidden="true"><div><Icon name="toolbox" size={22} /><b>{t('Drop for tools')}</b><span className="small">{t('PDFs, pictures and documents')}</span></div></div>, document.body)}
       {open?.tool && <ToolDialog cat={cat} tool={open.tool} files={open.files} door={open.door} onClose={() => setOpen(null)} onJob={(id) => setInForm((s) => new Set([...s, id]))} />}
       {open?.ask && <AskForm cat={cat} ask={open.ask} files={open.files} onClose={() => setOpen(null)} />}
-      {open?.screen && <MachineTool key={`${open.screen.id}:${open.tab || ''}`} cat={cat} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />}
+      {open?.screen && (open.screen.id === 'pq-check'
+        ? <SecurityCheck key={open.screen.id} tool={open.screen} door={open.door} onClose={() => setOpen(null)} />
+        : <MachineTool key={`${open.screen.id}:${open.tab || ''}`} cat={cat} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />)}
+      {open?.studio && <ScreenshotStudio tool={open.studio} files={open.files} onClose={() => setOpen(null)} />}
       {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
       {jobs.length > 0 && <JobTray hidden={open?.tool ? inForm : new Set()} />}
       {note && createPortal(<div className="tl-toast" role="alert">{note}</div>, document.body)}

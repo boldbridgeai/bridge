@@ -305,6 +305,25 @@ try {
         run(['write'], JSON.stringify({ text: 'plain words' }))
         const s2 = await refusal(k.api('/passit/copied', { to: 'nowhere' }))
         ok(/marked as a password/.test(s1.error || '') && /isn't one of yours/.test(s2.error || ''), 'Bridge AI with the real helper: a password manager\'s copy stops at the read; plain words are read and go on to be passed', { s1, s2 })
+        // Password Generator's copy with the real helper (server/clipboard.js writeSecret): marked as a
+        // password; then only its change count looked at (count: nothing on it read), and taken off in
+        // its time, and as Bridge AI stops before then.
+        const c4 = run(['count'])
+        ok(c4.status === 0 && Object.keys(c4.json || {}).join() === 'count' && Number.isInteger(c4.json.count), 'bridgeclip count: its change count alone, nothing on it read', c4.out || c4.err)
+        const pk = await startKit('pass-it-mac-pw', { window: true, env: { BRIDGE_CLIPBOARD_BOARD: board, BRIDGE_CLIP: clip, BRIDGE_TEST_SECRET_MS: '1500' } })
+        kits.push(pk)
+        await pk.app('/tools/password/copy', { text: secret })
+        const at = run(['count']).json?.count
+        const c5 = run(['read', '--out', bin])
+        ok(c5.json?.withheld === 'concealed' && !c5.out.includes(secret), 'Password Generator\'s copy: marked as a password', c5.out)
+        ok(await until(() => run(['count']).json?.count === at + 1, 6000, 200), 'taken off in its time', { at, now: run(['count']).json })
+        // (Another, with its 90 seconds, stopped well before them.)
+        const pk2 = await startKit('pass-it-mac-pw2', { window: true, env: { BRIDGE_CLIPBOARD_BOARD: board, BRIDGE_CLIP: clip } })
+        kits.push(pk2)
+        await pk2.app('/tools/password/copy', { text: secret })
+        const at2 = run(['count']).json?.count
+        pk2.stop()
+        ok(await until(() => run(['count']).json?.count === at2 + 1, 8000, 200), 'and as Bridge AI stops before its time', { at2, now: run(['count']).json })
       } finally {
         run(['clear'])
         fs.rmSync(bin, { recursive: true, force: true })

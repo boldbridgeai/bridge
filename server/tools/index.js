@@ -22,7 +22,9 @@
 //
 // AI apps (bridge_tool, door mcp) and Terminal (`bridge-ai tool`, door cli) run only the tools you
 // let them (appsMay, src/tools.js); Terminal may name a folder for what's made (out), and nothing
-// is written outside it.
+// is written outside it. A tool only a person starts (person: Post-Quantum Check, which reaches
+// other computers) runs for this computer's own window or your phone (index.js's person), never for
+// an AI app, Terminal, Chief of Staff or another of your computers.
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -41,6 +43,7 @@ import * as text from './text.js'
 import * as local from './local.js'
 import * as machine from './machine.js'
 import * as space from './space.js'
+import * as security from './security.js'
 import { readable } from '../doctext.js'
 import { why, ToolError } from './why.js'
 
@@ -58,6 +61,7 @@ const RUN = {
   'text-capture': text.capture, 'text-extract': text.extract, 'text-translate': text.translate, 'text-speak': text.speak,
   words: local.words, json: local.json, 'csv-json': local.csvJson, hash: local.hash, diff: local.diff,
   'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed, 'space-recs': space.recommend,
+  'pq-check': (c) => security.pqCheck(c, { keep: (r) => machine.keep('pq-check', r), person: c.person }),
 }
 export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say', 'cli']
 // The doors other AI apps come in by: only the tools you let them run (appMay).
@@ -116,6 +120,8 @@ async function voices() {
 // can't run here (a Mac's own, elsewhere) isn't in the list at all.
 async function shape(t) {
   const needs = t.needs || []
+  // (Screenshot Studio works in the window, wherever it's opened: nothing of this computer's decides it.)
+  if (t.link === 'screenshot') return { ...t, note: null }
   if (needs.includes('battery') && !(await hasBattery())) return null
   if (t.id === 'net-speed') {
     // Where its test goes, said before it starts.
@@ -265,10 +271,11 @@ function awakeFor(j) {
 // running now or how the last one ended; and what it shows before anything runs (the disk a folder
 // is on, where the network test goes). The same for this computer's window and a phone.
 // person (Recommendations): whether whoever asks may move to the Trash: 'window', 'phone' or null.
+// (Post-Quantum Check: whether whoever asks may start it, and how often it may run.)
 export async function screen(id, { folder = '', here = true, person = null } = {}) {
   const t = await toolOf(id)
   if (!t?.screen) throw Object.assign(why(TOOLS.some((x) => x.id === id && x.screen) ? 'That tool isn\'t on this computer.' : 'There\'s no screen by that name.', null), { status: 404 })
-  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })), ...(id === 'space-recs' ? { freed: space.freed(), here, person, aside: space.aside() } : {}) }
+  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })), ...(id === 'space-recs' ? { freed: space.freed(), here, person, aside: space.aside() } : {}), ...(id === 'pq-check' ? security.info({ person }) : {}) }
 }
 // What a stopped server left set aside as it moved Recommendations to the Trash: back, or said (space.js).
 export const settleSpace = () => space.settle()
@@ -295,11 +302,13 @@ export function outFile(id, n) {
   return st?.isFile() && st.ino === o.ino && st.dev === o.dev ? o : null
 }
 
-// Runs a tool: { tool, inputs, opts, door, here, phone }. Settles with the job once it's done, or
-// after wait ms (a window asks again for the rest).
-export async function run({ tool: id, inputs = [], opts = {}, door = 'page', here = true, phone = false, out = null }, { wait = 1500 } = {}) {
+// Runs a tool: { tool, inputs, opts, door, here, phone, person }. Settles with the job once it's done,
+// or after wait ms (a window asks again for the rest). person: who asked, as index.js proved it
+// ('window': this computer's own app window; 'phone': a phone of yours, through the relay), else null.
+export async function run({ tool: id, inputs = [], opts = {}, door = 'page', here = true, phone = false, out = null, person = null }, { wait = 1500 } = {}) {
   const t = await toolOf(id)
   if (!t) throw why(TOOLS.some((x) => x.id === id) ? 'That tool can\'t run on this computer.' : 'There\'s no tool by that name.', null)
+  if (t.person && (!person || APP_DOORS.has(door) || door === 'chief')) throw Object.assign(why(`${t.name} runs only when you start it yourself: in Bridge AI on this computer, or on your phone.`, null), { code: 'person' })
   if (APP_DOORS.has(door) && deps.appMay && !deps.appMay(t)) throw Object.assign(why(`${t.name} is turned off for AI apps and Terminal.`, `You can turn it on in Bridge AI: ${placeEn('mcp-server')} › Tools They Can Run.`), { code: 'toolOff' })
   if (t.link) throw why(`${t.name} opens in its own place in Bridge AI.`, null)
   if (!RUN[t.id]) throw why(`${t.name} works in its form in Bridge AI, as you type or paste: it takes no file.`, null)
@@ -342,7 +351,7 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
       // Its own folder for its work, made new (no name another program could have made first).
       tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'bridge-tool-'))
       await prepare(j, t)
-      const said = await RUN[t.id](context(j, t, values, tmp, here, into))
+      const said = await RUN[t.id](context(j, t, values, tmp, here, into, person))
       if (typeof said === 'string' && said) j.notes.push(said)
       j.state = 'done'
     } catch (e) {
@@ -410,7 +419,7 @@ function checked(t, opts) {
 }
 
 // What a tool's function is given (pdf.js, pictures.js, text.js use it).
-function context(j, t, opts, tmpDir, here, into = null) {
+function context(j, t, opts, tmpDir, here, into = null, person = null) {
   const signal = j.ctl.signal
   const check = () => { if (signal.aborted) throw why('Stopped.', null) }
   // Where a file sent from a device goes: Downloads, or, asked from a device while macOS hasn't let
@@ -489,7 +498,7 @@ function context(j, t, opts, tmpDir, here, into = null) {
     else p.stdin.end()
   })
   const c = {
-    inputs: j.files, opts, here, signal, check,
+    inputs: j.files, opts, here, person, signal, check,
     get done() { return j.done },
     step: () => { check(); j.done = Math.min(j.total, j.done + 1); j.fraction = null; deps.changed?.(view(j)) },
     progress: (f) => { j.fraction = Math.max(0, Math.min(1, f)); deps.changed?.(view(j)) },

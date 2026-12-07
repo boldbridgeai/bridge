@@ -5,7 +5,8 @@
 // it, and forgetting an answer that doesn't take), sets up the dictation key and its window, and
 // Ask From Any App's keys and window, makes its own window full screen for Studio's Focus, hands
 // Appearance the Mac's desktop picture and the monospace fonts installed, says whether Bridge AI can
-// be in the menu bar, and says what an update would lose in the window. Nothing else is exposed.
+// be in the menu bar, says what an update would lose in the window, and takes Screenshot Studio's
+// pictures of the screen through Bridge AI Screen. Nothing else is exposed.
 const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron')
 // Another of your devices, shown through this one (/m/<id>/, at an address of its own: senders.js):
 // its pages get windows and nothing of this computer's (no Finder, files, mic, screen or floating
@@ -96,6 +97,19 @@ if (!own) {
   },
   // Watch a screen takes the main screen from Bridge AI Screen (macOS 14: no picker of macOS's own).
   screenByHelper: MAC14,
+  // Screenshot Studio (desktop/screenshot.js): whether this computer can capture (asking nothing), its
+  // screens and windows, a picture (an area dragged out, a screen, a window), a scrolling page taken a
+  // picture at a time ({ op: begin | frame | move | progress | end }), System Settings for what macOS
+  // hasn't allowed, and the scrolling bar's words and Stop.
+  shot: {
+    can: () => ipcRenderer.invoke('bridge:shot-can'),
+    sources: () => ipcRenderer.invoke('bridge:shot-sources'),
+    take: (o) => ipcRenderer.invoke('bridge:shot-take', { kind: String(o?.kind || ''), id: String(o?.id || '') }),
+    scroll: (o) => ipcRenderer.invoke('bridge:shot-scroll', { op: String(o?.op || ''), id: String(o?.id || ''), after: Number(o?.after) || 0, dy: Number(o?.dy) || 0, px: Number(o?.px) || 0, ...(typeof o?.note === 'string' ? { note: o.note } : {}) }),
+    allow: (what) => ipcRenderer.invoke('bridge:shot-allow', what === 'accessibility' ? 'accessibility' : 'screen'),
+    bar: () => ipcRenderer.invoke('bridge:shot-bar', { op: 'state' }),
+    stop: () => ipcRenderer.invoke('bridge:shot-bar', { op: 'stop' }),
+  },
   // Handing over to Bridge AI Screen (a Mac: desktop/owngrants.js): what's still Bridge AI's, what a
   // profile keeps on it, Bridge AI Screen's own state; Allow for one ('screen', 'accessibility',
   // 'listen') or each in turn ('all'); and each change, as it comes (fn(state)), with the way to stop
