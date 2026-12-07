@@ -1,8 +1,9 @@
 // Save as Word or PDF: a meeting as one file to share, its pictures in it (the Markdown that Save
 // writes keeps them in a folder beside it, which a note sent on its own loses). The server says what
-// goes in (meetings.js exportOf: what Save writes as one note with everything, then the transcript);
-// the page makes the file, Word with Studio's docx.js and a PDF with docpdf.js, each picture fetched
-// and sized to fit the page, and the server keeps it beside the meeting's note, named as the note is.
+// goes in (meetings.js exportOf: its heading, summary and notes, then the meeting in time order, with
+// each picture of the screen and each note you wrote at a time in it where it happened); the page
+// makes the file, Word with Studio's docx.js and a PDF with docpdf.js, each picture fetched and sized
+// to the page, and the server keeps it beside the meeting's note, named as the note is.
 // Through the relay (a phone) it's downloaded to the phone instead, by the relay's page itself: one
 // started inside its frame doesn't happen in Safari, and a download from the computer's address
 // would miss the relay's link. The iPhone app takes it from the computer, kept there first, to its
@@ -17,7 +18,9 @@ const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
 const revealLabel = () => (/Mac/.test(navigator.userAgent) ? t('Show in Finder') : /Windows/.test(navigator.userAgent) ? t('Show in Explorer') : t('Show in file manager'))
 
 // A picture in the file: a JPEG (as it is, when it is one) no bigger than 2,000 px a side, shown no
-// wider than the page (600 px: A4 less Word's margins) nor taller (860 px).
+// wider than the page (600 px: A4 less Word's margins) nor taller (860 px). wide: a picture of the
+// screen in the timeline, as wide as the page (650 px: a PDF's narrower margins), a small one at
+// twice its size at most.
 const MAX = 2000
 const dataUrl = (blob) => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => no(f.error); f.readAsDataURL(blob) })
 async function decode(blob) {
@@ -26,7 +29,7 @@ async function decode(blob) {
   img.src = URL.createObjectURL(blob)
   try { await img.decode(); return img } finally { URL.revokeObjectURL(img.src) }
 }
-async function picture(url) {
+async function picture(url, wide = false) {
   const r = await fetch(url, { credentials: 'same-origin' })
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   const blob = await r.blob()
@@ -46,20 +49,24 @@ async function picture(url) {
       x.drawImage(img, 0, 0, c.width, c.height)
       out = await new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('toBlob'))), 'image/jpeg', 0.9))
     }
-    const f = Math.min(1, 600 / w, 860 / h)
+    const f = wide ? Math.min(2, 650 / w, 860 / h) : Math.min(1, 600 / w, 860 / h)
     return { src: await dataUrl(out), width: Math.round(w * f), height: Math.round(h * f) }
   } finally { img.close?.() }
 }
 
 // The meeting as a document (Tiptap JSON, as docx.js and docpdf.js take it): its Markdown as
-// Studio's editor reads it, checklists kept, then the transcript, a line each ("[0:12] You: …"),
-// and its pictures in it. lost: pictures that couldn't be read, left out.
+// Studio's editor reads it, checklists kept, then the timeline: a heading for each section; each
+// turn under who spoke and when ("Priya Shah  0:12"), kept on one page with its first line; a
+// picture of the screen as wide as the page with its time and note under it, never a page apart
+// (caption); a note you wrote then, set apart as a quote. lost: pictures that couldn't be read,
+// left out with their caption.
 async function docOf(id, r) {
   const [{ generateJSON }, { default: StarterKit }, { default: ImageNode }, { TaskList, TaskItem }, { Table, TableRow, TableCell, TableHeader }, { marked }, { clean }] = await Promise.all([
     import('@tiptap/core'), import('@tiptap/starter-kit'), import('@tiptap/extension-image'), import('@tiptap/extension-list'), import('@tiptap/extension-table'), import('marked'), import('../../markdown.js'),
   ])
-  // "- [ ] Who: what" (the summary's action items) as a checklist, as the editor has them.
-  const dom = new DOMParser().parseFromString(marked.parse(r.markdown, { gfm: true }), 'text/html')
+  // "- [ ] Who: what" (the summary's action items) as a checklist, as the editor has them. A line of
+  // your notes on a line of its own, as you wrote it.
+  const dom = new DOMParser().parseFromString(marked.parse(r.markdown, { gfm: true, breaks: true }), 'text/html')
   for (const box of dom.querySelectorAll('li > input[type="checkbox"], li > p:first-child > input[type="checkbox"]')) {
     const li = box.closest('li')
     li.setAttribute('data-type', 'taskItem')
@@ -68,9 +75,12 @@ async function docOf(id, r) {
     box.remove()
   }
   const doc = generateJSON(clean(dom.body.innerHTML), [StarterKit, ImageNode, TaskList, TaskItem, Table, TableRow, TableCell, TableHeader])
-  for (const l of r.transcript || []) {
-    doc.content.push(l.head != null ? { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: l.head || ' ' }] }
-      : { type: 'paragraph', content: [{ type: 'text', text: `[${l.t}] ` }, { type: 'text', text: `${l.who}:`, marks: [{ type: 'bold' }] }, { type: 'text', text: ` ${l.text}` }] })
+  for (const l of r.timeline || []) {
+    if (l.head != null) { doc.content.push({ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: l.head || ' ' }] }); continue }
+    const label = [{ type: 'text', text: l.label, marks: [{ type: 'bold' }] }, { type: 'text', text: `  ${l.t}`, marks: [{ type: 'muted' }] }]
+    if (l.kind === 'pic') { doc.content.push({ type: 'image', attrs: { src: l.pic, wide: true, caption: [...label, ...(l.text ? [{ type: 'text', text: `  ${l.text}` }] : [])] } }); continue }
+    const p = { type: 'paragraph', attrs: { keep: true }, content: [...label, { type: 'hardBreak' }, { type: 'text', text: l.text }] }
+    doc.content.push(l.kind === 'note' ? { type: 'blockquote', content: [p] } : p)
   }
   const pics = []
   const walk = (n) => { if (n.type === 'image') pics.push(n); for (const k of n.content || []) walk(k) }
@@ -81,7 +91,7 @@ async function docOf(id, r) {
       const p = r.pictures?.[String(n.attrs?.src || '').replace(/^<|>$/g, '')]
       try {
         if (!p) throw new Error('not one of the meeting\'s pictures')
-        Object.assign(n.attrs, await picture(apiUrl(`/meetings/${encodeURIComponent(id)}/captures/${encodeURIComponent(p.id)}${p.v ? `?v=${p.v}` : ''}`)))
+        Object.assign(n.attrs, await picture(apiUrl(`/meetings/${encodeURIComponent(id)}/captures/${encodeURIComponent(p.id)}${p.v ? `?v=${p.v}` : ''}`), !!n.attrs.wide))
       } catch { n.lost = true; lost++ }
     }))
   }

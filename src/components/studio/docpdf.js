@@ -7,10 +7,14 @@
 // other letters in it (Chinese, Hindi, an emoji…) goes in as a sharp picture of itself, drawn by the
 // browser, as those fonts can't be put in the PDF yet (whiteboard/pdf.js does the same with a board).
 // A long document gives the page a moment every few dozen paragraphs, so a long transcript doesn't
-// freeze it. Returns { data: the PDF's bytes, pages, pictured: paragraphs that went in as pictures }.
+// freeze it. A meeting's export (meetings/exporting.js) adds a few of its own, as docx.js takes them:
+// a muted mark (a time, in grey), a paragraph whose first two lines stay on one page (keep), and a
+// picture's caption under it, on the same page. Returns { data: the PDF's bytes, pages, pictured:
+// paragraphs that went in as pictures }.
 
 const PT = 0.75 // a CSS pixel (a picture's size is given in them) in points
 const BODY = 10.5
+const CAPTION = 9
 const HEADS = [20, 15, 12.5, 11, BODY, BODY]
 const LINE = 1.45
 const INDENT = 18
@@ -135,7 +139,7 @@ export async function pdfOf(json, { title = '' } = {}) {
     if (n.type !== 'text' || !n.text) return []
     const m = Object.fromEntries((n.marks || []).map((k) => [k.type, k.attrs || true]))
     const href = /^(https?|mailto|file):/i.test(m.link?.href || '') ? m.link.href : null
-    return [{ text: plain(n.text), st: style({ size: m.code ? base.size * 0.92 : base.size, color: href ? LINK : base.color, b: !!(base.b || m.bold), i: !!(base.i || m.italic), mono: !!m.code, s: !!m.strike, href }) }]
+    return [{ text: plain(n.text), st: style({ size: m.code ? base.size * 0.92 : base.size, color: href ? LINK : m.muted ? MUTED : base.color, b: !!(base.b || m.bold), i: !!(base.i || m.italic), mono: !!m.code, s: !!m.strike, href }) }]
   })
 
   // A paragraph's runs, line by line onto the pages, with what goes beside its first line (mark: a
@@ -186,21 +190,30 @@ export async function pdfOf(json, { title = '' } = {}) {
       if (checked) { doc.line(x + 3 + s * 0.2, base - s * 0.5, x + 3 + s * 0.42, base - s * 0.2); doc.line(x + 3 + s * 0.42, base - s * 0.2, x + 3 + s * 0.85, base - s * 0.85) }
     }
   }
-  // A picture at its size, smaller when the page is: never wider than it, nor taller.
+  // A picture at its size, smaller when the page is: never wider than it, nor taller, its caption's
+  // lines (cap: their runs) and all. all: how much of the page it takes, caption and all.
+  const captionOf = (n, ind) => {
+    const runs = Array.isArray(n?.attrs?.caption) ? runsOf(n.attrs.caption, { size: CAPTION, color: INK, b: false, i: false }) : []
+    return { runs, h: runs.length ? layout(runs, width - ind, measure).length * CAPTION * LINE + 4 : 0 }
+  }
   const fitted = (n, ind) => {
     const m = /^data:image\/(jpe?g|png);base64,/i.exec(n?.attrs?.src || '')
     if (!m) return null
+    const cap = captionOf(n, ind)
     const w = (Number(n.attrs.width) || 400) * PT
     const h = (Number(n.attrs.height) || (Number(n.attrs.width) || 400) * 0.6) * PT
-    const s = Math.min(1, (width - ind) / w, (bottom - top - 24) / h)
-    return { w: w * s, h: h * s, type: /png/i.test(m[1]) ? 'PNG' : 'JPEG' }
+    const s = Math.min(1, (width - ind) / w, (bottom - top - 24 - cap.h) / h)
+    return { w: w * s, h: h * s, type: /png/i.test(m[1]) ? 'PNG' : 'JPEG', cap, all: h * s + 6 + cap.h }
   }
   const picture = (n, ind) => {
     const f = fitted(n, ind)
     if (!f) return
-    room(f.h + 6)
+    room(f.all)
     doc.addImage(n.attrs.src, f.type, left + ind, y + 3, f.w, f.h, `pic${++pics}`, 'FAST')
+    // A thin grey edge round one with a caption, so a white picture doesn't run into the page.
+    if (f.cap.runs.length) { doc.setDrawColor(...RULE); doc.setLineWidth(0.5); doc.rect(left + ind, y + 3, f.w, f.h, 'S') }
     y += f.h + 9
+    if (f.cap.runs.length) { y -= 2; para(f.cap.runs, { ind, size: CAPTION }); y += 10 }
   }
 
   const blocks = async (nodes, c) => {
@@ -213,12 +226,12 @@ export async function pdfOf(json, { title = '' } = {}) {
           const size = HEADS[(n.attrs?.level || 1) - 1] || BODY
           gap(size * 0.8)
           // On the page with what follows it: a picture, or a line or two.
-          room(size * LINE + (nodes[i + 1]?.type === 'image' ? (fitted(nodes[i + 1], c.ind)?.h || 0) + 12 : BODY * LINE * 2))
+          room(size * LINE + (nodes[i + 1]?.type === 'image' ? (fitted(nodes[i + 1], c.ind)?.all || 0) + 6 : BODY * LINE * 2))
           para(runsOf(n.content, { ...base, size, b: true, i: false, color: INK }), { ind: c.ind, size, mark })
           y += 3
           break
         }
-        case 'paragraph': para(runsOf(n.content, base), { ind: c.ind, mark }); y += c.list ? 2 : 6; break
+        case 'paragraph': if (n.attrs?.keep) room(BODY * LINE * 2); para(runsOf(n.content, base), { ind: c.ind, mark }); y += c.list ? 2 : 6; break
         case 'bulletList': case 'orderedList': case 'taskList': {
           let k = Number(n.attrs?.start) || 1
           const depth = c.depth || 0
