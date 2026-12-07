@@ -79,6 +79,7 @@ const PATHS = {
   'a:add-account': { phone: 'Search › Add another account' },
   'a:mcp': { phone: 'Settings › Agents & Models › MCP Servers' },
   'a:passit': { phone: 'Settings › Devices & Access › Pass It' },
+  'a:filemap': { phone: 'Studio › File Map' },
   // A beta feature's (Bots): a phone's way to them is its Bots tab, its three tabs and New bot.
   'a:bots': { phone: 'Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
   'a:new-bot': { phone: 'Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
@@ -129,6 +130,7 @@ const PATHS = {
   'settings:machines': { phone: 'Settings › Devices & Access › Computers' },
   'settings:remote': { phone: 'Settings › Devices & Access › Remote Access' },
   'settings:sharing': { phone: 'Settings › Devices & Access › Share Links' },
+  'settings:passit': { phone: 'Settings › Devices & Access › Pass It' },
   'settings:notifications': { phone: 'Settings › Notifications' },
   // Account & Backup: Back Up & Move until Bold Bridge accounts exist, its Account tab theirs
   // (server/account.js: account-ui follows it on a phone, and each way into the section and its tabs).
