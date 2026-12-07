@@ -5251,7 +5251,8 @@ const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new 
 // never a program that only holds the key, nor a browser tab, which can't be told from one.
 const remoteWindow = (req) => { if (!signWindow(req)) throw Object.assign(new Error(`Do this in the Bridge AI app on ${relay.thisName()} itself.`), { status: 403, code: 'window' }) }
 const sayErr = (res, e) => res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
-app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
+// window: asked from this computer's own app window, where what was seen can be marked so (/seen).
+app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), window: !!signWindow(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
 // Control from your devices, as the desktop app keeps it (desktop/main.js askControl): when it was on
 // before the app kept it, the app asks once whether to allow it, here (its own dialog or window) or
 // from a phone paired with this computer before it asked, which it keeps, sealed, with the question:

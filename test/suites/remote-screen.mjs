@@ -652,8 +652,9 @@ try {
     ok(st.unseen.length >= 3, 'each is a notice at Studio until it\'s seen', st.unseen.length)
     const fromPhone = await ph.request('POST', '/api/remote/seen')
     ok(fromPhone.status === 403 && (await studio.api('/remote')).unseen.length >= 3, 'a device can\'t clear them')
-    await studio.api('/remote/seen', {})
-    ok(!(await studio.api('/remote')).unseen.length, 'Studio itself can')
+    // (Only the app's own window there: server/index.js remoteWindow.)
+    await studio.app('/remote/seen', {})
+    ok(!(await studio.api('/remote')).unseen.length, 'Studio itself can, in its own window')
     lph.stop()
   })
 
@@ -1678,8 +1679,9 @@ try {
     await shot(p, `${tag}remote-screen-portrait`)
     await pickScreen(p, 'Test screen')
     await until(async () => fills(await boxes(p), 1280, 800), 8000)
-    // Studio: the line saying it's being seen, with Stop.
-    const st = await page(b, studio.url)
+    // Studio: the line saying it's being seen, with Stop (in the app's own window, whose Got it is
+    // the only one that clears what was seen).
+    const st = await page(b, studio.url, { before: (c) => asWindow(c, studio.windowSecret) })
     errors.push(...st.errors)
     const line = st.p.locator('.rs-here')
     await line.waitFor({ timeout: 10000 })
@@ -1699,6 +1701,11 @@ try {
     await shot(p, `${tag}remote-screen-ended`)
     const notice = st.p.locator('.rs-here')
     ok(!!(await until(async () => /Laptop (viewed|controlled) this screen for/.test(await notice.innerText().catch(() => '')), 8000)), 'and Studio says afterwards who looked, and for how long', await notice.innerText().catch(() => ''))
+    // (A plain browser tab on the computer can't mark it seen: it says where, with no Got it.)
+    const tab = await page(b, studio.url)
+    const tabNote = tab.p.locator('.rs-here')
+    ok(!!(await until(async () => /own Bridge AI window/.test(await tabNote.innerText().catch(() => '')), 8000)) && !(await tabNote.getByRole('button', { name: 'Got it' }).count()), 'in a browser tab on the computer, it says to mark it seen in the app\'s own window, with no Got it', await tabNote.innerText().catch(() => ''))
+    await tab.ctx.close()
     await notice.getByRole('button', { name: 'Got it' }).click()
     ok(!!(await until(async () => !(await st.p.locator('.rs-here').count()), 6000)), 'Got it clears it')
     await devices(st.p, 'remote')
