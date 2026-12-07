@@ -162,6 +162,11 @@
   color: var(--danger, #c62828);
 }
 
+.fm-folder-note {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
 /* Source & extension badges */
 .fm-source {
   display: inline-flex;

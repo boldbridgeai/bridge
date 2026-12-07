@@ -7,8 +7,10 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import zlib from 'node:zlib'
 import { ROOT } from '../paths.js'
 import * as office from '../office.js'
+import { entriesIn, packedOf } from '../zip.js'
 
 export const DEFAULT_MAX_BYTES = 64 * 1024
 export const DEFAULT_MAX_CHARS = 64 * 1024
@@ -16,10 +18,23 @@ const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024 // cap .docx / .xlsx / .pptx / .pdf 
 const MAX_PDF_PAGES = 40
 const MAX_XLSX_SHEETS = 20
 const MAX_XLSX_ROWS = 400
+// What an Office file (a zip) may unpack to before mammoth or exceljs read it: they unpack each part
+// whole, with no limit, so a small file that unpacks to gigabytes (a zip bomb) would fill memory.
+const ZIP_PART_MAX = 64 * 1024 * 1024
+const ZIP_TOTAL_MAX = 160 * 1024 * 1024
+// A part's size, unpacked and counted as it comes (nothing kept): -1 past max, or when it won't unpack.
+const unpackedSize = (packed, max) => new Promise((resolve) => {
+  const z = zlib.createInflateRaw()
+  let n = 0
+  z.on('data', (c) => { n += c.length; if (n > max) { z.destroy(); resolve(-1) } })
+  z.on('end', () => resolve(n))
+  z.on('error', () => resolve(-1))
+  z.end(packed)
+})
 
 export const PLAIN_EXTS = new Set([
   '.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.jsonl',
-  '.yaml', '.yml', '.xml', '.html', '.htm', '.eml', '.vtt', '.srt',
+  '.yaml', '.yml', '.xml', '.html', '.htm', '.vtt', '.srt',
   '.log', '.rtf', '.ini', '.conf', '.toml',
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
   '.py', '.rb', '.go', '.rs', '.java', '.kt', '.swift',
@@ -28,6 +43,9 @@ export const PLAIN_EXTS = new Set([
 ])
 
 export const OFFICE_EXTS = new Set(['.docx', '.xlsx', '.xlsm', '.pptx'])
+// Saved mail is never read into the index (nor named in it: filemap/index.js): agents get mail only
+// when someone @-mentions it, and the index is what the CLI, the Chief of Staff and MCP search.
+export const MAIL_FILE = /\.(eml|emlx|msg|mbox|mbx|pst|ost|olm|nws)$/i
 export const PDF_EXTS = new Set(['.pdf'])
 
 export const KIND_BY_EXT = {
@@ -56,8 +74,27 @@ export function kindOfFile(filePath) {
 
 export function isExtractable(filePath) {
   const ext = path.extname(String(filePath || '')).toLowerCase()
+  if (MAIL_FILE.test(String(filePath || ''))) return false
   return PLAIN_EXTS.has(ext) || OFFICE_EXTS.has(ext) || PDF_EXTS.has(ext)
 }
+
+// Whether an Office file's every part unpacks within bounds (each actually unpacked and counted, off
+// the main thread, as the size it states can lie): false for a zip bomb, or what isn't a zip.
+export async function zipFits(buf) {
+  const parts = entriesIn(buf)
+  if (!parts) return false
+  let total = 0
+  for (const e of parts.values()) {
+    if (e.size > ZIP_PART_MAX || (total += e.size) > ZIP_TOTAL_MAX) return false
+    if (e.method === 0) continue
+    if (e.method !== 8) return false
+    const packed = packedOf(buf, e)
+    if (!packed) return false
+    if ((await unpackedSize(packed, ZIP_PART_MAX)) !== e.size) return false
+  }
+  return true
+}
+const bounded = async (buf) => { if (!(await zipFits(buf))) throw Object.assign(new Error('unpacks too big'), { code: 'zipBomb' }) }
 
 function looksBinary(buf) {
   const len = Math.min(buf.length, 4096)
@@ -163,6 +200,7 @@ async function extractPlain(filePath, ext, maxBytes, maxChars) {
 
 async function extractDocx(filePath, maxChars) {
   const buf = await fsp.readFile(filePath)
+  await bounded(buf)
   const mammoth = await loadMammoth()
   if (mammoth?.extractRawText) {
     try {
@@ -176,6 +214,7 @@ async function extractDocx(filePath, maxChars) {
 }
 
 async function extractPptx(filePath, maxChars) {
+  await bounded(await fsp.readFile(filePath))
   const o = await office.outline(filePath)
   const text = (o.sections || []).map((s) => [s.title || '', ...(s.blocks || []).map((b) => b.text), s.notes || ''].filter(Boolean).join('\n')).join('\n\n')
   return normalizeText(text, maxChars)
@@ -195,10 +234,11 @@ function cellToString(val) {
 }
 
 async function extractXlsx(filePath, maxChars) {
+  const buf = await fsp.readFile(filePath)
+  await bounded(buf)
   const ExcelJS = await loadExcelJs()
   if (ExcelJS?.Workbook) {
     try {
-      const buf = await fsp.readFile(filePath)
       const wb = new ExcelJS.Workbook()
       await wb.xlsx.load(buf)
       const parts = []

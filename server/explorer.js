@@ -352,9 +352,9 @@ export function info(root, dir, rel) {
 // Folders a walk from above them doesn't go into: one macOS would ask about first, a cloud drive (its
 // stand-ins would be listed from the network), your Library (other apps' own files: macOS asks about
 // those too), other drives, and the system's own. Each is named in the answer, so it says what wasn't
-// counted. A walk that starts inside one goes through it.
+// counted. A walk that starts inside one goes through it. (AI File Map's walk too: filemap/index.js.)
 const SYSTEM = IS_MAC ? ['/System/Volumes', '/Volumes', '/dev', '/private/var/vm', '/cores'] : IS_WIN ? [] : ['/proc', '/sys', '/dev', '/run', '/media', '/mnt', '/snap']
-function skipFor(start) {
+export function skipFor(start) {
   return (full) => {
     if (SYSTEM.some((s) => under(full, s) && !under(start, s))) return 'system'
     if (IS_MAC && full === LIB && !under(start, LIB)) return 'Library'

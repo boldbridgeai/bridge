@@ -1027,7 +1027,8 @@ app.get('/api/files/size', fsWrap(async (req, res) => { const q = await fsAt(req
 app.get('/api/files/search', fsWrap(async (req, res) => { const q = await fsAt(req); return explorer.search(q.root, q.dir, q.path, String(req.query.q || '').slice(0, 100), { hidden: req.query.hidden === '1', signal: leaving(req, res) }) }))
 
 // ---------- AI File Map (server/filemap/): local async folder index & entity-linked search ----------
-app.get('/api/filemap/status', fsWrap(async () => filemap.status()))
+// (A device sees what's indexed, never the folders it could add: those are picked here, hereOnly.)
+app.get('/api/filemap/status', fsWrap(async (req) => filemap.status({ suggest: fromHere(req) })))
 app.post('/api/filemap/folders', fsWrap(async (req) => {
   hereOnly(req, 'Manage AI File Map folders')
   const body = req.body || {}

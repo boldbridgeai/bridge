@@ -163,7 +163,7 @@ export const TOOL_TOOL = {
 export const FILEMAP_TOOL = {
   name: 'bridge_find_files',
   title: 'Find files in AI File Map',
-  description: 'Search the user\'s locally indexed work files (OneDrive, Dropbox, iCloud Drive, Desktop, Documents, and folders they added to AI File Map) by filename, words inside documents (Markdown, text, Word, Excel, PowerPoint, PDF), linked person/customer, or meeting. Returns exact local paths, source locations, linked entities/meetings, and matching snippets.',
+  description: 'Search the documents in the user\'s Places that AI File Map has indexed (documents, sheets, decks, PDFs and pages) by filename, words inside, linked person or customer, or meeting. Answers with each file\'s bridge:// address (read it with bridge_read), where it is, linked people and meetings, and a matching snippet. Files outside the Places aren\'t searched here.',
   inputSchema: {
     type: 'object',
     properties: {

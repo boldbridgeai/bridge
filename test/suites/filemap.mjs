@@ -228,13 +228,13 @@ try {
 
   const mcpState = await kit.api('/mcp-server/state')
   ok(mcpState.on === true && mcpState.fileMap === true, 'MCP server exposes fileMap capability once folders are indexed', mcpState)
-  const mcpCall = await kit.api('/mcp-server/call', {
-    name: 'bridge_find_files',
-    args: { query: 'cobalt warranty', entity: 'Priya Shah', limit: 5 },
-    client: { name: 'FileMap Test', version: '1' },
-  })
-  const mcpText = mcpCall?.result?.content?.[0]?.text || ''
-  ok(!mcpCall?.result?.isError && /Acme-Order-Form\.pdf/.test(mcpText) && /bridge:\/\/filemap/.test(mcpText), 'MCP bridge_find_files returns framed <bridge-data> with path & snippet', mcpText.slice(0, 300))
+  // MCP reads the user's Places only: a File Map folder that isn't one stays on this computer.
+  const mcpFind = async (args) => (await kit.api('/mcp-server/call', { name: 'bridge_find_files', args, client: { name: 'FileMap Test', version: '1' } }))?.result?.content?.[0]?.text || ''
+  const outsideText = await mcpFind({ query: 'cobalt warranty' })
+  ok(!/Acme-Order-Form|cobalt/i.test(outsideText), 'MCP bridge_find_files finds nothing in File Map folders that aren\'t Places', outsideText.slice(0, 200))
+  await kit.api('/places', { path: dropbox })
+  const mcpText = await mcpFind({ query: 'cobalt warranty', entity: 'Priya Shah', limit: 5 })
+  ok(/bridge:\/\/files\/Dropbox\/Sales\/Acme-Order-Form\.pdf/.test(mcpText) && /cobalt/i.test(mcpText) && /bridge:\/\/filemap/.test(mcpText) && !mcpText.includes(dropbox), 'MCP bridge_find_files returns framed <bridge-data> with the bridge:// address & snippet of a document in a Place, never its local path', mcpText.slice(0, 300))
 
   // ---------- 9. Playwright UI: Desktop Light (Meetings Related Files, ⌘K, Folder Manager) ----------
   {
@@ -324,6 +324,52 @@ try {
   if (!IS_WIN) {
     const modeAfter = fs.statSync(indexFile).mode & 0o777
     ok(modeAfter === 0o600, 'filemap-index.json retains 0o600 after removal', modeAfter.toString(8))
+  }
+
+  // ---------- 13. What it never reads, nor hands on (security review) ----------
+  {
+    const put = (rel, text) => { const f = path.join(kit.home, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f }
+    put('Library/Application Support/SomeChat/storage/session.json', '{"token":"xoxc-libprobe-token"}\n')
+    put('Library/CloudStorage/OneDrive-Personal/Finance/budget.txt', 'cloudprobe budget figures\n')
+    put('Work/plan.md', '# Plan\n\nQuarterly plan for the zephyrprobe launch.\n')
+    put('Work/deploy/config.yaml', 'service: billing\nzephyrprobe_secret_key: AKIAPROBESECRET01\n')
+    put('Work/Re- Wire instructions.eml', 'Subject: Re: Wire instructions\n\nPlease wire the money to mailprobe account today.\n')
+    put('Work/Archive.mbox/Messages/1.emlx', 'Subject: payroll\n\nmailprobe two\n')
+    // A Word file whose text unpacks past what the index unpacks (a zip bomb, kept small here).
+    const JSZip = require('jszip')
+    const bomb = await JSZip.loadAsync(await makeDocx(['bombprobe placeholder']))
+    const xml = await bomb.file('word/document.xml').async('string')
+    bomb.file('word/document.xml', xml.replace('bombprobe placeholder', `bombprobe ${'a'.repeat(70 * 1024 * 1024)}`))
+    fs.writeFileSync(path.join(kit.home, 'Work', 'Invoice.docx'), await bomb.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } }))
+
+    const st = await kit.api('/filemap/folders', { add: kit.home, wait: true })
+    const homeRow = st.folders.find((f) => f.path === fs.realpathSync(kit.home))
+    const find = async (q) => (await kit.api(`/filemap/search?q=${encodeURIComponent(q)}`)).results
+    const mac = process.platform === 'darwin'
+    // (Your Library, CloudStorage and the folders macOS asks about are a Mac's; a cloud drive by its
+    // name, Dropbox here, is one everywhere.)
+    if (mac) ok((await find('libprobe')).length === 0 && (await find('session')).length === 0, 'a walk from the home folder doesn\'t go into ~/Library (other apps\' files)')
+    if (mac) ok((await find('cloudprobe')).length === 0 && (await find('budget')).length === 0, 'a walk from the home folder doesn\'t go into ~/Library/CloudStorage')
+    ok((await find('cobalt warranty')).length === 0, 'a walk from the home folder doesn\'t go into a cloud drive (its stand-ins would download)')
+    ok(homeRow?.skipped?.includes('Dropbox') && homeRow.skipped.includes('OneDrive - Contoso') && (!mac || (homeRow.skipped.includes('Library') && homeRow.skipped.includes('Documents'))), 'status names what a walk from above didn\'t go into', homeRow?.skipped)
+    ok((await find('mailprobe')).length === 0 && (await find('Wire instructions')).length === 0 && (await find('Archive')).length === 0, 'saved mail (.eml, .emlx, .mbox) is never indexed, by its words or its name')
+    ok((await find('bombprobe')).length === 0 && (await find('Invoice')).length === 1, 'a Word file that unpacks too big (a zip bomb) is found by name only, never unpacked', await find('Invoice'))
+    ok((await find('zephyrprobe')).length === 2, 'what it does index there is searchable here (the plan and the settings file)')
+    const indexNow = fs.readFileSync(indexFile, 'utf8')
+    ok(!/libprobe|cloudprobe|mailprobe|bombprobe/.test(indexNow), 'filemap-index.json holds none of it')
+
+    // MCP: the settings file's key and the mail never reach another app, even with Work a Place.
+    await kit.api('/places', { path: path.join(kit.home, 'Work') })
+    const t = await mcpFind({ query: 'zephyrprobe' })
+    ok(/bridge:\/\/files\/Work\/plan\.md/.test(t) && !/AKIAPROBESECRET|config\.yaml/.test(t) && !t.includes(kit.home), 'MCP gets the plan (a document in a Place) by its address, never the settings file\'s key', t.slice(0, 300))
+    const m = await mcpFind({ query: 'wire the money' })
+    ok(!/mailprobe/.test(m), 'MCP never gets mail text', m.slice(0, 200))
+
+    // A device sees what's indexed, never the folders it could add (only the computer adds them).
+    const far = await (await fetch(`${kit.url}/api/filemap/status`, { headers: { 'x-bridge-relay': 'phone-1' } })).json()
+    const near = await kit.api('/filemap/status')
+    ok(far.suggested?.length === 0 && near.suggested?.length > 0 && far.fileCount === near.fileCount, 'a phone through the relay gets no suggested folders (it can\'t add them)', { far: far.suggested, near: near.suggested?.length })
+    await kit.api('/filemap/folders', { remove: kit.home })
   }
 
   // Verify calm 1-line setup strip shows in Meetings when File Map has no folders configured
