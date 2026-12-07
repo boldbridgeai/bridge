@@ -93,6 +93,13 @@ for (let i = 0; i < 1000 && !bad; i++) {
   } catch (e) { bad = { raw, error: e.message } }
 }
 ok(!bad, 'a thousand made-up widgets and source answers: none throws, none lets through a field, an icon, a kind, a button or a string it shouldn\'t', bad)
+{
+  // An object with no prototype, which Number can't convert, as a size, a refresh or a chart's value.
+  const bare = () => Object.create(null)
+  let got = null
+  try { got = { w: clean({ kind: 'live', reads: { source: 'agents' }, size: [[bare()], bare()], refresh: { every: [bare()] } }), d: cleanData('usage', { series: [1, bare(), [bare()], 2] }) } } catch (e) { got = { error: e.message } }
+  ok(got.w?.size.join() === '2,2' && got.w.refresh.every === 15 && got.d?.series.join() === '1,2', 'an object with no prototype as a size, a refresh or a chart\'s value: left out, nothing thrown', got)
+}
 ok(whatItDoes(evil).reads.includes('Pull requests, through gh') && /merges the pull request, after asking/.test(whatItDoes(evil).buttons[0]), 'what one reads and what its buttons do, in words, for before it\'s added', whatItDoes(evil))
 
 // ---------- the security review's findings (5 December), each held ----------
