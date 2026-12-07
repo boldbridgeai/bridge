@@ -4928,8 +4928,8 @@ const PHONE_GATES = [
   [/^POST \/api\/meetings\/files$/, async (req) => [speechGoes(req.body?.with?.engine), ...(await afterGoes(null))]],
   [/^POST \/api\/meetings\/([^/]+)\/assist$/, (req, m) => (req.body?.on === true || (req.body?.on == null && req.body?.level == null) ? liveGoes(decodeURIComponent(m[1]), req.body?.model) : null)],
   [/^POST \/api\/meetings\/([^/]+)\/board$/, (req, m) => (req.body?.on === true ? boardGoes(decodeURIComponent(m[1]), req.body?.model) : null)],
-  // Translate (Tools): the document's words go to AI Assist's model once the run starts.
-  [/^POST \/api\/tools\/run$/, (req) => (String(req.body?.tool ?? '') === 'text-translate' ? jobGoes('assist', 'tools') : null)],
+  // Translate & Translate PDF (Tools): the document's words go to AI Assist's model once the run starts.
+  [/^POST \/api\/tools\/run$/, (req) => (['text-translate', 'pdf-translate'].includes(String(req.body?.tool ?? '')) ? jobGoes('assist', 'tools') : null)],
   // AI Assist in a folder (it runs on after answering), and Insights on your agents' sessions.
   [/^POST \/api\/files\/insights\/[^/]+\/ask$/, async (req) => {
     const explicit = req.body?.model || cfg.filesAssist?.model || null

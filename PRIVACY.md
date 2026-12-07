@@ -49,6 +49,12 @@ nothing of yours goes with them, and the numbers it finds are kept on your compu
 your phone from there). What's Using Space, Battery Health and Disk Speed read your computer and
 send nothing; Disk Speed writes one test file in the folder you pick and deletes it after.
 
+**Markdown to PDF** and **Web Page to PDF** (Tools) convert local Markdown and HTML files on your
+computer with external URLs and remote images blocked by default; external images load only if you
+turn on Allow remote images / Allow remote images & assets, and Web Page to PDF fetches a web
+address only when you enter one. **Translate PDF** sends only the PDF's text to your AI Assist model
+(as Translate does); the PDF itself stays on your computer.
+
 When you install something from Bridge AI, it comes from where it's published, under that
 publisher's terms: Node.js from nodejs.org, a coding agent from its maker's own installer or from
 npm, Homebrew from GitHub, and on a Mac, Apple's developer tools from Apple. Links in Bridge AI (where
