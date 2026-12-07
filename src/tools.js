@@ -44,6 +44,9 @@ export const groupColor = (id) => GROUPS.find((g) => g.id === id)?.color || 'blu
 // What a tool takes, by the file's ending.
 export const PDF = ['pdf']
 export const PICTURES = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'tif', 'tiff', 'gif', 'avif', 'bmp']
+export const MARKDOWN = ['md', 'markdown']
+export const HTML_FILES = ['html', 'htm']
+export const OFFICE_TO_PDF = ['docx', 'xlsx', 'xlsm', 'csv', 'tsv', 'pptx', 'doc', 'xls', 'ppt', 'rtf', 'odt', 'ods', 'odp']
 export const TO_TRANSLATE = ['docx', 'pptx', 'md', 'markdown', 'txt', 'srt', 'vtt']
 export const TO_READ = ['docx', 'pptx', 'md', 'markdown', 'txt', 'pdf', 'rtf', 'html', 'htm']
 export const MEDIA = ['mp3', 'm4a', 'aac', 'wav', 'aiff', 'aif', 'caf', 'flac', 'ogg', 'opus', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi']
@@ -55,6 +58,7 @@ export const ANY = ['*']
 export const TEXTS = ['txt', 'text', 'md', 'markdown', 'json', 'jsonl', 'csv', 'tsv', 'xml', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env', 'properties', 'log', 'html', 'htm', 'css', 'scss', 'less', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'vue', 'svelte', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'swift', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'php', 'pl', 'lua', 'r', 'dart', 'scala', 'ex', 'exs', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'sql', 'graphql', 'proto', 'tex', 'rst', 'adoc', 'org', 'srt', 'vtt', 'diff', 'patch', 'gradle', 'lock']
 
 const LEVELS = [['small', tx('Smallest file')], ['balanced', tx('Balanced')], ['quality', tx('Best quality')]]
+const PAPER = [['a4', tx('A4')], ['letter', tx('Letter')]]
 
 // Each tool. files: how it takes them: each (one or many, each on its own), one (one at a time), join
 // (many made into one; min, the fewest; max, the most), none (it takes no file). opts: its form, in
@@ -123,6 +127,65 @@ export const TOOLS = [
   { id: 'images-to-pdf', group: 'pdf', icon: 'image-pdf', name: tx('Pictures to PDF'), about: tx('Pictures made into one PDF, a page each, in the order you pick.'), takes: PICTURES, files: 'join', min: 1,
     words: 'images pictures photos scans jpg png heic to pdf make a pdf', say: ['make a pdf', 'make these a pdf', 'make these one pdf'],
     opts: [{ id: 'size', type: 'choice', label: tx('Pages'), choices: [['fit', tx('The size of each picture')], ['a4', tx('A4')], ['letter', tx('Letter')]], default: 'fit' }] },
+  { id: 'pdf-forms', group: 'pdf', icon: 'edit', name: tx('Fill & Detect Fields'), about: tx('Read, detect, fill and flatten PDF form fields — turns flat or scanned forms into fillable PDFs.'), takes: PDF, files: 'one', askFirst: true,
+    words: 'fill flatten forms acroform detect fields checkbox interactive fillable pdf-fill', say: ['detect fields', 'fill form', 'fill this form'],
+    opts: [
+      { id: 'action', type: 'choice', label: tx('What to do'), choices: [['fill', tx('Fill & detect fields')], ['detect', tx('Detect fillable fields')], ['list', tx('List existing fields')]], default: 'fill' },
+      { id: 'detectFields', type: 'check', label: tx('Detect fields on flat pages'), default: true, when: { action: 'fill' } },
+      { id: 'values', type: 'lines', label: tx('Field values'), placeholder: tx('name = Ada Lovelace\ndate = 2026-12-07\nagree = true'), help: tx('One per line as field = value (leave empty to detect or list fields).'), when: { action: 'fill' } },
+      { id: 'flatten', type: 'check', label: tx('Flatten (lock values onto the page)'), default: false, when: { action: 'fill' } },
+    ] },
+  { id: 'pdf-to-images', group: 'pdf', icon: 'image', name: tx('PDF to Pictures'), about: tx('Each PDF page saved as a crisp PNG or JPEG picture.'), takes: PDF, files: 'each',
+    words: 'pdf to images pictures png jpeg jpg render export pages rasterize', say: ['pdf to pictures', 'pdf to images', 'make pictures'],
+    opts: [
+      { id: 'format', type: 'choice', label: tx('Format'), choices: [['png', tx('PNG')], ['jpeg', tx('JPEG')]], default: 'png' },
+      { id: 'dpi', type: 'choice', label: tx('Resolution'), choices: [['72', tx('72 DPI (screen)')], ['150', tx('150 DPI (standard)')], ['300', tx('300 DPI (print)')]], default: '150' },
+      { id: 'quality', type: 'number', label: tx('JPEG quality'), default: 88, min: 10, max: 100, when: { format: 'jpeg' } },
+      { id: 'pages', type: 'pages', label: tx('Pages'), placeholder: tx('Every page') },
+    ] },
+  { id: 'pdf-crop', group: 'pdf', icon: 'crop', name: tx('Crop PDF'), about: tx('Trim blank whitespace or custom margins off every page or the ones you pick.'), takes: PDF, files: 'each',
+    words: 'crop trim margins whitespace border cut pdf pages', say: ['crop this pdf', 'trim margins'],
+    opts: [
+      { id: 'mode', type: 'choice', label: tx('Crop'), choices: [['auto', tx('Auto-trim whitespace')], ['custom', tx('Custom margins')]], default: 'auto' },
+      { id: 'padding', type: 'number', label: tx('Keep padding (pt)'), default: 12, min: 0, max: 144, when: { mode: 'auto' } },
+      { id: 'unit', type: 'choice', label: tx('Unit'), choices: [['pt', tx('Points (pt)')], ['mm', tx('Millimetres (mm)')], ['in', tx('Inches (in)')]], default: 'pt', when: { mode: 'custom' } },
+      { id: 'top', type: 'number', label: tx('Top margin'), default: 0, min: 0, max: 1000, when: { mode: 'custom' } },
+      { id: 'right', type: 'number', label: tx('Right margin'), default: 0, min: 0, max: 1000, when: { mode: 'custom' } },
+      { id: 'bottom', type: 'number', label: tx('Bottom margin'), default: 0, min: 0, max: 1000, when: { mode: 'custom' } },
+      { id: 'left', type: 'number', label: tx('Left margin'), default: 0, min: 0, max: 1000, when: { mode: 'custom' } },
+      { id: 'pages', type: 'pages', label: tx('Pages'), placeholder: tx('Every page') },
+    ] },
+  { id: 'pdf-page-numbers', group: 'pdf', icon: 'hash', name: tx('Page Numbers'), about: tx('Add page numbers at the top or bottom of each page.'), takes: PDF, files: 'each',
+    words: 'page numbers numbering stamp footer header paginate pdf', say: ['add page numbers', 'number pages'],
+    opts: [
+      { id: 'position', type: 'choice', label: tx('Position'), choices: [['bottom-center', tx('Bottom center')], ['bottom-right', tx('Bottom right')], ['bottom-left', tx('Bottom left')], ['top-center', tx('Top center')], ['top-right', tx('Top right')], ['top-left', tx('Top left')]], default: 'bottom-center' },
+      { id: 'format', type: 'choice', label: tx('Format'), choices: [['number', tx('1, 2, 3')], ['of', tx('1 of N')], ['page-of', tx('Page 1 of N')]], default: 'number' },
+      { id: 'start', type: 'number', label: tx('Start at'), default: 1, min: 0, max: 99999 },
+      { id: 'skipFirst', type: 'check', label: tx('Skip first page'), default: false },
+      { id: 'fontSize', type: 'number', label: tx('Font size (pt)'), default: 10, min: 6, max: 36 },
+      { id: 'margin', type: 'number', label: tx('Margin from edge (pt)'), default: 28, min: 8, max: 144 },
+      { id: 'pages', type: 'pages', label: tx('Pages'), placeholder: tx('Every page') },
+    ] },
+  { id: 'md-to-pdf', group: 'pdf', icon: 'doc', name: tx('Markdown to PDF'), about: tx('Private Markdown to PDF: blocks external URLs and remote images by default.'), takes: MARKDOWN, files: 'each', optionalFiles: true,
+    words: 'markdown md to pdf export print document private offline', say: ['markdown to pdf', 'make a pdf'],
+    opts: [
+      { id: 'markdown', type: 'paste', orFiles: true, rows: 5, label: tx('Or paste Markdown'), placeholder: tx('# Title\n\nWrite or paste Markdown here…') },
+      { id: 'pageSize', type: 'choice', label: tx('Page size'), choices: PAPER, default: 'a4' },
+      { id: 'allowRemoteImages', type: 'check', label: tx('Allow remote images (off by default)'), default: false },
+    ] },
+  { id: 'web-to-pdf', group: 'pdf', icon: 'globe', name: tx('Web Page to PDF'), about: tx('Save a local HTML file or a web address as a clean PDF.'), takes: HTML_FILES, files: 'each', optionalFiles: true,
+    words: 'web page html url website to pdf print save', say: ['web page to pdf', 'html to pdf'],
+    opts: [
+      { id: 'url', type: 'text', orFiles: true, label: tx('Or web address'), placeholder: tx('https://example.com/article') },
+      { id: 'pageSize', type: 'choice', label: tx('Page size'), choices: PAPER, default: 'a4' },
+      { id: 'allowRemoteAssets', type: 'check', label: tx('Allow remote images & assets (off by default)'), default: false },
+    ] },
+  { id: 'office-to-pdf', group: 'pdf', icon: 'file', name: tx('Office to PDF'), about: tx('Word, Excel, CSV and PowerPoint files saved as PDF on this computer.'), takes: OFFICE_TO_PDF, files: 'each',
+    words: 'office word docx excel xlsx spreadsheet csv powerpoint pptx rtf to pdf convert', say: ['office to pdf', 'convert to pdf'],
+    opts: [{ id: 'pageSize', type: 'choice', label: tx('Page size'), choices: PAPER, default: 'a4' }] },
+  { id: 'pdf-translate', group: 'pdf', color: 'indigo', icon: 'languages', name: tx('Translate PDF'), about: tx('A PDF translated into another language, keeping its layout, pictures and tables.'), takes: PDF, files: 'each', needs: ['model'],
+    words: 'translate pdf translation language spanish french german japanese chinese english layout', say: [],
+    opts: [{ id: 'to', type: 'language', label: tx('Into'), required: true }] },
 
   // ---------- Pictures ----------
   { id: 'img-convert', group: 'pictures', icon: 'convert', name: tx('Convert Pictures'), about: tx('Pictures as JPEG, PNG, WebP or HEIC.'), takes: PICTURES, files: 'each',
@@ -150,6 +213,32 @@ export const TOOLS = [
       { id: 'text', type: 'text', label: tx('Words'), placeholder: tx('© Your name'), required: true },
       { id: 'where', type: 'choice', label: tx('Where'), choices: [['corner', tx('Bottom right')], ['center', tx('Across the middle')], ['tile', tx('All over')]], default: 'corner' },
       { id: 'strength', type: 'choice', label: tx('How strong'), choices: [['light', tx('Light')], ['medium', tx('Medium')], ['strong', tx('Strong')]], default: 'medium' },
+    ] },
+  { id: 'img-rotate', group: 'pictures', icon: 'rotate', name: tx('Rotate & Flip'), about: tx('Pictures turned to any angle, or flipped horizontally or vertically.'), takes: PICTURES, files: 'each',
+    words: 'rotate flip mirror flop turn sideways upside down angle horizontal vertical', say: ['rotate', 'rotate it', 'flip it'],
+    opts: [
+      { id: 'angle', type: 'choice', label: tx('Turn'), choices: [['0', tx('No turn')], ['90', tx('90° right')], ['180', tx('180° (upside down)')], ['270', tx('90° left')], ['custom', tx('Custom angle')]], default: '90' },
+      { id: 'customAngle', type: 'number', label: tx('Angle (degrees)'), default: 45, min: -360, max: 360, when: { angle: 'custom' } },
+      { id: 'flip', type: 'choice', label: tx('Flip'), choices: [['none', tx('No flip')], ['horizontal', tx('Horizontal (left to right)')], ['vertical', tx('Vertical (top to bottom)')], ['both', tx('Both')]], default: 'none' },
+    ] },
+  { id: 'img-crop', group: 'pictures', icon: 'crop', name: tx('Crop Pictures'), about: tx('Crop to an aspect ratio preset or a custom area, safely inside the picture.'), takes: PICTURES, files: 'each', askFirst: true,
+    words: 'crop trim cut aspect ratio square 1:1 16:9 4:3 4:5 9:16 rectangle', say: ['crop', 'crop it'],
+    opts: [
+      { id: 'preset', type: 'choice', label: tx('Shape'), choices: [['1:1', tx('Square (1:1)')], ['16:9', tx('Widescreen (16:9)')], ['4:3', tx('Standard (4:3)')], ['4:5', tx('Portrait (4:5)')], ['9:16', tx('Vertical (9:16)')], ['custom', tx('Custom area')]], default: '1:1' },
+      { id: 'gravity', type: 'choice', label: tx('Keep'), choices: [['center', tx('Center')], ['top', tx('Top')], ['bottom', tx('Bottom')], ['left', tx('Left')], ['right', tx('Right')], ['attention', tx('Smart focus')]], default: 'center', when: { preset: ['1:1', '16:9', '4:3', '4:5', '9:16'] } },
+      { id: 'unit', type: 'choice', label: tx('Unit'), choices: [['percent', tx('Percent (0–100)')], ['px', tx('Pixels')]], default: 'percent', when: { preset: 'custom' } },
+      { id: 'left', type: 'number', label: tx('Left'), default: 10, min: 0, max: 50000, when: { preset: 'custom' } },
+      { id: 'top', type: 'number', label: tx('Top'), default: 10, min: 0, max: 50000, when: { preset: 'custom' } },
+      { id: 'width', type: 'number', label: tx('Width'), default: 80, min: 1, max: 50000, when: { preset: 'custom' } },
+      { id: 'height', type: 'number', label: tx('Height'), default: 80, min: 1, max: 50000, when: { preset: 'custom' } },
+    ] },
+  { id: 'img-redact', group: 'pictures', color: 'red', icon: 'redact', name: tx('Black Out Part'), about: tx('Permanently burn solid black, pixelation or blur onto parts of a picture.'), takes: PICTURES, files: 'each',
+    words: 'redact black out censor hide blur pixelate sensitive privacy screenshot part', say: ['black out', 'redact'],
+    opts: [
+      { id: 'regions', type: 'lines', label: tx('Areas to black out'), placeholder: tx('x, y, width, height — one box per line\n0.1, 0.2, 0.5, 0.15'), help: tx('Pixels (100, 200, 300, 80) or fractions 0–1 (0.1, 0.2, 0.5, 0.15).'), required: true },
+      { id: 'style', type: 'choice', label: tx('Cover with'), choices: [['black', tx('Solid black')], ['pixelate', tx('Pixelate')], ['blur', tx('Heavy blur')]], default: 'black' },
+      { id: 'units', type: 'choice', label: tx('Coordinates'), choices: [['auto', tx('Auto (0–1 or pixels)')], ['px', tx('Pixels')], ['normalized', tx('Normalized (0–1)')]], default: 'auto' },
+      { id: 'stripMetadata', type: 'check', label: tx('Remove metadata (EXIF, camera, GPS)'), default: true },
     ] },
 
   // ---------- Text ----------
@@ -350,13 +439,13 @@ export function toolSaid(text, names, list = TOOLS) {
 // An option's value as the form starts: its default, else none.
 export const defaults = (tool) => Object.fromEntries((tool.opts || []).map((o) => [o.id, o.default ?? (o.type === 'check' ? false : '')]))
 // Whether an option shows, for the values the form has (when: another's value it waits for).
-export const shows = (o, v) => !o.when || Object.entries(o.when).every(([k, want]) => v[k] === want)
+export const shows = (o, v) => !o.when || Object.entries(o.when).every(([k, want]) => (Array.isArray(want) ? want.includes(v[k]) : v[k] === want))
 // A tool that runs at once, with no question: as it starts, its form needs nothing from you (a
 // field it can do without, Rotate Pages' pages, is every page left empty; a password always asks).
 // (A local tool opens its form, which works it out as you type, or, for one that only reads a file,
 // as it opens; a tool with a screen opens it.)
 const ASKS_FIRST = new Set(['password', 'language'])
-export const atOnce = (tool) => { if (tool.local || tool.screen) return false; const v = defaults(tool); return !(tool.opts || []).some((o) => shows(o, v) && (ASKS_FIRST.has(o.type) || o.required || o.any)) }
+export const atOnce = (tool) => { if (tool.local || tool.screen || tool.optionalFiles || tool.askFirst) return false; const v = defaults(tool); return !(tool.opts || []).some((o) => shows(o, v) && (ASKS_FIRST.has(o.type) || o.required || o.any)) }
 // A local tool's fields as its form starts.
 export const starts = (tool) => Object.fromEntries((tool.fields || []).map((f) => [f.id, f.default ?? '']))
 

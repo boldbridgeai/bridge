@@ -150,12 +150,16 @@ export async function compress(ctx) {
     await gc(doc)
     const bytes = await save(doc)
     ctx.step()
-    if (bytes.length >= before * 0.97) { ctx.note(`${input.name} is already about as small as it gets, so no copy was made.`); continue }
+    if (bytes.length >= before || bytes.length >= before * 0.97) {
+      ctx.note(`Already optimised (${sizeLabel(before)} vs ${sizeLabel(bytes.length)}): ${input.name} is already about as small as it gets, so no copy was made.`)
+      continue
+    }
     await ctx.save(`${input.base} (compressed).pdf`, bytes, { from: input })
     ctx.note(`${input.name}: ${mb(before)} → ${mb(bytes.length)}${pictures ? `, ${plural(pictures, '1 picture', '{n} pictures')} made lighter` : ''}.`)
   }
 }
 const mb = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)
+const sizeLabel = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${(n / 1e3).toFixed(n < 10e3 ? 1 : 0)} KB` : `${n} B`)
 
 // A stream's bytes inflated (Flate, or none), at most so many: null for anything else, or more.
 export function inflated(obj, most) {

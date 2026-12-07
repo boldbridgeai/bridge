@@ -61,6 +61,12 @@ Bank's daily reference rates, which your computer fetches from `www.ecb.europa.e
 Get Today's Rates (or Refresh), and keeps in memory with when they were fetched, which every currency
 answer says. The request carries nothing of yours; what you convert stays where you typed it.
 
+**Markdown to PDF** and **Web Page to PDF** (Tools) convert local Markdown and HTML files on your
+computer with external URLs and remote images blocked by default; external images load only if you
+turn on Allow remote images / Allow remote images & assets, and Web Page to PDF fetches a web
+address only when you enter one. **Translate PDF** sends only the PDF's text to your AI Assist model
+(as Translate does); the PDF itself stays on your computer.
+
 When you install something from Bridge AI, it comes from where it's published, under that
 publisher's terms: Node.js from nodejs.org, a coding agent from its maker's own installer or from
 npm, Homebrew from GitHub, and on a Mac, Apple's developer tools from Apple. Links in Bridge AI (where

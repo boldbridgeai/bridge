@@ -53,7 +53,11 @@ function useFirstField(ref, on = true) {
 
 // What's wrong before it can run, or null.
 function problem(tool, files, v) {
-  if (tool.files !== 'none' && !files.length) return tool.files === 'join' ? t('Add the files to use.') : t('Add a file to use.')
+  if (tool.files !== 'none' && !files.length && !tool.optionalFiles) return tool.files === 'join' ? t('Add the files to use.') : t('Add a file to use.')
+  if (tool.optionalFiles && !files.length) {
+    const alt = (tool.opts || []).find((o) => o.orFiles && shows(o, v))
+    if (alt && !String(v[alt.id] ?? '').trim()) return t('Add a file or fill in {field}.', { field: t(alt.label) })
+  }
   if (tool.files === 'join' && files.length < (tool.min || 1)) return tool.max === tool.min ? t('Add {n} files.', { n: tool.min }) : t('Add at least {n} files.', { n: tool.min })
   if (tool.max && files.length > tool.max) return t('{name} takes {n} files at a time.', { name: t(tool.name), n: tool.max })
   if (tool.files === 'one' && files.length > 1) return t('{name} takes one file at a time.', { name: t(tool.name) })

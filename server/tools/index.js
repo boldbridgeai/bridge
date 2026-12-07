@@ -24,6 +24,9 @@ import { spawn } from 'node:child_process'
 import { spawnTool } from '../screenhelper.js'
 import { TOOLS, ASKS, GROUPS, fits, extOf, PICTURES } from '../../src/tools.js'
 import * as pdf from './pdf.js'
+import * as pdfforms from './pdfforms.js'
+import * as docpdf from './docpdf.js'
+import * as pdfextra from './pdfextra.js'
 import * as pictures from './pictures.js'
 import * as text from './text.js'
 import * as local from './local.js'
@@ -37,8 +40,12 @@ const RUN = {
   'pdf-merge': pdf.merge, 'pdf-split': pdf.split, 'pdf-compress': pdf.compress, 'pdf-searchable': pdf.searchable,
   'pdf-protect': pdf.protect, 'pdf-unlock': pdf.unprotect, 'pdf-redact': pdf.redact, 'pdf-rotate': pdf.rotate,
   'pdf-reorder': pdf.reorder, 'pdf-extract': pdf.extract, 'pdf-delete': pdf.remove, 'images-to-pdf': pdf.fromPictures,
+  'pdf-forms': pdfforms.forms, 'pdf-to-images': pdfextra.pdfToImages, 'pdf-crop': pdfextra.pdfCrop,
+  'pdf-page-numbers': pdfextra.pdfPageNumbers, 'md-to-pdf': docpdf.mdToPdf, 'web-to-pdf': docpdf.webToPdf,
+  'office-to-pdf': docpdf.officeToPdf, 'pdf-translate': pdfextra.pdfTranslate,
   'img-convert': pictures.convert, 'img-compress': pictures.compress, 'img-resize': pictures.resize, 'img-strip': pictures.strip,
   'img-cutout': pictures.cutout, 'img-faces': pictures.faces, 'img-watermark': pictures.watermark,
+  'img-rotate': pictures.rotate, 'img-crop': pictures.crop, 'img-redact': pictures.redact,
   'text-capture': text.capture, 'text-extract': text.extract, 'text-translate': text.translate, 'text-speak': text.speak,
   words: local.words, json: local.json, 'csv-json': local.csvJson, hash: local.hash, diff: local.diff,
   'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed, 'space-recs': space.recommend,
@@ -116,9 +123,15 @@ async function shape(t) {
     opts = [{ ...opts[0], choices: v.list.map((x) => [x.id, x.label]), default: v.list[0]?.id || '' }]
     takes = takes.filter((x) => (x === 'pdf' ? hasHelper() : x === 'rtf' ? IS_MAC : true))
   }
-  if (t.id === 'text-translate') {
+  if (t.id === 'text-translate' || t.id === 'pdf-translate') {
     const m = await deps.model?.pick?.('', { short: true }).catch((e) => ({ error: e.message })) || null
     note = m?.id ? { text: `The document's words go to ${m.label || 'your AI Assist model'} to be translated; the file stays here.` } : { text: m?.error || 'There\'s no model to translate with yet.', fix: 'Add one in Settings › Agents & Models › Model Providers.', blocked: true }
+  }
+  if (t.id === 'md-to-pdf') {
+    note = { text: 'External URLs and remote images are blocked by default. Nothing leaves this computer unless you turn on Allow remote images.' }
+  }
+  if (t.id === 'web-to-pdf') {
+    note = { text: 'Local HTML files stay on this computer with external resources blocked by default. Entering a web address fetches that page directly.' }
   }
   if (t.id === 'images-to-pdf' && !pictures.ok) takes = ['jpg', 'jpeg', 'png']
   // Count Words: the documents Bridge AI can read here (a PDF's words need a Mac's reader).
@@ -246,7 +259,7 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
   const files = await Promise.all((Array.isArray(inputs) ? inputs : []).slice(0, 500).map((x) => resolve(x, { here })))
   const names = files.map((f) => f.name)
   if (t.files === 'none' && files.length) throw why(`${t.name} takes no files.`, null)
-  if (t.files !== 'none' && !files.length) throw why(`Pick ${t.files === 'join' ? 'the files' : 'a file'} for ${t.name}.`, null)
+  if (t.files !== 'none' && !files.length && !t.optionalFiles) throw why(`Pick ${t.files === 'join' ? 'the files' : 'a file'} for ${t.name}.`, null)
   if (t.files === 'join' && files.length < (t.min || 1)) throw why(`${t.name} needs ${t.max === t.min ? '' : 'at least '}${t.min} files.`, 'Add another.')
   if (t.max && files.length > t.max) throw why(`${t.name} takes ${t.max} files at a time.`, null)
   if (!fits(t, names, { takes: t.takes })) {
@@ -309,10 +322,13 @@ function checked(t, opts) {
     else if (o.type === 'choice') { x = String(x); if (o.choices.length && !o.choices.some(([c]) => c === x)) x = o.default }
     // A language by its code ("es", "pt-BR"), nothing else: it names the file, and goes to the model.
     else if (o.type === 'language') { x = String(x).trim(); if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/i.test(x)) x = '' }
-    else x = String(x).slice(0, o.type === 'lines' ? 20000 : 2000)
+    else {
+      const s = x && typeof x === 'object' ? JSON.stringify(x) : String(x)
+      x = s.slice(0, o.type === 'paste' ? 500000 : o.type === 'lines' ? 20000 : 2000)
+    }
     v[o.id] = x
   }
-  const shown = (o) => !o.when || Object.entries(o.when).every(([k, want]) => v[k] === want)
+  const shown = (o) => !o.when || Object.entries(o.when).every(([k, want]) => (Array.isArray(want) ? want.includes(v[k]) : v[k] === want))
   for (const o of t.opts || []) if (o.required && shown(o) && (v[o.id] === '' || v[o.id] == null)) throw why(`${o.label} is needed for ${t.name}.`, null)
   return v
 }
@@ -425,7 +441,7 @@ const pbcopy = (text) => new Promise((resolve) => {
 
 // Before a run that needs one: the model a translation goes to, and the voices to read with.
 async function prepare(j, t) {
-  if (t.id === 'text-translate') {
+  if (t.id === 'text-translate' || t.id === 'pdf-translate') {
     const bytes = (j.files || []).reduce((n, f) => n + (f.size || 0), 0)
     const tokens = Math.ceil(bytes / 3.2) + 500
     const m = await deps.model.pick('', { tokens, short: bytes <= 24_000 }).catch((e) => { throw why(e.message, 'Add a model in Settings › Agents & Models › Model Providers.') })

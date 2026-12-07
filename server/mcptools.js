@@ -284,8 +284,8 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
   // ---------- Bridge AI's tools ----------
   // Not here: what needs someone at the computer (Capture Text), what sends a document to a model
   // (Translate: the app calling can translate it itself), and what opens a place in the app.
-  const NOT_HERE = new Set(['text-capture', 'text-translate'])
-  const optLine = (o) => `${o.id} (${o.type === 'choice' ? `one of ${o.choices.map(([v]) => `"${v}"`).join(', ')}` : o.type === 'check' ? 'true or false' : o.type === 'number' ? 'a number' : o.type === 'pages' ? 'pages, like "1-3, 5"' : o.type === 'lines' ? 'text, one item a line' : 'text'}${o.default !== undefined && o.default !== '' ? `, default ${JSON.stringify(o.default)}` : ''}${o.required ? ', needed' : ''}${o.when ? `, when ${Object.entries(o.when).map(([k, v]) => `${k} is ${JSON.stringify(v)}`).join(' and ')}` : ''})`
+  const NOT_HERE = new Set(['text-capture', 'text-translate', 'pdf-translate'])
+  const optLine = (o) => `${o.id} (${o.type === 'choice' ? `one of ${o.choices.map(([v]) => `"${v}"`).join(', ')}` : o.type === 'check' ? 'true or false' : o.type === 'number' ? 'a number' : o.type === 'pages' ? 'pages, like "1-3, 5"' : o.type === 'lines' ? 'text, one item a line' : 'text'}${o.default !== undefined && o.default !== '' ? `, default ${JSON.stringify(o.default)}` : ''}${o.required ? ', needed' : ''}${o.when ? `, when ${Object.entries(o.when).map(([k, v]) => `${k} is ${Array.isArray(v) ? v.map((x) => JSON.stringify(x)).join(' or ') : JSON.stringify(v)}`).join(' and ')}` : ''})`
   async function usable() { return (await tools.catalog()).tools.filter((t) => !t.link && t.files !== 'none' && !NOT_HERE.has(t.id) && !t.note?.blocked) }
   async function tool({ action = 'run', tool: id, files: addrs = [], options = {} }) {
     if (!tools || !toolsOn()) throw why(`Tools are turned off in Bridge AI. The user can turn them on in ${placeEn('tools')}.`)
@@ -296,9 +296,13 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
     }
     const t = list.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase())
     if (!t) throw why(`There's no tool "${clean(id).slice(0, 60)}" here. Its ids: ${list.map((x) => x.id).join(', ')}.`)
-    if (!Array.isArray(addrs) || !addrs.length) throw why('Give the files, as bridge:// addresses of files in the user\'s Places.')
+    const cleanOpts = options && typeof options === 'object' ? { ...options } : {}
+    // Keep MCP strictly local to the user's Places (no arbitrary outbound URL fetch over MCP).
+    if (t.id === 'web-to-pdf' && cleanOpts.url) throw why('Over MCP, Web Page to PDF converts local HTML files in Places only (not external URLs).')
+    const allowEmptyFiles = t.id === 'md-to-pdf' && typeof cleanOpts.markdown === 'string' && cleanOpts.markdown.trim().length > 0
+    if ((!Array.isArray(addrs) || !addrs.length) && !allowEmptyFiles) throw why('Give the files, as bridge:// addresses of files in the user\'s Places.')
     const inputs = []
-    for (const a of addrs) {
+    for (const a of (Array.isArray(addrs) ? addrs : [])) {
       const x = parse(a)
       if (x.type !== 'file') throw why(`${clean(a).slice(0, 100)} isn't a file in a Place.`)
       let at
@@ -306,7 +310,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
       inputs.push({ root: `place:${x.place.id}`, path: at.rel })
     }
     let j
-    try { j = await tools.run({ tool: t.id, inputs, opts: options && typeof options === 'object' ? options : {}, door: 'mcp', here: true }, { wait: 0 }) } catch (e) { throw why(`${e.message}${e.fix ? ` ${e.fix}` : ''}`) }
+    try { j = await tools.run({ tool: t.id, inputs, opts: cleanOpts, door: 'mcp', here: true }, { wait: 0 }) } catch (e) { throw why(`${e.message}${e.fix ? ` ${e.fix}` : ''}`) }
     const done = await tools.job(j.id).promise
     if (done.state !== 'done') throw why(`${t.name} didn't finish: ${String(done.error?.why || done.state).replace(/\.$/, '')}.${done.error?.fix ? ` ${done.error.fix}` : ''}`)
     const all = await Promise.all(placeList().map(async (p) => ({ p, real: await fsp.realpath(p.path).catch(() => p.path) })))
