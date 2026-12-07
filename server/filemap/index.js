@@ -7,14 +7,15 @@
 // - Never reads keptOut folders (~/.bridge-ai, ~/.ssh, ~/.gnupg, ~/.aws, Keychains, system dirs),
 //   secret files (.env, *.pem, *.key...), symlinks, caches/build dirs, or online-only cloud stubs.
 // - Persists index atomically to ~/.bridge-ai/filemap-index.json with mode 0o600.
-// - Nothing is ever sent off this computer.
+// - The index stays on this computer. Chief of Staff can search it (the CLI's `bridge files find`), so
+//   file names and short passages reach the model Chief of Staff runs on; MCP sees only what's in a Place.
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { DATA, IS_MAC, IS_WIN, dataFile, expand } from '../paths.js'
 import { canOpen } from '../files.js'
-import { cloudOf, guardOf, notFromAfar, skipFor } from '../explorer.js'
+import { appFolders, cloudOf, guardOf, notFromAfar, skipFor } from '../explorer.js'
 import { noteAsked } from '../projects.js'
 import { isLockFile } from '../../shared/lockfile.js'
 import * as settings from '../settings.js'
@@ -624,9 +625,10 @@ async function indexSingleFolder(rootPath, { force = false, seen, ctx, runStats,
   const inCloud = !!cloudOf(rootPath) || srcInfo.sourceKind === 'cloud'
   const kept = await keptOutDirs()
   const isKeptFast = (p) => hasKeptOutSegment(p) || kept.some((k) => under(p, k))
-  // What a walk from above doesn't go into, as Files' own (explorer.js skipFor): your Library (other
-  // apps' files), a cloud drive (its stand-ins would download), a folder macOS hasn't asked about, other
-  // drives. Added on its own, it's walked. Each is named in the folder's status (skipped).
+  // What a walk from above doesn't go into, as Files' own (explorer.js skipFor): other apps' files
+  // (your Library on a Mac, AppData on Windows, snaps, Flatpak apps, caches and the Trash on Linux), a
+  // cloud drive (its stand-ins would download), a folder macOS hasn't asked about, other drives. Added
+  // on its own, it's walked. Each is named in the folder's status (skipped).
   const skipAbove = skipFor(realRoot)
   const skipped = new Set()
 
@@ -667,6 +669,11 @@ async function indexSingleFolder(rootPath, { force = false, seen, ctx, runStats,
   }
 
   await walk(realRoot, 0)
+  // (Other apps' folders inside a hidden one, Linux's ~/.var/app and ~/.local/share/Trash, aren't
+  // reached to be named: named when they're there.)
+  for (const a of appFolders()) {
+    if (a.dir !== realRoot && under(a.dir, realRoot) && !skipped.has(a.name) && await fsp.stat(a.dir).then((st) => st.isDirectory(), () => false)) skipped.add(a.name)
+  }
   keep.skipped[rootPath] = [...skipped]
 
   const runOne = limiter(WALK_CONCURRENCY)
