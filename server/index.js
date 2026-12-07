@@ -1559,7 +1559,7 @@ function passAsker(req) {
     let name = ''
     try { name = decodeURIComponent(String(req.headers['x-bridge-for-name'] || '')).slice(0, 60) } catch { /* as it came */ }
     const own = relay.pairedThrough(d.id, forId).find((x) => remote.admits(x))
-    return { kind: 'phone', id: own || `${d.id}.${forId}`, name: (own && relay.deviceOf(own)?.name) || name || 'Phone', through: m.name }
+    return { kind: 'phone', id: own || `${d.id}.${forId}`, name: (own && relay.deviceOf(own)?.name) || name || 'Phone', through: m.name, via: d.id }
   }
   return no(`Open Pass It in Bridge AI on ${relay.thisName()} itself.`)
 }

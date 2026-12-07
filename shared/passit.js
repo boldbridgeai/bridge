@@ -77,11 +77,17 @@ export function kindOfText(s) {
   try { const u = new URL(v); return u.protocol === 'https:' || u.protocol === 'http:' ? 'link' : 'text' } catch { return 'text' }
 }
 
-// A file's name as it's kept and shown: no folders, nothing hidden, nothing a system won't take.
+// A file's name as it's kept and shown: no folders, nothing hidden, nothing a system won't take, and
+// nothing that shows as nothing or turns what follows round (a right-to-left mark makes "fdp.exe"
+// look like "exe.pdf"; a line separator, a Hangul filler, a variation selector), nor one of Windows'
+// own names (CON, NUL, COM1…), which gets a "_" first.
+const UNSEEN = /[\p{Cf}\p{Zl}\p{Zp}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu
+const WIN_OWN = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)/i
 export function cleanName(name, fallback = 'File') {
-  const base = String(name ?? '').split(/[\\/]/).pop().normalize('NFC')
+  const base = String(name ?? '').split(/[\\/]/).pop().normalize('NFC').replace(UNSEEN, '')
   // eslint-disable-next-line no-control-regex
-  const v = base.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 120)
+  let v = base.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 120).replace(/[.\s]+$/, '')
+  if (WIN_OWN.test(v)) v = `_${v}`
   return v || fallback
 }
 
