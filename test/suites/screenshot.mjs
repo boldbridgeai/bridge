@@ -352,6 +352,7 @@ try {
     await new Promise((r) => setTimeout(r, 30))
     Date.now = real
     await m2.handlers['bridge:shot-scroll'](ev, { op: 'frame' })
+    await m2.handlers['bridge:shot-scroll'](ev, { op: 'progress', px: 800, note: '' })
     const m3 = await m2.handlers['bridge:shot-scroll'](ev, { op: 'move', dy: 480 })
     ok(m3.manual && /took over/.test(m3.note) && h2.sent.length === 3, 'moving the mouse hands it back to you: Bridge AI presses nothing more', { m3, sent: h2.sent.length })
     await m2.handlers['bridge:shot-bar'](ev, { op: 'stop' })
@@ -483,6 +484,7 @@ try {
       h2.spawns[0].c.stdout.write('{"watch":false}\n')
       await new Promise((r) => setTimeout(r, 30))
       await m2.handlers['bridge:shot-scroll'](ev, { op: 'frame' })
+      await m2.handlers['bridge:shot-scroll'](ev, { op: 'progress', px: 800, note: '' })
       const after = await m2.handlers['bridge:shot-scroll'](ev, { op: 'move', dy: 480 })
       ok(after.manual && !h2.sent.some((x) => x.t === 'wheel') && h2.spawns[0].c.ended && /yourself/.test(after.note), 'its watch turned off by macOS mid-capture: Bridge AI stops scrolling at once, and says to scroll it yourself', after)
       m2.d.scrollEnd()

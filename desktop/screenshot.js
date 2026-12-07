@@ -292,7 +292,8 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
     const s = scroll
     if (!s) return false
     s.px = Math.max(0, Math.round(Number(o?.px) || 0))
-    if (typeof o?.note === 'string') s.note = o.note.slice(0, 160) || null
+    // (The page's own words, when it has any: an empty one leaves what's said here, You took over.)
+    if (typeof o?.note === 'string' && o.note) s.note = o.note.slice(0, 160)
     return true
   }
   function scrollEnd() {
