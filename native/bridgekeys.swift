@@ -752,9 +752,11 @@ func control() -> Never {
       post(CGEvent(mouseEventSource: source, mouseType: b >= 0 ? drags[b] : .mouseMoved, mouseCursorPosition: p, mouseButton: b >= 0 ? cgButton[b] : .left))
     case "down", "up":
       guard x.isFinite && y.isFinite else { break }
+      let rawB = num(d, "b")
+      guard rawB.isFinite else { break }
+      let b = Int(max(0, min(2, rawB)))
       let p = CGPoint(x: x, y: y)
       lastPos = p
-      let b = max(0, min(2, Int(num(d, "b"))))
       let e = CGEvent(mouseEventSource: source, mouseType: t == "down" ? downs[b] : ups[b], mouseCursorPosition: p, mouseButton: cgButton[b])
       if t == "down" {
         let at = Date().timeIntervalSince1970
@@ -769,9 +771,8 @@ func control() -> Never {
       post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: clamp32(-num(d, "dy")), wheel2: clamp32(-num(d, "dx")), wheel3: 0))
     case "key":
       let rawK = num(d, "k")
-      guard rawK.isFinite else { break }
+      guard rawK.isFinite, rawK >= 0, rawK <= 127 else { break }
       let k = Int(rawK)
-      guard (0...127).contains(k) else { break }
       let down = (d["down"] as? Bool) ?? false
       if down { heldKeys.insert(k) } else { heldKeys.remove(k) }
       if modBits[k] != nil { recomputeFlags() }
