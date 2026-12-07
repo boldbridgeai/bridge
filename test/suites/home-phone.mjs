@@ -8,7 +8,8 @@
 //   Transparency. And the owner's checks of what the phone shows (5 December): a reply's preview on a
 //   tile is plain words, never raw Markdown (a table's |---|); the selects match the text around them
 //   and are 16 px, so iOS doesn't zoom; nothing under the tab bar; no pill's round ends on what wraps
-//   onto more lines; no title or count cut short by a button beside it.
+//   onto more lines; no title or count cut short by a button beside it, nor a tile's name broken inside
+//   a word. An empty tile of two rows is one row, its whole size again while arranging.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
@@ -107,6 +108,25 @@ try {
       ok(!!l.under && l.under.last <= l.under.bar, `${width}: scrolled to the end, the last tile is clear of the tab bar`, l.under)
       ok(!l.pills.length, `${width}: no pill's round ends on anything that wraps onto more lines`, l.pills.slice(0, 5))
       ok(!l.cut.length, `${width}: no title or count cut short by a button beside it`, l.cut)
+      // A tile's name breaks between its words, never inside one (Agents as "Agen" over "ts").
+      const split = await p.evaluate(() => {
+        const out = []
+        for (const n of document.querySelectorAll('.hm .ht-grid .ht-n')) {
+          if (!n.offsetParent) continue
+          const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT)
+          for (let x = w.nextNode(); x; x = w.nextNode()) {
+            for (const m of x.data.matchAll(/\S+/g)) {
+              const r = document.createRange()
+              r.setStart(x, m.index)
+              r.setEnd(x, m.index + m[0].length)
+              if (new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size > 1) out.push(m[0])
+            }
+          }
+        }
+        return out
+      })
+      const named = await p.$$eval('.hm .ht-grid .ht-n', (xs) => xs.map((x) => x.textContent.trim()))
+      ok(named.includes('Agents') && !split.length, `${width}: a tile's name breaks between its words, never inside one`, { split, named })
       // Scrolled, the large Home shrinks into the bar.
       await p.evaluate(() => { document.querySelector('.hm').scrollTop = 200 })
       await until(async () => !!(await p.$('.hm-head.scrolled')), 3000)
@@ -141,6 +161,28 @@ try {
     const r = await p.$eval('[data-tile="needs"]', (x) => { const b = x.getBoundingClientRect(); return { w: b.width, h: b.height } })
     await finger(p, '[data-tile="needs"] .ht-rz', [{ down: true }, { by: [0, r.h * 0.7] }, { up: true }])
     ok(!!(await until(async () => ((await layout()).size.needs || [])[1] === was[1] + 1, 8000)), 'a finger on its corner makes it a row taller', (await layout()).size)
+    await p.click('.hm-done')
+    await ctx.close()
+  })
+
+  await part('an empty tile', async () => {
+    // A tile of two rows with nothing in it (Your To-dos, with no meeting's to-dos) is one row on a
+    // phone, saying so, instead of a tall empty card; arranging Home, it has its whole size again.
+    await kit.api('/home-layout', { for: 'phone', tiles: ['now', 'needs', 'todos', 'tools'] })
+    const { ctx, p } = await page(b, kit.url, { phone: true })
+    await p.waitForSelector('.ht-grid [data-tile="todos"] .ht-none', { timeout: 20000 })
+    const size = () => p.$eval('[data-tile="todos"]', (x) => {
+      const r = x.getBoundingClientRect()
+      const said = x.querySelector('.ht-none')?.getBoundingClientRect()
+      const body = x.querySelector('.ht-b')
+      return { h: Math.round(r.height), rh: parseFloat(x.closest('.ht-wrap').style.getPropertyValue('--rh')), text: body.innerText.trim(), inside: !!said && said.bottom <= r.bottom, whole: body.scrollHeight <= body.clientHeight + 1 }
+    })
+    const small = await size()
+    ok(small.h <= small.rh + 1 && /Nothing to do/.test(small.text) && small.inside && small.whole, 'an empty two-row tile is one row on a phone, saying what it is, whole', small)
+    await p.locator('.hm-edit-btn').tap()
+    await p.waitForSelector('.ht-wrap.editing', { timeout: 3000 })
+    const big = await size()
+    ok(big.h >= 2 * big.rh, 'arranging Home, it has its whole size again', big)
     await p.click('.hm-done')
     await ctx.close()
   })

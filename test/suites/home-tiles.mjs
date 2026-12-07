@@ -44,6 +44,8 @@ ok(gridOf(1100, { compact: true }).cols === 6 && gridOf(375, { phone: true }).co
 ok(widths.every(([w]) => { const g = gridOf(w); return g.rh >= 116 && g.rh <= 150 }) && [600, 1400].every((w) => { const g = gridOf(w, { compact: true }); return g.rh >= 92 && g.rh <= 116 }), 'rows 0.66 of a column, from 116 to 150 px (Compact 92 to 116)')
 const lk = looksOf([4, 2], gridOf(800))
 ok(lk.w === 3 && lk.roomy && looksOf([2, 1], gridOf(1440)).roomy && !looksOf([1, 1], gridOf(1440)).roomy, 'a tile wider than the grid is drawn at its width; roomy from 370 px', lk)
+// Narrow: under 170 px on a computer (a column of 190 to 210 px isn't), and a phone's column under 210.
+ok([1100, 1250, 820].every((w) => !looksOf([1, 1], gridOf(w)).narrow) && looksOf([1, 1], gridOf(1000, { compact: true })).narrow === gridOf(1000, { compact: true }).colW < 170 && [358, 398, 288].every((w) => looksOf([1, 1], gridOf(w, { phone: true })).narrow) && !looksOf([2, 1], gridOf(358, { phone: true })).narrow, "narrow under 170 px on a computer, and a phone's one column under 210", [1100, 1250, 820].map((w) => gridOf(w).colW))
 
 // The computer keeps it: one for its window, one for each phone.
 const scratch = path.join(OUT, 'kits', `home-tiles-unit-${process.pid}`)
