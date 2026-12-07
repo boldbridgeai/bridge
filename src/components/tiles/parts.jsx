@@ -142,7 +142,9 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
     const it = items.find((i) => i.id === now.id && (i.machine || null) === (now.machine || null))
     if (it) return <div className="hn hn-stuck" data-now="stuck"><div className="hn-eyebrow"><span className="hn-dot waits" />{t('Waiting on you for {time}', { time: mins(tick - Date.parse(it.since || it.at)) })}</div>{card(it)}</div>
   }
-  const q = { ...(now.show === 'quiet' ? now : { next: null, working: [], workingCount: 0, calendar: 'ok' }), ...(waiting != null ? { waiting } : {}) }
+  const q = { ...(now.show === 'quiet' ? now : { next: null, upcoming: [], moreCount: 0, working: [], workingCount: 0, calendar: 'ok' }), ...(waiting != null ? { waiting } : {}) }
+  const todayStr = new Date().toDateString()
+  const restMeetings = (Array.isArray(q.upcoming) ? q.upcoming : []).slice(1, 4)
   const plan = async () => {
     setBusy('plan')
     try {
@@ -152,13 +154,27 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
   }
   return (
     <div className="hn hn-quiet" data-now="quiet">
-      <div className="hn-eyebrow"><span className={`hn-dot ${q.waiting ? 'waits' : 'calm'}`} />{q.waiting ? (q.waiting === 1 ? t('1 thing needs you') : t('{n} things need you', { n: q.waiting })) : q.next && new Date(q.next.start).toDateString() === new Date().toDateString() ? t('Free until {time}', { time: fmtTime(q.next.start) }) : t('All quiet')}</div>
+      <div className="hn-eyebrow"><span className={`hn-dot ${q.waiting ? 'waits' : 'calm'}`} />{q.waiting ? (q.waiting === 1 ? t('1 thing needs you') : t('{n} things need you', { n: q.waiting })) : q.next && new Date(q.next.start).toDateString() === todayStr ? t('Free until {time}', { time: fmtTime(q.next.start) }) : t('All quiet')}</div>
       <div className="hn-t">{q.next ? t('Next: {title}', { title: q.next.title }) : t('A quiet hour')}</div>
       <p className="hn-s if-h2 muted small">
-        {q.next && <span>{new Date(q.next.start).toDateString() === new Date().toDateString() ? t('At {time}', { time: fmtTime(q.next.start) }) : t('Tomorrow at {time}', { time: fmtTime(q.next.start) })}</span>}
-        {q.workingCount > 0 && <span>{q.workingCount === 1 ? t('1 agent working: {name}', { name: q.working[0]?.title || '' }) : t('{n} agents working', { n: q.workingCount })}</span>}
+        {q.next && <span>{new Date(q.next.start).toDateString() === todayStr ? t('At {time}', { time: fmtTime(q.next.start) }) : t('Tomorrow at {time}', { time: fmtTime(q.next.start) })}</span>}
+        {q.workingCount > 0 && <span>{q.workingCount === 1 ? (q.working?.[0]?.title ? t('1 agent working: {name}', { name: q.working[0].title }) : t('1 agent working')) : t('{n} agents working', { n: q.workingCount })}</span>}
         {!q.next && q.calendar !== 'ok' && calendarHere && <span>{t('Connect a calendar to see your next meeting here.')} <button type="button" className="link-btn" onClick={onCalendar}>{t('Calendar')}</button></span>}
       </p>
+      {restMeetings.length > 0 && (
+        <ul className="hn-upcoming if-h2" aria-label={t('Later meetings')}>
+          {restMeetings.map((e, i) => {
+            const isToday = new Date(e.start).toDateString() === todayStr
+            return (
+              <li key={e.id || `${e.start}-${i}`} className="hn-up-row">
+                <span className="hn-up-time">{isToday ? fmtTime(e.start) : `${t('Tmrw')} ${fmtTime(e.start)}`}</span>
+                <span className="hn-up-title">{e.title}</span>
+              </li>
+            )
+          })}
+          {q.moreCount > 0 && <li className="hn-up-more muted small">{t('+{n} more', { n: q.moreCount })}</li>}
+        </ul>
+      )}
       <div className="hn-btns"><button type="button" className="btn small primary" disabled={busy === 'plan'} onClick={plan}><Icon name="calendar" size={12} /> {busy === 'plan' ? t('Planning…') : t('Plan My Day')}</button></div>
     </div>
   )
@@ -166,9 +182,11 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
 
 // ---------- Your To-dos ----------
 // Yours, soonest due first (server/todos.js), ticked here and so in Reminders, with Plan My Day.
-export function TodosBody({ setNote, onOpenMeeting }) {
+export function TodosBody({ setNote, onOpenMeeting, onEmpty = null }) {
   const { data, error, refresh } = usePoll('/todos', 30_000)
   const [ticks, setTicks] = useState({})
+  const isEmpty = !error && !!data && !(data.open || []).length
+  useEffect(() => { onEmpty?.(isEmpty) }, [onEmpty, isEmpty])
   if (error && !data) return <Failed what={t('Your to-dos')} why={error} retry={refresh} />
   if (!data) return <Loading />
   const open = data.open || []
@@ -219,11 +237,15 @@ export function TodosBody({ setNote, onOpenMeeting }) {
 // ---------- Issues ----------
 // Issues assigned to you and your agents' pull requests (server/issues.js), with their checks: Fix
 // the Checks, Start an Agent, and Merge, which asks first naming the repo, the branch and the commit.
-export function IssuesBody({ setNote, onView }) {
+export function IssuesBody({ setNote, onView, onEmpty = null }) {
   const is = usePoll('/issues', 3 * 60_000)
   const pr = usePoll('/issues/prs', 2 * 60_000)
   const [ask, setAsk] = useState(null) // the merge being asked about: { p, d }
   const [busy, setBusy] = useState(null)
+  const issuesList = (is.data?.issues || []).filter((i) => i.state !== 'CLOSED')
+  const prsList = (pr.data?.prs || []).filter((p) => p.state === 'OPEN')
+  const isEmpty = !(is.error && !is.data) && is.data?.gh !== false && !is.data?.signIn && !!is.data && !issuesList.length && !prsList.length
+  useEffect(() => { onEmpty?.(isEmpty) }, [onEmpty, isEmpty])
   if ((is.error && !is.data) || (is.data && is.data.gh === false)) return <Failed what={t('Issues')} why={is.data?.gh === false ? t("GitHub's gh tool isn't installed here.") : is.error} retry={is.refresh} />
   if (is.data?.signIn) return <Failed what={t('Issues')} why={t("gh isn't signed in.")} retry={is.refresh} />
   if (!is.data) return <Loading />

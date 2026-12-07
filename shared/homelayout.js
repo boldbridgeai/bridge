@@ -178,5 +178,5 @@ export function gridOf(width, { compact = false, phone = false } = {}) {
 export function looksOf([w, h], g) {
   const cw = Math.min(w, g.cols)
   const px = cw * g.colW + (cw - 1) * g.gap
-  return { w: cw, h, px, roomy: px >= 370, wide: px >= 560, narrow: px < 170 }
+  return { w: cw, h, px, roomy: px >= 370, wide: px >= 560, narrow: px < 210 }
 }

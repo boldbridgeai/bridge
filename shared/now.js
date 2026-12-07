@@ -28,7 +28,17 @@ export function nowOf({ at = Date.now(), recording = null, events = [], waits = 
   const stuck = (waits || []).find((i) => i.kind === 'agent' && (i.type === 'question' || i.type === 'permission') && i.online !== false && at - t(i.since || i.at) > STUCK)
   if (stuck) return { show: 'stuck', id: stuck.id, machine: stuck.machine || null }
   const next = live[0] || null
-  return { show: 'quiet', next: next ? eventOf(next) : null, working: (working || []).slice(0, 3).map((a) => ({ title: String(a.title || '').slice(0, 80), project: a.project ? String(a.project).slice(0, 60) : null })), workingCount: (working || []).length, waiting: (waits || []).length, calendar }
+  const upcoming = live.slice(0, 4).map(eventOf)
+  return {
+    show: 'quiet',
+    next: next ? upcoming[0] : null,
+    upcoming,
+    moreCount: Math.max(0, live.length - upcoming.length),
+    working: (working || []).slice(0, 3).map((a) => ({ title: String(a.title || a.tab || a.workspace || '').slice(0, 80), project: a.project ? String(a.project).slice(0, 60) : null })),
+    workingCount: (working || []).length,
+    waiting: (waits || []).length,
+    calendar,
+  }
 }
 const eventOf = (e) => ({
   id: e.id || null, title: String(e.title || '').slice(0, 200) || 'Meeting', start: e.start || null, end: e.end || null,
