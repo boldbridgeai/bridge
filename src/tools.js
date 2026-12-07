@@ -237,13 +237,13 @@ export const TOOLS = [
       { id: 'width', type: 'number', label: tx('Width'), default: 80, min: 1, max: 50000, when: { preset: 'custom' } },
       { id: 'height', type: 'number', label: tx('Height'), default: 80, min: 1, max: 50000, when: { preset: 'custom' } },
     ] },
-  { id: 'img-redact', group: 'pictures', color: 'red', icon: 'redact', name: tx('Black Out Part'), about: tx('Permanently burn solid black, pixelation or blur onto parts of a picture.'), takes: PICTURES, files: 'each',
+  { id: 'img-redact', group: 'pictures', color: 'red', icon: 'redact', name: tx('Black Out Part'), about: tx('Parts of a picture covered in black for good, or pixelated or blurred.'), takes: PICTURES, files: 'each',
     words: 'redact black out censor hide blur pixelate sensitive privacy screenshot part', say: ['black out', 'redact'],
     opts: [
       { id: 'regions', type: 'lines', label: tx('Areas to black out'), placeholder: tx('x, y, width, height — one box per line\n0.1, 0.2, 0.5, 0.15'), help: tx('Pixels (100, 200, 300, 80) or fractions 0–1 (0.1, 0.2, 0.5, 0.15).'), required: true },
       { id: 'style', type: 'choice', label: tx('Cover with'), choices: [['black', tx('Black')], ['pixelate', tx('Pixelate')], ['blur', tx('Blur')]], default: 'black', warn: { on: ['pixelate', 'blur'], text: tx('Pixelate and Blur can sometimes be undone on text. Use Black for anything private.') } },
-      { id: 'units', type: 'choice', label: tx('Coordinates'), choices: [['auto', tx('Auto (0–1 or pixels)')], ['px', tx('Pixels')], ['normalized', tx('Normalized (0–1)')]], default: 'auto' },
-      { id: 'stripMetadata', type: 'check', label: tx('Remove metadata (EXIF, camera, GPS)'), default: true },
+      { id: 'units', type: 'choice', label: tx('Measured in'), choices: [['auto', tx('Pixels or fractions, as typed')], ['px', tx('Pixels')], ['normalized', tx('Fractions (0–1)')]], default: 'auto' },
+      { id: 'stripMetadata', type: 'check', label: tx('Remove location and details too'), default: true },
     ] },
   // A screen of its own, worked in the window (ScreenshotStudio.jsx): a capture of the screen (in the
   // Mac app) or any picture, marked up and framed. Never a job for the computer, nor an agent's.

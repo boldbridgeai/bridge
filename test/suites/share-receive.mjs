@@ -17,27 +17,48 @@
 //   safe and marked the same way; that computer's own copies keep their names. A phone sends files,
 //   never a folder (its names would be taken as they came). A link to nothing in the Inbox, with the
 //   name a file comes with, is stepped round ("name 2"), never waited on for ever.
+//   Said on the computer: what lands in the Inbox from your devices is told on the desktop app's own
+//   feed (event: inbox), once for each batch, naming the file (or "3 files") and the device (a phone
+//   through another computer as both); a click shows it where it landed (desktop/inboxnote.js, Electron
+//   stood in for, and the server's Show in Finder); turned off in Settings › Notifications, not said.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { startKit, startRelay, checks, until, IS_MAC, IS_WIN, sleep } from '../lib/harness.mjs'
+import { createRequire } from 'node:module'
+import { ROOT, startKit, startRelay, checks, until, IS_MAC, IS_WIN, sleep } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
+
+const require = createRequire(import.meta.url)
 
 const { ok, done } = checks('share-receive')
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
 let kit = null
 let relay = null
 let phone = null
+const feed = new AbortController()
 try {
   relay = await startRelay('share-receive')
-  kit = await startKit('share-receive', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return {} } })
+  // (What lands is said 0.7 s after the last of it, not 2.5 s, so the test needn't wait.)
+  kit = await startKit('share-receive', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_INBOX_SAY_MS: '700' } } })
   await kit.api('/setup', { name: 'Tester' })
   ok(!!(await until(async () => (await kit.api('/relay')).online, 20000)), 'Bridge AI is connected to its relay')
   phone = await linkAs(relay.url, { code: (await kit.api('/relay/pair', {})).pairing.code, name: 'Phone', about: { name: 'Phone' } })
   await until(() => kit.api(`/relay/devices/${phone.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
   const INBOX = path.join(kit.home, 'Bridge AI Inbox')
   const before = fs.readdirSync(kit.home).sort()
+  // The desktop app's own feed, as the app hears it: what's said as files land in the Inbox.
+  const heard = []
+  fetch(`${kit.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': 'test' }, signal: feed.signal }).then(async (r) => {
+    const dec = new TextDecoder()
+    let buf = ''
+    for await (const c of r.body) {
+      buf += dec.decode(c, { stream: true })
+      let i
+      while ((i = buf.indexOf('\n\n')) >= 0) { const block = buf.slice(0, i); buf = buf.slice(i + 2); if (/^event: inbox$/m.test(block)) heard.push(JSON.parse(block.split('\n').find((l) => l.startsWith('data: ')).slice(6))) }
+    }
+  }).catch(() => {})
+  const said = (pred, ms = 8000) => until(() => heard.find(pred), ms, 100)
 
   // A file, sent from the phone as the share sheet sends it.
   const send = async (name, bytes, to = { where: 'inbox' }, size = bytes.length) => {
@@ -59,9 +80,39 @@ try {
   const r1 = await send('Receipt.pdf', pdf)
   ok(r1.where === 'Bridge AI Inbox' && r1.path === '~/Bridge AI Inbox/Receipt.pdf' && r1.checked === 'sha256', 'a file from the phone lands in the Inbox, checked against its SHA-256', r1)
   ok(fs.existsSync(path.join(INBOX, 'Receipt.pdf')) && fs.readFileSync(path.join(INBOX, 'Receipt.pdf')).equals(pdf), 'whole, byte for byte')
+  const one = await said((x) => x.title === 'Receipt.pdf from Phone')
+  ok(!!one && one.body === 'In Bridge AI Inbox.' && one.count === 1 && one.reveal === one.id, 'and the computer is told, on the desktop app\'s own feed: the file, and the phone it came from', one || heard)
   const again = Buffer.from('%PDF-1.4\nanother one\n')
   const r2 = await send('Receipt.pdf', again)
   ok(r2.name === 'Receipt 2.pdf' && r2.renamed && fs.readFileSync(path.join(INBOX, 'Receipt.pdf')).equals(pdf) && fs.readFileSync(path.join(INBOX, 'Receipt 2.pdf')).equals(again), 'the same name again lands beside it ("Receipt 2.pdf"); the first is never replaced', r2)
+  ok(!!(await said((x) => x.title === 'Receipt 2.pdf from Phone')), 'told by the name it landed with')
+
+  // ---------- said once for each batch ----------
+  // A phone's share sheet sends its files one after another: one notification for them all.
+  const n0 = heard.length
+  const batch = []
+  for (const n of ['IMG_0001.HEIC', 'IMG_0002.HEIC', 'IMG_0003.HEIC']) batch.push(await send(n, crypto.randomBytes(4096)))
+  const three = await said((x) => x.title === '3 files from Phone')
+  await sleep(1600)
+  ok(batch.every((x) => x.where === 'Bridge AI Inbox') && three?.body === 'IMG_0001.HEIC, IMG_0002.HEIC and 1 more, in Bridge AI Inbox.' && heard.length === n0 + 1, 'three from the phone, one after another: one notification for them all ("3 files from Phone")', heard.slice(n0))
+  const shownAt = await kit.api(`/transfers/${three?.reveal}/reveal`, {})
+  ok(shownAt.ok && JSON.stringify(shownAt.dry || []).includes(process.platform === 'linux' ? 'Bridge AI Inbox' : 'IMG_0003.HEIC'), 'clicked, the last of them is shown where it landed, in the Inbox (Finder, Explorer, the file manager)', shownAt)
+  // The desktop app's notification (desktop/inboxnote.js), Electron stood in for.
+  const { create } = require(path.join(ROOT, 'desktop', 'inboxnote.js'))
+  const shown = []
+  const revealed = []
+  class N { static isSupported() { return true } constructor(o) { this.o = o; this.h = {} } on(e, f) { this.h[e] = f } show() { shown.push(this) } close() {} }
+  create({ Notification: N, reveal: (id) => revealed.push(id) }).say(three)
+  shown[0]?.h.click?.()
+  await sleep(50)
+  ok(shown.length === 1 && shown[0].o.title === '3 files from Phone' && shown[0].o.body === three.body && shown[0].o.silent === true && revealed.join() === three.reveal, 'on the computer: one quiet notification (no sound), and a click asks for that copy to be shown in Finder', shown[0]?.o)
+  class NoNotes extends N { static isSupported() { return false } }
+  ok(create({ Notification: NoNotes, reveal: () => {} }).say(three) === null && create({ Notification: N, reveal: () => {} }).say({ ...three, id: '../../etc' }) === null && shown.length === 1, 'none where the system has none, nor for anything but a copy\'s id')
+  // Turned off in Settings › Notifications: not said.
+  await kit.api('/settings', { notify: { inbox: false } }, 'PATCH')
+  const n1 = heard.length
+  ok((await send('Quiet.txt', Buffer.from('q'))).where === 'Bridge AI Inbox' && !(await said((x) => x.title === 'Quiet.txt from Phone', 2500)) && heard.length === n1, 'with Files arrive in Bridge AI Inbox turned off in Settings › Notifications: it lands, and isn\'t said', heard.slice(n1))
+  await kit.api('/settings', { notify: { inbox: true } }, 'PATCH')
 
   // ---------- names made safe ----------
   const r3 = await send('../../.ssh/authorized_keys', Buffer.from('ssh-ed25519 AAAA nobody\n'))
@@ -114,6 +165,9 @@ try {
   ok(/^zshrc( \d+)?$/.test(v2?.name || ''), 'nor is a hidden name kept, through another computer', v2)
   const v3 = await viaLaptop('.editorconfig', Buffer.from('root = true\n'))
   ok(v3?.name === '.editorconfig', 'a copy of that computer\'s own keeps its name, as it did', v3)
+  const viaSaid = await said((x) => / from Pixel, through Laptop$/.test(x.title))
+  const ownSaid = await said((x) => x.title === '.editorconfig from Laptop')
+  ok(viaSaid?.title === '2 files from Pixel, through Laptop' && /^billfdp\.command and zshrc( \d+)?, in Bridge AI Inbox\.$/.test(viaSaid.body) && !!ownSaid, 'told on the computer as each sent them: the phone\'s two through Laptop, and Laptop\'s own', heard.slice(-3))
   laptop.close()
   const folder = await phone.request('POST', '/api/transfers/in', { key: 'folder-1', name: '\u202Etxt.app', dir: true, files: [{ rel: '.hidden/run.command', size: 2 }], dirs: ['.hidden'], to: { where: 'inbox' } })
   ok(folder.status === 400 && /one file at a time/.test(folder.json?.error || '') && !fs.readdirSync(INBOX).some((n) => n.includes('txt.app')), 'a phone can\'t send a folder (whose names would be taken as they came): it\'s said, and nothing is made', { status: folder.status, json: folder.json })
@@ -143,6 +197,7 @@ try {
   ok(false, `crashed: ${e.stack}`)
   if (kit) console.log(kit.log().slice(-2000))
 } finally {
+  feed.abort()
   try { phone?.close() } catch { /* closed */ }
   kit?.stop()
   relay?.stop()

@@ -1,10 +1,12 @@
 // Settings › Devices & Access › Pass It (server/passit.js): copy on one of your devices, paste on
 // another. Pick one of your devices, then pass what you copied here, a file, or what you type or paste
-// in the box; what was passed today, each with where it went and how it's doing; and, on the computer
-// itself, Copy Here, Paste There (what you copy goes to the computers you tick, by itself) and, under
-// Advanced, what arrives here. On a phone: the same, with Paste From the computer (what's copied there, on a tap) and
-// what was passed to this phone, to copy or save. A phone reads its own clipboard only when you tap
-// (the apps; a browser has the box), and never what a password manager copied.
+// in the box; what was passed today, each with where it went and how it's doing; and its settings:
+// Copy Here, Paste There (what you copy goes to the computers you tick, by itself, and whether your
+// phones may take it on a tap) and, under Advanced, what arrives. On a phone: the same, with Paste
+// From the computer (what's copied there, on a tap) and what was passed to this phone, to copy or
+// save. A phone reads its own clipboard only when you tap (the apps; a browser has the box), and never
+// what a password manager copied. The settings change in the computer's own app window or on a phone
+// paired with it (canSet); a browser tab on the computer shows them as they are, saying where.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, apiUrl, fmtTime, viaRelay, machineId } from '../../api.js'
@@ -13,11 +15,22 @@ import { iosApp, canDownload, toIphone } from '../../download.js'
 import { passFile, phoneCanRead, readPhoneClip } from '../../passit.js'
 import { sizeWords, tooBig } from '../../../shared/passit.js'
 import { Advanced, More } from './Advanced.jsx'
-import { t } from '../../i18n/index.js'
+import { NextStep } from '../layout.jsx'
+import { t, tx } from '../../i18n/index.js'
 import './passit.css'
 
 const KIND_ICON = { text: 'text-select', link: 'link', image: 'image', file: 'file' }
+// Where the settings change, said wherever they can't be (index.js passPerson).
+const SET_WHERE = tx('Pass It\'s settings are changed in the Bridge AI app on {computer}, or on a phone paired with it.')
 const STATE = { waiting: 'Waiting', sending: 'Sending', delivered: 'Delivered', failed: 'Not passed', expired: 'Not passed' }
+// Phone or Computers, here in Devices & Access: where a device to pass to is paired or linked.
+const openAt = (section) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section } }))
+const PairLink = () => (
+  <>
+    <button type="button" className="btn small primary" onClick={() => openAt('phone')}><Icon name="phone" size={12} /> {t('Pair Your Phone')}</button>
+    <button type="button" className="btn small" onClick={() => openAt('machines')}><Icon name="laptop" size={12} /> {t('Link a Device')}</button>
+  </>
+)
 
 export default function PassIt() {
   const [st, setSt] = useState(null)
@@ -39,9 +52,9 @@ export default function PassIt() {
       {viaRelay && st.settings.phonesTake && <PasteFrom computer={st.here} reload={load} />}
       <Send st={st} reload={load} here={here} />
       <Passed st={st} reload={load} here={here} />
-      {st.settings.auto ? <Choices st={st} reload={load} /> : (
+      {st.settings.auto ? <Choices st={st} reload={load} here={here} /> : (
         <section className="st-sec">
-          <p className="muted small"><Icon name="info" size={12} /> {t('Copy Here, Paste There, and what {computer} does with what arrives, are set on {computer} itself.', { computer: st.here })}</p>
+          <p className="muted small"><Icon name="info" size={12} /> {t(SET_WHERE, { computer: st.here })}</p>
         </section>
       )}
     </div>
@@ -96,7 +109,7 @@ function Send({ st, reload, here }) {
       <h4>{t('Pass to a Device')}</h4>
       <p className="muted small">{t('Copy on one of your devices, paste on another. It goes through your relay, encrypted end to end, and only to your own devices.')} <More>{t('Words, links, pictures and files go between your computers and phones paired or linked with {computer}, through your relay, encrypted end to end: the relay sees how big each is, never what it is, and keeps none of it. What\'s passed to a device that\'s off waits on the device it came from, for up to {hours} hours, and goes once it\'s back. What came in is kept on the device it came to for {hours} hours, then it goes. What a password manager copies is never passed.', { computer: st.here, hours: st.keepHours })}</More></p>
       {!devices.length ? (
-        <p className="st-note"><Icon name="info" size={13} /> {t('Nothing to pass to yet. Pair your phone or link another computer in Phone or Computers, here in Devices & Access.')}</p>
+        <NextStep inline icon="phone" actions={<PairLink />}>{t('Nothing to pass to yet. Pair your phone or link another computer in Phone or Computers, here in Devices & Access.')}</NextStep>
       ) : (
         <>
           <div className="pi-to" role="radiogroup" aria-label={t('Pass to')}>
@@ -196,7 +209,7 @@ function Item({ it, here, act, setSaid }) {
           {line} · {fmtTime(new Date(it.at).toISOString())}
           {it.auto && <> · {t('Copy Here, Paste There')}</>}
           {it.pulled && <> · {t('Taken on the phone')}</>}
-          {it.state !== 'delivered' && <> · <span className={bad ? 'pi-bad' : ''}>{t(STATE[it.state] || it.state)}</span></>}
+          {it.state !== 'delivered' && <> · <span className={`pi-state${bad ? ' bad' : ''}`}>{t(STATE[it.state] || it.state)}</span></>}
           {it.onClipboard && <> · {it.toYou ? t('Put on the clipboard') : t('On {device}\'s clipboard', { device: it.to.name })}</>}
         </span>
         {it.why && it.state !== 'delivered' && <span className={`small ${bad ? 'pi-bad' : 'muted'}`}>{it.why}</span>}
@@ -212,10 +225,13 @@ function Item({ it, here, act, setSaid }) {
   )
 }
 
-// ---------- on this computer itself ----------
-function Choices({ st, reload }) {
+// ---------- the settings: in the computer's own window, or on a phone paired with it ----------
+// Anywhere else they can be seen (a browser tab on the computer), each is as it is, not to be ticked,
+// and it says where they change.
+function Choices({ st, reload, here }) {
   const [err, setErr] = useState(null)
   const s = st.settings
+  const can = !!st.canSet
   const computers = st.targets.filter((d) => d.kind === 'computer')
   const save = async (patch) => { setErr(null); try { await api('/passit/settings', { method: 'PUT', body: patch }) } catch (e) { setErr(e.message) } reload() }
   const auto = st.auto
@@ -224,24 +240,26 @@ function Choices({ st, reload }) {
       <section className="st-sec" data-setting="passit-auto">
         <h4>{t('Copy Here, Paste There')}</h4>
         <p className="muted small">{t('What you copy on {computer} goes to the computers you tick, by itself, as you copy it. Each one is listed in Passed Today.', { computer: st.here })} <More>{t('Words, links and pictures you copy on {computer} go to the computers you tick here, by itself, through your relay, encrypted end to end, and each one is listed in Passed Today with where it went. Never what a password manager copies, and never what arrived from another of your devices. A file copied in Finder or Explorer goes with Pass What I Copied. Your phones take what\'s copied here with a tap, since a phone doesn\'t let an app read in the background.', { computer: st.here })}</More></p>
+        {!can && <p className="muted small" data-why="person"><Icon name="info" size={12} /> {t(SET_WHERE, { computer: st.here })}</p>}
         {!auto.can && <p className="st-note"><Icon name="info" size={13} /> {auto.why}</p>}
-        {!computers.length ? <p className="muted small">{t('Link another computer in Computers, here in Devices & Access, to pass to it by itself.')}</p> : computers.map((c) => (
-          <label key={c.id} className="st-check"><input type="checkbox" disabled={!auto.can} checked={s.auto.includes(c.id)} onChange={(e) => save({ auto: e.target.checked ? [...s.auto, c.id] : s.auto.filter((x) => x !== c.id) })} />
+        {!computers.length ? <div className="pi-none"><p className="muted small">{t('Link another computer in Computers, here in Devices & Access, to pass to it by itself.')}</p><button type="button" className="btn small" onClick={() => openAt('machines')}><Icon name="laptop" size={12} /> {t('Link a Device')}</button></div> : computers.map((c) => (
+          <label key={c.id} className="st-check"><input type="checkbox" disabled={!auto.can || !can} checked={s.auto.includes(c.id)} onChange={(e) => save({ auto: e.target.checked ? [...s.auto, c.id] : s.auto.filter((x) => x !== c.id) })} />
             <span>{t('To {device}', { device: c.name })}{!c.online && <span className="muted"> · {t('Offline')}</span>}</span>
           </label>
         ))}
-        {auto.on && auto.last && <p className={`small ${auto.last.ok ? 'muted' : 'pi-bad'}`}>{auto.last.ok ? t('Last sent to {devices} at {time}.', { devices: auto.last.to.join(', '), time: fmtTime(new Date(auto.last.at).toISOString()) }) : t('Last copy at {time} wasn\'t sent: {why}', { time: fmtTime(new Date(auto.last.at).toISOString()), why: auto.last.why })}</p>}
+        {/* Off unless you turn it on: a phone of yours takes what's copied on the computer only then. */}
+        <label className="st-check pi-phones"><input type="checkbox" checked={s.phonesTake} disabled={!can || !st.clipboard.read} onChange={(e) => save({ phonesTake: e.target.checked })} />
+          <span>{t('Your phones can take what\'s copied on {computer}', { computer: st.here })}<span className="muted small"> · {t('On your phone, Paste From {computer} takes it with a tap. Each time is listed.', { computer: st.here })}</span></span>
+        </label>
+        {auto.on && auto.last && <p className={`small ${auto.last.ok ? 'muted' : 'pi-bad pi-state bad'}`}>{auto.last.ok ? t('Last sent to {devices} at {time}.', { devices: auto.last.to.join(', '), time: fmtTime(new Date(auto.last.at).toISOString()) }) : t('Last copy at {time} wasn\'t sent: {why}', { time: fmtTime(new Date(auto.last.at).toISOString()), why: auto.last.why })}</p>}
         {auto.on && !auto.last && <p className="muted small">{t('On. Nothing copied since it was turned on.')}</p>}
         {err && <p className="st-note bad" role="alert"><Icon name="alert" size={13} /> {err}</p>}
       </section>
       <Advanced>
         <section className="st-sec" data-setting="passit-options">
-          <h4>{t('What Arrives Here')}</h4>
-          <label className="st-check"><input type="checkbox" checked={s.toClipboard} disabled={!st.clipboard.write} onChange={(e) => save({ toClipboard: e.target.checked })} />
+          <h4>{here ? t('What Arrives Here') : t('What Arrives on {computer}', { computer: st.here })}</h4>
+          <label className="st-check"><input type="checkbox" checked={s.toClipboard} disabled={!can || !st.clipboard.write} onChange={(e) => save({ toClipboard: e.target.checked })} />
             <span>{t('Put what arrives on the clipboard')}<span className="muted small"> · {t('Paste it anywhere at once. Off, it waits in Passed Today.')}</span></span>
-          </label>
-          <label className="st-check"><input type="checkbox" checked={s.phonesTake} disabled={!st.clipboard.read} onChange={(e) => save({ phonesTake: e.target.checked })} />
-            <span>{t('Your phones can take what\'s copied here')}<span className="muted small"> · {t('With Paste From {computer} on the phone, on a tap there. Each time is listed.', { computer: st.here })}</span></span>
           </label>
         </section>
       </Advanced>
