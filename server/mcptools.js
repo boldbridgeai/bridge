@@ -35,7 +35,7 @@ const why = (e) => Object.assign(new Error(e), { said: true })
 // agents(): the agents running ({ paneId, name, kind, status, folder }); deliver(paneId, text): sends
 // a message to one, now or once it's free; outside: outside.js.
 // toolsOn(): Tools is on; tools: the tools' engine (tools/index.js).
-export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, meetings, places, files, studio, doctext, tasks, agents, deliver, outside }) {
+export function make({ on, sendOn, toolsOn = () => false, tools = null, filemap = null, boards, meetings, places, files, studio, doctext, tasks, agents, deliver, outside }) {
   const OFF = `Bridge AI's MCP server is turned off. The user can turn it on in Bridge AI: ${placeEn('mcp-server')}.`
 
   // ---------- Places, and where things are ----------
@@ -326,9 +326,27 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
     return say(made.length ? `${t.name} made ${made.length === 1 ? 'a new file' : `${made.length} new files`}; the originals are as they were:\n${made.join('\n')}${notes}` : `${t.name} made nothing new.${notes}`)
   }
 
+  // ---------- AI File Map ----------
+  async function findFiles({ query = '', entity = '', meetingId = '', folder = '', limit = 10 }) {
+    if (!filemap) throw why('AI File Map is not available on this server.')
+    const res = await filemap.search(String(query || ''), { entity: String(entity || ''), meetingId: String(meetingId || ''), folder: String(folder || ''), limit: Math.min(50, Math.max(1, Number(limit) || 10)) })
+    if (!res.configured) return say('AI File Map has no indexed folders yet. The user can add folders in Bridge AI (⌘K › Manage AI File Map, or Studio › File Map).')
+    if (!res.results.length) {
+      const what = [query && `"${clean(query).slice(0, 100)}"`, entity && `entity "${clean(entity)}"`, meetingId && `meeting ${clean(meetingId)}`].filter(Boolean).join(', ')
+      return say(`No indexed files match ${what || 'that query'} (${res.fileCount} files indexed across ${res.folders.length} folder${res.folders.length === 1 ? '' : 's'}).`)
+    }
+    const lines = res.results.map((r, i) => {
+      const meta = [r.sourceLabel || r.source, r.entities?.length ? `entities: ${r.entities.slice(0, 4).join(', ')}` : null, r.why || null].filter(Boolean).join(' · ')
+      return `${i + 1}. ${r.name} [${r.source}]\n   path: ${r.path}${meta ? `\n   ${meta}` : ''}${r.snippet ? `\n   snippet: ${clean(r.snippet).slice(0, 180)}` : ''}`
+    })
+    const about = `AI File Map found ${res.total} file${res.total === 1 ? '' : 's'}${query ? ` for "${clean(query).slice(0, 100)}"` : ''}${entity ? ` linked to "${clean(entity)}"` : ''} (showing ${res.results.length}).`
+    return say(asData({ source: 'bridge://filemap', about, text: lines.join('\n') }))
+  }
+
   // ---------- Calls ----------
   const what = (name, x) => ({
     bridge_find: () => (x.query ? `find "${x.query}"` : 'list the latest') + (x.kind && x.kind !== 'any' ? ` (${x.kind}s)` : ''),
+    bridge_find_files: () => [x.query ? `find files "${x.query}"` : 'list indexed files', x.entity ? `for ${x.entity}` : '', x.meetingId ? `meeting ${x.meetingId}` : ''].filter(Boolean).join(' '),
     bridge_read: () => `read ${x.address}${x.page > 1 ? `, page ${x.page}` : ''}`,
     bridge_new_board: () => `new whiteboard "${x.title}"`,
     bridge_new_file: () => `new file ${[x.place, x.folder, x.name].filter(Boolean).join('/')}`,
@@ -337,7 +355,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
     bridge_send_to_agent: () => `ask to send a message to ${x.agent}`,
     bridge_tool: () => (x.action === 'list' || !x.tool ? 'list the tools' : `run ${x.tool} on ${(x.files || []).length === 1 ? x.files[0] : `${(x.files || []).length} files`}`),
   })[name]?.() || name
-  const RUN = { bridge_find: find, bridge_read: read, bridge_new_board: newBoard, bridge_new_file: newFile, bridge_suggest_change: suggest, bridge_add_task: addTask, bridge_send_to_agent: send, bridge_tool: tool }
+  const RUN = { bridge_find: find, bridge_find_files: findFiles, bridge_read: read, bridge_new_board: newBoard, bridge_new_file: newFile, bridge_suggest_change: suggest, bridge_add_task: addTask, bridge_send_to_agent: send, bridge_tool: tool }
   const rate = new Map() // client -> [times]
   async function call(name, args, client) {
     const t0 = Date.now()
@@ -383,6 +401,6 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, boards, 
     }
   }
 
-  const state = () => ({ on: on(), send: on() && sendOn(), tools: on() && !!tools && toolsOn() })
+  const state = () => ({ on: on(), send: on() && sendOn(), tools: on() && !!tools && toolsOn(), fileMap: on() && !!filemap && filemap.hasFolders() })
   return { call, state, resources, read: readResource, apply, parse }
 }

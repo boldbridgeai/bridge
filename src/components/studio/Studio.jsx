@@ -211,6 +211,7 @@ export function StudioHome({ onOpen }) {
   const head = (
     <PaneHeader icon="layers" title={t('Studio')}>
       <StudioTabs on={view} onFiles={() => setView('files')} onPreview={preview} name={last?.name} />
+      <button type="button" className="btn small sd-head-btn fm-open-btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-filemap'))} aria-label={t('Manage AI File Map')} title={t('Manage folders indexed locally for AI File Map')}><Icon name="map" size={12} /> <span className="sd-btn-label">{t('File Map')}</span></button>
       <button type="button" className="btn small sd-head-btn sd-new-open" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt(menuAt ? null : { x: r.right - 220, y: r.bottom + 4 }) }} disabled={!folders.length}
         aria-haspopup="menu" aria-expanded={!!menuAt} aria-label={t('New')} title={t('Make a new document, sheet, deck, page or whiteboard')}><Icon name="plus" size={12} /> <span className="sd-btn-label">{t('New')}</span></button>
       {menuAt && <Menu x={menuAt.x} y={menuAt.y} className="sd-new-menu" onClose={closeMenu} items={NEW.map((n) => ({ label: t(n.label), icon: n.deck ? 'screen' : n.ext === '.md' ? 'doc' : ICON[n.kind], run: () => pick(n) }))} />}

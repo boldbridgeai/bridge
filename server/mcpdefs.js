@@ -159,7 +159,26 @@ export const TOOL_TOOL = {
   annotations: { title: 'Run a Bridge AI tool', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 }
 
-export const toolsFor = ({ send = false, tools = false } = {}) => [...TOOLS, ...(tools ? [TOOL_TOOL] : []), ...(send ? [SEND_TOOL] : [])]
+// AI File Map: search the user's locally indexed work folders by filename, text, person/customer, or meeting.
+export const FILEMAP_TOOL = {
+  name: 'bridge_find_files',
+  title: 'Find files in AI File Map',
+  description: 'Search the user\'s locally indexed work files (OneDrive, Dropbox, iCloud Drive, Desktop, Documents, and folders they added to AI File Map) by filename, words inside documents (Markdown, text, Word, Excel, PowerPoint, PDF), linked person/customer, or meeting. Returns exact local paths, source locations, linked entities/meetings, and matching snippets.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', maxLength: 200, description: 'Words to search for, like "Q4 pricing deck for Acme" or "renewal contract".' },
+      entity: { type: 'string', maxLength: 120, description: 'Filter to files mentioning or linked to this person, customer, company, or project (e.g. "Acme Corp" or "Priya").' },
+      meetingId: { type: 'string', maxLength: 120, description: 'Filter to files related to this meeting ID.' },
+      folder: { type: 'string', maxLength: 500, description: 'Restrict search to one indexed folder path.' },
+      limit: { type: 'integer', minimum: 1, maximum: 50, description: 'At most this many results (default 10).' },
+    },
+    additionalProperties: false,
+  },
+  annotations: { title: 'Find files in AI File Map', ...READ },
+}
+
+export const toolsFor = ({ send = false, tools = false, fileMap = false } = {}) => [...TOOLS, ...(tools ? [TOOL_TOOL] : []), ...(fileMap ? [FILEMAP_TOOL] : []), ...(send ? [SEND_TOOL] : [])]
 
 // Resources: the same things as addresses a client can name (Claude Code's @bridge-ai:...), and
 // the shapes a diagram spec can use.

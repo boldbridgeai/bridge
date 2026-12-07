@@ -40,6 +40,7 @@ import { useRelayMove } from './moved.js'
 import RuntimeNotice from './components/RuntimeNotice.jsx'
 import { CHANNEL, nameOf, popOut, tell } from './components/Solo.jsx'
 import Palette from './components/Palette.jsx'
+import FileMapPanel from './components/FileMapPanel.jsx'
 import Tour from './components/Tour.jsx'
 import { NextMeetingChip } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday } from './components/Dock.jsx'
@@ -485,6 +486,7 @@ function App() {
   }, [mtab])
   const [mateId, setMateId] = useState(null) // the phone's Chief tab: which thread it shows
   const [palette, setPalette] = useState(false)
+  const [fileMap, setFileMap] = useState(false)
   const [newAgent, setNewAgent] = useState(null) // null = closed, {} = open with defaults
   const [history, setHistory] = useState(false) // search every conversation, closed agents
   const [routineDraft, setRoutineDraft] = useState(null) // the New Routine dialog, filled in (Routines.jsx makeRoutine)
@@ -881,6 +883,11 @@ function App() {
     window.addEventListener('bridge-open-manual', on)
     return () => window.removeEventListener('bridge-open-manual', on)
   }, [])
+  useEffect(() => {
+    const on = () => { picked.current = true; setFileMap(true) }
+    window.addEventListener('bridge-open-filemap', on)
+    return () => window.removeEventListener('bridge-open-filemap', on)
+  }, [])
   // ...or another computer's screen (View screen, in Settings and the devices menu), over everything.
   useEffect(() => {
     const on = (e) => { setSettings(null); setScreenOf({ machine: e.detail?.machine || null, name: e.detail?.name || '' }) }
@@ -1077,7 +1084,7 @@ function App() {
   const device = wide ? 'desktop' : 'phone'
   // (The card asking about AI providers at setup, AiConsent.jsx, comes first too.)
   const asking = useSyncExternalStore(consentSetup.subscribe, consentSetup.get)
-  const covered = !!(onboarding || settings || newAgent || palette || history || asking)
+  const covered = !!(onboarding || settings || newAgent || palette || fileMap || history || asking)
   const ready = !!fleet && !!conf?.setupDone && view === 'command'
   // Not over the chief of staff's own setup card (sign-in, trust): that comes first.
   const chiefSetup = !!fleet?.agents?.some((a) => a.chief && a.setup)
@@ -1123,6 +1130,7 @@ function App() {
     { id: 'a:memory', label: t('Memory'), sub: t('In Meetings and Dictations'), icon: 'book', keywords: 'memory people organizations organisations companies projects products terms names words misheard about me about you persona context meeting memory', run: () => openAgent(MEMORY) },
     // Studio is also where your folders are (Folders until 3.19): found by their words too.
     StudioHome && { id: 'a:studio', label: t('Studio'), sub: t('Every file on your computers'), icon: 'layers', keywords: 'studio document word docx sheet excel xlsx spreadsheet deck slides powerpoint pptx pdf page html artifact markdown design pack folders files finder explorer browse desktop documents downloads home drive disk icloud onedrive dropbox quick look get info', run: () => openAgent('view:studio') },
+    !cloudOnly && { id: 'a:filemap', label: t('Manage AI File Map'), sub: t('Choose local folders to index for search'), icon: 'map', keywords: 'ai file map index folders onedrive dropbox icloud google drive desktop documents search local files', run: () => setFileMap(true) },
     toolsOn && { id: 'a:tools', label: t('Tools'), sub: t('PDFs, pictures and text, and jobs for Chief of Staff'), icon: 'toolbox', keywords: 'tools toolbox utilities pdf picture image photo text convert compress merge split ocr translate', run: () => openAgent('view:tools') },
     StudioHome && { id: 'a:boards', label: t('Whiteboards'), sub: t('In Studio'), icon: 'shapes', keywords: 'whiteboard board excalidraw draw sketch diagram flowchart architecture sequence org chart mermaid drawio canvas', run: () => openAgent('view:whiteboards') },
     { id: 'a:map', label: t('Agent Map'), icon: 'grid', keywords: 'what is running where devices computers machines all agents overview cloud subagents', run: openMap },
@@ -1187,6 +1195,7 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
+      {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}
       {manual && !phoneTabs && <Manual at={manual.at} onClose={() => setManual(null)} />}
       {(fleet?.agents || []).filter((a) => a.chief && a.setup).map((a) => <FirstRunAnswers key={a.paneId} agent={a} />)}

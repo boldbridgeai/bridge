@@ -15,6 +15,7 @@ import { AskPanel, md } from './ask.jsx'
 import { FixWord, TranscribeAgain, useChatModels, NOTE_LANGS, Dialog, openMemory } from './tools.jsx'
 import { Menu as AtMenu } from '../FileExtras.jsx'
 import { FilesPane, linkFiles } from './context.jsx'
+import FileMapRelated from '../FileMapRelated.jsx'
 import { AssistPane, setAssist } from './assist.jsx'
 import { BoardPane, BoardLink, setBoard } from './board.jsx'
 import { openBoard, whiteboards as studioHere } from '../whiteboard/links.js'
@@ -1518,6 +1519,7 @@ export function MeetingPage({ id, onBack }) {
           {recording && main}
           {transcriptPane}
         </div>
+        {!combined && !recording && <FileMapRelated meetingId={id} links={data.links} onLinked={refresh} onMsg={setMsg} />}
         {(lines.length > 0 || data.summary || combined) && <AskPanel key={id} path={`/meetings/${encodeURIComponent(id)}/ask`} placeholder={combined ? t('Ask about these meetings') : fromFile ? t('Ask about this recording') : t('Ask about this meeting')} suggestions={done ? (fromFile ? ASK_FILE : ASK_ONE) : []} />}
         {fix && <FixWord id={id} from={fix.from} onClose={() => setFix(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
         {history && <HistoryDialog id={id} onClose={() => setHistory(false)} onRestored={(what) => { known.current = null; setNotes(null); refresh(); setView(what === 'summary' ? 'summary' : 'mine'); if (what === 'notes') setEditMine(true); setMsg({ text: what === 'summary' ? t('The summary is back as it was. What was there is in History.') : t('Your notes are back as they were. What was there is in History.') }) }} />}
