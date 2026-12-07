@@ -2,10 +2,11 @@
 // Model catalog sync, offline contract checker, and optional live provider smoke tool.
 //
 // Usage:
-//   node scripts/sync-models.mjs --check     Offline schema & retirement contract validation (PR gate).
-//   node scripts/sync-models.mjs --dry-run   Fetch OpenRouter public catalog and print proposed updates.
-//   node scripts/sync-models.mjs --write     Apply verified updates to shared/model-catalog.json.
-//   node scripts/sync-models.mjs --live      Probe direct provider /models endpoints for any keys in env.
+//   node scripts/sync-models.mjs --check         Offline schema & retirement contract validation (PR gate).
+//   node scripts/sync-models.mjs --dry-run       Fetch OpenRouter public catalog and print proposed updates.
+//   node scripts/sync-models.mjs --write         Apply verified updates to shared/model-catalog.json.
+//   node scripts/sync-models.mjs --live          Probe direct provider /models endpoints for any keys in env.
+//   node scripts/sync-models.mjs --verify-local  Verify curated local Hugging Face GGUFs (rev, ungated, bytes, SHA-256).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -131,11 +132,13 @@ async function syncFromOpenRouter(cat) {
   const changes = []
   const warnings = []
 
-  // Collect every model id currently referenced in defaults, names, prices, or cliFallbacks.
+  // Collect model ids referenced in defaults (active choices) and prices (including historical models).
+  const activeTracked = new Map() // `${route}:${slug}` -> true
   const tracked = new Map() // `${route}:${slug}` -> true
   for (const [route, def] of Object.entries(cat.defaults || {})) {
     if (route === 'vertex') continue
     for (const m of [def?.model, ...(def?.also || []), ...(def?.fixed || []), ...(def?.fallback || [])].filter(Boolean)) {
+      activeTracked.set(`${route}:${m}`, true)
       tracked.set(`${route}:${m}`, true)
     }
   }
@@ -152,9 +155,10 @@ async function syncFromOpenRouter(cat) {
     const route = OR_VENDOR_TO_ROUTE[vendor]
     if (!route || !slug) continue
 
-    // Clean display name (strip vendor prefix like "Anthropic: Claude Opus 5.5" -> "Claude Opus 5.5").
+    // Clean display name (strip vendor prefix like "Anthropic: Claude Opus 5.5" -> "Claude Opus 5.5")
+    // for active catalog models only (keep legacy price-table ids untouched).
     const rawName = String(m.name || '').replace(/^[^:]{2,32}:\s+/, '').trim()
-    if (tracked.has(`${route}:${slug}`) && rawName && !next.names[slug]) {
+    if (activeTracked.has(`${route}:${slug}`) && rawName && !next.names[slug]) {
       next.names[slug] = rawName
       changes.push(`+ name ${slug} = "${rawName}"`)
     }
@@ -223,6 +227,34 @@ async function runLiveSmoke(cat) {
   return { results, failed }
 }
 
+// Verify every curated local GGUF model in server/llm.js still exists on Hugging Face at its pinned
+// revision, is ungated, and matches its pinned byte size and LFS SHA-256 checksum.
+async function verifyLocalModels() {
+  const { MODELS } = await import('../server/llm.js')
+  const errors = []
+  for (const m of MODELS) {
+    try {
+      const metaRes = await fetch(`https://huggingface.co/api/models/${m.repo}`, { signal: AbortSignal.timeout(15_000) })
+      if (!metaRes.ok) { errors.push(`${m.id} (${m.repo}): metadata HTTP ${metaRes.status}`); continue }
+      const meta = await metaRes.json()
+      if (meta.gated) errors.push(`${m.id} (${m.repo}): repo became gated`)
+      const treeRes = await fetch(`https://huggingface.co/api/models/${m.repo}/tree/${encodeURIComponent(m.rev)}`, { signal: AbortSignal.timeout(15_000) })
+      if (!treeRes.ok) { errors.push(`${m.id} (${m.repo}@${m.rev.slice(0, 8)}): tree HTTP ${treeRes.status}`); continue }
+      const tree = await treeRes.json()
+      const byPath = new Map((Array.isArray(tree) ? tree : []).map((f) => [f.path, f]))
+      for (const f of m.files) {
+        const remote = byPath.get(f.path || f.name)
+        if (!remote) { errors.push(`${m.id}: file ${f.name} missing at rev ${m.rev.slice(0, 8)}`); continue }
+        if (Number(remote.size) !== f.bytes) errors.push(`${m.id}: ${f.name} size ${remote.size} !== pinned ${f.bytes}`)
+        if (f.sha256 && remote.lfs?.oid !== f.sha256) errors.push(`${m.id}: ${f.name} sha256 mismatch`)
+      }
+    } catch (e) {
+      errors.push(`${m.id} (${m.repo}): ${e.message}`)
+    }
+  }
+  return { count: MODELS.length, errors }
+}
+
 // Run when invoked directly from the command line.
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
@@ -230,7 +262,8 @@ if (isMain) {
   const modeCheck = args.has('--check')
   const modeWrite = args.has('--write')
   const modeLive = args.has('--live')
-  const modeDry = args.has('--dry-run') || (!modeCheck && !modeWrite && !modeLive)
+  const modeVerifyLocal = args.has('--verify-local')
+  const modeDry = args.has('--dry-run') || (!modeCheck && !modeWrite && !modeLive && !modeVerifyLocal)
 
   const cat = readCatalog()
   const errors = checkCatalog(cat)
@@ -273,5 +306,15 @@ if (isMain) {
       }
       if (failed) process.exit(1)
     }
+  }
+
+  if (modeVerifyLocal) {
+    const { count, errors: localErrors } = await verifyLocalModels()
+    if (localErrors.length) {
+      console.error(`Local model verification failed (${localErrors.length} issue(s) across ${count} models):`)
+      for (const e of localErrors) console.error(`  - ${e}`)
+      process.exit(1)
+    }
+    console.log(`Local models OK (${count} curated Hugging Face GGUF models verified: ungated, rev, bytes & SHA-256 match)`)
   }
 }
