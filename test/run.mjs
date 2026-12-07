@@ -160,6 +160,10 @@ const SUITES = [
   // tab bar's count and recording dot, the last tile clear of the bar, solid with Reduce Transparency,
   // and the owner's phone checks (plain text, field sizes, no pill on what wraps, nothing cut at 320).
   { name: 'home-phone', build: 'dist', browser: true, minutes: 5, covers: [/^src\/components\/tiles\//, /^src\/components\/(NeedsHome|PhoneTabs)\.jsx$/, /^src\/components\/phonetabs\.css$/, /^src\/App\.jsx$/] },
+  // Agents on the phone (Board.jsx): the Spaces bar (a new space made there), Group (Status, Space,
+  // None) and Sort (Needs you, Recent, Name, Space), and the device switcher's caret and menu, at 390
+  // and 320 px.
+  { name: 'phone-spaces-sort', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/(Board|Machines)\.jsx$/, /^src\/components\/board-mobile\.css$/] },
   { name: 'empty-states-ui', build: 'dist', browser: true, minutes: 5, covers: [/^src\/components\/(layout|AgentMap|Board|Issues|NeedsHome|NeedsYou)\.jsx$/, /^src\/components\/meetings\/(Meetings|todos)\.jsx$/, /^src\/components\/memory\/Memory\.jsx$/, /^src\/components\/tools\/ToolsPage\.jsx$/, /^src\/components\/studio\/(HomeFiles|Studio)\.jsx$/] },
   { name: 'agent-map', build: 'dist', browser: true, covers: [/^server\/(agentmap|machines|needsyou|subagents|index)\.js$/, /^shared\/cloud\/follow\.js$/, /^src\/components\/(AgentMap|Machines|Board)\.jsx$/, /^src\/components\/agentmap\.css$/, /^src\/App\.jsx$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'devices-ui', build: 'dist', browser: true, covers: [/^src\/components\/(Machines|OnboardingPhone)\.jsx$/, /^src\/components\/settings\/(Relay|Phone)\.jsx$/, /^server\/(machines|relay)\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
