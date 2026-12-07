@@ -21,9 +21,13 @@
 //   than a look finds, a look that changed, a look over 6 hours old, an app opened or started since,
 //   something changed since (a backup made again), a second copy whose original went, what an app's
 //   look names that isn't its own leftover (MobileSync, com.apple.TCC): each refused and left. Each
-//   goes aside first and is checked again there, so a folder swapped for a link at the last moment
-//   moves nothing of what it points to. Who may move: this computer's window (not while an agent has
-//   the screen) or a proven phone; the phone's name kept for the computer to say. What went comes off the look, and what came back is kept for Home.
+//   goes aside first and is checked again there; a folder swapped for a link as the Trash is called
+//   moves nothing of what it points to, and one the staging can't stop (the Trash program looks the
+//   path up again) is said plainly and not called moved. Put back never over anything (a new
+//   download of its name, the folder made again: kept beside it, visible, and said), never left
+//   hidden; what a stopped server set aside, back or said at the next start. Who may move: this
+//   computer's window (not while an agent has the screen) or a proven phone; the phone's name kept
+//   for the computer to say. What went comes off the look, and what came back is kept for Home.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -490,7 +494,7 @@ await part('at the move: opened, started or changed since; a look too old', asyn
   ok(e?.said && /over 6 hours ago/.test(e.message) && exists('.cargo/registry/cache'), 'a look over 6 hours old: refused whole, nothing moved (what it found may not be what\'s there now)', e?.message)
 })
 
-await part('swapped at the last moment: nothing of what a link points to goes', async () => {
+await part('swapped as the Trash is called: nothing of what a link points to goes', async () => {
   if (!canLink) { skip('a folder swapped for a link as it goes', 'this computer doesn\'t let the test make links'); return }
   machine.forgetKept()
   W('Library/Developer/Xcode/DerivedData/App-x/Build/o', 300 * KB)
