@@ -21,8 +21,8 @@
 //     takes nothing from the others; a color out of range is refused.
 //   The heatmap with Home on: Home's page is .hm (needshome.css), which once stretched the
 //     heatmap's squares; with Home opened first, they're square and in their levels' colors.
-//   The page: the card's swatch opens the colors and a pick shows everywhere at once (the header's
-//     bars, the account's dot, the chart's legend, the top bar's menu, New agent's account picker);
+//   The page: the card's swatch opens the colors and a pick shows everywhere at once (the
+//     account's dot, the chart's legend, the top bar's menu, New agent's account picker);
 //     the chart stacked by account with Not known in grey, a legend, a line saying what's counted,
 //     and today's cost by account. On a phone, nothing wider than the screen and whole targets.
 // It holds at any time of day, past midnight too: what today has is worked out from what was put
@@ -297,10 +297,12 @@ try {
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
     const card = await openUsage(p)
     const row = (id) => card.locator(`.acct-u[data-acct="${id}"]`)
-    // The header's bars and each account's dot, in its color.
-    const want2 = await series(p, 2), want5 = await series(p, 5), grey = await p.evaluate(() => { const x = document.createElement('i'); x.style.background = 'var(--series-other)'; document.body.append(x); const c = getComputedStyle(x).backgroundColor; x.remove(); return c })
-    ok(await bg(card.locator(`.seg-part[data-acct="${WORK}"] .u-fill`)) === want2 && await bg(card.locator(`.seg-part[data-acct="${SIDE}"] .u-fill`)) === want5, `${t}: the header's bars are each account's color`)
-    ok(await card.locator(`.seg-part[data-acct="${SIDE}"]`).evaluate((el) => el.classList.contains('low')) && /Side: 6% left/.test(await card.locator(`.seg-part[data-acct="${SIDE}"]`).getAttribute('title')), `${t}: Side, nearly out, has a red edge (its color no longer says how much is left), and says so on hover`)
+    // The header's bars by each account's level, as a single agent's bar; each account's dot in its color.
+    const want2 = await series(p, 2), grey = await p.evaluate(() => { const x = document.createElement('i'); x.style.background = 'var(--series-other)'; document.body.append(x); const c = getComputedStyle(x).backgroundColor; x.remove(); return c })
+    const fillOf = (id) => card.locator(`.seg-part[data-acct="${id}"] .u-fill`).evaluate((el) => ({ cls: el.className, bg: el.style.background }))
+    const fw = await fillOf(WORK), fs2 = await fillOf(SIDE)
+    ok(/\bf-good\b/.test(fw.cls) && /\bf-critical\b/.test(fs2.cls) && !fw.bg && !fs2.bg, `${t}: the header's bars are each account's part, filled by its level (not its color)`, { fw, fs2 })
+    ok(/^Side · Session: 6% left/.test(await card.locator(`.seg-part[data-acct="${SIDE}"]`).getAttribute('title')) && /\bt-critical\b/.test(await card.locator('.prov-head .prov-pct').first().getAttribute('class')), `${t}: Side, nearly out, says so on hover, and the figure is in its level's color`)
     ok(await bg(row(WORK).locator('.acct-swatch .acct-dot')) === want2, `${t}: Work's card has its color's swatch`)
     // The chart: stacked by account, Not known in grey, its legend and what's counted.
     const chart = card.locator('.u-chart').first()
@@ -341,7 +343,7 @@ try {
       await pal.locator('.acct-color').nth(6).click() // Violet
       const want7 = await series(p, 7)
       ok(!!(await until(async () => (await colors())[WORK] === 7, 5000)), `${t}: picked, it's saved`, await colors())
-      ok(!!(await until(async () => (await bg(row(WORK).locator('.acct-swatch .acct-dot'))) === want7 && (await bg(card.locator(`.seg-part[data-acct="${WORK}"] .u-fill`))) === want7 && (await bg(chart.locator('.u-legend li[data-part="claude-aaaa0001"] i'))) === want7, 8000)), `${t}: and Work is Violet on its card, in the header's bars and in the chart's legend at once`)
+      ok(!!(await until(async () => (await bg(row(WORK).locator('.acct-swatch .acct-dot'))) === want7 && (await bg(chart.locator('.u-legend li[data-part="claude-aaaa0001"] i'))) === want7, 8000)), `${t}: and Work is Violet on its card and in the chart's legend at once`)
       // The top bar's menu and New agent's account picker.
       await p.locator('.topbar .status-btn').click()
       await p.locator('.status-pop .usage-chip').click()
@@ -623,6 +625,91 @@ try {
     await sleep(300)
     await shot(p, `${tag}usage-accounts-heatmap-home`)
     ok(w.errors.length === 0, 'Home on: no page errors', w.errors)
+  }
+
+  // ---------- Every agent's row reads the same way ----------
+  // As the owner's Home had it: Antigravity and Gemini read on their own, Claude through its one
+  // account (SM Personal), and Codex through two, one on a plan with no 5-hour window. Every row's
+  // bar starts and ends where the others' do, filled by its level (never an account's color), with
+  // its figure in one column: one account as a single agent's "60%", several as "1.1/2" in the
+  // color of the one with least left, each window named on hover.
+  {
+    const CX1 = 'codex-cccc0001', CX2 = 'codex-dddd0002'
+    const at = (h) => new Date(Date.now() + h * 3600e3).toISOString()
+    const win = (kind, pct, h) => ({ id: kind, kind, label: kind === 'session' ? '5-hour' : 'Weekly', percentRemaining: pct, resetsAt: at(h) })
+    const acct = (a, label, color, windows) => ({ ...a, label, named: true, isDefault: false, color, signedIn: true, usable: true, status: 'ok', plan: 'pro', percentRemaining: Math.min(...windows.map((x) => x.percentRemaining)), windows })
+    const rowsQuota = async () => {
+      const g = (await kit.api('/quota')).accounts.find((x) => x.kind === 'claude')
+      const work = g.accounts.find((a) => a.id === WORK)
+      return {
+        generatedAt: new Date().toISOString(), fetchedAt: new Date().toISOString(), bestNow: 'antigravity', stale: false,
+        providers: [
+          { provider: 'antigravity', usable: true, status: 'ok', percentRemaining: 55, windows: [win('session', 55, 3)] },
+          { provider: 'gemini', usable: true, status: 'ok', percentRemaining: 8, windows: [win('session', 8, 1)] },
+        ],
+        accounts: [
+          { ...g, accounts: [acct(work, 'SM Personal', 2, [win('session', 60, 2), win('weekly', 80, 70)])] },
+          { kind: 'codex', setting: CX1, accounts: [acct({ id: CX1 }, 'Codex Work', 3, [win('session', 20, 2), win('weekly', 70, 60)]), acct({ id: CX2 }, 'Codex Side', 4, [win('weekly', 90, 50)])] },
+        ],
+      }
+    }
+    const fakeRows = async (c) => {
+      await noServiceWorker(c)
+      if (CLOCK) await c.clock.install({ time: clockNow() })
+      await c.route(/\/api\/quota(\?|$)/, async (r) => r.fulfill({ json: await rowsQuota() }))
+    }
+    for (const look of [{ mode: 'light', theme: 'sky' }, { mode: 'dark', theme: 'midnight' }, { mode: 'light', theme: 'sky', phone: true }, { mode: 'dark', theme: 'midnight', phone: true }, { mode: 'light', theme: 'sky', phone: true, narrowest: true }]) {
+      const at320 = look.narrowest ? '320 ' : ''
+      const t = `rows ${look.phone ? `phone ${at320}` : ''}${look.mode}`
+      const w = await page(b, kit.url, { ...look, before: fakeRows })
+      pages.push(w)
+      const p = w.p
+      if (look.narrowest) await p.setViewportSize({ width: 320, height: 760 }) // the narrowest phones
+      if (look.phone) {
+        await p.waitForSelector('.tabbar button', { timeout: 15000 })
+        await p.locator('.tabbar button', { hasText: 'Today' }).click()
+      }
+      const card = await openUsage(p)
+      const heads = card.locator('.prov-list > .prov > .prov-head')
+      await until(async () => (await heads.count()) === 4, 10000)
+      const rows = await heads.evaluateAll((els) => els.map((el) => {
+        const box = (x) => { const r = x?.getBoundingClientRect(); return r ? { l: Math.round(r.left * 10) / 10, r: Math.round(r.right * 10) / 10 } : null }
+        const pct = el.querySelector('.prov-pct')
+        return {
+          name: el.querySelector('.prov-name b')?.textContent, bar: box(el.querySelector('.prov-meter > :is(.u-bar, .seg-bar)')), value: box(pct),
+          text: pct?.textContent, valueClass: pct?.className, tip: el.querySelector('.prov-meter')?.getAttribute('title') || '',
+          fills: [...el.querySelectorAll('.prov-meter .u-fill')].map((f) => ({ cls: f.className, bg: f.style.background })),
+          parts: [...el.querySelectorAll('.seg-part')].map((s) => ({ id: s.dataset.acct, tip: s.getAttribute('title'), fill: s.querySelector('.u-fill')?.className || '' })),
+        }
+      }))
+      const by = Object.fromEntries(rows.map((x) => [x.name, x]))
+      const same = (k, side) => rows.every((x) => x[k] && Math.abs(x[k][side] - rows[0][k][side]) <= 0.5)
+      ok(rows.length === 4 && same('bar', 'l') && same('bar', 'r'), `${t}: every row's bar starts and ends at the same place`, rows.map((x) => [x.name, x.bar]))
+      ok(same('value', 'l') && same('value', 'r'), `${t}: and every row's figure is in the same column`, rows.map((x) => [x.name, x.value, x.text]))
+      const fills = rows.flatMap((x) => x.fills)
+      ok(fills.length === 5 && fills.every((f) => /\bf-(good|warning|critical|unknown)\b/.test(f.cls) && !f.bg), `${t}: every bar is filled by its level, never an account's color`, fills)
+      ok(by.Claude?.text === '60%' && /\bt-good\b/.test(by.Claude.valueClass) && !by.Claude.parts.length && /^5-hour: 60% left · resets in/.test(by.Claude.tip), `${t}: Claude's one account reads as a single agent's row: 60%, its level's color, its 5-hour window named on hover`, by.Claude)
+      ok(by.Antigravity?.text === '55%' && /\bt-good\b/.test(by.Antigravity.valueClass) && /^5-hour: 55% left/.test(by.Antigravity.tip) && by.Gemini?.text === '8%' && /\bt-critical\b/.test(by.Gemini.valueClass), `${t}: a single agent's row the same, its window named on hover`, [by.Antigravity, by.Gemini])
+      const cx = by.Codex
+      ok(cx?.text === '1.1/2' && /\bt-warning\b/.test(cx.valueClass), `${t}: Codex's two accounts read 1.1/2, in the color of the one with least left`, cx)
+      ok(cx?.parts.length === 2 && /f-warning/.test(cx.parts[0].fill) && /f-good/.test(cx.parts[1].fill) && /^Codex Work · 5-hour: 20% left/.test(cx.parts[0].tip) && /^Codex Side · Weekly: 90% left/.test(cx.parts[1].tip), `${t}: each account its own part in its level's fill, its 5-hour window where it has one (not the week for both), named on hover`, cx?.parts)
+      ok(/^1\.1 of 2 accounts' windows left\nCodex Work · 5-hour: 20% left/.test(cx?.tip || ''), `${t}: and the row says on hover what the figure is`, cx?.tip)
+      if (look.phone) {
+        const faults = await phoneFaults(p, '.usage-card .prov-list')
+        ok(!faults.wider && !faults.past?.length && !faults.sideways?.length, `${t}: nothing wider than the screen`, faults)
+      }
+      // Closed, the four rows one under the other, to see them side by side.
+      await heads.first().click()
+      await until(async () => (await heads.first().getAttribute('aria-expanded')) === 'false', 5000)
+      await p.mouse.move(5, 5)
+      await card.scrollIntoViewIfNeeded()
+      await sleep(300)
+      const name = `${look.phone ? 'phone-' : ''}${look.narrowest ? '320-' : ''}${look.mode}`
+      await shot(p, `${tag}usage-rows-${name}`)
+      const cb = await card.boundingBox()
+      if (cb) await shot(p, `${tag}usage-rows-card-${name}`, { clip: { x: Math.max(0, cb.x - 8), y: Math.max(0, cb.y - 8), width: cb.width + 16, height: Math.min(cb.height + 16, 520) } })
+      ok(w.errors.length === 0, `${t}: no page errors`, w.errors)
+    }
   }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
