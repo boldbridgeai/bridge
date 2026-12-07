@@ -248,7 +248,7 @@ function Choices({ st, reload, here }) {
           </label>
         ))}
         {/* Off unless you turn it on: a phone of yours takes what's copied on the computer only then. */}
-        <label className="st-check" data-setting="passit-phones"><input type="checkbox" checked={s.phonesTake} disabled={!can || !st.clipboard.read} onChange={(e) => save({ phonesTake: e.target.checked })} />
+        <label className="st-check pi-phones"><input type="checkbox" checked={s.phonesTake} disabled={!can || !st.clipboard.read} onChange={(e) => save({ phonesTake: e.target.checked })} />
           <span>{t('Your phones can take what\'s copied on {computer}', { computer: st.here })}<span className="muted small"> · {t('On your phone, Paste From {computer} takes it with a tap. Each time is listed.', { computer: st.here })}</span></span>
         </label>
         {auto.on && auto.last && <p className={`small ${auto.last.ok ? 'muted' : 'pi-bad pi-state bad'}`}>{auto.last.ok ? t('Last sent to {devices} at {time}.', { devices: auto.last.to.join(', '), time: fmtTime(new Date(auto.last.at).toISOString()) }) : t('Last copy at {time} wasn\'t sent: {why}', { time: fmtTime(new Date(auto.last.at).toISOString()), why: auto.last.why })}</p>}

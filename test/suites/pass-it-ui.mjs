@@ -46,7 +46,7 @@ try {
       ok(await p.locator('[data-setting="passit-auto"]').isVisible() && await p.getByText('Link another computer in Computers', { exact: false }).isVisible(), 'Copy Here, Paste There is here, and with no other computer it says how to get one')
       // A browser tab here isn't the app's window: the settings as they are, none to tick, and where
       // they change.
-      const phones = p.locator('[data-setting="passit-phones"] input')
+      const phones = p.locator('.pi-phones input')
       const why = p.locator('[data-setting="passit-auto"] [data-why="person"]')
       ok(await why.isVisible() && /changed in the Bridge AI app on Studio, or on a phone paired with it/.test(await why.innerText()) && await phones.isDisabled() && !(await phones.isChecked()) && await p.getByText('Your phones can take what\'s copied on Studio', { exact: false }).isVisible(), 'in a browser tab: the settings as they are (phones taking what\'s copied on Studio: off, as a fresh install has it), saying where they change', await why.innerText().catch(() => null))
       ok(await p.locator('.pi input[type="checkbox"]:not([disabled])').count() === 0, 'and nothing there to tick that would do nothing')
@@ -72,7 +72,7 @@ try {
   // The computer's own app window: the settings to change, and nothing said about where.
   for (const mode of ['light', 'dark']) {
     const { ctx, p, errors } = await page(b, `${a.url}/?settings=passit`, { mode, before: (c) => asWindow(c, a.windowSecret) })
-    const phones = p.locator('[data-setting="passit-phones"] input')
+    const phones = p.locator('.pi-phones input')
     await phones.waitFor({ timeout: 20000 })
     if (mode === 'light') {
       ok(!(await p.locator('[data-why="person"]').count()) && await phones.isEnabled() && !(await phones.isChecked()), 'in Studio\'s own app window: the settings to change')
@@ -128,7 +128,7 @@ try {
       const radios = await sec.getByRole('radio').allInnerTexts()
       ok(/Studio/.test(radios[0] || '') && radios.some((r) => /Pocket/.test(r)), 'on the phone: Studio first, then Studio\'s other devices', radios)
       ok(!(await sec.getByRole('button', { name: 'Pass What I Copied' }).count()) && await sec.getByRole('textbox').isVisible(), 'in a phone\'s browser, no clipboard read: the box to paste into instead')
-      const phones = f.locator('[data-setting="passit-phones"] input')
+      const phones = f.locator('.pi-phones input')
       ok(await f.getByRole('button', { name: 'Paste From Studio' }).isVisible() && await phones.isEnabled() && await phones.isChecked() && !(await f.locator('[data-why="person"]').count()), 'Paste From Studio is there, and Pass It\'s settings, to change from this phone (paired with Studio)')
       await phones.click()
       await f.getByRole('button', { name: 'Paste From Studio' }).waitFor({ state: 'detached', timeout: 10000 }).catch(() => {})
