@@ -131,6 +131,8 @@
 .tl-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; line-height: 1.45; }
 .tl-note .icon { flex: none; margin-top: 2px; }
 .tl-note.warn { color: var(--warning); }
+.tl-field-warn { display: flex; align-items: flex-start; gap: 6px; line-height: 1.45; }
+.tl-field-warn > .icon { flex: none; margin-top: 2px; color: var(--warning); }
 .tl-error, .tl-job.failed { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--critical) 8%, transparent); }
 .tl-error b, .tl-job.failed b { font-weight: 600; font-size: 13px; }
 .tl-where { margin-right: auto; line-height: 1.4; }

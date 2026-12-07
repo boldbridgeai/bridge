@@ -145,7 +145,7 @@
     "tools.run.pdf-extract": "Times Extract Pages ran (Tools)",
     "tools.run.pdf-delete": "Times Delete Pages ran (Tools)",
     "tools.run.images-to-pdf": "Times Pictures to PDF ran (Tools)",
-    "tools.run.pdf-forms": "Times Fill & Detect Fields ran (Tools)",
+    "tools.run.pdf-forms": "Times Fill and Detect Fields ran (Tools)",
     "tools.run.pdf-to-images": "Times PDF to Pictures ran (Tools)",
     "tools.run.pdf-crop": "Times Crop PDF ran (Tools)",
     "tools.run.pdf-page-numbers": "Times Page Numbers ran (Tools)",

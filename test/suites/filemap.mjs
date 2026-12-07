@@ -7,7 +7,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { startKit, checks, until, browser, page, withoutCutOff, ROOT, IS_WIN } from '../lib/harness.mjs'
+import { pathToFileURL } from 'node:url'
+import { startKit, checks, until, browser, page, shot as shotNow, withoutCutOff, ROOT, IS_WIN } from '../lib/harness.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
 const { ok, done } = checks('filemap')
@@ -41,6 +42,12 @@ async function makePdf(lines) {
   const p = doc.addPage([612, 792])
   lines.forEach((line, i) => p.drawText(line, { x: 48, y: 740 - i * 22, size: 12, font }))
   return Buffer.from(await doc.save())
+}
+
+// A screenshot once what's opening has finished fading in.
+const shot = async (p, name) => {
+  await p.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getComputedTiming?.().iterations !== Infinity).map((x) => x.finished.catch(() => {})))).catch(() => {})
+  return shotNow(p, name)
 }
 
 const kit = await startKit('filemap', { config: { mcpServer: { on: true }, home: { on: false } } })
@@ -264,6 +271,12 @@ try {
     await p.locator('.fm-modal [data-fm-folders]').waitFor({ timeout: 8000 })
     const modalText = await p.locator('.fm-modal').innerText()
     ok(modalText.includes('5 files indexed') && modalText.includes('OneDrive - Contoso') && modalText.includes('Dropbox') && modalText.includes('Refresh now'), `desktop light (${which}): File Map Folder Manager shows live count, indexed folders, and Refresh now`, modalText.slice(0, 400))
+    const privacy = await p.locator('.fm-modal [data-fm-privacy]').innerText()
+    ok(privacy === 'The index stays on this computer. Chief of Staff can search it, so file names and short passages can reach the model Chief uses (Anthropic, through Claude Code).' && !/Nothing is uploaded|sent anywhere/.test(modalText),
+      `desktop light (${which}): the panel says the index stays here, and that Chief of Staff can search it, so names and passages can reach its model, named`, privacy)
+    await shot(p, `${which === 'webkit' ? 'webkit-' : ''}filemap-panel-light`)
+    const stc = await kit.api('/filemap/status')
+    ok(stc.chief?.name === 'Anthropic' && stc.chief?.via === 'Claude Code', `(${which}) its status names the model Chief of Staff runs on`, stc.chief)
 
     // Remove Dropbox folder from UI and verify live count updates
     await p.locator('.fm-modal button[aria-label="Remove Dropbox"]').click()
@@ -291,6 +304,7 @@ try {
     await dropboxSuggested.locator('button', { hasText: 'Add' }).click()
     const addedBack = await until(async () => (await p.locator('[data-fm-stats]').innerText().catch(() => '')).includes('5 files indexed'), 8000, 150)
     ok(!!addedBack, `desktop dark (${which}): Studio › File Map opens manager and 1-click + Add re-indexes Dropbox`, await p.locator('[data-fm-stats]').innerText().catch(() => ''))
+    await shot(p, `${which === 'webkit' ? 'webkit-' : ''}filemap-panel-dark`)
     ok(withoutCutOff(errors).length === 0, `desktop dark (${which}): zero page errors`, errors)
     await ctx.close()
   }
@@ -307,6 +321,7 @@ try {
       return !r || r.right > window.innerWidth + 2 || m.scrollWidth > m.clientWidth + 2
     })
     ok(!overflow, `phone ${mode} (${which}): File Map modal fits 390px phone viewport with zero horizontal overflow`)
+    await shot(p, `${which === 'webkit' ? 'webkit-' : ''}filemap-panel-phone-${mode}`)
     await p.locator('.fm-modal button[aria-label="Close"]').click()
     await p.waitForSelector('.fm-modal', { state: 'detached', timeout: 5000 })
     ok(withoutCutOff(errors).length === 0, `phone ${mode} (${which}): zero page errors`, errors)
@@ -334,6 +349,12 @@ try {
     // Other apps' files on Linux (and their settings anywhere): in folders whose names start with a dot.
     put('.config/SomeChat/storage/session.json', '{"token":"xoxc-dotprobe-token"}\n')
     put('.local/share/SomeChat/notes.txt', 'dotprobe notes\n')
+    // Other apps' own folders on Windows and Linux: AppData, snaps, Flatpak apps, caches, the Trash.
+    put('AppData/Roaming/SomeChat/notes.txt', 'appdataprobe notes\n')
+    put('snap/somechat/common/notes.txt', 'snapprobe notes\n')
+    put('.var/app/org.some.Chat/data/notes.txt', 'flatpakprobe notes\n')
+    put('.cache/somechat/notes.txt', 'cacheprobe notes\n')
+    put('.local/share/Trash/files/old.txt', 'trashprobe notes\n')
     put('Work/plan.md', '# Plan\n\nQuarterly plan for the zephyrprobe launch.\n')
     put('Work/deploy/config.yaml', 'service: billing\nzephyrprobe_secret_key: AKIAPROBESECRET01\n')
     put('Work/Re- Wire instructions.eml', 'Subject: Re: Wire instructions\n\nPlease wire the money to mailprobe account today.\n')
@@ -380,9 +401,41 @@ try {
     // (Your Library and CloudStorage are only a Mac's: on Linux and Windows a folder named Library in
     // the home folder is one of yours, and walked like any other.)
     if (!mac) ok((await find('cloudprobe')).length === 1, 'on Linux and Windows, a folder named Library is your own, and is walked')
+    // Other apps' own folders, by this computer's kind (each kind's paths are checked below, faked).
+    const win = process.platform === 'win32'
+    const linux = !mac && !win
+    if (win) ok((await find('appdataprobe')).length === 0 && homeRow?.skipped?.includes('AppData'), 'on Windows, a walk from the home folder doesn\'t go into AppData, and says so', homeRow?.skipped)
+    if (linux) ok((await find('snapprobe')).length === 0 && ['snap', '.cache', '.var/app', '.local/share/Trash'].every((x) => homeRow?.skipped?.includes(x)), 'on Linux, a walk from the home folder doesn\'t go into ~/snap, ~/.var/app, ~/.cache or ~/.local/share/Trash, and names them', homeRow?.skipped)
+    if (mac) ok((await find('snapprobe')).length === 1 && (await find('appdataprobe')).length === 1 && !homeRow?.skipped?.includes('AppData') && !homeRow?.skipped?.includes('snap'), 'on a Mac, folders named AppData and snap are your own, and are walked', homeRow?.skipped)
     const indexNow = fs.readFileSync(indexFile, 'utf8')
-    const held = ['mailprobe', 'bombprobe', 'pagebloatmarker', 'dotprobe', ...(mac ? ['libprobe', 'cloudprobe'] : [])].filter((w) => indexNow.includes(w))
+    const held = ['mailprobe', 'bombprobe', 'pagebloatmarker', 'dotprobe', 'flatpakprobe', 'cacheprobe', 'trashprobe', ...(mac ? ['libprobe', 'cloudprobe'] : []), ...(process.platform === 'win32' ? ['appdataprobe'] : []), ...(!mac && process.platform !== 'win32' ? ['snapprobe'] : [])].filter((w) => indexNow.includes(w))
     ok(!held.length, 'filemap-index.json holds none of it', held)
+
+    // The rule (Files' own: explorer.js skipFor) on each kind of computer's paths, faked, in a node of
+    // its own (its own home and data folder).
+    {
+      const unitHome = path.join(kit.home, 'unit-home')
+      fs.mkdirSync(path.join(unitHome, 'data'), { recursive: true })
+      const code = `import path from 'node:path'
+        const { skipFor } = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'explorer.js')).href)})
+        const home = path.join(${JSON.stringify(unitHome)}, 'ana')
+        const rels = ['AppData', 'AppData/Roaming', 'snap', '.var', '.var/app', '.cache', '.local', '.local/share', '.local/share/Trash', 'Library', 'Documents/Work']
+        const out = {}
+        for (const platform of ['win32', 'linux', 'darwin']) {
+          const skip = skipFor(home, { home, platform })
+          out[platform] = Object.fromEntries(rels.map((r) => [r, skip(path.join(home, ...r.split('/')))]))
+          out[platform].inside = skipFor(path.join(home, '.cache'), { home, platform })(path.join(home, '.cache', 'x'))
+          out[platform].appDataItself = skipFor(path.join(home, 'AppData'), { home, platform })(path.join(home, 'AppData', 'Roaming'))
+        }
+        console.log(JSON.stringify(out))`
+      const r = await new Promise((resolve) => execFile(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, HOME: unitHome, USERPROFILE: unitHome, BRIDGE_HOME: path.join(unitHome, 'data') }, timeout: 20_000 }, (e, out, err) => resolve({ out: String(out || ''), err: String(err || '') })))
+      let got = null
+      try { got = JSON.parse(r.out.trim().split('\n').pop()) } catch { got = null }
+      const only = (pl, want) => got && Object.entries(got[pl]).every(([k, v]) => v === (want[k] ?? null))
+      ok(only('win32', { AppData: 'AppData' }), 'on Windows, Files and File Map leave AppData alone from the home folder, and nothing else of these', got?.win32 || r.err.slice(0, 400))
+      ok(only('linux', { snap: 'snap', '.var/app': '.var/app', '.cache': '.cache', '.local/share/Trash': '.local/share/Trash' }), 'on Linux, they leave ~/snap, ~/.var/app (Flatpak), ~/.cache and ~/.local/share/Trash alone, and nothing else of these', got?.linux || r.err.slice(0, 400))
+      ok(only('darwin', { Library: 'Library' }), 'on a Mac, they leave ~/Library alone, and a folder named AppData or snap is yours', got?.darwin || r.err.slice(0, 400))
+    }
 
     // MCP: the settings file's key and the mail never reach another app, even with Work a Place.
     await kit.api('/places', { path: path.join(kit.home, 'Work') })

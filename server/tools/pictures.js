@@ -353,7 +353,7 @@ export async function redact(ctx) {
     }
 
     await ctx.save(made.name, made.data, { from: input })
-    ctx.note(`${input.name}: ${boxes.length} ${boxes.length === 1 ? 'area' : 'areas'} permanently ${style === 'black' ? 'blacked out' : style === 'pixelate' ? 'pixelated' : 'blurred'}${stripMeta ? ', metadata removed' : ''}.`)
+    ctx.note(`${input.name}: ${boxes.length} ${boxes.length === 1 ? 'area' : 'areas'} ${style === 'black' ? 'permanently blacked out' : style === 'pixelate' ? 'pixelated' : 'blurred'}${stripMeta ? ', metadata removed' : ''}.${style === 'black' ? '' : ' Pixelate and Blur can sometimes be undone on text. Use Black for anything private.'}`)
   })
 }
 
