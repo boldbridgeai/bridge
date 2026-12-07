@@ -446,7 +446,7 @@ try {
     await card.locator('button', { hasText: 'Not Now' }).click().catch(() => {})
     await p.locator('.aic-said button').click().catch(() => {})
     await p.locator('.tabbar button', { hasText: 'Meetings' }).click()
-    await p.locator('.mt-row-open', { hasText: 'Checkout launch sync' }).click({ timeout: 10000 })
+    await p.locator('.mt-row-open', { hasText: 'Checkout launch sync' }).first().click({ timeout: 10000 })
     const input = p.locator('.mt-askbox input')
     await input.waitFor({ timeout: 10000 })
     await input.fill('What did we decide?')
