@@ -10,8 +10,12 @@
 //   The phone, looking at the computer: its Tools tab's Recent is the computer's, Resume opens the
 //   form as it was left there.
 //   Settings: Keep Your Work off (Recent gone, nothing kept), on again; Bridge AI as an MCP Server's
-//   Tools They Can Run (a switch off, kept) and In Terminal (Add the Command, and the line to add).
-//   The form widens on a wide window. Light and dark, computer and phone, each screenshot looked at.
+//   Tools They Can Run (a switch off, kept; Find a tool; All Off and All On) and In Terminal (Add
+//   the Command, and the line to add).
+//   The form widens on a wide window; Wider (remembered in this browser) puts its options side by side,
+//   and isn't there on a window too narrow for it. A tool that only reads its files (Hash a File)
+//   resumed with its kept file waits to be run. Light and dark, computer and phone, each screenshot
+//   looked at.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, TEST } from '../lib/harness.mjs'
@@ -103,6 +107,57 @@ try {
     ok(narrow <= 562 && wide >= 670 && widest > wide, 'the options form: as it was on a smaller window, wider at 1280 px and up, wider still at 1680', { narrow, wide, widest })
   })
 
+  await part('Wider, remembered; options side by side', async () => {
+    const { ctx, p, errors } = await page(b, kit.url, { width: 1440, height: 900 })
+    await toTools(p)
+    const open = async () => {
+      await p.locator('.tl-tile[data-tool="img-resize"]').click()
+      const dd = p.locator('.tl-dialog[data-tool="img-resize"]')
+      await dd.waitFor({ timeout: 5000 })
+      return dd
+    }
+    let dd = await open()
+    const before = (await dd.boundingBox()).width
+    const btn = dd.locator('.tl-wide-btn')
+    ok(await btn.isVisible() && (await btn.getAttribute('aria-label')) === 'Wider' && (await btn.getAttribute('aria-pressed')) === 'false', 'the form\'s Wider button, in its header')
+    await btn.click()
+    const after = (await dd.boundingBox()).width
+    const [by, side] = [await dd.locator('.tl-opt').nth(0).boundingBox(), await dd.locator('.tl-opt').nth(1).boundingBox()]
+    ok(await dd.evaluate((e) => e.classList.contains('tl-wide')) && after >= 900 && after > before && Math.abs(by.y - side.y) < 2 && side.x > by.x, 'Wider: the form at its widest, its options side by side', { before, after, by, side })
+    await snap(p, 'tools-keep-wider-form')
+    await dd.locator('.win-btn[aria-label="Close"]').click()
+    await p.reload()
+    await toTools(p)
+    dd = await open()
+    ok(await dd.evaluate((e) => e.classList.contains('tl-wide')) && (await dd.locator('.tl-wide-btn').getAttribute('aria-label')) === 'Narrower', 'opened again (the page reloaded): still wider, with Narrower')
+    await dd.locator('.tl-wide-btn').click()
+    ok(Math.round((await dd.boundingBox()).width) === Math.round(before) && !(await dd.evaluate((e) => e.classList.contains('tl-wide'))), 'Narrower: as it was', (await dd.boundingBox()).width)
+    await dd.locator('.win-btn[aria-label="Close"]').click()
+    await p.setViewportSize({ width: 900, height: 900 })
+    dd = await open()
+    ok(!(await dd.locator('.tl-wide-btn').isVisible()), 'a window too narrow for it to be any wider: no Wider')
+    await dd.locator('.win-btn[aria-label="Close"]').click()
+    ok(!errors.length, 'no page errors', errors)
+    await ctx.close()
+  })
+
+  await part('files that came back don\'t start a tool that only reads them', async () => {
+    await kit.api('/tools/work/hash', { files: [{ root: 'home', path: 'Documents/Contract.pdf', name: 'Contract.pdf' }] }, 'PUT')
+    const { ctx, p, errors } = await page(b, kit.url)
+    await toTools(p)
+    await p.locator('.tl-rr-row[data-kept="hash"]').getByRole('button', { name: 'Resume' }).click()
+    const d = p.locator('.tl-dialog[data-tool="hash"]')
+    await d.waitFor({ timeout: 5000 })
+    await until(async () => /Contract\.pdf/.test(await d.locator('.tl-file-list').innerText().catch(() => '')), 5000)
+    await sleep(1500)
+    ok(/Contract\.pdf/.test(await d.innerText()) && !(await d.locator('.tl-job').count()) && await d.locator('.modal-foot .btn.primary').isVisible(), 'Resume Hash a File: its file is back, and it waits for you to run it', await d.innerText())
+    await d.locator('.modal-foot .btn.primary').click()
+    ok(!!(await until(async () => /SHA-256/.test(await d.innerText()), 10000)), 'its button runs it')
+    await d.locator('.win-btn[aria-label="Close"]').click()
+    ok(!errors.length, 'no page errors', errors)
+    await ctx.close()
+  })
+
   await part('a long job keeps going with the window closed', async () => {
     slow(8)
     await kit.api('/push/subscribe', { subscription: { endpoint: 'https://push.example/phone', keys: { p256dh: 'p', auth: 'a' } }, label: 'Phone' })
@@ -170,7 +225,7 @@ try {
       await row.getByRole('button', { name: 'Resume' }).tap()
       const d = ph.p.locator('.tl-dialog[data-tool="json"]')
       await d.waitFor({ timeout: 5000 })
-      ok((await d.locator('textarea').first().inputValue()) === JSON_TEXT && /As you left it/.test(await d.innerText()), `(${mode}) Resume on the phone: the form as it was left on the computer`, await d.innerText())
+      ok(!!(await until(async () => (await d.locator('textarea').first().inputValue()) === JSON_TEXT && /As you left it/.test(await d.innerText()), 8000)), `(${mode}) Resume on the phone: the form as it was left on the computer`, await d.innerText())
       if (mode === 'light') await snap(ph.p, 'tools-keep-phone-resumed')
       ok(!ph.errors.length, `(${mode}) no page errors on the phone`, ph.errors)
       await ph.ctx.close()
@@ -201,6 +256,17 @@ try {
     ok(/^(\d+) of \1 tools, as bridge_tool and in Terminal$/.test(sum), 'Tools They Can Run: every tool on as it starts (none here touches files besides making new ones)', sum)
     await tools.locator('li[data-tool="pdf-rotate"] input').uncheck()
     ok(!!(await until(async () => (await kit.api('/tools/apps')).tools.find((x) => x.id === 'pdf-rotate')?.on === false, 8000)) && /^(\d+) of (?!\1)\d+ tools/.test(await tools.locator('summary').innerText()), 'a switch turned off: kept, and counted', await tools.locator('summary').innerText())
+    // Find a tool by name; All Off, All On.
+    await tools.getByRole('searchbox', { name: 'Find a tool' }).fill('rotate')
+    const found = await tools.locator('li[data-tool]').evaluateAll((l) => l.map((e) => e.dataset.tool))
+    ok(found.includes('pdf-rotate') && !found.includes('pdf-merge'), 'Find a tool: only the ones by that name', found)
+    await tools.getByRole('searchbox', { name: 'Find a tool' }).fill('zzz')
+    ok(/No tool called that/.test(await tools.innerText()), 'none by that name: said')
+    await tools.getByRole('searchbox', { name: 'Find a tool' }).fill('')
+    await tools.getByRole('button', { name: 'All Off' }).click()
+    ok(!!(await until(async () => (await kit.api('/tools/apps')).tools.every((x) => !x.on), 8000)) && /^0 of \d+ tools/.test(await tools.locator('summary').innerText()), 'All Off: every tool off for AI apps and Terminal', await tools.locator('summary').innerText())
+    await tools.getByRole('button', { name: 'All On' }).click()
+    ok(!!(await until(async () => (await kit.api('/tools/apps')).tools.every((x) => x.on === !x.touches), 8000)) && await tools.getByRole('button', { name: 'All On' }).isDisabled(), 'All On: every one on (one that touches files would stay as it is), and nothing more to turn on', (await kit.api('/tools/apps')).tools.filter((x) => !x.on).map((x) => x.id))
     const term = p.locator('[data-setting="mcp-terminal"]')
     ok(/bridge-ai tool list/.test(await term.innerText()) && /Puts bridge-ai on your Terminal's PATH, at ~\/\.local\/bin\/bridge-ai/.test(await term.innerText()), 'In Terminal: the command, and Add the Command with where it would go', await term.innerText())
     await term.getByRole('button', { name: 'Add the Command' }).click()

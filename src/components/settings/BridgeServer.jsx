@@ -8,7 +8,8 @@ import { t } from '../../i18n/index.js'
 // Settings › MCP Servers › Bridge AI as an MCP Server (mcpServer.on, off until you turn it on): other apps on
 // this computer (Claude Code, Claude Desktop, Cursor, Codex, VS Code, Windsurf, LM Studio) using
 // Bridge AI through `bridge-ai mcp` (server/mcptools.js). Says plainly what they get and what they
-// never do, adds it to each app that's here in one click (server/mcp.js bridgeMcp), shows how to add
+// never do, adds it to each app that's here in one click and takes it out again (Remove: only its own
+// entry, at this computer; server/mcp.js bridgeMcp), shows how to add
 // it by hand, a switch for each tool they may run (Tools They Can Run: one that touches files besides
 // making new ones is off until you turn it on, and says why), the bridge-ai command for Terminal
 // (In Terminal: put on PATH only when you press Add the Command), the switch for sending work to
@@ -34,6 +35,13 @@ export default function BridgeServer({ here = true }) {
   const add = async (app) => {
     setBusy(app.id)
     try { const r = await api('/mcp-server/add', { method: 'POST', body: { app: app.id } }); setSaid((s) => ({ ...s, [app.id]: { ok: true, text: r.note } })) } catch (e) { setSaid((s) => ({ ...s, [app.id]: { ok: false, text: e.message } })) }
+    setBusy(null)
+    load()
+  }
+  // Taken out again: only Bridge AI's own entry in that app's file (the rest kept), at this computer.
+  const remove = async (app) => {
+    setBusy(`rm:${app.id}`)
+    try { const r = await api('/mcp-server/remove', { method: 'POST', body: { app: app.id } }); setSaid((s) => ({ ...s, [app.id]: { ok: true, text: r.note } })) } catch (e) { setSaid((s) => ({ ...s, [app.id]: { ok: false, text: e.message } })) }
     setBusy(null)
     load()
   }
@@ -72,11 +80,16 @@ export default function BridgeServer({ here = true }) {
             {apps.length > 0 && (
               <ul className="mcp-apps">
                 {apps.map((a) => (
-                  <li key={a.id}>
+                  <li key={a.id} data-app={a.id}>
                     <span className="mcp-app-name">{a.label}</span>
                     <span className="mcp-app-file muted small" title={a.file}>{a.file}</span>
                     {a.added
-                      ? <span className="mcp-tag good"><Icon name="check" size={11} /> {t('Added')}</span>
+                      ? (
+                        <span className="mcp-app-acts">
+                          <span className="mcp-tag good"><Icon name="check" size={11} /> {t('Added')}</span>
+                          {here && <button type="button" className="btn small" disabled={busy === `rm:${a.id}`} onClick={() => remove(a)} aria-label={t('Remove Bridge AI from {app}', { app: a.label })}>{busy === `rm:${a.id}` ? t('Removing…') : t('Remove')}</button>}
+                        </span>
+                      )
                       : <button type="button" className="btn small" disabled={!here || busy === a.id} onClick={() => add(a)}><Icon name="plus" size={12} /> {busy === a.id ? t('Adding…') : t('Add')}</button>}
                     {said[a.id] && <p className={`mcp-app-said ${said[a.id].ok ? 'ok' : 'bad'}`} role="status"><Icon name={said[a.id].ok ? 'check' : 'alert'} size={12} />{said[a.id].text}</p>}
                   </li>
@@ -126,21 +139,29 @@ export default function BridgeServer({ here = true }) {
 // Tools They Can Run: each of Bridge AI's tools AI apps (bridge_tool) and Terminal (`bridge-ai tool`)
 // are offered, with its switch (server: /api/tools/apps, toolsForApps). One that touches files besides
 // making new ones (src/tools.js touches) is off until you turn it on, and says why beside its switch.
-// Turned on at this computer only. Tools turned off in Settings › You: said, with nothing to switch.
+// All On turns on the rest at once (one that touches files stays as it is: each of those by its own
+// switch), All Off all of them; a box to find one by name when there are many. Turned on at this
+// computer only. Tools turned off in Settings › You: said, with nothing to switch.
 function ToolSwitches({ here }) {
   const [list, setList] = useState(null)
   const [error, setError] = useState(null)
   const [mine, setMine] = useState({})
   const [busy, setBusy] = useState(null)
+  const [q, setQ] = useState('')
   const load = () => api('/tools/apps').then((x) => { setList(x.tools); setError(null) }, (e) => setError(e.message))
   useEffect(() => { load() }, [])
-  const set = async (tool, on) => {
-    setMine((m) => ({ ...m, [tool.id]: on }))
-    setBusy(tool.id)
-    try { await api('/tools/apps', { method: 'POST', body: { id: tool.id, on } }); await load() } catch (e) { setError(e.message) } finally { setBusy(null); setMine((m) => { const n = { ...m }; delete n[tool.id]; return n }) }
+  const set = async (tools, on, what) => {
+    setMine((m) => ({ ...m, ...Object.fromEntries(tools.map((x) => [x.id, on])) }))
+    setBusy(what)
+    try { await api('/tools/apps', { method: 'POST', body: tools.length === 1 && what === tools[0].id ? { id: tools[0].id, on } : { ids: tools.map((x) => x.id), on } }); await load() } catch (e) { setError(e.message) } finally { setBusy(null); setMine({}) }
   }
   const onOf = (x) => mine[x.id] ?? x.on
   const n = (list || []).filter(onOf).length
+  const toOn = (list || []).filter((x) => !x.touches && !onOf(x))
+  const toOff = (list || []).filter(onOf)
+  const touching = (list || []).some((x) => x.touches)
+  const words = q.trim().toLowerCase()
+  const shown = (list || []).filter((x) => !words || `${t(x.name)} ${x.name} ${x.id}`.toLowerCase().includes(words))
   return (
     <div className="mcp-self-block" data-setting="mcp-tools">
       <h5>{t('Tools They Can Run')}</h5>
@@ -148,17 +169,34 @@ function ToolSwitches({ here }) {
       {list && (
         <details className="mcp-tools">
           <summary>{list.length ? t('{n} of {all} tools, as bridge_tool and in Terminal', { n, all: list.length }) : t('No tools here to offer')}</summary>
+          {list.length > 1 && (here || list.length > 8) && (
+            <div className="mcp-tools-bar">
+              {list.length > 8 && (
+                <label className="mcp-tools-find">
+                  <Icon name="search" size={12} />
+                  <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Find a tool')} aria-label={t('Find a tool')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
+                </label>
+              )}
+              {here && (
+                <span className="mcp-tools-all">
+                  <button type="button" className="btn small" disabled={!!busy || !toOn.length} onClick={() => set(toOn, true, 'all')}>{t('All On')}</button>
+                  <button type="button" className="btn small" disabled={!!busy || !toOff.length} onClick={() => set(toOff, false, 'all')}>{t('All Off')}</button>
+                </span>
+              )}
+            </div>
+          )}
           <ul className="mcp-tool-list">
-            {list.map((x) => (
+            {shown.map((x) => (
               <li key={x.id} className={x.touches ? 'touches' : ''} data-tool={x.id}>
                 <label className="mcp-tool">
-                  <input type="checkbox" checked={onOf(x)} disabled={!here || busy === x.id} onChange={(e) => set(x, e.target.checked)} aria-label={t(x.name)} />
+                  <input type="checkbox" checked={onOf(x)} disabled={!here || busy === x.id || busy === 'all'} onChange={(e) => set([x], e.target.checked, x.id)} aria-label={t(x.name)} />
                   <span><b>{t(x.name)}</b>{x.touches && <span className="muted small mcp-tool-why">{t('Off unless you turn it on: it {what}.', { what: t(x.touches) })}</span>}</span>
                 </label>
               </li>
             ))}
           </ul>
-          <p className="muted small">{t('Each makes new files beside the ones it\'s given, never over them. An app or a script asking for one that\'s off is told it\'s turned off.')}</p>
+          {!shown.length && <p className="muted small">{t('No tool called that.')}</p>}
+          <p className="muted small">{t('Each makes new files beside the ones it\'s given, never over them. An app or a script asking for one that\'s off is told it\'s turned off.')}{here && touching ? ` ${t('All On leaves the ones that touch your files as they are: turn each of those on by itself.')}` : ''}</p>
         </details>
       )}
     </div>

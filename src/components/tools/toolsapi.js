@@ -183,14 +183,14 @@ export function useKept() {
 }
 // One tool's, as it was left (null: nothing kept, or Keep Your Work is off).
 export const keptFor = (id, machine = null) => apiOn(machine, '/tools/work').then((d) => (d?.on === false ? null : d?.items?.find((w) => w.tool === id) || null), () => null)
-// A form's work, kept a moment after it changes (a file of this device's own, not on the computer,
-// can't be: only where it is on the computer is kept, never a file's contents).
+// A form's work, kept a moment after it changes (a file of this device's own, or one sent from it,
+// isn't: only where a file is on the computer is kept, never a file's contents).
 const saving = new Map() // tool -> timer
 export function keepWork(id, { files = [], opts = {}, typed = {} }, machine = null) {
   clearTimeout(saving.get(id))
   saving.set(id, setTimeout(() => {
     saving.delete(id)
-    const list = files.filter((f) => !f.blob).map((f) => ({ root: f.root, path: f.path, file: f.file, upload: f.upload, name: f.name, size: f.size, machine: f.machine || null }))
+    const list = files.filter((f) => !f.blob && !f.upload).map((f) => ({ root: f.root, path: f.path, file: f.file, name: f.name, size: f.size, machine: f.machine || null }))
     apiOn(machine, `/tools/work/${encodeURIComponent(id)}`, { method: 'PUT', body: { files: list, opts, typed } }).then(() => refetch('/tools/work'), () => {})
   }, 600))
 }

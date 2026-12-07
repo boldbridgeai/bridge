@@ -1,8 +1,10 @@
 // Tools that keep your work, long jobs, and the tools in more AI apps, with no browser:
 //   Kept work (server/tools/kept.js): a form's files, options and typed text kept on this computer
-//   (never a password, never a file's contents), the latest first; past 7 days let go (and the file
-//   written without them); Keep Your Work off keeps nothing and lets go of what was kept, on again
-//   keeps again; Clear, one tool's or all of it.
+//   (never a password, never a file's contents, never a file sent from a device, a bot's or one in a
+//   folder Bridge AI keeps out of; each option as its kind allows), the latest first; past 7 days let
+//   go (and the file written without them), a file no longer there let go as it's read back; Keep
+//   Your Work off keeps nothing and lets go of what was kept, on again keeps again; Clear, one
+//   tool's or all of it.
 //   A long job (a Mac's Vision stood in for, slow): it keeps going with no window asking about it;
 //   the computer kept awake once it has run a few seconds (a stand-in caffeinate, or systemd's
 //   inhibitor, started for this server and stopped as the job ends); every job on the computer
@@ -16,9 +18,10 @@
 //   Terminal, and by the API for those doors whatever the command says; turned on only at the
 //   computer, off from anywhere.
 //   `bridge-ai tool`: list (and --json), run with --in and --out and --opt (what's made only in that
-//   folder, the original as it was), a folder that isn't there, a tool that isn't one, Bridge AI not
-//   running; and Add the Command: a link in a folder on PATH, the line to add when that folder isn't
-//   on PATH, never over a bridge-ai that isn't Bridge AI's.
+//   folder, the original as it was), `tool <name>` the same as run, a folder that isn't there, a tool
+//   that isn't one, Bridge AI not running, and with --json each failure as { ok: false, error, fix };
+//   and Add the Command: a link in a folder on PATH, the line to add when that folder isn't on PATH,
+//   never over a bridge-ai that isn't Bridge AI's.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -73,6 +76,7 @@ try {
     ok(empty.on === true && empty.days === 7 && empty.items.length === 0, 'Keep Your Work: on unless turned off, 7 days, nothing kept yet', empty)
     await kit.api('/tools/work/json', { typed: { text: '{"a": 1,\n "b": [1, 2]}' }, opts: { indent: '4', sort: true, nope: 'x' } }, 'PUT')
     await sleep(20)
+    await textPdf(D('Contract.pdf'), [['Contract page one']])
     await kit.api('/tools/work/pdf-protect', { files: [{ root: 'home', path: 'Documents/Contract.pdf', name: 'Contract.pdf', size: 1200, blob: 'no' }, { name: 'stray.pdf' }], opts: { password: 'hunter22', again: 'hunter22' } }, 'PUT')
     const w = await kit.api('/tools/work')
     const json = w.items.find((x) => x.tool === 'json')
@@ -80,6 +84,27 @@ try {
     ok(w.items.map((x) => x.tool).join() === 'pdf-protect,json' && json.typed.text.startsWith('{"a": 1') && json.opts.indent === '4' && json.opts.sort === true && !('nope' in json.opts), 'kept, the latest first: what was typed and its own options (nothing it doesn\'t have)', w.items)
     ok(prot.files.length === 1 && prot.files[0].path === 'Documents/Contract.pdf' && !('blob' in prot.files[0]) && !('password' in prot.opts) && !('again' in prot.opts) && !fs.readFileSync(WORK, 'utf8').includes('hunter22'), 'a file is kept as where it is, never what\'s in it; a password is never kept, not even in the file', prot)
     ok(process.platform === 'win32' || (fs.statSync(WORK).mode & 0o777) === 0o600, 'kept in the data folder, readable only by you', (fs.statSync(WORK).mode & 0o777).toString(8))
+    // Never kept: a file sent from a device (only for the run it came for), a bot's files, one in a
+    // folder Bridge AI keeps out of; an option only as its kind allows.
+    await textPdf(D('Gone.pdf'), [['Soon gone']])
+    await textPdf(D('Draft.pdf'), [['A draft']])
+    fs.writeFileSync(path.join(kit.data, 'keys.pdf'), 'x')
+    const odd = await kit.api('/tools/work/pdf-compress', { files: [{ upload: path.join(kit.data, 'uploads', '123456-phone.pdf'), name: 'phone.pdf' }, { root: 'botfiles:helper', path: 'made.pdf', name: 'made.pdf' }, { file: path.join(kit.data, 'keys.pdf'), name: 'keys.pdf' }, { file: 'relative.pdf', name: 'relative.pdf' }, { root: 'home', path: 'Documents/Gone.pdf', name: 'Gone.pdf' }, { file: D('Draft.pdf'), name: 'Draft.pdf' }], opts: { level: 'tiny' } }, 'PUT')
+    ok(odd.item.files.map((f) => f.name).join() === 'Gone.pdf,Draft.pdf' && !('level' in odd.item.opts), 'never kept: a file sent from a device, a bot\'s, one in Bridge AI\'s own folder, a path that isn\'t whole; an option that isn\'t one of its choices', odd.item)
+    const sized = await kit.api('/tools/work/img-resize', { opts: { by: 'percent', percent: '250', side: 'big' } }, 'PUT')
+    ok(sized.item.opts.by === 'percent' && sized.item.opts.percent === 100 && !('side' in sized.item.opts), 'a number kept in its range (as a number), one that isn\'t a number not kept', sized.item.opts)
+    await kit.api('/tools/work/img-resize', null, 'DELETE')
+    // Read back: a file that isn't there any more is let go, and the file written without it.
+    fs.rmSync(D('Gone.pdf'))
+    const back = (await kit.api('/tools/work')).items.find((x) => x.tool === 'pdf-compress')
+    ok(back?.files.map((f) => f.name).join() === 'Draft.pdf' && !fs.readFileSync(WORK, 'utf8').includes('Gone.pdf'), 'read back: a file that isn\'t there any more is let go, from the file too', back)
+    // One written into the file by hand, in Bridge AI's own folder: let go as it's read back.
+    const hand = JSON.parse(fs.readFileSync(WORK, 'utf8'))
+    hand.tools['pdf-merge'] = { at: new Date().toISOString(), files: [{ file: path.join(kit.data, 'keys.pdf'), name: 'keys.pdf' }, { root: 'home', path: '../outside.pdf', name: 'outside.pdf' }], opts: {}, typed: {} }
+    fs.writeFileSync(WORK, JSON.stringify(hand))
+    ok(!(await kit.api('/tools/work')).items.some((x) => x.tool === 'pdf-merge') && !JSON.parse(fs.readFileSync(WORK, 'utf8')).tools['pdf-merge'], 'read back: a file in a folder Bridge AI keeps out of, or outside its folder, is let go too')
+    fs.rmSync(D('Draft.pdf'))
+    ok(!(await kit.api('/tools/work')).items.some((x) => x.tool === 'pdf-compress') && !JSON.parse(fs.readFileSync(WORK, 'utf8')).tools['pdf-compress'], 'and with none left and nothing else to come back to, the tool\'s work is let go', (await kit.api('/tools/work')).items.map((x) => x.tool))
     const blank = await kit.api('/tools/work/img-resize', { files: [], opts: { by: 'side', side: 2000 } }, 'PUT')
     ok(blank.item === null && !(await kit.api('/tools/work')).items.some((x) => x.tool === 'img-resize'), 'a form as it opens keeps nothing', blank)
     const screen = await raw('/tools/work/net-speed', { opts: {} }, 'PUT')
@@ -211,6 +236,16 @@ try {
     ok(back.status === 403 && (await kit.api('/tools/apps')).tools.find((t) => t.id === 'pdf-rotate').on === false, 'turned on only at the computer itself', back)
     await kit.api('/tools/apps', { id: 'img-resize', on: false })
     ok((await kit.api('/settings')).user.toolsForApps?.['pdf-rotate'] === false && (await kit.api('/settings')).user.toolsForApps?.['img-resize'] === false, 'each switch kept on its own (one doesn\'t undo another)')
+    // Several at once (All On, All Off): on only at the computer, each as it's named.
+    const two = ['pdf-merge', 'pdf-compress']
+    const bulkOff = await kit.api('/tools/apps', { ids: two, on: false })
+    const offNow = (await kit.api('/tools/apps')).tools
+    ok(bulkOff.tools.every((x) => x.on === false) && two.every((id) => offNow.find((t) => t.id === id).on === false) && offNow.find((t) => t.id === 'pdf-split').on === true, 'several turned off at once (All Off), only those', bulkOff)
+    const bulkPhone = await raw('/tools/apps', { ids: two, on: true }, 'POST', { 'x-bridge-relay': 'phone-1' })
+    const bulkNope = await raw('/tools/apps', { ids: ['pdf-merge', 'pdf-wizard'], on: false }, 'POST')
+    ok(bulkPhone.status === 403 && bulkNope.status === 404 && (await kit.api('/tools/apps')).tools.find((t) => t.id === 'pdf-merge').on === false, 'several turned on: only at the computer; one that isn\'t a tool: none changed', { bulkPhone, bulkNope })
+    const bulkOn = await kit.api('/tools/apps', { ids: two, on: true })
+    ok(bulkOn.tools.every((x) => x.on === true), 'and on again at once (All On)', bulkOn)
 
     // Through MCP.
     fs.mkdirSync(path.join(kit.home, 'Projects'), { recursive: true })
@@ -257,6 +292,25 @@ try {
     ok(nope.status === 1 && /There's no tool called pdf-wizard for Terminal\. bridge-ai tool list says which there are\./.test(nope.stderr), 'a tool that isn\'t one: said', nope.stderr)
     const bad = cli('tool', 'run', 'pdf-compress', '--opt', 'level')
     ok(bad.status === 2 && /--opt takes <name>=<value>/.test(bad.stderr) && /Usage: bridge-ai tool list/.test(bad.stderr), 'not used right: how to, and exit 2', bad.stderr)
+    // `bridge-ai tool <name>`: the same as run; --json: a failure as a script reads it, on stdout.
+    const short = cli('tool', 'hash', '--in', 'Report.pdf')
+    ok(short.status === 0 && /SHA-256\s+[0-9a-f]{64}/.test(short.stdout), 'bridge-ai tool <name>: the same as tool run <name>', short.stdout + short.stderr)
+    const shortJ = cli('tool', 'pdf-extract', 'Report.pdf', '--opt', 'pages=1', '--json')
+    let sj = null
+    try { sj = JSON.parse(shortJ.stdout) } catch { /* said below */ }
+    ok(shortJ.status === 0 && sj?.ok === true && sj.state === 'done' && sj.made[0].path === D('Report (pages 1).pdf'), 'and with --json, ok: true and what it made', shortJ.stdout.slice(0, 300) + shortJ.stderr)
+    const asJson = (r) => { try { return JSON.parse(r.stdout) } catch { return null } }
+    const offJ = cli('tool', 'pdf-rotate', '--in', 'Report.pdf', '--json')
+    const oj = asJson(offJ)
+    ok(offJ.status === 1 && oj?.ok === false && oj.error === 'Rotate Pages is turned off for AI apps and Terminal.' && /Tools They Can Run\.$/.test(oj.fix || '') && !offJ.stderr.trim(), '--json, one turned off: { ok: false, error, fix } on stdout, nothing on stderr, exit 1', offJ.stdout + offJ.stderr)
+    const nopeJ = asJson(cli('tool', 'pdf-wizard', '--in', 'Report.pdf', '--json'))
+    ok(nopeJ?.ok === false && /no tool called pdf-wizard/.test(nopeJ.error) && /bridge-ai tool list/.test(nopeJ.fix || ''), '--json, a tool that isn\'t one: said, with what to do', nopeJ)
+    const noFolderJ = asJson(cli('tool', 'run', 'pdf-compress', '--in', 'Report.pdf', '--out', '~/Nowhere', '--json'))
+    ok(noFolderJ?.ok === false && /There's no folder Nowhere/.test(noFolderJ.error) && /Make it first/.test(noFolderJ.fix || ''), '--json, a folder that isn\'t there: its why and its fix apart', noFolderJ)
+    const badJ = cli('tool', 'run', 'pdf-compress', '--opt', 'level', '--json')
+    ok(badJ.status === 2 && asJson(badJ)?.ok === false && /--opt takes <name>=<value>/.test(asJson(badJ).error) && /Usage: bridge-ai tool list/.test(asJson(badJ).fix || ''), '--json, not used right: said as JSON too, with how to, and exit 2', badJ.stdout + badJ.stderr)
+    const downJ = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'cli.js'), 'tool', 'list', '--json'], { encoding: 'utf8', env: { ...process.env, HOME: kit.home, BRIDGE_HOME: kit.data, BRIDGE_URL: 'http://127.0.0.1:9' }, timeout: 30000 })
+    ok(downJ.status === 1 && /Bridge AI isn't running/.test(asJson(downJ)?.error || ''), '--json, Bridge AI not running: said as JSON', downJ.stdout + downJ.stderr)
     const help = cli('help')
     ok(/bridge-ai tool list \[--json\]/.test(help.stdout) && /bridge-ai tool run <name> --in <file>/.test(help.stdout), 'bridge-ai help lists it', help.stdout.match(/bridge-ai tool.*/g))
     const down = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'cli.js'), 'tool', 'list'], { encoding: 'utf8', env: { ...process.env, HOME: kit.home, BRIDGE_HOME: kit.data, BRIDGE_URL: 'http://127.0.0.1:9' }, timeout: 30000 })

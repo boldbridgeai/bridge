@@ -606,6 +606,23 @@ export const bridgeMcp = {
     }
     return { ok: true, note: `Added to ${a.label} (${short(spec.file())}). ${a.restart}` }
   },
+  // Taken out of an app again (Remove beside Added): only Bridge AI's own entry (bridge-ai), as the
+  // app's own CLI removes it (user scope) or by the same edit Add makes, backed up first, every other
+  // server and setting kept; a VS Code file with comments is left for you to edit, as Add leaves it.
+  // At this computer only (the route says).
+  async remove(id, installed) {
+    const a = BRIDGE_APPS.find((x) => x.id === id)
+    if (!a) throw new Error(`Bridge AI can be removed from ${BRIDGE_APPS.map((x) => x.label).join(', ').replace(/, ([^,]+)$/, ' and $1')}`)
+    const spec = a.spec || SPECS[a.kind]
+    if (!hasBridge(spec)) return { ok: true, already: true, note: `${a.label} doesn't have Bridge AI.` }
+    if (a.kind) {
+      const agent = (await agentsWithMcp(installed)).find((x) => x.kind === a.kind) || { kind: a.kind, label: a.label, path: null }
+      await removeFrom(agent, BRIDGE)
+    } else {
+      await editJson(spec.file(), spec.format, spec.key, (map) => { if (!Object.hasOwn(map, BRIDGE)) return false; delete map[BRIDGE] })
+    }
+    return { ok: true, note: `Removed from ${a.label} (${short(spec.file())}). Its other servers are as they were. Once ${a.label} starts again, it won't use Bridge AI.` }
+  },
 }
 
 // ---------- The bridge-ai command, in Terminal ----------

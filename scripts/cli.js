@@ -504,17 +504,36 @@ async function nightlyCmd(args) {
 // `bridge-ai mcp` asks it: only the ones you let AI apps and Terminal run (Settings › MCP Servers ›
 // Tools They Can Run; an AI agent in a terminal can run this too). list: each with what it takes and
 // its options; run: one on files on this computer, what it makes beside them or in --out (never over
-// a file, nor anywhere else), waited for, its progress said on a terminal; Ctrl+C stops it. --json:
-// what a script reads. A failure says why and what would fix it, and exits 1 (2: not used right).
+// a file, nor anywhere else), waited for, its progress said on a terminal; Ctrl+C stops it. `bridge-ai
+// tool <name> …` is the same as `tool run <name> …`. --json: what a script reads, a failure too
+// ({ ok: false, error, fix } on stdout). A failure says why and what would fix it, and exits 1 (2: not
+// used right).
 const TOOL_USE = 'Usage: bridge-ai tool list [--json]\n       bridge-ai tool run <name> --in <file> [--in <file>...] [--out <folder>] [--opt <name>=<value>...] [--json]'
 const optWords = (o) => `${o.id}=${o.type === 'choice' ? o.choices.map(([v]) => v).join('|') : o.type === 'check' ? 'on|off' : `<${o.type === 'pages' ? 'pages' : o.type === 'number' ? 'number' : 'text'}>`}${o.default !== undefined && o.default !== '' ? ` (default ${o.default === true ? 'on' : o.default === false ? 'off' : o.default})` : ''}${o.required ? ' (needed)' : ''}`
 const takesWords = (t) => `${t.files === 'join' ? (t.max && t.max === t.min ? `${t.min} files` : `${t.min || 1}+ files made into one`) : t.files === 'one' ? 'one file' : 'files, each on its own'}: ${t.takes?.includes('*') ? 'any file' : (t.takes || []).join(' ')}`
 const OFF_WHERE = `${placeEn('mcp-server')} › Tools They Can Run`
 const fromHome = (p) => path.resolve(String(p).replace(/^~(?=$|[\\/])/, os.homedir()))
 async function toolCmd(args) {
-  const [sub, ...rest] = args
-  const json = rest.includes('--json')
-  if (!sub || sub === 'list' || sub === 'ls') {
+  const json = args.includes('--json')
+  if (!json) return toolDo(args, false).catch((e) => { throw e.fix && !e.message.includes(e.fix) ? new Error(`${e.message} ${e.fix}`) : e })
+  // --json: a failure, as a script reads it, on stdout.
+  try { await toolDo(args, true) } catch (e) {
+    console.log(JSON.stringify({ ok: false, error: e.message, fix: e.fix || null }, null, 2))
+    process.exit(e.usage ? 2 : 1)
+  }
+}
+// Not used right: how to (exit 2).
+function misuse(why, json) {
+  if (json) throw Object.assign(new Error(why), { fix: TOOL_USE, usage: true })
+  console.error(`${why}\n${TOOL_USE}`)
+  process.exit(2)
+}
+async function toolDo(args, json) {
+  const [first, ...more] = args
+  if (first === 'help' || first === '--help' || first === '-h') return console.log(TOOL_USE)
+  // `bridge-ai tool <name> …`: run, by its name.
+  const [sub, ...rest] = first && !first.startsWith('--') && !['list', 'ls', 'run'].includes(first) ? ['run', first, ...more] : [first, ...more]
+  if (!sub || sub === 'list' || sub === 'ls' || sub === '--json') {
     const { tools } = await api('/tools/apps')
     if (json) return console.log(JSON.stringify(tools.map((t) => ({ id: t.id, name: t.name, about: t.about, on: t.on, files: t.files, takes: t.takes, min: t.min, max: t.max, options: t.opts.filter((o) => o.type !== 'password').map((o) => ({ id: o.id, type: o.type, ...(o.choices ? { choices: o.choices.map(([v]) => v) } : {}), ...(o.default !== undefined ? { default: o.default } : {}), ...(o.required ? { required: true } : {}) })), ...(t.touches ? { touches: t.touches } : {}) })), null, 2))
     const on = tools.filter((t) => t.on)
@@ -525,34 +544,35 @@ async function toolCmd(args) {
     if (on.length) console.log(DIM('\nRun one: bridge-ai tool run pdf-compress --in report.pdf --opt level=small'))
     return
   }
-  if (sub !== 'run') { console.error(TOOL_USE); process.exit(2) }
+  if (sub !== 'run') return misuse(`Unknown: ${sub}.`, json)
   const ins = []
   const opts = {}
   let out = null
   let name = null
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]
-    const val = () => { const v = a.includes('=') ? a.slice(a.indexOf('=') + 1) : rest[++i]; if (v == null || v === '') { console.error(`${a.split('=')[0]} needs a value.\n${TOOL_USE}`); process.exit(2) } return v }
+    const val = () => { const v = a.includes('=') ? a.slice(a.indexOf('=') + 1) : rest[++i]; if (v == null || v === '') misuse(`${a.split('=')[0]} needs a value.`, json); return v }
     if (a === '--json') continue
     if (a === '--in' || a.startsWith('--in=')) ins.push(fromHome(val()))
     else if (a === '--out' || a.startsWith('--out=')) out = fromHome(val())
     else if (a === '--opt' || a.startsWith('--opt=')) {
       const kv = val()
       const at = kv.indexOf('=')
-      if (at < 1) { console.error(`--opt takes <name>=<value>, like --opt level=small.\n${TOOL_USE}`); process.exit(2) }
+      if (at < 1) misuse('--opt takes <name>=<value>, like --opt level=small.', json)
       const v = kv.slice(at + 1)
       opts[kv.slice(0, at)] = /^(on|true|yes)$/i.test(v) ? true : /^(off|false|no)$/i.test(v) ? false : v
-    } else if (a.startsWith('--')) { console.error(`Unknown: ${a}.\n${TOOL_USE}`); process.exit(2) } else if (!name) name = a
+    } else if (a.startsWith('--')) misuse(`Unknown: ${a}.`, json)
+    else if (!name) name = a
     else ins.push(fromHome(a))
   }
-  if (!name) { console.error(`Which tool? bridge-ai tool list says which there are.\n${TOOL_USE}`); process.exit(2) }
+  if (!name) return misuse('Which tool? bridge-ai tool list says which there are.', json)
   const { tools } = await api('/tools/apps')
   const t = tools.find((x) => x.id === name || x.name.toLowerCase() === name.toLowerCase())
-  if (!t) throw new Error(`There's no tool called ${name} for Terminal. bridge-ai tool list says which there are.`)
-  if (!t.on) throw new Error(`${t.name} is turned off for AI apps and Terminal. You can turn it on in Bridge AI: ${OFF_WHERE}.`)
-  if (!ins.length) { console.error(`Give the files: --in <file>, once for each.\n${TOOL_USE}`); process.exit(2) }
+  if (!t) throw Object.assign(new Error(`There's no tool called ${name} for Terminal.`), { fix: 'bridge-ai tool list says which there are.' })
+  if (!t.on) throw Object.assign(new Error(`${t.name} is turned off for AI apps and Terminal.`), { fix: `You can turn it on in Bridge AI: ${OFF_WHERE}.` })
+  if (!ins.length) return misuse('Give the files: --in <file>, once for each.', json)
   let j
-  try { j = await api('/tools/run', { method: 'POST', body: { tool: t.id, inputs: ins.map((file) => ({ file })), opts, door: 'cli', out, wait: 2000 } }) } catch (e) { throw new Error(`${e.message}${e.fix ? ` ${e.fix}` : ''}`) }
+  try { j = await api('/tools/run', { method: 'POST', body: { tool: t.id, inputs: ins.map((file) => ({ file })), opts, door: 'cli', out, wait: 2000 } }) } catch (e) { throw json ? e : new Error(`${e.message}${e.fix ? ` ${e.fix}` : ''}`) }
   // Ctrl+C: the job stops too, leaving nothing made.
   const stop = () => { api(`/tools/jobs/${j.id}/stop`, { method: 'POST' }).catch(() => {}).finally(() => { if (process.stderr.isTTY) process.stderr.write('\n'); console.error(`Stopped ${t.name}. Nothing was made.`); process.exit(130) }) }
   process.once('SIGINT', stop)
@@ -564,7 +584,7 @@ async function toolCmd(args) {
   process.removeListener('SIGINT', stop)
   if (tty) process.stderr.write('\r\x1b[K')
   if (json) {
-    console.log(JSON.stringify({ tool: j.tool, state: j.state, made: j.outputs.map((o) => ({ name: o.name, path: o.full, size: o.size, folder: !!o.folder })), notes: j.notes, ...(j.text ? { text: j.text } : {}), ...(j.data ? { found: j.data } : {}), ...(j.error ? { error: j.error.why, fix: j.error.fix } : {}) }, null, 2))
+    console.log(JSON.stringify({ ok: j.state === 'done', tool: j.tool, state: j.state, made: j.outputs.map((o) => ({ name: o.name, path: o.full, size: o.size, folder: !!o.folder })), notes: j.notes, ...(j.text ? { text: j.text } : {}), ...(j.data ? { found: j.data } : {}), ...(j.error ? { error: j.error.why, fix: j.error.fix } : {}) }, null, 2))
     if (j.state !== 'done') process.exit(1)
     return
   }
@@ -630,6 +650,7 @@ const run = {
   bridge-ai tool run <name> --in <file> [--in <file>...] [--out <folder>] [--opt <name>=<value>...] [--json]
                                 run one on files here: new files beside them (or in --out), never
                                 over one; it waits, and says what it made or why it couldn't
+                                (bridge-ai tool <name> … is the same; with --json a failure is JSON too)
   bridge-ai relay setup         put your phone relay on Cloudflare with an API token
                                 (asks for it, or reads CLOUDFLARE_API_TOKEN or stdin)${hostedBase() && accountsBase() ? `
   bridge-ai relay setup --hosted  use Bridge AI's relay instead, with your Bold Bridge account

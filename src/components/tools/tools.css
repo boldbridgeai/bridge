@@ -358,6 +358,20 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 @media (min-width: 1680px) {
   .modal.tl-dialog { width: min(760px, 100%); }
 }
+/* Its options, one under another as ever; Wider (its header's button, remembered in this browser):
+   the form at its widest, options side by side, the ones that need a whole line still across it. */
+.tl-opts { display: grid; gap: 12px; min-width: 0; }
+.tl-opt { min-width: 0; }
+@media (min-width: 961px) {
+  .modal.tl-dialog.tl-wide { width: min(920px, calc(100vw - 32px)); }
+  .tl-wide .tl-opts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; align-items: start; }
+  .tl-wide .tl-opt.full { grid-column: 1 / -1; }
+  .tl-wide .tl-file-list { max-height: 320px; }
+}
+/* (On a window too narrow for it to be any wider, there's no Wider.) */
+@media (max-width: 960px) {
+  .tl-dialog .modal-head .tl-wide-btn { display: none; }
+}
 /* As you left it: a quiet line under what the tool does, with Start Afresh. */
 .tl-kept-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: -4px 0 0; }
 .tl-kept-note .icon { flex: none; color: var(--ink-3); }

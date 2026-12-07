@@ -4175,6 +4175,9 @@ const toolsChanged = () => {
 }
 // A long job keeps the computer awake while it runs (awake.js, as a reachable phone does).
 const toolsAwake = awakeKeeper('Finishing a tool\'s job in Bridge AI')
+// The folders the tools (and what they keep of your work) stay out of: Bridge AI's own, and the ones
+// that hold keys.
+const toolsKeptOut = () => [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(os.homedir(), d))]
 tools.configure({
   root: ROOT, rootOf, safePath: files.safePath, locate: explorer.locate, notFromAfar: explorer.notFromAfar, uploads: UPLOADS,
   downloads: () => process.env.BRIDGE_DOWNLOADS || path.join(os.homedir(), 'Downloads'),
@@ -4196,7 +4199,7 @@ tools.configure({
   // drives by name; this computer's name, on the phone.
   kept: () => path.join(DATA, 'tools-kept.json'),
   guardOf: explorer.guardOf, cloudOf: explorer.cloudOf, mayLook: projects.mayLook, noteAsked: projects.noteAsked, drives: explorer.drives,
-  keptOut: () => [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(os.homedir(), d))],
+  keptOut: toolsKeptOut,
   name: () => relay.thisName(),
 })
 const toolsOff = featureOff('tools')
@@ -4218,8 +4221,10 @@ app.post('/api/tools/run', toolsOff, async (req, res) => {
 app.get('/api/tools/jobs', toolsOff, (req, res) => res.json(tools.active()))
 // Kept work (tools/kept.js): what you left in each tool's form, 7 days, on this computer; Keep Your
 // Work off (tools.keepWork: false), nothing. The same for this computer's window and a phone.
-keptWork.configure({ file: () => path.join(DATA, 'tools-work.json'), on: () => cfg.tools?.keepWork !== false })
-app.get('/api/tools/work', toolsOff, (req, res) => res.json({ on: cfg.tools?.keepWork !== false, days: KEPT_DAYS, items: keptWork.list() }))
+// Read back, each with only its files still there (one gone, or now in a folder Bridge AI keeps out
+// of, let go; from a device, one macOS hasn't let Bridge AI into yet not shown).
+keptWork.configure({ file: () => path.join(DATA, 'tools-work.json'), on: () => cfg.tools?.keepWork !== false, rootOf, safePath: files.safePath, notFromAfar: explorer.notFromAfar, keptOut: toolsKeptOut })
+app.get('/api/tools/work', toolsOff, wrap(async (req) => ({ on: cfg.tools?.keepWork !== false, days: KEPT_DAYS, items: await keptWork.list({ here: atComputer(req) }) })))
 app.put('/api/tools/work/:id', toolsOff, (req, res) => {
   try { res.json({ item: keptWork.put(String(req.params.id), req.body || {}) }) } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
 })
@@ -4230,13 +4235,15 @@ app.delete('/api/tools/work/:id', toolsOff, (req, res) => { keptWork.clear(Strin
 // that lets an app touch your files is a guardrail, as the MCP server's own is); off from anywhere.
 app.get('/api/tools/apps', toolsOff, wrap(async () => ({ tools: (await tools.forApps()).map((t) => ({ id: t.id, name: t.name, about: t.about, group: t.group, icon: t.icon, color: t.color || null, files: t.files, min: t.min || null, max: t.max || null, takes: t.takes, opts: t.opts || [], on: t.on, touches: t.touches || null })) })))
 const TOOLS_BY_ID = new Map(TOOL_LIST.map((t) => [t.id, t]))
+// { id, on }, or several at once ({ ids, on }: All On and All Off).
 app.post('/api/tools/apps', toolsOff, wrap(async (req) => {
-  const id = String(req.body?.id || '')
   const on = req.body?.on === true
-  if (!TOOLS_BY_ID.has(id)) throw Object.assign(new Error('There\'s no tool by that name.'), { status: 404 })
+  const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(String))].slice(0, TOOL_LIST.length) : [String(req.body?.id || '')]
+  if (!ids.length || ids.some((id) => !TOOLS_BY_ID.has(id))) throw Object.assign(new Error('There\'s no tool by that name.'), { status: 404 })
   if (on) onComputer(req)
-  afterChange(settings.patch({ toolsForApps: { [id]: on } }))
-  return { id, on: appsMay(TOOLS_BY_ID.get(id), cfg.toolsForApps) }
+  afterChange(settings.patch({ toolsForApps: Object.fromEntries(ids.map((id) => [id, on])) }))
+  const said = ids.map((id) => ({ id, on: appsMay(TOOLS_BY_ID.get(id), cfg.toolsForApps) }))
+  return Array.isArray(req.body?.ids) ? { tools: said } : said[0]
 }))
 // The bridge-ai command in Terminal (mcp.js terminalCommand): whether it's on PATH, and added on PATH
 // only when you press Add the Command, at this computer.
@@ -6755,6 +6762,8 @@ app.get('/api/mcp-server', wrap(async () => ({
   calls: outside.recent(25), clients: outside.clients(), waiting: outside.waiting().length,
 })))
 app.post('/api/mcp-server/add', wrap((req) => { onComputer(req); return bridgeMcp.add(String(req.body?.app || ''), installed) }))
+// Taken out of an app again: only Bridge AI's own entry, at this computer only.
+app.post('/api/mcp-server/remove', wrap((req) => { onComputer(req); return bridgeMcp.remove(String(req.body?.app || ''), installed) }))
 // What other apps asked of you, answered from Needs You: keep or send (yes), discard or don't (no).
 app.post('/api/outside/:id', async (req, res) => {
   try { res.json(await outside.decide(req.params.id, req.body?.yes === true)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message }) }

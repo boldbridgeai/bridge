@@ -16,8 +16,9 @@
 // /mcp over HTTP: only with the key, never from a page, headers checked, 405 for GET. Added in one
 // click to Claude Code, Claude Desktop, Cursor, Codex, VS Code, Windsurf and LM Studio (made-up
 // configs in a stand-in home, BRIDGE_MCP_HOME), each as its docs say, every other server and setting
-// in them kept, each file backed up first, and one with comments left alone (they'd be lost); and the
-// command it's given answers. And Settings › Agents
+// in them kept, each file backed up first, and one with comments left alone (they'd be lost); taken
+// out again (Remove) the same way, only its own entry, at the computer only; and the command it's
+// given answers. And Settings › Agents
 // & Models › MCP Servers' card in the browser (BRIDGE_TEST_BROWSER), light and dark, with no Beta
 // mark, and a suggestion in Needs You.
 import fs from 'node:fs'
@@ -330,6 +331,39 @@ try {
   ok(/Roadmap/.test(line || ''), 'the command they were given answers, from anywhere, as this Bridge AI', line)
   viaCmd.stdin.end()
 
+  // ---------- Taken out of an app again (Remove) ----------
+  // Only Bridge AI's own entry, every other server and setting kept, the first backup as it was; never
+  // from a device through the relay; VS Code's file with comments left as it is, as Add leaves it.
+  const surfAdded = fs.readFileSync(surfFile, 'utf8')
+  const fromPhone = await fetch(`${kit.url}/api/mcp-server/remove`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bridge-relay': 'phone-test' }, body: JSON.stringify({ app: 'windsurf' }) })
+  ok(fromPhone.status === 403 && fs.readFileSync(surfFile, 'utf8') === surfAdded, 'Remove: only at the computer itself (a phone through the relay is refused, the file as it was)', fromPhone.status)
+  const removed = {}
+  for (const id of ['windsurf', 'lmstudio', 'vscode', 'cursor', 'claude-code']) removed[id] = await kit.api('/mcp-server/remove', { app: id }).catch((e) => ({ error: e.message }))
+  ok(Object.entries(removed).every(([, r]) => r.ok && /^Removed from .+ Its other servers are as they were\./.test(r.note)), 'each removed in one click, saying from where and that the rest is as it was', removed)
+  const surfGone = JSON.parse(fs.readFileSync(surfFile, 'utf8')).mcpServers
+  const lmGone = JSON.parse(fs.readFileSync(lmFile, 'utf8')).mcpServers
+  const codeGone = JSON.parse(fs.readFileSync(codeFile, 'utf8'))
+  ok(!surfGone['bridge-ai'] && surfGone.figma?.env?.FIGMA_TOKEN === 'figd_secret', 'Windsurf: bridge-ai gone, its own server (and its token) kept', surfGone)
+  ok(!lmGone['bridge-ai'] && lmGone['hf-mcp-server']?.headers?.Authorization === 'Bearer hf_x' && fs.readFileSync(lmFile, 'utf8').startsWith('{\n    "mcpServers"'), 'LM Studio: bridge-ai gone, its own kept, in its four-space layout', lmGone)
+  ok(!codeGone.servers['bridge-ai'] && codeGone.servers.github?.url === 'https://api.githubcopilot.com/mcp/' && codeGone.inputs?.[0]?.id === 'gh-token', 'VS Code: bridge-ai gone, its own server and inputs kept', codeGone)
+  ok(!JSON.parse(fs.readFileSync(path.join(mh, '.cursor', 'mcp.json'), 'utf8')).mcpServers?.['bridge-ai'] && !JSON.parse(fs.readFileSync(path.join(mh, '.claude.json'), 'utf8')).mcpServers?.['bridge-ai'], 'Cursor and Claude Code: bridge-ai gone')
+  ok(fs.readFileSync(`${surfFile}.bridge-ai.bak`, 'utf8') === surfBefore && fs.readFileSync(`${lmFile}.bridge-ai.bak`, 'utf8') === lmBefore && fs.readFileSync(`${codeFile}.bridge-ai.bak`, 'utf8') === codeBefore, 'the backup is still the file as it was before Bridge AI first changed it')
+  const appsGone = (await kit.api('/mcp-server')).apps
+  ok(['windsurf', 'lmstudio', 'vscode', 'cursor', 'claude-code'].every((id) => !appsGone.find((a) => a.id === id).added) && appsGone.find((a) => a.id === 'codex').added, 'each shows it\'s not added any more (and Codex, not removed, still is)', appsGone)
+  const surfNone = fs.readFileSync(surfFile, 'utf8')
+  const again = await kit.api('/mcp-server/remove', { app: 'windsurf' })
+  const noApp = await kit.api('/mcp-server/remove', { app: 'notepad' }).catch((e) => ({ error: e.message }))
+  ok(again.already && /doesn't have Bridge AI/.test(again.note) && fs.readFileSync(surfFile, 'utf8') === surfNone && /can be removed from Claude Code, .* and LM Studio/.test(noApp.error || ''), 'removing again changes nothing; an app it doesn\'t know is said', { again, noApp })
+  // VS Code's file, with Bridge AI in it and a comment added since: left as it is, and said.
+  await kit.api('/mcp-server/add', { app: 'vscode' })
+  const codeCommented = fs.readFileSync(codeFile, 'utf8').replace('{\n', '{\n  // mine\n')
+  fs.writeFileSync(codeFile, codeCommented)
+  const keptComment = await kit.api('/mcp-server/remove', { app: 'vscode' }).catch((e) => ({ error: e.message }))
+  ok(/has comments; edit it by hand so they aren't lost/.test(keptComment.error || '') && fs.readFileSync(codeFile, 'utf8') === codeCommented, 'Remove from a VS Code file with comments: left as it is, saying why', keptComment)
+  fs.writeFileSync(codeFile, codeCommented.replace('  // mine\n', ''))
+  for (const id of ['windsurf', 'lmstudio', 'cursor', 'claude-code']) await kit.api('/mcp-server/add', { app: id })
+  ok((await kit.api('/mcp-server')).apps.every((a) => a.added), 'added again: each as it was')
+
   // ---------- In the browser ----------
   ;({ b } = await browser())
   const which = b.browserType().name()
@@ -354,7 +388,7 @@ try {
     // Each line one sentence, its verb in bold (in a language's own order once translated).
     const lines = await card.locator('.mcp-shared li').evaluateAll((ls) => ls.map((l) => ({ b: l.querySelector('b')?.innerText.trim(), text: l.innerText.trim() })))
     ok(JSON.stringify(lines.map((l) => l.b)) === '["Read","Make","Suggest","Never"]' && lines.every((l) => l.text.startsWith(`${l.b} `) && !l.text.includes('*')), `(${mode}) each thing they can do starts with its verb in bold`, lines)
-    ok(['Claude Code', 'Claude Desktop', 'Cursor', 'Codex', 'VS Code', 'Windsurf', 'LM Studio'].every((n) => words.includes(n)) && (await card.locator('.mcp-apps .mcp-tag.good').count()) === 7, 'each app here, shown added', words)
+    ok(['Claude Code', 'Claude Desktop', 'Cursor', 'Codex', 'VS Code', 'Windsurf', 'LM Studio'].every((n) => words.includes(n)) && (await card.locator('.mcp-apps .mcp-tag.good').count()) === 7 && (await card.locator('.mcp-apps .mcp-app-acts button', { hasText: 'Remove' }).count()) === 7, 'each app here, shown added, with Remove beside it', words)
     ok(/Let them send work to your agents/.test(words) && await card.getByRole('checkbox', { name: /Let them send work/ }).isChecked(), 'sending to agents: on, with what it means')
     ok((await card.locator('.mcp-calls li').count()) > 0 && /Test Client|HTTP Client|Old HTTP/.test(words), 'the recent calls: which app and what')
     await card.locator('.mcp-byhand summary').click()
@@ -374,8 +408,17 @@ try {
     ok(!!(await until(async () => (await p.locator('.mcp-self-body').count()) === 0 && (await kit.api('/config')).features?.['mcp-server'] === false && (await kit.api('/settings')).user.mcpServer?.on === false, 15000)), 'its switch turns it off (its own setting), and the rest folds away', { body: await p.locator('.mcp-self-body').count(), checked: await sw.isChecked(), trial: (await kit.api('/config')).trials })
     await sw.check()
     ok(!!(await until(async () => (await p.locator('.mcp-self-body').count()) === 1 && (await kit.api('/config')).features?.['mcp-server'] === true, 15000)), 'and on again')
+    // Remove, in the card: LM Studio's own server kept, the row back to Add, what happened said.
+    const lmRow = p.locator('.mcp-apps li[data-app="lmstudio"]')
+    await lmRow.getByRole('button', { name: 'Remove Bridge AI from LM Studio' }).click()
+    await lmRow.locator('.mcp-app-said.ok').waitFor({ timeout: 10000 })
+    const lmNow = JSON.parse(fs.readFileSync(lmFile, 'utf8')).mcpServers
+    ok(/Removed from LM Studio/.test(await lmRow.innerText()) && !lmNow['bridge-ai'] && !!lmNow['hf-mcp-server'] && !!(await until(async () => (await lmRow.getByRole('button', { name: 'Add' }).count()) === 1, 8000)), 'Remove in the card: only Bridge AI\'s entry goes, said, and the row offers Add again', await lmRow.innerText())
+    await lmRow.getByRole('button', { name: 'Add' }).click()
+    ok(!!(await until(async () => (await lmRow.locator('.mcp-tag.good').count()) === 1, 8000)), 'and Add puts it back')
     await ctx.close()
   }
+
   {
     // Needs You: the suggestion, the app's words as its own, kept from there.
     const { ctx, p } = await page(b, kit.url)
