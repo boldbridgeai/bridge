@@ -13,7 +13,7 @@
 //   Nothing sent: no request leaves for another host, and none goes to the computer for a sum.
 //   Screenshots in light and dark, on a computer and a phone.
 import http from 'node:http'
-import { startKit, checks, until, sleep, browser, page, shot } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot as shotNow } from '../lib/harness.mjs'
 
 const { ok, done } = checks('calc-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -28,6 +28,11 @@ await new Promise((r) => bank.listen(0, '127.0.0.1', r))
 const kit = await startKit('calc-ui', { env: () => ({ BRIDGE_RATES_URL: `http://127.0.0.1:${bank.address().port}/eurofxref-daily.xml` }) })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
+// A screenshot once what's opening has finished fading in.
+const shot = async (p, name) => {
+  await p.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getComputedTiming?.().iterations !== Infinity).map((x) => x.finished.catch(() => {})))).catch(() => {})
+  return shotNow(p, name)
+}
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 // What the page copies, kept for the test (a browser in a test can't always read the clipboard).
 const copies = (ctx) => ctx.addInitScript(() => { const got = window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { got.push(x) }, readText: async () => got.at(-1) || '' } }) })
@@ -163,7 +168,7 @@ try {
     await dlg.locator('#cc-rate').fill('8.5')
     ok(!!(await until(async () => /43,391\.16/.test(await dlg.locator('.cc-big').innerText()), 3000)), 'a field changed: worked out again (8.5%: ₹43,391.16)', await dlg.locator('.cc-big').innerText())
     await dlg.locator('#cc-years').fill('')
-    ok(!!(await until(async () => /Fill in Years/.test(await dlg.locator('.tl-error').innerText().catch(() => '')), 3000)), 'a field emptied: it says which to fill in', await dlg.innerText())
+    ok(!!(await until(async () => /Fill in Years/.test(await dlg.locator('.cc-need').innerText().catch(() => '')), 3000)) && !(await dlg.locator('.tl-error').count()), 'a field emptied: it says which to fill in (not as an error)', await dlg.innerText())
     await dlg.locator('.cc-back').click()
     // A chip and a form of each kind.
     for (const [m, id, check] of [['units', 'convert', /cm$/], ['dates', 'until', /days?$|Today/], ['grades', 'gpa', /^\d\.\d\d$/], ['saas', 'mrr', /MRR$/], ['percent', 'percent', /^360$/], ['money', 'tip', /^\d/], ['business', 'margin', /%$/], ['maths', 'quadratic', /^x = /]]) {

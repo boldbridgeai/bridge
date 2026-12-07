@@ -148,7 +148,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
             return 'keep'
           } })
       }
-      for (const f of calc.find(q).slice(0, 3)) out.push({ id: `c:${f.id}:${f.as || ''}`, group: t('Calculators'), label: t(f.as || f.name), sub: t(f.about), icon: 'calculator', score: 55, run: () => calc.openCalc({ calc: f.id, preset: f.preset }) })
+      if (ql.length >= 3) for (const f of calc.find(q).slice(0, 3)) out.push({ id: `c:${f.id}:${f.as || ''}`, group: t('Calculators'), label: t(f.as || f.name), sub: t(f.about), icon: 'calculator', score: 55, run: () => calc.openCalc({ calc: f.id, preset: f.preset }) })
     }
     for (const f of files) out.push({ id: `f:${f}`, group: active?.label ? t('Files in {name}', { name: active.label }) : t('Files in folder'), label: f.split('/').pop(), sub: f, icon: 'file', text: f, score: 30, run: () => onOpenFile(active.id, f) })
     // The manual's parts that answer it, a few words or more typed: Help opens at the one picked.

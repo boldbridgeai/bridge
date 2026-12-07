@@ -52,7 +52,7 @@ const UNIT_CALCS = [
     id: 'convert', mode: 'units', name: tx('Unit Converter'), about: tx('Length, weight, volume, area, temperature, speed, time, data and more.'),
     covers: ['Unit Converter', 'Kg to Lbs Converter', 'Lbs to Kg Converter', 'Oz to Grams Converter', 'Grams to Oz Converter', 'Stone to Kg Converter', 'Kg to Stone Converter', 'Cm to Inches Converter', 'Inches to Cm Converter', 'Feet to Meters Converter', 'Meters to Feet Converter', 'Km to Miles Converter', 'Miles to Km Converter', 'Mm to Inches Converter', 'Inches to Mm Converter', 'Feet to Cm Converter', 'Cm to Feet Converter', 'Celsius to Fahrenheit', 'Fahrenheit to Celsius', 'Celsius to Kelvin', 'Ml to Oz Converter', 'Oz to Ml Converter', 'Liters to Gallons Converter', 'Gallons to Liters Converter', 'Cups to Ml Converter', 'Square Feet to Square Meters', 'Acres to Hectares Converter', 'Mph to Km/h Converter', 'Km/h to Mph Converter', 'MB to GB Converter', 'GB to TB Converter', 'Length Converter', 'Weight Converter', 'Temperature Converter', 'Volume Converter', 'Area Converter', 'Speed Converter'],
     presets: {
-      'Kg to Lbs Converter': conv('kg', 'lb', 'mass'), 'Lbs to Kg Converter': conv('lb', 'kg', 'mass'), 'Oz to Grams Converter': conv('oz', 'g', 'mass'), 'Grams to Oz Converter': conv('g', 'oz', 'mass'), 'Stone to Kg Converter': conv('stone', 'kg', 'mass'), 'Kg to Stone Converter': conv('kg', 'stone', 'mass'),
+      'Kg to Lbs Converter': conv('kg', 'lb', 'mass'), 'Lbs to Kg Converter': conv('lb', 'kg', 'mass'), 'Oz to Grams Converter': conv('oz', 'g', 'mass'), 'Grams to Oz Converter': conv('g', 'oz', 'mass'), 'Stone to Kg Converter': conv('st', 'kg', 'mass'), 'Kg to Stone Converter': conv('kg', 'st', 'mass'),
       'Cm to Inches Converter': conv('cm', 'in', 'length'), 'Inches to Cm Converter': conv('in', 'cm', 'length'), 'Feet to Meters Converter': conv('ft', 'm', 'length'), 'Meters to Feet Converter': conv('m', 'ft', 'length'), 'Km to Miles Converter': conv('km', 'mi', 'length'), 'Miles to Km Converter': conv('mi', 'km', 'length'), 'Mm to Inches Converter': conv('mm', 'in', 'length'), 'Inches to Mm Converter': conv('in', 'mm', 'length'), 'Feet to Cm Converter': conv('ft', 'cm', 'length'), 'Cm to Feet Converter': conv('cm', 'ft', 'length'),
       'Celsius to Fahrenheit': conv('c', 'f', 'temp'), 'Fahrenheit to Celsius': conv('f', 'c', 'temp'), 'Celsius to Kelvin': conv('c', 'k', 'temp'), 'Ml to Oz Converter': conv('ml', 'fl oz', 'volume'), 'Oz to Ml Converter': conv('fl oz', 'ml', 'volume'), 'Liters to Gallons Converter': conv('l', 'gallon', 'volume'), 'Gallons to Liters Converter': conv('gallon', 'l', 'volume'), 'Cups to Ml Converter': conv('cup', 'ml', 'volume'),
       'Square Feet to Square Meters': conv('ft2', 'm2', 'area'), 'Acres to Hectares Converter': conv('acre', 'hectare', 'area'), 'Mph to Km/h Converter': conv('mph', 'km/h', 'speed'), 'Km/h to Mph Converter': conv('km/h', 'mph', 'speed'), 'MB to GB Converter': conv('mb', 'gb', 'data'), 'GB to TB Converter': conv('gb', 'tb', 'data'),
@@ -194,15 +194,18 @@ const NAMED = [...MONEY, ...BUSINESS, ...GRADES, ...ORDER.map((id) => BY_ID.get(
 function ctxOf(o = {}) {
   let zone = o.zone
   if (!zone) { try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { zone = 'UTC' } }
-  return { locale: o.locale || 'en-US', now: o.now ?? Date.now(), zone, rates: o.rates || null, random: o.random || null }
+  // (No language given: this device's, so dates and the clock are as it writes them.)
+  let locale = o.locale
+  if (!locale) { try { locale = Intl.DateTimeFormat().resolvedOptions().locale || 'en-US' } catch { locale = 'en-US' } }
+  return { locale, now: o.now ?? Date.now(), zone, rates: o.rates || null, random: o.random || null }
 }
 const finish = (r, id, values = null) => {
   if (!r) return null
   const c = BY_ID.get(r.id && BY_ID.has(r.id) ? r.id : id)
   return { ...r, id: r.id || id, mode: c?.mode || 'maths', ...(values ? { values } : {}) }
 }
-// A form's Need as a why, naming the field.
-const asWhy = (e) => { if (e instanceof Need) return { why: e.message, ...e.at }; throw e }
+// A form's Need as a why, naming the field (need: what to fill in, not something wrong).
+const asWhy = (e) => { if (e instanceof Need) return { why: e.message, ...e.at, need: true }; throw e }
 
 export function calculate(line, opts = {}) {
   const s = String(line ?? '').trim()

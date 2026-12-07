@@ -39,7 +39,7 @@ let pending = null
 export function openCalc(start, door = 'palette') { pending = start; openTool('calc', [], door) }
 // An answer with its working, for Copy With Working (⌘↩ in ⌘K).
 export const working = (r) => [r.line, ...(r.rows || []).map(([k, v]) => `${t(k)}: ${v}`), r.note ? t(r.note) : null].filter(Boolean).join('\n')
-const whyOf = (r) => t(r.why, r)
+const whyOf = (r) => t(r.why, r.field ? { ...r, field: t(r.field) } : r)
 
 function Copy({ text, label, primary = false }) {
   const [said, setSaid] = useState(null)
@@ -70,7 +70,7 @@ function Answer({ r, onForm = null }) {
   if (!r) return null
   if (r.why) {
     return (
-      <div className={r.needsRates ? 'cc-need' : 'tl-error'} role={r.needsRates ? 'status' : 'alert'}>
+      <div className={r.needsRates || r.need ? 'cc-need' : 'tl-error'} role={r.needsRates || r.need ? 'status' : 'alert'}>
         <b>{whyOf(r)}</b>
         {r.needsRates && <span className="muted small">{t('From the European Central Bank, through your computer. Nothing else is fetched, and what you convert isn\'t sent.')}</span>}
         {r.needsRates && <div className="tl-acts"><RatesAsk /></div>}
