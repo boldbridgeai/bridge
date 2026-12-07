@@ -16,7 +16,8 @@
 //   in the window puts it on the computer's clipboard (a stand-in's: BRIDGE_TEST_CLIPBOARD) marked as
 //   a password (a Mac's Concealed type; Windows' formats that keep it out of clipboard history and the
 //   cloud), so Pass It leaves it alone, and takes it off again after its time unless something else
-//   was copied; only the window may (a program with the key, a browser tab: refused).
+//   was copied (a copy after it that fails doesn't stop that); only the window may (a program with
+//   the key, a browser tab: refused).
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, appKeysFor, asWindow, windowFetch, OUT } from '../lib/harness.mjs'
@@ -208,6 +209,17 @@ try {
     fs.writeFileSync(CLIP, JSON.stringify({ os: 'windows', count: 9, types: [], kind: 'empty' }))
     const w = await windowFetch(WINDOW)(`${kit.url}/api/tools/password/copy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'tq8-Rv2#mKx9' }) }).then((x) => x.json())
     ok(w.clears > 0 && ['ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard'].every((x) => clip().types.includes(x)) && clip().history === 0 && !!withheld({ os: 'windows', types: clip().types, history: 0 }), 'on Windows: kept out of clipboard history and the cloud clipboard', clip())
+    // A copy that couldn't be made leaves the password copied before it to come off in its time.
+    const copy = (text) => windowFetch(WINDOW)(`${kit.url}/api/tools/password/copy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
+    fs.writeFileSync(CLIP, JSON.stringify({ os: 'mac', count: 20, types: [], kind: 'empty' }))
+    const first = await copy('first-Pw-1').then((x) => x.json())
+    const kept = clip()
+    fs.rmSync(CLIP)
+    fs.mkdirSync(CLIP) // (the clipboard can't be written just now)
+    const second = await copy('second-Pw-2').then((x) => x.status)
+    fs.rmdirSync(CLIP)
+    fs.writeFileSync(CLIP, JSON.stringify(kept))
+    ok(first.clears > 0 && kept.text === 'first-Pw-1' && second >= 400 && await until(() => clip().kind === 'empty', 6000, 200), 'a copy that couldn\'t be made: the password copied before it still comes off in its time', { second, clip: clip() })
   })
   ok(!errors.length, 'no page errors', errors)
 

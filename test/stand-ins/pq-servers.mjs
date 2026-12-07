@@ -15,6 +15,10 @@
 //   ssh({ kex, software, together }): an identification line, then a KEXINIT offering kex (together:
 //     both in one write).
 //   silent(): takes the connection and never answers. closed(): a port nothing listens on.
+//   Servers out to hold a check up: drip({ empty }) turns Node.js's own handshake away, then answers
+//   Bridge AI's ClientHello with a ServerHello's header and the rest a byte a record (or empty
+//   records), a few hundred at a time; slowSmtp({ wait }) answers each step of STARTTLS just before
+//   the check's time for it, then never starts TLS.
 // hits: each connection, as { port, kind } (hybrids, old, tls, smtp, ssh, silent), to say what was
 // reached and how often. ca: the test's authority's certificate, as a file, to trust.
 import net from 'node:net'
@@ -209,6 +213,47 @@ export async function startPq(dir) {
         let got = ''
         const on = (d) => { got += d.toString('latin1'); if (got.includes('\n')) { sock.removeListener('data', on); sock.write(packet) } }
         sock.on('data', on)
+      })
+      return listen(srv)
+    },
+    async drip({ empty = false, records = 10900 } = {}) {
+      let conns = 0
+      const srv = net.createServer((sock) => {
+        const port = srv.address().port
+        sock.on('error', () => {})
+        if (conns++ === 0) { hits.push({ port, kind: 'tls' }); return sock.destroy() }
+        hits.push({ port, kind: 'drip' })
+        let sent = 0
+        let tm = null
+        sock.once('data', () => {
+          if (!empty) sock.write(Buffer.from([22, 3, 3, 0, 4, 2, 0x01, 0x00, 0x00])) // a ServerHello of 65,536 bytes, to come
+          tm = setInterval(() => {
+            if (sock.destroyed || sent >= records) return clearInterval(tm)
+            const n = Math.min(200, records - sent)
+            sent += n
+            sock.write(Buffer.concat(Array.from({ length: n }, () => Buffer.from(empty ? [22, 3, 3, 0, 0] : [22, 3, 3, 0, 1, 0x41]))))
+          }, 5)
+        })
+        sock.on('close', () => clearInterval(tm))
+      })
+      return listen(srv)
+    },
+    async slowSmtp({ wait = 1000 } = {}) {
+      const srv = net.createServer((sock) => {
+        hits.push({ port: srv.address().port, kind: 'smtp' })
+        sock.on('error', () => {})
+        const later = (line) => setTimeout(() => { if (!sock.destroyed) sock.write(line) }, wait)
+        later('220 slow.example.test ESMTP stand-in\r\n')
+        let buf = ''
+        sock.on('data', (d) => {
+          buf += d.toString('latin1')
+          for (let at = buf.indexOf('\r\n'); at >= 0; at = buf.indexOf('\r\n')) {
+            const line = buf.slice(0, at)
+            buf = buf.slice(at + 2)
+            if (/^EHLO /i.test(line)) later('250-slow.example.test\r\n250 STARTTLS\r\n')
+            else if (/^STARTTLS$/i.test(line)) later('220 2.0.0 Ready to start TLS\r\n')
+          }
+        })
       })
       return listen(srv)
     },
