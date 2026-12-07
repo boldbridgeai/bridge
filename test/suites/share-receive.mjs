@@ -13,6 +13,10 @@
 //   Limits: a file over 2 GB from a phone is turned away before anything is written, saying so.
 //   Only your own devices: a device this computer doesn't have (removed, or never paired) is turned
 //   away, saying to pair it; a folder the phone isn't allowed into (the home folder itself) too.
+//   Through another of your computers: a file a phone of its sends through it (it says so) is made
+//   safe and marked the same way; that computer's own copies keep their names. A phone sends files,
+//   never a folder (its names would be taken as they came). A link to nothing in the Inbox, with the
+//   name a file comes with, is stepped round ("name 2"), never waited on for ever.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -86,6 +90,40 @@ try {
   const big = await send('Video.mov', Buffer.alloc(0), { where: 'inbox' }, 2 * 1024 * 1024 * 1024 + 1)
   ok(big.status === 413 && big.code === 'tooBig' && /Video\.mov is 2\.0 GB: a file from a phone can be 2\.0 GB at most/.test(big.refused || ''), 'a file over 2 GB from a phone is turned away before anything is written, saying so', big)
   ok(!fs.readdirSync(INBOX).some((n) => /Video/.test(n)), 'and nothing of it is there')
+
+  // ---------- through another of your computers ----------
+  // Another of your computers, paired here (as one links: its kind said sealed), passing on what a
+  // phone of its sends through it (machines.js forHeaders), and copying something of its own.
+  const laptop = await linkAs(relay.url, { code: (await kit.api('/relay/pair', {})).pairing.code, name: 'Laptop', about: { name: 'Laptop', kind: 'computer' } })
+  await kit.api(`/relay/devices/${laptop.deviceId}/keep`, {})
+  const forPhone = [['x-bridge-for', '1'], ['x-bridge-for-id', 'pixel-1'], ['x-bridge-for-name', 'Pixel'], ['x-bridge-for-kind', 'phone']]
+  const viaLaptop = async (name, bytes, h = []) => {
+    const b = await laptop.request('POST', '/api/transfers/in', { key: `via-${Math.random().toString(36).slice(2)}`, name, files: [{ size: bytes.length }], to: { where: 'inbox' } }, [['content-type', 'application/json'], ...h])
+    if (b.status !== 200) return { refused: b.json?.error || `HTTP ${b.status}` }
+    await laptop.request('PUT', `/api/transfers/in/${b.json.id}/0?at=0`, bytes, [['content-type', 'application/octet-stream'], ['x-sha256', sha(bytes)], ...h])
+    await laptop.request('POST', `/api/transfers/in/${b.json.id}/0/done`, { sha256: sha(bytes) }, [['content-type', 'application/json'], ...h])
+    return (await laptop.request('POST', `/api/transfers/in/${b.json.id}/done`, {}, [['content-type', 'application/json'], ...h])).json
+  }
+  const v1 = await viaLaptop('bill\u202Efdp.command', Buffer.from('#!/bin/sh\necho ran\n'), forPhone)
+  ok(v1?.name === 'billfdp.command', 'a file a phone sends through another of your computers is made safe as a phone\'s is (the right-to-left mark taken out)', v1)
+  if (IS_MAC) {
+    const q = spawnSync('xattr', ['-p', 'com.apple.quarantine', path.join(INBOX, v1.name)], { encoding: 'utf8' })
+    ok(q.status === 0 && /Bridge AI/.test(q.stdout), 'and marked as from elsewhere, as a phone\'s is', q.stdout || q.stderr)
+  }
+  const v2 = await viaLaptop('.zshrc', Buffer.from('x'), forPhone)
+  ok(/^zshrc( \d+)?$/.test(v2?.name || ''), 'nor is a hidden name kept, through another computer', v2)
+  const v3 = await viaLaptop('.editorconfig', Buffer.from('root = true\n'))
+  ok(v3?.name === '.editorconfig', 'a copy of that computer\'s own keeps its name, as it did', v3)
+  laptop.close()
+  const folder = await phone.request('POST', '/api/transfers/in', { key: 'folder-1', name: '\u202Etxt.app', dir: true, files: [{ rel: '.hidden/run.command', size: 2 }], dirs: ['.hidden'], to: { where: 'inbox' } })
+  ok(folder.status === 400 && /one file at a time/.test(folder.json?.error || '') && !fs.readdirSync(INBOX).some((n) => n.includes('txt.app')), 'a phone can\'t send a folder (whose names would be taken as they came): it\'s said, and nothing is made', { status: folder.status, json: folder.json })
+  const r10 = await send('Re\u2028port\u3164\ufe0f.pdf', Buffer.from('%PDF-1.4\n'))
+  ok(r10.name === 'Report.pdf', 'what shows as nothing (a line separator, a Hangul filler, a variation selector) is taken out of a name', r10)
+  // A link to nothing where a file's name would go: the file lands beside it, at once.
+  fs.symlinkSync(path.join(kit.home, 'nowhere', 'gone.txt'), path.join(INBOX, 'Notes.txt'))
+  const t0 = Date.now()
+  const r11 = await Promise.race([send('Notes.txt', Buffer.from('notes\n')).catch((e) => ({ refused: e.message })), sleep(8000).then(() => ({ refused: 'no answer in 8 s' }))])
+  ok(r11.name === 'Notes 2.txt' && fs.lstatSync(path.join(INBOX, 'Notes.txt')).isSymbolicLink() && Date.now() - t0 < 8000, 'a link to nothing with that name in the Inbox is stepped round ("Notes 2.txt"), never waited on for ever, and left as it was', r11)
 
   // ---------- only your own devices ----------
   // A device this computer doesn't have, as the relay would name it (here with the key, as only the
