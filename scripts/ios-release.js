@@ -178,10 +178,11 @@ async function main() {
   if (check) return say(`\nReady to archive and upload Bridge AI ${version}: npm run mobile:ios:release`)
 
   if (!fs.existsSync(path.join(ROOT, 'node_modules', 'vite'))) fail('the repo\'s dependencies aren\'t installed: npm ci, then run this again.')
-  say('\nBuilding the demo and Cloud Agents (bundled in the app)...')
+  say('\nBuilding the demo, Cloud Agents and Tools (bundled in the app)...')
   const npm = (script, out) => run('npm', ['run', '--silent', script, '--', '--outDir', path.join(IOS, 'build', 'bundled', out), '--emptyOutDir', '--logLevel', 'warn'], x.env, script)
   npm('demo:build', 'demo')
   npm('cloud:build', 'cloud')
+  npm('tools:build', 'tools')
   say('Making the Xcode project...')
   run(gen, ['generate', '--spec', path.join(IOS, 'project.yml'), '--project', IOS, '--quiet'], x.env, 'xcodegen')
 

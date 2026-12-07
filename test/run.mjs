@@ -212,6 +212,7 @@ const SUITES = [
   { name: 'mention-mail', build: 'dist', browser: true, covers: [/^src\/components\/Composer\.jsx$/, /^src\/styles\.css$/, /^server\/(mail|mailparse|machines|index)\.js$/, /^test\/stand-ins\/(relay|mailbox)\.mjs$/, /^test\/stand-ins\/claude\.cjs$/] },
   // @screen: an agent given this computer's screen for a task (screenuse.js and what it uses).
   { name: 'screen-use', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(screenuse|screentools|screenmcp|remote|remoteinput|screentell|apiauth|queue|windowkey|relayproof|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^shared\/remote\.js$/, /^src\/components\/(ScreenUse|Composer|Console|Machines)\.jsx$/, /^src\/components\/remote\/(Capture|Here|ScreenView)\.jsx$/, /^src\/components\/remote\/remote\.css$/, /^src\/(pwa\.js|styles\.css)$/, /^desktop\/(main|preload)\.js$/, /^test\/stand-ins\/(relay\.mjs|claude\.cjs)$/, /^test\/lib\/linkclient\.mjs$/] },
+  { name: 'phone-tools', build: ['dist-tools', 'dist'], browser: true, minutes: 6, covers: [/^src\/phonetools\//, /^src\/(textkit|tools|calc|effwords|counts|download)\.js$/, /^src\/components\/tools\/(ToolsPage|ToolHost|Instant|fields)\.jsx$/, /^src\/components\/tools\/tools\.css$/, /^src\/components\/Icon\.jsx$/, /^shared\/pdfpages\.js$/, /^relay\/web\/(shell\.js|index\.html)$/, /^vite\.config\.js$/] },
   { name: 'demo-ui', build: 'dist-demo', browser: true, covers: [/^src\/demo\//, /^src\/standalone\//, /^src\/components\/meetings\//, /^src\/(App|api)\.jsx?$/, /^src\/chatmd\.js$/, /^src\/components\/(AiConsent|NeedsHome|NeedsYou|Console)\.jsx$/, /^src\/components\/(needshome|needsyou)\.css$/, /^src\/components\/tools\/ToolsPage\.jsx$/, /^vite\.config\.js$/] },
   // What an agent's reply is made of, as Chat draws it: lists, nested, numbered, and what only looks like one.
   { name: 'chat-markdown', build: null, covers: [/^src\/chatmd\.js$/, /^src\/components\/Console\.jsx$/] },
@@ -250,7 +251,7 @@ const SUITES = [
   // Bridge AI's tools (server/tools/, src/tools.js): each one's function on real files, every way in,
   // the launcher (⌘K and the Tools page), and the failures that say why. tools-mac: the Mac's own
   // helper (native/bridgetools), built and run on real files.
-  { name: 'tools', build: null, covers: [/^server\/tools\//, /^src\/tools\.js$/, /^server\/(files|explorer|counts|usagelog)\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/lib\/toolfiles\.mjs$/, /^test\/fixtures\/locked-rc4\.pdf$/] },
+  { name: 'tools', build: null, covers: [/^server\/tools\//, /^src\/tools\.js$/, /^shared\/pdfpages\.js$/, /^server\/(files|explorer|counts|usagelog)\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/lib\/toolfiles\.mjs$/, /^test\/fixtures\/locked-rc4\.pdf$/] },
   { name: 'tools-text', build: null, covers: [/^server\/tools\/(text|index|why)\.js$/, /^src\/tools\.js$/, /^server\/(voicespeak|doctext|chatmodels|modeljobs|usagelog)\.js$/, /^test\/stand-ins\/(bridgetools\.cjs|model\.mjs)$/, /^test\/lib\/toolfiles\.mjs$/] },
   // The local tools (src/textkit.js): the rules themselves, on odd input, and on files on the computer.
   { name: 'tools-local', build: null, covers: [/^src\/(textkit|tools)\.js$/, /^server\/tools\/(local|index)\.js$/, /^server\/(doctext|counts)\.js$/, /^shared\/telemetry-schema\.json$/, /^chief\/INSTRUCTIONS\.md$/, /^test\/lib\/toolfiles\.mjs$/] },
@@ -474,12 +475,14 @@ if (flag('--list')) {
 // reads outside src (shared/, the whiteboard's build step) and the packages installed: a build made
 // before `npm ci` can be missing a package, which Vite reports and still writes a page for.
 const newest = (dirs) => { let t = 0; const walk = (p) => { let st; try { st = fs.statSync(p) } catch { return } if (st.isDirectory()) { for (const f of fs.readdirSync(p)) walk(path.join(p, f)) } else t = Math.max(t, st.mtimeMs) }; for (const d of dirs) walk(path.join(ROOT, d)); return t }
-for (const out of [...new Set(pick.map((s) => s.build).filter(Boolean))]) {
+for (const out of [...new Set(pick.flatMap((s) => [].concat(s.build || [])))]) {
   const built = (() => { try { return fs.statSync(path.join(ROOT, out, 'index.html')).mtimeMs } catch { return 0 } })()
   if (newest(['src', 'public', 'shared', 'index.html', 'vite.config.js', 'scripts/whiteboard-assets.js', 'package-lock.json', 'node_modules/.package-lock.json']) > built) {
     console.log(`Building ${out} (the source is newer)…`)
-    const r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', out === 'dist' ? 'build' : 'demo:build'], { cwd: ROOT, stdio: 'ignore', shell: process.platform === 'win32' })
-    if (r.status !== 0) { console.error(`npm run ${out === 'dist' ? 'build' : 'demo:build'} failed`); process.exit(1) }
+    // (dist-demo: npm run demo:build; dist-tools: tools:build.)
+    const script = out === 'dist' ? 'build' : `${out.replace(/^dist-/, '')}:build`
+    const r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', script], { cwd: ROOT, stdio: 'ignore', shell: process.platform === 'win32' })
+    if (r.status !== 0) { console.error(`npm run ${script} failed`); process.exit(1) }
   }
 }
 

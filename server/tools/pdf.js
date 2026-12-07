@@ -6,57 +6,20 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFNumber, PDFString, PDFHexString, PDFNull, degrees } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFNumber, PDFString, PDFHexString } from 'pdf-lib'
 import { lock, unlock, locked, WrongPassword } from './pdfcrypt.js'
 import { why } from './why.js'
+import { readPdf, savePdf as save, pagesOf, splitParts, partName, copied, pictureAsPage, prune, gc, turnPages, putInOrder, leaveOut } from '../../shared/pdfpages.js'
+
+// (The work on pages is shared with the phone's own tools: shared/pdfpages.js.)
+export { pagesOf, prune, gc }
 
 // ---------- Reading one ----------
 const isPdf = (buf) => buf.subarray(0, 1024).includes('%PDF-')
-export async function load(input) {
-  const buf = await fsp.readFile(input.abs)
-  if (!isPdf(buf)) throw why(`${input.name} isn't a PDF inside: it may be damaged, or another kind of file named .pdf.`, 'Open it in its own app and save or export it as a PDF again.')
-  const damaged = () => why(`${input.name} couldn't be read as a PDF: it may be damaged.`, 'Open it in Preview or another PDF app, save it again, and try once more.')
-  let doc
-  try { doc = await PDFDocument.load(buf, { updateMetadata: false }) } catch (e) {
-    if (e?.name === 'EncryptedPDFError' || /encrypt/i.test(e?.message || '')) throw why(`${input.name} is locked with a password.`, 'Take its password off first with Remove Password, then try again.')
-    throw damaged()
-  }
-  // (pdf-lib takes a file with no pages' tree in it, and fails only once it's asked for its pages.)
-  try { if (!(doc.catalog instanceof PDFDict) || !doc.getPageCount()) throw new Error('no pages') } catch { throw damaged() }
-  return doc
-}
-const save = (doc, o = {}) => doc.save({ useObjectStreams: true, addDefaultPage: false, ...o })
-
-// Pages as people write them ("1-3, 5, 8-"), for a PDF of count pages: 0-based, in the order given.
-// groups: each part on its own ("1-3, 4-10" as two), for Split.
-export function pagesOf(spec, count, { groups = false } = {}) {
-  const parts = String(spec || '').split(/[,;]+/).map((s) => s.trim()).filter(Boolean)
-  if (!parts.length) throw why('Say which pages: like 1-3, 5.', null)
-  const out = []
-  for (const p of parts) {
-    const m = /^(\d+|last)?\s*(?:(-|–|to)\s*(\d+|last|end)?)?$/i.exec(p)
-    if (!m || (!m[1] && !m[3])) throw why(`"${p}" isn't a page or pages: write them like 2, or 4-7.`, null)
-    const num = (x, d) => (x == null ? d : /^(last|end)$/i.test(x) ? count : Number(x))
-    const a = num(m[1], 1)
-    const b = m[2] ? num(m[3], count) : a
-    for (const n of [a, b]) if (n < 1 || n > count) throw why(count === 1 ? `It has 1 page, so there's no page ${n}.` : `It has ${count} pages, so there's no page ${n}.`, count === 1 ? null : `Use pages from 1 to ${count}.`)
-    const run = []
-    for (let i = a; a <= b ? i <= b : i >= b; i += a <= b ? 1 : -1) run.push(i - 1)
-    out.push(run)
-  }
-  return groups ? out : out.flat()
-}
+export const load = async (input) => readPdf(await fsp.readFile(input.abs), input.name)
 const plural = (n, one, many) => (n === 1 ? one : many.replace('{n}', n))
 
 // ---------- Pages ----------
-// The pages picked, in a PDF of their own: with nothing of the pages left behind (a link to one, which
-// pdf-lib copies with it, points at nothing).
-async function copied(doc, indices) {
-  const out = await PDFDocument.create()
-  for (const p of await out.copyPages(doc, indices)) out.addPage(p)
-  await prune(out)
-  return out
-}
 export async function merge(ctx) {
   const out = await PDFDocument.create()
   let pages = 0
@@ -73,51 +36,26 @@ export async function merge(ctx) {
 export async function split(ctx) {
   const input = ctx.inputs[0]
   const doc = await load(input)
-  const n = doc.getPageCount()
-  let parts
-  if (ctx.opts.how === 'ranges') parts = pagesOf(ctx.opts.ranges, n, { groups: true })
-  else {
-    const size = ctx.opts.how === 'every' ? Math.max(1, Math.floor(Number(ctx.opts.every) || 1)) : 1
-    parts = []
-    for (let i = 0; i < n; i += size) parts.push(Array.from({ length: Math.min(size, n - i) }, (_, k) => i + k))
-  }
-  if (parts.length === 1 && parts[0].length === n) throw why('That\'s the whole PDF in one part, so there\'s nothing to split.', 'Give more than one part, or fewer pages in each.')
+  const parts = splitParts(ctx.opts, doc.getPageCount())
   const dir = await ctx.folder(`${input.base} (split)`, { from: input })
-  const name = (p) => (p.length === 1 ? `${input.base} p${p[0] + 1}.pdf` : `${input.base} p${p[0] + 1}-${p.at(-1) + 1}.pdf`)
-  for (const p of parts) await ctx.save(name(p), await save(await copied(doc, p)), { dir })
+  for (const p of parts) await ctx.save(partName(input.base, p), await save(await copied(doc, p)), { dir })
   return `${parts.length} PDFs, in a folder beside it.`
 }
 
+// (Rotate, Reorder and Delete Pages work on the pages as the phone's own do: shared/pdfpages.js.)
 export async function rotate(ctx) {
   for (const input of ctx.inputs) {
     const doc = await load(input)
-    const which = String(ctx.opts.pages || '').trim() ? pagesOf(ctx.opts.pages, doc.getPageCount()) : doc.getPageIndices()
-    const by = Number(ctx.opts.angle) || 90
-    for (const i of new Set(which)) { const p = doc.getPage(i); p.setRotation(degrees(((p.getRotation().angle || 0) + by) % 360)) }
+    turnPages(doc, ctx.opts)
     await ctx.save(`${input.base} (rotated).pdf`, await save(doc), { from: input })
     ctx.step()
   }
 }
 
-// In the same PDF (its bookmarks, links and form stay), its pages taken out and put back in order.
-function arrange(doc, order) {
-  const pages = doc.getPages()
-  for (let i = pages.length - 1; i >= 0; i--) doc.removePage(i)
-  for (const i of order) doc.addPage(pages[i])
-}
 export async function reorder(ctx) {
   const input = ctx.inputs[0]
   const doc = await load(input)
-  const n = doc.getPageCount()
-  let order
-  if (ctx.opts.reverse) order = doc.getPageIndices().reverse()
-  else {
-    const given = pagesOf(ctx.opts.order, n)
-    const twice = given.find((x, i) => given.indexOf(x) !== i)
-    if (twice != null) throw why(`Page ${twice + 1} is in the new order twice.`, 'Name each page once (Extract Pages makes copies of pages).')
-    order = [...given, ...doc.getPageIndices().filter((i) => !given.includes(i))]
-  }
-  arrange(doc, order)
+  putInOrder(doc, ctx.opts)
   await ctx.save(`${input.base} (reordered).pdf`, await save(doc), { from: input })
 }
 
@@ -137,34 +75,18 @@ export async function extract(ctx) {
 export async function remove(ctx) {
   const input = ctx.inputs[0]
   const doc = await load(input)
-  const n = doc.getPageCount()
-  const gone = new Set(pagesOf(ctx.opts.pages, n))
-  if (gone.size >= n) throw why('That\'s every page, so there\'d be nothing left.', 'Leave at least one page in.')
-  for (const i of [...gone].sort((a, b) => b - a)) doc.removePage(i)
-  await prune(doc)
+  const gone = await leaveOut(doc, ctx.opts.pages)
   await ctx.save(`${input.base} (pages deleted).pdf`, await save(doc), { from: input })
-  return plural(gone.size, '1 page left out.', '{n} pages left out.')
+  return plural(gone, '1 page left out.', '{n} pages left out.')
 }
 
 // ---------- Pictures to a PDF ----------
-const SIZES = { a4: [595.28, 841.89], letter: [612, 792] }
 export async function fromPictures(ctx) {
   const out = await PDFDocument.create()
   for (const input of ctx.inputs) {
     const { data, alpha, width, height } = await ctx.pictures.forPdf(input)
     const img = alpha ? await out.embedPng(data) : await out.embedJpg(data)
-    const size = SIZES[ctx.opts.size]
-    if (size) {
-      const [pw, ph] = width > height && ctx.opts.size !== 'fit' ? [size[1], size[0]] : size
-      const k = Math.min((pw - 48) / width, (ph - 48) / height)
-      const page = out.addPage([pw, ph])
-      page.drawImage(img, { x: (pw - width * k) / 2, y: (ph - height * k) / 2, width: width * k, height: height * k })
-    } else {
-      // The picture's own size, at 72 to the inch, but no bigger than 20 inches a side.
-      const k = Math.min(1, 1440 / Math.max(width, height))
-      const page = out.addPage([width * k, height * k])
-      page.drawImage(img, { x: 0, y: 0, width: width * k, height: height * k })
-    }
+    pictureAsPage(out, img, width, height, ctx.opts.size)
     ctx.step()
   }
   const first = ctx.inputs[0]
@@ -242,68 +164,6 @@ export function inflated(obj, most) {
   if (f !== PDFName.of('FlateDecode') || obj.dict.has(PDFName.of('DecodeParms'))) return null
   try { return zlib.inflateSync(Buffer.from(obj.contents), { maxOutputLength: most }) } catch { return null }
 }
-// The pages a copy no longer has (taken out, or not picked): what still points at one (a link, a
-// bookmark, a form's widget, the tagged structure) points at nothing, and then they're left out.
-export async function prune(doc) {
-  // (The pages as the page tree has them now: pdf-lib's own list can still have one just taken out.)
-  const keep = new Set()
-  doc.catalog.Pages().traverse((node, ref) => { if (node.lookup(PDFName.of('Type')) === PDFName.of('Page')) keep.add(ref.tag) })
-  const gone = (v) => { if (!(v instanceof PDFRef) || keep.has(v.tag)) return false; const o = doc.context.lookup(v); return o instanceof PDFDict && o.lookup(PDFName.of('Type')) === PDFName.of('Page') }
-  const fix = (o) => {
-    if (o instanceof PDFDict) { for (const [k, v] of o.entries()) { if (k === PDFName.of('Parent')) continue; if (gone(v)) o.set(k, PDFNull); else if (!(v instanceof PDFRef)) fix(v) } }
-    else if (o instanceof PDFArray) { for (let i = 0; i < o.size(); i++) { const v = o.get(i); if (gone(v)) o.set(i, PDFNull); else if (!(v instanceof PDFRef)) fix(v) } }
-    else if (o instanceof PDFRawStream || o?.dict instanceof PDFDict) fix(o.dict)
-  }
-  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) if (!gone(ref)) fix(obj)
-  trimOutlines(doc)
-  await gc(doc)
-}
-// Bookmarks to a page that's gone (their place now nothing) are taken out, and the rest linked up
-// again; one with bookmarks of its own still there stays.
-function trimOutlines(doc) {
-  const N = (k) => PDFName.of(k)
-  const root = doc.catalog.lookup(N('Outlines'))
-  if (!(root instanceof PDFDict)) return
-  const dead = (it) => {
-    const act = it.lookup(N('A'))
-    const d = it.lookup(N('Dest')) ?? (act instanceof PDFDict ? act.lookup(N('D')) : null)
-    return d instanceof PDFArray && d.get(0) === PDFNull
-  }
-  const walk = (parent, depth) => {
-    const kids = []
-    for (let r = parent.get(N('First')), n = 0; r instanceof PDFRef && n < 5000; n++) {
-      const it = doc.context.lookup(r)
-      if (!(it instanceof PDFDict)) break
-      kids.push([r, it])
-      r = it.get(N('Next'))
-    }
-    const keep = kids.filter(([, it]) => { if (depth < 40) walk(it, depth + 1); return !dead(it) || it.get(N('First')) })
-    keep.forEach(([, it], i) => {
-      if (i) it.set(N('Prev'), keep[i - 1][0]); else it.delete(N('Prev'))
-      if (i < keep.length - 1) it.set(N('Next'), keep[i + 1][0]); else it.delete(N('Next'))
-    })
-    if (keep.length) { parent.set(N('First'), keep[0][0]); parent.set(N('Last'), keep.at(-1)[0]); if (parent.has(N('Count'))) parent.set(N('Count'), PDFNumber.of(keep.length)) }
-    else { for (const k of ['First', 'Last', 'Count']) parent.delete(N(k)) }
-  }
-  walk(root, 0)
-  if (!root.get(N('First'))) doc.catalog.delete(N('Outlines'))
-}
-
-// What nothing in the PDF uses any more (pages taken out, pictures replaced): left out of the copy,
-// so what was on them isn't in the file at all.
-export async function gc(doc) {
-  const ctx = doc.context
-  const seen = new Set()
-  const walk = (o) => {
-    if (o instanceof PDFRef) { const k = o.tag; if (seen.has(k)) return; seen.add(k); walk(ctx.lookup(o)); return }
-    if (o instanceof PDFDict) for (const [, v] of o.entries()) walk(v)
-    else if (o instanceof PDFArray) for (const v of o.asArray()) walk(v)
-    else if (o instanceof PDFRawStream || o?.dict instanceof PDFDict) walk(o.dict)
-  }
-  for (const k of ['Root', 'Info', 'Encrypt']) if (ctx.trailerInfo[k]) walk(ctx.trailerInfo[k])
-  for (const [ref] of ctx.enumerateIndirectObjects()) if (!seen.has(ref.tag)) ctx.delete(ref)
-}
-
 // ---------- Passwords ----------
 export async function protect(ctx) {
   if (String(ctx.opts.password || '') !== String(ctx.opts.again ?? ctx.opts.password)) throw why('The two passwords aren\'t the same.', 'Type the same password in both.')

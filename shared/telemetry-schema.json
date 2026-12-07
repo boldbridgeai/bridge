@@ -170,6 +170,7 @@
     "tools.run.regex": "Times Test a Regex ran (Tools: worked out in the window)",
     "tools.run.unicode": "Times Inspect Characters ran (Tools: worked out in the window)",
     "tools.run.lorem": "Times Placeholder Text ran (Tools: worked out in the window)",
+    "tools.run.password": "Times Password Generator made a password (Tools: worked out in the window; the password itself is never sent)",
     "tools.run.csv-json": "Times CSV ↔ JSON ran (Tools: worked out in the window, or on the computer for a file)",
     "tools.run.net-speed": "Times Network Speed ran (Tools: its test, on the computer)",
     "tools.run.space": "Times What's Using Space measured a folder (Tools, on the computer)",

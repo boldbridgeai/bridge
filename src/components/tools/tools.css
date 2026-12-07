@@ -404,3 +404,21 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
   .tl-crumbs button { min-height: 32px; }
   .tl-legend { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- Password Generator, Calculate and Convert (Instant.jsx) ---------- */
+.tl-pw { gap: 8px; }
+.tl-pw-text {
+  display: block; padding: 14px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2);
+  font-size: 20px; line-height: 1.35; letter-spacing: .02em; text-align: center; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all;
+}
+.tl-calc-big { display: block; font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.tl-try { flex-wrap: wrap; }
+
+/* ---------- On a phone: what it does itself, then the computer's (ToolsPage.jsx places) ---------- */
+.tl-place { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 4px; font-size: 15px; font-weight: 650; letter-spacing: -.005em; color: var(--ink); }
+.tl-group.tl-first:not(:first-of-type) { margin-top: 10px; }
+.tl-place-note { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 550; color: var(--ink-3); background: var(--pane-2); border: 1px solid var(--line); }
+.tl-place-note.ok { color: var(--good); }
+.tl-tile.away .tl-ico { filter: saturate(.35); opacity: .7; }
+.tl-tile.away .tl-name { color: var(--ink-2); }
+

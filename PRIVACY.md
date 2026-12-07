@@ -925,7 +925,7 @@ forgotten 30 days later. Nothing about a link or who opened it goes to the proje
 The iPhone and Android apps show Bridge AI from your computer, through your relay. Each carries its
 own copy of the relay's phone page, so the code that does the encrypting never comes from the relay.
 They have no account. Apart from Cloud Agents (below), they send nothing anywhere but to your relay
-and, through it, end to end to your computer.
+and, through it, end to end to your computer. Tools on the phone (below) send nothing at all.
 
 - **What they keep**: the list of computers you paired and each one's pairing (the phone's key),
   on the phone only. iPhone keeps them in the Keychain, on this device only. Android keeps them in
@@ -937,9 +937,9 @@ and, through it, end to end to your computer.
   only, left out of backups, and go when you Forget that computer or it removes the phone. The
   relay's page in Safari or Chrome keeps the same in the browser, for that relay's site.
 - **The demo**: Try the demo runs inside the app on made-up data and sends nothing anywhere.
-- **Camera**: to scan the pairing QR code, and to take a photo when you attach one to a message.
-  The scanner's pictures stay on the phone; a photo you attach goes end-to-end encrypted to your
-  computer, like the message. Bridge AI in a phone's browser uses the camera only while you Scan QR
+- **Camera**: to scan the pairing QR code, to take a photo when you attach one to a message, and to
+  scan paper into a PDF in Tools. The scanner's pictures stay on the phone; a photo you attach goes
+  end-to-end encrypted to your computer, like the message. Bridge AI in a phone's browser uses the camera only while you Scan QR
   code, after the browser asks, and reads the code on the phone too.
 - **Microphone**: only while you dictate a message, record a voice note or take notes in a
   meeting. The sound goes end-to-end encrypted to your computer, which turns it into text there
@@ -950,6 +950,31 @@ and, through it, end to end to your computer.
   providers and your phone, below).
 - **Lock screen**: the agents notification on Android and the Live Activity on iPhone are made on
   the phone from what your computer sends over the encrypted link.
+
+### Tools on the phone
+
+The phone's own tools (Scan Paper, the PDF and picture tools, Extract Text, Remove Background,
+Password Generator, Calculate and Convert, and the text and developer tools) work on the phone, with
+no computer and no network, from the start screen or the Tools tab.
+
+- **Your files stay on the phone.** A tool works on the files you pick in the app's page, and what it
+  makes stays there until you save it (to Files, or another app you pick in the share sheet) or close
+  it. Nothing is sent to your computer, your relay, the project or anyone else, and nothing is kept
+  once you close the tool. With a computer paired, a tool the phone can do still runs on the phone.
+- **What the app does for them**, on the phone too: on iPhone, the camera's document scanner
+  (VisionKit), reading text (in a picture, or a PDF's pages drawn by PDFKit) and cutting out a
+  background with iOS's own Vision, and writing HEIC pictures with ImageIO. On Android,
+  Google's ML Kit: its document scanner and background cut-out come with Google Play services, which
+  gets their models the first time; the text reader is inside the app. Your pictures never leave the
+  phone. Like other apps that use it, ML Kit can send Google anonymous figures on how its features
+  run (never what's in your pictures), under Google's terms.
+- **Photos**: iPhone asks before a picture a tool made goes to your photos (Save Image), and only
+  then.
+- **Passwords** from Password Generator are made on the phone with its secure random numbers and
+  kept nowhere. Copied, a password goes on this phone's clipboard alone (on iPhone, never to your
+  other devices through Universal Clipboard; on Android, marked as sensitive), and comes off after
+  90 seconds. In Bridge AI on a computer, it's made in the window the same way.
+- **Usage stats**: with no computer, none. With one paired, a tool run on the phone isn't counted.
 
 ### Cloud Agents on the phone
 

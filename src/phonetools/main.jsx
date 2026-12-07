@@ -1,0 +1,54 @@
+// Tools on the phone alone: the tools the phone does itself, bundled in the phone apps and run with
+// no computer and no network (`npm run tools:build`, served by the apps like the demo and Cloud
+// Agents). The start screen offers it before any computer is paired, so someone who finds the app
+// can use it the same minute. What needs a computer is listed after, with the way to pair one.
+// ?tool=<id>: that tool's form, open from the start (the apps' shortcuts).
+import { StrictMode, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import ErrorBoundary from '../components/ErrorBoundary.jsx'
+import Icon from '../components/Icon.jsx'
+import { ToolsGrid } from '../components/tools/ToolsPage.jsx'
+import { openTool } from '../components/tools/toolsapi.js'
+import { apply } from '../appearance.js'
+import { loadLang, t } from '../i18n/index.js'
+import { usePhoneTools, computerOnly, deviceName } from './catalog.js'
+import PhoneHost from './PhoneHost.jsx'
+import '../styles.css'
+import './phonetools.css'
+
+// The apps' way back to their start screen, to pair a computer (none in a browser).
+const toStart = window.bridgeAndroid?.home ? () => window.bridgeAndroid.home()
+  : window.bridgeNative?.post ? () => window.bridgeNative.post({ type: 'home' })
+    : null
+
+function PhoneTools() {
+  const mine = usePhoneTools()
+  const [away] = useState(computerOnly)
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get('tool')
+    if (mine && id && mine.tools.some((x) => x.id === id)) openTool(id, [], 'page', { where: 'phone' })
+  }, [!!mine]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="pt-app">
+      <header className="pt-top">
+        {toStart && <button type="button" className="pt-back" onClick={toStart} aria-label={t('Start screen')} title={t('Start screen')}><Icon name="back" size={18} /></button>}
+        <div className="pt-title">
+          <h1>{t('Tools')}</h1>
+          <span className="muted small">{t('On {device}, with no computer', { device: deviceName() })}</span>
+        </div>
+        {toStart && <button type="button" className="btn small pt-pair" onClick={toStart}>{t('Pair a Computer')}</button>}
+      </header>
+      {mine ? <ToolsGrid mine={mine} away={away} phone /> : <section className="tl-page"><div className="skeleton-rows"><div /><div /><div /></div></section>}
+      <PhoneHost pair={toStart} />
+    </div>
+  )
+}
+
+apply()
+loadLang().finally(() => createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <ErrorBoundary name="Tools" full>
+      <PhoneTools />
+    </ErrorBoundary>
+  </StrictMode>,
+))

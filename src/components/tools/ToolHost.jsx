@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
 import { ToolDialog, ToolPicker, JobTray, AskForm, MachineTool } from '../../lazy.jsx'
 import { useTools, useJobs, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
-import { api, refetch } from '../../api.js'
+import { api, refetch, viaRelay, phoneApp } from '../../api.js'
 import { fmtSize } from '../files/fsapi.js'
 import { MEDIA, asksFirst, TOOLS } from '../../tools.js'
 import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
 import './tools.css'
+
+// The phone's own tools (src/phonetools), through the relay: their forms, run on the phone.
+const PhoneHost = viaRelay ? lazy(() => import('../../phonetools/PhoneHost.jsx')) : null
 
 // Mounted once (App.jsx), in every window with this computer's tools: a tool's form or the tools for
 // some files, from wherever they're asked for (toolsapi.js openTool, offerTools: a right-click,
@@ -52,6 +55,8 @@ export default function ToolHost() {
       const d = e.detail || {}
       // (Calculate and Convert is CalcHost.jsx's, which needs none of this computer's tools.)
       if (d.id === 'calc' || !cat) return
+      // (The phone's own, run on the phone: PhoneHost.)
+      if (d.where === 'phone' || d.where === 'away') return
       const files = d.files || []
       // (A job that's a tool with a screen now opens its screen.)
       const screen = cat.tools.find((x) => x.screen && x.id === (d.id || d.ask))
@@ -110,7 +115,8 @@ export default function ToolHost() {
     return () => { window.removeEventListener('dragover', dragover); window.removeEventListener('drop', drop); clearTimeout(hide) }
   }, [cat])
 
-  if (!cat) return null
+  const phoneHost = PhoneHost && <Suspense fallback={null}><PhoneHost pair={phoneApp?.start || null} /></Suspense>
+  if (!cat) return phoneHost
   const picked = async (row) => {
     const files = open.pick
     const door = open.door
@@ -132,6 +138,7 @@ export default function ToolHost() {
       {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
       {jobs.length > 0 && <JobTray hidden={open?.tool ? inForm : new Set()} />}
       {note && createPortal(<div className="tl-toast" role="alert">{note}</div>, document.body)}
+      {phoneHost}
     </>
   )
 }

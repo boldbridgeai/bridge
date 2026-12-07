@@ -51,6 +51,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Shows which AI agents on the user's own computer are working or waiting on them, and keeps the encrypted link to that computer open so it stays current." />
         </service>
+        <!-- What a tool on the phone made, handed to the app you share it with (PhoneTools), from a
+             folder of the app's cache alone. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.tools"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/tool_files" />
+        </provider>
         <!-- The QR scanner: zxing's, upright (it would open sideways) and clear of the bars. -->
         <activity
             android:name=".ScanActivity"

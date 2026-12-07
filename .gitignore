@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-demo/
 dist-cloud/
+dist-tools/
 config.local.json
 .cache/
 *.log

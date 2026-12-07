@@ -9,6 +9,7 @@
     "build": "vite build",
     "demo:build": "vite build --mode demo",
     "cloud:build": "vite build --mode cloud",
+    "tools:build": "vite build --mode tools",
     "cloud:mocks": "node scripts/cloud-mocks.js",
     "desktop": "node scripts/desktop.js start",
     "desktop:dev": "node scripts/desktop.js dev",

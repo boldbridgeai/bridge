@@ -5,8 +5,9 @@ import WebKit
 // The page keeps the end-to-end encrypted link to your computer, as it does in Safari. Safari
 // gives it a service worker to carry Bridge AI's requests over that link; an app can't have one
 // for an address that's different for everyone, so Tunnel does that job here. With no computer,
-// the phone page can offer the demo instead, which is bundled in too (BundledUI), and Cloud agents:
-// agents on Cursor, Copilot, Jules or Claude with your own keys, kept by the app (CloudBridge).
+// the phone page can offer the demo instead, which is bundled in too (BundledUI), Cloud agents:
+// agents on Cursor, Copilot, Jules or Claude with your own keys, kept by the app (CloudBridge), and
+// the phone's own tools, with what only the app can do for them (PhoneTools).
 final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, UIGestureRecognizerDelegate {
     static let scheme = "bridge-app"
     private static let shell = URL(string: "bridge-app://app/_relay/shell")!
@@ -17,6 +18,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     private let tunnel = Tunnel()
     private let bundled = BundledUI()
     private let cloud = CloudBridge()
+    private let tools = PhoneTools()
     private var bundledName: String? // the bundled UI showing (BundledUI), or nil for the phone page
     private var showingBundled: Bool { bundledName != nil }
     private let store = OfflineStore() // what the page keeps for when your computer is offline
@@ -51,6 +53,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         if #available(iOS 16.4, *) { web.isInspectable = true }
         #endif
         tunnel.web = web
+        tools.host = self
         view = web
         addBackSwipe()
         // Back from the background with the page's process gone (iOS ends it for memory): it starts again.
@@ -76,10 +79,14 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         let ucc = web.configuration.userContentController
         ucc.removeAllUserScripts()
         ucc.removeScriptMessageHandler(forName: CloudBridge.name, contentWorld: .page)
+        ucc.removeScriptMessageHandler(forName: PhoneTools.name, contentWorld: .page)
+        // The phone's own tools, for Bridge AI's frame: asked through this page (PhoneTools answers its
+        // main frame alone).
+        ucc.addScriptMessageHandler(tools, contentWorld: .page, name: PhoneTools.name)
         let pairing = Keychain.computers().first(where: { $0["relay"] as? String == relay })?["pairing"]
-        // bundled: the UIs in the app the page can offer (the demo, Cloud agents).
+        // bundled: the UIs in the app the page can offer (the demo, Cloud agents, the phone's tools).
         ucc.addUserScript(WKUserScript(source: """
-            window.bridgeNative = { platform: 'ios', relay: \(Self.js(relay)), pairing: \(Self.js(pairing)), computers: \(Self.js(listed())), bundled: \(Self.js(["demo", "cloud"].filter(BundledUI.has))), post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
+            window.bridgeNative = { platform: 'ios', relay: \(Self.js(relay)), pairing: \(Self.js(pairing)), computers: \(Self.js(listed())), bundled: \(Self.js(["demo", "cloud", "tools"].filter(BundledUI.has))), post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // Bridge AI itself, from your computer, is a frame in the page. It tells the app from Safari by
         // a bridgeNative of its own, and says through it when a meeting is recording (the only message
@@ -106,7 +113,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
 
     // A UI bundled in the app (BundledUI), in place of the phone page. It knows nothing of your
     // computers, and can only ask to go back to the start (bridgeNative.post({ type: 'home' })).
-    // Cloud agents alone also gets its channel for keys and requests (CloudBridge).
+    // Cloud agents alone also gets its channel for keys and requests (CloudBridge), and the phone's
+    // tools theirs (PhoneTools).
     private func openBundled(_ name: String) {
         guard BundledUI.has(name) else { return }
         bundledName = name
@@ -114,7 +122,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         let ucc = web.configuration.userContentController
         ucc.removeAllUserScripts()
         ucc.removeScriptMessageHandler(forName: CloudBridge.name, contentWorld: .page)
+        ucc.removeScriptMessageHandler(forName: PhoneTools.name, contentWorld: .page)
         if name == "cloud" { ucc.addScriptMessageHandler(cloud, contentWorld: .page, name: CloudBridge.name) }
+        if name == "tools" { ucc.addScriptMessageHandler(tools, contentWorld: .page, name: PhoneTools.name) }
         ucc.addUserScript(WKUserScript(source: """
             window.bridgeNative = { platform: 'ios', post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -210,6 +220,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
 
     // Cloud agents, from the Home Screen quick action.
     func openCloud() { if CloudBridge.available() { openBundled("cloud") } }
+    // The phone's own tools, from the Home Screen quick action.
+    func openTools() { if BundledUI.has("tools") { openBundled("tools") } }
 
     // A pairing link on Bridge AI's relay that iOS handed the app (a Universal Link, project.yml):
     // it pairs as a scanned code does. iOS opens only links the relay says are the app's
