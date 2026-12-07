@@ -668,6 +668,7 @@ Its Meetings tab:
 - [Remind me before meetings](#setting-meeting-remind): Settings › Meetings & Voice › Meetings › Remind me before meetings. In the desktop app. Found by: remind reminder before meeting snooze later floating card join turn off.
 - [Record the other side of calls](#setting-call-audio): Settings › Meetings & Voice › Meetings › Record the other side of calls. Found by: system audio zoom meet teams them.
 - [Crop pictures of a call to what's shared](#setting-crop-shots): Settings › Meetings & Voice › Meetings › Crop pictures of a call to what's shared. Found by: crop pictures screenshots slide shared.
+- [Screen recording](#setting-screen-video): Settings › Meetings & Voice › Meetings › Screen recording. Found by: screen recording video size small medium full quality storage space record screen too.
 - [Meeting Insights](#setting-meeting-insights): Settings › Meetings & Voice › Meetings › Meeting Insights. Found by: insights time people talk share added up week series.
 - [Your Templates](#setting-your-templates): Settings › Meetings & Voice › Meetings › Your Templates. Found by: templates template outline one on one 1:1 standup interview sales call calendar title notes before meeting.
 - [Your To-dos in Reminders](#setting-todos-reminders): Settings › Meetings & Voice › Meetings › Your To-dos in Reminders. On a Mac. Found by: reminders apple reminders to-dos todos to do action items mine list iphone watch siri tick plan my day.
