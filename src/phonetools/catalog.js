@@ -14,9 +14,9 @@ import { t } from '../i18n/index.js'
 const tx = (s) => s
 
 // The computer's tools, as they are, worked out in the page (Calculate and Convert too: shared/calc,
-// drawn by Calculate.jsx).
+// drawn by Calculate.jsx; and Scan & Save QR, its codes kept on this device: QrVaultTool.jsx).
 const SAME = ['pdf-merge', 'pdf-split', 'pdf-extract', 'pdf-delete', 'pdf-rotate', 'pdf-reorder', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip', 'img-watermark',
-  'words', 'case', 'links', 'qr', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json', 'password', 'calc']
+  'words', 'case', 'links', 'qr', 'qr-vault', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json', 'password', 'calc']
 // ...and the ones the phone's own Vision or ML Kit does, for pictures (and on an iPhone, PDFs too:
 // pdftext, its pages drawn by PDFKit and read by Vision).
 const BY_APP = { 'text-extract': { native: 'ocr', takes: PICTURES, about: tx('The text out of pictures, read on this phone, to copy or save.') }, 'img-cutout': { native: 'cutout' } }

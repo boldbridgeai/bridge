@@ -256,6 +256,10 @@ const SUITES = [
   // the launcher (⌘K and the Tools page), and the failures that say why. tools-mac: the Mac's own
   // helper (native/bridgetools), built and run on real files.
   { name: 'tools', build: null, covers: [/^server\/tools\//, /^src\/tools\.js$/, /^shared\/pdfpages\.js$/, /^server\/(files|explorer|counts|usagelog)\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/lib\/toolfiles\.mjs$/, /^test\/fixtures\/locked-rc4\.pdf$/] },
+  // Scan & Save QR (QrVaultTool.jsx, qrVaultStore.js): what a code holds read safely (Wi-Fi, links,
+  // contacts; never a javascript: link), codes read from photos, Wi-Fi and link codes made, and the
+  // vault kept on the device only, on a phone.
+  { name: 'qr-vault', build: 'dist', browser: true, minutes: 3, covers: [/^src\/components\/tools\/(QrVaultTool\.jsx|qrVaultStore\.js|qr-vault\.css|Instant\.jsx)$/] },
   { name: 'tools-pdf-pack', build: null, covers: [/^server\/tools\/(pdf|pdfforms|docpdf|pdfextra|pictures|text|index|why)\.js$/, /^src\/tools\.js$/, /^server\/(mcptools|mcpdefs|office|index)\.js$/, /^shared\/telemetry-schema\.json$/, /^PRIVACY\.md$/, /^test\/lib\/toolfiles\.mjs$/] },
   { name: 'tools-text', build: null, covers: [/^server\/tools\/(text|index|why)\.js$/, /^src\/tools\.js$/, /^server\/(voicespeak|doctext|chatmodels|modeljobs|usagelog)\.js$/, /^test\/stand-ins\/(bridgetools\.cjs|model\.mjs)$/, /^test\/lib\/toolfiles\.mjs$/] },
   // The local tools (src/textkit.js): the rules themselves, on odd input, and on files on the computer.
