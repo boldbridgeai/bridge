@@ -73,11 +73,14 @@ const shot = async (p, name) => {
 const toTools = async (p) => { await p.locator('.rail-nav-btn', { hasText: 'Tools' }).click(); await p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 }) }
 const openPq = async (root) => { await root.locator('.tl-tile[data-tool="pq-check"]').click(); const d = root.locator('.tl-screen[data-tool="pq-check"]'); await d.locator('.pq-in').waitFor({ timeout: 10000 }); return d }
 // Typed and checked, and seen through: running, then done.
+// (Its new result, by when it was found: the one shown before it is "done" too.)
+const keptAt = async () => (await kit.api('/tools/screen/pq-check')).kept?.[0]?.at || null
 const checkIt = async (d, host, ms = 30000) => {
+  const before = await keptAt()
   await d.locator('.pq-host input').fill(host)
   await d.locator('.pq-in .btn.primary').click()
-  await until(async () => (await d.getAttribute('data-state')) === 'running', 8000, 50)
-  return until(async () => (await d.getAttribute('data-state')) === 'done' && (await d.locator('.pq-sum').count()) > 0, ms, 150)
+  const at = await until(async () => { const x = await keptAt(); return x && x !== before ? x : null }, ms, 150)
+  return at && until(async () => (await d.getAttribute('data-state')) === 'done' && (await d.getAttribute('data-at')) === at && (await d.locator('.pq-sum').count()) > 0, 10000, 150)
 }
 const rowsOf = (d) => d.locator('.pq-rows > li').evaluateAll((l) => l.map((e) => ({ role: e.dataset.role, tone: e.dataset.tone, k: e.querySelector('.pq-k')?.textContent, h: e.querySelector('.pq-h')?.textContent, v: e.querySelector('.pq-v')?.textContent, why: e.querySelector('.pq-why')?.textContent || null })))
 const words = (s) => !/\b(E(CONN|TIMEDOUT|NOTFOUND|HOSTUNREACH|NETUNREACH|ADDR|AI_|PIPE)[A-Z_]*|ERR_[A-Z_]+|undefined|null|NaN)\b|\{[a-z]+\}/.test(s)
@@ -103,13 +106,13 @@ try {
     const text = await d.innerText()
     ok(/Is it ready for “harvest now, decrypt later”\?/.test(text) && /Type a website and press Check/.test(text) && /example\.com, mail\.example\.com:587, git\.example\.com:22/.test(text), 'what it does and what to type', text)
     ok(await d.locator('.pq-host input').evaluate((e) => e === document.activeElement) && await d.locator('.pq-in .btn.primary').isDisabled() && /Studio Mac/.test(await d.locator('.modal-head').innerText()), 'the address field ready to type in (Check waits for it), and the computer it runs on named')
-    ok(/Only a handshake with each address, as a browser starts one: nothing else is sent/.test(await d.locator('.modal-foot').innerText()) && !pq.hits.length, 'what it sends, said before it starts; nothing reached as it opens')
+    ok(/Only a handshake with each address, as a browser starts one: nothing else is sent/.test(await d.locator('.modal-foot').innerText()) && !pq.checked().length, 'what it sends, said before it starts; nothing reached as it opens')
     await shot(p, `${tag}tools-pq-new`)
   })
 
   await part('Check: every address, and what to ask for', async () => {
     const d = p.locator('.tl-screen[data-tool="pq-check"]')
-    ok(!!(await checkIt(d, 'example.test')), 'checked: running, then done')
+    ok(!!(await checkIt(d, 'example.test')), 'checked: its new result shown')
     const sum = await d.locator('.pq-sum').innerText()
     ok(/^5\/7/.test(sum.trim()) && /addresses take quantum-safe key exchange/.test(sum) && /api\.example\.test and mx2\.example\.test don't: what's sent to them could be saved now and read later\./.test(sum), 'how many take quantum-safe key exchange, and which don\'t, in words', sum)
     const rows = await rowsOf(d)
@@ -263,7 +266,7 @@ try {
       ok(/Checked from Studio Mac: the addresses are reached from there, not from this phone\./.test(await d.innerText()) && !(await d.locator('.pq-in .btn.primary').isDisabled()), 'it says it\'s checked from the computer, and Check is on (a phone of yours is you)', await d.locator('.pq-hint').innerText().catch(() => ''))
       if (mode === 'light') {
         const from = pq.hits.length
-        ok(!!(await checkIt(d, 'example.test:8443')) && pq.hits.length > from && /^1\/1/.test((await d.locator('.pq-sum').innerText()).trim()), 'a check started on the phone: run on the computer, its result on the phone')
+        ok(!!(await checkIt(d, 'example.test:8443')) && pq.checked(from).length > 0 && /^1\/1/.test((await d.locator('.pq-sum').innerText()).trim()), 'a check started on the phone: run on the computer, its result on the phone')
       } else await d.locator('.pq-runs .link-btn').first().click().catch(() => {})
       const faults = await phoneFaults(ph.fr, '.tl-screen')
       const wide = await ph.fr.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)

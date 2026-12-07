@@ -20,7 +20,8 @@
 //   records), a few hundred at a time; slowSmtp({ wait }) answers each step of STARTTLS just before
 //   the check's time for it, then never starts TLS.
 // hits: each connection, as { port, kind } (hybrids, old, tls, smtp, ssh, silent), to say what was
-// reached and how often. ca: the test's authority's certificate, as a file, to trust.
+// reached and how often; one that isn't TLS at all is kind other (another suite's server, say,
+// asking a port on this computer for a web page: checked() leaves those out). ca: the test's authority's certificate, as a file, to trust.
 import net from 'node:net'
 import tls from 'node:tls'
 import fs from 'node:fs'
@@ -171,6 +172,8 @@ export async function startPq(dir) {
 
   const api = {
     ca, hits, leafOf,
+    // The connections a check made, from the n-th on: none of another program's.
+    checked: (from = 0) => hits.slice(from).filter((h) => h.kind !== 'other'),
     async tls(spec = {}) {
       const secure = secureFor(spec)
       const srv = net.createServer((sock) => { sock.on('error', () => {}); answerTls(sock, spec, secure, srv.address().port) })

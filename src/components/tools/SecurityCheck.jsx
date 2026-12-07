@@ -143,7 +143,7 @@ export default function SecurityCheck({ tool, door = 'page', onClose }) {
 
   return createPortal(
     <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="modal tl-dialog tl-screen pq-screen" role="dialog" aria-label={t(tool.name)} data-tool={tool.id} data-state={running ? 'running' : last ? 'done' : 'new'}>
+      <div className="modal tl-dialog tl-screen pq-screen" role="dialog" aria-label={t(tool.name)} data-tool={tool.id} data-state={running ? 'running' : last ? 'done' : 'new'} data-at={running ? undefined : last?.at}>
         <header className="modal-head">
           <span className="tl-head-ico" data-c={tool.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>

@@ -99,7 +99,7 @@ async function check(host, { person = 'window', cfg = null, stopAfter = null } =
   const t0 = Date.now()
   let r = null, e = null
   try { r = await sec.pqCheck(c, { person, keep: (x) => { c.kept = x } }) } catch (x) { e = x }
-  return { r, e, c, ms: Date.now() - t0, hits: pq.hits.slice(from) }
+  return { r, e, c, ms: Date.now() - t0, hits: pq.checked(from) }
 }
 const row = (r, host, role) => r?.rows.find((x) => x.host === host && (!role || x.role === role))
 const plain = (s) => !/\b(E(CONN|TIMEDOUT|NOTFOUND|HOSTUNREACH|NETUNREACH|ADDR|AI_|PIPE)[A-Z_]*|ERR_[A-Z_]+|Error|undefined|null)\b/.test(String(s || ''))
@@ -323,10 +323,10 @@ try {
       const codes = Object.fromEntries(await Promise.all(Object.entries(tries).map(async ([k, r]) => [k, [r.status, (await r.json().catch(() => ({}))).code]])))
       const mcp = await kit.app('/tools/run', JSON.parse(body('mcp'))).catch((e) => e)
       const cli = await kit.app('/tools/run', JSON.parse(body('cli'))).catch((e) => e)
-      ok(Object.values(codes).every(([st, code]) => st === 403 && code === 'person') && mcp.status === 403 && cli.status === 403 && pq.hits.length === from, 'a program with the key, a made-up relay header, a browser tab, Chief of Staff, and AI apps or Terminal even from the window: each refused, nothing reached', { codes, mcp: mcp.status, cli: cli.status })
+      ok(Object.values(codes).every(([st, code]) => st === 403 && code === 'person') && mcp.status === 403 && cli.status === 403 && !pq.checked(from).length, 'a program with the key, a made-up relay header, a browser tab, Chief of Staff, and AI apps or Terminal even from the window: each refused, nothing reached', { codes, mcp: mcp.status, cli: cli.status })
       ok((await kit.api('/tools/screen/pq-check')).person === null && (await kit.app('/tools/screen/pq-check')).person === 'window', 'its screen says who may start it: this computer\'s own window, not a program')
       const j = await kit.app('/tools/run', JSON.parse(body()))
-      ok(j.state === 'done' && j.data?.rows?.[0]?.pq === true && pq.hits.length > from, 'from this computer\'s own window: checked', { state: j.state, error: j.error, rows: j.data?.rows })
+      ok(j.state === 'done' && j.data?.rows?.[0]?.pq === true && pq.checked(from).length > 0, 'from this computer\'s own window: checked', { state: j.state, error: j.error, rows: j.data?.rows })
       const s = await kit.app('/tools/screen/pq-check')
       ok(s.kept?.[0]?.target === 'example.test' && s.kept[0].port === 8443 && s.perMinute === 100, 'what it found kept on the computer, for the screen and the phone', s.kept?.[0]?.target)
       const here = await kit.app('/tools/run', { tool: 'pq-check', opts: { host: `127.0.0.1:${P.web}` }, wait: 8000 })
