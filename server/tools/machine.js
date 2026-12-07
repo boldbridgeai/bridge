@@ -37,8 +37,9 @@ export function configure(d) { deps = { ...deps, ...d } }
 
 // ---------- Kept results ----------
 // The last few of each, newest first: what the screen and the phone show before anything runs.
-// (Recommendations' last look, and what went to the Trash from it: space.js.)
-const KEEP = { 'net-speed': 6, 'disk-speed': 6, battery: 1, space: 1, 'space-recs': 1, 'space-freed': 30 }
+// (Recommendations' last look, what went to the Trash from it, what's set aside as it goes, and
+// what couldn't go to the Trash or back: space.js.)
+const KEEP = { 'net-speed': 6, 'disk-speed': 6, battery: 1, space: 1, 'space-recs': 1, 'space-freed': 30, 'space-moving': 1, 'space-aside': 1 }
 let kept = null
 function load() {
   if (kept) return kept

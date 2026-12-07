@@ -4199,7 +4199,15 @@ tools.configure({
   relay: () => relay.relayUrl(),
   fullDisk: async () => !IS_MAC || (await fixes.check('full-disk')).state === 'ok',
   trash: (abs) => files.toTrash(abs),
+  // Where the Trash keeps what it takes, to see the very file went there: this disk's, read only with
+  // Full Disk Access on a Mac (macOS keeps it from apps without); none on Windows (the Recycle Bin
+  // renames what it takes). A test's stand-in Trash keeps its own.
+  trashDir: async () => (process.env.BRIDGE_TRASH ? process.env.BRIDGE_TEST_TRASH_DIR || null
+    : IS_MAC ? ((await fixes.check('full-disk')).state === 'ok' ? path.join(os.homedir(), '.Trash') : null)
+      : IS_WIN ? null : path.join(os.homedir(), '.local', 'share', 'Trash', 'files')),
 })
+// What a stopped server left set aside as it moved Recommendations to the Trash: back, or said.
+tools.settleSpace().catch(() => {})
 const toolsOff = featureOff('tools')
 app.get('/api/tools', toolsOff, wrap(async () => tools.catalog()))
 app.post('/api/tools/run', toolsOff, async (req, res) => {

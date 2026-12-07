@@ -140,7 +140,8 @@ async function root(dir, skipped) {
   if (why) { if (!skipped.some((x) => x.id === 'linked' && x.p === tilde(dir))) skipped.push({ id: 'linked', why, p: tilde(dir) }); return null }
   return w.real
 }
-const kids = async (dir) => { try { return (await fsp.readdir(dir, { withFileTypes: true })).filter((e) => !e.isSymbolicLink()) } catch (e) { return e.code === 'EPERM' || e.code === 'EACCES' ? 'denied' : [] } }
+// (Never a folder of its own, set aside as something went to the Trash: settle's to deal with.)
+const kids = async (dir) => { try { return (await fsp.readdir(dir, { withFileTypes: true })).filter((e) => !e.isSymbolicLink() && !e.name.startsWith('.bridge-moving-')) } catch (e) { return e.code === 'EPERM' || e.code === 'EACCES' ? 'denied' : [] } }
 
 // ---------- What it looks at ----------
 // Each kind: where it looks (each is checked again before anything goes: allowed below), whether it
@@ -488,24 +489,111 @@ async function stillSo(item, real, kept, running) {
 }
 // Moved aside first, into a folder of its own made just now in the folder it was checked in, and
 // checked again there (the same file, and that folder still where it was checked: nothing swapped
-// for a link meanwhile), so what goes to the Trash is what was checked. Settles with { at, dir }; put
-// back and thrown when it isn't so. (In a folder only the system may change, /Applications, it goes
-// from where it is: nothing else can swap it.)
+// for a link meanwhile), so what goes to the Trash is what was checked. This makes the time for a
+// swap shorter, not none: the Trash program looks the path up again (a move by the folder's handle
+// would close it). Settles with { at, dir, parentId }; put back and thrown when it isn't so. Each
+// folder it's set aside in is written down first (space-moving), so one a stopped server left is put
+// back when it starts again (settle). (In a folder only the system may change, /Applications, it
+// goes from where it is: nothing else can swap it.)
+// (A reason of ours, with its paths as they are: plain() leaves it whole.)
+const told = (m) => Object.assign(new Error(m), { ours: true })
+const movingNow = () => keptOf('space-moving')[0]?.list || []
+const setMoving = (list) => keep('space-moving', { list })
 async function stage(real, id) {
   const parent = path.dirname(real)
+  const pst = await fsp.lstat(parent, { bigint: true }).catch(() => null)
+  if (!pst || pst.isSymbolicLink()) throw new Error('It isn\'t where this look found it any more.')
+  const parentId = `${pst.dev}:${pst.ino}`
   let dir
   try { dir = await fsp.mkdtemp(path.join(parent, '.bridge-moving-')) } catch (e) {
-    const st = await fsp.lstat(parent).catch(() => null)
-    if (st && !st.isSymbolicLink() && st.uid === 0 && !(st.mode & 0o002)) return { at: real, dir: null }
+    if (pst.uid === 0n && !(Number(pst.mode) & 0o002)) return { at: real, dir: null, parentId }
     throw e
   }
   const at = path.join(dir, path.basename(real))
-  const back = async () => { await fsp.rename(at, real).catch(() => {}); await fsp.rmdir(dir).catch(() => {}) }
-  try { await fsp.rename(real, at) } catch (e) { await fsp.rmdir(dir).catch(() => {}); throw e }
+  setMoving([...movingNow(), { dir, name: path.basename(real), real, parentId, since: new Date().toISOString() }])
+  try { await fsp.rename(real, at) } catch (e) { await fsp.rmdir(dir).catch(() => {}); done(dir); throw e }
   const w = await whereIs(at)
   const st = await fsp.lstat(at, { bigint: true }).catch(() => null)
-  if (w.real !== at || !st || st.isSymbolicLink() || `${st.dev}:${st.ino}` !== id) { await back(); throw new Error('It moved while it was being checked: look again.') }
-  return { at, dir }
+  if (w.real !== at || !st || st.isSymbolicLink() || `${st.dev}:${st.ino}` !== id) {
+    const r = await settleOne({ dir, name: path.basename(real), real, parentId })
+    throw r.back ? new Error('It moved while it was being checked: look again.') : told(`It moved while it was being checked, so it wasn't moved to the Trash: it's ${r.where}.`)
+  }
+  return { at, dir, parentId }
+}
+const done = (dir) => setMoving(movingNow().filter((x) => x.dir !== dir))
+
+// Back where it was, never over anything there now (a download that came meanwhile, the folder Xcode
+// made again): a file by a second name made only where the name is free (link, then the first let
+// go), a folder by a rename only onto nothing; and only into the very folder it was checked in. When
+// it can't go back, it's kept beside it, where it can be seen, under a name of its own ("App (set
+// aside by Bridge AI)"), and said where; when even that can't be (the folder it was in swapped
+// away), where it was set aside. Never left unsaid.
+async function noClobber(from, to) {
+  if (await there(to)) return false
+  const st = await fsp.lstat(from).catch(() => null)
+  if (!st) return false
+  try {
+    if (st.isDirectory()) await fsp.rename(from, to)
+    else { await fsp.link(from, to); await fsp.unlink(from) }
+    return true
+  } catch { return false }
+}
+const asideName = (name, n) => { const ext = /^[^.].*(\.[^.\s]{1,8})$/.exec(name)?.[1] || ''; const stem = ext ? name.slice(0, -ext.length) : name; return `${stem} (set aside by Bridge AI${n > 1 ? ` ${n}` : ''})${ext}` }
+async function settleOne({ dir, name, real, parentId }) {
+  const at = path.join(dir, name)
+  const parent = path.dirname(real)
+  const pst = await fsp.lstat(parent, { bigint: true }).catch(() => null)
+  const same = pst && !pst.isSymbolicLink() && `${pst.dev}:${pst.ino}` === parentId
+  let r
+  if (!(await there(at))) r = { lost: true, where: `in a folder named ${path.basename(dir)} that was in ${tilde(parent)}, which was moved meanwhile` }
+  else if (same && await noClobber(at, real)) r = { back: true }
+  else if (same) {
+    for (let n = 1; n < 20 && !r; n++) { const to = path.join(parent, asideName(name, n)); if (await noClobber(at, to)) r = { where: `kept at ${tilde(to)}`, p: tilde(to) } }
+    r ||= { where: `kept at ${tilde(at)}`, p: tilde(at) }
+  } else r = { where: `kept in a folder named ${path.basename(dir)} that was in ${tilde(parent)}, which was moved meanwhile`, lost: true }
+  if (r.back || r.p !== tilde(at)) await fsp.rmdir(dir).catch(() => {})
+  if (!r.back) {
+    noteAside({ p: r.p || null, from: tilde(real), where: r.where, at: new Date().toISOString() })
+    console.warn(`What's Using Space: ${tilde(real)} couldn't go to the Trash or back where it was: ${r.where}.`)
+  }
+  done(dir)
+  return r
+}
+// What couldn't go to the Trash or back, said on Recommendations until it's dealt with.
+const noteAside = (x) => keep('space-aside', { list: [x, ...aside()].slice(0, 50) })
+export const aside = () => (keptOf('space-aside')[0]?.list || []).filter((x) => Date.now() - Date.parse(x.at) < 30 * DAY)
+// When the server starts: each item a stopped one left set aside, back where it was or said.
+// (One in a folder macOS asks about that Bridge AI isn't let into yet waits for the next start.)
+export async function settle() {
+  for (const x of movingNow()) {
+    if (deps.guardOf?.(x.dir) && !deps.mayLook?.(x.dir)) continue
+    await settleOne(x).catch(() => {})
+  }
+}
+// The folders from where it was set aside up to the home folder (or the disk's top), each by
+// which folder it is: the same after the Trash took it, or something was swapped meanwhile.
+async function chainOf(dir) {
+  const out = []
+  for (let d = dir; ; d = path.dirname(d)) {
+    const st = await fsp.lstat(d, { bigint: true }).catch(() => null)
+    out.push([d, st && !st.isSymbolicLink() ? `${st.dev}:${st.ino}` : null])
+    if (d === HOME() || d === path.dirname(d)) break
+  }
+  return out
+}
+const sameChain = async (chain) => (await chainOf(chain[0][0])).every(([d, id], i) => chain[i] && chain[i][0] === d && chain[i][1] === id && id)
+// Whether the Trash now holds the very file that was checked (where it can be read: the Trash of
+// this disk, with Full Disk Access on a Mac): true, false, or null where it can't be told.
+async function inTrash(id, name) {
+  const dir = await Promise.resolve(deps.trashDir?.()).catch(() => null)
+  if (!dir) return null
+  let ents
+  try { ents = await fsp.readdir(dir) } catch { return null }
+  for (const e of ents.filter((n) => n === name || n.startsWith(name)).slice(0, 500)) {
+    const st = await fsp.lstat(path.join(dir, e), { bigint: true }).catch(() => null)
+    if (st && `${st.dev}:${st.ino}` === id) return true
+  }
+  return false
 }
 
 // Moves what was ticked and shown to the Trash: { at, items: [{ id, paths }] } as the person saw
@@ -556,13 +644,25 @@ export async function trash({ at, items, here = true, by = null } = {}) {
           const no = await stillSo(item, real, kept, running)
           if (no) throw new Error(no)
           const staged = await stage(real, kept.id)
+          const chain = staged.dir ? await chainOf(staged.dir) : null
           try {
             await deps.trash(staged.at)
           } catch (e) {
-            // (Not taken: back where it was.)
-            if (staged.dir) await fsp.rename(staged.at, real).catch(() => {})
+            // (Not taken: back where it was, never over what's there now, or said where it is.)
+            if (staged.dir) { const r = await settleOne({ dir: staged.dir, name: path.basename(real), real, parentId: staged.parentId }); if (!r.back) throw told(`${plain(e, item)} It's ${r.where}.`) }
             throw e
-          } finally { if (staged.dir) await fsp.rmdir(staged.dir).catch(() => {}) }
+          }
+          // Taken: the folders it went from the same ones, and (where it can be told) the Trash holding
+          // the very file that was checked. Else said plainly: what went may not be this.
+          const swapped = chain && !(await sameChain(chain))
+          const held = swapped ? null : await inTrash(kept.id, path.basename(real))
+          if (staged.dir && !swapped) await fsp.rmdir(staged.dir).catch(() => {})
+          if (staged.dir) done(staged.dir)
+          if (swapped || held === false) {
+            console.warn(`What's Using Space: something changed ${tilde(path.dirname(real))} while ${tilde(real)} went to the Trash; what went may not be it.`)
+            noteAside({ p: null, from: tilde(real), where: `perhaps still in a folder named ${path.basename(staged.dir || '')} that was in ${tilde(path.dirname(real))}: something changed that folder as it went to the Trash, so what went may not be it`, at: new Date().toISOString() })
+            throw told(`Something changed ${tilde(path.dirname(real))} while it went to the Trash, so what went may not be this one, and this one may still be set aside there. Look in the Trash, then look again here.`)
+          }
           // (Gone from where it was, or it didn't move.)
           if (await there(staged.at)) throw new Error('The Trash didn\'t take it.')
           moved.push({ id: item.id, p, size: kept.size })
@@ -585,6 +685,7 @@ export async function trash({ at, items, here = true, by = null } = {}) {
 }
 // Why one couldn't go, in a few plain words.
 function plain(e, item) {
+  if (e?.ours) return e.message
   const m = String(e?.message || e || '').split('\n')[0]
   if (/not permitted|EPERM|EACCES|permission|denied/i.test(m) && item.kind === 'apps') return 'macOS didn\'t let Bridge AI move it: drag it to the Trash in Finder, or allow Bridge AI in System Settings › Privacy & Security › App Management.'
   if (/not permitted|EPERM|EACCES|permission|denied/i.test(m)) return 'macOS didn\'t let Bridge AI move it.'
