@@ -5,7 +5,9 @@ import { docxStyles } from './look.js'
 // underline, strikethrough, code and links, bulleted and numbered lists (nested), checklists, tables, quotes (in
 // Word's Quote style), code blocks, rules and pictures. Studio makes a new document with it; a Word
 // file that's already there is saved by ooxml.js, which keeps all of it. look: the fonts, sizes and
-// colours to give it (look.js).
+// colours to give it (look.js). A heading stays on the page with what follows it. A meeting's export
+// (meetings/exporting.js) adds a few of its own: a muted mark (a time, in grey), a paragraph kept
+// whole on one page (keep), and a picture's caption under it, never a page apart.
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6]
 
 function runs(nodes = [], extra = {}) {
@@ -15,7 +17,7 @@ function runs(nodes = [], extra = {}) {
     if (n.type === 'image') { const r = image(n); if (r) out.push(r); continue }
     if (n.type !== 'text') continue
     const marks = Object.fromEntries((n.marks || []).map((m) => [m.type, m.attrs || true]))
-    const style = { text: n.text, bold: !!marks.bold, italics: !!marks.italic, underline: marks.underline ? {} : undefined, strike: !!marks.strike, ...(marks.code ? { font: 'Menlo' } : {}), ...extra }
+    const style = { text: n.text, bold: !!marks.bold, italics: !!marks.italic, underline: marks.underline ? {} : undefined, strike: !!marks.strike, ...(marks.code ? { font: 'Menlo' } : {}), ...(marks.muted ? { color: '6E6E73' } : {}), ...extra }
     if (marks.link?.href) out.push(new ExternalHyperlink({ link: marks.link.href, children: [new TextRun({ ...style, style: 'Hyperlink' })] }))
     else out.push(new TextRun(style))
   }
@@ -23,6 +25,8 @@ function runs(nodes = [], extra = {}) {
 }
 
 // A picture in the document (a data: URL, as Studio holds them), at its own size up to the page's.
+// One with a caption (a meeting's picture of the screen) has a thin grey edge, so a white one doesn't
+// run into the page.
 function image(n) {
   const m = /^data:image\/(png|jpe?g|gif|bmp);base64,(.+)$/i.exec(n.attrs?.src || '')
   if (!m) return null
@@ -31,15 +35,16 @@ function image(n) {
   for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i)
   const w = Math.min(600, Number(n.attrs?.width) || 480)
   const h = Number(n.attrs?.height) ? Math.round((Number(n.attrs.height) * w) / (Number(n.attrs.width) || w)) : Math.round(w * 0.6)
-  return new ImageRun({ type: m[1].toLowerCase().replace('jpeg', 'jpg'), data, transformation: { width: w, height: h } })
+  const edge = Array.isArray(n.attrs?.caption) ? { outline: { type: 'solidFill', solidFillType: 'rgb', value: 'D1D1D6', width: 9525 } } : {}
+  return new ImageRun({ type: m[1].toLowerCase().replace('jpeg', 'jpg'), data, transformation: { width: w, height: h }, ...edge })
 }
 
 function blocks(nodes = [], ctx = { list: null, level: 0 }) {
   const out = []
   for (const n of nodes) {
     switch (n.type) {
-      case 'heading': out.push(new Paragraph({ heading: HEADINGS[(n.attrs?.level || 1) - 1], children: runs(n.content) })); break
-      case 'paragraph': out.push(new Paragraph({ children: runs(n.content) })); break
+      case 'heading': out.push(new Paragraph({ heading: HEADINGS[(n.attrs?.level || 1) - 1], keepNext: true, children: runs(n.content) })); break
+      case 'paragraph': out.push(new Paragraph({ children: runs(n.content), ...(n.attrs?.keep ? { keepLines: true } : {}) })); break
       // A list item's first paragraph carries its bullet or number; what follows in it is indented
       // under it, and a list inside it is a level down.
       case 'bulletList': case 'orderedList': {
@@ -68,7 +73,12 @@ function blocks(nodes = [], ctx = { list: null, level: 0 }) {
       case 'blockquote': for (const p of n.content || []) { if (p.type === 'paragraph') out.push(new Paragraph({ style: 'Quote', children: runs(p.content) })); else out.push(...blocks([p], ctx)) } break
       case 'codeBlock': for (const line of (n.content?.map((t) => t.text).join('') || '').split('\n')) out.push(new Paragraph({ children: [new TextRun({ text: line, font: 'Menlo', size: 20 })] })); break
       case 'horizontalRule': out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'BBBBBB', space: 1 } }, children: [] })); break
-      case 'image': out.push(new Paragraph({ children: [image(n)].filter(Boolean) })); break
+      case 'image': {
+        const caption = Array.isArray(n.attrs?.caption) && n.attrs.caption.length ? n.attrs.caption : null
+        out.push(new Paragraph({ children: [image(n)].filter(Boolean), ...(caption ? { keepNext: true, spacing: { before: 120 } } : {}) }))
+        if (caption) out.push(new Paragraph({ children: runs(caption, { size: 18 }), keepLines: true, spacing: { after: 200 } }))
+        break
+      }
       case 'table': out.push(table(n)); break
       default: if (n.content) out.push(...blocks(n.content, ctx))
     }
