@@ -143,7 +143,7 @@ export default function PhoneTool({ tool, caps = {}, files: given = [], onClose 
           : (
             <>
               {err && <div className="tl-error" role="alert"><b>{err.why}</b></div>}
-              <Instant tool={tool} f={typed} setF={setTyped} v={v} setV={setV} onClose={onClose} count={false} where={tool.id === 'password' ? t('Made on {device} and kept nowhere: never saved, never sent.', { device }) : t('Worked out on {device} as you type: nothing is sent anywhere.', { device })}
+              <Instant tool={tool} f={typed} setF={setTyped} v={v} setV={setV} onClose={onClose} count={false} where={tool.id === 'password' ? (caps.copy ? t('Made on {device}, with no computer. Cleared from the clipboard after 90 seconds; never saved, never sent.', { device }) : t('Made on {device} and kept nowhere: never saved, never sent.', { device })) : t('Worked out on {device} as you type: nothing is sent anywhere.', { device })}
                 onChoose={tool.files !== 'none' && (tool.id === 'hash' || READS_TEXT[tool.id]) ? () => pickRef.current?.click() : null} />
               <input ref={pickRef} type="file" hidden multiple={tool.id === 'diff' || tool.id === 'hash'} accept={accept} onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; chooseForLocal(l) }} />
             </>

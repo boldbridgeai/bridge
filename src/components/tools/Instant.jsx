@@ -9,6 +9,7 @@ import Calculate from './Calculate.jsx'
 import { caps as appCaps, copySecret } from '../../phonetools/native.js'
 import { Field } from './fields.jsx'
 import { askChief } from './toolsapi.js'
+import { api, onThisComputer } from '../../api.js'
 import QrVaultTool from './QrVaultTool.jsx'
 import { saveQrItem } from './qrVaultStore.js'
 
@@ -340,14 +341,21 @@ function Chars({ r, cut }) {
 // ---------- Password Generator ----------
 // Made here with the device's secure random numbers (textkit.js password), kept nowhere: not saved,
 // not counted by what it is, never sent. Copied on a phone, the app puts it on this phone's clipboard
-// alone (never another device's) for 90 seconds; in the desktop app, it's taken off the clipboard
-// after 90 seconds if it's still what's there. New makes another.
+// alone (never another device's) for 90 seconds; in this computer's own window, the computer puts it
+// on its clipboard marked as a password (out of clipboard history and Pass It, not to your other
+// devices) for 90 seconds (server/clipboard.js writeSecret); elsewhere in the desktop app, it's taken
+// off the clipboard after 90 seconds if it's still what's there. New makes another. How strong: in
+// words and on a bar (a full one is 128 bits).
 const CLEARS = 90
 async function copyPassword(text) {
   const app = await appCaps()
   if (app.copy) {
     const r = await copySecret(text).catch(() => null)
     if (r?.done) return t('Copied. It comes off the clipboard in {n} seconds and goes to none of your other devices.', { n: r.clears || CLEARS })
+  }
+  if (onThisComputer()) {
+    const r = await api('/tools/password/copy', { method: 'POST', body: { text } }).catch(() => null)
+    if (r?.clears) return t('Copied. It comes off the clipboard in {n} seconds, stays out of clipboard history and goes to none of your other devices.', { n: r.clears })
   }
   if (!(await copyText(text))) return t('Couldn\'t copy it here.')
   // (Only where the clipboard can be read back, so something copied since is never cleared.)
@@ -373,6 +381,7 @@ function Password({ v, count }) {
   return (
     <div className="tl-found tl-pw">
       <output className="tl-pw-text mono" aria-label={t('Password')} aria-live="polite">{r.text}</output>
+      <span className={`tl-pw-bar${r.bits < 75 ? ' warn' : ''}`} aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(8, (r.bits / 128) * 100))}%` }} /></span>
       <Line>{r.words ? t('{strength}: {n} words, about {bits} bits', { strength: t(kit.strength(r.bits)), n: r.words, bits }) : t('{strength}: {n} characters, about {bits} bits', { strength: t(kit.strength(r.bits)), n: r.length, bits })}</Line>
       <div className="tl-acts">
         <button type="button" className="btn small primary" onClick={async () => setSaid(await copyPassword(r.text))}><Icon name="copy" size={12} /> {t('Copy')}</button>

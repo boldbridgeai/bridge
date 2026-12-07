@@ -55,6 +55,16 @@ and deletes it after. What's Using Space's Recommendations read only names, size
 on a Mac, when Spotlight says each app was last opened), never what a file says, and move nothing
 until you've seen every path and said OK; what you pick goes to the Trash, never deleted outright.
 
+**Post-Quantum Check** (Tools, on the computer, and from your phone through it) connects only when
+you press Check, and only to the website or server you typed and the addresses its public DNS lists
+for it (www, a few common sign-in, API and payment names, its mail servers and SSH), on their usual
+ports (443, 25 and 22) or the one port you typed, never to this computer or your local network unless
+you typed that very address yourself. With each it starts a handshake as a browser does, offering
+post-quantum key exchange, and lets go once the server has answered: nothing of yours is sent,
+nothing is logged in to, and each server sees your computer's IP address, as any connection shows
+it. Names are looked up through your computer's own DNS. What it found (the last six checks) is kept
+on your computer and shown on your phone from there.
+
 **Calculate and Convert** (Tools, ⌘K and the phone) works out every answer on the device you type it
 on and sends nothing, but for currency, and only when you ask: its rates are the European Central
 Bank's daily reference rates, which your computer fetches from `www.ecb.europa.eu` when you press

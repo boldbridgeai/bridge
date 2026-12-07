@@ -10,8 +10,8 @@
 //       where macOS would ask first (macOS 15.4 and later) it isn't read at all: {"access":"ask"}.
 //   bridgeclip write [--board name]      JSON on stdin: {"text":"…"} or {"url":"…"} or {"image":
 //       "<file>","type":"image/png"} or {"file":"<file>"}, with "own":true (it came from another of
-//       your devices) or "concealed":true (a password: what Password Generator copies), or "types":
-//       [a password manager's other marks] (the tests)
+//       your devices) or "concealed":true (a password: what Password Generator copies, kept to this
+//       Mac, not Universal Clipboard), or "types": [a password manager's other marks] (the tests)
 //   bridgeclip watch [--board name] [--every ms]   a line {"count":n} each time it changes (only its
 //       change count is looked at, which macOS never asks about)
 //   bridgeclip clear --board name        a board of its own let go (the tests')
@@ -121,7 +121,8 @@ func write() {
   if (m["concealed"] as? Bool) == true { item.setData(Data(), forType: concealed) }
   // (The tests: a password manager's other marks, as one would put them.)
   for t in (m["types"] as? [String] ?? []) where marks[t] != nil { item.setData(Data(), forType: NSPasteboard.PasteboardType(t)) }
-  board.clearContents()
+  // (A password stays on this Mac: not Universal Clipboard's, to your other Apple devices.)
+  if (m["concealed"] as? Bool) == true { board.prepareForNewContents(with: .currentHostOnly) } else { board.clearContents() }
   if !board.writeObjects([item]) { fail("macOS didn't take it onto the clipboard.") }
   json(["count": board.changeCount])
 }

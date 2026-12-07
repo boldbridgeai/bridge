@@ -63,10 +63,12 @@ const PAPER = [['a4', tx('A4')], ['letter', tx('Letter')]]
 // Each tool. files: how it takes them: each (one or many, each on its own), one (one at a time), join
 // (many made into one; min, the fewest; max, the most), none (it takes no file). opts: its form, in
 // order; an opt with when shows only while another has that value; required: Run waits for it;
-// buttons: a choice shown as buttons, not a list. A local tool's fields: what you type or paste for
-// it to work on in the window (paste: a box of lines; text: one line, its example as placeholder);
-// reads: it makes no file, only says what it found (so it runs as its form opens). needs: what it needs
-// of the computer, which the server checks (mac: the Mac's Vision and PDFKit; mac14: macOS 14 or
+// buttons: a choice shown as buttons, not a list; slider: a number on a slider. A local tool's
+// fields: what you type or paste for it to work on in the window (paste: a box of lines; text: one
+// line, its example as placeholder);
+// reads: it makes no file, only says what it found (so it runs as its form opens). person: only a
+// person starts it (this computer's own window, or your phone: server/tools/index.js). needs: what
+// it needs of the computer, which the server checks (mac: the Mac's Vision and PDFKit; mac14: macOS 14 or
 // later; here: someone at the computer itself; model: a model you've set up; battery: a battery,
 // Battery Health's). say: what saying it
 // sounds like (⌘K and Chief of Staff's message box run it at once from these, with no model).
@@ -369,17 +371,24 @@ export const TOOLS = [
     words: 'calculator calculate convert converter units unit conversion percent percentage maths math sum loan emi mortgage interest compound savings date days until age time zone hours gpa grade bmi tip discount margin markup gst vat mrr churn runway',
     fields: [{ id: 'text', type: 'text', label: tx('Sum or conversion'), placeholder: tx('15% of 2400, 3 ft in cm, 9am PT in London') }] },
   // ---------- Security ----------
-  // Worked out in the window, on the computer and on the phone alike (src/textkit.js password), and
-  // never a job for Chief of Staff or an agent: a password made for you never reaches a model.
+  // Post-Quantum Check: a screen of its own (SecurityCheck.jsx; server/tools/security.js), run on
+  // the computer, from it or from your phone, and only when a person starts it (person): it reaches
+  // other computers, so never for an AI app, Terminal, Chief of Staff or another of your computers.
+  { id: 'pq-check', group: 'security', icon: 'shield', name: tx('Post-Quantum Check'), about: tx('Whether a website and its sign-in, API, payment, mail and SSH servers take quantum-safe key exchange.'), files: 'none', screen: true, person: true,
+    words: 'post-quantum post quantum pq quantum safe harvest now decrypt later tls ssl https certificate ssh starttls mail mx ml-kem mlkem kyber x25519mlkem768 website security check scan',
+    opts: [{ id: 'host', type: 'text', label: tx('Website, or a mail or SSH server'), placeholder: 'example.com', default: '' }] },
+  // Password Generator: worked out in the window, on the computer and on the phone alike
+  // (src/textkit.js password), and never a job for Chief of Staff or an agent: a password made for
+  // you never reaches a model.
   { id: 'password', group: 'security', icon: 'password', name: tx('Password Generator'), about: tx('A strong password or passphrase, made on this device and kept nowhere.'), local: true, files: 'none',
     words: 'password generator passphrase random strong secure diceware passcode',
     opts: [
       { id: 'mode', type: 'choice', buttons: true, label: tx('Make'), choices: [['chars', tx('Characters')], ['words', tx('Words')]], default: 'chars' },
-      { id: 'length', type: 'number', label: tx('Length'), default: 18, min: 8, max: 64, when: { mode: 'chars' } },
+      { id: 'length', type: 'number', slider: true, label: tx('Length'), default: 18, min: 8, max: 64, when: { mode: 'chars' } },
       { id: 'numbers', type: 'check', label: tx('Numbers'), default: true, when: { mode: 'chars' } },
       { id: 'symbols', type: 'check', label: tx('Symbols'), default: true, when: { mode: 'chars' } },
       { id: 'plain', type: 'check', label: tx('No look-alikes (0 O 1 l)'), default: false, when: { mode: 'chars' } },
-      { id: 'words', type: 'number', label: tx('Words'), default: 6, min: 3, max: 12, when: { mode: 'words' } },
+      { id: 'words', type: 'number', slider: true, label: tx('Words'), default: 6, min: 3, max: 12, when: { mode: 'words' } },
       { id: 'separator', type: 'choice', buttons: true, label: tx('Between them'), choices: [['-', tx('Dashes')], ['space', tx('Spaces')], ['.', tx('Dots')]], default: '-', when: { mode: 'words' } },
     ] },
 ]

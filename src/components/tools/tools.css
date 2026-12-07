@@ -405,8 +405,59 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
   .tl-legend { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* ---------- Post-Quantum Check (SecurityCheck.jsx) ---------- */
+/* The address and Check on one line; a summary with its number; a row per address (what it is,
+   its names, and the result with a dot: the only colour); what to ask for as the screens' tips. */
+.pq-screen { gap: 12px; }
+.pq-in { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pq-host { flex: 1; min-width: 0; height: 32px; }
+.pq-host input { flex: 1; width: 100%; height: 30px; min-width: 0; font-size: 13.5px; outline: none; }
+.pq-host input::placeholder { font-family: var(--font); letter-spacing: normal; }
+.pq-in > .btn { flex: none; height: 32px; min-width: 76px; justify-content: center; }
+.pq-result { display: grid; gap: 10px; min-width: 0; }
+.pq-sum { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; padding: 11px 14px; border-radius: 11px; background: var(--pane-2); border: 1px solid var(--line); }
+.pq-sum > span:last-child { display: grid; gap: 2px; min-width: 0; line-height: 1.4; }
+.pq-sum b { font-size: 13.5px; font-weight: 600; }
+.pq-big { font: 650 26px/1 var(--font); letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pq-going { display: grid; gap: 6px; }
+.pq-rows { list-style: none; margin: 0; padding: 0; display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.pq-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-height: 38px; padding: 7px 12px; border-top: 1px solid var(--line); min-width: 0; }
+.pq-rows > li:first-child { border-top: 0; }
+.pq-c { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.pq-k { flex: none; min-width: 58px; font-size: 12px; color: var(--ink-3); }
+.pq-h { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px var(--font-mono); color: var(--ink); }
+.pq-v { display: inline-flex; align-items: center; gap: 7px; justify-self: end; font: 500 12px var(--font-mono); color: var(--ink-2); white-space: nowrap; }
+.pq-v::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); opacity: .55; }
+.pq-v.good::before { background: var(--good); opacity: 1; }
+.pq-v.bad::before { background: var(--warning); opacity: 1; }
+.pq-v.busy::before { animation: tl-dial-busy 1.4s ease-in-out infinite; }
+.pq-why { grid-column: 1 / -1; padding-left: 67px; line-height: 1.4; }
+.pq-asks { display: grid; gap: 7px; min-width: 0; }
+.pq-certs { margin: 0; line-height: 1.5; }
+.pq-certs .icon { vertical-align: -1px; }
+.pq-runs .link-btn { font-size: inherit; padding: 0; }
+.pq-empty > .icon { color: var(--accent); }
+@media (max-width: 760px) {
+  .pq-host, .pq-in > .btn { height: 40px; }
+  .pq-host input { height: 38px; font-size: 16px; }
+  .pq-rows > li { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 9px 12px; }
+  .pq-c { flex-wrap: wrap; gap: 1px 8px; }
+  .pq-k { min-width: 0; }
+  .pq-h { white-space: normal; overflow-wrap: anywhere; }
+  .pq-v { justify-self: start; white-space: normal; }
+  .pq-why { padding-left: 0; }
+  .pq-sum { padding: 11px 12px; gap: 12px; }
+}
+
 /* ---------- Password Generator (Instant.jsx) ---------- */
 .tl-pw { gap: 8px; }
+/* How strong, on a bar (full at 128 bits): colour on the bar alone. */
+.tl-pw-bar { display: block; height: 5px; margin: 2px 2px 0; border-radius: 3px; background: var(--pane-3); overflow: hidden; }
+.tl-pw-bar i { display: block; height: 100%; border-radius: 3px; background: var(--good); transition: width .25s ease; }
+.tl-pw-bar.warn i { background: var(--warning); }
+.tl-slider .na-label b { margin-left: 4px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0; text-transform: none; }
+.tl-slider input[type="range"] { width: 100%; height: 24px; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; accent-color: var(--accent); }
+@media (max-width: 760px) { .tl-slider input[type="range"] { height: 36px; } }
 .tl-pw-text {
   display: block; padding: 14px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2);
   font-size: 20px; line-height: 1.35; letter-spacing: .02em; text-align: center; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all;

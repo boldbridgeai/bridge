@@ -11,6 +11,15 @@ import { extOf } from '../../tools.js'
 
 export function Field({ o, v, set, langs }) {
   const id = `tl-${o.id}`
+  // (A number on a slider, its value beside its name: Password Generator's length.)
+  if (o.type === 'number' && o.slider) {
+    return (
+      <div className="na-field tl-field tl-slider">
+        <label className="na-label" htmlFor={id}>{t(o.label)} <b>{v}</b></label>
+        <input id={id} type="range" min={o.min} max={o.max} step={1} value={v} onChange={(e) => set(Number(e.target.value))} />
+      </div>
+    )
+  }
   if (o.type === 'check') return <label className="tl-check"><input type="checkbox" checked={!!v} onChange={(e) => set(e.target.checked)} /> <span>{t(o.label)}</span></label>
   if (o.type === 'choice' && o.buttons) return <Buttons o={o} v={v} set={set} />
   const input = o.type === 'choice' ? <select id={id} value={v} onChange={(e) => set(e.target.value)}>{o.choices.map(([c, l]) => <option key={c} value={c}>{t(l)}</option>)}</select>

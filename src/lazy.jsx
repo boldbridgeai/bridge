@@ -107,6 +107,8 @@ export const AskForm = wrap(toolDialog, 'AskForm')
 export const JobTray = wrap(toolDialog, 'JobTray')
 const machineTool = () => import('./components/tools/MachineTool.jsx')
 export const MachineTool = wrap(machineTool)
+const securityCheck = () => import('./components/tools/SecurityCheck.jsx')
+export const SecurityCheck = wrap(securityCheck)
 
 // Not while the page is offline (it waits until it's back on); if some didn't come (the computer out
 // of reach for a moment), they're fetched again a little later.

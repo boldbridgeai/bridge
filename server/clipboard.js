@@ -17,7 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, execFile } from 'node:child_process'
 import { ROOT, IS_MAC, IS_WIN } from './paths.js'
-import { withheld, WITHHELD_WORDS, kindOfText, FILE_MAX, TEXT_MAX, OWN_MARK, LINUX_HINT } from '../shared/passit.js'
+import { withheld, WITHHELD_WORDS, kindOfText, FILE_MAX, TEXT_MAX, OWN_MARK, LINUX_HINT, WIN_EXCLUDE, WIN_HISTORY } from '../shared/passit.js'
 
 const TESTS = !!process.env.BRIDGE_FIX_DRYRUN
 const STAND_IN = process.env.BRIDGE_TEST_CLIPBOARD || ''
@@ -184,6 +184,64 @@ export async function write(item) {
   const data = item.kind === 'image' ? fs.readFileSync(item.path) : Buffer.from(item.kind === 'file' ? `file://${encodeURI(item.path)}\n` : item.text)
   const type = item.kind === 'image' ? item.type : item.kind === 'file' ? 'text/uri-list' : 'text/plain;charset=utf-8'
   await run(tool === 'wl' ? 'wl-copy' : 'xclip', tool === 'wl' ? ['--type', type] : ['-selection', 'clipboard', '-t', type, '-i'], { input: data })
+}
+
+// ---------- A password, as a password manager copies one ----------
+// Password Generator's Copy in this computer's own window (POST /api/tools/password/copy): on the
+// clipboard with the marks clipboard history and clipboard tools leave alone (shared/passit.js:
+// macOS's Concealed type; Windows' ExcludeClipboardContentFromMonitorProcessing, and
+// CanIncludeInClipboardHistory and CanUploadToCloudClipboard at 0), so Pass It never passes it either;
+// on a Mac kept to this Mac (not Universal Clipboard: bridgeclip's "concealed"). After `clears`
+// seconds it's taken off again, unless something else was copied since. Linux's tools can't mark
+// what they copy, and Docker has no clipboard: { unavailable } (the window copies it as it can).
+export const SECRET_CLEARS = 90
+let secret = null // the one copied last: { count (a Mac's change count) | text, timer }
+const secretMs = () => (TESTS && Number(process.env.BRIDGE_TEST_SECRET_MS)) || SECRET_CLEARS * 1000
+const WIN_SECRET = (b64) => `$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.DataObject
+$d.SetText([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')))
+$d.SetData('${WIN_EXCLUDE}', (New-Object System.IO.MemoryStream))
+foreach ($f in @('${WIN_HISTORY}', 'CanUploadToCloudClipboard')) { $d.SetData($f, (New-Object System.IO.MemoryStream(,[BitConverter]::GetBytes([int]0)))) }
+[System.Windows.Forms.Clipboard]::SetDataObject($d, $true)`
+// (Taken off only if what's there is still it.)
+const WIN_UNSECRET = (b64) => `$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+if ([System.Windows.Forms.Clipboard]::GetText() -ceq [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))) { [System.Windows.Forms.Clipboard]::Clear() }`
+export async function writeSecret(text) {
+  const c = can()
+  if (!c.write || (OS === 'linux' && !STAND_IN)) throw Object.assign(new Error(c.why || 'Linux\'s clipboard tools can\'t mark a password for clipboard managers to leave alone.'), { code: 'unavailable' })
+  clearTimeout(secret?.timer)
+  secret = null
+  let count = null
+  if (STAND_IN) {
+    const was = readStandIn()
+    count = (Number(was.count) || 0) + 1
+    const os = was.os || OS
+    const types = os === 'windows' ? [WIN_EXCLUDE, WIN_HISTORY, 'CanUploadToCloudClipboard'] : ['org.nspasteboard.ConcealedType']
+    fs.writeFileSync(STAND_IN, JSON.stringify({ os, count, types, history: 0, kind: 'text', text, local: os === 'mac' }))
+  } else if (OS === 'mac') {
+    count = JSON.parse((await run(clipBin(), ['write', ...board()], { input: JSON.stringify({ text, concealed: true }) })).toString('utf8')).count ?? null
+  } else await run('powershell.exe', ps(WIN_SECRET(Buffer.from(text).toString('base64'))))
+  const mine = { count, text }
+  mine.timer = setTimeout(() => { if (secret === mine) { secret = null; unsecret(mine).catch(() => {}) } }, secretMs())
+  mine.timer.unref?.()
+  secret = mine
+  return { clears: Math.round(secretMs() / 1000) }
+}
+async function unsecret({ count, text }) {
+  if (STAND_IN) {
+    const now = readStandIn()
+    if (Number(now.count) === count) fs.writeFileSync(STAND_IN, JSON.stringify({ os: now.os, count: count + 1, types: [], kind: 'empty' }))
+    return
+  }
+  if (OS === 'mac') {
+    // (Its change count alone, which macOS never asks about: nothing on it is read.)
+    const now = JSON.parse((await run(clipBin(), ['read', ...board(), '--asked'])).toString('utf8'))
+    if (now.count === count) await run(clipBin(), ['write', ...board()], { input: JSON.stringify({ text: '', concealed: true }) })
+    return
+  }
+  await run('powershell.exe', ps(WIN_UNSECRET(Buffer.from(text).toString('base64'))))
 }
 
 // Copy Here, Paste There: fn() each time the clipboard changes (a Mac: bridgeclip watch, which looks
