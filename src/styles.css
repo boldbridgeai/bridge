@@ -3925,10 +3925,11 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .app.narrow .topbar .rec-wrap { flex: none; }
 .app.narrow .topbar .rec-pill { height: 40px; padding: 0 12px; border-radius: 12px; box-shadow: none; }
 .app.narrow .mc-wrap { display: flex; min-width: 40px; }
-.app.narrow .mc-chip { height: 40px; min-width: 40px; max-width: 100%; padding: 0 10px; border-radius: 10px; justify-content: center; }
-.app.narrow .mc-chip > .icon:last-child { display: none; } /* its caret */
+.app.narrow .mc-chip { height: 40px; min-width: 40px; max-width: 100%; padding: 0 9px; gap: 5px; border-radius: 10px; justify-content: center; border: 1px solid var(--line); background: var(--pane-2); color: var(--ink); }
+.app.narrow .mc-chip:active, .app.narrow .mc-chip[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.app.narrow .mc-chip > .mc-caret { flex: none; color: var(--ink-3); }
 .app.narrow .mc-name { max-width: 30vw; }
-@media (max-width: 359px) { .app.narrow .mc-name, .app.narrow .topbar .mark { display: none; } }
+@media (max-width: 359px) { .app.narrow .mc-name, .app.narrow .mc-chip > .mc-caret, .app.narrow .topbar .mark { display: none; } }
 .settings-btn { position: relative; }
 .top-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-fill); box-shadow: 0 0 0 2px var(--pane); }
 /* A window showing another computer that can't reach it just now (Machines.jsx AwayNote). */

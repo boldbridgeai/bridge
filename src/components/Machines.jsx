@@ -215,7 +215,7 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
   const screens = useFeature('remote-screen')
   const ctl = useControl(open)
   const linked = (data?.machines || []).filter((m) => m.state === 'linked')
-  if (!data || (!linked.length && !machineId && !app && !scans)) return null
+  if (!data || (!phone && !linked.length && !machineId && !app && !scans)) return null
   const cur = machineId ? linked.find((m) => m.id === machineId) : null
   const needs = elsewhere ?? linked.filter((m) => m.id !== machineId).reduce((n, m) => n + needing(m.counts), 0)
   // The computers this phone is paired with, besides the one it's connected to (each opened through
@@ -249,7 +249,7 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
         <Icon name={going ? 'refresh' : 'laptop'} size={phone ? 16 : 13} className={going ? 'spin' : undefined} />
         <span className="mc-name" title={cur ? cur.name : data.here.name} aria-live="polite">{going || (cur ? cur.name : data.here.name)}</span>
         {needs > 0 && !going && <span className="mc-needs" title={needs === 1 ? t('{n} on your other devices needs you', { n: needs }) : t('{n} on your other devices need you', { n: needs })}>{needs}</span>}
-        <Icon name="down" size={11} />
+        <Icon name="down" size={11} className="mc-caret" />
       </button>
       {open && (
         <div className={`menu left mc-menu ${phone ? 'phone' : ''}`} role="menu" aria-label={t('Your Devices')}>
