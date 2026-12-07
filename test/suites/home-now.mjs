@@ -36,8 +36,8 @@ ok(st.show === 'stuck' && st.id === 'agent:p1@1' && st.machine === 'desk' && STU
 ok(nowOf({ at, waits: [wait('a', 9 * 6e4)] }).show === 'quiet' && nowOf({ at, waits: [wait('a', 30 * 6e4, 'failed')] }).show === 'quiet' && nowOf({ at, waits: [wait('a', 30 * 6e4, 'permission', { online: false })] }).show === 'quiet' && nowOf({ at, waits: [wait('a', 30 * 6e4, 'permission')] }).show === 'stuck', 'not for 9 minutes, a failed run or a computer that\'s off; a permission is')
 const q = nowOf({ at, events: [ev('1:1 with Alex', 3 * 3600e3, 30)], waits: [wait('a', 60e3)], working: [{ title: 'Deploy', project: 'shop' }, { title: 'Tests' }], calendar: 'ok' })
 ok(q.show === 'quiet' && q.next.title === '1:1 with Alex' && q.workingCount === 2 && q.working[0].title === 'Deploy' && q.waiting === 1, 'otherwise a quiet hour: the next meeting, what\'s working and what waits', q)
-const qTab = nowOf({ at, working: [{ tab: 'Add CSV export', workspace: 'acme-shop' }] })
-ok(qTab.working[0].title === 'Add CSV export', 'a working agent without title falls back to tab or workspace name', qTab)
+const qTab = nowOf({ at, working: [{ tab: 'Add CSV export', workspace: 'acme-shop' }, { tab: '2', workspace: 'acme-shop' }, {}] })
+ok(qTab.working[0].title === 'Add CSV export' && qTab.working[1].title === 'acme-shop' && qTab.working[2].title === '', 'an agent at work with no title goes by its tab\'s name (not a tab only numbered), else its space\'s', qTab)
 ok(nowOf({ at, calendar: 'access' }).calendar === 'access', 'and whether there\'s a calendar to read')
 
 // ---------- in the app ----------
@@ -78,6 +78,21 @@ try {
     await p.click('[data-tile="now"] button:has-text("Plan My Day")')
     await p.waitForSelector('.hm-toast', { timeout: 10000 })
     ok(/No open to-dos to plan|to-dos? placed/.test(await p.textContent('.hm-toast')), 'Plan My Day plans the day, and says what came of it', await p.textContent('.hm-toast'))
+  })
+
+  await part('one agent working', async () => {
+    // With no name to give, one agent at work is said whole: never "1 agent working:" and nothing after.
+    for (const title of ['', 'Deploy']) {
+      const c = await b.newContext({ viewport: { width: 1440, height: 1000 } })
+      await changeAnswer(c, /\/api\/home(\?|$)/, (real) => ({ ...real, now: { show: 'quiet', next: null, working: [{ title, project: null }], workingCount: 1, waiting: 0, calendar: 'ok' } }))
+      await c.addInitScript(() => { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) })
+      const q = await c.newPage()
+      await q.goto(kit.url, { waitUntil: 'domcontentloaded' })
+      await q.waitForSelector('[data-tile="now"] [data-now="quiet"]', { timeout: 30000 })
+      const text = await nowText(q)
+      ok(title ? /1 agent working: Deploy/.test(text) : /1 agent working/.test(text) && !/1 agent working:/.test(text), title ? 'one agent working, by its name' : 'one agent working with no name: no colon left hanging', text)
+      await c.close()
+    }
   })
 
   await part('a meeting soon', async () => {
