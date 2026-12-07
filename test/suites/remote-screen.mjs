@@ -2711,9 +2711,14 @@ try {
       const row = sa.p.locator('.rs-log li', { hasText: 'ended: this screen stayed locked for 15 minutes' })
       ok(!!(await row.first().waitFor({ timeout: 10000 }).then(() => true, () => false)), 'Office\'s Screen Activity says so', await sa.p.locator('.rs-log').innerText().catch(() => ''))
       await sa.ctx.close()
+      // (Office's clock back first, as its server reads it a tenth of a second late at most: the app's
+      // MAC on screen-lock is refused a minute or more off its clock.)
       fs.writeFileSync(clockFile, '0')
+      await sleep(300)
       await lockSet(false)
     } finally {
+      fs.writeFileSync(clockFile, '0')
+      await sleep(300)
       await capCtx?.close().catch(() => {})
       await cb?.close().catch(() => {})
       pg.stop()
