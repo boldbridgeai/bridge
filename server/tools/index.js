@@ -62,6 +62,8 @@ const RUN = {
 export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say', 'cli']
 // The doors other AI apps come in by: only the tools you let them run (appMay).
 export const APP_DOORS = new Set(['mcp', 'cli'])
+// The options that let a run fetch from the web (docpdf.js): never from another app (APP_DOORS).
+const OUTBOUND = ['allowRemoteImages', 'allowRemoteAssets']
 
 // What the server gives it (index.js): root ids to folders (rootOf), Studio's home's roots
 // (explorer.js), files.js's safePath, where files sent from a device are kept (uploads), Downloads,
@@ -316,6 +318,12 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
   }
   const values = checked(t, opts)
   const into = out ? await outFolder(out, here) : null
+  // Asked by another app (over MCP, mcptools.js, or Terminal's bridge-ai tool), a run fetches nothing
+  // from the web, whatever its options say: no web address, no remote pictures or assets.
+  if (APP_DOORS.has(door)) {
+    if (values.url) throw why(door === 'mcp' ? `Over MCP, ${t.name} converts files in Places only, not web addresses.` : `From Terminal, ${t.name} converts files only, not web addresses.`, null)
+    for (const k of OUTBOUND) if (k in values) values[k] = false
+  }
   if (waiting.length >= 20) throw why('Too many tools are waiting their turn already.', 'Try again once some of them are done.')
   const j = {
     id: crypto.randomBytes(6).toString('hex'), tool: t.id, name: t.name, state: 'running', at: new Date().toISOString(), door: DOORS.includes(door) ? door : 'page',

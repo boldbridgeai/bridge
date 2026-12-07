@@ -8,6 +8,8 @@ import path from 'node:path'
 import { marked } from 'marked'
 import { PDFDocument, StandardFonts, PDFName, PDFString, rgb } from 'pdf-lib'
 import * as office from '../office.js'
+import { entriesIn, dataOf } from '../zip.js'
+import * as webget from './webget.js'
 import { winAnsiSafe } from './pdfforms.js'
 import { why } from './why.js'
 
@@ -47,7 +49,9 @@ function decodeHtml(s) {
 }
 
 // ---------- Safe local/data/opt-in-remote image loader ----------
-async function loadImage(src, { baseDir = null, baseUrl = null, allowRemote = false, blocked = [], signal = null } = {}) {
+// nearOk: the one origin a picture may come from on this computer or your network (a web page's
+// own, at an address you typed: webget.js); one anywhere else near is left out, in near.
+async function loadImage(src, { baseDir = null, baseUrl = null, allowRemote = false, blocked = [], near = [], nearOk = null, signal = null } = {}) {
   const raw = String(src || '').trim()
   if (!raw) return null
   if (isDataImage(raw)) {
@@ -73,25 +77,11 @@ async function loadImage(src, { baseDir = null, baseUrl = null, allowRemote = fa
       return null
     }
     try {
-      const u = new URL(remoteHref)
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
-      const ctl = new AbortController()
-      const timer = setTimeout(() => ctl.abort(), 10_000)
-      const onParent = () => ctl.abort()
-      signal?.addEventListener('abort', onParent, { once: true })
-      try {
-        const res = await fetch(u.href, { signal: ctl.signal, headers: { 'user-agent': 'Bridge-AI/1.0' } })
-        if (!res.ok) return null
-        const len = Number(res.headers.get('content-length') || 0)
-        if (len > 10e6) return null
-        const buf = Buffer.from(await res.arrayBuffer())
-        if (!buf.length || buf.length > 10e6) return null
-        return normalizeImage(buf)
-      } finally {
-        clearTimeout(timer)
-        signal?.removeEventListener('abort', onParent)
-      }
-    } catch {
+      const res = await webget.get(remoteHref, { nearOk, most: 10e6, timeout: 10_000, signal, accept: 'image/*' })
+      if (res.status < 200 || res.status >= 300 || !res.body.length) return null
+      return normalizeImage(res.body)
+    } catch (e) {
+      if (e.code === 'near') near.push(remoteHref)
       return null
     }
   }
@@ -112,6 +102,7 @@ async function loadImage(src, { baseDir = null, baseUrl = null, allowRemote = fa
   return normalizeImage(buf)
 }
 
+const MOST_PIXELS = 100e6
 async function normalizeImage(buf) {
   if (!sharpMod) {
     // Minimal PNG/JPEG detection when sharp is unavailable.
@@ -120,7 +111,8 @@ async function normalizeImage(buf) {
     return null
   }
   try {
-    const img = sharpMod(buf, { failOn: 'none' }).autoOrient()
+    // (A picture of more than 100 megapixels is left out: decoded, it would take gigabytes.)
+    const img = sharpMod(buf, { failOn: 'none', limitInputPixels: MOST_PIXELS }).autoOrient()
     const meta = await img.metadata()
     if (!meta.width || !meta.height) return null
     const turned = (meta.orientation || 1) >= 5
@@ -491,6 +483,8 @@ export async function renderBlocksToPdf(blocks, {
   baseUrl = null,
   allowRemote = false,
   blocked = [],
+  near = [],
+  nearOk = null,
   signal = null,
   pageNumbers = true,
 } = {}) {
@@ -811,7 +805,7 @@ export async function renderBlocksToPdf(blocks, {
         page.drawLine({ start: { x: M + ind, y }, end: { x: PW - M, y }, thickness: 0.75, color: RULE_CLR })
         y -= 10
       } else if (b.type === 'image') {
-        const loaded = await loadImage(b.src, { baseDir, baseUrl, allowRemote, blocked, signal })
+        const loaded = await loadImage(b.src, { baseDir, baseUrl, allowRemote, blocked, near, nearOk, signal })
         if (!loaded) {
           if (b.alt) {
             const noteRuns = [{ text: `[Image: ${b.alt}]`, italic: true, muted: true }]
@@ -853,6 +847,11 @@ export async function renderBlocksToPdf(blocks, {
   return { bytes: await doc.save({ useObjectStreams: true, addDefaultPage: false }), pageCount: pages.length, blocked }
 }
 
+// Pictures left out for pointing at this computer or your local network (webget.js), said once.
+const nearNote = (ctx, near, name = '') => {
+  if (near.length) ctx.note(`${name ? `${name}: ` : ''}${near.length === 1 ? '1 picture points' : `${near.length} pictures point`} at this computer or your local network, so ${near.length === 1 ? 'it was' : 'they were'} left out.`)
+}
+
 const slug = (s) => String(s || '').replace(/[^A-Za-z0-9 _-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
 
 // ---------- 1. Private Markdown to PDF (md-to-pdf) ----------
@@ -863,12 +862,13 @@ export async function mdToPdf(ctx) {
 
   if (!ctx.inputs.length) {
     if (!typed) throw why('Choose a Markdown file or paste Markdown text to convert.', null)
-    const blocked = []
+    const blocked = [], near = []
     const blocks = markdownToBlocks(typed, { allowRemote, blocked })
     const h1 = blocks.find((b) => b.type === 'heading')?.runs?.map((r) => r.text || '').join('') || ''
-    const { bytes, pageCount } = await renderBlocksToPdf(blocks, { title: h1 || 'Markdown', pageSize, allowRemote, blocked, signal: ctx.signal })
+    const { bytes, pageCount } = await renderBlocksToPdf(blocks, { title: h1 || 'Markdown', pageSize, allowRemote, blocked, near, signal: ctx.signal })
     await ctx.save(`${slug(h1) || 'Markdown'}.pdf`, bytes)
     if (blocked.length) ctx.note(`Blocked ${blocked.length} external ${blocked.length === 1 ? 'URL' : 'URLs'} (remote images are off by default).`)
+    nearNote(ctx, near)
     ctx.note(`Made a ${pageCount}-page PDF.`)
     ctx.step()
     return
@@ -876,7 +876,7 @@ export async function mdToPdf(ctx) {
 
   for (const input of ctx.inputs) {
     const md = await fsp.readFile(input.abs, 'utf8')
-    const blocked = []
+    const blocked = [], near = []
     const blocks = markdownToBlocks(md, { allowRemote, blocked })
     const { bytes, pageCount } = await renderBlocksToPdf(blocks, {
       title: input.base,
@@ -884,10 +884,12 @@ export async function mdToPdf(ctx) {
       baseDir: input.dir,
       allowRemote,
       blocked,
+      near,
       signal: ctx.signal,
     })
     await ctx.save(`${input.base}.pdf`, bytes, { from: input })
     if (blocked.length) ctx.note(`${input.name}: blocked ${blocked.length} external ${blocked.length === 1 ? 'URL' : 'URLs'} (enable "Allow remote images" to load them).`)
+    nearNote(ctx, near, input.name)
     ctx.note(`${input.name}: ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}.`)
     ctx.step()
   }
@@ -902,7 +904,7 @@ export async function webToPdf(ctx) {
   if (ctx.inputs.length) {
     for (const input of ctx.inputs) {
       const html = await fsp.readFile(input.abs, 'utf8')
-      const blocked = []
+      const blocked = [], near = []
       const { title, blocks } = htmlToBlocks(html, { allowRemote, blocked })
       const { bytes, pageCount } = await renderBlocksToPdf(blocks, {
         title: title || input.base,
@@ -910,10 +912,12 @@ export async function webToPdf(ctx) {
         baseDir: input.dir,
         allowRemote,
         blocked,
+        near,
         signal: ctx.signal,
       })
       await ctx.save(`${input.base}.pdf`, bytes, { from: input })
       if (blocked.length) ctx.note(`${input.name}: blocked ${blocked.length} external ${blocked.length === 1 ? 'resource' : 'resources'} (enable "Allow remote images & assets" to load them).`)
+      nearNote(ctx, near, input.name)
       ctx.note(`${input.name}: ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}.`)
       ctx.step()
     }
@@ -926,37 +930,38 @@ export async function webToPdf(ctx) {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') {
     throw why('Only http and https web addresses can be fetched.', 'Choose a local HTML file instead, or use an https:// address.')
   }
-  const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), 20_000)
-  const onParent = () => ctl.abort()
-  ctx.signal?.addEventListener('abort', onParent, { once: true })
-  let html
+  // An address on this computer or your network is fetched only when it's the one you typed (a page
+  // you're running yourself), and then only from that same address: never one a page sends Bridge AI
+  // on to, nor a name that turns out to lead here (webget.js).
+  const nearOk = webget.nearName(u.hostname) ? u.origin : null
+  let html, at = u
   try {
-    const res = await fetch(u.href, { signal: ctl.signal, headers: { 'user-agent': 'Bridge-AI/1.0', accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5' } })
-    if (!res.ok) throw why(`That page answered with HTTP ${res.status}.`, 'Check the address and try again.')
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.length > 10e6) throw why('That web page is too large to convert (over 10 MB).', null)
-    html = buf.toString('utf8')
+    const res = await webget.get(u.href, { nearOk, most: 10e6, timeout: 20_000, signal: ctx.signal, accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5' })
+    if (res.status < 200 || res.status >= 300) throw why(`That page answered with HTTP ${res.status}.`, 'Check the address and try again.')
+    html = res.body.toString('utf8')
+    at = new URL(res.url)
   } catch (e) {
     if (e?.said) throw e
-    throw why(`Couldn't fetch that web page: ${e?.name === 'AbortError' ? 'it took too long to answer' : e.message}`, 'Check the address and your connection.')
-  } finally {
-    clearTimeout(timer)
-    ctx.signal?.removeEventListener('abort', onParent)
+    if (e?.code === 'near') throw why(`That page leads to ${e.where || 'an address'} on this computer or your local network, so it wasn't fetched.`, 'Bridge AI fetches an address there only when you type it yourself.')
+    if (e?.code === 'tooBig') throw why('That web page is too large to convert (over 10 MB).', null)
+    throw why(`Couldn't fetch that web page: ${e?.code === 'timeout' ? 'it took too long to answer' : e.message}`, 'Check the address and your connection.')
   }
 
-  const blocked = []
-  const { title, blocks } = htmlToBlocks(html, { baseUrl: u.href, allowRemote, blocked })
+  const blocked = [], near = []
+  const { title, blocks } = htmlToBlocks(html, { baseUrl: at.href, allowRemote, blocked })
   const { bytes, pageCount } = await renderBlocksToPdf(blocks, {
     title: title || u.hostname,
     pageSize,
-    baseUrl: u.href,
+    baseUrl: at.href,
     allowRemote,
     blocked,
+    near,
+    nearOk,
     signal: ctx.signal,
   })
   await ctx.save(`${slug(title || u.hostname) || 'Web page'}.pdf`, bytes)
   if (blocked.length) ctx.note(`Blocked ${blocked.length} embedded external ${blocked.length === 1 ? 'resource' : 'resources'} (turn on "Allow remote images & assets" to include them).`)
+  nearNote(ctx, near)
   ctx.note(`Converted ${u.hostname}: ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}.`)
   ctx.step()
 }
@@ -975,7 +980,33 @@ function cellText(v) {
   return String(v)
 }
 
-async function spreadsheetToBlocks(abs, ext) {
+// A Word or Excel file is a zip: every part is unpacked here first, each only so far (zip.js), before
+// mammoth or exceljs unpack it with no limit of their own, so a small file that would unpack to
+// gigabytes is turned away instead of filling this computer's memory. Its bytes, as checked.
+const PART_MOST = 60 * 1024 * 1024
+const ALL_MOST = 300 * 1024 * 1024
+async function officeBytes(input) {
+  const big = () => why(`${input.name} is too big inside to convert here: it unpacks to more than ${ALL_MOST / 1024 / 1024} MB, or one part of it to more than ${PART_MOST / 1024 / 1024} MB.`, 'Open it in Word or Excel and save a smaller copy.')
+  if (input.size > ALL_MOST) throw big()
+  const buf = await fsp.readFile(input.abs)
+  const parts = entriesIn(buf)
+  if (!parts) throw why(`${input.name} couldn't be opened: it isn't a Word or Excel file, or it's damaged.`, 'Open it and save it again as .docx or .xlsx.')
+  let declared = 0, unpacked = 0
+  for (const e of parts.values()) {
+    declared += e.size
+    if (e.size > PART_MOST || declared > ALL_MOST) throw big()
+    let data
+    try { data = dataOf(buf, e, { max: PART_MOST }) } catch (x) {
+      if (x instanceof RangeError || x?.code === 'ERR_BUFFER_TOO_LARGE') throw big()
+      throw why(`${input.name} couldn't be opened: it may be damaged.`, 'Open it and save it again.')
+    }
+    unpacked += data?.length || 0
+    if (unpacked > ALL_MOST) throw big()
+  }
+  return buf
+}
+
+async function spreadsheetToBlocks(abs, ext, buf = null) {
   const blocks = []
   let sheets = null
   // Prefer exceljs (handles formulas, dates, richText, styles cleanly); fallback to built-in office.sheet().
@@ -988,7 +1019,7 @@ async function spreadsheetToBlocks(abs, ext) {
       const { sheets: parsed } = await office.sheet(abs)
       sheets = parsed
     } else {
-      await wb.xlsx.readFile(abs)
+      await (buf ? wb.xlsx.load(buf) : wb.xlsx.readFile(abs))
       sheets = wb.worksheets.map((ws) => {
         const rows = []
         let maxCols = 0
@@ -1067,9 +1098,10 @@ export async function officeToPdf(ctx) {
 
     if (ext === 'docx') {
       const mammoth = (await import('mammoth')).default || (await import('mammoth'))
+      const buf = await officeBytes(input)
       let html
       try {
-        const res = await mammoth.convertToHtml({ path: input.abs })
+        const res = await mammoth.convertToHtml({ buffer: buf })
         html = res.value || ''
       } catch (e) {
         throw why(`${input.name} couldn't be opened as a Word document: it may be damaged.`, 'Open it in Word and save it again as .docx.')
@@ -1079,7 +1111,7 @@ export async function officeToPdf(ctx) {
       await ctx.save(`${input.base}.pdf`, bytes, { from: input })
       ctx.note(`${input.name}: ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}.`)
     } else if (['xlsx', 'xlsm', 'csv', 'tsv'].includes(ext)) {
-      const blocks = await spreadsheetToBlocks(input.abs, ext)
+      const blocks = await spreadsheetToBlocks(input.abs, ext, ['xlsx', 'xlsm'].includes(ext) ? await officeBytes(input) : null)
       const { bytes, pageCount } = await renderBlocksToPdf(blocks, { title: input.base, pageSize, landscape: true, margin: 36, allowRemote: false, signal: ctx.signal })
       await ctx.save(`${input.base}.pdf`, bytes, { from: input })
       ctx.note(`${input.name}: ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}.`)

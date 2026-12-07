@@ -303,8 +303,11 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, filemap 
     if (!t) throw why(`There's no tool "${clean(id).slice(0, 60)}" here. Its ids: ${list.map((x) => x.id).join(', ')}.`)
     if (!t.on) throw why(`${t.name} is turned off for AI apps: the user can turn it on in Bridge AI, ${placeEn('mcp-server')} › Tools They Can Run.`)
     const cleanOpts = options && typeof options === 'object' ? { ...options } : {}
-    // Keep MCP strictly local to the user's Places (no arbitrary outbound URL fetch over MCP).
+    // Keep MCP strictly local to the user's Places (no arbitrary outbound URL fetch over MCP): no web
+    // address, and no picture or asset fetched from the web either (tools/index.js holds to it too).
     if (t.id === 'web-to-pdf' && cleanOpts.url) throw why('Over MCP, Web Page to PDF converts local HTML files in Places only (not external URLs).')
+    delete cleanOpts.allowRemoteImages
+    delete cleanOpts.allowRemoteAssets
     const allowEmptyFiles = t.id === 'md-to-pdf' && typeof cleanOpts.markdown === 'string' && cleanOpts.markdown.trim().length > 0
     if ((!Array.isArray(addrs) || !addrs.length) && !allowEmptyFiles) throw why('Give the files, as bridge:// addresses of files in the user\'s Places.')
     const inputs = []

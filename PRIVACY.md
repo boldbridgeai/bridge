@@ -64,7 +64,8 @@ answer says. The request carries nothing of yours; what you convert stays where 
 **Markdown to PDF** and **Web Page to PDF** (Tools) convert local Markdown and HTML files on your
 computer with external URLs and remote images blocked by default; external images load only if you
 turn on Allow remote images / Allow remote images & assets, and Web Page to PDF fetches a web
-address only when you enter one. **Translate PDF** sends only the PDF's text to your AI Assist model
+address only when you enter one. Neither reaches an address on your computer or local network unless
+you typed it yourself, and neither fetches anything when an MCP client asks. **Translate PDF** sends only the PDF's text to your AI Assist model
 (as Translate does); the PDF itself stays on your computer.
 
 **Keep Your Work** (Tools): what you leave in a tool's form (where its files are, its options and

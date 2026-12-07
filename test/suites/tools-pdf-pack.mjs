@@ -20,6 +20,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import JSZip from 'jszip'
 import sharp from 'sharp'
 import ExcelJS from 'exceljs'
@@ -27,6 +28,7 @@ import { PDFDocument, PDFName, PDFRawStream, StandardFonts, degrees, rgb } from 
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { startKit, startModel, checks, TEST, ROOT } from '../lib/harness.mjs'
 import { textPdf, ballPng, wordDoc, readPdf, detailsOf } from '../lib/toolfiles.mjs'
+import * as webget from '../../server/tools/webget.js'
 
 const { ok, done } = checks('tools-pdf-pack')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -46,12 +48,60 @@ const spyServer = http.createServer((req, res) => {
     res.end(TINY_PNG)
     return
   }
+  // A page that sends whoever asks on to another address on this computer (another origin).
+  if (req.url === '/to-other') {
+    res.writeHead(302, { location: `${otherBase}/inside.html` })
+    res.end()
+    return
+  }
+  // 200 MB with no length given, as fast as it's taken: bigSent is how much went before it was dropped.
+  if (req.url === '/big') {
+    res.writeHead(200, { 'content-type': 'text/html' })
+    const chunk = Buffer.alloc(1 << 20, 0x61)
+    bigSent = 0
+    const more = () => { while (bigSent < 200 * chunk.length) { bigSent += chunk.length; if (!res.write(chunk)) return res.once('drain', more) } res.end() }
+    res.on('error', () => {})
+    more()
+    return
+  }
   res.writeHead(404)
   res.end('nope')
 })
+let bigSent = 0
 await new Promise((r) => spyServer.listen(0, '127.0.0.1', r))
 const spyPort = spyServer.address().port
 const spyBase = `http://127.0.0.1:${spyPort}`
+// Another server on this computer: what a page must never send Bridge AI on to.
+const otherHits = []
+const otherServer = http.createServer((req, res) => { otherHits.push(req.url); res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html><head><title>Inside</title></head><body><h1>INSIDE ONLY</h1></body></html>') })
+await new Promise((r) => otherServer.listen(0, '127.0.0.1', r))
+const otherBase = `http://127.0.0.1:${otherServer.address().port}`
+
+// A zip written by hand, so a part can say it's smaller than it unpacks to (size: what it says).
+function zipOf(parts) {
+  const locals = [], cen = []
+  let off = 0
+  for (const p of parts) {
+    const raw = Buffer.isBuffer(p.data) ? p.data : Buffer.from(p.data)
+    const packed = zlib.deflateRawSync(raw, { level: 1 })
+    const crc = zlib.crc32(raw)
+    const name = Buffer.from(p.name)
+    const said = p.size ?? raw.length
+    const lh = Buffer.alloc(30)
+    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(crc >>> 0, 14)
+    lh.writeUInt32LE(packed.length, 18); lh.writeUInt32LE(said, 22); lh.writeUInt16LE(name.length, 26)
+    const ch = Buffer.alloc(46)
+    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(crc >>> 0, 16)
+    ch.writeUInt32LE(packed.length, 20); ch.writeUInt32LE(said, 24); ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(off, 42)
+    locals.push(lh, name, packed)
+    cen.push(ch, name)
+    off += 30 + name.length + packed.length
+  }
+  const cd = Buffer.concat(cen)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(parts.length, 8); end.writeUInt16LE(parts.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16)
+  return Buffer.concat([...locals, cd, end])
+}
 
 const model = await startModel('tools-pdf-pack')
 const kit = await startKit('tools-pdf-pack', {
@@ -296,6 +346,25 @@ try {
   })
 
   // ---------- 5. Crop PDF (pdf-crop) ----------
+  await part('pdf.js tools: a small PDF whose page unpacks to 100 MB is turned away first', async () => {
+    // One page whose content stream (zlib) unpacks to 100 MB of spaces: about 100 KB on disk.
+    const stream = zlib.deflateSync(Buffer.concat([Buffer.from('BT /F1 12 Tf 72 720 Td (bomb) Tj ET\n'), Buffer.alloc(100 * 1024 * 1024, 0x20)]), { level: 1 })
+    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', null, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+    const parts = [Buffer.from('%PDF-1.4\n')], offs = []
+    let pos = parts[0].length
+    objs.forEach((o, i) => {
+      offs.push(pos)
+      const b = o ? Buffer.from(`${i + 1} 0 obj\n${o}\nendobj\n`) : Buffer.concat([Buffer.from(`${i + 1} 0 obj\n<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n`), stream, Buffer.from('\nendstream\nendobj\n')])
+      parts.push(b); pos += b.length
+    })
+    parts.push(Buffer.from(`xref\n0 6\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pos}\n%%EOF\n`))
+    fs.writeFileSync(D('Bomb.pdf'), Buffer.concat(parts))
+    const pics = await run('pdf-to-images', [at('Bomb.pdf')])
+    const detect = await run('pdf-forms', [at('Bomb.pdf')], { action: 'detect' })
+    ok(fs.statSync(D('Bomb.pdf')).size < 1024 * 1024 && pics.state === 'failed' && /unpacks to too much/.test(pics.error?.why || '') && detect.state === 'failed' && /unpacks to too much/.test(detect.error?.why || ''),
+      'PDF to Pictures and Detect Fields turn away a PDF whose page unpacks to 100 MB before pdf.js reads it', { pics: pics.error || pics.state, detect: detect.error || detect.state })
+  })
+
   await part('pdf-crop: auto-trim whitespace and rotated 90° custom margins', async () => {
     await makeRotatedMultiPagePdf(D('ToCrop.pdf'))
     // Auto-trim whitespace on page 1 (text centered around x=140, y=400 with generous margins).
@@ -396,9 +465,28 @@ try {
       'default Markdown to PDF makes ZERO external requests, blocks all 3 remote URLs, embeds the local image, and preserves tables/code/lists',
       { spyHits, images: privImages.length, notes: priv.notes })
 
-    // Opt-in remote images: local spy PNG is fetched and embedded (2 images: local chart + spy PNGs).
+    // Opt-in remote images: pictures on the web would load, but these two are on this computer
+    // (127.0.0.1), where a Markdown file's pictures never lead, so they're left out and said so.
+    spyHits.length = 0
     const optIn = await run('md-to-pdf', [at('Audit.md')], { allowRemoteImages: true })
-    ok(optIn.state === 'done' && spyHits.includes('/md-pixel.png') && spyHits.includes('/md-html-pixel.png'), 'when allowRemoteImages is explicitly opted in, remote images load', spyHits)
+    ok(optIn.state === 'done' && spyHits.length === 0 && /2 pictures point at this computer or your local network/.test(optIn.notes.join(' ')),
+      'with Allow remote images on, a Markdown file\'s pictures on this computer or the local network are still not fetched, and the note says so', { spyHits, notes: optIn.notes })
+
+    // Nor over MCP, where remote pictures stay off whatever the options say (pasted Markdown, and a
+    // run asked as MCP's straight to the tools engine).
+    spyHits.length = 0
+    const viaMcp = await mcp({ action: 'run', tool: 'md-to-pdf', files: [], options: { markdown: `# Mcp Pixel\n\n![p](${spyBase}/mcp-pixel.png)`, allowRemoteImages: true } })
+    const rawMcp = await fetch(`${kit.url}/api/tools/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: 'md-to-pdf', inputs: [], door: 'mcp', wait: 30000, opts: { markdown: `# Door Pixel\n\n![p](${spyBase}/door-pixel.png)`, allowRemoteImages: true } }) }).then((r) => r.json())
+    ok(!viaMcp.isError && rawMcp.state === 'done' && spyHits.length === 0,
+      'over MCP, Markdown to PDF fetches no remote pictures even with allowRemoteImages', { spyHits, mcp: viaMcp.text, raw: rawMcp.state })
+
+    // A picture of more than 100 megapixels (a few hundred KB as a PNG) is left out, not decoded.
+    await sharp({ create: { width: 11000, height: 10000, channels: 3, background: { r: 90, g: 90, b: 90 } } }).png({ compressionLevel: 9 }).toFile(D('Huge.png'))
+    fs.writeFileSync(D('HugePic.md'), '# Huge\n\n![huge](./Huge.png)\n')
+    const hugeMd = await run('md-to-pdf', [at('HugePic.md')])
+    const hugeDoc = hugeMd.state === 'done' ? await PDFDocument.load(fs.readFileSync(D('HugePic.pdf'))) : null
+    const hugeImages = hugeDoc ? [...hugeDoc.context.enumerateIndirectObjects()].filter(([, o]) => o instanceof PDFRawStream && o.dict.lookup(PDFName.of('Subtype')) === PDFName.of('Image')) : null
+    ok(hugeMd.state === 'done' && hugeImages?.length === 0, 'a 110-megapixel picture in Markdown is left out rather than decoded', { state: hugeMd.state, images: hugeImages?.length })
 
     // Pasted Markdown without any file input -> saved in Downloads!
     const pasted = await run('md-to-pdf', [], { markdown: '# Pasted Memo\n\nTyped directly with no file.' })
@@ -431,6 +519,32 @@ try {
       && fr && /Field Report/.test(fr.pages[0].text) && /Offline-first tools/.test(fr.pages[0].text) && !/BAD_SCRIPT_MARKER/.test(fr.pages[0].text),
       'explicit URL fetches only that page (blocking third-party subresources by default) and converts to PDF',
       { spyHits, text: fr?.pages?.[0]?.text })
+
+    // Opted in, the typed page's own pictures load (its own address on this computer, typed), but a
+    // page that sends Bridge AI on to another address on this computer is refused there.
+    spyHits.length = 0
+    const withAssets = await run('web-to-pdf', [], { url: `${spyBase}/article.html`, allowRemoteAssets: true })
+    ok(withAssets.state === 'done' && spyHits.includes('/sub-tracker.png'), 'with Allow remote images & assets, the typed page\'s own pictures load', { spyHits, notes: withAssets.notes })
+    otherHits.length = 0
+    const moved = await run('web-to-pdf', [], { url: `${spyBase}/to-other` })
+    ok(moved.state === 'failed' && otherHits.length === 0 && /on this computer or your local network/.test(moved.error?.why || ''),
+      'a page that redirects to another address on this computer or the local network is not followed', { otherHits, error: moved.error })
+    const big = await run('web-to-pdf', [], { url: `${spyBase}/big` })
+    await new Promise((r) => setTimeout(r, 300))
+    ok(big.state === 'failed' && /too large/.test(big.error?.why || '') && bigSent < 60 * 1024 * 1024,
+      'a web page bigger than 10 MB is dropped as it comes in, not read whole first', { error: big.error, sentMB: Math.round(bigSent / 1048576) })
+    // A name that leads to this computer (as DNS rebinding would make one) is refused, and an address
+    // here typed as one is fetched.
+    const rebind = await webget.get(`http://rebind.example:${spyPort}/article.html`, { lookup: (n, o, cb) => cb(null, [{ address: '127.0.0.1', family: 4 }]) }).then(() => 'fetched', (e) => e.code)
+    const mapped = await webget.get(`http://mapped.example:${spyPort}/article.html`, { lookup: (n, o, cb) => cb(null, [{ address: '::ffff:127.0.0.1', family: 6 }]) }).then(() => 'fetched', (e) => e.code)
+    const typedHere = await webget.get(`${spyBase}/article.html`, { nearOk: spyBase }).then((r) => r.status, (e) => e.code)
+    const notTyped = await webget.get(`${spyBase}/article.html`).then((r) => r.status, (e) => e.code)
+    ok(rebind === 'near' && mapped === 'near' && typedHere === 200 && notTyped === 'near', 'webget: a name resolving to this computer is refused; an address here is fetched only when typed', { rebind, mapped, typedHere, notTyped })
+    // Over MCP, a local page's remote pictures stay off whatever the options say.
+    fs.writeFileSync(path.join(placeDir, 'McpPage.html'), `<html><body><h1>Mcp Page</h1><img src="${spyBase}/mcp-asset.png"></body></html>`)
+    spyHits.length = 0
+    const mcpAssets = await mcp({ action: 'run', tool: 'web-to-pdf', files: ['bridge://files/FormPlace/McpPage.html'], options: { allowRemoteAssets: true } })
+    ok(!mcpAssets.isError && spyHits.length === 0, 'over MCP, Web Page to PDF fetches no remote assets even with allowRemoteAssets', { spyHits, mcp: mcpAssets.text })
 
     // Refuses non-http URLs & blocks URL mode over MCP.
     const badScheme = await run('web-to-pdf', [], { url: 'file:///etc/passwd' })
@@ -471,6 +585,20 @@ try {
     const cRead = await readPdf(D('Metrics.pdf'))
     const pRead = await readPdf(D('Slides.pdf'))
     ok(cRun.state === 'done' && /Latency/.test(cRead.pages[0].text) && pRead.pages.length === 2 && /Q4 Launch Deck/.test(pRead.pages[0].text) && /Next Milestones/.test(pRead.pages[1].text), '.csv and .pptx convert cleanly locally', { csv: cRead.pages?.[0]?.text, slides: pRead.pages?.map((p) => p.text) })
+  })
+
+  await part('office-to-pdf: a Word or Excel file that unpacks to too much is turned away', async () => {
+    const CT = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+    const RELS = '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+    const DOC = '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Small letter</w:t></w:r></w:p></w:body></w:document>'
+    const zeros = Buffer.alloc(100 * 1024 * 1024)
+    // One part that unpacks to 100 MB (from about 100 KB), and one that says it's 1 KB but isn't.
+    fs.writeFileSync(D('Bomb.docx'), zipOf([{ name: '[Content_Types].xml', data: CT }, { name: '_rels/.rels', data: RELS }, { name: 'word/document.xml', data: DOC }, { name: 'word/media/blob.bin', data: zeros }]))
+    fs.writeFileSync(D('Liar.docx'), zipOf([{ name: '[Content_Types].xml', data: CT }, { name: '_rels/.rels', data: RELS }, { name: 'word/document.xml', data: DOC }, { name: 'docProps/blob.xml', data: zeros, size: 1024 }]))
+    const bomb = await run('office-to-pdf', [at('Bomb.docx')])
+    const liar = await run('office-to-pdf', [at('Liar.docx')])
+    ok(fs.statSync(D('Bomb.docx')).size < 1024 * 1024 && bomb.state === 'failed' && /too big inside/.test(bomb.error?.why || '') && liar.state === 'failed' && /too big inside/.test(liar.error?.why || ''),
+      'a small .docx that unpacks to 100 MB is refused before it is unpacked, even when it says it is smaller', { bomb: bomb.error || bomb.state, liar: liar.error || liar.state })
   })
 
   // ---------- 10. Layout-preserving PDF Translation (pdf-translate) ----------
@@ -605,6 +733,10 @@ try {
       'redacted JPEG strips GPS and camera metadata by default and blacks out oriented pixels cleanly',
       { afterMeta, centerRed })
 
+    // A picture of more than 100 megapixels is turned away before its pixels are held in memory.
+    const tooBig = await run('img-redact', [at('Huge.png')], { regions: '0.1, 0.1, 0.2, 0.2' })
+    ok(tooBig.state === 'failed' && /too big to black out/.test(tooBig.error?.why || ''), 'Black Out Part turns away a 110-megapixel picture instead of decoding it', tooBig.error || tooBig.state)
+
     // Pixelate and blur modes on colorful checkerboard-like image.
     const pix = await run('img-redact', [at('Oriented.jpg')], { regions: '0, 0, 100, 200', style: 'pixelate', units: 'px' })
     const blr = await run('img-redact', [at('Oriented.jpg')], { regions: '0.2, 0.2, 0.6, 0.6', style: 'blur', units: 'normalized' })
@@ -616,6 +748,7 @@ try {
   console.log(kit.log().slice(-3000))
 } finally {
   spyServer.close()
+  otherServer.close()
   model.stop()
   kit.stop()
 }

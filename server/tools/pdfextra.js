@@ -5,7 +5,7 @@
 import fsp from 'node:fs/promises'
 import { StandardFonts, degrees, rgb } from 'pdf-lib'
 import { load, pagesOf } from './pdf.js'
-import { getPdfjs, winAnsiSafe } from './pdfforms.js'
+import { getPdfjs, pdfjsCheck, winAnsiSafe } from './pdfforms.js'
 import { translateAll, languageName } from './text.js'
 import { why } from './why.js'
 
@@ -44,6 +44,7 @@ export async function pdfToImages(ctx) {
       ? [...new Set(pagesOf(ctx.opts.pages, count))]
       : Array.from({ length: count }, (_, i) => i)
     const buf = await fsp.readFile(input.abs)
+    await pdfjsCheck(buf, input)
     const task = pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0, isEvalSupported: false, useSystemFonts: true })
     try {
       const pdf = await task.promise
@@ -180,6 +181,7 @@ export async function pdfCrop(ctx) {
     try {
       if (mode === 'auto') {
         const buf = await fsp.readFile(input.abs)
+        await pdfjsCheck(buf, input)
         task = pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0, isEvalSupported: false, useSystemFonts: true })
         pdf = await task.promise
       }
@@ -435,6 +437,7 @@ export async function pdfTranslate(ctx) {
   for (const input of ctx.inputs) {
     const doc = await load(input)
     const buf = await fsp.readFile(input.abs)
+    await pdfjsCheck(buf, input)
     const task = pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: true })
     let pageBlocks = []
     try {
