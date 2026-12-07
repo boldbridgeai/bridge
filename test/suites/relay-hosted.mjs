@@ -603,22 +603,66 @@ try {
     ok(fed.closed?.[0] === 4005 && m <= 33 && used() <= 10, 'the computer\'s data for a stranger counts on its allowance, not the account\'s', { m, used: used() })
   }
 
-  // ---------- ...and a paired phone is vouched for by its box, with its computer offline ----------
+  // ---------- ...and a paired phone's box works for offline notes only, never binary traffic or eviction ----------
   {
-    const r = relay()
+    const r = relay({ MAX_PHONES: '2', ACCOUNT_WINDOW_MESSAGES: '2000', MESSAGE_BURST: '1000' })
     const c = await r.register()
     const host = await r.computer(c)
-    const box = 'AAAAAAAAAAAAAAAAAAAAAA'
+    // Pre-roster put on the hosted relay is rejected so strangers can't fill Hub storage before connect.
+    const pre = await r.stranger(c)
+    const { newKey, rawPublic, b64u, boxId } = await import('../../relay/web/link.js')
+    const devKey = await newKey(true)
+    const dStr = b64u(await rawPublic(devKey))
+    const box = await boxId(dStr)
+    const note1 = { v: 1, id: 'note000000000000000001', at: Date.now(), d: dStr, e: dStr, c: 'AAAA' }
+    await r.say(c, pre, JSON.stringify({ t: 'put', note: note1 }))
+    ok(pre.said('put')[0]?.ok === false && pre.said('put')[0]?.why === 'not-paired', 'pre-roster put on hosted relay is refused (not-paired)', pre.said('put'))
+    await r.ends(c, pre)
+
     await r.say(c, host, JSON.stringify({ t: 'take', boxes: [box] }))
     await r.ends(c, host)
     const ph = await r.stranger(c)
     await r.say(c, ph, JSON.stringify({ t: 'box', box }))
     for (let i = 0; i < 60; i++) await r.say(c, ph, JSON.stringify({ t: 'got', ids: [] }))
-    ok(ph.readyState === 1 && ph.att.ok === true, 'a phone whose box is on its computer\'s list is vouched for by it: with the computer offline it goes on (leaving notes), past 32 messages', { state: ph.readyState, ok: ph.att.ok })
+    ok(ph.readyState === 1 && ph.att.boxed === true && !ph.att.ok, 'a phone whose box is on its computer\'s roster is marked boxed (not ok): offline note text commands work past 32 messages', { state: ph.readyState, att: ph.att })
+
+    // put is idempotent and never overwrites an existing queued note with the same id.
+    await r.say(c, ph, JSON.stringify({ t: 'put', note: note1 }))
+    await r.say(c, ph, JSON.stringify({ t: 'put', note: { ...note1, c: 'TAMPERED' } }))
+    const storedNote = r.env.HUB.of(c.id).store.get(`n:${box}:${note1.id}`)
+    ok(storedNote?.note?.c === 'AAAA', 'put with an existing note id does not overwrite the stored note', storedNote?.note)
+
+    // Reconnect host: a box-only connection (without OP.OK) is still subject to STRANGER limits on
+    // binary frames and costs the account nothing, and can be evicted when MAX_PHONES is full.
+    const host2 = await r.computer(c)
+    const boxAttacker = await r.stranger(c)
+    await r.say(c, boxAttacker, JSON.stringify({ t: 'box', box }))
+    let binSent = 0
+    while (boxAttacker.readyState === 1 && binSent < 50) { await r.say(c, boxAttacker, bytes(32)); binSent++ }
+    await settle()
+    ok(boxAttacker.closed?.[0] === 4005 && binSent <= 33 && !boxAttacker.att.ok, 'a box-only connection without OP.OK is still cut by STRANGER limits on binary frames', { closed: boxAttacker.closed, binSent, att: boxAttacker.att })
+
+    // Filling MAX_PHONES with box-only sockets does not lock out a real phone, and eviction notifies host (OP.CLOSE).
+    const b1 = await r.stranger(c)
+    await r.say(c, b1, JSON.stringify({ t: 'box', box }))
+    const b2 = await r.stranger(c)
+    await r.say(c, b2, JSON.stringify({ t: 'box', box }))
+    const closesBefore = host2.got.filter((m) => m instanceof Uint8Array && m[0] === 3).length
+    const realPhone = await r.stranger(c)
+    const closesAfter = host2.got.filter((m) => m instanceof Uint8Array && m[0] === 3).length
+    ok(realPhone instanceof End && realPhone.readyState === 1 && b1.closed?.[0] === 4004 && closesAfter > closesBefore, 'box-only sockets are evicted when MAX_PHONES is full so real phones aren\'t locked out, and eviction sends OP.CLOSE to host', { real: realPhone.readyState, b1: b1.closed, closes: [closesBefore, closesAfter] })
+    await r.ends(c, realPhone)
+    await r.ends(c, b2)
+
     const other = await r.stranger(c)
     await r.say(c, other, JSON.stringify({ t: 'box', box: 'BBBBBBBBBBBBBBBBBBBBBB' }))
     for (let i = 0; i < 40 && other.readyState === 1; i++) await r.say(c, other, JSON.stringify({ t: 'got', ids: [] }))
     ok(other.closed?.[0] === 4005, 'one whose box isn\'t on it is a stranger still', other.closed)
+
+    // Short binary frames (< 5 bytes) from host do not crash the Hub.
+    let shortErr = null
+    try { await r.say(c, host2, new Uint8Array([1, 2]).buffer) } catch (e) { shortErr = e }
+    ok(!shortErr && host2.readyState === 1, 'short binary frames (< 5 bytes) from host are safely ignored without throwing', shortErr?.message)
   }
 
   // ---------- The registry isn't asked for each stranger's connection ----------
@@ -751,6 +795,47 @@ try {
     ok(links.status === 200 && JSON.stringify(lj) === JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'dev.bridgeai.phone', sha256_cert_fingerprints: [CERT] } }]), 'and Android the Android app with its certificate\'s SHA-256 (in capitals, as Android compares it)', lj)
     const there = await Promise.all([`https://${c.id}.${DOMAIN}${AASA}`, `https://${c.id}.${DOMAIN}${LINKS}`].map((u) => r.call(u).then((x) => x.text())))
     ok(there[0] === JSON.stringify(aj) && there[1] === JSON.stringify(lj), 'the same at a computer\'s address', there.map((x) => x.slice(0, 60)))
+    const rShare = relay({ APPLE_APP_ID: 'K6QK66LQDM.dev.bridge-ai.phone', ANDROID_PACKAGE: 'dev.bridgeai.phone', ANDROID_CERT_SHA256: CERT, SHARE_DOMAIN: 'share.example' })
+    const cs = await rShare.register()
+    const onShare = await Promise.all([
+      `https://${cs.id}-abcdefgh.${DOMAIN}${AASA}`,
+      `https://${cs.id}-abcdefgh.${DOMAIN}${LINKS}`,
+      `https://${cs.id}-abcdefgh.share.example${AASA}`,
+      `https://${cs.id}-abcdefgh.share.example${LINKS}`,
+    ].map((u) => rShare.call(u).then((x) => x.status)))
+    ok(onShare.every((s) => s === 404), '/.well-known app links are never served on Share Link subdomains or SHARE_DOMAIN', onShare)
+
+    // SHARE_DOMAIN equal to or a subdomain of HOSTED_DOMAIN is rejected everywhere (health, share.html CSP, contentHost).
+    for (const badShare of [DOMAIN, `share.${DOMAIN}`]) {
+      const rBad = relay({ SHARE_DOMAIN: badShare })
+      const cb = await rBad.register()
+      const h = await (await rBad.call(`https://${DOMAIN}/_relay/health`)).json()
+      const sp = await rBad.call(`https://${cb.id}-abcdefgh.${DOMAIN}/v/${'a'.repeat(22)}`)
+      const csp = sp.headers.get('content-security-policy') || ''
+      ok(!h.shareDomain && csp.includes("frame-src 'self' blob:;"), `SHARE_DOMAIN=${badShare} (same site as HOSTED_DOMAIN) is ignored in health and share CSP`, { shareDomain: h.shareDomain, csp })
+    }
+
+    // Account.status() fails closed (503) during registration when ACCOUNTS binding errors for an unverified account.
+    const rDown = relay()
+    rDown.accounts.fetch = async () => new Response('down', { status: 500 })
+    const regDown = await rDown.registerWith(relayToken(newAccount(), newDevice()))
+    ok(regDown.status === 503, 'registration fails closed (503) when ACCOUNTS binding errors for an unverified account', regDown.status)
+
+    // Cryptographic & protocol hardening: link.js reflection/malformed inputs/short unpack + share-sw.js duplicate Content-Type.
+    const linkMod = await import('../../relay/web/link.js')
+    const hkp = await linkMod.newKey(true)
+    const hostObj = { privateKey: hkp.privateKey, public: await linkMod.rawPublic(hkp) }
+    const hPubB64 = linkMod.b64u(hostObj.public)
+    const pkp = await linkMod.newKey(true)
+    const pPubB64 = linkMod.b64u(await linkMod.rawPublic(pkp))
+    const refl = await linkMod.computerWelcome(hostObj, { t: 'hello', v: 1, e: pPubB64, d: hPubB64 }, { known: () => null, pairing: () => null })
+    const badB64 = await linkMod.computerWelcome(hostObj, { t: 'hello', v: 1, e: '!!!not-base64!!!', d: pPubB64 }, { known: () => null, pairing: () => null })
+    const badShare = await linkMod.computerShareWelcome(hostObj, { t: 'hello', v: 1, view: 1, s: 'a'.repeat(22), e: hPubB64, proof: 'AAAA' }, () => linkMod.newShareSecret())
+    let shortUnpack = false
+    try { linkMod.unpack(new Uint8Array([1, 2, 3])) } catch { shortUnpack = true }
+    ok(refl.refuse === 'bad-key' && badB64.refuse === 'bad-key' && badShare.refuse === 'bad-key' && shortUnpack, 'link.js rejects key reflection, malformed base64 hellos, and short (<5B) records cleanly', { refl, badB64, badShare, shortUnpack })
+    const swSrc = read('relay', 'web', 'share-sw.js')
+    ok(/toLowerCase\(\) === 'content-type'\) h\.set\(k, v\)/.test(swSrc) && /!ct\.includes\(','\)/.test(swSrc), 'share-sw.js collapses Content-Type headers and refuses comma-joined PDF CSP bypass')
     const bad = relay({ APPLE_APP_ID: 'not an app', ANDROID_PACKAGE: 'dev.bridgeai.phone', ANDROID_CERT_SHA256: 'AB:CD' })
     const badSt = await Promise.all([AASA, LINKS].map((p) => bad.call(`https://${DOMAIN}${p}`).then((x) => x.status)))
     ok(badSt.every((s) => s === 404), 'a setting that isn\'t an app id or a SHA-256 serves nothing', badSt)

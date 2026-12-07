@@ -49,13 +49,19 @@ let timer = null
 // <name>.localhost (Bridge AI's relay tried on this computer, HOSTED.md) is reached on this
 // computer, as server/relay.js does, whatever the system's resolver says.
 const loopback = (host, opts, cb) => (opts?.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4))
+const MAX_BYTES = 2 * 1024 * 1024
 function get(url) {
   return new Promise((resolve, reject) => {
     const u = new URL(url)
     const local = /\.localhost$/i.test(u.hostname)
     const req = (u.protocol === 'https:' ? https : http).get(u, { headers: { 'User-Agent': 'bridge-ai', 'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity' }, timeout: 10000, ...(local ? { lookup: loopback } : {}) }, (res) => {
       const parts = []
-      res.on('data', (c) => parts.push(c))
+      let n = 0
+      res.on('data', (c) => {
+        n += c.byteLength
+        if (n > MAX_BYTES) { req.destroy(new Error(`${u.host} sent too much data`)); return }
+        parts.push(c)
+      })
       res.on('end', () => (res.statusCode === 200 ? resolve(Buffer.concat(parts)) : reject(Object.assign(new Error(`${u.host} answered ${res.statusCode}`), { status: res.statusCode }))))
       res.on('error', reject)
     })
@@ -98,7 +104,11 @@ export async function check() {
       const at = shareBase(base)
       for (const n of SHARE) served[n] = await get(`${at}/${n}`).then(sha, (e) => { if (e.status === 404) return null; throw e })
       // With its share domain: the page what a link shows runs in, from a link's content address.
-      const domain = typeof health?.shareDomain === 'string' && /^[a-z0-9.-]{3,200}$/.test(health.shareDomain) ? health.shareDomain : null
+      // Reject localhost/IP targets unless the relay itself is a local test relay (*.localhost).
+      const baseHost = new URL(base).hostname.toLowerCase()
+      const baseLocal = /\.localhost$/i.test(baseHost)
+      const rawDomain = typeof health?.shareDomain === 'string' ? health.shareDomain.toLowerCase() : ''
+      const domain = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(rawDomain) && rawDomain.length <= 200 && !/^\d+(\.\d+){3}$/.test(rawDomain) && (baseLocal || (rawDomain !== 'localhost' && !rawDomain.endsWith('.localhost'))) ? rawDomain : null
       const content = domain ? (() => { const u = new URL(at); return `${u.protocol}//${u.hostname.split('.')[0]}.${domain}${u.port ? `:${u.port}` : ''}` })() : null
       for (const n of FRAME) served[n] = content ? await get(`${content}${n === 'share-frame.html' ? '/_relay/frame' : `/${n}`}`).then(sha, (e) => { if (e.status === 404) return null; throw e }) : undefined
       let want = null

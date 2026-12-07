@@ -49,7 +49,7 @@ async function route(e, url) {
   // every key is this one link's): under the key of the page it came from.
   if (nav && req.destination === 'iframe') {
     let from = null
-    try { from = CONTENT.exec(new URL(req.referrer).pathname) } catch { /* none said */ }
+    try { const ref = new URL(req.referrer); if (ref.origin === location.origin) from = CONTENT.exec(ref.pathname) } catch { /* none said */ }
     const h = from && await hostOf(from[1])
     if (h && own(h.c)) return Response.redirect(`/_c/${from[1]}${url.pathname}${url.search}`, 302)
   }
@@ -75,7 +75,7 @@ self.addEventListener('message', (e) => {
   if (e.data?.t === 'host' && KEY.test(String(e.data.k)) && c?.type === 'window' && /^\/v\//.test(new URL(c.url).pathname)) hosts.set(e.data.k, { id: c.id, parent: null })
 })
 const label = (host) => host.split('.')[0]
-const parentOk = (p) => { try { const u = new URL(p); return /^https?:$/.test(u.protocol) && u.origin === p && label(u.hostname) === label(location.hostname) } catch { return false } }
+const parentOk = (p) => { try { const u = new URL(p); return /^https?:$/.test(u.protocol) && u.origin === p && u.hostname !== location.hostname && label(u.hostname) === label(location.hostname) } catch { return false } }
 async function hostOf(k) {
   const known = hosts.get(k)
   if (known) { const c = await self.clients.get(known.id); if (c) return { c, parent: known.parent }; hosts.delete(k) }
@@ -102,11 +102,20 @@ const own = (c) => new URL(c.url).pathname === '/_relay/frame'
 
 function headersOf(head, scripts, parent) {
   const h = new Headers()
-  for (const [k, v] of head.h || []) { try { h.append(k, v) } catch { /* not a header a page may set */ } }
+  for (const [k, v] of head.h || []) {
+    try {
+      // Collapse Content-Type to one value so duplicate headers (e.g. application/pdf + text/html)
+      // can't trick the PDF exemption below into skipping CSP sandbox/script restrictions.
+      if (String(k).toLowerCase() === 'content-type') h.set(k, v)
+      else h.append(k, v)
+    } catch { /* not a header a page may set */ }
+  }
   h.delete('set-cookie')
   h.delete('clear-site-data')
   h.delete('service-worker-allowed')
-  if (!/^application\/pdf\b/i.test(h.get('content-type') || '')) {
+  const ct = h.get('content-type') || ''
+  const isPdf = /^\s*application\/pdf\s*(;|$)/i.test(ct) && !ct.includes(',')
+  if (!isPdf) {
     h.append('Content-Security-Policy', SANDBOX)
     h.append('Content-Security-Policy', scripts ? WITH_SCRIPTS : NO_SCRIPTS)
   }

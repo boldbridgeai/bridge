@@ -418,6 +418,69 @@ try {
     ok(sixth.j.code === 'too-many' && sixth.headers.get('access-control-allow-origin'), 'the form is limited per network (5 an hour), and says so to the website', sixth.j)
   }
 
+  // ---------- Security hardening: grants, prev_hash retirement, atomic rate limits, IPv4-mapped IPv6 ----------
+  {
+    const s = service()
+    // 1. Removed/signed-out device's grants are immediately invalidated and cannot be redeemed.
+    const u1 = await s.signIn('sec1@example.com', 'Mac1')
+    const gOut = (await s.call('/v1/grant', { method: 'POST', token: u1.deviceToken })).j.grant
+    await s.call('/v1/signout', { method: 'POST', token: u1.deviceToken })
+    const redeemAfterSignout = await s.call('/v1/redeem', { method: 'POST', body: { grant: gOut, device: s.device('Evil') } })
+    ok(redeemAfterSignout.status === 400 && redeemAfterSignout.j?.code === 'expired' && !s.rows('devices').length, 'signing out invalidates outstanding grants from that device', redeemAfterSignout.j)
+
+    const u2a = await s.signIn('sec2@example.com', 'MacA')
+    const u2b = await s.signIn('sec2@example.com', 'MacB')
+    const gRem = (await s.call('/v1/grant', { method: 'POST', token: u2b.deviceToken })).j.grant
+    await s.call(`/v1/devices/${u2b.device.id}`, { method: 'DELETE', token: u2a.deviceToken })
+    const redeemAfterDel = await s.call('/v1/redeem', { method: 'POST', body: { grant: gRem, device: s.device('Evil2') } })
+    ok(redeemAfterDel.status === 400 && redeemAfterDel.j?.code === 'expired', 'removing a device invalidates outstanding grants it issued', redeemAfterDel.j)
+
+    // Active grants per account are capped at 10.
+    for (let i = 0; i < 15; i++) await s.call('/v1/grant', { method: 'POST', token: u2a.deviceToken })
+    ok(s.rows('grants').filter((g) => g.account === u2a.account.id).length <= 10, 'active grants per account are capped at 10', s.rows('grants').length)
+
+    // 2. prev_hash is retired the moment the renewed device token is used.
+    const u3 = await s.signIn('sec3@example.com', 'Mac3')
+    shift = (Math.floor((realNow() + 91 * DAY) / DAY) + 0.5) * DAY - realNow()
+    const renewed = (await s.call('/v1/me', { token: u3.deviceToken })).j.deviceToken
+    ok((await s.call('/v1/me', { token: u3.deviceToken })).status === 200, 'old device token still works before renewed token is used')
+    ok((await s.call('/v1/me', { token: renewed })).status === 200, 'renewed device token authenticates')
+    ok((await s.call('/v1/me', { token: u3.deviceToken })).status === 401, 'old device token (prev_hash) is immediately rejected once the renewed token has been used')
+    shift = 0
+
+    // 3. Atomic rate-limit reservation prevents concurrent bursts from overshooting CODES_PER_EMAIL.
+    const cBurst = service()
+    const sentBurst = await Promise.all(Array.from({ length: 12 }, (_, i) => cBurst.call('/v1/code', { method: 'POST', body: { email: 'burst@example.com' }, ip: `198.51.${i}.1` })))
+    ok(sentBurst.filter((x) => x.status === 200).length === 5 && cBurst.mail.sent.length === 5, '12 concurrent /v1/code requests send at most 5 emails atomically', { ok: sentBurst.filter((x) => x.status === 200).length, mailed: cBurst.mail.sent.length })
+
+    // 4. IPv4-mapped IPv6 addresses bucket per IPv4 /24, not all colliding in 0:0:0.
+    const mNet = service()
+    for (let i = 0; i < 20; i++) await mNet.call('/v1/code', { method: 'POST', body: { email: `m${i}@example.com` }, ip: `::ffff:198.51.100.${i + 1}` })
+    const same24 = await mNet.call('/v1/code', { method: 'POST', body: { email: 'm99@example.com' }, ip: '::ffff:198.51.100.250' })
+    const diff24 = await mNet.call('/v1/code', { method: 'POST', body: { email: 'm99@example.com' }, ip: '::ffff:198.51.101.1' })
+    ok(same24.status === 429 && diff24.status === 200, 'IPv4-mapped IPv6 addresses rate-limit per IPv4 /24 without cross-subnet collision', [same24.status, diff24.status])
+
+    // 5. Restoring a suspended relay-approved account enforces RELAY_MAX_ACCOUNTS.
+    const rCap = service({ RELAY_MAX_ACCOUNTS: '1' })
+    const ra1 = await rCap.signIn('cap1@example.com')
+    const ra2 = await rCap.signIn('cap2@example.com')
+    await rCap.call(`/admin/accounts/${ra1.account.id}`, { method: 'POST', bound: true, body: { relay: 'approved' } })
+    await rCap.call(`/admin/accounts/${ra1.account.id}`, { method: 'POST', bound: true, body: { status: 'suspended', note: 'Pause' } })
+    await rCap.call(`/admin/accounts/${ra2.account.id}`, { method: 'POST', bound: true, body: { relay: 'approved' } })
+    const restoreFull = await rCap.call(`/admin/accounts/${ra1.account.id}`, { method: 'POST', bound: true, body: { status: 'active', note: 'Restore' } })
+    ok(restoreFull.status === 409 && restoreFull.j?.code === 'full', 'restoring a suspended relay-approved account enforces RELAY_MAX_ACCOUNTS', restoreFull.j)
+
+    // 6. scheduled() purges expired share_people rows, and CR/LF are stripped from device names.
+    const sp = service()
+    const spu = await sp.signIn('sp@example.com', 'Line1\r\nInjected')
+    ok(!/[\r\n]/.test(spu.device.name), 'CR/LF stripped from device name', spu.device.name)
+    await sp.call('/v1/share-people', { method: 'POST', token: spu.deviceToken, body: { link: 'a'.repeat(22), emails: ['friend@example.com'], until: Date.now() + 60000 } })
+    shift = 2 * MIN
+    await worker.default.scheduled({}, sp.env)
+    shift = 0
+    ok(!sp.rows('share_people').length, 'daily scheduled cleanup purges expired share_people rows', sp.rows('share_people'))
+  }
+
   // ---------- The one switch: ACCOUNTS_URL, and the policy ----------
   {
     const src = read('server', 'account.js')

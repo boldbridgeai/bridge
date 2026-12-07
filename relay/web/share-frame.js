@@ -56,9 +56,13 @@ addEventListener('message', async (e) => {
   const d = apply(dataOf, e, [])
   const ports = apply(portsOf, e, [])
   if (port || e.source !== parent || d?.t !== 'port' || d.k !== k || !KEY.test(k) || !ports[0]) return
+  let okOrigin = false
+  try { const u = new URL(e.origin); okOrigin = /^https?:$/.test(u.protocol) && u.origin === e.origin && u.hostname !== location.hostname && u.hostname.split('.')[0] === location.hostname.split('.')[0] } catch { /* bad origin */ }
+  if (!okOrigin) return
   port = ports[0]
   parentOrigin = e.origin
-  entry = String(d.entry || '').replace(/^\/+/, '')
+  const rawEntry = String(d.entry || '').replace(/^\/+/, '')
+  entry = /(^|\/)\.\.?(\/|$)|[\\?#]|%2e|%2f|%5c/i.test(rawEntry) ? '' : rawEntry
   port.onmessage = (m) => { const x = apply(dataOf, m, []); if (x?.t === 'show') show(Number(x.v) || 0) }
   try { await worker } catch {
     send(port, { t: 'nosw' })

@@ -357,6 +357,7 @@ function connect() {
       return
     }
     const b = new Uint8Array(data)
+    if (b.byteLength < 5) return
     const id = Buffer.from(b.buffer, b.byteOffset, b.byteLength).readUInt32BE(1)
     if (b[0] === OP.OPEN) conns.set(id, new Conn(id, main, openedAs(b)))
     else if (b[0] === OP.CLOSE) { conns.get(id)?.end(); conns.delete(id) }
@@ -589,6 +590,7 @@ class Conn {
 
   end() {
     clearTimeout(this.timer)
+    clearTimeout(this.waitTimer)
     for (const s of this.streams.values()) { s.abort?.abort(); try { s.ws?.close() } catch { /* closed */ } }
     this.streams.clear()
     this.session = null
@@ -616,12 +618,18 @@ class Conn {
     else if (kind === K.ABOUT) return // once is enough
     // The phone asking whether this computer is still there (its relay can't always tell).
     if (kind === K.PING) return this.send(K.PONG, id)
-    if (kind === K.REQ) return this.request(id, json(body))
-    if (kind === K.BODY) { this.streams.get(id)?.body?.push(Buffer.from(body)); return }
-    if (kind === K.END) { const s = this.streams.get(id); if (s?.run) s.run(); return }
+    if (kind === K.REQ) {
+      if (this.streams.has(id)) return this.send(K.ERR, id, utf8('Stream already in use'))
+      return this.request(id, json(body))
+    }
+    if (kind === K.BODY) { const s = this.streams.get(id); if (s?.body && !s.ran) s.body.push(Buffer.from(body)); return }
+    if (kind === K.END) { const s = this.streams.get(id); if (s?.run && !s.ran) { s.ran = true; s.run() } return }
     if (kind === K.CANCEL) { this.streams.get(id)?.abort?.abort(); this.streams.delete(id); return }
     if (kind === K.MORE) { this.streams.get(id)?.more?.(moreOf(body)); return }
-    if (kind === K.WS_OPEN) return this.socket(id, json(body))
+    if (kind === K.WS_OPEN) {
+      if (this.streams.has(id)) return this.send(K.WS_CLOSE, id, { c: 1008, r: 'Stream already in use' })
+      return this.socket(id, json(body))
+    }
     if (kind === K.WS_MSG) { const s = this.streams.get(id)?.ws; if (s?.readyState === 1) s.send(body[0] === 1 ? Buffer.from(body.subarray(1)).toString('utf8') : Buffer.from(body.subarray(1))); return }
     if (kind === K.WS_CLOSE) { const s = this.streams.get(id); this.streams.delete(id); try { s?.ws?.close() } catch { /* closed */ } }
   }
@@ -770,6 +778,7 @@ class Conn {
       return this.send(K.PONG, id)
     }
     if (kind === K.REQ) {
+      if (this.streams.has(id)) return this.send(K.ERR, id, utf8('Stream already in use'))
       const r = json(body) || {}
       const ask = !r.c && String(r.u || '').startsWith('/.share/')
       const linkStreams = viewing(this.view.id).reduce((n, c) => n + c.streams.size, 0)
@@ -784,18 +793,18 @@ class Conn {
     }
     if (kind === K.BODY) {
       const s = this.streams.get(id)
-      if (!s?.body) return
+      if (!s?.body || s.ran) return
       s.size = (s.size || 0) + body.byteLength
       const held = [...this.streams.values()].reduce((n, x) => n + (x.body && !x.ran ? x.size || 0 : 0), 0)
       if (s.size > (s.cap ?? VIEW_ASK_BYTES) || held > VIEW_HELD_BYTES) { s.abort?.abort(); this.streams.delete(id); return this.send(K.ERR, id, utf8('That\'s more than a link takes at once.')) }
       s.body.push(Buffer.from(body))
       return
     }
-    if (kind === K.END) { const s = this.streams.get(id); if (s?.run) { s.ran = true; s.run() } return }
+    if (kind === K.END) { const s = this.streams.get(id); if (s?.run && !s.ran) { s.ran = true; s.run() } return }
     if (kind === K.CANCEL) { this.streams.get(id)?.abort?.abort(); this.streams.delete(id); return }
     if (kind === K.MORE) { this.streams.get(id)?.more?.(moreOf(body)); return }
     if (kind === K.WS_OPEN) {
-      if (!this.view.passed || this.streams.size >= SHARE_LIMITS.streams.page) return this.send(K.WS_CLOSE, id, { c: 1008, r: 'Not now' })
+      if (!this.view.passed || this.streams.has(id) || this.streams.size >= SHARE_LIMITS.streams.page) return this.send(K.WS_CLOSE, id, { c: 1008, r: 'Not now' })
       const sock = {
         opened: () => this.send(K.WS_OPENED, id),
         send: (t) => this.send(K.WS_MSG, id, Buffer.concat([Buffer.from([1]), Buffer.from(String(t))])),
@@ -999,7 +1008,7 @@ class Conn {
       if (s.idle) await this.send(K.ERR, sid, utf8('Stopped waiting for this to be read')).catch(() => {})
       this.streams.delete(sid)
     }
-    if (!body) s.run()
+    if (!body) { s.ran = true; s.run() }
   }
 
   // A WebSocket from the phone (the live terminal), opened here. h: from another of your computers,
@@ -1091,7 +1100,11 @@ function askShares() {
     const h = (await relayGet(`${conf.url}/_relay/health`, 8000))?.json
     if (h?.ok) {
       opensShares = h.share === 1
-      shareDomain = typeof h.shareDomain === 'string' && /^[a-z0-9.-]{3,200}$/.test(h.shareDomain) ? h.shareDomain : null
+      const baseHost = new URL(conf.url).hostname.toLowerCase()
+      const baseDomain = baseHost.split('.').slice(1).join('.')
+      const rawDomain = typeof h.shareDomain === 'string' ? h.shareDomain.toLowerCase() : ''
+      const sameSite = rawDomain === baseDomain || (baseDomain.includes('.') && rawDomain.endsWith(`.${baseDomain}`)) || (rawDomain.includes('.') && baseDomain.endsWith(`.${rawDomain}`))
+      shareDomain = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(rawDomain) && rawDomain.length <= 200 && !/^\d+(\.\d+){3}$/.test(rawDomain) && !sameSite && (baseHost.endsWith('.localhost') || (rawDomain !== 'localhost' && !rawDomain.endsWith('.localhost'))) ? rawDomain : null
       const v = h.views && typeof h.views === 'object' ? h.views : null
       const n = (x) => (Number.isFinite(Number(x)) && Number(x) >= 0 ? Math.round(Number(x)) : null)
       viewCaps = v && ['hours', 'window', 'linkWindow', 'week', 'linkWeek', 'perSecond'].every((k) => n(v[k]) != null) ? { hours: n(v.hours), window: n(v.window), linkWindow: n(v.linkWindow), week: n(v.week), linkWeek: n(v.linkWeek), perSecond: n(v.perSecond) } : null
@@ -1917,6 +1930,7 @@ function connectPrior() {
     heard = Date.now()
     if (!isBinary) return
     const b = new Uint8Array(data)
+    if (b.byteLength < 5) return
     const id = Buffer.from(b.buffer, b.byteOffset, b.byteLength).readUInt32BE(1)
     if (b[0] === OP.OPEN) prior.conns.set(id, new Conn(id, prior, openedAs(b)))
     else if (b[0] === OP.CLOSE) { prior.conns.get(id)?.end(); prior.conns.delete(id) }
