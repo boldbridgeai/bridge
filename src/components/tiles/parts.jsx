@@ -156,7 +156,7 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
       <div className="hn-t">{q.next ? t('Next: {title}', { title: q.next.title }) : t('A quiet hour')}</div>
       <p className="hn-s if-h2 muted small">
         {q.next && <span>{new Date(q.next.start).toDateString() === new Date().toDateString() ? t('At {time}', { time: fmtTime(q.next.start) }) : t('Tomorrow at {time}', { time: fmtTime(q.next.start) })}</span>}
-        {q.workingCount > 0 && <span>{q.workingCount === 1 ? t('1 agent working: {name}', { name: q.working[0]?.title || '' }) : t('{n} agents working', { n: q.workingCount })}</span>}
+        {q.workingCount > 0 && <span>{q.workingCount === 1 ? (q.working?.[0]?.title ? t('1 agent working: {name}', { name: q.working[0].title }) : t('1 agent working')) : t('{n} agents working', { n: q.workingCount })}</span>}
         {!q.next && q.calendar !== 'ok' && calendarHere && <span>{t('Connect a calendar to see your next meeting here.')} <button type="button" className="link-btn" onClick={onCalendar}>{t('Calendar')}</button></span>}
       </p>
       <div className="hn-btns"><button type="button" className="btn small primary" disabled={busy === 'plan'} onClick={plan}><Icon name="calendar" size={12} /> {busy === 'plan' ? t('Planning…') : t('Plan My Day')}</button></div>

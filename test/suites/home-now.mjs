@@ -36,6 +36,8 @@ ok(st.show === 'stuck' && st.id === 'agent:p1@1' && st.machine === 'desk' && STU
 ok(nowOf({ at, waits: [wait('a', 9 * 6e4)] }).show === 'quiet' && nowOf({ at, waits: [wait('a', 30 * 6e4, 'failed')] }).show === 'quiet' && nowOf({ at, waits: [wait('a', 30 * 6e4, 'permission', { online: false })] }).show === 'quiet' && nowOf({ at, waits: [wait('a', 30 * 6e4, 'permission')] }).show === 'stuck', 'not for 9 minutes, a failed run or a computer that\'s off; a permission is')
 const q = nowOf({ at, events: [ev('1:1 with Alex', 3 * 3600e3, 30)], waits: [wait('a', 60e3)], working: [{ title: 'Deploy', project: 'shop' }, { title: 'Tests' }], calendar: 'ok' })
 ok(q.show === 'quiet' && q.next.title === '1:1 with Alex' && q.workingCount === 2 && q.working[0].title === 'Deploy' && q.waiting === 1, 'otherwise a quiet hour: the next meeting, what\'s working and what waits', q)
+const qTab = nowOf({ at, working: [{ tab: 'Add CSV export', workspace: 'acme-shop' }] })
+ok(qTab.working[0].title === 'Add CSV export', 'a working agent without title falls back to tab or workspace name', qTab)
 ok(nowOf({ at, calendar: 'access' }).calendar === 'access', 'and whether there\'s a calendar to read')
 
 // ---------- in the app ----------
