@@ -13,7 +13,7 @@ import { t } from '../i18n/index.js'
 // so it never attaches a herdr client and never resizes your session.
 const enc = encodeURIComponent
 const ONE_DARK = { background: '#282c34', foreground: '#abb2bf', cursor: '#528bff', black: '#3f4451', red: '#e05561', green: '#8cc265', yellow: '#d18f52', blue: '#4aa5f0', magenta: '#c162de', cyan: '#42b3c2', white: '#d7dae0', brightBlack: '#4f5666', brightRed: '#ff616e', brightGreen: '#a5e075', brightYellow: '#f0a45d', brightBlue: '#4dc4ff', brightMagenta: '#de73ff', brightCyan: '#4cd1e0', brightWhite: '#e6e6e6' }
-const KEYS = [['Esc', 'esc'], ['Tab', 'tab'], ['⇧Tab', 'shift+tab'], ['↑', 'up'], ['↓', 'down'], ['←', 'left'], ['→', 'right'], ['⏎', 'enter'], ['⌃C', 'ctrl+c'], ['1', '1'], ['2', '2'], ['3', '3'], ['y', 'y'], ['n', 'n']]
+const KEYS = [['Esc', 'esc'], ['⌃K', 'ctrl+k'], ['⌥J', 'alt+j'], ['Tab', 'tab'], ['⇧Tab', 'shift+tab'], ['↑', 'up'], ['↓', 'down'], ['←', 'left'], ['→', 'right'], ['⏎', 'enter'], ['⌃C', 'ctrl+c'], ['1', '1'], ['2', '2'], ['3', '3'], ['y', 'y'], ['n', 'n']]
 
 function PaneScreen({ pane, onBack, onChat }) {
   const hostRef = useRef(null)
