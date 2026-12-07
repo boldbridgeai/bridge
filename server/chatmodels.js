@@ -545,9 +545,9 @@ export async function localInfo(id, { fresh = false } = {}) {
 async function bridgeInfo(id) {
   const f = await llm.fit()
   const m = f.machine
-  const mod = llm.MODELS.find((x) => llm.idOf(x.id) === id) || llm.MODELS[0]
+  const mod = llm.findModel(id) || llm.MODELS[0]
   const gpu = f.gpu ? llm.gpuPath(m, f.gpu) : m.platform === 'darwin' ? m.arch === 'arm64' : m.docker ? false : null
-  return { max: mod.context, loaded: llm.loaded() ? await llm.context() : null, thinks: false, canStop: true, vision: false, billions: mod.active, gpu }
+  return { max: mod.context, loaded: llm.loaded() ? await llm.context(id) : null, thinks: false, canStop: true, vision: false, billions: mod.active, gpu }
 }
 // How many tokens one request to a model on this computer can hold (null for any other model):
 // Ollama's, as much as the model takes up to what this computer's memory holds (or more, when it's
@@ -556,7 +556,7 @@ export async function contextOf(id) {
   if (!isLocal(id)) return null
   const i = await localInfo(id)
   if (String(id).startsWith('lmstudio:')) return i?.loaded || Math.min(i?.max || LMS_UNLOADED, LMS_UNLOADED)
-  if (String(id).startsWith('bridge:')) return llm.context()
+  if (String(id).startsWith('bridge:')) return llm.context(id)
   return Math.max(Math.min(i?.max || 8192, ceiling((await machine()).memGB)), i?.loaded || 0)
 }
 // The context to ask Ollama for: the one it's running with when that's enough (a new size reloads
@@ -683,14 +683,18 @@ async function lmsChat(model, messages, o) {
 // and Qwen's templates read it), and how fast it read and wrote noted from its timings.
 async function builtinChat(model, messages, o) {
   const id = `bridge:${model}`
-  const cap = await llm.context()
+  const mod = llm.findModel(id)
+  const cap = await llm.context(id)
   const text = allText(messages, o.system, o.tools)
   const need = tokensOf(text) + ANSWER
   if (messages.length === 1 && need > cap * 1.15) throw tooLong(id, cap, need)
   const ms = await callTime(id, text, 800)
+  // OpenAI's GPT-OSS Jinja template reads reasoning_effort rather than enable_thinking; keep quick
+  // background jobs snappy on low effort while preserving enable_thinking for Gemma / Qwen templates.
+  const chatTemplateKwargs = { enable_thinking: !!o.think, ...(mod?.reasoningEffort && !o.think ? { reasoning_effort: 'low' } : {}) }
   try {
     return await llm.use(({ url, key }) => openaiStyle(llm.labelOf(id) || 'The local model', `${url}/v1/chat/completions`, bearer(key), 'bridge', messages, {
-      ...o, ms, extra: { chat_template_kwargs: { enable_thinking: !!o.think } },
+      ...o, ms, extra: { chat_template_kwargs: chatTemplateKwargs },
       onStats: (t) => measured(id, t.prompt_n > 200 ? t.prompt_per_second : null, t.predicted_n > 50 ? t.predicted_per_second : null),
     }), id)
   } catch (e) {

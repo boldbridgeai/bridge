@@ -60,6 +60,55 @@ function arrowMenu(lines) {
   return { start, q: { kind: 'menu', arrows: true, at: options.findIndex((o) => o.selected), tabs: [], title: '', ask, context: contextOf(lines, start), multi: false, options, other: null, chat: null } }
 }
 
+// A keyboard-shortcut approval banner (e.g. Antigravity's subagent "ctrl+k approve · alt+j next"
+// or an explicit "(y/n)" / "[Y/n]" prompt): turns terminal shortcuts into tappable options on
+// desktop and mobile where physical modifier keys aren't available.
+function shortcutPrompt(lines) {
+  let hit = -1
+  let options = []
+  const add = (key, badge, label, selected = false) => {
+    if (options.some((o) => o.key === key)) return
+    options.push({ n: key, key, badge, i: options.length, label, desc: '', checked: null, selected })
+  }
+  // Walk back from the last non-empty row (a short prompt in a tall terminal ends with blank rows).
+  let end = lines.length - 1
+  while (end >= 0 && !lines[end].trim()) end--
+  for (let i = end; i >= Math.max(0, end - 14); i--) {
+    const l = lines[i]
+    if (!l.trim()) continue
+    const hasCtrlK = /\b(?:ctrl\+k|\^k|⌃k)\b/i.test(l) && /\b(?:approve|allow|confirm|accept)\b/i.test(l)
+    const hasAltJ = /\b(?:alt\+j|⌥j)\b/i.test(l) && /\b(?:jump|approve|review|next|subagent|pending)\b/i.test(l)
+    if (hasCtrlK || hasAltJ) {
+      hit = i
+      if (hasCtrlK) add('ctrl+k', '⌃K', 'Approve', true)
+      if (hasAltJ) add('alt+j', '⌥J', 'Next approval', !hasCtrlK)
+      if (/\btab\b[^\n]{0,20}\bamend\b/i.test(l)) add('tab', 'Tab', 'Amend')
+      if (/\besc\b[^\n]{0,20}\b(?:cancel|deny|reject|dismiss)\b/i.test(l)) add('esc', 'Esc', 'Cancel')
+      break
+    }
+    if (/(?:\(y\/n\)|\[y\/n\])/i.test(l) && /\?/.test(l)) {
+      hit = i
+      add('y', 'Y', 'Yes', true)
+      add('n', 'N', 'No')
+      break
+    }
+  }
+  if (hit < 0 || !options.length) return null
+  const ask = []
+  for (let i = hit - 1; i >= Math.max(0, hit - 10) && !EDGE.test(lines[i]); i--) {
+    const clean = lines[i].replace(/[│┃]/g, '').trim()
+    if (clean) ask.unshift(clean)
+  }
+  if (!ask.length) {
+    const cleanHit = lines[hit].replace(/[│┃]/g, '').trim()
+    if (cleanHit) ask.push(cleanHit)
+  }
+  const rawCtx = contextOf(lines, hit)
+  const titleLine = ask.at(-1) || ''
+  const context = rawCtx && rawCtx.trim() !== titleLine ? rawCtx : null
+  return { kind: 'menu', shortcuts: true, tabs: [], title: '', ask, context, multi: false, options, other: null, chat: null }
+}
+
 export function parseScreen(ansi) {
   const raw = String(ansi || '').split('\n')
   const lines = raw.map(strip)
@@ -70,7 +119,7 @@ export function parseScreen(ansi) {
   // A menu without numbers below everything numbered (a numbered list in the chat above it isn't it).
   const arrows = tabRow < 0 ? arrowMenu(lines) : null
   if (arrows && (firstOpt < 0 || !lines.slice(arrows.start).some((l) => OPTION.test(l)))) return arrows.q
-  if (tabRow < 0 && firstOpt < 0) return null
+  if (tabRow < 0 && firstOpt < 0) return shortcutPrompt(lines)
   // A menu starts at its last "1." (a numbered list in the chat just above isn't part of it).
   let first = firstOpt
   if (tabRow < 0) for (let i = lines.length - 1; i > firstOpt; i--) if (OPTION.exec(lines[i])?.[1] === '1') { first = i; break }

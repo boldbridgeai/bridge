@@ -92,12 +92,16 @@ export function question(ansi) {
   const text = [clip(ask, 140), about && clip(about, 100)].filter(Boolean).join('\n')
   let simple = null
   if (q.kind !== 'review' && !q.multi && !q.tabs.length) {
-    const yes = q.options[0] && /^yes\b/i.test(q.options[0].label) ? q.options[0] : null
-    const no = q.options.find((o) => /^no\b/i.test(o.label))
-    const picks = yes && no ? [[yes, yesNo(yes.label)], [no, yesNo(no.label)]]
-      : q.options.length === 2 && q.options.every((o) => o.label.length <= 24) ? q.options.map((o) => [o, tidy(o.label)]) : null
-    // A menu without numbers is answered with its arrows and Enter.
-    simple = picks?.map(([o, title]) => (q.arrows ? { n: `@${o.i}`, title, steps: arrowSteps(q, o) } : { n: o.n, title })) || null
+    if (q.shortcuts) {
+      simple = q.options.slice(0, 3).map((o) => ({ n: o.key || o.n, title: o.label, steps: [{ keys: [o.key || o.n] }] }))
+    } else {
+      const yes = q.options[0] && /^yes\b/i.test(q.options[0].label) ? q.options[0] : null
+      const no = q.options.find((o) => /^no\b/i.test(o.label))
+      const picks = yes && no ? [[yes, yesNo(yes.label)], [no, yesNo(no.label)]]
+        : q.options.length === 2 && q.options.every((o) => o.label.length <= 24) ? q.options.map((o) => [o, tidy(o.label)]) : null
+      // A menu without numbers is answered with its arrows and Enter.
+      simple = picks?.map(([o, title]) => (q.arrows ? { n: `@${o.i}`, title, steps: arrowSteps(q, o) } : { n: o.n, title })) || null
+    }
   }
   const id = crypto.createHash('sha256').update(JSON.stringify([q.kind, q.title, q.ask, q.tabs.map((t) => t.label), q.options.map((o) => [o.n, o.label, o.desc]), !!q.other, !!q.chat])).digest('base64url').slice(0, 22)
   return { text, id, simple }
