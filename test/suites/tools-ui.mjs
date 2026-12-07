@@ -350,6 +350,11 @@ try {
     await row(p, 'data.json').click({ button: 'right' })
     await p.locator('.ctx-menu button', { hasText: 'Format JSON…' }).click()
     const jf = p.locator('.tl-dialog[data-tool="json"]')
+    // (Its form as it was left above, On one line, kept: Start Afresh lays it out with 2 spaces again,
+    // the file it was given kept.)
+    await jf.locator('.tl-kept-note').waitFor({ timeout: 5000 })
+    ok(/As you left it/.test(await jf.locator('.tl-kept-note').innerText()), 'opened again, Format JSON is as it was left (Keep Your Work), with Start Afresh', await jf.locator('.tl-kept-note').innerText())
+    await jf.locator('.tl-kept-note button', { hasText: 'Start Afresh' }).click()
     await jf.locator('.btn.primary', { hasText: 'Format JSON' }).click()
     await jf.locator('.tl-out').waitFor({ timeout: 15000 })
     ok(fs.readFileSync(D('data (formatted).json'), 'utf8') === '{\n  "b": [\n    1,\n    2\n  ],\n  "id": 12345678901234567890\n}\n' && /data\.json is valid JSON/.test(await jf.innerText()), 'Format JSON on a file: a formatted copy beside it, what it found shown', await jf.innerText())
