@@ -149,6 +149,12 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
           </section>
         ) : (
           <>
+            {(s?.aside || []).length > 0 && (
+              <div className="tl-error" role="alert" data-aside>
+                <b>{t('Not in the Trash, and not back where it was:')}</b>
+                <ul className="tl-failed">{s.aside.slice(0, 8).map((x) => <li key={`${x.from}${x.at}`}><code>{shown(x.from)}</code> <span className="muted small">{t('It\'s {where}.', { where: shown(x.where) })}</span></li>)}</ul>
+              </div>
+            )}
             {done && (
               <div className="tl-done" role="status">
                 {done.moved.length > 0 && <p><Icon name="check" size={13} /> <span><b>{t('{size} moved to the Trash on {computer}.', { size: bytes(done.bytes), computer: done.computer || computer })}</b> <span className="muted small">{t('Empty the Trash to get the room back; until then it\'s all there.')}</span></span></p>}

@@ -76,7 +76,7 @@ let deps = {}
 export function configure(d) {
   deps = d
   machine.configure({ kept: d.kept, guardOf: d.guardOf, cloudOf: d.cloudOf, mayLook: d.mayLook, noteAsked: d.noteAsked, keptOut: d.keptOut, drives: d.drives, locate: d.locate, notFromAfar: d.notFromAfar, relay: d.relay })
-  space.configure({ guardOf: d.guardOf, mayLook: d.mayLook, noteAsked: d.noteAsked, notFromAfar: d.notFromAfar, keptOut: d.keptOut, cloudOf: d.cloudOf, downloads: d.downloads, fullDisk: d.fullDisk, trash: d.trash })
+  space.configure({ guardOf: d.guardOf, mayLook: d.mayLook, noteAsked: d.noteAsked, notFromAfar: d.notFromAfar, keptOut: d.keptOut, cloudOf: d.cloudOf, downloads: d.downloads, fullDisk: d.fullDisk, trash: d.trash, trashDir: d.trashDir })
 }
 
 // ---------- What this computer can run ----------
@@ -268,8 +268,10 @@ function awakeFor(j) {
 export async function screen(id, { folder = '', here = true, person = null } = {}) {
   const t = await toolOf(id)
   if (!t?.screen) throw Object.assign(why(TOOLS.some((x) => x.id === id && x.screen) ? 'That tool isn\'t on this computer.' : 'There\'s no screen by that name.', null), { status: 404 })
-  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })), ...(id === 'space-recs' ? { freed: space.freed(), here, person } : {}) }
+  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })), ...(id === 'space-recs' ? { freed: space.freed(), here, person, aside: space.aside() } : {}) }
 }
+// What a stopped server left set aside as it moved Recommendations to the Trash: back, or said (space.js).
+export const settleSpace = () => space.settle()
 // Recommendations' ticked ones, to the Trash (space.js): only after the person saw every path and
 // said OK, on the computer or a phone. Not while a look is running (what it finds would change).
 export async function spaceTrash({ at, items, here = true, by = null }) {

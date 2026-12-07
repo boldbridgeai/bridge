@@ -22,9 +22,13 @@
 //   than a look finds, a look that changed, a look over 6 hours old, an app opened or started since,
 //   something changed since (a backup made again), a second copy whose original went, what an app's
 //   look names that isn't its own leftover (MobileSync, com.apple.TCC): each refused and left. Each
-//   goes aside first and is checked again there, so a folder swapped for a link at the last moment
-//   moves nothing of what it points to. Who may move: this computer's window (not while an agent has
-//   the screen) or a proven phone; the phone's name kept for the computer to say. What went comes off the look, and what came back is kept for Home.
+//   goes aside first and is checked again there; a folder swapped for a link as the Trash is called
+//   moves nothing of what it points to, and one the staging can't stop (the Trash program looks the
+//   path up again) is said plainly and not called moved. Put back never over anything (a new
+//   download of its name, the folder made again: kept beside it, visible, and said), never left
+//   hidden; what a stopped server set aside, back or said at the next start. Who may move: this
+//   computer's window (not while an agent has the screen) or a proven phone; the phone's name kept
+//   for the computer to say. What went comes off the look, and what came back is kept for Home.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -348,6 +352,96 @@ await part('to the Trash: anything else refused', async () => {
   ok(!fs.readFileSync(TRASH_LOG, 'utf8').split('\n').some((l) => /\.ssh|Documents|Elsewhere|cargo\/bin|other\.rs/.test(l)), 'nothing refused ever reached the Trash', fs.readFileSync(TRASH_LOG, 'utf8'))
 })
 
+// ---------- The check after: put back, never over anything; never left hidden; the Trash holds it ----------
+await part('put back never over anything, never left unsaid', async () => {
+  const want = (r, id, end) => { const x = byId(r)[id]; return [{ id: x.id, paths: x.paths.filter((q) => q.p.endsWith(end)).map((q) => q.p) }] }
+  const DD = path.join(H, 'Library/Developer/Xcode/DerivedData')
+  const refuse = (match, then = () => {}) => (abs) => { if (match(abs)) { then(abs); return Promise.reject(new Error('trash: Operation not permitted')) } return toTrash(abs) }
+  // A new download of the same name, come while the Trash refused the old one: never overwritten.
+  machine.forgetKept()
+  W('Downloads/Old Installer.dmg', 1100 * KB, 140)
+  let r = (await look({ downloads: true })).out
+  const dmg = path.join(H, 'Downloads/Old Installer.dmg')
+  sp.configure({ trash: refuse((a) => a.endsWith('Old Installer.dmg'), () => fs.writeFileSync(dmg, 'NEW DOWNLOAD, just saved')) })
+  let m = await env(BASE, () => sp.trash({ at: r.at, items: want(r, 'disk-images', '/Old Installer.dmg') }))()
+  sp.configure({ trash: toTrash })
+  const keptAt = path.join(H, 'Downloads/Old Installer (set aside by Bridge AI).dmg')
+  ok(fs.readFileSync(dmg, 'utf8') === 'NEW DOWNLOAD, just saved' && fs.existsSync(keptAt) && fs.statSync(keptAt).size === 1100 * KB && /kept at ~\/Downloads\/Old Installer \(set aside by Bridge AI\)\.dmg/.test(m.failed[0]?.why || '') && !fs.readdirSync(path.join(H, 'Downloads')).some((n) => n.startsWith('.bridge-moving-')), 'the Trash refused it and a new file of its name came meanwhile: the new one stays as it is, the old one is kept beside it where it can be seen, and it says where', m.failed)
+  ok(sp.aside().some((x) => x.from === '~/Downloads/Old Installer.dmg' && /set aside by Bridge AI/.test(x.where)), 'and the screen keeps saying so', sp.aside()[0])
+  // Xcode made the folder again meanwhile.
+  machine.forgetKept()
+  W('Library/Developer/Xcode/DerivedData/App-z/Build/o', 300 * KB)
+  r = (await look()).out
+  sp.configure({ trash: refuse((a) => a.endsWith('App-z'), () => W('Library/Developer/Xcode/DerivedData/App-z/Build/new', 10)) })
+  m = await env(BASE, () => sp.trash({ at: r.at, items: want(r, 'xcode', '/App-z') }))()
+  sp.configure({ trash: toTrash })
+  ok(fs.existsSync(path.join(DD, 'App-z/Build/new')) && fs.existsSync(path.join(DD, 'App-z (set aside by Bridge AI)/Build/o')) && /kept at ~\/Library\/Developer\/Xcode\/DerivedData\/App-z \(set aside by Bridge AI\)/.test(m.failed[0]?.why || '') && !fs.readdirSync(DD).some((n) => n.startsWith('.bridge-moving-')), 'Xcode made the folder again meanwhile: the new one stays, the old one kept beside it, not hidden, and said where', m.failed)
+  if (!canLink) { skip('the folder swapped away while the Trash refused', 'this computer doesn\'t let the test make links'); return }
+  // The folder it was in swapped away while the Trash refused: where it was set aside, said.
+  machine.forgetKept()
+  W('Library/Developer/Xcode/DerivedData/App-w/Build/o', 300 * KB)
+  W('Documents/App-w/Taxes.pdf', 1 * KB)
+  r = (await look()).out
+  sp.configure({ trash: refuse((a) => a.includes('DerivedData') && !fs.lstatSync(DD).isSymbolicLink(), () => { fs.renameSync(DD, `${DD}-aside`); fs.symlinkSync(path.join(H, 'Documents'), DD, 'dir') }) })
+  m = await env(BASE, () => sp.trash({ at: r.at, items: want(r, 'xcode', '/App-w') }))()
+  sp.configure({ trash: toTrash })
+  ok(!m.moved.length && /a folder named \.bridge-moving-\w+ that was in ~\/Library\/Developer\/Xcode\/DerivedData, which was moved meanwhile/.test(m.failed[0]?.why || '') && fs.existsSync(path.join(H, 'Documents/App-w/Taxes.pdf')), 'the folder swapped away while the Trash refused it: nothing put back into what it points to, and it says where it was set aside', m.failed)
+  fs.unlinkSync(DD); fs.renameSync(`${DD}-aside`, DD)
+  // (What was set aside comes back where it was, for what follows.)
+  for (const n of fs.readdirSync(DD).filter((x) => x.startsWith('.bridge-moving-'))) { for (const x of fs.readdirSync(path.join(DD, n))) fs.renameSync(path.join(DD, n, x), path.join(DD, x)); fs.rmdirSync(path.join(DD, n)) }
+  const leftover = fs.mkdtempSync(path.join(DD, '.bridge-moving-'))
+  fs.mkdirSync(path.join(leftover, 'Hidden'))
+  r = (await look()).out
+  ok(!paths(byId(r).xcode).some((p) => p.includes('.bridge-moving-')), 'a folder set aside as something went is never listed as a project', paths(byId(r).xcode))
+  fs.rmSync(leftover, { recursive: true })
+})
+
+await part('a server stopped mid-move: what it set aside, back or said when it starts', async () => {
+  const DD = path.join(H, 'Library/Developer/Xcode/DerivedData')
+  const stagedBy = (name) => { const d = fs.mkdtempSync(path.join(DD, '.bridge-moving-')); fs.mkdirSync(path.join(d, name, 'Build'), { recursive: true }); fs.writeFileSync(path.join(d, name, 'Build', 'o'), 'x'); return d }
+  const st = fs.lstatSync(DD, { bigint: true })
+  const one = stagedBy('Left-a'), two = stagedBy('Left-b')
+  W('Library/Developer/Xcode/DerivedData/Left-b/new', 10) // its name taken since
+  machine.keep('space-moving', { list: [one, two].map((d, i) => ({ dir: d, name: i ? 'Left-b' : 'Left-a', real: path.join(DD, i ? 'Left-b' : 'Left-a'), parentId: `${st.dev}:${st.ino}`, since: new Date().toISOString() })) })
+  await sp.settle()
+  ok(fs.existsSync(path.join(DD, 'Left-a/Build/o')) && fs.existsSync(path.join(DD, 'Left-b/new')) && fs.existsSync(path.join(DD, 'Left-b (set aside by Bridge AI)/Build/o')) && !fs.readdirSync(DD).some((n) => n.startsWith('.bridge-moving-')) && sp.aside().some((x) => x.from.endsWith('/Left-b')) && !machine.keptOf('space-moving')[0]?.list?.length, 'at the next start: one put back where it was; one whose name was taken kept beside it, visible, and said; no hidden folder left', sp.aside().slice(0, 2))
+})
+
+await part('after the move: the Trash holds the very file, or it says so', async () => {
+  if (!canLink) { skip('a link chain that names the staging folder', 'this computer doesn\'t let the test make links'); return }
+  const DD = path.join(H, 'Library/Developer/Xcode/DerivedData')
+  machine.forgetKept()
+  W('Library/Developer/Xcode/DerivedData/App-v/Build/o', 300 * KB)
+  W('Documents/App-v/Taxes.pdf', 1 * KB)
+  const r = (await look()).out
+  const xc = byId(r).xcode
+  // Just as the Trash program looks the path up, DerivedData becomes a link to a folder that names
+  // the staging folder, itself a link to Documents: the program's lookup lands on Documents/App-v.
+  beforeTrash = (abs) => {
+    if (!abs.includes('DerivedData') || fs.lstatSync(DD).isSymbolicLink()) return
+    const staging = path.basename(path.dirname(abs))
+    fs.renameSync(DD, `${DD}-aside`)
+    fs.mkdirSync(path.join(H, 'evil'), { recursive: true })
+    fs.symlinkSync(path.join(H, 'Documents'), path.join(H, 'evil', staging), 'dir')
+    fs.symlinkSync(path.join(H, 'evil'), DD, 'dir')
+  }
+  sp.configure({ trashDir: () => TRASH })
+  const m = await env(BASE, () => sp.trash({ at: r.at, items: [{ id: xc.id, paths: xc.paths.filter((q) => q.p.endsWith('/App-v')).map((q) => q.p) }] }))()
+  beforeTrash = null
+  sp.configure({ trashDir: () => null })
+  ok(!m.moved.length && /Something changed ~\/Library\/Developer\/Xcode\/DerivedData while it went to the Trash, so what went may not be this one/.test(m.failed[0]?.why || '') && sp.aside().some((x) => x.from.endsWith('/App-v')), 'a swap the staging can\'t stop (the Trash program looks the path up again): not called moved, said plainly, and kept on the screen', m.failed)
+  fs.unlinkSync(DD); fs.rmSync(path.join(H, 'evil'), { recursive: true, force: true }); fs.renameSync(`${DD}-aside`, DD)
+  // Plain moves: the Trash holds the very file, so it's said moved.
+  machine.forgetKept()
+  W('Library/Developer/Xcode/DerivedData/App-u/Build/o', 300 * KB)
+  const r2 = (await look()).out
+  const x2 = byId(r2).xcode
+  sp.configure({ trashDir: () => TRASH })
+  const m2 = await env(BASE, () => sp.trash({ at: r2.at, items: [{ id: x2.id, paths: x2.paths.filter((q) => q.p.endsWith('/App-u')).map((q) => q.p) }] }))()
+  sp.configure({ trashDir: () => null })
+  ok(m2.moved.length === 1 && !m2.failed.length, 'a plain move: the Trash holds the very file, so it\'s moved', m2)
+})
+
 // ---------- The second review's cases ----------
 // Another Applications folder of the test's own, with the apps whose files could be another's.
 await part('leftovers that could be another app\'s, or the system\'s', async () => {
@@ -416,7 +510,7 @@ await part('at the move: opened, started or changed since; a look too old', asyn
   ok(e?.said && /over 6 hours ago/.test(e.message) && exists('.cargo/registry/cache'), 'a look over 6 hours old: refused whole, nothing moved (what it found may not be what\'s there now)', e?.message)
 })
 
-await part('swapped at the last moment: nothing of what a link points to goes', async () => {
+await part('swapped as the Trash is called: nothing of what a link points to goes', async () => {
   if (!canLink) { skip('a folder swapped for a link as it goes', 'this computer doesn\'t let the test make links'); return }
   machine.forgetKept()
   W('Library/Developer/Xcode/DerivedData/App-x/Build/o', 300 * KB)
