@@ -8,6 +8,7 @@ import { InstallAgentButton, openSettings } from './SignIn.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { AccountPicker, nameOf } from './AccountMenu.jsx'
 import { modelLabel, modelOption } from './ModelChip.jsx'
+import { autoSays } from './ModelFlyout.jsx'
 import NewCloudAgent from './NewCloudAgent.jsx'
 import { EffortChip, launchEffort } from './Recommended.jsx'
 import { ConductorScripts } from './Conductor.jsx'
@@ -79,7 +80,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   // Nothing installed: a chat can still be with any model.
   useEffect(() => { if (mode === 'chat' && kinds && !kinds.length && kind !== 'chat') setKind('chat') }, [mode, kinds]) // eslint-disable-line react-hooks/exhaustive-deps
   const modelList = (chatModels?.models || []).filter((m) => mode === 'chat' || m.via !== 'sign-in')
-  const pickedModel = modelList.some((m) => m.id === chatModel) ? chatModel : modelList[0]?.id || ''
+  // (Auto: your smartest model first, the next at a limit or offline; server/chatagent.js.)
+  const pickedModel = chatModel === 'auto' && modelList.length ? 'auto' : modelList.some((m) => m.id === chatModel) ? chatModel : modelList[0]?.id || ''
   const anyBlocked = kind === 'chat' && (!chatModels || !modelList.length)
   const kindInfo = (kinds || []).find((k) => k.kind === kind)
   // Models for CLI agents that accept --model (e.g. Antigravity CLI, Claude Code, Codex, Gemini, Grok).
@@ -216,10 +218,12 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
             {!chatModels ? <span className="muted small">{t('Looking for models you can use…')}</span>
               : modelList.length ? (<>
                   <select value={pickedModel} onChange={(e) => setChatModel(e.target.value)} aria-label={t('Model')}>
+                    <option value="auto">{t('Auto (your smartest model first)')}</option>
                     {[...new Set(modelList.map((m) => m.provider))].map((p) => (
                       <optgroup key={p} label={p}>{modelList.filter((m) => m.provider === p).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</optgroup>
                     ))}
                   </select>
+                  {pickedModel === 'auto' && <span className="muted small na-sub">{autoSays(chatModels.auto?.[mode === 'chat' ? 'chat' : 'project'])}</span>}
                   {mode !== 'chat' && <span className="muted small na-sub">{t('It reads and changes files in this folder and runs commands. It asks you before it changes a file or runs anything.')}</span>}
                 </>) : (
                   <div className="na-none">

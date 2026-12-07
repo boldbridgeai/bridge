@@ -340,3 +340,102 @@ export function suggestHandoffSteps({ agents = [], accounts = [], models = [], l
   if (loc && isLocalModel(loc)) add({ kind: 'chat', account: null, model: loc })
   return out
 }
+
+// ---------- Auto in a chat (server/chatagent.js) ----------
+// The model a chat picks for itself, turn by turn: your smartest model first, and when it can't
+// answer (its limit, no connection, its provider busy or failing) the next at once, a model on this
+// computer last. Only the models you reach now, so one on this computer is only there when it runs
+// here (chatmodels.js lists the local model built in once it's downloaded and fits this computer).
+export const AUTO = 'auto'
+const AUTO_VIA = { 'sign-in': 0, key: 1, cloud: 2 }
+const signIn = (m) => m?.via === 'sign-in' || String(m?.id || '').startsWith('cli:')
+// A model in your Default Model Flow as Auto can use it now: its entry in the list, or, for a model
+// a provider has that isn't in the list (typed by name), one with that provider's key (the same
+// rule as server/modellist.js whyNot). null when it can't run here (not set up, not running, or a
+// sign-in in a chat in a folder, whose one-shot mode has no tools).
+function flowEntry(id, usable) {
+  const m = usable.find((x) => x.id === id)
+  if (m) return m
+  const route = String(id || '').split(':')[0]
+  if (isLocalModel(id) || route === 'cli' || !usable.some((x) => x.via === 'key' && String(x.id).split(':')[0] === route)) return null
+  return { id, label: String(id).split(':').slice(1).join(':'), via: 'key' }
+}
+// The order Auto tries them in. With a Default Model Flow (chain), only it: its models that can run
+// now, in its order, then, when it falls back to a model on this computer (offlineLocal), those that
+// run here; never another of your models the flow leaves out. With none: a sign-in (Claude's first),
+// a key's usual model, a cloud's, then a key's other models (so the next is another provider's
+// before a second model of one at its limit), and the models on this computer after every other
+// (when offlineLocal allows it, or when they're all you have). locals: the ones to try first among
+// those on this computer (the local model built in and the one picked in Settings). project: a chat
+// in a folder, which needs tools, which a sign-in's one-shot mode doesn't have. list: chatmodels.js
+// models(), [{ id, via, more?, builtin? }]; the same entries back, in order.
+export function autoOrder(list = [], { chain = [], project = false, locals = [], offlineLocal = true } = {}) {
+  const usable = (Array.isArray(list) ? list : []).filter((m) => m?.id && !(project && signIn(m)))
+  const rank = (m) => (m.id === 'cli:claude' ? -1 : (AUTO_VIA[m.via] ?? 1) + (m.more ? 3 : 0))
+  const away = usable.map((m, i) => ({ m, i })).filter((x) => !isLocalModel(x.m.id)).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).map((x) => x.m)
+  const first = (Array.isArray(locals) ? locals : []).filter(Boolean)
+  const at = (m) => { const i = first.indexOf(m.id); return i < 0 ? first.length + (m.builtin ? 1 : 0) : i }
+  const here = usable.map((m, i) => ({ m, i })).filter((x) => isLocalModel(x.m.id)).sort((a, b) => at(a.m) - at(b.m) || a.i - b.i).map((x) => x.m)
+  const flow = (Array.isArray(chain) ? chain : []).filter(Boolean)
+  if (flow.length) {
+    const own = flow.map((id) => flowEntry(id, usable)).filter(Boolean)
+    return [...new Set([...own, ...(offlineLocal !== false ? here : [])])]
+  }
+  return [...new Set([...away, ...(offlineLocal !== false || !away.length ? here : [])])]
+}
+
+// The models in your Default Model Flow that Auto leaves out now, and why: [{ id, why }], why
+// 'talk-only' (a sign-in, in a chat in a folder) or 'missing' (not set up or not running here;
+// server/modellist.js whyNot says which). For Auto to say why when nothing answers.
+export function autoLeftOut(list = [], { chain = [], project = false } = {}) {
+  const all = (Array.isArray(list) ? list : []).filter((m) => m?.id)
+  const usable = all.filter((m) => !(project && signIn(m)))
+  return (Array.isArray(chain) ? chain : []).filter(Boolean).filter((id) => !flowEntry(id, usable))
+    .map((id) => ({ id, why: project && (String(id).startsWith('cli:') || all.some((m) => m.id === id && signIn(m))) ? 'talk-only' : 'missing' }))
+}
+
+// A short, plain question, for your Default Model Flow's "local or fast model for short work"
+// (localForShort): a few lines of plain words, no code, no pictures, no tools, nothing that asks for
+// deep work (HEAVY_ASK), in a conversation that's still short. messages: the conversation before it.
+const HEAVY_ASK = /\b(architect(?:ure)?|refactor|implement|debug|comprehensive|in-depth|deep\s+dive|step[- ]by[- ]step|analy[sz]e|design\s+a\s+system|build\s+an?\s+(?:app|service|api|tool)|review\s+this\s+(?:code|pr|diff|patch)|write\s+a\s+(?:long|detailed|full|complete|thorough))\b/i
+export function isShortPlainAsk({ text = '', messages = [], hasTools = false, hasImages = false } = {}) {
+  if (hasTools || hasImages) return false
+  const s = String(text || '').trim()
+  if (!s || s.length > 240 || s.includes('```') || s.split(/\r?\n/).length > 3 || HEAVY_ASK.test(s)) return false
+  let chars = 0
+  for (const m of Array.isArray(messages) ? messages : []) {
+    if (!m || typeof m !== 'object') continue
+    if (m.role === 'tool' || (Array.isArray(m.calls) && m.calls.length)) return false
+    chars += String(m.text || '').length
+    if (chars > 4000) return false
+  }
+  return true
+}
+
+// The model Auto asks a short, plain question first (isShortPlainAsk), when your Default Model Flow
+// says to (localForShort, on a flow you've set): the first model on this computer that runs here,
+// else the flow's fast model when it can run now; null for neither. When it can't answer, Auto goes
+// on down its order without a word (it's only quicker, not needed).
+export function autoShort(list = [], { router = null, locals = [] } = {}) {
+  if (!hasCustomModelRouter(router)) return null
+  const r = normalizeModelRouter(router)
+  if (!r.localForShort) return null
+  const here = autoOrder(list, { locals, offlineLocal: true }).find((m) => isLocalModel(m.id))
+  if (here) return here
+  const usable = (Array.isArray(list) ? list : []).filter((m) => m?.id)
+  return r.fastModel ? flowEntry(r.fastModel, usable) : null
+}
+
+// Why Auto went past a model, from what its call threw: { kind, resets }. kind: 'limit' (a usage,
+// spend or rate limit; resets as it said, "4am", when it did), 'overload' (its provider too busy to
+// answer now: HTTP 529, "overloaded"), 'offline' (it couldn't be reached) or 'error' (anything else
+// it said).
+const OVERLOADED = /\b(?:overloaded_error|server_overloaded|overloaded|at\s+capacity|http\s*529|status\s*529)\b/i
+export function autoWhy(e) {
+  const hit = detectLimitOrOffline(e?.said ? `${e.said} ${e.message || ''}` : e)
+  if (e?.status === 429 || e?.code === 'limit' || hit?.kind === 'limit') return { kind: 'limit', resets: hit?.resets || null }
+  const said = `${e?.message || ''} ${e?.cause?.message || ''}`
+  if (e?.status === 529 || ([502, 503, 504].includes(e?.status) && /overload|capacity|busy/i.test(said)) || OVERLOADED.test(said)) return { kind: 'overload', resets: null }
+  if (e?.code === 'unreachable' || e?.code === 'offline' || hit?.kind === 'offline') return { kind: 'offline', resets: null }
+  return { kind: 'error', resets: null }
+}

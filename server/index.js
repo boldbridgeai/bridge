@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
-import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, forget as forgetLog } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
@@ -183,7 +183,7 @@ import { makeModels, forLaunch, validModel, remember as rememberModel } from './
 import { planOf, recommend, suggestEffort, isEffort } from '../src/recommended.js'
 import { makeHandoff } from './handoff.js'
 import { makeAutoHandoff } from './autohandoff.js'
-import { normalizeModelRouter, normalizeHandoffFlow, hasCustomModelRouter, suggestHandoffSteps } from '../shared/router.js'
+import { normalizeModelRouter, normalizeHandoffFlow, hasCustomModelRouter, suggestHandoffSteps, AUTO, autoOrder, autoShort } from '../shared/router.js'
 import * as asks from './asks.js'
 import * as askApp from './askapp.js'
 import { make as makeRemindMe } from './remindme.js'
@@ -496,7 +496,7 @@ app.use(async (req, res, next) => {
   let goes = []
   // Not worked out (the agents' list didn't answer, say): nothing goes from the phone, rather than
   // going without the question (App Review 5.1.2(i): never sent before it's allowed).
-  try { goes = [].concat((await gate[1](req, gate[0].exec(at))) || []).filter((x) => x?.provider) } catch { return res.status(503).json({ error: 'Bridge AI couldn\'t tell which AI provider this would go to, so nothing was sent. Try again in a moment.', code: 'consentUnknown' }) }
+  try { goes = [].concat((await gate[1](req, gate[0].exec(at))) || []).flat().filter((x) => x?.provider) } catch { return res.status(503).json({ error: 'Bridge AI couldn\'t tell which AI provider this would go to, so nothing was sent. Try again in a moment.', code: 'consentUnknown' }) }
   try { for (const g of goes) aiConsent.need(g.provider, g.feature) } catch (e) { if (aiConsent.isConsent(e)) return res.status(409).json({}); throw e }
   next()
 })
@@ -1945,7 +1945,7 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
 }))
 app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req.params.pane, req.params.id); screenUse.forget(req.params.id); pushFleet(); return { ok: true } }))
 // The message box's model menu: what the agent is on, and switching it (models.js).
-makeModels({ rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet() }).routes(app, wrap)
+makeModels({ rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet(), autoOf: (a) => chatAuto({ project: chatInFolder(a.cwd) }) }).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
 const handoff = makeHandoff({ rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) })
 handoff.routes(app, wrap)
@@ -4871,8 +4871,10 @@ const whoAsks = (req, from) => {
 // ---------- What a phone's request would send to an AI provider (aiconsent.js) ----------
 // For PHONE_GATES: { provider, feature } for each provider a route would send to now.
 // An agent by its kind ('chat': the model it talks to, else the first you reach, as it picks).
-async function kindGoes(kind, model, feature = 'agent') {
+// Auto: every provider it may go to, in its order (a phone OKs each before any of it is sent).
+async function kindGoes(kind, model, feature = 'agent', cwd = null) {
   if (!kind || kind === 'shell') return null
+  if (kind === 'chat' && model === AUTO) { const a = await chatAuto({ project: chatInFolder(cwd) }); return [...(a.short ? [a.short] : []), ...a.order].map((m) => ({ provider: aiConsent.ofModel(m.id), feature: 'chat' })) }
   if (kind === 'chat') return { provider: aiConsent.ofModel(model || (await chatModels.models().catch(() => []))[0]?.id), feature: 'chat' }
   return { provider: aiConsent.ofAgent(kind, adapter(kind).label), feature }
 }
@@ -4884,8 +4886,11 @@ async function paneGoes(paneId, feature = 'agent') {
   const cloud = /^cloud:([a-z]+):/.exec(id)
   if (cloud) return { provider: aiConsent.ofCloud(cloud[1]), feature: 'cloud' }
   const a = await paneOf(id)
-  return a ? kindGoes(a.kind, a.model, a.chief ? 'chief' : feature) : null
+  return a ? kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : feature, a.cwd) : null
 }
+// What a chat is on now: its log's newest (a /model typed in its terminal too, Auto's included),
+// else what it started on.
+const modelNow = (a) => { if (a.kind !== 'chat') return a.model; try { return loggedModel(a)?.reply?.model || a.model } catch { return a.model } }
 const chiefGoes = () => kindGoes(mainChief(lastFleet)?.kind || cfg.chief?.kind || 'claude', null, 'chief')
 const defaultGoes = (feature) => kindGoes(cfg.defaultAgent || 'claude', null, feature)
 // A model job's (Settings › Models for Each Task), or a meeting's job.
@@ -4917,17 +4922,17 @@ const PHONE_GATES = [
   [/^POST \/api\/panes\/([^/]+)\/input$/, async (req, m) => {
     if (req.body?.setup || !submits(req.body?.steps)) return null
     const a = await paneOf(decodeURIComponent(m[1]))
-    return a && !(a.status === 'blocked' && !freeText(req.body?.steps)) ? kindGoes(a.kind, a.model, a.chief ? 'chief' : 'agent') : null
+    return a && !(a.status === 'blocked' && !freeText(req.body?.steps)) ? kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : 'agent', a.cwd) : null
   }],
   [/^POST \/api\/panes\/([^/]+)\/text$/, (req, m) => (req.body?.enter || /[\r\n]/.test(String(req.body?.text ?? '')) ? paneGoes(decodeURIComponent(m[1])) : null)],
   [/^POST \/api\/(agents|panes)\/([^/]+)\/keys$/, async (req, m) => {
     if (!(req.body?.keys || []).some((k) => /^enter$/i.test(String(k)))) return null
     const a = await paneOf(decodeURIComponent(m[2]))
-    return a && a.status !== 'blocked' ? kindGoes(a.kind, a.model, a.chief ? 'chief' : 'agent') : null
+    return a && a.status !== 'blocked' ? kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : 'agent', a.cwd) : null
   }],
   // Starting one with something to do: a new agent (and the one it's compared with), a chat, Ask an
   // agent in Studio, a handoff to another kind, an email or the day's calendar to an agent.
-  [/^POST \/api\/agents\/launch$/, async (req) => (String(req.body?.prompt || '').trim() ? [await kindGoes(kindOr(req.body?.kind), req.body?.model), ...(req.body?.alsoKind ? [await kindGoes(req.body.alsoKind, req.body?.alsoModel)] : [])] : null)],
+  [/^POST \/api\/agents\/launch$/, async (req) => (String(req.body?.prompt || '').trim() ? [await kindGoes(kindOr(req.body?.kind), req.body?.model, 'agent', req.body?.cwd), ...(req.body?.alsoKind ? [await kindGoes(req.body.alsoKind, req.body?.alsoModel)] : [])] : null)],
   [/^POST \/api\/chats$/, (req) => (String(req.body?.prompt || '').trim() ? kindGoes(kindOr(req.body?.kind), req.body?.model) : null)],
   [/^POST \/api\/studio\/ask$/, (req) => (req.body?.pane ? paneGoes(req.body.pane, 'studio') : kindGoes(kindOr(req.body?.agent), null, 'studio'))],
   [/^POST \/api\/agents\/([^/]+)\/handoff$/, (req) => kindGoes(String(req.body?.to || ''), req.body?.model)],
@@ -6583,10 +6588,27 @@ app.post('/api/signin/:kind', wrap(async (req) => {
 // A plain chat: an agent with no project, like talking to Claude or Codex directly. Chats share
 // one empty folder (each is its own session), so the agent asks to trust it only once.
 const CHAT_NOTE = `# Chat\n\nThis is a plain conversation with the user, not a project. Answer directly and helpfully. There are no project files here; only read or change files elsewhere if the user asks.\n`
+// Auto in a chat (chatagent.js, router.js autoOrder), as it would go now: order, the models it tries
+// in turn; first, the one it starts with ({ id, label }); local, the model on this computer it falls
+// back on last, or null (only one that runs here is ever listed, and only when your Default Model
+// Flow falls back to one); short, the model a short, plain question goes to first when the flow says
+// so (not in a folder), or null. project: a chat in a folder, which needs tools (a sign-in's one-shot
+// mode has none).
+async function chatAuto({ project = false, list = null } = {}) {
+  const all = list || await chatModels.models().catch(() => [])
+  const router = normalizeModelRouter(cfg.modelRouter)
+  const locals = [await llm.current().catch(() => null), cfg.localModel]
+  const order = autoOrder(all, { chain: router.chain, project, locals, offlineLocal: router.offlineLocal })
+  const short = project ? null : autoShort(all, { router: cfg.modelRouter, locals })
+  const name = (m) => (m ? { id: m.id, label: m.label } : null)
+  return { order, short, first: name(order[0]), local: name(order.find((m) => chatModels.isLocal(m.id))) }
+}
+const chatInFolder = (cwd) => !!cwd && path.resolve(String(cwd)) !== path.join(DATA, 'chats')
 // kind 'chat': Bridge AI's own chat with any model (chatmodels.js), on the model picked. automatic:
 // the one meeting notes are written with when none is picked (pickFor, as for a long meeting), for
 // Settings › Voice & Meetings to say which it is and where it runs; short: with Auto, the model on
-// this computer that writes short ones, and up to how many minutes.
+// this computer that writes short ones, and up to how many minutes. auto: what a chat's Auto would
+// start with and fall back on, in a plain chat and in a folder (chatAuto).
 app.get('/api/chat/models', wrap(async (req) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
   if (q) {
@@ -6601,7 +6623,8 @@ app.get('/api/chat/models', wrap(async (req) => {
     const limit = local && await localLimit(local).catch(() => null)
     if (local && limit) short = { id: local.id, label: local.label, minutes: Math.floor(limit.tokens / modelJobs.PER_MINUTE) }
   }
-  return { models, runtime: rt.name, automatic, short }
+  const [plain, folder] = await Promise.all([chatAuto({ list: models }), chatAuto({ list: models, project: true })])
+  return { models, runtime: rt.name, automatic, short, auto: { chat: { first: plain.first, local: plain.local }, project: { first: folder.first, local: folder.local } } }
 }))
 app.post('/api/chats', wrap(async (req) => {
   const kind = String(req.body?.kind || cfg.defaultAgent || 'claude')

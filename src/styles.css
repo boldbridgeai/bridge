@@ -3474,19 +3474,20 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .mf-item-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mf-item-sub { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mf-item-sub.id { font: 10.5px var(--font-mono); }
+.mf-auto .mf-item-sub { white-space: normal; } /* what Auto does, whole */
 .mf-sub-search { margin: 2px 3px 5px; height: 28px; }
 .mf-sub-group { display: grid; gap: 1px; }
 .mf-sub-sec { padding: 7px 8px 2px; font: 600 10px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .mf-empty { margin: 8px 10px; text-align: center; }
 .mf-back { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 8px; margin-bottom: 3px; border: 0; border-bottom: 1px solid var(--line); border-radius: 7px 7px 0 0; background: none; color: var(--ink); font: 600 13.5px var(--font); text-align: left; cursor: pointer; }
 .mf-back:hover, .mf-back:focus-visible { background: var(--pane-2); outline: none; }
-.mf-root.narrow .mf-search { height: 40px; }
-.mf-root.narrow .mf-search input { font-size: 16px; }
+.mf-root.narrow .mf-search { height: 44px; }
+.mf-root.narrow .mf-search input { font-size: 16px; align-self: stretch; }
 .mf-root.narrow .mf-group, .mf-root.narrow .mf-item, .mf-root.narrow .mf-back { min-height: 48px; padding: 8px 10px; font-size: 15px; }
 .mf-root.narrow .mf-item-name { white-space: normal; overflow-wrap: anywhere; }
 .mf-root.narrow .mf-item-sub { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
-.app.narrow .mf-search { height: 40px; }
-.app.narrow .mf-search input { font-size: 16px; }
+.app.narrow .mf-search { height: 44px; }
+.app.narrow .mf-search input { font-size: 16px; align-self: stretch; }
 .app.narrow .mf-group, .app.narrow .mf-item, .app.narrow .mf-back { min-height: 48px; padding: 8px 10px; font-size: 15px; }
 .app.narrow .mf-item-name { white-space: normal; overflow-wrap: anywhere; }
 .app.narrow .mf-item-sub { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
@@ -4090,3 +4091,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .term-empty p { max-width: 440px; }
 .msg .term-reply { margin: 0; font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: none; }
 .msg-from-term { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
+/* Which model gave a reply in Bridge AI's own chat, and why Auto went past another (Console.jsx AnsweredBy). */
+.msg-by { display: flex; align-items: flex-start; gap: 5px; margin-top: 6px; font-size: 11.5px; line-height: 1.4; color: var(--ink-3); }
+.msg-by svg { flex: none; margin-top: 2px; color: var(--accent); }
+.msg-by.instead svg { color: var(--warn, #d97706); }

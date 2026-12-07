@@ -222,14 +222,14 @@ export default function ModelRouter({ stamp = '' }) {
             <input type="checkbox" checked={!!router.offlineLocal} disabled={busy} onChange={(e) => saveRouter({ offlineLocal: e.target.checked })} data-router-opt="offlineLocal" />
             <span>
               <b>{t('Fall back to local model when offline')}</b>{' '}
-              <span className="muted small">{t('If a cloud provider cannot be reached, automatically answer with a local model on this computer.')}</span>
+              <span className="muted small">{t('If a cloud provider cannot be reached, automatically answer with a local model on this computer. In an Auto chat, also when your other models can\'t answer, at a limit say.')}</span>
             </span>
           </label>
           <label className="st-check">
             <input type="checkbox" checked={!!router.localForShort} disabled={busy} onChange={(e) => saveRouter({ localForShort: e.target.checked })} data-router-opt="localForShort" />
             <span>
               <b>{t('Use a local or fast model for short & lightweight work')}</b>{' '}
-              <span className="muted small">{t('Short tools, disk/folder inventory, tidy-ups, and quick assists run on a local or fast model instead of a flagship model.')}</span>
+              <span className="muted small">{t('Short tools, disk/folder inventory, tidy-ups, quick assists and short questions in an Auto chat run on a local or fast model instead of a flagship model.')}</span>
             </span>
           </label>
           <div className="mr-row">
