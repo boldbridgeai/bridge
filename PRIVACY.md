@@ -76,7 +76,11 @@ computer with external URLs and remote images blocked by default; external image
 turn on Allow remote images / Allow remote images & assets, and Web Page to PDF fetches a web
 address only when you enter one. Neither reaches an address on your computer or local network unless
 you typed it yourself, and neither fetches anything when an MCP client asks. **Translate PDF** sends only the PDF's text to your AI Assist model
-(as Translate does); the PDF itself stays on your computer.
+(as Translate does); the PDF itself stays on your computer. Its copy has the original words taken out
+where the translation replaces them; where they can't be (words inside a form object, or a page it
+can't read), they stay in the file under the translation, and it says so when it's done.
+**Black Out Part** covers parts of a picture in Black unless you pick Pixelate or Blur, which can
+sometimes be undone on text: Black is the one to use for anything private.
 
 **Keep Your Work** (Tools): what you leave in a tool's form (where its files are, its options and
 what you typed, never a password, never a file's contents) is kept in Bridge AI's data folder on
@@ -507,6 +511,19 @@ the folder picker); it keeps each place's path in `~/.bridge-ai/places.json`, no
 looks in none of them until you open it. A file you copy to another of your computers, or send from
 your phone, goes end-to-end encrypted over the same link as everything else (the relay sees only
 how much goes), and lands only in the folder you pick on the computer it goes to.
+
+**AI File Map** (Studio's File Map button, or `⌘K` › Manage AI File Map) reads only the folders you
+add to it: each file's name and up to 64 KB of its words, kept in `~/.bridge-ai/filemap-index.json`,
+readable only by you, until you remove the folder. It leaves out saved mail, your keys' folders and
+files (`.ssh`, `.aws`, `.env`, `*.pem` and the like), a cloud drive's files that are only stand-ins
+(found by name, never downloaded), and, from a folder above them, other apps' own folders (your
+Library on a Mac, AppData on Windows, snaps, Flatpak apps, caches and the Trash on Linux), cloud
+drives and folders macOS hasn't asked about; the panel names what it left out. The index stays on your
+computer, but your models aren't kept from it: Chief of Staff can search it, so the names and short
+passages of the files it finds reach the model Chief of Staff runs on, as anything else it reads
+does, and the panel says which. Your phone and your other computers search it over the same
+end-to-end encrypted link as everything else. An AI app using Bridge AI as an MCP Server finds only
+the documents in your Places, by their `bridge://` addresses, never a local path.
 
 With Remote Screen and Preview on (off until you turn it on, at each computer itself, in Settings ›
 Devices & Access › Remote Access), one of your devices can see another computer's screen and the

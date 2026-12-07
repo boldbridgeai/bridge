@@ -241,7 +241,7 @@ export const TOOLS = [
     words: 'redact black out censor hide blur pixelate sensitive privacy screenshot part', say: ['black out', 'redact'],
     opts: [
       { id: 'regions', type: 'lines', label: tx('Areas to black out'), placeholder: tx('x, y, width, height — one box per line\n0.1, 0.2, 0.5, 0.15'), help: tx('Pixels (100, 200, 300, 80) or fractions 0–1 (0.1, 0.2, 0.5, 0.15).'), required: true },
-      { id: 'style', type: 'choice', label: tx('Cover with'), choices: [['black', tx('Solid black')], ['pixelate', tx('Pixelate')], ['blur', tx('Heavy blur')]], default: 'black' },
+      { id: 'style', type: 'choice', label: tx('Cover with'), choices: [['black', tx('Black')], ['pixelate', tx('Pixelate')], ['blur', tx('Blur')]], default: 'black', warn: { on: ['pixelate', 'blur'], text: tx('Pixelate and Blur can sometimes be undone on text. Use Black for anything private.') } },
       { id: 'units', type: 'choice', label: tx('Coordinates'), choices: [['auto', tx('Auto (0–1 or pixels)')], ['px', tx('Pixels')], ['normalized', tx('Normalized (0–1)')]], default: 'auto' },
       { id: 'stripMetadata', type: 'check', label: tx('Remove metadata (EXIF, camera, GPS)'), default: true },
     ] },

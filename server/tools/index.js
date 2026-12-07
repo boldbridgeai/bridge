@@ -146,7 +146,9 @@ async function shape(t) {
   }
   if (t.id === 'text-translate' || t.id === 'pdf-translate') {
     const m = await deps.model?.pick?.('', { short: true }).catch((e) => ({ error: e.message })) || null
-    note = m?.id ? { text: `The document's words go to ${m.label || 'your AI Assist model'} to be translated; the file stays here.` } : { text: m?.error || 'There\'s no model to translate with yet.', fix: 'Add one in Settings › Agents & Models › Model Providers.', blocked: true }
+    // (Translate PDF takes the original words out from under its own where it can: pdfunder.js.)
+    const under = t.id === 'pdf-translate' ? ' The original words are taken out where the translation replaces them. Where they can\'t be, they stay in the file under it, and the result says so.' : ''
+    note = m?.id ? { text: `The document's words go to ${m.label || 'your AI Assist model'} to be translated; the file stays here.${under}` } : { text: m?.error || 'There\'s no model to translate with yet.', fix: 'Add one in Settings › Agents & Models › Model Providers.', blocked: true }
   }
   if (t.id === 'md-to-pdf') {
     note = { text: 'External URLs and remote images are blocked by default. Nothing leaves this computer unless you turn on Allow remote images.' }

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
+import { whoGets } from './AiConsent.jsx'
 import { api, onThisComputer } from '../api.js'
 import { t, locale } from '../i18n/index.js'
 import './filemap.css'
 
 // AI File Map folder manager: opt-in folder configuration for local async indexing across
 // OneDrive, Dropbox, iCloud Drive, Google Drive, Desktop, Documents, and user-picked folders.
-// Nothing leaves this computer; removing a folder scrubs its entries from the local index at once.
+// The index stays on this computer; removing a folder scrubs its entries from it at once. Chief of
+// Staff can search it, so file names and short passages can reach the model it runs on (status's
+// chief: { name, via, setUp }), and the panel says so.
 
 const extBadge = (name, ext) => {
   const e = String(ext || (name || '').split('.').pop() || '').replace(/^\./, '').toUpperCase()
@@ -152,9 +155,11 @@ export default function FileMapPanel({ onClose = null, inline = false }) {
 
   const content = (
     <div className="fm-body" aria-busy={!st && !err ? 'true' : undefined}>
-      <div className="fm-privacy">
-        <Icon name="lock" size={14} />
-        <span>{t('Indexed 100% locally on this computer. Nothing is uploaded or sent anywhere, and only folders you add are ever read.')}</span>
+      <div className="fm-privacy" data-fm-privacy>
+        <Icon name="info" size={14} />
+        <span>{st?.chief
+          ? t('The index stays on this computer. Chief of Staff can search it, so file names and short passages can reach the model Chief uses ({who}).', { who: whoGets(st.chief) })
+          : t('The index stays on this computer. Chief of Staff can search it, so file names and short passages can reach the model Chief uses.')}</span>
       </div>
 
       {!st && !err && <p className="muted small" role="status">{t('Loading AI File Map…')}</p>}

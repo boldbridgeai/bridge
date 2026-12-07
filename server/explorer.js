@@ -350,14 +350,22 @@ export function info(root, dir, rel) {
 
 // ---------- Going through a folder: its size, a search ----------
 // Folders a walk from above them doesn't go into: one macOS would ask about first, a cloud drive (its
-// stand-ins would be listed from the network), your Library (other apps' own files: macOS asks about
-// those too), other drives, and the system's own. Each is named in the answer, so it says what wasn't
-// counted. A walk that starts inside one goes through it. (AI File Map's walk too: filemap/index.js.)
+// stand-ins would be listed from the network), other apps' own files in your home folder (appFolders),
+// other drives, and the system's own. Each is named in the answer, so it says what wasn't counted. A
+// walk that starts inside one goes through it. (AI File Map's walk too: filemap/index.js.)
+// platform and home: another computer's, for a test.
 const SYSTEM = IS_MAC ? ['/System/Volumes', '/Volumes', '/dev', '/private/var/vm', '/cores'] : IS_WIN ? [] : ['/proc', '/sys', '/dev', '/run', '/media', '/mnt', '/snap']
-export function skipFor(start) {
+// Other apps' own files in your home folder, named as they're said from it: your Library on a Mac
+// (macOS asks about those too), AppData on Windows, and on Linux snaps' and Flatpak apps' folders,
+// apps' caches and the Trash.
+const APP_FOLDERS = { darwin: ['Library'], win32: ['AppData'], linux: ['snap', '.var/app', '.cache', '.local/share/Trash'] }
+export const appFolders = ({ home = HOME, platform = process.platform } = {}) => (APP_FOLDERS[platform] || APP_FOLDERS.linux).map((name) => ({ name, dir: path.join(home, ...name.split('/')) }))
+export function skipFor(start, { home = HOME, platform = process.platform } = {}) {
+  const apps = appFolders({ home, platform })
   return (full) => {
     if (SYSTEM.some((s) => under(full, s) && !under(start, s))) return 'system'
-    if (IS_MAC && full === LIB && !under(start, LIB)) return 'Library'
+    const app = apps.find((a) => full === a.dir && !under(start, a.dir))
+    if (app) return app.name
     const g = guardOf(full)
     if (g && !under(start, full) && !mayLook(full)) return g === 'volume' ? path.basename(full) : g
     const c = cloudOf(full)
