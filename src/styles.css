@@ -2718,7 +2718,7 @@ select.st-input:hover { border-color: var(--ink-3); }
 .st-tabs { margin-top: 10px; }
 .modal.settings.phone .st-tabs { display: flex; margin: 0 0 14px; }
 .modal.settings.phone .st-tabs button { white-space: nowrap; }
-.modal.settings.phone .st-tabs button { flex: 1; justify-content: center; min-height: 40px; padding: 0 6px; }
+.modal.settings.phone .st-tabs button { flex: 1; justify-content: center; min-height: 44px; padding: 0 6px; }
 
 /* New agent: project or plain chat, agents with their logos */
 .na-mode { width: 100%; }
