@@ -1,7 +1,7 @@
 // The tools a phone runs itself, with no computer: the computer's own manifests (src/tools.js), so
-// each has the same name, icon and options form, less what a phone can't, and a few of the phone's
-// own (Scan Paper, Calculate and Convert). Each is the page's own work (run.js, the local tools'
-// src/textkit.js) or the app's (native: an ability native.js asks of it), and one the app can't do
+// each has the same name, icon and options form, less what a phone can't, and one of the phone's
+// own (Scan Paper). Each is the page's own work (run.js, the local tools' src/textkit.js, and
+// shared/calc) or the app's (native: an ability native.js asks of it), and one the app can't do
 // on this phone (an older iPhone for Remove Background, a phone's browser for the scanner) isn't
 // offered. Everything else runs on a computer (computerOnly).
 import { useEffect, useState } from 'react'
@@ -13,9 +13,10 @@ import { t } from '../i18n/index.js'
 // (English marked for the translations, translated where it shows, as src/tools.js's is.)
 const tx = (s) => s
 
-// The computer's tools, as they are, worked out in the page.
+// The computer's tools, as they are, worked out in the page (Calculate and Convert too: shared/calc,
+// drawn by Calculate.jsx).
 const SAME = ['pdf-merge', 'pdf-split', 'pdf-extract', 'pdf-delete', 'pdf-rotate', 'pdf-reorder', 'images-to-pdf', 'img-convert', 'img-compress', 'img-resize', 'img-strip', 'img-watermark',
-  'words', 'case', 'links', 'qr', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json', 'password']
+  'words', 'case', 'links', 'qr', 'json', 'base64', 'hash', 'uuid', 'timestamp', 'diff', 'regex', 'unicode', 'lorem', 'csv-json', 'password', 'calc']
 // ...and the ones the phone's own Vision or ML Kit does, for pictures (and on an iPhone, PDFs too:
 // pdftext, its pages drawn by PDFKit and read by Vision).
 const BY_APP = { 'text-extract': { native: 'ocr', takes: PICTURES, about: tx('The text out of pictures, read on this phone, to copy or save.') }, 'img-cutout': { native: 'cutout' } }
@@ -24,13 +25,8 @@ const OWN = [
   { id: 'scan', group: 'pdf', icon: 'scan', name: tx('Scan Paper'), about: tx('Pages photographed with the camera, straightened and made into one PDF.'), files: 'none', native: 'scan',
     words: 'scan scanner document paper camera receipt photograph pages to pdf',
     opts: [{ id: 'size', type: 'choice', label: tx('Pages'), choices: [['a4', tx('A4')], ['letter', tx('Letter')], ['fit', tx('The size of each photo')]], default: 'a4' }] },
-  // The basics; the rest of the everyday calculators go in src/calc.js CALCULATORS.
-  { id: 'calc', group: 'calc', icon: 'calculator', name: tx('Calculate and Convert'), about: tx('Sums, percentages and units, worked out as you type.'), local: true, files: 'none',
-    words: 'calculator calculate convert converter units percent percentage maths math sum km miles celsius fahrenheit',
-    fields: [{ id: 'text', type: 'text', label: tx('Sum or conversion'), placeholder: tx('15% of 80, or 5 km in miles') }] },
 ]
-const CALC_GROUP = { id: 'calc', label: tx('Calculate'), icon: 'calculator', color: 'green' }
-export const PHONE_GROUPS = [...GROUPS.filter((g) => ['pdf', 'pictures', 'text', 'dev', 'security'].includes(g.id)), CALC_GROUP]
+export const PHONE_GROUPS = GROUPS.filter((g) => ['pdf', 'pictures', 'text', 'dev', 'calc', 'security'].includes(g.id))
 
 // Letter where people use it, A4 elsewhere.
 const LETTER = /^(en-US|en-CA|es-MX|es-US|fr-CA|en-PH)$/i

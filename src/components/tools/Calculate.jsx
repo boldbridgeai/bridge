@@ -29,7 +29,8 @@ const heard = new Set()
 // The rates come through the computer: none here (the phone's own app with no computer), or one
 // that doesn't answer, is said as that, not as a failed request.
 const NO_COMPUTER = tx('Today\'s rates come through your computer, and there isn\'t one connected here. Open Bridge AI on your computer, then try again.')
-export const canGetRates = !cloudOnly
+// (None in the cloud's page, or in the phone's own tools with no computer: src/phonetools.)
+export const canGetRates = !cloudOnly && import.meta.env.MODE !== 'tools'
 export async function getRates(fresh = false) {
   if (!canGetRates) throw new Error(t(NO_COMPUTER))
   let d
@@ -187,7 +188,8 @@ function Form({ id, start, onBack }) {
 }
 
 // ---------- The box ----------
-export default function Calculate({ onClose }) {
+// where: what the foot says about where it's worked out (the phone's own tools name the device).
+export default function Calculate({ onClose, where = null }) {
   const [start] = useState(() => { const p = pending; pending = null; return p })
   const [text, setText] = useState(start?.line || '')
   const [mode, setMode] = useState('all')
@@ -247,7 +249,7 @@ export default function Calculate({ onClose }) {
         </div>
       )}
       <footer className="modal-foot">
-        <span className="muted small tl-where">{t('Worked out here, as you type: nothing is sent anywhere.')}</span>
+        <span className="muted small tl-where">{where || t('Worked out here, as you type: nothing is sent anywhere.')}</span>
         <button type="button" className="btn small primary" onClick={onClose}>{t('Done')}</button>
       </footer>
     </>

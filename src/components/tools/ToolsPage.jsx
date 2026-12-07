@@ -19,7 +19,7 @@ import './tools.css'
 // the apps), what needs one is listed last, and says how to pair one.
 const ASK_GROUPS = new Set(['files', 'computer', 'dev'])
 const asFile = (blob) => { const p = window.bridgeApp?.pathOf?.(blob); return p ? { file: p, name: blob.name, size: blob.size } : { blob, name: blob.name, size: blob.size } }
-// The groups in the order they show, the phone's own (Calculate) last.
+// The groups in the order they show: the phone's first, then the computer's.
 const ORDER = [...new Set([...PHONE_GROUPS.map((g) => g.id), 'media', 'files', 'computer'])]
 const groupOf = (cat, id) => PHONE_GROUPS.find((g) => g.id === id) || cat?.groups?.find((g) => g.id === id) || GROUPS.find((g) => g.id === id) || { id, icon: 'toolbox' }
 // (With no computer, its readings are Your Computer's, not This Mac's.)

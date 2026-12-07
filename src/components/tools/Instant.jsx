@@ -5,7 +5,7 @@ import { add as countUse } from '../../counts.js'
 import { download as saveHere, canDownload, iosApp } from '../../download.js'
 import { shows } from '../../tools.js'
 import * as kit from '../../textkit.js'
-import { calculate, EXAMPLES } from '../../calc.js'
+import Calculate from './Calculate.jsx'
 import { caps as appCaps, copySecret } from '../../phonetools/native.js'
 import { Field } from './fields.jsx'
 import { askChief } from './toolsapi.js'
@@ -380,29 +380,6 @@ function Password({ v, count }) {
   )
 }
 
-// ---------- Calculate and Convert ----------
-// A sum, a percentage or a unit, worked out as you type (src/calc.js); some to try while it's empty.
-function Calc({ text, r, set }) {
-  if (!text.trim()) {
-    return (
-      <div className="tl-found">
-        <Line>{t('Try one:')}</Line>
-        <div className="tl-acts tl-try">{EXAMPLES.map((x) => <button key={x} type="button" className="btn small" onClick={() => set(x)}>{x}</button>)}</div>
-      </div>
-    )
-  }
-  if (!r) return <Line>{t('Keep typing: a sum (12 × 4.5), a percentage (15% of 80) or a unit (5 km in miles).')}</Line>
-  if (r.why) return <Bad why={t(r.why, r)} />
-  const value = r.line.split(' = ').at(-1)
-  return (
-    <div className="tl-found tl-calc">
-      <output className="tl-calc-big" aria-live="polite">{r.id === 'percent' ? r.line : value}</output>
-      {r.id !== 'percent' && <Line>{r.line}</Line>}
-      <div className="tl-acts"><CopyBtn text={String(Number(r.value.toPrecision(12)))} /></div>
-    </div>
-  )
-}
-
 // ---------- A file's, from the computer ----------
 // What a local tool found in a file (its job's data), as the form shows it.
 export function Found({ job }) {
@@ -461,7 +438,6 @@ export default function Instant({ tool, f, setF, v, setV, onChoose = null, onClo
       }
       case 'unicode': return text ? { r: kit.inspect(text.slice(0, 100_000)), cut: text.length > 100_000 } : null
       case 'lorem': return { text: kit.lorem(v.n, { classic: v.classic !== false, seed }) }
-      case 'calc': return text.trim() ? { calc: calculate(text, { locale: locale() }) } : null
       default: return null
     }
   }, [id, calm, v, seed])
@@ -474,7 +450,6 @@ export default function Instant({ tool, f, setF, v, setV, onChoose = null, onClo
     if (id === 'base64') return text ? <Base64 text={text} v={v} setV={setV} /> : null
     if (id === 'regex') return <Regex f={calm} onClose={onClose} />
     if (id === 'password') return <Password v={v} count={count} />
-    if (id === 'calc') return <Calc text={f.text || ''} r={r?.calc || null} set={(x) => setF((s) => ({ ...s, text: x }))} />
     if (!r) return null
     if (r.why && id !== 'json' && id !== 'csv-json') return <Bad why={t(r.why, r)} />
     switch (id) {
@@ -493,6 +468,8 @@ export default function Instant({ tool, f, setF, v, setV, onChoose = null, onClo
     }
   })()
 
+  // (Calculate and Convert, on the phone's own: the one box the computer has, shared/calc.)
+  if (id === 'calc') return <Calculate onClose={onClose} where={where} />
   // (A password shows first, its choices under it.)
   const first = id === 'password'
   const shown = result && <div className="tl-result" role="status" aria-live="polite">{result}</div>

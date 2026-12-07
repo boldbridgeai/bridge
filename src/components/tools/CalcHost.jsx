@@ -9,7 +9,8 @@ const CalcDialog = lazy(() => import('./Calculate.jsx').then((m) => ({ default: 
 export default function CalcHost() {
   const [open, setOpen] = useState(0) // a new number each time it's asked for, so it starts afresh
   useEffect(() => {
-    const on = (e) => { if (e.detail?.id === 'calc') setOpen(Date.now()) }
+    // (The phone's own, run on the phone, is PhoneHost's: src/phonetools.)
+    const on = (e) => { if (e.detail?.id === 'calc' && e.detail.where !== 'phone' && e.detail.where !== 'away') setOpen(Date.now()) }
     window.addEventListener('bridge-tool', on)
     return () => window.removeEventListener('bridge-tool', on)
   }, [])

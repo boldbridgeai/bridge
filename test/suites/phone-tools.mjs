@@ -356,9 +356,12 @@ try {
 
   // ---------- Calculate and Convert ----------
   await open(p, 'calc')
-  const calc = async (line) => { await form(p).locator('#tl-text').fill(line); await p.waitForTimeout(250); return (await form(p).locator('.tl-result').allInnerTexts()).join(' ').replace(/\s+/g, ' ') }
-  const sums = await quietly(net, 'Calculate and Convert', async () => ({ km: await calc('5 km in miles'), pct: await calc('15% of 80'), sum: await calc('(1200 - 150) / 3'), temp: await calc('72 °F to °C'), zero: await calc('1/0') }))
-  ok(/3\.106856 mi/.test(sums.km) && /15% of 80 = 12/.test(sums.pct) && /^350\b/.test(sums.sum) && /22\.22222 °C/.test(sums.temp) && /Dividing by zero has no answer/.test(sums.zero), 'Calculate and Convert: units, percentages and sums, as you type', sums)
+  // (The computer's box, shared/calc, drawn by Calculate.jsx: the phone has no engine of its own.)
+  const calc = async (line) => { await form(p).locator('#cc-line').fill(line); await p.waitForTimeout(250); return (await form(p).locator('.cc-ans, .tl-error, .cc-need').allInnerTexts()).join(' ').replace(/\s+/g, ' ') }
+  const sums = await quietly(net, 'Calculate and Convert', async () => ({ km: await calc('5 km in miles'), pct: await calc('15% of 80'), sum: await calc('(1200 - 150) / 3'), temp: await calc('72 °F to °C'), zero: await calc('1/0'), loan: await calc('loan 300k 6.5% 30y'), money: await calc('100 USD in EUR') }))
+  ok(/3\.106856 mi/.test(sums.km) && /15% of 80 = 12/.test(sums.pct) && /^350\b/.test(sums.sum) && /22\.22222 °C/.test(sums.temp) && /Can't divide by nought/.test(sums.zero), 'Calculate and Convert: units, percentages and sums, as you type', sums)
+  ok(/1,896\.20 \/ month/.test(sums.loan) && /through your computer/.test(sums.money) && !(await form(p).locator('.cc-need button').count()), 'the same box as the computer\'s: a loan worked out, and currency says it needs a computer, with no button that can\'t work', { loan: sums.loan, money: sums.money })
+  ok(/Worked out on this iPhone/.test(await form(p).locator('.tl-where').innerText()), 'and says it\'s worked out on this iPhone')
   await shot(p, `${tag}phone-tools-calc`)
   await close(p)
 
