@@ -147,11 +147,11 @@ export function readDays(line, ctx) {
     if (m[1] && /business|working|work|week ?day/.test(m[1])) {
       const b = businessDays(t, dayNo(r.day))
       return result({ answer: plural(b, 'business day', 'business days', L), value: b, unit: 'days', line: `Business days until ${dateText(r.day, L)} = ${b}`,
-        rows: [[tx('Every day'), plural(n, 'day', 'days', L)], [tx('On'), dateText(r.day, L)]], note: tx('Saturdays and Sundays left out; public holidays aren\'t.') })
+        rows: [[tx('Every day'), plural(n, 'day', 'days', L)], [tx('Falls on'), dateText(r.day, L)]], note: tx('Saturdays and Sundays left out; public holidays aren\'t.') })
     }
     const answer = n === 0 ? tx('Today') : n < 0 ? `${plural(-n, 'day', 'days', L)} ago` : plural(n, 'day', 'days', L)
     return result({ answer, value: n, unit: 'days', line: `Days until ${dateText(r.day, L)} = ${n}`,
-      rows: [[tx('On'), dateText(r.day, L)], n >= 7 && [tx('Or'), weeksDays(n, L)], [tx('Business days'), shown(businessDays(t, dayNo(r.day)), L)]], copy: String(n) })
+      rows: [[tx('Falls on'), dateText(r.day, L)], n >= 7 && [tx('Or'), weeksDays(n, L)], [tx('Business days'), shown(businessDays(t, dayNo(r.day)), L)]], copy: String(n) })
   }
   // days since X
   if ((m = new RegExp(`^(?:days?|weeks?|time|business days|working days)? ?since ${DATE_TAIL}$`).exec(s))) {
@@ -159,7 +159,7 @@ export function readDays(line, ctx) {
     if (!r) return null
     const n = t - dayNo(r.day)
     return result({ answer: plural(n, 'day', 'days', L), value: n, unit: 'days', line: `Days since ${dateText(r.day, L)} = ${n}`,
-      rows: [[tx('From'), dateText(r.day, L)], n >= 7 && [tx('Or'), weeksDays(n, L)], n > 0 && [tx('Or'), ymdText(ymd(r.day, today(ctx.now, ctx.zone)), L)]], copy: String(n) })
+      rows: [[tx('Counted from'), dateText(r.day, L)], n >= 7 && [tx('Or'), weeksDays(n, L)], n > 0 && [tx('Or'), ymdText(ymd(r.day, today(ctx.now, ctx.zone)), L)]], copy: String(n) })
   }
   // between X and Y, from X to Y
   if ((m = new RegExp(`^(?:(business|working) )?(?:days?|weeks?|time|date difference|difference)? ?(?:between|from) ${DATE_TAIL} (?:and|to|until|till) ${DATE_TAIL}$`).exec(s)) || (m = new RegExp('^()(?:)(.+?) (?:to|until|-) (.+)$').exec(s))) {
@@ -203,7 +203,7 @@ export function readAddDays(line, ctx) {
   else out = addMonths(r.day, n * 12)
   const answer = dateText(out, L)
   return result({ answer, value: dayNo(out) - dayNo(today(ctx.now, ctx.zone)), line: `${dateText(r.day, L)} ${n < 0 ? '−' : '+'} ${Math.abs(n)} ${unit} = ${answer}`,
-    rows: [[tx('From'), dateText(r.day, L)], [tx('Days from today'), shown(dayNo(out) - dayNo(today(ctx.now, ctx.zone)), L)], /business|working/.test(unit) && [tx('Note'), tx('Saturdays and Sundays skipped; public holidays aren\'t.')]] })
+    rows: [[tx('Counted from'), dateText(r.day, L)], [tx('Days from today'), shown(dayNo(out) - dayNo(today(ctx.now, ctx.zone)), L)], /business|working/.test(unit) && [tx('Note'), tx('Saturdays and Sundays skipped; public holidays aren\'t.')]] })
 }
 export function readAge(line, ctx) {
   const s = norm(line).replace(/^(?:how old am i|how old|my age|age)(?: if| when)?(?: i was| i'm)?(?: born)?(?: on| in)?\s*/, (x) => (x ? 'age ' : '')).replace(/^born(?: on| in)?\s+/, 'age ')
