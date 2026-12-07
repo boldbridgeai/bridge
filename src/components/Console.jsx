@@ -39,6 +39,9 @@ const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
   ['up', '↑'], ['down', '↓'], ['tab', 'Tab'], ['shift+tab', '⇧Tab'], ['ctrl+c', '⌃C'],
 ]
+const keysFor = (kind) => (kind === 'agy'
+  ? [['ctrl+k', '⌃K'], ['alt+j', '⌥J'], ...KEYS]
+  : kind === 'gemini' ? [['ctrl+y', '⌃Y'], ...KEYS] : KEYS)
 
 // Paths in chat open in the Files view of the same agent: found where they are first
 // (FileLinks.jsx), since an agent names them from wherever it was working.
@@ -655,8 +658,11 @@ function BlockedCard({ agent, onKey, onOpenTerminal }) {
         <>
           <pre className="blocked-screen">{tail || t('Loading…')}</pre>
           <div className="blocked-actions">
+            {agent.kind === 'agy' && <button className="btn primary" onClick={() => onKey(['ctrl+k'])}><kbd>⌃K</kbd> {t('Approve')}</button>}
+            {agent.kind === 'agy' && <button className="btn" onClick={() => onKey(['alt+j'])}><kbd>⌥J</kbd> {t('Next')}</button>}
+            {agent.kind === 'gemini' && <button className="btn" onClick={() => onKey(['ctrl+y'])}><kbd>⌃Y</kbd> {t('Auto-approve')}</button>}
             {['1', '2', '3'].map((k) => <button key={k} className="btn" onClick={() => onKey([k])}>{k}</button>)}
-            <button className="btn primary" onClick={() => onKey(['enter'])}>Enter</button>
+            <button className={`btn${agent.kind === 'agy' ? '' : ' primary'}`} onClick={() => onKey(['enter'])}>Enter</button>
             <button className="btn" onClick={() => onKey(['esc'])}>Esc</button>
           </div>
         </>
@@ -1050,13 +1056,14 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
           </div>
 
           {agent.asking && view === 'chat' && <AskCard agent={agent} Rich={RichText} onNote={setFlash} onOpenTerminal={() => setView('terminal')} />}
-          {agent.status === 'blocked' && !agent.asking && view === 'chat' && !showsFirstRun(agent) && !outbox.some((o) => o.kind === 'answer' && o.state === 'waiting') && (
-            <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} />
-          )}
-
-          <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
-            {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} onBoard={() => setView('tasks')} />}
-            {agent.caps?.subagents && view === 'chat' && <Subagents paneId={agent.paneId} working={agent.status === 'working'} Rich={RichText} />}
+          {(() => {
+            const showBlocked = agent.status === 'blocked' && !agent.asking && view === 'chat' && !showsFirstRun(agent) && !outbox.some((o) => o.kind === 'answer' && o.state === 'waiting')
+            return (
+              <>
+                {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} />}
+                <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
+                  {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} onBoard={() => setView('tasks')} />}
+                  {agent.caps?.subagents && view === 'chat' && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}
             {agent.asking && view === 'terminal' && (
               <div className="ask-strip" role="status">
                 <StatusDot status="blocked" />
@@ -1066,7 +1073,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             )}
             {keysOpen && (
               <div className="keybar" aria-label={t('Send keys')}>
-                {KEYS.map(([k, label]) => <button key={k} className="key" onClick={() => sendKeys([k])}>{label}</button>)}
+                {keysFor(agent.kind).map(([k, label]) => <button key={k} className="key" onClick={() => sendKeys([k])}>{label}</button>)}
                 {flash && <span className="flash">{flash}</span>}
               </div>
             )}
@@ -1102,6 +1109,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               tools={<ModelChip agent={agent} account={account} onNote={setFlash} onSent={() => { mirrored.current = ''; syncMirror() }} />}
               onInteractive={() => { setView('terminal'); setTermFocus(Date.now()) }} phone={variant === 'mobile'} />
           </div>
+              </>
+            )
+          })()}
         </>
       )}
     </section>

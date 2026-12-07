@@ -99,16 +99,16 @@ export function prune(lang) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const [cmd = 'check', lang, file] = process.argv.slice(2)
   const needLang = () => { if (!okLang(lang || '')) { console.error(`Which language? A code like es, pt-BR or zh-CN (not en, the app's own words).`); process.exit(2) } }
-  if (cmd === 'keys') { process.stdout.write(`${JSON.stringify(keys(), null, 2)}\n`); process.exit(0) }
-  if (cmd === 'todo') {
+  // Wait for stdout to drain before exiting: immediate process.exit truncates large JSON over a 64 KB pipe.
+  const writeOut = (s) => { process.stdout.write(s, () => process.exit(0)) }
+  if (cmd === 'keys') { writeOut(`${JSON.stringify(keys(), null, 2)}\n`) }
+  else if (cmd === 'todo') {
     needLang()
     const list = todo(lang)
     const out = `${JSON.stringify(list, null, 1)}\n`
-    // (To a pipe, all of it before exiting: an exit at once cuts it at 64 KB, and the list is longer.)
-    if (file) { fs.writeFileSync(file, out); console.log(`${list.length} strings for ${lang} to translate, in ${file}`) } else await new Promise((done) => process.stdout.write(out, done))
-    process.exit(0)
-  }
-  if (cmd === 'add') {
+    if (file) { fs.writeFileSync(file, out); console.log(`${list.length} strings for ${lang} to translate, in ${file}`); process.exit(0) }
+    else writeOut(out)
+  } else if (cmd === 'add') {
     needLang()
     if (!file) { console.error('Which file? JSON of { "English": "translation" }, like todo gives with each translated.'); process.exit(2) }
     let given = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -118,11 +118,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     console.log(added ? `${lang}: ${added} added to src/i18n/${lang}.json` : `${lang}: nothing added`)
     for (const p of problems) console.log(`  left out: ${p}`)
     process.exit(problems.length ? 1 : 0)
+  } else if (cmd === 'prune') { console.log(`${prune(lang)} strings no longer used, taken out`); process.exit(0) }
+  else if (cmd !== 'check') { console.error(`Unknown: ${cmd}. node scripts/i18n.js check | todo <lang> [file] | add <lang> <file> | prune [lang] | keys`); process.exit(2) }
+  else {
+    const { report, bad, total } = check()
+    console.log(`${total} strings to translate`)
+    for (const r of report) console.log(r)
+    process.exit(bad ? 1 : 0)
   }
-  if (cmd === 'prune') { console.log(`${prune(lang)} strings no longer used, taken out`); process.exit(0) }
-  if (cmd !== 'check') { console.error(`Unknown: ${cmd}. node scripts/i18n.js check | todo <lang> [file] | add <lang> <file> | prune [lang] | keys`); process.exit(2) }
-  const { report, bad, total } = check()
-  console.log(`${total} strings to translate`)
-  for (const r of report) console.log(r)
-  process.exit(bad ? 1 : 0)
 }

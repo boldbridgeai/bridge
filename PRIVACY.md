@@ -26,10 +26,12 @@ Reserve and public news feeds), speech models when you download one, the first t
 mic, a meeting or a file you transcribe, or from Settings › Voice & Meetings
 (one download each from Hugging Face; what you say, and the files you transcribe, are turned into
 text on your computer and never sent anywhere, unless you pick a speech service for meetings or
-for those files), a local model (Gemma 4 E2B, 2.8 GB; E4B, 4.6 GB; or 26B-A4B, 14.6 GB, as fits your
-computer) only when you click Download for it in Settings › Model Providers or where Tidy what I
-say needs one (one download from Hugging Face; what you give it is read on your computer by
-llama.cpp, which runs there and answers only Bridge AI, and is never sent anywhere), a check on
+for those files), a local model (curated US open-source models such as Google Gemma 4, OpenAI GPT-OSS, Meta Llama and
+Muse Glimmer, Microsoft Phi-4, NVIDIA Nemotron, and IBM Granite, as fits your computer, or another
+GGUF model you search for and pick from Hugging Face) only when you click Search or Download for it
+in Settings › Model Providers or where Tidy what I say needs one (downloaded from Hugging Face and
+checked against its SHA-256; what you give it is read on your computer by llama.cpp, which runs
+there and answers only Bridge AI, and is never sent anywhere), a check on
 GitHub for a newer version and refreshed model metadata (`shared/model-catalog.json` on GitHub), which you can turn off in Settings › About &
 Updates (and the new version from GitHub, when you update, or by itself while you're away in the
 desktop app on a Mac or Windows unless you turn that off there too; on Early Access or Nightly,
