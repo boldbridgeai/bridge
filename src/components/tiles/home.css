@@ -210,6 +210,9 @@ button.ht-n:hover { color: var(--accent); }
 .htl-chip .icon { color: var(--ink-3); flex: none; }
 .htl-drop { margin-top: auto; padding: 10px; border: 1.5px dashed var(--line-2); border-radius: 12px; color: var(--ink-3); font-size: 12.5px; text-align: center; }
 .htl.over .htl-drop { border-color: var(--accent); color: var(--accent); }
+.htl-freed { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; font-size: 12.5px; line-height: 1.4; text-align: left; color: var(--ink); }
+.htl-freed > .icon { flex: none; margin-top: 2px; color: var(--accent); }
+.htl-freed b { font-weight: 600; }
 
 /* A widget: its view, a footer saying its kind and when it reads (an Agent's: when it ran, what it cost). */
 .hw-in { display: flex; flex-direction: column; min-height: 0; flex: 1; }

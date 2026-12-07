@@ -473,7 +473,15 @@ export async function create(root, dirRel, name, { folder = false } = {}) {
 // To the Trash (Recycle Bin), so it can be put back; never deleted outright.
 export async function trash(root, rel) {
   const { real } = await inside(root, rel)
-  if (IS_MAC) {
+  await toTrash(real)
+  return { ok: true }
+}
+// A path, to the Trash: macOS's own trash (15 and later), else through Finder; the Recycle Bin; gio.
+// BRIDGE_TRASH (tests): a program that stands in for each, so no test reaches anyone's Trash.
+export async function toTrash(real) {
+  const own = process.env.BRIDGE_TRASH
+  if (own) await (/\.[cm]?js$/.test(own) ? run(process.execPath, [own, real]) : run(own, [real]))
+  else if (IS_MAC) {
     if (fs.existsSync('/usr/bin/trash')) await run('/usr/bin/trash', [real])
     // Older macOS: through Finder, which macOS asks you to allow once (Automation).
     else {
@@ -484,8 +492,9 @@ export async function trash(root, rel) {
     }
   } else if (IS_WIN) {
     const kind = (await fsp.stat(real)).isDirectory() ? 'DeleteDirectory' : 'DeleteFile'
-    const quoted = `'${real.replace(/'/g, "''")}'`
-    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::${kind}(${quoted}, 'OnlyErrorDialogs', 'SendToRecycleBin')`])
+    // (The path goes in the environment, never in the command: PowerShell takes curly quotes as
+    // quotes too, so a name with one can't end the string and run what follows.)
+    await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::${kind}($env:BRIDGE_TRASH_PATH, 'OnlyErrorDialogs', 'SendToRecycleBin')`], { timeout: 30000, windowsHide: true, env: { ...process.env, BRIDGE_TRASH_PATH: real } }, (err, _o, stderr) => (err ? reject(new Error(String(stderr || err.message).trim().split('\n')[0])) : resolve())))
   } else {
     await run('gio', ['trash', real]).catch(() => { throw new Error("Couldn't move it to the Trash (gio isn't available)") })
   }

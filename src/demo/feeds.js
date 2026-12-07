@@ -314,7 +314,7 @@ export const FEATURES = {
 // tool, Read Aloud with the Mac's own voice, Translate with AI Assist's model; and the jobs Chief of
 // Staff does, Battery Health only on a laptop.
 export const tools = ({ laptop = false } = {}) => ({
-  tools: TOOLS.map((t) => ({
+  tools: TOOLS.filter((t) => !t.within).map((t) => ({
     ...t,
     ...(t.id === 'text-speak' ? { opts: [{ ...t.opts[0], choices: [['system', "This Mac's voice"]], default: 'system' }] } : {}),
     note: t.id === 'text-translate' ? { text: "The document's words go to your AI Assist model to be translated; the file stays here." } : null,

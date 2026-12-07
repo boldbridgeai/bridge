@@ -1,0 +1,7 @@
+  101 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  202 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)
+  203 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  304 /Applications/Slack.app/Contents/Frameworks/Slack Helper (Renderer).app/Contents/MacOS/Slack Helper (Renderer)
+  405 /Applications/zoom.us.app/Contents/MacOS/zoom.us
+  506 /opt/homebrew/bin/claude
+  607 /System/Applications/Notes.app/Contents/MacOS/Notes

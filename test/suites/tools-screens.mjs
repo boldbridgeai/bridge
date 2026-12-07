@@ -6,9 +6,14 @@
 //   for networkQuality (stand-ins/networkquality.cjs: its JSON, how far it's got by the time, Stop)
 //   and for Cloudflare's speed test (stand-ins/speedtest.mjs: __down and __up, live speeds as it
 //   goes, upload and download, a refusal said, Stop), each kept for Test Again and the phone.
+//   Whether calls will be smooth (upload, download, delay and jitter against what a video call
+//   needs, and responsiveness), the jitter worked out, and how quickly the relay answers (a stand-in
+//   relay's health check; none set up; one that doesn't answer).
 //   Battery Health: a Mac's report (an Apple silicon Mac's, an Intel Mac's with its battery's own
 //   numbers from ioreg, a Mac with no battery), Windows' powercfg report and Linux's
-//   /sys/class/power_supply, read from fixtures; and a battery found or not (hidden without one).
+//   /sys/class/power_supply, read from fixtures; and a battery found or not (hidden without one). On
+//   a Mac, the charger's watts, the apps using the most power (top's, added up by app, never the
+//   system's own) and the accessories' batteries (Bluetooth's report and the registry's).
 //   Disk Speed: dd's own words (a Mac's and Linux's) read; a 4 MB test in a folder of the test's,
 //   its file gone after; Stop midway, its file gone too; a disk that's nearly full refused, with
 //   nothing written; a folder that isn't there, or holds keys, refused.
@@ -20,6 +25,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { checks, OUT, TEST } from '../lib/harness.mjs'
 import { startSpeedtest } from '../stand-ins/speedtest.mjs'
@@ -143,6 +149,35 @@ await part('Network Speed elsewhere (Cloudflare\'s speed test stood in for)', as
   } finally { await st.stop() }
 })
 
+await part('will calls be smooth, and the relay', async () => {
+  ok(m.parseNetworkQuality(fx('nq-parallel.json')).jitter === 1.5 && m.jitterOf([20, 20]) === null && m.jitterOf([10, 30, 10, 30]) === 20, 'jitter: how much the time to answer moves from one request to the next (the Mac\'s idle requests), the mean of the differences', m.parseNetworkQuality(fx('nq-parallel.json')))
+  const c = (x) => m.callsOf({ down: 400, up: 40, latency: 20, jitter: 2, rpm: 1200, ...x })
+  ok(c({}).level === 'smooth' && !c({}).why.length, 'plenty each way, quick and steady: smooth')
+  ok(c({ up: 2.4 }).level === 'may' && c({ up: 2.4 }).why.join() === 'upload' && c({ up: 1.2 }).level === 'poor' && c({ down: 2 }).why.join() === 'download', 'under the 3 Mbps a video call sends: may stutter; under 1.5: will struggle', [c({ up: 2.4 }), c({ up: 1.2 })])
+  ok(c({ latency: 140 }).level === 'may' && c({ latency: 300 }).level === 'poor' && c({ jitter: 45 }).level === 'may' && c({ jitter: 80 }).level === 'poor' && c({ rpm: 250 }).why.join() === 'busy' && c({ rpm: 250 }).level === 'may', 'over 100 ms to answer, or jitter over 30 ms: may stutter (250 ms and 60 ms: will struggle); poor responsiveness: stutters when the connection is busy')
+  ok(c({ up: 1, latency: 140 }).why.join() === 'upload,latency' && m.callsOf({ latency: 20 }) === null, 'the worst reason first; nothing measured each way: nothing said')
+  ok(m.callsLine(c({ up: 1 })) === 'Calls will struggle: the upload is under what a video call sends.' && m.callsLine(c({})) === 'Calls will be smooth.', 'said in a line')
+  // The relay: a stand-in health check, timed.
+  let hits = 0
+  const relay = http.createServer((q, r) => { if (q.url === '/_relay/health') { hits++; setTimeout(() => r.end('{"ok":true}'), 15) } else { r.statusCode = 404; r.end() } })
+  await new Promise((ok) => relay.listen(0, '127.0.0.1', ok))
+  try {
+    m.configure({ relay: () => `http://127.0.0.1:${relay.address().port}` })
+    const t = await m.relayTime({ signal: new AbortController().signal })
+    ok(t?.ms >= 10 && t.ms < 2000 && hits === 5, 'your relay: five requests to its health check, the middle one\'s time', { t, hits })
+    m.configure({ relay: () => null })
+    ok(await m.relayTime({}) === null, 'no relay set up: nothing timed')
+    m.configure({ relay: () => 'http://127.0.0.1:9' })
+    ok((await m.relayTime({}))?.error === true, 'a relay that doesn\'t answer: said')
+    await env({ BRIDGE_NETWORKQUALITY: NQ, BRIDGE_TEST_NQ: path.join(FX, 'nq-parallel.json'), BRIDGE_TEST_NQ_MS: '200' }, async () => {
+      m.configure({ relay: () => `http://127.0.0.1:${relay.address().port}` })
+      const x = ctx()
+      await m.netSpeed(x)
+      ok(x.out.calls?.level === 'smooth' && x.out.jitter === 1.5 && x.out.relay?.ms > 0 && /Calls will be smooth\. Your relay answers in \d+ ms\./.test(x.said) && x.seen.some((d) => d.phase === 'relay'), 'Network Speed says whether calls will be smooth and how quickly the relay answers, and keeps it', x.said)
+    })()
+  } finally { m.configure({ relay: () => null }); relay.close() }
+})
+
 // ---------- Battery Health ----------
 await part('a battery\'s report, read', async () => {
   const a = m.parseSystemProfiler(fx('sp-apple.json'))
@@ -167,10 +202,10 @@ await part('a battery\'s report, read', async () => {
 const REPORT = path.join(TEST, 'stand-ins', 'battery-report.cjs')
 await part('Battery Health run (its report stood in for)', async () => {
   m.forgetKept()
-  await env({ BRIDGE_SYSTEM_PROFILER: REPORT, BRIDGE_IOREG: REPORT, BRIDGE_TEST_SP: path.join(FX, 'sp-apple.json'), BRIDGE_TEST_IOREG: path.join(FX, 'ioreg-apple.txt') }, async () => {
+  await env({ BRIDGE_SYSTEM_PROFILER: REPORT, BRIDGE_IOREG: REPORT, BRIDGE_TOP: REPORT, BRIDGE_PS: REPORT, BRIDGE_TEST_SP: path.join(FX, 'sp-apple.json'), BRIDGE_TEST_IOREG: path.join(FX, 'ioreg-apple.txt') }, async () => {
     const c = ctx()
     await m.battery(c)
-    ok(c.out.max === 89 && c.out.condition === 'Good' && /^Maximum capacity 89% of new, condition Good, 312 charge cycles, charged to 78% and charging\.$/.test(c.said), 'a Mac\'s, in its own words, said in a line', c.said)
+    ok(c.out.max === 89 && c.out.condition === 'Good' && /^Maximum capacity 89% of new, condition Good, 312 charge cycles, charged to 78% and charging\.( On a 60 W charger\.)?$/.test(c.said), 'a Mac\'s, in its own words, said in a line', c.said)
     ok(m.keptOf('battery')[0]?.max === 89, 'kept')
     process.env.BRIDGE_TEST_SP = path.join(FX, 'sp-intel.json')
     process.env.BRIDGE_TEST_IOREG = path.join(FX, 'ioreg-intel.txt')
@@ -197,6 +232,20 @@ await part('Battery Health run (its report stood in for)', async () => {
       ok(c.out.source === 'linux' && c.out.max === 88, 'Linux\'s, from /sys/class/power_supply (its first battery)', c.out)
     })()
   } else skip('Battery Health from Linux\'s /sys, run', 'only on Linux (parsed above on every computer)')
+  // On a Mac: the charger, the apps using the most power, the accessories.
+  await env({ BRIDGE_SYSTEM_PROFILER: REPORT, BRIDGE_IOREG: REPORT, BRIDGE_TOP: REPORT, BRIDGE_PS: REPORT, BRIDGE_TEST_SP: path.join(FX, 'sp-apple.json'), BRIDGE_TEST_BT: path.join(FX, 'bt.json'), BRIDGE_TEST_HID: path.join(FX, 'hid.txt'), BRIDGE_TEST_TOP: path.join(FX, 'top.txt'), BRIDGE_TEST_PS: path.join(FX, 'ps.txt') }, async () => {
+    if (!IS_MAC) { skip('the charger, power and accessories, read', 'a Mac\'s (parsed below on every computer)'); return }
+    const c = ctx()
+    await m.battery(c)
+    const r = c.out
+    ok(r.watts === 60 && r.charger === 'USB-C Power Adapter', 'the charger\'s watts and name', r)
+    ok(r.apps.map((a) => `${a.name} ${a.power}`).join(', ') === 'Google Chrome 20, Slack 8.5, zoom.us 2.2', 'the apps using the most power now: from top\'s second sample, each app\'s helpers added up, never the system\'s own or a command', r.apps)
+    ok(r.accessories.map((a) => a.name).join() === 'Test AirPods Pro,Magic Keyboard,Magic Trackpad' && r.accessories[0].left === 85 && r.accessories[0].right === 80 && r.accessories[0].case === 62 && r.accessories[2].main === 12, 'the accessories\' batteries: each earbud and the case, the keyboard once, the trackpad from the registry; one with no battery, or not connected, left out', r.accessories)
+    ok(/On a 60 W charger\. Using the most power now: Google Chrome, Slack, zoom\.us\. Accessories: Test AirPods Pro left 85%, right 80%, case 62%; Magic Keyboard 74%; Magic Trackpad 12%\./.test(c.said), 'said in a line', c.said)
+  })()
+  ok(m.parseIoreg('"AppleSmartBattery" "CycleCount" = 3 "DesignCapacity"=5000 "NominalChargeCapacity"=4800 "AdapterDetails" = {"Watts"=96,"Name"="96W USB-C Power Adapter","Current"=4700}').watts === 96 && m.parseIoreg(fx('ioreg-apple.txt')).watts === null, 'the charger\'s watts from the battery\'s registry too, when the report hasn\'t them')
+  ok(m.appOf('/Applications/Slack.app/Contents/Frameworks/Slack Helper.app/Contents/MacOS/Slack Helper') === 'Slack' && m.appOf('/System/Applications/Notes.app/Contents/MacOS/Notes') === null && m.appOf('/opt/homebrew/bin/claude') === null, 'an app by its program\'s path; the system\'s own and commands aren\'t apps')
+  ok(!m.parseBluetooth('not json').length && !m.parseHidBatteries('').length && !m.parseTopPower('nothing').length, 'nothing read from what isn\'t theirs')
   const told = (s) => async () => s
   ok(await env({ BRIDGE_TOOLS_BATTERY: '1' }, () => m.hasBattery(told('')))() === true && await env({ BRIDGE_TOOLS_BATTERY: '0' }, () => m.hasBattery(told('InternalBattery')))() === false, 'a test says whether there\'s a battery')
   if (IS_MAC) {

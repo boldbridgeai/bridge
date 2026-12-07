@@ -28,6 +28,7 @@ import * as pictures from './pictures.js'
 import * as text from './text.js'
 import * as local from './local.js'
 import * as machine from './machine.js'
+import * as space from './space.js'
 import { readable } from '../doctext.js'
 import { why, ToolError } from './why.js'
 
@@ -40,7 +41,7 @@ const RUN = {
   'img-cutout': pictures.cutout, 'img-faces': pictures.faces, 'img-watermark': pictures.watermark,
   'text-capture': text.capture, 'text-extract': text.extract, 'text-translate': text.translate, 'text-speak': text.speak,
   words: local.words, json: local.json, 'csv-json': local.csvJson, hash: local.hash, diff: local.diff,
-  'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed,
+  'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed, 'space-recs': space.recommend,
 }
 export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say']
 
@@ -52,7 +53,8 @@ export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say']
 let deps = {}
 export function configure(d) {
   deps = d
-  machine.configure({ kept: d.kept, guardOf: d.guardOf, cloudOf: d.cloudOf, mayLook: d.mayLook, noteAsked: d.noteAsked, keptOut: d.keptOut, drives: d.drives, locate: d.locate, notFromAfar: d.notFromAfar })
+  machine.configure({ kept: d.kept, guardOf: d.guardOf, cloudOf: d.cloudOf, mayLook: d.mayLook, noteAsked: d.noteAsked, keptOut: d.keptOut, drives: d.drives, locate: d.locate, notFromAfar: d.notFromAfar, relay: d.relay })
+  space.configure({ guardOf: d.guardOf, mayLook: d.mayLook, noteAsked: d.noteAsked, notFromAfar: d.notFromAfar, keptOut: d.keptOut, downloads: d.downloads, fullDisk: d.fullDisk, trash: d.trash })
 }
 
 // ---------- What this computer can run ----------
@@ -123,9 +125,11 @@ async function shape(t) {
   if (t.id === 'words') takes = takes.filter((x) => ['txt', 'text', 'md', 'markdown'].includes(x) || readable(`x.${x}`))
   return { ...t, takes, opts, note }
 }
+// (A part of another's screen, within it, isn't offered on its own: Recommendations is What's Using
+// Space's.) freed: what went to the Trash from Recommendations lately, for Home.
 export async function catalog() {
-  const tools = (await Promise.all(TOOLS.map(shape))).filter(Boolean)
-  return { tools, asks: ASKS, groups: GROUPS, platform: process.platform, downloads: tilde(downloads()) }
+  const tools = (await Promise.all(TOOLS.filter((t) => !t.within).map(shape))).filter(Boolean)
+  return { tools, asks: ASKS, groups: GROUPS, platform: process.platform, downloads: tilde(downloads()), freed: space.freed() }
 }
 export const toolOf = async (id) => { const t = TOOLS.find((x) => x.id === id); return t ? shape(t) : null }
 
@@ -201,7 +205,15 @@ const latestOf = (tool) => [...jobs.values()].filter((j) => j.tool === tool).at(
 export async function screen(id, { folder = '', here = true } = {}) {
   const t = await toolOf(id)
   if (!t?.screen) throw Object.assign(why(TOOLS.some((x) => x.id === id && x.screen) ? 'That tool isn\'t on this computer.' : 'There\'s no screen by that name.', null), { status: 404 })
-  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })) }
+  return { id, computer: deps.name?.() || null, kept: machine.keptOf(id), job: view(latestOf(id)), note: t.note || null, ...(await machine.info(id, { folder, here })), ...(id === 'space-recs' ? { freed: space.freed(), here } : {}) }
+}
+// Recommendations' ticked ones, to the Trash (space.js): only after the person saw every path and
+// said OK, on the computer or a phone. Not while a look is running (what it finds would change).
+export async function spaceTrash({ at, items, here = true }) {
+  if (latestOf('space-recs')?.state === 'running') throw why('Recommendations are still looking.', 'Wait for it to finish, then pick again.')
+  const r = await space.trash({ at, items, here })
+  deps.changed?.(null)
+  return { ...r, computer: deps.name?.() || null }
 }
 export function stop(id) {
   const j = jobs.get(id)
@@ -229,6 +241,7 @@ export async function run({ tool: id, inputs = [], opts = {}, door = 'page', her
   if ((t.needs || []).includes('here') && !here) throw why(`${t.name} works at the computer itself.`, null)
   // One of each screen's at a time: asked again while it runs, it's the one running.
   if (t.screen) { const now = latestOf(t.id); if (now?.state === 'running') return view(now) }
+  if (t.id === 'space-recs' && space.isMoving()) throw why('Recommendations are moving what you picked to the Trash.', 'Look again once that\'s done.')
   const files = await Promise.all((Array.isArray(inputs) ? inputs : []).slice(0, 500).map((x) => resolve(x, { here })))
   const names = files.map((f) => f.name)
   if (t.files === 'none' && files.length) throw why(`${t.name} takes no files.`, null)

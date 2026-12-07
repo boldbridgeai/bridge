@@ -4,7 +4,8 @@ import { api, usePoll, onThisComputer, settingsChanged } from '../../api.js'
 import { t, locale } from '../../i18n/index.js'
 import { useMeetings } from '../meetings/recording.jsx'
 import { PrepCard } from '../meetings/prep.jsx'
-import { useTools, groupName, offerTools } from '../tools/toolsapi.js'
+import { useTools, groupName, offerTools, openTool } from '../tools/toolsapi.js'
+import { fmtSize } from '../files/fsapi.js'
 import { openSettings } from '../SignIn.jsx'
 import { NAMES, LOOK, SWITCHES, ABOUT as ABOUT_LINE } from './tiles.js'
 import { plainOf as plain } from '../../../shared/excerpt.js'
@@ -339,7 +340,18 @@ export function ToolsBody({ on, onOpen, onTurnOn }) {
         {['pdf', 'pictures', 'text'].map((g) => <button key={g} type="button" className="htl-chip" onClick={() => onOpen(g)}><Icon name={LOOK[g][0]} size={13} />{groupName(cat, g)}{cat ? ` · ${n(g)}` : ''}</button>)}
       </div>
       <div className="htl-drop if-h2">{over ? t('Drop to pick a tool') : t('Drop files here')}</div>
+      {cat?.freed?.bytes > 0 && <Freed freed={cat.freed} />}
     </div>
+  )
+}
+
+// What came back with What's Using Space's Recommendations this month (in the Trash until it's
+// emptied), opening them.
+function Freed({ freed }) {
+  return (
+    <button type="button" className="htl-freed" onClick={(e) => { e.stopPropagation(); openTool('space', [], 'page', { tab: 'recs' }) }}>
+      <Icon name="drive" size={13} /><span><b>{t('{size} back this month', { size: fmtSize(freed.bytes) })}</b> <span className="muted">{t('with What\'s Using Space, in the Trash until it\'s emptied')}</span></span>
+    </button>
   )
 }
 
@@ -415,7 +427,7 @@ export function AppLine({ id, conf, big = false }) {
   const meet = useMeetings()
   if (offOf[id]) return <p className="ht-line muted">{t('Off')}</p>
   let line = null
-  if (id === 'tools') line = tools ? count((tools.tools || []).filter((x) => !x.link).length, '{n} tool · drop a file here', '{n} tools · drop a file here') : null
+  if (id === 'tools') line = !tools ? null : tools.freed?.bytes > 0 ? t('{size} back this month with What\'s Using Space', { size: fmtSize(tools.freed.bytes) }) : count((tools.tools || []).filter((x) => !x.link).length, '{n} tool · drop a file here', '{n} tools · drop a file here')
   else if (id === 'links' && shares) { const n = (shares.shares || []).filter((x) => !x.ended).length; line = n ? count(n, '{n} link open', '{n} links open') : t('None shared now') }
   else if (id === 'remote' && remote) line = [remote.access ? (remote.access.password ? t('password set') : t('no password')) : null, remote.control?.on ? t('control on') : t('control off')].filter(Boolean).join(' · ')
   else if (id === 'bots' && bots) line = count((bots.bots || []).length, '{n} bot', '{n} bots')

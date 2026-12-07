@@ -15,8 +15,9 @@ import './tools.css'
 // meeting take their own; audio and video are Transcribe's: transcribehost.jsx), with a sign while
 // they're over it; a job for Chief of Staff (openAsk): its form, or Chief of Staff started on one
 // that asks nothing; a tool with a screen of its own (Network Speed, What's Using Space, Battery
-// Health, Disk Speed: MachineTool.jsx), also when it's asked for by its old name as a job for Chief
-// of Staff; and the tray of jobs run from this window.
+// Health, Disk Speed: MachineTool.jsx; tab: the part of it to open at, What's Using Space's
+// Recommendations or Overview), also when it's asked for by its old name as a job for Chief of
+// Staff; and the tray of jobs run from this window.
 
 // A file of this device's, as a tool takes it: its path when the desktop app has one (so what's made
 // goes beside it), else the file itself, sent when it runs.
@@ -51,7 +52,7 @@ export default function ToolHost() {
       const files = d.files || []
       // (A job that's a tool with a screen now opens its screen.)
       const screen = cat.tools.find((x) => x.screen && x.id === (d.id || d.ask))
-      if (screen) { setOpen({ screen, door: d.door || 'page' }); return }
+      if (screen) { setOpen({ screen, door: d.door || 'page', tab: d.tab || null }); return }
       if (d.ask) {
         const ask = d.ask === 'other' ? OTHER : cat.asks.find((x) => x.id === d.ask)
         if (!ask) { say(TOOLS.some((x) => x.id === d.ask) ? t('That tool can\'t run on this computer.') : t('Chief of Staff can\'t do that on this computer.')); return }
@@ -111,7 +112,7 @@ export default function ToolHost() {
       {over && createPortal(<div className="tf-over tl-over" aria-hidden="true"><div><Icon name="toolbox" size={22} /><b>{t('Drop for tools')}</b><span className="small">{t('PDFs, pictures and documents')}</span></div></div>, document.body)}
       {open?.tool && <ToolDialog cat={cat} tool={open.tool} files={open.files} door={open.door} onClose={() => setOpen(null)} onJob={(id) => setInForm((s) => new Set([...s, id]))} />}
       {open?.ask && <AskForm cat={cat} ask={open.ask} files={open.files} onClose={() => setOpen(null)} />}
-      {open?.screen && <MachineTool cat={cat} tool={open.screen} door={open.door} onClose={() => setOpen(null)} />}
+      {open?.screen && <MachineTool key={`${open.screen.id}:${open.tab || ''}`} cat={cat} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />}
       {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
       {jobs.length > 0 && <JobTray hidden={open?.tool ? inForm : new Set()} />}
       {note && createPortal(<div className="tl-toast" role="alert">{note}</div>, document.body)}

@@ -1,0 +1,14 @@
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x100000a1b, registered, matched, active, busy 0 (0 ms), retain 7>
+    {
+      "LowBatteryNotificationPercentage" = 2
+      "BatteryFullyCharged" = No
+      "Product" = "Magic Keyboard"
+      "BatteryPercent" = 74
+      "BatteryStatusFlags" = 3
+    }
+    
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x100000a2c, registered, matched, active, busy 0 (0 ms), retain 7>
+    {
+      "Product" = "Magic Trackpad"
+      "BatteryPercent" = 12
+    }

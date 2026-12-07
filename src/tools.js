@@ -185,9 +185,14 @@ export const TOOLS = [
   // Screens of their own (MachineTool.jsx; server/tools/machine.js), each once Jobs for Chief of Staff.
   { id: 'net-speed', group: 'computer', color: 'green', icon: 'wifi', name: tx('Network Speed'), about: tx('Download, upload and how quickly the connection answers, on a dial.'), files: 'none', screen: true,
     words: 'network speed test internet download upload latency responsiveness rpm wifi speedtest' },
-  { id: 'space', group: 'computer', color: 'blue', icon: 'drive', name: tx('What\'s Using Space'), about: tx('The disk as one bar by kind, and the biggest folders in the one you pick.'), files: 'none', screen: true,
-    words: 'storage explorer disk space usage big files large folders full',
+  { id: 'space', group: 'computer', color: 'blue', icon: 'drive', name: tx('What\'s Using Space'), about: tx('What can go and how much comes back, the disk as one bar by kind, and its biggest folders.'), files: 'none', screen: true,
+    words: 'storage explorer disk space usage big files large folders full free up clean up recommendations caches uninstall old apps',
     opts: [{ id: 'folder', type: 'folder', label: tx('Folder'), default: '' }] },
+  // What's Using Space's Recommendations: a part of its screen (within), not a tool of its own.
+  // downloads: Look in Downloads, pressed at the computer (macOS asks then).
+  { id: 'space-recs', group: 'computer', within: 'space', color: 'blue', icon: 'drive', name: tx('Recommendations'), about: tx('What can go from this computer, how much comes back, and whether it comes back by itself.'), files: 'none', screen: true,
+    words: 'storage recommendations clean up free space caches build files old apps uninstall',
+    opts: [{ id: 'downloads', type: 'check', label: tx('Look in Downloads'), default: false }] },
   { id: 'battery', group: 'computer', color: 'green', icon: 'battery', name: tx('Battery Health'), about: tx('How much the battery holds compared with new, its condition and charge cycles.'), files: 'none', screen: true, needs: ['battery'],
     words: 'battery health cycle count condition capacity' },
   { id: 'disk-speed', group: 'computer', color: 'teal', icon: 'gauge', name: tx('Disk Speed'), about: tx('How fast a disk writes and reads, with a test file that\'s deleted after.'), files: 'none', screen: true,

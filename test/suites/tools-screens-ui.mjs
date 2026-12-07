@@ -8,9 +8,12 @@
 //   Network Speed: the last run on a dial, the rest beside it, the earlier ones under it, and where
 //   its test goes said before it starts (Apple's servers; Cloudflare's elsewhere); Test Again: how
 //   far it's got on the dial, Stop, then its numbers; live speeds on the dial from Cloudflare's test,
-//   and Stop said. Battery Health: read as it opens, one big number and the rest beside it. Disk
-//   Speed: run in the folder picked, its file gone after; on a disk that's nearly full, said, and it
-//   won't start. What's Using Space: the disk as one bar by kind with its legend, the biggest
+//   and Stop said; then whether calls will be smooth, and the jitter. Battery Health: read as it
+//   opens, one big number and the rest beside it, the charger's watts, the apps using the most power
+//   and the accessories' batteries (one low, said). Disk Speed: run in the folder picked, its file
+//   gone after; on a disk that's nearly full, said, and it won't start, and under 10% free that it
+//   slows writing, with Make Room opening Recommendations. What's Using Space (its Overview; its
+//   Recommendations are tools-space-ui's): the disk as one bar by kind with its legend, the biggest
 //   folders, opened one inside another, Show in Finder; measured again in the folder picked, with
 //   what macOS would ask about first named and left alone. Their old names as Chief of Staff's jobs
 //   open them; ⌘K finds them; Chief of Staff's `bridge tool run` says what it found. No battery:
@@ -64,6 +67,11 @@ const kit = await startKit('tools-screens-ui', {
       BRIDGE_SYSTEM_PROFILER: program(bin, 'battery-report', path.join(TEST, 'stand-ins', 'battery-report.cjs')), BRIDGE_TEST_SP: path.join(FX, 'sp-apple.json'),
       BRIDGE_NETWORKQUALITY: program(bin, 'networkquality', path.join(TEST, 'stand-ins', 'networkquality.cjs')), BRIDGE_TEST_NQ: path.join(FX, 'nq-parallel.json'), BRIDGE_TEST_NQ_MS: '2500', BRIDGE_TEST_NQ_LOG: path.join(bin, 'networkquality.log'),
       BRIDGE_TOOLS_STATFS: JSON.stringify({ total: 994 * TB, free: 382 * TB }), BRIDGE_TOOLS_DISKSPEED_BYTES: String(4 * 1024 * 1024),
+      // The battery's company (a Mac's): Bluetooth's report, the registry, top and ps, stood in for.
+      BRIDGE_IOREG: path.join(bin, 'battery-report.cjs'), BRIDGE_TOP: path.join(bin, 'battery-report.cjs'), BRIDGE_PS: path.join(bin, 'battery-report.cjs'),
+      BRIDGE_TEST_BT: path.join(FX, 'bt.json'), BRIDGE_TEST_HID: path.join(FX, 'hid.txt'), BRIDGE_TEST_TOP: path.join(FX, 'top.txt'), BRIDGE_TEST_PS: path.join(FX, 'ps.txt'),
+      // Recommendations, which look as What's Using Space opens: no Docker, Spotlight stood in for.
+      BRIDGE_DOCKER: 'none', BRIDGE_MDLS: program(bin, 'mdls', path.join(TEST, 'stand-ins', 'mdls.cjs')),
     }
   },
 })
@@ -76,7 +84,7 @@ for (const [f, n] of [['Projects/site/node_modules/lib/index.js', 3_000_000], ['
 fs.mkdirSync(H('Scratch'), { recursive: true })
 
 const st = await startSpeedtest({ rate: 3e6 })
-const kitB = await startKit('tools-screens-ui-b', { env: { BRIDGE_TOOLS_BATTERY: '0', BRIDGE_NETWORKQUALITY: 'none', BRIDGE_SPEEDTEST_URL: st.url, BRIDGE_TOOLS_STATFS: JSON.stringify({ total: 100 * TB, free: 1 * TB }) } })
+const kitB = await startKit('tools-screens-ui-b', { env: ({ bin }) => ({ BRIDGE_TOOLS_BATTERY: '0', BRIDGE_NETWORKQUALITY: 'none', BRIDGE_SPEEDTEST_URL: st.url, BRIDGE_TOOLS_STATFS: JSON.stringify({ total: 100 * TB, free: 1 * TB }), BRIDGE_DOCKER: 'none', BRIDGE_MDLS: program(bin, 'mdls', path.join(TEST, 'stand-ins', 'mdls.cjs')) }) })
 
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -87,6 +95,8 @@ const shot = async (p, name) => {
 const mine = 'THIS COMPUTER'
 const tools = async (p) => { await p.locator('.rail-nav-btn', { hasText: 'Tools' }).click(); await p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 }) }
 const open = async (p, id) => { await p.locator(`.tl-tile[data-tool="${id}"]`).click(); const d = p.locator(`.tl-screen[data-tool="${id}"]`); await d.waitFor({ timeout: 8000 }); await d.locator('.modal-foot').waitFor({ timeout: 8000 }); return d }
+// What's Using Space opens at its Recommendations: its Overview, a click away.
+const overview = async (d) => { await d.locator('.tl-tabs [data-tab="overview"]').click(); await d.locator('.tl-space').waitFor({ timeout: 5000 }) }
 const close = async (d) => { await d.locator('.modal-head button[aria-label="Close"]').click(); await d.waitFor({ state: 'detached', timeout: 5000 }) }
 // The dial: how far its arc is filled (0 to 1), and its number.
 const dial = (d) => d.locator('.tl-dial').first().evaluate((e) => {
@@ -136,6 +146,9 @@ try {
     g = await dial(d)
     ok(g.num === '412' && /Responsiveness\s*Good\s*1,240 RPM/.test(await d.innerText()) && /Earlier: 398 Mbps .* · 121 Mbps/.test(await d.innerText()), 'then its numbers, the run before among the earlier ones', await d.locator('.tl-runs').innerText())
     ok(fs.readFileSync(path.join(kit.bin, 'networkquality.log'), 'utf8').trim() === '-c', 'run once, as networkQuality -c')
+    const calls = d.locator('.tl-tip[data-calls]')
+    ok(await calls.getAttribute('data-calls') === 'smooth' && /Calls will be smooth/.test(await calls.innerText()) && /Jitter\s*1\.5 ms/.test(await d.innerText()) && !/relay answers/.test(await d.innerText()), 'what it means: calls will be smooth, and the jitter (no relay set up here: nothing said of one)', await d.locator('.tl-reading').innerText())
+    await shot(p, `${tag}tools-screens-net-calls`)
     await close(d)
   })
 
@@ -145,6 +158,12 @@ try {
     const g = await dial(d)
     const text = await d.innerText()
     ok(g.num === '89%' && g.frac === 0.89 && /Condition\s*Good/.test(text) && /Charge cycles\s*312/.test(text) && /Charge now\s*78% · charging/.test(text) && /From this Mac's own battery report/.test(text), 'read as it opens: how much it holds compared with new, its condition, cycles and charge', text)
+    if (IS_MAC) {
+      await d.locator('.tl-acc').waitFor({ timeout: 8000 })
+      const t2 = await d.innerText()
+      ok(/Charger\s*60 W USB-C Power Adapter/.test(t2) && (await d.locator('.tl-power:not(.tl-acc) li').allInnerTexts()).map((x) => x.split('\n')[0]).join() === 'Google Chrome,Slack,zoom.us', 'the charger\'s watts, and the apps using the most power now (by app)', t2)
+      ok((await d.locator('.tl-acc li').count()) === 3 && /L 85% · R 80% · Case 62%/.test(t2) && /Magic Trackpad needs charging soon/.test(t2), 'the accessories\' batteries, each earbud and the case; one under 20% said', t2)
+    } else skip('the charger, power and accessories on the screen', 'a Mac\'s')
     await shot(p, `${tag}tools-screens-battery`)
     await close(d)
   })
@@ -167,6 +186,8 @@ try {
 
   await part('What\'s Using Space', async () => {
     const d = await open(p, 'space')
+    ok(await d.getAttribute('data-tab') === 'recs' && await d.locator('.tl-tabs [role="tab"][aria-selected="true"]').innerText() === 'Recommendations', 'it opens at its Recommendations (what to do), the Overview beside it')
+    await overview(d)
     const segs = await d.locator('.tl-space-bar i').evaluateAll((l) => l.map((e) => ({ k: e.className, w: parseFloat(e.style.width) })))
     const total = segs.reduce((a, x) => a + x.w, 0)
     ok(segs.map((x) => x.k).join() === 'k-developer,k-documents,k-pictures,k-media,k-archives,k-apps,k-other,k-rest' && Math.abs(total - (612 / 994) * 100) < 0.5, 'one bar of the disk: what it holds by kind, the rest of what\'s used, and free as what\'s left', segs)
@@ -256,6 +277,7 @@ try {
       const { fr, frame } = ph
       for (const id of ['space', 'net-speed', 'battery', 'disk-speed']) {
         const d = await ph.openOn(id)
+        if (id === 'space') await d.locator('.tl-tabs [data-tab="overview"]').click()
         if (id === 'space') {
           ok(await d.locator('.tl-folders > li[data-folder]').count() === 5 && /612 GB\s*of 994 GB used/.test(await d.innerText()) && !(await d.locator('.tl-folders .win-btn').count()) && /Show in Finder works on the computer itself|Show in Files works|Show in File Explorer works/.test(await d.innerText()), 'the computer\'s last result, read-only: no Show in Finder on the phone, and said where it works', await d.locator('.tl-folders').innerText())
         } else if (id === 'net-speed' && mode === 'light') {
@@ -278,6 +300,7 @@ try {
     const ph = await phone('light')
     await ph.p.setViewportSize({ width: 375, height: 667 })
     const d = await ph.openOn('space')
+    await d.locator('.tl-tabs [data-tab="overview"]').click()
     await d.locator('.tl-skipped').waitFor({ timeout: 5000 })
     const f = ph.frame()
     const at = await f.evaluate(() => {
@@ -303,6 +326,7 @@ try {
     await q.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await tools(q.p)
     const d = await open(q.p, 'space')
+    await overview(d)
     await d.locator('#tl-folder').fill('~/')
     await d.locator('h3').click()
     ok(!!(await runs(d)) && !/Applications/.test(await d.locator('.tl-folders').innerText()), 'Measure Again, on the computer: measured, how far it got shown as it went')
@@ -316,6 +340,7 @@ try {
 
     const ph = await phone('light')
     const s = await ph.openOn('space')
+    await s.locator('.tl-tabs [data-tab="overview"]').click()
     await s.locator('#tl-folder').fill('~/Projects')
     await s.locator('h3').click()
     ok(!!(await runs(s)) && /~\/Projects/.test(await s.locator('.tl-crumbs').innerText()) && /site/.test(await s.locator('.tl-folders').innerText()), 'started from the phone: measured on the computer, its result on the phone', await s.locator('.tl-crumbs').innerText())
@@ -363,9 +388,14 @@ try {
     const k = await open(q.p, 'disk-speed')
     await until(async () => /nearly full/.test(await k.innerText()), 5000, 150)
     ok(/is nearly full \(1 GB free of 100 GB\), so Disk Speed won't write its test file on it\./.test(await k.innerText()) && await k.locator('.btn.primary').isDisabled(), 'a disk that\'s nearly full: said, and Start Test can\'t be pressed', await k.locator('.tl-screen-form').innerText())
+    ok(/Under 10% free slows writing/.test(await k.locator('.tl-tip[data-tip="full"]').innerText()), 'under 10% free: said that it slows writing, with Make Room')
     const r = await kitB.api('/tools/run', { tool: 'disk-speed', opts: {}, wait: 5000 })
     ok(r.state === 'failed' && /nearly full/.test(r.error?.why), 'and asked for anyway (Chief of Staff, a phone): refused by the computer, nothing written', r.error)
     await shot(q.p, `${tag}tools-screens-disk-full`)
+    await k.locator('.tl-tip[data-tip="full"] .btn', { hasText: 'Make Room' }).click()
+    const made = q.p.locator('.tl-screen[data-tool="space"][data-tab="recs"]')
+    ok(await made.waitFor({ timeout: 5000 }).then(() => true, () => false), 'Make Room: What\'s Using Space opens at its Recommendations')
+    await close(made)
     ok(!q.errors.length, 'no page errors', q.errors)
     await q.ctx.close()
   })
