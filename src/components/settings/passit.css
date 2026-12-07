@@ -1,0 +1,37 @@
+/* Settings › Devices & Access › Pass It (PassIt.jsx). */
+.pi-to { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pi-dev { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink-2); font-size: 13px; max-width: 100%; }
+.pi-dev .icon { flex: none; color: var(--ink-3); }
+.pi-dev:hover { color: var(--ink); border-color: var(--ink-3); }
+.pi-dev.on { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.pi-dev.on .icon { color: var(--accent); }
+.pi-dev:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pi-dev-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-dev-off { font-size: 11.5px; color: var(--ink-3); }
+.pi-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.pi-box { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.pi-box textarea.st-input { flex: 1 1 260px; height: auto; min-height: 58px; padding: 8px 11px; resize: vertical; font-family: var(--font); line-height: 1.45; }
+.pi-limits { margin: 2px 0 0; }
+.pi-bad { color: var(--critical); }
+
+.pi-list { list-style: none; margin: 2px 0 0; padding: 0; display: grid; }
+.pi-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.pi-item:first-child { border-top: 0; }
+.pi-kind { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--pane-2); color: var(--accent); }
+.pi-item.bad .pi-kind { color: var(--critical); }
+.pi-main { display: grid; gap: 2px; min-width: 0; }
+.pi-what { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-sub { overflow-wrap: anywhere; }
+.pi-thumb { display: block; max-width: min(220px, 100%); max-height: 140px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--pane-2); margin-bottom: 4px; }
+.pi-item-acts { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+
+@media (max-width: 760px) {
+  .pi-item { grid-template-columns: 28px minmax(0, 1fr); }
+  .pi-item-acts { grid-column: 2; justify-content: flex-start; margin-left: -9px; }
+  .pi-box .btn { flex: 1 1 100%; justify-content: center; }
+}
+/* A thumb's target: 40 px on a phone. */
+@media (pointer: coarse) {
+  .pi-dev, .pi-acts .btn, .pi-acts .ghost-btn, .pi-box .btn, .pi-from .btn, .pi-item-acts .ghost-btn, .pi-clear { min-height: 40px; }
+  .pi-item-acts .icon-btn { width: 40px; height: 40px; }
+}

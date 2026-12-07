@@ -13,11 +13,13 @@
 //     next meetings from the calendar as last read for the app (server/meetprep.js upcoming), and
 //     whether it's turned on;
 //   the app's own feed (the fleet), which says when an agent starts or stops waiting on you: then,
-//     and as the menu closes (so it's current the next time), /api/needs-you, as the inbox reads it.
+//     and as the menu closes (so it's current the next time), /api/needs-you, as the inbox reads it,
+//     and /api/passit, for Pass to Your Devices (server/passit.js): Send What I Copied to each of
+//     your devices, and the last few passed.
 // The meeting's time ticks once a second only while it records up there, as before.
 //
 // create({ Tray, Menu, nativeImage, platform, api, tellMain, openLink, ask, quiet, showCard, showApp,
-// quit, settingsAt, trayHost, icons, appName }):
+// quit, settingsAt, trayHost, icons, appName, notify }):
 //   api(path, { method, body })  the app's own server (main.js: its key), the answer's JSON; throws
 //                                with the server's words when it says no
 //   tellMain(js, show)           runs js in the main window's page (made if it was closed; shown when
@@ -28,6 +30,7 @@
 //   showCard(forShare)           the floating card back, from the menu bar
 //   showApp(), quit()            the main window in front; Quit
 //   settingsAt()                 "Settings › You" in English (shared/places.js)
+//   notify(title, body)          a quiet notification (Pass It: passed, or waiting)
 //   trayHost()                   Linux: whether the desktop shows a tray (default: linuxTray)
 // Returns { calls, unbar, fleet, refresh, status, live, tray, template, stop }.
 const path = require('node:path')
@@ -89,6 +92,18 @@ function needsOf(d, quiet = () => false) {
 const askLine = (a) => {
   const who = `${a.agent || 'An agent'}${a.device ? ` on ${a.device}` : ''}`
   return clip(a.text ? `${who}: ${a.text}` : `${who} ${a.type === 'permission' ? 'asks for your OK' : 'has a question'}`, 72)
+}
+
+// Pass to Your Devices, from /api/passit: where things can go (four at most) and the last three
+// passed. can: this computer's clipboard can be read (else each opens Pass It, with its box).
+function passOf(d) {
+  if (!d || !Array.isArray(d.targets) || !d.targets.length) return null
+  const recent = (Array.isArray(d.items) ? d.items : []).slice(0, 3).map((i) => {
+    const what = i.kind === 'file' || i.kind === 'image' ? i.name : i.preview
+    const where = i.fromYou ? `to ${i.to?.name}` : i.from?.name
+    return { id: i.id, label: `${clip(what || 'Something', 40)}  (${where || ''})` }
+  })
+  return { can: !!d.clipboard?.read, targets: d.targets.slice(0, 4).map((t) => ({ id: t.id, name: String(t.name || 'Device'), kind: t.kind })), recent }
 }
 
 // The menu, as Electron's template (each item's ref: what it acts on, so a menu is made again only
@@ -157,6 +172,17 @@ function template(s, act, now = Date.now()) {
     if (n.review) items.push({ label: `${n.review} to review`, click: () => act.needs(null) })
   }
 
+  // Pass to Your Devices (server/passit.js): what you copied, to one of them, on a click.
+  if (s.pass) {
+    sep()
+    items.push({ label: 'Pass to Your Devices', enabled: false })
+    for (const d of s.pass.targets) items.push({ label: s.pass.can ? `Send What I Copied to ${clip(d.name, 32)}` : `Pass to ${clip(d.name, 32)}…`, click: () => act.pass(d, s.pass.can), ref: ['pass', d.id, s.pass.can] })
+    if (s.pass.recent.length) {
+      items.push({ label: 'Passed Today', enabled: false })
+      for (const i of s.pass.recent) items.push({ label: i.label, click: () => act.passed(), ref: ['passed', i.id] })
+    }
+  }
+
   sep()
   items.push({ label: 'Ask Chief of Staff…', click: () => act.ask() })
 
@@ -210,7 +236,7 @@ function create(o = {}) {
   }
   if (can === null) host()
 
-  const st = { calls: null, bar: false, instead: false, forShare: false, allDay: false, needs: null }
+  const st = { calls: null, bar: false, instead: false, forShare: false, allDay: false, needs: null, pass: null }
   let tray = null
   let imaged = null // whether it has its glyph (all day) or only the meeting's time (the bar alone)
   let glyph = null
@@ -311,6 +337,20 @@ function create(o = {}) {
     // Needs You, at that one (on whichever computer it waits).
     needs: (a) => { count('needsYou'); show(event('bridge-needs-you', a ? { paneId: a.paneId, machine: a.machine } : {})) },
     ask: () => { count('ask'); show(event('bridge-open-agent', { paneId: 'chief', view: 'chat' })) },
+    // What's copied here, to one of your devices; what went wrong said, never dropped. Where this
+    // computer's clipboard can't be read, Pass It opens instead (its box takes what you paste).
+    pass: async (d, can) => {
+      if (!can) return show(event('bridge-open-settings', { section: 'passit' }))
+      try {
+        const r = await api('/passit/copied', { method: 'POST', body: { to: d.id } })
+        const it = r?.item
+        o.notify?.(it?.state === 'delivered' ? `Passed to ${d.name}` : `Waiting for ${d.name}`, it?.state === 'delivered' ? (it.onClipboard ? 'On its clipboard: paste it there.' : clip(it.preview || '', 80)) : (it?.why || `It's there when you open Pass It on ${d.name}.`))
+      } catch (e) {
+        await say({ type: 'warning', message: `Couldn't pass it to ${d.name}`, detail: e?.message || `${name} isn't answering`, buttons: ['OK'] })
+      }
+      refresh()
+    },
+    passed: () => show(event('bridge-open-settings', { section: 'passit' })),
     showApp: () => { count('openApp'); o.showApp?.() },
     hide: async () => {
       const where = `${o.settingsAt?.() || 'Settings › You'} › ${label}`
@@ -389,6 +429,7 @@ function create(o = {}) {
     if (loading) { more = true; return loading }
     loading = (async () => {
       try { st.needs = needsOf(await api('/needs-you'), quiet) || { error: true } } catch { st.needs = { error: true } }
+      try { st.pass = passOf(await api('/passit')) } catch { st.pass = null }
     })()
     await loading
     loading = null

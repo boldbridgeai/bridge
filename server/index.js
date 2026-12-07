@@ -164,6 +164,8 @@ import * as machines from './machines.js'
 import { machine } from './machine.js'
 import { osVersion, chipOf, memoryRange, coreRange } from './system.js'
 import * as transfers from './transfers.js'
+import * as passit from './passit.js'
+import { LIMITS as PASS_LIMITS, FILE_MAX as PASS_FILE_MAX } from '../shared/passit.js'
 import * as backup from './backup.js'
 import * as backupFolder from './backupfolder.js'
 import * as botfiles from './botfiles.js'
@@ -1494,6 +1496,82 @@ app.put('/api/transfers/in/:id/:i', express.raw({ type: () => true, limit: '9mb'
 app.post('/api/transfers/in/:id/:i/done', tx((req) => transfers.fileDone(req.params.id, req.params.i, req.body?.sha256 || null)))
 app.post('/api/transfers/in/:id/done', tx((req) => transfers.finish(req.params.id)))
 app.delete('/api/transfers/in/:id', tx((req) => transfers.drop(req.params.id, sender(req))))
+
+// ---------- Pass It: copy on one of your devices, paste on another (passit.js) ----------
+// Who's passing or taking: this computer itself (its own windows), a phone paired here (kept and let
+// in), a phone of another of your computers' through it (as that computer says which: the phone's own
+// pairing here through it, when it has one), or a linked computer itself. Nothing else: no page
+// showing another computer's Bridge AI here, no browser over Tailscale, no device not kept here.
+function passAsker(req) {
+  if (atThisComputer(req)) return { kind: 'here', id: 'here', name: relay.thisName() }
+  const no = (msg) => { throw Object.assign(new Error(msg), { status: 403, code: 'notYours' }) }
+  const id = provenDevice(req)
+  const d = id ? relay.deviceOf(id) : null
+  if (!d) return no(req.machinePage ? `Open Pass It in Bridge AI on ${relay.thisName()} itself.` : 'Pass It works between your own devices through your relay. Pair this one with your computer first, in Settings › Devices & Access › Phone there.')
+  if (d.fresh) return no(`Keep this device in Bridge AI on ${relay.thisName()} first.`)
+  if (d.kind !== 'computer') return remote.admits(d.id) ? { kind: 'phone', id: d.id, name: d.name } : no(`${relay.thisName()} hasn't let this phone in.`)
+  const m = machines.ofDevice(d)
+  if (!m) return no('That computer isn\'t linked with this one.')
+  if (computerItself(req)) return { kind: 'computer', id: m.id, name: m.name }
+  const forId = req.headers['x-bridge-for-id']
+  if (req.headers['x-bridge-for-kind'] === 'phone' && typeof forId === 'string' && /^[\w-]{1,40}$/.test(forId)) {
+    let name = ''
+    try { name = decodeURIComponent(String(req.headers['x-bridge-for-name'] || '')).slice(0, 60) } catch { /* as it came */ }
+    const own = relay.pairedThrough(d.id, forId).find((x) => remote.admits(x))
+    return { kind: 'phone', id: own || `${d.id}.${forId}`, name: (own && relay.deviceOf(own)?.name) || name || 'Phone', through: m.name }
+  }
+  return no(`Open Pass It in Bridge AI on ${relay.thisName()} itself.`)
+}
+passit.use({
+  tellApp: (event, data) => tellApp(event, data),
+  changed: () => { for (const c of clients) if (c.fleetDeltas) c.write('event: changed\ndata: {"what":"passit"}\n\n') },
+  notifyPhone: (device, note) => { notify.send({ kind: 'passit', ...note, only: { devices: [device] } }).catch(() => {}) },
+  admits: (id) => remote.admits(id),
+})
+// A picture or a file comes as it is (its kind, name and type in the address); words and links as
+// JSON, { kind, text }, or as text.
+const passRaw = express.raw({ type: () => true, limit: PASS_FILE_MAX + 64 * 1024 })
+const passBody = (req, res, next) => passRaw(req, res, (e) => (e ? res.status(e.status === 413 ? 413 : 400).json(e.status === 413 ? { error: `That's too big: Pass It takes up to ${PASS_LIMITS.fileMB} MB.`, code: 'tooBig' } : { error: 'It didn\'t come through whole. Try again.' }) : next()))
+const passWhat = (req) => {
+  if (req.body && !Buffer.isBuffer(req.body) && typeof req.body === 'object') return { kind: req.body.kind === 'link' ? 'link' : 'text', text: req.body.text }
+  const kind = String(req.query.kind || 'text')
+  const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
+  return kind === 'text' || kind === 'link' ? { kind, text: buf.toString('utf8') } : { kind, name: String(req.query.name || ''), type: String(req.query.type || ''), buf }
+}
+// What's passed, kept, and where it can go: this computer's whole list; a phone's own.
+app.get('/api/passit', wrap(async (req) => { const a = passAsker(req); await passit.retry().catch(() => {}); return passit.list(a) }))
+// To one of your devices (to: its id, or 'here').
+app.post('/api/passit/send', passBody, wrap((req) => passit.send(passAsker(req), String(req.query.to || req.body?.to || ''), passWhat(req))))
+// To this computer: from another of yours, or a phone.
+app.post('/api/passit/in', passBody, wrap(async (req) => ({ item: await passit.receive(passAsker(req), passWhat(req), { auto: req.query.auto === '1' }) })))
+// What's copied on this computer: passed from here to one of your devices, or taken by a phone of
+// yours on a tap there (when this computer lets phones take it).
+app.post('/api/passit/copied', wrap(async (req) => {
+  const a = passAsker(req)
+  if (a.kind === 'computer') throw Object.assign(new Error('Another computer passes what\'s copied on it, not what\'s copied here.'), { status: 403 })
+  const it = await passit.copied(a, String(req.body?.to || ''))
+  return a.kind === 'phone' ? passit.take(a, it.id) : { item: it }
+}))
+app.post('/api/passit/:id/take', wrap((req) => passit.take(passAsker(req), req.params.id)))
+app.get('/api/passit/:id/file', (req, res) => {
+  try {
+    const f = passit.file(passAsker(req), req.params.id)
+    res.set({ 'Content-Type': f.type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", 'Content-Disposition': `${req.query.save === '1' || !f.type.startsWith('image/') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}` })
+    // (The data folder is a dot folder: allowed for this one file.)
+    res.sendFile(f.path, { dotfiles: 'allow' }, (e) => { if (!e) f.done(); else if (!res.headersSent) res.status(404).json({ error: 'It isn\'t kept here any more.' }) })
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }) }
+})
+// What came in, on this computer's clipboard again; and what's kept, removed.
+app.post('/api/passit/:id/clipboard', wrap((req) => { if (passAsker(req).kind !== 'here') throw Object.assign(new Error(`Put it on the clipboard in Bridge AI on ${relay.thisName()} itself.`), { status: 403 }); return passit.again(req.params.id) }))
+app.delete('/api/passit/:id', wrap((req) => passit.remove(passAsker(req), req.params.id)))
+app.post('/api/passit/clear', wrap((req) => passit.clear(passAsker(req))))
+// Copy Here, Paste There and the rest: only at this computer itself, never from a phone or another
+// computer (one that could turn it on could have everything you copy here sent to it).
+app.put('/api/passit/settings', wrap((req) => {
+  if (!atThisComputer(req)) throw Object.assign(new Error(`Pass It's settings are changed in Bridge AI on ${relay.thisName()} itself.`), { status: 403, code: 'computerOnly' })
+  agentHold(req)
+  return passit.setSettings(req.body || {})
+}))
 
 // ---------- Dev servers (the Preview tab) ----------
 // The web servers running from the agent's folder, and the project's own ways to start one.
@@ -8303,6 +8381,7 @@ server.listen(cfg.port, cfg.host, () => {
   desk.sync() // the bots, while their beta feature is on
   pages.start(app, onUpgrade) // each linked computer's port, for its pages
   transfers.resume() // copies that were going carry on
+  passit.start() // what waits for one of your devices is passed once it's back
   counts.start()
   crashes.started().catch(() => {})
 })

@@ -36,6 +36,11 @@
 //                        computer never hears the hello
 //   POST /_test/honest   neither, as before
 //   POST /_test/count    start counting again
+//   POST /_test/watch?for=<base64url>&as=<label>   every message through the relay from now on, either
+//                        way, the computer's and the devices' alike, and everything it keeps, is
+//                        looked through for those bytes (as they are, and in base64, base64url and
+//                        hex); GET /_test/state's watched says how many messages and bytes were
+//                        looked through and how many had each label's. /_test/watch alone: none
 //   GET  /_test/state    how many computers and phones are connected, the phones' messages each way
 //                        (up, down and their bytes) and the bytes of the page's files (page), and
 //                        each of the phone page's own files asked for (asked: its path, when, and
@@ -72,6 +77,7 @@ class End {
     if (held(this) || this.dead) return
     // (Phones frozen: the computer isn't told of one connecting either, its OPEN lost on the way too.)
     if (phonesFrozen && typeof m !== 'string' && this.tags.includes('host') && (ArrayBuffer.isView(m) ? new Uint8Array(m.buffer, m.byteOffset, m.byteLength) : new Uint8Array(m))[0] === 2) return
+    look(m)
     if (!this.real) return this.out.push(m)
     count(this, 'down', m)
     const real = this.real
@@ -90,10 +96,13 @@ class End {
 }
 globalThis.WebSocketPair = class { constructor() { const server = new End(); return { 0: { server }, 1: server } } }
 
+// What a test looks for in everything that passes through (POST /_test/watch).
+let needles = []
+const watched = { messages: 0, bytes: 0, hits: {} }
 const store = new Map()
 const storage = {
   async get(k) { return Array.isArray(k) ? new Map(k.map((x) => [x, store.get(x)])) : store.get(k) },
-  async put(k, v) { if (typeof k === 'object') for (const [a, b] of Object.entries(k)) store.set(a, b); else store.set(k, v) },
+  async put(k, v) { if (typeof k === 'object') for (const [a, b] of Object.entries(k)) { look(JSON.stringify(b ?? null)); store.set(a, b) } else { look(JSON.stringify(v ?? null)); store.set(k, v) } },
   async delete(k) { for (const x of [].concat(k)) store.delete(x) },
   async list({ prefix = '', limit } = {}) { const all = [...store].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)); return new Map(limit ? all.slice(0, limit) : all) },
   async getAlarm() { return null },
@@ -144,6 +153,13 @@ const resent = (host) => {
 }
 // Phones' messages only: to the phone (down) and from it (up).
 function count(end, way, m) { if (isHost(end)) return; sent[way]++; sent[`${way}Bytes`] += size(m) }
+function look(m) {
+  if (!needles.length) return
+  const b = typeof m === 'string' ? Buffer.from(m) : Buffer.from(ArrayBuffer.isView(m) ? new Uint8Array(m.buffer, m.byteOffset, m.byteLength) : new Uint8Array(m))
+  watched.messages++
+  watched.bytes += b.length
+  for (const n of needles) if (n.forms.some((f) => b.includes(f))) watched.hits[n.as] = (watched.hits[n.as] || 0) + 1
+}
 // One way of one connection: each message arrives legMs later, no faster than kbps allows, in order.
 function pipe(end) {
   const q = []
@@ -207,9 +223,15 @@ const server = http.createServer(async (req, res) => {
     else if (what.startsWith('forge')) { const q = new URL(req.url, 'http://x').searchParams; forge = { as: q.get('as') || 'refuse', why: q.get('why') || 'not-paired' } }
     else if (what === 'honest') { tamper = null; forge = null }
     else if (what === 'count') Object.assign(sent, { up: 0, down: 0, upBytes: 0, downBytes: 0, page: 0, lost: 0 })
+    else if (what.startsWith('watch')) {
+      const q = new URL(req.url, 'http://x').searchParams
+      const raw = q.get('for') ? Buffer.from(q.get('for'), 'base64url') : null
+      if (raw) needles.push({ as: q.get('as') || 'it', forms: [raw, Buffer.from(raw.toString('base64')), Buffer.from(raw.toString('base64url')), Buffer.from(raw.toString('hex'))] })
+      else { needles = []; Object.assign(watched, { messages: 0, bytes: 0, hits: {} }) }
+    }
     else if (what.startsWith('drop')) { const phones = what === 'drop?who=phones'; for (const w of sockets) if (!phones || !isHost(w)) try { w.real?.terminate() } catch { /* gone */ } }
     res.setHeader('content-type', 'application/json')
-    return res.end(JSON.stringify({ frozen, net, sent, computers: ctx.getWebSockets('host').length, phones: ctx.getWebSockets('phone').length, asked }))
+    return res.end(JSON.stringify({ frozen, net, sent, watched, computers: ctx.getWebSockets('host').length, phones: ctx.getWebSockets('phone').length, asked }))
   }
   await serve(req, res, env, port)
 })
@@ -258,6 +280,7 @@ async function upgrade(req, socket, head, e, at) {
         if (held(end) || end.dead || end.readyState !== 1) return
         if (text != null && ctx.auto && text === ctx.auto.req) { end.autoAt = Date.now(); return end.send(ctx.auto.res) } // a keepalive, answered here
         count(end, 'up', msg)
+        look(msg)
         hub.webSocketMessage(end, msg).catch((e) => console.error('relay stand-in:', e.message))
       })
     })

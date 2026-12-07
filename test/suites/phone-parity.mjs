@@ -78,6 +78,7 @@ const PATHS = {
   'a:accounts': { phone: 'Settings › Agents & Models › Model Providers' },
   'a:add-account': { phone: 'Search › Add another account' },
   'a:mcp': { phone: 'Settings › Agents & Models › MCP Servers' },
+  'a:passit': { phone: 'Settings › Devices & Access › Pass It' },
   // A beta feature's (Bots): a phone's way to them is its Bots tab, its three tabs and New bot.
   'a:bots': { phone: 'Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
   'a:new-bot': { phone: 'Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
