@@ -184,9 +184,19 @@ export function calendarRange(from, to) {
 // ---------- Meetings ----------
 export const MEETING_KINDS = [['general', 'Any meeting'], ['one_on_one', '1:1'], ['standup', 'Standup'], ['customer', 'Customer call'], ['interview', 'Interview'], ['brainstorm', 'Brainstorm']].map(([id, label]) => ({ id, label }))
 const said = (lines) => lines.map(([t0, src, text]) => ({ t0, t1: t0 + 8, src, text }))
+// When the two were: the launch sync the last weekday before today, at 10, and the 1:1 with Dana the
+// Monday or Wednesday before that (when the calendar has 1:1s), at 3:30. The weeks of meetings
+// before them (meetinsights.js) are on the same days of the week.
+export function meetingDays() {
+  const back = (from, ok) => { const d = new Date(from); do d.setDate(d.getDate() - 1); while (!ok(d.getDay())); return d }
+  const launch = back(day(0), (wd) => wd >= 1 && wd <= 5)
+  launch.setHours(10, 0, 0, 0)
+  const oneOnOne = back(launch, (wd) => wd === 1 || wd === 3)
+  oneOnOne.setHours(15, 30, 0, 0)
+  return { launch, oneOnOne }
+}
 export function makeMeetings() {
-  const at = (daysAgo, h, m) => { const d = day(-daysAgo); d.setHours(h, m, 0, 0); return d }
-  const launch = at(1, 10, 0), oneOnOne = at(3, 15, 30)
+  const { launch, oneOnOne } = meetingDays()
   return [
     {
       id: 'demo-launch', title: 'Checkout launch sync', startedAt: iso(launch.getTime()), endedAt: iso(launch.getTime() + 28 * 6e4), seconds: 28 * 60, status: 'done', kind: 'general', call: 'on', language: 'en',
@@ -223,6 +233,29 @@ export function makeMeetings() {
     },
   ]
 }
+// ---------- Dictations ----------
+// What was said with the dictation key on the Studio Mac (server/dictations.js list), each where it
+// went: written for the app it went into (A Style for Each App, shared/dictation/styles.js) by Tidy
+// What I Say, full sentences in Mail and a lighter line in Slack and Messages, and word for word in a
+// terminal; to an agent or the Chief of Staff as it was said. raw: what was heard; said: before it
+// was tidied.
+const TIDY = 'Gemma 4 E4B'
+export function makeDictations() {
+  const ago = (h) => iso(NOW - h * 3.6e6)
+  const app = (name, bundle) => ({ name, bundle })
+  return [
+    { id: 'dct1slack0001', at: ago(0.4), ms: 6200, how: 'pasted', app: app('Slack', 'com.tinyspeck.slackmacgap'), raw: 'priya the branch for the redirect fix is up um can you take a look before wednesday', said: 'Priya the branch for the redirect fix is up can you take a look before Wednesday', tidiedBy: TIDY, text: 'Priya, the branch for the redirect fix is up, can you take a look before Wednesday' },
+    { id: 'dct2agent0002', at: ago(1.3), ms: 7400, how: 'sent', agent: { id: 'w2:p2', name: 'Fix login redirect' }, raw: 'add a test for the return url after the session refreshes then run the the auth tests', text: 'Add a test for the return URL after the session refreshes, then run the auth tests.' },
+    { id: 'dct3term00003', at: ago(2.2), ms: 5100, how: 'pasted', app: app('Terminal', 'com.apple.Terminal'), raw: 'um look at why the CSV export drops the the last column on mobile and fix it', text: 'look at why the CSV export drops the last column on mobile and fix it' },
+    { id: 'dct4mail00004', at: ago(3.1), ms: 14800, how: 'pasted', app: app('Mail', 'com.apple.mail'), raw: 'hi finance so the texas thing the one cent difference that was rounding in billing api its fixed and merged yesterday so receipts from today should match the ledger let me know if you see any more', said: 'Hi Finance so the Texas thing the one cent difference that was rounding in billing-api it\'s fixed and merged yesterday so receipts from today should match the ledger let me know if you see any more', tidiedBy: TIDY, text: 'Hi Finance team,\n\nThe one-cent difference on the Texas receipts was a rounding bug in billing-api. The fix was merged yesterday, so receipts from today on should match the ledger.\n\nLet me know if you see any more.' },
+    { id: 'dct5notes0005', at: ago(22), ms: 9300, how: 'pasted', app: app('Notes', 'com.apple.Notes'), raw: 'saved carts keep them thirty days they follow you between devices once you sign in and a little badge on the cart', said: 'Saved carts keep them thirty days they follow you between devices once you sign in and a little badge on the cart', tidiedBy: TIDY, text: 'Saved carts: keep them for 30 days, follow you between devices once you sign in, and show a small badge on the cart.' },
+    { id: 'dct6safari006', at: ago(24.5), ms: 6800, how: 'pasted', app: app('Safari', 'com.apple.Safari'), raw: 'looks good one question should the export button stay disabled while the file is being built', said: 'Looks good one question should the export button stay disabled while the file is being built', tidiedBy: TIDY, text: 'Looks good. One question: should the export button stay disabled while the file is being built?' },
+    { id: 'dct7chief0007', at: ago(26), ms: 5600, how: 'sent', agent: { id: 'w1:p1', name: 'Chief of Staff', chief: true }, raw: 'draft the release notes for one point eight and leave CSV export out until it merges', text: 'Draft the release notes for 1.8 and leave CSV export out until it merges.' },
+    { id: 'dct8msgs00008', at: ago(49), ms: 2900, how: 'pasted', app: app('Messages', 'com.apple.MobileSMS'), raw: 'running five minutes late start without me', said: 'Running five minutes late start without me', tidiedBy: TIDY, text: 'Running five minutes late, start without me' },
+    { id: 'dct9mail00009', at: ago(51), ms: 12400, how: 'pasted', app: app('Mail', 'com.apple.mail'), raw: 'hi hannah thanks for the call today per order invoices are coming with our new invoice template ill let you know as soon as they ship', said: 'Hi Hannah thanks for the call today per order invoices are coming with our new invoice template I\'ll let you know as soon as they ship', tidiedBy: TIDY, text: 'Hi Hannah,\n\nThanks for the call today. Per-order invoices are coming with our new invoice template, and I\'ll let you know as soon as they ship.\n\nBest regards' },
+  ]
+}
+
 // Settings › Voice & Meetings on the made-up computer, with the best model.
 // The speech models, as Settings › Voice & Meetings shows them (server/speech.js status).
 const EU25 = ['bg', 'hr', 'cs', 'da', 'nl', 'en', 'et', 'fi', 'fr', 'de', 'el', 'hu', 'it', 'lv', 'lt', 'mt', 'pl', 'pt', 'ro', 'sk', 'sl', 'es', 'sv', 'ru', 'uk']

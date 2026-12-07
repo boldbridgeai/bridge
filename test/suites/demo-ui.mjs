@@ -1,7 +1,9 @@
 // The demo build (dist-demo: npm run demo:build), served as files with no server behind it, the way
 // Try the demo and the website show it: its AI providers asked about as a computer says it, the
-// features a new install has on (the server's defaults, so the demo shows what the app does), New,
-// Meetings with its made-up meetings, search, folders and the archive (kept in the tab), what needs a
+// features a new install has on (the server's defaults, so the demo shows what the app does; the
+// Studio Mac has Meeting Insights on too, as it turns itself on after five meetings), New, Meetings
+// with its made-up meetings, Insights, People and a person's page, Dictations, search, folders and
+// the archive (kept in the tab), what needs a
 // computer saying so instead of failing, Home with the made-up agent that waits on you, answered
 // from its own card, Tools, and the agent map with the made-up computers: the busy Studio Mac's
 // agents by project, and the Linux workstation offline with what it last said. In dark, a narrower
@@ -46,20 +48,38 @@ try {
   const server = Object.fromEntries([...src.slice(from, src.indexOf('\n}\n', from)).matchAll(/^\s+'?([a-z-]+)'?: \{ on: (.+?), label:/gm)].map(([, id, on]) => [id, byDefault(on)]))
   const demo = await p.evaluate(() => fetch('api/config').then((r) => r.json()).then((c) => c.features)).catch((e) => e.message)
   const sorted = (o) => JSON.stringify(Object.keys(o || {}).sort().map((k) => [k, o[k]]))
-  ok(Object.keys(server).length >= 10 && sorted(server) === sorted(demo), "the demo's features are the server's defaults for a new install", { server, demo })
+  ok(Object.keys(server).length >= 10 && server['meeting-insights'] === false && sorted({ ...server, 'meeting-insights': true }) === sorted(demo), "the Studio Mac's features are the server's defaults, with Meeting Insights on (it has more than five meetings)", { server, demo })
   await p.waitForTimeout(2500)
   await p.click('[data-tour="new-agent"]')
   ok(!!(await until(async () => /What should we build in acme-shop\?/.test(await p.innerText('.home-title')), 5000)), 'Home asks about a made-up project')
   await p.click('.rail-nav-btn:has-text("Meetings")')
   await p.waitForSelector('.mt-row', { timeout: 6000 }).catch(() => {})
-  ok((await p.$$eval('.mt-row b', (l) => l.map((x) => x.innerText))).join('|') === 'Checkout launch sync|1:1 with Dana', 'Meetings lists the two made-up meetings')
+  const titles = await p.$$eval('.mt-row b', (l) => l.map((x) => x.innerText))
+  ok(titles[0] === 'Checkout launch sync' && titles.includes('1:1 with Dana') && titles.length > 50, 'Meetings lists the made-up meetings, the launch sync newest, and the weeks of them before', titles.slice(0, 4))
+  // Insights: the Studio Mac's meetings added up, the weeks, the series and who you meet most.
+  await p.click('.mt-view [role=tab][data-view="insights"]')
+  await p.waitForSelector('.mi-tiles', { timeout: 6000 }).catch(() => {})
+  const mi = await p.locator('.mi').innerText().catch(() => '')
+  ok(/Worked out on this computer from \d{2,} recorded meetings/.test(mi) && /Team standup/.test(mi) && /Priya Shah/.test(mi) && !(await p.locator('.mi-soon, .mi-soon-bar').count()), 'Insights adds up the Studio Mac\'s meetings: series, people, nothing still to come', mi.slice(0, 300))
+  // People, and a person's page with the meetings together.
+  await p.click('.mt-view [role=tab][data-view="people"]')
+  await p.locator('.mi-prow', { hasText: 'Dana Kim' }).click({ timeout: 6000 })
+  // (Many meetings: their groups folded, the biggest open.)
+  ok(!!(await until(async () => /my manager/.test(await p.locator('.mi-phead').innerText().catch(() => '')) && await p.locator('.mi-person .mi-mrow').count() > 5 && /1:1 with Dana/.test(await p.locator('.mi-person').innerText().catch(() => '')), 6000)), "a person's page opens with your meetings together", await p.locator('.mi-person').innerText().catch(() => ''))
+  // Dictations: where each went, written for that app.
+  await p.click('.mt-view [role=tab][data-view="dictations"]')
+  await p.waitForSelector('.dc-row', { timeout: 6000 }).catch(() => {})
+  const dc = await p.locator('.dc-home').innerText().catch(() => '')
+  ok(/Pasted into Slack/.test(dc) && /Pasted into Mail/.test(dc) && /Pasted into Terminal/.test(dc) && /Sent to Chief of Staff/.test(dc), 'Dictations lists what was said, and where it went', dc.slice(0, 300))
+  await p.click('.dc-view [role=tab][data-view="meetings"]')
+  await p.waitForSelector('.mt-row', { timeout: 6000 }).catch(() => {})
   await p.fill('.mt-search', 'redirect')
   ok(!!(await until(async () => (await p.locator('.mt-row').count()) === 1, 4000)), 'search finds the line that was said')
   await p.fill('.mt-search', '')
   // Folders and the archive work in the demo, in this tab.
-  await p.locator('.mt-row-open', { hasText: '1:1 with Dana' }).click({ button: 'right' })
+  await p.locator('.mt-row-open', { hasText: '1:1 with Dana' }).first().click({ button: 'right' })
   await p.locator('.ctx-menu button', { hasText: 'Archive' }).click()
-  ok(!!(await until(async () => (await p.locator('.mt-places button', { hasText: 'Archived' }).count()) === 1 && (await p.locator('.mt-row').count()) === 1, 5000)), 'archiving one puts it under Archived')
+  ok(!!(await until(async () => (await p.locator('.mt-places button', { hasText: 'Archived' }).count()) === 1 && (await p.locator('.mt-row').count()) === titles.length - 1, 5000)), 'archiving one puts it under Archived')
   await p.click('button:has-text("Start recording")')
   ok(!!(await until(async () => /needs Bridge AI on your computer/.test(await p.innerText('.mt-home .error-text')), 4000)), 'Start recording says it needs the computer')
   await p.locator('.rail-nav-row .rail-rec').click()
@@ -184,6 +204,9 @@ try {
       // In the phone apps, the AI providers are asked about as a phone says it.
       const said = await app.p.locator('.aic-card').innerText({ timeout: 10000 }).catch(() => '')
       ok(/from this phone/.test(said), 'in the phone apps, the demo says what goes from this phone', said)
+      // The new install's features are the server's defaults, all of them.
+      const features = await app.p.evaluate(() => fetch('api/config').then((r) => r.json()).then((c) => c.features)).catch((e) => e.message)
+      ok(sorted(server) === sorted(features), "a new install's features are the server's defaults", { server, features })
     }
     const pair = app.p.locator('.demo-bar button', { hasText: 'Pair a computer' })
     await pair.waitFor({ timeout: 6000 }).catch(() => {})

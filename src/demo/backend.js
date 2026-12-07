@@ -8,6 +8,7 @@ import * as F from './feeds.js'
 import { screenOf, shell as shellScreen, COLS, ROWS } from './screens.js'
 import { editLines, gitDiff, count, undoHunk } from './diff.js'
 import { createClouds } from './clouds.js'
+import { makeHistory, digestOf, createInsights } from './meetinsights.js'
 import { ADAPTERS } from '../../shared/cloud/index.js'
 import { follow } from '../../shared/cloud/follow.js'
 import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
@@ -17,6 +18,7 @@ import { whole, FOR } from '../../shared/homelayout.js'
 import { nowOf } from '../../shared/now.js'
 import { clean as cleanWidget, cleanData, whatItDoes } from '../../shared/widgets.js'
 import { excerpt } from '../../shared/excerpt.js'
+import { placeEn } from '../../shared/places.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -70,6 +72,12 @@ const untilde = (p) => String(p || '').replace(/^~(?=\/|$)/, HOME).replace(/\/$/
 // a brand-new install: the chief of staff and one agent (world.js FRESH).
 export function createDemo({ everything = true } = {}) {
   const all = everything
+  // The Studio Mac's meetings: the demo's two, and the weeks of them before (meetinsights.js),
+  // the newest first, as the server lists them.
+  const earlier = all ? makeHistory(F.meetingDays()) : []
+  const earlierIds = new Set(earlier.map((x) => x.m.id))
+  // The features out of beta (/config): a new install's, and on the Studio Mac, Meeting Insights too.
+  const features = () => (all ? { ...F.FEATURES, 'meeting-insights': true } : F.FEATURES)
   // ---------- State ----------
   const S = {
     spaces: SPACES.filter((w) => all || FRESH.spaces.includes(w.id)).map((w) => ({ ...w })),
@@ -83,7 +91,8 @@ export function createDemo({ everything = true } = {}) {
     routines: all ? F.makeRoutines() : [],
     ideas: all ? F.makeIdeas() : [],
     chiefTasks: all ? F.makeChiefTasks() : [],
-    meetings: all ? F.makeMeetings() : [],
+    meetings: all ? [...F.makeMeetings(), ...earlier.map((x) => x.m)].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)) : [],
+    dictations: all ? F.makeDictations() : [],
     prompts: all ? [{ id: 'pr1', name: 'Review before commit', text: 'Review your changes as a senior engineer would: bugs first, then naming and tests. Fix what you find.', used: 3, createdAt: iso() }] : [],
     archive: all ? F.archive().items : [],
     cfg: { ...F.CONFIG, simple: !all }, // a new install starts on the simple layout
@@ -533,7 +542,7 @@ export function createDemo({ everything = true } = {}) {
   const on = (method, pattern, fn) => routes.push([method, new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), fn])
 
   on('GET', '/fleet', () => fleet())
-  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, features: F.FEATURES, trials: { 'home-widgets': true }, alertSounds: S.cfg.alertSounds !== false, enterKey: S.cfg.enterKey || 'smart' }))
+  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, features: features(), trials: { 'home-widgets': true }, alertSounds: S.cfg.alertSounds !== false, enterKey: S.cfg.enterKey || 'smart' }))
   on('POST', '/alerts/sound', ({ body }) => { S.cfg.alertSounds = body?.on !== false; return { on: S.cfg.alertSounds } })
   on('GET', '/runtime-theme', () => ({}))
   on('GET', '/version', () => ({ version, build: 'demo', bundled: false }))
@@ -568,8 +577,38 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/projects', ({ query }) => ({ projects, ...(query.get('scan') ? { found: projects.map((x) => ({ ...x, suggested: true })) } : {}) }))
   on('POST', '/projects', () => ({ projects }))
 
-  // Meetings: two made-up ones, read only.
+  // Meetings: made up, read only. The new install has none; the Studio Mac, the two the demo opens
+  // with and the weeks of them before.
   on('GET', '/meetings', () => ({ meetings: S.meetings.map(({ transcript: _t, notes: _n, summary, ...m }) => ({ ...m, hasSummary: !!summary })), kinds: F.MEETING_KINDS }))
+  // Meeting Insights and People (meetinsights.js), on the Studio Mac, where it's on: it turns itself
+  // on after five meetings (server/index.js), and the Studio Mac has many more. Each meeting's digest
+  // is made once, with it; renamed or archived since, it's counted as it is now.
+  const hows = { 'demo-launch': { share: 0.38, speakers: ['priya', 'marco'], short: { priya: 'Priya', marco: 'Marco' }, topics: ['Checkout launch', 'Login redirect', 'CSV export', 'Tax rounding'] }, 'demo-1on1': { share: 0.45, speakers: ['dana'], short: { dana: 'Dana' }, topics: ['Docs site', 'Search index'] } }
+  const digested = new Map([...S.meetings.filter((m) => hows[m.id]).map((m) => [m.id, { m, how: hows[m.id] }]), ...earlier.map((x) => [x.m.id, x])].map(([id, x], n) => [id, digestOf(x.m, x.how, 101 + n * 7)]))
+  const insights = createInsights({
+    digests: () => S.meetings.filter((m) => !m.archived && digested.has(m.id)).map((m) => ({ ...digested.get(m.id), title: m.title })),
+    terms: () => [{ term: 'Priya', note: 'checkout lead' }, { term: 'Dana', note: 'my manager' }],
+    me: () => S.cfg.name || '',
+  })
+  const insightsOff = () => fail(`Meeting Insights is turned off. Turn it on in ${placeEn('meeting-insights')}.`, 404)
+  on('GET', '/meetings/insights', ({ query }) => (all ? insights.insights({ days: query.get('days') === 'all' ? 'all' : Number(query.get('days')) || 90, kind: String(query.get('kind') || 'all') }) : insightsOff()))
+  on('GET', '/meetings/people', () => (all ? insights.list() : insightsOff()))
+  on('POST', '/meetings/people/merge', () => needs('Putting two people together'))
+  on('POST', '/meetings/people/split', () => needs('Taking a name out'))
+  on('GET', '/meetings/people/:pid', ({ p }) => (all ? insights.person(p.pid) : insightsOff()))
+  on('POST', '/meetings/auto-insights', () => ({ ok: true, on: all }))
+  // Dictations (server/dictations.js list): the Studio Mac's, newest first, found by their words or
+  // where they went. Changing one needs the computer.
+  on('GET', '/dictations', ({ query }) => {
+    const ws = String(query.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean)
+    const hits = S.dictations.filter((r) => ws.every((w) => `${r.text}\n${r.said || ''}\n${r.raw || ''}\n${r.app?.name || ''}\n${r.agent?.name || ''}`.toLowerCase().includes(w)))
+    const n = Math.max(1, Math.min(500, Number(query.get('limit')) || 200))
+    return { items: hits.slice(0, n), more: hits.length > n, total: S.dictations.length, found: hits.length, history: true, keepFor: 'always', keepAudio: false }
+  })
+  on('GET', '/dictations/:id', ({ p }) => S.dictations.find((r) => r.id === p.id) || fail('That dictation isn\'t here anymore', 404))
+  on('PATCH', '/dictations/:id', () => needs('Editing a dictation'))
+  on('DELETE', '/dictations/:id', () => needs('Deleting a dictation'))
+  on('POST', '/dictations', () => needs('Keeping a dictation'))
   // Transcribing a file: nothing going on the made-up computer, and none can be sent to it.
   on('GET', '/meetings/files', () => ({ items: [], going: false, piece: 2 * 1024 * 1024 }))
   on('POST', '/meetings/files', () => needs('Transcribing a file'))
@@ -609,7 +648,9 @@ export function createDemo({ everything = true } = {}) {
       { id: 'm3', term: 'billing-api', kind: 'project', heard: ['billing API'], also: [], note: '', source: 'learned', seen: 2, meetings: ids.slice(0, 1), dictations: [], updatedAt: null, guessed: true },
     ]
     const text = `${S.cfg.name ? `I'm ${S.cfg.name}, at Acme.` : 'I work at Acme.'}\nWhat I work on: billing-api.\nThe people I deal with most: Priya (checkout lead), Dana (my manager).`
-    return { terms, meetings: seen, dictations: {}, people: null, insights: false, me: S.cfg.name || null, dictationsKept: true, same: [], little: [], aboutYou: { text, draft: text, yours: false, on: true, at: null } }
+    // The people you meet that memory doesn't have (server/memoryview.js), with Meeting Insights on.
+    const met = all ? insights.people().filter((x) => !terms.some((y) => y.kind === 'person' && x.name.split(' ')[0] === y.term)).map(({ id, name, also, emails, about, meetings, last }) => ({ id, name, also, emails, about, meetings, last })) : null
+    return { terms, meetings: seen, dictations: {}, people: met, insights: all, me: S.cfg.name || null, dictationsKept: true, same: [], little: [], aboutYou: { text, draft: text, yours: false, on: true, at: null } }
   })
   on('POST', '/memory/:what', () => needs('Changing memory'))
   on('POST', '/memory/people/keep', () => needs('Changing memory'))
@@ -1313,7 +1354,8 @@ export function createDemo({ everything = true } = {}) {
       const since = dayAt(x.added)
       items.push({ ...it, group: x.status === 'waiting' ? 'needs' : 'coming', task: { ...task, changed: null }, at: since, since, seen: { changed: null, replied: null }, active: since })
     }
-    for (const m of S.meetings.filter((x) => !x.archived && within(x.startedAt, 7 * DAY))) {
+    // (The two the demo opens with: the weeks before them are for Meeting Insights.)
+    for (const m of S.meetings.filter((x) => !x.archived && !earlierIds.has(x.id) && within(x.startedAt, 7 * DAY))) {
       const left = m.summary ? workOf(m).filter((w) => !w.ticked).length : 0
       const fresh = !!m.summary && within(m.endedAt || m.startedAt, DAY)
       items.push({ ...where, id: `meeting:${m.id}`, kind: 'meeting', group: m.summary && (left > 0 || fresh) ? 'ready' : null, meeting: { id: m.id, title: m.title, startedAt: m.startedAt, status: m.status, summarizing: false, hasSummary: !!m.summary, chief: null }, unsent: left, at: m.endedAt || m.startedAt })
