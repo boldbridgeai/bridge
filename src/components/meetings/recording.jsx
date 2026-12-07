@@ -4,7 +4,7 @@ import { api, usePoll, BASE, onThisComputer, refetch, machineId } from '../../ap
 import { record, microphone } from './recorder.js'
 import { micRefused, micBlocked } from '../../audio/pcm.js'
 import { watch as watchShare, sendPicture, sendGlance } from './screen.js'
-import { recordVideo, canRecordScreen } from './videorec.js'
+import { recordVideo, canRecordScreen, sizeOf, sizeAsked, SIZES } from './videorec.js'
 import { VideoChoice, RECORD_SCREEN } from './video.jsx'
 import { store } from '../layout.jsx'
 import { useScreenAccess, useAllowCall, allowSteps } from './allowcall.jsx'
@@ -73,10 +73,13 @@ export function Tick({ text }) {
   })
   return <span ref={ref} className={`tick${sized ? ' sized' : ''}`} style={sized ? { width: `${w.em}em` } : undefined}>{text}</span>
 }
-// The screen's video while the computer is under strain (server/strain.js), and as it was picked
-// (pick): a third of the frames and no wider than 1280, which is most of what making it costs.
+// The screen's video while the computer is under strain (server/strain.js): 5 frames a second and
+// no wider than 1280, which is most of what making it costs.
 const LIGHT_VIDEO = { frameRate: { max: 5 }, width: { max: 1280 }, height: { max: 800 } }
-const FULL_VIDEO = { frameRate: { ideal: 15, max: 30 }, width: { max: 1920 }, height: { max: 1200 } }
+// The screen asked for when it's recorded too (pick): as many frames a second as the video's size
+// (videorec.js SIZES), and as big as the pictures kept of it as it changes have been (1920 × 1200),
+// or the video's size if that's bigger. The video's own copy of it is made smaller (recordVideo).
+const pickAsked = (k) => { const s = SIZES[sizeOf(k)] || SIZES.small; return { frameRate: { ideal: s.fps, max: s.fps }, width: { max: Math.max(1920, s.w) }, height: { max: Math.max(1200, s.h) } } }
 export const openMeeting = (id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } }))
 export const openMeetings = () => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 // A thought added to a meeting's notes while it records, at the meeting's time ("- [12:04] ...").
@@ -172,7 +175,7 @@ async function whyNot(e, a = null) {
 // macOS 14 in the desktop app (bridgeApp.screenByHelper): no picker of macOS's own, so the main screen,
 // as Bridge AI Screen takes it (remote/helperStream.js), which needs Screen Recording for Bridge AI
 // Screen. A video (Record the screen too) smoother than the stills' few a second.
-async function helperMain(film) {
+async function helperMain(film, k) {
   const r = await window.bridgeApp.remote.sources()
   const all = (r?.sources || []).filter((x) => x.kind === 'screen')
   const s = all.find((x) => x.primary) || all[0]
@@ -180,7 +183,8 @@ async function helperMain(film) {
     const off = r?.permission && r.permission !== 'ok'
     throw new DOMException(off ? "macOS isn't letting Bridge AI Screen see the screen (system)" : r?.problem || 'No screen to watch', off ? 'NotAllowedError' : 'NotFoundError')
   }
-  return helperStream(s.id, { w: 1920, h: 1200, fps: film ? 15 : 2 })
+  const a = pickAsked(k)
+  return helperStream(s.id, { w: film ? a.width.max : 1920, h: film ? a.height.max : 1200, fps: film ? a.frameRate.max : 2 })
 }
 function whyFrom(e, said, how = null) {
   const app = window.bridgeApp
@@ -235,6 +239,19 @@ export function MeetingsProvider({ children }) {
   // was meant to be.
   const [video, setVideo] = useState(() => store.get(RECORD_SCREEN, false) === true)
   const recordScreen = (on) => { setVideo(!!on); store.set(RECORD_SCREEN, !!on) }
+  // How big the video is made, as Settings › Meetings & Voice has it (meetings.screenVideo: Small
+  // unless another is picked; 'off', never), looked at again when the settings change. canFilm: the
+  // screen can be recorded here, and is to be.
+  const [size, setSize] = useState('small')
+  const sizeNow = useRef(size)
+  sizeNow.current = size
+  useEffect(() => {
+    const look = () => api('/settings').then((x) => setSize(sizeOf(x?.effective?.meetings?.screenVideo)), () => {})
+    look()
+    window.addEventListener('bridge-settings', look)
+    return () => window.removeEventListener('bridge-settings', look)
+  }, [])
+  const canFilm = () => sizeNow.current !== 'off' && canRecordScreen()
   const film = useRef(null)
   const shown = useRef(null)
   const [screenNote, setNote] = useState(null) // { text, fix }
@@ -473,7 +490,7 @@ export function MeetingsProvider({ children }) {
         return was
       }
       const x = { video: filmIt, sound, n, by: a.n, at: Date.now(), done: false }
-      x.p = app?.screenByHelper ? helperMain(filmIt) : navigator.mediaDevices.getDisplayMedia({ video: filmIt ? FULL_VIDEO : { frameRate: { ideal: 2, max: 5 } }, audio: sound, ...(sound ? { systemAudio: 'include' } : {}), selfBrowserSurface: 'exclude', surfaceSwitching: 'include' })
+      x.p = app?.screenByHelper ? helperMain(filmIt, sizeNow.current) : navigator.mediaDevices.getDisplayMedia({ video: filmIt ? pickAsked(sizeNow.current) : { frameRate: { ideal: 2, max: 5 } }, audio: sound, ...(sound ? { systemAudio: 'include' } : {}), selfBrowserSurface: 'exclude', surfaceSwitching: 'include' })
       x.p.then(() => { x.done = true }, () => { x.done = true })
       asking.current = x
       a.asked = x.at
@@ -550,7 +567,7 @@ export function MeetingsProvider({ children }) {
     })
     return () => { try { off?.() } catch { /* gone */ } }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const pickFirst = () => (video && canRecordScreen() ? pick({ video: true, from: 'start' }) : null)
+  const pickFirst = () => (video && canFilm() ? pick({ video: true, from: 'start' }) : null)
   const letGo = (picking) => { picking?.then((r) => { if (!r.stream) return; r.stream.getTracks().forEach((x) => x.stop()); tell(r.attempt, { end: 'dropped', why: 'not needed: no recording to watch it for', ms: r.attempt?.ms }) }) }
   // The screen picked as recording started: watched and recorded, or why not, said on the meeting.
   const screenFrom = async (m, picking) => {
@@ -558,7 +575,12 @@ export function MeetingsProvider({ children }) {
     const r = await picking
     if (r.attempt) r.attempt.mid = m.id
     if (r.taken) return
-    if (!r.stream) { setScreenNote(!r.error || r.error.none ? t("The screen isn't being recorded: none was picked. Watch a screen to pick one.") : r.error); return }
+    if (!r.stream) {
+      const e = !r.error || r.error.none ? screenErr(t("The screen isn't being recorded: none was picked. Watch a screen to pick one.")) : r.error
+      setScreenNote(e)
+      toCard(e.message)
+      return
+    }
     if (!handle.current) { letGo(picking); return }
     await watchScreen({ id: m.id, stream: r.stream, video: true, call: m.call === 'on', attempt: r.attempt }).catch(setScreenNote)
   }
@@ -567,7 +589,7 @@ export function MeetingsProvider({ children }) {
   // Record the screen too, a video of it as well (and watched already, a video of it from now).
   // id, stream, call: the meeting just started, the screen picked as it did, and its call's sound.
   // from: where it was clicked; attempt: the try that picked stream (its line in the log).
-  const watchScreen = async ({ id: mid = rec?.id, stream, video: filmIt = video && canRecordScreen(), call = rec?.call === 'on', from = 'other', attempt: a = null } = {}) => {
+  const watchScreen = async ({ id: mid = rec?.id, stream, video: filmIt = video && canFilm(), call = rec?.call === 'on', from = 'other', attempt: a = null } = {}) => {
     if (!handle.current) throw new Error(t('Start recording first'))
     if (share.current) { if (filmIt && !film.current && shown.current) await filmScreen(mid, shown.current, call); return }
     if (!stream) {
@@ -623,26 +645,31 @@ export function MeetingsProvider({ children }) {
     }, lookWait())
     if (filmIt) await filmScreen(mid, stream, call)
   }
-  // The video of the screen being watched: its size as it grows, and why, if it stops before the
-  // screen does (the disk nearly full).
+  // Why the screen isn't being recorded, on the floating card too (once, as it happens), with the
+  // meeting's sound going on: the card is where it was started from, often with the window hidden.
+  const toCard = (text) => chan.current?.postMessage({ type: 'error', text: `${text} ${t('Your sound is recorded as usual.')}` })
+  // The video of the screen being watched, at the size Settings has (videorec.js SIZES): its size
+  // as it grows, and why, if it stops before the screen does (the disk nearly full).
   const filmScreen = async (mid, stream, call) => {
+    if (film.current || sizeNow.current === 'off') return
     try {
       const f = await recordVideo(mid, stream, {
         mic: handle.current?.stream?.('you'),
         call,
+        size: sizeNow.current,
         label: stream.getVideoTracks()[0]?.label || '',
         onSize: (s) => setScreen((x) => (x?.video ? { ...x, video: { ...x.video, ...s } } : x)),
         onEnd: (why) => {
           if (film.current === f) film.current = null
           setScreen((x) => (x ? { ...x, video: null } : x))
-          if (why) setScreenNote(t('The screen stopped being recorded: {why}', { why }))
+          if (why) { const text = t('The screen stopped being recorded: {why}', { why }); setScreenNote(text); toCard(text) }
         },
       })
       if (!handle.current || shown.current !== stream) { f.stop(); return }
       film.current = f
       if (handle.current.paused) f.pause()
-      setScreen((x) => (x ? { ...x, video: { bytes: 0, free: null, seconds: 0, sound: f.sound } } : x))
-    } catch (e) { setScreenNote(t("The screen isn't being recorded: {why}", { why: e.message })) }
+      setScreen((x) => (x ? { ...x, video: { bytes: 0, free: null, seconds: 0, sound: f.sound, size: f.size } } : x))
+    } catch (e) { const text = t("The screen isn't being recorded: {why}", { why: e.message }); setScreenNote(text); toCard(text) }
   }
   const capture = async () => {
     if (!share.current) throw new Error(t('Watch a screen first'))
@@ -715,7 +742,7 @@ export function MeetingsProvider({ children }) {
   }, [calls, listed]) // eslint-disable-line react-hooks/exhaustive-deps
   // The floating card: what's recording, and Pause, Resume and Stop from it.
   const fns = useRef(null)
-  fns.current = { pause, resume, stop, start, recordAgain, startForCall, section, watchScreen, capture, unwatch, cancelPick, noteScreen: setScreenNote, mine: (id) => !!handle.current && rec?.id === id }
+  fns.current = { pause, resume, stop, start, recordAgain, startForCall, section, watchScreen, capture, unwatch, cancelPick, stopVideo: () => film.current?.stop(), recordScreen: () => watchScreen({ from: 'card', video: true }), noteScreen: setScreenNote, mine: (id) => !!handle.current && rec?.id === id }
   const chan = useRef(null)
   useEffect(() => {
     const ch = new BroadcastChannel(MEETINGS_CHANNEL)
@@ -723,7 +750,8 @@ export function MeetingsProvider({ children }) {
     ch.onmessage = (e) => {
       const d = e.data || {}
       // (Watch a screen and its Cancel come from the floating card.)
-      if (d.type === 'op' && handle.current && fns.current[d.op] && ['pause', 'resume', 'stop', 'section', 'capture', 'watchScreen', 'unwatch', 'cancelPick'].includes(d.op)) Promise.resolve().then(() => (d.op === 'watchScreen' ? fns.current.watchScreen({ from: 'card' }) : fns.current[d.op]())).catch((err) => { if (d.op === 'watchScreen') fns.current.noteScreen(err); ch.postMessage({ type: 'error', text: err.message }) })
+      // (Record screen and its stop too: the screen being watched recorded from now, or no longer.)
+      if (d.type === 'op' && handle.current && fns.current[d.op] && ['pause', 'resume', 'stop', 'section', 'capture', 'watchScreen', 'recordScreen', 'stopVideo', 'unwatch', 'cancelPick'].includes(d.op)) Promise.resolve().then(() => (d.op === 'watchScreen' ? fns.current.watchScreen({ from: 'card' }) : fns.current[d.op]())).catch((err) => { if (d.op === 'watchScreen' || d.op === 'recordScreen') fns.current.noteScreen(err); ch.postMessage({ type: 'error', text: err.message }) })
       if (d.type === 'hello') ch.postMessage({ type: 'hello-back' })
     }
     // resume: carry on the meeting that stopped when Bridge AI closed (the floating card asked);
@@ -735,17 +763,19 @@ export function MeetingsProvider({ children }) {
       const go = typeof d.resume === 'string' ? fns.current.recordAgain(d.resume) : d.app ? fns.current.startForCall(d.app, d.event, { fresh: !!d.fresh }) : fns.current.start(d)
       go.then(() => said(null), (err) => { said(String(err?.message || err)); ch.postMessage({ type: 'error', text: err.message }) })
     }
-    // Watch a screen from the floating card (the desktop app sends it here, as a click): why not, on
-    // the meeting and on the card. The picker wanting a click in this window itself: this window
-    // brought to the front (done tells the app, desktop/main.js) to say click it here. Not the
-    // window recording (the meeting records in another one): that one watches.
+    // Watch a screen from the floating card (the desktop app sends it here, as a click), or Record
+    // screen (video: watched and recorded): why not, on the meeting and on the card. The picker
+    // wanting a click in this window itself: this window brought to the front (done tells the app,
+    // desktop/main.js) to say click it here. Not the window recording (the meeting records in
+    // another one): that one watches.
     const onWatch = (e) => {
       const done = typeof e?.detail?.done === 'function' ? e.detail.done : null
-      if (!handle.current) { ch.postMessage({ type: 'op', op: 'watchScreen' }); done?.(null); return }
-      fns.current.watchScreen({ from: 'card' }).then(() => done?.(null), (err) => {
+      const filmIt = e?.detail?.video === true
+      if (!handle.current) { ch.postMessage({ type: 'op', op: filmIt ? 'recordScreen' : 'watchScreen' }); done?.(null); return }
+      fns.current.watchScreen({ from: 'card', ...(filmIt ? { video: true } : {}) }).then(() => done?.(null), (err) => {
         const click = err.fix === 'click'
         fns.current.noteScreen(err)
-        ch.postMessage({ type: 'error', text: click ? t('Click Watch a screen in the Bridge AI window: the picker opens only from a click there.') : err.message })
+        ch.postMessage({ type: 'error', text: click ? t('Click Watch a screen in the Bridge AI window: the picker opens only from a click there.') : filmIt ? `${err.message} ${t('Your sound is recorded as usual.')}` : err.message })
         if (click && !done) window.bridgeApp?.focusMain?.()
         done?.(click ? { focus: true } : null)
       })
@@ -792,12 +822,13 @@ export function MeetingsProvider({ children }) {
   // The floating card hears the recording's state as it changes and its time each second, and your
   // mic's level as a meter's bars change ('level'), not ten times a second with everything else.
   useEffect(() => {
-    const say = () => chan.current?.postMessage({ type: 'state', rec: rec && { id: rec.id, title: rec.title, paused: rec.paused, section: rec.section || null }, elapsed: elapsedOf(rec), you: levelsNow.you || 0, screen, picking, canWatch: !!navigator.mediaDevices?.getDisplayMedia })
+    // (canFilm: Record screen on the card, where the screen can be recorded and Settings has it on.)
+    const say = () => chan.current?.postMessage({ type: 'state', rec: rec && { id: rec.id, title: rec.title, paused: rec.paused, section: rec.section || null }, elapsed: elapsedOf(rec), you: levelsNow.you || 0, screen, picking, canWatch: !!navigator.mediaDevices?.getDisplayMedia, canFilm: canFilm(), size })
     say()
     if (!rec || rec.paused) return
     const t = setInterval(say, 1000)
     return () => clearInterval(t)
-  }, [rec, screen, picking])
+  }, [rec, screen, picking, size])
   // The mic's level, from the recorder ten times a second: the meters follow it, and the card's
   // when its bars change.
   const barsSent = useRef(-1)
@@ -814,13 +845,14 @@ export function MeetingsProvider({ children }) {
   const filming = !!screen?.video
   const lowered = useRef(null) // { track, was }
   useEffect(() => {
-    const track = shown.current?.getVideoTracks?.()[0]
+    // (The video's own copy of the screen, videorec.js: the pictures kept as it changes stay as they are.)
+    const track = film.current?.track
     const l = lowered.current
     const light = (v) => setScreen((x) => (x?.video ? { ...x, video: { ...x.video, light: v } } : x))
     if (hot && filming && track?.applyConstraints && l?.track !== track) {
-      // (A browser that doesn't say what it was asked for: as a video is picked.)
+      // (A browser that doesn't say what it was asked for: as its size has it.)
       const said = track.getConstraints?.() || {}
-      const was = Object.keys(said).length ? said : FULL_VIDEO
+      const was = Object.keys(said).length ? said : sizeAsked(film.current.size)
       lowered.current = { track, was }
       track.applyConstraints({ ...was, ...LIGHT_VIDEO }).then(() => { if (lowered.current?.track === track) light(true) }, () => { if (lowered.current?.track === track) lowered.current = null })
     } else if ((!hot || !filming) && l) {
@@ -829,7 +861,7 @@ export function MeetingsProvider({ children }) {
       light(false)
     }
   }, [hot, filming])
-  const value = useMemo(() => ({ rec, start, recordAgain, startNow, pause, resume, stop, section, refreshCalls, startForCall, retitle, screen, watchScreen, capture, unwatch, picking, cancelPick, video, recordScreen, screenNote, noteScreen: setScreenNote, clearScreenNote: () => setScreenNote(null), stopVideo: () => film.current?.stop(), carry }), [rec, screen, picking, video, screenNote, carry]) // eslint-disable-line react-hooks/exhaustive-deps
+  const value = useMemo(() => ({ rec, start, recordAgain, startNow, pause, resume, stop, section, refreshCalls, startForCall, retitle, screen, watchScreen, capture, unwatch, picking, cancelPick, video, recordScreen, size, screenNote, noteScreen: setScreenNote, clearScreenNote: () => setScreenNote(null), stopVideo: () => film.current?.stop(), carry }), [rec, screen, picking, video, size, screenNote, carry]) // eslint-disable-line react-hooks/exhaustive-deps
   const callsValue = useMemo(() => ({ calls, refreshCalls }), [calls, refreshCalls])
   return <Ctx.Provider value={value}><CallsCtx.Provider value={callsValue}>{children}</CallsCtx.Provider></Ctx.Provider>
 }

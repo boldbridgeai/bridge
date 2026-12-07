@@ -165,7 +165,7 @@ if (!own) {
   floatOpen: (o) => ipcRenderer.invoke('bridge:float-open', o),
   // The card is dragged from anywhere on it, and asks the main window to watch a screen.
   floatMove: (x, y) => ipcRenderer.send('bridge:float-move', x, y),
-  floatWatch: () => ipcRenderer.invoke('bridge:float-watch'),
+  floatWatch: (o) => ipcRenderer.invoke('bridge:float-watch', { video: o?.video === true }),
   // Bridge AI in the menu bar all day (Settings › You): whether it can show on this computer, with
   // what it's called here (the system tray on Windows and Linux); look: it was turned on or off just
   // now, so the app goes by that at once.

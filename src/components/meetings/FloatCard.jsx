@@ -3,6 +3,7 @@ import Icon, { StatusDot } from '../Icon.jsx'
 import { api, usePoll, useFleet } from '../../api.js'
 import { MEETINGS_CHANNEL, clock, QuickNote, endedWords, barsOf, strainWords } from './recording.jsx'
 import { diskLowWords, sleptWords } from './safe.js'
+import { size as sizeWords } from './video.jsx'
 import { Among, useCallEvents, MeetingName } from './cardparts.jsx'
 import { KIND, setAssist, markAssist, fromWords, webWords } from './assist.jsx'
 import { boardWords } from './board.jsx'
@@ -213,7 +214,8 @@ export default function FloatCard() {
     const late = setTimeout(() => { setAsked(0); setErr(t("The window recording this meeting didn't answer. Open the meeting and click Watch a screen there.")) }, Math.max(0, asked + 5000 - Date.now()))
     return () => clearTimeout(late)
   }, [asked, live?.picking, live?.screen, err])
-  const watch = () => { setErr(null); setAsked(Date.now()); Promise.resolve(app().floatWatch()).catch((e) => setErr(e.message)) }
+  // (film: Record screen, the screen watched and recorded as a video.)
+  const watch = (film = false) => { setErr(null); setAsked(Date.now()); Promise.resolve(film ? app().floatWatch({ video: true }) : app().floatWatch()).catch((e) => setErr(e.message)) }
   // The window fits the card (the desktop app makes it the card's size times its zoom). Open, what's
   // under the bar (a meeting's prep, before it starts) scrolls past what's left of the screen: the screen's height in the page's pixels
   // (its points over the zoom), less the desktop app's 8 points above and below the window, the 12
@@ -434,6 +436,11 @@ export default function FloatCard() {
                 ? <>
                   <button type="button" className="fc-chip on" aria-pressed="true" onClick={() => chan.current?.postMessage({ type: 'op', op: 'unwatch' })} title={t('Watching {name}. Click to stop.', { name: screen.label })}><Icon name="screen" size={12} /> {t('Watching')}</button>
                   <button type="button" className="fc-chip" onClick={() => chan.current?.postMessage({ type: 'op', op: 'capture' })} title={t("Keep what's on {name} now", { name: screen.label })}><Icon name="camera" size={12} /> {t('Capture')}{screen.kept ? ` · ${screen.kept}` : ''}</button>
+                  {/* The screen as a video, apart from the meeting's sound, which records on either way:
+                      its size so far, and a click stops it (what was recorded is kept); or Record screen. */}
+                  {screen.video
+                    ? <button type="button" className="fc-chip on fc-film" aria-pressed="true" onClick={() => { setErr(null); chan.current?.postMessage({ type: 'op', op: 'stopVideo' }) }} title={t('Recording the screen as a video. Click to stop: what was recorded is kept, and your sound is still recorded.')}><span className="rec-dot" aria-hidden="true" /> {t('Screen')} · {sizeWords(screen.video.bytes)}</button>
+                    : live.canFilm && <button type="button" className="fc-chip fc-film" onClick={() => { setErr(null); chan.current?.postMessage({ type: 'op', op: 'recordScreen' }) }} title={t('Keep a video of {name} from now, with the meeting\'s sound, on this computer', { name: screen.label })}><Icon name="record" size={12} /> {t('Record screen')}</button>}
                   {/* Sharing a screen: the card out of its way, said in words, not only the small button below. */}
                   {toBar && <button type="button" className="fc-chip" onClick={() => app().floatHide()} title={t('Move to the menu bar, out of the way of a screen you share')}><Icon name="minimize" size={12} /> {t('To the menu bar')}</button>}
                 </>
@@ -442,7 +449,10 @@ export default function FloatCard() {
                   // says nothing when it's closed with nothing picked) doesn't keep the card from
                   // watching another.
                   ? <><button type="button" className="fc-chip fc-picking" aria-disabled="true" aria-busy="true" title={t("Pick the window or screen to watch in the picker. It may be behind other windows.")}><Icon name="screen" size={12} /> {t('Picking…')}</button><button type="button" className="fc-chip" onClick={() => { setErr(null); chan.current?.postMessage({ type: 'op', op: 'cancelPick' }) }} title={t('Stop waiting for the picker')}>{t('Cancel')}</button></>
-                  : live.canWatch && app().floatWatch && <button type="button" className="fc-chip" onClick={watch} title={t('Pick the window or screen being shared. A picture is kept each time it changes.')}><Icon name="screen" size={12} /> {t('Watch screen')}</button>)}
+                  : live.canWatch && app().floatWatch && <>
+                    <button type="button" className="fc-chip" onClick={() => watch()} title={t('Pick the window or screen being shared. A picture is kept each time it changes.')}><Icon name="screen" size={12} /> {t('Watch screen')}</button>
+                    {live.canFilm && <button type="button" className="fc-chip fc-film" onClick={() => watch(true)} title={t("Pick the window or screen to record as a video, with the meeting's sound, on this computer.")}><Icon name="record" size={12} /> {t('Record screen')}</button>}
+                  </>)}
             </div>
             {/* AI Assist's live board (a beta feature): how much is on it, a click from opening it. */}
             {m?.liveBoard?.id && <button type="button" className="fc-board" onClick={() => app().floatOpen?.({ meeting: r.id, board: m.liveBoard.id })} title={t('Open "{name}", the whiteboard of this meeting', { name: m.liveBoard.id })}><Icon name="shapes" size={12} /><span>{boardWords(m.liveBoard) ? t('Board: {what}', { what: boardWords(m.liveBoard) }) : t('Board')}</span></button>}
