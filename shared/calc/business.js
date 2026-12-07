@@ -99,7 +99,7 @@ export const CALCS = [
   {
     id: 'discount', mode: 'business', name: tx('Discount'), about: tx('A price with a percentage off, and what you save; or the percentage off from two prices.'),
     covers: ['Discount Calculator'],
-    fields: [F.money('price', tx('Price'), 80), F.pct('off', tx('Off'), 25, { optional: true }), F.money('now', tx('Or the price now'), '', { optional: true }), CUR],
+    fields: [F.money('price', tx('Price'), 80), F.pct('off', tx('Percent off'), 25, { optional: true }), F.money('now', tx('Or the price now'), '', { optional: true }), CUR],
     examples: ['25% off 80', '80 less 25%', '30% off then 10% off 200'],
     read(line) {
       const s = norm(line)
@@ -113,7 +113,7 @@ export const CALCS = [
     },
     solve(v, { locale: L }) {
       const p = N(v.price, tx('Price'), { min: 0 })
-      const off = N(v.off, tx('Off'), { optional: true, max: 100 }), now = N(v.now, tx('Or the price now'), { optional: true })
+      const off = N(v.off, tx('Percent off'), { optional: true, max: 100 }), now = N(v.now, tx('Or the price now'), { optional: true })
       if (off == null && now == null) throw new Need(tx('Give the percentage off, or the price now.'))
       if (off != null) { const n = p * (1 - off / 100); return result({ answer: M(n, v, L), value: cents(n), line: `${v.stacked || pct(off, L)} off ${G(p, v, L)} = ${M(n, v, L)}`, rows: [[tx('You save'), M(p - n, v, L)], v.stacked && [tx('In all'), `${pct(off, L)} off`]] }) }
       if (!p) throw new Need(tx('Price needs to be above nought.'))
@@ -355,7 +355,7 @@ export const CALCS = [
       if (l > s) throw new Need(tx('More lost than there were.'))
       const m = (l / s) * 100
       const y = (1 - Math.pow(1 - m / 100, 12)) * 100
-      return result({ answer: `${pct(m, L)} a month`, value: roundTo(m, 4), line: `${shown(l, L)} of ${shown(s, L)} lost = ${pct(m, L)} a month, ${pct(y, L)} a year`, rows: [[tx('A year, compounded'), pct(y, L)], [tx('Kept'), pct(100 - m, L)]] })
+      return result({ answer: `${pct(m, L)} a month`, value: roundTo(m, 4), line: `${shown(l, L)} of ${shown(s, L)} lost = ${pct(m, L)} a month, ${pct(y, L)} a year`, rows: [[tx('A year, compounded'), pct(y, L)], [tx('Customers kept'), pct(100 - m, L)]] })
     },
   },
   {

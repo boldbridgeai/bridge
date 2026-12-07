@@ -118,7 +118,7 @@ export function readPercent(line, ctx) {
     const p = num(m[1]), b = num(m[2])
     if (p == null || b == null) return null
     const v = (p * b) / 100
-    return result({ answer: shown(v, L), value: v, line: `${upTo(p, 6, L)}% of ${shown(b, L)} = ${shown(v, L)}`, rows: [[tx('Left'), shown(b - v, L)], [tx('Added on'), shown(b + v, L)]], more: { id: 'percent' } })
+    return result({ answer: shown(v, L), value: v, line: `${upTo(p, 6, L)}% of ${shown(b, L)} = ${shown(v, L)}`, rows: [[tx('Remaining'), shown(b - v, L)], [tx('Added on'), shown(b + v, L)]], more: { id: 'percent' } })
   }
   // 20 is what % of 80; what % of 80 is 20; 20 of 80 as a %; 20/80 in %
   if ((m = new RegExp(`^${n} (?:is )?what % of ${n}$`).exec(s)) || (m = new RegExp(`^what % of ${n} is ${n}$`).exec(s)) || (m = new RegExp(`^${n} (?:of|out of|/) ${n} (?:as|in) (?:a )?%$`).exec(s))) {
@@ -143,7 +143,7 @@ export function readPercent(line, ctx) {
     const a = num(m[2]), p = num(m[m.length - 1])
     if (a == null || p == null) return null
     const v = a * (1 + (up ? p : -p) / 100)
-    return result({ answer: shown(v, L), value: v, line: `${shown(a, L)} ${up ? '+' : '−'} ${upTo(p, 6, L)}% = ${shown(v, L)}`, rows: [[up ? tx('Added') : tx('Taken off'), shown(Math.abs(v - a), L)]], more: { id: 'percent' } })
+    return result({ answer: shown(v, L), value: v, line: `${shown(a, L)} ${up ? '+' : '−'} ${upTo(p, 6, L)}% = ${shown(v, L)}`, rows: [[up ? tx('Amount added') : tx('Taken off'), shown(Math.abs(v - a), L)]], more: { id: 'percent' } })
   }
   // % change from 80 to 100; 80 to 100 %; percentage increase 80 100
   if ((m = new RegExp(`^(?:% |percentage |percent )?(?:change|increase|decrease|growth|difference)? ?(?:from )?${n} (?:to|->|→) ${n}(?: (?:in|as) )?%?$`).exec(s)) && /%|change|increase|decrease|growth/.test(s) && !/difference/.test(s)) {
@@ -151,7 +151,7 @@ export function readPercent(line, ctx) {
     if (a == null || b == null) return null
     if (a === 0) return why(tx('A change from nought can\'t be a percentage.'))
     const v = ((b - a) / Math.abs(a)) * 100
-    return result({ answer: `${v > 0 ? '+' : ''}${pct(v, L, 4)}`, value: v, unit: '%', line: `${shown(a, L)} to ${shown(b, L)} = ${v >= 0 ? 'up' : 'down'} ${pct(Math.abs(v), L, 4)}`, rows: [[tx('Change'), shown(b - a, L)], [tx('As a multiple'), `${upTo(b / a, 4, L)}×`]], more: { id: 'percent' } })
+    return result({ answer: `${v > 0 ? '+' : ''}${pct(v, L, 4)}`, value: v, unit: '%', line: `${shown(a, L)} to ${shown(b, L)} = ${v >= 0 ? 'up' : 'down'} ${pct(Math.abs(v), L, 4)}`, rows: [[tx('Difference'), shown(b - a, L)], [tx('As a multiple'), `${upTo(b / a, 4, L)}×`]], more: { id: 'percent' } })
   }
   // % difference between 80 and 100 (of their average)
   if ((m = new RegExp(`^(?:% |percentage |percent )difference (?:between |of )?${n} (?:and|,|to|vs) ${n}$`).exec(s))) {
@@ -410,16 +410,16 @@ export function triangle(g) {
 }
 const SHAPES = {
   circle: [['r', tx('Radius')], (v) => Math.PI * v.r ** 2],
-  square: [['s', tx('Side')], (v) => v.s ** 2],
+  square: [['s', tx('Side length')], (v) => v.s ** 2],
   rectangle: [['l', tx('Length'), 'w', tx('Width')], (v) => v.l * v.w],
   triangle: [['b', tx('Base'), 'h', tx('Height')], (v) => (v.b * v.h) / 2],
-  trapezoid: [['a', tx('Top'), 'b', tx('Bottom'), 'h', tx('Height')], (v) => ((v.a + v.b) * v.h) / 2],
+  trapezoid: [['a', tx('Top side'), 'b', tx('Bottom side'), 'h', tx('Height')], (v) => ((v.a + v.b) * v.h) / 2],
   parallelogram: [['b', tx('Base'), 'h', tx('Height')], (v) => v.b * v.h],
   ellipse: [['a', tx('Half the long axis'), 'b', tx('Half the short axis')], (v) => Math.PI * v.a * v.b],
   sector: [['r', tx('Radius'), 'deg', tx('Angle (degrees)')], (v) => (Math.PI * v.r ** 2 * v.deg) / 360],
 }
 const SOLIDS = {
-  cube: [['s', tx('Side')], (v) => v.s ** 3, (v) => 6 * v.s ** 2],
+  cube: [['s', tx('Side length')], (v) => v.s ** 3, (v) => 6 * v.s ** 2],
   box: [['l', tx('Length'), 'w', tx('Width'), 'h', tx('Height')], (v) => v.l * v.w * v.h, (v) => 2 * (v.l * v.w + v.l * v.h + v.w * v.h)],
   sphere: [['r', tx('Radius')], (v) => (4 / 3) * Math.PI * v.r ** 3, (v) => 4 * Math.PI * v.r ** 2],
   cylinder: [['r', tx('Radius'), 'h', tx('Height')], (v) => Math.PI * v.r ** 2 * v.h, (v) => 2 * Math.PI * v.r * (v.r + v.h)],
@@ -476,18 +476,18 @@ export const CALCS = [
   {
     id: 'percent-change', mode: 'percent', name: tx('Percentage Change'), about: tx('How much a number went up or down, as a percentage.'),
     covers: ['Percentage Increase Calculator', 'Percentage Decrease Calculator'],
-    fields: [F.num('from', tx('From'), 80), F.num('to', tx('To'), 100)],
+    fields: [F.num('from', tx('Old value'), 80), F.num('to', tx('New value'), 100)],
     examples: ['% change 80 to 100', 'increase 80 by 15%'],
     read: (line) => null,
-    solve: (v, ctx) => readPercent(`% change ${N(v.from, tx('From'))} to ${N(v.to, tx('To'))}`, ctx),
+    solve: (v, ctx) => readPercent(`% change ${N(v.from, tx('Old value'))} to ${N(v.to, tx('New value'))}`, ctx),
   },
   {
     id: 'percent-difference', mode: 'percent', name: tx('Percentage Difference'), about: tx('How far apart two numbers are, as a percentage of their average.'),
     covers: ['Percentage Difference Calculator'],
-    fields: [F.num('a', tx('One'), 80), F.num('b', tx('The other'), 100)],
+    fields: [F.num('a', tx('First value'), 80), F.num('b', tx('Second value'), 100)],
     examples: ['% difference 80 and 100'],
     read: (line) => null,
-    solve: (v, ctx) => readPercent(`% difference ${N(v.a, tx('One'))} and ${N(v.b, tx('The other'))}`, ctx),
+    solve: (v, ctx) => readPercent(`% difference ${N(v.a, tx('First value'))} and ${N(v.b, tx('Second value'))}`, ctx),
   },
   {
     id: 'percent-error', mode: 'percent', name: tx('Percent Error'), about: tx('How far a measured value is from the true one, as a percentage of the true one.'),
@@ -500,7 +500,7 @@ export const CALCS = [
   {
     id: 'sum', mode: 'maths', name: tx('Calculator'), about: tx('Any sum: + − × ÷, powers, brackets, percentages, roots, logs and trigonometry (in degrees).'),
     covers: ['Calculator'],
-    fields: [F.text('expr', tx('Sum'), '(12 + 8) × 3^2', { mono: true })],
+    fields: [F.text('expr', tx('Calculation'), '(12 + 8) × 3^2', { mono: true })],
     examples: ['(12 + 8) × 3^2', '2^64', 'sqrt 50'],
     read: (line) => null,
     solve: (v, ctx) => sum(String(v.expr || ''), ctx) || why(tx('That isn\'t a sum it can read.')),
@@ -531,7 +531,7 @@ export const CALCS = [
       if (x <= 0) return why(tx('No answer: a logarithm needs a number above nought.'))
       const r = Math.log(x) / Math.log(b)
       const name = b === Math.E ? 'ln' : `log${b === 10 ? '' : `_${shown(b, ctx.locale)}`}`
-      return result({ answer: shown(fuzz(r), ctx.locale, 12), value: r, line: `${name}(${shown(x, ctx.locale)}) = ${shown(fuzz(r), ctx.locale, 12)}`, rows: [[tx('Check'), `${shown(b === Math.E ? 'e' : b, ctx.locale)}^${shown(fuzz(r), ctx.locale, 8)} = ${shown(x, ctx.locale)}`]] })
+      return result({ answer: shown(fuzz(r), ctx.locale, 12), value: r, line: `${name}(${shown(x, ctx.locale)}) = ${shown(fuzz(r), ctx.locale, 12)}`, rows: [[tx('Checked'), `${shown(b === Math.E ? 'e' : b, ctx.locale)}^${shown(fuzz(r), ctx.locale, 8)} = ${shown(x, ctx.locale)}`]] })
     },
   },
   {
@@ -549,11 +549,11 @@ export const CALCS = [
   {
     id: 'simplify', mode: 'maths', name: tx('Simplify a Fraction'), about: tx('A fraction in its lowest terms.'),
     covers: ['Simplify Fractions Calculator'],
-    fields: [F.num('p', tx('Top'), 12), F.num('q', tx('Bottom'), 18)],
+    fields: [F.num('p', tx('Top number'), 12), F.num('q', tx('Bottom number'), 18)],
     examples: ['simplify 12/18'],
     read(line) { const m = /^(?:simplify|reduce|lowest terms(?: of)?) (-?\d+)\s*\/\s*(-?\d+)$/.exec(sq(line)); return m ? { p: m[1], q: m[2] } : null },
     solve(v, { locale: L }) {
-      const p = N(v.p, tx('Top'), { whole: true }), q = N(v.q, tx('Bottom'), { whole: true })
+      const p = N(v.p, tx('Top number'), { whole: true }), q = N(v.q, tx('Bottom number'), { whole: true })
       if (q === 0) return why(tx('Can\'t divide by nought.'))
       const g = gcd2(p, q) * Math.sign(q)
       const answer = q / g === 1 ? String(p / g) : `${p / g}/${q / g}`
@@ -563,13 +563,13 @@ export const CALCS = [
   {
     id: 'decimal-fraction', mode: 'maths', name: tx('Decimal to Fraction'), about: tx('A decimal as a fraction (0.375 is 3/8; 0.333… is 1/3).'),
     covers: ['Decimal to Fraction'],
-    fields: [F.text('x', tx('Decimal'), '0.375')],
+    fields: [F.text('x', tx('Decimal number'), '0.375')],
     examples: ['0.375 as a fraction', '0.3333 to fraction'],
     read(line) { const m = /^(-?\d*\.\d+)(?:\.\.\.|…)? (?:as|to|in) (?:a )?fraction$/.exec(sq(line)) || /^(?:decimal to fraction|fraction of) (-?\d*\.\d+)(?:\.\.\.|…)?$/.exec(sq(line)); return m ? { x: m[1] + (/\.\.\.|…/.test(line) ? '…' : '') } : null },
     solve(v, { locale: L }) {
       const raw = String(v.x || '').trim()
       const repeating = /…|\.\.\.$/.test(raw)
-      const x = N(raw.replace(/…|\.\.\./g, ''), tx('Decimal'))
+      const x = N(raw.replace(/…|\.\.\./g, ''), tx('Decimal number'))
       const places = (raw.replace(/…|\.\.\./g, '').split('.')[1] || '').length
       let p, q
       // Exactly as written, unless it's a repeating one (or close to a small fraction once written to 4+ places).
@@ -600,7 +600,7 @@ export const CALCS = [
   {
     id: 'gcf', mode: 'maths', name: tx('Highest Common Factor'), about: tx('The biggest number that divides them all (GCF, GCD, HCF).'),
     covers: ['GCF Calculator'],
-    fields: [F.text('list', tx('Numbers'), '12, 18, 24')],
+    fields: [F.text('list', tx('The numbers'), '12, 18, 24')],
     examples: ['gcf 12 18 24', 'gcd(48, 180)'],
     read(line) { const m = /^(?:gcf|gcd|hcf|greatest common (?:factor|divisor)|highest common factor)(?: of)? (.+)$/.exec(sq(line)); return m && listOf(m[1]) ? { list: m[1] } : null },
     solve(v, { locale: L }) {
@@ -613,7 +613,7 @@ export const CALCS = [
   {
     id: 'lcm', mode: 'maths', name: tx('Lowest Common Multiple'), about: tx('The smallest number they all divide into (LCM).'),
     covers: ['LCM Calculator'],
-    fields: [F.text('list', tx('Numbers'), '4, 6, 10')],
+    fields: [F.text('list', tx('The numbers'), '4, 6, 10')],
     examples: ['lcm 4 6 10'],
     read(line) { const m = /^(?:lcm|least common multiple|lowest common multiple)(?: of)? (.+)$/.exec(sq(line)); return m && listOf(m[1]) ? { list: m[1] } : null },
     solve(v, { locale: L }) {
@@ -743,7 +743,7 @@ export const CALCS = [
   {
     id: 'stats', mode: 'maths', name: tx('Average and Spread'), about: tx('The mean, median and mode of a list, its range, standard deviation and variance.'),
     covers: ['Average Calculator', 'Mean, Median, Mode Calculator', 'Standard Deviation Calculator', 'Variance Calculator'],
-    fields: [F.lines('list', tx('Numbers'), '4, 8, 15, 16, 23, 42', { placeholder: tx('Separated by commas, spaces or lines') })],
+    fields: [F.lines('list', tx('The numbers'), '4, 8, 15, 16, 23, 42', { placeholder: tx('Separated by commas, spaces or lines') })],
     examples: ['mean 4, 8, 15, 16, 23, 42', 'standard deviation 2 4 4 4 5 5 7 9'],
     read(line) { const m = /^(average|avg|mean|median|mode|stats|statistics|standard deviation|std dev|stdev|stddev|sd|variance|var)(?: of)?:? ([-\d.,\s]+)$/.exec(sq(line)); return m && listOf(m[2]) ? { list: m[2], ask: m[1] } : null },
     solve(v, { locale: L }) {
@@ -755,7 +755,7 @@ export const CALCS = [
       const show = (x) => (Array.isArray(x) ? (x.length ? x.map((y) => shown(y, L)).join(', ') : tx('none (no number comes up more than once)')) : shown(x, L))
       const answer = show(main[1])
       return result({ answer, value: Array.isArray(main[1]) ? main[1][0] ?? NaN : main[1], line: `${main[0]} of ${l.length} numbers = ${answer}`,
-        rows: [[tx('Mean'), shown(s.mean, L)], [tx('Median'), shown(s.median, L)], [tx('Mode'), show(s.mode)], [tx('Count'), shown(s.n, L)], [tx('Sum'), shown(s.sum, L)], [tx('Range'), `${shown(s.range, L)} (${shown(s.min, L)} to ${shown(s.max, L)})`],
+        rows: [[tx('Mean'), shown(s.mean, L)], [tx('Median'), shown(s.median, L)], [tx('Most common'), show(s.mode)], [tx('Count'), shown(s.n, L)], [tx('Sum'), shown(s.sum, L)], [tx('Range of values'), `${shown(s.range, L)} (${shown(s.min, L)} to ${shown(s.max, L)})`],
           [tx('Standard deviation (sample)'), shown(s.sampleSd, L)], [tx('Standard deviation (population)'), shown(s.popSd, L)], [tx('Variance (sample)'), shown(s.sampleVar, L)], [tx('Variance (population)'), shown(s.popVar, L)]] })
     },
   },
@@ -1133,18 +1133,18 @@ export const CALCS = [
       if (!metres || !(kg > 0)) throw new Need(tx('Give the height with its unit: 175 cm or 5\'9".'))
       const bmi = kg / (metres * metres)
       const band = bmi < 18.5 ? tx('underweight') : bmi < 25 ? tx('a healthy weight') : bmi < 30 ? tx('overweight') : tx('obese')
-      return result({ answer: upTo(bmi, 1, L), value: roundTo(bmi, 1), line: `BMI ${upTo(bmi, 1, L)}: ${band}`, rows: [[tx('Range'), band], [tx('Healthy weight at this height'), `${upTo(18.5 * metres * metres, 1, L)}–${upTo(24.9 * metres * metres, 1, L)} kg`]], note: tx('For adults; it doesn\'t tell muscle from fat.') })
+      return result({ answer: upTo(bmi, 1, L), value: roundTo(bmi, 1), line: `BMI ${upTo(bmi, 1, L)}: ${band}`, rows: [[tx('Category'), band], [tx('Healthy weight at this height'), `${upTo(18.5 * metres * metres, 1, L)}–${upTo(24.9 * metres * metres, 1, L)} kg`]], note: tx('For adults; it doesn\'t tell muscle from fat.') })
     },
   },
   {
     id: 'random', mode: 'maths', name: tx('Random Number'), about: tx('A random whole number between two you give, from this device\'s secure random numbers.'),
     covers: ['Random Number Generator 1-100'],
-    fields: [F.num('lo', tx('From'), 1), F.num('hi', tx('To'), 100)],
+    fields: [F.num('lo', tx('Lowest'), 1), F.num('hi', tx('Highest'), 100)],
     examples: ['random 1-100', 'random number between 1 and 6'],
     read(line) { const m = /^(?:random|rand|pick a)(?: number| integer)?(?: (?:between|from))? (-?\d+) ?(?:-|to|and) ?(-?\d+)$/.exec(sq(line)); return m ? { lo: m[1], hi: m[2] } : /^random(?: number)?$/.test(sq(line)) ? { lo: 1, hi: 100 } : null },
     solve(v, ctx) {
-      const lo = N(v.lo, tx('From'), { whole: true }), hi = N(v.hi, tx('To'), { whole: true })
-      if (hi < lo) throw new Need(tx('To needs to be at least From.'))
+      const lo = N(v.lo, tx('Lowest'), { whole: true }), hi = N(v.hi, tx('Highest'), { whole: true })
+      if (hi < lo) throw new Need(tx('Highest needs to be at least Lowest.'))
       const span = hi - lo + 1
       const n = lo + secureBelow(span, ctx.random)
       return result({ answer: shown(n, ctx.locale), value: n, line: `Random from ${lo} to ${hi}: ${n}`, more: { random: true } })
