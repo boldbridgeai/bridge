@@ -57,7 +57,7 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
       return { ...head, type: approve ? 'permission' : 'question', text: clip(a.cloud.ask, 300) || null, answers: approve, pr: a.cloud.prUrl || null }
     }
     if (a.asking) return { ...head, type: 'question', text: clip(a.asking.title, 300), count: a.asking.count || 1 }
-    const yes = q?.simple?.length && /^yes\b/i.test(q.simple[0].title) && q.simple.some((o) => /^no\b/i.test(o.title))
+    const yes = q?.simple?.length && (/^(?:approve|allow)\b/i.test(q.simple[0].title) || (/^yes\b/i.test(q.simple[0].title) && q.simple.some((o) => /^no\b/i.test(o.title))))
     const [ask, about] = String(q?.text || '').split('\n')
     return { ...head, type: yes ? 'permission' : 'question', text: ask ? clip(ask, 300) : null, about: about ? clip(about, 200) : null, answers: q?.simple?.map((o) => ({ n: o.n, title: o.title })) || null, qid: q?.id || null }
   }
