@@ -266,6 +266,8 @@ export const TOOLS = [
   { id: 'qr', group: 'text', color: 'indigo', icon: 'qr', name: tx('Make a QR Code'), about: tx('A QR code for a link or some text, to show or save as a picture.'), local: true, files: 'none',
     words: 'qr code generator link barcode scan',
     fields: [{ id: 'text', type: 'paste', rows: 2, label: tx('Link or text'), placeholder: tx('https://example.com') }] },
+  { id: 'qr-vault', group: 'text', color: 'indigo', icon: 'scan', name: tx('Scan & Save QR'), about: tx('Scan QR codes with your camera or from a photo, make Wi-Fi or link codes, and keep them offline on this device.'), local: true, files: 'none',
+    words: 'qr scan scanner save vault wallet wifi barcode camera photo pass ticket card offline' },
 
   // ---------- Audio & Video ----------
   // Bridge AI's own Transcribe, here too (Meetings' dialog opens for it).

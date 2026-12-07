@@ -9,6 +9,8 @@ import Calculate from './Calculate.jsx'
 import { caps as appCaps, copySecret } from '../../phonetools/native.js'
 import { Field } from './fields.jsx'
 import { askChief } from './toolsapi.js'
+import QrVaultTool from './QrVaultTool.jsx'
+import { saveQrItem } from './qrVaultStore.js'
 
 // A local tool's form with no file (src/tools.js local): what you type or paste, its options, and
 // what comes of it, worked out here as you type (src/textkit.js): no model, nothing sent anywhere,
@@ -113,7 +115,8 @@ function Qr({ text }) {
       <img className="tl-qr" src={st.url} alt={t('QR code for {text}', { text: text.slice(0, 80) })} />
       <div className="tl-acts">
         {canDownload && !iosApp && <button type="button" className="btn small" onClick={() => saveHere(bytes(), 'QR code.png', 'image/png')}><Icon name="download" size={12} /> {t('Save')}</button>}
-        {typeof window.ClipboardItem === 'function' && navigator.clipboard?.write && <button type="button" className="btn small" onClick={copyImage}><Icon name="copy" size={12} /> {said || t('Copy')}</button>}
+        <button type="button" className="btn small" onClick={() => { saveQrItem({ text, source: 'make' }); say(t('Kept in Vault')) }}><Icon name="pin" size={12} /> {said === t('Kept in Vault') ? said : t('Keep in Vault')}</button>
+        {typeof window.ClipboardItem === 'function' && navigator.clipboard?.write && <button type="button" className="btn small" onClick={copyImage}><Icon name="copy" size={12} /> {said === t('Copied') || said === t('Couldn\'t copy it here.') ? said : t('Copy')}</button>}
       </div>
       {iosApp && <Line>{t('Touch and hold the code to save or share it.')}</Line>}
     </div>
@@ -470,6 +473,8 @@ export default function Instant({ tool, f, setF, v, setV, onChoose = null, onClo
 
   // (Calculate and Convert, on the phone's own: the one box the computer has, shared/calc.)
   if (id === 'calc') return <Calculate onClose={onClose} where={where} />
+  // (Scan and Save QR: its own scanner, maker and vault, kept on this device.)
+  if (id === 'qr-vault') return <QrVaultTool onClose={onClose} />
   // (A password shows first, its choices under it.)
   const first = id === 'password'
   const shown = result && <div className="tl-result" role="status" aria-live="polite">{result}</div>
