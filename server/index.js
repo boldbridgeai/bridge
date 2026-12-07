@@ -171,6 +171,7 @@ import { machine } from './machine.js'
 import { osVersion, chipOf, memoryRange, coreRange } from './system.js'
 import * as transfers from './transfers.js'
 import * as passit from './passit.js'
+import { writeSecret as copyPassword } from './clipboard.js'
 import { LIMITS as PASS_LIMITS, FILE_MAX as PASS_FILE_MAX, IMAGE_TYPES as PASS_IMAGE_TYPES } from '../shared/passit.js'
 import * as backup from './backup.js'
 import * as backupFolder from './backupfolder.js'
@@ -4361,8 +4362,11 @@ app.post('/api/tools/run', toolsOff, async (req, res) => {
     const out = door === 'cli' && typeof b.out === 'string' && b.out ? b.out : null
     // (Look in Downloads, which has macOS ask, only when a person pressed it.)
     const opts = b.tool === 'space-recs' && spacePerson(req)?.as !== 'window' ? { ...b.opts, downloads: false } : b.opts || {}
-    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts, door, here: atComputer(req), phone: isPhone(req), out }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
-  } catch (e) { res.status(e.code === 'toolOff' ? 403 : e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.code === 'toolOff' ? { code: 'toolOff' } : {}), ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
+    // (Post-Quantum Check reaches other computers: only for a person, this computer's own window or
+    // your phone, as Recommendations' Trash is: tools/index.js.)
+    const person = TOOLS_BY_ID.get(b.tool)?.person ? spacePerson(req)?.as || null : null
+    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts, door, here: atComputer(req), phone: isPhone(req), out, person }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
+  } catch (e) { res.status(e.code === 'toolOff' || e.code === 'person' ? 403 : e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.code === 'toolOff' || e.code === 'person' ? { code: e.code } : {}), ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
 })
 // The jobs running here and the ones that ended lately, wherever they were started, and whether the
 // computer is kept awake for them (Home, the Tools page, the phone).
@@ -4405,6 +4409,16 @@ app.get('/api/tools/jobs/:id', toolsOff, async (req, res) => {
   res.json(tools.get(req.params.id))
 })
 app.post('/api/tools/jobs/:id/stop', toolsOff, wrap((req) => tools.stop(req.params.id)))
+// Password Generator's Copy, in this computer's own window (Instant.jsx): onto the clipboard marked
+// as a password manager marks one, kept to this computer and off it again after 90 seconds
+// (clipboard.js writeSecret). Only the window: a phone copies to its own clipboard, and nothing else
+// here may put one there. (Password Generator works on with the tools off: it's the window's own.)
+app.post('/api/tools/password/copy', async (req, res) => {
+  if (spacePerson(req)?.as !== 'window') return res.status(403).json({ error: 'Only this computer\'s own Bridge AI window copies a password here.', code: 'person' })
+  const text = typeof req.body?.text === 'string' ? req.body.text : ''
+  if (!text || text.length > 300) return res.status(400).json({ error: 'There\'s no password to copy.' })
+  try { res.json(await copyPassword(text)) } catch (e) { res.status(e.code === 'unavailable' ? 409 : 502).json({ error: e.message, code: e.code || null }) }
+})
 // Calculate and Convert's currency rates (rates.js): fetched only when asked (?fresh=1 asks again);
 // ?kept=1 says what's kept without fetching. (Not Tools': the calculator works with Tools off.)
 app.get('/api/calc/rates', wrap((req) => (req.query.kept === '1' ? { rates: calcRates.last() } : calcRates.rates({ fresh: req.query.fresh === '1' }).then((r) => ({ rates: r })))))
@@ -4412,7 +4426,7 @@ app.get('/api/calc/rates', wrap((req) => (req.query.kept === '1' ? { rates: calc
 // what it found last, kept here, and how the run now is going, for this computer's window and a
 // phone alike. ?folder: the one picked (What's Using Space, Disk Speed), for its disk.
 app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
-  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req), person: req.params.id === 'space-recs' ? spacePerson(req)?.as || null : null })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req), person: ['space-recs', 'pq-check'].includes(req.params.id) ? spacePerson(req)?.as || null : null })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
 })
 // What's Using Space's Recommendations, ticked and OK'd, to the Trash (tools/space.js): from this
 // computer's window or a phone, each path as the person saw it, and only one the last look found.

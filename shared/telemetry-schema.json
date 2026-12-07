@@ -190,6 +190,7 @@
     "tools.run.battery": "Times Battery Health read the battery (Tools, on the computer)",
     "tools.run.disk-speed": "Times Disk Speed ran (Tools: its test, on the computer)",
     "tools.run.space-recs": "Times What's Using Space's Recommendations looked for what can go (Tools, on the computer)",
+    "tools.run.pq-check": "Times Post-Quantum Check checked a website or server (Tools, on the computer; never which)",
     "tools.space.trashed": "Times what was ticked in What's Using Space's Recommendations went to the Trash, after an OK (never which, or how much)",
     "tools.run.other": "Times another tool ran (Tools)",
     "tools.from.menu": "Tools run from a right-click on files in Files or Studio",

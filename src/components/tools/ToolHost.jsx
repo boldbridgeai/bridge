@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
-import { ToolDialog, ToolPicker, JobTray, AskForm, MachineTool, ScreenshotStudio } from '../../lazy.jsx'
+import { ToolDialog, ToolPicker, JobTray, AskForm, MachineTool, SecurityCheck, ScreenshotStudio } from '../../lazy.jsx'
 import { useTools, useJobs, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
 import { api, refetch, viaRelay, phoneApp } from '../../api.js'
 import { fmtSize } from '../files/fsapi.js'
@@ -22,8 +22,8 @@ const PhoneHost = viaRelay ? lazy(() => import('../../phonetools/PhoneHost.jsx')
 // that asks nothing; a tool with a screen of its own (Network Speed, What's Using Space, Battery
 // Health, Disk Speed: MachineTool.jsx; tab: the part of it to open at, What's Using Space's
 // Recommendations or Overview), also when it's asked for by its old name as a job for Chief of
-// Staff; Screenshot Studio, with the picture it was opened for (ScreenshotStudio.jsx); and the tray
-// of jobs run from this window.
+// Staff, and Post-Quantum Check (SecurityCheck.jsx); Screenshot Studio, with the picture it was
+// opened for (ScreenshotStudio.jsx); and the tray of jobs run from this window.
 
 // A file of this device's, as a tool takes it: its path when the desktop app has one (so what's made
 // goes beside it), else the file itself, sent when it runs.
@@ -138,7 +138,9 @@ export default function ToolHost() {
       {over && createPortal(<div className="tf-over tl-over" aria-hidden="true"><div><Icon name="toolbox" size={22} /><b>{t('Drop for tools')}</b><span className="small">{t('PDFs, pictures and documents')}</span></div></div>, document.body)}
       {open?.tool && <ToolDialog cat={cat} tool={open.tool} files={open.files} door={open.door} onClose={() => setOpen(null)} onJob={(id) => setInForm((s) => new Set([...s, id]))} />}
       {open?.ask && <AskForm cat={cat} ask={open.ask} files={open.files} onClose={() => setOpen(null)} />}
-      {open?.screen && <MachineTool key={`${open.screen.id}:${open.tab || ''}`} cat={cat} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />}
+      {open?.screen && (open.screen.id === 'pq-check'
+        ? <SecurityCheck key={open.screen.id} tool={open.screen} door={open.door} onClose={() => setOpen(null)} />
+        : <MachineTool key={`${open.screen.id}:${open.tab || ''}`} cat={cat} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />)}
       {open?.studio && <ScreenshotStudio tool={open.studio} files={open.files} onClose={() => setOpen(null)} />}
       {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
       {jobs.length > 0 && <JobTray hidden={open?.tool ? inForm : new Set()} />}

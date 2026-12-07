@@ -10,10 +10,12 @@
 //       where macOS would ask first (macOS 15.4 and later) it isn't read at all: {"access":"ask"}.
 //   bridgeclip write [--board name]      JSON on stdin: {"text":"…"} or {"url":"…"} or {"image":
 //       "<file>","type":"image/png"} or {"file":"<file>"}, with "own":true (it came from another of
-//       your devices) or "concealed":true (a password: what Password Generator copies), or "types":
-//       [a password manager's other marks] (the tests)
+//       your devices) or "concealed":true (a password: what Password Generator copies, kept to this
+//       Mac, not Universal Clipboard), or "types": [a password manager's other marks] (the tests)
 //   bridgeclip watch [--board name] [--every ms]   a line {"count":n} each time it changes (only its
 //       change count is looked at, which macOS never asks about)
+//   bridgeclip count [--board name]      its change count alone, {"count":n}: whether what Bridge AI
+//       put there is still there (Password Generator's, before it's taken off), with nothing on it read
 //   bridgeclip clear --board name        a board of its own let go (the tests')
 // --board: a pasteboard of its own by that name instead of the one you copy to (the tests use one,
 // so your clipboard is never touched, and macOS never asks). Exits 1 with one plain sentence on
@@ -32,7 +34,7 @@ func json(_ obj: [String: Any]) {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-guard let cmd = args.first else { fail("usage: bridgeclip read|write|watch|clear [--board name]") }
+guard let cmd = args.first else { fail("usage: bridgeclip read|write|watch|count|clear [--board name]") }
 func opt(_ name: String) -> String? { args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
 let boardName = opt("--board")
 let board: NSPasteboard = boardName.map { NSPasteboard(name: NSPasteboard.Name($0)) } ?? .general
@@ -121,7 +123,8 @@ func write() {
   if (m["concealed"] as? Bool) == true { item.setData(Data(), forType: concealed) }
   // (The tests: a password manager's other marks, as one would put them.)
   for t in (m["types"] as? [String] ?? []) where marks[t] != nil { item.setData(Data(), forType: NSPasteboard.PasteboardType(t)) }
-  board.clearContents()
+  // (A password stays on this Mac: not Universal Clipboard's, to your other Apple devices.)
+  if (m["concealed"] as? Bool) == true { board.prepareForNewContents(with: .currentHostOnly) } else { board.clearContents() }
   if !board.writeObjects([item]) { fail("macOS didn't take it onto the clipboard.") }
   json(["count": board.changeCount])
 }
@@ -143,10 +146,11 @@ switch cmd {
 case "read": read()
 case "write": write()
 case "watch": watch()
+case "count": json(["count": board.changeCount])
 case "clear":
   guard boardName != nil else { fail("Only a board of its own is let go.") }
   board.clearContents()
   board.releaseGlobally()
   json(["ok": true])
-default: fail("usage: bridgeclip read|write|watch|clear [--board name]")
+default: fail("usage: bridgeclip read|write|watch|count|clear [--board name]")
 }
