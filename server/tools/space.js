@@ -1,8 +1,9 @@
 // What's Using Space's Recommendations (src/tools.js space-recs, a part of What's Using Space's
 // screen): what can go from this computer, how much each gives back, and whether it comes back by
 // itself (a cache refills, a build is made again). It only reads names, sizes and dates, never what
-// a file says, in a fixed list of places: Xcode's build files and unused simulators, older iPhone
-// backups, npm's, pnpm's, Cargo's and Homebrew's caches, what Docker says it could free, disk images
+// a file says, in a fixed list of places: Xcode's build files, unused simulators and the iPhone
+// symbols it copies, older iPhone backups, npm's, pnpm's, Yarn's, pip's, Cargo's and Homebrew's
+// caches, what Docker says it could free, disk images
 // in Downloads you haven't touched in 90 days and the second copies of downloads, and apps not
 // opened in six months with the files they leave in your Library. Sizes are worked out here, file by
 // file (the room each takes on the disk), as What's Using Space measures.
@@ -16,7 +17,6 @@
 // said OK, in this computer's own window or on your phone, which names the computer (personOf). Only
 // a path this look found, of the kind it found, still the very file it found and unchanged since, is
 // moved, and only once it's been moved aside in its own folder and checked again (trash below).
-import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -151,6 +151,13 @@ const CACHES = {
   pnpm: { name: 'pnpm\'s store', sub: 'Downloaded again when a project needs it', where: () => (isMac() ? [path.join(LIB(), 'pnpm', 'store'), path.join(LIB(), 'Caches', 'pnpm')] : isWin() ? [path.join(local(), 'pnpm', 'store'), path.join(local(), 'pnpm-cache')] : [path.join(HOME(), '.local', 'share', 'pnpm', 'store'), path.join(HOME(), '.cache', 'pnpm')]) },
   cargo: { name: 'Cargo\'s cache', sub: 'Crates downloaded again on the next build', where: () => [path.join(HOME(), '.cargo', 'registry', 'cache'), path.join(HOME(), '.cargo', 'registry', 'src'), path.join(HOME(), '.cargo', 'git', 'checkouts')] },
   homebrew: { name: 'Homebrew\'s downloads', sub: 'Downloaded again when something is installed', where: () => (isMac() ? [path.join(LIB(), 'Caches', 'Homebrew')] : isWin() ? [] : [path.join(HOME(), '.cache', 'Homebrew')]) },
+  // (Yarn 1's: a project's node_modules are copies. Not Yarn 2 and later's ~/.yarn/berry/cache: a
+  // Plug'n'Play project runs from it, and wouldn't until installed again.)
+  yarn: { name: 'Yarn\'s cache', sub: 'Downloaded again when a project needs it', where: () => [isMac() ? path.join(LIB(), 'Caches', 'Yarn') : isWin() ? path.join(local(), 'Yarn', 'Cache') : path.join(HOME(), '.cache', 'yarn')] },
+  pip: { name: 'pip\'s cache', sub: 'Downloaded again when a package is installed', where: () => [isMac() ? path.join(LIB(), 'Caches', 'pip') : isWin() ? path.join(local(), 'pip', 'Cache') : path.join(HOME(), '.cache', 'pip')] },
+  // The symbols Xcode copies from each iPhone and iPad you've run an app on, copied again when it's
+  // next connected.
+  devicesupport: { name: 'Xcode\'s iPhone symbols', sub: 'Copied again from your iPhone when you next connect it', where: () => (isMac() ? [path.join(LIB(), 'Developer', 'Xcode', 'iOS DeviceSupport')] : []) },
 }
 const DERIVED = () => path.join(LIB(), 'Developer', 'Xcode', 'DerivedData')
 const SIMS = () => path.join(LIB(), 'Developer', 'CoreSimulator', 'Devices')
@@ -214,9 +221,9 @@ const prog = (bin, args, { timeout = 30_000, signal, env = null } = {}) => new P
 })
 // Every app Spotlight knows with this bundle id, anywhere (an in-use copy in a subfolder, or on another
 // disk): mdfind's paths. BRIDGE_MDFIND (tests): a stand-in, or "none".
-const mdfindBin = () => (process.env.BRIDGE_MDFIND === 'none' ? null : process.env.BRIDGE_MDFIND || (fs.existsSync('/usr/bin/mdfind') ? '/usr/bin/mdfind' : null))
+const mdfindBin = async () => (process.env.BRIDGE_MDFIND === 'none' ? null : process.env.BRIDGE_MDFIND || (await there('/usr/bin/mdfind') ? '/usr/bin/mdfind' : null))
 async function withId(id, signal) {
-  const bin = mdfindBin()
+  const bin = await mdfindBin()
   if (!bin || !idOk(id)) return []
   return (await prog(bin, [`kMDItemCFBundleIdentifier == "${id}"`], { timeout: 15_000, signal })).out.split('\n').map((l) => l.trim()).filter((l) => l && !/\/\.Trash(es)?\//.test(l))
 }
@@ -238,10 +245,11 @@ async function spotlight(apps, signal) {
 // its own (docker system prune). BRIDGE_DOCKER (tests): a stand-in, or "none".
 // Only Docker Desktop's own (inside its app, which macOS guards) or the system's: never one in a folder
 // any program of yours could put another in, run with what Bridge AI may read.
-const dockerBin = () => {
+const dockerBin = async () => {
   const own = process.env.BRIDGE_DOCKER
   if (own) return own === 'none' ? null : own
-  return ['/Applications/Docker.app/Contents/Resources/bin/docker', '/usr/bin/docker'].find((p) => fs.existsSync(p)) || null
+  for (const p of ['/Applications/Docker.app/Contents/Resources/bin/docker', '/usr/bin/docker']) if (await there(p)) return p
+  return null
 }
 // Run with nothing of yours: the system's PATH, an empty settings folder (no contexts that run other
 // programs, no plugins, no credentials), and its own socket named.
@@ -305,7 +313,7 @@ export async function recommend(c) {
 
   // Docker: what it says it could free, said with how (it isn't moved: Docker frees its own).
   say('docker')
-  const docker = dockerBin()
+  const docker = await dockerBin()
   if (docker) {
     const de = await dockerEnv()
     const r = await prog(docker, ['system', 'df', '--format', '{{json .}}'], { timeout: 15_000, signal: c.signal, env: de.env }).finally(de.done)
@@ -523,7 +531,7 @@ export async function trash({ at, items, here = true, by = null } = {}) {
   if (!Array.isArray(items) || !items.length) throw why('Nothing was picked to move to the Trash.', null)
   // (More than any look finds: refused whole, so nothing is left out unsaid.)
   if (items.length > 500 || items.some((x) => (Array.isArray(x?.paths) ? x.paths.length : 0) > 10_000)) throw why('That\'s more than one look finds.', 'Look again, and pick them again.')
-  if (isMac() && !here && !process.env.BRIDGE_TRASH && !fs.existsSync('/usr/bin/trash')) throw why('On this Mac, Finder moves things to the Trash, and macOS asks about that at the computer first.', 'Move them to the Trash from Bridge AI on the computer itself.')
+  if (isMac() && !here && !process.env.BRIDGE_TRASH && !(await there('/usr/bin/trash'))) throw why('On this computer, Finder moves things to the Trash, and macOS asks about that at the computer first.', 'Move them to the Trash from Bridge AI on the computer itself.')
   moving = (async () => {
     const moved = [], failed = []
     const running = items.some((x) => String(x?.id || '').startsWith('app:')) ? await runningNow() : []

@@ -2,7 +2,8 @@
 // folder of the test's own (never anyone's), with stand-ins for Spotlight (stand-ins/mdls.cjs), Docker
 // (stand-ins/docker.cjs) and the Trash (stand-ins/trash.cjs: into a folder in that home).
 //   What it finds and its maths: Xcode's build files, simulators not used in 6 months (by their
-//   files' dates), npm's, pnpm's, Cargo's and Homebrew's caches (and nothing else of theirs), what
+//   files' dates), npm's, pnpm's, Yarn's, pip's, Cargo's and Homebrew's caches and the iPhone symbols
+//   Xcode copies (and nothing else of theirs: not Yarn 2's cache a project runs from), what
 //   Docker says it could free (said, never counted to go), older iPhone backups (only with Full Disk
 //   Access), disk images in Downloads past 90 days and second copies of downloads (only once
 //   Downloads may be looked in, or Look in Downloads at the computer), apps not opened in 6 months
@@ -75,6 +76,11 @@ W('.cargo/registry/cache/index/serde.crate', 200 * KB)
 W('.cargo/registry/src/index/serde/lib.rs', 150 * KB)
 W('.cargo/bin/cargo', 400 * KB) // Cargo itself: never
 W('Library/Caches/Homebrew/downloads/node.tar.gz', 350 * KB)
+W('Library/Caches/Yarn/v6/npm-left-pad-1.3.0/package.json', 220 * KB)
+W('.yarn/berry/cache/left-pad-npm-1.3.0.zip', 300 * KB) // Yarn 2's: a project may run from it, never
+W('Library/Caches/pip/http-v2/a/b/wheel', 260 * KB)
+W('Library/Developer/Xcode/iOS DeviceSupport/iPhone15,2 18.1 (22B83)/Symbols/usr/lib/dyld', 700 * KB)
+W('Library/Developer/Xcode/UserData/KeyBindings/mine.idekeybindings', 120 * KB) // Xcode's settings: never
 // iPhone backups: one not made again in months, one this week.
 W('Library/Application Support/MobileSync/Backup/OLDPHONE/Manifest.db', 700 * KB)
 age('Library/Application Support/MobileSync/Backup/OLDPHONE', 200)
@@ -167,6 +173,9 @@ await part('what it finds, and its maths', async () => {
   ok(paths(it.pnpm).join() === '~/Library/Caches/pnpm,~/Library/pnpm/store' && it.pnpm.size === room('Library/pnpm/store') + room('Library/Caches/pnpm'), 'pnpm: its store and its cache, added up', it.pnpm)
   ok(paths(it.cargo).join() === '~/.cargo/registry/cache,~/.cargo/registry/src' && !JSON.stringify(r).includes('.cargo/bin'), 'Cargo: its downloaded crates, never Cargo itself (.cargo/bin)', paths(it.cargo))
   ok(paths(it.homebrew).join() === '~/Library/Caches/Homebrew', 'Homebrew: its downloads', paths(it.homebrew))
+  ok(paths(it.yarn).join() === '~/Library/Caches/Yarn' && it.yarn.regrows && it.yarn.tick && it.yarn.size === room('Library/Caches/Yarn') && !JSON.stringify(r).includes('.yarn/berry'), 'Yarn: its cache (Yarn 1\'s), back by itself, ticked; never Yarn 2\'s, which a project may run from', paths(it.yarn))
+  ok(paths(it.pip).join() === '~/Library/Caches/pip' && it.pip.regrows && it.pip.size === room('Library/Caches/pip'), 'pip: its cache', paths(it.pip))
+  ok(paths(it.devicesupport).join() === '~/Library/Developer/Xcode/iOS DeviceSupport' && it.devicesupport.regrows && it.devicesupport.tick && it.devicesupport.size === room('Library/Developer/Xcode/iOS DeviceSupport') && !JSON.stringify(r).includes('UserData'), 'Xcode\'s iPhone symbols: the folder it copies them to, back when the phone is next connected; never Xcode\'s own settings beside it', paths(it.devicesupport))
   ok(it.docker?.advice === 'docker system prune' && it.docker.size === 1.2e9 + 300e6 + 512.5e6 && !it.docker.paths.length && !it.docker.tick, 'Docker: what it says it can free (its images, volumes and build cache), with how; nothing of it to move', it.docker)
   ok(paths(it.iphone).join() === '~/Library/Application Support/MobileSync/Backup/OLDPHONE' && it.iphone.kept === 1 && !it.iphone.tick && !it.iphone.regrows, 'iPhone backups: the one not made again in 90 days (the newer kept), not ticked, never back by itself', it.iphone)
   ok(!it['disk-images'] && !it.duplicates && r.skipped.some((x) => x.id === 'downloads' && x.why === 'asks'), 'Downloads, not let in yet: not looked in, and said', r.skipped)
@@ -238,12 +247,16 @@ await part('where it can\'t run: Linux and Windows', async () => {
   W('.local/share/pnpm/store/v3/x', 300 * KB)
   W('.cache/Homebrew/downloads/x.tar.gz', 300 * KB)
   W('AppData/Local/npm-cache/_cacache/x', 300 * KB)
+  W('.cache/yarn/v6/x', 300 * KB); W('.cache/pip/http/x', 300 * KB)
+  W('AppData/Local/Yarn/Cache/v6/x', 300 * KB); W('AppData/Local/pip/Cache/http/x', 300 * KB)
   let r = (await look({}, {}, { BRIDGE_SPACE_OS: 'linux' })).out
   let ids = r.items.map((x) => x.id)
+  ok(paths(byId(r).yarn).join() === '~/.cache/yarn' && paths(byId(r).pip).join() === '~/.cache/pip' && !byId(r).devicesupport, 'Linux: Yarn\'s and pip\'s caches where they keep them there; no Xcode symbols', ids)
   ok(!ids.some((x) => ['xcode', 'simulators', 'iphone'].includes(x) || x.startsWith('app:')) && !r.skipped.some((x) => ['iphone', 'apps'].includes(x.id)) && paths(byId(r).pnpm).join() === '~/.local/share/pnpm/store' && paths(byId(r).homebrew).join() === '~/.cache/Homebrew' && paths(byId(r).npm).join() === '~/.npm/_cacache', 'Linux: no Xcode, simulators, iPhone backups or apps (nor a word of them); its own pnpm and Homebrew folders', ids)
   r = (await look({}, {}, { BRIDGE_SPACE_OS: 'win32', LOCALAPPDATA: path.join(H, 'AppData', 'Local') })).out
   ids = r.items.map((x) => x.id)
   ok(paths(byId(r).npm).join() === '~/AppData/Local/npm-cache/_cacache' && !byId(r).homebrew && !ids.some((x) => x.startsWith('app:')), 'Windows: npm\'s cache where it keeps it there, and no Homebrew', ids)
+  ok(paths(byId(r).yarn).join() === '~/AppData/Local/Yarn/Cache' && paths(byId(r).pip).join() === '~/AppData/Local/pip/Cache' && !byId(r).devicesupport, 'Windows: Yarn\'s and pip\'s caches where they keep them there; no Xcode symbols', ids)
 })
 
 // ---------- To the Trash ----------
@@ -258,15 +271,15 @@ await part('to the Trash: what was ticked and shown', async () => {
   staged.length = 0
   const stale = await fails(env(BASE, () => sp.trash({ at: 'then', items: [want(it.xcode)] }))())
   ok(stale?.said && /changed since you looked/.test(stale.message), 'a look that has changed since: refused, said')
-  const m = await env(BASE, () => sp.trash({ at: r.at, items: [want(it.xcode), want(it.npm), want(it.duplicates)] }))()
-  ok(m.moved.length === 4 && !m.failed.length && m.bytes === it.xcode.size + it.npm.size + it.duplicates.size, 'what was ticked moved, its size what came back', m)
-  ok(staged.length === 4 && staged.every((x) => /[\\/]\.bridge-moving-[^\\/]+[\\/][^\\/]+$/.test(x)) && !fs.readdirSync(path.join(H, 'Library/Developer/Xcode/DerivedData')).some((n) => n.startsWith('.bridge-moving-')), 'each went aside first, into a folder of its own beside it, checked there, then to the Trash; nothing left behind of that', staged)
+  const m = await env(BASE, () => sp.trash({ at: r.at, items: [want(it.xcode), want(it.npm), want(it.duplicates), want(it.devicesupport)] }))()
+  ok(m.moved.length === 5 && !m.failed.length && m.bytes === it.xcode.size + it.npm.size + it.duplicates.size + it.devicesupport.size, 'what was ticked moved, its size what came back', m)
+  ok(staged.length === 5 && staged.every((x) => /[\\/]\.bridge-moving-[^\\/]+[\\/][^\\/]+$/.test(x)) && !fs.readdirSync(path.join(H, 'Library/Developer/Xcode/DerivedData')).some((n) => n.startsWith('.bridge-moving-')), 'each went aside first, into a folder of its own beside it, checked there, then to the Trash; nothing left behind of that', staged)
   ok(!exists('Library/Developer/Xcode/DerivedData/App-abc') && !exists('.npm/_cacache') && !exists('Downloads/Report (1).pdf') && exists('Library/Developer/Xcode/DerivedData') && exists('.npm/_logs/debug.log') && exists('Downloads/Report.pdf'), 'gone from where they were; DerivedData itself, npm\'s logs and the original download stay')
-  ok(['App-abc', 'Lib-def', '_cacache', 'Report (1).pdf'].every((n) => inTrash().includes(n)), 'in the Trash (the test\'s own), to put back', inTrash())
+  ok(['App-abc', 'Lib-def', '_cacache', 'Report (1).pdf', 'iOS DeviceSupport'].every((n) => inTrash().includes(n)) && exists('Library/Developer/Xcode/UserData'), 'in the Trash (the test\'s own), to put back; Xcode\'s settings beside its symbols stay', inTrash())
   const after = machine.keptOf('space-recs')[0]
   ok(after.at === r.at && !byId(after).xcode && !byId(after).npm && !byId(after).duplicates && byId(after).cargo && after.total === r.total - m.bytes, 'what went comes off the look; the rest stay, the total less what went', after.items.map((x) => x.id))
   const f = sp.freed()
-  ok(f?.bytes === m.bytes && f.n === 4, 'what came back, kept for Home', f)
+  ok(f?.bytes === m.bytes && f.n === 5, 'what came back, kept for Home', f)
 })
 
 await part('to the Trash: anything else refused', async () => {
@@ -279,6 +292,9 @@ await part('to the Trash: anything else refused', async () => {
   // Another item's path under this one's id.
   m = await one([{ id: 'cargo', paths: [it.homebrew.paths[0].p] }])
   ok(!m.moved.length && m.failed.length === 1 && exists('Library/Caches/Homebrew'), 'another item\'s path under this one: refused', m.failed)
+  // Yarn 2's cache, or Xcode's settings, named under a cache of theirs.
+  m = await one([{ id: 'yarn', paths: ['~/.yarn/berry/cache'] }, { id: 'pip', paths: ['~/Library/Developer/Xcode/UserData'] }])
+  ok(!m.moved.length && m.failed.length === 2 && m.failed.every((f) => /isn't one this look found/.test(f.why)) && exists('.yarn/berry/cache') && exists('Library/Developer/Xcode/UserData'), 'Yarn 2\'s cache, or Xcode\'s settings, named under a cache: refused, left', m.failed)
   // Docker's advice: nothing to move.
   m = await one([{ id: 'docker', paths: ['~'] }])
   ok(!m.moved.length && /isn't one of these/.test(m.failed[0]?.why), 'Docker\'s: nothing of it moves', m.failed)

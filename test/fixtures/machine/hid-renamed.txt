@@ -1,0 +1,13 @@
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x100000a1b, registered, matched, active, busy 0 (0 ms), retain 7>
+    {
+      "Product" = "Magic Keyboard"
+      "DeviceAddress" = "aa-bb-cc-dd-ee-01"
+      "BatteryPercent" = 74
+    }
+    
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x100000a2c, registered, matched, active, busy 0 (0 ms), retain 7>
+    {
+      "Product" = "Magic Trackpad"
+      "DeviceAddress" = "aa-bb-cc-dd-ee-03"
+      "BatteryPercent" = 40
+    }

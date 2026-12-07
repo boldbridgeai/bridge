@@ -88,12 +88,13 @@ export async function diskOf(dir) {
   const free = Number(s.bavail) * Number(s.bsize)
   return { total, free, used: Math.max(0, total - free) }
 }
-// The drive a folder is on, by its name (Macintosh HD), from the drives the server knows.
-async function diskName(dir) {
+// The drive a folder is on, from the drives the server knows ({ dir, label, boot }), and its name
+// (Macintosh HD).
+async function driveOf(dir) {
   const list = await deps.drives?.().catch(() => []) || []
-  const hit = list.filter((d) => under(dir, d.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
-  return hit?.label || null
+  return list.filter((d) => under(dir, d.dir)).sort((a, b) => b.dir.length - a.dir.length)[0] || null
 }
+const diskName = async (dir) => (await driveOf(dir))?.label || null
 // Nearly full: what would be left after `more` bytes is under 5% of the disk, or under 2 GB.
 export const nearlyFull = (disk, more = 0) => disk.free - more < Math.max(disk.total * 0.05, 2e9)
 
@@ -327,7 +328,9 @@ export async function netSpeed(c, more = {}) {
 // the kernel's /sys/class/power_supply. A computer with no battery doesn't offer it at all. On a Mac,
 // with it: the charger's watts, the apps using the most power now (top's energy impact, by app) and
 // the batteries of AirPods, keyboards, trackpads and mice (Bluetooth's report, and the registry's
-// for what it leaves out), each read as the battery is: no question asked of macOS.
+// for what it leaves out), each read as the battery is: no question asked of macOS. From the
+// battery's registry too: its temperature, and whether it's draining while plugged in (the charger
+// gives less than the computer uses), said with what to do, as a charger too slow to charge it is.
 const flag = (x) => x === true || String(x).toUpperCase() === 'TRUE' || x === 'Yes'
 const percent = (x) => { const m = /(\d+(?:\.\d+)?)\s*%?/.exec(String(x ?? '')); return m ? Number(m[1]) : null }
 // Worked out from what it holds, where the computer doesn't say (as macOS does at 80%).
@@ -354,11 +357,14 @@ export function parseSystemProfiler(json) {
 }
 // ioreg -rn AppleSmartBattery: its keys at the top ("CycleCount" = 37) and in BatteryData
 // (DesignCapacity=4629). What it holds compared with new: its nominal (else raw, else Intel's)
-// full charge over its design capacity.
+// full charge over its design capacity. Its temperature, in hundredths of a degree (3012: 30.1 °C),
+// and the current into it, in mA: under -100 with a charger in, it's draining while plugged in.
+// (ioreg prints a negative current as its 64 bits unsigned: 18446744073709550616 is -1000.)
 export function parseIoreg(text) {
   const s = String(text || '')
   if (!/AppleSmartBattery|CycleCount|DesignCapacity/.test(s)) return null
   const key = (k) => { const m = new RegExp(`[\\s{,"]${k}"?\\s*=\\s*(-?\\d+)`).exec(s); return m ? Number(m[1]) : null }
+  const signed = (k) => { const m = new RegExp(`[\\s{,"]${k}"?\\s*=\\s*(-?\\d{1,20})\\b`).exec(s); if (!m) return null; try { return Number(BigInt.asIntN(64, BigInt(m[1]))) } catch { return null } }
   const yes = (k) => { const m = new RegExp(`"${k}"\\s*=\\s*(Yes|No)`).exec(s); return m ? m[1] === 'Yes' : null }
   const design = key('DesignCapacity')
   const full = key('NominalChargeCapacity') ?? key('AppleRawMaxCapacity') ?? (key('MaxCapacity') > 100 ? key('MaxCapacity') : null)
@@ -370,8 +376,22 @@ export function parseIoreg(text) {
   const adapter = /"AdapterDetails" = \{([^}]*)\}/.exec(s)?.[1] || ''
   const watts = num(/"Watts"=(\d+)/.exec(adapter)?.[1])
   const charger = /"Name"="([^"]{1,60})"/.exec(adapter)?.[1] || null
-  return { source: 'mac', cycles: key('CycleCount'), condition: null, max, charge, charging: !!yes('IsCharging'), plugged: !!yes('ExternalConnected'), full: !!yes('FullyCharged'), watts, charger }
+  const t = key('Temperature')
+  const temperature = t != null && t >= 500 && t <= 9000 ? round(t / 100, 1) : null
+  const plugged = !!yes('ExternalConnected')
+  const amps = signed('InstantAmperage') ?? signed('Amperage')
+  return { source: 'mac', cycles: key('CycleCount'), condition: null, max, charge, charging: !!yes('IsCharging'), plugged, full: !!yes('FullyCharged'), watts, charger, temperature, draining: plugged && amps != null && amps < -100 }
 }
+// What to do about the charger, or null: draining while plugged in (the charger gives less than the
+// computer uses), or a charger under 30 W it isn't charging on, under 80% (not one macOS holds at
+// 80% to spare the battery, which isn't charging either).
+export function batteryAdvice(r) {
+  if (!r?.plugged) return null
+  if (r.draining) return { kind: 'draining', watts: r.watts ?? null }
+  if (r.watts != null && r.watts < 30 && !r.charging && !r.full && r.charge != null && r.charge < 80) return { kind: 'slow-charger', watts: r.watts }
+  return null
+}
+const ADVICE_SAID = { draining: (a) => `It's draining while plugged in: ${a.watts ? `its ${a.watts} W charger` : 'the charger'} gives less than this computer uses. A charger with more watts keeps up.`, 'slow-charger': (a) => `It isn't charging on its ${a.watts} W charger. A charger with more watts keeps up.` }
 
 // top -l 2 -o power -stats pid,power,command: its second sample (the first has nothing to compare
 // with), each process's energy impact. [{ pid, power }].
@@ -390,8 +410,10 @@ export function parseTopPower(text) {
 // An app by its program's path: the first .app it's inside ("Google Chrome" for its helpers too),
 // or null for what isn't an app of yours (the system's own, a command).
 export const appOf = (p) => { const s = String(p || ''); if (/^\/(System|usr|bin|sbin|Library\/Apple)\//.test(s)) return null; const m = /\/([^/]+)\.app\//.exec(s); return m ? m[1] : null }
+// A Bluetooth address as both reports say it (AA:BB:… and aa-bb-…): its 12 hex digits, or null.
+const addrOf = (a) => { const s = String(a || '').toLowerCase().replace(/[^0-9a-f]/g, ''); return s.length === 12 ? s : null }
 // system_profiler SPBluetoothDataType -json: the devices connected now, each with its batteries
-// (main, or left, right and case for earbuds). [{ name, kind, main, left, right, case }].
+// (main, or left, right and case for earbuds). [{ name, kind, main, left, right, case, address }].
 export function parseBluetooth(json) {
   let j = json
   if (typeof j === 'string') { try { j = JSON.parse(j) } catch { return [] } }
@@ -400,7 +422,8 @@ export function parseBluetooth(json) {
     for (const entry of Array.isArray(ctl?.device_connected) ? ctl.device_connected : []) {
       for (const [name, d] of Object.entries(entry || {})) {
         const lv = (k) => percent(d?.[`device_batteryLevel${k}`])
-        const x = { name: String(name).slice(0, 60), kind: String(d?.device_minorType || '').toLowerCase() || null, main: lv('Main'), left: lv('Left'), right: lv('Right'), case: lv('Case') }
+        // (Some, Beats' among them, say one level as Combined.)
+        const x = { name: String(name).slice(0, 60), kind: String(d?.device_minorType || '').toLowerCase() || null, main: lv('Main') ?? lv('Combined'), left: lv('Left'), right: lv('Right'), case: lv('Case'), address: addrOf(d?.device_address) }
         if ([x.main, x.left, x.right, x.case].some((v) => v != null)) out.push(x)
       }
     }
@@ -408,13 +431,13 @@ export function parseBluetooth(json) {
   return out
 }
 // ioreg -r -k BatteryPercent -l: a keyboard's, trackpad's or mouse's own (its Product and
-// BatteryPercent), for one Bluetooth's report leaves out. [{ name, kind, main }].
+// BatteryPercent), for one Bluetooth's report leaves out. [{ name, kind, main, address }].
 export function parseHidBatteries(text) {
   const out = []
   for (const block of String(text || '').split(/\n(?=\+-o )/)) {
     const name = /"Product" = "([^"]{1,60})"/.exec(block)?.[1]
     const pc = /"BatteryPercent" = (\d+)/.exec(block)?.[1]
-    if (name && pc != null) out.push({ name, kind: /keyboard/i.test(name) ? 'keyboard' : /trackpad/i.test(name) ? 'trackpad' : /mouse/i.test(name) ? 'mouse' : null, main: Math.min(100, Number(pc)) })
+    if (name && pc != null) out.push({ name, kind: /keyboard/i.test(name) ? 'keyboard' : /trackpad/i.test(name) ? 'trackpad' : /mouse/i.test(name) ? 'mouse' : null, main: Math.min(100, Number(pc)), address: addrOf(/"DeviceAddress" = "([^"]{1,40})"/.exec(block)?.[1]) })
   }
   return out
 }
@@ -430,11 +453,23 @@ async function powerApps(c) {
   for (const x of rows) { const a = appOf(paths.get(x.pid)); if (a) by.set(a, (by.get(a) || 0) + x.power) }
   return [...by].map(([name, power]) => ({ name, power: round(power, 1) })).sort((a, b) => b.power - a.power).slice(0, 5)
 }
+// One list from both: each accessory once, told by its Bluetooth address where both say it (a
+// keyboard you renamed is "Desk Keyboard" to Bluetooth and "Magic Keyboard" to the registry),
+// else by its name. Bluetooth's name and levels, the registry's for what it leaves out. The address
+// goes no further.
+export function mergeAccessories(bt = [], hid = []) {
+  const out = bt.map((b) => ({ ...b }))
+  for (const h of hid) {
+    const same = out.find((b) => (b.address && h.address ? b.address === h.address : b.name === h.name))
+    if (same) { same.main ??= h.main; same.kind ??= h.kind } else out.push({ ...h })
+  }
+  return out.map(({ address, ...a }) => a).slice(0, 8)
+}
 // The accessories' batteries: Bluetooth's report, then the registry's for the rest.
 async function accessories(c) {
   const bt = parseBluetooth(await runProg(c, process.env.BRIDGE_SYSTEM_PROFILER || '/usr/sbin/system_profiler', ['SPBluetoothDataType', '-json'], { timeout: 30_000 }).catch(() => ''))
   const hid = parseHidBatteries(await runProg(c, process.env.BRIDGE_IOREG || '/usr/sbin/ioreg', ['-r', '-k', 'BatteryPercent', '-l'], { timeout: 15_000 }).catch(() => ''))
-  return [...bt, ...hid.filter((h) => !bt.some((b) => b.name === h.name))].slice(0, 8)
+  return mergeAccessories(bt, hid)
 }
 // powercfg /batteryreport /xml: each battery's design and full charge capacity (mWh) and cycle
 // count; the charge now from the latest of its recent use.
@@ -479,17 +514,15 @@ export async function battery(c) {
   if (IS_MAC || process.env.BRIDGE_SYSTEM_PROFILER) {
     const out = await runProg(c, process.env.BRIDGE_SYSTEM_PROFILER || '/usr/sbin/system_profiler', ['SPPowerDataType', '-json'], { timeout: 60_000 }).catch(() => '')
     r = parseSystemProfiler(out)
-    // (What an older Mac's report leaves out, from the battery itself.)
-    if (!r || r.max == null || r.cycles == null) {
-      const io = parseIoreg(await runProg(c, process.env.BRIDGE_IOREG || '/usr/sbin/ioreg', ['-rn', 'AppleSmartBattery'], { timeout: 30_000 }).catch(() => ''))
-      if (io) r = r ? { ...r, max: r.max ?? io.max, cycles: r.cycles ?? io.cycles, charge: r.charge ?? io.charge } : io
-      if (r && r.condition == null) { r.condition = conditionOf(r.max); r.derived = true }
+    // The battery itself: what an older Mac's report leaves out, the charger's watts where the
+    // report hasn't them, its temperature and whether it's draining while plugged in.
+    const io = parseIoreg(await runProg(c, process.env.BRIDGE_IOREG || '/usr/sbin/ioreg', ['-rn', 'AppleSmartBattery'], { timeout: 30_000 }).catch(() => ''))
+    if (io) {
+      r = r ? { ...r, max: r.max ?? io.max, cycles: r.cycles ?? io.cycles, charge: r.charge ?? io.charge, temperature: io.temperature, draining: r.plugged && io.draining } : io
+      if (r.watts == null && r.plugged && io.watts) { r.watts = io.watts; r.charger = r.charger || io.charger }
     }
-    if (r && r.watts == null && r.plugged) {
-      const io = parseIoreg(await runProg(c, process.env.BRIDGE_IOREG || '/usr/sbin/ioreg', ['-rn', 'AppleSmartBattery'], { timeout: 30_000 }).catch(() => ''))
-      if (io?.watts) { r.watts = io.watts; r.charger = r.charger || io.charger }
-    }
-    if (r) { const [apps, acc] = await Promise.all([powerApps(c), accessories(c)]); r.apps = apps; r.accessories = acc }
+    if (r && r.condition == null) { r.condition = conditionOf(r.max); r.derived = true }
+    if (r) { const [apps, acc] = await Promise.all([powerApps(c), accessories(c)]); r.apps = apps; r.accessories = acc; r.advice = batteryAdvice(r) }
   } else if (IS_WIN || process.env.BRIDGE_POWERCFG) {
     const file = path.join(await c.tmp(), 'battery.xml')
     await runProg(c, process.env.BRIDGE_POWERCFG || 'powercfg.exe', ['/batteryreport', '/output', file, '/xml'], { timeout: 60_000 }).catch(() => '')
@@ -507,6 +540,8 @@ export async function battery(c) {
   c.text([
     [r.max != null && `Maximum capacity ${r.max}% of new`, r.condition && `condition ${r.condition}`, r.cycles != null && `${r.cycles} charge cycles`, r.charge != null && `charged to ${r.charge}%${r.charging ? ' and charging' : ''}`].filter(Boolean).join(', ') + '.',
     r.plugged && r.watts ? `On a ${r.watts} W charger.` : '',
+    r.advice ? ADVICE_SAID[r.advice.kind](r.advice) : '',
+    r.temperature != null ? `The battery is at ${r.temperature} °C.` : '',
     r.apps?.length ? `Using the most power now: ${r.apps.map((a) => a.name).join(', ')}.` : '',
     r.accessories?.length ? `Accessories: ${r.accessories.map((a) => `${a.name} ${lv(a)}`).join('; ')}.` : '',
   ].filter(Boolean).join(' '))
@@ -580,11 +615,33 @@ async function nodePass(c, file, { size, phase, from, span, write }) {
   const secs = (performance.now() - started) / 1000
   return { bytes: done, secs, rate: done / Math.max(secs, 1e-6) }
 }
+// Whether a folder's drive is the computer's own (its startup disk) or another (external: a USB or
+// Thunderbolt drive), by the drives the server knows; else by where it is (a Mac's /Volumes, Linux's
+// /media and /mnt, a Windows drive that isn't the system's).
+export function driveClassOf(dir, drive = null) {
+  if (drive) return drive.boot ? 'internal' : 'external'
+  if (!dir) return 'internal'
+  if (IS_MAC) return under(dir, '/Volumes') ? 'external' : 'internal'
+  if (IS_WIN) return /^[A-Za-z]:/.test(dir) && dir[0].toUpperCase() !== (process.env.SystemDrive || 'C:')[0].toUpperCase() ? 'external' : 'internal'
+  return under(dir, '/media') || under(dir, '/run/media') || under(dir, '/mnt') ? 'external' : 'internal'
+}
+// How fast that is for its kind of drive, in MB/s: a computer's own SSD writes 1,000 and reads 1,500
+// or more when fast (NVMe), and 300 and 400 is healthy (SATA's); an external one at 400 both ways is
+// USB-C or Thunderbolt's full speed, 80 a USB drive's usual. Under those, slow. Where the read may be
+// from memory (cached), the write alone says. (A disk nearly full is the screen's own: under 10% free.)
+export function diskVerdict({ write, read, drive = 'internal', cached = false }) {
+  if (!Number.isFinite(write) || (!cached && !Number.isFinite(read))) return null
+  const r = cached ? Infinity : read
+  if (drive === 'external') return write >= 400 && r >= 400 ? 'fast-external' : write >= 80 && r >= 80 ? 'healthy-external' : 'slow-external'
+  return write >= 1000 && r >= 1500 ? 'fast-internal' : write >= 300 && r >= 400 ? 'healthy-internal' : 'slow-internal'
+}
+const VERDICT_SAID = { 'fast-internal': 'Fast for a computer\'s own disk.', 'healthy-internal': 'Healthy for a computer\'s own disk.', 'slow-internal': 'Slower than a computer\'s own SSD usually is: something else reading or writing a lot slows it.', 'fast-external': 'Fast for an external drive: USB-C or Thunderbolt\'s full speed.', 'healthy-external': 'Usual for an external USB drive.', 'slow-external': 'Slow for an external drive: a faster cable, or plugging it straight into the computer, may help.' }
 export async function diskSpeed(c) {
   const dir = await folderOf(c.opts.folder, { fallback: os.tmpdir(), here: c.here })
   const size = sizeOf(c.opts.size)
   const disk = await diskOf(dir)
-  const name = await diskName(dir)
+  const drv = await driveOf(dir)
+  const name = drv?.label || null
   if (nearlyFull(disk, size)) {
     throw why(`${name || 'That disk'} is nearly full (${fmtBytes(disk.free)} free of ${fmtBytes(disk.total)}), so Disk Speed doesn't write its test file on it.`, 'Make some room on it, or pick a folder on another disk.')
   }
@@ -618,9 +675,10 @@ export async function diskSpeed(c) {
   } finally {
     await fsp.rm(file, { force: true }).catch(() => {})
   }
-  const result = { write: round(write.rate / 1e6), read: round(read.rate / 1e6), size: bs * count, folder: tilde(dir), disk: name, free: disk.free, total: disk.total, cached, at: new Date().toISOString() }
+  const result = { write: round(write.rate / 1e6), read: round(read.rate / 1e6), size: bs * count, folder: tilde(dir), disk: name, free: disk.free, total: disk.total, cached, drive: driveClassOf(dir, drv), at: new Date().toISOString() }
+  result.verdict = diskVerdict({ write: result.write, read: result.read, drive: result.drive, cached })
   c.data(result)
-  c.text(`Write ${result.write.toLocaleString('en-US')} MB/s, read ${result.read.toLocaleString('en-US')} MB/s, with a ${fmtBytes(result.size)} test file in ${result.folder} (deleted after).${cached ? ' The read may be from memory: this computer kept the test file cached.' : ''}`)
+  c.text(`Write ${result.write.toLocaleString('en-US')} MB/s, read ${result.read.toLocaleString('en-US')} MB/s, with a ${fmtBytes(result.size)} test file in ${result.folder} (deleted after).${cached ? ' The read may be from memory: this computer kept the test file cached.' : ''}${result.verdict ? ` ${VERDICT_SAID[result.verdict]}` : ''}`)
   keep('disk-speed', result)
 }
 

@@ -13,7 +13,7 @@ import { bytes, when, useScreen } from './MachineTool.jsx'
 // only then are they moved to its Trash, never deleted outright. The same on a phone, for the computer
 // it shows. It looks as it opens when it hasn't looked for a while: it only reads names and sizes.
 const STALE = 6 * 3600e3
-const NAME = { xcode: tx('Xcode\'s build files'), simulators: tx('Simulators not used in 6 months'), npm: tx('npm\'s cache'), pnpm: tx('pnpm\'s store'), cargo: tx('Cargo\'s cache'), homebrew: tx('Homebrew\'s downloads'), docker: tx('Docker\'s images and build cache'), iphone: tx('Older iPhone and iPad backups'), 'disk-images': tx('Old disk images in Downloads'), duplicates: tx('Second copies of downloads') }
+const NAME = { xcode: tx('Xcode\'s build files'), simulators: tx('Simulators not used in 6 months'), npm: tx('npm\'s cache'), pnpm: tx('pnpm\'s store'), cargo: tx('Cargo\'s cache'), homebrew: tx('Homebrew\'s downloads'), yarn: tx('Yarn\'s cache'), pip: tx('pip\'s cache'), devicesupport: tx('Xcode\'s iPhone symbols'), docker: tx('Docker\'s images and build cache'), iphone: tx('Older iPhone and iPad backups'), 'disk-images': tx('Old disk images in Downloads'), duplicates: tx('Second copies of downloads') }
 const PHASE = { xcode: tx('Xcode\'s build files'), simulators: tx('simulators'), caches: tx('caches'), docker: tx('Docker'), iphone: tx('iPhone backups'), downloads: tx('Downloads'), apps: tx('apps') }
 const nameOf = (x) => (x.kind === 'apps' ? x.name : t(NAME[x.kind] || x.name))
 const day = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })
@@ -22,7 +22,9 @@ function subOf(x) {
   switch (x.kind) {
     case 'xcode': return n > 1 ? t('Made again on the next build · {n} projects', { n }) : t('Made again on the next build')
     case 'simulators': return n === 1 ? t('One simulator · Xcode makes a new one when you need it') : t('{n} simulators · Xcode makes new ones when you need them', { n })
-    case 'npm': case 'pnpm': return t('Downloaded again when a project needs it')
+    case 'npm': case 'pnpm': case 'yarn': return t('Downloaded again when a project needs it')
+    case 'pip': return t('Downloaded again when a package is installed')
+    case 'devicesupport': return t('Copied again from your iPhone when you next connect it')
     case 'cargo': return t('Crates downloaded again on the next build')
     case 'homebrew': return t('Downloaded again when something is installed')
     case 'docker': return t('Docker says it can free this · it frees its own')
