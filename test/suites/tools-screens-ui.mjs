@@ -174,7 +174,7 @@ try {
 
   await part('Disk Speed', async () => {
     const d = await open(p, 'disk-speed')
-    ok((await dial(d)).num === '3,270' && /Write\s*2,810 MB\/s/.test(await d.innerText()), 'the last run: read on the dial, write beside it')
+    ok((await dial(d)).num === '3,270' && /Write speed\s*2,810 MB\/s/.test(await d.innerText()), 'the last run: read on the dial, write beside it')
     ok(/Fast for the computer's own disk/.test(await d.locator('.tl-tip[data-tip="fast-internal"]').innerText()) && !(await d.locator('.tl-tip[data-tip="full"]').count()), 'how fast that is for the computer\'s own disk, said (room enough: nothing said of that)')
     await d.locator('#tl-folder').fill('Scratch')
     await d.locator('.tl-seg button', { hasText: '512 MB' }).click()
@@ -184,7 +184,7 @@ try {
     await runs(d)
     await until(async () => !/2,810/.test(await d.innerText()), 5000, 200)
     const text = await d.innerText()
-    ok(/Write\s*[\d,]+ MB\/s/.test(text) && /Test file\s*4\.2 MB in ~\/Scratch/.test(text) && !fs.readdirSync(H('Scratch')).length, 'run in the folder picked: its write and read, its file\'s size, and the file gone after', text)
+    ok(/Write speed\s*[\d,]+ MB\/s/.test(text) && /Test file\s*4\.2 MB in ~\/Scratch/.test(text) && !fs.readdirSync(H('Scratch')).length, 'run in the folder picked: its write and read, its file\'s size, and the file gone after', text)
     ok(await d.locator('.tl-tip[data-tip$="-internal"]').count() === 1, 'and how fast that is for the computer\'s own disk', await d.locator('.tl-tip').allInnerTexts())
     await shot(p, `${tag}tools-screens-disk`)
     await close(d)

@@ -190,7 +190,7 @@ export const TOOLS = [
     opts: [{ id: 'pageSize', type: 'choice', label: tx('Page size'), choices: PAPER, default: 'a4' }] },
   { id: 'pdf-translate', group: 'pdf', color: 'indigo', icon: 'languages', name: tx('Translate PDF'), about: tx('A PDF translated into another language, keeping its layout, pictures and tables.'), takes: PDF, files: 'each', needs: ['model'],
     words: 'translate pdf translation language spanish french german japanese chinese english layout', say: [],
-    opts: [{ id: 'to', type: 'language', label: tx('Translate into'), required: true }] },
+    opts: [{ id: 'to', type: 'language', label: tx('Language'), required: true }] },
 
   // ---------- Pictures ----------
   { id: 'img-convert', group: 'pictures', icon: 'convert', name: tx('Convert Pictures'), about: tx('Pictures as JPEG, PNG, WebP or HEIC.'), takes: PICTURES, files: 'each',
@@ -257,7 +257,7 @@ export const TOOLS = [
     words: 'extract text ocr read words scan picture pdf to text', say: ['extract the text', 'get the text'] },
   { id: 'text-translate', group: 'text', color: 'indigo', icon: 'languages', name: tx('Translate'), about: tx('A copy in another language, laid out as it was: Word, PowerPoint, Markdown, text and subtitles.'), takes: TO_TRANSLATE, files: 'each', needs: ['model'],
     words: 'translate translation language spanish french german japanese chinese english subtitles', say: [],
-    opts: [{ id: 'to', type: 'language', label: tx('Translate into'), required: true }] },
+    opts: [{ id: 'to', type: 'language', label: tx('Language'), required: true }] },
   { id: 'text-speak', group: 'text', color: 'purple', icon: 'volume', name: tx('Read Aloud'), about: tx('A document read aloud, saved as audio.'), takes: TO_READ, files: 'each', needs: ['voice'],
     words: 'read aloud speak text to speech tts audio listen voice narrate', say: ['read it aloud', 'read this aloud'],
     opts: [{ id: 'voice', type: 'choice', label: tx('Voice'), choices: [], default: '' }] },
