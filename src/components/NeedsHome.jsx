@@ -794,8 +794,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const edit = useCallback((on) => {
     setEditing(on)
     if (on) { setAdding(null); setCat('all') }
-    // Back from it, the keyboard is where it was (Edit Home).
-    if (!on) setTimeout(() => editBtn.current?.focus(), 0)
+    // Back from it, the keyboard is where it was (Edit Home), without jumping scroll on a phone.
+    if (!on) setTimeout(() => editBtn.current?.focus({ preventScroll: true }), 0)
   }, [])
   useEffect(() => {
     editNext = false
@@ -811,16 +811,27 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     return () => window.removeEventListener('keydown', key)
   }, [arranging, edit])
   useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(null), 6000); return () => clearTimeout(id) }, [note])
-  // The phone's large Home, shrinking into the bar as Home scrolls.
+  // The phone's large Home scrolls under a fixed-height sticky bar; hysteresis keeps its compact
+  // title from flickering near the threshold without changing header height or shifting scroll.
   const scroller = useRef(null)
   const [scrolled, setScrolled] = useState(false)
   useEffect(() => {
     const el = scroller.current
-    if (!el || !phone) return undefined
-    const on = () => setScrolled(el.scrollTop > 24)
+    if (!el || !phone) { setScrolled(false); return undefined }
+    const on = () => {
+      const y = el.scrollTop
+      setScrolled((was) => (was ? y > 44 : y > 60))
+    }
+    on()
     el.addEventListener('scroll', on, { passive: true })
     return () => el.removeEventListener('scroll', on)
   }, [phone])
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || !phone) return
+    const y = el.scrollTop
+    setScrolled((was) => (was ? y > 44 : y > 60))
+  }, [phone, cat, arranging])
   const cal = useComing(calendar)
   const devices = data?.devices || []
   const multi = devices.length > 1
@@ -1265,9 +1276,31 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
       <Icon name="plus" size={18} /><span>{makeOn ? t('Make a Widget') : t('Add to Home')}</span>
     </button>
   )
+  const headActs = (
+    <div className="hm-acts">
+      {arranging ? (
+        <>
+          <button type="button" className="btn small hm-reset" onClick={() => { lay.reset(); setNote({ text: t('Home is back as it started') }) }} title={t('Every tile back, in its first place and size')}><Icon name="undo" size={12} /> {!phone && t('Reset')}</button>
+          <button type="button" className="btn small primary hm-done" onClick={() => edit(false)} autoFocus={!phone}>{t('Done')}</button>
+        </>
+      ) : (
+        <>
+          <button type="button" className={`btn small hm-add${phone ? ' round' : ''}`} disabled={!data} onClick={() => setAdding({})} aria-label={t('Add to Home')} title={t('Add a tile, or make a widget')}><Icon name="plus" size={13} />{!phone && ` ${t('Add')}`}</button>
+          <button type="button" ref={editBtn} className={`btn small hm-edit-btn${phone ? ' round' : ''}`} disabled={!lay.known} onClick={() => edit(true)} aria-label={t('Edit Home')} title={t('Move, resize or hide tiles')}>{phone ? t('Edit') : <><Icon name="edit" size={12} /> {t('Edit Home')}</>}</button>
+          {!phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')} <Icon name="chevron" size={11} /></button>}
+        </>
+      )}
+    </div>
+  )
   return (
     <div className={`hm by-${sort} ${phone ? 'phone' : ''} ${arranging ? 'editing' : ''} ${glass ? 'glass' : ''} ${compact ? 'compact' : ''}`} ref={scroller}>
       <div className="hm-in">
+        {phone && (
+          <div className={`hm-bar-top${scrolled ? ' scrolled' : ''}`}>
+            <span className="hm-mini" aria-hidden={!scrolled}>{t('Home')}</span>
+            {headActs}
+          </div>
+        )}
         <header className={`hm-head${phone && scrolled ? ' scrolled' : ''}`}>
           <div className="hm-title">
             {phone && <p className="muted hm-date">{date}</p>}
@@ -1277,20 +1310,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             {!data ? (!phone && <h2>{t('Home')}</h2>) : (!phone || needing.length > 0) && <NeedCount list={needing} devices={devices} quiet={quietHere} />}
             {!phone && <p className="muted">{date}{data && <><span className="hm-sep"> · </span><span className="hm-where">{where}</span></>}</p>}
           </div>
-          <div className="hm-acts">
-            {arranging ? (
-              <>
-                <button type="button" className="btn small hm-reset" onClick={() => { lay.reset(); setNote({ text: t('Home is back as it started') }) }} title={t('Every tile back, in its first place and size')}><Icon name="undo" size={12} /> {!phone && t('Reset')}</button>
-                <button type="button" className="btn small primary hm-done" onClick={() => edit(false)} autoFocus>{t('Done')}</button>
-              </>
-            ) : (
-              <>
-                <button type="button" className={`btn small hm-add${phone ? ' round' : ''}`} disabled={!data} onClick={() => setAdding({})} aria-label={t('Add to Home')} title={t('Add a tile, or make a widget')}><Icon name="plus" size={13} />{!phone && ` ${t('Add')}`}</button>
-                <button type="button" ref={editBtn} className={`btn small hm-edit-btn${phone ? ' round' : ''}`} disabled={!lay.known} onClick={() => edit(true)} aria-label={t('Edit Home')} title={t('Move, resize or hide tiles')}>{phone ? t('Edit') : <><Icon name="edit" size={12} /> {t('Edit Home')}</>}</button>
-                {!phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')} <Icon name="chevron" size={11} /></button>}
-              </>
-            )}
-          </div>
+          {!phone && headActs}
         </header>
         {arranging && <p className="hm-hint" role="note">{phone ? t('Drag a tile to move it, or its corner to resize it; − takes it off Home.') : t('Drag a tile to move it, or its corner to resize it; it snaps to the grid. With the keyboard: arrows move, Shift and arrows resize, Delete takes it off.')}</p>}
         {data && !arranging && !cloudOnly && (
