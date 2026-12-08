@@ -91,7 +91,8 @@ try {
       const q = await c.newPage()
       await q.goto(kit.url, { waitUntil: 'domcontentloaded' })
       await q.waitForSelector('[data-tile="now"] [data-now="quiet"]', { timeout: 30000 })
-      const text = await nowText(q)
+      // (It can say All quiet a moment before what's at work comes: read once it says.)
+      const text = (await until(async () => { const x = await nowText(q); return /agent working/.test(x) ? x : null }, 10000, 200)) || await nowText(q)
       ok(title ? /1 agent working: Deploy/.test(text) : /1 agent working/.test(text) && !/1 agent working:/.test(text), title ? 'one agent working, by its name' : 'one agent working with no name: no colon left hanging', text)
       await c.close()
     }
@@ -134,8 +135,11 @@ try {
     const item = await until(async () => (await kit.api('/home')).items.find((i) => i.kind === 'agent' && i.group === 'needs' && i.paneId === a.paneId), 30000)
     ok(!!item, 'an agent asks for permission', item)
     // Ten minutes is a long time to wait in a test: the computer's answer says it's been that long.
+    // (Of the item as that answer has it: its id is the agent's pane and turn, which can move on
+    // after it was first seen above, and Now with the old one has nothing to show.)
     const ctx2 = await b.newContext({ viewport: { width: 1440, height: 1000 } })
-    await changeAnswer(ctx2, /\/api\/home(\?|$)/, (real) => ({ ...real, now: { show: 'stuck', id: item.id, machine: null }, items: real.items.map((i) => (i.id === item.id ? { ...i, since: new Date(Date.now() - 12 * 6e4).toISOString() } : i)) }))
+    const stuckOf = (items) => items.find((i) => i.kind === 'agent' && i.group === 'needs' && i.paneId === a.paneId)
+    await changeAnswer(ctx2, /\/api\/home(\?|$)/, (real) => { const it = stuckOf(real.items || []); return it ? { ...real, now: { show: 'stuck', id: it.id, machine: null }, items: real.items.map((i) => (i === it ? { ...i, since: new Date(Date.now() - 12 * 6e4).toISOString() } : i)) } : real })
     await ctx2.addInitScript(() => { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) })
     const p2 = await ctx2.newPage()
     await p2.goto(kit.url, { waitUntil: 'domcontentloaded' })
@@ -143,7 +147,7 @@ try {
     const text = await p2.locator('[data-tile="now"] .ht-b').innerText()
     ok(/Waiting on you for 1[12] min/.test(text) && /Yes/.test(text), 'an agent stopped on you: its question, answered right in Now', text)
     await p2.locator('[data-tile="now"] button', { hasText: /^Yes/ }).first().click()
-    ok(!!(await until(async () => !(await kit.api('/home')).items.some((i) => i.id === item.id && i.group === 'needs'), 20000)), 'Yes answers it, there')
+    ok(!!(await until(async () => !stuckOf((await kit.api('/home')).items), 20000)), 'Yes answers it, there')
     await ctx2.close()
   })
 

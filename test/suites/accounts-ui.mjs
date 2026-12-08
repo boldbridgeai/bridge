@@ -254,7 +254,18 @@ try {
     await until(() => plan.isVisible(), 10000)
     await openGroup(plan)
     const uRow = (name) => plan.locator('.acct-u', { has: p.locator('.acct-u-head b', { hasText: new RegExp(`^${name}$`) }) }).first()
-    const openRow = async (name) => { const r = uRow(name); if (!(await r.locator('.acct-acts').count())) await r.locator('.acct-u-head').click(); await r.locator('.acct-acts').waitFor({ timeout: 5000 }); return r }
+    // (Clicked again if it hasn't opened: on a busy runner the first click didn't always open it. One
+    // open already isn't clicked, which would close it.)
+    const openRow = async (name) => {
+      const r = uRow(name)
+      await until(async () => {
+        if (await r.locator('.acct-acts').count()) return true
+        await r.locator('.acct-u-head').click({ timeout: 5000 }).catch(() => {})
+        return r.locator('.acct-acts').waitFor({ timeout: 2000 }).then(() => true, () => false)
+      }, 15000, 100)
+      await r.locator('.acct-acts').waitFor({ timeout: 2000 })
+      return r
+    }
 
     // Make default on your usual login: the star moves there, the top bar says so, and a new agent
     // with no account picked starts on it.
