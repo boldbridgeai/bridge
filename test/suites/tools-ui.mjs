@@ -158,7 +158,10 @@ try {
     await box(d, 0).fill('one\ntwo\nthree')
     await box(d, 1).fill('one\n2\nthree\nfour')
     await d.locator('.tl-diff').waitFor({ timeout: 5000 })
-    ok(/1 line taken out and 2 lines put in/.test(await d.innerText()) && await d.locator('.tl-dl.del').count() === 1 && await d.locator('.tl-dl.ins').count() === 2, 'Compare Two Texts: what was taken out and put in, line by line', await d.locator('.tl-diff').innerText())
+    // Worked out as you type: the diff can show the first box's text against an empty second for a
+    // moment, so wait for the one both boxes make.
+    const diffed = await until(async () => /1 line taken out and 2 lines put in/.test(await d.innerText()) && await d.locator('.tl-dl.del').count() === 1 && await d.locator('.tl-dl.ins').count() === 2, 5000)
+    ok(!!diffed, 'Compare Two Texts: what was taken out and put in, line by line', await d.locator('.tl-diff').innerText())
     await shot(p, `${tag}tools-local-diff`)
     await p.keyboard.press('Escape')
     // Test a Regex: matched and marked in the page; a pattern that would run for ever, stopped.
