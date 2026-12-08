@@ -32,8 +32,10 @@ globalThis.placeCard = (c) => {
   return p
 }
 app.on('will-quit', () => share.stop())
-// Where the test puts the pointer on the screen while it resizes the card (the real one stays put).
+// Where the test puts the pointer on the screen while it resizes the card (the real one stays put),
+// and the edge the window follows it by (null: none), as the card's page said it over IPC.
 globalThis.cursor = null
+globalThis.resizing = () => resizer?.edge() || null
 app.whenReady().then(async () => {
   // Let in with the kit's key, as desktop/main.js lets its windows in (KIT_DATA: its data folder).
   await apiToken.letIn(require('electron').session.defaultSession, { port: new URL(URL_BASE).port, token: apiToken.read(process.env.KIT_DATA) })

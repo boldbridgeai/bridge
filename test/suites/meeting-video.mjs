@@ -105,9 +105,13 @@ try {
     // Deleted to make room: the video alone, the meeting's sound, transcript and pictures kept.
     for (const f of ['audio-you.wav', 'audio-them.wav', 'shot-1.png']) fs.writeFileSync(path.join(dirOf(A.id), f), Buffer.alloc(64, 7))
     said(A.id, [['you', 1, 'Kept with the meeting.']])
-    const rest = fs.readdirSync(dirOf(A.id)).filter((f) => f !== 'video-1.webm' && f !== 'videos.json').sort()
+    // The meeting's files once no save is under way: the server saves a file whole (paths.js
+    // writeFileAtomic: written beside it as <name>.<pid>-<n>.tmp, then renamed over it), and the
+    // meeting, stopped a moment ago, can still be saving meeting.json as the folder is read.
+    const files = async () => (await until(() => { const l = fs.readdirSync(dirOf(A.id)).filter((f) => f !== 'videos.json').sort(); return l.some((f) => f.endsWith('.tmp')) ? null : l }, 5000, 50)) || fs.readdirSync(dirOf(A.id)).filter((f) => f !== 'videos.json').sort()
+    const rest = (await files()).filter((f) => f !== 'video-1.webm')
     await api(`/meetings/${A.id}/videos/${v.id}`, null, 'DELETE')
-    const left = fs.readdirSync(dirOf(A.id)).filter((f) => f !== 'videos.json').sort()
+    const left = await files()
     ok(!fs.existsSync(file) && !(await api(`/meetings/${A.id}`)).videos.some((y) => y.id === v.id), 'Delete video takes its file and its entry')
     ok(JSON.stringify(left) === JSON.stringify(rest) && rest.includes('audio-you.wav') && rest.includes('transcript.jsonl'), "and nothing else: the meeting's sound, transcript and pictures stay", { rest, left })
   }
@@ -317,8 +321,19 @@ try {
   ok(!!(await until(async () => /^[\d.]+ MB$/.test(((await room.count()) ? await room.first().textContent({ timeout: 1000 }).catch(() => '') : '').trim()), 10000, 200)), "the meeting's details say how big its video of the screen is", { chip: await room.first().textContent({ timeout: 1000 }).catch(() => ''), head: await p.locator('.mt-view').first().innerText().then((x) => x.slice(0, 400)).catch(() => ''), videos: (await api(`/meetings/${R2.id}`)).videos })
 
   // ---------- Off ----------
-  // (Settings changed on another device: this window looks again when they change here.)
-  const sizeTo = async (k) => { await api('/settings', { meetings: { screenVideo: k } }, 'PATCH'); await p.evaluate(() => window.dispatchEvent(new Event('bridge-settings'))) }
+  // (Settings changed on another device: this window looks again when they change here, and goes
+  // on once it has the new size, which it tells the card as it changes: the next video is made at
+  // the size it has then.)
+  const sizeTo = async (k) => {
+    await api('/settings', { meetings: { screenVideo: k } }, 'PATCH')
+    return p.evaluate((want) => new Promise((done) => {
+      const ch = new BroadcastChannel('bridge-meetings')
+      const end = (v) => { clearTimeout(tm); ch.close(); done(v) }
+      const tm = setTimeout(() => end(false), 8000)
+      ch.onmessage = (e) => { if (e.data?.type === 'state' && e.data.size === want) end(true) }
+      window.dispatchEvent(new Event('bridge-settings'))
+    }), k)
+  }
   await toList()
   await sizeTo('off')
   ok(!!(await until(async () => (await p.locator('.pane-head .mt-video-choice').count()) === 0, 5000, 200)), 'Off: no Record the screen too')

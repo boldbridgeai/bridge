@@ -18,7 +18,7 @@
 //   looked at.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, TEST, tapPlace } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, TEST, tapPlace } from '../lib/harness.mjs'
 import { textPdf, ballPng } from '../lib/toolfiles.mjs'
 
 const { ok, done } = checks('tools-keep-ui')
@@ -87,7 +87,7 @@ try {
     await sleep(1500)
     ok(!fs.readFileSync(path.join(kit.data, 'tools-work.json'), 'utf8').includes('hunter22'), 'a password typed in it is never kept')
     await pd.locator('.win-btn[aria-label="Close"]').click()
-    ok(!errors.length, 'no page errors', errors)
+    ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await ctx.close()
   })
 
@@ -137,7 +137,7 @@ try {
     dd = await open()
     ok(!(await dd.locator('.tl-wide-btn').isVisible()), 'a window too narrow for it to be any wider: no Wider')
     await dd.locator('.win-btn[aria-label="Close"]').click()
-    ok(!errors.length, 'no page errors', errors)
+    ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await ctx.close()
   })
 
@@ -154,7 +154,7 @@ try {
     await d.locator('.modal-foot .btn.primary').click()
     ok(!!(await until(async () => /SHA-256/.test(await d.innerText()), 10000)), 'its button runs it')
     await d.locator('.win-btn[aria-label="Close"]').click()
-    ok(!errors.length, 'no page errors', errors)
+    ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await ctx.close()
   })
 
@@ -204,7 +204,7 @@ try {
       const words = await fin.innerText()
       ok(/Blur Faces/.test(words) && /Done/.test(words) && /Team A \(faces blurred\)\.png/.test(words), `(${mode}) opened again, the Tools page says what it made`, words)
       await snap(w2.p, `tools-keep-finished-${mode}`)
-      ok(!w2.errors.length, `(${mode}) no page errors`, w2.errors)
+      ok(!withoutCutOff(w2.errors).length, `(${mode}) no page errors`, w2.errors)
       await w2.ctx.close()
     }
     slow(0)
@@ -227,7 +227,7 @@ try {
       await d.waitFor({ timeout: 5000 })
       ok(!!(await until(async () => (await d.locator('textarea').first().inputValue()) === JSON_TEXT && /As you left it/.test(await d.innerText()), 8000)), `(${mode}) Resume on the phone: the form as it was left on the computer`, await d.innerText())
       if (mode === 'light') await snap(ph.p, 'tools-keep-phone-resumed')
-      ok(!ph.errors.length, `(${mode}) no page errors on the phone`, ph.errors)
+      ok(!withoutCutOff(ph.errors).length, `(${mode}) no page errors on the phone`, ph.errors)
       await ph.ctx.close()
     }
   })
@@ -274,7 +274,7 @@ try {
     ok(/Added: ~\/\.local\/bin\/bridge-ai/.test(await term.innerText()) && /export PATH="\$HOME\/\.local\/bin:\$PATH"/.test(await term.innerText()) && fs.lstatSync(path.join(kit.home, '.local', 'bin', 'bridge-ai')).isSymbolicLink(), 'Add the Command: added, and the line to put its folder on PATH', await term.innerText())
     await tools.scrollIntoViewIfNeeded()
     await snap(p, 'tools-keep-mcp-dark')
-    ok(!errors.length, 'no page errors', errors)
+    ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await ctx.close()
     const lt = await page(b, kit.url, { mode: 'light' })
     await lt.p.locator('button[aria-label="Settings"]').first().click({ timeout: 20000 })

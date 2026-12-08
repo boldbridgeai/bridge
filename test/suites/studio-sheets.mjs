@@ -390,7 +390,9 @@ try {
   await askAi.locator('.sh-send').click()
   ok(!!(await until(async () => (await card.locator('svg .sc-bar').count()) === 3, 15000, 100)), 'Chart this: the chart drawn from the cells, before it\'s added', await askAi.innerText())
   await card.first().locator('button', { hasText: 'Keep' }).click()
-  ok(!!(await until(async () => /Kept, with its chart \(in Charts\)/.test(await askAi.innerText()), 3000)), 'kept: it goes in Charts')
+  // (As long as the other steps here are given: 3 s wasn't always enough on a busy runner, and the
+  // answer after it then failed too.)
+  ok(!!(await until(async () => /Kept, with its chart \(in Charts\)/.test(await askAi.innerText()), 15000, 100)), 'kept: it goes in Charts', await askAi.innerText())
   // An answer that isn't a change, and nothing found to change: each said, nothing put on the sheet.
   await askAi.locator('textarea').fill('This is not a change')
   await askAi.locator('.sh-send').click()
