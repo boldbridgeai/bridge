@@ -2,9 +2,9 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.26.0-rc.4
+## 3.26.0
 
-The release candidate of 3.26.0, for Early Access before it goes to everyone. Every area has the look of 3.25.0's Home and Tools, and an empty place says what to do next. Tools adds Calculate and Convert, Screenshot Studio, Post-Quantum Check, Password Generator, Scan and Save QR and eleven more PDF and picture tools. This Computer's screens say what to do about what they find, a tool keeps your work for 7 days, a long job keeps going with the window closed, and more AI apps and Terminal can run them. AI File Map finds a file by what's in it. The iPhone and Android apps have tools of their own that work with no computer, and take files from other apps' share sheets. Pass It passes what you copy to your other devices. Auto in chat answers with your smartest model and goes on to the next at a limit, ending on a model on this computer. Remote Screen, the relay link and Share Links are hardened after security reviews, and every language has the new words.
+Every area has the look of 3.25.0's Home and Tools, and an empty place says what to do next. Tools adds Calculate and Convert, Screenshot Studio, Post-Quantum Check, Password Generator, Scan and Save QR and eleven more PDF and picture tools. This Computer's screens say what to do about what they find, a tool keeps your work for 7 days, a long job keeps going with the window closed, and more AI apps and Terminal can run them. AI File Map finds a file by what's in it. The iPhone and Android apps have tools of their own that work with no computer, and take files from other apps' share sheets. Pass It passes what you copy to your other devices. Auto in chat answers with your smartest model and goes on to the next at a limit, ending on a model on this computer. Remote Screen, the relay link and Share Links are hardened after security reviews, and every language has the new words.
 
 ### What's new
 
