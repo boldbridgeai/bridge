@@ -110,6 +110,10 @@ function shutOut(url, data) {
 }
 
 const SETTLE = 1500
+// An answer's JSON, {} for one with none (empty, or not JSON). One whose body didn't come whole (the
+// link to the computer dropped while it came: a phone's link through the relay) fails, as the request
+// would have with no answer at all: taken as {}, a view got that where its list should be, and broke.
+const jsonOf = (res) => res.json().catch((e) => { if (e instanceof SyntaxError) return {}; throw e })
 async function call(url, { asked = [], ...opts } = {}) {
   const later = LATER.test(url)
   if (later && machineId && apart && performance.now() < SETTLE) await new Promise((r) => setTimeout(r, SETTLE - performance.now()))
@@ -119,7 +123,7 @@ async function call(url, { asked = [], ...opts } = {}) {
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
-  const data = await res.json().catch(() => ({}))
+  const data = await jsonOf(res)
   // This browser isn't let in any more (its cookie was cleared, or Bridge AI's key changed): loaded
   // again, once, the server says how to get back in (server/apiauth.js).
   if (res.status === 401 && data.code === 'apiKey') signedOut()
@@ -141,7 +145,7 @@ async function call(url, { asked = [], ...opts } = {}) {
 // each one is (/m/<id>/ here).
 export async function hostApi(path, { asked = [], ...opts } = {}) {
   const res = await fetch(`/api${path}`, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined })
-  const data = await res.json().catch(() => ({}))
+  const data = await jsonOf(res)
   if (consentAsked(res.status, data, asked)) {
     await settleConsent(`/api${path}`, data)
     return hostApi(path, { ...opts, asked: [...asked, data.consent.provider.id] })

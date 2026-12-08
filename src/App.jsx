@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { lazyRetry } from './lazyRetry.js'
 import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
 import Icon, { StatusDot, Gi, areaColor } from './components/Icon.jsx'
@@ -391,12 +392,12 @@ const noop = () => {}
 // Sign on Phone, on a phone: the pad over the whole screen when your computer asks this phone to
 // sign (PhoneSign.jsx), loaded only once there's a request (the feed's event: sign, or a
 // notification's ?sign=).
-const PhoneSign = lazy(() => import('./components/studio/pdf/PhoneSign.jsx'))
+const PhoneSign = lazyRetry(() => import('./components/studio/pdf/PhoneSign.jsx'))
 // Tools (Your Features: on unless turned off): the page of them, loaded the first time it's opened.
-const ToolsPage = lazy(() => import('./components/tools/ToolsPage.jsx'))
+const ToolsPage = lazyRetry(() => import('./components/tools/ToolsPage.jsx'))
 // What you shared to Bridge AI from another app on the phone (src/share): where it goes, in a sheet
 // loaded the first time something is shared.
-const SharedHost = lazy(() => import('./share/SharedSheet.jsx'))
+const SharedHost = lazyRetry(() => import('./share/SharedSheet.jsx'))
 function SharedFromApps() {
   const batch = useSharedFromApps()
   const [on, setOn] = useState(false)

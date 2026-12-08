@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
+import { lazyRetry } from '../lazyRetry.js'
 import { createPortal } from 'react-dom'
 import Icon from '../components/Icon.jsx'
 import { t } from '../i18n/index.js'
@@ -8,7 +9,7 @@ import { phoneToolOf, computerOnly, PHONE_GROUPS } from './catalog.js'
 import { caps as appCaps } from './native.js'
 
 // Screenshot Studio, a screen of its own (a picture marked up and framed): loaded when it's opened.
-const ScreenshotStudio = lazy(() => import('../components/tools/ScreenshotStudio.jsx'))
+const ScreenshotStudio = lazyRetry(() => import('../components/tools/ScreenshotStudio.jsx'))
 
 // Mounted where the phone has tools of its own (Bridge AI through the relay, ToolHost.jsx; the page
 // of tools bundled in the apps, main.jsx): a phone tool's form when one is asked for

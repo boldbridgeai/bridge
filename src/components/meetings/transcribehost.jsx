@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
+import { lazyRetry } from '../../lazyRetry.js'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
@@ -9,7 +10,7 @@ import { offer, dropped, mayBeMedia, hasFiles } from './transcribefiles.js'
 // or video dropped anywhere in the window that nothing there takes (a message box takes its files,
 // as do a meeting's Files and Studio), with a sign while it's over the window. The dialog itself
 // (TranscribeFiles.jsx, with Meetings' styles) loads the first time it's wanted.
-const TranscribeDialog = lazy(() => import('./TranscribeFiles.jsx').then((m) => ({ default: m.TranscribeDialog })))
+const TranscribeDialog = lazyRetry(() => import('./TranscribeFiles.jsx').then((m) => ({ default: m.TranscribeDialog })))
 
 export default function TranscribeHost() {
   const [ask, setAsk] = useState(null) // { files, folder }

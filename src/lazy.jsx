@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
+import { untilLoaded, restyle } from './lazyRetry.js'
 
 // Views that aren't on the first screen load on demand, so the app opens faster: the terminal
 // (xterm), the file viewer (highlighter, markdown), Settings, onboarding, calendar, usage stats,
@@ -22,25 +23,6 @@ const LOADERS = {
   Issues: () => import('./components/Issues.jsx'),
 }
 
-// A view's styles that didn't come (the computer out of reach as they loaded): Vite's loader asks for
-// each only once, so the view would open without them. They're asked for again before a view loads
-// (one that still doesn't come is asked for the next time).
-const unstyled = new Set() // the app's own <link rel="stylesheet">s that failed
-if (typeof document !== 'undefined') document.addEventListener('error', (e) => { const l = e.target; if (l instanceof HTMLLinkElement && l.rel === 'stylesheet' && /\/assets\/[^/?#]+\.css$/.test(l.href)) unstyled.add(l) }, true)
-let restyling = Promise.resolve()
-const restyle = () => {
-  if (!unstyled.size) return restyling
-  const again = [...unstyled].map((old) => {
-    const link = old.cloneNode()
-    const done = new Promise((resolve) => { link.addEventListener('load', resolve); link.addEventListener('error', resolve) })
-    old.replaceWith(link)
-    return done
-  })
-  unstyled.clear()
-  restyling = Promise.all([restyling, ...again])
-  return restyling
-}
-
 // Once a view's code is loaded (by preloadViews, or the first time it's opened) it renders
 // directly. Only a view that isn't loaded yet goes through Suspense, which React holds back for a
 // few hundred milliseconds before showing.
@@ -48,9 +30,9 @@ const loaded = new Map() // loader -> module
 const ensure = (load) => (loaded.has(load) ? Promise.resolve(loaded.get(load)) : restyle().then(() => load()).then((m) => { loaded.set(load, m); return m }))
 
 function wrap(load, name = 'default') {
-  // React keeps a lazy view's failure for good: one that couldn't load is made anew, so Try again,
-  // or opening it later, loads it then.
-  const make = () => lazy(() => ensure(load).then((m) => ({ default: m[name] }), (e) => { C = make(); throw e }))
+  // Its code asked for until it comes (lazyRetry.js). React keeps a lazy view's failure for good: one
+  // that failed all the same is made anew, so Try again, or opening it later, loads it then.
+  const make = () => lazy(() => untilLoaded(() => ensure(load)).then((m) => ({ default: m[name] }), (e) => { C = make(); throw e }))
   let C = make()
   return function Lazy(props) {
     // Which way is decided once: a view opened while still loading would otherwise start over

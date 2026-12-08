@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, lazy, Suspense } from 'react'
+import { useCallback, useEffect, useState, Suspense } from 'react'
+import { lazyRetry } from '../../lazyRetry.js'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
@@ -11,7 +12,7 @@ import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
 import './tools.css'
 
 // The phone's own tools (src/phonetools), through the relay: their forms, run on the phone.
-const PhoneHost = viaRelay ? lazy(() => import('../../phonetools/PhoneHost.jsx')) : null
+const PhoneHost = viaRelay ? lazyRetry(() => import('../../phonetools/PhoneHost.jsx')) : null
 
 // Mounted once (App.jsx), in every window with this computer's tools: a tool's form or the tools for
 // some files, from wherever they're asked for (toolsapi.js openTool, offerTools: a right-click,
