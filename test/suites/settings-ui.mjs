@@ -215,8 +215,15 @@ try {
     ok(toolsOn === true && widgetsBeta === false, 'Settings › You: Tools\' switch, on, and Widgets You Make, a beta feature, off', { toolsOn, widgetsBeta })
     await p.locator('.modal.settings [data-setting="tools"] input[type="checkbox"]').uncheck()
     ok(!!(await until(async () => (await kit.api('/config')).features?.tools === false && (await kit.api('/settings')).user.tools?.on === false, 5000)), 'Tools turned off there, saved as its own setting')
-    await p.locator('.modal.settings [data-setting="tools"] input[type="checkbox"]').check()
-    ok(!!(await until(async () => (await kit.api('/config')).features?.tools === true, 5000)), 'and on again')
+    // Settled off on the screen too before turning it on again: a refresh from just before the
+    // switch went off can still draw it unticked once more, which Playwright's check() takes as
+    // its click doing nothing (seen on Linux under load). Tick until it stays on.
+    const toolsBox = p.locator('.modal.settings [data-setting="tools"] input[type="checkbox"]')
+    await until(async () => (await toolsBox.isChecked().catch(() => true)) === false, 5000)
+    ok(!!(await until(async () => {
+      if (!(await toolsBox.isChecked().catch(() => false))) await toolsBox.check({ timeout: 2000 }).catch(() => {})
+      return (await kit.api('/config')).features?.tools === true
+    }, 8000)), 'and on again')
     // Each section and tab.
     const places = navs.flatMap((x) => (TABBED[x] ? TABBED[x].map((tab) => [x, tab]) : [[x, null]]))
     const strays = new Set()
