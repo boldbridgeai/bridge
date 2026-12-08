@@ -2204,9 +2204,10 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .slash-note + .slash-add { margin-left: 8px; }
 .app.narrow .slash-foot.has-add { display: flex; }
 .app.narrow .slash-add { min-height: 40px; padding: 0 16px; font-size: 13.5px; width: 100%; justify-content: center; }
-.app.narrow .slash-tick { visibility: visible; width: 40px; height: 40px; margin: -12px 0 -12px -12px; vertical-align: middle; }
+.app.narrow .slash-tick { visibility: visible; width: 40px; height: 40px; margin: -12px 0 -12px -10px; vertical-align: middle; }
 .app.narrow .slash-tick i { width: 18px; height: 18px; }
-.app.narrow .mention-menu .slash-item.can-tick .slash-desc { padding-left: 28px; }
+.app.narrow .mention-menu .slash-item.can-tick .slash-desc { padding-left: 30px; }
+.app.narrow .mention-menu .slash-item.can-tick b { overflow: visible; }
 /* An agent using this computer's screen for its task, over its message box, with Stop; and what a
    computer asks before a message gives one its screen (its password, someone there to allow it). */
 .screen-use-bar, .screen-gate { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 10px 6px; padding: 6px 10px; border-radius: var(--r-sm); font-size: 12px; color: var(--ink-2); }
