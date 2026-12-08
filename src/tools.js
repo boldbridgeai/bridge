@@ -378,8 +378,10 @@ export const TOOLS = [
   // Post-Quantum Check: a screen of its own (SecurityCheck.jsx; server/tools/security.js), run on
   // the computer, from it or from your phone, and only when a person starts it (person): it reaches
   // other computers, so never for an AI app, Terminal, Chief of Staff or another of your computers.
-  { id: 'pq-check', group: 'security', icon: 'shield', name: tx('Post-Quantum Check'), about: tx('Whether a website and its sign-in, API, payment, mail and SSH servers take quantum-safe key exchange.'), files: 'none', screen: true, person: true,
-    words: 'post-quantum post quantum pq quantum safe harvest now decrypt later tls ssl https certificate ssh starttls mail mx ml-kem mlkem kyber x25519mlkem768 website security check scan',
+  // Its second tab, This Computer (SecurityLocal.jsx; server/tools/pqlocal.js), checks the computer
+  // itself, and its fixes are made only in the computer's own window.
+  { id: 'pq-check', group: 'security', icon: 'shield', name: tx('Post-Quantum Check'), about: tx('Whether a website and its sign-in, API, payment, mail and SSH servers take quantum-safe key exchange, and where this computer still doesn\'t.'), files: 'none', screen: true, person: true,
+    words: 'post-quantum post quantum pq quantum safe harvest now decrypt later tls ssl https certificate ssh starttls mail mx ml-kem mlkem kyber x25519mlkem768 website security check scan this computer ssh config kexalgorithms curl git safari browser quantum guard',
     opts: [{ id: 'host', type: 'text', label: tx('Website, or a mail or SSH server'), placeholder: 'example.com', default: '' }] },
   // Password Generator: worked out in the window, on the computer and on the phone alike
   // (src/textkit.js password), and never a job for Chief of Staff or an agent: a password made for

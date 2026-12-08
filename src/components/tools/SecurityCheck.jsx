@@ -5,9 +5,13 @@ import { api, onThisComputer } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { copyText } from '../../copy.js'
 import { useScreen, when } from './MachineTool.jsx'
+import SecurityLocal from './SecurityLocal.jsx'
 import { groupColor } from './toolsapi.js'
 
-// Post-Quantum Check's A Website (server/tools/security.js): type a website, or a mail or SSH
+// Post-Quantum Check, two tabs: A Website, and This Computer (SecurityLocal.jsx: where the computer it
+// shows still starts with classical key exchange, and the two fixes). tab: the one to open at.
+//
+// A Website (server/tools/security.js): type a website, or a mail or SSH
 // server, and Check. Each address it has (the site and www, its sign-in, API and payment names, its
 // mail servers, SSH) as one row: quantum-safe key exchange or not, its TLS version, STARTTLS for
 // mail; TLS 1.0 and 1.1 in a row of their own; what to ask whoever runs it for; the certificates'
@@ -100,8 +104,9 @@ function useEscape(onClose) {
   }, [])
 }
 
-export default function SecurityCheck({ tool, door = 'page', onClose }) {
+export default function SecurityCheck({ tool, door = 'page', tab: at = null, onClose }) {
   const [s, load, loadErr] = useScreen(tool.id)
+  const [tab, setTab] = useState(at === 'here' ? 'here' : 'site')
   const [host, setHost] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -143,16 +148,20 @@ export default function SecurityCheck({ tool, door = 'page', onClose }) {
 
   return createPortal(
     <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="modal tl-dialog tl-screen pq-screen" role="dialog" aria-label={t(tool.name)} data-tool={tool.id} data-state={running ? 'running' : last ? 'done' : 'new'} data-at={running ? undefined : last?.at}>
+      <div className="modal tl-dialog tl-screen pq-screen" role="dialog" aria-label={t(tool.name)} data-tool={tool.id} data-tab={tab} data-state={running ? 'running' : last ? 'done' : 'new'} data-at={running ? undefined : last?.at}>
         <header className="modal-head">
           <span className="tl-head-ico" data-c={tool.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>
           {s?.computer && <span className="tl-head-group muted small" title={t('The computer this runs on')}>{s.computer}</span>}
           <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
         </header>
-        {!s && !loadErr && <div className="skeleton-rows"><div /><div /></div>}
-        {!s && loadErr && <div className="tl-error" role="alert"><b>{loadErr}</b></div>}
-        {s && (
+        <div className="seg tl-tabs" role="tablist" aria-label={t(tool.name)}>
+          {[['site', t('A Website')], ['here', t('This Computer')]].map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} data-tab={id} onClick={() => setTab(id)}>{label}</button>)}
+        </div>
+        {tab === 'here' && <SecurityLocal computer={s?.computer || null} />}
+        {tab === 'site' && !s && !loadErr && <div className="skeleton-rows"><div /><div /></div>}
+        {tab === 'site' && !s && loadErr && <div className="tl-error" role="alert"><b>{loadErr}</b></div>}
+        {tab === 'site' && s && (
           <>
             <form className="pq-in" onSubmit={start}>
               <label className="na-dir pq-host">

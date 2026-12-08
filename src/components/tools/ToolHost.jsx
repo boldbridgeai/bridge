@@ -139,7 +139,7 @@ export default function ToolHost() {
       {open?.tool && <ToolDialog cat={cat} tool={open.tool} files={open.files} door={open.door} onClose={() => setOpen(null)} onJob={(id) => setInForm((s) => new Set([...s, id]))} />}
       {open?.ask && <AskForm cat={cat} ask={open.ask} files={open.files} onClose={() => setOpen(null)} />}
       {open?.screen && (open.screen.id === 'pq-check'
-        ? <SecurityCheck key={open.screen.id} tool={open.screen} door={open.door} onClose={() => setOpen(null)} />
+        ? <SecurityCheck key={`${open.screen.id}:${open.tab || ''}`} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />
         : <MachineTool key={`${open.screen.id}:${open.tab || ''}`} cat={cat} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />)}
       {open?.studio && <ScreenshotStudio tool={open.studio} files={open.files} onClose={() => setOpen(null)} />}
       {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
