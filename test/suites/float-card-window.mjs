@@ -190,17 +190,24 @@ try {
   {
     const bounds = () => el.evaluate(() => globalThis.floatWin.getBounds())
     const point = (x, y) => el.evaluate((_e, q) => { globalThis.cursor = q }, { x, y })
-    // Takes the grip, moves the stand-in pointer by (dx, dy) on the screen, and lets go.
+    // Takes the grip, moves the stand-in pointer by (dx, dy) on the screen, and lets go. The page
+    // says which edge it took, and that it let go, over IPC, which can land after the test's next
+    // step on a busy computer: the pointer moves once the window follows it by that edge (taken
+    // later, it starts from where the pointer had moved to, and the window stays put), and goes back
+    // to the real one once it's let go (before, the window follows the real pointer instead).
+    const edgeIs = (g) => until(async () => (await el.evaluate(() => globalThis.resizing())) === g, 5000, 20)
     const resize = async (g, dx, dy) => {
       const box = await card.locator(`.fc-grip.${g}`).boundingBox()
       if (!box) return null
       await point(1000, 500)
       await card.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
       await card.mouse.down()
+      if (!(await edgeIs(g))) { await card.mouse.up(); return null }
       await point(1000 + dx, 500 + dy)
       await until(async () => { const b = await bounds(); return b.width !== before.width || b.height !== before.height }, 3000, 50)
       await until(async () => whole(await look()), 3000, 50)
       await card.mouse.up()
+      await edgeIs(null)
       await point(null)
       return bounds()
     }
@@ -260,7 +267,9 @@ try {
     await zoomTo(2)
     await card.hover('.float-card .fc-head').catch(() => {})
     await until(() => card.$(KINDS[1].ready), 5000, 100)
-    await until(async () => whole(await look()), 4000, 100)
+    // (Read once the window is the card's size at 144%: whole at 100% isn't settled yet, as the zoom
+    // reaches the card's page a moment after the main window's, and the window is fitted after that.)
+    await until(async () => { const z = await zoomOf(); const x = await look(); return z > 1.4 && whole(x) && Math.abs(x.w * z + 24 * z - (await sizeOf())[0]) <= 2 }, 5000, 100)
     before = await bounds()
     const zoomed = await resize('w', -90, 0)
     const lz = await look()

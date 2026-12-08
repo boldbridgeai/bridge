@@ -91,7 +91,8 @@ try {
       const q = await c.newPage()
       await q.goto(kit.url, { waitUntil: 'domcontentloaded' })
       await q.waitForSelector('[data-tile="now"] [data-now="quiet"]', { timeout: 30000 })
-      const text = await nowText(q)
+      // (It can say All quiet a moment before what's at work comes: read once it says.)
+      const text = (await until(async () => { const x = await nowText(q); return /agent working/.test(x) ? x : null }, 10000, 200)) || await nowText(q)
       ok(title ? /1 agent working: Deploy/.test(text) : /1 agent working/.test(text) && !/1 agent working:/.test(text), title ? 'one agent working, by its name' : 'one agent working with no name: no colon left hanging', text)
       await c.close()
     }

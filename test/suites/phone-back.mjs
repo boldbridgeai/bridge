@@ -247,6 +247,29 @@ try {
   await sleep(550)
   const fastAfter = await agentsVisible(3)
   ok(fastSwipe === true && !!fastAfter?.ok && fastAfter.histAgent === null, 'rapid open + bridgeBack (<200ms): cancels pending step and stays on Agents board', { fastSwipe, fastAfter })
+  // ‹, then another agent tapped while the page's own Back is on its way (held 700 ms here, as a
+  // busy phone can take): the one tapped stays open, a step of its own, and Back from it is the
+  // board. (The Back getting there showed the board over it.)
+  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.console').waitFor({ timeout: 10000 })
+  await settle()
+  await frame().evaluate(() => {
+    const go = history.back.bind(history)
+    window.__back = go
+    window.__asked = 0
+    window.__landed = false
+    history.back = () => { window.__asked++; setTimeout(go, 700) }
+    window.addEventListener('popstate', () => { window.__landed = true }, { once: true })
+  })
+  await frame().locator('.console .back').click()
+  await until(() => frame().evaluate(() => window.__asked > 0), 5000, 20)
+  await frame().locator('.tile-main', { hasText: 'Beta' }).click()
+  await until(() => frame().evaluate(() => window.__landed), 5000, 50)
+  const lateStep = await until(() => frame().evaluate((pane) => history.state?.bridgePhone?.place?.agent === pane, a2.paneId), 3000, 50)
+  const late = await frame().evaluate(() => ({ open: !!document.querySelector('.m-body .console'), agent: document.querySelector('.m-body .composer textarea')?.placeholder || '', step: history.state?.bridgePhone?.place?.agent ?? null }))
+  await frame().evaluate(() => { history.back = window.__back })
+  const lateBack = (await appBack()) === true && !!(await waitBoard(3))
+  ok(!!lateStep && late.open && /Beta/.test(late.agent) && lateBack, '‹, then another agent tapped before the phone has got back: that one stays open, a step of its own, and Back from it is the Agents board', { late, lateBack })
 
   // 4. Rapid double bridgeBack from first + 1 (fresh load on Agents -> Alpha) never overshoots into blank.
   await p.goto(`${relay.url}/?load=11`)

@@ -35,6 +35,7 @@ let places = [] // each step's place, by n (for cancelling a pending move or res
 let at = 0
 let first = 0 // the step this page opened at: Back from it isn't this page's to take
 let headed = null // target n while an async history.back() is in flight, so rapid swipes don't overshoot first
+let headedAt = 0 // when it went
 let headTimer = 0
 let guarded = false
 const mine = (s) => (s && typeof s === 'object' && s[KEY] && typeof s[KEY].key === 'string' ? s[KEY] : null)
@@ -65,6 +66,7 @@ function clearHeaded() {
 
 function goBackTo(target) {
   headed = target
+  headedAt = Date.now()
   clearTimeout(headTimer)
   headTimer = setTimeout(() => { headed = null }, 1000)
   try { window.history.back(); return true } catch { clearHeaded(); return false }
@@ -88,6 +90,10 @@ function put(how, place, key, extra = null) {
 }
 
 function arrive(e) {
+  // A place opened by a press after this page's own Back went (a meeting tapped right after
+  // ‹ Back, before a busy phone got there): it stays, a step on from the one gone back to, rather
+  // than that one shown over it.
+  const next = headed != null && pending && inputAt > headedAt ? pending : null
   clearPending()
   clearHeaded()
   const s = mine(e.state)
@@ -98,11 +104,12 @@ function arrive(e) {
     if (fallback) { shownAt = Date.now(); hooks.show?.(fallback) }
     return
   }
-  shownAt = Date.now()
   at = Number.isInteger(s.n) ? s.n : at
   if (at < first) first = at
   steps[at] = s.key
   places[at] = s.place
+  if (next && next.key !== s.key) { put('push', next.place, next.key); return }
+  shownAt = Date.now()
   hooks.show?.(s.place)
 }
 
@@ -165,7 +172,9 @@ export function backward() { backAt = Date.now() }
 export function seen(place, key) {
   if (!on || !key) return
   clearPending()
-  if (key === steps[at]) { places[at] = place; return }
+  // (Pressed while this page's Back is on its way, even the place it's leaving: it waits for that.)
+  const meanwhile = headed != null && inputAt > headedAt
+  if (key === steps[at] && !meanwhile) { places[at] = place; return }
   const now = Date.now()
   const opening = now - startedAt < OPENING && inputAt < startedAt
   const redirect = now - shownAt < AFTER && inputAt < shownAt
@@ -181,7 +190,9 @@ export function seen(place, key) {
     return
   }
   pending = { place, key }
-  timer = setTimeout(() => {
+  const settle = () => {
+    // (Not while this page's Back is on its way: arrive() takes it up when it gets there.)
+    if (headed != null) { timer = setTimeout(settle, SETTLE); return }
     timer = 0
     pending = null
     if (!on || key === steps[at]) return
@@ -190,5 +201,6 @@ export function seen(place, key) {
       if (goBackTo(at - 1)) return
     }
     put('push', place, key)
-  }, SETTLE)
+  }
+  timer = setTimeout(settle, SETTLE)
 }
