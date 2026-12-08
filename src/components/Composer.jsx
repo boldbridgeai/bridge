@@ -235,6 +235,15 @@ const SOURCE_LABEL = { skill: tx('skill'), plugin: tx('plugin'), project: tx('pr
 function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], empty = null, back = false, note = '', warn = false, ticks = null, onTick = null, add = null, tickKey = null }) {
   const ref = useRef(null)
   useEffect(() => { ref.current?.querySelector('.slash-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])
+  // Only a pointer that moved over the list chooses a row: Safari sends a mousemove as the list
+  // scrolls under one resting on it, which would take the choice from ↑/↓ (and Space would tick the
+  // wrong row). The first one only says where it is.
+  const pointer = useRef('')
+  const hover = (e, i) => {
+    const at = `${e.clientX},${e.clientY}`
+    if (pointer.current && at !== pointer.current) onHover(i)
+    pointer.current = at
+  }
   if (!items.length && !jumps.length && !empty && !add) return null
   const ticking = !!ticks?.size
   const click = (e, it) => (it.tick && onTick && (e.metaKey || e.ctrlKey || ticking || e.target.closest?.('.slash-tick')) ? onTick(it) : onPick(it))
@@ -250,7 +259,7 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], em
         )}
         {title && <div className="slash-title">{title}</div>}
         {items.map((it, i) => (
-          <button key={it.key} role="option" aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}`} title={it.title || undefined} onMouseMove={() => onHover(i)} onClick={(e) => click(e, it)}>
+          <button key={it.key} role="option" aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}`} title={it.title || undefined} onMouseMove={(e) => hover(e, i)} onClick={(e) => click(e, it)}>
             <b>{it.tick && onTick && <span className="slash-tick" aria-hidden="true"><i><Icon name="check" size={10} /></i></span>}{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
             <span className="slash-desc">{it.description}</span>
             {it.badge && <span className="slash-badge">{it.badge}</span>}
