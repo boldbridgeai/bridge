@@ -146,7 +146,8 @@ try {
   // Another of your computers, paired here (as one links: its kind said sealed), passing on what a
   // phone of its sends through it (machines.js forHeaders), and copying something of its own.
   const laptop = await linkAs(relay.url, { code: (await kit.api('/relay/pair', {})).pairing.code, name: 'Laptop', about: { name: 'Laptop', kind: 'computer' } })
-  await kit.api(`/relay/devices/${laptop.deviceId}/keep`, {})
+  // As for the phone above: keep it once the computer has it (the pairing can land a moment after).
+  await until(() => kit.api(`/relay/devices/${laptop.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
   const forPhone = [['x-bridge-for', '1'], ['x-bridge-for-id', 'pixel-1'], ['x-bridge-for-name', 'Pixel'], ['x-bridge-for-kind', 'phone']]
   const viaLaptop = async (name, bytes, h = []) => {
     const b = await laptop.request('POST', '/api/transfers/in', { key: `via-${Math.random().toString(36).slice(2)}`, name, files: [{ size: bytes.length }], to: { where: 'inbox' } }, [['content-type', 'application/json'], ...h])
