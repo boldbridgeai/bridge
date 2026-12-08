@@ -448,6 +448,7 @@ button.tl-folder:disabled { cursor: default; opacity: 1; }
 .pq-empty > .icon { color: var(--accent); }
 /* This Computer (SecurityLocal.jsx): its areas, its fixes first, the fixes made, steps to copy. */
 .pq-local .pq-k { min-width: 104px; }
+.pq-v.warn::before { background: var(--warning); opacity: .5; }
 .pq-local .pq-why { padding-left: 113px; }
 .pq-fixes { display: grid; gap: 7px; min-width: 0; }
 .pq-fixes .tl-tip > .icon { color: var(--warning); }

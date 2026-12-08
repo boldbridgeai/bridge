@@ -4458,7 +4458,11 @@ app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
 // as Trash and signing check it: never a phone, a program with the key (MCP, Terminal, Chief of
 // Staff, an agent), a browser tab, another of your computers, or the window while an agent has the
 // screen. It checks again by itself after a macOS or SSH update (watch), once you've checked here.
-pqLocal.configure({ data: () => DATA, path: () => loginPath() })
+// (Terminal's PATH: the one Bridge AI has from your login shell for agents, as it was when it started;
+// a check never starts a shell for it.)
+let pqPath = null
+loginPath().then((x) => { pqPath = x }, () => {})
+pqLocal.configure({ data: () => DATA, path: async () => pqPath })
 pqLocal.watch()
 const pqView = (req, v) => ({ ...v, computer: relay.thisName(), person: spacePerson(req)?.as || null })
 const pqSaid = (res, e) => res.status(e.code === 'person' ? 403 : e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.code ? { code: e.code } : {}) })

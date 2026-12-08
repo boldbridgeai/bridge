@@ -56,8 +56,9 @@ import { spawn } from 'node:child_process'
 import { kexOf, SSH_PQ } from './security.js'
 import { why } from './why.js'
 
-// What the server gives it (index.js): Bridge AI's data folder and Terminal's PATH (path: agents.js
-// loginPath). A test gives its own, and a home.
+// What the server gives it (index.js): Bridge AI's data folder and Terminal's PATH (path: the one
+// agents.js loginPath found as Bridge AI started; this computer's own PATH until then). A test gives
+// its own, and a home.
 let deps = {}
 export function configure(d) { deps = { ...deps, ...d } }
 const HOME = () => deps.home?.() || os.homedir()
@@ -295,7 +296,8 @@ async function checkCurl(t) {
   const prefix = (await Promise.all(BREW(t).map(async (p) => ((await exists(path.join(p, 'bin', 'brew'))) ? p : null)))).find(Boolean) || null
   const realPrefix = prefix ? await fsp.realpath(prefix).catch(() => prefix) : null
   const brewCurl = prefix ? await kegOf(prefix, 'curl') : null
-  const brew = { have: !!prefix, prefix: prefix || BREW(t)[0], curl: !!brewCurl }
+  // (Where Homebrew goes once it's installed: /opt/homebrew on Apple silicon, /usr/local on Intel.)
+  const brew = { have: !!prefix, prefix: prefix || t?.brew?.[0] || (os.arch() === 'x64' ? '/usr/local' : '/opt/homebrew'), curl: !!brewCurl }
   const shell = path.basename(t?.shell || os.userInfo().shell || '')
   const base = { id: 'curl', brew, shell: ['zsh', 'bash', 'fish'].includes(shell) ? shell : 'other' }
   if (!found) return { ...base, state: 'na', code: 'none' }

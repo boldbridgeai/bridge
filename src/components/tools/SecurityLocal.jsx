@@ -174,7 +174,7 @@ export default function SecurityLocal({ computer = null }) {
                 <span><b>{f.id === 'ssh' ? t('SSH offers post-quantum key exchange first') : t('Apple\'s apps stop falling back to classical')}</b>
                   <span className="muted small">{f.id === 'ssh' ? (f.adds === 'new' ? t('Makes ~/.ssh/config with 4 lines, shown before they\'re saved.') : t('Adds 4 lines at the end of ~/.ssh/config, shown before they\'re saved.')) : t('Clears AllowPQTLSFallback in your own settings, shown before it\'s cleared.')}
                     {!atWindow && <> {t('Fixes are made in Bridge AI\'s own window on {computer}.', { computer: name })}</>}</span></span>
-                <button type="button" className={`btn small${atWindow ? ' primary' : ''}`} onClick={() => { setErr(null); setAsking(f.id) }}>{atWindow ? t('Fix It…') : t('Show')}</button>
+                <button type="button" className="btn small" onClick={() => { setErr(null); setAsking(f.id) }}>{atWindow ? t('Fix It…') : t('Show')}</button>
               </p>
             ))}
           </section>
@@ -234,7 +234,7 @@ function FixFirst({ f, atWindow, computer, busy, err, onCancel, onFix }) {
     <>
       <div className="tl-confirm pq-confirm" data-fix={f.id}>
         <h4>{ssh ? t('Fix SSH') : t('Fix Apple\'s apps and Safari')}</h4>
-        <span className="tl-label">{ssh ? (f.adds === 'new' ? t('A new ~/.ssh/config, only you can read') : t('Added at the end of ~/.ssh/config')) : t('Cleared in your own settings')}</span>
+        <p className="small muted">{ssh ? (f.adds === 'new' ? t('A new ~/.ssh/config, only you can read, with these lines:') : t('Added at the end of ~/.ssh/config:')) : t('Cleared in your own settings:')}</p>
         {ssh
           ? <pre className="pq-diff" aria-label={t('The lines it adds')}>{f.lines.map((l) => <span key={l} className="add">+ {l}{'\n'}</span>)}</pre>
           : <pre className="pq-diff" aria-label={t('What it runs')}><span className="del">- AllowPQTLSFallback = {f.was}{'\n'}</span><span className="muted">defaults delete com.apple.network.tls AllowPQTLSFallback</span></pre>}
