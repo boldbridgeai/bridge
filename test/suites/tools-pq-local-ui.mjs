@@ -16,7 +16,7 @@
 //   why and to Check Again, which checks it.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, appKeysFor, asWindow, windowFetch, OUT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, appKeysFor, asWindow, windowFetch, tapPlace, OUT, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('tools-pq-local-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -232,7 +232,7 @@ try {
       const ph = await phonePage(mode)
       ok(ph.ok, `paired through the relay: the phone shows Bridge AI from the computer (${mode})`)
       if (!ph.ok) { await ph.ctx.close(); return }
-      await ph.fr.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 25000 })
+      await tapPlace(ph.fr, 'tools', { timeout: 25000 })
       await ph.fr.locator('.tl-page .tl-tile').first().waitFor({ timeout: 15000 })
       const d = await openHere(ph.fr)
       await until(async () => (await d.locator('.pq-local').getAttribute('data-state')) === 'done', 8000)
