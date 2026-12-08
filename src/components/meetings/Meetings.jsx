@@ -10,6 +10,8 @@ import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, ope
 import { byDay, day, timeOf, useSelection, BulkBar } from './bulk.jsx'
 import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, chiefSaid } from './actions.jsx'
 import { exportAndSay, saveTranscript } from './exporting.js'
+import ShareMeeting from './share.jsx'
+import { canShareOut } from '../../share/out.js'
 import { useMeeting } from './meetingpoll.js'
 import { AskPanel, md } from './ask.jsx'
 import { FixWord, TranscribeAgain, useChatModels, NOTE_LANGS, Dialog, openMemory } from './tools.jsx'
@@ -778,7 +780,7 @@ export function MeetingPage({ id, onBack }) {
   const [saveMenu, setSaveMenu] = useState(false) // the header's download button's menu
   const [fix, setFix] = useState(null) // { from } while fixing a word
   const [sel, setSel] = useState(null) // { text, top, left }: words picked in the transcript
-  const [dialog, setDialog] = useState(null) // 'again' | 'calendar' | 'delete' | 'folder' | 'add' | 'merge'
+  const [dialog, setDialog] = useState(null) // 'again' | 'calendar' | 'delete' | 'folder' | 'add' | 'merge' | 'share'
   const [micErr, setMicErr] = useState(null) // Resume recording, and macOS is blocking the mic
   const [whoAt, setWhoAt] = useState(null) // { x, y, l }: the menu for who said a line
   const [naming, setNaming] = useState(null) // { l, name }: a name typed for a line
@@ -1319,6 +1321,8 @@ export function MeetingPage({ id, onBack }) {
       <span className="menu-anchor">
         <button type="button" className="win-btn" onClick={() => setMenu(!menu)} aria-label={t('More actions')} title={t('More')}><Icon name="more" size={14} /></button>
         {menu && <Menu onClose={() => setMenu(false)} items={[
+          // Share, on a phone: its notes, sound or video to the phone's share sheet (share.jsx).
+          canShareOut() && { icon: 'export', label: t('Share…'), run: () => setDialog('share') },
           ...saveItems,
           data.saved && here() && { icon: 'folder-open', label: t('Show saved notes in Finder'), run: reveal },
           atActions(data.summary) && { icon: 'helm', label: t('Send action items to Chief of Staff'), run: toChief },
@@ -1573,6 +1577,7 @@ export function MeetingPage({ id, onBack }) {
             </div>
           </Dialog>
         )}
+        {dialog === 'share' && <ShareMeeting id={id} title={data.title} onClose={() => setDialog(null)} />}
         {dialog === 'folder' && <FolderPick items={[data]} folders={foldersOf(list?.meetings)} onClose={() => setDialog(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
         {dialog === 'merge' && <MergePick m={data} list={list?.meetings} onClose={() => setDialog(null)} onDone={merged} />}
         {whoAt && (sheet

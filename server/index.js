@@ -98,6 +98,7 @@ import * as meetings from './meetings.js'
 import * as meetFiles from './meetfiles.js'
 import * as granola from './granola.js'
 import * as meetVideo from './meetvideo.js'
+import * as meetSound from './meetsound.js'
 import * as boards from './boards.js'
 import * as meetBoard from './meetboard.js'
 import * as labs from './labs.js'
@@ -173,7 +174,7 @@ import { osVersion, chipOf, memoryRange, coreRange } from './system.js'
 import * as transfers from './transfers.js'
 import * as passit from './passit.js'
 import { writeSecret as copyPassword } from './clipboard.js'
-import { LIMITS as PASS_LIMITS, FILE_MAX as PASS_FILE_MAX, IMAGE_TYPES as PASS_IMAGE_TYPES } from '../shared/passit.js'
+import { LIMITS as PASS_LIMITS, FILE_MAX as PASS_FILE_MAX, IMAGE_TYPES as PASS_IMAGE_TYPES, cleanName as passName } from '../shared/passit.js'
 import * as backup from './backup.js'
 import * as backupFolder from './backupfolder.js'
 import * as botfiles from './botfiles.js'
@@ -4185,6 +4186,67 @@ app.get('/api/meetings/:id/sound', (req, res) => {
   res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
   res.flushHeaders()
   req.on('close', off)
+})
+// Share on a phone (src/share/out.js): what of a meeting can go to the phone's share sheet, each with
+// its size: its notes as Word and PDF (the phone makes them, so about how big, from its words and
+// pictures), its recording's sound as one file (meetsound.js: about how big until it's made) and
+// each video of the screen kept.
+app.get('/api/meetings/:id/share', wrap(async (req) => {
+  const m = meetings.get(req.params.id)
+  const live = m.status === 'recording' || m.status === 'paused'
+  let words = 0
+  let pictures = 0
+  let pictureBytes = 0
+  let name = null
+  try {
+    const x = meetings.exportOf(req.params.id)
+    name = x.name
+    words = x.markdown.length + x.timeline.reduce((a, l) => a + String(l.text || l.head || '').length + 16, 0)
+    for (const p of Object.values(x.pictures || {})) {
+      pictures++
+      try { pictureBytes += Math.min(fs.statSync(meetings.captureFile(req.params.id, p.id)).size, 600 * 1024) } catch { /* gone: left out */ }
+    }
+  } catch { /* nothing to read yet */ }
+  const sound = await meetSound.info(req.params.id).catch(() => null)
+  return {
+    title: m.title,
+    recording: live,
+    notes: { name, pictures, pdf: 24 * 1024 + Math.round(words * 1.1) + pictureBytes, docx: 12 * 1024 + Math.round(words * 0.45) + pictureBytes },
+    sound,
+    videos: meetVideo.list(req.params.id).filter((v) => v.bytes > 0 && v.state !== 'recording').map((v) => ({ id: v.id, type: v.type, ext: v.ext, bytes: v.bytes, seconds: v.seconds, size: v.size })),
+  }
+}))
+// Its sound as one file (meetsound.js), as Pass It hands a file to a device: to this computer itself,
+// or a phone of yours (paired here, kept, let in, and the relay proving it's that phone:
+// relayproof.js), or one of your other computers' phones through it. A phone paired a moment ago and
+// not kept yet, or one kept out, gets why instead.
+function shareAsker(req) {
+  if (atThisComputer(req)) return
+  const no = (msg) => { throw Object.assign(new Error(msg), { status: 403, code: 'notYours' }) }
+  const id = provenDevice(req)
+  const d = id ? relay.deviceOf(id) : null
+  if (!d) return no(`Share works from your own phones through your relay. Pair this one with ${relay.thisName()} first, in ${placeEn('phone')} there.`)
+  if (d.fresh) return no(`Keep this phone in Bridge AI on ${relay.thisName()} first, where it says it paired.`)
+  if (d.kind !== 'computer') return remote.admits(d.id) ? undefined : no(`${relay.thisName()} hasn't let this phone in.`)
+  if (!machines.ofDevice(d)) return no('That computer isn\'t linked with this one.')
+  if (computerItself(req) || req.headers['x-bridge-for-kind'] === 'phone') return
+  return no(`Share it from Bridge AI on ${relay.thisName()} itself.`)
+}
+// What was made of meetings' sound goes after a day, looked at a while after starting and each hour.
+setTimeout(() => meetSound.tidy().catch(() => {}), 60 * 1000).unref()
+setInterval(() => meetSound.tidy().catch(() => {}), 60 * 60 * 1000).unref()
+app.get('/api/meetings/:id/sound/file', async (req, res) => {
+  try {
+    shareAsker(req)
+    const m = meetings.get(req.params.id)
+    const r = await meetSound.file(req.params.id, { recording: m.status === 'recording' || m.status === 'paused' })
+    // (Named as Pass It names a file: nothing hidden, nothing that turns what follows round, from a
+    // title an invite from anyone can set.)
+    const name = `${passName(String(m.title || '').replace(/[\\/:]+/g, '-'), 'Meeting')}.${r.ext}`
+    res.set({ 'Content-Type': r.type, 'Content-Security-Policy': "default-src 'none'; media-src 'self'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
+    res.attachment(name)
+    res.sendFile(r.file, { dotfiles: 'allow' }) // in the data folder's cache, ~/.bridge-ai
+  } catch (e) { if (!res.headersSent) res.status(e.status >= 400 && e.status < 600 ? e.status : 404).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }) }
 })
 // Files, links and emails that go with a meeting: linked where they are, read when notes are written.
 // A file by its path only from this computer, or one of Mail's attachments that Bridge AI found:

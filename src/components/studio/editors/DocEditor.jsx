@@ -507,6 +507,9 @@ function WordDoc({ file, model, onDirty, onStats, handle, readOnly, onOpen }) {
       }
       return writeDocx(model, editor.getJSON(), { hf: edits, make, page: page !== model.page ? page : null, more: threads.save })
     },
+    // Share, on a phone (studio/share.jsx): the page as it shows, and the document as Markdown (its
+    // pictures left out, said: a Markdown file sent on its own can't carry them).
+    share: { view: () => editor?.view.dom || null, markdown: async () => { let left = 0; const { text } = await asMarkdown((img) => { left++; img.remove() }); return { text, left } } },
     selection: () => {
       if (!editor) return null
       const { from, to } = editor.state.selection
@@ -774,29 +777,32 @@ function WordDoc({ file, model, onDirty, onStats, handle, readOnly, onOpen }) {
       setSay({ text: t('Saved as {name}, beside it.', { name: r.name }), open: r.path })
     } catch (e) { setSay({ text: t("Couldn't make the text copy: {error}", { error: e.message }), error: true }) } finally { setExporting(false) }
   }
+  // The document as the Markdown editor reads a page (its HTML, not as Markdown text): its words as
+  // they read now (a tracked deletion's out), without what Markdown has no way to say (a comment's
+  // marks, a footnote's number, a shape). pictures(img): what each of its own pictures becomes
+  // (Markdown copy: saved beside it; Share: left out). -> { text }
+  const asMarkdown = async (pictures) => {
+    const div = document.createElement('div')
+    div.append(listsOut(DOMSerializer.fromSchema(editor.schema).serializeFragment(editor.state.doc.content)))
+    for (const x of div.querySelectorAll('del.sd-rev, .sd-x:not(.sd-x-fld), .sd-pbr, .sd-xbl-label')) x.remove()
+    for (const img of div.querySelectorAll('img')) if (/^(blob|data):/.test(img.getAttribute('src') || '')) await pictures(img)
+    const md = new Editor({ extensions: mdExtensions(null, { html: true }) })
+    md.commands.setContent(PMDOMParser.fromSchema(md.schema).parse(div).toJSON())
+    const text = md.storage.markdown.getMarkdown()
+    md.destroy()
+    return { text }
+  }
   const toMarkdown = async () => {
     setExporting(true); setSay(null)
     try {
-      const div = document.createElement('div')
-      div.append(listsOut(DOMSerializer.fromSchema(editor.schema).serializeFragment(editor.state.doc.content)))
-      // The words as they read now: a tracked deletion's words out, and what Markdown has no way to
-      // say (a comment's marks, a footnote's number, a shape) left out.
-      for (const x of div.querySelectorAll('del.sd-rev, .sd-x:not(.sd-x-fld), .sd-pbr, .sd-xbl-label')) x.remove()
       const base = file.name.replace(/\.[^.]+$/, '')
       let n = 0
-      for (const img of div.querySelectorAll('img')) {
-        const src = img.getAttribute('src') || ''
-        if (!/^(blob|data):/.test(src)) continue
-        const blob = await (await fetch(src)).blob()
+      const { text } = await asMarkdown(async (img) => {
+        const blob = await (await fetch(img.getAttribute('src'))).blob()
         const d = partsOfData(await dataUrlOf(blob))
         const r = await api('/studio/picture', { method: 'POST', body: { root: file.root, path: file.path, name: `${base}-${++n}.${EXT[d?.mime] || 'png'}`, data: d?.data || '' } })
         img.setAttribute('src', r.src)
-      }
-      // Read as the Markdown editor reads a page (its HTML, not as Markdown text), then written out.
-      const md = new Editor({ extensions: mdExtensions(null, { html: true }) })
-      md.commands.setContent(PMDOMParser.fromSchema(md.schema).parse(div).toJSON())
-      const text = md.storage.markdown.getMarkdown()
-      md.destroy()
+      })
       const dir = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : ''
       const r = await api('/studio/new', { method: 'POST', body: { root: file.root, dir, name: `${base}.md`, text: `${text.trim()}\n` } })
       setSay({ text: t('Saved as {name}, beside it.', { name: r.name }), open: r.path })
@@ -1329,6 +1335,7 @@ function MarkdownDoc({ file, text, onDirty, onStats, handle, readOnly, onOpen })
   handle.current = {
     assist: () => (readOnly ? [] : askItems(asking)),
     save: async () => editor.storage.markdown.getMarkdown(),
+    share: { view: () => editor?.view.dom || null, markdown: async () => ({ text: editor.storage.markdown.getMarkdown(), left: 0 }) },
     selection: () => {
       if (!editor) return null
       const { from, to } = editor.state.selection

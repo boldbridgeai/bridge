@@ -501,7 +501,9 @@ for (const el of document.querySelectorAll('.tools-open-title')) el.textContent 
 // Bridge AI's frame runs the phone's own tools itself (src/phonetools), and asks the app, through
 // this page, for what only the app can do: the scanner, reading text, cutting out a background,
 // saving what a tool made, copying a password for 90 seconds, and on an iPhone reading a PDF's text
-// and writing a picture as HEIC. The app answers this page alone (its
+// and writing a picture as HEIC. Share (src/share/out.js) hands it what's shared from the phone too,
+// and Android's app takes a big one a part at a time (part, then drop if it's cancelled). The app
+// answers this page alone (its
 // main frame), never a frame, so a frame's request goes through here: the iPhone's handler, which
 // answers (webkit.messageHandlers.tools), or Android's channel (window.bridgeTools). Each says
 // only what it was asked, and nothing leaves the phone. null where there's no app (a browser).
@@ -519,7 +521,7 @@ if (toolsAndroid) {
     if (m.error) w.no(new Error(m.error)); else w.ok(m.result)
   }
 }
-const TOOL_OPS = new Set(['caps', 'scan', 'ocr', 'pdftext', 'cutout', 'decode', 'heic', 'save', 'share', 'copy'])
+const TOOL_OPS = new Set(['caps', 'scan', 'ocr', 'pdftext', 'cutout', 'decode', 'heic', 'save', 'share', 'copy', 'part', 'drop'])
 function phoneTools(op, args = {}) {
   if (!TOOL_OPS.has(op)) return Promise.reject(new Error('Not a tool the phone has'))
   const m = { ...(args && typeof args === 'object' ? args : {}), op }

@@ -25,17 +25,21 @@ export function download(data, name, type) {
   setTimeout(() => w.URL.revokeObjectURL(url), 60_000)
 }
 // The iPhone app takes the file from the computer, then shows its share sheet: done, or why not.
-export function toIphone(url, name) {
+// onProgress(got, total) as it comes; signal: Cancel, which has the app stop and delete what it has.
+export function toIphone(url, name, { signal, onProgress } = {}) {
   return new Promise((resolve, reject) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     let quiet
-    const off = () => { clearTimeout(quiet); window.removeEventListener('bridge-save', on) }
+    const off = () => { clearTimeout(quiet); window.removeEventListener('bridge-save', on); signal?.removeEventListener('abort', stop) }
     const wait = () => { clearTimeout(quiet); quiet = setTimeout(() => { off(); reject(new Error(t("The iPhone app didn't answer. Update it from the App Store and try again."))) }, 30_000) }
     const on = (e) => {
       const d = e.detail || {}
       if (d.id !== id) return
-      if (d.error) { off(); reject(new Error(d.error)) } else if (d.done) { off(); resolve() } else wait()
+      if (d.error) { off(); reject(new Error(d.error)) } else if (d.done) { off(); resolve() } else { wait(); if (d.got != null) onProgress?.(d.got, d.total || 0) }
     }
+    const stop = () => { off(); iosApp.post({ type: 'save', cancel: id }); reject(Object.assign(new Error('Stopped'), { name: 'AbortError' })) }
+    if (signal?.aborted) return stop()
+    signal?.addEventListener('abort', stop)
     window.addEventListener('bridge-save', on)
     wait()
     iosApp.post({ type: 'save', id, url: new URL(url, location.href).href, name })

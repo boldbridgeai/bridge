@@ -89,8 +89,12 @@ try {
     'Android: the tools\' channel is offered to the page of tools and the phone page showing now, and answers their main frame alone', null)
   ok(/guard message\.frameInfo\.isMainFrame, ours,/.test(toolsSwift) && /let ours = \(origin\.protocol == BundledUI\.scheme && origin\.host == "tools"\) \|\| origin\.protocol == WebViewController\.scheme/.test(toolsSwift) && /if name == "tools" \{ ucc\.addScriptMessageHandler\(tools, contentWorld: \.page, name: PhoneTools\.name\) \}/.test(wvc),
     'iPhone: the tools\' handler answers the page of tools and the phone page, from their main frame alone', null)
-  ok(/const TOOL_OPS = new Set\(\['caps', 'scan', 'ocr', 'pdftext', 'cutout', 'decode', 'heic', 'save', 'share', 'copy'\]\)/.test(shell) && /if \(!TOOL_OPS\.has\(op\)\) return Promise\.reject/.test(shell) && /tools: toolsIos \|\| toolsAndroid \? phoneTools : null,/.test(shell),
+  ok(/const TOOL_OPS = new Set\(\['caps', 'scan', 'ocr', 'pdftext', 'cutout', 'decode', 'heic', 'save', 'share', 'copy', 'part', 'drop'\]\)/.test(shell) && /if \(!TOOL_OPS\.has\(op\)\) return Promise\.reject/.test(shell) && /tools: toolsIos \|\| toolsAndroid \? phoneTools : null,/.test(shell),
     'the phone page passes on only the tools\' own requests, for Bridge AI\'s frame (bridgeRelay.tools); none in a browser', null)
+  // Share (src/share/out.js): a big file to Android's share sheet a part at a time, named by a ref
+  // that can't be a path, kept in its cache until it's shared (moved into the tools' folder) or dropped.
+  ok(/private val REF = Regex\("\^\[A-Za-z0-9_-\]\{8,40\}\$"\)/.test(toolsKt) && /val dir = File\(activity\.cacheDir, "parts"\)/.test(toolsKt) && /"drop" -> \{ refOf\(m\)\?\.let \{ File\(activity\.cacheDir, "parts\/\$it"\)\.delete\(\) \}/.test(toolsKt) && /kept\.renameTo\(file\)/.test(toolsKt),
+    'Android: a file shared in parts is named by a ref that can\'t be a path, kept in its cache, moved into the tools\' folder to share or deleted on drop', null)
   ok(!/https?:\/\/|URLSession|HttpURLConnection|openConnection/.test(toolsSwift.replace(/\/\/.*$/gm, '')) && !/HttpURLConnection|openConnection|URL\(/.test(toolsKt.replace(/\/\/.*$/gm, '')), 'and neither app\'s side of the tools reaches the network', null)
   ok(/<provider[\s\S]*?android:authorities="\$\{applicationId\}\.tools"[\s\S]*?android:exported="false"/.test(manifest) && /<cache-path name="tools" path="tools\/" \/>/.test(read(...ANDROID, 'src', 'main', 'res', 'xml', 'tool_files.xml')), 'Android shares what a tool made from one folder of its cache, given only to the app picked', null)
 

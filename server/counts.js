@@ -304,10 +304,12 @@ export const toolRan = (id, door) => addAll([NAMES.has(`tools.run.${id}`) ? `too
 // window (tools.run.<tool>: Format JSON, Change Case…, and Screenshot Studio's pictures made, which
 // never reach this computer's tools); and
 // what the desktop app counts itself, its menu in the menu bar opened and what was picked in it, by
-// kind (desktop/menubar.js). One pattern (look-file reads it); only names on the list (add) count.
+// kind (desktop/menubar.js); and something shared from a phone to its share sheet (src/share/out.js):
+// what kind of thing and which way, never which or its name. One pattern (look-file reads it); only
+// names on the list (add) count.
 const LOCAL = new Set(TOOLS.filter((x) => x.local || x.link === 'screenshot').map((x) => `tools.run.${x.id}`))
 const ownTool = (name) => !String(name).startsWith('tools.run.') || LOCAL.has(String(name))
-export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font|homeTiles\.(solid|glass)|density\.(comfortable|compact))|menuBar\.[a-zA-Z]+|tools\.ask\.[a-z-]+|tools\.run\.[a-z-]+)$/.test(String(name)) && ownTool(name) ? add(name) : Promise.resolve())
+export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font|homeTiles\.(solid|glass)|density\.(comfortable|compact))|menuBar\.[a-zA-Z]+|share\.(meeting|file|studio|result|via\.(app|web|download))|tools\.ask\.[a-z-]+|tools\.run\.[a-z-]+)$/.test(String(name)) && ownTool(name) ? add(name) : Promise.resolve())
 
 // A phone opening Bridge AI on this computer (phone.sessions; key: the phone's device, or tailnet):
 // once a visit, a new visit after half an hour without one.
