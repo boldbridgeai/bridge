@@ -24,7 +24,7 @@
 //   Show in Finder (read-only), a folder macOS would ask about refused with why.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, noServiceWorker, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, noServiceWorker, TEST, tapPlace } from '../lib/harness.mjs'
 import { startSpeedtest } from '../stand-ins/speedtest.mjs'
 
 const { ok, skip, done } = checks('tools-screens-ui')
@@ -270,7 +270,7 @@ try {
     })
     const fr = ph.p.frameLocator('#app')
     const frame = () => ph.p.frames().find((f) => f !== ph.p.mainFrame() && f.url().startsWith(kit.url))
-    await fr.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 25000 })
+    await tapPlace(fr, 'tools', { timeout: 25000 })
     await fr.locator('.tl-page .tl-tile').first().waitFor({ timeout: 15000 })
     const openOn = async (id) => { await fr.locator(`.tl-tile[data-tool="${id}"]`).click(); const d = fr.locator(`.tl-screen[data-tool="${id}"]`); await d.locator('.modal-foot').waitFor({ timeout: 8000 }); return d }
     // (A picture once the frame's own fading in is done.)

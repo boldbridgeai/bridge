@@ -20,7 +20,7 @@
 //   the key, a browser tab: refused).
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, appKeysFor, asWindow, windowFetch, OUT } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, appKeysFor, asWindow, windowFetch, OUT, tapPlace } from '../lib/harness.mjs'
 import { startPq } from '../stand-ins/pq-servers.mjs'
 import { withheld } from '../../shared/passit.js'
 
@@ -261,7 +261,7 @@ try {
       const ph = await phonePage(mode)
       ok(ph.ok, `paired through the relay: the phone shows Bridge AI from the computer (${mode})`)
       if (!ph.ok) { await ph.ctx.close(); return }
-      await ph.fr.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 25000 })
+      await tapPlace(ph.fr, 'tools', { timeout: 25000 })
       await ph.fr.locator('.tl-page .tl-tile').first().waitFor({ timeout: 15000 })
       const d = await openPq(ph.fr)
       ok(/Checked from Studio Mac: the addresses are reached from there, not from this phone\./.test(await d.innerText()) && !(await d.locator('.pq-in .btn.primary').isDisabled()), 'it says it\'s checked from the computer, and Check is on (a phone of yours is you)', await d.locator('.pq-hint').innerText().catch(() => ''))

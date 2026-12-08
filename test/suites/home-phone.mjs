@@ -97,10 +97,10 @@ try {
       ok(cols === 2, `${width}: two across`, cols)
       const top = await p.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(); return { add: r('.hm-add'), edit: r('.hm-edit-btn'), big: r('.hm-big'), date: r('.hm-date') } })
       ok(top.add.height >= 40 && top.add.width >= 40 && top.edit.height >= 40 && top.date.bottom <= top.big.top + 2 && top.add.bottom <= top.date.top + 2, `${width}: Add and Edit as round buttons at the top, then the date over a large Home`, top)
-      // The tab bar as 3.24.4 made it: Home first with the count of what needs you (Meetings' red dot
-      // while this window records is phone-meetings' to check).
+      // The tab bar: Home first with the count of what needs you (Meetings' red dot while this window
+      // records is phone-meetings' to check).
       const tabs = await p.$$eval('.tabbar [role="tab"]', (xs) => xs.map((x) => ({ name: x.querySelector('.tab-label')?.textContent.trim(), count: x.querySelector('.badge:not(.rec)')?.textContent.trim() || '' })))
-      ok(tabs[0]?.name === 'Home' && /^\d+$/.test(tabs[0].count) && tabs.some((x) => x.name === 'Meetings'), `${width}: the tab bar as 3.24.4 made it: Home first with the count of what needs you`, tabs.slice(0, 5))
+      ok(tabs.map((x) => x.name).join('|') === 'Home|Chief|Agents|Meetings|More' && /^\d+$/.test(tabs[0].count), `${width}: the tab bar: Home first with the count of what needs you, then Chief, Agents, Meetings and More`, tabs)
       // The owner's checks.
       const l = await looks(p)
       ok(!l.markdown.length, `${width}: a reply's preview on a tile is plain words, never raw Markdown`, l.markdown)

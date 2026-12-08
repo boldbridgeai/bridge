@@ -523,7 +523,10 @@ try {
     await p.locator('.tabbar button', { hasText: 'Meetings' }).click()
     ok(!!(await until(async () => (await p.locator('.mt-view .pane-head .seg [aria-selected="true"]').innerText().catch(() => '')).trim() === 'Meetings' && await p.locator('.dc-view').count() === 0, 5000, 100)), 'a phone: Meetings tapped again shows its meetings')
     const tabs = await p.locator('.tabbar [role="tab"]').evaluateAll((els) => els.map((e) => e.dataset.tab))
-    ok(tabs.includes('studio') && !tabs.includes('files') && !tabs.includes('dictations') && /Studio/.test(await p.locator('.tabbar [role="tab"][data-tab="studio"]').innerText()), 'a phone: a Studio tab, and no Folders or Dictations tab', tabs)
+    await p.locator('.tabbar [role="tab"][data-tab="more"]').click()
+    const more = await p.locator('.more-sheet .more-item').evaluateAll((els) => els.map((e) => `${e.dataset.more}:${e.innerText.trim()}`))
+    await p.keyboard.press('Escape')
+    ok(more.includes('studio:Studio') && ![...tabs, ...more].some((x) => /^(files|dictations)\b|:(Folders|Dictations)$/.test(x)), 'a phone: Studio in More, and no Folders or Dictations anywhere among its places', { tabs, more })
     ok(real(errors).length === 0, 'no page errors on the phone', errors)
     await ctx.close()
   }

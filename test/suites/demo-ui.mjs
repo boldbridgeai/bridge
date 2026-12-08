@@ -8,13 +8,13 @@
 // from its own card, Tools, and the agent map with the made-up computers: the busy Studio Mac's
 // agents by project, and the Linux workstation offline with what it last said. In dark, a narrower
 // window: a Home card's line under its title cut short ends in "…"; the agents' replies with their
-// lists drawn as lists, and a code block's "- " lines left as code. On a phone: Home is a tab (This
-// Week's line whole in its tile), and so is Tools; Agents' spaces leave out the chief of staff's own,
-// and Today's Ideas field is 16 px.
+// lists drawn as lists, and a code block's "- " lines left as code. On a phone: Home is the first of
+// its five tabs (This Week's line whole in its tile), and Tools is in More; Agents' spaces leave out
+// the chief of staff's own, and Today's Ideas field is 16 px.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { ROOT, checks, until, browser, page, shot, freePort } from '../lib/harness.mjs'
+import { ROOT, checks, until, browser, page, shot, freePort, tapPlace } from '../lib/harness.mjs'
 
 const { ok, done } = checks('demo-ui')
 const DIR = path.join(ROOT, 'dist-demo')
@@ -186,12 +186,12 @@ try {
     await ctx.close()
   }
 
-  // On a phone: Home is the first tab, and Tools has a tab of its own.
+  // On a phone: Home is the first of its tabs, and Tools is in More.
   {
     const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1&m=studio`, { mic: false, phone: true })
     await p.locator('.aic-card button', { hasText: /^Allow$/ }).tap({ timeout: 10000 }).catch(() => {})
     const tabs = await p.locator('.tabbar [role="tab"] .tab-label').allInnerTexts().catch(() => [])
-    ok(tabs[0]?.trim() === 'Home' && tabs.includes('Tools') && !tabs.includes('More'), 'on a phone, Home is the first tab, Tools one of them, and no More', tabs)
+    ok(tabs.map((x) => x.trim()).join('|') === 'Home|Chief|Agents|Meetings|More', 'on a phone, Home is the first tab, then Chief, Agents, Meetings and More', tabs)
     await p.locator('.tabbar button', { hasText: 'Home' }).tap()
     ok(!!(await until(async () => /things need you/.test(await p.locator('.hm-title').innerText().catch(() => '')), 6000)), 'and shows what needs you', await p.locator('.hm').innerText().catch(() => ''))
     const wide = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
@@ -210,15 +210,17 @@ try {
     await p.waitForSelector('.board-spaces .bspace-chip', { timeout: 6000 }).catch(() => {})
     const chips = await p.$$eval('.board-spaces .bspace-chip', (xs) => xs.map((x) => x.innerText.replace(/\s+/g, ' ').trim()))
     ok(chips.some((c) => /acme-shop/.test(c)) && !chips.some((c) => /Chief of Staff/.test(c)), "Agents' spaces leave out the chief of staff's own space", chips)
-    // Today: the Ideas field is 16 px, so iOS doesn't zoom into it.
-    await p.locator('.tabbar [role="tab"][data-tab="today"]').tap()
+    // Today (Search's Add an idea, with Home on): the Ideas field is 16 px, so iOS doesn't zoom into it.
+    await p.locator('.search-btn').tap()
+    await p.locator('.palette input').fill('Add an idea')
+    await p.locator('.pal-item[data-id="a:ideas"]').tap()
     const idea = p.locator('.idea-add input').first()
     await idea.waitFor({ timeout: 6000 }).catch(() => {})
     const ideaPx = await idea.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)).catch(() => 0)
     ok(ideaPx >= 16, "Today's Ideas field is 16 px on a phone, so iOS doesn't zoom into it", ideaPx)
-    await p.locator('.tabbar [role="tab"][data-tab="tools"]').tap()
+    await tapPlace(p, 'tools')
     const tl = p.locator('.tl-page')
-    ok(!!(await until(async () => /Merge PDFs/.test(await tl.innerText().catch(() => '')), 6000)), 'its Tools tab lists the tools', await tl.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Merge PDFs/.test(await tl.innerText().catch(() => '')), 6000)), 'More\'s Tools lists the tools', await tl.innerText().catch(() => ''))
     ok((await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, "Tools fits the phone's width")
     await shot(p, `${tag}demo-phone-tools`)
     ok(errors.length === 0, 'phone: no page errors', errors)

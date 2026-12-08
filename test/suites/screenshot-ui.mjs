@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
-import { startKit, checks, browser, page, shot as shotNow, phoneFaults } from '../lib/harness.mjs'
+import { startKit, checks, browser, page, shot as shotNow, phoneFaults, tapPlace } from '../lib/harness.mjs'
 
 const { ok, done } = checks('screenshot-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -289,7 +289,7 @@ try {
   await part('on a phone', async () => {
     for (const mode of ['light', 'dark']) {
       const ph = await page(b, kit.url, { phone: true, mode })
-      await ph.p.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 20000 })
+      await tapPlace(ph.p, 'tools', { timeout: 20000 })
       await ph.p.locator('.tl-tile[data-tool="screenshot"]').tap({ timeout: 15000 })
       await studio(ph.p).waitFor({ timeout: 8000 })
       const cant = ph.p.locator('.shot-cant[data-why="phone"]')
