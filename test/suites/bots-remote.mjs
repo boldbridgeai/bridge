@@ -533,14 +533,23 @@ try {
     // relay's frame keeps each view a step, so Bots, a bot and the tab before come back in turn.
     const shown = (sel) => f.evaluate((s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length > 0), sel)
     const tab = (id) => f.locator(`.tabbar [role="tab"][data-tab="${id}"]`)
+    // A view is a step once it has stayed a moment (src/phoneBack.js: 200 ms, longer on a busy
+    // phone, where a fixed half second wasn't always enough and the Agents tab was never a step to go
+    // back to): each is waited for as the page's history has it before the next is tapped.
+    const step = () => f.evaluate(() => history.state?.bridgePhone?.place || null)
+    const stepped = async (is) => !!(await until(async () => is((await step()) || {}), 10000, 100))
+    const botPage = (x) => x.tab === 'bots' && String(x.in || '').startsWith('view:bot:')
     // (Bots at its top first, from the bot opened above, so Bots from Agents is where it was left.)
     await tapPlace(f, 'bots', { again: true })
     await tab('agents').click()
-    await sleep(500)
+    const steps = [await stepped((x) => x.tab === 'agents')]
     await tapPlace(f, 'bots')
-    await f.locator('.bh .bo-card', { hasText: 'Harbor Desk' }).first().waitFor({ timeout: 10000 }); await sleep(500)
+    await f.locator('.bh .bo-card', { hasText: 'Harbor Desk' }).first().waitFor({ timeout: 10000 })
+    steps.push(await stepped((x) => x.tab === 'bots' && !botPage(x)))
     await f.locator('.bh .bo-card', { hasText: 'Harbor Desk' }).first().click()
-    await f.locator('.bp').first().waitFor({ timeout: 10000 }); await sleep(500)
+    await f.locator('.bp').first().waitFor({ timeout: 10000 })
+    steps.push(await stepped(botPage))
+    ok(steps.every(Boolean), 'the Agents tab, Bots and a bot: each a step in the page\'s history', { steps, now: await step() })
     // (The WebView going back through the whole page's history, the relay's frame's steps in it: as
     // the page's own Back is, history.back() at its top.)
     const back = () => phone.evaluate(() => history.back())
