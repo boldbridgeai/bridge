@@ -390,11 +390,11 @@ try {
   timed('a request, during a big download', busy)
   say(`  a request: ${quiet} ms (${quietEach.join(', ')}); during a download (${rate} Mbit/s): ${busy} ms (${busyEach.join(', ')})`)
   // What it waits behind is the download's pieces already on the link (each 192 KB, 0.8 s here),
-  // as many as the phone lets be on their way for how fast it takes them in. On GitHub's shared
-  // machines they come in bursts, so the phone can let a piece or so more be on its way: 0.6 s
-  // more here and on CI's Macs, 2 s once on its Linux (1 run in about 50). There the limit is half
-  // as much again, as phone-link's are: a download that fills the link (4 MB on its way, 16 s) still
-  // fails it anywhere.
+  // as many as the phone lets be on their way for how fast it takes them in, and they come in
+  // bursts on a busy machine: 0.3 to 1.5 s more on a Mac (Chromium the most), 0.5 to 0.7 s on
+  // GitHub's Macs, and 2 s once on its Linux (1 run in about 50). There the limit is half as much
+  // again, as phone-link's are: a download that fills the link (4 MB on its way, 16 s) still fails
+  // it anywhere.
   const more = process.env.GITHUB_ACTIONS ? 3000 : 2000
   ok(busy < quiet + more, `during a big download, a request is answered in ${s(busy)} (${s(quiet)} without it; limit ${more / 1000} s more)`, { quiet: quietEach, busy: busyEach })
   ok(rate > 1.2, `and the download goes at ${rate} Mbit/s of the 2 there are (limit 1.2)`, rate)
