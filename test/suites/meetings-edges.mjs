@@ -258,15 +258,15 @@ try {
     ok(!at.error && at.icon.top < at.words.bottom && at.icon.bottom > at.words.top && at.words.left >= at.icon.right, 'a phone: the merge\'s icon is beside the start of its words', at)
     // On the line the words end on, a space after them: not on a line of its own.
     ok(!at.error && !!at.end && Math.abs(at.link.mid - at.end.mid) <= 8 && at.link.left >= at.end.right + 2, 'and Separate follows the words, with a space, not on a line of its own', at)
-    // Its header with five views (Suggestions among them): AI Assist beside the name and ⋯, not on
-    // a row of its own under the views.
+    // Its header with five views (Suggestions among them): AI Assist at the end of the views' row,
+    // not on a row of its own under them, the views by their icons beside it.
     const hd = await p.evaluate(() => {
       const h = document.querySelector('.mt-view > .pane-head')
       const r = (e) => e?.getBoundingClientRect()
       const seg = r(h.querySelector('.seg')), wand = r(h.querySelector('.mt-ai-btn')), more = r(h.querySelector('.win-btn[aria-label="More actions"]'))
-      return { views: h.querySelectorAll('.seg > button').length, seg: seg && { top: seg.top, bottom: seg.bottom }, wand: wand && { top: wand.top, bottom: wand.bottom, right: wand.right }, more: more && { top: more.top }, width: innerWidth }
+      return { views: h.querySelectorAll('.seg > button').length, icons: h.parentElement.classList.contains('tight'), seg: seg && { top: seg.top, bottom: seg.bottom, right: seg.right }, wand: wand && { top: wand.top, bottom: wand.bottom, left: wand.left, right: wand.right }, more: more && { bottom: more.bottom }, width: innerWidth }
     })
-    ok(hd.views === 5 && !!hd.wand && hd.wand.bottom <= hd.seg.top + 1 && Math.abs(hd.wand.top - hd.more.top) < 6 && hd.wand.right <= hd.width, 'a phone, five views: AI Assist beside ⋯ on the name\'s row, not on a row of its own', hd)
+    ok(hd.views === 5 && hd.icons && !!hd.wand && hd.wand.top >= hd.seg.top - 1 && hd.wand.bottom <= hd.seg.bottom + 1 && hd.wand.left >= hd.seg.right && hd.seg.top >= hd.more.bottom - 1 && hd.wand.right <= hd.width, 'a phone, five views: AI Assist at the end of the views\' row, beside their icons, not on a row of its own', hd)
     await shot(p, `${tag}edges-merged-phone`)
     ok(withoutCutOff(errors).length === 0, 'merged on a phone: no page errors', errors)
     await ctx.close()

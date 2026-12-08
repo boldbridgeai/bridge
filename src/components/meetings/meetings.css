@@ -981,7 +981,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .pane-head .pane-icon { display: none; }
 .app.narrow .mt-view .pane-titles { flex: 1; gap: 0; }
 .app.narrow .mt-view .pane-titles h2 { padding-left: 0; }
-.app.narrow .mt-view .pane-titles .mt-title { field-sizing: fixed; width: 100%; height: 40px; margin-left: 0; font-size: 16px; }
+.app.narrow .mt-view .pane-titles .mt-title { field-sizing: fixed; width: 100%; height: 44px; margin-left: 0; font-size: 16px; }
 .app.narrow .mt-view .pane-sub .path-chip { display: none; } /* the list's notes folder: it opens on the computer, not here */
 .app.narrow .mt-view .pane-head > .state-tag { align-self: center; }
 /* When, who and where it's saved, under the header: each a whole target, wrapping rather than cut
@@ -1004,20 +1004,36 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 /* Five (Meetings, Dictations, Insights, People, Memory): each as wide as its name, the room left
    shared, so Dictations isn't cut short beside People. */
 .app.narrow .mt-view .pane-head .seg:has(> button:nth-child(5)) button { flex: 1 1 auto; }
-/* AI Assist at the right end of the views' row, so the name keeps its room on the first. */
-.app.narrow .mt-view .pane-head .mt-ai-btn { order: 6; align-self: center; }
-.app.narrow .mt-view .pane-head:has(.mt-ai-btn) .seg { flex-basis: calc(100% - 46px); }
-.app.narrow .mt-view .pane-head:has(.mt-ai-btn) .seg button { flex: 1 1 auto; padding: 0 4px; }
-/* Five views (Suggestions, or the Board, with the rest) leave a phone's row no room beside them:
-   AI Assist goes up beside the name and ⋯ instead of on a row of its own under the views. */
-.app.narrow .mt-view .pane-head:has(.seg > button:nth-child(5)) .mt-ai-btn { order: 0; }
-.app.narrow .mt-view .pane-head:has(.mt-ai-btn):has(.seg > button:nth-child(5)) .seg { flex-basis: 100%; }
-/* A phone on its side has the width but not the height: the views go beside the name. */
+/* A meeting's header (its name a field): Back and ⋯ whole 44 px targets beside the name, which keeps
+   to one line, cut short with "…"; AI Assist at the right end of the views' row, so the name keeps
+   its room on the first. The views share what's left of their row, never wider than it, each as
+   wide as its name with room around it; once their names would be crowded (a video, Suggestions
+   and the Board besides the rest, or a narrow phone), by their icons alone (Meetings.jsx tight),
+   each named for a screen reader and still a 44 px target. Only where even their icons wouldn't
+   be (Meetings.jsx ai-up: six or more views on the narrowest phones) does AI Assist go up beside
+   ⋯. However many views a meeting has, its header has the same two rows. */
+.app.narrow .mt-view .pane-head:has(.mt-title) :is(.win-btn, .menu-anchor > .win-btn, .mt-ai-btn) { width: 44px; height: 44px; }
+.app.narrow .mt-view .pane-head:has(.mt-title) .btn.small.mt-ai-btn { order: 6; align-self: center; justify-content: center; padding: 0; }
+.app.narrow .mt-view .pane-head:has(.mt-title) .seg { flex: 1 1 calc(100% - 50px); min-width: 0; }
+.app.narrow .mt-view .pane-head:has(.mt-title) .seg button { flex: 1 1 auto; padding: 0 6px; }
+.app.narrow .mt-view.tight > .pane-head .seg button { padding: 0; }
+.app.narrow .mt-view.tight > .pane-head .seg button span { display: none; }
+.app.narrow .mt-view.tight > .pane-head .seg button svg { width: 18px; height: 18px; }
+.app.narrow .mt-view.ai-up > .pane-head .btn.small.mt-ai-btn { order: 0; }
+.app.narrow .mt-view.ai-up > .pane-head .seg { flex-basis: 100%; }
+/* A phone on its side has the width but not the height: the views go beside the name, which keeps
+   room for itself before they go to their icons. */
 @media (orientation: landscape) and (max-height: 520px) {
   .app.narrow .mt-view .pane-head .seg { order: 0; flex: none; }
-  .app.narrow .mt-view .pane-head .mt-ai-btn { order: 0; }
   .app.narrow .mt-view .pane-head .seg button { flex: none; flex-direction: row; gap: 6px; height: 40px; padding: 0 12px; }
   .app.narrow .mt-view .pane-head .seg button span { font-size: 12.5px; }
+  .app.narrow .mt-view .pane-head:has(.mt-title) { flex-wrap: nowrap; }
+  .app.narrow .mt-view .pane-head:has(.mt-title) .pane-title { min-width: 140px; }
+  .app.narrow .mt-view .pane-head:has(.mt-title) .btn.small.mt-ai-btn { order: 0; }
+  .app.narrow .mt-view .pane-head:has(.mt-title) .seg { flex: 0 1 auto; }
+  .app.narrow .mt-view .pane-head:has(.mt-title) .seg button { flex: 0 1 auto; height: 44px; padding: 0 12px; }
+  .app.narrow .mt-view .pane-head:has(.mt-title) .seg button span { min-width: 0; }
+  .app.narrow .mt-view.tight > .pane-head .seg button { flex: none; width: 44px; padding: 0; }
 }
 /* The list's header: the count under the name, Start recording whole beside it. */
 .app.narrow .mt-view .pane-head:not(:has(.mt-title)) { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
