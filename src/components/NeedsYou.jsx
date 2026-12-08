@@ -12,6 +12,7 @@ import { FileRow } from './bots/BotFiles.jsx'
 import { where as placeIn } from './settings/search.js'
 import { plainOf, whole } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
+import { openTool } from './tools/toolsapi.js'
 import './needsyou.css'
 
 // The needs-you inbox: everything waiting on you, on this computer, your other devices and the
@@ -774,6 +775,39 @@ export function FolderItem({ it, onDone, setNote }) {
   )
 }
 
+// Post-Quantum Check found an area of this computer isn't quantum-secure any more, after a macOS or
+// SSH update (server/tools/pqlocal.js): Open (This Computer, where it can be fixed again or undone)
+// or Put Away.
+const PQ_AREA = { ssh: tx('SSH'), curl: tx('Terminal\'s curl'), git: tx('Git over HTTPS'), sshd: tx('This computer\'s SSH server'), apple: tx('Safari and Apple\'s apps'), browsers: tx('A browser') }
+export function SecurityItem({ it, onDone, setNote, onClose }) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState(null)
+  const areas = (it.areas || []).map((a) => t(PQ_AREA[a] || a))
+  const after = it.after === 'ssh' ? t('after SSH\'s update') : it.after === 'macos' ? (it.was && it.now ? t('after the macOS update ({was} to {now})', { was: it.was, now: it.now }) : t('after the macOS update')) : t('after the system\'s update')
+  const list = areas.length < 2 ? areas.join('') : `${areas.slice(0, -1).join(', ')} ${t('and')} ${areas.at(-1)}`
+  const put = async () => {
+    setBusy(true)
+    setProblem(null)
+    try { await onDevice(null, '/tools/pq-local/dismiss', {}); onDone(it); setNote({ text: t('Put away. Post-Quantum Check says it again after the next update.') }) } catch (e) { setProblem(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <article className="ny-item t-security" data-security={it.id} aria-label={t('Post-Quantum Check')}>
+      <div className="ny-top">
+        <Icon name="shield" size={12} />
+        <span className="ny-kind">{t('Post-Quantum Check')}</span>
+        {it.at && <span className="ny-age" title={new Date(it.at).toLocaleString()}>{ago(it.at)}</span>}
+      </div>
+      <p className="ny-text">{areas.length === 1 ? t('{area} starts with classical key exchange again, {after}.', { area: list, after }) : t('{areas} start with classical key exchange again, {after}.', { areas: list, after })}
+        {it.fixed?.length > 0 && ` ${t('Fix It again, or Undo, in Post-Quantum Check.')}`}</p>
+      {problem && <p className="ny-problem" role="alert"><Icon name="alert" size={12} />{problem}</p>}
+      <div className="ny-acts">
+        <button type="button" className="btn small primary" onClick={() => { onClose?.(); openTool('pq-check', [], 'page', { tab: 'here' }) }}><Icon name="shield" size={12} /> {t('Open Post-Quantum Check')}</button>
+        <button type="button" className="btn small" disabled={busy} onClick={put}>{t('Put Away')}</button>
+      </div>
+    </article>
+  )
+}
+
 export function LetInItem({ it, onDone, setNote }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState(null)
@@ -875,7 +909,8 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
   const slack = (data?.slack || []).filter((x) => !gone[`slack|${x.id}`])
   const letIn = (data?.letIn || []).filter((x) => !gone[`letin|${x.id}`])
   const folders = (data?.folders || []).filter((x) => !gone[`folder|${x.id}`])
-  const waiting = all.filter((i) => isAsk(i) && i.online && !isQuiet(i)).length + outside.length + slack.length + letIn.length + folders.length
+  const security = (data?.security || []).filter((x) => !gone[`security|${x.id}`])
+  const waiting = all.filter((i) => isAsk(i) && i.online && !isQuiet(i)).length + outside.length + slack.length + letIn.length + folders.length + security.length
   const list = (rows) => rows.map((it) => <NeedsItem key={uid(it)} it={it} focused={uid(it) === focusId} top={top.has(uid(it))} onOpen={onOpen} onGone={onGone} setNote={setNote} />)
   // Clear all that have gone quiet, each on its own device: off the list at once, and back with a
   // note for any its device couldn't clear.
@@ -926,6 +961,12 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
             {letIn.map((x) => <LetInItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`letin|${o.id}`]: Date.now() })); for (const ms of [0, 1500]) setTimeout(() => refresh(''), ms) }} />)}
           </section>
         )}
+        {security.length > 0 && (
+          <section className="ny-group" aria-label={t('Security')}>
+            <h3>{t('Security')}<span className="fcount">{security.length}</span></h3>
+            {security.map((x) => <SecurityItem key={x.id} it={x} setNote={setNote} onClose={onClose} onDone={(o) => { setGone((g) => ({ ...g, [`security|${o.id}`]: Date.now() })); for (const ms of [0, 1500]) setTimeout(() => refresh(''), ms) }} />)}
+          </section>
+        )}
         {folders.length > 0 && (
           <section className="ny-group" aria-label={t('Folders Not Read')}>
             <h3>{t('Folders Not Read')}<span className="fcount">{folders.length}</span></h3>
@@ -944,7 +985,7 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
             {outside.map((x) => <OutsideItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`outside|${o.id}`]: Date.now() })); for (const ms of [0, 1500]) setTimeout(() => refresh(''), ms) }} />)}
           </section>
         )}
-        {data && !items.length && !outside.length && !slack.length && !letIn.length && !folders.length && (
+        {data && !items.length && !outside.length && !slack.length && !letIn.length && !folders.length && !security.length && (
           <NextStep className="ny-empty" icon="check" color="green" title={t('Nothing needs you right now.')}
             actions={!quiet.length && <button type="button" className="btn small" onClick={() => { onClose?.(); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } })) }}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
             {quiet.length ? t('Only what has been quiet for a while, folded below.') : t('Questions, permissions, failed runs and finished work from all your devices show here.')}

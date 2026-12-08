@@ -64,6 +64,14 @@ post-quantum key exchange, and lets go once the server has answered: nothing of 
 nothing is logged in to, and each server sees your computer's IP address, as any connection shows
 it. Names are looked up through your computer's own DNS. What it found (the last six checks) is kept
 on your computer and shown on your phone from there.
+Its second tab, **This Computer**, reads this computer's own settings and sends nothing (it asks
+this computer's SSH server, on `127.0.0.1`, which key exchanges it offers), until you press Fix It:
+SSH's fix starts an SSH connection to GitHub (`github.com`, port 22) before and after it saves, as far
+as the key exchange and no further, with no key, name or password of yours, and Apple's asks
+`github.com` for a page's headers through macOS's own networking, before and after; GitHub sees your
+computer's IP address, as any connection shows it. Its last check, and a backup of what a fix
+changed (readable only by you), are kept on your computer, and the check is shown on your phone from
+there.
 
 **Calculate and Convert** (Tools, ⌘K and the phone) works out every answer on the device you type it
 on and sends nothing, but for currency, and only when you ask: its rates are the European Central

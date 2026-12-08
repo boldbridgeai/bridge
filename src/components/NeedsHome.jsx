@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
-import { NeedsItem, onDevice, Why, QuietFold, OutsideItem, SlackItem, LetInItem, FolderItem } from './NeedsYou.jsx'
+import { NeedsItem, onDevice, Why, QuietFold, OutsideItem, SlackItem, LetInItem, FolderItem, SecurityItem } from './NeedsYou.jsx'
 import { useAgentMap } from './AgentMap.jsx'
 import { useCalendar, shortTitle } from './Agenda.jsx'
 import { PrepCard } from './meetings/prep.jsx'
@@ -141,7 +141,7 @@ export function needCount(data) {
   const here = all.filter(onShown).length
   // What other apps ask of you here (Bridge AI as an MCP Server), the Slack Bot's answers and the
   // devices waiting to be let in, count here too.
-  return { here: here + (data?.outside?.length || 0) + (data?.slack?.length || 0) + (data?.letIn?.length || 0) + (data?.folders?.length || 0), elsewhere: all.length - here }
+  return { here: here + (data?.outside?.length || 0) + (data?.slack?.length || 0) + (data?.letIn?.length || 0) + (data?.folders?.length || 0) + (data?.security?.length || 0), elsewhere: all.length - here }
 }
 
 // The calendar's part of coming up: the meetings left today and tomorrow's, with the files each
@@ -783,6 +783,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const slack = (data?.slack || []).filter((x) => !gone[`slack|${x.id}`])
   const letIn = (data?.letIn || []).filter((x) => !gone[`letin|${x.id}`])
   const folders = (data?.folders || []).filter((x) => !gone[`folder|${x.id}`])
+  const security = (data?.security || []).filter((x) => !gone[`security|${x.id}`])
   const pins = usePins(data, refresh, setNote)
   const lay = useLayout(data, refresh, setNote, phone)
   const wd = useWidgets(!!data)
@@ -1008,15 +1009,16 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
       : { label: t('Add to Home'), icon: 'plus', run: () => addTile(id) },
   ]
   const helpers = (fleet?.agents || []).filter((a) => a.helper)
-  const needsN = needs.length + outside.length + slack.length + letIn.length + folders.length
+  const needsN = needs.length + outside.length + slack.length + letIn.length + folders.length + security.length
   const bodies = {
     needs: (
       <section className="hm-sec hm-waiting" aria-label={t('Needs You')}>
         {letIn.map((x) => <LetInItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`letin|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
         {folders.map((x) => <FolderItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`folder|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
+        {security.map((x) => <SecurityItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`security|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
         {slack.map((x) => <SlackItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`slack|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
         {outside.map((x) => <OutsideItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`outside|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
-        {needs.length > 0 ? grouped(needs, sort, devices, cards) : outside.length || slack.length || letIn.length || folders.length ? null
+        {needs.length > 0 ? grouped(needs, sort, devices, cards) : outside.length || slack.length || letIn.length || folders.length || security.length ? null
           : pinnedOf('needs') ? <p className="muted small hm-none">{t('Pinned, at the top.')}</p>
             : (
               <NextStep inline className="hm-empty" icon="check" color="green" title={focus ? t('Nothing needs you on this computer right now.') : t('Nothing waits on you.')}

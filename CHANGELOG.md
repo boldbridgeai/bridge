@@ -2,6 +2,22 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.26.1
+
+The phone's tab bar is back to five places, Home, Chief, Agents, Meetings and More, with nothing to scroll. On the phone, a meeting's views no longer run off the screen, its tags and summary controls are tidy, and Settings' tabs line up with the page on a computer.
+
+### Changes
+
+- **The phone's tabs**: Home, Chief, Agents, Meetings and More, five places that never scroll. More opens Tools, Studio, Devices, Bots, Usage and Settings, shows a count when something there needs you, and is lit while you're in one of them.
+
+### Fixes
+
+- On the phone, a meeting's views (Summary, Suggestions, Board, My notes, Transcript, Video, Files) stay on the screen: when their names don't fit they show as icons, and the meeting's name gets the room.
+- On the phone, a meeting's tags are compact chips with the × beside each name, and Regenerate, Language, Model and Template sit in one box with History and Copy under it. In a narrow window on a computer they no longer wrap into a ragged cluster.
+- Settings' tabs (Agents & Models, Meetings & Voice, Devices & Access) start at the page's left edge, under the section's name.
+- On a slow phone, a meeting or place tapped right after Back stays open instead of being replaced by the list.
+- Move to Another Folder says where your work is now as soon as the computer has answered, instead of a guess that could be wrong.
+
 ## 3.26.0
 
 Every area has the look of 3.25.0's Home and Tools, and an empty place says what to do next. Tools adds Calculate and Convert, Screenshot Studio, Post-Quantum Check, Password Generator, Scan and Save QR and eleven more PDF and picture tools. This Computer's screens say what to do about what they find, a tool keeps your work for 7 days, a long job keeps going with the window closed, and more AI apps and Terminal can run them. AI File Map finds a file by what's in it. The iPhone and Android apps have tools of their own that work with no computer, and take files from other apps' share sheets. Pass It passes what you copy to your other devices. Auto in chat answers with your smartest model and goes on to the next at a limit, ending on a model on this computer. Remote Screen, the relay link and Share Links are hardened after security reviews, and every language has the new words.

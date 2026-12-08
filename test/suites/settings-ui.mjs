@@ -30,7 +30,9 @@
 // that needs another one on shows greyed with Turn On (Dictation's extras), and Which Devices May
 // Connect shows with Remote Screen and Preview off. Meetings & Voice and Devices & Access have four
 // tabs each: a link to one of them lands on it, the section's own id and its row in the list on the
-// first, and on a phone the tabs two by two across the top, each a whole 40 px target. At phone
+// first, and on a phone the tabs two by two across the top, each a whole 40 px target. A section's
+// tabs start where its page does, not under its name beside its icon (1440 light, 1024 dark, a
+// phone). At phone
 // width (375 px), dark: Meetings with Advanced open, nothing wider than the screen or cut off, and
 // Advanced a whole 40 px target. Meetings' Names from the call, on a Mac, where Screen Recording
 // shows as on in System Settings and doesn't take until Bridge AI restarts: after Open it, Restart
@@ -178,6 +180,15 @@ const settled = async (p) => {
 const adv = (p) => p.locator('.modal.settings details.st-adv')
 const isOpen = (p) => adv(p).evaluate((d) => d.open).catch(() => null)
 const nav = async (p, name) => { await p.locator('.st-nav-item', { has: p.locator('span', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).first().click(); await settled(p) }
+// Where a section's tabs start, where its page starts (the panel's edge, inside its padding) and
+// where its name does: the tabs line up with the page, as a section without tabs does, not indented
+// under the name beside its icon.
+const lineUp = (p) => p.evaluate(() => {
+  const page = document.querySelector('.modal.settings .st-scroll'), tabs = document.querySelector('.modal.settings .st-tabs'), name = document.querySelector('.modal.settings :is(.st-head, .st-bar) h3')
+  if (!page || !tabs) return null
+  return { tabs: Math.round(tabs.getBoundingClientRect().left), page: Math.round(page.getBoundingClientRect().left + parseFloat(getComputedStyle(page).paddingLeft)), name: Math.round(name.getBoundingClientRect().left), right: Math.round(tabs.getBoundingClientRect().right), edge: Math.round(page.getBoundingClientRect().right) }
+})
+const linedUp = (x) => !!x && Math.abs(x.tabs - x.page) <= 1 && x.right <= x.edge
 
 try {
   await kit.api('/setup', { name: 'Tester' })
@@ -233,6 +244,8 @@ try {
       if (TABBED[section] && tab === TABBED[section][0]) {
         const tabs = p.locator('.st-head .st-tabs [role="tab"]')
         ok(JSON.stringify(await tabs.allInnerTexts()) === JSON.stringify(TABBED[section]) && (await p.locator('.st-tabs [role="tab"][aria-selected="true"]').innerText()) === TABBED[section][0], `${section}: its tabs are ${TABBED[section].join(', ')}, opened at the first`, await tabs.allInnerTexts())
+        const at = await lineUp(p)
+        ok(linedUp(at) && at.tabs < at.name, `${section}: its tabs start where its page does, not under its name`, at)
       }
       if (tab) { await p.locator('.st-tabs [role="tab"]', { hasText: tab }).click(); await settled(p) }
       if (!tab) ok(await p.locator('.modal.settings .st-tabs').count() === 0, `${name}: no tabs`)
@@ -288,6 +301,22 @@ try {
     }
     ok(!strays.size, 'every data-setting Settings shows is one ⌘K knows (settings/search.js)', [...strays])
     ok(!navs.includes('Mail & Calendar') || IS_MAC, 'Mail & Calendar only on a Mac', navs)
+    ok(errors.length === 0, 'no page errors', errors)
+    await ctx.close()
+  }
+
+  // ---------- A smaller window, dark: each section's tabs where its page starts ----------
+  {
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', width: 1024, height: 768, before: asWindow })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+    await p.locator('button[aria-label="Settings"]').first().click()
+    await p.waitForSelector('.st-nav-item', { timeout: 8000 })
+    for (const section of Object.keys(TABBED)) {
+      await nav(p, section)
+      const at = await lineUp(p)
+      ok(linedUp(at) && at.tabs < at.name, `1024 px, dark: ${section}'s tabs start where its page does, not under its name, and fit`, at)
+      if (section === 'Agents & Models') await shot(p, `${tag}settings-ui-tabs-1024-dark`)
+    }
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
   }
@@ -582,6 +611,8 @@ try {
     // Meetings & Voice on a phone: its name in the bar, its four tabs two by two across the top, one row in the list.
     const tabs = await p.locator('.modal.settings.phone .st-scroll .st-tabs [role="tab"]').evaluateAll((l) => l.map((e) => { const r = e.getBoundingClientRect(); return { name: e.innerText.trim(), on: e.getAttribute('aria-selected') === 'true', h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth } }))
     ok((await p.locator('.st-bar h3').innerText()).trim() === 'Meetings & Voice' && JSON.stringify(tabs.map((x) => x.name)) === JSON.stringify(TABS) && tabs[0].on && tabs.every((x) => x.h >= 40 && x.inside), 'phone: Voice & Meetings in the bar, its three tabs across the top at Meetings, each a whole 40 px target', tabs)
+    const phoneAt = await lineUp(p)
+    ok(linedUp(phoneAt), 'phone: and they start where its page does', phoneAt)
     for (const [tab, sel] of [['Dictation', '.st-dictation'], ['Speech Models', '.st-voice'], ['Spoken Answers', '.st-spoken']]) {
       await p.locator('.st-tabs [role="tab"]', { hasText: tab }).click()
       await p.locator(`.modal.settings.phone .st-scroll ${sel}`).waitFor({ timeout: 8000 }).catch(() => {})

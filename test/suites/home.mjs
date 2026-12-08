@@ -1213,7 +1213,8 @@ try {
     const soon = await until(() => p.evaluate(() => { const bar = document.querySelector('.tabbar'); return bar && getComputedStyle(bar).visibility === 'visible' ? [...bar.querySelectorAll('button')].map((x) => x.lastElementChild?.textContent.trim()).join(',') : null }), 1200, 50)
     late.ms = 0
     ok(/^Home/.test(soon || ''), 'opened again with the settings slow to come: its tabs as before, at once', soon)
-    ok(errors.length === 0, 'and no page errors', errors)
+    // (WebKit reports a request to the API cut off by the reload: not the page's error.)
+    ok(withoutCutOff(errors).length === 0, 'and no page errors', errors)
     await ctx.close()
   }
 
@@ -1241,7 +1242,7 @@ try {
       const home = !!(await until(() => atHome(p), 20000))
       const said = await p.locator('body').innerText().catch(() => '')
       ok(home && !/Gone soon|No such whiteboard/.test(said), 'left at a whiteboard deleted since: Home, saying nothing about it', { home, said: said.slice(0, 300) })
-      ok(!errors.length, 'and no page errors', errors)
+      ok(!withoutCutOff(errors).length, 'and no page errors', errors)
       await ctx.close()
     }
     {

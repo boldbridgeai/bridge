@@ -1234,7 +1234,8 @@ export function MeetingPage({ id, onBack }) {
     studioHere && done && (data.summary || lines.length > 0) && { label: t('Make a deck'), hint: t('Written by the model that writes your notes, opened in Studio'), disabled: busy === 'deck', run: makeDeck },
   ]
 
-  // Its tags (tags.jsx): at the top of the page, or with the rest at the top of a phone's.
+  // Its tags (tags.jsx): at the top of the page, or with the rest at the top of a phone's, a row of
+  // their own under who was there.
   const tagChips = <TagChips id={id} tags={data.tags || []} adding={tagging} onDone={() => setTagging(false)} onOpenTag={(name) => { askTag(name); onBack?.() }} onChange={refresh} onMsg={setMsg} />
   // When it was, who was there and where it's saved: under the name on a wide screen, at the top of
   // the page on a phone.
@@ -1251,7 +1252,7 @@ export function MeetingPage({ id, onBack }) {
       {combined ? null : people != null
         ? <input className="mt-inline mt-people-in" value={people} autoFocus placeholder={t('Names, with commas')} onChange={(e) => setPeople(e.target.value)} onBlur={savePeople} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setPeople(null) }} aria-label={t('Who was there')} />
         : <button type="button" className="path-chip mt-people" onClick={() => setPeople(who.join(', '))} title={who.length ? `${who.join(', ')}\n${t('Click to change')}` : t('Who was there? Click to add them')}><Icon name="users" size={10} /> <span>{who.length ? `${who.slice(0, 3).join(', ')}${who.length > 3 ? ` +${who.length - 3}` : ''}` : t('Add people')}</span></button>}
-      {phone && !combined && people == null && tagChips}
+      {phone && !combined && <div className="mt-tagrow">{tagChips}</div>}
       {people == null && !who.length && calWhy === 'calendarAccess' && (
         <button type="button" className="path-chip mt-fromcal warn" onClick={() => setDialog('calendar')} title={t("Bridge AI isn't allowed to see your calendars, so it couldn't take this meeting's name and people from its invite. Click to allow it.")}>
           <Icon name="calendar" size={10} /> <span>{t('Allow calendar')}</span>

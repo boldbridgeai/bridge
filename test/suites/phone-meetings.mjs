@@ -16,7 +16,11 @@
 // standing in for its mic. Then a meeting with a video of the screen (and Suggestions too), at 390
 // and 320 px: its header the two rows a meeting without one has, nothing in it overlapping, cut off
 // or past the screen's edge, the name on one line cut short with "…", every target 44 px, the views
-// by their icons once their names don't fit; and one the computer records with its screen.
+// by their icons once their names don't fit; and one the computer records with its screen. A
+// meeting's tags, at 375, 390, 320 and 430 px: a row of their own under who was there, compact chips
+// the same room apart, each × right beside its name and a whole 44 px target; when, who and where
+// it's saved wrapping inside the screen, each icon by its first line; the summary's Regenerate,
+// language, model and template each a whole row of one box, with History and Copy, named, under it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
@@ -132,6 +136,10 @@ try {
     await kit.api(`/meetings/${m.id}/summary`, {})
     await until(async () => (await kit.api(`/meetings/${m.id}`)).summaryFrom, 20000)
     fs.writeFileSync(path.join(kit.data, 'meetings', m.id, 'summary.md'), '## Summary\n- Webhook retries drop about one event in a hundred under load; the fix is a retry with a backoff.\n- Acme gets the new pricing tiers this week.\n\n## Decisions\n- Retry with a backoff and page after three tries.\n\n## Action items\n- [ ] You: fix the retry on the Stripe webhook in payments-api (by Friday)\n- [ ] You: send Acme the new tiers\n- [ ] Priya: check the discount for the annual plan\n\n## Notes\n- Design review done.\n')
+    // Its tags, and a summary from before kept (History).
+    await kit.api(`/meetings/${m.id}`, { tags: { add: ['Acme', 'Payments', 'Stripe'] } }, 'PATCH')
+    fs.mkdirSync(path.join(kit.data, 'meetings', m.id, 'versions'), { recursive: true })
+    fs.writeFileSync(path.join(kit.data, 'meetings', m.id, 'versions', 'v1.json'), JSON.stringify({ id: 'v1', at: new Date().toISOString(), what: 'summary', text: '## Summary\n- An earlier summary.\n' }))
     const r = await kit.api('/meetings', { title: `Design review ${n}`, call: false, event: { title: 'Design review', attendees: ['Priya Shah', 'Dan Ruiz', 'Tester'] } })
     await kit.api(`/meetings/${r.id}/stop`, {})
     said(r.id, [['you', 1, 'Let us look at the new onboarding.'], ['you', 5, 'The first screen asks too much.'], ['you', 9, 'Agreed, we can cut two fields.'], ['you', 13, 'I will mock it up by Friday.']])
@@ -143,6 +151,43 @@ try {
   const toneMic = () => {
     if (!window.MediaDevices) return
     MediaDevices.prototype.getUserMedia = async () => { const ac = new AudioContext(); const o = ac.createOscillator(); const d = ac.createMediaStreamDestination(); o.connect(d); o.start(); return d.stream }
+  }
+  // A meeting's tags and its summary's tools on a phone, where each is: the tags a row of their own
+  // under who was there, each chip drawn inside its tag (::before), so the × can be a whole target
+  // reaching past it; the summary's tools, their box and each part of it, and the buttons after it.
+  const tidy = (p) => p.evaluate(() => {
+    const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height } }
+    const meta = document.querySelector('.m-meetings .mt-page > .mt-meta')
+    const row = meta?.querySelector(':scope > .mt-tagrow'), people = meta?.querySelector(':scope > .mt-people')
+    const chips = [...(row?.querySelectorAll('.mt-tag') || [])].map((t) => {
+      const c = box(t), d = getComputedStyle(t, '::before'), x = t.querySelector('.mt-tag-x')
+      return { n: t.innerText.trim(), label: box(t.querySelector('.mt-tag-name > span')), name: box(t.querySelector('.mt-tag-name')), x: box(x), glyph: box(x.querySelector('svg')), chip: { l: c.l + parseFloat(d.left), r: c.r - parseFloat(d.right), t: c.t + parseFloat(d.top), b: c.b - parseFloat(d.bottom) } }
+    })
+    // When, who, where it's saved: each icon beside the first line of its words, however many lines.
+    const lines = meta ? [...meta.querySelectorAll(':scope > button, :scope > .path-chip')].filter((e) => e.querySelector(':scope > svg') && e.querySelector(':scope > span')).map((e) => { const i = box(e.querySelector(':scope > svg')), w = box(e.querySelector(':scope > span')); return { n: e.innerText.trim().slice(0, 30), lines: Math.round(w.h / parseFloat(getComputedStyle(e).lineHeight)), icon: Math.round(i.t - w.t), r: Math.round(box(e).r) } }) : []
+    const tools = document.querySelector('.m-meetings .mt-notes .mt-tools')
+    const parts = tools ? [...tools.children].map((e) => ({ n: e.innerText.trim().split('\n')[0], ...box(e) })) : []
+    const acts = [...document.querySelectorAll('.m-meetings .mt-notes .mt-toolbar > .ghost-btn')].map((e) => ({ n: e.innerText.trim(), ...box(e) }))
+    const page = document.querySelector('.m-meetings .mt-page'), pad = parseFloat(getComputedStyle(page).paddingRight)
+    return { W: innerWidth, wider: document.documentElement.scrollWidth - innerWidth, edge: box(page).r - pad, row: row && box(row), people: people && box(people), chips, lines, tools: tools && box(tools), parts, acts }
+  })
+  // Compact chips the same room apart, each × right beside its name and a whole 44 px target, inside
+  // the screen; the summary's tools one box as wide as the page, each part a whole row of it, 44 px
+  // or more, with History and Copy (where there are) named, on a row of their own under it.
+  const tidyOk = (at, x, { tags, acts = null }) => {
+    const c = x.chips
+    const gaps = c.slice(1).map((e, i) => (Math.abs(e.chip.t - c[i].chip.t) < 2 ? Math.round(e.chip.l - c[i].chip.r) : null)).filter((g) => g != null)
+    ok(c.length === tags && !!x.row && x.row.t >= x.people.b - 1 && c.every((e) => e.x.r <= x.edge + 0.5) && x.wider <= 1, `${at}: its ${tags} tags a row of their own under who was there, nothing past the screen's edge`, { row: x.row, people: x.people, chips: c, wider: x.wider })
+    ok(gaps.length > 0 && gaps.every((g) => g >= 6 && g <= 16 && Math.abs(g - gaps[0]) <= 1), `${at}: the tags compact chips, the same room apart`, gaps)
+    const far = c.filter((e) => e.glyph.l - e.label.r > 12 || e.glyph.r > e.chip.r - 4).map((e) => `${e.n}: ${Math.round(e.glyph.l - e.label.r)} px from its name`)
+    ok(!far.length, `${at}: each tag's × right beside its name, inside its chip`, far)
+    const small = c.filter((e) => e.x.w < 44 || e.x.h < 44 || e.name.h < 44).map((e) => `${e.n}: × ${Math.round(e.x.w)}x${Math.round(e.x.h)}, name ${Math.round(e.name.h)} high`)
+    ok(!small.length, `${at}: each tag and its × a whole 44 px target`, small)
+    const wrapped = x.lines.filter((e) => e.icon < 0 || e.icon > 6 || e.r > x.edge + 0.5)
+    ok(x.lines.length >= 2 && !wrapped.length, `${at}: when, who and where it's saved wrap inside the screen, each icon by its first line`, x.lines)
+    const p = x.parts
+    ok(!!x.tools && x.tools.w >= x.edge - x.tools.l - 1 && p.length === 4 && p.every((e, i) => e.w >= x.tools.w - 10 && e.h >= 44 && (!i || e.t >= p[i - 1].b - 1)), `${at}: the summary's Regenerate, language, model and template each a whole row of one box, 44 px or more`, { tools: x.tools, parts: p })
+    if (acts) ok(JSON.stringify(x.acts.map((e) => e.n)) === JSON.stringify(acts) && x.acts.every((e) => e.t >= x.tools.b - 1 && e.h >= 44 && Math.abs(e.t - x.acts[0].t) < 1 && e.l >= x.tools.l - 1), `${at}: ${acts.join(' and ')}, named, on a row of their own under it, 44 px each`, { acts: x.acts, tools: x.tools })
   }
   // What's wrong on the phone's screen, within its tab (or the dialog or menu over it).
   const faults = (p) => phoneFaults(p, '.mt-dialog-back, .modal-back, .ctx-menu, .menu', '.m-body')
@@ -209,6 +254,7 @@ try {
     await tab.locator('.mt-row-open', { hasText: these.done }).click()
     await tab.locator('.mt-items .mt-item').first().waitFor({ timeout: 10000 })
     await fits('a finished meeting\'s summary', 'meeting-summary')
+    tidyOk(at, await tidy(p), { tags: 3, acts: ['History', 'Copy'] })
     const head = await tab.locator('.pane-head').evaluate((e) => ({ h: Math.round(e.getBoundingClientRect().height), sub: !!e.querySelector('.pane-sub'), title: e.querySelector('.mt-title').getBoundingClientRect().bottom, views: e.querySelector('.seg').getBoundingClientRect().top }))
     ok(!head.sub && head.views >= head.title && head.h <= 120, `${at}: the header is the name (with Back, its state and ⋯) and the views under it`, head)
     // Saved by itself as it ended (on unless turned off), so where it's saved is there too.
@@ -321,8 +367,8 @@ try {
   // the recording's bar with Screen · 12 MB fits too.
   const clip = fs.readFileSync(path.join(TEST, 'fixtures', 'clip.mp4'))
   const tip = { items: [{ id: 'a1', t: 1, kind: 'question', text: 'Who signs off on the slides, and by when?', why: 'Asked on the call', state: 'new' }], at: new Date().toISOString(), upTo: 0, error: null }
-  const filmed = async (title, { video = true, tips = false, live = false } = {}) => {
-    const m = await kit.api('/meetings', { title, call: false, event: { title, attendees: ['Priya Shah', 'Tester'] } })
+  const filmed = async (title, { video = true, tips = false, live = false, attendees = ['Priya Shah', 'Tester'], tags = null } = {}) => {
+    const m = await kit.api('/meetings', { title, call: false, event: { title, attendees } })
     if (video) {
       const v = await kit.api(`/meetings/${m.id}/videos`, { type: 'video/mp4', sound: 'mic', size: 'small' })
       await fetch(`${kit.url}/api/meetings/${m.id}/videos/${v.id}?seq=0&s=2`, { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: live ? Buffer.alloc(12_300_000, 1) : clip })
@@ -333,6 +379,10 @@ try {
     said(m.id, [['you', 1, 'Here is the first slide.'], ['them', 4, 'Then the second one.']])
     await ended(m.id)
     if (tips) fs.writeFileSync(path.join(kit.data, 'meetings', m.id, 'assist.json'), JSON.stringify(tip))
+    if (tags) {
+      await kit.api(`/meetings/${m.id}`, { tags: { add: tags } }, 'PATCH')
+      fs.writeFileSync(path.join(kit.data, 'meetings', m.id, 'summary.md'), '## Summary\n- Day 1 of the workshop: the cost and sourcing workflows as they are.\n')
+    }
     return m.id
   }
   await kit.api('/settings', { meetings: { assist: false } }, 'PATCH') // (Suggest what to ask, left on above)
@@ -340,6 +390,8 @@ try {
     none: await filmed('Vendor call about the renewal', { video: false }),
     video: await filmed('Quarterly planning with the platform and design teams'),
     tips: await filmed('Customer call with Acme about the renewal terms', { tips: true }),
+    // As the owner's of 8 Dec: many people, four tags, a video (its size) and a summary.
+    tagged: await filmed('SCRIBE Workshop - Day 1 Session', { attendees: ['Puneet.Ghai', 'Varadharajan.Srinivasan', 'MohanRao.Rayapati', ...Array.from({ length: 45 }, (_, i) => `Guest ${i + 1}`), 'Tester'], tags: ['LAM Research', 'Scribe', 'SILK', 'Clock'] }),
     live: await filmed('Design review with the platform team', { live: true }),
   }
   // The header's parts, where each is.
@@ -402,6 +454,17 @@ try {
     ok(!!(await until(() => p.locator('.m-meetings .mt-video-view').isVisible(), 8000)), `${at}: the Video view opens from the header`)
     await shot(p, `${tag}phone-meeting-video-view-${w}-${look.mode}`)
     await p.locator('.m-meetings .pane-head .seg [data-view="summary"]').click()
+    // Many people, four tags, a video and a summary: when, who, its tags, its size and where it's
+    // saved wrap inside the screen, and the summary's tools are whole rows.
+    ok(!!(await openMeeting(p, film.tagged)), `${at}, a meeting with four tags: opens`)
+    await p.locator('.m-meetings .mt-meta .mt-tag').first().waitFor({ timeout: 8000 })
+    await sleep(400)
+    tidyOk(`${at}, a meeting with four tags`, await tidy(p), { tags: 4, acts: ['Copy'] })
+    const tf = await phoneFaults(p, '.m-meetings .mt-page')
+    ok(!Object.keys(tf).length, `${at}, a meeting with four tags: its page fits the phone, each target whole and uncovered`, tf)
+    await shot(p, `${tag}phone-meeting-tags-${w}-${look.mode}`)
+    await p.locator('.m-meetings .mt-toolbar').evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    await shot(p, `${tag}phone-meeting-tools-${w}-${look.mode}`)
     // Recorded on the computer with its screen, seen here.
     await openMeeting(p, film.live)
     const bar = p.locator('.m-meetings .mt-elsewhere')
