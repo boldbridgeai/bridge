@@ -32,7 +32,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startRelay, startModel, startLocalModel, checks, until, sleep, browser, page, shot, freePort, phoneNotes, phoneSaw, ROOT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, startModel, startLocalModel, checks, until, sleep, browser, page, shot, freePort, phoneNotes, phoneSaw, ROOT, TEST, withoutCutOff } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { pageGate } from '../../src/standalone/consent.js'
 
@@ -388,7 +388,8 @@ try {
     await line.waitFor({ timeout: 15000 }).catch(() => {})
     ok(await line.count() === 1 && !(await g.locator('.aic-card').count()), 'taken back, the phone asks again, by the line')
     await line.locator('button', { hasText: 'Not Now' }).click()
-    ok(errors.length === 0, 'no page errors on the phone', errors)
+    // WebKit reports a request to the API cut off as the page moves on ("… due to access control checks"): not the page's error.
+    ok(withoutCutOff(errors).length === 0, 'no page errors on the phone', errors)
     await ctx.close()
   }
   {
