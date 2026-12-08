@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.26.0-rc.1
+## 3.26.0-rc.2
 
 The release candidate of 3.26.0, for Early Access before it goes to everyone. Every area has the look of 3.25.0's Home and Tools, and an empty place says what to do next. Tools adds Calculate and Convert, Screenshot Studio, Post-Quantum Check, Password Generator, Scan and Save QR and eleven more PDF and picture tools. This Computer's screens say what to do about what they find, a tool keeps your work for 7 days, a long job keeps going with the window closed, and more AI apps and Terminal can run them. AI File Map finds a file by what's in it. The iPhone and Android apps have tools of their own that work with no computer, and take files from other apps' share sheets. Pass It passes what you copy to your other devices. Auto in chat answers with your smartest model and goes on to the next at a limit, ending on a model on this computer. Remote Screen, the relay link and Share Links are hardened after security reviews, and every language has the new words.
 
@@ -24,6 +24,7 @@ The release candidate of 3.26.0, for Early Access before it goes to everyone. Ev
 - **The phone's Agents tab**: your Spaces as chips along the top, Group and Sort, and the computer switcher in the top bar even with one computer.
 - **Now lists what's next**: Home's Now tile, two rows tall, lists your next meetings above Plan My Day.
 - **Auto in chat**: **Auto**, first in Any model's list, answers with your smartest model first, in your Default Model Flow's order when you've set one. When a model reaches its limit, is too busy or can't be reached, the next answers in the same turn, and a model on this computer comes last, only where one runs. Each reply names the model that gave it, and why when Auto passed one over.
+- **Meeting screen recordings at a size you choose** (Settings › Meetings & Voice › Screen recording): Off, Small (the start, about 160 MB an hour at most), Medium or Full quality. A meeting's card has **Record screen** to start or stop the screen recording while the sound carries on, and a phone in the meeting sees it and can stop it. A meeting's video shows its size, and Delete video asks first and keeps the sound, the transcript and the screenshots.
 - **More models on this computer**: Settings › Agents & Models › Model Providers lists 16 US open-source models (Gemma 4, GPT-OSS, Llama, Phi-4, Nemotron and Granite), the one that fits this computer first, and downloads any GGUF model from Hugging Face. Nothing contacts Hugging Face until you search or download.
 - **Antigravity and Gemini CLI subagents**: they show in the chat, and their approval prompts get buttons in the chat, in Needs You and on the phone.
 
@@ -40,6 +41,7 @@ The release candidate of 3.26.0, for Early Access before it goes to everyone. Ev
 - On a phone, a card's computer name is shown whole, on its own line when it's long; the sidebar's Devices keeps a computer's name readable beside a long line.
 - On a phone, every tool's form, Tools' search and groups, and Settings' tabs are 44 px targets. Screenshot Studio's first screen opens where the other tools' forms do, and Scan and Save QR uses the app's own controls.
 - Every provider's bar in Usage and Home's Usage tile lines up and fills the same way, and on hover says its window, what's left and when it resets.
+- A meeting's PDF and Word export reads in the order the meeting went: its summary, your notes, action items and decisions, then the transcript by speaker with each screenshot where it was taken and each note at its moment. A screenshot is never split from its caption, and nothing internal is in the file.
 - Compress PDF says a PDF is already as small as it gets, instead of making a bigger file.
 - The demo on boldbridge.ai shows Meeting Insights, People and Dictations on its Studio Mac.
 - Every language has every word of the app, 3.26.0's new screens and Calculate and Convert's calculators included.
