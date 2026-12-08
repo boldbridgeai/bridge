@@ -75,8 +75,26 @@ const showing = (p, place, slot, ms = 8000, sel = SHOWS[place]) => until(async (
   const g = await bar(p)
   return !!g && g.place === place && g.tabs.find((x) => x.on)?.id === slot && g.labelled === `m-tab-${slot}` && !(await p.locator('.more-sheet').count()) && await p.locator(sel).first().isVisible().catch(() => false)
 }, ms, 100)
-const openMore = async (p) => { await p.locator('.tabbar [role="tab"][data-tab="more"]').click(); await p.locator('.more-sheet').waitFor({ timeout: 5000 }); await sleep(350) }
 const closed = (p, ms = 3000) => until(async () => !(await p.locator('.more-back').count()), ms, 50)
+// (A sheet some step left open is closed first, so one that didn't close fails only its own check.)
+const openMore = async (p) => {
+  if (await p.locator('.more-back').count()) { await p.keyboard.press('Escape'); await closed(p) }
+  await p.locator('.tabbar [role="tab"][data-tab="more"]').click()
+  await p.locator('.more-sheet').waitFor({ timeout: 5000 })
+  await sleep(350)
+}
+// A finger on the sheet's grip, as a touch screen sends it (home-phone's finger): down, dy px further
+// down over a quarter of a second, then let go.
+const pullDown = (p, dy) => p.evaluate(async (dy) => {
+  const el = document.querySelector('.more-grip')
+  const r = el.getBoundingClientRect()
+  const x = r.left + r.width / 2
+  const y = r.top + r.height / 2
+  const fire = (type, at) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9, pointerType: 'touch', isPrimary: true, clientX: x, clientY: at, button: 0, buttons: type === 'pointerup' ? 0 : 1 }))
+  fire('pointerdown', y)
+  for (let i = 1; i <= 8; i++) { fire('pointermove', y + (dy * i) / 8); await new Promise((ok) => setTimeout(ok, 30)) }
+  fire('pointerup', y + dy)
+}, dy)
 const send = (p, type, detail) => p.evaluate(([type, detail]) => window.dispatchEvent(new CustomEvent(type, { detail })), [type, detail])
 const ready = async (p) => { await p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 }); await sleep(1700) }
 
@@ -169,22 +187,14 @@ try {
     if (!(await closed(p)) || (await p.evaluate(() => document.activeElement?.dataset?.tab)) !== 'more') wrong.push({ esc: await p.evaluate(() => document.activeElement?.dataset?.tab) })
     // A short pull springs back; a swipe down closes it.
     await openMore(p)
-    const grip = await p.locator('.more-grip').boundingBox()
-    const at = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }
-    await p.mouse.move(at.x, at.y)
-    await p.mouse.down()
-    await p.mouse.move(at.x, at.y + 10, { steps: 3 })
-    await p.mouse.move(at.x, at.y + 20, { steps: 3 })
-    await p.mouse.up()
+    await pullDown(p, 20)
     await sleep(500)
     const stayed = await sheet(p)
     if (!stayed || stayed.box.b > 845 || stayed.box.b < 843) wrong.push({ shortPull: stayed?.box })
-    await p.mouse.move(at.x, at.y)
-    await p.mouse.down()
-    for (const dy of [20, 60, 110, 160]) await p.mouse.move(at.x, at.y + dy, { steps: 4 })
-    await p.mouse.up()
+    await pullDown(p, 160)
     if (!(await closed(p))) wrong.push('a swipe down')
     ok(!wrong.length, 'the sheet closes on a tap outside it, Esc (the focus back on More) and a swipe down; a short pull springs back', wrong)
+    if (await p.locator('.more-back').count()) { await p.keyboard.press('Escape'); await closed(p) }
     ok((await bar(p)).place === before.place && (await lit(p)) === before.tabs.find((x) => x.on)?.id, 'and closing it changes nothing: the place it was over still showing', { before: before.place, now: (await bar(p)).place })
     // Opened, then a place opened from elsewhere (a link): it closes, and the place shows.
     await openMore(p)

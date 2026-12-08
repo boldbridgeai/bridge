@@ -833,6 +833,8 @@ export async function tapPlace(p, id, { again = false, timeout = 20000 } = {}) {
   await p.locator('.tabbar [role="tab"]').first().waitFor({ timeout })
   const tab = p.locator(`.tabbar [role="tab"][data-tab="${id}"]`)
   for (let i = 0; i < (again ? 2 : 1); i++) {
+    // (More's sheet some step left open is closed first: it's over the tabs.)
+    if (await p.locator('.more-back').count()) { await p.locator('.more-sheet .more-item').first().press('Escape').catch(() => {}); await p.locator('.more-back').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}) }
     if (await tab.count()) { await tab.click({ timeout }); continue }
     await p.locator('.tabbar [role="tab"][data-tab="more"]').click({ timeout })
     await p.locator(`.more-sheet .more-item[data-more="${id}"]`).click({ timeout })

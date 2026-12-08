@@ -104,19 +104,21 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
   }
 
   // A swipe down on the sheet: it follows the finger, and closes once pulled far enough (or flicked).
-  const down = (e) => { if (e.isPrimary !== false) pull.current = { y: e.clientY, at: Date.now(), id: e.pointerId, moved: false } }
+  // A pull the browser takes back (pointercancel) counts as far as it had got.
+  const down = (e) => { if (e.isPrimary !== false) pull.current = { y: e.clientY, at: Date.now(), id: e.pointerId, moved: false, dy: 0 } }
   const move = (e) => {
     const p = pull.current
     if (!p || p.id !== e.pointerId) return
     const dy = e.clientY - p.y
     if (!p.moved && Math.abs(dy) < 8) return
-    if (!p.moved) { p.moved = true; try { sheet.current?.setPointerCapture(e.pointerId) } catch { /* gone */ } }
+    if (!p.moved) { p.moved = true; try { sheet.current?.setPointerCapture(e.pointerId) } catch { /* not a pointer it can hold */ } }
+    p.dy = dy
     setDrag(Math.max(0, dy))
   }
   const up = (e) => {
     const p = pull.current
     if (!p || p.id !== e.pointerId) return
-    const dy = e.clientY - p.y
+    const dy = e.type === 'pointercancel' ? p.dy : e.clientY - p.y
     const flick = p.moved && dy > 24 && dy / Math.max(1, Date.now() - p.at) > 0.5
     if (p.moved && (dy > SWIPE || flick)) { shut(); return }
     setDrag(0)
