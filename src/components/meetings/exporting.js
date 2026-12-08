@@ -29,7 +29,7 @@ async function decode(blob) {
   img.src = URL.createObjectURL(blob)
   try { await img.decode(); return img } finally { URL.revokeObjectURL(img.src) }
 }
-async function picture(url, wide = false) {
+export async function picture(url, wide = false) {
   const r = await fetch(url, { credentials: 'same-origin' })
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   const blob = await r.blob()
@@ -99,24 +99,39 @@ async function docOf(id, r) {
   return { doc: prune(doc), lost }
 }
 
-// Make it and keep it: { file } on the computer, or { name, phone } on this phone, with lost
-// (pictures left out) and pictured (a PDF's paragraphs in letters its font hasn't, as pictures).
-export async function exportMeeting(id, format) {
-  const e = encodeURIComponent(id)
-  const r = await api(`/meetings/${e}/export`)
+// Made, here, and kept nowhere yet: { data, name, type, lost, pictured } (Share on a phone hands it
+// to the phone's share sheet: src/share/out.js).
+export async function makeExport(id, format) {
+  const r = await api(`/meetings/${encodeURIComponent(id)}/export`)
   const { doc, lost } = await docOf(id, r)
   let data
   let pictured = 0
   if (format === 'docx') data = await (await import('../studio/docx.js')).docxOf(doc)
   else ({ data, pictured } = await (await import('../studio/docpdf.js')).pdfOf(doc, { title: r.title }))
-  const name = `${r.name}.${format}`
+  return { data, name: `${r.name}.${format}`, type: TYPES[format], lost, pictured }
+}
+
+// Make it and keep it: { file } on the computer, or { name, phone } on this phone, with lost
+// (pictures left out) and pictured (a PDF's paragraphs in letters its font hasn't, as pictures).
+export async function exportMeeting(id, format) {
+  const e = encodeURIComponent(id)
+  const { data, name, lost, pictured } = await makeExport(id, format)
   if (viaRelay && !iosApp && !androidApp) { download(data, name, TYPES[format]); return { name, phone: true, lost, pictured } }
+  const out = await keepExport(id, format, data)
+  if (viaRelay && iosApp) { await toIphone(out.url, name); return { name, phone: true, lost, pictured } }
+  return { file: out.file, lost, pictured }
+}
+// Kept beside the meeting's note: { file } there, and url, where a phone takes it from.
+export async function keepExport(id, format, data) {
+  const e = encodeURIComponent(id)
   const res = await fetch(apiUrl(`/meetings/${e}/export?format=${format}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
   const out = await res.json().catch(() => ({}))
   if (!res.ok) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { saving: true })
-  if (viaRelay && iosApp) { await toIphone(apiUrl(`/meetings/${e}/export/${format}`), name); return { name, phone: true, lost, pictured } }
-  return { file: out.file, lost, pictured }
+  return { file: out.file, url: apiUrl(`/meetings/${e}/export/${format}`) }
 }
+// What Word or PDF left out, in words ('' when nothing).
+export const leftOut = (r) => [r.lost === 1 ? t("A picture couldn't be read, so it isn't in it.") : r.lost ? t("{n} pictures couldn't be read, so they aren't in it.", { n: r.lost }) : '',
+  r.pictured ? t("Words the PDF's font has no letters for (Chinese, Hindi, emoji…) are in it as pictures of them; a Word file keeps them as text.") : ''].filter(Boolean).join(' ')
 
 // The transcript alone, as text, Markdown or subtitles (txt, md, srt, vtt; the server writes it:
 // meetings.js transcriptFile): saved on the computer beside the meeting's note, with Show in Finder
@@ -141,11 +156,9 @@ export async function exportAndSay(m, format, say) {
       : pdf ? t("Couldn't make the PDF: {error}", { error: e.message }) : t("Couldn't make the Word file: {error}", { error: e.message }) })
     return
   }
-  const lost = r.lost === 1 ? t("A picture couldn't be read, so it isn't in it.") : r.lost ? t("{n} pictures couldn't be read, so they aren't in it.", { n: r.lost }) : ''
-  const pictured = r.pictured ? t("Words the PDF's font has no letters for (Chinese, Hindi, emoji…) are in it as pictures of them; a Word file keeps them as text.") : ''
   const done = r.phone ? (iosApp ? t('{name} is ready to save or share.', { name: r.name }) : t('Downloading {name} to this device.', { name: r.name }))
     : androidApp && viaRelay ? t('Saved on your computer to {path}', { path: tilde(r.file) }) : t('Saved to {path}', { path: tilde(r.file) })
   const here = r.file && onThisComputer()
   // What was left out first, then where it is, beside Show in Finder.
-  say({ text: [lost, pictured, done].filter(Boolean).join(' '), error: !!r.lost, act: here ? { label: revealLabel(), run: () => api(`/meetings/${encodeURIComponent(m.id)}/reveal`, { method: 'POST', body: { format } }).catch((e) => say({ error: true, text: e.message })) } : null })
+  say({ text: [leftOut(r), done].filter(Boolean).join(' '), error: !!r.lost, act: here ? { label: revealLabel(), run: () => api(`/meetings/${encodeURIComponent(m.id)}/reveal`, { method: 'POST', body: { format } }).catch((e) => say({ error: true, text: e.message })) } : null })
 }

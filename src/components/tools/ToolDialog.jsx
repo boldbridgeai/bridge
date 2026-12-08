@@ -10,6 +10,8 @@ import { ago } from '../Machines.jsx'
 import { defaults, shows, starts, PICTURES, TOOLS } from '../../tools.js'
 import { Field, FolderField, PathsField, pathsOk } from './fields.jsx'
 import Instant, { Found } from './Instant.jsx'
+import ShareOut from '../../share/ShareOut.jsx'
+import { canShareOut, typeOf } from '../../share/out.js'
 import { tildePath } from '../Rail.jsx'
 
 // The one options form every tool has (src/tools.js opts), from wherever it's opened: its files
@@ -243,6 +245,7 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
 // A job, as the form and the tray show it: how far it's got, then what it made or why not.
 export function JobView({ job, here, onBack = null, onClose = null, compact = false }) {
   const [said, setSaid] = useState(null)
+  const [sharingOut, setSharingOut] = useState(null) // Share, on a phone: one it made, to the phone's share sheet
   const say = (x) => { setSaid(x); setTimeout(() => setSaid((y) => (y === x ? null : y)), 2600) }
   if (job.state === 'running') {
     const frac = job.fraction != null ? job.fraction : job.total > 1 ? job.done / job.total : null
@@ -295,6 +298,7 @@ export function JobView({ job, here, onBack = null, onClose = null, compact = fa
                 {o.root && here && <button type="button" className="btn small" onClick={() => open(o)}>{t('Open')}</button>}
                 {o.root && here && <button type="button" className="win-btn" onClick={() => reveal(o)} aria-label={t('Show {name} in its folder', { name: o.name })} title={t('Show in its folder')}><Icon name="folder-open" size={14} /></button>}
                 {!o.folder && !here && canDownload && <button type="button" className="btn small" onClick={() => bring(o)}><Icon name="download" size={12} /> {t('Save')}</button>}
+                {!o.folder && !here && canShareOut() && <button type="button" className="btn small" onClick={() => setSharingOut(o)}><Icon name="export" size={12} /> {t('Share')}</button>}
                 {!o.folder && here && <button type="button" className="win-btn" onClick={() => bring(o)} aria-label={t('Download {name}', { name: o.name })} title={t('Download')}><Icon name="download" size={14} /></button>}
               </span>
             </li>
@@ -313,6 +317,8 @@ export function JobView({ job, here, onBack = null, onClose = null, compact = fa
       {job.notes.map((n, i) => <p key={i} className="muted small tl-done-note">{n}</p>)}
       {!job.outputs.length && !job.notes.length && !job.text && !job.data && <p className="muted small">{t('Done.')}</p>}
       {said && <p className="small tl-said" role="status">{said}</p>}
+      {sharingOut && <ShareOut title={t('Share {name}', { name: sharingOut.name })} auto onClose={() => setSharingOut(null)}
+        items={[{ key: 'out', icon: 'file', label: sharingOut.name, sub: pretty(sharingOut.size), size: sharingOut.size, item: { what: 'result', name: sharingOut.name, type: typeOf(sharingOut.name), size: sharingOut.size, url: outputUrl(job, sharingOut) } }]} />}
       {!compact && <footer className="modal-foot">{onBack && <button type="button" className="btn small" onClick={onBack}>{READS.has(job.tool) ? t('Another') : t('Run again')}</button>}<button type="button" className="btn small primary" onClick={onClose}>{t('Done')}</button></footer>}
     </div>
   )

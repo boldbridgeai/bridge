@@ -1,0 +1,50 @@
+/* Share's sheet (ShareOut.jsx): the app's sheet (phonetabs.css More's), from the bottom on a phone and
+   only as tall as what's in it; in the middle of a wider screen. Each thing a whole row to tap, 56 px,
+   its icon calm in a squircle, its size under its name. */
+.so-back { position: fixed; inset: 0; z-index: 210; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(10 12 16 / .38); backdrop-filter: blur(2px); animation: fade-in .12s ease; }
+.so-sheet { width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto; display: grid; gap: 10px; padding: 8px 16px 16px; border-radius: 16px; background: var(--pane); color: var(--ink); border: 1px solid var(--line-2); box-shadow: 0 24px 60px rgb(0 0 0 / .22); }
+.so-grip { display: none; }
+.so-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.so-head h3 { flex: 1; min-width: 0; margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.so-x { flex: none; }
+.so-list { list-style: none; margin: 0 -6px; padding: 0; display: grid; gap: 2px; }
+.so-row { display: grid; gap: 6px; border-radius: 12px; }
+.so-row.on { background: var(--pane-2); padding-bottom: 10px; }
+.so-pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 6px 10px; border-radius: 12px; color: var(--ink); text-align: left; font: inherit; -webkit-tap-highlight-color: transparent; }
+.so-pick:not(:disabled):active, .so-pick:focus-visible { background: var(--pane-3); outline: none; }
+.so-pick:disabled { cursor: default; }
+.so-row:not(.on) .so-pick:disabled { opacity: .55; }
+.so-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--pane-2); color: var(--accent); }
+.so-row.on .so-icon { background: var(--pane); }
+.so-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.so-text b { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.so-text .small { overflow: hidden; text-overflow: ellipsis; }
+.so-go { flex: none; color: var(--ink-3); }
+.so-job, .so-warn, .so-ready { margin: 0 10px; }
+.so-job { display: grid; gap: 6px; }
+.so-bar { position: relative; display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.so-bar > i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--accent); transition: width .2s ease; }
+.so-bar.busy > i { width: 30%; animation: so-busy 1.2s ease-in-out infinite; }
+@keyframes so-busy { from { left: -30%; } to { left: 100%; } }
+.so-job-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.so-warn { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane); }
+.so-warn p { margin: 0; line-height: 1.4; }
+.so-warn svg { vertical-align: -2px; color: var(--warning); }
+.so-acts { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.so-said, .so-note, .so-wait, .so-foot { margin: 0; line-height: 1.4; }
+.so-said { padding: 2px 4px; }
+.so-foot { padding-top: 2px; }
+
+/* A phone: from the bottom, as tall as what's in it, its buttons 44 px. */
+@media (max-width: 699px), (pointer: coarse) and (max-width: 899px) {
+  .so-back { align-items: flex-end; padding: 0; }
+  .so-sheet { width: min(560px, 100%); max-height: calc(100vh - env(safe-area-inset-top) - 24px); padding: 6px max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); border-radius: 16px 16px 0 0; border-bottom: 0; box-shadow: 0 -12px 40px rgb(0 0 0 / .18); animation: so-in .26s cubic-bezier(.2, .9, .3, 1); }
+  .so-grip { display: block; width: 36px; height: 5px; margin: 2px auto 0; border-radius: 3px; background: var(--line-2); }
+  .so-sheet .so-head .so-x { width: 44px; height: 44px; margin-right: -10px; }
+  .so-sheet .btn.small { min-height: 44px; padding-inline: 14px; font-size: 14px; }
+}
+@keyframes so-in { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .so-sheet, .so-back { animation: none; }
+  .so-bar.busy > i { animation: none; left: 0; width: 100%; opacity: .5; }
+}

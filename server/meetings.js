@@ -38,6 +38,7 @@ import { detectLimitOrOffline } from '../shared/router.js'
 import * as counts from './counts.js'
 import * as strain from './strain.js'
 import * as diskroom from './diskroom.js'
+import { forget as forgetSound } from './meetsound.js'
 import { diff as listDiff } from '../shared/listdelta.js'
 
 const DIR = path.join(DATA, 'meetings')
@@ -1949,6 +1950,7 @@ export async function merge(id, otherId) {
   for (const f of [...KEEP_FILES, 'edits.json', 'speakers.json']) if (fs.existsSync(path.join(da, f))) fs.copyFileSync(path.join(da, f), path.join(keep, 'before', f))
   const was = path.join(keep, 'meeting')
   fs.renameSync(dirOf(b.id), was)
+  forgetSound(b.id)
   const inB = (f) => path.join(was, f)
   // Its audio, as the earlier one's next parts.
   const moved = []
@@ -2532,6 +2534,7 @@ export function remove(id) {
   unlisten(id); live.delete(id); texts.delete(id)
   clearTimeout(resaving.get(id)); resaving.delete(id)
   fs.rmSync(dirOf(id), { recursive: true, force: true })
+  forgetSound(id) // (its sound made for Share: meetsound.js)
   for (const p of partsOf(m)) if (p.partOf === id) saveMeta({ ...p, partOf: null })
   if (m.partOf) recount(m.partOf, { stale: true })
   goneNote(id, { at: new Date().toISOString(), title: m.title })

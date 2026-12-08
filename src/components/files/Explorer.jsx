@@ -24,8 +24,10 @@ import Info from './Info.jsx'
 import Assist, { folderAssist } from './Assist.jsx'
 import AiAssist from '../AiAssist.jsx'
 import { ShareDialog } from '../Share.jsx'
+import ShareOut from '../../share/ShareOut.jsx'
+import { canShareOut, typeOf } from '../../share/out.js'
 import { useFeature } from '../../trials.js'
-import { baseOf, getJson, postJson, useFolder, sorted, grouped, enc, joinFull, parentOf, nameOf, kindName, fmtSize, fmtWhen, WHERE_KEY, SHELF } from './fsapi.js'
+import { baseOf, getJson, postJson, rawUrl, useFolder, sorted, grouped, enc, joinFull, parentOf, nameOf, kindName, fmtSize, fmtWhen, WHERE_KEY, SHELF } from './fsapi.js'
 import { sayPlace, takePlace, onPlaceShow, useNav, keyDir } from '../../backForward.js'
 import { useTools, toolsMenuItems, shareSelection, dropSelection } from '../tools/toolsapi.js'
 import './explorer.css'
@@ -110,6 +112,7 @@ export default function Explorer({ head = null, className = '', shelves = null, 
   const [ql, setQl] = useState(false)
   const [info, setInfo] = useState(null) // the entry Get Info is on
   const [sharing, setSharing] = useState(null) // what a Share Link is being made for (Share.jsx)
+  const [sharingOut, setSharingOut] = useState(null) // a file going to the phone's share sheet (ShareOut.jsx)
   const shareOn = useFeature('share-links')
   const [menu, setMenu] = useState(null) // { x, y, entry }
   const [opts, setOpts] = useState(false) // View Options open
@@ -304,6 +307,8 @@ export default function Explorer({ head = null, className = '', shelves = null, 
       // A Share Link (Share.jsx): a document Studio opens as a Studio document (its latest, as a page);
       // anything else as it is. On this computer's files (another's are shared from that one), while
       // Share Links is on (unless turned off).
+      // Share, on a phone: the file to the phone's own share sheet, from whichever computer it's on.
+      !e.dir && !shelf && canShareOut() && { label: t('Share…'), icon: 'export', run: () => setSharingOut(e) },
       !machine && shareOn && { label: t('Share Link…'), icon: 'link', run: () => setSharing({ kind: e.dir ? 'folder' : studioOpens(e) && !/\.(html?|pdf)$/i.test(e.name) ? 'doc' : 'file', root: loc.root, path: e.path, name: e.name }) },
       'sep',
       { label: t('Copy path'), icon: 'copy', run: () => copy(fullOf(e)) },
@@ -625,10 +630,12 @@ export default function Explorer({ head = null, className = '', shelves = null, 
       {ql && current && (
         <QuickLook base={base} root={loc.root} entry={current} at={list.indexOf(current)} count={list.length} cloud={cloud} glyph={glyphOf(current)}
           onClose={() => { setQl(false); mainRef.current?.focus({ preventScroll: true }) }} onStep={(n) => step(n)} onInfo={() => setInfo(current)}
-          openLabel={openLabel(current)} onOpen={() => { setQl(false); openEntry(current) }} onOpenPath={showPath} />
+          openLabel={openLabel(current)} onOpen={() => { setQl(false); openEntry(current) }} onOpenPath={showPath} onShare={!shelf && canShareOut() ? () => setSharingOut(current) : null} />
       )}
       {menu && <Menu x={menu.x} y={menu.y} items={menuFor(menu.entry)} heading={menu.entry.name} onClose={() => setMenu(null)} className="fx-menu" />}
       {sharing && <ShareDialog what={sharing} onClose={() => setSharing(null)} />}
+      {sharingOut && <ShareOut title={t('Share {name}', { name: sharingOut.name })} auto onClose={() => setSharingOut(null)}
+        items={[{ key: 'file', icon: 'file', label: sharingOut.name, sub: fmtSize(sharingOut.size), size: sharingOut.size, item: { what: 'file', name: sharingOut.name, type: typeOf(sharingOut.name), size: sharingOut.size, url: rawUrl(base, loc.root, sharingOut.path) } }]} />}
       {toast && <div className="fx-toast" role="status">{toast}</div>}
     </div>
   )

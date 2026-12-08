@@ -16,8 +16,8 @@ import { getJson, rawUrl, enc, kindName, fmtSize, fmtWhen } from './fsapi.js'
 
 // glyph: a folder's mark (art.jsx). A whiteboard of Studio's lists (entry.board: { preview }, its
 // picture's address or null) is shown as its picture. onInfo: Get Info, where there is one (Studio's
-// lists have none).
-export default function QuickLook({ base, root, entry, at, count, cloud, glyph = null, onClose, onStep, onOpen, openLabel, onInfo = null, onOpenPath }) {
+// lists have none). onShare: Share, on a phone (src/share/ShareOut.jsx).
+export default function QuickLook({ base, root, entry, at, count, cloud, glyph = null, onClose, onStep, onOpen, openLabel, onInfo = null, onShare = null, onOpenPath }) {
   const [st, setSt] = useState({ loading: true })
   const box = useRef(null)
   const folder = entry.dir || entry.pkg || !!entry.board
@@ -54,6 +54,7 @@ export default function QuickLook({ base, root, entry, at, count, cloud, glyph =
               <button type="button" className="win-btn" onClick={() => onStep(1)} aria-label={t('The one after')} title={t('The one after (↓)')}><Icon name="down" size={13} /></button>
             </>}
             {onInfo && <button type="button" className="win-btn" onClick={onInfo} aria-label={t('Get Info')} title={t('Get Info (⌘I)')}><Icon name="info" size={13} /></button>}
+            {onShare && !folder && <button type="button" className="win-btn" onClick={onShare} aria-label={t('Share…')} title={t('Share…')}><Icon name="export" size={13} /></button>}
             {openLabel && <button type="button" className="btn small" onClick={onOpen}><Icon name={folder && !entry.board ? 'folder-open' : 'external'} size={12} /> {openLabel}</button>}
             <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close')} title={t('Close (Space)')}><Icon name="x" size={14} /></button>
           </div>

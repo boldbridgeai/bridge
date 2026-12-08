@@ -228,7 +228,7 @@ function Made({ tool, res, err, caps, onBack, onClose }) {
     try {
       if (app) {
         const r = await hand(op, outputs)
-        if (r?.cancelled) say(t('Not saved.'))
+        if (r?.cancelled) say(op === 'share' ? t('Not shared: nothing was picked.') : t('Not saved.'))
         else say(op === 'share' ? t('Shared.') : outputs.length === 1 ? t('Saved {name}.', { name: outputs[0].name }) : t('Saved {n} files.', { n: outputs.length }))
       } else {
         for (const o of outputs) download(await o.blob.arrayBuffer(), o.name, o.blob.type || 'application/octet-stream')
@@ -238,6 +238,13 @@ function Made({ tool, res, err, caps, onBack, onClose }) {
   }
   const copy = async () => { try { await navigator.clipboard.writeText(res.text); say(t('Copied')) } catch { say(t('Couldn\'t copy it here.')) } }
   const saveLabel = !app ? t('Save') : caps.share ? t('Save to Files') : t('Save or Share')
+  // A phone's browser with a share sheet for files (the Web Share API): Share, as in the apps (and as
+  // Share does for what comes from a computer: src/share/out.js). The tap shares them straight away.
+  const files = () => res.outputs.map((o) => new File([o.blob], o.name, { type: o.blob.type || 'application/octet-stream' }))
+  const webShare = !app && res.outputs.length > 0 && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && (() => { try { return navigator.canShare({ files: files() }) } catch { return false } })()
+  const shareHere = async () => {
+    try { await navigator.share({ files: files() }); say(t('Shared.')) } catch (e) { say(e?.name === 'AbortError' ? t('Not shared: nothing was picked.') : t('It couldn\'t be shared: {why}', { why: String(e?.message || e) })) }
+  }
   return (
     <div className="tl-job done" role="status">
       {err && <div className="tl-error" role="alert"><b>{err.why}</b></div>}
@@ -266,6 +273,7 @@ function Made({ tool, res, err, caps, onBack, onClose }) {
       <footer className="modal-foot">
         {res.outputs.length > 1 && <button type="button" className="btn small" disabled={busy} onClick={() => give(res.outputs)}><Icon name="download" size={12} /> {t('Save All')}</button>}
         {app && caps.share && res.outputs.length > 0 && <button type="button" className="btn small" disabled={busy} onClick={() => give(res.outputs, 'share')}><Icon name="export" size={12} /> {t('Share')}</button>}
+        {webShare && <button type="button" className="btn small" disabled={busy} onClick={shareHere}><Icon name="export" size={12} /> {t('Share')}</button>}
         <button type="button" className="btn small" onClick={onBack}>{tool.id === 'scan' ? t('Scan Again') : t('Run again')}</button>
         <button type="button" className="btn small primary" onClick={onClose}>{t('Done')}</button>
       </footer>
