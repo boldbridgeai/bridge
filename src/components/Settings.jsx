@@ -113,8 +113,8 @@ const shownOf = (conf) => SECTIONS.filter((s) => !s.mac || conf?.mail)
 const tabsOf = (s) => (s?.tabs?.length > 1 ? s.tabs : null)
 
 // inline: the body of a phone's Settings tab (App.jsx), rather than a sheet over the page: the
-// phone's Settings with no close (it's a place, as the other tabs are). onAt(id): where it is, a
-// section or its tab (null at the list), so the tab opens there again.
+// phone's Settings with no close (it's a place, as the other tabs are). onAt(id, section): where it
+// is, a section or its tab, and that section's id (null at the list), so it opens there again.
 export default function Settings({ section = 'all', onClose, onOpenAgent, inline = false, onAt }) {
   const conf = usePoll(cloudOnly ? null : '/config', 10 * 60 * 1000).data
   const sections = cloudOnly ? PHONE : shownOf(conf)
@@ -155,7 +155,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
   const showList = phone && list
   const onAtRef = useRef(onAt)
   onAtRef.current = onAt
-  useEffect(() => { onAtRef.current?.(showList ? null : at) }, [showList, at])
+  useEffect(() => { onAtRef.current?.(showList ? null : at, showList ? null : cur.id) }, [showList, at, cur.id])
   // A section picked from the list: one with tabs at its first, or where it is when it's showing already.
   const open = (s) => go(!s.tabs ? s.id : s === cur && !showList ? at : s.tabs[0].id)
   // From the list to a section and back, the focus goes along: to ‹ Settings, then to the row left.

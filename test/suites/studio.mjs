@@ -28,7 +28,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, inBar, phoneFaults, withoutCutOff, noServiceWorker, TEST, ROOT, advanced } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, inBar, phoneFaults, withoutCutOff, noServiceWorker, TEST, ROOT, advanced, tapPlace } from '../lib/harness.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
 const { ok, done } = checks('studio')
@@ -726,7 +726,7 @@ try {
     const ph = await page(b, kit.url, { phone: true })
     pages.push(ph)
     await ph.p.setViewportSize({ width, height: width === 375 ? 812 : 932 })
-    await ph.p.locator('.tabbar [role="tab"][data-tab="studio"]').click({ timeout: 20000 })
+    await tapPlace(ph.p, 'studio', { timeout: 20000 })
     await ph.p.waitForSelector('.sd-home', { timeout: 15000 })
     await until(async () => (await ph.p.locator('.sd-files-row', { hasText: 'notes.md' }).count()) > 0, 10000)
     await sleep(400)

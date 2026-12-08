@@ -1,26 +1,39 @@
-/* The phone's tabs (PhoneTabs.jsx): every place in one row along the bottom, scrolling sideways.
-   The row starts 20 px in from the left edge, past where the iPhone app's swipe back begins (its own
-   edge swipe, WebViewController.swift), so a swipe there is Back and never moves the row; it pans
-   only sideways, and its overscroll stays its own. Each tab is --tab-w wide (as PhoneTabs measures
-   it, so the last one in view is cut in half); the edge with more past it fades out, and a dot there
-   says a tab with a count is past it. */
-.tabbar { flex: none; position: relative; border-top: 1px solid var(--line); background: var(--pane); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) max(20px, env(safe-area-inset-left)); }
-.tabbar-row { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; touch-action: pan-x; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-.tabbar-row::-webkit-scrollbar { display: none; }
-.tabbar.more-r .tabbar-row { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
-.tabbar.more-l .tabbar-row { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px); mask-image: linear-gradient(to right, transparent, #000 24px); }
-.tabbar.more-l.more-r .tabbar-row { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
-.tabbar-row > [role="tab"] { flex: none; width: var(--tab-w, calc((100vw - 20px) / 4.5)); min-width: 64px; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 7px 0 6px; color: var(--ink-3); font-weight: 500; }
+/* The phone's tabs (PhoneTabs.jsx): five slots along the bottom, each the same width, that never
+   scroll; the colour on the icon of the one showing. More's sheet comes up from the bottom over the
+   page: its places in rows of three, each a squircle in its own colour over its name. */
+.tabbar { flex: none; position: relative; border-top: 1px solid var(--line); background: var(--pane); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.tabbar-row { display: grid; grid-template-columns: repeat(var(--slots, 5), minmax(0, 1fr)); max-width: 600px; margin: 0 auto; }
+.tabbar-row > [role="tab"] { position: relative; min-width: 0; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 7px 0 6px; color: var(--ink-3); font-weight: 500; -webkit-tap-highlight-color: transparent; }
 .tabbar-row > [role="tab"].on { color: var(--accent); }
 .tabbar-row > [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 10px; }
-/* Its name follows Appearance's text size (11 px at the usual one). */
-.tab-label { display: block; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--text-size, 13.5px) - 2.5px); line-height: 1.3; }
+/* Its name follows Appearance's text size (11 px at the usual one), a little smaller where five
+   don't fit whole (a narrow phone with the largest text). */
+.tab-label { display: block; max-width: calc(100% - 6px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: min(calc(var(--text-size, 13.5px) - 2.5px), 3.5vw); line-height: 1.3; }
 .tab-icon { position: relative; display: grid; }
-.tabbar-dot { position: absolute; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--needs-fill); box-shadow: 0 0 0 2px var(--pane); pointer-events: none; }
-.tabbar-dot.l { left: max(7px, env(safe-area-inset-left)); }
-.tabbar-dot.r { right: max(5px, env(safe-area-inset-right)); }
+/* (More's count sits above its dots rather than over the last of them.) */
+.tabbar-row > [data-tab="more"] .badge:not(.rec) { top: -9px; }
 @media (max-width: 899px) {
   /* Names just above the home indicator, like a phone's own tab bar, rather than a full 34px under them. */
   .app.narrow .tabbar { padding-bottom: max(4px, calc(env(safe-area-inset-bottom) - 14px)); }
   .app.narrow .tabbar-row > [role="tab"] { padding: 8px 0 4px; }
+}
+
+/* More's sheet: the app's sheet (styles.css .modal on a phone), from the bottom and only as tall as
+   its places. */
+.more-back { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-end; justify-content: center; background: rgb(10 12 16 / .38); backdrop-filter: blur(2px); animation: fade-in .12s ease; }
+.more-sheet { width: min(560px, 100%); padding: 6px max(12px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); border-radius: 16px 16px 0 0; background: var(--pane); border: 1px solid var(--line-2); border-bottom: 0; box-shadow: 0 -12px 40px rgb(0 0 0 / .18); touch-action: none; animation: more-in .26s cubic-bezier(.2, .9, .3, 1); transition: transform .2s cubic-bezier(.2, .9, .3, 1); }
+.more-sheet.pulled { transition: none; }
+@keyframes more-in { from { transform: translateY(100%); } }
+.more-back.out { opacity: 0; transition: opacity .18s ease; }
+.more-back.out .more-sheet { transform: translateY(100%); }
+.more-grip { display: block; width: 36px; height: 5px; margin: 2px auto 10px; border-radius: 3px; background: var(--line-2); }
+.more-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 4px; }
+.more-item { width: 100%; min-height: 84px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 10px 4px 8px; border-radius: 14px; color: var(--ink-2); font-weight: 500; -webkit-tap-highlight-color: transparent; }
+.more-item:active { background: var(--pane-2); }
+.more-item.on { background: var(--pane-2); color: var(--ink); }
+.more-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.more-item .gi-b { top: -5px; right: -6px; background: var(--needs-fill); } /* the colour of the tabs' counts, More's its sum */
+.more-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--text-size, 13.5px) - 1px); line-height: 1.3; }
+@media (prefers-reduced-motion: reduce) {
+  .more-back, .more-sheet { animation: none; transition: none; }
 }

@@ -14,7 +14,7 @@
 // and the 14 text and developer tools, with a text file read from the phone. What goes wrong says
 // so: a file that isn't a PDF, one locked with a password, one page to split. In a phone's browser
 // (no app): the app's tools aren't offered, and Save downloads. Then a computer paired, through the
-// relay: the Tools tab lists the phone's own first and the computer's after (Translate there, Merge
+// relay: More's Tools lists the phone's own first and the computer's after (Translate there, Merge
 // PDFs not twice), and Merge PDFs runs on the phone with nothing sent to the computer, through the
 // phone page to the app for the scanner (bridgeRelay.tools). And the app's start screen offers Tools
 // on This iPhone as a card (what it does, Offline), asking No computer to pair yet? once. Pictures in
@@ -24,7 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import sharp from 'sharp'
-import { ROOT, TEST, checks, until, browser, shot, freePort, startKit, startRelay, browserNotice } from '../lib/harness.mjs'
+import { ROOT, TEST, checks, until, browser, shot, freePort, startKit, startRelay, browserNotice, tapPlace } from '../lib/harness.mjs'
 
 const { ok, done } = checks('phone-tools')
 const DIR = path.join(ROOT, 'dist-tools')
@@ -492,7 +492,7 @@ try {
   const frame = () => phone.frames().find((f) => f !== phone.mainFrame() && f.url().startsWith(ra.url))
   ok(!!(await until(() => frame()?.evaluate(() => fetch('/api/version').then((x) => x.ok)), 30000, 200)), 'the phone is paired, Bridge AI open in it')
   const app = frame()
-  await app.locator('[role="tab"]', { hasText: 'Tools' }).first().click({ timeout: 15000 })
+  await tapPlace(app, 'tools', { timeout: 15000 })
   await app.locator('.tl-place').first().waitFor({ timeout: 15000 })
   // (The computer's place says "On your computer" until its name has come: read once it has.)
   const placesNow = () => app.$$eval('.tl-place', (l) => l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()))
@@ -500,7 +500,7 @@ try {
   const ptiles = await app.$$eval('.tl-tile', (l) => l.map((x) => ({ id: x.dataset.tool || x.dataset.ask, where: x.dataset.where || 'computer' })))
   const onPhone = ptiles.filter((x) => x.where === 'phone').map((x) => x.id)
   const onComputer = ptiles.filter((x) => x.where === 'computer').map((x) => x.id)
-  ok(/^On this iPhone\s*Works offline$/.test(pl[0]) && /^On Studio$/.test(pl[1]), 'the Tools tab: On this iPhone first, then On Studio', pl)
+  ok(/^On this iPhone\s*Works offline$/.test(pl[0]) && /^On Studio$/.test(pl[1]), 'More\'s Tools: On this iPhone first, then On Studio', pl)
   ok(onPhone.includes('pdf-merge') && onPhone.includes('scan') && !onPhone.includes('img-cutout') && !onComputer.includes('pdf-merge') && !onComputer.includes('password') && onComputer.includes('text-translate'), 'the phone does what it can (with what its app can: Scan Paper, not Remove Background here); the computer the rest, none twice', { onPhone, onComputer })
   ok((await phone.evaluate(() => window.__asked)).includes('caps'), 'the frame asked the app, through the phone page, what it can do')
   await shot(phone, `${tag}phone-tools-paired`)

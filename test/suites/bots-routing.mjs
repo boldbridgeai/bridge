@@ -25,7 +25,7 @@
 //   a phone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSlack, startModel, checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, TEST } from '../lib/harness.mjs'
+import { startKit, startSlack, startModel, checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, TEST, tapPlace } from '../lib/harness.mjs'
 import { lookers, openSettings, M } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-routing')
@@ -351,8 +351,7 @@ try {
       await part(`a phone, ${mode}`, async () => {
         const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
         // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
-        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
-        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+        await tapPlace(p, 'bots', { again: true })
         await p.locator('[data-setting="phone-bots"] .bh-tabs [data-tab="bots"]').click()
         ok(await shown(p, `[data-setting="phone-bots"] .bo-card[data-bot="${HI}"]`), `${mode}, a phone: Bots`)
         await sleep(400)

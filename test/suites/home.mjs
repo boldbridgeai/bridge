@@ -1151,7 +1151,7 @@ try {
     const tabNames = async () => (await p.locator('.tabbar [role="tab"] .tab-label').allInnerTexts()).map((x) => x.trim())
     await until(async () => (await tabNames())[0] === 'Home', 10000)
     const tabs = await tabNames()
-    ok(tabs.slice(0, 5).join('|') === 'Home|Chief|Agents|Meetings|Today', `phone ${width}: Home is the first tab (Today one of the rest)`, tabs)
+    ok(tabs.join('|') === 'Home|Chief|Agents|Meetings|More', `phone ${width}: Home is the first tab, then Chief, Agents, Meetings and More`, tabs)
     const hm = p.locator('.hm')
     ok(!!(await until(() => hm.isVisible(), 15000)) && (await p.locator('.tabbar [role="tab"][aria-selected="true"]').innerText()).includes('Home'), `phone ${width}: it opens at Home`)
     await until(async () => /need you|needs you/.test(await hm.innerText()) && /Coming Up/.test(await hm.innerText()), 10000)
@@ -1168,8 +1168,11 @@ try {
     await shot(p, `${tag}home-everything-phone-${width}`)
     await ey.locator('button', { hasText: 'Home' }).first().click()
     ok(!!(await until(() => hm.isVisible(), 5000)), `phone ${width}: and back to Home`)
-    await p.locator('.tabbar [role="tab"][data-tab="today"]').click()
-    ok(!!(await until(() => p.locator('.m-body > .m-today').isVisible(), 6000)), `phone ${width}: Today is a tab of its own`)
+    // Today, with Home on: from Search (or Home's Calendar), in the page, Home's tab lit.
+    await p.locator('.search-btn').click()
+    await p.locator('.palette input').fill('Markets')
+    await p.locator('.pal-item[data-id="a:markets"]').click()
+    ok(!!(await until(() => p.locator('.m-body > .m-today').isVisible(), 6000)) && (await p.locator('.tabbar [role="tab"][aria-selected="true"]').getAttribute('data-tab')) === 'home', `phone ${width}: Today, from Search, in the page with Home's tab lit`)
     ok(errors.length === 0, `phone ${width}: no page errors`, errors)
     await ctx.close()
   }

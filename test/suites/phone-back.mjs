@@ -319,7 +319,11 @@ try {
   await settle()
   ok(!!(await waitBoard(3)), 'agent opened from Home -> ‹: Agents board visibly rendered', await agentsVisible(3))
 
-  await go('Needs You')
+  // (Needs You, with Home on: from Search.)
+  await frame().locator('.search-btn').click()
+  await frame().locator('.palette input').fill('Needs You')
+  await frame().locator('.pal-item[data-id="a:needs"]').click()
+  await settle()
   const nyItem = frame().locator('.ny-panel .ny-item', { hasText: 'Deploy' }).first()
   await nyItem.waitFor({ timeout: 15000 })
   await nyItem.locator('.ny-acts button.strong').click()
@@ -357,7 +361,7 @@ try {
   await settle()
   ok((await appBack()) === true && !!(await waitBoard(3)), 'Agents -> Issues -> bridgeBack: Agents board visibly rendered', await agentsVisible(3))
   await frame().locator('.m-acts button[aria-label="Agent Map"]').click()
-  await there('Agent Map')
+  await until(() => frame().evaluate(() => document.querySelector('#m-panel')?.dataset.place === 'map'), 8000, 100)
   await settle()
   ok((await appBack()) === true && !!(await waitBoard(3)), 'Agents -> Map -> bridgeBack: Agents board visibly rendered', await agentsVisible(3))
 

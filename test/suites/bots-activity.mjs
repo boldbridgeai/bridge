@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { startKit, startSlack, checks, until, sleep, browser, page, shot, phoneFaults, TEST, ROOT, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startSlack, checks, until, sleep, browser, page, shot, phoneFaults, TEST, ROOT, IS_WIN, tapPlace } from '../lib/harness.mjs'
 
 const { ok, done } = checks('bots-activity')
 const slack = await startSlack('bots-activity')
@@ -47,8 +47,7 @@ const openBots = async (p) => {
   await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
   if (await p.locator('.tabbar').count()) {
     // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
-    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
-    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+    await tapPlace(p, 'bots', { again: true })
   } else await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
   await p.locator('.bh-tabs [data-tab="bots"]').click()
 }

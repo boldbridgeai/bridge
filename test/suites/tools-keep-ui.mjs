@@ -18,7 +18,7 @@
 //   looked at.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, TEST, tapPlace } from '../lib/harness.mjs'
 import { textPdf, ballPng } from '../lib/toolfiles.mjs'
 
 const { ok, done } = checks('tools-keep-ui')
@@ -214,7 +214,7 @@ try {
     await kit.api('/tools/work/json', { typed: { text: JSON_TEXT }, opts: { indent: 'tab' } }, 'PUT')
     for (const mode of ['light', 'dark']) {
       const ph = await page(b, kit.url, { phone: true, mode })
-      await ph.p.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 20000 })
+      await tapPlace(ph.p, 'tools', { timeout: 20000 })
       await ph.p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 })
       const row = ph.p.locator('.tl-rr-row[data-kept="json"]')
       await row.waitFor({ timeout: 10000 })

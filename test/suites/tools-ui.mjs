@@ -20,7 +20,7 @@
 //   big enough, a tool's form from a tile with a file from the phone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, sleep, browser, page, shot as shotNow, TEST } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot as shotNow, TEST, tapPlace } from '../lib/harness.mjs'
 import { textPdf, ballPng, wordDoc } from '../lib/toolfiles.mjs'
 
 const { ok, skip, done } = checks('tools-ui')
@@ -482,7 +482,7 @@ try {
 
   await part('on a phone', async () => {
     const ph = await page(b, kit.url, { phone: true, mode: 'light' })
-    await ph.p.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 20000 })
+    await tapPlace(ph.p, 'tools', { timeout: 20000 })
     await ph.p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 })
     const wide = await ph.p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
     const small = await ph.p.locator('.tl-tile').evaluateAll((l) => l.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 40 || r.height < 40 }).length)
@@ -533,7 +533,7 @@ try {
       await kit.api('/tools/work/img-redact', null, 'DELETE').catch(() => {})
       await until(async () => !((await kit.api('/tools/work')).items || []).some((w) => w.tool === 'img-redact'), 5000, 100)
       const x = await page(b, kit.url, { ...look, theme: 'sky' })
-      if (look.phone) await x.p.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 20000 })
+      if (look.phone) await tapPlace(x.p, 'tools', { timeout: 20000 })
       else { await x.p.waitForSelector('.rail-nav-btn', { timeout: 20000 }); await x.p.locator('.rail-nav-btn', { hasText: 'Tools' }).click() }
       await x.p.locator('.tl-tile[data-tool="img-redact"]').click({ timeout: 15000 })
       const d = x.p.locator('.tl-dialog[data-tool="img-redact"]')

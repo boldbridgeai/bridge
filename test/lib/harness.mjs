@@ -826,6 +826,37 @@ export function testClock(spec = process.env.BRIDGE_TEST_CLOCK || '') {
   }
 }
 export const shot = (p, name, o = {}) => { fs.mkdirSync(path.join(OUT, 'shots'), { recursive: true }); return p.screenshot({ path: path.join(OUT, 'shots', `${name}.png`), ...o }) }
+// A place on a phone (src/components/PhoneTabs.jsx), by its id: its tab, or More's sheet and the place
+// there (Tools, Studio, Devices, Bots, Usage, Settings). again: tapped twice, as a place tapped while
+// it's showing goes to its top. p: a page or a frame.
+export async function tapPlace(p, id, { again = false, timeout = 20000 } = {}) {
+  await p.locator('.tabbar [role="tab"]').first().waitFor({ timeout })
+  const tab = p.locator(`.tabbar [role="tab"][data-tab="${id}"]`)
+  for (let i = 0; i < (again ? 2 : 1); i++) {
+    // (More's sheet some step left open is closed first: it's over the tabs.)
+    if (await p.locator('.more-back').count()) { await p.locator('.more-sheet .more-item').first().press('Escape').catch(() => {}); await p.locator('.more-back').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}) }
+    if (await tab.count()) { await tab.click({ timeout }); continue }
+    await p.locator('.tabbar [role="tab"][data-tab="more"]').click({ timeout })
+    await p.locator(`.more-sheet .more-item[data-more="${id}"]`).click({ timeout })
+  }
+}
+// A phone's place with no tab of its own nor a place in More, as it's asked for: Needs You from a
+// notification, Help from a link, the agent map and Today's Ideas from a link, History by its keys,
+// Terminals from Search.
+export async function reachPlace(p, id) {
+  const send = (type, detail) => p.evaluate(([type, detail]) => window.dispatchEvent(new CustomEvent(type, { detail })), [type, detail])
+  if (id === 'needs') return send('bridge-needs-you', {})
+  if (id === 'help') return send('bridge-open-manual', {})
+  if (id === 'map') return send('bridge-open-agent', { paneId: 'view:map' })
+  if (id === 'today') return send('bridge-open-card', { id: 'bulb' })
+  if (id === 'history') return p.keyboard.press('ControlOrMeta+Shift+KeyF')
+  if (id === 'terminals') {
+    await p.locator('.search-btn').click()
+    await p.locator('.palette input').fill('Terminals')
+    return p.locator('.pal-item[data-id="a:terminals"]').click()
+  }
+  return tapPlace(p, id)
+}
 // A button of a Studio editor's toolbar by its name (bar: a locator of the toolbar), on its one row
 // or under More (⋯) where the row hasn't room for it, which is opened for it.
 export async function inBar(bar, name) {

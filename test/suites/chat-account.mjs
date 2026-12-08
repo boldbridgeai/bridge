@@ -282,7 +282,10 @@ try {
       const shape = phone ? 'phone' : 'computer'
       const { ctx, p, errors } = await page(b, kit.url, { mode: phone ? 'dark' : 'light', theme: 'sky', phone })
       if (phone) {
-        await p.locator('.tabbar [role="tab"][data-tab="history"]').click({ timeout: 20000 })
+        // (History on a phone: Search's Search history and closed agents.)
+        await p.locator('.search-btn').click({ timeout: 20000 })
+        await p.locator('.palette input').fill('Search history')
+        await p.locator('.pal-item[data-id="a:history"]').click()
       } else {
         await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
         await p.keyboard.press('ControlOrMeta+Shift+KeyF')
