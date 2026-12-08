@@ -527,6 +527,11 @@ try {
     const line = 'Pixelate and Blur can sometimes be undone on text. Use Black for anything private.'
     for (const look of [{ mode: 'light' }, { mode: 'dark' }, { mode: 'light', phone: true }]) {
       const name = `${look.phone ? 'phone' : 'computer'} ${look.mode}`
+      // (As someone opening it for the first time: Keep Your Work keeps a form a moment after each
+      // change, so it would open as the look before left it, on Pixelate or Blur when Black, picked
+      // last, hadn't been kept yet as that window closed.)
+      await kit.api('/tools/work/img-redact', null, 'DELETE').catch(() => {})
+      await until(async () => !((await kit.api('/tools/work')).items || []).some((w) => w.tool === 'img-redact'), 5000, 100)
       const x = await page(b, kit.url, { ...look, theme: 'sky' })
       if (look.phone) await x.p.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 20000 })
       else { await x.p.waitForSelector('.rail-nav-btn', { timeout: 20000 }); await x.p.locator('.rail-nav-btn', { hasText: 'Tools' }).click() }
