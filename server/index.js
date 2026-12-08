@@ -4166,6 +4166,7 @@ app.delete('/api/meetings/:id/captures/:cid', wrap((req) => meetings.removeCaptu
 app.post('/api/meetings/:id/videos', wrap((req) => meetVideo.start(req.params.id, req.body || {})))
 app.post('/api/meetings/:id/videos/:vid', express.raw({ type: () => true, limit: '64mb' }), wrap((req) => meetVideo.piece(req.params.id, req.params.vid, req.body, { seq: req.query.seq, seconds: req.query.s })))
 app.post('/api/meetings/:id/videos/:vid/end', wrap((req) => meetVideo.end(req.params.id, req.params.vid, { seconds: req.body?.seconds, why: req.body?.why })))
+app.post('/api/meetings/:id/videos/:vid/stop', wrap((req) => meetVideo.askStop(req.params.id, req.params.vid)))
 app.get('/api/meetings/:id/videos/:vid', (req, res) => {
   try {
     const file = meetVideo.file(req.params.id, req.params.vid)

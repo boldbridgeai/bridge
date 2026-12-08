@@ -326,7 +326,7 @@ else {
     const { _electron } = await import('playwright-core')
     const env = { ...process.env, GATE_DATA: data }
     delete env.ELECTRON_RUN_AS_NODE
-    el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(TEST, 'stand-ins', 'gate-windows.cjs')], env, timeout: 60000 })
+    el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []), path.join(TEST, 'stand-ins', 'gate-windows.cjs')], env, timeout: 60000 })
     await until(() => el.evaluate(() => !!globalThis.ready), 20000, 200)
     const ports = await el.evaluate(() => globalThis.ports)
     const A = `http://127.0.0.1:${ports.app}`

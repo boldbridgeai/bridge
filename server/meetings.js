@@ -4398,27 +4398,31 @@ async function writeWhole(file, body) {
     await fs.promises.writeFile(to, body)
   }
 }
-// What a meeting's note says under its title, in order: its summary (with the action items), your
-// notes, a combined meeting's meetings, the pictures from the screen with their time and note, and
-// its files and links. Save writes it with the pictures in a folder beside the note (at); Export
-// makes a Word file or a PDF of the same (exportOf), its pictures in it, with their time and note
-// under each (shown). link(meeting): a link to its note, for a meeting in a combined one.
-function noteParts(id, m, { at = 'attachments', link = null, shown = false } = {}) {
+// A picture of the screen in a note: its time and note, and its note under it.
+const picNote = (c, at) => `![${clock(c.t)}${c.note ? ` ${c.note.replace(/[[\]]/g, '')}` : ''}](${at}/${path.basename(c.file)})${c.note ? `\n${c.note}` : ''}`
+// What a meeting's note says under its title, in the order an export reads (summaryParts): its
+// summary, your notes, the action items and the decisions, the rest of its summary, a combined
+// meeting's meetings, the pictures from the screen in time order with their time and note (unless
+// they're in the note's transcript: placed), and its files and links. Save writes it with the
+// pictures in a folder beside the note (at). link(meeting): a link to its note, for a meeting in a
+// combined one.
+function noteParts(id, m, { at = 'attachments', link = null, placed = false } = {}) {
   // Your notes as you wrote them, with what AI Assist filled in from the transcript under each line
   // once it has (meetnotes.js), set apart and with the time it was said.
   let withFill = null
   try { withFill = helpers.filledText?.(id, m) || null } catch { /* as written */ }
   const notes = withFill || filled(readText(path.join(dirOf(id), 'notes.md')), m.sections)
-  const mine = at === 'captures' ? notes : notes.replace(/\]\((<?)captures\//g, (all, lt) => `](${lt}${at}/`)
-  const shots = (m.captures || []).filter((c) => c.kind !== 'paste')
-  const pic = (c) => `![${clock(c.t)}${c.note ? ` ${c.note.replace(/[[\]]/g, '')}` : ''}](${at}/${path.basename(c.file)})`
+  const mine = notes.replace(/\]\((<?)captures\//g, (all, lt) => `](${lt}${at}/`)
+  const shots = placed ? [] : (m.captures || []).filter((c) => c.kind !== 'paste').sort((a, b) => (a.t || 0) - (b.t || 0))
+  const s = summaryParts(readText(path.join(dirOf(id), 'summary.md')))
   const linkLine = (l) => (l.kind === 'url' ? `- [${l.name.replace(/[[\]]/g, '')}](${l.url})` : l.kind === 'mail' ? `- Email: ${l.name}${l.mail.from ? `, from ${l.mail.from}` : ''}${l.mail.mid ? ` ([open in Mail](message://${encodeURIComponent(`<${l.mail.mid.replace(/^<|>$/g, '')}>`)}))` : ''}` : `- [${l.name.replace(/[[\]]/g, '')}](<file://${l.path}>)`)
   return [
-    readText(path.join(dirOf(id), 'summary.md')).trim(),
+    ...s.lead,
     mine ? `## My notes\n\n${mine}` : '',
+    ...s.items, ...s.decisions, ...s.rest,
     // A combined meeting: the meetings in it, each with the note it's saved as.
     m.parts ? `## Meetings\n\n${partsOf(m).map((p) => `- ${link ? `${link(p)} ` : ''}${p.title}, ${new Date(p.startedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${clock(p.seconds || 0)}`).join('\n')}` : '',
-    shots.length ? `## From the screen\n\n${shots.map((c) => (shown ? `${pic(c)}\n\n**${clock(c.t)}**${c.note ? ` ${c.note}` : ''}` : `${pic(c)}${c.note ? `\n${c.note}` : ''}`)).join('\n\n')}` : '',
+    shots.length ? `## From the screen\n\n${shots.map((c) => picNote(c, at)).join('\n\n')}` : '',
     (m.links || []).length ? `## Files and links\n\n${m.links.map(linkLine).join('\n')}` : '',
   ]
 }
@@ -4494,10 +4498,15 @@ function renderNotes(id, m, o, has) {
   const lines = (fmt) => bySection(said, m.sections).map(fmt).join('\n\n')
   const notes = []
   if (has.note) {
-    const inOne = !has.transcript && o.what === 'one' && said.length ? `## Transcript\n\n${lines((l) => (l.head ? `### ${l.head.title}` : `[${clock(l.t0)}] ${speaker(l, label)}: ${l.text}`))}` : ''
+    // The transcript in the note (one note with everything): each picture of the screen in it where
+    // it was taken, after a line said at the same moment, as an export has it.
+    const placed = !has.transcript && o.what === 'one' && said.length > 0
+    const shots = placed ? (m.captures || []).filter((c) => c.kind !== 'paste').map((c) => ({ t0: Number(c.t) || 0, pic: c })) : []
+    const inTime = [...said, ...shots].map((x, i) => [x, i]).sort(([a, i], [b, j]) => a.t0 - b.t0 || (a.pic ? 1 : 0) - (b.pic ? 1 : 0) || i - j).map(([x]) => x)
+    const inOne = placed ? `## Transcript\n\n${bySection(inTime, m.sections).map((l) => (l.head ? `### ${l.head.title}` : l.pic ? picNote(l.pic, PIC_AT) : `[${clock(l.t0)}] ${speaker(l, label)}: ${l.text}`)).join('\n\n')}` : ''
     notes.push({
       type: 'note', front: front('note', has.transcript ? [['transcript', ' "[[bridge-ai:transcript]]"']] : []),
-      block: ticked([`# ${m.title}`, about, ...noteParts(id, m, { at: PIC_AT, link: (p) => `[[bridge-ai:meeting/${p.id}]]` }), has.transcript ? 'Transcript: [[bridge-ai:transcript]]' : inOne].filter(Boolean).join('\n\n'), m),
+      block: ticked([`# ${m.title}`, about, ...noteParts(id, m, { at: PIC_AT, link: (p) => `[[bridge-ai:meeting/${p.id}]]`, placed }), has.transcript ? 'Transcript: [[bridge-ai:transcript]]' : inOne].filter(Boolean).join('\n\n'), m),
     })
   }
   // The transcript as Granola writes it: a heading per stretch, with who and the time of day (and
@@ -4707,11 +4716,21 @@ export function picture(id, name) {
 // ---------- Export: one file to share ----------
 // A meeting as a Word file or a PDF, its pictures in it, to send as one file (a note's pictures are
 // in a folder beside it, which a note sent on its own loses). The page makes the file
-// (src/components/meetings/exporting.js) from what Save writes as one note with everything, with
-// when it was, how long and who was there under its title (a note has them in its front matter),
-// and keeps it here beside the meeting's note, named as the note is.
-// markdown: all of it but the transcript's lines, which come as they are ({ head } where a section
-// starts, else { t, who, text }). pictures: each picture by its file, as the Markdown names it.
+// (src/components/meetings/exporting.js) and the server keeps it beside the meeting's note, named
+// as the note is. It reads the way the meeting went (exportOf):
+//   - markdown: its title, then when it was, how long, who was there and its tags; its summary, your
+//     notes, the action items (ticked as you've ticked them) and the decisions, then the rest of its
+//     notes, a combined meeting's meetings, and its files and links by name (not where they are on
+//     this computer, which nobody it's sent to can open). Then the heading of the timeline.
+//   - timeline: the meeting in time order. What was said a turn at a time (one speaker's lines
+//     together, with when the turn began), each picture of the screen where it was taken, and the
+//     notes you wrote at a time in it ("- [12:04] ...") where you wrote them; a heading where each
+//     section starts. { head }, or { kind: 'said' | 'pic' | 'note', t, label, text } (pic: its file).
+//   - pictures: each picture by its file, as markdown and timeline name it.
+// One clock for all of it: a line's t0, a picture's t and a note's time are each seconds into the
+// recording, which stands still while it's paused (nowIn: the sound heard so far) and goes on from
+// where it got to when it's recorded again. A picture's at is the time of day it was taken, which a
+// pause puts later than its place in the transcript, so it isn't used here.
 const EXPORTS = { docx: (b) => b.subarray(0, 4).toString('latin1') === 'PK\x03\x04', pdf: (b) => b.subarray(0, 5).toString('latin1') === '%PDF-' }
 const exportName = { docx: 'Word file', pdf: 'PDF' }
 const exportable = (format) => Object.hasOwn(EXPORTS, String(format))
@@ -4721,19 +4740,110 @@ function exportFile(m, ext) {
   const md = t.note || t.transcript || path.join(o.folder, fill(o.noteSub, m, { dir: true }), `${fill(o.noteName, m)}.md`)
   return md.replace(/\.md$/, `.${ext}`)
 }
+// How long, for the export's heading: "40 s", "42 min", "1 h 5 min".
+const lengthOf = (s) => { const n = Math.round(s / 60); return s < 60 ? `${Math.round(s)} s` : n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}` }
+const mdText = (s) => String(s || '').replace(/\s+/g, ' ').trim().replace(/([\\`*_[\]<>#|])/g, '\\$1')
+// The summary's sections as an export orders them: the summary itself (what comes before its first
+// heading too, or a template's first section), then, after your notes, the action items and the
+// decisions, then the rest as written (its notes by topic, open questions, a template's own).
+function summaryParts(text) {
+  const parts = String(text || '').trim().split(/^(?=## )/m).map((x) => x.trim()).filter(Boolean)
+  const head = (x) => (/^## +(.+)/.exec(x)?.[1] || '').trim()
+  const take = (re) => { const out = parts.filter((x) => re.test(head(x))); for (const x of out) parts.splice(parts.indexOf(x), 1); return out }
+  const items = take(/^action items?\b/i)
+  const decisions = take(/^decisions?\b/i)
+  const lead = []
+  while (parts.length && (!/^## /.test(parts[0]) || /^summary\b/i.test(head(parts[0])))) lead.push(parts.shift())
+  if (!lead.length && parts.length) lead.push(parts.shift())
+  return { lead, items, decisions, rest: parts }
+}
+// Your notes without the ones written at a time in the meeting (with what AI Assist filled in under
+// each), which the timeline has where you wrote them; one with a picture in it stays where it is.
+const PICTURE_IN_LINE = /!\[[^\]]*\]\(<?captures\//
+const timedNote = (line) => STAMPED.test(line) && !PICTURE_IN_LINE.test(line)
+function untimed(text) {
+  const out = []
+  let under = false
+  for (const line of String(text || '').split('\n')) {
+    if (under && /^\s+\S/.test(line)) continue
+    under = timedNote(line)
+    if (!under) out.push(line)
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+// Without the headings nothing was written under (a template's, a section's), nor under the ones
+// below them.
+function withoutEmpty(md) {
+  const parts = String(md || '').split(/^(?=#{1,6} )/m)
+  const level = (x) => /^(#{1,6}) /.exec(x)?.[1].length || 0
+  const bare = (x) => level(x) > 0 && !x.replace(/^.*\n?/, '').trim()
+  return parts.filter((x, i) => {
+    if (!bare(x)) return true
+    for (let j = i + 1; j < parts.length && level(parts[j]) > level(x); j++) if (!bare(parts[j])) return true
+    return false
+  }).join('').trim()
+}
+// The meeting in time order (see above). A line and then a picture or a note at the same moment (a
+// note on a line of the transcript has the line's time). A turn goes on while the same speaker goes
+// on, nothing comes between and they don't stop for half a minute, up to a long paragraph.
+const TURN = 1500
+function timelineOf(m, said, notes, label) {
+  const sec = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0)
+  const marks = [
+    ...(m.captures || []).filter((c) => c.kind !== 'paste').map((c) => ({ kind: 'pic', t0: sec(c.t), label: 'Screenshot', text: String(c.note || '').trim(), pic: c.file })),
+    ...notes.map((n) => ({ kind: 'note', t0: n.t, label: 'Note', text: n.text })),
+  ]
+  const all = [...said.map((l, i) => ({ l, t0: sec(l.t0), o: 0, i })), ...marks.map((x, i) => ({ x, t0: x.t0, o: 1, i }))].sort((a, b) => a.t0 - b.t0 || a.o - b.o || a.i - b.i)
+  const out = []
+  let turn = null
+  for (const e of bySection(all, m.sections)) {
+    if (e.head) { out.push({ head: e.head.title }); turn = null; continue }
+    if (e.x) { const { t0, ...x } = e.x; out.push({ ...x, t: clock(t0) }); turn = null; continue }
+    const who = speaker(e.l, label)
+    if (turn && turn.label === who && e.t0 - turn.end < 30 && turn.text.length + e.l.text.length < TURN) { turn.text += ` ${e.l.text}`; turn.end = sec(e.l.t1 ?? e.t0); continue }
+    out.push(turn = { kind: 'said', t: clock(e.t0), label: who, text: e.l.text, end: sec(e.l.t1 ?? e.t0) })
+  }
+  return out.map(({ end, ...x }) => x)
+}
 export function exportOf(id) {
   const m = meta(id)
   const o = saving()
   const at = new Date(m.startedAt)
   const label = (src) => (src === 'them' ? o.them : o.you)
-  const said = transcript(id).filter((l) => l.text)
-  const when = `${at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${pad(at.getHours())}:${pad(at.getMinutes())}, ${clock(m.seconds || 0)} long`
-  const who = m.event?.attendees?.length ? `Attendees: ${m.event.attendees.join(', ')}` : ''
+  const said = m.parts ? [] : transcript(id).filter((l) => l.text)
+  // Its heading: when, how long (what was recorded, or as far as its transcript goes), who was there
+  // (you when you spoke, whoever was invited, and the people named speaking) and its tags.
+  const long = said.reduce((a, l) => Math.max(a, Number(l.t1) || Number(l.t0) || 0), Number(m.seconds) || 0)
+  const me = String(cfg.name || '').trim()
+  const people = [...(me && !m.file && said.some((l) => l.src === 'you' && !l.name) ? [me] : []), ...peopleOf(m, said)]
+  const facts = [
+    ['Date', `${at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${pad(at.getHours())}:${pad(at.getMinutes())}`],
+    ['Length', long >= 1 ? lengthOf(long) : ''], ['People', people.join(', ')], ['Tags', tagsOf(m).join(', ')],
+  ].filter(([, v]) => v).map(([k, v]) => `**${k}:** ${mdText(v)}`).join('  \n')
+  // Your notes, and the ones written at a time in the meeting, which go in the timeline when there's
+  // a transcript or a picture to place them among.
+  let withFill = null
+  try { withFill = helpers.filledText?.(id, m) || null } catch { /* as written */ }
+  const raw = filled(readText(path.join(dirOf(id), 'notes.md')), m.sections)
+  const shots = (m.captures || []).filter((c) => c.kind !== 'paste')
+  const placed = said.length || shots.length
+  const notes = placed ? stampedIn(raw.split('\n').filter(timedNote).join('\n')).map((n) => ({ t: n.t, text: n.text.replace(/\*\*|__|`/g, '') })) : []
+  const mine = withoutEmpty(placed ? (withoutEmpty(filled(untimed(raw), m.sections)) ? filled(untimed(withFill || raw), m.sections) : '') : withFill || raw)
+  const s = summaryParts(readText(path.join(dirOf(id), 'summary.md')))
+  // The title over its summary too, once is enough.
+  if (s.lead[0]) s.lead[0] = s.lead[0].replace(/^# [^\n]*\n*/, '')
+  const linkLine = (l) => (l.kind === 'url' ? `- [${mdText(l.name)}](<${l.url}>)` : l.kind === 'mail' ? `- Email: ${mdText(l.name)}${l.mail?.from ? `, from ${mdText(l.mail.from)}` : ''}` : `- ${mdText(l.name)}`)
+  const timeline = placed ? timelineOf(m, said, notes, label) : []
   return {
     title: m.title,
     name: path.basename(exportFile(m, 'md'), '.md'),
-    markdown: [`# ${m.title}`, [when, who].filter(Boolean).join('  \n'), ...noteParts(id, m, { at: 'captures', shown: true }), said.length ? '## Transcript' : ''].filter(Boolean).join('\n\n'),
-    transcript: said.length ? bySection(said, m.sections).map((l) => (l.head ? { head: l.head.title } : { t: clock(l.t0), who: speaker(l, label), text: l.text })) : [],
+    markdown: [
+      `# ${mdText(m.title)}`, facts, ...s.lead, mine ? `## My notes\n\n${mine}` : '', ...s.items.map((x) => ticked(x, m)), ...s.decisions, ...s.rest,
+      m.parts ? `## Meetings\n\n${partsOf(m).map((p) => `- ${mdText(p.title)}, ${new Date(p.startedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${clock(p.seconds || 0)}`).join('\n')}` : '',
+      (m.links || []).length ? `## Files and links\n\n${m.links.map(linkLine).join('\n')}` : '',
+      timeline.length ? (said.length ? '## Transcript' : '## From the screen') : '',
+    ].filter(Boolean).join('\n\n'),
+    timeline,
     pictures: Object.fromEntries((m.captures || []).map((c) => [c.file, { id: c.id, v: c.v || 0 }])),
   }
 }

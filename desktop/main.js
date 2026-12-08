@@ -2046,13 +2046,14 @@ const tellMain = async (js, show, gesture = false) => {
 // Watch a screen, from the card: the window recording the meeting asks which screen (the main one,
 // or this computer in a window of its own), as if you'd clicked there. It says how that went once
 // it has (the page, recording.jsx): focus, the picker wants a click in that window itself, which is
-// brought to the front to say so. Not waited on for ever: a picker can stay open a while.
-const WATCH_JS = `new Promise((done) => window.dispatchEvent(new CustomEvent('bridge-watch-screen', { detail: { done } })))`
-ipc.handle('bridge:float-watch', async (e) => {
+// brought to the front to say so. Not waited on for ever: a picker can stay open a while. video:
+// Record screen, the screen watched and recorded as a video too.
+const WATCH_JS = (video) => `new Promise((done) => window.dispatchEvent(new CustomEvent('bridge-watch-screen', { detail: { done${video ? ', video: true' : ''} } })))`
+ipc.handle('bridge:float-watch', async (e, o) => {
   if (!fromFloat(e)) return false
   const w = recorder && !recorder.isDestroyed() ? BrowserWindow.fromWebContents(recorder) : await mainReady()
   if (!w || w.isDestroyed()) return false
-  const said = await Promise.race([w.webContents.executeJavaScript(WATCH_JS, true).catch(() => null), new Promise((r) => setTimeout(() => r(null), 120_000))])
+  const said = await Promise.race([w.webContents.executeJavaScript(WATCH_JS(o?.video === true), true).catch(() => null), new Promise((r) => setTimeout(() => r(null), 120_000))])
   if (said?.focus && !w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus() }
   return true
 })

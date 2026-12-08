@@ -82,6 +82,7 @@ span.rec-dot { animation: none; }
 /* A meeting recording somewhere else (Elsewhere): it says so, with Pause and Stop. */
 .mt-elsewhere { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .mt-elsewhere > span { flex: 1 1 280px; min-width: 0; }
+.mt-elsewhere > .mt-elsewhere-video { flex: none; }
 /* A meeting that isn't there any more (MeetingGone): what became of it, and the way on. */
 .mt-gone { display: grid; gap: 10px; max-width: 560px; padding: 20px 4px; }
 .mt-gone p { margin: 0; line-height: 1.5; }
