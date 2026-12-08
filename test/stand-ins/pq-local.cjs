@@ -5,9 +5,12 @@
 // arguments and the names in its environment), so a test sees exactly what was run, and how. None of
 // them ever reaches the network or reads anything outside the test's own folders.
 //   ssh -V, -Q kex, -G [-F file] host (the config read as OpenSSH reads it: Host and Match all
-//     blocks, Include, the first KexAlgorithms with ^ + -, a bad option or algorithm refused with
-//     ssh's own words), and the keyless handshake with GitHub (state.github: reached or not, what it
-//     takes, what makes it close the connection);
+//     blocks, Match exec (its command run as ssh runs it: through /bin/sh, its output to nowhere but
+//     its errors to ssh's, and waited for), Include, the first KexAlgorithms with ^ + -, a bad option
+//     or algorithm refused with ssh's own words, the first value of an option kept, -o's first), and
+//     the keyless handshake with GitHub (state.github: reached or not, what it takes, what makes it
+//     close the connection; a KnownHostsCommand run as ssh would, and CanonicalDomains taking it to
+//     another name, as ssh would, unless -o says none and no);
 //   curl -V; defaults read, read-type, delete and write (state.defaults, by domain or file);
 //   plutil -extract … raw (an app's Info.plist); sw_vers -productVersion; nscurl --head (state.apple).
 const fs = require('node:fs')
@@ -44,6 +47,11 @@ function ssh() {
   const files = F ? [F] : [path.join(home, '.ssh', 'config'), s.system].filter((f) => f && fs.existsSync(f))
   let kex = null
   let user = null
+  // Every other option: the first value kept, -o's before the files'.
+  const first = { ...o }
+  // Match exec: run through /bin/sh as ssh runs it (nothing in, its output to nowhere, its errors
+  // to ssh's own), and waited for; it matches when it exits 0.
+  const exec = (cmd) => require('node:child_process').spawnSync('/bin/sh', ['-c', cmd.replace(/%h/g, host)], { stdio: ['ignore', 'ignore', 'inherit'] }).status === 0
   // Read as OpenSSH reads it: each file in turn, the first value of each option kept.
   const read = (file, depth = 0) => {
     let text
@@ -55,7 +63,11 @@ function ssh() {
       const key = m[1].toLowerCase()
       const val = m[2]
       if (key === 'host') { active = val.split(/\s+/).some((p) => new RegExp(`^${p.replace(/[.+]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i').test(host)); return }
-      if (key === 'match') { active = /^all$/i.test(val) || (new RegExp(`^host\\s+${host.replace(/\./g, '\\.')}$`, 'i').test(val)); return }
+      if (key === 'match') {
+        const ex = /^(?:host\s+(\S+)\s+)?exec\s+(?:"([^"]*)"|(\S+))$/i.exec(val)
+        active = ex ? (!ex[1] || ex[1] === host) && exec(ex[2] ?? ex[3]) : /^all$/i.test(val) || (new RegExp(`^host\\s+${host.replace(/\./g, '\\.')}$`, 'i').test(val))
+        return
+      }
       if (key === 'include') {
         for (const w of val.split(/\s+/)) {
           const p = w.replace(/^"|"$/g, '')
@@ -73,6 +85,7 @@ function ssh() {
         if (active && !kex) kex = op === '^' ? [...list, ...defaults.filter((k) => !list.includes(k))] : op === '+' ? [...defaults, ...list.filter((k) => !defaults.includes(k))] : op === '-' ? defaults.filter((k) => !list.includes(k)) : list
       }
       if (key === 'user' && active && !user) user = val
+      if (active && !(key in first)) first[key] = val.replace(/^"|"$/g, '')
     })
   }
   for (const f of files) read(f)
@@ -83,7 +96,14 @@ function ssh() {
   }
   // The handshake with GitHub: as its server would answer one with no key.
   const g = state.github || {}
-  if (o.hostname !== 'github.com' || host !== 'github.com') { err('ssh: only github.com in this test\n'); return done(255) }
+  // (CanonicalDomains: a name with one dot tried in each of them first, as ssh does.)
+  const canon = /^(yes|always)$/i.test(first.canonicalizehostname || '') && first.canonicaldomains ? `${first.hostname || host}.${first.canonicaldomains.split(/[\s,]+/)[0]}` : null
+  if (canon) fs.appendFileSync(path.join(dir, 'calls.log'), `${JSON.stringify({ name: 'ssh-canonical', args: [canon], env: [], home: null })}\n`)
+  if (first.knownhostscommand && first.knownhostscommand !== 'none') {
+    const [cmd, ...rest] = first.knownhostscommand.split(/\s+/)
+    require('node:child_process').spawnSync(cmd, rest, { stdio: ['ignore', 'pipe', 'inherit'] })
+  }
+  if (canon || o.hostname !== 'github.com' || host !== 'github.com') { err(`ssh: only github.com in this test${canon ? ` (asked for ${canon})` : ''}\n`); return done(255) }
   if (!g.reach) { err('debug1: Connecting to github.com [140.82.112.3] port 22.\nssh: connect to host github.com port 22: Operation timed out\n'); return done(255) }
   const takes = g.kex || ['mlkem768x25519-sha256', 'sntrup761x25519-sha512', 'curve25519-sha256', 'ecdh-sha2-nistp256']
   const alg = kex.find((k) => takes.includes(k))

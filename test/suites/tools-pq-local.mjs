@@ -33,7 +33,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import net from 'node:net'
 import crypto from 'node:crypto'
-import { checks, OUT, TEST, startKit, rawFetch, until } from '../lib/harness.mjs'
+import { checks, OUT, TEST, startKit, rawFetch, until, windowFetch } from '../lib/harness.mjs'
 import { startPq } from '../stand-ins/pq-servers.mjs'
 
 const { ok, done } = checks('tools-pq-local')
@@ -442,6 +442,163 @@ try {
     }
   })
 
+  await part('a command your config runs (Match exec), and one that doesn\'t come back', async () => {
+    const c = on(computer())
+    const ran = path.join(c.root, 'ran.log')
+    const runs = () => { try { return fs.readFileSync(ran, 'utf8').trim().split('\n').length } catch { return 0 } }
+    c.config(`Match exec "echo x >> '${ran}'"\n  User me\nHost box\n  User me\n`)
+    const v = await pq.check()
+    ok(rowOf(v, 'ssh').code === 'classical' && runs() >= 3, 'a check you start: ssh -G reads your config as ssh does, its Match exec run', runs())
+    fs.rmSync(ran)
+    c.state({ macos: '26.2' })
+    const by = await pq.lookAgain()
+    ok(by && rowOf(by, 'ssh').code === 'exec' && rowOf(by, 'ssh').state === 'na' && !runs() && !by.last.fixes.ssh && rowOf(by, 'curl').code === 'apple', 'the check made by itself after an update: not one command of yours run, SSH waiting for you to check, the rest checked', { row: rowOf(by, 'ssh'), runs: runs() })
+    const g = on(computer({ system: `${CLASSICAL}Match exec "echo x >> '${ran}'"\n` }))
+    await pq.check()
+    fs.rmSync(ran, { force: true })
+    g.state({ macos: '26.2' })
+    ok(rowOf(await pq.lookAgain(), 'ssh').code === 'exec' && !runs(), 'nor one in the system\'s config')
+    const n = on(computer())
+    n.config('Host box\n  User me\n')
+    await pq.check()
+    n.state({ macos: '26.2' })
+    ok(rowOf(await pq.lookAgain(), 'ssh').code === 'classical', 'a config that runs nothing: SSH checked by itself, as before')
+    // More files included than it reads: one past them might run a command, so SSH waits for you.
+    for (let i = 0; i < 12; i++) fs.writeFileSync(path.join(n.sshDir, `inc${String(i).padStart(2, '0')}`), i === 11 ? `Match exec "echo x >> '${ran}'"\n` : `Host i${i}\n`)
+    n.config('Include inc*\nHost box\n  User me\n')
+    await pq.check()
+    fs.rmSync(ran, { force: true })
+    n.state({ macos: '26.3' })
+    ok(rowOf(await pq.lookAgain(), 'ssh').code === 'exec' && !runs(), 'a config including more files than it reads: SSH waits for you, nothing run')
+    // A Match exec that outlasts ssh's time (each run allowed 1.5 s here): ended with ssh, not waited for.
+    const h = on(computer())
+    const late = path.join(h.root, 'late.log')
+    const text = `Match exec "sleep 4; echo late >> '${late}'"\n  User me\n`
+    h.config(text)
+    h.set({ ms: { run: 1500, watch: 999999, sshd: 1500 } })
+    const t0 = Date.now()
+    const hv = await pq.check()
+    const took = Date.now() - t0
+    ok(took < 4000 && rowOf(hv, 'ssh').state === 'error' && /took too long/.test(rowOf(hv, 'ssh').said), 'a check: over at ssh\'s time, not when the command it waits on is, and said so', { took, row: rowOf(hv, 'ssh') })
+    const t1 = Date.now()
+    const e = await fails(pq.fix('ssh', { seen: crypto.createHash('sha256').update(text).digest('hex') }))
+    ok(e && Date.now() - t1 < 4000 && /took too long/.test(e.message) && h.read() === text && !h.files(path.join(h.data, 'pq-backups')), 'a fix: refused at its time, nothing changed', { took: Date.now() - t1, said: e?.message })
+    await new Promise((r) => setTimeout(r, 4500))
+    ok(!fs.existsSync(late), 'and the command ssh was waiting on ended with it')
+  })
+
+  await part('every byte of yours kept', async () => {
+    const c = on(computer())
+    // (A comment and a key's name in Latin-1, not UTF-8.)
+    const original = Buffer.concat([Buffer.from('# Ren'), Buffer.from([0xe9]), Buffer.from('\nHost box\n  IdentityFile ~/.ssh/cl'), Buffer.from([0xe9]), Buffer.from('\n')])
+    c.config(original)
+    const v = await pq.check()
+    await pq.fix('ssh', { seen: v.last.fixes.ssh.seen })
+    const file = path.join(c.sshDir, 'config')
+    const after = fs.readFileSync(file)
+    ok(after.subarray(0, original.length).equals(original) && after.subarray(original.length).toString() === `\n${pq.blockOf(PQ3).join('\n')}\n`, 'the fix: your bytes as they were (not UTF-8 too), the block after them', after.subarray(0, 12).toString('hex'))
+    fs.appendFileSync(file, 'Host new\n')
+    await pq.undo('ssh')
+    ok(fs.readFileSync(file).equals(Buffer.concat([original, Buffer.from('Host new\n')])), 'Undo once you\'ve changed it: only the block out, every other byte as it was', fs.readFileSync(file).toString('hex'))
+  })
+
+  await part('Undo leaves the block to you once you\'ve changed its lines', async () => {
+    const c = on(computer())
+    const original = 'Host box\n  User me\n'
+    c.config(original)
+    const file = path.join(c.sshDir, 'config')
+    const v = await pq.check()
+    await pq.fix('ssh', { seen: v.last.fixes.ssh.seen })
+    const made = c.read()
+    const mine = made.replace('Match all\n', 'Match all\n  IdentityFile ~/.ssh/work_key\nHost work\n  HostName work.example.test\n')
+    fs.writeFileSync(file, mine)
+    const e = await fails(pq.undo('ssh'))
+    ok(e && /changed since, so they weren't taken out/.test(e.message) && /Delete them yourself/.test(e.fix) && c.read() === mine && pq.view().fixed.ssh, 'lines of yours inside the block: Undo takes nothing out, says why, and the fix stays to undo', e?.message)
+    fs.writeFileSync(file, `${made}Host new\n`.replace(`${pq.MARK_END}\n`, ''))
+    const e2 = await fails(pq.undo('ssh'))
+    ok(e2 && /changed since/.test(e2.message) && pq.hasBlock(made) && !pq.hasBlock(c.read()) && c.read().includes(pq.MARK_START), 'its end line deleted: not said to be gone, nothing taken out', e2?.message)
+    fs.writeFileSync(file, `${made}Host new\n`)
+    const u = await pq.undo('ssh')
+    ok(u.said.how === 'block' && c.read() === `${original}Host new\n`, 'put back as it was made: Undo takes it out', c.read())
+  })
+
+  await part('the handshake with GitHub: your KnownHostsCommand not run, GitHub\'s own name', async () => {
+    const c = on(computer())
+    const ran = path.join(c.root, 'khc.log')
+    const script = path.join(c.root, 'khc.sh')
+    fs.writeFileSync(script, `#!/bin/sh\necho ran >> '${ran}'\n`, { mode: 0o755 })
+    c.config(`Host github.com\n  KnownHostsCommand ${script} %H\n  CanonicalizeHostname yes\n  CanonicalDomains corp.example.test\n`)
+    const v = await pq.check()
+    const f = await pq.fix('ssh', { seen: v.last.fixes.ssh.seen })
+    const probes = c.calls().filter((x) => x.args.includes('-T'))
+    ok(f.said.outcome === 'fixed' && f.said.tested === 'mlkem768x25519-sha256' && !fs.existsSync(ran) && !c.calls().some((x) => x.name === 'ssh-canonical') && probes.length === 2 && probes.every((x) => x.args.includes('KnownHostsCommand=none') && x.args.includes('CanonicalizeHostname=no')), 'no KnownHostsCommand of yours run, and never github.com.<your domain>: GitHub itself, tested', { said: f.said, ran: fs.existsSync(ran) })
+  })
+
+  await part('the files your config includes', async () => {
+    const c = on(computer({ system: PQ_FIRST }))
+    fs.mkdirSync(path.join(c.sshDir, 'conf.d'), { recursive: true })
+    fs.writeFileSync(path.join(c.sshDir, 'conf.d', 'old.conf'), 'Host old-box\n  KexAlgorithms curve25519-sha256\n')
+    fs.writeFileSync(path.join(c.sshDir, 'conf.d', 'a'.repeat(48)), 'Host never\n')
+    c.config(`Include conf.d/*.conf conf.d/${'a*'.repeat(9)}b\nHost box\n  User me\n`)
+    let worst = 0
+    let last = Date.now()
+    const tick = setInterval(() => { const now = Date.now(); worst = Math.max(worst, now - last); last = now }, 5)
+    const v = await pq.check()
+    clearInterval(tick)
+    ok(rowOf(v, 'ssh').hosts === 2 && worst < 400, 'an Include pattern with many stars and a long name beside it: matched at once, never holding the server (conf.d/*.conf\'s host found)', { worst, hosts: rowOf(v, 'ssh').hosts })
+    const words = []
+    for (let i = 0; i < 40; i++) { const d = path.join(c.root, 'inc', `d${i}`); fs.mkdirSync(d, { recursive: true }); for (let j = 0; j < 5; j++) fs.writeFileSync(path.join(d, `f${j}`), `Host x${i}y${j}\n`); words.push(`${d}/*`) }
+    c.config(`Include ${words.join(' ')}\nHost box\n  User me\n`)
+    let reads = 0
+    const real = fs.promises.readFile
+    fs.promises.readFile = function (f, ...a) { if (String(f).includes(`${path.sep}inc${path.sep}`)) reads++; return real.call(this, f, ...a) }
+    try { await pq.check() } finally { fs.promises.readFile = real }
+    ok(reads <= 10, 'a config naming 200 files: no more than 10 read', reads)
+    ok(pq.globHit('*.conf', 'a.conf') && pq.globHit('a?c*', 'abcde') && pq.globHit('*', '') && !pq.globHit('*.conf', 'a.confx') && !pq.globHit(`${'a*'.repeat(30)}b`, 'a'.repeat(200)), 'an Include\'s * and ? matched as ssh matches them')
+  })
+
+  await part('files that aren\'t what they seem', async () => {
+    // A backup in its folder that's a link (to a key): never read through, so never your config.
+    const c = on(computer())
+    c.config('Host box\n  User me\n')
+    fs.writeFileSync(path.join(c.sshDir, 'id_ed25519'), 'PRIVATE KEY STAND-IN\n', { mode: 0o600 })
+    const v = await pq.check()
+    await pq.fix('ssh', { seen: v.last.fixes.ssh.seen })
+    const made = c.read()
+    const kept = JSON.parse(fs.readFileSync(path.join(c.data, 'pq-local.json'), 'utf8')).fixes.ssh.backup
+    fs.rmSync(kept)
+    fs.symlinkSync(path.join(c.sshDir, 'id_ed25519'), kept)
+    const e = await fails(pq.undo('ssh'))
+    ok(e && /backup isn't there/.test(e.message) && c.read() === made && fs.readFileSync(path.join(c.sshDir, 'id_ed25519'), 'utf8') === 'PRIVATE KEY STAND-IN\n', 'a backup that\'s a link: not read through, your config left as it is', e?.message)
+    // ~/.ssh a link to a folder that isn't there: said in words.
+    const d = on(computer())
+    fs.symlinkSync(path.join(d.root, 'nowhere'), d.sshDir)
+    const dv = await pq.check()
+    const de = await fails(pq.fix('ssh', { seen: dv.last.fixes.ssh.seen }))
+    ok(de?.said && de.message === '~/.ssh/config couldn\'t be saved, so it\'s as it was.' && !d.files(path.join(d.data, 'pq-backups'))?.length, 'a ~/.ssh that leads nowhere: said in plain words, no path, no backup left', de?.message)
+    // pq-local.json's temporary file a link: never written through.
+    const s = on(computer())
+    const decoy = path.join(s.root, 'decoy')
+    fs.writeFileSync(decoy, 'mine')
+    fs.symlinkSync(decoy, path.join(s.data, `pq-local.json.${process.pid}.tmp`))
+    await pq.check()
+    ok(fs.readFileSync(decoy, 'utf8') === 'mine' && fs.existsSync(path.join(s.data, 'pq-local.json')), 'what it keeps: never written through a link put in its way')
+  })
+
+  await part('a ~/.ssh/config of someone else\'s', async () => {
+    const c = on(computer())
+    c.config('Host box\n  User me\n')
+    const uid = process.getuid
+    process.getuid = () => uid() + 1
+    try {
+      const v = await pq.check()
+      const r = rowOf(v, 'ssh')
+      ok(r.code === 'owner' && r.state === 'bad' && !r.fix && !v.last.fixes.ssh, 'one made with sudo: said, no fix offered', r)
+      const e = await fails(pq.fix('ssh', { seen: crypto.createHash('sha256').update('Host box\n  User me\n').digest('hex') }))
+      ok(e && /belongs to another user/.test(e.message) && !c.calls().some((x) => x.args.includes('-T')) && !c.files(path.join(c.data, 'pq-backups')), 'and a fix asked for anyway: refused before GitHub is asked or a backup made', e?.message)
+    } finally { process.getuid = uid }
+  })
+
   await part('no connection but to this computer', async () => {
     const elsewhere = reached.filter((h) => !['127.0.0.1', 'localhost', '::1'].includes(h))
     ok(reached.length > 0 && !elsewhere.length, 'every connection made was to 127.0.0.1 (Remote Login\'s stand-ins); GitHub only ever through the stand-ins', elsewhere)
@@ -479,6 +636,11 @@ try {
       ok(Object.values(asUndo).every(([st, code]) => st === 403 && code === 'person') && pq.hasBlock(k.read()), 'Undo from any of them: refused, the fix as it is', asUndo)
       const u = await kit.app('/tools/pq-local/undo', { fix: 'ssh' })
       ok(u.said?.outcome === 'undone' && k.read() === original, 'Undo from the window: undone', u.said)
+      // Through Tailscale, with this computer's window's own proof: not at this computer, so refused.
+      const ts = (p, body) => windowFetch(kit.windowSecret)(`${kit.url}/api${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'someone@example.com' }, body: JSON.stringify(body) }).then((r) => r.status)
+      const before = k.calls().length
+      const viaTs = [await ts('/tools/pq-local/check', {}), await ts('/tools/pq-local/fix', { fix: 'ssh', seen }), await ts('/tools/pq-local/undo', { fix: 'ssh' })]
+      ok(viaTs.every((st) => st === 403) && k.read() === original && k.calls().length === before, 'through Tailscale, even with the window\'s proof: a check, a fix and Undo refused, nothing run', viaTs)
       const asDismiss = await tries('/tools/pq-local/dismiss', {})
       ok(Object.values(asDismiss).every(([st]) => st === 403), 'Needs You\'s word put away only by a person', asDismiss)
       const bad = await kit.app('/tools/pq-local/fix', { fix: 'nothing' }).catch((e) => e)

@@ -21,10 +21,11 @@
 //     ones this ssh has, so it offers them first and a host's own line still wins. Checked with
 //     `ssh -G` before it's saved, a backup only you can read first (in Bridge AI's own folder), saved
 //     beside the file and renamed over it (through a link to where it really is) only while it's
-//     still the file you saw, tested against GitHub before and after with no keys sent (no key, no
-//     agent, no password, no known_hosts written), and put back by itself if GitHub stopped
-//     connecting. Undo puts the file back byte for byte while it's as the fix left it, or takes out
-//     only the marked block once you've changed it since.
+//     still the file you saw and yours, every byte but the block's as it was, tested against GitHub
+//     before and after with no keys sent (no key, no agent, no password, no known_hosts written), and
+//     put back by itself if GitHub stopped connecting. Undo puts the file back byte for byte while
+//     it's as the fix left it, or takes out only the marked block once you've changed the file since
+//     (never once you've changed the block's own lines: that's left to you).
 //   - Apple's fallback switch: cleared where you set it (`defaults delete`), never where a profile or
 //     the whole Mac does (it says who). The value it had kept first, Apple's own networking (nscurl)
 //     tested against GitHub before and after, the value put back by itself if GitHub stopped
@@ -34,12 +35,15 @@
 //
 // It checks again after a macOS or SSH update (a version that changed since the last check, looked at
 // as Bridge AI starts and every few hours), once you've checked here at all, and when an area that
-// was quantum-secure isn't any more, Needs You says so (needs()) until a check says it is again.
+// was quantum-secure isn't any more, Needs You says so (needs()) until a check says it is again. That
+// check, made with nobody asking, never runs a command of yours: where your SSH config (or the
+// system's) has a Match exec, SSH waits for you to check it.
 //
 // Only system programs run (/usr/bin/ssh, curl -V, defaults, plutil, sw_vers, nscurl; Windows' own
 // ssh.exe), by their absolute path, with fixed arguments, never through a shell, each with a short
-// time and an environment of its own with nothing of Bridge AI's or yours in it (no SSH agent).
-// (ssh -G reads your config as ssh always does, so a `Match exec` in it runs as it would for ssh.)
+// time and an environment of its own with nothing of Bridge AI's or yours in it (no SSH agent); a
+// time that runs out ends it and whatever it started. (ssh -G reads your config as ssh always does,
+// so a `Match exec` in it runs as it would for ssh, in a check you start.)
 //
 // Tests: BRIDGE_TEST_PQ_LOCAL names a JSON file: bin (the folder the stand-ins for those programs are
 // in, by the same names), os (darwin, linux, win32), darwin (macOS's Darwin version), sshSystem (the
@@ -94,20 +98,39 @@ function plainEnv(t) {
   return { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: HOME(), TMPDIR: os.tmpdir(), LANG: 'C', LC_ALL: 'C' }
 }
 // One run: { code, out, err, missing (no such program), late (its time ran out) }. Never a shell, never
-// stdin, its output read only so far.
+// stdin, its output read only so far. Over when its time runs out, or once it has ended, even while
+// something it started still holds its output open (a Match exec's command, which ssh waits for): off
+// Windows it runs in a process group of its own, and a time that runs out ends the whole group.
 export function run(t, name, args, { timeout = 8000 } = {}) {
   return new Promise((ok) => {
     let p
-    try { p = spawn(progOf(t, name), args, { shell: false, windowsHide: true, env: plainEnv(t), cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] }) } catch { return ok({ code: null, out: '', err: '', missing: true }) }
+    const group = process.platform !== 'win32'
+    try { p = spawn(progOf(t, name), args, { shell: false, windowsHide: true, detached: group, env: plainEnv(t), cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] }) } catch { return ok({ code: null, out: '', err: '', missing: true }) }
     let out = ''
     let err = ''
-    let late = false
+    let over = false
+    let exited = false
+    let drain = null
     const most = 512 * 1024
+    const end = (r) => {
+      if (over) return
+      over = true
+      clearTimeout(tm)
+      clearTimeout(drain)
+      p.stdout.destroy()
+      p.stderr.destroy()
+      ok(r)
+    }
     p.stdout.on('data', (b) => { if (out.length < most) out += b })
     p.stderr.on('data', (b) => { if (err.length < most) err += b })
-    const tm = setTimeout(() => { late = true; p.kill('SIGKILL') }, ms(t, 'run', timeout))
-    p.on('error', (e) => { clearTimeout(tm); ok({ code: null, out, err, missing: e.code === 'ENOENT' || e.code === 'EACCES' }) })
-    p.on('close', (code) => { clearTimeout(tm); ok({ code, out, err, late }) })
+    const tm = setTimeout(() => {
+      // (The group only while the program it's named after hasn't ended: its number is still its own.)
+      if (!exited) { try { if (group && p.pid) process.kill(-p.pid, 'SIGKILL'); else p.kill('SIGKILL') } catch { p.kill('SIGKILL') } }
+      end({ code: null, out, err, late: true })
+    }, ms(t, 'run', timeout))
+    p.on('error', (e) => end({ code: null, out, err, missing: e.code === 'ENOENT' || e.code === 'EACCES' }))
+    p.on('exit', (code) => { exited = true; drain = setTimeout(() => end({ code, out, err, late: false }), 250) })
+    p.on('close', (code) => end({ code, out, err, late: false }))
   })
 }
 const exists = (p) => fsp.access(p).then(() => true, () => false)
@@ -145,6 +168,11 @@ export function withoutBlock(text) {
 
 const configPath = () => path.join(HOME(), '.ssh', 'config')
 const MOST_CONFIG = 1024 * 1024
+// The file's text, byte for byte: read and written as Latin-1, so every byte (UTF-8 or not) comes
+// back as it was and only the block changes.
+const BYTES = 'latin1'
+const bytesOf = (text) => (typeof text === 'string' ? Buffer.from(text, BYTES) : text)
+const mine = (st) => !(st?.uid != null && process.getuid && st.uid !== process.getuid())
 // ~/.ssh/config as it is now: where it really is (through a link), its bytes and their hash.
 async function configNow() {
   const file = configPath()
@@ -156,47 +184,76 @@ async function configNow() {
   if (!st?.isFile()) throw why('~/.ssh/config isn\'t a file.', null)
   if (st.size > MOST_CONFIG) throw why('~/.ssh/config is too big to check.', null)
   const bytes = await fsp.readFile(real).catch(() => { throw why('~/.ssh/config couldn\'t be read.', 'Check that it belongs to you, and check again.') })
-  return { file, real, exists: true, bytes, text: bytes.toString('utf8'), hash: sha(bytes), mode: st.mode & 0o777, uid: st.uid, link: lst.isSymbolicLink() }
+  return { file, real, exists: true, bytes, text: bytes.toString(BYTES), hash: sha(bytes), mode: st.mode & 0o777, uid: st.uid, link: lst.isSymbolicLink() }
 }
-// The hosts your config names (Host lines, in it and the files it includes), each a name, not a
-// pattern: what `ssh -G` is asked about besides github.com.
-const MOST_HOSTS = 12
-async function hostsOf(text) {
-  const out = []
+// The texts of your config and the files it includes, as ssh finds them (a relative path in ~/.ssh,
+// * and ? in a file's name), 10 files at most, each under 1 MB (more: the list says so, more).
+const MOST_FILES = 10
+// A name matched against an Include's * and ?, in one pass (never a RegExp of the pattern: one with
+// many stars would hold the server while it backtracks).
+export function globHit(pat, name) {
+  let p = 0
+  let n = 0
+  let star = -1
+  let mark = 0
+  while (n < name.length) {
+    if (p < pat.length && (pat[p] === '?' || pat[p] === name[n])) { p++; n++ } else if (p < pat.length && pat[p] === '*') { star = p++; mark = n } else if (star >= 0) { p = star + 1; n = ++mark } else return false
+  }
+  while (pat[p] === '*') p++
+  return p === pat.length
+}
+async function textsOf(text) {
   const files = [text]
   const seen = new Set()
   const sshDir = path.join(HOME(), '.ssh')
-  for (let i = 0; i < files.length && i < 10; i++) {
+  for (let i = 0; i < files.length; i++) {
     for (const line of files[i].split(/\r?\n/)) {
-      const m = /^\s*(host|include)\s*[=\s]\s*(.+?)\s*$/i.exec(line)
+      const m = /^\s*include\s*[=\s]\s*(.+?)\s*$/i.exec(line)
       if (!m) continue
-      const words = m[2].split(/\s+/).map((w) => w.replace(/^"|"$/g, ''))
-      // (A name only: never one ssh could take for an option, as "-F…" would be.)
-      if (m[1].toLowerCase() === 'host') { for (const h of words) if (/^\w[\w.-]{0,99}$/.test(h) && !out.includes(h)) out.push(h) } else {
-        for (const w of words) {
-          const abs = w.startsWith('~') ? path.join(HOME(), w.slice(1)) : path.isAbsolute(w) ? w : path.join(sshDir, w)
-          const dir = path.dirname(abs)
-          const base = path.basename(abs)
-          const names = /[*?]/.test(base) ? (await fsp.readdir(dir).catch(() => [])).filter((n) => new RegExp(`^${base.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`).test(n)).sort() : [base]
-          for (const n of names.slice(0, 10)) {
-            const f = path.join(dir, n)
-            if (seen.has(f)) continue
-            seen.add(f)
-            const st = await fsp.stat(f).catch(() => null)
-            if (st?.isFile() && st.size < MOST_CONFIG) files.push(await fsp.readFile(f, 'utf8').catch(() => ''))
-          }
+      for (const w of m[1].split(/\s+/).map((x) => x.replace(/^"|"$/g, ''))) {
+        const abs = w.startsWith('~') ? path.join(HOME(), w.slice(1)) : path.isAbsolute(w) ? w : path.join(sshDir, w)
+        const dir = path.dirname(abs)
+        const base = path.basename(abs)
+        const names = /[*?]/.test(base) ? (await fsp.readdir(dir).catch(() => [])).filter((n) => globHit(base, n)).sort() : [base]
+        for (const n of names.slice(0, 10)) {
+          if (files.length >= MOST_FILES) return Object.assign(files, { more: true })
+          const f = path.join(dir, n)
+          if (seen.has(f)) continue
+          seen.add(f)
+          const st = await fsp.stat(f).catch(() => null)
+          if (st?.isFile() && st.size < MOST_CONFIG) files.push(await fsp.readFile(f, 'utf8').catch(() => ''))
         }
       }
     }
   }
+  return files
+}
+// The hosts your config names (Host lines, in it and the files it includes), each a name, not a
+// pattern: what `ssh -G` is asked about besides github.com.
+const MOST_HOSTS = 12
+function hostsOf(texts) {
+  const out = []
+  for (const text of texts) {
+    for (const line of text.split(/\r?\n/)) {
+      const m = /^\s*host\s*[=\s]\s*(.+?)\s*$/i.exec(line)
+      if (!m) continue
+      // (A name only: never one ssh could take for an option, as "-F…" would be.)
+      for (const h of m[1].split(/\s+/).map((w) => w.replace(/^"|"$/g, ''))) if (/^\w[\w.-]{0,99}$/.test(h) && !out.includes(h)) out.push(h)
+    }
+  }
   return out.filter((h) => h.toLowerCase() !== 'github.com').slice(0, MOST_HOSTS)
 }
+// Whether reading them runs a command of yours (Match exec: ssh -G runs it, as ssh does), or may (a
+// file past the 10 read).
+export const runsCommands = (texts) => !!texts.more || texts.some((x) => /^\s*match\b[^\n#]*\bexec\b/im.test(x))
+const SYSTEM_CONFIG = (t) => t?.sshSystem || '/etc/ssh/ssh_config'
 // What ssh -G says it offers, in order, for a host: { kex } or { said } (its words, when it can't
 // read the config, with your home as ~). config: a file of its own to read instead (-F), as a fix is
 // checked before it's saved; mine: those of its files to name as ~/.ssh/config, the one they stand for.
 async function kexFor(t, host, config = null, mine = []) {
   const r = await run(t, 'ssh', [...(config ? ['-F', config] : []), '-G', host])
   if (r.missing) return { missing: true }
+  if (r.late) return { said: 'It took too long: a command your configuration runs (Match exec) may be waiting.' }
   const line = r.out.split(/\r?\n/).find((l) => /^kexalgorithms\s/i.test(l))
   const shown = (x) => { let w = String(x || ''); for (const f of mine) w = w.split(f).join('~/.ssh/config'); return plain(w.split(HOME()).join('~')) }
   if (r.code !== 0 || !line) return { said: shown(r.err) || shown(r.out) || 'ssh couldn\'t read its configuration.' }
@@ -220,9 +277,13 @@ async function checked(t, text, host = 'github.com') {
   const file = path.join(dir, `config-${id}`)
   const wrap = path.join(dir, `wrap-${id}`)
   try {
-    await fsp.writeFile(file, text, { mode: 0o600 })
+    try {
+      // (What a check stopped midway left here is let go first: a copy of your config.)
+      for (const n of await fsp.readdir(dir)) if (/^(config|wrap)-[0-9a-f]+$/.test(n)) await fsp.rm(path.join(dir, n), { force: true })
+      await fsp.writeFile(file, bytesOf(text), { mode: 0o600, flag: 'wx' })
+      if (OS(t) !== 'win32') await fsp.writeFile(wrap, `Include "${file}"\nInclude "${SYSTEM_CONFIG(t)}"\n`, { mode: 0o600, flag: 'wx' })
+    } catch { throw why('Bridge AI couldn\'t write in its own folder to check the change first, so nothing was changed.', 'Check that the disk has room, then try again.') }
     if (OS(t) === 'win32') return await kexFor(t, host, file, [file])
-    await fsp.writeFile(wrap, `Include "${file}"\nInclude "${t?.sshSystem || '/etc/ssh/ssh_config'}"\n`, { mode: 0o600 })
     return await kexFor(t, host, wrap, [file, wrap])
   } finally {
     await fsp.rm(file, { force: true })
@@ -230,13 +291,14 @@ async function checked(t, text, host = 'github.com') {
   }
 }
 // A handshake with GitHub's SSH server and nothing more: no key, no agent, no password, nothing
-// forwarded, no proxy, known_hosts neither read nor written. Key exchange done is all it asks
+// forwarded, no proxy, known_hosts neither read nor written (nor a KnownHostsCommand of yours run), and
+// GitHub's own name (never one CanonicalDomains makes of it). Key exchange done is all it asks
 // ("Permission denied" after it is the answer it expects). { ok, kex, why }.
 const NO_FILE = (t) => (OS(t) === 'win32' && !t ? 'NUL' : '/dev/null')
 export const probeArgs = (t) => ['-v', '-T',
   ...['BatchMode=yes', 'PubkeyAuthentication=no', 'PasswordAuthentication=no', 'KbdInteractiveAuthentication=no', 'GSSAPIAuthentication=no', 'HostbasedAuthentication=no',
     'IdentitiesOnly=yes', 'IdentityAgent=none', 'PKCS11Provider=none', 'AddKeysToAgent=no', 'ForwardAgent=no', 'ForwardX11=no', 'ClearAllForwardings=yes',
-    'ControlMaster=no', 'ControlPath=none', 'ProxyCommand=none', 'ProxyJump=none', 'PermitLocalCommand=no',
+    'ControlMaster=no', 'ControlPath=none', 'ProxyCommand=none', 'ProxyJump=none', 'PermitLocalCommand=no', 'KnownHostsCommand=none', 'CanonicalizeHostname=no',
     `UserKnownHostsFile=${NO_FILE(t)}`, `GlobalKnownHostsFile=${NO_FILE(t)}`, 'StrictHostKeyChecking=no', 'UpdateHostKeys=no', 'CheckHostIP=no', 'VerifyHostKeyDNS=no',
     'ConnectTimeout=8', 'ConnectionAttempts=1', 'Hostname=github.com', 'Port=22', 'User=git'].flatMap((o) => ['-o', o]),
   'github.com']
@@ -250,24 +312,30 @@ export async function probeSsh(t) {
   return { ok, kex: kex && /^[\x21-\x7e]{1,64}$/.test(kex) ? kex : null, why: said }
 }
 
-async function checkSsh(t) {
+// alone: a check made by itself (after an update, nobody asking), which never runs a command of yours:
+// when your config or the system's would (Match exec), SSH waits for you to check (code exec).
+async function checkSsh(t, { alone = false } = {}) {
   const ssh = await sshOf(t)
   if (!ssh.have) return { id: 'ssh', state: 'na', code: 'none' }
   const cfg = await configNow().catch((e) => ({ error: e }))
   const where = tilde(configPath())
   if (cfg.error) return { id: 'ssh', state: 'error', code: 'error', where, said: cfg.error.message }
+  const texts = await textsOf(cfg.text)
+  if (alone && (runsCommands(texts) || runsCommands(await textsOf(await fsp.readFile(SYSTEM_CONFIG(t), 'utf8').catch(() => ''))))) return { id: 'ssh', state: 'na', code: 'exec', where, version: ssh.version }
   const now = await kexFor(t, 'github.com')
   if (now.missing) return { id: 'ssh', state: 'na', code: 'none' }
   if (now.said) return { id: 'ssh', state: 'error', code: 'error', where, said: now.said, version: ssh.version }
   const first = now.kex[0] || null
   // Each host your config names: those that still offer classical first (their own KexAlgorithms).
-  const hosts = await hostsOf(cfg.text)
+  const hosts = hostsOf(texts)
   const classical = []
   for (const h of hosts) { const k = await kexFor(t, h); if (k.kex && !isPq(k.kex[0])) classical.push(h) }
   const base = { id: 'ssh', where, first, version: ssh.version, ours: hasBlock(cfg.text), hosts: hosts.length, classical: classical.slice(0, 6) }
   if (isPq(first)) return { ...base, state: classical.length ? 'warn' : 'good', code: 'pq' }
   if (!ssh.pq.length) return { ...base, state: 'bad', code: 'old' }
   if (base.ours) return { ...base, state: 'bad', code: 'ours' }
+  // (A file of someone else's, as one made with sudo is: never changed here.)
+  if (cfg.exists && !mine(cfg)) return { ...base, state: 'bad', code: 'owner' }
   // The fix as it would be saved, checked with ssh -G before it's offered.
   const text = withBlock(cfg.text, ssh.pq)
   const would = await checked(t, text)
@@ -513,12 +581,15 @@ export function summary(rows) {
   const counted = rows.filter((r) => ['good', 'bad', 'warn'].includes(r.state))
   return { safe: counted.filter((r) => r.state === 'good').length, counted: counted.length }
 }
-async function checkAll(t) {
+// by: a check made by itself (after an update); was: the check before it (Git goes by its SSH row
+// while SSH waits for you).
+async function checkAll(t, { by = false, was = null } = {}) {
   const mac = OS(t) === 'darwin'
   const macos = mac ? await macVersion(t) : null
-  const ssh = await alone('ssh', checkSsh(t), t)
+  const ssh = await alone('ssh', checkSsh(t, { alone: by }), t)
   const rows = [ssh]
-  if (mac) rows.push(...await Promise.all([alone('curl', checkCurl(t), t), alone('git', checkGit(t, ssh), t), alone('sshd', checkSshd(t), t), alone('apple', checkApple(t, macos), t), alone('browsers', checkBrowsers(t), t)]))
+  const sshFor = ssh.code === 'exec' ? was?.rows?.find((r) => r.id === 'ssh') || ssh : ssh
+  if (mac) rows.push(...await Promise.all([alone('curl', checkCurl(t), t), alone('git', checkGit(t, sshFor), t), alone('sshd', checkSshd(t), t), alone('apple', checkApple(t, macos), t), alone('browsers', checkBrowsers(t), t)]))
   const fixes = Object.fromEntries(['ssh', 'apple'].map((id) => [id, rows.find((r) => r.fix?.id === id)?.fix || null]))
   return { at: new Date().toISOString(), platform: platformOf(t), macos, rows, hidden: mac ? [] : MAC_ONLY, fixes, ...summary(rows) }
 }
@@ -537,7 +608,8 @@ function save() {
   try {
     fs.mkdirSync(DATA(), { recursive: true })
     const tmp = `${STATE()}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 })
+    fs.rmSync(tmp, { force: true })
+    fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600, flag: 'wx' })
     fs.renameSync(tmp, STATE())
   } catch { /* a disk that can't be written: kept for this run only */ }
 }
@@ -572,7 +644,7 @@ async function checkNow({ after = null } = {}) {
   const t = standIn()
   const s = load()
   const was = s.last
-  const r = await checkAll(t)
+  const r = await checkAll(t, { by: !!after, was })
   s.last = r
   s.seen = await versions(t)
   // Needs You: what was quantum-secure at the last check and isn't now (a fix's area too), after an
@@ -596,8 +668,7 @@ async function backupIn(name, data) {
   await fsp.chmod(BACKUPS(), 0o700).catch(() => {})
   const file = path.join(BACKUPS(), `${name}-${stamp()}-${crypto.randomBytes(3).toString('hex')}`)
   const fd = await fsp.open(file, 'wx', 0o600)
-  try { await fd.writeFile(data); await fd.sync() } finally { await fd.close() }
-  await fsp.chmod(file, 0o600).catch(() => {})
+  try { await fd.writeFile(data); await fd.chmod(0o600); await fd.sync() } finally { await fd.close() }
   return file
 }
 // The file saved: written beside where it really is (through a link), then renamed over it, only if
@@ -606,17 +677,16 @@ async function backupIn(name, data) {
 async function saveOver(cfg, text, hash, { gone = false } = {}) {
   const real = cfg.real
   const dir = path.dirname(real)
-  if (!(await exists(dir))) await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
-  if (cfg.exists && cfg.uid != null && process.getuid && cfg.uid !== process.getuid()) throw why('~/.ssh/config belongs to another user, so it isn\'t changed.', null)
+  const cant = () => why('~/.ssh/config couldn\'t be saved, so it\'s as it was.', 'Check that its folder belongs to you and has room, then try again.')
+  if (cfg.exists && !mine(cfg)) throw why('~/.ssh/config belongs to another user, so it isn\'t changed.', null)
+  if (!(await exists(dir))) await fsp.mkdir(dir, { recursive: true, mode: 0o700 }).catch(() => { throw cant() })
   const now = await fsp.readFile(real).then(sha, () => 'none')
   if (now !== hash) throw why('~/.ssh/config changed since you looked, so it wasn\'t changed.', 'Check again, then try once more.')
   if (gone) { await fsp.rm(real, { force: true }).catch(() => { throw why('~/.ssh/config couldn\'t be taken away.', null) }); return }
   const tmp = path.join(dir, `.${path.basename(real)}.bridge-${crypto.randomBytes(4).toString('hex')}.tmp`)
-  const cant = () => why('~/.ssh/config couldn\'t be saved, so it\'s as it was.', 'Check that its folder belongs to you and has room, then try again.')
   try {
     const fd = await fsp.open(tmp, 'wx', cfg.mode ?? 0o600)
-    try { await fd.writeFile(text); await fd.sync() } finally { await fd.close() }
-    await fsp.chmod(tmp, cfg.mode ?? 0o600)
+    try { await fd.writeFile(bytesOf(text)); await fd.chmod(cfg.mode ?? 0o600); await fd.sync() } finally { await fd.close() }
     // (Still as it was, right before it's replaced.)
     if (await fsp.readFile(real).then(sha, () => 'none') !== hash) throw why('~/.ssh/config changed since you looked, so it wasn\'t changed.', 'Check again, then try once more.')
     await fsp.rename(tmp, real)
@@ -626,6 +696,21 @@ const said = (s, fix, outcome, more = {}) => { s.said = { fix, outcome, at: new 
 // A backup named in pq-local.json, only ever read or let go in its own folder.
 const ours = (f) => typeof f === 'string' && path.dirname(f) === BACKUPS()
 const letGo = (f) => (ours(f) ? fsp.rm(f, { force: true }) : Promise.resolve())
+// (The backup itself, never through a link put in its place.)
+async function readBackup(f) {
+  if (!ours(f)) return null
+  const fd = await fsp.open(f, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)).catch(() => null)
+  if (!fd) return null
+  try { const st = await fd.stat(); return st.isFile() && st.size <= MOST_CONFIG ? await fd.readFile() : null } catch { return null } finally { await fd.close() }
+}
+// The block as Bridge AI made it, its lines unchanged: lines (those it wrote), or its shape.
+function intact(text, lines) {
+  const all = String(text).split('\n').map((l) => l.replace(/\r$/, ''))
+  const at = blockAt(all)
+  if (!at) return false
+  const got = all.slice(at[0], at[1] + 1)
+  return Array.isArray(lines) ? got.join('\n') === lines.join('\n') : got.length === 4 && got[1] === 'Match all' && /^ {2}KexAlgorithms \^[\w@.,-]+$/.test(got[2])
+}
 
 async function fixSsh(t, seen) {
   const s = load()
@@ -635,6 +720,7 @@ async function fixSsh(t, seen) {
   const cfg = await configNow()
   if (seen !== cfg.hash) throw why('~/.ssh/config changed since you looked, so it wasn\'t changed.', 'Check again, then Fix It.')
   if (hasBlock(cfg.text)) throw why('The block is in ~/.ssh/config already.', null)
+  if (cfg.exists && !mine(cfg)) throw why('~/.ssh/config belongs to another user, so it isn\'t changed.', null)
   const text = withBlock(cfg.text, ssh.pq)
   // Checked with ssh -G before it's saved: read as ssh reads it, offering post-quantum first.
   const would = await checked(t, text)
@@ -645,7 +731,7 @@ async function fixSsh(t, seen) {
   const kept = await backup('ssh-config', cfg.exists ? cfg.bytes : Buffer.alloc(0))
   const madeDir = !(await exists(path.dirname(cfg.real)))
   try { await saveOver(cfg, text, cfg.hash) } catch (e) { await letGo(kept); throw e }
-  const after = sha(Buffer.from(text))
+  const after = sha(bytesOf(text))
   // Checked again as ssh reads it now, and against GitHub; put back if it stopped connecting.
   const now = await kexFor(t, 'github.com')
   const probe = await probeSsh(t)
@@ -658,7 +744,7 @@ async function fixSsh(t, seen) {
     return checkNow()
   }
   await letGo(s.fixes.ssh?.backup)
-  s.fixes.ssh = { at: new Date().toISOString(), backup: kept, after, created: !cfg.exists, madeDir, tested: before.ok ? probe.kex || true : false, why: before.ok ? null : before.why }
+  s.fixes.ssh = { at: new Date().toISOString(), backup: kept, after, lines: blockOf(ssh.pq), created: !cfg.exists, madeDir, tested: before.ok ? probe.kex || true : false, why: before.ok ? null : before.why }
   said(s, 'ssh', 'fixed', { tested: s.fixes.ssh.tested, why: s.fixes.ssh.why })
   return checkNow()
 }
@@ -670,13 +756,15 @@ async function undoSsh(t) {
   let put = null
   if (cfg.hash === f.after) {
     // As the fix left it: back to the very bytes it had (or no file, where there was none).
-    const bytes = f.created || !ours(f.backup) ? null : await fsp.readFile(f.backup).catch(() => null)
+    const bytes = f.created ? null : await readBackup(f.backup)
     if (!f.created && !bytes) throw why('The backup isn\'t there any more, so ~/.ssh/config wasn\'t changed.', 'Delete the lines Bridge AI added yourself: they start with “# Added by Bridge AI”.')
     await saveOver(cfg, bytes || '', cfg.hash, { gone: f.created })
     if (f.madeDir) await fsp.rmdir(path.dirname(cfg.real)).catch(() => {})
     put = 'backup'
-  } else if (hasBlock(cfg.text)) {
-    // Changed since: only the block taken out, the rest as you left it, checked with ssh -G first.
+  } else if (cfg.text.split('\n').some((l) => l.replace(/\r$/, '') === MARK_START)) {
+    // Changed since: only the block taken out, the rest as you left it, checked with ssh -G first;
+    // only while its lines are as they were made (a line of yours in it would go too).
+    if (!intact(cfg.text, f.lines)) throw why('The lines Bridge AI added were changed since, so they weren\'t taken out: a change of yours in them would go too.', 'Delete them yourself, from “# Added by Bridge AI” to “# End of what Bridge AI added.”, or put them back as they were and Undo again.')
     const text = withoutBlock(cfg.text)
     const would = await checked(t, text)
     if (would.said) throw why(`SSH wouldn't read ~/.ssh/config without the block, so it wasn't changed: ${would.said}`, null)

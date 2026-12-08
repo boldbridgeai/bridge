@@ -11,7 +11,9 @@
 //   Needs You (after an update): the card, and Open at This Computer. In a browser tab: what was
 //   found, Check off, and where it works. On a computer that isn't a Mac: SSH alone, and why. On the phone: the computer's result, each fix shown (never
 //   made) and said to be made at the computer, a fix sent from the phone refused; Check Again from
-//   the phone, run on the computer; nothing wider than the screen. Words, never codes.
+//   the phone, run on the computer; nothing wider than the screen. Words, never codes. Checked by
+//   itself after an update with a config that runs commands (Match exec): none run, SSH's row says
+//   why and to Check Again, which checks it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, appKeysFor, asWindow, windowFetch, OUT, TEST } from '../lib/harness.mjs'
@@ -256,6 +258,30 @@ try {
       await ph.ctx.close()
     })
   }
+
+  // ---------- Checked by itself after an update, with a config that runs commands ----------
+  await part('checked by itself after an update: SSH waits for you when your config runs commands', async () => {
+    const ran = path.join(DIR, 'ran.log')
+    fs.writeFileSync(CONFIG, `Match exec "echo x >> '${ran}'"\n  User me\n${ORIGINAL}`, { mode: 0o600 })
+    const cfg = JSON.parse(fs.readFileSync(CFG, 'utf8'))
+    await kit.restart(() => {
+      fs.writeFileSync(CFG, JSON.stringify({ ...cfg, ms: { ...cfg.ms, watch: 300 } }))
+      fs.writeFileSync(STATE, JSON.stringify({ ...state(), macos: '26.2' }))
+    })
+    const looked = await until(async () => (await kit.api('/tools/pq-local')).last?.macos === '26.2', 15000, 200)
+    ok(!!looked && !fs.existsSync(ran), 'checked by itself after macOS\'s update, and not one command of yours run')
+    const w = await page(b, kit.url, { mode: 'light', theme: 'sky', before: win })
+    await w.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await toTools(w.p)
+    const d = await openHere(w.p)
+    await until(async () => (await d.locator('.pq-local').getAttribute('data-state')) === 'done', 8000)
+    const ssh = (await rowsOf(d)).find((r) => r.area === 'ssh')
+    ok(ssh?.v === 'Check to see' && ssh.tone === 'na' && /your SSH config runs commands \(Match exec\), which Bridge AI runs only in a check you start\. Check Again to see it\./.test(ssh.why) && words(ssh.why), 'its SSH row: not checked by itself, why, and what to do', ssh)
+    await shot(w.p, `${tag}tools-pq-local-exec`)
+    ok(!!(await checked(d)) && (await rowsOf(d)).find((r) => r.area === 'ssh')?.v === 'Classical first · curve25519-sha256' && fs.existsSync(ran), 'Check Again: a check you start, SSH checked (its Match exec run, as ssh runs it)')
+    ok(!w.errors.length, 'no page errors', w.errors)
+    await w.ctx.close()
+  })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-3000))

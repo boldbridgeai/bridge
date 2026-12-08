@@ -28,6 +28,7 @@ export function verdict(r, d) {
     case 'ssh': {
       if (r.code === 'none') return v(t('Not installed'), 'na', t('There\'s no SSH on this computer, so there\'s nothing to check.'))
       if (r.code === 'error') return v(t('Couldn\'t read'), 'na', t('ssh couldn\'t read your configuration: {said}', { said: r.said || '' }))
+      if (r.code === 'exec') return v(t('Check to see'), 'na', t('Checked by itself after an update, but not SSH: your SSH config runs commands (Match exec), which Bridge AI runs only in a check you start. Check Again to see it.'))
       if (r.code === 'pq') {
         const most = t('SSH offers {kex} first, so what goes over it is safe from being saved now and read later.', { kex: r.first })
         return r.classical?.length ? v(`${r.first} · ${r.classical.length === 1 ? t('1 host classical') : t('{n} hosts classical', { n: r.classical.length })}`, 'warn', `${most} ${t('{hosts} still offer classical first: a KexAlgorithms line of their own comes before it.', { hosts: and(r.classical) })}`) : v(r.first, 'good', most)
@@ -38,6 +39,7 @@ export function verdict(r, d) {
       if (r.code === 'classical') return v(first, 'bad', `${lead} ${t('The fix above puts post-quantum first.')}`)
       if (r.code === 'own') return v(first, 'bad', `${lead} ${r.line ? t('Your own KexAlgorithms line comes first ({line}): put mlkem768x25519-sha256 at its start.', { line: r.line }) : t('A KexAlgorithms line of your own comes first: put mlkem768x25519-sha256 at its start.')}`)
       if (r.code === 'ours') return v(first, 'bad', `${lead} ${t('The block Bridge AI added is there, but something before it wins.')}`)
+      if (r.code === 'owner') return v(first, 'bad', `${lead} ${t('~/.ssh/config belongs to another user (as a file made with sudo does), so Bridge AI doesn\'t change it: make it yours again, or put mlkem768x25519-sha256 first in it yourself.')}`)
       return v(first, 'bad', `${lead} ${t('SSH here wouldn\'t read the fix ({said}), so there\'s none to offer.', { said: r.said || '' })}`)
     }
     case 'curl':
