@@ -32,7 +32,7 @@
 //   session fitting the screen).
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSlack, checks, until, sleep, browser, page, shot, phoneFaults, changeAnswer, noServiceWorker, TEST } from '../lib/harness.mjs'
+import { startKit, startSlack, checks, until, sleep, browser, page, shot, phoneFaults, changeAnswer, noServiceWorker, TEST, tapPlace } from '../lib/harness.mjs'
 import { openSettings, lookers, M } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-ui')
@@ -510,8 +510,7 @@ try {
     await part(`a phone, ${mode}`, async () => {
       const x = await page(b, kit.url, { mode, phone: true, before: noServiceWorker, store: { [`cc-session-view-${sB.id}`]: 'thread' } })
       // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
-      await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click({ timeout: 20000 })
-      await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+      await tapPlace(x.p, 'bots', { timeout: 20000, again: true })
       ok(await shown(x.p, '[data-setting="phone-bots"]'), `${mode}, a phone: its Bots tab`)
       for (const tb of ['connections', 'bots', 'sessions']) {
         await x.p.locator(`[data-setting="phone-bots"] .bh-tabs [data-tab="${tb}"]`).click()
@@ -580,8 +579,7 @@ try {
       const home = async (tb) => {
         if (phone) {
           // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
-          await p.locator('.tabbar [role="tab"][data-tab="bots"]').click({ timeout: 20000 })
-          await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+          await tapPlace(p, 'bots', { timeout: 20000, again: true })
         } else await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
         await p.locator(`.bh-tabs [data-tab="${tb}"]`).click()
         await p.locator(`.bh[data-tab="${tb}"] .bh-body > *`).first().waitFor({ timeout: 10000 })

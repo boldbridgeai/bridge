@@ -29,7 +29,7 @@
 //   a computer and at a phone's width.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSlack, startDiscord, startTeams, startModel, checks, until, sleep, browser, page, shot, phoneFaults, TEST, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startSlack, startDiscord, startTeams, startModel, checks, until, sleep, browser, page, shot, phoneFaults, TEST, IS_WIN, tapPlace } from '../lib/harness.mjs'
 import { lookers, ownFile, openSettings, M, M2 } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-connections')
@@ -525,8 +525,7 @@ try {
       await part(`a phone, ${mode}`, async () => {
         const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
         // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
-        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
-        await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+        await tapPlace(p, 'bots', { again: true })
         await p.locator('[data-setting="phone-bots"] .bh-tabs [data-tab="connections"]').click()
         ok(await shown(p, '[data-setting="phone-bots"] [data-setting="bots-connections"] .cn-card'), `${mode}, a phone: its Bots tab › Connections`)
         await sleep(400)

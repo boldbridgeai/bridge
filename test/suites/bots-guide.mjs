@@ -14,7 +14,7 @@
 //   computer and a phone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSlack, startDiscord, startTeams, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
+import { startKit, startSlack, startDiscord, startTeams, checks, until, sleep, browser, page, shot, phoneFaults, TEST, tapPlace } from '../lib/harness.mjs'
 import { lookers, openSettings } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-guide')
@@ -160,8 +160,7 @@ try {
       const x = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
       if (phone) {
         // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
-        await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click({ timeout: 20000 })
-        await x.p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+        await tapPlace(x.p, 'bots', { timeout: 20000, again: true })
       } else await x.p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
       await x.p.locator('.bh-tabs [data-tab="bots"]').click()
       await x.p.locator('.bh .bo-card', { hasText: 'Pricing Desk' }).click()

@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import QRCode from 'qrcode'
-import { startKit, checks, sleep, browser, page, shot } from '../lib/harness.mjs'
+import { startKit, checks, sleep, browser, page, shot, tapPlace } from '../lib/harness.mjs'
 import { parseQrPayload, buildWifiPayload } from '../../src/components/tools/qrVaultStore.js'
 
 const { ok, done } = checks('qr-vault')
@@ -41,7 +41,7 @@ try {
 
   await part('phone UI: scan from photo, make Wi-Fi QR, save & pin in vault', async () => {
     const { ctx, p, errors } = await page(b, kit.url, { phone: true })
-    await p.locator('.tabbar button', { hasText: 'Tools' }).click()
+    await tapPlace(p, 'tools')
     await p.waitForSelector('.tl-tile', { timeout: 15000 })
     await p.locator('.tl-tile[data-tool="qr-vault"]').click()
     await p.waitForSelector('.qrv-tabs', { timeout: 10000 })

@@ -22,7 +22,7 @@
 //   which phone did it; nothing wider than the screen.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, rawFetch, appKeysFor, asWindow, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, rawFetch, appKeysFor, asWindow, TEST, tapPlace } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('tools-space-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -217,7 +217,7 @@ try {
       const ph = await phonePage(mode)
       ok(ph.ok, `paired through the relay: the phone shows Bridge AI from the computer (${mode})`)
       if (!ph.ok) { await ph.ctx.close(); return }
-      await ph.fr.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 25000 })
+      await tapPlace(ph.fr, 'tools', { timeout: 25000 })
       await ph.fr.locator('.tl-page .tl-tile').first().waitFor({ timeout: 15000 })
       const d = await openSpace(ph.fr)
       ok(mode === 'light' ? (await ids(d)).includes('cargo') : (await ids(d)).length > 0 && !(await ids(d)).includes('cargo'), 'the computer\'s look, on the phone (what went from it gone)', await ids(d))

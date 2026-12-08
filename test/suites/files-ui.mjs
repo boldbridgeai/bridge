@@ -35,7 +35,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { pathToFileURL } from 'node:url'
 import JSZip from 'jszip'
-import { startKit, startRelay, checks, until, browser, page, shot, phoneFaults, sleep, noServiceWorker, ROOT, TEST, IS_MAC, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, phoneFaults, sleep, noServiceWorker, ROOT, TEST, IS_MAC, IS_WIN, tapPlace } from '../lib/harness.mjs'
 import { richDocx } from '../lib/wordfile.mjs'
 import { deckPptx, boardSlides } from '../lib/deckfile.mjs'
 
@@ -813,9 +813,12 @@ try {
     const q = ph.p
     await q.locator('.tabbar [role="tab"]').first().waitFor({ timeout: 20000 })
     const tabs = await q.locator('.tabbar [role="tab"]').evaluateAll((els) => els.map((e) => e.dataset.tab))
-    ok(tabs.includes('studio') && !tabs.includes('files') && !(await q.locator('.tabbar .tab-label', { hasText: /^Folders/ }).count()), 'on a phone, a Studio tab, one place for your files, and no Folders tab', tabs)
-    await q.locator('.tabbar [role="tab"][data-tab="studio"]').click()
-    ok(await q.locator('.fx.narrow .fx-row[data-name="Projects"]').waitFor({ timeout: 15000 }).then(() => true, () => false), 'the Studio tab: your home folder in one column, where it was')
+    await q.locator('.tabbar [role="tab"][data-tab="more"]').click()
+    const more = await q.locator('.more-sheet .more-item').evaluateAll((els) => els.map((e) => `${e.dataset.more}:${e.innerText.trim()}`))
+    await q.keyboard.press('Escape')
+    ok(more.includes('studio:Studio') && ![...tabs, ...more].some((x) => /^files\b|:Folders/.test(x)), 'on a phone, Studio in More, one place for your files, and no Folders', { tabs, more })
+    await tapPlace(q, 'studio')
+    ok(await q.locator('.fx.narrow .fx-row[data-name="Projects"]').waitFor({ timeout: 15000 }).then(() => true, () => false), 'Studio: your home folder in one column, where it was')
     const tall = await q.locator('.fx-row[data-name="Projects"]').evaluate((e) => Math.round(e.getBoundingClientRect().height))
     ok(tall >= 44, `a row is a whole target (${tall} px)`)
     await q.locator('.fx-row[data-name="Projects"]').click()
@@ -839,9 +842,9 @@ try {
     await q.locator('.fx-ql button[aria-label="Close"]').click()
     ok(!ph.errors.length, 'no page errors on the phone', ph.errors.slice(0, 3))
     await ph.p.context().close()
-    // And in dark, a phone left at the old More's Folders row: the Studio tab, at the folder it was in.
+    // And in dark, a phone left at the old More's Folders row: Studio, at the folder it was in.
     const dk = await page(b, desk.url, { phone: true, mode: 'dark', store: { 'cc-mtab': 'more', 'cc-more-view': 'view:files', 'cc-fx-where:here': { root: 'home', path: 'Projects/site' }, 'cc-fx-view': 'list' } })
-    ok(await dk.p.locator('.m-place .fx.sd-home .fx-row[data-name="notes.md"]').waitFor({ timeout: 15000 }).then(() => true, () => false) && await dk.p.evaluate(() => JSON.parse(localStorage.getItem('cc-mtab'))) === 'studio', 'a phone left at the old More\'s Folders: the Studio tab, at the folder it was in')
+    ok(await dk.p.locator('.m-place .fx.sd-home .fx-row[data-name="notes.md"]').waitFor({ timeout: 15000 }).then(() => true, () => false) && await dk.p.evaluate(() => JSON.parse(localStorage.getItem('cc-mtab'))) === 'studio', 'a phone left at the old More\'s Folders: Studio, at the folder it was in')
     await shot(dk.p, `${tag}files-ui-phone-dark`)
     ok(!dk.errors.length, 'no page errors on the phone in dark', dk.errors.slice(0, 3))
     await dk.p.context().close()
@@ -854,7 +857,7 @@ try {
         const at = `${mode}-${phone ? 390 : 1440}`
         const o = await page(b, desk.url, { mode, phone, store: { 'cc-fx-view': 'icons', 'cc-fx-where:here': { root: 'home', path: 'Docs' }, 'cc-fx-folders': {}, 'cc-fx-look': { group: false, icon: 64, text: 13 } } })
         const q = o.p
-        if (phone) await q.locator('.tabbar [role="tab"][data-tab="studio"]').click()
+        if (phone) await tapPlace(q, 'studio')
         else await q.locator('.rail-nav-btn', { hasText: 'Studio' }).click()
         await q.locator('.fx-tile[data-name="Plan.docx"]').waitFor({ timeout: 15000 })
         const opts = q.locator('.fx-vo')
