@@ -13,10 +13,13 @@
 // nothing covers, and fields at 16 px (iOS zooms into a smaller one). The header is the name and the
 // views; when, who and where it's saved are at the top of the page; a finished meeting is one page
 // that scrolls, with Ask under it; a meeting fills the tab. WebKit records too here, from a tone
-// standing in for its mic.
+// standing in for its mic. Then a meeting with a video of the screen (and Suggestions too), at 390
+// and 320 px: its header the two rows a meeting without one has, nothing in it overlapping, cut off
+// or past the screen's edge, the name on one line cut short with "…", every target 44 px, the views
+// by their icons once their names don't fit; and one the computer records with its screen.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('phone-meetings')
 const kit = await startKit('phone-meetings')
@@ -308,6 +311,111 @@ try {
     ok(errors.length === 0, `${at}: no page errors`, errors)
     await ctx.close()
   }
+
+  // ---------- a meeting with a video of the screen: its header ----------
+  // A video is a view more (Video), and Suggestions one more again. At 390 and 320 px: the header
+  // has the two rows a meeting without one has (Back, the name and ⋯; the views and AI Assist),
+  // nothing in it overlapping, cut off or past the screen's edge, the name on one line cut short with
+  // "…", every target a whole 44 px; the views by their icons once their names don't all fit, each
+  // still opening its view. And a meeting the computer records with its screen, seen from the phone:
+  // the recording's bar with Screen · 12 MB fits too.
+  const clip = fs.readFileSync(path.join(TEST, 'fixtures', 'clip.mp4'))
+  const tip = { items: [{ id: 'a1', t: 1, kind: 'question', text: 'Who signs off on the slides, and by when?', why: 'Asked on the call', state: 'new' }], at: new Date().toISOString(), upTo: 0, error: null }
+  const filmed = async (title, { video = true, tips = false, live = false } = {}) => {
+    const m = await kit.api('/meetings', { title, call: false, event: { title, attendees: ['Priya Shah', 'Tester'] } })
+    if (video) {
+      const v = await kit.api(`/meetings/${m.id}/videos`, { type: 'video/mp4', sound: 'mic', size: 'small' })
+      await fetch(`${kit.url}/api/meetings/${m.id}/videos/${v.id}?seq=0&s=2`, { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: live ? Buffer.alloc(12_300_000, 1) : clip })
+      if (live) return m.id
+      await kit.api(`/meetings/${m.id}/videos/${v.id}/end`, { seconds: 2 })
+    }
+    await kit.api(`/meetings/${m.id}/stop`, {})
+    said(m.id, [['you', 1, 'Here is the first slide.'], ['them', 4, 'Then the second one.']])
+    await ended(m.id)
+    if (tips) fs.writeFileSync(path.join(kit.data, 'meetings', m.id, 'assist.json'), JSON.stringify(tip))
+    return m.id
+  }
+  await kit.api('/settings', { meetings: { assist: false } }, 'PATCH') // (Suggest what to ask, left on above)
+  const film = {
+    none: await filmed('Vendor call about the renewal', { video: false }),
+    video: await filmed('Quarterly planning with the platform and design teams'),
+    tips: await filmed('Customer call with Acme about the renewal terms', { tips: true }),
+    live: await filmed('Design review with the platform team', { live: true }),
+  }
+  // The header's parts, where each is.
+  const header = (p) => p.evaluate(() => {
+    const h = document.querySelector('.m-meetings .mt-view > .pane-head')
+    if (!h) return null
+    const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom } }
+    const named = (e) => (e.getAttribute('aria-label') || e.innerText || String(e.className)).trim()
+    const seg = h.querySelector('.seg'), title = h.querySelector('.mt-title')
+    const parts = ['.win-btn.back', '.mt-title', '.mt-state', 'button[aria-label="More actions"]', '.seg', '.mt-ai-btn'].map((s) => h.querySelector(s)).filter(Boolean).map((e) => ({ n: named(e), ...box(e) }))
+    const views = [...seg.children].map((e) => { const s = e.querySelector('span'); const shown = !!s && s.offsetWidth > 0; return { n: e.getAttribute('aria-label'), v: e.dataset.view, ...box(e), shown, cut: shown && s.scrollWidth > s.clientWidth + 1 } })
+    const taps = [...h.querySelectorAll('button, input, [role=tab]')].filter((e) => e.offsetWidth > 0).map((e) => ({ n: named(e), w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }))
+    return { W: innerWidth, wider: document.documentElement.scrollWidth - innerWidth, head: box(h), parts, views, seg: box(seg), taps, title: { value: title.value, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', longer: title.scrollWidth > title.clientWidth + 1, ...box(title) } }
+  })
+  const mid = (x) => (x.t + x.b) / 2
+  const headOk = (at, x, rows, up = false) => {
+    const by = Object.fromEntries(x.parts.map((e) => [e.n, e]))
+    const overlap = []
+    for (const [i, a] of x.parts.entries()) for (const c of x.parts.slice(i + 1)) if (a.l < c.r - 0.5 && c.l < a.r - 0.5 && a.t < c.b - 0.5 && c.t < a.b - 0.5) overlap.push(`${a.n} over ${c.n}`)
+    ok(!overlap.length, `${at}: nothing in the header over anything else`, { overlap, parts: x.parts })
+    const out = [...x.parts, ...x.views].filter((e) => e.l < Math.max(0, x.head.l) - 0.5 || e.r > Math.min(x.W, x.head.r) + 0.5).map((e) => e.n)
+    const outSeg = x.views.filter((e) => e.l < x.seg.l - 0.5 || e.r > x.seg.r + 0.5).map((e) => e.n)
+    ok(!out.length && !outSeg.length && x.wider <= 1, `${at}: nothing in it cut off or past the screen's edge, and nothing wider than the screen`, { out, outSeg, wider: x.wider })
+    ok(x.views.every((e) => e.n && !e.cut) && (x.views.every((e) => e.shown) || x.views.every((e) => !e.shown)), `${at}: the views each named, their names whole, or all of them by their icons`, x.views)
+    const back = by['All meetings'], more = by['More actions'], wand = by['AI Assist'], seg = x.parts.find((e) => e.n === 'Show')
+    // (AI Assist goes up beside ⋯ only where the views' icons beside it would be under 44 px: six
+    // views on a 320 px phone.)
+    ok(Math.abs(mid(back) - mid(more)) < 3 && Math.abs(mid(x.title) - mid(back)) < 3 && seg.t >= more.b - 1 && !!wand && Math.abs(mid(wand) - mid(up ? more : seg)) < 3 && (rows == null || Math.abs(x.head.b - x.head.t - rows) <= 1), `${at}: two rows, as a meeting without a video has: Back, the name and ⋯, then the views and ${up ? '(no room beside them) AI Assist up beside ⋯' : 'AI Assist'}`, { head: x.head.b - x.head.t, rows, back, more, wand, seg })
+    const long = /design teams$/.test(x.title.value) // (longer than any phone's header has room for)
+    ok(x.title.ellipsis && x.title.b - x.title.t <= 44 && (!long || x.title.longer), `${at}: the name on one line${long ? ', cut short with "…"' : ''}`, x.title)
+    const small = x.taps.filter((e) => e.w < 44 || e.h < 44)
+    ok(!small.length, `${at}: every target in the header a whole 44 px`, { small, taps: x.taps })
+  }
+  const openMeeting = (p, id) => until(async () => { await p.evaluate((m) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: m } })), id); return (await header(p))?.title.value === (await kit.api(`/meetings/${id}`)).title }, 15000, 1000)
+  for (const [w, look] of [[390, { mode: 'light', theme: 'sky' }], [320, { mode: 'dark', theme: 'midnight' }]]) {
+    const at = `${w}px ${look.mode}`
+    const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true })
+    await p.setViewportSize({ width: w, height: 760 })
+    await p.waitForSelector('.tabbar button', { timeout: 15000 })
+    await p.locator('.tabbar button', { hasText: 'Meetings' }).click()
+    await openMeeting(p, film.none)
+    await sleep(400)
+    const plain = await header(p)
+    headOk(`${at}, a meeting without a video`, plain)
+    await shot(p, `${tag}phone-meeting-novideo-${w}-${look.mode}`)
+    const rows = plain.head.b - plain.head.t
+    for (const [what, id, n] of [['a meeting with a video', film.video, 5], ['with a video and Suggestions', film.tips, 6]]) {
+      ok(!!(await openMeeting(p, id)), `${at}, ${what}: opens`)
+      await sleep(400)
+      const x = await header(p)
+      ok(x.views.length === n && x.views.some((e) => e.v === 'video'), `${at}, ${what}: its views, Video among them`, x.views)
+      headOk(`${at}, ${what}`, x, rows, n === 6 && w === 320)
+      const f = await phoneFaults(p, '.m-meetings .mt-view > .pane-head')
+      if (f.cut) { f.cut = f.cut.filter((e) => !/<input\.mt-title>/.test(e)); if (!f.cut.length) delete f.cut }
+      ok(!Object.keys(f).length, `${at}, ${what}: the header fits the phone, each target uncovered`, f)
+      await shot(p, `${tag}phone-meeting-video-${n}-${w}-${look.mode}`)
+    }
+    // Each view still opens, whatever its look: the Video view.
+    await p.locator('.m-meetings .pane-head .seg [data-view="video"]').click()
+    ok(!!(await until(() => p.locator('.m-meetings .mt-video-view').isVisible(), 8000)), `${at}: the Video view opens from the header`)
+    await shot(p, `${tag}phone-meeting-video-view-${w}-${look.mode}`)
+    await p.locator('.m-meetings .pane-head .seg [data-view="summary"]').click()
+    // Recorded on the computer with its screen, seen here.
+    await openMeeting(p, film.live)
+    const bar = p.locator('.m-meetings .mt-elsewhere')
+    ok(!!(await until(async () => /^Screen · [\d.]+ MB$/.test((await bar.locator('.mt-elsewhere-video').innerText().catch(() => '')).trim()), 10000)), `${at}: a meeting the computer records with its screen: Screen and its size on the recording's bar`, await bar.innerText().catch(() => ''))
+    headOk(`${at}, recording on the computer`, await header(p), rows)
+    await bar.scrollIntoViewIfNeeded()
+    await sleep(300)
+    const bf = await phoneFaults(p, '.m-meetings .mt-elsewhere')
+    ok(!Object.keys(bf).length, `${at}: and its bar fits the phone, each of its buttons uncovered`, bf)
+    await shot(p, `${tag}phone-meeting-video-live-${w}-${look.mode}`)
+    ok(errors.length === 0, `${at}, meetings with a video: no page errors`, errors)
+    await ctx.close()
+  }
+  await kit.api(`/meetings/${film.live}/stop`, {}).catch(() => {})
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))
