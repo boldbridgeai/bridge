@@ -14,7 +14,8 @@
 // GitHub showing the whole issue to change before anything is sent (nothing reaches GitHub until
 // the link is followed), the crash screen's Report on GitHub over it, too long for a link, and on a
 // phone. A view whose code is still coming as the page is left is no crash: nothing shows and nothing
-// is written down, unless the page stays after all. With no crash server (the tests' default)
+// is written down; if the page stays after all, the view asks for its code again and opens once it
+// comes. With no crash server (the tests' default)
 // nothing more shows. With one (stood in for): Send
 // to Bold Bridge on a crash's report sends that report as shown, with nothing personal, and offers
 // to send them by themselves from then on; on, a crash sends itself, once; Settings › About &
@@ -239,7 +240,7 @@ try {
   // A view whose code is still coming as the page is left (a reload slow to come back, as switching
   // to another computer is): no crash. WebKit stops what the page is fetching as soon as it starts to
   // go, and the view failed then: it showed its error, and wrote it down (with sending on, sent it).
-  // On a page that stays after all, the same failure shows and is written down, once it's used again.
+  // On a page that stays after all, the view asks for its code again, and opens once it comes.
   {
     const meetings = new RegExp(`/assets/${fs.readdirSync(path.join(ROOT, 'dist', 'assets')).find((f) => /^Meetings-[\w-]+\.js$/.test(f))}$`)
     const written = () => { try { return (fs.readFileSync(path.join(kit.data, 'logs', 'ui-errors.log'), 'utf8').match(/\[This view\]/g) || []).length } catch { return 0 } }
@@ -279,19 +280,21 @@ try {
     ok(!a.heard.length && written() === before, 'a view whose code was still coming as the page was left: no crash shown or written down', { heard: a.heard, written: written() - before })
     await a.ctx.unrouteAll({ behavior: 'ignoreErrors' })
     await a.ctx.close()
-    // A failure while the page looks to be going (a "Leave this page?" you said Stay to), and it stays.
+    // A failure while the page looks to be going (a "Leave this page?" you said Stay to), and it stays:
+    // the view asks for its code again (src/lazyRetry.js), with nothing shown as a crash or written
+    // down, and opens once it comes. (It showed its error once used again, Try again bringing the same.)
     const c = await open(slow)
     await c.p.evaluate(() => window.dispatchEvent(new Event('beforeunload')))
-    c.failing.on = true // and asked for again (React tries a view once more, Vite's loader after a preload), it fails again
+    c.failing.on = true
     for (const r of c.held.splice(0)) await r.abort().catch(() => {})
     const crash = c.p.locator('.crash', { hasText: 'This view hit an error' })
-    await c.p.waitForTimeout(800)
-    ok(!(await crash.count()) && !c.heard.length && written() === before, 'one while the page looks to be going: nothing yet', { heard: c.heard, crash: await crash.count() })
     // Used again: a key, and a press on the page (on nothing that does anything).
-    await c.p.evaluate(() => { window.__keys = 0; addEventListener('keydown', () => window.__keys++, true) })
     await c.p.keyboard.press('Shift')
     await c.p.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
-    ok(!!(await until(() => crash.isVisible(), 5000)) && !!(await until(() => written() > before, 5000)), 'and once it\'s used again: its error shows, and is written down', { heard: c.heard, written: written() - before, askedAgain: c.failing.asked, held: c.held.length, keys: await c.p.evaluate(() => window.__keys).catch(() => null), focus: await c.p.evaluate(() => `${document.hasFocus()} ${document.activeElement?.tagName}`).catch(() => null) })
+    ok(!!(await until(() => c.failing.asked >= 2, 10000, 200)) && !(await crash.count()) && !c.heard.length && written() === before, 'one while the page looks to be going, and it stays: the view asks for its code again, nothing shown as a crash or written down', { asked: c.failing.asked, heard: c.heard, crash: await crash.count(), written: written() - before })
+    c.failing.on = false
+    const opened = await until(async () => { for (const r of c.held.splice(0)) await r.fallback().catch(() => {}); return c.p.locator('.mt-view .pane-head').first().isVisible() }, 20000, 200)
+    ok(!!opened && !(await crash.count()) && written() === before, 'and it opens once its code comes', { asked: c.failing.asked, crash: await crash.count(), written: written() - before })
     await c.ctx.unrouteAll({ behavior: 'ignoreErrors' })
     ok([...a.errors, ...c.errors].filter((e) => !/due to access control checks|Importing a module script failed|Load failed/.test(e)).length === 0, 'no other page errors', [...a.errors, ...c.errors])
     await c.ctx.close()
