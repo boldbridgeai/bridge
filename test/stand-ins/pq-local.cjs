@@ -103,7 +103,7 @@ function defaults() {
   const none = () => { err(`\nThe domain/default pair of (${where}, ${key}) does not exist\n`); done(1) }
   if (verb === 'read') { if (!have) return none(); out(`${have.value}\n`); return done(0) }
   if (verb === 'read-type') { if (!have) return none(); out(`Type is ${have.type}\n`); return done(0) }
-  if (verb === 'delete') { if (!have) return none(); if (state.deleteFails) { err('Could not write domain\n'); return done(1) } delete d[where][key]; save(); return done(0) }
+  if (verb === 'delete') { if (!have) return none(); if (state.deleteFails) { err('Could not write domain\n'); return done(1) } if (!state.deleteKeeps) delete d[where][key]; save(); return done(0) }
   if (verb === 'write') {
     const type = { '-bool': 'boolean', '-int': 'integer', '-float': 'float', '-string': 'string' }[kind]
     if (!type) { err('bad kind\n'); return done(1) }

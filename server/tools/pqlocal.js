@@ -130,8 +130,10 @@ export const hasBlock = (text) => !!blockAt(String(text).split('\n'))
 // The file with the block at its end (a blank line before it), and without it again (the blank line
 // before it going too).
 export function withBlock(text, algs) {
-  const sep = !text ? '' : text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n'
-  return `${text}${sep}${blockOf(algs).join('\n')}\n`
+  // (In the line endings the file has: Windows' \r\n where it uses them.)
+  const nl = /\r\n/.test(text) ? '\r\n' : '\n'
+  const sep = !text ? '' : text.endsWith(nl + nl) ? '' : text.endsWith(nl) ? nl : nl + nl
+  return `${text}${sep}${blockOf(algs).join(nl)}${nl}`
 }
 export function withoutBlock(text) {
   const lines = String(text).split('\n')
@@ -150,10 +152,10 @@ async function configNow() {
   if (!lst) return { file, real: file, exists: false, text: '', hash: 'none', mode: 0o600, link: false }
   let real = file
   try { real = await fsp.realpath(file) } catch { throw why('~/.ssh/config is a link to a file that isn\'t there.', 'Fix the link, or take it out, and check again.') }
-  const st = await fsp.stat(real)
-  if (!st.isFile()) throw why('~/.ssh/config isn\'t a file.', null)
+  const st = await fsp.stat(real).catch(() => null)
+  if (!st?.isFile()) throw why('~/.ssh/config isn\'t a file.', null)
   if (st.size > MOST_CONFIG) throw why('~/.ssh/config is too big to check.', null)
-  const bytes = await fsp.readFile(real)
+  const bytes = await fsp.readFile(real).catch(() => { throw why('~/.ssh/config couldn\'t be read.', 'Check that it belongs to you, and check again.') })
   return { file, real, exists: true, bytes, text: bytes.toString('utf8'), hash: sha(bytes), mode: st.mode & 0o777, uid: st.uid, link: lst.isSymbolicLink() }
 }
 // The hosts your config names (Host lines, in it and the files it includes), each a name, not a
@@ -335,9 +337,11 @@ export function overSsh(text) {
     if (/^\s*\[/.test(line)) { base = null; continue }
     const m = /^\s*insteadof\s*=\s*"?([^"#;]+?)"?\s*(?:[#;].*)?$/i.exec(line)
     if (!m || !base) continue
+    // (Its HTTPS address's host, as written there: compared, never reached.)
+    const from = /^https:\/\/([\w.-]+)\/?$/i.exec(m[1])?.[1]?.toLowerCase()
     for (const h of GIT_HOSTS) {
       const ssh = base === `git@${h}:` || base === `ssh://git@${h}/` || base === `git@${h}:/`
-      if (ssh && (m[1] === `https://${h}/` || m[1] === `https://${h}`)) out.add(h)
+      if (ssh && from === h) out.add(h)
     }
   }
   return [...out]
@@ -585,6 +589,9 @@ async function checkNow({ after = null } = {}) {
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
 // A backup only you can read, in Bridge AI's own folder.
 async function backup(name, data) {
+  try { return await backupIn(name, data) } catch { throw why('Its backup couldn\'t be made, so nothing was changed.', 'Check that Bridge AI\'s folder has room, then try again.') }
+}
+async function backupIn(name, data) {
   await fsp.mkdir(BACKUPS(), { recursive: true, mode: 0o700 })
   await fsp.chmod(BACKUPS(), 0o700).catch(() => {})
   const file = path.join(BACKUPS(), `${name}-${stamp()}-${crypto.randomBytes(3).toString('hex')}`)
@@ -603,18 +610,22 @@ async function saveOver(cfg, text, hash, { gone = false } = {}) {
   if (cfg.exists && cfg.uid != null && process.getuid && cfg.uid !== process.getuid()) throw why('~/.ssh/config belongs to another user, so it isn\'t changed.', null)
   const now = await fsp.readFile(real).then(sha, () => 'none')
   if (now !== hash) throw why('~/.ssh/config changed since you looked, so it wasn\'t changed.', 'Check again, then try once more.')
-  if (gone) { await fsp.rm(real, { force: true }); return }
+  if (gone) { await fsp.rm(real, { force: true }).catch(() => { throw why('~/.ssh/config couldn\'t be taken away.', null) }); return }
   const tmp = path.join(dir, `.${path.basename(real)}.bridge-${crypto.randomBytes(4).toString('hex')}.tmp`)
-  const fd = await fsp.open(tmp, 'wx', cfg.mode ?? 0o600)
-  try { await fd.writeFile(text); await fd.sync() } finally { await fd.close() }
+  const cant = () => why('~/.ssh/config couldn\'t be saved, so it\'s as it was.', 'Check that its folder belongs to you and has room, then try again.')
   try {
+    const fd = await fsp.open(tmp, 'wx', cfg.mode ?? 0o600)
+    try { await fd.writeFile(text); await fd.sync() } finally { await fd.close() }
     await fsp.chmod(tmp, cfg.mode ?? 0o600)
     // (Still as it was, right before it's replaced.)
     if (await fsp.readFile(real).then(sha, () => 'none') !== hash) throw why('~/.ssh/config changed since you looked, so it wasn\'t changed.', 'Check again, then try once more.')
     await fsp.rename(tmp, real)
-  } catch (e) { await fsp.rm(tmp, { force: true }); throw e }
+  } catch (e) { await fsp.rm(tmp, { force: true }); throw e?.said ? e : cant() }
 }
 const said = (s, fix, outcome, more = {}) => { s.said = { fix, outcome, at: new Date().toISOString(), ...more }; save() }
+// A backup named in pq-local.json, only ever read or let go in its own folder.
+const ours = (f) => typeof f === 'string' && path.dirname(f) === BACKUPS()
+const letGo = (f) => (ours(f) ? fsp.rm(f, { force: true }) : Promise.resolve())
 
 async function fixSsh(t, seen) {
   const s = load()
@@ -633,7 +644,7 @@ async function fixSsh(t, seen) {
   const before = await probeSsh(t)
   const kept = await backup('ssh-config', cfg.exists ? cfg.bytes : Buffer.alloc(0))
   const madeDir = !(await exists(path.dirname(cfg.real)))
-  await saveOver(cfg, text, cfg.hash)
+  try { await saveOver(cfg, text, cfg.hash) } catch (e) { await letGo(kept); throw e }
   const after = sha(Buffer.from(text))
   // Checked again as ssh reads it now, and against GitHub; put back if it stopped connecting.
   const now = await kexFor(t, 'github.com')
@@ -646,7 +657,7 @@ async function fixSsh(t, seen) {
     said(s, 'ssh', 'put-back', { why: now.said ? 'unread' : probe.why })
     return checkNow()
   }
-  if (s.fixes.ssh?.backup) await fsp.rm(s.fixes.ssh.backup, { force: true })
+  await letGo(s.fixes.ssh?.backup)
   s.fixes.ssh = { at: new Date().toISOString(), backup: kept, after, created: !cfg.exists, madeDir, tested: before.ok ? probe.kex || true : false, why: before.ok ? null : before.why }
   said(s, 'ssh', 'fixed', { tested: s.fixes.ssh.tested, why: s.fixes.ssh.why })
   return checkNow()
@@ -659,7 +670,7 @@ async function undoSsh(t) {
   let put = null
   if (cfg.hash === f.after) {
     // As the fix left it: back to the very bytes it had (or no file, where there was none).
-    const bytes = f.created ? null : await fsp.readFile(f.backup).catch(() => null)
+    const bytes = f.created || !ours(f.backup) ? null : await fsp.readFile(f.backup).catch(() => null)
     if (!f.created && !bytes) throw why('The backup isn\'t there any more, so ~/.ssh/config wasn\'t changed.', 'Delete the lines Bridge AI added yourself: they start with “# Added by Bridge AI”.')
     await saveOver(cfg, bytes || '', cfg.hash, { gone: f.created })
     if (f.madeDir) await fsp.rmdir(path.dirname(cfg.real)).catch(() => {})
@@ -672,7 +683,7 @@ async function undoSsh(t) {
     await saveOver(cfg, text, cfg.hash)
     put = 'block'
   }
-  await fsp.rm(f.backup, { force: true })
+  await letGo(f.backup)
   delete s.fixes.ssh
   said(s, 'ssh', put ? 'undone' : 'gone', { how: put })
   return checkNow()
@@ -688,25 +699,34 @@ async function fixApple(t) {
   const before = await probeApple(t)
   const kept = await backup('apple-tls', JSON.stringify({ domain: TLS_DOMAIN, key: TLS_KEY, ...f.you }))
   const d = await run(t, 'defaults', ['delete', TLS_DOMAIN, TLS_KEY])
-  if (d.code !== 0 || (await readPref(t, TLS_DOMAIN, TLS_KEY)) !== undefined) { await fsp.rm(kept, { force: true }); throw why(`macOS didn't clear it${plain(d.err) ? `: ${plain(d.err)}` : '.'}`, null) }
+  if (d.code !== 0) { await letGo(kept); throw why(`macOS didn't clear it${plain(d.err) ? `: ${plain(d.err)}` : '.'}`, null) }
+  // Put back as it was (its backup kept until it is): when macOS still has it, or GitHub stopped
+  // connecting through Apple's networking without it.
+  const back = async (why_) => {
+    try { await writePref(t, f.you) } catch { said(s, 'apple', 'stuck'); throw why(`It couldn't be put back as it was. Set it again with: defaults write ${TLS_DOMAIN} ${TLS_KEY} ${prefArgs(f.you).join(' ')}`, null) }
+    await letGo(kept)
+    return why_
+  }
+  if ((await readPref(t, TLS_DOMAIN, TLS_KEY)) !== undefined) throw await back(why('macOS still had it set, so it was put back as it was.', null))
   const probe = await probeApple(t)
   if (before.ok && !probe.ok) {
-    await writePref(t, f.you)
-    await fsp.rm(kept, { force: true })
+    await back()
     said(s, 'apple', 'put-back')
     return checkNow()
   }
-  if (s.fixes.apple?.backup) await fsp.rm(s.fixes.apple.backup, { force: true })
+  await letGo(s.fixes.apple?.backup)
   s.fixes.apple = { at: new Date().toISOString(), backup: kept, type: f.you.type, value: f.you.value, tested: before.ok }
   said(s, 'apple', 'fixed', { tested: before.ok })
   return checkNow()
 }
 // The value it had, written back as the kind it was.
 const KINDS = { boolean: '-bool', bool: '-bool', integer: '-int', int: '-int', float: '-float', string: '-string' }
-async function writePref(t, v) {
+const prefArgs = (v) => {
   const kind = KINDS[String(v.type).toLowerCase()] || '-string'
-  const value = kind === '-bool' ? (truthy(v) ? 'true' : 'false') : kind === '-int' ? String(Number.parseInt(v.value, 10) || 0) : kind === '-float' ? String(Number.parseFloat(v.value) || 0) : String(v.value).replace(/[^\x20-\x7e]/g, '').slice(0, 64)
-  const r = await run(t, 'defaults', ['write', TLS_DOMAIN, TLS_KEY, kind, value])
+  return [kind, kind === '-bool' ? (truthy(v) ? 'true' : 'false') : kind === '-int' ? String(Number.parseInt(v.value, 10) || 0) : kind === '-float' ? String(Number.parseFloat(v.value) || 0) : String(v.value).replace(/[^\x20-\x7e]/g, '').slice(0, 64)]
+}
+async function writePref(t, v) {
+  const r = await run(t, 'defaults', ['write', TLS_DOMAIN, TLS_KEY, ...prefArgs(v)])
   if (r.code !== 0) throw why(`macOS didn't set it back${plain(r.err) ? `: ${plain(r.err)}` : '.'}`, null)
 }
 async function undoApple(t) {
@@ -716,7 +736,7 @@ async function undoApple(t) {
   const now = await readPref(t, TLS_DOMAIN, TLS_KEY)
   // (Set again since, by you or something else: left as it is.)
   if (now === undefined) await writePref(t, { type: f.type, value: f.value })
-  await fsp.rm(f.backup, { force: true })
+  await letGo(f.backup)
   delete s.fixes.apple
   said(s, 'apple', now === undefined ? 'undone' : 'gone')
   return checkNow()

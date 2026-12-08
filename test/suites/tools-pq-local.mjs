@@ -344,6 +344,34 @@ try {
     ok(nofix && /changed since you looked/.test(nofix.message), 'a hash that isn\'t the file\'s: refused')
   })
 
+  await part('a file with Windows\' line endings, a save that can\'t be made, a backup named elsewhere', async () => {
+    const c = on(computer())
+    const crlf = 'Host box\r\n  User me\r\n'
+    c.config(crlf)
+    const v = await pq.check()
+    await pq.fix('ssh', { seen: v.last.fixes.ssh.seen })
+    ok(c.read() === `${crlf}\r\n${pq.blockOf(PQ3).join('\r\n')}\r\n` && pq.hasBlock(c.read()), 'a file with \\r\\n line endings: the block in them too', JSON.stringify(c.read()))
+    // A backup named in pq-local.json outside its own folder is never read or let go.
+    const decoy = path.join(c.root, 'decoy')
+    fs.writeFileSync(decoy, 'not a backup')
+    const kept = JSON.parse(fs.readFileSync(path.join(c.data, 'pq-local.json'), 'utf8'))
+    const real = kept.fixes.ssh.backup
+    fs.writeFileSync(path.join(c.data, 'pq-local.json'), JSON.stringify({ ...kept, fixes: { ssh: { ...kept.fixes.ssh, backup: decoy } } }))
+    pq.forget()
+    fs.appendFileSync(path.join(c.sshDir, 'config'), 'Host new\r\n')
+    const u = await pq.undo('ssh')
+    ok(fs.readFileSync(decoy, 'utf8') === 'not a backup' && u.said.how === 'block' && !pq.hasBlock(c.read()), 'a backup named outside its folder: left alone (the block taken out)', u.said)
+    fs.rmSync(real, { force: true })
+    // ~/.ssh can't be written: nothing saved, said in words, no backup left behind.
+    const w = on(computer())
+    w.config('Host box\n  User me\n')
+    const wv = await pq.check()
+    fs.chmodSync(w.sshDir, 0o500)
+    const e = await fails(pq.fix('ssh', { seen: wv.last.fixes.ssh.seen }))
+    fs.chmodSync(w.sshDir, 0o700)
+    ok(e && e.message === '~/.ssh/config couldn\'t be saved, so it\'s as it was.' && w.read() === 'Host box\n  User me\n' && !w.files(path.join(w.data, 'pq-backups')).length && JSON.stringify(w.files(w.sshDir)) === '["config"]', 'a folder it can\'t write in: nothing saved, said in plain words, its backup let go', e?.message)
+  })
+
   await part('put back by itself when GitHub stops connecting', async () => {
     const c = on(computer({ github: { closes: PQ3 } }))
     const original = 'Host box\n  User me\n'
@@ -388,6 +416,11 @@ try {
     prof.state({ defaults: { [tls]: { AllowPQTLSFallback: { value: '1', type: 'boolean' } }, [path.join(prof.managed, tls)]: { AllowPQTLSFallback: { value: '1', type: 'boolean' } } } })
     const e = await fails(pq.fix('apple'))
     ok(e && /profile/.test(e.message) && !prof.calls().some((x) => x.args[0] === 'delete'), 'set by a profile: never cleared here', e?.message)
+    const keeps = on(computer({ defaults: { [tls]: { AllowPQTLSFallback: { value: '1', type: 'boolean' } } } }))
+    keeps.state({ deleteKeeps: true })
+    await pq.check()
+    const k = await fails(pq.fix('apple'))
+    ok(k && /macOS still had it set, so it was put back as it was/.test(k.message) && keeps.state().defaults[tls].AllowPQTLSFallback.value === '1' && !keeps.files(path.join(keeps.data, 'pq-backups')).length && !pq.view().fixed.apple, 'macOS keeping it after delete: put back as it was, said, nothing kept as fixed', k?.message)
     const old = on(computer({ defaults: { [tls]: { AllowPQTLSFallback: { value: '1', type: 'boolean' } } } }))
     old.set({ darwin: 24 })
     ok(!!(await fails(pq.fix('apple'))) && !old.calls().some((x) => x.args[0] === 'delete'), 'before macOS 26: not offered, never cleared')

@@ -9,12 +9,12 @@
 //   Fix It…: the lines it adds shown whole, and how it's kept safe; Cancel changes nothing; Fix It:
 //   said, SSH quantum-secure, Undo beside it; Undo: the file as it was. Apple's the same way.
 //   Needs You (after an update): the card, and Open at This Computer. In a browser tab: what was
-//   found, Check off, and where it works. On the phone: the computer's result, each fix shown (never
+//   found, Check off, and where it works. On a computer that isn't a Mac: SSH alone, and why. On the phone: the computer's result, each fix shown (never
 //   made) and said to be made at the computer, a fix sent from the phone refused; Check Again from
 //   the phone, run on the computer; nothing wider than the screen. Words, never codes.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, appKeysFor, asWindow, OUT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, appKeysFor, asWindow, windowFetch, OUT, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('tools-pq-local-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -185,6 +185,25 @@ try {
     await until(async () => (await d.locator('.pq-local').getAttribute('data-state')) === 'done', 8000)
     ok(await d.locator('.modal-foot .btn', { hasText: 'Check Again' }).isDisabled() && /Post-Quantum Check runs in this computer's own Bridge AI window, or on your phone\./.test(await d.locator('[data-why="person"]').innerText()) && await d.locator('.pq-fixes .btn', { hasText: 'Show' }).count() === 2, 'what was found, Check off, the fixes only shown, and where it works')
     await tab.ctx.close()
+  })
+
+  await part('on a computer that isn\'t a Mac: SSH alone, and why', async () => {
+    const cfg = JSON.parse(fs.readFileSync(CFG, 'utf8'))
+    fs.writeFileSync(CFG, JSON.stringify({ ...cfg, os: 'linux' }))
+    try {
+      await p.locator('.tl-screen .modal-head button[aria-label="Close"]').click({ timeout: 2000 }).catch(() => {})
+      await toTools(p)
+      const d = await openHere(p)
+      ok(!!(await checked(d)), 'checked')
+      const rows = await rowsOf(d)
+      ok(rows.length === 1 && rows[0].area === 'ssh' && /Terminal's curl, Git, Remote Login, Apple's apps and the browsers are checked on a Mac: on this computer, SSH is what there is to check\./.test(await d.locator('[data-why="mac"]').innerText()) && /^0\/1/.test((await d.locator('.pq-local .pq-sum').innerText()).trim()), 'SSH alone, the rest hidden, and why', rows.map((r) => r.area))
+      await shot(p, `${tag}tools-pq-local-linux`)
+      await d.locator('.modal-head button[aria-label="Close"]').click()
+    } finally {
+      // (A Mac again, checked as one, for the phone.)
+      fs.writeFileSync(CFG, JSON.stringify(cfg))
+      await windowFetch(WINDOW)(`${kit.url}/api/tools/pq-local/check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    }
   })
 
   // ---------- On a phone paired through the relay ----------
