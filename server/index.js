@@ -174,7 +174,7 @@ import { osVersion, chipOf, memoryRange, coreRange } from './system.js'
 import * as transfers from './transfers.js'
 import * as passit from './passit.js'
 import { writeSecret as copyPassword } from './clipboard.js'
-import { LIMITS as PASS_LIMITS, FILE_MAX as PASS_FILE_MAX, IMAGE_TYPES as PASS_IMAGE_TYPES } from '../shared/passit.js'
+import { LIMITS as PASS_LIMITS, FILE_MAX as PASS_FILE_MAX, IMAGE_TYPES as PASS_IMAGE_TYPES, cleanName as passName } from '../shared/passit.js'
 import * as backup from './backup.js'
 import * as backupFolder from './backupfolder.js'
 import * as botfiles from './botfiles.js'
@@ -4232,12 +4232,17 @@ function shareAsker(req) {
   if (computerItself(req) || req.headers['x-bridge-for-kind'] === 'phone') return
   return no(`Share it from Bridge AI on ${relay.thisName()} itself.`)
 }
+// What was made of meetings' sound goes after a day, looked at a while after starting and each hour.
+setTimeout(() => meetSound.tidy().catch(() => {}), 60 * 1000).unref()
+setInterval(() => meetSound.tidy().catch(() => {}), 60 * 60 * 1000).unref()
 app.get('/api/meetings/:id/sound/file', async (req, res) => {
   try {
     shareAsker(req)
     const m = meetings.get(req.params.id)
     const r = await meetSound.file(req.params.id, { recording: m.status === 'recording' || m.status === 'paused' })
-    const name = `${String(m.title || 'Meeting').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').trim().slice(0, 120) || 'Meeting'}.${r.ext}`
+    // (Named as Pass It names a file: nothing hidden, nothing that turns what follows round, from a
+    // title an invite from anyone can set.)
+    const name = `${passName(String(m.title || '').replace(/[\\/:]+/g, '-'), 'Meeting')}.${r.ext}`
     res.set({ 'Content-Type': r.type, 'Content-Security-Policy': "default-src 'none'; media-src 'self'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.attachment(name)
     res.sendFile(r.file, { dotfiles: 'allow' }) // in the data folder's cache, ~/.bridge-ai

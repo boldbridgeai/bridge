@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../components/Icon.jsx'
 import { t } from '../i18n/index.js'
-import { shareOut, shareFile, mb, WARN } from './out.js'
+import { shareOut, shareFile, shareName, mb, WARN } from './out.js'
 import { iosApp } from '../download.js'
 import { where } from '../components/settings/search.js'
 import './shareout.css'
@@ -38,7 +38,7 @@ export default function ShareOut({ title, items, note = null, loading = false, e
     const ctl = new AbortController()
     stop.current = ctl
     setJob({ key: it.key, step: 'asking', got: 0, total: it.size || 0 })
-    const name = it.item.name
+    const name = shareName(it.item.name)
     try {
       const r = await shareOut(it.item, {
         signal: ctl.signal,
@@ -128,7 +128,7 @@ export default function ShareOut({ title, items, note = null, loading = false, e
                 )}
                 {ready?.key === it.key && (
                   <div className="so-acts so-ready">
-                    <button type="button" className="btn small primary" onClick={tapShare}><Icon name="export" size={13} /> {t('Share {name}', { name: it.item.name })}</button>
+                    <button type="button" className="btn small primary" onClick={tapShare}><Icon name="export" size={13} /> {t('Share {name}', { name: shareName(it.item.name) })}</button>
                   </div>
                 )}
               </li>

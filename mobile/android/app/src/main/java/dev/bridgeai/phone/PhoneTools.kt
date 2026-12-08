@@ -60,6 +60,10 @@ class PhoneTools(private val activity: Activity) : WebViewCompat.WebMessageListe
     // The phone page that may also ask (MainActivity sets it with the relay showing).
     var relay: String? = null
 
+    // Parts of a file left from before (the app closed while one came) go as the app starts: no page
+    // has started one since.
+    init { runCatching { File(activity.cacheDir, "parts").deleteRecursively() } }
+
     override fun onPostMessage(view: WebView, message: WebMessageCompat, sourceOrigin: Uri, isMainFrame: Boolean, reply: JavaScriptReplyProxy) {
         val origin = RelayPage.originOf(sourceOrigin)
         if (!isMainFrame || origin == null || (origin != ORIGIN && origin != relay)) return
@@ -176,15 +180,22 @@ class PhoneTools(private val activity: Activity) : WebViewCompat.WebMessageListe
 
     // A part of a file to share (in order: at, where it goes, is how much there is so far; 0 starts
     // it, and any other one left from before goes). In the app's cache, until it's shared or dropped.
+    // A part is PART_MOST at most and the file PARTS_MOST, and room is kept on the phone besides it
+    // (ROOM): a page can't fill the phone's storage with parts.
     private fun refOf(m: JSONObject) = m.optString("ref").takeIf { REF.matches(it) }
     private fun part(m: JSONObject): JSONObject {
         val ref = refOf(m) ?: throw IllegalArgumentException("That part isn't one of a file being shared.")
+        val data = m.optString("data")
+        if (data.length > PART_MOST / 3 * 4 + 16) throw IllegalArgumentException("That part is too big.")
+        val bytes = Base64.decode(data, Base64.DEFAULT)
         val dir = File(activity.cacheDir, "parts").apply { mkdirs() }
         val file = File(dir, ref)
         val at = m.optLong("at", -1)
         if (at == 0L) dir.listFiles()?.forEach { it.delete() }
         if (at != (if (file.exists()) file.length() else 0L)) throw IllegalStateException("A part of it went missing on the way. Try again.")
-        FileOutputStream(file, true).use { it.write(Base64.decode(m.optString("data"), Base64.DEFAULT)) }
+        if (at + bytes.size > PARTS_MOST) { file.delete(); throw IllegalStateException("It's too big to share from this phone.") }
+        if (dir.usableSpace < bytes.size + ROOM) { file.delete(); throw IllegalStateException("This phone hasn't the room for it. Free some space, then try again.") }
+        FileOutputStream(file, true).use { it.write(bytes) }
         return JSONObject().put("got", file.length())
     }
 
@@ -306,6 +317,9 @@ class PhoneTools(private val activity: Activity) : WebViewCompat.WebMessageListe
         private const val CLEARS = 90
         private const val MOST = 80 * 1024 * 1024
         private val REF = Regex("^[A-Za-z0-9_-]{8,40}$")
+        private const val PART_MOST = 4 * 1024 * 1024 // (src/share/out.js sends 2 MB)
+        private const val PARTS_MOST = 8L * 1024 * 1024 * 1024
+        private const val ROOM = 512L * 1024 * 1024
         private val main = Handler(Looper.getMainLooper())
         private val work = Executors.newFixedThreadPool(2)
 

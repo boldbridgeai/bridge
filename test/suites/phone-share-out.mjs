@@ -26,7 +26,8 @@
 //   The rules: through the link itself (test/lib/linkclient.mjs), a phone paired and not kept is
 //   refused the sound (and, as today, not the video), kept it gets both, kept out it gets neither and
 //   the page says why.
-//   A file in Files: Share… in its menu and in Quick Look; a tool's result: Share beside Save. Light
+//   A file in Files: Share… in its menu and in Quick Look; a tool's result: Share beside Save. A
+//   name with a right-to-left mark or a hidden character reaches the share sheet without them. Light
 //   and dark; the sheet's targets 40 px and more, nothing past the screen; the tab bar as it was.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -545,6 +546,23 @@ try {
       if (offered) await foot.click()
       const mine = await until(async () => (await shared()).find((x, i) => i > 6 && x.name === 'Ball.jpg'), 10000, 150)
       ok(offered && !!mine && /Shared\./.test(await own.innerText()), "a result of the phone's own tools: Share too, straight to the browser's share sheet", { offered, mine })
+      await own.locator('.modal-foot button', { hasText: 'Done' }).click().catch(() => {})
+      // A file whose name hides its kind (a right-to-left mark: "invoice‮fdp.zip" shows as
+      // "invoicepiz.pdf") reaches the share sheet, and whoever it's sent to, named without it.
+      const rlo = 'invoice‮fdp​.zip'
+      fs.writeFileSync(path.join(plans, rlo), Buffer.concat([Buffer.from('PK\u0003\u0004'), crypto.randomBytes(2000)]))
+      await tapPlace(f, 'studio', { again: true })
+      const rloRow = f.locator('.fx-row', { hasText: 'invoice' })
+      await rloRow.waitFor({ timeout: 20000 })
+      await rloRow.click({ button: 'right' })
+      await f.locator('.fx-menu button', { hasText: 'Share…' }).click({ timeout: 10000 })
+      await said(f, /^Ready\. Tap Share/, 30000)
+      const readyWords = await f.locator('.so-said').innerText()
+      await f.locator('.so-ready button').click()
+      await said(f, /^Shared /)
+      const plain = (await shared()).at(-1)
+      ok(plain?.name === 'invoicefdp.zip' && !/[‮​]/.test(readyWords) && plain.size === fs.statSync(path.join(plans, rlo)).size, 'a name with a right-to-left mark and a hidden character reaches the share sheet without them', { name: plain?.name, readyWords })
+      await f.locator('.so-x').click()
     }
     await ctx.close()
   }

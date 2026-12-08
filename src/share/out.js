@@ -23,6 +23,7 @@ import { viaRelay, onThisComputer } from '../api.js'
 import { iosApp, androidApp, download, toIphone } from '../download.js'
 import { add } from '../counts.js'
 import { t } from '../i18n/index.js'
+import { cleanName } from '../../shared/passit.js'
 
 // The phone page's way to the app (null in a browser, and in an app from before the phone's own tools).
 const relayTools = () => { try { const r = window.parent !== window ? window.parent.bridgeRelay : null; return typeof r?.tools === 'function' ? r.tools : null } catch { return null } }
@@ -140,6 +141,16 @@ const TYPES = {
   heic: 'image/heic', svg: 'image/svg+xml', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
 }
 export const typeOf = (name) => TYPES[/\.([^.]+)$/.exec(String(name))?.[1]?.toLowerCase()] || 'application/octet-stream'
+// A name as it goes to the share sheet, and on to whoever it's sent to: as Pass It names a file (no
+// folders, nothing hidden, nothing a system won't take, nothing that turns what follows round: a
+// right-to-left mark makes "invoice\u202Efdp.zip" show as "invoicepiz.pdf"), its kind kept on the end.
+export function shareName(name) {
+  const last = String(name ?? '').split(/[\\/]/).pop()
+  const m = /^(.*)\.([^.]{1,16})$/su.exec(last)
+  const ext = m ? cleanName(m[2], '') : ''
+  if (!m || !/^[\p{L}\p{N}]{1,12}$/u.test(ext)) return cleanName(last)
+  return `${cleanName(m[1], 'File').slice(0, 120 - ext.length - 1).replace(/[.\s]+$/, '') || 'File'}.${ext}`
+}
 export const mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.max(1, Math.round(n / 1e6))} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)
 
 // item: { what: 'meeting' | 'file' | 'studio' | 'result', name, type, size, and either url (one of the
@@ -150,6 +161,7 @@ export const mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `
 // whether anything was picked); { how: 'web', file } ready, for shareFile() on the next tap;
 // { how: 'download' } downloading to this device.
 export async function shareOut(item, { signal, onProgress, onStep } = {}) {
+  item = { ...item, name: shareName(item.name) }
   const tools = relayTools()
   const caps = tools ? await capsOf(tools) : {}
   const appShares = !!tools && (caps.share || caps.save)
