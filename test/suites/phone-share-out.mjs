@@ -295,8 +295,11 @@ try {
     ok(!!f, 'the iPhone app (stood in for), paired through the relay')
     if (f) {
       await api(`/relay/devices/${id}/keep`, {})
-      await toMeeting(f)
-      await openShare(f)
+      // From the list: a meeting's own menu has Share… too.
+      await f.locator('.tabbar button', { hasText: 'Meetings' }).click({ timeout: 15000 })
+      await f.locator('.mt-row-open', { hasText: 'Pricing review' }).click({ button: 'right', timeout: 15000 })
+      await f.locator('.ctx-menu button', { hasText: 'Share…' }).click({ timeout: 10000 })
+      ok(await row(f, 'sound').waitFor({ timeout: 15000 }).then(() => true, () => false), "the meetings list: a meeting's own menu has Share…, the same sheet")
       await row(f, 'sound').locator('.so-pick').click()
       const inSheet = await said(f, /in the share sheet/)
       const s = (await f.evaluate(() => window.__saves))[0]

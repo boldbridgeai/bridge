@@ -4,6 +4,8 @@ import { Menu } from '../FileExtras.jsx'
 import { api, refetch, onThisComputer } from '../../api.js'
 import { Dialog, FixWord, TranscribeAgain, openMemory } from './tools.jsx'
 import { exportAndSay } from './exporting.js'
+import ShareMeeting from './share.jsx'
+import { canShareOut } from '../../share/out.js'
 import { MergePick } from './merge.jsx'
 import { t } from '../../i18n/index.js'
 
@@ -126,6 +128,8 @@ export function useMeetingMenu({ list, onOpen, onGone }) {
   const items = (m) => [
     { icon: 'doc', label: t('Open'), run: () => onOpen(m.id) },
     wholeOf(m) && { icon: 'layers', label: t('Open "{title}", which it\'s part of', { title: wholeOf(m).title }), run: () => onOpen(m.partOf) },
+    // Share, on a phone: its notes, sound or video to the phone's share sheet (share.jsx).
+    canShareOut() && { icon: 'export', label: t('Share…'), run: () => setDialog({ kind: 'share', items: [m] }) },
     { icon: 'download', label: t('Save as Markdown'), run: () => run(async () => { const r = await api(`/meetings/${id(m)}/save`, { method: 'POST' }); refetch('/meetings'); say(t('Saved to {file}', { file: tilde(r.file) })) }) },
     { icon: 'doc', label: t('Save as Word (.docx)'), title: t('One file with its pictures in it, to share'), run: () => exportAndSay(m, 'docx', (x) => say(x.text, x.error, x)) },
     { icon: 'file', label: t('Save as PDF'), title: t('One file with its pictures in it, to share'), run: () => exportAndSay(m, 'pdf', (x) => say(x.text, x.error, x)) },
@@ -151,6 +155,7 @@ export function useMeetingMenu({ list, onOpen, onGone }) {
   const node = (
     <>
       {menu && <Menu x={menu.x} y={menu.y} items={items(menu.m)} onClose={close} />}
+      {dialog?.kind === 'share' && <ShareMeeting id={dialog.items[0].id} title={dialog.items[0].title} onClose={shut} />}
       {dialog?.kind === 'fix' && <FixWord id={dialog.items[0].id} onClose={shut} onDone={(text) => { say(text); refetch('/meetings') }} />}
       {dialog?.kind === 'again' && <TranscribeAgain ids={dialog.items.map((x) => x.id)} onClose={shut} onDone={say} />}
       {dialog?.kind === 'folder' && <FolderPick items={dialog.items} folders={foldersOf(list)} onClose={shut} onDone={say} />}
