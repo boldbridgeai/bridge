@@ -253,13 +253,15 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
           ))}
         </nav>
         <section className="st-body">
+          {/* Its icon, name and close on a row; its tabs under them, from the edge its page starts at. */}
           <header className="st-head">
             <Gi icon={cur.icon} color={COLOR[cur.id]} size={17} className="gi-m st-head-ico" />
             <div>
               <div className="st-title"><h3>{t(cur.label)}</h3>{beta(cur)}</div>
-              {strip || <p className="muted small">{t(cur.hint)}</p>}
+              {!strip && <p className="muted small">{t(cur.hint)}</p>}
             </div>
             <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close settings')}><Icon name="x" size={14} /></button>
+            {strip}
           </header>
           <div className="st-scroll">
             {body}

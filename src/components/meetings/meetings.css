@@ -595,6 +595,14 @@ span.mt-when { cursor: default; }
    pointed at). */
 .mt-notes { container-type: inline-size; }
 @container (max-width: 660px) { .mt-tool small { display: none; } .mt-tool { padding: 0 7px; } }
+/* Narrower still (the transcript beside it on a smaller window): the tools have the row to
+   themselves, each part sharing it as they wrap, and History and Copy on a row under them rather
+   than beside them. */
+@container (max-width: 520px) {
+  .mt-phead.mt-toolbar { display: flex; flex-wrap: wrap; align-items: center; }
+  .mt-phead.mt-toolbar > .mt-tools { flex: 1 1 100%; }
+  .mt-tools > .mt-tool { flex: 1 1 auto; justify-content: center; }
+}
 /* A grid, so a row of tools that wraps onto two lines still pushes what's under it down. */
 .mt-phead { display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; align-items: center; gap: 6px; min-height: 30px; }
 .mt-phead > .mt-tools { justify-self: start; }
@@ -985,19 +993,31 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .pane-sub .path-chip { display: none; } /* the list's notes folder: it opens on the computer, not here */
 .app.narrow .mt-view .pane-head > .state-tag { align-self: center; }
 /* When, who and where it's saved, under the header: each a whole target, wrapping rather than cut
-   off. Tapped, each changes in place as it does on the computer. */
+   off, its icon beside its first line. Tapped, each changes in place as it does on the computer. */
 .mt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin: 0 0 0 -8px; color: var(--ink-3); font-size: 13px; }
-.mt-meta > button, .mt-meta > .path-chip { display: inline-flex; align-items: center; gap: 6px; height: auto; min-height: 40px; max-width: 100%; margin: 0; padding: 4px 8px; border-radius: 8px; color: var(--ink-2); font: 13px var(--font); text-align: left; }
+.mt-meta > button, .mt-meta > .path-chip { display: inline-flex; align-items: flex-start; gap: 6px; height: auto; min-height: 40px; max-width: 100%; margin: 0; padding: 11px 8px; border-radius: 8px; color: var(--ink-2); font: 13px/18px var(--font); text-align: left; }
 .mt-meta > button:active { background: var(--pane-2); }
-.mt-meta > button > span, .mt-meta > button.path-chip > span { min-width: 0; overflow: visible; overflow-wrap: anywhere; white-space: normal; }
-.mt-meta > button > svg { flex: none; }
+.mt-meta > button > span, .mt-meta > :is(button, span).path-chip > span { min-width: 0; overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+.mt-meta > :is(button, .path-chip) > svg { flex: none; margin-top: 4px; }
 .mt-meta > .mt-fromcal { color: var(--accent); }
 .mt-meta > .warn { color: var(--warning); }
 .mt-meta > .mt-inline { flex: 1 1 100%; width: auto; min-width: 0; height: 40px; margin: 0 0 0 8px; font-size: 16px; }
-.mt-meta > .mt-tag { height: auto; min-height: 40px; max-width: 100%; border: 0; border-radius: 8px; color: var(--ink-2); }
-.mt-meta > .mt-tag .mt-tag-name { min-width: 40px; min-height: 40px; padding: 4px 2px 4px 8px; font: 13px var(--font); }
-.mt-meta > .mt-tag .mt-tag-name > span { overflow: visible; overflow-wrap: anywhere; white-space: normal; text-align: left; }
-.mt-meta > .mt-tag .mt-tag-x { width: 40px; min-height: 40px; border-radius: 0 8px 8px 0; opacity: 1; }
+/* Its tags, a row of their own under who was there: compact chips the same room apart, each × right
+   beside its name. The name and the × are each a whole 44 px target, the chip drawn inside them
+   (::before), so the × reaches past the chip's edge into the room after it, not over its name. */
+.mt-meta > .mt-tagrow { flex: 1 1 100%; min-width: 0; gap: 0; margin-left: 8px; }
+.mt-meta .mt-tag { position: relative; height: auto; min-height: 44px; max-width: 100%; border: 0; border-radius: 0; color: var(--ink-2); }
+.mt-meta .mt-tag::before, .mt-meta .mt-tag-add::before { content: ''; position: absolute; inset: 6px 14px 6px 0; border: 1px solid var(--line-2); border-radius: 16px; pointer-events: none; }
+.mt-meta .mt-tag:active::before { background: var(--pane-2); }
+.mt-meta .mt-tag .mt-tag-name { align-items: flex-start; gap: 6px; min-width: 44px; min-height: 44px; padding: 13px 0 13px 12px; font: 13.5px/18px var(--font); text-align: left; }
+.mt-meta .mt-tag .mt-tag-name > svg { margin-top: 4px; }
+.mt-meta .mt-tag .mt-tag-name > span { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+.mt-meta .mt-tag .mt-tag-x { position: relative; align-self: center; width: 44px; height: 44px; place-items: center start; padding-left: 8px; border-radius: 0; opacity: 1; }
+.mt-meta .mt-tagrow .mt-tag-add { position: relative; gap: 6px; height: auto; min-height: 44px; padding: 0 12px; border-radius: 0; color: var(--ink-3); font: 13.5px var(--font); }
+.mt-meta .mt-tag-add::before { right: 0; border-style: dashed; }
+.mt-meta .mt-tag-add:hover { background: none; }
+.mt-meta .mt-tag-add:active::before { background: var(--pane-2); }
+.mt-meta .mt-tagrow .mt-tag-in { flex: 1 1 200px; width: auto; min-width: 0; height: 40px; margin: 2px 0; font-size: 16px; }
 .app.narrow .mt-view .pane-head .seg { order: 5; flex: 1 0 100%; display: flex; padding: 3px; border-radius: 11px; }
 .app.narrow .mt-view .pane-head .seg button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; height: 44px; padding: 0 2px; border-radius: 8px; }
 .app.narrow .mt-view .pane-head .seg button span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; }
@@ -1071,18 +1091,32 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .mt-assist-on input { width: 20px; height: 20px; }
 .app.narrow .mt-view .mt-pickbar { margin: 4px 0; line-height: 1.45; }
 
-/* The summary's tools: Regenerate and the three choices two to a row, Copy beside them. */
-.app.narrow .mt-view .mt-phead.mt-toolbar { grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: row; }
+/* The summary's tools: one box of whole rows, Regenerate then the language, model and template, and
+   History and Copy, named, on a row of their own under it. On its side, the four in one row. */
+.app.narrow .mt-view .mt-phead.mt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .app.narrow .mt-view .mt-phead.mt-toolbar > .mt-grow { display: none; }
-.app.narrow .mt-view .mt-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-self: stretch; gap: 2px; padding: 3px; border-radius: 11px; }
-@media (min-width: 640px) { .app.narrow .mt-view .mt-tools { grid-template-columns: repeat(4, minmax(0, 1fr)); } } /* on its side: one row */
-.app.narrow .mt-view .mt-tool { justify-content: center; min-width: 0; min-height: 44px; padding: 0 8px; font-size: 13.5px; }
-/* Each choice fills its place, its name small over what's picked, so the whole place opens it. */
-.app.narrow .mt-view label.mt-tool { position: relative; padding: 0; }
-.app.narrow .mt-view label.mt-tool small { display: block; position: absolute; top: 5px; left: 10px; right: 10px; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; line-height: 1.2; pointer-events: none; }
-.app.narrow .mt-view .mt-tool select { field-sizing: fixed; width: 100%; min-width: 0; max-width: none; height: 44px; padding: 14px 8px 0; font-size: 16px; }
+.app.narrow .mt-view .mt-tools { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 3px; border-radius: 12px; }
+.app.narrow .mt-view .mt-tools > .mt-tool { justify-content: center; min-width: 0; min-height: 44px; padding: 0 12px; font-size: 14px; }
+.app.narrow .mt-view .mt-tool.lead { margin-bottom: 3px; }
+/* Each choice a whole row, its name small over what's picked, so the whole row opens it; drawn by
+   the app (its own chevron), so every browser keeps to the same room for the name. */
+.app.narrow .mt-view .mt-tools > label.mt-tool { position: relative; min-height: 52px; padding: 0; border-radius: 0; }
+.app.narrow .mt-view label.mt-tool + label.mt-tool { border-top: 1px solid var(--line); }
+.app.narrow .mt-view label.mt-tool small { display: block; position: absolute; top: 8px; left: 12px; right: 36px; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; line-height: 1.2; pointer-events: none; }
+.app.narrow .mt-view .mt-tool select { appearance: none; -webkit-appearance: none; field-sizing: fixed; width: 100%; min-width: 0; max-width: none; height: 52px; padding: 17px 34px 0 12px; font-size: 16px; }
+.app.narrow .mt-view label.mt-tool::after {
+  content: ''; position: absolute; top: 50%; right: 12px; width: 13px; height: 13px; margin-top: -6px; background: var(--ink-3); pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+@media (min-width: 640px) {
+  .app.narrow .mt-view .mt-tools { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+  .app.narrow .mt-view .mt-tool.lead { margin-bottom: 0; }
+  .app.narrow .mt-view label.mt-tool + label.mt-tool { border-top: 0; }
+}
 .app.narrow .mt-view .mt-phead > .ghost-btn { align-self: start; }
-.app.narrow .mt-view .mt-phead.mt-toolbar > .ghost-btn { width: 40px; padding: 0; font-size: 0; gap: 0; }
+.app.narrow .mt-view .mt-phead.mt-toolbar > .ghost-btn { align-self: center; min-height: 44px; padding: 0 12px; gap: 6px; font-size: 13.5px; }
+.app.narrow .mt-view .mt-phead.mt-toolbar > .mt-grow + .ghost-btn { margin-left: 4px; } /* its icon under the box's words */
 /* An action item's Start an agent and To Chief of Staff side by side, the same width, with Copy. */
 .app.narrow .mt-view .mt-item { padding: 6px 4px; }
 .app.narrow .mt-view .mt-item-acts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px; gap: 6px; }
