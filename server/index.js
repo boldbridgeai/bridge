@@ -130,6 +130,7 @@ import { provenDevice, ITSELF } from './relayproof.js'
 import * as doctext from './doctext.js'
 import * as tools from './tools/index.js'
 import * as spaceRecs from './tools/space.js'
+import * as pqLocal from './tools/pqlocal.js'
 import * as keptWork from './tools/kept.js'
 import { keeper as awakeKeeper } from './awake.js'
 import { appsMay, KEPT_DAYS, TOOLS as TOOL_LIST } from '../src/tools.js'
@@ -2833,7 +2834,7 @@ function nudge() {
   try {
     keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
   } catch { /* not ready yet */ }
-  try { keys.needs = JSON.stringify([outside.waiting().map(nudgeId), desk.waiting().map(nudgeId), remote.waiting().map(nudgeId)]) } catch { /* not ready yet */ }
+  try { keys.needs = JSON.stringify([outside.waiting().map(nudgeId), desk.waiting().map(nudgeId), remote.waiting().map(nudgeId), pqLocal.needs().map(nudgeId)]) } catch { /* not ready yet */ }
   for (const [what, k] of Object.entries(keys)) {
     if (k === nudged[what]) continue
     const first = !nudged[what]
@@ -4451,6 +4452,51 @@ app.get('/api/calc/rates', wrap((req) => (req.query.kept === '1' ? { rates: calc
 app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
   try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req), person: ['space-recs', 'pq-check'].includes(req.params.id) ? spacePerson(req)?.as || null : null })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
 })
+// Post-Quantum Check's This Computer (tools/pqlocal.js): the last check and the fixes made, for this
+// computer's window and a phone alike. A check (it reads this computer's settings) from a person:
+// this computer's own window or your phone. A fix or its Undo only from this computer's own window,
+// as Trash and signing check it: never a phone, a program with the key (MCP, Terminal, Chief of
+// Staff, an agent), a browser tab, another of your computers, or the window while an agent has the
+// screen. It checks again by itself after a macOS or SSH update (watch), once you've checked here.
+// (Terminal's PATH: the one Bridge AI has from your login shell for agents, as it was when it started;
+// a check never starts a shell for it.)
+let pqPath = null
+loginPath().then((x) => { pqPath = x }, () => {})
+pqLocal.configure({ data: () => DATA, path: async () => pqPath })
+pqLocal.watch()
+const pqView = (req, v) => ({ ...v, computer: relay.thisName(), person: spacePerson(req)?.as || null })
+const pqSaid = (res, e) => res.status(e.code === 'person' ? 403 : e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.code ? { code: e.code } : {}) })
+const pqAtWindow = (req) => { if (spacePerson(req)?.as !== 'window') throw Object.assign(new Error(`Fixes are made in Bridge AI's own window on ${relay.thisName()}.`), { code: 'person' }) }
+app.get('/api/tools/pq-local', toolsOff, (req, res) => res.json(pqView(req, pqLocal.view())))
+app.post('/api/tools/pq-local/check', toolsOff, async (req, res) => {
+  try {
+    if (!spacePerson(req)) throw Object.assign(new Error('Post-Quantum Check runs in this computer\'s own Bridge AI window, or on your phone.'), { code: 'person' })
+    const v = await pqLocal.check()
+    counts.add('tools.pq.local')
+    res.json(pqView(req, v))
+  } catch (e) { pqSaid(res, e) }
+})
+app.post('/api/tools/pq-local/fix', toolsOff, async (req, res) => {
+  try {
+    pqAtWindow(req)
+    const v = await pqLocal.fix(String(req.body?.fix || ''), { seen: req.body?.seen })
+    if (v.said?.outcome === 'fixed') counts.add('tools.pq.fixed')
+    res.json(pqView(req, v))
+  } catch (e) { pqSaid(res, e) }
+})
+app.post('/api/tools/pq-local/undo', toolsOff, async (req, res) => {
+  try {
+    pqAtWindow(req)
+    const v = await pqLocal.undo(String(req.body?.fix || ''))
+    counts.add('tools.pq.undone')
+    res.json(pqView(req, v))
+  } catch (e) { pqSaid(res, e) }
+})
+// Needs You's word about it, put away (from this computer's window or your phone).
+app.post('/api/tools/pq-local/dismiss', toolsOff, (req, res) => {
+  if (!spacePerson(req)) return res.status(403).json({ error: 'Only you can put this away: in Bridge AI on this computer, or on your phone.', code: 'person' })
+  res.json(pqView(req, pqLocal.dismiss()))
+})
 // What's Using Space's Recommendations, ticked and OK'd, to the Trash (tools/space.js): from this
 // computer's window or a phone, each path as the person saw it, and only one the last look found.
 app.post('/api/tools/space/trash', toolsOff, async (req, res) => {
@@ -5494,6 +5540,9 @@ app.get('/api/needs-you', wrap(async (req) => {
     // Devices paired since Remote Access had a guardrail, waiting to be let in (remote.js): Allow is
     // at this computer only, so only it is told.
     letIn: atThisComputer(req) ? remote.waiting() : [],
+    // What Post-Quantum Check found isn't quantum-secure any more, after a macOS or SSH update
+    // (tools/pqlocal.js), with Open and Put Away.
+    security: pqLocal.needs(),
   }
 }))
 // What Needs You shows of an ask: the change itself, cut to what fits on its card.
@@ -5661,6 +5710,7 @@ app.get('/api/home', featureOff('home'), wrap(async (req) => {
     slack: desk.waiting(),
     folders: await desk.foldersWaiting().catch(() => []),
     letIn: atThisComputer(req) ? remote.waiting() : [],
+    security: pqLocal.needs(),
   }
 }))
 // Pin one to the top of Home, or unpin it: kept here, for every page and phone this computer serves.

@@ -48,6 +48,11 @@ is offered by its owner for drawing diagrams and documents, not for passing on i
 (Microsoft's terms say so outright). AWS, Amazon Web Services, Microsoft Azure and Google Cloud are
 trademarks of their owners, named only to say which services the shapes stand for.
 
+Post-Quantum Check's This Computer follows Quantum Guard (https://gabeperez.github.io/quantum-guard,
+Apache License 2.0, by Gabe Perez): its six checks, and its SSH fix's marked Match all block offering
+mlkem768x25519-sha256 first, checked with ssh -G, tested with no keys sent and put back if a host
+stops connecting. Bridge AI's code for it is its own.
+
 Speech to text on your computer runs on sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx,
 Apache License 2.0), installed with the app through npm. The speech models are not included: each
 is downloaded from Hugging Face when you ask for it, under its own license. Parakeet TDT 0.6B v3
