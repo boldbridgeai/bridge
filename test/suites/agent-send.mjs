@@ -112,8 +112,13 @@ try {
   ok((await boxEl.inputValue()) === fromBox, 'and what you wrote is back in the message box', await boxEl.inputValue())
   await shot(p, `${tag}agent-send-not-taken-light-1440`)
   flag('codex-enter-newline', false)
+  // Sent again with Codex reading each key 900 ms late, as on a busy computer: what was left in its box
+  // is cleared first (once it's drawn empty), then it goes.
+  fs.writeFileSync(path.join(kit.home, 'codex-late'), '900')
   await boxEl.press('Enter')
-  ok(!!(await until(() => got(cx.sessionId).at(-1) === fromBox, 15000, 200)), 'Send again: it goes', got(cx.sessionId))
+  ok(!!(await until(() => got(cx.sessionId).at(-1) === fromBox, 15000, 200)), 'Send again, Codex slow to take each key (a busy computer): what was left in its box is cleared, and it goes', { note: await p.locator('.comp-note').innerText().catch(() => ''), last: got(cx.sessionId).slice(-2).map((x) => x.slice(0, 40)) })
+  fs.rmSync(path.join(kit.home, 'codex-late'), { force: true })
+  ok(got(cx.sessionId).filter((x) => x === fromBox).length === 1, 'once', got(cx.sessionId).slice(-3).map((x) => x.slice(0, 40)))
   await idle(cx.paneId)
 
   // Held while it works, then not taken when it went: held saying why, until Send again.

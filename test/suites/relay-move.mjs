@@ -146,12 +146,12 @@ try {
   spareBack?.close()
   // A browser's (or the Android app's) key belongs to the old address: the code pairs it at the new one, as the same device.
   const spareId = paired.find((d) => d.name === 'Spare').id
-  const spareNew = await linkAs(at, { code: codeOf(toldThere.link), name: 'Spare', about: { name: 'Spare' } })
+  const spareNew = await answered(at, { code: codeOf(toldThere.link), name: 'Spare', about: { name: 'Spare' } })
   const afterSpare = (await a.api('/relay')).devices
-  ok(!!spareNew.welcome && spareNew.deviceId === spareId && afterSpare.length === paired.length && afterSpare.find((d) => d.id === spareId)?.name === 'Spare', 'its code pairs it at the new address as the same device, not a second one', { id: spareNew.deviceId, spareId, names: afterSpare.map((d) => d.name) })
-  const left = await spareNew.request('GET', '/api/relay')
+  ok(!!spareNew?.welcome && spareNew.deviceId === spareId && afterSpare.length === paired.length && afterSpare.find((d) => d.id === spareId)?.name === 'Spare', 'its code pairs it at the new address as the same device, not a second one', { ...outcome(spareNew), id: spareNew?.deviceId, spareId, names: afterSpare.map((d) => d.name) })
+  const left = await spareNew?.request?.('GET', '/api/relay')
   ok(left?.json?.here === spareId && left.json.left === ra.url, 'and Studio says where it moved from, for the app there to let go of', left?.json && { here: left.json.here, left: left.json.left })
-  spareNew.close()
+  spareNew?.close?.()
   // Its key at the old address isn't Spare's any more. A page that follows the word (moved) is let in
   // only to be told, sealed, where Studio is now (MOVE again), with no code; a page from before is
   // turned away in the clear, as it was.

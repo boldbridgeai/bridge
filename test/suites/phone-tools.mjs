@@ -24,7 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import sharp from 'sharp'
-import { ROOT, TEST, checks, until, browser, shot, freePort, startKit, startRelay, browserNotice, tapPlace } from '../lib/harness.mjs'
+import { ROOT, TEST, checks, until, browser, shot, freePort, startKit, startRelay, browserNotice, tapPlace, withoutLinkDrop } from '../lib/harness.mjs'
 
 const { ok, done } = checks('phone-tools')
 const DIR = path.join(ROOT, 'dist-tools')
@@ -482,6 +482,26 @@ try {
     const port = { onmessage: null, postMessage(s) { const m = JSON.parse(s); window.__asked.push(m.op); const result = m.op === 'caps' ? { scan: true, ocr: true, cutout: false, save: true, share: true, copy: true } : { done: true }; setTimeout(() => port.onmessage?.({ data: JSON.stringify({ id: m.id, result }) })) } }
     window.bridgeTools = port
   })
+  // The link drops while the phone's own tools are on their way to Bridge AI, once, their answer
+  // begun (so it isn't asked for again on the next link): as when the computer moves to another
+  // relay, or starts again, just as Bridge AI opens (relay-move, on a busy computer).
+  await pctx.addInitScript(() => {
+    if (window !== window.top) return
+    const socks = []
+    const Real = window.WebSocket
+    window.WebSocket = class extends Real { constructor(...a) { super(...a); socks.push(this) } }
+    navigator.serviceWorker?.addEventListener('message', (e) => {
+      const port = e.ports[0]
+      if (window.__dropped || e.data?.type !== 'fetch' || !/^\/assets\/PhoneHost-/.test(String(e.data.u)) || !port) return
+      const post = port.postMessage.bind(port)
+      port.postMessage = (x, more) => {
+        post(x, more)
+        if (!x?.head || window.__dropped) return
+        window.__dropped = true
+        for (const s of socks) s.close()
+      }
+    })
+  })
   const phone = await pctx.newPage()
   const perrors = []
   phone.on('pageerror', (e) => { if (!browserNotice(e.message)) perrors.push(e.message) })
@@ -492,6 +512,8 @@ try {
   const frame = () => phone.frames().find((f) => f !== phone.mainFrame() && f.url().startsWith(ra.url))
   ok(!!(await until(() => frame()?.evaluate(() => fetch('/api/version').then((x) => x.ok)), 30000, 200)), 'the phone is paired, Bridge AI open in it')
   const app = frame()
+  const carriedOn = await until(async () => await phone.evaluate(() => window.__dropped) && await app.evaluate(() => fetch('/api/version').then((x) => x.ok)) && await app.locator('.tabbar button').first().isVisible(), 20000, 200)
+  ok(!!carriedOn && !(await app.locator('.crash-screen').count()), 'its link dropped as the phone\'s own tools were on their way: Bridge AI carries on, back once the link is', await app.locator('.crash-screen').innerText().catch(() => ({ dropped: carriedOn })))
   await tapPlace(app, 'tools', { timeout: 15000 })
   await app.locator('.tl-place').first().waitFor({ timeout: 15000 })
   // (The computer's place says "On your computer" until its name has come: read once it has.)
@@ -507,15 +529,18 @@ try {
   // Merge PDFs on the phone: nothing goes to the computer.
   const sent = []
   phone.on('request', (x) => { if (/\/api\/(upload|tools\/run)/.test(x.url()) || (x.postData()?.length || 0) > 2000) sent.push(x.url()) })
-  await app.locator('.tl-tile[data-tool="pdf-merge"][data-where="phone"]').click()
+  // (The phone's own tools come again a moment after the link is back: tapped until they're there.)
   const pform = app.locator('.pt-dialog')
+  const merge = await until(async () => { if (await pform.isVisible()) return true; await app.locator('.tl-tile[data-tool="pdf-merge"][data-where="phone"]').click(); return false }, 20000, 1000)
+  ok(!!merge, 'and the phone\'s own tools come once it\'s back: Merge PDFs opens on the phone')
   await pform.locator('input[type=file]').setInputFiles([file('Report.pdf', A, 'application/pdf'), file('Appendix.pdf', B, 'application/pdf')])
   await pform.locator('.modal-foot .btn.primary').click()
   ok(!!(await until(async () => (await pform.getAttribute('data-state')) === 'done', 15000, 100)) && (await pform.locator('.tl-out-text b').allInnerTexts()).join() === 'Report (merged).pdf', 'Merge PDFs runs on the phone, in Bridge AI\'s frame')
   await pform.locator('.tl-out .btn').first().click()
   ok(!!(await until(() => phone.evaluate(() => window.__asked.includes('save')), 5000, 100)), 'and Save asks the app, through the phone page')
   ok(!sent.length, 'nothing went to the computer: no upload, no job there', sent)
-  ok(!perrors.length, 'no page errors on the phone', perrors)
+  // (WebKit reports what the page was waiting on as its link dropped: withoutLinkDrop.)
+  ok(!withoutLinkDrop(perrors).length, 'no page errors on the phone', perrors)
   await pctx.close()
 } catch (e) {
   ok(false, `crashed: ${e.stack || e.message}`)
