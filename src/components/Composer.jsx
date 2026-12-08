@@ -202,6 +202,10 @@ const meetingWhen = (m) => {
 }
 // Claude reads @path; a path with spaces needs quotes.
 const mentionText = (p) => (/\s/.test(p) ? `@"${p}"` : `@${p}`)
+// Ticked in the @ list to add together: at most this many meetings and files at once (the list says
+// so when it's reached). Mail and the screen are one at a time.
+const TICK_MAX = { meeting: 10, file: 20 }
+const tickKind = (it) => (it.meeting ? 'meeting' : 'file')
 // Dictation as a message box sees it when it isn't the one recording.
 const QUIET = { phase: 'idle', level: 0 }
 // A file said in dictation (@payments.ts): the one file of that name in the agent's folder, by its
@@ -225,12 +229,26 @@ const SOURCE_LABEL = { skill: tx('skill'), plugin: tx('plugin'), project: tx('pr
 // are no rows (the meetings or the mail, still on their way or none). back: Esc goes back rather than closing. note: what the
 // foot says about what's shown, on a phone too; warn: it's what's missing (a computer that didn't
 // answer).
-function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], empty = null, back = false, note = '', warn = false }) {
+// ticks: the rows ticked to add together (a row with tick can be: a meeting or a file), by key;
+// onTick ticks or unticks one (⌘/Ctrl-click, its box, or any click once one is ticked); add: the
+// button that adds them ({ label, run }); tickKey: what ticks a row, said in the foot.
+function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], empty = null, back = false, note = '', warn = false, ticks = null, onTick = null, add = null, tickKey = null }) {
   const ref = useRef(null)
   useEffect(() => { ref.current?.querySelector('.slash-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])
-  if (!items.length && !jumps.length && !empty) return null
+  // Only a pointer that moved over the list chooses a row: Safari sends a mousemove as the list
+  // scrolls under one resting on it, which would take the choice from ↑/↓ (and Space would tick the
+  // wrong row). The first one only says where it is.
+  const pointer = useRef('')
+  const hover = (e, i) => {
+    const at = `${e.clientX},${e.clientY}`
+    if (pointer.current && at !== pointer.current) onHover(i)
+    pointer.current = at
+  }
+  if (!items.length && !jumps.length && !empty && !add) return null
+  const ticking = !!ticks?.size
+  const click = (e, it) => (it.tick && onTick && (e.metaKey || e.ctrlKey || ticking || e.target.closest?.('.slash-tick')) ? onTick(it) : onPick(it))
   return (
-    <div className={`slash-menu ${mention ? 'mention-menu' : ''}`} role="listbox" onMouseDown={(e) => e.preventDefault()}>
+    <div className={`slash-menu ${mention ? 'mention-menu' : ''} ${ticking ? 'ticking' : ''}`} role="listbox" aria-multiselectable={onTick ? true : undefined} onMouseDown={(e) => e.preventDefault()}>
       {/* What's in it scrolls on its own, so the foot is never over a row (a tap there would be the foot's). */}
       <div className="slash-list" ref={ref}>
         {jumps.length > 0 && (
@@ -241,8 +259,8 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], em
         )}
         {title && <div className="slash-title">{title}</div>}
         {items.map((it, i) => (
-          <button key={it.key} role="option" aria-selected={i === sel} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}`} title={it.title || undefined} onMouseMove={() => onHover(i)} onClick={() => onPick(it)}>
-            <b>{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
+          <button key={it.key} role="option" aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}`} title={it.title || undefined} onMouseMove={(e) => hover(e, i)} onClick={(e) => click(e, it)}>
+            <b>{it.tick && onTick && <span className="slash-tick" aria-hidden="true"><i><Icon name="check" size={10} /></i></span>}{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
             <span className="slash-desc">{it.description}</span>
             {it.badge && <span className="slash-badge">{it.badge}</span>}
             {it.kind === 'jump' && <Icon name="chevron" size={12} className="slash-go" />}
@@ -250,9 +268,10 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], em
         ))}
         {!items.length && empty && <div className="slash-empty" role="status">{empty}</div>}
       </div>
-      <div className={`slash-foot ${note ? 'has-note' : ''}`}>
-        <span className="slash-keys"><kbd>↑</kbd><kbd>↓</kbd> {t('choose')} · <kbd>⏎</kbd> {t('or')} <kbd>Tab</kbd> {t('pick')} · <kbd>Esc</kbd> {back ? t('back') : t('close')}{mention && items.some((it) => it.file) && <> · <kbd>Space</kbd> {t('after a folder to use it')}</>}</span>
+      <div className={`slash-foot ${note ? 'has-note' : ''} ${add ? 'has-add' : ''}`}>
+        <span className="slash-keys"><kbd>↑</kbd><kbd>↓</kbd> {t('choose')} · <kbd>⏎</kbd> {t('or')} <kbd>Tab</kbd> {t('pick')} · <kbd>Esc</kbd> {back ? t('back') : t('close')}{mention && tickKey !== 'Space' && items.some((it) => it.file) && <> · <kbd>Space</kbd> {t('after a folder to use it')}</>}{tickKey && items.some((it) => it.tick) && <> · <kbd>{tickKey}</kbd> {t('tick several')}</>}</span>
         {note && <span className={`slash-note ${warn ? 'warn' : ''}`} role="status">{warn && <Icon name="alert" size={11} />}{note}</span>}
+        {add && <button className="btn small primary slash-add" onClick={add.run}>{add.label}</button>}
       </div>
     </div>
   )
@@ -621,7 +640,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   useEffect(() => { setMentionSel(0) }, [mentionQ, onlyMeet, onlyMail])
   const baseName = (p) => p.replace(/\/$/, '').split('/').pop()
   const parentOf = (p) => (p.replace(/\/$/, '').includes('/') ? p.replace(/[^/]+\/?$/, '') : '')
-  const toItem = (f) => ({ key: `${f.label || ''}:${f.path}`, label: f.label || baseName(f.path) + (f.dir ? '/' : ''), description: f.hint || (mentionQ?.endsWith('/') ? '' : parentOf(f.path)), badge: f.dir && !f.label ? t('folder') : null, file: f })
+  const toItem = (f) => ({ key: `${f.label || ''}:${f.path}`, label: f.label || baseName(f.path) + (f.dir ? '/' : ''), description: f.hint || (mentionQ?.endsWith('/') ? '' : parentOf(f.path)), badge: f.dir && !f.label ? t('folder') : null, file: f, tick: !f.dir && !f.label })
   // With just "@", the way up and the usual places sit in a row above this folder's list.
   const isJump = (f) => f.place || (f.label === '..' && mentionQ === '')
   const mentionItems = mentionQ != null && found && !onlyList ? found.filter((f) => !isJump(f)).map(toItem) : []
@@ -641,7 +660,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const meetFound = useMeetingMentions(meetQ)
   const meetsOnly = !!keyAt || onlyMeet
   const meetItems = (meetQ != null && meetFound ? meetFound.meetings : []).slice(0, meetsOnly ? MEETINGS_N : 3).map((m) => ({
-    key: `meeting:${m.machine || ''}:${m.id}`, kind: 'meeting', icon: 'mic', label: m.title, badge: t('meeting'), meeting: m,
+    key: `meeting:${m.machine || ''}:${m.id}`, kind: 'meeting', icon: 'mic', label: m.title, badge: t('meeting'), meeting: m, tick: true,
     description: m.device ? `${meetingWhen(m)} · ${m.device}` : meetingWhen(m),
   }))
   const toMeetings = { key: 'meetings', kind: 'jump', icon: 'mic', label: t('Meetings'), description: t('Your recorded meetings, on every computer'), toMeetings: true }
@@ -769,7 +788,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   }
   const pickMention = (it) => {
     if (it.screen) { pickScreen(it); return }
-    if (it.toMeetings) { setMailAt(-1); setMeetAt(atStart); return }
+    if (it.toMeetings) { setMailAt(-1); setMeetAt(atStart); setArmed(true); return }
     if (it.toMail) { setMeetAt(-1); setMailAt(atStart); return }
     if (it.back) { setMeetAt(-1); setMailAt(-1); return }
     if (it.meeting) { pickMeeting(it); return }
@@ -784,6 +803,62 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     // Folders keep the menu open so you can keep drilling in.
     requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
   }
+  // Several at once: meetings and files ticked in the list (Space once you've moved in it with ↑/↓,
+  // ⌘/Ctrl-click, a row's box, or on a phone its box), then Add or Enter puts each in as its own
+  // @path, in the order ticked, as picking them one by one would, leaving out one the message has
+  // already. Ticks stay while you look in a folder or go to the meetings and back; they go with the menu.
+  const [ticks, setTicks] = useState(() => new Map())
+  const [armed, setArmed] = useState(false) // moving in the list with ↑/↓ since you last typed: Space ticks
+  useEffect(() => { setTicks(new Map()) }, [menuOpen, menuStart])
+  useEffect(() => { setArmed(false) }, [mentionQ, meetQ])
+  const ticked = [...ticks.values()]
+  const tickedN = { meeting: ticked.filter((x) => x.meeting).length, file: ticked.filter((x) => !x.meeting).length }
+  const tickRow = (it) => {
+    setArmed(true)
+    const k = tickKind(it)
+    if (!ticks.has(it.key) && tickedN[k] >= TICK_MAX[k]) return
+    const next = new Map(ticks)
+    if (!next.delete(it.key)) next.set(it.key, it)
+    setTicks(next)
+  }
+  const addTicked = async () => {
+    const list = [...ticks.values()]
+    if (!list.length) return
+    const from = menuStart
+    const to = caret
+    setTicks(new Map())
+    const paths = []
+    const missed = []
+    for (const it of list) {
+      if (!it.meeting) { paths.push(it.file.path); continue }
+      const m = it.meeting
+      if (m.old) { missed.push(update(m.device)); continue }
+      if (m.machine) setNote(t('Getting {title} from {name}…', { title: m.title, name: m.device }))
+      try { paths.push((await api(`/meetings/${encodeURIComponent(m.id)}/for-agents`, { method: 'POST', body: m.machine ? { machine: m.machine } : undefined })).path) } catch (e) {
+        missed.push(e.code === 'update' ? update(m.device) : e.code === 'offline' ? t("{name} isn't reachable", { name: m.device }) : e.message)
+      }
+    }
+    // What couldn't go in is said, each reason once; the rest goes in.
+    setNote(missed.length ? [...new Set(missed)].join(' · ') : null)
+    if (!paths.length) return
+    const d = draftRef.current
+    const head = d.text.slice(0, from)
+    const tail = d.text.slice(to)
+    const has = (p) => new RegExp(`(^|\\s)${mentionText(p).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?=\\s|$)`).test(`${head} ${tail}`)
+    const words = [...new Set(paths)].filter((p) => !has(p)).map(mentionText)
+    const ins = words.length ? `${words.join(' ')} ` : ''
+    setDraft({ ...d, text: head + ins + tail })
+    const pos = from + ins.length
+    setCaret(pos)
+    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
+  }
+  const addLabel = !ticked.length ? null
+    : !tickedN.file ? (tickedN.meeting === 1 ? t('Add 1 meeting') : t('Add {n} meetings', { n: tickedN.meeting }))
+      : !tickedN.meeting ? (tickedN.file === 1 ? t('Add 1 file') : t('Add {n} files', { n: tickedN.file })) : t('Add {n}', { n: ticked.length })
+  const tickCap = [
+    ...(tickedN.meeting >= TICK_MAX.meeting ? [t('Up to {n} meetings at once', { n: TICK_MAX.meeting })] : []),
+    ...(tickedN.file >= TICK_MAX.file ? [t('Up to {n} files at once', { n: TICK_MAX.file })] : []),
+  ].join(' · ')
   const trackCaret = (e) => setCaret(e.currentTarget.selectionStart ?? 0)
   // Enter (src/enter.js): while it works, ⌘Enter is Send now (⌘Enter Sends: queues, as
   // Enter does in the others). A phone's keyboard on the screen makes a new line, the send button sends.
@@ -797,11 +872,17 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     // files. With none to pick (still on their way, or none yet), Enter waits rather than sending the
     // @ or the key, and Esc after another key closes the menu.
     if (onlyList && (e.key === 'Escape' || (e.key === 'Backspace' && at[2] === '' && e.currentTarget.selectionStart === e.currentTarget.selectionEnd))) { e.preventDefault(); e.stopPropagation(); setMeetAt(-1); setMailAt(-1); return }
+    // With some ticked, Enter adds them all (Tab too, on a row that can be ticked; on a folder or
+    // Meetings it goes there, as it does).
+    if (menuOpen && ticks.size && ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && (atItems[mentionSel]?.tick || !atItems.length)))) { e.preventDefault(); addTicked(); return }
     if (menuOpen && listEmpty && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); return }
     if (keyAt && meetEmpty && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMentionOff(menuStart); return }
     if (menuOpen && (atItems.length || (!keyAt && mentionJumps.length))) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setMentionSel((i) => Math.min(i + 1, atItems.length - 1)); return }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setMentionSel((i) => Math.max(i - 1, 0)); return }
+      if (e.key === 'ArrowDown') { e.preventDefault(); setArmed(true); setMentionSel((i) => Math.min(i + 1, atItems.length - 1)); return }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setArmed(true); setMentionSel((i) => Math.max(i - 1, 0)); return }
+      // Space ticks the row once you're choosing in the list; while you type it's a space, as ever
+      // (after a folder it uses the folder; after a word it ends it).
+      if (e.key === ' ' && (armed || ticks.size) && atItems[mentionSel]?.tick && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); tickRow(atItems[mentionSel]); return }
       if (((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') && atItems[mentionSel]) { e.preventDefault(); pickMention(atItems[mentionSel]); return }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMentionOff(menuStart); return }
     }
@@ -849,8 +930,9 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         </div>
       )}
       <SlashMenu items={slashItems} sel={slashSel} onHover={setSlashSel} onPick={pickSlash} title={slashTitle} />
-      {menuOpen && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={menuTitle} note={warn || meetFrom || mailFrom} warn={!!warn} empty={listEmpty} back={onlyList}
-        jumps={keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps} mention />}
+      {menuOpen && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={menuTitle} note={[warn, tickCap].filter(Boolean).join(' · ') || meetFrom || mailFrom} warn={!!warn} empty={listEmpty} back={onlyList}
+        jumps={keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps} mention
+        ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
       {voiceSetup && (voiceSetup.mic ? <MicFix stale={voiceSetup.stale} onClose={closeVoiceSetup} /> : <VoiceSetup initial={voiceSetup} onReady={retry} onClose={closeVoiceSetup} />)}
       {note && <div className="comp-note" role="status">{note}</div>}
       {dictNote && <div className="comp-note" role="status">{dictNote} {dict.retry && <button className="link-btn" onClick={retry}>{t('Try again')}</button>} <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
