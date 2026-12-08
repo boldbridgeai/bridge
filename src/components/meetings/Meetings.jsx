@@ -820,17 +820,35 @@ export function MeetingPage({ id, onBack }) {
   // The views by their icons alone (their names in their tooltips) once the meeting's name would be
   // squeezed out of the header: in a longer language (German, French) or a narrower window, before
   // the pane's own width says so (styles.css, at 880 px), as the header has more in it than most.
-  // Their names come back once there's room for them and the meeting's name. Not on a phone, whose
-  // header has a row of its own for the views.
+  // Their names come back once there's room for them and the meeting's name.
+  // On a phone (meetings.css), once a view's name would be crowded: in the views' row, beside AI
+  // Assist, when a meeting has more of them than that takes with their names (a video, Suggestions
+  // and the Board besides the rest; a narrow phone), or beside the name on a phone on its side. Where
+  // even their icons would be under a whole 44 px target, AI Assist goes up beside ⋯ (aiUp). Looked
+  // at again as the phone turns, or the views change (a recording ending, its video coming in).
   const [tight, setTight] = useState(false)
-  const tightAt = useRef(0) // how wide the header has to be for both
+  const [aiUp, setAiUp] = useState(false)
+  const tightAt = useRef(0) // how wide the header has to be for both (a phone: { w, n }, as it was)
+  const phoneViews = useCallback(() => {
+    const head = pageRef.current?.parentElement?.querySelector(':scope > .pane-head')
+    const seg = head?.querySelector('.seg')
+    const w = head?.clientWidth
+    if (!seg || !w) return
+    const n = seg.children.length
+    const now = head.parentElement.classList
+    if (tightAt.current && (w > tightAt.current.w || n < tightAt.current.n)) { tightAt.current = 0; setTight(false); setAiUp(false) } else if (!now.contains('tight')) {
+      if ([...seg.querySelectorAll(':scope > button > span')].some((s) => s.scrollWidth > s.clientWidth + 1)) { tightAt.current = { w, n }; setTight(true) }
+    } else if (!now.contains('ai-up') && [...seg.children].some((b) => b.offsetWidth < 44)) { tightAt.current = { w, n }; setAiUp(true) }
+  }, [])
+  useLayoutEffect(() => { if (phone) phoneViews() })
   useEffect(() => {
     const head = pageRef.current?.parentElement?.querySelector(':scope > .pane-head')
     const title = head?.querySelector('.pane-title')
     tightAt.current = 0
     setTight(false)
-    if (!title || phone || typeof ResizeObserver === 'undefined') return
-    const look = () => {
+    setAiUp(false)
+    if (!title || typeof ResizeObserver === 'undefined') return
+    const look = phone ? phoneViews : () => {
       const w = head.clientWidth
       if (!w) return
       if (!tightAt.current && title.clientWidth < TITLE_ROOM) { tightAt.current = w + TITLE_ROOM - title.clientWidth; setTight(true) } else if (tightAt.current && w >= tightAt.current) { tightAt.current = 0; setTight(false) }
@@ -839,7 +857,7 @@ export function MeetingPage({ id, onBack }) {
     ro.observe(head)
     ro.observe(title)
     return () => ro.disconnect()
-  }, [loaded, phone])
+  }, [loaded, phone, phoneViews])
   // Voices in a room: whether they can be told apart here, and Who spoke's answer once it's done.
   const { data: vst } = usePoll(data ? '/meetings/voices' : null, 60_000)
   const told = useRef(null) // when Who spoke was asked: the voices' time before
@@ -1285,7 +1303,7 @@ export function MeetingPage({ id, onBack }) {
       {data.archived && <button type="button" className="state-tag mt-state mt-archived" onClick={() => archive(false)} title={t('Archived: left out of search and of questions about your meetings. Click to take it out of the archive.')}><Icon name="archive" size={11} /> {t('Archived')}</button>}
       <div className="seg" role="tablist" aria-label={t('Show')}>
         {views.map(([v, icon, label]) => (
-          <button key={v} type="button" role="tab" data-view={v} aria-selected={showing === v} className={showing === v ? 'on' : ''} onClick={() => { setView(v); setSel(null) }}
+          <button key={v} type="button" role="tab" data-view={v} aria-selected={showing === v} aria-label={t(label)} className={showing === v ? 'on' : ''} onClick={() => { setView(v); setSel(null) }}
             title={v === 'transcript' ? (lines.length === 1 ? t('{n} line', { n: lines.length }) : t('{n} lines', { n: lines.length })) : v === 'parts' ? t('{n} meetings combined', { n: partList.length }) : v === 'files' ? t('{n} files and links, {pictures} pictures', { n: (data.links || []).length, pictures: shots.length }) : t(label)}>
             <Icon name={icon} size={14} /><span>{t(label)}</span>
           </button>
@@ -1501,7 +1519,7 @@ export function MeetingPage({ id, onBack }) {
   ) : null
 
   return (
-    <div className={`mt-view${tight ? ' tight' : ''}`}>
+    <div className={`mt-view${tight ? ' tight' : ''}${aiUp ? ' ai-up' : ''}`}>
       {head}
       <div ref={pageRef} className={`mt-page${dropping ? ' dropping' : ''}${flow ? ' flow' : ''}`} onDragOver={(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDropping(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropping(false) }} onDrop={onDrop}>
         {phone && <div className="mt-meta">{meta}</div>}
