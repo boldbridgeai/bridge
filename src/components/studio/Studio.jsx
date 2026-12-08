@@ -17,6 +17,7 @@ import { YourFiles, useYourFiles, kindsHere, KIND_ICON, KIND_COLOR } from './Hom
 import Explorer from '../files/Explorer.jsx'
 import AiAssist from '../AiAssist.jsx'
 import { ShareDialog, SharesList } from '../Share.jsx'
+import { canShareOut } from '../../share/out.js'
 import { signedLine, placesLine } from './pdf/signed.js'
 import { ShareLinksSwitch } from '../settings/Sharing.jsx'
 import { useFeature } from '../../trials.js'
@@ -32,6 +33,8 @@ import './home.css'
 // keep every version (server/studio.js); anything else opens in Quick Look or its own app.
 // Ask an agent sends a change to one of your agents, and Studio shows it once the agent saves.
 // Each kind's editor loads only when a file of that kind opens.
+// Share, on a phone (share.jsx): loaded once it's asked for.
+const ShareStudio = lazy(() => import('./share.jsx'))
 const EDITORS = {
   doc: lazy(() => import('./editors/DocEditor.jsx')),
   sheet: lazy(() => import('./editors/SheetEditor.jsx')),
@@ -382,6 +385,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
   const [conflict, setConflict] = useState(null) // { by, name } changed on disk while yours is unsaved
   const [panel, setPanel] = useState(null) // 'versions'
   const [sharing, setSharing] = useState(false) // making a Share Link for it (Share.jsx)
+  const [sharingOut, setSharingOut] = useState(false) // Share, on a phone: to its share sheet (share.jsx)
   const shareOn = useFeature('share-links') // Share Links, on unless turned off (src/trials.js)
   const toolsCat = useTools() // Tools: the ones for this file, from its header (tools/toolsapi.js)
   // ...and ⌘K's, while it's open.
@@ -771,6 +775,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
           <span className="sd-head-icons">
             <button type="button" className={`win-btn${panel === 'versions' ? ' on' : ''}`} onClick={() => setPanel(panel === 'versions' ? null : 'versions')} aria-pressed={panel === 'versions'} title={t('Versions: yours, your agents\' and changes from outside')} aria-label={t('Versions')} disabled={!meta}><Icon name="clock" size={15} /></button>
             <a className="win-btn sd-dl-btn" href={rawUrl(f)} download={name} title={t('Download {name}', { name })} aria-label={t('Download')}><Icon name="download" size={15} /></a>
+            {f.root !== 'board' && canShareOut() && <button type="button" className="win-btn sd-shareout-btn" onClick={() => setSharingOut(true)} disabled={!meta} title={t('Share it from this phone, to another app or a person')} aria-label={t('Share…')}><Icon name="export" size={15} /></button>}
             {f.root !== 'board' && toolsCat && toolsFor(toolsCat, [{ name }]).length > 0 && <button type="button" className="win-btn sd-tools-btn" onClick={() => offerTools([{ root, path: rel, name }], 'menu')} disabled={!meta} title={t('Tools for this file: compress, convert, translate and more')} aria-label={t('Tools')}><Icon name="toolbox" size={15} /></button>}
             {f.root !== 'board' && shareOn && <button type="button" className="win-btn sd-share-btn" onClick={() => setSharing(true)} disabled={!meta} title={t('Share Link: view-only, always its latest, for people outside your devices')} aria-label={t('Share Link')}><Icon name="link" size={15} /></button>}
             <button type="button" className="win-btn sd-focus-btn" onClick={focus.enter} disabled={!meta} title={focusTip} aria-label={t('Focus')}><Icon name="focus" size={15} /></button>
@@ -779,6 +784,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
         </PaneHeader>
       )}
       {sharing && <ShareDialog what={{ kind: 'doc', root, path: rel, name }} onClose={() => setSharing(false)} />}
+      {sharingOut && meta && <Suspense fallback={null}><ShareStudio file={{ root, path: rel, name, ext: meta.ext, kind, size: meta.size }} handle={handle} dirty={dirty} onClose={() => setSharingOut(false)} /></Suspense>}
       {note && (
         <div className={`sd-bar sd-note-bar${note.error || note.bad ? ' bad' : ''}`} role={note.error || note.bad ? 'alert' : 'status'}>
           {note.info && <Icon name="info" size={13} />}

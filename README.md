@@ -529,6 +529,8 @@ Either way, choose what you're notified about in Settings › Notifications: an 
 - **Quiet while you're at the computer**: while Bridge AI is in front on your computer, or you typed or clicked in it in the last 2 minutes, your phone isn't notified (the computer's own notifications still are). **Notify my phone even when I'm at the computer** changes that.
 - **Mute an agent**: ⋯ › **Mute notifications** in its header or the sidebar, until you unmute it.
 
+**Share from the phone**: a meeting's ⋯ › **Share…** offers its notes as PDF or Word (made on the phone, in the meeting's order), the recording's sound as one file and each video of the screen, each with its size; a file in Studio's Files (its menu, or Quick Look), a Studio document (as PDF, Word or Markdown) and what a tool made have **Share…** too. What you pick comes to the phone with how far it's got and **Cancel**, then goes to the phone's own share sheet (Messages, Mail, Slack, WhatsApp, Save to Files, AirDrop on an iPhone; Android's share sheet), and nowhere else until you pick where. A video over 100 MB says how big it is first; a smaller video size is a recording setting (Settings › Meetings & Voice › Meetings › Screen recording). The apps delete their copy once it's shared (Android, the next time something is), and a phone's browser uses its own share sheet, or downloads it where it has none. The sound goes only to a phone you've kept in Bridge AI on the computer.
+
 ## Run it on an always-on machine
 
 Run Bridge AI on a device that stays on, and your agents keep working with your laptop closed. Your phone pairs with it like with any other computer, through your relay.
