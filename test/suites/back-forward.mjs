@@ -14,7 +14,7 @@
 // nothing, and Beta Features has no Back and Forward, Tab Groups, Recommended Settings or Files.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, browser, page, shot, sleep, changeAnswer, TEST, IS_MAC } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, sleep, changeAnswer, TEST, IS_MAC, tapPlace } from '../lib/harness.mjs'
 
 const { ok, done } = checks('back-forward')
 const kit = await startKit('back-forward')
@@ -326,10 +326,11 @@ try {
     const { ctx, p, errors } = await open({ phone: true, store: { [`cc-bot-assist-${HI}`]: 'shut' } })
     await p.locator('.tabbar').waitFor({ timeout: 20000 })
     ok((await p.locator('.nav-btn').count()) === 0, 'a phone: no ‹ and › in its top bar (its tabs are its way around)')
-    // Where the phone is: its tab, and in Bots, the view it shows.
+    // Where the phone is: its tab (or the place of More's), and in Bots, the view it shows.
     const where = () => p.evaluate(() => {
       const shown = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 }
-      const tab = document.querySelector('.tabbar [role="tab"][aria-selected="true"] .tab-label')?.textContent?.trim() || ''
+      const lit = document.querySelector('.tabbar [role="tab"][aria-selected="true"] .tab-label')?.textContent?.trim() || ''
+      const tab = lit === 'More' ? { studio: 'Studio', bots: 'Bots' }[document.querySelector('#m-panel')?.dataset.place] || lit : lit
       if (tab !== 'Bots') return tab
       if (shown('.bp .bp-name')) return `Bots › ${document.querySelector('.bp .bp-name').textContent.trim()}`
       if (shown('.bh[data-tab]')) return `Bots › ${document.querySelector('.bh[data-tab]').dataset.tab}`
@@ -342,9 +343,9 @@ try {
     const went = [first]
     await tab('agents').click()
     await there('Agents'); await settle(); went.push(await where())
-    await tab('studio').click()
+    await tapPlace(p, 'studio')
     await there('Studio'); await settle(); went.push(await where())
-    await tab('bots').click()
+    await tapPlace(p, 'bots')
     await there('Bots › bots'); await settle(); went.push(await where())
     await p.locator(`.bh .bo-card[data-bot="${HI}"]`).click()
     await there('Bots › Hiring'); await settle(); went.push(await where())
@@ -372,13 +373,14 @@ try {
     const { ctx, p, errors } = await open({ phone: true, store: { [`cc-bot-assist-${HI}`]: 'shut' } })
     await p.locator('.tabbar').waitFor({ timeout: 20000 })
     await sleep(1700)
-    const tab = () => p.evaluate(() => document.querySelector('.tabbar [role="tab"][aria-selected="true"] .tab-label')?.textContent?.trim() || '')
+    // (The tab lit, or the place of More's showing.)
+    const tab = () => p.evaluate(() => { const lit = document.querySelector('.tabbar [role="tab"][aria-selected="true"] .tab-label')?.textContent?.trim() || ''; return lit === 'More' ? { studio: 'Studio', bots: 'Bots' }[document.querySelector('#m-panel')?.dataset.place] || lit : lit })
     const first = await tab()
     const url = p.url()
     await p.locator('.tabbar [role="tab"][data-tab="agents"]').click(); await settle()
-    await p.locator('.tabbar [role="tab"][data-tab="studio"]').click()
+    await tapPlace(p, 'studio')
     await p.locator('.sd-home').waitFor({ timeout: 8000 }); await settle()
-    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+    await tapPlace(p, 'bots')
     await p.locator('.bh[data-tab="bots"]').waitFor({ timeout: 8000 }); await settle()
     const went = []
     for (const want of ['Studio', 'Agents', first]) {
@@ -402,7 +404,7 @@ try {
     await sleep(1700)
     await p.locator('.tabbar [role="tab"][data-tab="agents"]').click()
     await p.locator('.m-body .pane.board').waitFor({ timeout: 8000 }); await settle()
-    await p.locator('.tabbar [role="tab"][data-tab="bots"]').click()
+    await tapPlace(p, 'bots')
     await p.locator(`.bh .bo-card[data-bot="${HI}"]`).waitFor({ timeout: 10000 }); await settle()
     await p.locator(`.bh .bo-card[data-bot="${HI}"]`).click()
     await p.locator('.bp .bp-name').waitFor({ timeout: 10000 }); await settle()

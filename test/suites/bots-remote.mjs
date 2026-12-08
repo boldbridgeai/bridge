@@ -24,7 +24,7 @@
 //   Bots off: none of it there, from the phone or Studio.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, startDiscord, startTeams, checks, until, sleep, browser, page, shot, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startRelay, startDiscord, startTeams, checks, until, sleep, browser, page, shot, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, IS_WIN, tapPlace } from '../lib/harness.mjs'
 import { botKit, openBot, askOnce, answerIn, newBotChat } from '../lib/bots.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
@@ -535,8 +535,7 @@ try {
     const tab = (id) => f.locator(`.tabbar [role="tab"][data-tab="${id}"]`)
     await tab('agents').click()
     await sleep(500)
-    await tab('bots').click()
-    await tab('bots').click() // (again: its top)
+    await tapPlace(f, 'bots', { again: true }) // (again: its top)
     await f.locator('.bh .bo-card', { hasText: 'Harbor Desk' }).first().waitFor({ timeout: 10000 }); await sleep(500)
     await f.locator('.bh .bo-card', { hasText: 'Harbor Desk' }).first().click()
     await f.locator('.bp').first().waitFor({ timeout: 10000 }); await sleep(500)

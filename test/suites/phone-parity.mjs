@@ -2,31 +2,34 @@
 // (the views in tabs, App.jsx VIEWS; ⌘K's actions; Settings' sections; the sidebar's rows and
 // tools) with the taps that reach it on a phone, or why a phone has no use for it. This fails when
 // the desktop has a place that isn't listed here, so nothing new can ship on the desktop alone: give
-// it a phone path (a tab of its own, src/components/PhoneTabs.jsx, or a place in another tab) and
-// add it here. Each path is then followed on a phone, 375 and 430 px wide: every tap is there, and
-// the place opens. Usage has a tab of its own (Home on or off), opening it straight away, not through
+// it a phone path (one of the phone's five tabs or a place in More's sheet, src/components/
+// PhoneTabs.jsx, or a place reached from one, or Search) and add it here. Each path is then followed
+// on a phone, 375 and 430 px wide: every tap is there, and the place opens. The tabs are Today (Home
+// turned off; Home with it on), Chief, Agents, Meetings and More, and More's sheet has Tools, Studio,
+// Devices, Usage and Settings (and Bots with it on). Usage opens from More straight away, not through
 // Today, and ⌘K's Show usage and Usage stats and history open it on a phone. Then Whiteboards on the
-// phone, in Studio (no Whiteboards tab, nor a Dictations tab: Dictations is a tab of Meetings; nor a
-// Folders tab: Studio's home is your folders): the list, picked in Studio's sidebar, a board opened
-// from it (with its way back to Studio), and AI Assist's Draw this; Share Links, a beta feature, on a
+// phone, in Studio (no Whiteboards place, nor a Dictations one: Dictations is a tab of Meetings; nor
+// Folders: Studio's home is your folders): the list, picked in Studio's sidebar, a board opened from
+// it (with its way back to Studio), and AI Assist's Draw this; Share Links, a beta feature, on a
 // phone as on a computer: its switch at the top of Settings › Devices & Access › Share Links over the
-// links, turned on from there, and its switch first in Studio ›
-// Shared; a phone that had the old Terminals tab open gets the Terminals tab.
+// links, turned on from there, and its switch first in Studio › Shared; a phone that had the old
+// Terminals tab open gets Terminals.
 //
-// Then Settings, as a phone's settings, in its tab: it opens at the list of every section (a whole
+// Then Settings, as a phone's settings, from More: it opens at the list of every section (a whole
 // row each, with its icon and what's in it), a section opens full width under ‹ Settings and its
-// name (no close: it's a place, as the other tabs are), and ‹ Settings goes back to the list. Opened
-// at a section (a link to it, ⌘K, a link from inside Settings, even to the section it opened at), it
+// name (no close: it's a place, as the others are), and ‹ Settings goes back to the list. Opened at
+// a section (a link to it, ⌘K, a link from inside Settings, even to the section it opened at), it
 // lands there with ‹ Settings. Nothing wider than the phone, cut off or smaller than a 40 px target. A
 // beta feature's section (Bots) is listed, marked Beta, whether it's on or not. On a desktop it's as
 // it is there: You, with the sections down the left.
 //
-// A path is what's tapped, from the row of tabs: a tab by its name, then the buttons in it by name.
-// A beta feature's paths (trial: its id) are followed with it on, and Home's (trial: 'home', on unless
-// it's turned off) with it on: then Home is the first tab, which is checked then too. The rest are
-// followed with Home turned off. One marked mac (Mail, its ⌘K actions and Settings › Mail & Calendar)
-// is only there, and followed, on a Mac. "Search › x" types x in the top bar's search, which must
-// offer it (for actions rather than places); "Settings › x" is the Settings tab, then its section x.
+// A path is what's tapped, from the tabs: a tab by its name (More, then a place in its sheet by its
+// name), then the buttons in it by name. A beta feature's paths (trial: its id) are followed with it
+// on, and Home's (trial: 'home', on unless it's turned off) with it on: then Home is the first tab,
+// which is checked then too. The rest are followed with Home turned off. One marked mac (Mail, its ⌘K
+// actions and Settings › Mail & Calendar) is only there, and followed, on a Mac. "Search › x" types x
+// in the top bar's search, which must offer it (for actions rather than places), and with shows,
+// opens it there; "More › Settings › x" is Settings from More, then its section x.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, browser, page, shot, phoneFaults, withoutCutOff, ROOT, IS_MAC } from '../lib/harness.mjs'
@@ -41,10 +44,10 @@ const PATHS = {
   // Meetings, with Dictations a tab of it.
   'view:meetings': { phone: 'Meetings', shows: '.m-meetings' },
   // Studio, its home every file on your computers (Folders until 3.19).
-  'view:studio': { phone: 'Studio', shows: '.sd-home' },
+  'view:studio': { phone: 'More › Studio', shows: '.sd-home' },
   'view:map': { phone: 'Agents › Map', shows: '.am' },
-  // Tools (on unless turned off in Settings › You or its tile's menu on Home): its page, in its tab.
-  'view:tools': { phone: 'Tools', shows: '.tl-page .tl-tile' },
+  // Tools (on unless turned off in Settings › You or its tile's menu on Home): its page, from More.
+  'view:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   // Issues: the GitHub issues and pull requests of the repos your agents work in, beside them.
   'view:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
   // ⌘K's actions (App.jsx paletteActions).
@@ -63,32 +66,35 @@ const PATHS = {
   'a:dictations': { phone: 'Meetings › Dictations', shows: '.dc-home, .dc-empty, .dc-body' },
   'a:memory': { phone: 'Meetings › Memory', shows: '.m-meetings .mt-view .mm-page' },
   // Whiteboards are in Studio (its Files, at Whiteboards).
-  'a:boards': { phone: 'Studio', shows: '.sd-home' },
-  'a:studio': { phone: 'Studio', shows: '.sd-home' },
-  'a:tools': { phone: 'Tools', shows: '.tl-page .tl-tile' },
-  'a:map': { phone: 'Agent Map', shows: '.am' },
+  'a:boards': { phone: 'More › Studio', shows: '.sd-home' },
+  'a:studio': { phone: 'More › Studio', shows: '.sd-home' },
+  'a:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
+  'a:map': { phone: 'Agents › Map', shows: '.am' },
+  // On a phone only: every agent's terminal, live.
+  'a:terminals': { phone: 'Search › Terminals', shows: '.m-place .terms' },
   'a:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
-  'a:needs': { phone: 'Needs You', shows: '.m-body > .ny-panel.in-tab' },
-  'a:history': { phone: 'History', shows: '.m-body > .modal.history.in-tab' },
+  // (And the top bar's chip, while something waits on you.)
+  'a:needs': { phone: 'Search › Needs You', shows: '.m-body > .ny-panel.in-tab' },
+  'a:history': { phone: 'Search › Search history and closed agents', shows: '.m-body > .modal.history.in-tab' },
   'a:cloud': { phone: 'Search › New cloud agent' },
   'a:chat': { phone: 'Search › New chat' },
   'a:terminal': { phone: 'Search › New terminal' },
-  'a:settings': { phone: 'Settings', shows: '.m-body > .modal.settings.in-tab' },
-  'a:providers': { phone: 'Settings › Agents & Models › Model Providers' },
-  'a:accounts': { phone: 'Settings › Agents & Models › Model Providers' },
+  'a:settings': { phone: 'More › Settings', shows: '.m-body > .modal.settings.in-tab' },
+  'a:providers': { phone: 'More › Settings › Agents & Models › Model Providers' },
+  'a:accounts': { phone: 'More › Settings › Agents & Models › Model Providers' },
   'a:add-account': { phone: 'Search › Add another account' },
-  'a:mcp': { phone: 'Settings › Agents & Models › MCP Servers' },
-  'a:passit': { phone: 'Settings › Devices & Access › Pass It' },
-  'a:filemap': { phone: 'Studio › File Map' },
-  // A beta feature's (Bots): a phone's way to them is its Bots tab, its three tabs and New bot.
-  'a:bots': { phone: 'Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
-  'a:new-bot': { phone: 'Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
+  'a:mcp': { phone: 'More › Settings › Agents & Models › MCP Servers' },
+  'a:passit': { phone: 'More › Settings › Devices & Access › Pass It' },
+  'a:filemap': { phone: 'More › Studio › File Map' },
+  // A beta feature's (Bots): a phone's way to them is More's Bots, its three tabs and New bot.
+  'a:bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
+  'a:new-bot': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
   // The config file is About & Updates', under Advanced.
-  'a:config': { phone: 'Settings › About & Updates' },
+  'a:config': { phone: 'More › Settings › About & Updates' },
   'a:mate': { phone: 'Chief', shows: '.mate-hero, .console' },
-  'a:view': { none: 'The live Herdr view needs a wide screen; a phone has every terminal in its Terminals tab' },
-  'a:rail': { none: 'The sidebar is the desktop\'s; on a phone its rows are the tabs' },
-  'a:appearance': { phone: 'Settings › You' },
+  'a:view': { none: 'The live Herdr view needs a wide screen; a phone has every terminal in Terminals (Search › Terminals)' },
+  'a:rail': { none: 'The sidebar is the desktop\'s; on a phone its rows are the tabs and More' },
+  'a:appearance': { phone: 'More › Settings › You' },
   'a:topbar': { none: 'What\'s pinned to the desktop\'s top bar; a phone\'s bar keeps to what needs you now, the rest in Today and a line under it' },
   'a:theme': { phone: 'Search › Color mode' },
   'a:ideas': { phone: 'Search › Add an idea' },
@@ -102,57 +108,58 @@ const PATHS = {
   'a:markets': { phone: 'Today › Markets' },
   'a:routines': { phone: 'Search › Show routines' },
   'a:new-routine': { phone: 'Search › New routine' },
-  'a:usage': { phone: 'Usage', shows: '.m-place .ustats' },
-  'a:stats': { phone: 'Usage', shows: '.m-place .ustats' },
+  'a:usage': { phone: 'More › Usage', shows: '.m-place .ustats' },
+  'a:stats': { phone: 'More › Usage', shows: '.m-place .ustats' },
   'a:tour': { phone: 'Search › Take the tour' },
-  'a:help': { phone: 'Help', shows: '.m-body > .modal.manual.in-tab' },
+  'a:help': { phone: 'Search › Help', shows: '.m-body > .modal.manual.in-tab' },
   // Settings' sections and their tabs (Settings.jsx SECTIONS); a tab's id opens its section at it.
-  'settings:you': { phone: 'Settings › You' },
-  'settings:agents-models': { phone: 'Settings › Agents & Models' },
-  'settings:agents': { phone: 'Settings › Agents & Models › Agents' },
-  'settings:providers': { phone: 'Settings › Agents & Models › Model Providers' },
-  'settings:models': { phone: 'Settings › Agents & Models › Which Model Does What' },
-  'settings:mcp': { phone: 'Settings › Agents & Models › MCP Servers' },
-  'settings:meetings-voice': { phone: 'Settings › Meetings & Voice' },
-  'settings:meetings': { phone: 'Settings › Meetings & Voice › Meetings' },
-  'settings:dictation': { phone: 'Settings › Meetings & Voice › Dictation' },
+  'settings:you': { phone: 'More › Settings › You' },
+  'settings:agents-models': { phone: 'More › Settings › Agents & Models' },
+  'settings:agents': { phone: 'More › Settings › Agents & Models › Agents' },
+  'settings:providers': { phone: 'More › Settings › Agents & Models › Model Providers' },
+  'settings:models': { phone: 'More › Settings › Agents & Models › Which Model Does What' },
+  'settings:mcp': { phone: 'More › Settings › Agents & Models › MCP Servers' },
+  'settings:meetings-voice': { phone: 'More › Settings › Meetings & Voice' },
+  'settings:meetings': { phone: 'More › Settings › Meetings & Voice › Meetings' },
+  'settings:dictation': { phone: 'More › Settings › Meetings & Voice › Dictation' },
   // Ask From Any App (a Beta Feature of the desktop app's): its switch, keys and your reminders, there
   // on a phone too, to turn on, and to tick off, put off or delete a reminder away from the computer.
-  'settings:ask': { phone: 'Settings › Meetings & Voice › Ask From Any App', shows: '.modal.settings .st-tabs [role="tab"]:has-text("Ask From Any App")' },
-  'settings:voice': { phone: 'Settings › Meetings & Voice › Speech Models' },
-  'settings:spoken': { phone: 'Settings › Meetings & Voice › Spoken Answers' },
-  'settings:mail': { phone: 'Settings › Mail & Calendar', mac: true },
-  'settings:studio': { phone: 'Settings › Studio', shows: '[data-setting="ask-before-signing"]' },
+  'settings:ask': { phone: 'More › Settings › Meetings & Voice › Ask From Any App', shows: '.modal.settings .st-tabs [role="tab"]:has-text("Ask From Any App")' },
+  'settings:voice': { phone: 'More › Settings › Meetings & Voice › Speech Models' },
+  'settings:spoken': { phone: 'More › Settings › Meetings & Voice › Spoken Answers' },
+  'settings:mail': { phone: 'More › Settings › Mail & Calendar', mac: true },
+  'settings:studio': { phone: 'More › Settings › Studio', shows: '[data-setting="ask-before-signing"]' },
   // A beta feature's section: there, marked Beta, on or off (its switch is in it).
-  'settings:bots': { phone: 'Settings › Bots' },
-  'settings:devices': { phone: 'Settings › Devices & Access' },
-  'settings:phone': { phone: 'Settings › Devices & Access › Phone' },
-  'settings:machines': { phone: 'Settings › Devices & Access › Computers' },
-  'settings:remote': { phone: 'Settings › Devices & Access › Remote Access' },
-  'settings:sharing': { phone: 'Settings › Devices & Access › Share Links' },
-  'settings:passit': { phone: 'Settings › Devices & Access › Pass It' },
-  'settings:notifications': { phone: 'Settings › Notifications' },
+  'settings:bots': { phone: 'More › Settings › Bots' },
+  'settings:devices': { phone: 'More › Settings › Devices & Access' },
+  'settings:phone': { phone: 'More › Settings › Devices & Access › Phone' },
+  'settings:machines': { phone: 'More › Settings › Devices & Access › Computers' },
+  'settings:remote': { phone: 'More › Settings › Devices & Access › Remote Access' },
+  'settings:sharing': { phone: 'More › Settings › Devices & Access › Share Links' },
+  'settings:passit': { phone: 'More › Settings › Devices & Access › Pass It' },
+  'settings:notifications': { phone: 'More › Settings › Notifications' },
   // Account & Backup: Back Up & Move until Bold Bridge accounts exist, its Account tab theirs
   // (server/account.js: account-ui follows it on a phone, and each way into the section and its tabs).
-  'settings:account-backup': { phone: 'Settings › Back Up & Move' },
-  'settings:account': { phone: 'Settings › Account & Backup › Account', accounts: true },
-  'settings:backup': { phone: 'Settings › Back Up & Move' },
-  'settings:about': { phone: 'Settings › About & Updates' },
+  'settings:account-backup': { phone: 'More › Settings › Back Up & Move' },
+  'settings:account': { phone: 'More › Settings › Account & Backup › Account', accounts: true },
+  'settings:backup': { phone: 'More › Settings › Back Up & Move' },
+  'settings:about': { phone: 'More › Settings › About & Updates' },
   // The sidebar's rows and tools, by their names (Rail.jsx).
   'rail:Home': { phone: 'Home', shows: '.hm', trial: 'home' },
   'rail:New': { phone: 'Agents › New', shows: '.home-title' },
   'rail:Chief of Staff': { phone: 'Chief', shows: '.mate-hero, .console' },
   'rail:Meetings': { phone: 'Meetings', shows: '.m-meetings' },
   'rail:Record a meeting now': { phone: 'Meetings', shows: '.m-meetings button:has-text("Start recording")' },
-  'rail:Studio': { phone: 'Studio', shows: '.sd-home' },
-  'rail:Tools': { phone: 'Tools', shows: '.tl-page .tl-tile' },
-  'rail:Devices': { phone: 'Settings › Devices & Access › Computers' },
+  'rail:Studio': { phone: 'More › Studio', shows: '.sd-home' },
+  'rail:Tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
+  // More's Devices: Settings at Devices & Access, at Computers.
+  'rail:Devices': { phone: 'More › Devices', shows: '.modal.settings .st-tabs [role="tab"][data-tab="machines"][aria-selected="true"]' },
   'rail:New space': { phone: 'Search › New agent with all the options' },
   'rail:New terminal': { phone: 'Search › New terminal' },
-  'rail:History': { phone: 'History', shows: '.m-body > .modal.history.in-tab' },
-  // The sidebar's Bots (a beta feature), and its +: the Bots tab on a phone, its three tabs and New bot.
-  'rail:Bots': { phone: 'Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
-  'rail:New bot': { phone: 'Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
+  'rail:History': { phone: 'Search › Search history and closed agents', shows: '.m-body > .modal.history.in-tab' },
+  // The sidebar's Bots (a beta feature), and its +: More's Bots on a phone, its three tabs and New bot.
+  'rail:Bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
+  'rail:New bot': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
   'rail:Collapse all spaces': { none: 'Spaces fold in the sidebar; a phone lists the agents in Agents' },
   'rail:Expand all spaces': { none: 'Spaces fold in the sidebar; a phone lists the agents in Agents' },
 }
@@ -216,26 +223,54 @@ try {
   await desk.ctx.close()
 
   // ---------- each path, followed on a phone ----------
-  const TABS = ['Chief', 'Agents', 'Meetings', 'Today', 'Needs You', 'Studio', 'Tools', 'Terminals', 'Agent Map', 'Usage', 'History', 'Settings', 'Help']
+  const TABS = ['Today', 'Chief', 'Agents', 'Meetings', 'More']
+  const MORE = ['Tools', 'Studio', 'Devices', 'Usage', 'Settings']
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  // A tab by its name, whole (Agents isn't Agent Map), and each tab's name in the row.
+  // A tab by its name, whole, and each tab's name in the row; a place in More's sheet by its name.
   const tab = (p, name) => p.locator('.tabbar [role="tab"]', { has: p.locator('.tab-label', { hasText: new RegExp(`^${esc(name)}$`) }) })
   const tabNames = async (p) => (await p.locator('.tabbar [role="tab"] .tab-label').allInnerTexts()).map((x) => x.trim())
   const tabOn = async (p) => (await p.locator('.tabbar [role="tab"][aria-selected="true"] .tab-label').innerText().catch(() => '')).trim()
+  const placeOn = (p) => p.locator('#m-panel').getAttribute('data-place').catch(() => null)
+  const inMore = (p, name) => p.locator('.more-sheet .more-item', { has: p.locator('.more-label', { hasText: new RegExp(`^${esc(name)}$`) }) })
+  const moreNames = async (p) => {
+    await tab(p, 'More').click()
+    await p.locator('.more-sheet .more-item').first().waitFor({ timeout: 5000 }).catch(() => {})
+    const names = (await p.locator('.more-sheet .more-label').allInnerTexts()).map((x) => x.trim())
+    await p.keyboard.press('Escape')
+    await until(async () => !(await p.locator('.more-back').count()), 3000, 50)
+    return names
+  }
+  // A place from More: More, then the place in its sheet.
+  const fromMore = async (p, name) => {
+    await tab(p, 'More').click()
+    if (!(await inMore(p, name).first().waitFor({ timeout: 4000 }).then(() => true, () => false))) return false
+    await inMore(p, name).first().click()
+    return true
+  }
   // Settings showing a section on a phone: its name over it, with ‹ Settings beside.
   const at = (p, name, ms) => until(async () => (await p.locator('.st-bar h3').innerText().catch(() => '')).trim() === name && p.locator('.st-bar .st-back').isVisible(), ms)
-  const follow = async (p, route, tabs = TABS) => {
-    const [first, ...rest] = route.split(' › ')
+  const follow = async (p, route, tabs = TABS, shows = null) => {
+    let [first, ...rest] = route.split(' › ')
     if (first === 'Search') {
       await p.locator('.search-btn').click()
       await p.locator('.palette input').fill(rest.join(' › '))
-      return p.locator('.pal-item', { hasText: rest.join(' › ') }).first().waitFor({ timeout: 4000 }).then(() => null, () => `Search doesn't offer "${rest.join(' › ')}"`)
+      const item = p.locator('.pal-item', { hasText: rest.join(' › ') }).first()
+      if (!(await item.waitFor({ timeout: 4000 }).then(() => true, () => false))) return `Search doesn't offer "${rest.join(' › ')}"`
+      // (A place opened there, from ⌘K's actions rather than the manual's answers; an action, offered
+      // only: starting a terminal isn't for here.)
+      if (shows) await p.locator('.pal-item[data-id^="a:"]', { hasText: rest.join(' › ') }).first().click()
+      return null
     }
     if (!tabs.includes(first)) return `"${first}" isn't a tab`
-    // Tapped twice, as a tab tapped while it's open goes back to its top: Studio keeps the file it
+    // Tapped twice, as a place tapped while it's open goes back to its top: Studio keeps the file it
     // last showed across a reload, which isn't where a path starts.
-    await tab(p, first).click()
-    await tab(p, first).click()
+    if (first === 'More') {
+      first = rest.shift()
+      for (let i = 0; i < 2; i++) if (!(await fromMore(p, first))) return `More has no "${first}"`
+    } else {
+      await tab(p, first).click()
+      await tab(p, first).click()
+    }
     if (first === 'Settings' && rest.length) {
       const row = p.locator('.m-body .modal.settings .st-list-row', { has: p.locator('b', { hasText: new RegExp(`^${esc(rest[0])}(\\s*beta)?$`, 'i') }) })
       if (!(await row.first().waitFor({ timeout: 4000 }).then(() => true, () => false))) return `Settings lists no "${rest[0]}"`
@@ -254,19 +289,21 @@ try {
     await ph.p.setViewportSize({ width, height: 860 })
     await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
     const tabs = await tabNames(ph.p)
-    ok(tabs.join('|') === TABS.join('|'), `${width}: one row of tabs with every place, and no More`, tabs)
+    ok(tabs.join('|') === TABS.join('|'), `${width}: five tabs, Today (Home turned off), Chief, Agents, Meetings and More`, tabs)
+    const more = await moreNames(ph.p)
+    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Studio, Devices, Usage and Settings (Bots off here)`, more)
     const routes = [...new Map(Object.values(PATHS).filter((x) => x.phone && !x.trial && !x.accounts && (!x.mac || IS_MAC)).map((x) => [`${x.phone}|${x.shows || ''}`, x])).values()]
     const bad = []
     for (const r of routes) {
       await ph.p.goto(kit.url)
       await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
-      const why = await follow(ph.p, r.phone).catch((e) => e.message)
+      const why = await follow(ph.p, r.phone, TABS, r.shows).catch((e) => e.message)
       if (why) { bad.push(`${r.phone}: ${why}`); continue }
       if (r.shows && !(await ph.p.locator(r.shows).first().waitFor({ timeout: 8000 }).then(() => true, () => false))) bad.push(`${r.phone}: ${r.shows} doesn't show`)
     }
     ok(!bad.length, `${width}: every path is there on the phone and opens its place (${routes.length} of them)`, bad)
 
-    // ⌘K's usage on a phone: the Usage tab, from another tab.
+    // ⌘K's usage on a phone: Usage (More's), from another tab.
     const notThere = []
     for (const label of ['Show usage', 'Usage stats and history']) {
       await ph.p.goto(kit.url)
@@ -275,16 +312,16 @@ try {
       await ph.p.locator('.search-btn').click()
       await ph.p.locator('.palette input').fill(label)
       await ph.p.locator('.pal-item', { hasText: label }).first().click({ timeout: 4000 }).catch(() => {})
-      const there = await until(async () => (await tabOn(ph.p)) === 'Usage' && ph.p.locator('.m-place .ustats').isVisible(), 8000)
+      const there = await until(async () => (await tabOn(ph.p)) === 'More' && (await placeOn(ph.p)) === 'usage' && ph.p.locator('.m-place .ustats').isVisible(), 8000)
       if (!there) notThere.push(label)
     }
-    ok(!notThere.length, `${width}: ⌘K's Show usage and Usage stats and history open the Usage tab`, notThere)
+    ok(!notThere.length, `${width}: ⌘K's Show usage and Usage stats and history open Usage, More lit`, notThere)
 
     // ---------- Settings, as a phone's settings ----------
     await ph.p.goto(kit.url)
     await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
-    await tab(ph.p, 'Settings').click()
-    await tab(ph.p, 'Settings').click()
+    await fromMore(ph.p, 'Settings')
+    await fromMore(ph.p, 'Settings')
     await ph.p.locator('.modal.settings .st-list-row').first().waitFor({ timeout: 8000 }).catch(() => {})
     const sheet = () => ph.p.evaluate(() => {
       const m = document.querySelector('.modal.settings')
@@ -303,7 +340,7 @@ try {
     const listed = list.rows.length === named.length && named.every((s, i) => list.rows[i].name === s.name && list.rows[i].hint === s.hint && list.rows[i].beta === s.beta)
     const desktopAsThere = deskSettings.title === 'You' && deskSettings.nav.join('|') === named.map((s) => s.name).join('|') && !deskSettings.bar
     ok(listed && list.rows.every((x) => x.icon && x.h >= 44 && x.inside) && list.title === 'Settings' && !list.back && list.closes === 0 && !list.tabs && list.full && desktopAsThere,
-      `${width}: the Settings tab opens at the list of its sections in Title Case (the same ones as on a desktop, a beta feature's marked Beta), a whole row each (44 px or more) with its icon and what's in it, under Settings with no close (a place, as the other tabs are), rather than a strip of tabs (on a desktop: You, with the sections down the left)`, { list, named, deskSettings })
+      `${width}: Settings, from More, opens at the list of its sections in Title Case (the same ones as on a desktop, a beta feature's marked Beta), a whole row each (44 px or more) with its icon and what's in it, under Settings with no close (a place, as the others are), rather than a strip of tabs (on a desktop: You, with the sections down the left)`, { list, named, deskSettings })
     let f = await phoneFaults(ph.p, '.modal.settings')
     ok(!Object.keys(f).length, `${width}: the list fits the phone (nothing wider, past its edge, sideways or cut off; each target 40 px and uncovered)`, f)
     await shot(ph.p, `${tag}phone-settings-${width}`)
@@ -322,10 +359,10 @@ try {
     // Another tab, and Settings again: where it was left.
     await tap(tab(ph.p, 'Chief'))
     const left = !!(await until(async () => !(await ph.p.locator('.modal.settings').count()), 4000))
-    await tap(tab(ph.p, 'Settings'))
+    await fromMore(ph.p, 'Settings').catch(() => {})
     await ph.p.locator('.modal.settings .st-list-row').first().waitFor({ timeout: 4000 }).catch(() => {})
     const again = await sheet()
-    ok(backed.title === 'Settings' && backed.rows.length === named.length && !backed.back && left && again.title === 'Settings' && again.rows.length === named.length, `${width}: ‹ Settings goes back to the list; another tab leaves Settings, and its tab shows it again where it was`, { backed, left, again })
+    ok(backed.title === 'Settings' && backed.rows.length === named.length && !backed.back && left && again.title === 'Settings' && again.rows.length === named.length, `${width}: ‹ Settings goes back to the list; another tab leaves Settings, and More's Settings shows it again where it was`, { backed, left, again })
 
     // Opened at a section: there, with ‹ Settings back to the list. A link to it (from Meetings, the
     // tour, a fix), ⌘K, a link from inside Settings, and a link to the section it opened at.
@@ -357,15 +394,16 @@ try {
     await ph.p.goto(kit.url)
     await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
     const each = await ph.p.evaluate(() => [...document.querySelectorAll('.tabbar [role="tab"]')].map((e) => { const r = e.getBoundingClientRect(); return { name: e.querySelector('.tab-label').innerText, h: Math.round(r.height), w: Math.round(r.width) } }))
-    ok(each.length === TABS.length && each.every((r) => r.h >= 44 && r.w >= 44), `${width}: each tab at least 44 px each way`, each)
+    ok(each.length === TABS.length && each.every((r) => r.h >= 44 && r.w >= 44), `${width}: each of the five tabs at least 44 px each way`, each)
     ok(await ph.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${width}: nothing wider than the phone`)
     await shot(ph.p, `${tag}phone-tabs-${width}`)
 
     // Whiteboards, in Studio: the list, a board from it, its way back, and AI Assist's Draw this.
-    ok(each.filter((r) => r.name === 'Studio').length === 1 && !each.some((r) => ['Whiteboards', 'Dictations', 'Files', 'Folders'].includes(r.name)), `${width}: a Studio tab, one place for your files, and no Whiteboards, Dictations, Files or Folders tab`, each.map((r) => r.name))
-    await tab(ph.p, 'Studio').click()
+    const all = [...each.map((r) => r.name), ...(await moreNames(ph.p))]
+    ok(all.filter((r) => r === 'Studio').length === 1 && !all.some((r) => ['Whiteboards', 'Dictations', 'Files', 'Folders'].includes(r)), `${width}: Studio in More, one place for your files, and no Whiteboards, Dictations, Files or Folders among the tabs or in More`, all)
+    await fromMore(ph.p, 'Studio')
     await ph.p.waitForSelector('.sd-home', { timeout: 15000 })
-    ok(await ph.p.locator('.m-place .sd-home').isVisible() && !(await ph.p.locator('.m-place > .m-view-back').count()), `${width}: Studio opens in its tab, nothing over it`)
+    ok(await ph.p.locator('.m-place .sd-home').isVisible() && !(await ph.p.locator('.m-place > .m-view-back').count()), `${width}: Studio opens from More, nothing over it`)
     // Its lists and folders are its own sidebar, a screen of its own on a phone (its back arrow).
     await ph.p.locator('.fx-bar button[aria-label="All locations"]').click()
     ok(await ph.p.locator('.fx.narrow .fx-side-row[data-label="Home"]').waitFor({ timeout: 8000 }).then(() => true, () => false), `${width}: its sidebar has Studio's lists and your folders`)
@@ -373,8 +411,8 @@ try {
     await ph.p.waitForSelector('.sd-home .wb-home', { timeout: 15000 })
     ok(!!(await until(() => ph.p.locator('.sd-home .wb-card', { hasText: board }).count(), 8000)) && await ph.p.locator('.sd-home .wb-ask textarea').isVisible(), `${width}: Studio's Whiteboards lists your boards, with what to draw above them`)
     await ph.p.locator('.wb-card', { hasText: board }).locator('.wb-thumb').click()
-    ok(!!(await until(() => ph.p.locator('.excalidraw canvas').count(), 30000)), `${width}: a board opens from the list, in Studio's tab`)
-    ok((await tabOn(ph.p)) === 'Studio' && !(await ph.p.locator('.m-place > .m-view-back').count()), `${width}: still Studio's tab, with the board's own way back only`)
+    ok(!!(await until(() => ph.p.locator('.excalidraw canvas').count(), 30000)), `${width}: a board opens from the list, in Studio`)
+    ok((await tabOn(ph.p)) === 'More' && (await placeOn(ph.p)) === 'studio' && !(await ph.p.locator('.m-place > .m-view-back').count()), `${width}: still Studio, More lit, with the board's own way back only`)
     await ph.p.locator('.wb-view .pane-extras button[aria-label="AI Assist"]').click()
     await ph.p.locator('.ai-menu button', { hasText: 'Draw this' }).click()
     ok(!!(await until(() => ph.p.locator('.wb-draw textarea').isVisible(), 8000)), `${width}: AI Assist's Draw this opens on the board`)
@@ -383,8 +421,8 @@ try {
     ok(!!(await until(() => ph.p.locator('.sd-home .wb-home').isVisible(), 8000)), `${width}: and its Back goes to the list, in Studio`)
     await ph.p.locator('.wb-card', { hasText: board }).locator('.wb-thumb').click()
     await until(() => ph.p.locator('.excalidraw canvas').count(), 30000)
-    await tab(ph.p, 'Studio').click()
-    ok(!!(await until(async () => await ph.p.locator('.sd-home').isVisible() && !(await ph.p.locator('.excalidraw canvas').count()), 8000)), `${width}: Studio tapped again goes back to its home`)
+    await fromMore(ph.p, 'Studio')
+    ok(!!(await until(async () => await ph.p.locator('.sd-home').isVisible() && !(await ph.p.locator('.excalidraw canvas').count()), 8000)), `${width}: More's Studio tapped again goes back to its home`)
     // (Going from one path to the next loads the page again, cutting off its requests and any part of
     // the app still loading, which WebKit reports as errors. A part that can't load at all fails the
     // path's own check above.)
@@ -393,21 +431,21 @@ try {
   }
 
   // ---------- Home on, as it is unless turned off ----------
-  // Home is the first tab and where the phone opens, Today a tab still: each of Home's paths, and
-  // Today's and Usage's.
+  // Home is the first tab and where the phone opens: each of Home's paths, and Today's (from Search,
+  // with Home on) and Usage's (More's).
   await kit.api('/settings', { home: { on: true } }, 'PATCH')
   {
-    const HOME_TABS = ['Home', ...TABS]
+    const HOME_TABS = ['Home', ...TABS.slice(1)]
     const ph = await page(b, kit.url, { phone: true })
     await ph.p.setViewportSize({ width: 375, height: 860 })
     await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
     // (The tabs are the usual ones until the page has its settings, a moment after it opens.)
     await until(async () => (await tabNames(ph.p)).join('|') === HOME_TABS.join('|'), 10000)
     const tabs = await tabNames(ph.p)
-    ok(tabs.join('|') === HOME_TABS.join('|'), 'Home on: Home is the first tab, then the rest (Today one of them)', tabs)
+    ok(tabs.join('|') === HOME_TABS.join('|'), 'Home on: Home is the first tab, then Chief, Agents, Meetings and More', tabs)
     ok(!!(await until(() => ph.p.locator('.hm').isVisible(), 10000)), 'and the phone opens at Home')
-    const today = [['Today', '.m-today'], ...(IS_MAC ? [['Today › Calendar', '.m-today'], ['Today › Mail', '.m-today']] : []),
-      ['Usage', '.m-place > .ustats']].map(([phone, shows]) => ({ phone, shows }))
+    const today = [['Search › Markets & news', '.m-today'], ...(IS_MAC ? [['Search › Open calendar', '.m-today'], ['Search › Open mail', '.m-today']] : []),
+      ['More › Usage', '.m-place > .ustats']].map(([phone, shows]) => ({ phone, shows }))
     const routes = [...new Map([...Object.values(PATHS).filter((x) => x.trial === 'home'), ...today].map((x) => [`${x.phone}|${x.shows || ''}`, x])).values()]
     const bad = []
     for (const r of routes) {
@@ -415,7 +453,7 @@ try {
       await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
       // Opened again, it has the usual tabs until its settings come.
       await until(async () => (await tabNames(ph.p)).join('|') === HOME_TABS.join('|'), 10000)
-      const why = await follow(ph.p, r.phone, HOME_TABS).catch((e) => e.message)
+      const why = await follow(ph.p, r.phone, HOME_TABS, r.shows).catch((e) => e.message)
       if (why) { bad.push(`${r.phone}: ${why}`); continue }
       if (r.shows && !(await ph.p.locator(r.shows).first().waitFor({ timeout: 8000 }).then(() => true, () => false))) bad.push(`${r.phone}: ${r.shows} doesn't show`)
     }
@@ -473,7 +511,7 @@ try {
     await shot(ph.p, `${tag}phone-share-links`)
     await sw.locator('input[role="switch"]').click()
     ok(!!(await until(async () => (await kit.api('/config')).features?.['share-links'] === false, 5000)), 'Share Links on a phone: turned off there, it\'s off')
-    await tab(ph.p, 'Studio').click()
+    await fromMore(ph.p, 'Studio')
     await ph.p.waitForSelector('.sd-home', { timeout: 15000 })
     await ph.p.locator('.fx-bar button[aria-label="All locations"]').click()
     await ph.p.locator('.fx-side-row[data-shelf="shared"]').click()
@@ -483,10 +521,10 @@ try {
     await kit.api('/settings', { shareLinks: { on: true } }, 'PATCH')
   }
 
-  // A phone that had the Terminals tab open (before More, of 3.8.3 and before): the Terminals tab.
+  // A phone that had the Terminals tab open (before More, of 3.8.3 and before): Terminals, Agents lit.
   const old = await page(b, kit.url, { phone: true, store: { 'cc-mtab': 'herdr' } })
   await old.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
-  ok(!!(await until(async () => (await tabOn(old.p)) === 'Terminals' && old.p.locator('.m-place .terms').count(), 8000)), 'a phone that had the Terminals tab open opens on the Terminals tab')
+  ok(!!(await until(async () => (await tabOn(old.p)) === 'Agents' && (await placeOn(old.p)) === 'terminals' && old.p.locator('.m-place .terms').count(), 8000)), 'a phone that had the Terminals tab open opens on Terminals, Agents lit')
   ok(!old.errors.length, 'no page errors there', old.errors)
   await old.ctx.close()
 } catch (e) {

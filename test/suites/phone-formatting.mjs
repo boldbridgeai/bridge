@@ -5,13 +5,13 @@
 // - Every excerpt of a reply is plain words (shared/excerpt.js): the rule itself, on the iPhone's own
 //   case (a table run into one line by an older Bridge AI), lists, headings, code, links, and plain
 //   words given back as they came; and each place that shows one: the computer's previews and Needs
-//   You's items, Home's Ready to Look At (the row, and the row opened), the Needs You tab, the agents'
-//   tiles and the Agent Map. No table pipes or dashes, **, #, backticks or a link's address; the
+//   You's items, Home's Ready to Look At (the row, and the row opened), Needs You, the agents' tiles
+//   and the Agent Map. No table pipes or dashes, **, #, backticks or a link's address; the
 //   table said as "Table: Roadmap, Feature, Aim."
 // - Home's order menu shows its words at the size of the row around it, though the select itself is
 //   16 px (iOS zooms into a smaller field), its own words not drawn under them.
-// - Nothing in any tab's body is under the tabs: each body scrolled to its end, at 320 and 390 px and
-//   with the largest text.
+// - Nothing in any place is under the tabs (the four, More's six, and those reached from them): each
+//   scrolled to its end, at 320 and 390 px and with the largest text.
 // - In Chat, the long failed notice is a rounded box, not an oval (its radius under half its
 //   height), with nothing past its edges and its time on one line, at 320 and 390 px.
 // - The tray of what runs in the background says what's in it whole at 320 px, with Show 10
@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { ROOT, TEST, startKit, checks, until, sleep, browser, page, shot, noServiceWorker } from '../lib/harness.mjs'
+import { ROOT, TEST, startKit, checks, until, sleep, browser, page, shot, noServiceWorker, reachPlace } from '../lib/harness.mjs'
 
 const { ok, done } = checks('phone-formatting')
 
@@ -109,7 +109,7 @@ try {
     const t = look.mode
     const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true })
     await p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
-    const tab = async (id) => { await p.locator(`.tabbar [role="tab"][data-tab="${id}"]`).click(); await sleep(900) }
+    const tab = async (id) => { await reachPlace(p, id); await sleep(900) }
 
     // ---------- Home: Ready to Look At, and its order menu ----------
     await p.setViewportSize({ width: 375, height: 760 })
@@ -134,8 +134,8 @@ try {
     // ---------- The reply's excerpt everywhere else ----------
     await tab('needs')
     const ny = p.locator('.ny-item', { hasText: 'Roadmap helpers' }).first()
-    ok(!!(await until(() => ny.isVisible(), 10000)), `${t}: the Needs You tab lists it`)
-    plainIn(`${t}: the Needs You tab`, await ny.locator('.ny-text').innerText().catch(() => ''))
+    ok(!!(await until(() => ny.isVisible(), 10000)), `${t}: Needs You lists it`)
+    plainIn(`${t}: Needs You`, await ny.locator('.ny-text').innerText().catch(() => ''))
     await tab('agents')
     const tile = p.locator('.tile', { hasText: 'Roadmap helpers' }).first()
     ok(!!(await until(async () => SAID.test(await tile.locator('.tile-preview').innerText().catch(() => '')), 15000)), `${t}: the agents' tile shows its last words`)
@@ -153,7 +153,7 @@ try {
     const t = look.mode
     const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before })
     await p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
-    const tab = async (id) => { await p.locator(`.tabbar [role="tab"][data-tab="${id}"]`).click(); await sleep(900) }
+    const tab = async (id) => { await reachPlace(p, id); await sleep(900) }
 
     // ---------- Chat: the long failed notice, and what runs in the background ----------
     for (const width of [390, 320]) {
@@ -186,22 +186,26 @@ try {
     await ctx.close()
   }
 
-  // ---------- Every tab's body, scrolled to its end, clear of the tabs ----------
+  // ---------- Every place, scrolled to its end, clear of the tabs ----------
   for (const [width, text] of [[320, 'm'], [390, 'm'], [320, 'xl']]) {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', phone: true, store: { 'cc-appearance': { mode: 'light', theme: 'sky', text } } })
     await p.setViewportSize({ width, height: 640 })
     await p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
     await sleep(1200)
-    const tabs = await p.$$eval('.tabbar [role="tab"]', (l) => l.map((x) => x.dataset.tab))
-    ok(tabs.length >= 10, `${width} px, ${text}: the phone's tabs are there`, tabs)
+    const tabs = (await p.$$eval('.tabbar [role="tab"]', (l) => l.map((x) => x.dataset.tab))).filter((x) => x !== 'more')
+    await p.locator('.tabbar [role="tab"][data-tab="more"]').click()
+    const more = await p.$$eval('.more-sheet .more-item', (l) => l.map((x) => x.dataset.more))
+    await p.keyboard.press('Escape')
+    const places = [...tabs, ...more, 'needs', 'map', 'terminals', 'history', 'help', ...(tabs.includes('today') ? [] : ['today'])]
+    ok(tabs.length === 4 && more.length >= 5, `${width} px, ${text}: the phone's tabs and More's places are there`, { tabs, more })
     const bad = []
-    for (const id of tabs) {
-      await p.locator(`.tabbar [role="tab"][data-tab="${id}"]`).click()
+    for (const id of places) {
+      await reachPlace(p, id)
       await sleep(900)
       const u = await underTabs(p)
       if (u.length) bad.push(`${id}: ${u.join('; ')}`)
     }
-    ok(bad.length === 0, `${width} px, ${text}: nothing in any tab's body is under the tabs at the end of its scrolling (${tabs.length} tabs)`, bad)
+    ok(bad.length === 0, `${width} px, ${text}: nothing in any place is under the tabs at the end of its scrolling (${places.length} places)`, bad)
     ok(errors.length === 0, `${width} px, ${text}: no page errors`, errors)
     await ctx.close()
   }

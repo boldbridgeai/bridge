@@ -359,12 +359,13 @@ function placesMoved() {
 }
 placesMoved()
 
-// The phone's More tab (through 3.24) is gone: each place it listed is a tab of its own (App's phone
-// layout, PhoneTabs.jsx). fromMore: where a view More showed is now, as a phone's place: its tab, and
-// in Studio's and Bots' the view it shows (in; IN_TAB keeps it, cc-mtab-in). What a window kept from
-// then, before anything shows: left at one of them, or with one open in More, that tab at that view;
-// at More's list, it opens as a first open does (Home, or Chief of Staff). The Terminals tab of 3.8.3
-// and before (herdr) is the Terminals tab again.
+// The phone's places (App's phone layout, PhoneTabs.jsx): four on its tabs, six in More's sheet,
+// and the rest reached from them, a link or Search. The More tab of 3.24 and before, a list in a tab
+// of its own, is gone (its places are each a place now). fromMore: where a view it showed is now, as
+// a phone's place: its id, and in Studio's and Bots' the view it shows (in; IN_TAB keeps it,
+// cc-mtab-in). What a window kept from then, before anything shows: left at one of them, or with one
+// open in More, that place at that view; at More's list, it opens as a first open does (Home, or
+// Chief of Staff). The Terminals tab of 3.8.3 and before (herdr) is Terminals again.
 const IN_TAB = ['studio', 'bots']
 const MOBILE_TABS = new Set(['home', 'mate', 'agents', 'meetings', 'today', 'needs', 'studio', 'tools', 'terminals', 'map', 'bots', 'usage', 'history', 'settings', 'help'])
 function fromMore(v) {
@@ -463,10 +464,10 @@ function App() {
   const [mtab, setMtab] = usePersisted('cc-mtab', 'mate')
   const [mobileAgent, setMobileAgent] = useState(null)
   const [mobileMeeting, setMobileMeeting] = useState(null) // the meeting open in the phone's Meetings tab
-  // What the phone's Studio and Bots tabs show, each by its tab's id (IN_TAB): a file in Studio, a
-  // bot's page or a session, Bots at one of its tabs; none, their home. Kept, as a computer keeps its
-  // tabs, so a reload comes back to it. (They were More's, with Terminals, the agent map, Tools, Usage
-  // and the rest, through 3.24: moreMoved.)
+  // What the phone's Studio and Bots show, each by its place's id (IN_TAB): a file in Studio, a bot's
+  // page or a session, Bots at one of its tabs; none, their home. Kept, as a computer keeps its tabs,
+  // so a reload comes back to it. (They were the old More tab's, with Terminals, the agent map, Tools,
+  // Usage and the rest, through 3.24: moreMoved.)
   const [tabIn, setTabIn] = usePersisted('cc-mtab-in', {})
   const showIn = (tab, v) => setTabIn((m) => ((m[tab] || null) === (v || null) ? m : { ...m, [tab]: v || null }))
   const [homeView, setHomeView] = useState('home') // the phone's Home tab: Home, or Everything
@@ -476,10 +477,16 @@ function App() {
     if (!conf) return
     if (!homeOn && mtab === 'home') setMtab('mate')
   }, [homeOn, mtab, conf]) // eslint-disable-line react-hooks/exhaustive-deps
-  // On a phone, Needs You, History, Settings and Help are tabs too: asked for from anywhere (the top
-  // bar, ⌘K, a link, a notification), their tab shows, at what was asked for (n: shown afresh). Left
-  // and come back to, Settings and Help are where they were (said by them: settingsWas, helpWas).
-  const [settingsTab, setSettingsTab] = useState({ at: 'all', n: 0 })
+  // On a phone, Needs You, History, Settings and Help are places too: asked for from anywhere (the
+  // top bar, ⌘K, a link, a notification), each shows in the page, at what was asked for (n: shown
+  // afresh). Left and come back to, Settings and Help are where they were (said by them: settingsWas,
+  // helpWas). More's Devices is Settings at Devices & Access (via: which of More's two opened it, so
+  // that one is marked there), and each keeps where it was left on its own (devicesWas); Devices is
+  // Settings once it leaves Devices & Access (‹ Settings, say). Settings says which section it shows
+  // (settingsIn).
+  const [settingsTab, setSettingsTab] = useState({ at: 'all', n: 0, via: 'settings' })
+  const [settingsIn, setSettingsIn] = useState(null)
+  const devicesWas = useRef('machines')
   const [helpTab, setHelpTab] = useState({ at: null, n: 0 })
   const [needsTab, setNeedsTab] = useState({ focus: null, n: 0 })
   const [historyN, setHistoryN] = useState(0)
@@ -490,7 +497,7 @@ function App() {
     const was = leftTab.current
     leftTab.current = mtab
     if (was === mtab) return
-    if (was === 'settings') setSettingsTab((x) => ({ ...x, at: settingsWas.current }))
+    if (was === 'settings') setSettingsTab((x) => ({ ...x, at: x.via === 'devices' ? devicesWas.current : settingsWas.current }))
     if (was === 'help') setHelpTab((x) => ({ ...x, at: helpWas.current }))
     if (was === 'needs') setNeedsTab((x) => (x.focus ? { ...x, focus: null } : x))
   }, [mtab])
@@ -528,8 +535,8 @@ function App() {
   const meetingList = usePoll(meetingTabs ? '/meetings' : null, 20 * 1000).data?.meetings || []
   // A bot's page (Bots, a beta feature): named as the sidebar names it.
   const bots = useBots()
-  // The phone's Tools and Bots tabs come and go with their settings: until those are in, as this
-  // computer last had them, so no tab moves under a finger as they come.
+  // Tools and Bots in the phone's More come and go with their settings: until those are in, as this
+  // computer last had them, so none moves under a finger as they come.
   const shownTabs = conf ? { tools: toolsOn, bots: bots.on } : store.get('cc-mtab-shown', { tools: !cloudOnly, bots: false })
   useEffect(() => { if (conf) store.set('cc-mtab-shown', { tools: toolsOn, bots: bots.on }) }, [conf, toolsOn, bots.on])
   const views = [...new Set([...W.tabs, mobileAgent].filter(isView))].map((id) => {
@@ -564,12 +571,12 @@ function App() {
   // inbox: null when closed, else { focus }.
   const [inbox, setInbox] = useState(null)
   const ny = useNeedsYou({ fleet, open: !!inbox || (phoneTabs && mtab === 'needs'), on: !cloudOnly })
-  // (On a phone, each into its tab: phoneTabs, above.)
+  // (On a phone, each into its place: phoneTabs, above.)
   useEffect(() => {
     if (!phoneTabs) return
-    if (settings) { setSettingsTab((x) => ({ at: settings, n: x.n + 1 })); setMtab('settings'); setSettings(null) }
+    if (settings) { setSettingsTab((x) => ({ at: settings, n: x.n + 1, via: 'settings' })); setMtab('settings'); setSettings(null) }
     if (manual) { setHelpTab((x) => ({ at: manual.at || null, n: x.n + 1 })); setMtab('help'); setManual(null) }
-    if (history) { setMtab('history'); setHistory(false) }
+    if (history) { setHistoryN((n) => n + 1); setMtab('history'); setHistory(false) }
     if (inbox) { setNeedsTab((x) => ({ focus: inbox.focus || null, n: x.n + 1 })); setMtab('needs'); setInbox(null) }
   }, [phoneTabs, settings, manual, history, inbox]) // eslint-disable-line react-hooks/exhaustive-deps
   const hushed = quietPanes(ny.data, machineId || null)
@@ -1144,6 +1151,8 @@ function App() {
     toolsOn && { id: 'a:tools', label: t('Tools'), sub: t('PDFs, pictures and text, and jobs for Chief of Staff'), icon: 'toolbox', keywords: 'tools toolbox utilities pdf picture image photo text convert compress merge split ocr translate', run: () => openAgent('view:tools') },
     StudioHome && { id: 'a:boards', label: t('Whiteboards'), sub: t('In Studio'), icon: 'shapes', keywords: 'whiteboard board excalidraw draw sketch diagram flowchart architecture sequence org chart mermaid drawio canvas', run: () => openAgent('view:whiteboards') },
     { id: 'a:map', label: t('Agent Map'), icon: 'grid', keywords: 'what is running where devices computers machines all agents overview cloud subagents', run: openMap },
+    // On a phone, every agent's terminal, live (a computer has the Herdr view, or each agent's own).
+    !wide && !cloudOnly && { id: 'a:terminals', label: t('Terminals'), sub: t('Every agent\'s terminal, live'), icon: 'terminal', keywords: 'terminal terminals shell panes herdr live console', run: () => setMtab('terminals') },
     !cloudOnly && { id: 'a:issues', label: t('Issues'), icon: 'issue', keywords: 'github issues pull requests pr checks ci review comments merge fix the checks', run: openIssues },
     { id: 'a:needs', label: t('Needs You'), icon: 'bell', keywords: 'inbox waiting approve allow permission questions answer review finished failed devices', run: () => setInbox({}) },
     { id: 'a:history', label: t('Search history and closed agents…'), icon: 'clock', keywords: 'search find transcript conversation closed archived resume old past', run: () => setHistory(true) },
@@ -1489,43 +1498,61 @@ function App() {
   if (!wide) {
     const rawAgent = byId[mobileAgent]
     const mAgent = rawAgent?.remote ? null : rawAgent
-    // Every place in one row of tabs that scrolls sideways (PhoneTabs.jsx), nothing behind a More:
-    // what a computer opens from its sidebar and ⌘K, each shown in the tab's body. With Home on, it's
-    // the first. A tab tapped again goes to its top (pickTab): an agent, a meeting, a file or a bot
-    // closed, Settings' and Help's lists, History and Needs You afresh.
+    // Five tabs that never scroll (PhoneTabs.jsx): Home (Today while Home is turned off), Chief,
+    // Agents, Meetings and More, whose sheet has Tools, Studio, Devices, Bots, Usage and Settings (a
+    // place turned off isn't in it). Each place shows in the page; one tapped again goes to its top
+    // (pickTab): an agent, a meeting, a file or a bot closed, Settings' list, Devices at Computers.
+    // The rest are reached from these, a link, Search or the top bar, each lighting the tab it's
+    // reached from (slotOf): Needs You Home's (Agents' with Home off, which has its count then),
+    // Today Home's, Terminals, the agent map and History Agents', Help More's.
     const tabs = [
-      homeOn && { id: 'home', icon: 'home', label: t('Home'), count: needN },
+      homeOn ? { id: 'home', icon: 'home', label: t('Home'), count: needN } : { id: 'today', icon: 'today', label: t('Today') },
       { id: 'mate', icon: 'helm', label: t('Chief'), tour: 'chief' },
       { id: 'agents', icon: 'grid', label: t('Agents'), count: homeOn ? 0 : needN, tour: 'agents' },
       { id: 'meetings', icon: 'mic', label: t('Meetings'), rec: !!meetings?.rec, tour: 'meetings' },
-      { id: 'today', icon: 'today', label: t('Today') },
-      { id: 'needs', icon: 'bell', label: t('Needs You'), count: waiting },
+    ]
+    // (Devices is Settings at Devices & Access, as a computer's sidebar has it with no other device.)
+    const moreItems = [
+      shownTabs.tools && { id: 'tools', icon: 'toolbox', label: t('Tools') },
       StudioHome && { id: 'studio', icon: 'layers', label: t('Studio') },
-      (shownTabs.tools || shownTab === 'tools') && { id: 'tools', icon: 'toolbox', label: t('Tools') },
-      { id: 'terminals', icon: 'terminal', label: t('Terminals') },
-      { id: 'map', icon: 'map', label: t('Agent Map') },
+      { id: 'devices', icon: 'laptop', label: t('Devices') },
       // Bots (a beta feature): its Connections, Bots and Sessions, as the computer's.
-      (shownTabs.bots || shownTab === 'bots') && { id: 'bots', icon: 'bot', label: t('Bots'), count: needsCount(bots.list) },
+      shownTabs.bots && { id: 'bots', icon: 'bot', color: 'purple', label: t('Bots'), count: needsCount(bots.list) },
       // Usage: what the desktop's usage chip and Today's usage show, a phone's top bar having no room.
       { id: 'usage', icon: 'gauge', label: t('Usage') },
-      { id: 'history', icon: 'clock', label: t('History') },
       { id: 'settings', icon: 'settings', label: t('Settings') },
-      { id: 'help', icon: 'help', label: t('Help') },
     ].filter(Boolean)
+    const devicesShown = shownTab === 'settings' && settingsIn === 'devices' && settingsTab.via === 'devices'
+    const inMore = devicesShown ? 'devices' : ['tools', 'studio', 'bots', 'usage', 'settings'].includes(shownTab) ? shownTab : null
+    const slotOf = (id) => (id === 'home' || id === 'today' ? (homeOn ? 'home' : 'today') : id === 'needs' ? (homeOn ? 'home' : 'agents')
+      : ['map', 'terminals', 'history'].includes(id) ? 'agents' : id === 'mate' || id === 'agents' || id === 'meetings' ? id : 'more')
+    const slot = slotOf(shownTab)
+    // Where Settings is: kept for Devices while it's in Devices & Access, else for Settings.
+    const settingsAt = (x, sec) => {
+      setSettingsIn(sec || null)
+      if (settingsTab.via === 'devices' && sec === 'devices') { devicesWas.current = x; return }
+      if (settingsTab.via === 'devices') setSettingsTab((t0) => ({ ...t0, via: 'settings' }))
+      settingsWas.current = x || 'all'
+    }
     const pickTab = (id) => {
-      const again = shownTab === id
+      // Devices: Settings at Devices & Access, where Devices was left (tapped again, at Computers).
+      if (id === 'devices') {
+        setSettingsTab((x) => ({ at: devicesShown ? 'machines' : devicesWas.current, n: x.n + 1, via: 'devices' }))
+        setMtab('settings')
+        return
+      }
+      const again = shownTab === id && !(id === 'settings' && devicesShown)
       setMtab(id)
       if (id === 'home') setHomeView('home')
       // (Bots at the tab it opens at, said, so ‹ Bots back to it is the step before: phoneBack.js.)
       if (id === 'bots' && (again || !tabIn.bots)) showIn('bots', botsView(firstTab(bots.list)))
+      // Settings from Devices: where Settings was left.
+      if (id === 'settings' && settingsTab.via !== 'settings') setSettingsTab((x) => ({ at: settingsWas.current, n: x.n + 1, via: 'settings' }))
       if (!again) return
       if (id === 'agents') setMobileAgent(null)
       if (id === 'meetings') { setMobileMeeting(null); if (store.get('cc-meet-kind', 'meetings') === 'dictations') meetingsAt('meetings') }
       if (id === 'studio') showIn('studio', null)
-      if (id === 'settings') setSettingsTab((x) => ({ at: 'all', n: x.n + 1 }))
-      if (id === 'help') setHelpTab((x) => ({ at: null, n: x.n + 1 }))
-      if (id === 'history') setHistoryN((n) => n + 1)
-      if (id === 'needs') setNeedsTab((x) => ({ focus: null, n: x.n + 1 }))
+      if (id === 'settings') setSettingsTab((x) => ({ at: 'all', n: x.n + 1, via: 'settings' }))
     }
     const botsIn = tabIn.bots || botsView(firstTab(bots.list))
     return (
@@ -1538,7 +1565,7 @@ function App() {
       <Quiet name="Sign on Phone"><SignHere /></Quiet>
       <Quiet name="Remote screen"><RemoteHere /></Quiet>
       <Quiet name="Screens being viewed"><ScreenLive /></Quiet>
-        <main ref={mBodyRef} className="m-body" id="m-panel" role="tabpanel" aria-labelledby={`m-tab-${shownTab}`} style={untilAsks}>
+        <main ref={mBodyRef} className="m-body" id="m-panel" role="tabpanel" aria-labelledby={`m-tab-${slot}`} data-place={shownTab} style={untilAsks}>
           {shownTab === 'home' && homeOn && viewFor(homeView === 'everything' ? 'view:everything' : 'view:home')}
           {shownTab === 'mate' && (mateShown ? <ErrorBoundary name="Chief of Staff" resetKey={mateShown.paneId}><Console key={mateShown.paneId} agent={mateShown} variant="mobile" queued={queuedFor(mateShown.paneId)} delivered={deliveredFor(mateShown.paneId)} agents={agents} onThread={(id) => setMateId(id)} /></ErrorBoundary> : <MateEmpty onLaunch={mateLaunch.launch} {...mateLaunch} />)}
           {shownTab === 'agents' && (mAgent
@@ -1575,11 +1602,11 @@ function App() {
           )}
           {shownTab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageStats phone /></ErrorBoundary></div>}
           {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpen={(id, fresh) => (fresh ? setTimeout(() => openAgent(id), 1200) : openAgent(id))} commands={routinesOn} />}
-          {shownTab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={(x) => { settingsWas.current = x || 'all' }} onClose={noop} onOpenAgent={openAgent} />}
+          {shownTab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={settingsAt} onClose={noop} onOpenAgent={openAgent} />}
           {shownTab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
         </main>
         {/* (On a first open, held until the settings say which tabs it has: homeSaid.) */}
-        <PhoneTabs tabs={tabs} on={shownTab} onPick={pickTab} held={tabsHeld} />
+        <PhoneTabs tabs={tabs} items={moreItems} on={slot} current={inMore} onPick={pickTab} held={tabsHeld} />
         {overlays}
       </div>
     )

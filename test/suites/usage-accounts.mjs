@@ -477,13 +477,14 @@ try {
       await w.ctx.close()
       return said
     }
-    // The phone's Usage tab: its name.
+    // The phone's Usage, in More's sheet: its name there.
     const more = async (p) => {
-      const row = p.locator('.tabbar [role="tab"][data-tab="usage"]')
+      await p.locator('.tabbar [role="tab"][data-tab="more"]').click({ timeout: 10000 })
+      const row = p.locator('.more-sheet .more-item[data-more="usage"]')
       await row.waitFor({ timeout: 10000 })
-      return { row, name: await text(row.locator('.tab-label')) }
+      return { row, name: await text(row.locator('.more-label')) }
     }
-    // Usage on the phone, opened from its tab: what its first card says.
+    // Usage on the phone, opened from More: what its first card says.
     const usageNow = async (p, r) => {
       await r.row.click()
       const now = p.locator('.m-place .ustats > .usage-now')
@@ -491,7 +492,7 @@ try {
       const fig = now.locator('.usage-now-head .u-pct')
       return {
         now,
-        tab: (await p.locator('.tabbar button.on').innerText()).trim(), back: await p.locator('.m-place > .m-view-back').count() > 0,
+        tab: (await p.locator('.tabbar button.on').innerText()).trim(), place: await p.locator('#m-panel').getAttribute('data-place'), back: await p.locator('.m-place > .m-view-back').count() > 0,
         who: await text(now.locator('.usage-now-who small')), acct: await text(now.locator('.usage-now-acct')),
         figure: await text(now.locator('.usage-now-head > :is(.usage-tight, .muted)')), level: await attr(fig, 'class'),
         lines: (await now.locator('.usage-now-says').allInnerTexts()).flatMap((x) => x.split('\n')).map((x) => x.trim()).filter(Boolean),
@@ -519,12 +520,12 @@ try {
       await p.waitForSelector('.tabbar button', { timeout: 15000 })
       const r = await more(p)
       const blue = await series(p, 1) // Main's color
-      ok(r.name === 'Usage', `${t}: Usage has a tab of its own`, r)
+      ok(r.name === 'Usage', `${t}: Usage is in More`, r)
       await r.row.scrollIntoViewIfNeeded()
       const rb = await r.row.boundingBox()
-      ok(rb.height >= 44 && rb.x >= 0 && rb.x + rb.width <= width, `${t}: its tab a whole target, within the screen`, rb)
+      ok(rb.height >= 44 && rb.x >= 0 && rb.x + rb.width <= width, `${t}: a whole target there, within the screen`, rb)
       const u = await usageNow(p, r)
-      ok(u.tab === 'Usage' && !u.back, `${t}: it opens Usage in its tab (not through Today)`, u)
+      ok(u.tab === 'More' && u.place === 'usage' && !u.back, `${t}: it opens Usage, More lit (not through Today)`, u)
       ok(u.who === 'New Claude agents start on' && u.acct === 'Main' && u.figure === '29% wk' && (u.level || '') === (owner.level || '-'),
         `${t}: Usage starts with where new agents start (Main) and the chip's figure, in its color`, u)
       ok(u.lines.join('\n') === owner.lines.slice(1, -1).join('\n'), `${t}: then the chip's hover in words: the week's limit and when it resets, the Fable week's`, { phone: u.lines, chip: owner.lines })
@@ -668,7 +669,8 @@ try {
       // (The app up before Usage is asked for, or the ask goes unheard: WebKit was slower to it.)
       if (look.phone) {
         await p.waitForSelector('.tabbar button', { timeout: 15000 })
-        await p.locator('.tabbar button', { hasText: 'Today' }).click()
+        // (Home is on by now: its tab, the first.)
+        await p.locator('.tabbar [role="tab"]').first().click()
       } else await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
       const card = await openUsage(p)
       const heads = card.locator('.prov-list > .prov > .prov-head')

@@ -25,7 +25,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, inBar, phoneFaults, solid, noServiceWorker, TEST, ROOT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, inBar, phoneFaults, solid, noServiceWorker, TEST, ROOT, tapPlace } from '../lib/harness.mjs'
 import { richDocx, chartPng } from '../lib/wordfile.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
@@ -658,7 +658,7 @@ try {
   // ---------- A phone ----------
   const ph = await page(b, kit.url, { phone: true })
   pages.push(ph)
-  await ph.p.locator('.tabbar [role="tab"][data-tab="studio"]').click({ timeout: 20000 })
+  await tapPlace(ph.p, 'studio', { timeout: 20000 })
   await ph.p.waitForSelector('.sd-home', { timeout: 15000 })
   await until(async () => (await ph.p.locator('.sd-files-row', { hasText: 'report.docx' }).count()) > 0, 10000)
   await sleep(400)

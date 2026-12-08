@@ -16,7 +16,7 @@
 //   Nothing sent: no request leaves for another host, and none goes to the computer for a sum.
 //   Screenshots in light and dark, on a computer and a phone.
 import http from 'node:http'
-import { startKit, checks, until, sleep, browser, page, shot as shotNow, noServiceWorker } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot as shotNow, noServiceWorker, tapPlace } from '../lib/harness.mjs'
 
 const { ok, done } = checks('calc-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -260,7 +260,7 @@ try {
     for (const mode of ['light', 'dark']) {
       const { ctx, p, errors } = await page(b, kit.url, { phone: true, mode, before: copies })
       const w = watch(p)
-      await p.locator('.tabbar [role="tab"][data-tab="tools"]').click({ timeout: 20000 })
+      await tapPlace(p, 'tools', { timeout: 20000 })
       await p.waitForSelector('.tl-tile[data-tool="calc"]', { timeout: 15000 })
       await p.locator('.tl-tile[data-tool="calc"]').tap()
       const dlg = p.locator('.tl-dialog[data-tool="calc"]')
