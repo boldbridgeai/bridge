@@ -533,9 +533,11 @@ try {
     // relay's frame keeps each view a step, so Bots, a bot and the tab before come back in turn.
     const shown = (sel) => f.evaluate((s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length > 0), sel)
     const tab = (id) => f.locator(`.tabbar [role="tab"][data-tab="${id}"]`)
+    // (Bots at its top first, from the bot opened above, so Bots from Agents is where it was left.)
+    await tapPlace(f, 'bots', { again: true })
     await tab('agents').click()
     await sleep(500)
-    await tapPlace(f, 'bots', { again: true }) // (again: its top)
+    await tapPlace(f, 'bots')
     await f.locator('.bh .bo-card', { hasText: 'Harbor Desk' }).first().waitFor({ timeout: 10000 }); await sleep(500)
     await f.locator('.bh .bo-card', { hasText: 'Harbor Desk' }).first().click()
     await f.locator('.bp').first().waitFor({ timeout: 10000 }); await sleep(500)
