@@ -33,7 +33,8 @@ const proxy = http.createServer((req, res) => {
 })
 const proxyPort = await freePort()
 await new Promise((r) => proxy.listen(proxyPort, '127.0.0.1', r))
-const kit = await startKit('meetings-edges')
+// (A meeting deleted elsewhere is deleted from the app's own window: server/index.js deletePerson.)
+const kit = await startKit('meetings-edges', { window: true })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const api = kit.api
@@ -206,7 +207,7 @@ try {
       }
       await open(p, D)
       await p.waitForSelector('.mt-view .mt-title', { timeout: 10000 }).catch(() => {})
-      if (!look.phone) await api(`/meetings/${D}`, null, 'DELETE')
+      if (!look.phone) await kit.app(`/meetings/${D}`, null, 'DELETE')
       const gone = p.locator('.mt-gone')
       ok(!!(await until(async () => /This meeting isn't here any more\. It was deleted, here or on another of your devices\./.test(await gone.innerText().catch(() => '')), 10000)), `${size}: one deleted elsewhere says so`, await p.locator('.mt-view').first().innerText().catch(() => ''))
       const box = await gone.boundingBox().catch(() => null)

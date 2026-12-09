@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { Menu } from '../FileExtras.jsx'
-import { api, refetch, onThisComputer } from '../../api.js'
+import { api, refetch, onThisComputer, usePoll } from '../../api.js'
 import { Dialog, FixWord, TranscribeAgain, openMemory } from './tools.jsx'
 import { exportAndSay } from './exporting.js'
 import ShareMeeting from './share.jsx'
@@ -29,10 +29,32 @@ export function chiefSaid({ added: n = 0, sent, queued }) {
   return n === 1 ? t('{n} action item sent to Chief of Staff.', { n }) : t('{n} action items sent to Chief of Staff.', { n })
 }
 
+// Who may delete a meeting or its video (server/index.js deletePerson): only you, in the Bridge AI
+// app on the computer or on a phone paired with it and kept there. Anywhere else (a browser tab,
+// another computer's page, a phone not kept yet) the list says so (canDelete: false), and Delete
+// gives way to where it's done. null where it may.
+export function useDeleteWhere() {
+  const { data } = usePoll('/meetings', 60_000)
+  return data?.canDelete === false ? { computer: data.computer || t('your computer'), keep: !!data.keepFirst } : null
+}
+// That, said: for what ('meetings', 'separate' or 'video').
+export function DeleteWhere({ where, what = 'meetings' }) {
+  if (!where) return null
+  const { computer } = where
+  const said = where.keep
+    ? (what === 'video' ? t("Keep this phone in Bridge AI on {computer} first: only you can delete a meeting's video, there or on a phone it keeps.", { computer }) : t('Keep this phone in Bridge AI on {computer} first: only you can delete meetings, there or on a phone it keeps.', { computer }))
+    : what === 'video' ? t("Only you can delete a meeting's video: do it in the Bridge AI app on {computer}, or on a phone paired with it.", { computer })
+    : what === 'separate' ? t('Only you can separate a combined meeting: do it in the Bridge AI app on {computer}, or on a phone paired with it.', { computer })
+    : t('Only you can delete meetings: do it in the Bridge AI app on {computer}, or on a phone paired with it.', { computer })
+  return <p className="small mt-delete-where" role="note"><Icon name="lock" size={12} /> <span>{said}</span></p>
+}
+
 // Delete one meeting or several, after saying what goes. Archive instead keeps them, out of the way.
+// Where deleting isn't done (useDeleteWhere), it says where it is instead of a Delete.
 export function ConfirmDelete({ items, onClose, onDone }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
+  const where = useDeleteWhere()
   const n = items.length
   const one = n === 1 ? items[0] : null
   // The title in bold, where the language puts it.
@@ -58,11 +80,12 @@ export function ConfirmDelete({ items, onClose, onDone }) {
         {!one && wholes > 0 && <p className="muted small">{t('A combined meeting among them is separated: the meetings in it stay, unless you picked them too.')}</p>}
         {one?.partOf && <p className="muted small">{t("It's taken out of the combined meeting it's part of.")}</p>}
         <p className="muted small">{t('Notes you saved to your notes folder stay.')} {one ? t('Archiving keeps it instead: out of the list and out of search, and back whenever you like.') : t('Archiving keeps them instead: out of the list and out of search, and back whenever you like.')}</p>
-        {err && <p className="error-text small">{err}</p>}
+        <DeleteWhere where={where} what={whole ? 'separate' : 'meetings'} />
+        {err && <p className="error-text small" role="alert">{err}</p>}
         <div className="mt-dialog-acts">
           <button type="button" className="ghost-btn" onClick={onClose} autoFocus>{t('Cancel')}</button>
           {items.some((x) => !x.archived) && <button type="button" className="btn small" disabled={busy} onClick={() => go('archive')}><Icon name="archive" size={12} /> {t('Archive instead')}</button>}
-          <button type="button" className="btn small danger" disabled={busy} onClick={() => go('delete')}><Icon name={whole ? 'split' : 'trash'} size={12} /> {whole ? t('Separate') : t('Delete')}</button>
+          {!where && <button type="button" className="btn small danger" disabled={busy} onClick={() => go('delete')}><Icon name={whole ? 'split' : 'trash'} size={12} /> {whole ? t('Separate') : t('Delete')}</button>}
         </div>
       </div>
     </Dialog>

@@ -825,6 +825,9 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-folder-new { display: flex; gap: 8px; }
 .mt-folder-new input { flex: 1; }
 .mt-confirm .mt-dialog-acts { flex-wrap: wrap; }
+/* Where deleting is done, in place of Delete where it isn't (actions.jsx DeleteWhere). */
+.mt-delete-where { margin: 0; line-height: 1.5; color: var(--ink-2); }
+.mt-delete-where > svg { display: inline-block; vertical-align: -2px; margin-right: 6px; color: var(--ink-3); }
 .rm-folder { margin-top: 4px; }
 .rm-folder-head { display: flex; align-items: center; gap: 6px; height: 26px; margin-left: 10px; padding: 0 8px 0 4px; border-radius: 7px; color: var(--ink-2); font: 500 12.5px var(--font); text-align: left; min-width: 0; }
 .rm-folder-head:hover { background: var(--pane); color: var(--ink); }
