@@ -16,6 +16,7 @@ import { TemplatesDialog, useTemplates, templateName } from '../meetings/mynotes
 import ObsidianSync, { SavingState } from './ObsidianSync.jsx'
 import { SIZES, SCREEN_SIZES, sizeOf, hourBytes, canRecordScreen } from '../meetings/videorec.js'
 import { size as sizeWords } from '../meetings/video.jsx'
+import { ReduceAll } from '../meetings/reduce.jsx'
 import '../meetings/meetings.css'
 
 // Settings › Meetings & Voice › Meetings: its beta feature's switch first (Live Meeting Board);
@@ -33,7 +34,7 @@ import '../meetings/meetings.css'
 // spoke, the key that mentions a meeting in a message, the floating card, and where and how notes
 // are saved. Server: speech.js, meetings.js.
 // Screen recording's sizes, as Settings names them (videorec.js SIZES has what each is).
-const SCREEN = { off: [tx('Off'), tx('No video of the screen. Pictures of a screen you watch are still kept.')], small: [tx('Small'), tx('Light, and slides and shared screens stay readable.')], medium: [tx('Medium'), tx('Sharper, and smoother when things move.')], full: [tx('Full quality'), tx("The screen's own detail, up to 4K.")] }
+const SCREEN = { off: [tx('Off'), tx('Pictures of the screen are still kept as it changes; no video is made.')], small: [tx('Small'), tx('Light, and slides and shared screens stay readable.')], medium: [tx('Medium'), tx('Sharper, and smoother when things move.')], full: [tx('Full quality'), tx("The screen's own detail, up to 4K.")] }
 const LANGS = [['auto', 'Detect it'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['ar', 'Arabic'], ['ru', 'Russian'], ['pl', 'Polish'], ['tr', 'Turkish'], ['sv', 'Swedish'], ['uk', 'Ukrainian']]
 const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
 const WHAT = [['both', tx('The summary and the transcript, two linked notes')], ['one', tx('One note with everything')], ['summary', tx('The summary only')], ['transcript', tx('The transcript only')]]
@@ -209,6 +210,9 @@ export default function Meetings({ onOpenAgent }) {
   useEffect(() => { api('/consult').then((l) => setWeb((Array.isArray(l) ? l : []).find((x) => x.id === 'perplexity') || { available: false }), () => setWeb({ available: false })) }, [])
   useEffect(() => { api('/chat/models').then((r) => { setModels(r.models || []); setAuto(r.automatic || null); setShort(r.short || null) }).catch(() => setModels([])) }, [])
   const m = s?.effective?.meetings || {}
+  // Watching the call's window by itself (server/sights.js watchOn): only when turned on here, by a
+  // person (this computer's own window, or a phone paired with it: the server says why not elsewhere).
+  const watchOn = m.screenWatch === true
   useEffect(() => { if (s) { setVocab(m.vocabulary || ''); setInstr(m.instructions || '') } }, [s]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!s || !sp.data) return <div className="skeleton-rows"><div /><div /><div /></div>
   const d = sp.data
@@ -327,11 +331,12 @@ export default function Meetings({ onOpenAgent }) {
           <input type="checkbox" checked={m.nameSpeakers !== false} onChange={(e) => set({ nameSpeakers: e.target.checked })} />
           <span><b>{t('Name who spoke on the call')}</b> <span className="muted small">{t('From names said, the invite and what the call shows on screen, before the first summary.')} <More>{t("Before the first summary, the model works out who said each of Them's lines from names said, the invite and the screen. On a Mac, a watched screen is read while the call talks, and those pictures aren't kept. With one other person invited, it's them. In a room, the voices told apart are named the same way.")}</More></span></span>
         </label>
-        {/* Speakers From the Call's Video, on a Mac: on unless turned off, with naming who spoke on, and
-            looking only once Screen Recording is on (server/sights.js), which it says. */}
+        {/* Speakers From the Call's Video, on a Mac: on unless turned off, with naming who spoke on and
+            the call's window watched (Screen, below), and looking only once Screen Recording is on
+            (server/sights.js), which it says. */}
         {macServer && (
           <div data-setting="call-video">
-            <Needs what={t('Name who spoke on the call')} on={m.nameSpeakers !== false} onTurnOn={() => set({ nameSpeakers: true })}>
+            <Needs {...(m.nameSpeakers === false ? { what: t('Name who spoke on the call'), on: false, onTurnOn: () => set({ nameSpeakers: true }) } : { what: t("Watch the call's window by itself"), on: watchOn, onTurnOn: () => set({ screenWatch: true }) })}>
               <label className="st-check">
                 <input type="checkbox" checked={videoOn} onChange={(e) => setVideo(e.target.checked)} />
                 <span><b>{t("Speakers From the Call's Video")}</b> <span className="muted small">{t('On a call, whose mouth moves on its video names who said what.')} <More>{t("While a call records and someone talks, a few pictures of the call's window are read on this Mac for whose mouth is moving and the name under that face, so the transcript says who said what, people sharing a room's camera too. Only who was seen talking, and when, is kept: never the pictures. It needs Screen Recording, as names from the screen do.")}</More></span></span>
@@ -414,13 +419,27 @@ export default function Meetings({ onOpenAgent }) {
         </label>
       </section>
 
-      {/* How big a meeting's video of the screen is made (videorec.js SIZES), for every computer:
-          Small unless another is picked; Off, none is made. Record the screen too, by Start
-          recording, and Record screen on the floating card start one. Where a picker is, the
-          window being shared can be picked alone (not on macOS 14 nor Windows, where it's the
-          whole main screen). */}
+      {/* The screen, off unless turned on (the owner, 9 Dec: a Take notes start brought up a screen
+          prompt): a meeting records its sound and notes only. Two choices, each for every computer:
+          the call's window watched by itself while a call records (meetings.screenWatch: names and
+          who's talking read off it, server/meetings.js lookAround, sights.js), and a video of the
+          screen at a size (below). Watch screen and Record screen on a meeting's card start either
+          for that meeting.
+          How big a meeting's video of the screen is made (videorec.js SIZES), for every computer:
+          Off unless a size is picked (since 3.27.0; Small before), and then none is made unless
+          Record screen is pressed for a meeting (on its floating card or recording bar), at Small.
+          With a size, Record the screen too by Start recording is offered as well. Where a picker
+          is, the window being shared can be picked alone (not on macOS 14 nor Windows, where it's
+          the whole main screen). Under it, every video kept made smaller (Reduce all videos,
+          reduce.jsx). */}
       <section className="st-sec" data-setting="screen-video">
-        <h4>{t('Screen recording')}</h4>
+        <h4>{t('Screen')}</h4>
+        <p className="muted small">{t("The screen is off unless you turn it on: a meeting records its sound and your notes. Watch screen and Record screen on a meeting's floating card start either one for that meeting.")}</p>
+        <label className="st-check" data-setting="screen-watch">
+          <input type="checkbox" checked={watchOn} onChange={(e) => set({ screenWatch: e.target.checked })} />
+          <span><b>{t("Watch the call's window by itself")}</b> <span className="muted small">{t("While a call records, the names its window shows and who's talking on its video, for who said what. Only the words are kept, never a picture.")} <More>{t('Bridge AI asks for Screen Recording the first time it needs it, on the meeting, never before. Off, nothing on the screen is looked at unless you press Watch screen or Record screen.')}</More></span></span>
+        </label>
+        <b className="small mt-screen-sub">{t('Screen recording')}</b>
         <div role="radiogroup" aria-label={t('Screen recording')}>
           {SCREEN_SIZES.map((k) => {
             const S = SIZES[k]
@@ -433,7 +452,9 @@ export default function Meetings({ onOpenAgent }) {
             )
           })}
         </div>
+        {canRecordScreen() && <p className="muted small">{sizeOf(m.screenVideo) === 'off' ? t("To record one meeting's screen anyway, press Record screen on its floating card or recording bar. It's made at Small.") : t("A meeting's screen is recorded when you tick Record the screen too by Start recording, or press Record screen on its floating card.")}</p>}
         {canRecordScreen() && !window.bridgeApp?.screenByHelper && !win && sizeOf(m.screenVideo) !== 'off' && <p className="muted small">{t('To record one window only, pick that window when asked which screen.')}</p>}
+        <ReduceAll />
       </section>
 
       {/* Meeting Insights: on by itself once there are meetings to add up, unless you set it (server/index.js insightsByItself). */}

@@ -10,12 +10,19 @@
 //
 // Before each piece, the disk: with less than meetings.videoKeepFreeGB free (2 GB unless set), the
 // video stops there and says why. The meeting itself records on.
+//
+// One kept can be made again smaller (Reduce Size, meetshrink.js): each says about how big it would
+// come to at the sizes smaller than its own (smaller), and how its last one went (reduced, or
+// reduceFailed); the smaller one takes its place here (swap), in one rename. Not while its meeting
+// can still be separated from one merged into it (reduceHeld: meetings.js separate puts the files
+// back by their names).
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { DATA, IS_MAC, IS_WIN, writeFileAtomic } from './paths.js'
 import { freeBytes } from './machine.js'
 import { elapsed } from './meetings.js'
+import { SIZES as MADE_AT, BEFORE } from '../shared/screensizes.js'
 
 const DIR = path.join(DATA, 'meetings')
 let cfg = {}
@@ -46,6 +53,28 @@ const extOf = (type) => EXT[String(type || '').split(';')[0].trim().toLowerCase(
 const SOUNDS = ['mic', 'call', 'screen']
 // How big it was made (videorec.js SIZES; Settings › Meetings & Voice › Screen recording).
 const SIZES = ['small', 'medium', 'full']
+// Its bits a second, picture and sound: as made at its size, or before 3.26.0 (none said).
+const bitsOf = (k) => { const s = MADE_AT[k] || BEFORE; return s.video + s.audio }
+// About how big it would come to made again at size k: as much smaller as k's bits are than those it
+// was made at, and never more than k's bits over its length (an hour at Small: about 160 MB). A
+// screen of slides takes less than either, so it's said as "about".
+export function about(v, k) {
+  if (!MADE_AT[k]) return null
+  const scaled = (v.bytes || 0) * (bitsOf(k) / bitsOf(v.size))
+  const cap = v.seconds > 0 ? (bitsOf(k) / 8) * v.seconds + 64 * 1024 : Infinity
+  return Math.round(Math.min(scaled, cap))
+}
+// The sizes it's worth making it again at (a fifth smaller and 5 MB less at least), smallest first,
+// with about how big each comes to: { small: 61e6, medium: 140e6 }; null when none is.
+export function smallerOf(v) {
+  if (!(v.bytes > 0) || v.state === 'recording') return null
+  const out = {}
+  for (const k of ['small', 'medium']) {
+    const n = about(v, k)
+    if (n != null && n <= v.bytes * 0.8 && v.bytes - n >= 5e6) out[k] = n
+  }
+  return Object.keys(out).length ? out : null
+}
 const keepFree = () => { const g = cfg.meetings?.videoKeepFreeGB; return (typeof g === 'number' && g >= 0 ? g : 2) * 1e9 }
 const gb = (b) => { const g = Math.max(0, b / 1e9); return `${g < 10 ? g.toFixed(1) : Math.round(g)} GB` }
 const low = (free, starting) => (starting
@@ -140,17 +169,27 @@ export function end(id, vid, { seconds, why } = {}) {
 
 // A meeting's videos, for its page. One still recording when its meeting isn't, with nothing sent
 // for a while, was cut off: Bridge AI or its window closed while it recorded.
+const CUT_WHY = 'Bridge AI or its window closed while the screen was recorded. What was sent until then is kept.'
 export function list(id) {
   let m
   try { m = meetingOf(id) } catch { return [] }
   if (!m) return []
   const live = m.status === 'recording' || m.status === 'paused'
+  const held = heldBy(id, m)
   return all(id).map((v) => {
     const cut = v.state === 'recording' && !live && Date.now() - Date.parse(v.lastAt || v.at) > 30_000
-    return view(cut ? { ...v, state: 'cut', why: 'Bridge AI or its window closed while the screen was recorded. What was sent until then is kept.' } : v)
+    return view(cut ? { ...v, state: 'cut', why: CUT_WHY } : v, held)
   })
 }
-const view = (v) => ({ id: v.id, type: v.type, ext: path.extname(v.file).slice(1), t: v.t, at: v.at, endedAt: v.endedAt || null, bytes: v.bytes, seconds: v.seconds, state: v.state, why: v.why || null, label: v.label || '', sound: v.sound, size: v.size || null, ...(v.stopAsked && v.state === 'recording' ? { stopping: true } : {}) })
+// The meeting merged into this one last that can still be separated from it (what it was is kept,
+// meetings.js merged/<id>/merge.json): { title, until }, or null.
+function heldBy(id, m) {
+  const x = [...(m.merged || [])].reverse().find((r) => /^[\w-]+$/.test(String(r.id)) && fs.existsSync(path.join(dirOf(id), 'merged', r.id, 'merge.json')))
+  return x ? { title: String(x.title || ''), until: x.until || null } : null
+}
+const view = (v, held = null) => ({ id: v.id, type: v.type, ext: path.extname(v.file).slice(1), t: v.t, at: v.at, endedAt: v.endedAt || null, bytes: v.bytes, seconds: v.seconds, state: v.state, why: v.why || null, label: v.label || '', sound: v.sound, size: v.size || null, ...(v.stopAsked && v.state === 'recording' ? { stopping: true } : {}), smaller: held ? null : smallerOf(v), reduced: v.reduced || null, reduceFailed: v.reduceFailed || null, ...(held && v.bytes > 0 ? { reduceHeld: held } : {}) })
+// A video's own name, as start() makes it: video-<n>.mp4 or .webm.
+const OWN = /^video-\d+\.(mp4|webm)$/
 
 export function file(id, vid) {
   const v = all(id).find((x) => x.id === String(vid))
@@ -158,15 +197,77 @@ export function file(id, vid) {
   return path.join(dirOf(id), v.file)
 }
 
+// For Reduce Size (meetshrink.js): a video as it's kept ({ ...its entry, dir, path, cut }), or null.
+// Only a video named as start() names one (a list naming anything else is left alone).
+export function entry(id, vid) {
+  let dir
+  try { dir = dirOf(id) } catch { return null }
+  if (!/^\d+$/.test(String(vid))) return null
+  const v = list(id).find((x) => x.id === String(vid))
+  const raw = v && all(id).find((x) => x.id === v.id)
+  if (!raw || !OWN.test(String(raw.file)) || raw.file !== `video-${raw.id}${path.extname(raw.file)}`) return null
+  return { ...raw, state: v.state, why: v.why, held: v.reduceHeld || null, dir, path: path.join(dir, raw.file) }
+}
+// Every meeting's videos kept here (for Reduce all videos): [{ id, title, video }], the meetings
+// whose folders can be read.
+export function everywhere() {
+  const out = []
+  let names = []
+  try { names = fs.readdirSync(DIR) } catch { return out }
+  for (const id of names) {
+    if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(DIR, id, 'videos.json'))) continue
+    const m = readJSON(path.join(DIR, id, 'meeting.json'))
+    if (!m) continue
+    // (Only one named as start() names it: Reduce all goes no further than Reduce size would.)
+    const own = new Set(all(id).filter((x) => OWN.test(String(x.file)) && x.file === `video-${x.id}${path.extname(x.file)}`).map((x) => x.id))
+    for (const v of list(id)) if (own.has(v.id)) out.push({ id, title: String(m.title || ''), video: v })
+  }
+  return out
+}
+
+// The smaller one made of it (tmp, beside it, checked: meetshrink.js) put in its place: renamed over
+// it (one rename, so it's the one or the other, never neither), then its entry says so. was: the
+// file and size it was made from; a video changed since (deleted, recorded on, its meeting merged
+// into another) is left as it is, and tmp isn't used. A WebM made an MP4 is the MP4 first, then the
+// list, then the WebM goes.
+// One cut off when Bridge AI closed while it recorded is kept as cut off from then on, saying so.
+export function swap(id, vid, tmp, { was, size, by, bytes }) {
+  return inLane(`${id}/${vid}`, async () => {
+    const v = all(id).find((x) => x.id === String(vid))
+    const shown = list(id).find((x) => x.id === String(vid))
+    const dir = dirOf(id)
+    if (!v || !shown || !OWN.test(String(v.file)) || v.file !== was.file || v.bytes !== was.bytes || shown.state === 'recording' || shown.reduceHeld || !fs.existsSync(path.join(dir, v.file))) throw Object.assign(new Error('The video changed while it was made smaller (deleted, or its meeting merged into another), so nothing was replaced.'), { code: 'changed' })
+    const to = `video-${v.id}.mp4`
+    if (to !== v.file && all(id).some((x) => x.file === to)) throw Object.assign(new Error('Another video has its name.'), { code: 'changed' })
+    await fs.promises.rename(tmp, path.join(dir, to))
+    const reduced = { at: new Date().toISOString(), from: v.bytes, to: bytes, size, by }
+    const cut = shown.state === 'cut' ? { state: 'cut', why: shown.why, endedAt: v.endedAt || v.lastAt || null } : {}
+    patch(id, vid, { file: to, type: 'video/mp4', bytes, size, reduced, reduceFailed: null, ...cut })
+    if (to !== v.file) await fs.promises.rm(path.join(dir, v.file), { force: true })
+    return view({ ...v, file: to, type: 'video/mp4', bytes, size, reduced, reduceFailed: null, ...cut })
+  })
+}
+// Why the last Reduce Size didn't make it smaller (said on its Video view until the next one); null
+// clears it.
+export function noteReduce(id, vid, failed) {
+  return inLane(`${id}/${vid}`, async () => {
+    if (!all(id).some((x) => x.id === String(vid))) return null
+    return view(patch(id, vid, { reduceFailed: failed ? { at: new Date().toISOString(), why: String(failed.why || '').slice(0, 300) } : null }))
+  })
+}
+
 // Deleted (to make room): its file and its entry, and nothing else of the meeting (its sound,
 // transcript, notes and pictures of the screen stay). Not while it records.
-export async function remove(id, vid) {
-  const v = list(id).find((x) => x.id === String(vid))
-  if (!v) throw new Error('No such video')
-  if (v.state === 'recording') throw new Error('It\'s still recording. Stop watching the screen first.')
-  await fs.promises.rm(file(id, vid), { force: true })
-  save(id, all(id).filter((x) => x.id !== v.id))
-  return { ok: true }
+// (In the video's own lane, so it's never taken while a smaller one is put in its place: swap.)
+export function remove(id, vid) {
+  return inLane(`${id}/${vid}`, async () => {
+    const v = list(id).find((x) => x.id === String(vid))
+    if (!v) throw new Error('No such video')
+    if (v.state === 'recording') throw new Error('It\'s still recording. Stop watching the screen first.')
+    await fs.promises.rm(file(id, vid), { force: true })
+    save(id, all(id).filter((x) => x.id !== v.id))
+    return { ok: true }
+  })
 }
 
 // Shown in Finder (or the Explorer, or the folder it's in).
