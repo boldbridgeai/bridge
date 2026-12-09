@@ -12,11 +12,12 @@
 // And Enter in the message box (src/enter.js): Smart sends from the end, makes a new line with the
 // caret back in the words (the hint saying ⌘⏎ sends, which it does) or words selected, takes spaces
 // after the caret as the end, and leaves an input method's Enter alone; ⌘Enter Sends and Always
-// Sends, set elsewhere, taken by the open window at once; a message brought back with ↑ goes again
-// with Enter, though ↑ leaves the caret at its start; the hint light and dark.
+// Sends, set elsewhere, taken by the open window at once, also with a look at the settings on its
+// way as it changes (src/api.js usePoll), and Enter then doing what it says; a message brought back
+// with ↑ goes again with Enter, though ↑ leaves the caret at its start; the hint light and dark.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('agent-send')
 const kit = await startKit('agent-send')
@@ -194,7 +195,7 @@ try {
   await left(7)
   ok(!!(await until(async () => /^⏎ send · ⇧⏎ new line$/.test((await hint()).trim()), 8000, 100)), 'Always Sends: the hint says ⏎ sends, the caret back in the words too', await hint())
   await boxEl.press('Enter')
-  ok(!!(await until(() => last() === 'Check the July totals', 15000, 200)), 'and Enter sends from there', got(cx.sessionId).slice(-2))
+  ok(!!(await until(() => last() === 'Check the July totals', 15000, 200)), 'and Enter sends from there', { last: got(cx.sessionId).slice(-2), box: await boxEl.inputValue(), hint: await hint() })
   await kit.api('/settings', { enterKey: null }, 'PATCH')
   await idle(cx.paneId)
   // Smart again (taken out of the settings): ↑ in the empty box brings back a message, the caret at
@@ -216,6 +217,41 @@ try {
   await idle(cx.paneId)
   ok(errors.length === 0, 'no page errors', errors)
   await ctx.close()
+
+  // Set elsewhere while a look at the settings is on its way (taken before the change, its answer
+  // slow): the window takes the change all the same, and Enter does what it says. (It kept the old
+  // setting until its next look, 10 minutes on: the change was answered by the look already going.)
+  {
+    const hold = { on: false, held: [] }
+    const sw = await page(b, kit.url, { width: 1440, height: 900, before: async (c) => {
+      await noServiceWorker(c) // (in WebKit, what a page asks once its service worker has it isn't routed)
+      await c.route(/\/api\/config(\?|$)/, async (r) => { if (!hold.on) return r.fallback(); const res = await r.fetch(); const body = await res.text(); hold.held.push(() => r.fulfill({ status: res.status(), headers: res.headers(), body })) })
+    } })
+    await sw.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await sw.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), cx.paneId)
+    const box = sw.p.locator(`textarea[data-composer="${cx.paneId}"]`)
+    await box.waitFor({ timeout: 20000 })
+    const swHint = () => sw.p.locator('.composer-stack .comp-hint').innerText().then((x) => x.trim()).catch(() => '')
+    await kit.api('/settings', { enterKey: 'mod' }, 'PATCH')
+    await box.fill('Check the August totals')
+    const modTaken = await until(async () => /^(⌘|Ctrl)⏎ send · ⏎ new line$/.test(await swHint()), 8000, 100)
+    hold.on = true
+    await sw.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-refetch', { detail: '/config' })))
+    const going = await until(() => hold.held.length > 0, 5000, 50)
+    hold.on = false
+    await kit.api('/settings', { enterKey: 'always' }, 'PATCH')
+    await sleep(800)
+    for (const f of hold.held.splice(0)) await f()
+    await box.evaluate((el) => el.setSelectionRange(10, 10))
+    const took = await until(async () => /^⏎ send · ⇧⏎ new line$/.test(await swHint()), 8000, 100)
+    ok(!!modTaken && !!going && !!took, 'Always Sends, set elsewhere while a look at the settings was on its way: the open window takes it', await swHint())
+    await box.press('Enter')
+    ok(!!(await until(() => last() === 'Check the August totals', 15000, 200)), 'and Enter sends, the caret back in the words', { last: got(cx.sessionId).slice(-2), box: await box.inputValue() })
+    await kit.api('/settings', { enterKey: null }, 'PATCH')
+    await idle(cx.paneId)
+    ok(sw.errors.length === 0, 'no page errors there', sw.errors)
+    await sw.ctx.close()
+  }
 
   // The hint in the dark.
   {
