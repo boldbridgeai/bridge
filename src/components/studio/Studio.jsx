@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazyRetry } from '../../lazyRetry.js'
 import Icon, { Gi } from '../Icon.jsx'
 import { api, refetch, usePoll, useFleet, onThisComputer } from '../../api.js'
 import { PaneHeader, useMedia, store } from '../layout.jsx'
@@ -34,16 +35,16 @@ import './home.css'
 // Ask an agent sends a change to one of your agents, and Studio shows it once the agent saves.
 // Each kind's editor loads only when a file of that kind opens.
 // Share, on a phone (share.jsx): loaded once it's asked for.
-const ShareStudio = lazy(() => import('./share.jsx'))
+const ShareStudio = lazyRetry(() => import('./share.jsx'))
 const EDITORS = {
-  doc: lazy(() => import('./editors/DocEditor.jsx')),
-  sheet: lazy(() => import('./editors/SheetEditor.jsx')),
-  deck: lazy(() => import('./editors/DeckEditor.jsx')),
-  page: lazy(() => import('./editors/PageEditor.jsx')),
-  pdf: lazy(() => import('./pdf/PdfView.jsx')),
+  doc: lazyRetry(() => import('./editors/DocEditor.jsx')),
+  sheet: lazyRetry(() => import('./editors/SheetEditor.jsx')),
+  deck: lazyRetry(() => import('./editors/DeckEditor.jsx')),
+  page: lazyRetry(() => import('./editors/PageEditor.jsx')),
+  pdf: lazyRetry(() => import('./pdf/PdfView.jsx')),
 }
 // Your signature and initials for AI Assist's Sign this (Sign PDFs), on the home page.
-const SignatureHome = lazy(() => import('./pdf/Signatures.jsx'))
+const SignatureHome = lazyRetry(() => import('./pdf/Signatures.jsx'))
 const ICON = { doc: 'doc', sheet: 'grid', deck: 'screen', pdf: 'file', page: 'code', board: 'shapes' }
 const KIND_LABEL = { doc: tx('Document'), sheet: tx('Sheet'), deck: tx('Deck'), pdf: tx('PDF'), page: tx('Page'), board: tx('Whiteboard') }
 // What a file is, in words, by its extension ("Word document"); a Markdown file that's a deck says so.

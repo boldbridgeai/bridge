@@ -16,7 +16,7 @@
 //   why and to Check Again, which checks it.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, appKeysFor, asWindow, windowFetch, tapPlace, OUT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, phoneNotes, phoneSaw, appKeysFor, asWindow, windowFetch, tapPlace, OUT, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('tools-pq-local-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -213,6 +213,7 @@ try {
   const phonePage = async (mode) => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(which === 'chromium' ? { isMobile: true } : {}), hasTouch: true, deviceScaleFactor: 2, colorScheme: mode })
     await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) } catch { /* no storage */ } })
+    await phoneNotes(ctx)
     const ph = await ctx.newPage()
     const errs = []
     ph.on('pageerror', (e) => errs.push(e.message))
@@ -225,12 +226,14 @@ try {
     if (dev) await until(() => kit.api(`/relay/devices/${dev.id}/keep`, {}).then(() => true, () => false), 10000, 200)
     const fr = frame()
     const pic = async (name) => { await fr.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getComputedTiming?.().iterations !== Infinity).map((x) => x.finished.catch(() => {})))).catch(() => {}); await sleep(200); await shotNow(ph, name) }
-    return { ctx, ph, fr, errs, ok: !!opened && !!dev, pic }
+    // (When it didn't: how far the phone page got, and what broke if Bridge AI broke in it.)
+    const saw = async () => ({ opened: !!opened, paired: !!dev, broke: (await fr?.locator('.crash-screen').count().catch(() => 0)) ? await fr.locator('.crash-msg').innerText().catch(() => '?') : null, ...(await phoneSaw(ph)) })
+    return { ctx, ph, fr, errs, ok: !!opened && !!dev, pic, saw: opened && dev ? null : await saw() }
   }
   for (const mode of ['light', 'dark']) {
     await part(`on a phone (${mode})`, async () => {
       const ph = await phonePage(mode)
-      ok(ph.ok, `paired through the relay: the phone shows Bridge AI from the computer (${mode})`)
+      ok(ph.ok, `paired through the relay: the phone shows Bridge AI from the computer (${mode})`, ph.saw)
       if (!ph.ok) { await ph.ctx.close(); return }
       await tapPlace(ph.fr, 'tools', { timeout: 25000 })
       await ph.fr.locator('.tl-page .tl-tile').first().waitFor({ timeout: 15000 })

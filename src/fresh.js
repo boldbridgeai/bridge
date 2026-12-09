@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { apiUrl, viaRelay, machineId, cloudOnly } from './api.js'
 import { getState as dictation } from './dictation/controller.js'
 import { checkMoved } from './moved.js'
+import { partMissing } from './lazyRetry.js'
 
 // Keeping up with the computer. A phone keeps Bridge AI's page open for days (the phone app in the
 // background, a home-screen app the phone holds in memory, what the phone kept while the computer
@@ -73,6 +74,7 @@ async function computerUi() {
 // A reload that brought the same page back (something on the way kept the old one) isn't tried
 // again for a while, so it can never go round in circles: then it only says so.
 const TRIED = 'cc-fresh-tried'
+const MISSING = 'missing' // stale's ui for a part that didn't load (below): reloaded for once, as a new UI is
 const tried = (ui) => { try { const x = JSON.parse(sessionStorage.getItem(TRIED) || 'null'); return x?.ui === ui && Date.now() - x.at < 10 * 60 * 1000 } catch { return false } }
 const reloadFor = (ui) => { try { sessionStorage.setItem(TRIED, JSON.stringify({ ui, at: Date.now() })) } catch { /* private mode */ } reload() }
 
@@ -104,7 +106,7 @@ export function useFresh({ hold = false } = {}) {
     // Known to be out of date: the next quiet moment loads the new one, without asking again. (And
     // whether the computer moved to another relay meanwhile: the phone page asks this each time its
     // link is new, src/moved.js.)
-    const tick = () => { checkMoved(); const s = staleRef.current; if (s && quiet(holdRef.current) && !tried(s.ui)) reloadFor(s.ui); else if (!s) check() }
+    const tick = () => { checkMoved(); const s = staleRef.current; if (s && !s.waiting && quiet(holdRef.current) && !tried(s.ui)) reloadFor(s.ui); else if (!s) check() }
     const onVis = () => { if (!document.hidden) tick() }
     const first = setTimeout(tick, FIRST)
     const every = setInterval(() => { if (!document.hidden) tick() }, EVERY)
@@ -124,8 +126,20 @@ export function useFresh({ hold = false } = {}) {
       delete window.bridgeFresh
     }
   }, [])
+  // A part of the app whose code didn't come (lazyRetry.js): said the same way, with Reload. One that
+  // won't until the page loads again is loaded again at the next quiet moment too; one still being
+  // asked for isn't (the link may still be down), and the line goes once it comes. In every window,
+  // the desktop app's own too.
+  useEffect(() => {
+    const missed = () => {
+      const how = partMissing.get()
+      setStale((s) => (s && !s.missing ? s : how === 'kept' ? { ui: MISSING, missing: true, version: null, computer: null } : how ? { ui: MISSING, missing: true, waiting: true, version: null, computer: null } : null))
+    }
+    missed()
+    return partMissing.subscribe(missed)
+  }, [])
   // Hidden while it waits (a recording ended, say): now's the time.
-  useEffect(() => { if (stale && !hold && document.hidden && quiet(false) && !tried(stale.ui)) reloadFor(stale.ui) }, [stale, hold])
+  useEffect(() => { if (stale && !stale.waiting && !hold && document.hidden && quiet(false) && !tried(stale.ui)) reloadFor(stale.ui) }, [stale, hold])
   return { stale, reload }
 }
 
