@@ -15,13 +15,23 @@
 //                               to how to sign in, where the second, Sign in with Device Code, shows
 //                               the page and the code as the TUI does (keys in ~/codex-typed.log);
 //                               signed in there, its welcome, and Enter to its prompt
-//   codex [--model <m>] [<prompt>], in a terminal: a conversation, its log started where Codex
-//                               keeps it ($CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl,
-//                               the id and folder in its first line), then its prompt, waiting (keys
-//                               in ~/codex-typed.log); its arguments noted in ~/codex-started.log
+//   codex [--model <m>] [<prompt>], in a terminal: a conversation, then its prompt, waiting (keys in
+//                               ~/codex-typed.log); its arguments noted in ~/codex-started.log. Its log,
+//                               as Codex 0.174 writes it (codex-rs/rollout/src/recorder.rs): made only
+//                               once the first message goes in, in $CODEX_HOME/sessions/YYYY/MM/DD (the
+//                               computer's own date), rollout-<local time>-<id>.jsonl, its first line
+//                               its session_meta with its base instructions in it (over 8 KB), then
+//                               each turn's entries (its context as your words, your message, its
+//                               reply, as response_items and as completed items, numbered: ordinal).
+//                               ~/codex-old-format: as 0.160 wrote it instead, made as it starts, with
+//                               a short first line and response_items only. ~/codex-no-log: no log at
+//                               all. ~/codex-odd-log: its turns as entries Bridge AI doesn't know.
+//                               Each conversation it starts or goes on with in ~/codex-sessions.log
+//                               ({ session, cwd }), as Bridge AI can't know it before its log is made
 //   codex [--model <m>] resume <id> [-C <dir>], in a terminal: that conversation again, the same way,
-//                               in <dir>; without -C, in a folder other than the one its log says it
-//                               was in, it asks which of the two to work in first, as Codex does
+//                               in <dir>, its log gone on with (unpacked first, if Codex had packed it
+//                               away: .jsonl.zst); without -C, in a folder other than the one its log
+//                               says it was in, it asks which of the two to work in first, as Codex does
 //                               (codex-rs/tui/src/cwd_prompt.rs: 1 or Esc, the session's; 2, this one).
 //                               Where it works is noted in ~/codex-cwd.log ({ session, cwd })
 const fs = require('node:fs')
@@ -31,10 +41,46 @@ const http = require('node:http')
 const { spawn } = require('node:child_process')
 
 const args = process.argv.slice(2)
-// A new conversation's log: what you sent and what it said go in it too, as Codex writes them.
-let rollout = null
-const logged = (role, text) => { if (rollout) fs.appendFileSync(rollout, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload: { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] } }) + '\n') }
 const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')
+const flagged = (n) => fs.existsSync(path.join(os.homedir(), n))
+// A conversation's log: what you sent and what it said go in it too, as Codex writes them.
+let rollout = null
+let fresh = null // a new conversation's, until its first message makes its log: { id, began, cwd }
+let ordinal = 0
+const two = (n) => String(n).padStart(2, '0')
+const line = (o) => fs.appendFileSync(rollout, JSON.stringify(o) + '\n')
+const entry = (type, payload) => line({ timestamp: new Date().toISOString(), ...(flagged('codex-old-format') ? {} : { ordinal: ordinal++ }), type, payload })
+function begin() {
+  const { id, began, cwd } = fresh
+  fresh = null
+  const day = path.join(home, 'sessions', String(began.getFullYear()), two(began.getMonth() + 1), two(began.getDate()))
+  fs.mkdirSync(day, { recursive: true })
+  rollout = path.join(day, `rollout-${began.getFullYear()}-${two(began.getMonth() + 1)}-${two(began.getDate())}T${two(began.getHours())}-${two(began.getMinutes())}-${two(began.getSeconds())}-${id}.jsonl`)
+  entry('session_meta', { session_id: id, id, timestamp: began.toISOString(), cwd, originator: 'codex-tui', cli_version: '0.174.0', source: 'cli', thread_source: 'user', model_provider: 'openai',
+    base_instructions: { text: `You are Codex, a coding agent. ${'Keep to the task, say what you changed, and check your work. '.repeat(220)}` }, history_mode: 'paginated' })
+  entry('turn_context', { cwd, model: 'gpt-5.5-codex', approval_policy: 'on-request' })
+  // (Its context, put in as your words: your AGENTS.md and where it works.)
+  entry('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `# AGENTS.md instructions for ${cwd}\n\n<INSTRUCTIONS>\nBe brief.\n</INSTRUCTIONS>` }] })
+  entry('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `<environment_context>\n  <cwd>${cwd}</cwd>\n</environment_context>` }] })
+}
+const logged = (role, text) => {
+  if (fresh && !flagged('codex-no-log')) begin()
+  if (!rollout) return
+  // (A version that writes its turns some other way: entries of a kind Bridge AI doesn't know.)
+  if (flagged('codex-odd-log')) { for (let i = 0; i < 6; i++) entry('turn_record', { role, part: i, words: text }); return }
+  if (flagged('codex-old-format')) return entry('response_item', { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] })
+  const item = { id: require('node:crypto').randomUUID() }
+  if (role === 'user') {
+    entry('event_msg', { type: 'task_started', turn_id: item.id })
+    entry('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
+    entry('event_msg', { type: 'item_completed', thread_id: session, turn_id: item.id, item: { type: 'UserMessage', id: item.id, content: [{ type: 'text', text, text_elements: [] }] } })
+  } else {
+    entry('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }], phase: 'final_answer' })
+    entry('event_msg', { type: 'item_completed', thread_id: session, turn_id: item.id, item: { type: 'AgentMessage', id: item.id, content: [{ type: 'Text', text }], phase: 'final_answer' } })
+    entry('event_msg', { type: 'task_complete', turn_id: item.id, last_agent_message: text })
+  }
+}
+let session = null
 const auth = path.join(home, 'auth.json')
 const CODE = 'ABCD-12345'
 const DEVICE = 'https://auth.openai.com/codex/device'
@@ -46,7 +92,8 @@ const openBrowser = (url) => { const open = path.join(__dirname, 'open.cjs'); if
 const authorize = (port) => `https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_stand_in&redirect_uri=http%3A%2F%2Flocalhost%3A${port}%2Fauth%2Fcallback&scope=openid&state=stand-in`
 const waitForDevice = (then) => { const t = setInterval(() => { if (fs.existsSync(path.join(os.homedir(), 'codex-device-ok'))) { clearInterval(t); signedIn(); then() } }, 300) }
 
-if (args.includes('--version')) { console.log('codex-cli 0.160.0'); process.exit(0) }
+const VERSION = flagged('codex-old-format') ? '0.160.0' : '0.174.0'
+if (args.includes('--version')) { console.log(`codex-cli ${VERSION}`); process.exit(0) }
 if (args[0] === 'logout') { fs.rmSync(auth, { force: true }); console.log('Successfully logged out'); process.exit(0) }
 if (args[0] === 'login' && args[1] === 'status') { if (isIn()) { console.log('Logged in using ChatGPT'); process.exit(0) } console.log('Not logged in'); process.exit(1) }
 if (args[0] === 'login' && args.includes('--device-auth')) {
@@ -108,14 +155,20 @@ if (fs.existsSync(path.join(os.homedir(), 'codex-first-run.json'))) {
 // session), or the one it resumes; then its prompt, waiting.
 if (process.stdin.isTTY) {
   fs.appendFileSync(path.join(os.homedir(), 'codex-started.log'), JSON.stringify(args) + '\n')
-  let session = args[args.indexOf('resume') + 1] || null
+  session = args.includes('resume') ? args[args.indexOf('resume') + 1] : null
   const cd = args.includes('-C') ? args[args.indexOf('-C') + 1] : args.includes('--cd') ? args[args.indexOf('--cd') + 1] : null
   const worksIn = (cwd) => fs.appendFileSync(path.join(os.homedir(), 'codex-cwd.log'), JSON.stringify({ session, cwd }) + '\n')
   if (args.includes('resume')) {
     // The folder its log says it was in: its first line's, or a later turn's.
     let was = null
-    const find = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) { const f = find(p); if (f) return f } else if (e.name.endsWith(`${session}.jsonl`)) return p } return null }
-    try { for (const l of fs.readFileSync(find(path.join(home, 'sessions')), 'utf8').split('\n')) { try { const e = JSON.parse(l); was = e.payload?.cwd || was } catch { /* partial */ } } } catch { /* no log */ }
+    const find = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) { const f = find(p); if (f) return f } else if (e.name.endsWith(`${session}.jsonl`) || e.name.endsWith(`${session}.jsonl.zst`)) return p } return null }
+    try {
+      let f = find(path.join(home, 'sessions'))
+      // (Packed away: unpacked first, as Codex does before it goes on with it.)
+      if (f?.endsWith('.zst') && !flagged('codex-no-unpack')) { fs.writeFileSync(f.slice(0, -4), require('node:zlib').zstdDecompressSync(fs.readFileSync(f))); fs.rmSync(f); f = f.slice(0, -4) }
+      if (f && !f.endsWith('.zst')) { rollout = f; ordinal = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).length }
+      for (const l of fs.readFileSync(f, 'utf8').split('\n')) { try { const e = JSON.parse(l); was = e.payload?.cwd || was } catch { /* partial */ } }
+    } catch { /* no log */ }
     if (!cd && was && path.resolve(was) !== process.cwd()) {
       process.stdout.write(['', '  Working directory · resume', '', '  Session = latest cwd recorded in the resumed session', '  Current = your current working directory', '',
         `› 1. Use session directory (${was})`, `  2. Use current directory (${process.cwd()})`, '  3. Always use session directory', '  4. Always use current directory', '', '  enter continue · esc use session · ctrl + c quit', ''].join('\r\n'))
@@ -132,24 +185,30 @@ if (process.stdin.isTTY) {
     }
     worksIn(cd ? path.resolve(cd) : process.cwd())
   } else {
-    const now = new Date()
-    const day = path.join(home, 'sessions', String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0'))
-    const id = require('node:crypto').randomUUID()
-    session = id
-    fs.mkdirSync(day, { recursive: true })
-    rollout = path.join(day, `rollout-${now.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`)
-    fs.writeFileSync(rollout, JSON.stringify({ timestamp: now.toISOString(), type: 'session_meta', payload: { id, timestamp: now.toISOString(), cwd: process.cwd(), originator: 'codex_cli_rs', cli_version: '0.160.0' } }) + '\n')
+    session = require('node:crypto').randomUUID()
+    fresh = { id: session, began: new Date(), cwd: process.cwd() }
+    // (0.160 made it as it started, its first line short.)
+    if (flagged('codex-old-format')) {
+      const now = fresh.began
+      const day = path.join(home, 'sessions', String(now.getFullYear()), two(now.getMonth() + 1), two(now.getDate()))
+      fresh = null
+      fs.mkdirSync(day, { recursive: true })
+      rollout = path.join(day, `rollout-${now.toISOString().slice(0, 19).replace(/:/g, '-')}-${session}.jsonl`)
+      fs.writeFileSync(rollout, JSON.stringify({ timestamp: now.toISOString(), type: 'session_meta', payload: { id: session, timestamp: now.toISOString(), cwd: process.cwd(), originator: 'codex_cli_rs', cli_version: '0.160.0' } }) + '\n')
+    }
   }
+  fs.appendFileSync(path.join(os.homedir(), 'codex-sessions.log'), JSON.stringify({ session, cwd: process.cwd() }) + '\n')
   composer(session)
   return
 }
-console.log('codex-cli 0.160.0 (stand-in)')
+console.log(`codex-cli ${VERSION} (stand-in)`)
 
 // Its prompt, as Codex 0.160 draws it and takes keys where that matters to Bridge AI
 // (codex-rs/tui/src/bottom_pane: chat_composer.rs, paste_burst.rs; history_cell/messages.rs):
-//   its screen: what it said last; the messages you sent, each a "› " line drawn dim; its working
-//     line while it works ("• Working (2s • esc to interrupt)"); its box, a bold "›" and its
-//     placeholder drawn dim (what's typed on the lines under it), a blank line, and its hints dim
+//   its screen: the conversation, your last three messages each a "› " line drawn dim with what it
+//     said to it under it ("• Done: …"); its working line while it works ("• Working (2s • esc to
+//     interrupt)"); its box, a bold "›" and its placeholder drawn dim (what's typed on the lines under
+//     it), a blank line, and its hints dim
 //   pastes: it turns bracketed paste on, and takes one whatever the terminal says (its terminal
 //     library reads ESC[200~ either way); one over 1,000 characters shows as "[Pasted Content N
 //     chars]" in the box, and goes as written
@@ -179,24 +238,25 @@ function composer(session) {
 
   const draw = () => {
     const shown = box.split('\n')
-    const lines = [`• ${said}`, '', ...mine.slice(-3).flatMap((m) => [`\x1b[1;2m›\x1b[0m ${m.split('\n')[0]}`, '']),
+    const lines = [...(mine.length ? [] : [`• ${said}`, '']), ...mine.slice(-3).flatMap((m) => [`\x1b[1;2m›\x1b[0m ${m.text.split('\n')[0]}`, '', ...(m.said ? [`• ${m.said}`, ''] : [])]),
       working ? `• Working (${Math.round((Date.now() - working) / 1000)}s • esc to interrupt)` : '', '', '',
       box ? `\x1b[1m›\x1b[0m ${shown[0].replace(/\[Pasted Content \d+ chars\]/g, (x) => `\x1b[36m${x}\x1b[0m`)}` : '\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m',
       ...shown.slice(1).map((l) => `  ${l}`), '', `\x1b[2m  ? for shortcuts${' '.repeat(40)}100% context left\x1b[0m`]
     process.stdout.write(`\x1b[2J\x1b[H${'\r\n'.repeat(Math.max(0, (process.stdout.rows || 24) - lines.length - 1))}${lines.join('\r\n')}`)
   }
   const flush = () => { if (pending) { box += pending; pending = '' } }
-  const stop = () => { if (!working) return; clearTimeout(turn); working = 0; said = 'Stopped, as you asked.' }
+  const stop = () => { if (!working) return; clearTimeout(turn); working = 0; said = 'Stopped, as you asked.'; if (mine.length) mine.at(-1).said = said }
   const submit = () => {
     const text = [...pastes].reduce((t, [k, v]) => t.split(k).join(v), box).trim()
     box = ''
     pastes.clear()
     if (!text) return
     got(text)
-    mine.push(text)
+    const m = { text }
+    mine.push(m)
     working = Date.now()
     clearTimeout(turn)
-    turn = setTimeout(() => { working = 0; said = `Done: ${text.split('\n')[0]}`; logged('assistant', said); draw() }, workFor(text))
+    turn = setTimeout(() => { working = 0; said = `Done: ${text.split('\n')[0]}`; m.said = said; logged('assistant', said); draw() }, workFor(text))
   }
   // "busy <s>" works <s> seconds (agent-parity: a message sent meanwhile); anything else 1.5.
   const workFor = (text) => { const b = /^busy (\d+(?:\.\d+)?)/.exec(text.trim()); return b ? Number(b[1]) * 1000 : 1500 }
@@ -259,6 +319,6 @@ function composer(session) {
   setInterval(() => { if (pending && Date.now() - lastKey > 8) { flush(); draw() } }, 4)
   setInterval(() => { if (working) draw() }, 1000)
   const opening = args.filter((a, i) => !a.startsWith('-') && !['--model', '-m', '--sandbox', '--ask-for-approval', '-C', '--cd'].includes(args[i - 1]) && a !== 'resume' && args[i - 1] !== 'resume').pop()
-  if (opening) { mine.push(opening); got(opening); working = Date.now(); turn = setTimeout(() => { working = 0; said = `Done: ${opening.split('\n')[0]}`; draw() }, 1500) }
+  if (opening) { const m = { text: opening }; mine.push(m); got(opening); working = Date.now(); turn = setTimeout(() => { working = 0; said = `Done: ${opening.split('\n')[0]}`; m.said = said; logged('assistant', said); draw() }, 1500) }
   draw()
 }

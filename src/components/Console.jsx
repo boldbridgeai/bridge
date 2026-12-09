@@ -511,11 +511,18 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   // (One with a log of its own, not found yet: Antigravity CLI's, until its first message.)
   const kindName = agent.kindLabel || agent.kind
   // (On a phone, only its first words, so it doesn't cover the chat.)
-  const termLead = agent.caps?.chat ? t('Replies show in the terminal until Bridge AI finds {name}\'s own log of this conversation.', { name: kindName }) : t('Replies show in the terminal.')
-  const termWhy = agent.caps?.chat ? t('Until then this chat has your messages and what its terminal showed after each.') : t('{name} keeps its conversation where Bridge AI doesn\'t read it, so this chat has your messages and what its terminal showed after each.', { name: kindName })
+  // Its log not found a while after a message went in, or there but unreadable (server/index.js
+  // chatOf): said plainly, with what its terminal showed instead and the terminal a tap away.
+  const problem = data?.problem
+  const fromScreen = !!recent.length && recent.every((m) => m.screen)
+  const termLead = problem ? t('{name}\'s replies aren\'t showing here: open Terminal to see them.', { name: kindName })
+    : agent.caps?.chat ? t('Replies show in the terminal until Bridge AI finds {name}\'s own log of this conversation.', { name: kindName }) : t('Replies show in the terminal.')
+  const termWhy = problem
+    ? `${problem.reason === 'unreadable' ? t('Bridge AI can\'t read the log this version of {name} writes{version}.', { name: kindName, version: problem.version ? ` (${problem.version})` : '' }) : t('Bridge AI hasn\'t found {name}\'s log of this conversation.', { name: kindName })} ${fromScreen ? t('Below is what its terminal shows last.') : t('This chat has your messages and what its terminal showed after each.')}`
+    : agent.caps?.chat ? t('Until then this chat has your messages and what its terminal showed after each.') : t('{name} keeps its conversation where Bridge AI doesn\'t read it, so this chat has your messages and what its terminal showed after each.', { name: kindName })
   const termSays = `${termLead} ${termWhy}`
   const termNote = termMade && (
-    <div className="chat-term-note" role="note">
+    <div className={`chat-term-note${problem ? ' problem' : ''}`} role="note">
       <Icon name="terminal" size={13} />
       <span>{termLead} <span className="term-why">{termWhy}</span></span>
       <button type="button" className="btn small" onClick={onOpenTerminal}>{t('Open Terminal')}</button>

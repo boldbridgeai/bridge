@@ -155,7 +155,8 @@ try {
   ok(/It's working: move it when it's done, or stop it first/.test(working || '') && !!(await agentOf((a) => a.paneId === w1.paneId && a.cwd === old)), 'moving it is refused, saying why, and it works on where it was', working)
 
   // ---------- Codex: found from any folder, told which (-C) ----------
-  const c1 = await kit.api('/agents/launch', { kind: 'codex', cwd: old, label: 'Ledger', newSpace: 'Ledger' })
+  // (With a first message: Codex 0.174 has a conversation, and its log, only once one goes in.)
+  const c1 = await kit.api('/agents/launch', { kind: 'codex', cwd: old, label: 'Ledger', newSpace: 'Ledger', prompt: 'Start the ledger' })
   const cx = await until(() => agentOf((a) => a.paneId === c1.paneId && a.sessionId && a.status !== 'working' && a.status !== 'unknown'), 60000, 1000)
   ok(cx?.move === 'any', 'a Codex agent with a conversation: it can move, its conversation found from any folder (move: any)', cx)
   const cOut = await move(c1.paneId, { cwd: next })

@@ -4110,6 +4110,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .chat-term-note > span { flex: 1 1 220px; min-width: 0; }
 .chat-term-note .btn { flex: none; }
 @media (max-width: 600px) { .chat-term-note .term-why { display: none; } .chat-term-note { flex-wrap: nowrap; } }
+.chat-term-note.problem > .icon { color: var(--warning); }
 .term-empty p { max-width: 440px; }
 .msg .term-reply { margin: 0; font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: none; }
 .msg-from-term { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }

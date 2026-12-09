@@ -113,6 +113,9 @@ const SUITES = [
   // Every built-in agent CLI and one of your own, the same way: delivery, Chat (its log or its
   // terminal), Send while it works, Send now, Antigravity CLI's status, and @screen in the menu.
   { name: 'agent-parity', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(agents|promptsafe|queue|termchat|otherlogs|transcripts|screenuse|remote|remoteinput|index)\.js$/, /^server\/runtime\/(builtin|spawn)\.js$/, /^shared\/ownagents\.js$/, /^src\/(sendbox|enter)\.js$/, /^src\/components\/(Console|Composer|ScreenUse)\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/(agent-tui|claude|codex)\.cjs$/] },
+  // Chat from each agent's own log as its CLI's current version writes it (Codex 0.174's found among
+  // others made meanwhile, rewound, packed), and never a silent blank: its terminal and why instead.
+  { name: 'chat-logs', build: 'dist', browser: true, covers: [/^server\/(transcripts|otherlogs|termchat|rewind|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^src\/components\/Console\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/codex\.cjs$/] },
   { name: 'busy-queue', build: 'dist', browser: true, covers: [/^src\/enter\.js$/, /^src\/components\/EnterHint\.jsx$/, /^server\/(queue|subagents|agentmap|transcripts|promptsafe|index)\.js$/, /^src\/(sendbox|api|App)\.jsx?$/, /^src\/components\/(Console|Composer|Board|AgentMap|Subagents|Rail|NeedsYou|NeedsHome)\.jsx$/, /^src\/components\/dictations\//, /^src\/(dictation|voice)\//, /^src\/components\/agentmap\.css$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/, /^test\/lib\/busy\.mjs$/] },
   { name: 'no-prompts', build: null, covers: [/^server\/projects\.js$/, /^scripts\/tcc-sim\.mjs$/] },
   { name: 'agents-found', build: null, covers: [/^server\/agents\.js$/, /^scripts\/tcc-sim\.mjs$/] },
