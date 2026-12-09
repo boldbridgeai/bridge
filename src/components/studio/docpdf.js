@@ -9,8 +9,9 @@
 // A long document gives the page a moment every few dozen paragraphs, so a long transcript doesn't
 // freeze it. A meeting's export (meetings/exporting.js) adds a few of its own, as docx.js takes them:
 // a muted mark (a time, in grey), a paragraph whose first two lines stay on one page (keep), a
-// picture's caption under it, on the same page, and a heading on a new page (newPage). Returns { data: the PDF's bytes, pages, pictured:
-// paragraphs that went in as pictures }.
+// picture's caption under it, on the same page, and a heading on a new page (newPage: each meeting
+// of several exported together). Returns { data: the PDF's bytes, pages, pictured: paragraphs that
+// went in as pictures }.
 
 const PT = 0.75 // a CSS pixel (a picture's size is given in them) in points
 const BODY = 10.5
