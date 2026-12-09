@@ -2,6 +2,37 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.27.0-rc.1
+
+The release candidate of 3.27.0, for Early Access before it goes to everyone.
+
+Meetings start with sound and notes only: the screen is recorded or watched only when you turn it on, and Reduce Size makes a video you already have smaller in place. Pick several meetings to export them as one document or hand them to Chief of Staff. Share a meeting, a file, a Studio page or a tool's result from the phone. Post-Quantum Check looks at this computer too. Only you can delete a meeting or its video, and every language has the new words.
+
+### What's new
+
+- **The screen only when you ask** (Settings › Meetings & Voice › Screen): a meeting started from Take notes, the calendar or by itself records sound and notes, and macOS doesn't ask about the screen. Screen recording is Off unless you pick a size, and **Watch the call's window by itself** is off unless you turn it on. A meeting's card has **Watch screen** and **Record screen** for that meeting. A size you picked before stays as it was; the old Record the screen too tick no longer starts a video.
+- **Reduce Size**: a meeting's video shows its size and about how small it would be ("41 MB now. At Small, about 14 MB."), then makes it smaller in place, with progress and Cancel. It uses ffmpeg where it's installed, or macOS's own converter for MP4. The smaller copy is checked (it opens, runs the same length, keeps its sound and plays to the end) before it replaces the original, and the original is kept if anything goes wrong. **Reduce all videos** in Settings does every video over a size you choose, after saying how much it would save.
+- **Pick several meetings**: right-click › Select, ⌘-click, Shift-click or Select over the list on the computer; ⋯ › Select on the phone. The bar has **Export…**, **Send to Chief of Staff** and ⋯ for the rest.
+  - **Export…** makes one PDF, Word or Markdown document in the order the meetings happened: a contents list, then each meeting with its summary, notes, action items, decisions and full transcript, its screenshots where they were taken. It can open in Studio, and on the phone it goes to the share sheet. Up to 20 meetings.
+  - **Send to Chief of Staff** puts up to 10 meetings in Chief of Staff's message box, ready for your question; 11 to 20 go in as one document. Nothing is sent until you send it.
+- **Share from the phone**: a meeting's ⋯ › Share… sends its notes as PDF or Word, its sound or its screen video to the phone's share sheet, with progress and Cancel, and asks first for a video over 100 MB. Files, Studio documents and a tool's result have Share too.
+- **Post-Quantum Check › This Computer** (Mac; SSH on every computer): whether SSH, Terminal's curl, Git over HTTPS, this computer's SSH server, Apple's networking and your browsers start with quantum-safe key exchange. Two fixes, each shown whole first and undone the same way: SSH's key exchange order in `~/.ssh/config`, and Apple's fallback switch where you set it. After a macOS or SSH update it checks again, and says in Needs You if something is no longer quantum-safe.
+
+### Changes
+
+- **Only you can delete a meeting or its video**: from the Bridge AI window on this computer or a kept phone. A program with the app's key, an agent, a browser tab or another computer is told where to do it, and nothing is deleted. While an agent has the screen, a delete waits for someone at the computer.
+
+### Fixes
+
+- **Word exports show screenshots in the transcript**: a meeting's Word file says when the meeting has changed since it was made and offers Save as Word again, which writes a new copy beside the old one when you've changed it or have it open. Pictures in the Word file are named, carry their caption as alt text, and are always PNG or JPEG. A meeting's saved transcript note has its screenshots where they were taken.
+- **@ shows every matching meeting**: up to five, then "N more meetings" opens the full list with your word kept. The oldest match no longer drops off.
+- **If the connection drops while part of the app is loading**, it tries again instead of crashing. Where it can't (Safari and the iPhone app), a line says so with Reload, and it reloads by itself at a quiet moment.
+- **A setting changed on another device or by an agent takes effect at once**: Enter to send no longer stays as it was for up to 10 minutes.
+- **Calculate from ⌘K** opens the calculator you picked, such as Mortgage, every time.
+- **What's Using Space**: the parts of the bar always add up to the disk's used space.
+- **Dialogs' red Delete button** shows its word again.
+- A cut-off answer from the computer shows as an error instead of an empty page.
+
 ## 3.26.1
 
 The phone's tab bar is back to five places, Home, Chief, Agents, Meetings and More, with nothing to scroll. On the phone, a meeting's views no longer run off the screen, its tags and summary controls are tidy, and Settings' tabs line up with the page on a computer.
