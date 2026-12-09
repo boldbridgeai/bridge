@@ -1,6 +1,8 @@
-// First: what the page that opened this one passed it, before anything reads what's saved.
+// First: what the page that opened this one passed it, before anything reads what's saved; and
+// what's sent to this window before it listens, kept until it does (windowEvents.js).
 import './passed.js'
-import { StrictMode } from 'react'
+import { started } from './windowEvents.js'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import Solo from './components/Solo.jsx'
@@ -63,6 +65,13 @@ const subLoader = remoteWin === 'capture' ? () => import('./components/remote/Ca
   : shotBar ? () => import('./components/tools/ShotBar.jsx')
   : null
 
+// After everything else, so its effect runs once all of theirs have: the window is drawn, and
+// listening, so what was sent to it meanwhile goes now (windowEvents.js).
+function Drawn() {
+  useEffect(started, [])
+  return null
+}
+
 // Drawn once its language's words are in (Settings › Appearance › Language).
 Promise.all([loadLang().catch(() => {}), subLoader ? subLoader().then((m) => m.default) : null]).then(([, Sub]) => createRoot(document.getElementById('root')).render(
   <StrictMode>
@@ -73,5 +82,6 @@ Promise.all([loadLang().catch(() => {}), subLoader ? subLoader().then((m) => m.d
         {remoteWin === 'capture' ? <Sub /> : remoteWin === 'badge' ? <Badge /> : remoteWin === 'view' ? <Sub {...viewOf()} windowed onClose={() => window.close()} /> : float ? <Sub /> : hud ? <Sub /> : ask ? <Sub /> : shotBar ? <Sub /> : solo ? <Solo paneId={solo} /> : <App />}
       </NotLetIn>
     </ErrorBoundary>
+    <Drawn />
   </StrictMode>,
 ))

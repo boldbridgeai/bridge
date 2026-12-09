@@ -4,7 +4,8 @@
 // dark, its text is 4.5:1 or more against what's behind it and a filled control 3:1 (WCAG AA); the sidebar, ⌘K and Settings
 // open (its section names in Title Case); and a New terminal runs a command typed into it. Its
 // views fetched ahead while the computer can't be reached: once it's back, Settings opens with its
-// look, and a view opened meanwhile says it hit an error, then opens with Try again. And
+// look, and a view opened meanwhile says it hit an error, then opens with Try again. What's sent to
+// the window before the app listens, with no wait: kept, and done once it does, once. And
 // when the whole window breaks (a crash made on cue): a brief one just after it opened gone by
 // itself; one that stays, tried again twice, then the way back in the middle of the window with a
 // newer version offered straight away, Copy details, the crash written down on the computer, Reset
@@ -126,6 +127,36 @@ try {
   await shot(ph.p, `${tag}phone`)
   ok(ph.errors.length === 0, 'phone: no page errors', ph.errors)
   await ph.ctx.close()
+
+  // ---------- Sent before it listens ----------
+  // What's sent to the window while it starts (the desktop app telling a window it just opened, the
+  // phone apps' lock screen card, a notification) is kept until the app listens (src/windowEvents.js),
+  // with no wait for it here: the page held before it draws (its language's words held back, as a
+  // slow computer's are) and told then. Settings opens at About & Updates and Meetings behind it,
+  // each once; one something listened for as it was sent went then, and the app never gets it again.
+  {
+    let free
+    const held = new Promise((r) => { free = r })
+    const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-lang': 'es' }, waitUntil: 'domcontentloaded', before: (c) => c.route(/\/assets\/es-[^/]*\.js$/, async (r) => { await held; await r.continue() }) })
+    await p.waitForTimeout(800)
+    const blank = await p.evaluate(() => document.getElementById('root').childElementCount === 0)
+    await p.evaluate(() => {
+      window.__early = 0
+      window.addEventListener('bridge-open-manual', () => { window.__early++ })
+      window.dispatchEvent(new CustomEvent('bridge-open-manual', { detail: { at: null } }))
+      window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } }))
+      window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:meetings' } }))
+    })
+    free()
+    const opened = await until(async () => (await p.locator('.modal.settings [data-setting="version"]').count()) > 0 && (await p.locator('.mt-home').count()) > 0, 15000)
+    // (Anything handed over again from here, as the parts it opened start listening, is counted.)
+    await p.evaluate(() => { window.__again = 0; for (const n of ['bridge-open-settings', 'bridge-open-agent', 'bridge-open-manual']) window.addEventListener(n, () => { window.__again++ }, true) })
+    await p.waitForTimeout(2000)
+    const after = await p.evaluate(() => ({ again: window.__again, early: window.__early, help: !!document.querySelector('.manual-backdrop') }))
+    ok(blank && !!opened && after.again === 0 && after.early === 1 && !after.help && errors.length === 0, 'sent before the app listens, with no wait: Settings opens at About & Updates and Meetings behind it, each once; one heard as it was sent isn\'t done again', { blank, opened, after, errors })
+    await shot(p, `${tag}sent-early`)
+    await ctx.close()
+  }
 
   // ---------- Contrast, in every theme it ships, light and dark (WCAG AA) ----------
   // Text 4.5:1 or more against what's behind it, and a filled control 3:1 against the pane it's on:
