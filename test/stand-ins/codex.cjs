@@ -25,7 +25,9 @@
 //                               reply, as response_items and as completed items, numbered: ordinal).
 //                               ~/codex-old-format: as 0.160 wrote it instead, made as it starts, with
 //                               a short first line and response_items only. ~/codex-no-log: no log at
-//                               all. ~/codex-odd-log: its turns as entries Bridge AI doesn't know
+//                               all. ~/codex-odd-log: its turns as entries Bridge AI doesn't know.
+//                               Each conversation it starts or goes on with in ~/codex-sessions.log
+//                               ({ session, cwd }), as Bridge AI can't know it before its log is made
 //   codex [--model <m>] resume <id> [-C <dir>], in a terminal: that conversation again, the same way,
 //                               in <dir>, its log gone on with (unpacked first, if Codex had packed it
 //                               away: .jsonl.zst); without -C, in a folder other than the one its log
@@ -195,6 +197,7 @@ if (process.stdin.isTTY) {
       fs.writeFileSync(rollout, JSON.stringify({ timestamp: now.toISOString(), type: 'session_meta', payload: { id: session, timestamp: now.toISOString(), cwd: process.cwd(), originator: 'codex_cli_rs', cli_version: '0.160.0' } }) + '\n')
     }
   }
+  fs.appendFileSync(path.join(os.homedir(), 'codex-sessions.log'), JSON.stringify({ session, cwd: process.cwd() }) + '\n')
   composer(session)
   return
 }
