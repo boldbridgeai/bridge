@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot, Gi } from '../Icon.jsx'
 import { api, usePoll, onThisComputer, settingsChanged } from '../../api.js'
-import { t, locale } from '../../i18n/index.js'
+import { t, tx, locale } from '../../i18n/index.js'
 import { useMeetings } from '../meetings/recording.jsx'
 import { PrepCard } from '../meetings/prep.jsx'
 import { useTools, groupName, offerTools, openTool, useRunning, fractionOf } from '../tools/toolsapi.js'
@@ -445,7 +445,7 @@ export const settingsAt = (section) => openSettings(section)
 // Icon, name and one line: its old Your Features line (how it's doing: "3 links open", "2 routines
 // on a schedule"), or what it is; Off for a feature that's off (its menu turns it on). Each asked only
 // while its tile is on Home. big: a tile bigger than one cell, with a little more.
-const count = (n, one, many) => t(n === 1 ? one : many, { n })
+const count = (n, one, many) => t(n === 1 ? one : many, { n }) // one and many marked tx('…')
 export function AppLine({ id, conf, big = false }) {
   const f = conf?.features || {}
   const offOf = { tools: f.tools === false, routines: f.routines === false, links: f['share-links'] === false, remote: f['remote-screen'] !== true, mcp: f['mcp-server'] !== true }
@@ -463,13 +463,13 @@ export function AppLine({ id, conf, big = false }) {
   let line = null
   const job = run?.running?.[0]
   if (id === 'tools' && job) { const f = fractionOf(job); line = t('{name}: {how}', { name: t(job.name), how: f == null ? t('working…') : `${Math.round(f * 100)}%` }) }
-  else if (id === 'tools') line = !tools ? null : tools.freed?.bytes > 0 ? t('{size} back this month with What\'s Using Space', { size: fmtSize(tools.freed.bytes) }) : count((tools.tools || []).filter((x) => !x.link).length, '{n} tool · drop a file here', '{n} tools · drop a file here')
-  else if (id === 'links' && shares) { const n = (shares.shares || []).filter((x) => !x.ended).length; line = n ? count(n, '{n} link open', '{n} links open') : t('None shared now') }
+  else if (id === 'tools') line = !tools ? null : tools.freed?.bytes > 0 ? t('{size} back this month with What\'s Using Space', { size: fmtSize(tools.freed.bytes) }) : count((tools.tools || []).filter((x) => !x.link).length, tx('{n} tool · drop a file here'), tx('{n} tools · drop a file here'))
+  else if (id === 'links' && shares) { const n = (shares.shares || []).filter((x) => !x.ended).length; line = n ? count(n, tx('{n} link open'), tx('{n} links open')) : t('None shared now') }
   else if (id === 'remote' && remote) line = [remote.access ? (remote.access.password ? t('password set') : t('no password')) : null, remote.control?.on ? t('control on') : t('control off')].filter(Boolean).join(' · ')
-  else if (id === 'bots' && bots) line = count((bots.bots || []).length, '{n} bot', '{n} bots')
+  else if (id === 'bots' && bots) line = count((bots.bots || []).length, tx('{n} bot'), tx('{n} bots'))
   else if (id === 'mcp' && mcp) { const added = (mcp.apps || []).filter((a) => a.added).map((a) => a.label); line = added.length ? t('Added to {apps}', { apps: added.join(', ') }) : t('Not added to an app yet') }
-  else if (id === 'routines' && routines) { const n = (routines.routines || []).filter((r) => r.when && r.auto && !r.paused && r.to !== 'widget').length; line = n ? count(n, '{n} routine on a schedule', '{n} routines on a schedule') : t('None on a schedule yet') }
-  else if (id === 'meetings' && meetings) { const n = (meetings.meetings || []).filter((m) => !m.archived && Date.now() - Date.parse(m.startedAt || 0) < 7 * 864e5).length; line = meet?.rec ? t('Recording: {title}', { title: meet.rec.title }) : count(n, '{n} this week', '{n} this week') }
+  else if (id === 'routines' && routines) { const n = (routines.routines || []).filter((r) => r.when && r.auto && !r.paused && r.to !== 'widget').length; line = n ? count(n, tx('{n} routine on a schedule'), tx('{n} routines on a schedule')) : t('None on a schedule yet') }
+  else if (id === 'meetings' && meetings) { const n = (meetings.meetings || []).filter((m) => !m.archived && Date.now() - Date.parse(m.startedAt || 0) < 7 * 864e5).length; line = meet?.rec ? t('Recording: {title}', { title: meet.rec.title }) : count(n, tx('{n} this week'), tx('{n} this week')) }
   else if (id === 'insights') line = f['meeting-insights'] ? t('Your meetings and people, added up') : t('On by itself after 5 meetings')
   return (
     <>
