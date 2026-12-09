@@ -23,7 +23,7 @@ export default function ShareMeeting({ id, title, onClose }) {
     what: 'meeting', name: `${info.notes.name || name}.${format}`, type: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     make: async () => { const r = await makeExport(id, format); return { data: r.data, note: leftOut(r) || null } },
     // (An iPhone app from before its own tools takes it from the computer, kept there first, as Save as PDF does.)
-    keep: async () => (await keepExport(id, format, (await makeExport(id, format)).data)).url,
+    keep: async () => { const x = await makeExport(id, format); return (await keepExport(id, format, x.data, { rev: x.rev })).url },
   })
   const pics = (n) => (!n ? '' : n === 1 ? ` · ${t('{n} picture', { n })}` : ` · ${t('{n} pictures', { n })}`)
   const items = !info ? [] : [
