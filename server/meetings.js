@@ -1925,6 +1925,7 @@ const moveKeys = (o, s) => Object.fromEntries(Object.entries(o || {}).map(([k, v
 const restamp = (text, s) => String(text || '').split('\n').map((x) => x.replace(/^(\s*[-*]\s*\[)((?:\d+:)?\d{1,2}:\d{2})(\])/, (all, a, c, b) => `${a}${clock(c.split(':').map(Number).reduce((p, n) => p * 60 + n, 0) + s)}${b}`)).join('\n')
 // Why a meeting can't be merged (or separated) now, said with its name.
 function canMerge(m) {
+  if (helpers.reducing?.(m.id)) throw new Error(`A video of "${m.title}" is being made smaller. Try once that's done, or cancel it.`)
   if (m.parts) throw new Error(`"${m.title}" is a combined meeting, which has no recording of its own. Merge one of its meetings.`)
   if (m.status === 'recording' || m.status === 'paused') throw new Error(`"${m.title}" is still recording. Stop it first.`)
   if (decoding.has(m.id) || (m.status === 'transcribing' && m.again && !m.again.done)) throw new Error(`"${m.title}" is being transcribed again. Try once that's done.`)
@@ -2806,16 +2807,17 @@ function keepGlance(id, at, raw, was) {
 }
 
 // ---------- Looks at the call's window, by itself ----------
-// With Screen Recording allowed, nobody has to pick a screen: while a call records and someone on it
+// With it turned on (Settings › Meetings & Voice › Screen: off unless turned on, sights.js watchOn)
+// and Screen Recording allowed, nobody has to pick a screen: while a call records and someone on it
 // talks, Bridge AI takes the same looks at the call's window (as each starts talking, and every 15 s
 // while one goes on), read on this Mac and kept as text as a watched screen's are. Not while the
 // page watches a screen (it sends its own), with names off (Settings › Voice & Meetings), or once there are
-// enough.
+// enough. Off, a meeting looks at nothing on the screen by itself.
 const pageLook = new Map() // id -> when the page last sent a look
 const looked = new Map() // id -> { stretch, at }
 let lookingNow = false
 export async function lookAround(now = Date.now()) {
-  if (lookingNow || cfg.meetings?.nameSpeakers === false || !helpers.look) return
+  if (lookingNow || cfg.meetings?.nameSpeakers === false || !sights.watchOn() || !helpers.look) return
   lookingNow = true
   try {
     for (const m of recordingNow()) {

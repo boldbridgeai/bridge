@@ -85,7 +85,9 @@ try { process.stdout.write(fs.readFileSync(path.join(__dirname, 'ocr.txt'), 'utf
 }
 // (Speakers from the call's video, on unless turned off as Bridge AI starts, turned off here to start
 // with: its looks are checked off, then on, below.)
+// (With the app's window keys: watching the call's window is turned on by a person, its window.)
 const kit = await startKit('call-event', {
+  window: true,
   config: { meetings: { callVideo: false } },
   env: ({ bin }) => ({ BRIDGE_CALL_QUIET_MS: '1500', BRIDGE_SCREEN_RECHECK_MS: '300', BRIDGE_TAP_RECHECK_MS: '300', ...(IS_WIN ? {} : { BRIDGE_OCR: ocr(bin) }), BRIDGE_CALL_START_MS: '300', BRIDGE_SIGHT_EVERY_MS: '500', BRIDGE_CALL_END_MS: '600', BRIDGE_QUIET_OVER_MS: '1500', BRIDGE_QUIET_END_MS: '4000', BRIDGE_QUIET_REMIND_MS: '1500', BRIDGE_QUIET_LONG_MS: '4000', BRIDGE_QUIET_CHECK_MS: '300', BRIDGE_AUTO_STOP_MS: '2000', ...(IS_WIN ? {} : { BRIDGE_CALLWATCH: callwatch(bin) }) }),
 })
@@ -187,9 +189,15 @@ try {
     ok(taps().slice(before).join() === 'start denied,start allowed' && (await api(`/meetings/${L.id}`)).status === 'recording' && (await api('/calls')).recording?.callAccess === 'allowed', 'by starting its tap again, once, and the meeting still recording', taps().slice(before))
     await sleep(3000)
     ok(!shots().length, 'not allowed: no look at the call, someone talking or not', shots())
+    // Allowed, but the call's window isn't watched by itself unless that's turned on (Settings ›
+    // Meetings & Voice › Screen, off since 3.27.0): a meeting started with Take notes looks at nothing.
     call({ input: ['com.microsoft.teams2'], screen: true })
+    await until(async () => (await api('/calls/screen')).allowed === true, 5000, 200)
+    await sleep(3000)
+    ok(!shots().length && (await api('/calls/screen')).watch === false, "allowed, with the call's window not watched (off unless turned on in Settings): no look at it as the call talks", shots())
+    await kit.app('/settings', { meetings: { screenWatch: true } }, 'PATCH')
     const got = await until(async () => { try { return fs.readFileSync(path.join(kit.data, 'meetings', L.id, 'glances.jsonl'), 'utf8').includes('Dan Ruiz') } catch { return false } }, 15000)
-    ok(!!got && shots()[0] === 'com.microsoft.teams2 com.microsoft.teams', "allowed: as someone on the call talks, a look at Teams' window by itself, its names read and kept as words", shots())
+    ok(!!got && shots()[0] === 'com.microsoft.teams2 com.microsoft.teams' && (await api('/calls/screen')).watch === true, "turned on: as someone on the call talks, a look at Teams' window by itself, its names read and kept as words", shots())
     // Speakers from the call's video (meetings.callVideo, on unless turned off): off, no bursts; on, a burst of looks at the
     // call's window as someone talks, whose mouth moved kept and no picture. The faces are what the
     // real callwatch read off a made-up call (test/fixtures/call-faces.json): the person on the left
@@ -203,7 +211,7 @@ try {
     const talking = sight?.faces?.filter((f) => f.m >= 0.03)
     ok(!!sight && bursts()[0] === '6 160 com.microsoft.teams2 com.microsoft.teams' && talking?.length === 1 && talking[0].label === 'Huddle Room (You)' && talking[0].where === 'on the left' && sight.faces.length === 9, "on: as someone talks, six looks at Teams' window a sixth of a second apart, each face kept with the name under it and how much its mouth moved", { sight, bursts: bursts() })
     ok(fs.readdirSync(path.join(kit.data, 'meetings', L.id)).every((f) => !/\.(png|jpe?g)$/i.test(f)), 'and no picture kept')
-    await api('/settings', { meetings: { callVideo: false } }, 'PATCH')
+    await api('/settings', { meetings: { callVideo: false, screenWatch: false } }, 'PATCH')
     fs.writeFileSync(path.join(kit.bin, 'calltap.json'), JSON.stringify({ level: 0 }))
     await api(`/meetings/${L.id}/stop`, {})
     call({})

@@ -8,6 +8,7 @@
 // tab's, or Windows' in the desktop app), else on a Mac the call's sound as Bridge AI records it
 // (server/meetings.js hear), played into the video as it comes, a quarter of a second behind.
 import { BASE } from '../../api.js'
+import { SIZES, SCREEN_SIZES, sizeOf, filmSizeOf } from '../../../shared/screensizes.js'
 
 const TYPES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
 // The kind of video this browser makes, or null.
@@ -21,19 +22,9 @@ const touchOnly = () => !!window.bridgeNative || !!window.bridgeAndroid || !!win
 export const canRecordScreen = () => import.meta.env.MODE !== 'demo' && !touchOnly() && !!navigator.mediaDevices?.getDisplayMedia && !!videoType()
 
 // How big the video is made (Settings › Meetings & Voice › Screen recording, meetings.screenVideo;
-// Small unless another is picked, off: never): at most this wide and high (the screen as it's
-// shared, made smaller to fit, never larger), this many frames a second, and the encoder's bits a
-// second for the picture and the sound. An hour comes to at most (video + audio) / 8 × 3600 bytes
-// (hourBytes): slides that stay up for a while take less. Before 3.26.0 every video was 1920 × 1200
-// at 15 frames a second and 1 Mbit/s, up to about 490 MB an hour.
-export const SIZES = {
-  small: { w: 1280, h: 800, fps: 5, video: 300_000, audio: 64_000 },
-  medium: { w: 1920, h: 1200, fps: 10, video: 700_000, audio: 96_000 },
-  full: { w: 3840, h: 2400, fps: 15, video: 2_500_000, audio: 96_000 },
-}
-export const SCREEN_SIZES = ['off', 'small', 'medium', 'full']
-// The size picked (a setting from an older or newer app: Small).
-export const sizeOf = (v) => (SCREEN_SIZES.includes(v) ? v : 'small')
+// Off unless a size is picked: no video unless one is asked for, made then at Small). The table and
+// its words are shared with Reduce Size (shared/screensizes.js).
+export { SIZES, SCREEN_SIZES, sizeOf, filmSizeOf }
 // At most how many bytes an hour of it comes to, to two figures (164 MB as 160 MB).
 export const hourBytes = (k) => {
   const s = SIZES[k]
@@ -44,7 +35,7 @@ export const hourBytes = (k) => {
 }
 // What the video's own picture is asked for (its track: a copy of the screen being watched, whose
 // pictures keep their own size).
-export const sizeAsked = (k) => { const s = SIZES[sizeOf(k)] || SIZES.small; return { width: { max: s.w }, height: { max: s.h }, frameRate: { ideal: s.fps, max: s.fps } } }
+export const sizeAsked = (k) => { const s = SIZES[filmSizeOf(k)]; return { width: { max: s.w }, height: { max: s.h }, frameRate: { ideal: s.fps, max: s.fps } } }
 
 const RATE = 16000 // the call's sound, as the server has it
 const PIECE_MS = 2000

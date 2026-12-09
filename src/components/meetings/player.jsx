@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, onThisComputer } from '../../api.js'
-import { t } from '../../i18n/index.js'
+import { t, locale } from '../../i18n/index.js'
 import { clock, length } from './recording.jsx'
 import { videoUrl } from './videorec.js'
 import { size, perHour, soundWords } from './video.jsx'
+import { ReducePanel, useReduce, jobFor, liveJob } from './reduce.jsx'
 import { useDeleteWhere, DeleteWhere } from './actions.jsx'
 
 // A meeting's video of the screen (Record the screen too, server/meetvideo.js), beside its
 // transcript: a line's time plays it from there (at), and the time it's at goes back (onTime) for
 // the line being said then. A meeting recorded again, or a screen watched again, has more than one,
-// each starting where it did in the meeting. One that ended early says why (VideoNotes). Delete video
+// each starting where it did in the meeting. One that ended early says why (VideoNotes). Reduce size
+// makes the one shown smaller, in its place (reduce.jsx), and says how its last one went. Delete video
 // only where you may delete (actions.jsx useDeleteWhere); elsewhere it says where that's done.
 
 const lengthOf = (v) => v.seconds || Infinity // not counted yet (Bridge AI closed): to its end
@@ -26,11 +28,22 @@ export function VideoNotes({ videos = [] }) {
   ))
 }
 
-// at: { t, n }, a time in the meeting to play from (n: asked again for the same time).
-export function VideoPane({ id, videos = [], at, onTime, onChange, onMsg }) {
+// at: { t, n }, a time in the meeting to play from (n: asked again for the same time). reduceAsk:
+// { n }, Reduce size opened from the meeting's details, for its first video that can be smaller.
+export function VideoPane({ id, videos = [], at, onTime, onChange, onMsg, reduceAsk, onAsked }) {
   const kept = videos.filter((v) => v.bytes > 0)
   const [cur, setCur] = useState(null)
   const v = kept.find((x) => x.id === cur) || kept[0] || null
+  const reduce = useReduce()
+  const [shrink, setShrink] = useState(false) // Reduce size open, for the video shown
+  const job = v && jobFor(reduce.data, id, v.id)
+  const shrinking = !!v && (shrink || liveJob(job))
+  useEffect(() => {
+    if (!reduceAsk) return
+    const w = kept.find((x) => liveJob(jobFor(reduce.data, id, x.id))) || kept.find((x) => x.smaller)
+    if (w) { setCur(w.id); setShrink(true) }
+    onAsked?.()
+  }, [reduceAsk?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   const ref = useRef(null)
   const want = useRef(null) // where to go in the video once it's loaded: { s, play }
   const told = useRef(-1)
@@ -58,7 +71,7 @@ export function VideoPane({ id, videos = [], at, onTime, onChange, onMsg }) {
   }
   const hour = v && perHour(v.bytes, v.seconds)
   return (
-    <div className="mt-video-pane">
+    <div className={`mt-video-pane${shrinking ? ' reducing' : ''}`}>
       {kept.length > 1 && (
         <div className="seg mt-video-pick" role="tablist" aria-label={t('Videos of the screen')}>
           {kept.map((x, i) => <button key={x.id} type="button" role="tab" aria-selected={x.id === v?.id} className={x.id === v?.id ? 'on' : ''} onClick={() => setCur(x.id)} title={t('From {time} in the meeting', { time: clock(x.t) })}>{t('Video {n}', { n: i + 1 })} · {clock(x.t)}</button>)}
@@ -74,12 +87,16 @@ export function VideoPane({ id, videos = [], at, onTime, onChange, onMsg }) {
       {v && (
         <div className="mt-video-meta muted small">
           <span>{clock(v.t)}–{clock(v.t + v.seconds)} · {length(v.seconds)} · {v.ext.toUpperCase()} · {size(v.bytes)}{hour ? ` · ${t('about {size} an hour', { size: hour })}` : ''}</span>
-          <span>{soundWords(v.sound)} {t('Kept on this computer.')}</span>
+          <span>{soundWords(v.sound)} {t('Kept on this computer.')}{v.reduced ? ` ${t('Reduced from {from} to {to}.', { from: size(v.reduced.from), to: size(v.reduced.to) })}` : ''}</span>
           <span className="mt-grow" />
+          {(v.smaller || liveJob(job)) && !shrinking && <button type="button" className="ghost-btn mt-reduce-open" onClick={() => setShrink(true)} title={t("Make this video smaller, in its place. The meeting's sound, transcript and pictures stay as they are.")}><Icon name="shrink" size={12} /> {t('Reduce size')}</button>}
           {onThisComputer() && <button type="button" className="ghost-btn" onClick={reveal} title={t('Where the video file is, in this meeting\'s folder')}><Icon name="folder-open" size={12} /> {/Mac/.test(navigator.userAgent) ? t('Show in Finder') : /Windows/.test(navigator.userAgent) ? t('Show in Explorer') : t('Show in file manager')}</button>}
           {!where && <button type="button" className="ghost-btn" onClick={remove} title={t('Delete this video to make room. The rest of the meeting stays.')}><Icon name="trash" size={12} /> {t('Delete video')}</button>}
         </div>
       )}
+      {shrinking && <ReducePanel key={`reduce-${v.id}`} id={id} v={v} reduce={reduce} onDone={() => { setShrink(false); onChange?.() }} onEnded={() => { setShrink(true); onChange?.() }} onClose={() => setShrink(false)} onMsg={onMsg} />}
+      {v?.reduceHeld && !shrinking && <p className="muted small mt-reduce-held" role="status"><Icon name="shrink" size={12} /> {t('Reduce size waits until "{title}" can\'t be separated from this meeting any more, on {date}: Separate puts each video back as it was.', { title: v.reduceHeld.title, date: v.reduceHeld.until ? new Date(v.reduceHeld.until).toLocaleDateString(locale(), { month: 'long', day: 'numeric' }) : t('a week after they were merged') })}</p>}
+      {v?.reduceFailed && !shrinking && <p className="mt-stale small mt-reduce-failed" role="status"><Icon name="alert" size={12} /> <span>{t("Reduce size didn't make it smaller: {why}", { why: v.reduceFailed.why })}</span></p>}
       {v && <DeleteWhere where={where} what="video" />}
       {!kept.length && !videos.some((x) => x.why) && <p className="muted small">{t('No video of the screen was kept.')}</p>}
       <VideoNotes videos={videos} />

@@ -8,8 +8,10 @@ import { useScreenAccess, useAllowCall, allowSteps } from './allowcall.jsx'
 // the choice): the choice where a recording starts and where a screen is watched, and the video's
 // size as it records. The video itself plays in the meeting (player.jsx).
 
-// The choice, remembered on this device.
-export const RECORD_SCREEN = 'cc-record-screen'
+// The choice, remembered on this device. (Before 3.27.0 it was kept as cc-record-screen, with Small
+// recorded unless Settings said otherwise, so a tick left from then recorded every meeting's screen
+// by itself. That one isn't read: the tick starts off again, offered once a size is picked.)
+export const RECORD_SCREEN = 'cc-record-screen-on'
 
 // A size in words: "48 MB", "1.2 GB".
 export const size = (n) => {
@@ -22,7 +24,8 @@ export const perHour = (bytes, seconds) => (seconds >= 30 && bytes > 0 ? size((b
 export const soundWords = (s) => (s === 'call' ? t("With your mic and the call's sound.") : s === 'screen' ? t("With your mic and the shared screen's sound.") : t('With your mic only.'))
 
 // Record the screen too, a tick. Hidden where the screen can't be recorded (a phone, a browser that
-// can't share a screen or make a video of it), as Watch a screen is. Ticked in the desktop app on a
+// can't share a screen or make a video of it), as Watch a screen is, and with Settings' Screen
+// recording at Off (Record screen on the card records one meeting then). Ticked in the desktop app on a
 // Mac that needs Screen Recording for it (before macOS 15, whose own picker needs none) and doesn't
 // have it, it says what to turn on (VideoAllow; hint: beside it, where there's room for that).
 export function VideoChoice({ m, hint = true, className = '' }) {

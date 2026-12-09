@@ -541,6 +541,30 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 .mt-video-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .mt-video-meta .ghost-btn { height: 24px; }
 .mt-video-pick { justify-self: start; }
+/* Reduce size (reduce.jsx): under the video, how big it is now and about how big after, then how it's
+   going; in Settings, every video at once. The bar as Share's (shareout.css .so-bar). */
+/* (While it's open, the video gives it room: a tall one would leave it below the fold.) */
+.mt-video-pane.reducing .mt-video { justify-self: start; width: auto; max-width: 100%; height: min(34vh, 320px); }
+.mt-reduce { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane); }
+.mt-reduce-line { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--ink); }
+.mt-reduce-line > svg { flex: none; color: var(--accent); }
+.mt-reduce > p.muted { margin: 0; }
+.mt-reduce-now { font-variant-numeric: tabular-nums; }
+.mt-reduce-sizes { justify-self: start; }
+.mt-reduce-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mt-reduce-bar { position: relative; display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.mt-reduce-bar > i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--accent); transition: width .3s ease; }
+.mt-reduce-why { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--warning, #b7791f); line-height: 1.45; }
+.mt-reduce-why > svg { flex: none; margin-top: 2px; }
+.mt-screen-sub { margin-top: 6px; font-weight: 550; font-size: 13px; }
+.mt-reduce-all { display: grid; gap: 6px; margin-top: 8px; }
+.mt-reduce-all > b { font-weight: 550; font-size: 13px; }
+.mt-reduce-all > p { margin: 0; }
+.mt-reduce-all .mt-reduce-to { width: auto; height: 30px; padding: 0 8px; }
+.mt-reduce-done { color: var(--ink-2); }
+.path-chip.mt-video-reduce { color: var(--accent); }
+.path-chip.mt-video-reduce.on { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .mt-reduce-bar > i { transition: none; } }
 .mt-t-play { border: 0; background: none; padding: 2px 0 0; font: inherit; font-size: 11px; color: var(--ink-3); cursor: pointer; text-align: left; align-self: start; }
 .mt-t-play:hover, .mt-t-play:focus-visible { color: var(--accent); text-decoration: underline; }
 .mt-line.plays { cursor: pointer; }
@@ -1158,6 +1182,14 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .mt-line-acts .ghost-btn { width: 40px; height: 40px; min-height: 40px; margin: -10px 0; padding: 0; }
 .app.narrow .mt-view .mt-t-play { min-width: 40px; min-height: 40px; margin: -10px 0; padding: 0; }
 .app.narrow .mt-view :is(.mt-video-meta .ghost-btn, .mt-video-pick button) { min-height: 40px; }
+.app.narrow .mt-view .mt-reduce :is(.btn, .seg button) { min-height: 44px; }
+.app.narrow .mt-view .mt-reduce-acts .btn { flex: 1 1 auto; justify-content: center; }
+.app.narrow .mt-reduce-acts .mt-grow { display: none; }
+.app.narrow .mt-view .mt-reduce-sizes { justify-self: stretch; }
+.app.narrow .mt-view .mt-reduce-sizes button { flex: 1 1 0; }
+.app.narrow .mt-reduce-all :is(.btn, select) { min-height: 44px; }
+:is(.app.narrow, .modal.settings.phone) .mt-reduce-all .mt-reduce-to { height: 44px; font-size: 16px; }
+.app.narrow .mt-reduce-all .mt-reduce-acts .btn { flex: 1 1 auto; justify-content: center; }
 /* Nothing hovers on a phone: they show once the line is tapped (Line in Meetings.jsx), and can't be
    hit while they're hidden. */
 .app.narrow .mt-view .mt-line:not(.open, :focus-within) .mt-line-acts { visibility: hidden; }
