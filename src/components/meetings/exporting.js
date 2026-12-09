@@ -125,12 +125,13 @@ export async function makeExport(id, format) {
 // contents, then each meeting in the order they happened, on a page of its own, as its own export
 // has it. Made, here, and kept nowhere yet, as makeExport's. onProgress({ done, total, step }):
 // 'reading' (asking the computer), 'meeting' (done of total made, with their pictures), 'writing'
-// (the file itself); signal stops it between meetings.
+// (the file itself); signal stops it at once while the computer's answer is on its way, else
+// between meetings.
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' })
 export async function makeExportMany(ids, format, { onProgress, signal } = {}) {
   const say = (done, step, total = ids.length) => onProgress?.({ done, total, step })
   say(0, 'reading')
-  const x = await api('/meetings/many/export', { method: 'POST', body: { ids } })
+  const x = await api('/meetings/many/export', { method: 'POST', body: { ids }, signal })
   const total = x.meetings.length
   const doc = { type: 'doc', content: [...(await docOf(null, { markdown: x.markdown })).doc.content] }
   let lost = 0

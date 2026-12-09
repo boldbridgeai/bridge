@@ -16,7 +16,8 @@ import { makeExportMany, keepExportMany, studioExportMany, leftOut, tilde, revea
 //     action items, decisions and full transcript, its screenshots where they were taken. As PDF,
 //     Word or Markdown, as one meeting's export is, kept on the computer beside your notes; on a
 //     phone, to its share sheet (share/ShareOut.jsx); or a Studio document of it to edit. It says how
-//     far it's got, and Cancel stops it.
+//     far it's got, and Cancel stops it, at once, until the computer is writing the file (Saving…),
+//     which can't be taken back: then there's no Cancel, and what it wrote is said.
 //   Send to Chief of Staff: into its message box as mentions, as @ puts several there (Composer.jsx),
 //     for a question of yours, and nothing is sent until you send it. More than AT_MAX are one
 //     document attached instead (meetings.js forAgentsMany), which the agent reads as it needs
@@ -70,9 +71,8 @@ export function ExportMany({ items, onClose }) {
           setSaid({ text: t('Downloading {name} to this device.', { name: r.name }) })
           return
         }
-        progress({ step: 'writing', done: n })
+        progress({ step: 'saving', done: n })
         const r = await api('/meetings/many/markdown', { method: 'POST', body: { ids, save: true } })
-        if (ctl.signal.aborted) return
         const at = here ? t('Saved to {path}', { path: tilde(r.file) }) : t('Saved on your computer to {path}', { path: tilde(r.file) })
         setSaid({ text: r.pictures ? `${at} ${r.pictures === 1 ? t('Its picture is in a folder beside it.') : t('Its {n} pictures are in a folder beside it.', { n: r.pictures })}` : at, act: here ? reveal('md') : null })
         return
@@ -125,7 +125,7 @@ export function ExportMany({ items, onClose }) {
   }
   const stepWords = (what, j) => (j.step === 'reading' ? (n === 1 ? t('Reading the meeting…') : t('Reading {n} meetings…', { n }))
     : j.step === 'meeting' ? t('Meeting {i} of {n}: {title}', { i: j.done + 1, n: j.total, title: list[j.done]?.title || '' })
-      : j.step === 'writing' ? (what === 'pdf' ? t('Writing the PDF…') : what === 'md' ? t('Writing the Markdown…') : t('Writing the Word file…'))
+      : j.step === 'writing' ? (what === 'pdf' ? t('Writing the PDF…') : t('Writing the Word file…'))
         : t('Saving…'))
   const pct = (j) => (j.step === 'reading' ? 4 : j.step === 'meeting' ? Math.round(((j.done + 0.5) / (j.total + 1)) * 100) : j.step === 'writing' ? Math.round((j.total / (j.total + 1)) * 100) : 100)
 
@@ -164,7 +164,7 @@ export function ExportMany({ items, onClose }) {
             <span className="mt-many-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct(job)} aria-label={t('Making the document')}><i style={{ width: `${pct(job)}%` }} /></span>
             <span className="mt-many-step">
               <span className="muted small">{stepWords(job.what, job)}</span>
-              <button type="button" className="btn small" onClick={() => stop.current?.abort()}>{t('Cancel')}</button>
+              <button type="button" className="btn small" onClick={() => stop.current?.abort()} disabled={job.step === 'saving'}>{t('Cancel')}</button>
             </span>
           </div>
         )}
