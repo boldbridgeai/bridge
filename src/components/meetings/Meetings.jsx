@@ -29,6 +29,7 @@ import { sendPicture, pictureUrl } from './screen.js'
 import { canRecordScreen } from './videorec.js'
 import { VideoChoice, VideoChip, VideoAllow, size as sizeWords } from './video.jsx'
 import { VideoPane, VideoNotes } from './player.jsx'
+import { ReduceChip } from './reduce.jsx'
 import { useCropping, CropButton } from './cropping.jsx'
 import './meetings.css'
 import SpeechSetup, { MeetingsSetup } from './SpeechSetup.jsx'
@@ -152,9 +153,10 @@ function RecordingBar({ id, data }) {
       <VideoChip m={m} />
       {data?.sections?.length > 0 && <span className="mt-watching small" title={t("The part of the meeting it's in now")}><Icon name="flag" size={12} /> {data.sections[data.sections.length - 1].title}</span>}
       <span className="mt-grow" />
-      {/* Record the screen too: before a screen is watched, the choice; while one is, without a video of it, one from now. */}
+      {/* Record the screen too: before a screen is watched, the choice (with a size picked in Settings); while one is,
+          without a video of it, one from now (with Settings at Off too: this meeting's, at Small). */}
       {!m.screen && <VideoChoice m={m} />}
-      {m.screen && !m.screen.video && canRecordScreen() && m.size !== 'off' && <button type="button" className="btn small" onClick={() => m.watchScreen({ video: true }).catch(m.noteScreen)} title={t("Keep a video of {name} from now, with the meeting's sound, on this computer", { name: m.screen.label })}><Icon name="record" size={12} /> {t('Record the screen')}</button>}
+      {m.screen && !m.screen.video && canRecordScreen() && <button type="button" className="btn small" onClick={() => m.watchScreen({ video: true }).catch(m.noteScreen)} title={t("Keep a video of {name} from now, with the meeting's sound, on this computer", { name: m.screen.label })}><Icon name="record" size={12} /> {t('Record the screen')}</button>}
       <ScreenButton m={m} />
       <SectionButton m={m} />
       {r.paused
@@ -791,6 +793,7 @@ export function MeetingPage({ id, onBack }) {
   const [dropping, setDropping] = useState(false)
   const [playFrom, setPlayFrom] = useState(null) // { t, n }: a line's time, for the video to play from
   const [playAt, setPlayAt] = useState(null) // where in the meeting the video is
+  const [reduceAsk, setReduceAsk] = useState(null) // { n }: Reduce size opened from its details
   const [editMine, setEditMine] = useState(false) // your notes as you typed them, over them filled in
   const [history, setHistory] = useState(false) // History: earlier versions of the notes and summary
   const [follow, setFollow] = useState(false) // the follow-up email: open, or 'new' (drafted as it opens)
@@ -871,7 +874,7 @@ export function MeetingPage({ id, onBack }) {
     setMsg({ text: n >= 2 ? t('Told {n} voices apart. Click Speaker on a line to name them, once for all their lines.', { n }) : t('Only one voice was heard clearly, so the lines stay as they are.') })
   }, [data?.voicesWork, data?.voices?.at]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setNotes(null); setTitle(null); setWhen(null); setPeople(null); setView(null); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); setEditMine(false); setHistory(false); setFollow(false); known.current = null; sent.current = {} }, [id])
+  useEffect(() => { setNotes(null); setTitle(null); setWhen(null); setPeople(null); setView(null); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); setReduceAsk(null); setEditMine(false); setHistory(false); setFollow(false); known.current = null; sent.current = {} }, [id])
   // While it records, your notes are in view whatever else is (pinned); after, it leads with the
   // summary again, whatever was picked while it recorded (unless you're still writing your notes).
   const isRecording = data?.status === 'recording' || data?.status === 'paused'
@@ -1271,8 +1274,10 @@ export function MeetingPage({ id, onBack }) {
         </button>
       )}
       {/* The screen's video: how much room it takes on this computer, a click from the Video view,
-          where it plays and Delete video takes it alone (the sound, transcript and pictures stay). */}
-      {hasVideo && <button type="button" className="path-chip mt-video-room" onClick={() => setView('video')} title={t('The video of the screen, kept on this computer. Click to play or delete it.')}><Icon name="video" size={10} /> <span>{sizeWords(videos.reduce((n, v) => n + (v.bytes || 0), 0))}</span></button>}
+          where it plays and Delete video takes it alone (the sound, transcript and pictures stay);
+          and Reduce size where it would come out smaller (reduce.jsx), opened there. */}
+      {hasVideo && <button type="button" className="path-chip mt-video-room" onClick={() => setView('video')} title={t('The video of the screen, kept on this computer. Click to play, reduce or delete it.')}><Icon name="video" size={10} /> <span>{sizeWords(videos.reduce((n, v) => n + (v.bytes || 0), 0))}</span></button>}
+      {hasVideo && <ReduceChip id={id} videos={videos} onOpen={() => { setView('video'); setSel(null); setReduceAsk((x) => ({ n: (x?.n || 0) + 1 })) }} />}
       {/* Saving by itself didn't work (the folder can't be written): why, and Save to try again. A
           note you changed isn't updated by itself: said, and Save writes Bridge AI's version with yours
           kept beside it. With Bridge AI Sync writing this vault's notes, they're in Obsidian. */}
@@ -1520,7 +1525,7 @@ export function MeetingPage({ id, onBack }) {
   ) : showing === 'files' ? (
     <section className="mt-notes" aria-label={t('Files')}><FilesPane id={id} data={data} onChange={refresh} onMsg={setMsg} shots={shots} pictureUrl={pictureUrl} onOpenPic={openPic} /></section>
   ) : watching ? (
-    <section className="mt-notes mt-video-view" aria-label={t('Video')}><VideoPane id={id} videos={videos} at={playFrom} onTime={setPlayAt} onChange={refresh} onMsg={setMsg} /></section>
+    <section className="mt-notes mt-video-view" aria-label={t('Video')}><VideoPane id={id} videos={videos} at={playFrom} onTime={setPlayAt} onChange={refresh} onMsg={setMsg} reduceAsk={reduceAsk} onAsked={() => setReduceAsk(null)} /></section>
   ) : null
 
   return (

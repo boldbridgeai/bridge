@@ -4,7 +4,7 @@ import { api, usePoll, BASE, onThisComputer, refetch, machineId } from '../../ap
 import { record, microphone } from './recorder.js'
 import { micRefused, micBlocked } from '../../audio/pcm.js'
 import { watch as watchShare, sendPicture, sendGlance } from './screen.js'
-import { recordVideo, canRecordScreen, sizeOf, sizeAsked, SIZES } from './videorec.js'
+import { recordVideo, canRecordScreen, sizeOf, sizeAsked, filmSizeOf, SIZES } from './videorec.js'
 import { VideoChoice, RECORD_SCREEN } from './video.jsx'
 import { store } from '../layout.jsx'
 import { useScreenAccess, useAllowCall, allowSteps } from './allowcall.jsx'
@@ -77,9 +77,10 @@ export function Tick({ text }) {
 // no wider than 1280, which is most of what making it costs.
 const LIGHT_VIDEO = { frameRate: { max: 5 }, width: { max: 1280 }, height: { max: 800 } }
 // The screen asked for when it's recorded too (pick): as many frames a second as the video's size
-// (videorec.js SIZES), and as big as the pictures kept of it as it changes have been (1920 × 1200),
-// or the video's size if that's bigger. The video's own copy of it is made smaller (recordVideo).
-const pickAsked = (k) => { const s = SIZES[sizeOf(k)] || SIZES.small; return { frameRate: { ideal: s.fps, max: s.fps }, width: { max: Math.max(1920, s.w) }, height: { max: Math.max(1200, s.h) } } }
+// (videorec.js SIZES; Small with Settings at Off, for Record screen), and as big as the pictures kept
+// of it as it changes have been (1920 × 1200), or the video's size if that's bigger. The video's own
+// copy of it is made smaller (recordVideo).
+const pickAsked = (k) => { const s = SIZES[filmSizeOf(k)]; return { frameRate: { ideal: s.fps, max: s.fps }, width: { max: Math.max(1920, s.w) }, height: { max: Math.max(1200, s.h) } } }
 export const openMeeting = (id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } }))
 export const openMeetings = () => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 // A thought added to a meeting's notes while it records, at the meeting's time ("- [12:04] ...").
@@ -233,16 +234,18 @@ export function MeetingsProvider({ children }) {
   useEffect(() => { document.documentElement.dataset.recording = rec ? '1' : '' }, [rec])
   const [screen, setScreen] = useState(null) // { label, kept, video } while a screen is watched (screen.js)
   const share = useRef(null)
-  // Record the screen too (videorec.js), remembered on this device: the screen picked as recording
-  // starts, or watched, is kept as a video too. film: the video being made; shown: the stream it's
-  // made of (the one screen.js watches); screenNote: why the screen isn't being recorded, when it
-  // was meant to be.
+  // Record the screen too (videorec.js), remembered on this device, offered only with a size picked
+  // in Settings: the screen picked as recording starts, or watched, is kept as a video too. (Its tick
+  // from before 3.27.0 isn't read: one left ticked then records nothing by itself.) film: the video
+  // being made; shown: the stream it's made of (the one screen.js watches); screenNote: why the
+  // screen isn't being recorded, when it was meant to be.
   const [video, setVideo] = useState(() => store.get(RECORD_SCREEN, false) === true)
   const recordScreen = (on) => { setVideo(!!on); store.set(RECORD_SCREEN, !!on) }
-  // How big the video is made, as Settings › Meetings & Voice has it (meetings.screenVideo: Small
-  // unless another is picked; 'off', never), looked at again when the settings change. canFilm: the
-  // screen can be recorded here, and is to be.
-  const [size, setSize] = useState('small')
+  // How big the video is made, as Settings › Meetings & Voice has it (meetings.screenVideo: Off
+  // unless a size is picked), looked at again when the settings change. canFilm: the screen can be
+  // recorded here, and is to be by itself (a size picked). With Off, only Record screen (on the
+  // card or the recording bar) records it, for that meeting, at Small (filmSizeOf).
+  const [size, setSize] = useState('off')
   const sizeNow = useRef(size)
   sizeNow.current = size
   useEffect(() => {
@@ -648,15 +651,16 @@ export function MeetingsProvider({ children }) {
   // Why the screen isn't being recorded, on the floating card too (once, as it happens), with the
   // meeting's sound going on: the card is where it was started from, often with the window hidden.
   const toCard = (text) => chan.current?.postMessage({ type: 'error', text: `${text} ${t('Your sound is recorded as usual.')}` })
-  // The video of the screen being watched, at the size Settings has (videorec.js SIZES): its size
-  // as it grows, and why, if it stops before the screen does (the disk nearly full).
+  // The video of the screen being watched, at the size Settings has (videorec.js SIZES; Small with
+  // Off, where only Record screen gets here): its size as it grows, and why, if it stops before the
+  // screen does (the disk nearly full).
   const filmScreen = async (mid, stream, call) => {
-    if (film.current || sizeNow.current === 'off') return
+    if (film.current) return
     try {
       const f = await recordVideo(mid, stream, {
         mic: handle.current?.stream?.('you'),
         call,
-        size: sizeNow.current,
+        size: filmSizeOf(sizeNow.current),
         label: stream.getVideoTracks()[0]?.label || '',
         onSize: (s) => setScreen((x) => (x?.video ? { ...x, video: { ...x.video, ...s } } : x)),
         onEnd: (why) => {
@@ -822,8 +826,9 @@ export function MeetingsProvider({ children }) {
   // The floating card hears the recording's state as it changes and its time each second, and your
   // mic's level as a meter's bars change ('level'), not ten times a second with everything else.
   useEffect(() => {
-    // (canFilm: Record screen on the card, where the screen can be recorded and Settings has it on.)
-    const say = () => chan.current?.postMessage({ type: 'state', rec: rec && { id: rec.id, title: rec.title, paused: rec.paused, section: rec.section || null }, elapsed: elapsedOf(rec), you: levelsNow.you || 0, screen, picking, canWatch: !!navigator.mediaDevices?.getDisplayMedia, canFilm: canFilm(), size })
+    // (canFilm: Record screen on the card, wherever the screen can be recorded: with Settings at Off
+    // too, for that meeting.)
+    const say = () => chan.current?.postMessage({ type: 'state', rec: rec && { id: rec.id, title: rec.title, paused: rec.paused, section: rec.section || null }, elapsed: elapsedOf(rec), you: levelsNow.you || 0, screen, picking, canWatch: !!navigator.mediaDevices?.getDisplayMedia, canFilm: canRecordScreen(), size })
     say()
     if (!rec || rec.paused) return
     const t = setInterval(say, 1000)

@@ -98,6 +98,7 @@ import * as meetings from './meetings.js'
 import * as meetFiles from './meetfiles.js'
 import * as granola from './granola.js'
 import * as meetVideo from './meetvideo.js'
+import * as meetShrink from './meetshrink.js'
 import * as meetSound from './meetsound.js'
 import * as boards from './boards.js'
 import * as meetBoard from './meetboard.js'
@@ -3598,7 +3599,7 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
   if (action === 'delete') ids.sort((a, b) => whole(b) - whole(a))
   for (const id of ids) {
     try {
-      if (action === 'delete') { if (busy(id)) throw new Error('Still recording'); meetings.remove(id) }
+      if (action === 'delete') { if (busy(id)) throw new Error('Still recording'); meetShrink.forget(id); meetings.remove(id) }
       else if (action === 'save') await meetings.save(id)
       else if (action === 'summarize') { if (busy(id)) throw new Error('Still recording'); meetings.summarize(id).catch(() => {}) }
       else if (action === 'transcribe') await meetings.retranscribe(id, { engine: req.body?.engine, localModel: req.body?.localModel, language: req.body?.language })
@@ -3976,7 +3977,7 @@ app.delete('/api/meetings/:id/parts/:pid', wrap((req) => meetings.removePart(req
 // One meeting recorded as two (meetings.js merge): the later one becomes the next part of the
 // earlier, and Separate puts them back as two for a week. "Not the same meeting" stops suggesting
 // it; and the notice that a recording stopped when Bridge AI closed, once read.
-app.post('/api/meetings/:id/merge', wrap((req) => meetings.merge(req.params.id, String(req.body?.id || ''))))
+app.post('/api/meetings/:id/merge', wrap((req) => { meetShrink.forget(String(req.body?.id || '')); return meetings.merge(req.params.id, String(req.body?.id || '')) }))
 app.post('/api/meetings/:id/separate', wrap((req) => meetings.separate(req.params.id, String(req.body?.id || ''))))
 app.post('/api/meetings/:id/merge-hint', wrap((req) => meetings.notRestOf(req.params.id, String(req.body?.not || ''))))
 app.post('/api/meetings/:id/interrupted', wrap((req) => meetings.seenInterrupted(req.params.id)))
@@ -4176,8 +4177,23 @@ app.get('/api/meetings/:id/videos/:vid', (req, res) => {
     res.sendFile(file, { dotfiles: 'allow' }) // in the data folder, ~/.bridge-ai
   } catch (e) { res.status(404).json({ error: e.message }) }
 })
-app.delete('/api/meetings/:id/videos/:vid', wrap((req) => meetVideo.remove(req.params.id, req.params.vid)))
+app.delete('/api/meetings/:id/videos/:vid', wrap((req) => { meetShrink.cancel({ id: req.params.id, vid: req.params.vid }); return meetVideo.remove(req.params.id, req.params.vid) }))
 app.post('/api/meetings/:id/videos/:vid/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetVideo.reveal(req.params.id, req.params.vid) }))
+// Reduce Size (meetshrink.js): a video kept made again smaller in its place, on this computer, one at a
+// time. Started by a person only, as signing checks it (personOf: this computer's own window, or a
+// phone paired with it, kept and let in), never a program with the key (MCP, Terminal, Chief of
+// Staff), an agent, a browser tab or another of your computers: it runs an encoder here for minutes
+// and replaces the original. canStart says whether the one asking may, for the page to say where it
+// works instead. ?to (small, medium): every meeting's videos above that size too, for Reduce all.
+const reducePerson = (req) => { if (!personOf(req)) throw Object.assign(new Error(`Reduce size works in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not from a program, an agent or a browser tab.`), { status: 403, code: 'person' }) }
+app.get('/api/meeting-videos/reduce', wrap(async (req) => ({ ...(await meetShrink.status()), canStart: !!personOf(req, { look: true }), computer: relay.thisName(), ...(req.query.to ? { all: await meetShrink.all({ to: String(req.query.to) }) } : {}) })))
+app.post('/api/meetings/:id/videos/:vid/reduce', wrap(async (req) => { reducePerson(req); return meetShrink.start(req.params.id, req.params.vid, { to: req.body?.to }) }))
+app.post('/api/meeting-videos/reduce', wrap(async (req) => { reducePerson(req); return meetShrink.all({ to: req.body?.to, go: true }) }))
+// Cancel (one, or all): the video stays as it was, whoever asks.
+app.post('/api/meeting-videos/reduce/cancel', wrap((req) => meetShrink.cancel({ id: req.body?.id, vid: req.body?.vid, all: req.body?.all === true })))
+// What a Reduce Size left when Bridge AI closed in the middle of one goes as it starts (none is under
+// way yet).
+meetShrink.tidy().catch(() => {})
 // The call's sound as Bridge AI records it (a Mac), as it comes, for that video's sound: 16 kHz
 // mono 16-bit samples, until the page lets go.
 app.get('/api/meetings/:id/sound', (req, res) => {
@@ -4304,7 +4320,7 @@ app.post('/api/meetings/:id/handoff', wrap((req) => meetItems.run(req.params.id,
 app.get('/api/meetings/:id/since', wrap((req) => meetWork.since(meetings.get(req.params.id))))
 app.get('/api/meetings/:id/suggest', wrap((req) => meetings.suggest(req.params.id, { ask: req.query.ask === '1' })))
 app.post('/api/meetings/:id/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealSaved(req.params.id, req.body?.format || null) }))
-app.delete('/api/meetings/:id', wrap((req) => meetings.remove(req.params.id)))
+app.delete('/api/meetings/:id', wrap((req) => { meetShrink.forget(req.params.id); return meetings.remove(req.params.id) }))
 // The action items (all of them, or the ones given), on the chief of staff's task list, and the
 // chief told once about all of them. Each item keeps its task, to show what became of it.
 app.post('/api/meetings/:id/chief', wrap(async (req) => {

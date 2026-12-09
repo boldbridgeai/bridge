@@ -12,13 +12,16 @@
 // the bar, and as it was once it cools. Where the screen can't be recorded (a
 // phone, a browser without getDisplayMedia or MediaRecorder), no choice; in the desktop app on a Mac
 // that needs Screen Recording for it, what to turn on, and nothing to turn on with macOS's picker.
-// Its size (Settings › Meetings & Voice › Screen recording): Small for a fresh install and for one
-// that never picked, each size's bits and picture reaching the encoder; Off, no choice, no Record
-// screen and no screen picked as a recording starts. On the floating card: Record screen (picked,
-// watched and recorded), the screen's size so far, a click stopping it (what was recorded kept, the
-// meeting's sound recording on), and Record screen again; a phone seeing it and stopping it; the
-// disk nearly full said on the card once, with the sound going on. Delete video takes the video
-// alone: the sound, transcript and pictures stay.
+// Its size (Settings › Meetings & Voice › Screen recording): Off for a fresh install and for one
+// that never picked (since 3.27.0), saying pictures are still kept; a size picked kept; each size's
+// bits and picture reaching the encoder. Off: no Record the screen too (a tick kept from before
+// 3.27.0 not read, at Off or with a size), no screen picked as a recording starts, a screen watched
+// keeping its pictures and no video, and Record the screen (the recording bar's, the card's) making
+// that meeting's video at Small. On the floating card: Record screen (picked, watched and recorded),
+// the screen's size so far, a click stopping it (what was recorded kept, the meeting's sound
+// recording on), and Record screen again; a phone seeing it and stopping it; the disk nearly full
+// said on the card once, with the sound going on. Delete video takes the video alone: the sound,
+// transcript and pictures stay. (Reduce Size: meeting-video-reduce.)
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, IS_MAC } from '../lib/harness.mjs'
@@ -137,7 +140,7 @@ try {
   }
 
   // A fresh install, and one that never picked a size (this kit's settings have meetings in them,
-  // not this): Small, in Settings › Meetings & Voice.
+  // not this): Off, in Settings › Meetings & Voice (Small before 3.27.0).
   const sizePicked = async (u) => {
     const x = await page(b, u, {})
     await x.p.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
@@ -151,16 +154,22 @@ try {
     try {
       await fresh.api('/setup', { name: 'Tester' })
       const x = await sizePicked(fresh.url)
-      ok(x.picked === 'small', 'a fresh install records the screen Small', x.picked)
+      ok(x.picked === 'off', 'a fresh install makes no video of the screen: Off', x.picked)
       await x.ctx.close()
     } finally { fresh.stop() }
     const y = await sizePicked(kit.url)
-    ok(y.picked === 'small' && !('screenVideo' in ((await api('/settings')).user.meetings || {})), 'and so does one that never picked a size', y.picked)
+    ok(y.picked === 'off' && !('screenVideo' in ((await api('/settings')).user.meetings || {})), 'and so does one that never picked a size (Small before 3.27.0)', y.picked)
+    ok(/^Off\nPictures of the screen are still kept as it changes; no video is made\./m.test(y.words) && /To record one meeting's screen anyway, press Record screen on its floating card or recording bar\. It's made at Small\./.test(y.words), 'Off says what it means: pictures still kept, no video, and Record screen for one meeting', y.words)
     ok(/Small[\s\S]*Up to 1280 pixels wide, 5 frames a second: at most about 160 MB an hour\.[\s\S]*Medium[\s\S]*Up to 1920 pixels wide, 10 frames a second: at most about 360 MB an hour\.[\s\S]*Full quality[\s\S]*Up to 3840 pixels wide, 15 frames a second: at most about 1\.2 GB an hour\./.test(y.words) && /^Off/m.test(y.words), 'each size says how wide, how many frames a second and at most how much an hour takes', y.words)
     await y.p.locator('[data-setting="screen-video"]').scrollIntoViewIfNeeded().catch(() => {})
     await shot(y.p, `${tag}video-settings`)
     await y.p.locator('[data-setting="screen-video"] label[data-size="medium"] input').click()
     ok(!!(await until(async () => (await api('/settings')).user.meetings?.screenVideo === 'medium', 5000, 200)), 'a size picked is kept, for every computer')
+    await y.ctx.close()
+    const z = await sizePicked(kit.url)
+    ok(z.picked === 'medium' && /A meeting's screen is recorded when you tick Record the screen too by Start recording, or press Record screen on its floating card\./.test(z.words), 'and shown again as picked, saying when a meeting\'s screen is recorded', z.picked)
+    y.p = z.p
+    y.ctx = z.ctx
     await y.p.locator('[data-setting="screen-video"] label[data-size="small"] input').click()
     await until(async () => (await api('/settings')).user.meetings?.screenVideo === 'small', 5000, 200)
     await y.ctx.close()
@@ -207,12 +216,29 @@ try {
     window.__gdm = []
     if (gdm) MediaDevices.prototype.getDisplayMedia = function (c) { window.__gdm.push(c); return gdm.call(this, c) }
   }
-  const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: async (c) => { await c.addInitScript(noteAsked); if (which === 'webkit') await c.addInitScript(toneMic) } })
+  // (cc-record-screen: Record the screen too as it was kept before 3.27.0, ticked.)
+  const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true, 'cc-record-screen': true }, before: async (c) => { await c.addInitScript(noteAsked); if (which === 'webkit') await c.addInitScript(toneMic) } })
   await p.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
   const toList = () => until(async () => { await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return p.locator('.mt-home').isVisible() }, 10000, 1000)
+  // (Settings changed on another device: this window looks again when they change here, and goes
+  // on once it has the new size, which it tells the card as it changes: the next video is made at
+  // the size it has then.)
+  const sizeTo = async (k) => {
+    await api('/settings', { meetings: { screenVideo: k } }, 'PATCH')
+    return p.evaluate((want) => new Promise((done) => {
+      const ch = new BroadcastChannel('bridge-meetings')
+      const end = (v) => { clearTimeout(tm); ch.close(); done(v) }
+      const tm = setTimeout(() => end(false), 8000)
+      ch.onmessage = (e) => { if (e.data?.type === 'state' && e.data.size === want) end(true) }
+      window.dispatchEvent(new Event('bridge-settings'))
+    }), k)
+  }
   await toList()
   const choice = p.locator('.pane-head .mt-video-choice input[type=checkbox]')
-  ok(await choice.isVisible().catch(() => false) && !(await choice.isChecked()), 'Record the screen too beside Start recording, off to begin with')
+  await sizeTo('off')
+  ok(!!(await until(async () => (await p.locator('.pane-head .mt-video-choice').count()) === 0, 5000, 200)), 'Off: no Record the screen too, though it was ticked before 3.27.0')
+  await sizeTo('small')
+  ok(!!(await until(() => choice.isVisible(), 5000, 200)) && !(await choice.isChecked()), 'a size picked: Record the screen too beside Start recording, off to begin with (the tick kept before 3.27.0 not read)')
   await choice.check()
   await shot(p, `${tag}video-choice`)
   const pieces = []
@@ -222,8 +248,8 @@ try {
   ok(!!R, 'Start recording records')
   const chip = p.locator('.mt-recbar .mt-video-chip')
   ok(!!(await until(() => chip.isVisible(), 15000)), 'the screen picked as it starts, and recorded: the recording bar says so', await p.locator('.mt-recbar').innerText().catch(() => ''))
-  // Small (never picked): what the encoder is given, and what the screen and the video's own copy
-  // of it are asked for.
+  // Small (picked): what the encoder is given, and what the screen and the video's own copy of it
+  // are asked for.
   const enc = await p.evaluate(() => ({ rec: window.__recs.at(-1), gdm: window.__gdm.at(-1)?.video, asked: window.__asked.find((x) => x.c?.width?.max === 1280 && x.c?.frameRate?.max === 5) || null }))
   ok(enc.rec?.videoBitsPerSecond === 300_000 && enc.rec?.audioBitsPerSecond === 64_000 && enc.gdm?.frameRate?.max === 5 && enc.gdm?.width?.max === 1920 && !!enc.asked, 'Small reaches the encoder: 300 kbit/s for the picture and 64 for the sound, 5 frames a second, at most 1280 wide', enc)
   const vOf = async () => (await api(`/meetings/${R.id}`)).videos?.[0]
@@ -321,27 +347,38 @@ try {
   ok(!!(await until(async () => /^[\d.]+ MB$/.test(((await room.count()) ? await room.first().textContent({ timeout: 1000 }).catch(() => '') : '').trim()), 10000, 200)), "the meeting's details say how big its video of the screen is", { chip: await room.first().textContent({ timeout: 1000 }).catch(() => ''), head: await p.locator('.mt-view').first().innerText().then((x) => x.slice(0, 400)).catch(() => ''), videos: (await api(`/meetings/${R2.id}`)).videos })
 
   // ---------- Off ----------
-  // (Settings changed on another device: this window looks again when they change here, and goes
-  // on once it has the new size, which it tells the card as it changes: the next video is made at
-  // the size it has then.)
-  const sizeTo = async (k) => {
-    await api('/settings', { meetings: { screenVideo: k } }, 'PATCH')
-    return p.evaluate((want) => new Promise((done) => {
-      const ch = new BroadcastChannel('bridge-meetings')
-      const end = (v) => { clearTimeout(tm); ch.close(); done(v) }
-      const tm = setTimeout(() => end(false), 8000)
-      ch.onmessage = (e) => { if (e.data?.type === 'state' && e.data.size === want) end(true) }
-      window.dispatchEvent(new Event('bridge-settings'))
-    }), k)
-  }
   await toList()
   await sizeTo('off')
   ok(!!(await until(async () => (await p.locator('.pane-head .mt-video-choice').count()) === 0, 5000, 200)), 'Off: no Record the screen too')
   const gdmBefore = await p.evaluate(() => window.__gdm.length)
   await p.locator('.pane-head button', { hasText: 'Start recording' }).click()
-  const R0 = await until(async () => (await api('/meetings')).meetings.find((x) => x.status === 'recording'), 15000)
+  const R00 = await until(async () => (await api('/meetings')).meetings.find((x) => x.status === 'recording'), 15000)
   await sleep(2500)
-  ok(!!R0 && !(await api(`/meetings/${R0.id}`)).videos?.length && (await p.evaluate(() => window.__gdm.length)) === gdmBefore && (await chip.count()) === 0, 'and a recording starts without picking a screen to record, though it was ticked before')
+  ok(!!R00 && !(await api(`/meetings/${R00.id}`)).videos?.length && (await p.evaluate(() => window.__gdm.length)) === gdmBefore && (await chip.count()) === 0, 'and a recording starts without picking a screen to record, though it was ticked')
+  // Watching a screen is apart from its video: with Off, its pictures are kept, and no video is made.
+  const bar = p.locator('.mt-recbar')
+  await bar.locator('button', { hasText: 'Watch a screen' }).click()
+  ok(!!(await until(() => bar.locator('button', { hasText: 'Capture' }).isVisible(), 15000)), 'Off: Watch a screen watches it', await bar.innerText().catch(() => ''))
+  await bar.locator('button', { hasText: 'Capture' }).click()
+  const kept = await until(async () => { const m = await api(`/meetings/${R00.id}`); return m.captures?.length > 0 && m }, 10000, 300)
+  await sleep(2500)
+  ok(!!kept && !(await api(`/meetings/${R00.id}`)).videos?.length && (await chip.count()) === 0 && !fs.readdirSync(dirOf(R00.id)).some((f) => /^video-/.test(f)), 'and its pictures are kept, with no video of it', { captures: kept?.captures?.length, videos: (await api(`/meetings/${R00.id}`)).videos })
+  await shot(p, `${tag}video-off-watching`)
+  // Record the screen on the recording bar, with Off: this meeting's screen, at Small.
+  const recordBar = bar.locator('button', { hasText: 'Record the screen' })
+  ok(await recordBar.isVisible().catch(() => false), 'Off: the recording bar still has Record the screen, for this meeting')
+  const recsBefore = await p.evaluate(() => window.__recs.length)
+  await recordBar.click()
+  const vOff = await until(async () => { const v = (await api(`/meetings/${R00.id}`)).videos?.[0]; return v?.bytes > 0 && v }, 2 * GAP)
+  const offRec = await p.evaluate((n) => window.__recs.slice(n).at(-1), recsBefore)
+  ok(!!vOff && vOff.size === 'small' && offRec?.videoBitsPerSecond === 300_000 && !!(await until(() => chip.isVisible(), 5000)), 'pressed, it records this meeting\'s screen at Small', { vOff, offRec })
+  await bar.locator('button.danger-soft', { hasText: 'Stop' }).click()
+  await until(async () => (await api(`/meetings/${R00.id}`)).status !== 'recording', 15000)
+  await toList()
+  await p.locator('.pane-head button', { hasText: 'Start recording' }).click()
+  const R0 = await until(async () => (await api('/meetings')).meetings.find((x) => x.status === 'recording'), 15000)
+  await sleep(1500)
+  ok(!!R0 && !(await api(`/meetings/${R0.id}`)).videos?.length, 'another recording starts with Off: no screen picked')
 
   // ---------- The floating card: Record screen, its size, and stopped ----------
   // The card (in the same browser, so it hears this window). Watch screen and Record screen there
@@ -356,7 +393,7 @@ try {
   await card.hover('.float-card .fc-head')
   const recChip = card.locator('.fc-modes .fc-film')
   const watchChip = card.locator('.fc-modes .fc-chip', { hasText: 'Watch screen' })
-  ok(!!(await until(() => watchChip.isVisible(), 10000)) && (await recChip.count()) === 0, 'Off: the card has Watch screen, and no Record screen')
+  ok(!!(await until(() => watchChip.isVisible(), 10000)) && /Record screen/.test(await recChip.innerText().catch(() => '')), 'Off: the card has Watch screen, and Record screen for this meeting')
   await sizeTo('medium')
   ok(!!(await until(async () => /Record screen/.test(await recChip.innerText().catch(() => '')), 6000, 200)), 'a size picked: Record screen beside Watch screen, while the meeting records without its screen')
   await card.hover('.float-card .fc-head')
@@ -429,9 +466,10 @@ try {
   const heard1 = heard()
   await sleep(1500)
   ok((await api(`/meetings/${R0.id}`)).status === 'recording' && heard() > heard1 && (await api(`/meetings/${R0.id}`)).videos.every((x) => x.state !== 'recording'), 'and the meeting records on, its sound too')
-  // Off while it records: Record screen goes from the card and the recording bar.
+  // Off while it records: Record screen stays on the card and the recording bar, for this meeting.
   await sizeTo('off')
-  ok(!!(await until(async () => (await recChip.count()) === 0 && (await p.locator('.mt-recbar button', { hasText: 'Record the screen' }).count()) === 0, 6000, 200)), 'Off while it records: no Record screen on the card or the recording bar')
+  await sleep(800)
+  ok(/Record screen/.test(await recChip.innerText().catch(() => '')) && await p.locator('.mt-recbar button', { hasText: 'Record the screen' }).isVisible().catch(() => false), 'Off while it records: Record screen still on the card and the recording bar, for this meeting')
   await card.close()
   await p.locator('.mt-recbar button.danger-soft', { hasText: 'Stop' }).click()
   await until(async () => (await api(`/meetings/${R0.id}`)).status !== 'recording', 15000)
@@ -441,7 +479,7 @@ try {
 
   // ---------- Where the screen can't be recorded ----------
   const without = async (what, init, o = {}) => {
-    const x = await page(b, kit.url, { store: { 'cc-rail-meetings': true, 'cc-record-screen': true }, ...o, before: (c) => c.addInitScript(init) })
+    const x = await page(b, kit.url, { store: { 'cc-rail-meetings': true, 'cc-record-screen-on': true }, ...o, before: (c) => c.addInitScript(init) })
     await x.p.waitForSelector('.rail-nav-row, .phone-tabs, .app', { timeout: 15000 }).catch(() => {})
     await until(async () => { await x.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return x.p.locator('.mt-home').isVisible() }, 10000, 1000)
     ok(await x.p.locator('.mt-home').isVisible() && (await x.p.locator('.mt-video-choice').count()) === 0, `${what}: no Record the screen too`)
@@ -454,7 +492,7 @@ try {
   // The desktop app on a Mac (stood in for) that needs Screen Recording to record the screen, and
   // doesn't have it: what to turn on. With macOS's own picker (15 and later), nothing.
   for (const picker of [false, true]) {
-    const x = await page(b, kit.url, { store: { 'cc-rail-meetings': true, 'cc-record-screen': true }, before: async (c) => {
+    const x = await page(b, kit.url, { store: { 'cc-rail-meetings': true, 'cc-record-screen-on': true }, before: async (c) => {
       await c.addInitScript(() => { window.bridgeApp = { desktop: true, platform: 'darwin' } })
       await c.route('**/api/calls/screen*', (r) => r.fulfill({ json: { allowed: false, started: new Date().toISOString(), picker } }))
     } })

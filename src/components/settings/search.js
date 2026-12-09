@@ -102,6 +102,7 @@ export const SETTINGS = [
     ['call-audio', tx('Record the other side of calls'), 'system audio zoom meet teams them', { near: 'calls' }],
     ['crop-shots', tx("Crop pictures of a call to what's shared"), 'crop pictures screenshots slide shared', { near: 'calls' }],
     ['screen-video', tx('Screen recording'), 'screen recording video size small medium full quality storage space record screen too'],
+    ['reduce-videos', tx('Reduce all videos'), 'reduce size shrink compress videos smaller screen recording storage space room disk ffmpeg', { near: 'screen-video' }],
     ['meeting-insights', tx('Meeting Insights'), 'insights time people talk share added up week series'],
     ['your-templates', tx('Your Templates'), 'templates template outline one on one 1:1 standup interview sales call calendar title notes before meeting'],
     ['todos-reminders', tx('Your To-dos in Reminders'), 'reminders apple reminders to-dos todos to do action items mine list iphone watch siri tick plan my day', { when: 'mac', near: 'your-templates' }],
