@@ -14,7 +14,7 @@
 // phone, the ⋯ menu's Find opens the same bar, which fits: 40 px targets, a 16 px field.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, browser, page, shot, phoneFaults, TEST, IS_MAC, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, phoneFaults, TEST, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('find-in-pane')
 const kit = await startKit('find-in-pane')
@@ -304,6 +304,7 @@ try {
   // ---------- On a phone ----------
   const ph = await page(b, kit.url, { phone: true })
   await ph.p.waitForSelector('.tabbar button', { timeout: 15000 })
+  await listening(ph.p, 'bridge-open-agent')
   await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), one.paneId)
   await ph.p.locator('.chat .msg', { hasText: 'LEDGER report' }).waitFor({ timeout: 20000 })
   await ph.p.locator('button[aria-label="More actions"]').first().click()

@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, browser, page, shot, noServiceWorker, ROOT, appKeysFor, asWindow as windowPage } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, noServiceWorker, ROOT, appKeysFor, asWindow as windowPage, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('i18n-ui')
 const I18N = path.join(ROOT, 'src', 'i18n')
@@ -167,6 +167,7 @@ try {
   const other = await en.ctx.newPage()
   await other.goto(kit.url)
   await other.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await listening(en.p, 'bridge-open-settings')
   await en.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'appearance' } })))
   const pick = en.p.locator('select.ap-lang')
   await pick.waitFor({ timeout: 10000 })

@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, noServiceWorker, IS_MAC, ROOT, TEST, OUT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, noServiceWorker, IS_MAC, ROOT, TEST, OUT, listening } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('reminders')
 const DAY = 864e5
@@ -83,7 +83,7 @@ const meet = async (k, title, items) => {
 const work = (id, k = kit) => k.api(`/meetings/${id}/work`)
 const pages = []
 const open = async (look = {}, url = kit.url) => { const pg = await page(b, url, { ...look, before: async (c) => { await noServiceWorker(c); await look.before?.(c) } }); pages.push(pg); return pg }
-const openMeeting = async (p, id) => { await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await p.waitForSelector('.mt-view .mt-title', { timeout: 15000 }) }
+const openMeeting = async (p, id) => { await listening(p, 'bridge-open-meeting'); await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await p.waitForSelector('.mt-view .mt-title', { timeout: 15000 }) }
 const friday = () => { const d = new Date(); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7)); return ymd(d) }
 let M1 = null
 

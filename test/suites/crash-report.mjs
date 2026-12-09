@@ -27,7 +27,7 @@ import http from 'node:http'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { ROOT, OUT, startKit, checks, until, browser, page, shot, freePort, noServiceWorker } from '../lib/harness.mjs'
+import { ROOT, OUT, startKit, checks, until, browser, page, shot, freePort, noServiceWorker, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('crash-report')
 // Each browser's run has folders of its own: the two can run at once.
@@ -363,6 +363,7 @@ try {
     // Settings › About & Updates › Privacy.
     const { ctx: c2, p: p2 } = await page(b, send.url)
     await p2.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
+    await listening(p2, 'bridge-open-settings')
     await p2.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } })))
     await until(async () => /Crash Reports/.test(await p2.locator('.st-body').innerText().catch(() => '')), 8000)
     const box = p2.locator('label', { hasText: 'Send crash reports by themselves' }).locator('input')

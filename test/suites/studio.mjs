@@ -28,7 +28,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, inBar, phoneFaults, withoutCutOff, noServiceWorker, TEST, ROOT, advanced, tapPlace } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, inBar, phoneFaults, withoutCutOff, noServiceWorker, TEST, ROOT, advanced, tapPlace, listening } from '../lib/harness.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
 const { ok, done } = checks('studio')
@@ -206,6 +206,7 @@ try {
   await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
   // Settings › About & Updates: no switch for Studio under Beta Features, and every button there one
   // size. Studio is in the sidebar.
+  await listening(p, 'bridge-open-settings')
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } })))
   const beta = p.locator('.st-sec[data-setting="beta"]')
   await beta.locator('.st-check').first().waitFor({ timeout: 15000 })

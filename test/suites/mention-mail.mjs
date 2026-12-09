@@ -20,7 +20,7 @@ import fs from 'node:fs'
 // (The menu's Screen row, @screen, where this computer offers it, is screen-use's: left out of the rows here.)
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startRelay, checks, until, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, phoneFaults, TEST, listening } from '../lib/harness.mjs'
 import { makeMailbox } from '../stand-ins/mailbox.mjs'
 
 const { ok, done } = checks('mention-mail')
@@ -69,6 +69,7 @@ try {
     ok(none.available === false && !none.messages.length && none.setup === null, 'not a Mac: no mail to mention, and nothing to set up', none)
     const { ctx, p, errors } = await page(b, studio.url, { mode: 'light', theme: 'sky', before: allowMail })
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
     const box = p.locator(`textarea[data-composer="${pane}"]`)
     await box.waitFor({ timeout: 20000 })
@@ -153,6 +154,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
     // ---------- the menu, at a desk ----------
     const { ctx, p, errors } = await page(b, studio.url, { mode: 'light', theme: 'sky', before: allowMail })
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
     const box = p.locator(`textarea[data-composer="${pane}"]`)
     await box.waitFor({ timeout: 20000 })
@@ -213,6 +215,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
     // ---------- on a phone ----------
     const ph = await page(b, studio.url, { mode: 'dark', theme: 'midnight', phone: true, before: allowMail })
     await ph.p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await listening(ph.p, 'bridge-open-agent')
     await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
     const pbox = ph.p.locator(`textarea[data-composer="${pane}"]`)
     await pbox.waitFor({ timeout: 20000 })
@@ -249,6 +252,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
       ok(shut.available === false && shut.reason === 'noAccess' && /Full Disk Access/.test(shut.setup || '') && shut.unreachable.join() === 'Desk Mac', 'no Full Disk Access and Desk Mac quiet: none to mention, why, and who didn\'t answer', shut)
       const k = await page(b, studio.url, { mode: 'light', theme: 'sky', before: allowMail })
       await k.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+      await listening(k.p, 'bridge-open-agent')
       await k.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
       const kbox = k.p.locator(`textarea[data-composer="${pane}"]`)
       await kbox.waitFor({ timeout: 20000 })
@@ -272,6 +276,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
     try {
       const k = await page(b, studio.url, { mode: 'light', theme: 'sky', before: allowMail })
       await k.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+      await listening(k.p, 'bridge-open-agent')
       await k.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
       const kbox = k.p.locator(`textarea[data-composer="${pane}"]`)
       await kbox.waitFor({ timeout: 20000 })

@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
-import { startKit, startLocalModel, checks, until, browser, page, shot, phoneFaults, freePort, TEST } from '../lib/harness.mjs'
+import { startKit, startLocalModel, checks, until, browser, page, shot, phoneFaults, freePort, TEST, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('usage-everywhere')
 const month = (d) => d.toLocaleDateString('en-CA').slice(0, 7)
@@ -224,6 +224,7 @@ try {
   pages.push(w)
   const p = w.p
   await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await listening(p, 'bridge-open-settings')
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'usage-everywhere' } })))
   const trial = p.locator('.modal.settings [data-setting="usage-everywhere"] input[type="checkbox"]')
   await trial.waitFor({ timeout: 15000 })

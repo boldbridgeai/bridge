@@ -8,7 +8,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { startKit, checks, until, browser, page, shot as shotNow, withoutCutOff, ROOT, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot as shotNow, withoutCutOff, ROOT, IS_WIN, listening } from '../lib/harness.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
 const { ok, done } = checks('filemap')
@@ -313,6 +313,7 @@ try {
   for (const mode of ['light', 'dark']) {
     const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
     await p.waitForSelector('.tabbar', { timeout: 15000 })
+    await listening(p, 'bridge-open-filemap')
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-filemap')))
     await p.locator('.fm-modal [data-fm-folders]').waitFor({ timeout: 8000 })
     const overflow = await p.evaluate(() => {

@@ -464,10 +464,13 @@ try {
   // ---------- In the app: Settings › About & Updates ----------
   // Settings › About & Updates, once what it shows has come: want, what that kit should show (the
   // Usage counts section loads by itself, after the rest, so a slow computer shows it later).
-  const about = async (kit, want) => {
-    const { ctx, p } = await page(b, kit.url)
+  // Asked for until Settings is there: the app listens a moment after its top bar shows, and one
+  // asked for in between is lost (a slow computer leaves time for it: About & Updates said nothing).
+  // late: a page whose app listens that much later (the check of this, below).
+  const about = async (kit, want, late = 0) => {
+    const { ctx, p } = await page(b, kit.url, { before: late ? (c) => c.addInitScript((ms) => { const add = window.addEventListener; window.addEventListener = function (type, ...rest) { if (type === 'bridge-open-settings') { setTimeout(() => add.call(this, type, ...rest), ms); return } return add.call(this, type, ...rest) } }, late) : undefined })
     await p.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
-    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } })))
+    await until(async () => (await p.locator('.modal.settings').count()) > 0 || (await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } }))), false), 10000, 300)
     await until(async () => /Report a problem/.test(await p.locator('.st-body').innerText().catch(() => '')), 8000)
     if (want) await until(async () => want.test(await p.locator('.st-body').innerText().catch(() => '')), 10000)
     else await p.waitForTimeout(1500)
@@ -476,6 +479,12 @@ try {
   {
     const { ctx, text } = await about(none)
     ok(/Report a problem/.test(text) && !/Usage counts/i.test(text), 'no endpoint: About & Updates says nothing about usage counts', text.slice(-400))
+    await ctx.close()
+  }
+  {
+    // A page whose app listens 1.5 s after its top bar shows, as on a slow computer.
+    const { ctx, text } = await about(none, null, 1500)
+    ok(/Report a problem/.test(text), 'About & Updates opens even when the app listens a while after it shows (the first time it\'s asked, it isn\'t yet)', text.slice(-200))
     await ctx.close()
   }
   {

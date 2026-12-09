@@ -30,7 +30,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, ROOT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, ROOT, listening } from '../lib/harness.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
 const JSZip = require('jszip')
@@ -320,7 +320,7 @@ for (const [k, v] of Object.entries(${JSON.stringify(Object.fromEntries(Object.e
   pages.push(w)
   const p = w.p
   await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
-  const open = async (pp, name) => pp.evaluate(({ root, name }) => window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root, path: name } })), { root, name })
+  const open = async (pp, name) => { await listening(pp, 'bridge-open-studio'); return pp.evaluate(({ root, name }) => window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root, path: name } })), { root, name }) }
   // Opened, asked again until it shows (a page that's just loaded can take the ask before it listens).
   const opened = (pp, name) => until(async () => { await open(pp, name); return pp.locator('.sd-canvas section[id]').waitFor({ timeout: 3000 }).then(() => true, () => false) }, 30000, 200)
   // The header and the toolbar as they're drawn: the height of each of the header's controls and

@@ -13,7 +13,7 @@
 //     done, it's reached again. On a phone too, the card fitting the screen.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSlack, checks, until, sleep, browser, page, shot, phoneFaults, TEST, tapPlace } from '../lib/harness.mjs'
+import { startKit, startSlack, checks, until, sleep, browser, page, shot, phoneFaults, TEST, tapPlace, listening } from '../lib/harness.mjs'
 import { openBots } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-one-app')
@@ -178,6 +178,7 @@ try {
     const JB = (await kit.api('/bots', { name: '採用ボット', description: 'Answers hiring questions' })).id
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', store: { [`cc-bot-assist-${JB}`]: 'shut' } })
     await p.locator('.rail').waitFor({ timeout: 20000 })
+    await listening(p, 'bridge-open-bot')
     await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-bot', { detail: { id } })), JB)
     await p.locator('.bp .sb-tabs [data-tab="overview"]').click({ timeout: 10000 })
     const said = await until(async () => { const x = await textOf(p, '.bp [data-setting="bot-own-command"]'); return x || null }, 10000)
