@@ -9,7 +9,7 @@
 //   On the computer, the Meetings page: right-click › Select, Shift-click for a run, ⌘/Ctrl-click to
 //   take one out and put it back; a row's box shows only where the pointer is until you're
 //   selecting, then on every row; the list's Select, Select all; the bar says how many are selected,
-//   with Export…, Send to Chief of Staff, ⋯ (the rest: Combine and the others) and Clear; Esc clears,
+//   with Export…, Send to Chief of Staff, ⋯ (the rest: Combine and the others) and Clear selection; Esc clears,
 //   unless a dialog has it. The sidebar: right-click › Select and ⌘-click, its own bar.
 //   Export… lists them in the order they happened and says how far it's got (Cancel stops it and
 //   saves nothing). As PDF (its words in order: the title and contents, then each meeting on a page
@@ -156,7 +156,7 @@ try {
   ok(!!(await settle(async () => (await barSays()) === '1 meeting selected')) && (await picked()).join() === 'Launch decision', 'Select: that one, and the bar says so', [await barSays(), await picked()])
   ok(await boxShows('Weekly sync 3'), 'while selecting, every row shows its box')
   const barItems = await bar.locator('button').allInnerTexts()
-  ok(barItems.map((s) => s.trim()).join('|') === 'Export…|Send to Chief of Staff||Clear' && await bar.locator('.mt-bulk-more[aria-label="More"]').isVisible(), 'the bar: Export…, Send to Chief of Staff, ⋯ and Clear', barItems)
+  ok(barItems.map((s) => s.trim()).join('|') === 'Export…|Send to Chief of Staff||Clear selection' && await bar.locator('.mt-bulk-more[aria-label="More"]').isVisible(), 'the bar: Export…, Send to Chief of Staff, ⋯ and Clear selection', barItems)
   // Shift-click: the run from it.
   await mrow('Kickoff').locator('.mt-row-open').click({ modifiers: ['Shift'] })
   ok(!!(await settle(async () => (await barSays()) === '3 meetings selected')) && (await picked()).join() === 'Launch decision,Design review,Kickoff', 'Shift-click: the run from the one selected to this one', [await barSays(), await picked()])
@@ -187,7 +187,7 @@ try {
   for (const m of three) await mrow(m.title).locator('.mt-pick').check()
   ok(!!(await settle(async () => (await barSays()) === '3 meetings selected')), 'the three ticked: 3 meetings selected')
   await bar.locator('.mt-bulk-x').click()
-  ok(!!(await settle(async () => !(await bar.count()))), 'Clear: none selected, and the bar goes')
+  ok(!!(await settle(async () => !(await bar.count()))), 'Clear selection: none selected, and the bar goes')
 
   // ---------- Export… ----------
   await home.locator('.mt-pickbar .mt-select').click()

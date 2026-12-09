@@ -25,7 +25,7 @@ export function byDay(list) {
   return groups
 }
 
-// on: selecting (Select, or one picked), so every row shows its box, until Clear or Esc.
+// on: selecting (Select, or one picked), so every row shows its box, until Clear selection or Esc.
 export function useSelection(list) {
   const [picked, setPicked] = useState(() => new Set())
   const [anchor, setAnchor] = useState(null)
@@ -85,7 +85,7 @@ function said(action, r) {
 
 // The bar for the selected meetings, under the list: how many, Export… and Send to Chief of Staff,
 // the rest under ⋯ (save, send their action items, summarize again, combine, transcribe again, a
-// folder, archive, delete), and Clear. list: every meeting (the selected ones, and the folders in
+// folder, archive, delete), and Clear selection. list: every meeting (the selected ones, and the folders in
 // use). compact: the sidebar's, its buttons by their icons.
 export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = [] }) {
   const { sel, clear, selecting } = selection
@@ -159,7 +159,7 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
           <button type="button" className={`${cls} mt-bulk-chief`} onClick={() => chief()} disabled={!!busy || !n} title={t('Send to Chief of Staff')} aria-label={t('Send to Chief of Staff')}>{busyIcon('send', 'helm')}{label(t('Send to Chief of Staff'))}</button>
           <button type="button" ref={moreRef} className={`${cls} mt-bulk-more`} onClick={openMore} disabled={!!busy || !n} title={t('More')} aria-label={t('More')} aria-haspopup="menu" aria-expanded={!!more}>{busy && !['send', 'export'].includes(busy) ? busyIcon(busy, 'more') : <Icon name="more" size={12} />}</button>
         </span>
-        <button type="button" className={`${compact ? 'ghost-btn' : 'ghost-btn small'} mt-bulk-x`} onClick={() => { clear(); setMsg(null) }} title={n ? t('Clear') : t('Done')} aria-label={n ? t('Clear') : t('Done')}>{compact ? <Icon name="x" size={12} /> : n ? t('Clear') : t('Done')}</button>
+        <button type="button" className={`${compact ? 'ghost-btn' : 'ghost-btn small'} mt-bulk-x`} onClick={() => { clear(); setMsg(null) }} title={n ? t('Clear selection') : t('Done')} aria-label={n ? t('Clear selection') : t('Done')}>{compact ? <Icon name="x" size={12} /> : n ? t('Clear selection') : t('Done')}</button>
       </>}
       {more && <Menu x={more.x} y={more.y} className="mt-bulk-menu" items={rest} onClose={() => setMore(null)} />}
       {again && <TranscribeAgain ids={[...sel]} onClose={() => setAgain(false)} onDone={(text) => setMsg({ text })} />}
