@@ -124,6 +124,12 @@ const openTerminal = async (p, label) => {
   await p.locator('.console [role="tab"]', { hasText: 'Terminal' }).first().click()
 }
 const rowsPerPage = (p) => p.evaluate((sel) => [...document.querySelectorAll(`${sel} .xterm-rows`)].find((e) => e.offsetParent)?.children.length || 30, TERM)
+// The latest line an agent has printed, as the computer has it now, and the latest the terminal on
+// screen shows (0: none).
+const printedBy = async (paneId) => Math.max(0, ...[...plainText((await kit.api(`/agents/${enc(paneId)}/screen?lines=5`)).ansi).matchAll(/line (\d+) of/g)].map((m) => Number(m[1])))
+const shownLatest = (p) => p.evaluate((sel) => Math.max(0, ...[...([...document.querySelectorAll(`${sel} .xterm-rows`)].find((e) => e.offsetParent && e.getBoundingClientRect().height > 0)?.children || [])].map((r) => Number(/line (\d+) of/.exec(r.textContent || '')?.[1] || 0))), TERM)
+// Whole mouse reports of a kind the agent took (64: the wheel up, 65: down), read as it reads them.
+const reports = (code) => (fs.existsSync(INPUT) ? fs.readFileSync(INPUT, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []).reduce((n, s) => n + [...s.matchAll(/\x1b\[<(\d+);\d+;\d+M/g)].filter((m) => m[1] === String(code)).length, 0)
 
 try {
   await kit.api('/setup', { name: 'Tester' })
@@ -133,7 +139,7 @@ try {
   const plain = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Long run', newSpace: 'Work', prompt: 'plain 8000' })
   const workspaceId = plain.paneId.split(':')[0]
   const slowOne = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Slow computer', workspaceId, prompt: 'plain 8000' })
-  await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Busy run', workspaceId, prompt: 'busy 8000' })
+  const busy = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Busy run', workspaceId, prompt: 'busy 8000' })
   const full = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Full view', workspaceId, prompt: 'fullscreen 8000' })
   const kept = await until(async () => { const s = await kit.api(`/agents/${enc(plain.paneId)}/screen?lines=20000`); return /line 8000 of/.test(s.ansi) && s }, 30000, 500)
   const lines = plainText(kept?.ansi || '').split('\n')
@@ -184,8 +190,11 @@ try {
   ok(!!(await until(async () => !/as far back/.test(await hint(p)), 3000)), 'and no longer says it\'s as far back as it goes', await hint(p))
 
   // ---------- An agent still printing ----------
+  // It prints a line every 300 ms, so how far it's got depends on how long all that took (on a busy
+  // computer, past line 8099): the tab shows the latest the computer has from it as it opens, or later.
+  const printed = await printedBy(busy.paneId)
   await openTerminal(p, 'Busy run')
-  ok(!!(await until(async () => /line 80\d\d of/.test(await p.locator(`${TERM} .xterm-rows`).filter({ visible: true }).first().innerText().catch(() => '')), 20000)), 'an agent still printing: its Terminal tab shows its latest lines')
+  ok(printed > 8000 && !!(await until(async () => (await shownLatest(p)) >= printed, 20000)), 'an agent still printing: its Terminal tab shows its latest lines', { printed, shown: await shownLatest(p) })
   await p.locator(`${TERM} .terminal-host`).filter({ visible: true }).first().click()
   await p.keyboard.press('Shift+PageUp')
   await p.waitForTimeout(100)
@@ -204,8 +213,9 @@ try {
   await p.waitForTimeout(2500)
   ok((await top(p)) === still, 'reading back, the view holds still while the agent prints', { before: still, after: await top(p), shape: [shapeWas, await shape()], hint: await hint(p) })
   ok(await p.locator(`${TERM} .term-jump`).first().isVisible(), 'and offers New output · jump to latest')
+  const latest = await printedBy(busy.paneId)
   await p.locator(`${TERM} .term-jump`).first().click()
-  ok(!!(await until(async () => !(await p.locator(`${TERM} .term-jump`).first().isVisible()) && /line 8\d\d\d of/.test(await p.locator(`${TERM} .xterm-rows`).filter({ visible: true }).first().innerText().catch(() => '')), 5000)), 'which shows the latest lines')
+  ok(!!(await until(async () => !(await p.locator(`${TERM} .term-jump`).first().isVisible()) && (await shownLatest(p)) >= latest, 5000)), 'which shows the latest lines', { latest, shown: await shownLatest(p) })
 
   // ---------- On a slow computer ----------
   await openTerminal(p, 'Slow computer')
@@ -232,9 +242,13 @@ try {
   ok(!!sent && /\x1b\[<64;60;20M/.test(sent) && !/\x1b\[<65;/.test(sent), 'the wheel goes to it as mouse reports (SGR, wheel up, over the middle of its screen)', JSON.stringify(sent || '').slice(0, 200))
   ok(!!(await until(async () => (await top(p) ?? 1e9) < fullBefore - 20, 5000)), 'and its own history scrolls back in the Terminal tab', { before: fullBefore, after: await top(p) })
   ok(!/nothing to scroll|as far back/.test(await hint(p)), 'nothing says there\'s nothing to scroll', await hint(p))
-  const upTo = await top(p)
+  // Down again. On a busy computer the wheel up's last reports are still on their way as the wheel
+  // goes down, and the view still going up: so it's read once the agent has some of the wheel down's
+  // and the view is where they all take it (the agent moves it 3 lines a report: long-output.cjs),
+  // further down than the wheel up's alone.
   for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 300); await p.waitForTimeout(40) }
-  ok(!!(await until(async () => (await top(p) ?? 0) > upTo, 5000)), 'the wheel down scrolls it back toward the latest', { from: upTo, now: await top(p) })
+  const down = await until(async () => { const ups = reports(64); const downs = reports(65); const t = await top(p); return downs > 0 && t === fullBefore - 3 * (ups - downs) ? { ups, downs, top: t } : null }, 10000)
+  ok(!!down, 'the wheel down scrolls it back toward the latest', down || { before: fullBefore, ups: reports(64), downs: reports(65), now: await top(p) })
   await shot(p, `${tag}terminal-scroll-fullscreen`)
 
   // ---------- A New terminal, on a touch screen ----------

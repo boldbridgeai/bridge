@@ -12,7 +12,7 @@
 //   the order or size of the other tiles; the phone shows the same.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, changeAnswer, IS_MAC, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, changeAnswer, noServiceWorker, IS_MAC, TEST } from '../lib/harness.mjs'
 import { nowOf, SOON, STUCK } from '../../shared/now.js'
 
 const { ok, done } = checks('home-now')
@@ -86,6 +86,9 @@ try {
     // With no name to give, one agent at work is said whole: never "1 agent working:" and nothing after.
     for (const title of ['', 'Deploy']) {
       const c = await b.newContext({ viewport: { width: 1440, height: 1000 } })
+      // (No service worker: in WebKit, what a page asks once one has it never reaches the test's
+      // answer, as below.)
+      await noServiceWorker(c)
       await changeAnswer(c, /\/api\/home(\?|$)/, (real) => ({ ...real, now: { show: 'quiet', next: null, working: [{ title, project: null }], workingCount: 1, waiting: 0, calendar: 'ok' } }))
       await c.addInitScript(() => { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) })
       const q = await c.newPage()
@@ -138,6 +141,10 @@ try {
     // (Of the item as that answer has it: its id is the agent's pane and turn, which can move on
     // after it was first seen above, and Now with the old one has nothing to show.)
     const ctx2 = await b.newContext({ viewport: { width: 1440, height: 1000 } })
+    // No service worker, as in the desktop app: in WebKit, once the app's own has the page (a moment
+    // after it opens, sooner than Home on a busy computer), what it asks never reaches the test's
+    // answer, so Now had only the computer's (an agent that asked a moment ago isn't stuck).
+    await noServiceWorker(ctx2)
     const stuckOf = (items) => items.find((i) => i.kind === 'agent' && i.group === 'needs' && i.paneId === a.paneId)
     await changeAnswer(ctx2, /\/api\/home(\?|$)/, (real) => { const it = stuckOf(real.items || []); return it ? { ...real, now: { show: 'stuck', id: it.id, machine: null }, items: real.items.map((i) => (i === it ? { ...i, since: new Date(Date.now() - 12 * 6e4).toISOString() } : i)) } : real })
     await ctx2.addInitScript(() => { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) })

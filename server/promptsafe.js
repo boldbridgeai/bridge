@@ -154,7 +154,9 @@ export async function promptSafe(rt, paneId, text, agent) {
   }
   // Codex: keys typed in its Terminal tab and left there (a "1" meant for a menu) would start the
   // message. Cleared with Backspace: Ctrl+C would also stop a turn that's running. No box found
-  // (something covers it): sent as before.
+  // (something covers it): sent as before. Each time, it's looked at until it's drawn empty, as
+  // clearBox does: a busy computer can take a while over it (300 ms, and Send again said the box
+  // couldn't be cleared, though it was being).
   if (agent?.kind === 'codex') {
     try {
       for (let i = 0; i < 2; i++) {
@@ -162,7 +164,10 @@ export async function promptSafe(rt, paneId, text, agent) {
         if (!left) break
         cleared = cleared || left
         await rt.input(paneId, [{ keys: Array(Math.min(left.length + 2, 2000)).fill('backspace') }])
-        await sleep(300)
+        for (let waited = 0; waited < 2000; waited += 100) {
+          await sleep(100)
+          if (!codexBox(await rt.read(paneId, 40))) break
+        }
       }
     } catch { /* couldn't read the screen: send as before */ }
     if (cleared && codexBox(await rt.read(paneId, 40).catch(() => ''))) throw new Error(`Codex's input box already has text in it ("${cleared.slice(0, 80)}") and it couldn't be cleared. Clear it in the Terminal tab, then send again.`)

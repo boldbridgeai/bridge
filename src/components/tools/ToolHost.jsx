@@ -11,7 +11,9 @@ import { MEDIA, asksFirst, TOOLS } from '../../tools.js'
 import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
 import './tools.css'
 
-// The phone's own tools (src/phonetools), through the relay: their forms, run on the phone.
+// The phone's own tools (src/phonetools), through the relay: their forms, run on the phone. Their
+// code comes as Bridge AI opens there, and is asked for again until it comes (lazyRetry.js): a link
+// that dropped as it came took all of Bridge AI down ("Bridge AI hit an error").
 const PhoneHost = viaRelay ? lazyRetry(() => import('../../phonetools/PhoneHost.jsx')) : null
 
 // Mounted once (App.jsx), in every window with this computer's tools: a tool's form or the tools for
