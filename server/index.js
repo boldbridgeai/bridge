@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
-import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, whyNoSession, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
@@ -73,7 +73,7 @@ import { makeNews } from './news.js'
 import { pickRuntime, fellBack } from './runtime/index.js'
 import { sessionName as herdrSession, useSession as useHerdrSession } from './runtime/herdr-cli.js'
 import * as herdrSessions from './runtime/herdr-sessions.js'
-import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor } from './agents.js'
+import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor, versionOf } from './agents.js'
 import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
@@ -527,7 +527,8 @@ const exists = (p) => fs.promises.access(p).then(() => true, () => false)
 
 // An agent whose conversation Bridge AI can't read from its own log: Chat from what you sent it and
 // what its terminal showed after (termchat.js), never an empty chat with no word of why; and its
-// last message on its tile. Claude Code, Codex and Bridge AI's own chat always have their own log.
+// last message on its tile. Claude Code, Codex and Bridge AI's own chat have their own log, and
+// Chat from their terminal only while theirs isn't found or can't be read (chatOf).
 const termChat = makeTermChat()
 previewFrom((a) => termChat.preview(a.paneId))
 const ownLog = (kind) => kind === 'claude' || kind === 'codex' || kind === 'chat'
@@ -561,7 +562,7 @@ const launchAgent = async (o) => {
       if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') }
       // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's
       // up. One held for Conductor's setup is noted as it goes in, after it.)
-      if (kind !== 'shell' && o.prompt && !hold && out?.paneId && !out.existing && !ownLog(kind)) termChat.noteSent(out.paneId, o.prompt)
+      if (kind !== 'shell' && kind !== 'chat' && o.prompt && !hold && out?.paneId && !out.existing) termChat.noteSent(out.paneId, o.prompt)
       if (cd?.found && out) {
         out.conductor = { files: cd.config.files, port: Number(cd.vars.CONDUCTOR_PORT), needsOk: !!cd.needsOk, problems: cd.config.problems.length, setup: hold ? 'running' : null }
         if (hold) conductorSetup(out.paneId, cd.folder, { prompt: o.prompt })
@@ -825,16 +826,49 @@ const withTidy = (t, a) => (tidy && a?.sessionId ? tidy.withNotes(t, a.sessionId
 // from what was sent and what its terminal showed. Claude Code, Codex and Bridge AI's own chat
 // always have theirs (by the id Bridge AI gives or reads as they start); the rest find theirs after
 // a message (Antigravity CLI writes it only then: looked for again as each goes in).
+// Never a silent blank: an agent whose log can't be read, or isn't found a while after a message
+// went in (LOG_LATE), has Chat say so (problem: { reason: 'unreadable' | 'no-log', version }, its
+// CLI's), with what its terminal showed instead, and server.log say why once for that conversation.
 onTyped((paneId, text, agent) => {
-  if (!agent || ownLog(agent.kind)) return
+  if (!agent || agent.kind === 'chat') return
   termChat.noteSent(paneId, text)
   if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
 })
+const LOG_LATE = Number(process.env.BRIDGE_TEST_LOG_LATE) || 20000
+const fromTerminal = (a, o) => termChat.transcript(a, (id, n) => rt.read(id, n), o)
 async function chatOf(a, ...more) {
-  if (ownLog(a.kind)) return withTidy(transcript(a, ...more), a)
-  const t = readsLog(a.kind) ? transcript(a, ...more) : null
-  if (t?.supported && t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages))) return withTidy(t, a)
-  return termChat.transcript(a, (id, n) => rt.read(id, n))
+  if (a.kind === 'chat') return withTidy(transcript(a, ...more), a)
+  if (!readsLog(a.kind)) return fromTerminal(a)
+  const t = transcript(a, ...more)
+  const own = ownLog(a.kind)
+  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages))))) return withTidy(t, a)
+  const problem = await chatProblem(a, t)
+  // (Claude Code or Codex with no log yet, nothing wrong: what's sent shows as sending meanwhile.)
+  if (own && !problem) return t
+  const tc = await fromTerminal(a, { screen: !!problem })
+  return problem ? { ...tc, problem } : tc
+}
+// Why an agent's Chat isn't from its log, once it should be: its log there but unreadable, or none
+// found LOG_LATE after a message went in (from Bridge AI or typed in its terminal). Said in
+// server.log once for each conversation and reason, with its CLI's version and what was looked at.
+const problemsSaid = new Set()
+async function chatProblem(a, t) {
+  const sent = Math.max(termChat.lastSent(a.paneId), rt.submittedAt?.(a.paneId) || 0)
+  const reason = t.why === 'unreadable' ? 'unreadable' : sent && Date.now() - sent > LOG_LATE ? 'no-log' : null
+  if (!reason) return null
+  const version = await versionOf(a.kind).catch(() => null)
+  const key = `${a.paneId}|${a.sessionId || ''}|${reason}`
+  if (!problemsSaid.has(key)) {
+    if (problemsSaid.size > 2000) problemsSaid.clear()
+    problemsSaid.add(key)
+    const label = `${adapter(a.kind).label}${version ? ` ${version}` : ''}`
+    const ago = `${Math.round((Date.now() - sent) / 1000)} s after a message went in`
+    const why = reason === 'unreadable' ? `its log ${t.problem ? `couldn't be read (${t.problem})` : 'has no message Bridge AI can read'}`
+      : t.supported ? `the log found for it has none of what was sent ${ago}` : t.why === 'not-found' ? `no log found for its conversation ${ago}`
+        : `no conversation found ${ago} (${whyNoSession(a.kind, a.cwd) || 'none of its logs began in its folder after it started'})`
+    console.log(`chat: ${label} (${a.paneId}) shows replies from its terminal: ${why}`)
+  }
+  return { reason, version }
 }
 app.get('/api/agents/:pane/transcript', wrap(async (req) => chatOf(await findAgent(req.params.pane))))
 app.get('/api/agents/:pane/transcript/earlier', wrap(async (req) => earlier(await findAgent(req.params.pane), Number(req.query.before), String(req.query.after || '') || null, Math.min(200, Number(req.query.want) || 60))))

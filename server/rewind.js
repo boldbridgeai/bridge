@@ -4,9 +4,9 @@
 // Also /btw: Claude answers a side question in a panel over its input box, never in the
 // transcript, so Bridge AI reads the answer off the screen and closes the panel.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { draftIn, codexBox, promptSafe, typeIn } from './promptsafe.js'
+import { codexMeta, codexRoot } from './transcripts.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // eslint-disable-next-line no-control-regex
@@ -153,7 +153,7 @@ function codexSelected(s) {
 
 export async function codexRewindAndSend(rt, agent, { original, back = 1, text }) {
   const paneId = agent.paneId
-  const sessionsDir = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions')
+  const sessionsDir = codexRoot()
   if (agent.status === 'working') {
     await key(rt, paneId, 'esc')
     await waitFor(rt, paneId, (s) => !/esc to interrupt/i.test(plain(s)) && codexBox(s) !== null, 10000)
@@ -201,8 +201,10 @@ function newestFork(root, oldId, since) {
     for (const n of names) {
       if (!n.includes(`${oldId}_`) || !n.endsWith('.jsonl')) continue
       const t = fs.statSync(path.join(dir, n)).mtimeMs
-      if (t >= since && (!best || t > best.t)) best = { t, id: n.match(ROLLOUT)?.[1] }
+      if (t >= since && (!best || t > best.t)) best = { t, f: path.join(dir, n), id: n.match(ROLLOUT)?.[1] }
     }
   }
-  return best?.id || null
+  // The thread it goes on as, from its first line: the same thread with a new log since Codex 0.16x
+  // (rollout-<time>-<thread id>_<rollout id>.jsonl), whose id `codex resume` takes; a new one before.
+  return (best && codexMeta(best.f)?.id) || best?.id || null
 }

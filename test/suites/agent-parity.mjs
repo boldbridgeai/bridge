@@ -6,8 +6,11 @@
 //     the wait before Enter that CLI needs (one sent too soon after a paste is a new line or lost);
 //   Chat: from its own log where Bridge AI reads one (Claude Code, Codex, Gemini CLI, Qwen Code,
 //     Copilot CLI, Cursor Agent, Antigravity CLI, which writes its log only once it has a message),
-//     else made from its terminal: your messages and what it showed after each, said to be so,
-//     with the terminal a tap away; never an empty chat with no word of why;
+//     each as its current version writes it (the stand-ins': Codex 0.174's, made with its first
+//     message, Gemini CLI 0.72's, Qwen Code 0.29's, Copilot CLI 1.0.124's, Cursor Agent 2026.12's),
+//     its reply whole and what it puts in as your words but you didn't say left out; else made from
+//     its terminal: your messages and what it showed after each, said to be so, with the terminal a
+//     tap away; never an empty chat with no word of why;
 //   Send while it works: held by Bridge AI and sent once its turn is over, nothing typed into it
 //     meanwhile, the turn not stopped;
 //   Send now while it works: never Esc, never the turn stopped; an agent that takes a message while
@@ -120,7 +123,8 @@ async function through(a) {
   await free(a)
   // Chat: from its own log, or from its terminal (looked at after the reply, while it's on screen).
   const c = await until(async () => { const t = await chat(a); return has(t.messages, 'user', new RegExp(`^${hello}$`)) && t.messages.some((m) => m.role === 'assistant') && t }, 20000, 500) || await chat(a)
-  r.chat = { terminal: !!c.terminal, user: has(c.messages, 'user', new RegExp(`^${hello}$`)), reply: (c.messages || []).filter((m) => m.role === 'assistant').map((m) => m.text).slice(-2), opening: has(c.messages, 'user', new RegExp(`^${opening}$`)) }
+  r.chat = { terminal: !!c.terminal, user: has(c.messages, 'user', new RegExp(`^${hello}$`)), reply: (c.messages || []).filter((m) => m.role === 'assistant').map((m) => m.text).slice(-2), opening: has(c.messages, 'user', new RegExp(`^${opening}$`)),
+    context: (c.messages || []).filter((m) => m.role === 'user' && /^(<|# AGENTS\.md)/.test(m.text || '')).map((m) => m.text.slice(0, 60)), problem: c.problem || null }
   // Send while it works: held, then sent once its turn is over.
   await send(a, 'busy 6')
   r.worked = !!(await working(a))
@@ -167,7 +171,7 @@ try {
     if (r.crashed) { ok(false, `${n}: crashed`, r.crashed); return }
     ok(r.first, `${n}: its first message goes in once (${['claude', 'codex', 'gemini', 'agy', 'qwen', 'kiro', 'auggie', 'droid', 'vibe'].includes(a.kind) ? 'on its command line' : 'typed in once it\'s up'})`, r)
     ok(r.delivered, `${n}: a message from the message box goes into its terminal and is sent, once, as written`, r.deliveredWhy)
-    if (a.log) ok(!r.chat.terminal && r.chat.user && r.chat.reply.length > 0, `${n}: Chat from its own log, your message and its reply`, r.chat)
+    if (a.log) ok(!r.chat.terminal && r.chat.user && (a.kind === 'claude' ? r.chat.reply.length > 0 : r.chat.reply.includes(`Done: hello ${n}`)) && !r.chat.context.length && !r.chat.problem, `${n}: Chat from its own log as its current version writes it, your message and its reply (whole), nothing it put in as your words`, r.chat)
     else ok(r.chat.terminal && r.chat.user && r.chat.reply.some((x) => x === `Done: hello ${short(a.kind)}`), `${n}: Chat made from its terminal, your message and its reply as the terminal showed it (no box, hints or marks)`, r.chat)
     if (!a.log) ok(r.chat.opening, `${n}: and its first message`, r.chat)
     ok(r.worked && r.queued, `${n}: Send while it works is held and sent once its turn is over, the turn not stopped`, r.queuedWhy)

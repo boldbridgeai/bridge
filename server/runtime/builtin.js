@@ -626,10 +626,14 @@ const write = (p, data) => {
   p.seen = true
   p.proc.write(data)
   if (submits(data)) {
+    p.submittedAt = Date.now()
     if (!p.sessionId) findSoon(p)
     try { submitted(p.paneId) } catch { /* only told */ }
   }
 }
+// When something was last typed in with Enter, from Bridge AI or in its terminal (ms; 0 for never):
+// for saying when an agent's log should be there by (index.js chatOf).
+export const submittedAt = (paneId) => panes.get(paneId)?.submittedAt || 0
 // bracketed: as one bracketed paste even when the app hasn't asked for that (yet); not on Windows,
 // where the console turns what's typed into key presses before the app reads it.
 // (The paste's own start and end taken out of what's pasted, so it can't end the paste early and
