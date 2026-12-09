@@ -3,7 +3,9 @@
 // goes in (meetings.js exportOf: its heading, summary and notes, then the meeting in time order, with
 // each picture of the screen and each note you wrote at a time in it where it happened); the page
 // makes the file, Word with Studio's docx.js and a PDF with docpdf.js, each picture fetched and sized
-// to the page, and the server keeps it beside the meeting's note, named as the note is.
+// to the page, and the server keeps it beside the meeting's note, named as the note is, never over a
+// file you may have changed (keepExport). One older than the meeting (a screenshot since) is made
+// again as the meeting opens, or offered (freshen).
 // Through the relay (a phone) it's downloaded to the phone instead, by the relay's page itself: one
 // started inside its frame doesn't happen in Safari, and a download from the computer's address
 // would miss the relay's link. The iPhone app takes it from the computer, kept there first, to its
@@ -20,9 +22,12 @@ const revealLabel = () => (/Mac/.test(navigator.userAgent) ? t('Show in Finder')
 // A picture in the file: a JPEG (as it is, when it is one) no bigger than 2,000 px a side, shown no
 // wider than the page (600 px: A4 less Word's margins) nor taller (860 px). wide: a picture of the
 // screen in the timeline, as wide as the page (650 px: a PDF's narrower margins), a small one at
-// twice its size at most.
+// twice its size at most. A JPEG by its bytes, not by what it was sent as: anything else (a PNG, a
+// WebP or a HEIC, which Word can't show in line) is drawn again as one, and what's made is checked
+// to be one before it goes in.
 const MAX = 2000
 const dataUrl = (blob) => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => no(f.error); f.readAsDataURL(blob) })
+const isJpeg = async (blob) => { const b = new Uint8Array(await blob.slice(0, 3).arrayBuffer()); return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff }
 async function decode(blob) {
   if (typeof createImageBitmap === 'function') return createImageBitmap(blob)
   const img = new Image()
@@ -39,7 +44,7 @@ export async function picture(url, wide = false) {
     if (!w || !h) throw new Error('empty')
     const s = Math.min(1, MAX / w, MAX / h)
     let out = blob
-    if (!/^image\/jpe?g$/i.test(blob.type) || s < 1) {
+    if (!/^image\/jpe?g$/i.test(blob.type) || s < 1 || !(await isJpeg(blob))) {
       const c = document.createElement('canvas')
       c.width = Math.max(1, Math.round(w * s))
       c.height = Math.max(1, Math.round(h * s))
@@ -48,9 +53,10 @@ export async function picture(url, wide = false) {
       x.fillRect(0, 0, c.width, c.height)
       x.drawImage(img, 0, 0, c.width, c.height)
       out = await new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('toBlob'))), 'image/jpeg', 0.9))
+      if (!(await isJpeg(out))) throw new Error('not a JPEG')
     }
     const f = wide ? Math.min(2, 650 / w, 860 / h) : Math.min(1, 600 / w, 860 / h)
-    return { src: await dataUrl(out), width: Math.round(w * f), height: Math.round(h * f) }
+    return { src: (await dataUrl(out)).replace(/^data:[^;,]*;/, 'data:image/jpeg;'), width: Math.max(1, Math.round(w * f)), height: Math.max(1, Math.round(h * f)) }
   } finally { img.close?.() }
 }
 
@@ -99,8 +105,9 @@ async function docOf(id, r) {
   return { doc: prune(doc), lost }
 }
 
-// Made, here, and kept nowhere yet: { data, name, type, lost, pictured } (Share on a phone hands it
-// to the phone's share sheet: src/share/out.js).
+// Made, here, and kept nowhere yet: { data, name, type, lost, pictured, rev } (Share on a phone
+// hands it to the phone's share sheet: src/share/out.js). rev: what it was made from (the server's
+// mark of the meeting then), kept with the file so a later change to the meeting can be told.
 export async function makeExport(id, format) {
   const r = await api(`/meetings/${encodeURIComponent(id)}/export`)
   const { doc, lost } = await docOf(id, r)
@@ -108,26 +115,60 @@ export async function makeExport(id, format) {
   let pictured = 0
   if (format === 'docx') data = await (await import('../studio/docx.js')).docxOf(doc)
   else ({ data, pictured } = await (await import('../studio/docpdf.js')).pdfOf(doc, { title: r.title }))
-  return { data, name: `${r.name}.${format}`, type: TYPES[format], lost, pictured }
+  return { data, name: `${r.name}.${format}`, type: TYPES[format], lost, pictured, rev: r.rev }
 }
 
-// Make it and keep it: { file } on the computer, or { name, phone } on this phone, with lost
+// Make it and keep it: { file, kept } on the computer, or { name, phone } on this phone, with lost
 // (pictures left out) and pictured (a PDF's paragraphs in letters its font hasn't, as pictures).
+// kept: the file of yours it was written beside instead of over (keepExport).
 export async function exportMeeting(id, format) {
-  const e = encodeURIComponent(id)
-  const { data, name, lost, pictured } = await makeExport(id, format)
+  const { data, name, lost, pictured, rev } = await makeExport(id, format)
   if (viaRelay && !iosApp && !androidApp) { download(data, name, TYPES[format]); return { name, phone: true, lost, pictured } }
-  const out = await keepExport(id, format, data)
+  const out = await keepExport(id, format, data, { rev })
   if (viaRelay && iosApp) { await toIphone(out.url, name); return { name, phone: true, lost, pictured } }
-  return { file: out.file, lost, pictured }
+  return { file: out.file, kept: out.kept, lost, pictured }
 }
-// Kept beside the meeting's note: { file } there, and url, where a phone takes it from.
-export async function keepExport(id, format, data) {
+// Kept beside the meeting's note: { file } there, and url, where a phone takes it from. Never over a
+// file that may be yours: one changed since it was written, or made before Bridge AI kept a mark of
+// what it wrote, stays as it is, and this is written beside it, "… (updated).docx" (kept: that file).
+// auto: made again by itself (freshen), which the server writes only over the file it last wrote,
+// unchanged and not open in Word, else refuses (held).
+export async function keepExport(id, format, data, { rev, auto = false } = {}) {
   const e = encodeURIComponent(id)
-  const res = await fetch(apiUrl(`/meetings/${e}/export?format=${format}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
+  const q = new URLSearchParams({ format, ...(rev ? { rev } : {}), ...(auto ? { auto: '1' } : {}) })
+  const res = await fetch(apiUrl(`/meetings/${e}/export?${q}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
   const out = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { saving: true })
-  return { file: out.file, url: apiUrl(`/meetings/${e}/export/${format}`) }
+  if (!res.ok) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { saving: true, held: out.code === 'held' })
+  return { file: out.file, kept: out.kept || null, url: apiUrl(`/meetings/${e}/export/${format}`) }
+}
+// A Word file or PDF beside the notes that was made before the meeting last changed (a screenshot
+// or a note since, a picture cropped, or made by an earlier version: before 3.26 one had them apart
+// from the transcript). The server says which (meetings.js exportsNow). Made again by itself, over the same
+// file, when it's exactly as it was written, Word hasn't got it open and Keep saved notes up to date
+// is on, and only when every picture could be read; said either way. Otherwise offered: Save as Word
+// again, which writes beside a file that may be yours (keepExport). One line at a time: the first.
+// say({ text, act }); again(format): Save as Word or PDF again, as the page does it. On this computer
+// only (where the file is).
+export async function freshen(m, say, again = (format) => exportAndSay(m, format, say)) {
+  const r = await api(`/meetings/${encodeURIComponent(m.id)}/exports`)
+  for (const x of r.stale || []) {
+    const pdf = x.format === 'pdf'
+    if (x.auto) {
+      try {
+        const made = await makeExport(m.id, x.format)
+        if (!made.lost) {
+          await keepExport(m.id, x.format, made.data, { rev: made.rev, auto: true })
+          say({ text: pdf ? t('Updated the PDF beside your notes, {name}, with what has changed in the meeting.', { name: x.name }) : t('Updated the Word file beside your notes, {name}, with what has changed in the meeting.', { name: x.name }) })
+          continue
+        }
+      } catch { /* offered instead */ }
+    }
+    const why = x.older ? t('{name} beside your notes was made by an earlier version of Bridge AI, so it may not show each screenshot in the transcript where it was taken.', { name: x.name })
+      : t("{name} beside your notes was made before the meeting last changed, so what's new isn't in it.", { name: x.name })
+    const mine = !x.ours ? ` ${t('Yours stays as it is: the new one goes beside it.')}` : x.open ? ` ${t("It's open in Word now, so the new one goes beside it.")}` : ''
+    say({ text: `${why}${mine}`, act: { label: pdf ? t('Save as PDF again') : t('Save as Word again'), run: () => again(x.format) } })
+    return
+  }
 }
 // What Word or PDF left out, in words ('' when nothing).
 export const leftOut = (r) => [r.lost === 1 ? t("A picture couldn't be read, so it isn't in it.") : r.lost ? t("{n} pictures couldn't be read, so they aren't in it.", { n: r.lost }) : '',
@@ -159,6 +200,8 @@ export async function exportAndSay(m, format, say) {
   const done = r.phone ? (iosApp ? t('{name} is ready to save or share.', { name: r.name }) : t('Downloading {name} to this device.', { name: r.name }))
     : androidApp && viaRelay ? t('Saved on your computer to {path}', { path: tilde(r.file) }) : t('Saved to {path}', { path: tilde(r.file) })
   const here = r.file && onThisComputer()
-  // What was left out first, then where it is, beside Show in Finder.
-  say({ text: [leftOut(r), done].filter(Boolean).join(' '), error: !!r.lost, act: here ? { label: revealLabel(), run: () => api(`/meetings/${encodeURIComponent(m.id)}/reveal`, { method: 'POST', body: { format } }).catch((e) => say({ error: true, text: e.message })) } : null })
+  // Written beside a file that may be yours, rather than over it: said, with that file's name.
+  const beside = r.kept ? t("{name} may have changed since it was made, so it's kept as it was.", { name: r.kept.replace(/^.*[\\/]/, '') }) : ''
+  // What was left out first (and the file of yours kept), then where it is, beside Show in Finder.
+  say({ text: [leftOut(r), beside, done].filter(Boolean).join(' '), error: !!r.lost, act: here ? { label: revealLabel(), run: () => api(`/meetings/${encodeURIComponent(m.id)}/reveal`, { method: 'POST', body: { format } }).catch((e) => say({ error: true, text: e.message })) } : null })
 }

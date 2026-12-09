@@ -9,7 +9,7 @@ import { usePersisted, Handle, PaneHeader, NextStep, useMedia, store } from '../
 import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
 import { byDay, day, timeOf, useSelection, BulkBar } from './bulk.jsx'
 import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, chiefSaid } from './actions.jsx'
-import { exportAndSay, saveTranscript } from './exporting.js'
+import { exportAndSay, saveTranscript, freshen } from './exporting.js'
 import ShareMeeting from './share.jsx'
 import { canShareOut } from '../../share/out.js'
 import { useMeeting } from './meetingpoll.js'
@@ -968,6 +968,25 @@ export function MeetingPage({ id, onBack }) {
   const reveal = () => act('reveal', () => api(`/meetings/${encodeURIComponent(id)}/reveal`, { method: 'POST' }))
   // As one file with its pictures in it, to share: Word or PDF (exporting.js).
   const exportAs = (format) => busy !== 'export' && act('export', () => exportAndSay(data, format, ({ text, error, act: a }) => setMsg({ text, error, act: a })))
+  // A Word file or PDF beside your notes made before the meeting last changed (a screenshot since,
+  // or made by an earlier version): made again by itself, or Save as Word again offered (exporting.js
+  // freshen). On this computer, once it's done: as it opens, and again as it changes; never over
+  // what something you asked for is saying. One look at a time, each after the last (one made
+  // again by itself takes a moment).
+  const busyNow = useRef(null)
+  busyNow.current = busy
+  const idNow = useRef(id)
+  idNow.current = id
+  const freshening = useRef(Promise.resolve())
+  const exportsAt = data && onThisComputer() && Object.keys(data.exported || {}).length && !['recording', 'paused', 'transcribing'].includes(data.status)
+    ? [id, data.status, data.title, data.summarizedAt, data.savedAt, (data.captures || []).map((c) => `${c.id}.${c.v || 0}`).join()].join('|') : null
+  useEffect(() => {
+    if (!exportsAt) return
+    const m = data
+    const here = () => idNow.current === m.id
+    const tm = setTimeout(() => { freshening.current = freshening.current.then(() => here() && freshen(m, (x) => { if (here() && !busyNow.current) setMsg(x) }, exportAs)).catch(() => {}) }, 1500)
+    return () => clearTimeout(tm)
+  }, [exportsAt]) // eslint-disable-line react-hooks/exhaustive-deps
   // Every way to save it, the same from the header's download button as from ⋯.
   // The transcript alone, as text or subtitles (server/meetings.js transcriptFile): saved beside the
   // note on this computer, or to this device through the relay (a phone).
