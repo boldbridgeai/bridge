@@ -81,7 +81,8 @@ const span = (ms) => (ms < 90_000 ? t('{n} seconds', { n: Math.max(1, Math.round
 
 // Names for who's talking on a call, with nothing for you to do: Screen Recording lets Bridge AI
 // look at the call's window as people talk and read the names it shows. Asked for here, the first
-// time a call records, saying why; Allow shows macOS's own window, then where to turn it on, and
+// time a call records with that turned on (Settings › Meetings & Voice › Screen: off unless turned
+// on), saying why; Allow shows macOS's own window, then where to turn it on, and
 // once that's open, that macOS applies it when Bridge AI restarts, with Restart, and Reset and ask
 // again if it's still off after (allowcall.jsx). Not now hides it on this device.
 const ASKED_SCREEN = 'cc-asked-screen'
@@ -91,7 +92,8 @@ function AskScreen() {
   const [asked, setAsked] = useState(false)
   const [err, setErr] = useState(null) // macOS couldn't be asked, and why
   const a = useAllowCall('screen', { recording: true, started: data?.started, onAsked: refresh })
-  if (!here || gone || data?.allowed !== false) return null
+  // (Only with the call's window watched by itself, turned on in Settings: data.watch.)
+  if (!here || gone || data?.allowed !== false || !data?.watch) return null
   const allow = async () => { setErr(null); try { await api('/calls/screen', { method: 'POST' }); setAsked(true) } catch (e) { setErr(t("Couldn't ask macOS: {error}", { error: e.message })) } refresh() }
   const later = () => { setGone(true); try { localStorage.setItem(ASKED_SCREEN, '1') } catch { /* asks again next time */ } }
   const steps = asked || a.stage !== 'off'

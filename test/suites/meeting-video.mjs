@@ -155,14 +155,27 @@ try {
       await fresh.api('/setup', { name: 'Tester' })
       const x = await sizePicked(fresh.url)
       ok(x.picked === 'off', 'a fresh install makes no video of the screen: Off', x.picked)
+      ok((await fresh.api('/calls/screen')).watch === false, "and doesn't watch the call's window by itself")
+      // Speakers From the Call's Video turned on before 3.27.0 (its Beta Features switch): an explicit
+      // choice to watch the call's window, kept.
+      await fresh.api('/settings', { meetings: { callVideo: true } }, 'PATCH')
+      ok((await fresh.api('/calls/screen')).watch === true, "one that turned on Speakers From the Call's Video before keeps the call's window watched")
       await x.ctx.close()
     } finally { fresh.stop() }
     const y = await sizePicked(kit.url)
     ok(y.picked === 'off' && !('screenVideo' in ((await api('/settings')).user.meetings || {})), 'and so does one that never picked a size (Small before 3.27.0)', y.picked)
+    // The screen, said to be off unless turned on, with its two choices: the call's window watched by
+    // itself (off: nothing on the screen looked at), and a video at a size.
+    const watchBox = y.p.locator('[data-setting="screen-watch"] input[type=checkbox]')
+    ok(/The screen is off unless you turn it on: a meeting records its sound and your notes\. Watch screen and Record screen on a meeting's floating card start either one for that meeting\./.test(y.words) && /Watch the call's window by itself/.test(y.words) && await watchBox.count() === 1 && !(await watchBox.isChecked()), "Settings says the screen is off unless you turn it on, with its two choices, the call's window not watched", y.words)
     ok(/^Off\nPictures of the screen are still kept as it changes; no video is made\./m.test(y.words) && /To record one meeting's screen anyway, press Record screen on its floating card or recording bar\. It's made at Small\./.test(y.words), 'Off says what it means: pictures still kept, no video, and Record screen for one meeting', y.words)
     ok(/Small[\s\S]*Up to 1280 pixels wide, 5 frames a second: at most about 160 MB an hour\.[\s\S]*Medium[\s\S]*Up to 1920 pixels wide, 10 frames a second: at most about 360 MB an hour\.[\s\S]*Full quality[\s\S]*Up to 3840 pixels wide, 15 frames a second: at most about 1\.2 GB an hour\./.test(y.words) && /^Off/m.test(y.words), 'each size says how wide, how many frames a second and at most how much an hour takes', y.words)
     await y.p.locator('[data-setting="screen-video"]').scrollIntoViewIfNeeded().catch(() => {})
     await shot(y.p, `${tag}video-settings`)
+    await watchBox.click()
+    ok(!!(await until(async () => (await api('/settings')).user.meetings?.screenWatch === true, 5000, 200)) && (await api('/calls/screen')).watch === true && !!(await until(() => watchBox.isChecked(), 5000, 200)), "watching the call's window turned on: kept, and the server watches it", (await api('/settings')).user.meetings)
+    await watchBox.click()
+    await until(async () => (await api('/settings')).user.meetings?.screenWatch === false, 5000, 200)
     await y.p.locator('[data-setting="screen-video"] label[data-size="medium"] input').click()
     ok(!!(await until(async () => (await api('/settings')).user.meetings?.screenVideo === 'medium', 5000, 200)), 'a size picked is kept, for every computer')
     await y.ctx.close()
@@ -237,8 +250,31 @@ try {
   const choice = p.locator('.pane-head .mt-video-choice input[type=checkbox]')
   await sizeTo('off')
   ok(!!(await until(async () => (await p.locator('.pane-head .mt-video-choice').count()) === 0, 5000, 200)), 'Off: no Record the screen too, though it was ticked before 3.27.0')
+  // However a meeting starts (Take notes for a call, Take notes for a calendar event, the menu bar's
+  // Start recording, carrying on one that stopped), it records its sound and notes only: no picker,
+  // no screen asked for, nothing watched or recorded. With Off (never picked), and with a size picked
+  // but Record the screen too not ticked.
+  const startsBare = async (how) => {
+    const STARTS = [['Take notes for a call', { app: 'Zoom' }], ['Take notes for a calendar event', { title: 'Design review', event: { id: 'ev-1', title: 'Design review', start: new Date().toISOString() } }], ["the menu bar's Start recording", {}]]
+    let last = null
+    for (const [what, detail] of [...STARTS, ['carrying on the last one', null]]) {
+      const gdm0 = await p.evaluate(() => window.__gdm.length)
+      await p.evaluate((d) => new Promise((done) => window.dispatchEvent(new CustomEvent('bridge-meeting-start', { detail: { ...d, done } }))), detail || { resume: last })
+      const M = await until(async () => (await api('/meetings')).meetings.find((x) => x.status === 'recording'), 15000)
+      await sleep(2000)
+      const m = M && await api(`/meetings/${M.id}`)
+      ok(!!M && (await p.evaluate(() => window.__gdm.length)) === gdm0 && !m.videos?.length && !(await p.locator('.mt-recbar button', { hasText: 'Stop watching the screen' }).count()) && !(await p.locator('.mt-picking-btn').count()), `${how}, ${what}: it records sound and notes only, with no screen asked for`, { M: M?.title, gdm: (await p.evaluate(() => window.__gdm.length)) - gdm0, videos: m?.videos })
+      last = M?.id
+      await p.locator('.mt-recbar button.danger-soft', { hasText: 'Stop' }).click()
+      await until(async () => !(await api('/meetings')).meetings.some((x) => x.status === 'recording'), 15000)
+    }
+    await toList()
+  }
+  await startsBare('Off')
   await sizeTo('small')
   ok(!!(await until(() => choice.isVisible(), 5000, 200)) && !(await choice.isChecked()), 'a size picked: Record the screen too beside Start recording, off to begin with (the tick kept before 3.27.0 not read)')
+  await startsBare('a size picked, Record the screen too not ticked')
+  ok(!!(await until(() => choice.isVisible(), 5000, 200)) && !(await choice.isChecked()), 'and still not ticked')
   await choice.check()
   await shot(p, `${tag}video-choice`)
   const pieces = []
@@ -394,6 +430,18 @@ try {
   const recChip = card.locator('.fc-modes .fc-film')
   const watchChip = card.locator('.fc-modes .fc-chip', { hasText: 'Watch screen' })
   ok(!!(await until(() => watchChip.isVisible(), 10000)) && /Record screen/.test(await recChip.innerText().catch(() => '')), 'Off: the card has Watch screen, and Record screen for this meeting')
+  // (A click the card sends to the window recording, as the app sends it: the picker needs one.)
+  const asApp = (video) => p.evaluate((v) => { const x = document.createElement('button'); x.id = 'as-app'; x.style.cssText = 'position:fixed;left:0;top:0;width:6px;height:6px;opacity:.01;z-index:99999'; x.onclick = () => { x.remove(); window.dispatchEvent(new CustomEvent('bridge-watch-screen', { detail: { done: () => {}, ...(v ? { video: true } : {}) } })) }; document.body.append(x) }, video).then(() => p.click('#as-app'))
+  // Watch screen on the card, with Off: one tap, and the screen is watched for its pictures, with no video.
+  const watchedBefore = await p.evaluate(() => window.__gdm.length)
+  await watchChip.click()
+  const toldWatch = await until(() => card.evaluate(() => window.__watch.length && window.__watch.at(-1) === null && 'watch'), 5000, 100)
+  await asApp(false)
+  const watching = card.locator('.fc-modes .fc-chip', { hasText: 'Watching' })
+  ok(!!toldWatch && !!(await until(() => watching.isVisible(), 15000)) && (await p.evaluate(() => window.__gdm.length)) === watchedBefore + 1 && (await p.evaluate(() => window.__gdm.at(-1)?.video?.frameRate?.max)) === 5 && !(await api(`/meetings/${R0.id}`)).videos?.length, 'Watch screen on the card: one tap watches the screen for its pictures, with no video', await card.locator('.fc-modes').innerText().catch(() => ''))
+  await card.hover('.float-card .fc-head')
+  await watching.click()
+  ok(!!(await until(() => watchChip.isVisible(), 8000)), 'and a tap on Watching stops it')
   await sizeTo('medium')
   ok(!!(await until(async () => /Record screen/.test(await recChip.innerText().catch(() => '')), 6000, 200)), 'a size picked: Record screen beside Watch screen, while the meeting records without its screen')
   await card.hover('.float-card .fc-head')

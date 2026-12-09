@@ -8,6 +8,10 @@
 // name under it and how much its mouth moved. The pictures are never written anywhere, so no faces
 // from the call are kept. It needs Screen Recording, as the names on the screen do (calls.js), and
 // stops with those turned off (Settings › Voice & Meetings).
+//   Like the names read off the call's window (meetings.js lookAround), it looks only with the call's
+// window watched by itself, turned on in Settings › Meetings & Voice › Screen (watchOn): off unless
+// turned on (since 3.27.0), so a meeting started with Take notes looks at nothing on the screen and
+// brings up nothing of macOS's about it.
 //
 // What it's used for: each line's "seen talking", the face seen talking most while it was said.
 // voices.js checks the voices against it (a voice seen as two people is two, two seen as one are
@@ -19,7 +23,10 @@ import { DATA } from './paths.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
-export const on = () => cfg.meetings?.callVideo !== false && cfg.meetings?.nameSpeakers !== false
+// The call's window watched by itself: turned on (meetings.screenWatch), or, never set,
+// Speakers From the Call's Video turned on before 3.27.0 (its Beta Features switch).
+export const watchOn = () => cfg.meetings?.screenWatch === true || (cfg.meetings?.screenWatch == null && cfg.meetings?.callVideo === true)
+export const on = () => watchOn() && cfg.meetings?.callVideo !== false && cfg.meetings?.nameSpeakers !== false
 
 const DIR = path.join(DATA, 'meetings')
 const fileOf = (id) => {

@@ -3859,7 +3859,9 @@ app.post('/api/calls/hide', wrap((req) => meetPrep.hide(String(req.body?.id || '
 // fresh=1: looked at now, not what was kept from a moment ago. started: when this server started.
 // picker: macOS's own picker for a screen or window to share (macOS 15 and later, Darwin 24), which
 // the desktop app uses and which needs no Screen Recording to record what's picked.
-app.get('/api/calls/screen', wrap(async (req) => ({ allowed: await calls.screen({ fresh: req.query.fresh === '1' }), started: calls.started, picker: IS_MAC && Number(os.release().split('.')[0]) >= 24 })))
+// (watch: the call's window is watched by itself, turned on in Settings: sights.js watchOn. Off, the
+// meeting doesn't offer to allow Screen Recording.)
+app.get('/api/calls/screen', wrap(async (req) => ({ allowed: await calls.screen({ fresh: req.query.fresh === '1' }), started: calls.started, picker: IS_MAC && Number(os.release().split('.')[0]) >= 24, watch: sights.watchOn() })))
 app.post('/api/calls/screen', wrap(async (req) => { hereOnly(req, 'Allow Screen Recording'); return { allowed: await calls.screenAsk() } }))
 // The calendar event to take notes for (callevent.js): the one the call on app is for (or the call
 // on now), by its window's title, a Join in Bridge AI or when it started; with no call, the one
