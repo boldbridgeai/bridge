@@ -32,7 +32,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import JSZip from 'jszip'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, phoneNotes, phoneSaw, browserNotice, noServiceWorker, ROOT, TEST } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
 import { problems as wordProblems, pictures as wordPictures } from '../lib/docxcheck.mjs'
 
@@ -129,8 +129,21 @@ try {
     'Markdown for another device: the same order, each meeting under its title, its pictures named in words where they were taken', { name: mdPhone.name, wrong: mdWrong, text: mdPhone.text.slice(-900) })
 
   // ---------- On the computer ----------
-  let slow = 0 // how long the computer takes to answer for the document (Cancel, and how far it's got)
-  const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: (c) => c.route(/\/api\/meetings\/many\/export$/, async (r) => { if (slow) await sleep(slow); await r.continue() }) })
+  // The computer's answer for the document (export) or for its Markdown (markdown), held until the
+  // test lets it go (hold() hands back what does), so what's on screen meanwhile is looked at while
+  // it's there, however slow the machine: how far it's got, Cancel. answered: each one let through.
+  const holds = {}
+  const answered = []
+  const hold = (what) => { let go; holds[what] = new Promise((r) => { go = r }); return () => { delete holds[what]; go() } }
+  // (No service worker: a request it answers isn't the test's to hold.)
+  const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: async (c) => { await noServiceWorker(c); await c.route(/\/api\/meetings\/many\/(export|markdown)$/, async (r) => {
+    const what = /markdown$/.test(r.request().url()) ? 'markdown' : 'export'
+    if (holds[what]) await holds[what]
+    await r.continue().catch(() => {}) // (one the page gave up on meanwhile: Cancel)
+    answered.push(what)
+  }) } })
+  const keeps = [] // the files the page asked the computer to keep (Save as Word or PDF)
+  p.on('request', (q) => { if (/\/api\/meetings\/many\/keep\?/.test(q.url())) keeps.push(q.url()) })
   await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click()
   await p.waitForSelector('.mt-home .mt-row', { timeout: 15000 })
   const home = p.locator('.mt-home')
@@ -204,17 +217,20 @@ try {
   ok(!!(await settle(async () => !(await dlg.count()))) && (await barSays()) === '3 meetings selected', 'Esc closes Export…, and the three stay selected')
   await bar.locator('.mt-bulk-export').click()
   await dlg.waitFor({ timeout: 5000 })
-  // How far it's got, and Cancel.
-  slow = 2500
+  // How far it's got, and Cancel, while the computer's answer is held.
+  const letRead = hold('export')
+  const asked = answered.length
   await dlg.locator('button[data-format="pdf"]').click()
   const reading = await settle(async () => (await dlg.locator('.mt-many-job').isVisible()) && /Reading 3 meetings…/.test(await dlg.locator('.mt-many-job').innerText()) && (await dlg.locator('.mt-many-bar').getAttribute('aria-valuenow')))
   ok(!!reading && await dlg.locator('button[data-format="docx"]').isDisabled(), 'making it: how far it\'s got (Reading 3 meetings…, a bar), the other formats waiting', reading)
   await shot(p, `${tag}several-export-progress`)
   await dlg.locator('.mt-many-job button', { hasText: 'Cancel' }).click()
-  const stopped = await settle(async () => { const s = await dlg.locator('.mt-many-said').innerText().catch(() => ''); return /Stopped\. Nothing was saved\./.test(s) && s }, 8000)
-  await sleep(2600)
-  ok(!!stopped && !fs.existsSync(path.join(notes, `${stem}.pdf`)), 'Cancel: it stops, says nothing was saved, and nothing is', stopped)
-  slow = 0
+  const stopped = await settle(async () => { const s = await dlg.locator('.mt-many-said').innerText().catch(() => ''); return /^Stopped\. Nothing was saved\.$/.test(s) && !(await dlg.locator('.mt-many-job').count()) && s }, 8000)
+  ok(!!stopped && answered.length === asked, 'Cancel while it reads: it stops at once, without waiting for the computer, and says nothing was saved', { stopped, said: await dlg.locator('.mt-many-said').innerText().catch(() => '') })
+  letRead()
+  ok(!!(await until(() => answered.length > asked, 8000, 50)), 'the computer\'s answer, let go after it')
+  await settle(async () => !(await dlg.locator('.mt-many-job').count()), 2000)
+  ok(!keeps.length && !fs.existsSync(path.join(notes, `${stem}.pdf`)) && /^Stopped\. Nothing was saved\.$/.test(await dlg.locator('.mt-many-said').innerText().catch(() => '')), 'and when it comes, nothing is made or saved, and it still says so', { keeps, said: await dlg.locator('.mt-many-said').innerText().catch(() => '') })
   // PDF.
   await dlg.locator('button[data-format="pdf"]').click()
   const savedPdf = await settle(async () => { const s = await dlg.locator('.mt-many-said').innerText().catch(() => ''); return /Saved to /.test(s) && s }, 60000)
@@ -259,8 +275,13 @@ try {
     const shown = await wordPictures(bytes)
     ok(shown.map((p) => `${p.name}|${p.alt}`).join() === 'Picture 1|Screenshot 0:12 Plan slide,Picture 2|Screenshot 0:15 Go board', 'its pictures named in turn, each with its caption as alt text', shown)
   }
-  // Markdown, its pictures beside it.
+  // Markdown, its pictures beside it. The computer writes it: while it does, there's nothing to
+  // Cancel (a file it was asked to write is written, and said).
+  const letMd = hold('markdown')
   await dlg.locator('button[data-format="md"]').click()
+  const writing = await settle(async () => /^Saving…/.test(await dlg.locator('.mt-many-step').innerText().catch(() => '')) && await dlg.locator('.mt-many-job button', { hasText: 'Cancel' }).isDisabled().catch(() => false), 8000)
+  ok(!!writing, 'Save as Markdown: Saving…, with Cancel not offered while the computer writes it', await dlg.locator('.mt-many-job').innerText().catch(() => ''))
+  letMd()
   const savedMd = await settle(async () => { const s = await dlg.locator('.mt-many-said').innerText().catch(() => ''); return /Saved to .*\.md/.test(s) && s }, 30000)
   const mdFile = path.join(notes, `${stem}.md`)
   ok(!!savedMd && /Its 2 pictures are in a folder beside it\./.test(savedMd) && fs.existsSync(mdFile), 'Save as Markdown: in the notes folder, and it says its pictures are beside it', savedMd)
