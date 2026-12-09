@@ -99,6 +99,7 @@ import * as meetFiles from './meetfiles.js'
 import * as granola from './granola.js'
 import * as meetVideo from './meetvideo.js'
 import * as meetShrink from './meetshrink.js'
+import { sizeOf as screenSizeOf } from '../shared/screensizes.js'
 import * as meetSound from './meetsound.js'
 import * as boards from './boards.js'
 import * as meetBoard from './meetboard.js'
@@ -3997,7 +3998,8 @@ app.delete('/api/meetings/:id/parts/:pid', wrap((req) => meetings.removePart(req
 // One meeting recorded as two (meetings.js merge): the later one becomes the next part of the
 // earlier, and Separate puts them back as two for a week. "Not the same meeting" stops suggesting
 // it; and the notice that a recording stopped when Bridge AI closed, once read.
-app.post('/api/meetings/:id/merge', wrap((req) => { meetShrink.forget(String(req.body?.id || '')); return meetings.merge(req.params.id, String(req.body?.id || '')) }))
+// (Not while a video of either is being made smaller: meetings.js canMerge asks meetShrink.busy.)
+app.post('/api/meetings/:id/merge', wrap(async (req) => { const other = String(req.body?.id || ''); const r = await meetings.merge(req.params.id, other); meetShrink.forget(req.params.id); meetShrink.forget(other); return r }))
 app.post('/api/meetings/:id/separate', wrap((req) => meetings.separate(req.params.id, String(req.body?.id || ''))))
 app.post('/api/meetings/:id/merge-hint', wrap((req) => meetings.notRestOf(req.params.id, String(req.body?.not || ''))))
 app.post('/api/meetings/:id/interrupted', wrap((req) => meetings.seenInterrupted(req.params.id)))
@@ -4214,8 +4216,9 @@ app.post('/api/meeting-videos/reduce', wrap(async (req) => { reducePerson(req); 
 // Cancel (one, or all): the video stays as it was, whoever asks.
 app.post('/api/meeting-videos/reduce/cancel', wrap((req) => meetShrink.cancel({ id: req.body?.id, vid: req.body?.vid, all: req.body?.all === true })))
 // What a Reduce Size left when Bridge AI closed in the middle of one goes as it starts (none is under
-// way yet).
+// way yet). A meeting with a video being made smaller isn't merged or separated meanwhile.
 meetShrink.tidy().catch(() => {})
+meetings.setHelpers({ reducing: (id) => meetShrink.busy(id) })
 // The call's sound as Bridge AI records it (a Mac), as it comes, for that video's sound: 16 kHz
 // mono 16-bit samples, until the page lets go.
 app.get('/api/meetings/:id/sound', (req, res) => {
@@ -6458,6 +6461,16 @@ const mcpKept = (req, next) => { if (next?.mcpServer?.on === true && settings.re
 // Bridge AI Sync for Obsidian lets a program on this computer read your meetings' notes with its key
 // (obsidian.js): turned on at this computer only, as the MCP server is (turned off from anywhere).
 const syncKept = (req, next) => { if (next?.obsidianSync?.on === true && settings.readUser().obsidianSync?.on !== true) remoteHere(req) }
+// The screen (Settings › Meetings & Voice › Screen: off unless turned on): watching the call's window
+// turned on, or Screen recording from Off to a size, only by a person, as Reduce Size is started
+// (personOf: this computer's own window, or a phone paired with it), never a program with the key,
+// an agent or a browser tab, by either way of changing the settings. Turned off by anyone.
+const screenKept = (req, next) => {
+  const was = outOfBeta(settings.readUser())?.meetings || {}
+  const now = next?.meetings || {}
+  const on = (now.screenWatch === true && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
+  if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+}
 app.get('/api/settings', wrap(() => settingsView()))
 // Meeting notes' model as Meetings & Voice had it (meetings.model: saved before 3.22.0, sent by an
 // app that still has it, or typed into the file): first in Meeting notes' row in Models for Each
@@ -6477,9 +6490,10 @@ async function moveNotesModel() {
 }
 const plus = (a, b) => [...new Set([...a, ...b])]
 // The switches that wait for someone at this computer to turn on while an agent has its screen:
-// [key, field, as it is when never set]. The MCP server's, and the features out of beta in 3.23.1,
-// as their Beta Features switches did.
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true]]
+// [key, field, as it is when never set]. The MCP server's, the features out of beta in 3.23.1, as
+// their Beta Features switches did, and watching the call's window (Settings › Meetings & Voice ›
+// Screen).
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
@@ -6491,6 +6505,7 @@ app.patch('/api/settings', async (req, res) => {
       remoteTrialKept(req, next)
       mcpKept(req, next)
       syncKept(req, next)
+      screenKept(req, next)
       // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while
       // an agent has this screen: with someone at it.)
       const was = settings.readUser()
@@ -6519,13 +6534,21 @@ app.patch('/api/settings', async (req, res) => {
 app.put('/api/settings/raw', async (req, res) => {
   try {
     const text = String(req.body?.text ?? '')
-    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next) } catch (e) { if (e.status) throw e }
+    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next) } catch (e) { if (e.status) throw e }
     const changed = settings.replaceRaw(text)
     res.json(afterChange(plus(changed, await moveNotesModel())))
-  } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
 })
 // As Bridge AI starts: one saved before 3.22.0, moved once (the models it fell back on known by then).
 moveNotesModel().then((changed) => { if (changed.length) afterChange(changed) }).catch(() => {})
+// Watching the call's window by itself (meetings.screenWatch: off unless turned on, since 3.27.0)
+// settled once, as Bridge AI starts: on for one that turned Speakers From the Call's Video on before
+// (its Beta Features switch: an explicit choice), off for everyone else. After that only its own
+// switch says (sights.js watchOn), turned on by a person (screenKept).
+{
+  const m = outOfBeta(settings.readUser())?.meetings || {}
+  if (typeof m.screenWatch !== 'boolean') { try { afterChange(settings.patch({ meetings: { screenWatch: m.callVideo === true } })) } catch { /* asked again at the next start */ } }
+}
 app.get('/api/settings/geocode', wrap((req) => settings.geocode(req.query.q)))
 app.get('/api/agents/catalog', wrap(async () => { clearInstalledCache(); return agentCatalog() }))
 app.get('/api/agent-models/:kind', wrap(async (req) => {
@@ -8770,6 +8793,7 @@ server.listen(cfg.port, cfg.host, () => {
 // (With a bot connected, its Slack app says it's offline on its Home tab first, as far as it gets
 // in a moment; otherwise it stops at once, as it always did.)
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
+  meetShrink.stopAll() // (an encoder making a video smaller: stopped, the original as it was)
   rt.shutdown?.({ keep: cfg.keepAgents !== false })
   const live = botsStore.list().map((b) => desk.channel(b.id)).filter((ch) => ch?.state().state === 'connected')
   const shared = conns.list().some((c) => c.shared && hubs.connectorOf(c.id)?.state().state === 'connected')

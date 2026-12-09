@@ -24,12 +24,13 @@
 // transcript and pictures stay. (Reduce Size: meeting-video-reduce.)
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, IS_MAC } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, asWindow, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('meeting-video')
 // A disk with room enough whatever this computer has free; the tests set less room themselves.
 // (BRIDGE_STRAIN_LINGER_MS: how long the computer counts as strained after it eases; a minute in the app.)
-const kit = await startKit('meeting-video', { config: { meetings: { videoKeepFreeGB: 0 } }, env: { BRIDGE_STRAIN_LINGER_MS: '500' } })
+// (With the app's window keys: the screen is turned on by a person, this computer's own window.)
+const kit = await startKit('meeting-video', { window: true, config: { meetings: { videoKeepFreeGB: 0 } }, env: { BRIDGE_STRAIN_LINGER_MS: '500' } })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const api = kit.api
@@ -141,8 +142,8 @@ try {
 
   // A fresh install, and one that never picked a size (this kit's settings have meetings in them,
   // not this): Off, in Settings › Meetings & Voice (Small before 3.27.0).
-  const sizePicked = async (u) => {
-    const x = await page(b, u, {})
+  const sizePicked = async (u, win = null) => {
+    const x = await page(b, u, { before: (c) => (win ? asWindow(c, win) : null) })
     await x.p.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
     await until(async () => { if (!(await x.p.locator('.modal.settings').count())) await x.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'screen-video' } }))); return (await x.p.locator('[data-setting="screen-video"] input:checked').count()) > 0 }, 20000, 1000)
     const picked = await x.p.locator('[data-setting="screen-video"] label:has(input:checked)').getAttribute('data-size').catch(() => null)
@@ -156,13 +157,12 @@ try {
       const x = await sizePicked(fresh.url)
       ok(x.picked === 'off', 'a fresh install makes no video of the screen: Off', x.picked)
       ok((await fresh.api('/calls/screen')).watch === false, "and doesn't watch the call's window by itself")
-      // Speakers From the Call's Video turned on before 3.27.0 (its Beta Features switch): an explicit
-      // choice to watch the call's window, kept.
+      // Speakers From the Call's Video turned on (its tile on Home) doesn't turn watching on with it.
       await fresh.api('/settings', { meetings: { callVideo: true } }, 'PATCH')
-      ok((await fresh.api('/calls/screen')).watch === true, "one that turned on Speakers From the Call's Video before keeps the call's window watched")
+      ok((await fresh.api('/calls/screen')).watch === false, "and Speakers From the Call's Video turned on doesn't turn it on")
       await x.ctx.close()
     } finally { fresh.stop() }
-    const y = await sizePicked(kit.url)
+    const y = await sizePicked(kit.url, kit.windowSecret)
     ok(y.picked === 'off' && !('screenVideo' in ((await api('/settings')).user.meetings || {})), 'and so does one that never picked a size (Small before 3.27.0)', y.picked)
     // The screen, said to be off unless turned on, with its two choices: the call's window watched by
     // itself (off: nothing on the screen looked at), and a video at a size.
@@ -179,7 +179,7 @@ try {
     await y.p.locator('[data-setting="screen-video"] label[data-size="medium"] input').click()
     ok(!!(await until(async () => (await api('/settings')).user.meetings?.screenVideo === 'medium', 5000, 200)), 'a size picked is kept, for every computer')
     await y.ctx.close()
-    const z = await sizePicked(kit.url)
+    const z = await sizePicked(kit.url, kit.windowSecret)
     ok(z.picked === 'medium' && /A meeting's screen is recorded when you tick Record the screen too by Start recording, or press Record screen on its floating card\./.test(z.words), 'and shown again as picked, saying when a meeting\'s screen is recorded', z.picked)
     y.p = z.p
     y.ctx = z.ctx
@@ -237,7 +237,7 @@ try {
   // on once it has the new size, which it tells the card as it changes: the next video is made at
   // the size it has then.)
   const sizeTo = async (k) => {
-    await api('/settings', { meetings: { screenVideo: k } }, 'PATCH')
+    await kit.app('/settings', { meetings: { screenVideo: k } }, 'PATCH')
     return p.evaluate((want) => new Promise((done) => {
       const ch = new BroadcastChannel('bridge-meetings')
       const end = (v) => { clearTimeout(tm); ch.close(); done(v) }

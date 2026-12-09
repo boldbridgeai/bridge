@@ -249,7 +249,9 @@ export function MeetingsProvider({ children }) {
   const sizeNow = useRef(size)
   sizeNow.current = size
   useEffect(() => {
-    const look = () => api('/settings').then((x) => setSize(sizeOf(x?.effective?.meetings?.screenVideo)), () => {})
+    // (Off: this device's Record the screen too is let go too, so a size picked again later starts
+    // with it unticked.)
+    const look = () => api('/settings').then((x) => { const k = sizeOf(x?.effective?.meetings?.screenVideo); setSize(k); if (k === 'off' && store.get(RECORD_SCREEN, false) === true) recordScreen(false) }, () => {})
     look()
     window.addEventListener('bridge-settings', look)
     return () => window.removeEventListener('bridge-settings', look)

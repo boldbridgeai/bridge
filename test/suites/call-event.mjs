@@ -85,7 +85,9 @@ try { process.stdout.write(fs.readFileSync(path.join(__dirname, 'ocr.txt'), 'utf
 }
 // (Speakers from the call's video, on unless turned off as Bridge AI starts, turned off here to start
 // with: its looks are checked off, then on, below.)
+// (With the app's window keys: watching the call's window is turned on by a person, its window.)
 const kit = await startKit('call-event', {
+  window: true,
   config: { meetings: { callVideo: false } },
   env: ({ bin }) => ({ BRIDGE_CALL_QUIET_MS: '1500', BRIDGE_SCREEN_RECHECK_MS: '300', BRIDGE_TAP_RECHECK_MS: '300', ...(IS_WIN ? {} : { BRIDGE_OCR: ocr(bin) }), BRIDGE_CALL_START_MS: '300', BRIDGE_SIGHT_EVERY_MS: '500', BRIDGE_CALL_END_MS: '600', BRIDGE_QUIET_OVER_MS: '1500', BRIDGE_QUIET_END_MS: '4000', BRIDGE_QUIET_REMIND_MS: '1500', BRIDGE_QUIET_LONG_MS: '4000', BRIDGE_QUIET_CHECK_MS: '300', BRIDGE_AUTO_STOP_MS: '2000', ...(IS_WIN ? {} : { BRIDGE_CALLWATCH: callwatch(bin) }) }),
 })
@@ -193,7 +195,7 @@ try {
     await until(async () => (await api('/calls/screen')).allowed === true, 5000, 200)
     await sleep(3000)
     ok(!shots().length && (await api('/calls/screen')).watch === false, "allowed, with the call's window not watched (off unless turned on in Settings): no look at it as the call talks", shots())
-    await api('/settings', { meetings: { screenWatch: true } }, 'PATCH')
+    await kit.app('/settings', { meetings: { screenWatch: true } }, 'PATCH')
     const got = await until(async () => { try { return fs.readFileSync(path.join(kit.data, 'meetings', L.id, 'glances.jsonl'), 'utf8').includes('Dan Ruiz') } catch { return false } }, 15000)
     ok(!!got && shots()[0] === 'com.microsoft.teams2 com.microsoft.teams' && (await api('/calls/screen')).watch === true, "turned on: as someone on the call talks, a look at Teams' window by itself, its names read and kept as words", shots())
     // Speakers from the call's video (meetings.callVideo, on unless turned off): off, no bursts; on, a burst of looks at the

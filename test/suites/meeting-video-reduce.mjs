@@ -164,7 +164,9 @@ try {
       const r = kit.runs().slice(n0).filter((x) => x.args)
       const make = r.find((x) => !x.check)
       const a = make?.args || []
-      const out = path.join(A.dir, 'video-1.reducing.mp4')
+      // (Made in a folder of its own beside it, named at random: .reducing-XXXXXX/video.mp4.)
+      const out = a.at(-1) || ''
+      ok(path.dirname(path.dirname(out)) === A.dir && /^\.reducing-[\w-]{6,}$/.test(path.basename(path.dirname(out))) && !a.includes('-y'), 'made in a folder of its own beside it, named at random, never over a file that was there', out)
       const asIs = (x) => x[x.indexOf('-i') - 2] === '-f' && x[x.indexOf('-i') - 1] === 'mov' && x[x.indexOf('-protocol_whitelist') + 1] === 'file'
       ok(asIs(a) && a[a.indexOf('-i') + 1] === A.file && a.at(-1) === out && a.includes("scale=w='min(1280,iw)':h='min(800,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=5") && a[a.indexOf('-maxrate') + 1] === '300k' && a[a.indexOf('-b:a') + 1] === '64k' && a[a.indexOf('-c:v') + 1] === 'libx264' && a.includes('+faststart') && a.includes('-nostdin'), "ffmpeg given fixed arguments: the video's own path, read only as an MP4 from the disk, Small's width, frames a second and bits, into a file beside it", a)
       const checked = r.filter((x) => x.check)
@@ -247,7 +249,8 @@ try {
 
       // What Bridge AI left when it closed in the middle of one: gone once it's open again.
       fs.writeFileSync(path.join(B.dir, 'video-1.reducing.mp4'), Buffer.alloc(1000, 1))
-      fs.writeFileSync(path.join(B.dir, 'video-1.reducing.check.mp4'), Buffer.alloc(100, 1))
+      fs.mkdirSync(path.join(B.dir, '.reducing-abc123'))
+      fs.writeFileSync(path.join(B.dir, '.reducing-abc123', 'video.mp4'), Buffer.alloc(1000, 1))
       const b0 = sha(B.file)
       await kit.restart()
       ok(!!(await until(() => !kit.leftover(B.dir).length, 10000, 200)) && sha(B.file) === b0, 'Bridge AI closed while one was made: what it left goes once it\'s open again, the video as it was', kit.leftover(B.dir))
@@ -257,20 +260,126 @@ try {
     await part('reduce all', async () => {
       kit.enc({ mode: 'ok', seconds: 600, bytes: 6e6, steps: 3, stepMs: 120 })
       const was = (await kit.app('/meeting-videos/reduce?to=small')).all
-      ok(was.over === 3 && was.count >= 6 && was.from === 41.4e6 * 2 + 120e6 && was.about > 40e6 && was.about < 50e6 && was.encoder === 'ffmpeg', 'Reduce all videos: how many there are, how many are bigger than Small and about how big they\'d be', was)
+      // (B couldn't be made smaller before, so it's left out: its Video view says why, and Reduce size
+      // there tries it again.)
+      ok(was.over === 2 && was.count >= 6 && was.from === 41.4e6 + 120e6 && was.about > 30e6 && was.about < 32e6 && was.encoder === 'ffmpeg', 'Reduce all videos: how many there are, how many are bigger than Small (not one that couldn\'t be made smaller before) and about how big they\'d be', was)
       const n = kit.starts().length
       const go = await kit.app('/meeting-videos/reduce', { to: 'small' })
-      ok(go.started === 3, 'started, each', go)
-      ok(!!(await until(async () => (await kit.app('/meeting-videos/reduce')).jobs.filter((j) => [B.id, C.id, F0.id].includes(j.id)).every((j) => j.state === 'done'), 30000, 200)), 'each made smaller', (await kit.app('/meeting-videos/reduce')).jobs)
+      ok(go.started === 2, 'started, each', go)
+      ok(!!(await until(async () => (await kit.app('/meeting-videos/reduce')).jobs.filter((j) => [C.id, F0.id].includes(j.id)).every((j) => j.state === 'done'), 30000, 200)) && !kit.starts().slice(n).some((x) => x.args.includes(B.file)), 'each made smaller, and B left as it was', (await kit.app('/meeting-videos/reduce')).jobs)
       const now = (await kit.app('/meeting-videos/reduce?to=small')).all
-      ok(now.over === 0 && now.bytes === was.bytes - was.from + 3 * 6e6, 'and none is bigger than Small now', now)
+      ok(now.over === 0 && now.bytes === was.bytes - was.from + 2 * 6e6, 'and none is bigger than Small now', now)
       const makes = kit.runs().slice(kit.runs().findIndex((x, i) => x.args && kit.runs().slice(0, i + 1).filter((y) => y.args).length > n)).filter((x) => x.args && !x.check)
       const ends = kit.runs().filter((x) => x.end)
       const endOf = (pid) => ends.find((x) => x.pid === pid)?.end
       const apart = makes.every((x, i) => !i || x.at >= endOf(makes[i - 1].pid))
-      ok(makes.length === 3 && apart, 'one at a time: each started once the one before had ended', makes.map((x) => ({ at: x.at, end: endOf(x.pid) })))
+      ok(makes.length === 2 && apart, 'one at a time: each started once the one before had ended', makes.map((x) => ({ at: x.at, end: endOf(x.pid) })))
       const refusedAll = await refused(kit.app('/meeting-videos/reduce', { to: 'small' }))
       ok(refusedAll?.j?.code === 'small' && /^No video here is bigger than Small makes it\.$/.test(refusedAll.message), 'asked again: none to make smaller, said', refusedAll?.message)
+    })
+
+    // ---------- The screen's settings: off until a person turns them on ----------
+    await part('settings', async () => {
+      const no = await refused(api('/settings', { meetings: { screenWatch: true } }, 'PATCH'))
+      ok(no?.status === 403 && no.j.code === 'person' && (await api('/settings')).user.meetings?.screenWatch !== true, "watching the call's window can't be turned on by a program with the key", no?.message)
+      const noSize = await refused(api('/settings', { meetings: { screenVideo: 'small' } }, 'PATCH'))
+      ok(noSize?.status === 403 && noSize.j.code === 'person' && (await api('/settings')).user.meetings?.screenVideo !== 'small', 'nor Screen recording from Off to a size', noSize?.message)
+      const raw = (await api('/settings')).raw
+      const noRaw = await refused(api('/settings/raw', { text: JSON.stringify({ ...JSON.parse(raw), meetings: { ...JSON.parse(raw).meetings, screenWatch: true, screenVideo: 'full' } }) }, 'PUT'))
+      ok(noRaw?.status === 403 && (await api('/settings')).user.meetings?.screenWatch !== true, 'nor by writing the settings file whole', noRaw?.message)
+      // Speakers From the Call's Video turned on (its tile on Home, a backup put back) doesn't turn
+      // watching the call's window on with it.
+      await api('/settings', { meetings: { callVideo: true } }, 'PATCH')
+      ok((await api('/calls/screen')).watch === false, "Speakers From the Call's Video turned on doesn't turn watching the call's window on", (await api('/settings')).user.meetings)
+      await kit.app('/settings', { meetings: { screenWatch: true, screenVideo: 'small' } }, 'PATCH')
+      ok((await api('/calls/screen')).watch === true && (await api('/settings')).user.meetings?.screenVideo === 'small', "this computer's own window turns either on")
+      await api('/settings', { meetings: { screenWatch: false, screenVideo: 'off', callVideo: false } }, 'PATCH')
+      ok((await api('/calls/screen')).watch === false && (await api('/settings')).user.meetings?.screenVideo === 'off', 'and anything may turn them off')
+      // Before 3.27.0: Speakers From the Call's Video turned on then (an explicit choice) is read once
+      // as watching the call's window; never set, it's off. Settled once, as Bridge AI starts.
+      for (const [was, want] of [[{ callVideo: true }, true], [{}, false]]) {
+        const old = await startKit('meeting-video-reduce-old', { config: { meetings: was } })
+        try {
+          const m = (await old.api('/settings')).user.meetings || {}
+          ok(m.screenWatch === want && (await old.api('/calls/screen')).watch === want, `from before 3.27.0 with ${JSON.stringify(was)}: watching the call's window ${want ? 'on' : 'off'}, settled once`, m)
+          await old.api('/settings', { meetings: { callVideo: !want } }, 'PATCH')
+          ok((await old.api('/calls/screen')).watch === want, "and Speakers From the Call's Video changed after doesn't change it", (await old.api('/settings')).user.meetings)
+        } finally { old.stop() }
+      }
+    })
+
+    // ---------- Merged meetings ----------
+    await part('merged', async () => {
+      kit.enc({ mode: 'hang' })
+      const M1 = await kit.videoMeeting('Merge, first', { bytes: 41.4e6, seconds: 600 })
+      await sleep(30)
+      const M2 = await kit.videoMeeting('Merge, second', { bytes: 41.4e6, seconds: 600, ext: 'webm' })
+      await kit.reduce(M2.id)
+      await until(async () => (await kit.jobOf(M2.id))?.state === 'reducing', 6000, 100)
+      const no = await refused(api(`/meetings/${M1.id}/merge`, { id: M2.id }))
+      ok(!!no && /being made smaller/.test(no.message) && fs.existsSync(M2.dir) && (await kit.jobOf(M2.id))?.state === 'reducing', 'a meeting whose video is being made smaller isn\'t merged until it\'s done', no?.message)
+      await api('/meeting-videos/reduce/cancel', { id: M2.id, vid: '1' })
+      await kit.ended(M2.id)
+      await api(`/meetings/${M1.id}/merge`, { id: M2.id })
+      const merged = (await api(`/meetings/${M1.id}`)).videos
+      ok(merged.length === 2 && merged.every((v) => v.smaller === null && v.reduceHeld?.title === 'Merge, second'), 'merged: its videos aren\'t offered smaller while the two can still be separated, and say so', merged)
+      const held = await refused(kit.reduce(M1.id))
+      ok(held?.j?.code === 'merged' && /can still be separated/.test(held.message), 'asked anyway: said why', held?.message)
+      const back = await api(`/meetings/${M1.id}/separate`, { id: M2.id })
+      const v2 = (await api(`/meetings/${M2.id}`)).videos
+      ok(back.separated === M2.id && v2.length === 1 && fs.existsSync(path.join(kit.dirOf(M2.id), v2[0].ext === 'webm' ? 'video-1.webm' : 'video-1.mp4')) && (await api(`/meetings/${M1.id}`)).videos.length === 1, 'separated again: each its own video, where its list says', { v2 })
+    })
+
+    // ---------- Odds and ends ----------
+    await part('odds and ends', async () => {
+      const candidates = async () => (await kit.app('/meeting-videos/reduce?to=small')).all.over
+      const cand0 = await candidates()
+      // Asked twice at once: one job, one encoder.
+      kit.enc({ mode: 'ok', seconds: 600, bytes: 6e6, steps: 4, stepMs: 150 })
+      const T = await kit.videoMeeting('Twice at once', { bytes: 41.4e6, seconds: 600 })
+      const n = kit.starts().length
+      const both = await Promise.all([kit.reduce(T.id), kit.reduce(T.id)])
+      await kit.ended(T.id)
+      ok(both[0].at === both[1].at && kit.starts().slice(n).filter((x) => !x.check).length === 1, 'asked twice at once: one job, made once', both)
+      // Coming out bigger than the original as it's made: stopped there, the original kept.
+      kit.enc({ mode: 'grow', seconds: 600, bytes: 45e6, steps: 20, stepMs: 150 })
+      const G = await kit.videoMeeting('Comes out bigger', { bytes: 30e6, seconds: 600 })
+      const g0 = sha(G.file)
+      await kit.reduce(G.id)
+      const jg = await kit.ended(G.id)
+      ok(jg?.state === 'failed' && /coming out no smaller than the original/.test(jg.why) && sha(G.file) === g0 && !kit.leftover(G.dir).length, 'coming out no smaller as it\'s made: stopped there, the original kept', jg)
+      // An error naming where things are on this computer: said without the folders.
+      kit.enc({ mode: 'fail', saysPath: true })
+      const P = await kit.videoMeeting('Says a path', { bytes: 41.4e6, seconds: 600 })
+      await kit.reduce(P.id)
+      const jp = await kit.ended(P.id)
+      const vp = (await api(`/meetings/${P.id}`)).videos[0]
+      ok(jp?.state === 'failed' && /video-1\.mp4/.test(jp.why) && !jp.why.includes(kit.data) && !vp.reduceFailed?.why.includes('/') && !JSON.stringify(await api('/meeting-videos/reduce')).includes(kit.data), 'an error saying where a file is: said by its name, not the folders it\'s in', jp?.why)
+      // A video whose sound didn't come through: not used.
+      kit.enc({ mode: 'nosound', seconds: 600, bytes: 6e6 })
+      const S = await kit.videoMeeting('Loses its sound', { bytes: 41.4e6, seconds: 600 })
+      const s0 = sha(S.file)
+      await kit.reduce(S.id)
+      const js = await kit.ended(S.id)
+      ok(js?.state === 'failed' && /its sound didn't come through/.test(js.why) && sha(S.file) === s0, 'its sound lost on the way: not used, the original kept', js)
+      // One cut off when Bridge AI closed while it recorded: made smaller, and still says it was cut off.
+      kit.enc({ mode: 'ok', seconds: 600, bytes: 6e6, steps: 2, stepMs: 100 })
+      const C = await kit.videoMeeting('Cut off', { bytes: 41.4e6, seconds: 600 })
+      const vj = path.join(C.dir, 'videos.json')
+      fs.writeFileSync(vj, JSON.stringify(JSON.parse(fs.readFileSync(vj, 'utf8')).map((v) => ({ ...v, state: 'recording', endedAt: undefined, lastAt: new Date(Date.now() - 120e3).toISOString() }))))
+      ok((await api(`/meetings/${C.id}`)).videos[0].state === 'cut', '(a video cut off when Bridge AI closed)')
+      await kit.reduce(C.id)
+      const jc = await kit.ended(C.id)
+      const vc = (await api(`/meetings/${C.id}`)).videos[0]
+      ok(jc?.state === 'done' && vc.bytes === 6e6 && vc.state === 'cut' && /closed while the screen was recorded/.test(vc.why || ''), 'one cut off when Bridge AI closed: made smaller, still saying it was cut off', { jc, vc })
+      // Ones that couldn't be made smaller are left out of Reduce all (each says why on its Video view).
+      ok(await candidates() === cand0 && (await Promise.all([G, P, S].map(async (x) => !!(await api(`/meetings/${x.id}`)).videos[0].reduceFailed))).every(Boolean), 'Reduce all leaves out the ones that couldn\'t be made smaller before', { cand0, now: await candidates() })
+      // A list naming a file that isn't one of its videos: refused.
+      const O = await kit.videoMeeting('Odd list', { bytes: 41.4e6, seconds: 600 })
+      const oj = path.join(O.dir, 'videos.json')
+      fs.writeFileSync(oj, JSON.stringify(JSON.parse(fs.readFileSync(oj, 'utf8')).map((v) => ({ ...v, file: '../../escape.mp4' }))))
+      const odd = await refused(kit.reduce(O.id))
+      ok(odd?.status === 404 && !kit.starts().some((x) => x.args.some((a) => a.includes('escape.mp4'))) && await candidates() === cand0, 'a list naming a file that isn\'t one of its videos: refused, nothing run, and left out of Reduce all', odd?.message)
     })
 
     // ---------- avconvert (a Mac without ffmpeg), and neither ----------
@@ -284,11 +393,11 @@ try {
         const j = await av.ended(M.id)
         const v = (await av.api(`/meetings/${M.id}`)).videos[0]
         const made = av.starts().find((x) => !x.check)?.args || []
-        const out = path.join(M.dir, 'video-1.reducing.m4v')
+        const out = made[made.indexOf('--output') + 1] || ''
         ok(j?.state === 'done' && v.reduced?.by === 'avconvert' && v.bytes === 6e6 && fs.statSync(M.file).size === 6e6 && !av.leftover(M.dir).length, 'made smaller with it, in its place (an MP4, as it was)', { j, v })
-        ok(JSON.stringify(made) === JSON.stringify(['--source', M.file, '--output', out, '--preset', 'PresetAppleM4V720pHD', '--progress', '--replace']), 'given fixed arguments: Apple\'s 720p preset for Small, into a file beside it', made)
+        ok(JSON.stringify(made) === JSON.stringify(['--source', M.file, '--output', out, '--preset', 'PresetAppleM4V720pHD', '--progress']) && /^\.reducing-[\w-]{6,}$/.test(path.basename(path.dirname(out))) && path.dirname(path.dirname(out)) === M.dir && path.basename(out) === 'video.m4v', 'given fixed arguments: Apple\'s 720p preset for Small, into a folder of its own beside it', made)
         const chk = av.starts().find((x) => x.check)?.args || []
-        ok(chk[chk.indexOf('--source') + 1] === out && chk[chk.indexOf('--preset') + 1] === 'Preset640x480' && chk.includes('--duration') && chk[chk.indexOf('--duration') + 1] === '1', 'and checked: its last second played', chk)
+        ok(chk[chk.indexOf('--source') + 1] === out && chk[chk.indexOf('--preset') + 1] === 'Preset640x480' && chk.includes('--duration') && chk[chk.indexOf('--duration') + 1] === '1' && !chk.includes('--replace'), 'and checked: its last second played', chk)
         const F = await av.videoMeeting('Full, to Medium', { bytes: 120e6, seconds: 600, size: 'full' })
         await av.reduce(F.id, { to: 'medium' })
         await av.ended(F.id)
@@ -410,7 +519,8 @@ try {
     await until(async () => { if (!(await x.p.locator('.modal.settings').count())) await x.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'reduce-videos' } }))); return box.isVisible() }, 20000, 1000)
     const all = (await kit.app('/meeting-videos/reduce?to=small')).all
     const words = await box.innerText()
-    ok(all.over >= 3 && new RegExp(`${all.count} videos of the screen take [\\d.]+ (MB|GB) on this computer\\. ${all.over} are bigger than Small makes them: about \\d+ MB instead of [\\d.]+ (MB|GB)\\.`).test(words), 'Settings › Reduce all videos: how many videos, how big, and about how big those above Small would be', words)
+    // (Planning couldn't be made smaller above, so it's left out: two at least.)
+    ok(all.over >= 2 && new RegExp(`${all.count} videos of the screen take [\\d.]+ (MB|GB) on this computer\\. ${all.over} are bigger than Small makes them: about \\d+ MB instead of [\\d.]+ (MB|GB)\\.`).test(words), 'Settings › Reduce all videos: how many videos, how big, and about how big those above Small would be', words)
     await box.scrollIntoViewIfNeeded()
     await shot(x.p, `${tag}reduce-all`)
     await box.locator('button', { hasText: 'Reduce all videos…' }).click()

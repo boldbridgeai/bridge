@@ -12,6 +12,9 @@
 //   broken  a video cut off in the middle (its header says more than is there)
 //   short   a video a third as long as asked
 //   noplay  the video made, then its check (ffmpeg's -f null, avconvert's --duration) fails
+//   nosound a video with no sound track in it (the clip's marked as something else)
+//   grow    its file growing a step at a time to bytes, then nothing, until it's stopped
+// saysPath: what it says when it fails names the file it was given, folders and all.
 // Each run is a line of JSON in BRIDGE_TEST_ENCODER_LOG as it starts ({ pid, args, at, check, mode })
 // and another as it ends ({ pid, end }), when it ends by itself (not killed).
 const fs = require('node:fs')
@@ -63,11 +66,14 @@ let n = 0
 const tick = setInterval(() => {
   n++
   if (mode === 'hang') { if (n <= 2) tell(n / 10); return }
+  // (Growing: written a step at a time, as an encoder writes as it goes, and never finished.)
+  if (mode === 'grow') { if (n <= steps) { fs.writeFileSync(out, Buffer.alloc(Math.round(((Number(o.bytes) || 3e6) * n) / steps))); tell(n / (steps * 2)) } return }
   if (n < steps) { tell(n / steps); return }
   clearInterval(tick)
-  if (mode === 'fail') fail(av ? 'avconvert:  failed with error:Cannot Decode.  (null)' : 'Conversion failed: Invalid data found when processing input', av ? 205 : 1)
+  if (mode === 'fail') fail(o.saysPath ? `${src}: Invalid data found when processing input` : av ? 'avconvert:  failed with error:Cannot Decode.  (null)' : 'Conversion failed: Invalid data found when processing input', av ? 205 : 1)
   let v = video(mode === 'short' ? seconds / 3 : seconds, Number(o.bytes) || 3e6)
   if (mode === 'broken') v = v.subarray(0, Math.min(v.length - 10, 2700 + 5000))
+  if (mode === 'nosound') { const at = v.indexOf('soun'); if (at > 0) v.write('xxxx', at, 'latin1') }
   fs.writeFileSync(out, v)
   if (!av) process.stdout.write(`out_time_us=${Math.round(seconds * 1e6)}\nprogress=end\n`)
   else process.stdout.write('\ravconvert progress:  100.00% complete\navconvert completed with error:0.\n')

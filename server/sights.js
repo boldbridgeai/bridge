@@ -23,9 +23,10 @@ import { DATA } from './paths.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
-// The call's window watched by itself: turned on (meetings.screenWatch), or, never set,
-// Speakers From the Call's Video turned on before 3.27.0 (its Beta Features switch).
-export const watchOn = () => cfg.meetings?.screenWatch === true || (cfg.meetings?.screenWatch == null && cfg.meetings?.callVideo === true)
+// The call's window watched by itself: turned on (meetings.screenWatch), by a person (index.js
+// screenKept). From before 3.27.0 it's settled once as Bridge AI starts (index.js), so nothing else
+// turning Speakers From the Call's Video on (its tile on Home, a backup put back) turns it on.
+export const watchOn = () => cfg.meetings?.screenWatch === true
 export const on = () => watchOn() && cfg.meetings?.callVideo !== false && cfg.meetings?.nameSpeakers !== false
 
 const DIR = path.join(DATA, 'meetings')

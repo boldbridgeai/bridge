@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, onThisComputer } from '../../api.js'
-import { t } from '../../i18n/index.js'
+import { t, locale } from '../../i18n/index.js'
 import { clock, length } from './recording.jsx'
 import { videoUrl } from './videorec.js'
 import { size, perHour, soundWords } from './video.jsx'
@@ -92,6 +92,7 @@ export function VideoPane({ id, videos = [], at, onTime, onChange, onMsg, reduce
         </div>
       )}
       {shrinking && <ReducePanel key={`reduce-${v.id}`} id={id} v={v} reduce={reduce} onDone={() => { setShrink(false); onChange?.() }} onEnded={() => { setShrink(true); onChange?.() }} onClose={() => setShrink(false)} onMsg={onMsg} />}
+      {v?.reduceHeld && !shrinking && <p className="muted small mt-reduce-held" role="status"><Icon name="shrink" size={12} /> {t('Reduce size waits until "{title}" can\'t be separated from this meeting any more, on {date}: Separate puts each video back as it was.', { title: v.reduceHeld.title, date: v.reduceHeld.until ? new Date(v.reduceHeld.until).toLocaleDateString(locale(), { month: 'long', day: 'numeric' }) : t('a week after they were merged') })}</p>}
       {v?.reduceFailed && !shrinking && <p className="mt-stale small mt-reduce-failed" role="status"><Icon name="alert" size={12} /> <span>{t("Reduce size didn't make it smaller: {why}", { why: v.reduceFailed.why })}</span></p>}
       {!kept.length && !videos.some((x) => x.why) && <p className="muted small">{t('No video of the screen was kept.')}</p>}
       <VideoNotes videos={videos} />

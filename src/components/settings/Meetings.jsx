@@ -210,9 +210,9 @@ export default function Meetings({ onOpenAgent }) {
   useEffect(() => { api('/consult').then((l) => setWeb((Array.isArray(l) ? l : []).find((x) => x.id === 'perplexity') || { available: false }), () => setWeb({ available: false })) }, [])
   useEffect(() => { api('/chat/models').then((r) => { setModels(r.models || []); setAuto(r.automatic || null); setShort(r.short || null) }).catch(() => setModels([])) }, [])
   const m = s?.effective?.meetings || {}
-  // Watching the call's window by itself (server/sights.js watchOn): only when turned on here, or
-  // Speakers From the Call's Video was turned on before 3.27.0.
-  const watchOn = m.screenWatch === true || (m.screenWatch == null && m.callVideo === true)
+  // Watching the call's window by itself (server/sights.js watchOn): only when turned on here, by a
+  // person (this computer's own window, or a phone paired with it: the server says why not elsewhere).
+  const watchOn = m.screenWatch === true
   useEffect(() => { if (s) { setVocab(m.vocabulary || ''); setInstr(m.instructions || '') } }, [s]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!s || !sp.data) return <div className="skeleton-rows"><div /><div /><div /></div>
   const d = sp.data
