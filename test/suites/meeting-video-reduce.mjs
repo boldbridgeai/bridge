@@ -243,7 +243,7 @@ try {
       await kit.reduce(D.id)
       await until(async () => (await kit.jobOf(D.id))?.state === 'reducing' && kit.starts().at(-1)?.args.includes(D.file), 6000, 100)
       const pid = kit.starts().at(-1).pid
-      await api(`/meetings/${D.id}`, null, 'DELETE')
+      await kit.app(`/meetings/${D.id}`, null, 'DELETE') // (deleted from the app's own window: server/index.js deletePerson)
       const jd = await kit.ended(D.id)
       ok(jd?.state === 'cancelled' && !alive(pid) && !fs.existsSync(D.dir), 'its meeting deleted while it was made: it stops', jd)
 

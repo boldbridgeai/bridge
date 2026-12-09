@@ -6,13 +6,15 @@
 // Chief of Staff's tasks, and since last time; whether the floating card shows in screenshots;
 // AI Assist's live board (a beta feature), filling in a batch at a time as lines come; Answers in
 // AI Assist (off until turned on), from past meetings, the model's own knowledge and a stand-in for
-// Perplexity's web search. The
+// Perplexity's web search. Who may delete a meeting (only you: the computer's own app window, or a
+// phone paired with it and kept, through a relay stand-in), and nobody else. The
 // calendar is macOS Calendar, and the call's sound is recorded on a Mac (a stand-in for
 // native/calltap there), so their parts are Mac-only.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startModel, startLocalModel, checks, until, sleep, TEST, IS_MAC, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startModel, startLocalModel, startRelay, checks, until, sleep, TEST, IS_MAC, IS_WIN } from '../lib/harness.mjs'
+import { askers } from '../lib/askers.mjs'
 
 const { ok, skip, done } = checks('meetings-api')
 // The text on a picture: ocr.txt beside it, and what it was asked to read goes in ocr.log.
@@ -24,9 +26,11 @@ try { process.stdout.write(fs.readFileSync(path.join(__dirname, 'ocr.txt'), 'utf
   return path.join(bin, 'bridgeocr')
 }
 // BRIDGE_BOARD_MS: the live board's minute, 2 s here. BRIDGE_PERPLEXITY_URL: the stand-in model,
-// answering as Perplexity's Sonar does.
+// answering as Perplexity's Sonar does. "Studio", its app's window stood in for (window: true:
+// deleting a meeting is done there), on a relay stand-in for its phones.
 const model = await startModel('meetings-api')
-const kit = await startKit('meetings-api', { env: ({ bin }) => ({ BRIDGE_CALL_QUIET_MS: '2500', BRIDGE_BOARD_MS: '2000', BRIDGE_PERPLEXITY_URL: `${model.url}/v1`, ...(IS_WIN ? {} : { BRIDGE_OCR: ocr(bin) }) }) })
+const relay = await startRelay('meetings-api')
+const kit = await startKit('meetings-api', { window: true, env: ({ bin, data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_CALL_QUIET_MS: '2500', BRIDGE_BOARD_MS: '2000', BRIDGE_PERPLEXITY_URL: `${model.url}/v1`, ...(IS_WIN ? {} : { BRIDGE_OCR: ocr(bin) }) } } })
 const RATE = 16000
 // Seconds of audio: a tone where say is true (loud enough to count as speech), else silence.
 const pcm = (seconds, say) => {
@@ -741,7 +745,50 @@ try {
   ok(/Still recording/.test(await err(`/meetings/${C.id}`, { archived: true }, 'PATCH') || ''), 'one still recording can\'t be archived')
   await kit.api(`/meetings/${C.id}/stop`, {})
   ok((await kit.api('/meetings/bulk', { ids: [B.id], action: 'unarchive' })).done.length === 1, 'out of the archive again')
-  ok((await kit.api('/meetings/bulk', { ids: [C.id], action: 'delete' })).done.length === 1 && !(await kit.api('/meetings')).meetings.some((x) => x.id === C.id), 'deleted')
+  ok((await kit.app('/meetings/bulk', { ids: [C.id], action: 'delete' })).done.length === 1 && !(await kit.api('/meetings')).meetings.some((x) => x.id === C.id), 'deleted')
+
+  // ---------- Who may delete ----------
+  // Deleting is for good (a meeting, several from the list, or a meeting's video: meeting-video):
+  // only you, in the app's own window on the computer or on a phone paired with it and kept
+  // (askers.mjs). Everyone else is refused, saying where it's done, and nothing goes: a program with
+  // the key (the CLI, Chief of Staff's `bridge`, MCP, a bot's tools), the agents' key, a browser tab,
+  // a phone not kept yet (told to keep it), another of your computers, the window's proof through
+  // Tailscale. The list says whether the one asking may, for the page to say where instead. (While
+  // an agent has the screen, the window's wait for someone at it: screen-use.)
+  {
+    const who = await askers(kit, relay)
+    try {
+      const made = async (title) => { const m = await kit.api('/meetings', { title, call: false }); await kit.api(`/meetings/${m.id}/stop`, {}); return m.id }
+      const there = async (id) => fs.existsSync(dirOf(id)) && (await kit.api('/meetings')).meetings.some((x) => x.id === id)
+      const K = await made('Kept from deleting')
+      for (const [name, ask] of Object.entries(who.refused)) {
+        const one = await ask('DELETE', `/api/meetings/${K}`)
+        const many = await ask('POST', '/api/meetings/bulk', { ids: [K], action: 'delete' })
+        const keep = name === 'a phone not kept yet'
+        const said = keep ? /^Keep this phone in Bridge AI on Studio first: only you can delete meetings, there or on a phone it keeps\.$/ : /^Only you can delete meetings: do it in the Bridge AI app on Studio, or on a phone paired with it\. Not from a browser tab, a program or an agent\.$/
+        // (The agents' key opens three routes of its own, none of these: turned away before them.)
+        const agent = name === "an agent with the agents' key"
+        const no = (r) => (agent ? r.status === 401 : r.status === 403 && r.json?.code === 'person' && said.test(r.json.error || ''))
+        ok(no(one) && no(many) && await there(K), `${name}: Delete and the list's Delete are refused, saying where it's done, and nothing goes`, { one, many })
+        if (!agent) {
+          const l = (await ask('GET', '/api/meetings')).json
+          ok(l?.canDelete === false && l.computer === 'Studio' && !!l.keepFirst === keep, `${name}: the list says it may not, for the page to say where it's done`, l && { canDelete: l.canDelete, computer: l.computer, keepFirst: l.keepFirst })
+        }
+      }
+      const win = who.people["the computer's own window"]
+      const phone = who.people['a phone paired and kept']
+      const [W1, W2, P1, P2] = [await made('Deleted in the window'), await made('Several in the window'), await made('Deleted on the phone'), await made('Several on the phone')]
+      const w1 = await win('DELETE', `/api/meetings/${W1}`)
+      const w2 = await win('POST', '/api/meetings/bulk', { ids: [W2], action: 'delete' })
+      ok(w1.status === 200 && w2.json?.done?.join() === W2 && !(await there(W1)) && !(await there(W2)), "from the computer's own app window: Delete and the list's Delete go", { w1, w2 })
+      const p1 = await phone('DELETE', `/api/meetings/${P1}`)
+      const p2 = await phone('POST', '/api/meetings/bulk', { ids: [P2], action: 'delete' })
+      ok(p1.status === 200 && p2.json?.done?.join() === P2 && !(await there(P1)) && !(await there(P2)), 'from a phone paired with it and kept: the same', { p1, p2 })
+      const lw = (await win('GET', '/api/meetings')).json
+      const lp = (await phone('GET', '/api/meetings')).json
+      ok(lw?.canDelete === true && lp?.canDelete === true && !lw.keepFirst && !lp.keepFirst, 'and the list says they may', [lw?.canDelete, lp?.canDelete])
+    } finally { who.close() }
+  }
 
   // ---------- Action items into work ----------
   // A project in git with a GitHub remote (nothing reached: gh is a stand-in that knows one pull
@@ -1010,11 +1057,11 @@ process.exit(1)`)
   // Deleting one of two separates it; separating leaves the meetings.
   const W3 = await tryApi('/meetings/combine', { ids: [M3, M2], title: 'Second half' })
   ok(/is part of "Offsite" already/.test(W3.error || ''), 'still in one: not combined again', W3)
-  r = await kit.api('/meetings/bulk', { ids: [W2.id], action: 'delete' })
+  r = await kit.app('/meetings/bulk', { ids: [W2.id], action: 'delete' })
   ok(r.done.length === 1 && (await tryApi(`/meetings/${W2.id}`)).error && !(await kit.api(`/meetings/${M1}`)).combined && !meetingJson(M2).partOf && (await kit.api(`/meetings/${M2}`)).transcript.length === 1, 'Separate: the combined meeting goes, and its meetings are as they were')
   const W4 = await tryApi('/meetings/combine', { ids: [M3, M2], title: 'Second half' })
   ok(W4.title === 'Second half' && W4.parts?.join() === [M2, M3].join(), 'combined again under a name of your own', W4)
-  await kit.api(`/meetings/${M3}`, null, 'DELETE')
+  await kit.app(`/meetings/${M3}`, null, 'DELETE')
   ok((await tryApi(`/meetings/${W4.id}`)).error && !(await kit.api(`/meetings/${M2}`)).combined && !meetingJson(M2).partOf, 'one of its two deleted: it\'s separated by itself, and the other stays')
   }
 
@@ -1047,7 +1094,7 @@ process.exit(1)`)
   ok(!!(await kit.api('/meetings')).meetings.find((m) => m.id === X.id)?.interrupted, 'the list says so too, for the notice at the top of the window')
   let c = await kit.api('/meetings/carry-on', { event: ev })
   ok(c.meeting?.id === X.id && c.meeting.title === 'Weekly sync' && c.meeting.at === x.interrupted.at, 'recording again while its event is on: it offers to carry on in it (a meeting set for later on doesn\'t count as recorded since)', c)
-  await kit.api(`/meetings/${F.id}`, null, 'DELETE')
+  await kit.app(`/meetings/${F.id}`, null, 'DELETE')
   ok((await kit.api('/meetings/carry-on', { event: { title: 'Another meeting', start: ev.end, end: new Date(t0 + 90 * 60e3).toISOString() } })).meeting === null, 'not when the recording is for another event')
   ok((await kit.api('/meetings/carry-on', {})).meeting?.id === X.id, 'nor without an event, while its own is on')
   ok((await kit.api(`/meetings/${X.id}/interrupted`, {})).interrupted?.seen === true, 'the notice, once read, isn\'t said again')
@@ -1079,12 +1126,12 @@ process.exit(1)`)
   await kit.api(`/meetings/${Z.id}/stop`, {})
   await until(async () => (await kit.api(`/meetings/${Z.id}`)).status === 'done', 10000)
   ok((await kit.api(`/meetings/${Z.id}/merge-hint`, { not: Y.id })).mergeDismissed?.includes(Y.id) && !(await kit.api(`/meetings/${Z.id}`)).mergeHint && !(await kit.api('/meetings')).meetings.find((m) => m.id === Z.id).mergeHint, 'Not the same meeting: it isn\'t suggested again')
-  await kit.api(`/meetings/${Z.id}`, null, 'DELETE')
+  await kit.app(`/meetings/${Z.id}`, null, 'DELETE')
   const V = await kit.api('/meetings', { title: 'Weekly sync', event: { ...ev, title: 'Budget review' }, call: false })
   await kit.api(`/meetings/${V.id}/stop`, {})
   await until(async () => (await kit.api(`/meetings/${V.id}`)).status === 'done', 10000)
   ok(!(await kit.api(`/meetings/${V.id}`)).mergeHint, 'one for another calendar event isn\'t suggested, whatever it\'s called')
-  await kit.api(`/meetings/${V.id}`, null, 'DELETE')
+  await kit.app(`/meetings/${V.id}`, null, 'DELETE')
   await kit.api('/settings', { meetings: { autoSummary: true } }, 'PATCH')
   const s0 = model.asked(/Write meeting notes in Markdown/).length
   r = await tryApi(`/meetings/${Y.id}/merge`, { id: X.id })
@@ -1120,6 +1167,6 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))
 } finally {
-  kit.stop(); model.stop()
+  kit.stop(); model.stop(); relay.stop()
 }
 process.exit(done().fail ? 1 : 0)

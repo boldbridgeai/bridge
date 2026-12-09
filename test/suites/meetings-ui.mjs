@@ -2,7 +2,8 @@
 // (beside the transcript, and a big box on a phone), the summary first once it ends with Send action
 // items to Chief of Staff under its action items, New section in the recording
 // bar, the top bar's menu and the floating card (with Pause there), naming who said a line, the
-// right-click menu, folders, the archive and deleting after a warning. Action items into work: Start
+// right-click menu, folders, the archive and deleting after a warning (in the app's own window; a
+// browser tab says where that's done instead). Action items into work: Start
 // an agent and To Chief of Staff on each, what became of them, and since last time. The floating card following
 // dark mode while it's open, its frame, and its warning when the call has no sound: the list to turn on
 // (System Audio Recording Only, the second), then Restart Bridge AI (saying it stops the recording) and,
@@ -21,7 +22,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, solid, noServiceWorker, changeAnswer, withoutCutOff, phoneFaults, TEST, IS_MAC, advanced } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, solid, noServiceWorker, changeAnswer, withoutCutOff, phoneFaults, asWindow, TEST, IS_MAC, advanced } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('meetings-ui')
 // On a Mac, tccutil stood in for (bin/tcc.log), for Reset and ask again on the call's sound.
@@ -30,8 +31,10 @@ const tccutil = (bin) => {
   fs.writeFileSync(path.join(bin, 'tccutil'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'tccutil.cjs')}" "$@"\n`, { mode: 0o755 })
   return path.join(bin, 'tccutil')
 }
-// BRIDGE_BOARD_MS: the live board's minute, 1.5 s here.
-const kit = await startKit('meetings-ui', { env: ({ bin }) => ({ BRIDGE_BOARD_MS: '1500', ...(IS_MAC ? { BRIDGE_TCCUTIL: tccutil(bin), BRIDGE_FIX_BUNDLE_ID: 'dev.bridge-ai.test' } : {}) }) })
+// BRIDGE_BOARD_MS: the live board's minute, 1.5 s here. window: the app's own window stood in for,
+// where a meeting is deleted (server/index.js deletePerson); the main page and the combined meeting's
+// are it, the others browser tabs.
+const kit = await startKit('meetings-ui', { window: true, env: ({ bin }) => ({ BRIDGE_BOARD_MS: '1500', ...(IS_MAC ? { BRIDGE_TCCUTIL: tccutil(bin), BRIDGE_FIX_BUNDLE_ID: 'dev.bridge-ai.test' } : {}) }) })
 const model = await startModel('meetings-ui')
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -75,6 +78,7 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   const looks = []
   let lookReply = { kept: true }
   const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: async (c) => {
+    await asWindow(c, kit.windowSecret)
     await c.addInitScript(() => {
       window.__mics = []
       const md = navigator.mediaDevices
@@ -241,6 +245,9 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   await p.locator('.ctx-menu button', { hasText: 'Delete meeting…' }).click()
   const dlg = p.locator('.mt-dialog', { hasText: 'Delete this meeting?' })
   ok(/Follow-up chat goes, with its recording, transcript, notes and summary\. This can't be undone\./.test(await dlg.innerText().catch(() => '')), 'Delete warns first and says what goes', await dlg.innerText().catch(() => ''))
+  // (Its Delete readable: white words on its red, not red on red as Bots' styles once made every one.)
+  const delLook = await dlg.locator('.btn.danger').evaluate((el) => { const st = getComputedStyle(el); return { color: st.color, bg: st.backgroundColor, text: el.innerText.trim() } }).catch(() => null)
+  ok(delLook?.text === 'Delete' && delLook.color === 'rgb(255, 255, 255)' && delLook.bg !== delLook.color, "and its Delete is readable: white on red", delLook)
   await shot(p, `${tag}delete-warning`)
   await dlg.locator('button', { hasText: 'Cancel' }).click()
   ok(!!fid && (await api('/meetings')).meetings.some((x) => x.id === fid), 'Cancel keeps it')
@@ -914,6 +921,19 @@ process.exit(1)`)
   await d.p.waitForSelector('.ctx-menu', { timeout: 4000 }).catch(() => {})
   ok(await solid(d.p, '.ctx-menu'), 'dark: the menu is solid')
   await shot(d.p, `${tag}dark-menu`, { clip: { x: 0, y: 0, width: 700, height: 520 } })
+  // A browser tab (this page, not the app's own window): Delete says where it's done, with no Delete.
+  // (On a meeting that isn't recording, which has Delete meeting… in its menu.)
+  for (let i = 1; i < 4 && !(await d.p.locator('.ctx-menu button', { hasText: 'Delete meeting…' }).count()); i++) {
+    await d.p.keyboard.press('Escape')
+    await d.p.locator('.rail-meetings .rm-row').nth(i).click({ button: 'right' })
+    await d.p.waitForSelector('.ctx-menu', { timeout: 4000 }).catch(() => {})
+  }
+  await d.p.locator('.ctx-menu button', { hasText: 'Delete meeting…' }).click()
+  const tabDlg = d.p.locator('.mt-dialog', { hasText: 'Delete this meeting?' })
+  const tabWhere = () => tabDlg.locator('.mt-delete-where').innerText().then((x) => x.trim()).catch(() => '')
+  ok(!!(await until(async () => /^Only you can delete meetings: do it in the Bridge AI app on .+, or on a phone paired with it\.$/.test(await tabWhere()), 6000)) && !(await tabDlg.locator('.btn.danger').count()) && await tabDlg.locator('button', { hasText: 'Archive instead' }).isVisible(), "a browser tab: Delete says where it's done instead, with Archive instead and no Delete", await tabDlg.innerText().catch(() => ''))
+  await shot(d.p, `${tag}dark-delete-where`)
+  await tabDlg.locator('button', { hasText: 'Cancel' }).click()
   ok(d.errors.length === 0, 'dark: no page errors', d.errors)
   await d.ctx.close()
 
@@ -1071,7 +1091,7 @@ process.exit(1)`)
     }, 10000)
     return x.id
   }
-  const cb = await page(b, kit.url, { store: { 'cc-rail-meetings': true, 'cc-meet-tab': 'list' }, before: noServiceWorker })
+  const cb = await page(b, kit.url, { store: { 'cc-rail-meetings': true, 'cc-meet-tab': 'list' }, before: async (c) => { await noServiceWorker(c); await asWindow(c, kit.windowSecret) } })
   const cp = cb.p
   await cp.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
   const openIt = async (id) => { await until(async () => { await cp.evaluate((mid) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: mid } })), id); return (await cp.locator('.mt-title').inputValue().catch(() => '')) === metaOf(id).title }, 10000, 1000) }

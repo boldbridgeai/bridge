@@ -115,7 +115,8 @@
 @container (max-width: 520px) { .sb-ident { grid-template-columns: minmax(0, 1fr); } }
 .sb-sure { align-items: center; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--critical) 40%, var(--line-2)); }
 .sb-sure > span { flex: 1 1 220px; min-width: 0; }
-.ghost-btn.danger, .btn.danger { color: var(--critical); }
+/* (A filled .btn.danger keeps its white words: red on its red was the Delete in every dialog.) */
+.ghost-btn.danger { color: var(--critical); }
 .sb-update { border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line-2)); border-radius: var(--r-sm); padding: 10px 12px; background: color-mix(in srgb, var(--warning) 6%, var(--pane)); }
 .sb-update h4 { display: flex; align-items: center; gap: 6px; color: var(--warning); }
 .sb-update > p { margin: 0; line-height: 1.5; }

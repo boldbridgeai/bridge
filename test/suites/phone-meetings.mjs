@@ -26,7 +26,8 @@ import path from 'node:path'
 import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('phone-meetings')
-const kit = await startKit('phone-meetings')
+// (A meeting is deleted from the app's own window: server/index.js deletePerson.)
+const kit = await startKit('phone-meetings', { window: true })
 const model = await startModel('phone-meetings')
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -245,7 +246,7 @@ try {
       await fits('the suggestions', 'meeting-assist')
       await tab.locator('.mt-recbar button', { hasText: 'Stop' }).click()
       await ended(rid)
-      await kit.api(`/meetings/${rid}`, null, 'DELETE')
+      await kit.app(`/meetings/${rid}`, null, 'DELETE')
     }
 
     // A finished meeting: one page, its header the name and the views, when and who at the top of it.
