@@ -8,9 +8,10 @@
 // browser, as those fonts can't be put in the PDF yet (whiteboard/pdf.js does the same with a board).
 // A long document gives the page a moment every few dozen paragraphs, so a long transcript doesn't
 // freeze it. A meeting's export (meetings/exporting.js) adds a few of its own, as docx.js takes them:
-// a muted mark (a time, in grey), a paragraph whose first two lines stay on one page (keep), and a
-// picture's caption under it, on the same page. Returns { data: the PDF's bytes, pages, pictured:
-// paragraphs that went in as pictures }.
+// a muted mark (a time, in grey), a paragraph whose first two lines stay on one page (keep), a
+// picture's caption under it, on the same page, and a heading on a new page (newPage: each meeting
+// of several exported together). Returns { data: the PDF's bytes, pages, pictured: paragraphs that
+// went in as pictures }.
 
 const PT = 0.75 // a CSS pixel (a picture's size is given in them) in points
 const BODY = 10.5
@@ -224,6 +225,7 @@ export async function pdfOf(json, { title = '' } = {}) {
       switch (n.type) {
         case 'heading': {
           const size = HEADS[(n.attrs?.level || 1) - 1] || BODY
+          if (n.attrs?.newPage && y > top) { doc.addPage(); y = top }
           gap(size * 0.8)
           // On the page with what follows it: a picture, or a line or two.
           room(size * LINE + (nodes[i + 1]?.type === 'image' ? (fitted(nodes[i + 1], c.ind)?.all || 0) + 6 : BODY * LINE * 2))

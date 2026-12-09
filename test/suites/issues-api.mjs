@@ -180,7 +180,11 @@ try {
   await kit.api('/projects', { paths: [APP, LAB, GHE, FAKE] })
 
   // ---------- gh not there, then signed out ----------
-  await part('no gh', async () => {
+  // (GitHub's Linux machines have gh in /usr/bin, a folder of the system's on the kit's PATH, so
+  // there it can't be taken away.)
+  const systemGh = IS_WIN ? null : ['/usr/bin', '/bin'].map((d) => path.join(d, 'gh')).find((f) => fs.existsSync(f))
+  if (systemGh) skip('without gh: said so', `this computer has gh at ${systemGh}`)
+  else await part('no gh', async () => {
     const r = await tryApi('/issues')
     ok(r.gh === false && r.repos?.some((x) => x.key === R && x.slug === 'acme/app'), 'without gh: said so (the app offers to install it), with the repository it would list', r)
   })

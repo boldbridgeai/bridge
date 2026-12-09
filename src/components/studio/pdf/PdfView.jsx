@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazyRetry } from '../../../lazyRetry.js'
 import Icon from '../../Icon.jsx'
 import { usePersisted } from '../../layout.jsx'
 import { t, tx } from '../../../i18n/index.js'
@@ -15,7 +16,7 @@ import './pdf.css'
 // to select and copy (or to Ask an agent about). Links in it open in a tab of their own.
 // Read-only: Studio doesn't change a PDF. AI Assist's Sign this (Sign PDFs) explains it and signs a
 // copy (SignAssist.jsx).
-const SignAssist = lazy(() => import('./SignAssist.jsx'))
+const SignAssist = lazyRetry(() => import('./SignAssist.jsx'))
 const narrow = () => typeof matchMedia === 'function' && matchMedia('(max-width: 700px)').matches
 const ZOOMS = [['page-width', tx('Fit width')], ['page-fit', tx('Whole page')], ['0.5', '50%'], ['0.75', '75%'], ['1', '100%'], ['1.25', '125%'], ['1.5', '150%'], ['2', '200%'], ['3', '300%'], ['4', '400%']]
 

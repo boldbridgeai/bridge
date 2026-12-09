@@ -9,7 +9,7 @@
 // opens New's form); and the phone's Agents filtered to a state no agent is in (Show all).
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('empty-states-ui')
 
@@ -45,7 +45,9 @@ try {
 
       await part(`${look} Everything`, async () => {
         // The agent map answering late: until it has, Everything says it's loading, not that it's empty.
-        const late = await at('view:everything', '.ey', { before: (ctx) => ctx.route(/\/api\/agent-map/, async (r) => { await sleep(2500); await r.continue().catch(() => {}) }) })
+        // (No service worker: in WebKit, what a page asks once the app's own has it isn't routed, and
+        // the map came at once.)
+        const late = await at('view:everything', '.ey', { before: async (ctx) => { await noServiceWorker(ctx); await ctx.route(/\/api\/agent-map/, async (r) => { await sleep(2500); await r.continue().catch(() => {}) }) } })
         await sleep(800)
         if (checked) ok(!(await late.p.locator('.ey-empty').count()) && (await late.p.locator('.ey .skeleton-rows').count()) === 1, `${look}: Everything, with half its answers back, is loading rather than empty`)
         ok(!!(await until(async () => /Nothing running or waiting on you yet/.test(await text(late.p.locator('.ey-empty'))), 15000)), `${look}: Everything with nothing anywhere says so once both have answered`)

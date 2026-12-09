@@ -113,7 +113,8 @@ export function FolderPick({ items, folders, onClose, onDone }) {
 
 // The menu for a meeting, opened where you right-click, with its dialogs and what it said.
 // list: every meeting (for the folders in use). onOpen(id): open one. onGone(ids): deleted.
-export function useMeetingMenu({ list, onOpen, onGone }) {
+// selection: the list's (bulk.jsx useSelection), for Select: this one with any others selected.
+export function useMeetingMenu({ list, onOpen, onGone, selection = null }) {
   const [menu, setMenu] = useState(null) // { x, y, m }
   const [dialog, setDialog] = useState(null) // { kind, items }
   const [msg, setMsg] = useState(null)
@@ -127,6 +128,7 @@ export function useMeetingMenu({ list, onOpen, onGone }) {
   const wholeOf = (m) => (m.partOf ? (list || []).find((x) => x.id === m.partOf && x.parts?.includes(m.id)) : null)
   const items = (m) => [
     { icon: 'doc', label: t('Open'), run: () => onOpen(m.id) },
+    selection && (selection.sel.has(m.id) ? { icon: 'x', label: t('Deselect'), run: () => selection.toggle(m.id) } : { icon: 'check', label: t('Select'), title: t('Select it, then others, to export them together or send them to Chief of Staff'), run: () => selection.add(m.id) }),
     wholeOf(m) && { icon: 'layers', label: t('Open "{title}", which it\'s part of', { title: wholeOf(m).title }), run: () => onOpen(m.partOf) },
     // Share, on a phone: its notes, sound or video to the phone's share sheet (share.jsx).
     canShareOut() && { icon: 'export', label: t('Share…'), run: () => setDialog({ kind: 'share', items: [m] }) },

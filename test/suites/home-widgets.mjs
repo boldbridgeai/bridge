@@ -26,7 +26,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, asWindow, changeAnswer, TEST, IS_WIN, OUT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, asWindow, changeAnswer, noServiceWorker, TEST, IS_WIN, OUT } from '../lib/harness.mjs'
 import { clean, cleanData, SOURCES, ICONS, COLORS, KINDS, VIEWS, LIMITS, DOES, whatItDoes, fileOf } from '../../shared/widgets.js'
 import { whole, clampSize, limitsOf } from '../../shared/homelayout.js'
 
@@ -343,8 +343,11 @@ try {
     await p.keyboard.press('Escape')
     await toolForm.waitFor({ state: 'detached', timeout: 5000 })
     {
-      // With Tools off: pressed, it says so and where to turn it on.
-      const off = await page(b, kit.url, { width: 1200, height: 900, before: async (c) => { await asWindow(c, kit.windowSecret); await changeAnswer(c, /\/api\/config(\?|$)/, (real) => ({ ...real, features: { ...real.features, tools: false } })) } })
+      // With Tools off: pressed, it says so and where to turn it on. (On a page with no service
+      // worker: in WebKit, once the app's own has the page, /config asked again (the live feed's word
+      // that it changed) never reaches the stand-in, so the page had Tools on, its list not in yet,
+      // and said "Tools hasn't loaded yet".)
+      const off = await page(b, kit.url, { width: 1200, height: 900, before: async (c) => { await noServiceWorker(c); await asWindow(c, kit.windowSecret); await changeAnswer(c, /\/api\/config(\?|$)/, (real) => ({ ...real, features: { ...real.features, tools: false } })) } })
       const tt = off.p.locator('.ht.wdg.k-button', { hasText: 'Compress' })
       await tt.waitFor({ timeout: 20000 })
       await tt.locator('.hw-big').click()

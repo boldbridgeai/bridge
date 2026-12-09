@@ -9,7 +9,11 @@
 // already in the message isn't put in twice; Esc drops the ticks; at most 10 meetings and 20 files,
 // the list saying so when that's reached; folders, Meetings and the way up can't be ticked. On a
 // phone: each meeting and file has a box to tap, a whole 40 px, and an Add button, with nothing
-// past the screen's edge. Screenshots light and dark, at a desk and on a phone.
+// past the screen's edge. A word four meetings share (one the newest of all): @ and the word lists
+// every one, the first one held too, to tick and add together, at a desk and on a phone; with
+// seven, the latest four and a row for the 3 more, which opens Meetings with the word kept and
+// what's ticked still ticked; with more than Meetings lists (20), its end says how to find an
+// older one. Screenshots light and dark, at a desk and on a phone.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -44,6 +48,7 @@ try {
   for (let i = 1; i <= 21; i++) fs.writeFileSync(path.join(work, 'docs', `d${String(i).padStart(2, '0')}.md`), `# ${i}\n`)
   fs.writeFileSync(path.join(work, 'notes.md'), 'notes\n')
   fs.writeFileSync(path.join(work, 'plan.md'), 'plan\n')
+  fs.writeFileSync(path.join(work, 'acme-brief.md'), 'brief\n')
   spawnSync('git', ['init', '-q', work])
   await kit.api('/agents/catalog')
   const agent = await kit.api('/agents/launch', { kind: 'claude', cwd: work, label: 'Launch', newSpace: 'Launch', prompt: 'busy 1' })
@@ -315,6 +320,157 @@ try {
     await pbox.fill('')
     await ph.p.waitForTimeout(400)
     ok(!ph.errors.length, `no page errors on the ${look.mode} phone`, ph.errors)
+    await ph.ctx.close()
+  }
+
+  // ---------- a word several meetings share ----------
+  // Four called Acme, one the newest of all: a word after @ lists every one of them, the oldest (the
+  // first one held) too, to tick together, at a desk and on a phone.
+  meeting('2026-12-01-acme1', 'Acme kickoff', '2026-12-01T10:00:00Z')
+  meeting('2026-12-03-acme2', 'Acme pricing', '2026-12-03T10:00:00Z')
+  meeting('2026-12-05-acme3', 'Acme launch plan', '2026-12-05T10:00:00Z')
+  meeting('2026-12-08-acme4', 'Acme weekly', '2026-12-08T10:00:00Z')
+  const ACME = ['Acme weekly', 'Acme launch plan', 'Acme pricing', 'Acme kickoff']
+  const firstLine = (f) => fs.readFileSync(f, 'utf8').split('\n')[0]
+  {
+    const { ctx: actx, p: ap, errors: aerrors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    await ap.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await ap.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
+    const abox = ap.locator(`textarea[data-composer="${pane}"]`)
+    await abox.waitFor({ timeout: 20000 })
+    const amenu = ap.locator('.mention-menu')
+    const arows = () => rowsOf(ap)
+    const asettle = async (fn, ms = 8000) => (await until(async () => { const x = await arows(); return fn(x) ? x : null }, ms, 100)) || arows()
+    const meetingsIn = (x) => x.filter((y) => y.kind === 'meeting').map((y) => y.label)
+    const arow = (label) => amenu.locator('.slash-item', { has: ap.locator('b', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
+    await abox.focus()
+    await abox.pressSequentially('@acme', { delay: 30 })
+    r = await asettle((x) => meetingsIn(x).join() === ACME.join() && x.some((y) => y.label === 'acme-brief.md'))
+    ok(meetingsIn(r).join() === ACME.join() && !r.some((x) => x.kind === 'jump') && r.slice(4).every((x) => x.kind === 'file'), '@acme: all four meetings with it, the newest first and the first one held too, then the files', r.map((x) => `${x.kind}:${x.label}`))
+    await ap.keyboard.press('ArrowDown')
+    await ap.keyboard.press('ArrowUp')
+    for (let i = 0; i < 4; i++) { await ap.keyboard.press('Space'); await ap.keyboard.press('ArrowDown') }
+    r = await asettle((x) => x.filter((y) => y.ticked).length === 4)
+    ok(r.filter((x) => x.ticked).map((x) => x.label).join() === ACME.join() && await amenu.locator('.slash-add').innerText() === 'Add 4 meetings', 'each ticked, Add 4 meetings', [r.map((x) => `${x.label}:${x.ticked}`), await amenu.locator('.slash-add').innerText().catch(() => '')])
+    await shot(ap, `${tag}mention-multi-word`)
+    await ap.keyboard.press('Enter')
+    const four = await until(async () => { const v = await abox.inputValue(); return ats(v).length === 4 && v }, 15000, 200)
+    ok(!!four && ats(four).map(firstLine).join() === ACME.map((x) => `# ${x}`).join(), 'Enter: all four go in, Acme kickoff too', four)
+    await abox.fill('')
+    await ap.keyboard.press('Escape')
+    await ap.waitForTimeout(400)
+
+    // On a phone: the same four, each with its box to tap.
+    {
+      const ph = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true })
+      await ph.p.waitForSelector('.tabbar button', { timeout: 20000 })
+      await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
+      const pbox = ph.p.locator(`textarea[data-composer="${pane}"]`)
+      await pbox.waitFor({ timeout: 20000 })
+      await pbox.focus()
+      await pbox.pressSequentially('@acme', { delay: 30 })
+      const pmenu = ph.p.locator('.mention-menu')
+      let pr = await until(async () => { const x = await rowsOf(ph.p); return meetingsIn(x).join() === ACME.join() && x }, 10000, 100) || await rowsOf(ph.p)
+      ok(meetingsIn(pr).join() === ACME.join() && pr.filter((x) => x.kind === 'meeting').every((x) => x.box), 'phone, @acme: all four, each with a box', pr.map((x) => `${x.kind}:${x.label}`))
+      for (const label of ACME) await pmenu.locator('.slash-item', { has: ph.p.locator('b', { hasText: new RegExp(`^${label}$`) }) }).locator('.slash-tick').tap()
+      pr = await until(async () => { const x = await rowsOf(ph.p); return x.filter((y) => y.ticked).length === 4 && x }, 5000, 100) || await rowsOf(ph.p)
+      ok(pr.filter((x) => x.ticked).length === 4 && await pmenu.locator('.slash-add').innerText() === 'Add 4 meetings', 'phone: all four tapped, Add 4 meetings', pr.map((x) => `${x.label}:${x.ticked}`))
+      const pf = await phoneFaults(ph.p, '.mention-menu')
+      ok(!Object.keys(pf).length, 'phone: the list fits', pf)
+      await shot(ph.p, `${tag}mention-multi-word-phone`)
+      await pmenu.locator('.slash-add').tap()
+      const pv = await until(async () => { const v = await pbox.inputValue(); return ats(v).length === 4 && v }, 15000, 200)
+      ok(!!pv && ats(pv).map(firstLine).join() === ACME.map((x) => `# ${x}`).join(), 'phone: Add puts in all four, Acme kickoff too', pv)
+      await pbox.fill('')
+      await ph.p.waitForTimeout(400)
+      ok(!ph.errors.length, 'no page errors on the phone', ph.errors)
+      await ph.ctx.close()
+    }
+
+    // More than five: the latest four, then a row for them all, which is Meetings with the word kept
+    // (what's ticked stays ticked there).
+    meeting('2026-11-20-acme5', 'Acme hiring', '2026-11-20T10:00:00Z')
+    meeting('2026-11-24-acme6', 'Acme retro', '2026-11-24T10:00:00Z')
+    meeting('2026-11-28-acme7', 'Acme board prep', '2026-11-28T10:00:00Z')
+    await abox.focus()
+    await abox.pressSequentially('@acme', { delay: 30 })
+    r = await asettle((x) => x.some((y) => y.kind === 'jump') && x.some((y) => y.label === 'acme-brief.md'))
+    const more = r.find((x) => x.kind === 'jump')
+    ok(meetingsIn(r).join() === ACME.join() && r.findIndex((x) => x.kind === 'jump') === 4 && more?.label === '3 more meetings' && r.slice(5).every((x) => x.kind === 'file'), 'seven with it: the latest four, a row for the 3 more, then the files', r.map((x) => `${x.kind}:${x.label}`))
+    const moreDesc = await amenu.locator('.slash-item.k-jump .slash-desc').innerText().catch(() => '')
+    ok(moreDesc === 'Every meeting matching "acme"', 'the row says what it opens', moreDesc)
+    await shot(ap, `${tag}mention-multi-word-more`)
+    await arow('Acme weekly').click({ modifiers: ['ControlOrMeta'] })
+    await asettle((x) => x.find((y) => y.label === 'Acme weekly')?.ticked)
+    await amenu.locator('.slash-item.k-jump').click()
+    r = await asettle((x) => x.length === 7 && x.every((y) => y.kind === 'meeting'))
+    ok(meetingsIn(r).join() === [...ACME, 'Acme board prep', 'Acme retro', 'Acme hiring'].join() && await amenu.locator('.slash-title').innerText() === 'Meetings matching "acme"' && await abox.inputValue() === '@acme', 'picked: Meetings matching "acme", all seven, the word kept', [r.map((x) => x.label), await abox.inputValue()])
+    ok(r.find((x) => x.label === 'Acme weekly')?.ticked, 'Acme weekly, ticked before, still ticked', r.map((x) => `${x.label}:${x.ticked}`))
+    await arow('Acme hiring').click()
+    r = await asettle((x) => x.filter((y) => y.ticked).length === 2)
+    ok(r.filter((x) => x.ticked).map((x) => x.label).join() === 'Acme weekly,Acme hiring' && await amenu.locator('.slash-add').innerText() === 'Add 2 meetings', 'the oldest ticked there too: Add 2 meetings', r.map((x) => `${x.label}:${x.ticked}`))
+    await ap.keyboard.press('Enter')
+    const both = await until(async () => { const v = await abox.inputValue(); return ats(v).length === 2 && v }, 15000, 200)
+    ok(!!both && ats(both).map(firstLine).join() === '# Acme weekly,# Acme hiring', 'Enter: both go in', both)
+    await abox.fill('')
+    await ap.keyboard.press('Escape')
+    await ap.waitForTimeout(400)
+
+    // More meetings than Meetings lists (20, the latest first): its end says older ones are found by
+    // their name.
+    for (let i = 1; i <= 3; i++) meeting(`2026-10-0${i}-old${i}`, `Sprint ${i}`, `2026-10-0${i}T10:00:00Z`)
+    ok((await kit.api('/meetings/mentions?n=30')).meetings.length === 21, 'twenty-one meetings now')
+    await abox.focus()
+    await abox.pressSequentially('@', { delay: 30 })
+    await asettle((x) => x[0]?.label === 'Meetings')
+    await ap.keyboard.press('Enter')
+    r = await asettle((x) => x.length === 20 && x.every((y) => y.kind === 'meeting'))
+    const end = () => amenu.locator('.slash-more').innerText().catch(() => '')
+    ok(r.length === 20 && r[0].label === 'Acme weekly' && !r.some((x) => x.label === 'Sprint 1') && await end() === 'These are the latest 20. Type more of a name to find an older one.', 'Meetings: the latest 20, and at its end how to find an older one', [r.length, r.at(-1)?.label, await end()])
+    await amenu.locator('.slash-more').scrollIntoViewIfNeeded().catch(() => {})
+    await shot(ap, `${tag}mention-multi-older`)
+    await abox.pressSequentially('sprint', { delay: 30 })
+    r = await asettle((x) => x.length === 3)
+    ok(r.map((x) => x.label).join() === 'Sprint 3,Sprint 2,Sprint 1' && !(await amenu.locator('.slash-more').count()), 'typed: the older ones, and nothing more to say', r.map((x) => x.label))
+    await abox.fill('')
+    await ap.keyboard.press('Escape')
+    await ap.waitForTimeout(400)
+    ok(!aerrors.length, 'no page errors', aerrors)
+    await actx.close()
+
+    // The row for them all, and the end of Meetings, on a phone.
+    const ph = await page(b, kit.url, { mode: 'light', theme: 'sky', phone: true })
+    await ph.p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
+    const pbox = ph.p.locator(`textarea[data-composer="${pane}"]`)
+    await pbox.waitFor({ timeout: 20000 })
+    await pbox.focus()
+    await pbox.pressSequentially('@acme', { delay: 30 })
+    const pmenu = ph.p.locator('.mention-menu')
+    let pr = await until(async () => { const x = await rowsOf(ph.p); return x[4]?.label === '3 more meetings' && x }, 10000, 100) || await rowsOf(ph.p)
+    const moreH = await pmenu.locator('.slash-item.k-jump').boundingBox().then((x) => x?.height || 0, () => 0)
+    ok(meetingsIn(pr).join() === ACME.join() && pr[4]?.kind === 'jump' && moreH >= 40, 'phone, seven with it: the latest four and the row for the 3 more, a whole 40 px', [pr.map((x) => `${x.kind}:${x.label}`), moreH])
+    let pf = await phoneFaults(ph.p, '.mention-menu')
+    ok(!Object.keys(pf).length, 'phone: the list fits, the row too', pf)
+    await shot(ph.p, `${tag}mention-multi-word-more-phone`)
+    await pmenu.locator('.slash-item.k-jump').tap()
+    pr = await until(async () => { const x = await rowsOf(ph.p); return x.length === 7 && x.every((y) => y.kind === 'meeting') && x }, 10000, 100) || await rowsOf(ph.p)
+    ok(pr.length === 7, 'phone: tapped, all seven', pr.map((x) => x.label))
+    await pmenu.locator('.mention-jump', { hasText: 'Files and meetings' }).tap()
+    await pbox.fill('')
+    await pbox.pressSequentially('@', { delay: 30 })
+    await until(async () => (await rowsOf(ph.p))[0]?.label === 'Meetings', 10000, 100)
+    await pmenu.locator('.slash-item.k-jump').first().tap()
+    pr = await until(async () => { const x = await rowsOf(ph.p); return x.length === 20 && x }, 10000, 100) || await rowsOf(ph.p)
+    const pend = pmenu.locator('.slash-more')
+    await pend.scrollIntoViewIfNeeded().catch(() => {})
+    ok(pr.length === 20 && await pend.isVisible() && await pend.innerText() === 'These are the latest 20. Type more of a name to find an older one.', 'phone, Meetings: the latest 20, and at its end how to find an older one', [pr.length, await pend.innerText().catch(() => '')])
+    pf = await phoneFaults(ph.p, '.mention-menu')
+    ok(!Object.keys(pf).length, 'phone: the list fits, its end too', pf)
+    await shot(ph.p, `${tag}mention-multi-older-phone`)
+    await pbox.fill('')
+    await ph.p.waitForTimeout(400)
+    ok(!ph.errors.length, 'no page errors on the phone', ph.errors)
     await ph.ctx.close()
   }
 } catch (e) {

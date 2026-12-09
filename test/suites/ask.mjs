@@ -252,12 +252,14 @@ else await part('the desktop app', async () => {
   const env = { BRIDGE_KEYS: process.env.BRIDGE_KEYS, BRIDGEKEYS_PRESS: process.env.BRIDGEKEYS_PRESS, BRIDGEKEYS_LOG: process.env.BRIDGEKEYS_LOG, BRIDGEKEYS_HOLD: process.env.BRIDGEKEYS_HOLD, BRIDGEKEYS_FRONT: process.env.BRIDGEKEYS_FRONT, BRIDGEKEYS_CONTEXT: process.env.BRIDGEKEYS_CONTEXT }
   Object.assign(process.env, { BRIDGE_KEYS: helper, BRIDGEKEYS_LOG: log })
   delete process.env.BRIDGEKEYS_PRESS
+  // (A Mac's throughout, as the other systems' scenarios below hold theirs: the app reads which it
+  // is as it sets each key, not only as it starts. On Linux, only its start was a Mac's.)
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')
   Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
   let a = null
   try {
     a = await desk.start({ electron, ROOT, DATA: data, URL_BASE: 'http://127.0.0.1:9', preload: '', trusted: (e) => e.own === true, askAccess: (p) => asked.tiles.push(p), openAgent: (p) => asked.agents.push(p), openApp: async (b) => { brought.push(b) }, finder: async () => finder, api: async (p) => ({ ok: true, json: async () => (p === '/reminders/due' ? { due: due.splice(0) } : {}) }), poll: 300 })
-  } finally { Object.defineProperty(process, 'platform', platform) }
+  } catch (e) { Object.defineProperty(process, 'platform', platform); throw e }
   try {
     const st0 = await call('bridge:ask-status', me)
     ok(st0 && !st0.on && st0.can && !calls().length && !shortcuts.size && !made.length, 'Beta Feature off: nothing set, nothing read, no window', st0)
@@ -403,6 +405,7 @@ else await part('the desktop app', async () => {
     ok(!off.on && !Object.keys(off.active).length, 'turned off: its keys are let go', off)
   } finally {
     a?.stop()
+    Object.defineProperty(process, 'platform', platform)
     for (const [k, v] of Object.entries(env)) { if (v == null) delete process.env[k]; else process.env[k] = v }
   }
 })

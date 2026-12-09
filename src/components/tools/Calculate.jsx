@@ -51,9 +51,10 @@ function useRates() {
 // What's typed, worked out here (with the rates got so far).
 export const answer = (line) => calculate(line, { locale: locale(), rates })
 export const find = (q) => findCalcs(q)
-// The box opened at a calculator's form, or with a line in it (⌘K).
-let pending = null
-export function openCalc(start, door = 'palette') { pending = start; openTool('calc', [], door) }
+// The box opened at a calculator's form, or with a line in it (⌘K). What to open it at goes with the
+// word that opens it (CalcHost.jsx hands it to the dialog), not kept aside for the box to take as
+// it's drawn: React can draw it more than once before it shows, and the second found nothing.
+export function openCalc(start, door = 'palette') { openTool('calc', [], door, { start }) }
 // A row's value: translated when it's words the engine marked (Monthly, degrees), else as it is.
 const tv = (v) => (typeof v === 'string' && !/[{}]/.test(v) ? t(v) : v)
 // An answer with its working, for Copy With Working (⌘↩ in ⌘K).
@@ -188,9 +189,9 @@ function Form({ id, start, onBack }) {
 }
 
 // ---------- The box ----------
-// where: what the foot says about where it's worked out (the phone's own tools name the device).
-export default function Calculate({ onClose, where = null }) {
-  const [start] = useState(() => { const p = pending; pending = null; return p })
+// where: what the foot says about where it's worked out (the phone's own tools name the device);
+// start: a calculator to open at ({ calc, preset }), or a line to put in the box ({ line }).
+export default function Calculate({ onClose, where = null, start = null }) {
   const [text, setText] = useState(start?.line || '')
   const [mode, setMode] = useState('all')
   const [form, setForm] = useState(start?.calc ? { id: start.calc, start: start.preset || null } : null)
@@ -295,7 +296,7 @@ export function PaletteAnswer({ r, onOpen = null }) {
 // of the computer's in it.
 const TOOL = TOOLS.find((x) => x.id === 'calc')
 const GROUP = GROUPS.find((g) => g.id === 'calc')
-export function CalcDialog({ onClose }) {
+export function CalcDialog({ onClose, start = null }) {
   const ref = useRef(null)
   const shut = useRef(onClose)
   shut.current = onClose
@@ -317,7 +318,7 @@ export function CalcDialog({ onClose }) {
           <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
         </header>
         <p className="tl-about muted">{t(TOOL.about)}</p>
-        <Calculate onClose={onClose} />
+        <Calculate onClose={onClose} start={start} />
       </div>
     </div>,
     document.body,

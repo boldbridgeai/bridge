@@ -7,7 +7,8 @@ import { docxStyles } from './look.js'
 // file that's already there is saved by ooxml.js, which keeps all of it. look: the fonts, sizes and
 // colours to give it (look.js). A heading stays on the page with what follows it. A meeting's export
 // (meetings/exporting.js) adds a few of its own: a muted mark (a time, in grey), a paragraph kept
-// whole on one page (keep), and a picture's caption under it, never a page apart.
+// whole on one page (keep), a picture's caption under it, never a page apart, and a heading on a new
+// page (newPage: each meeting of several exported together).
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6]
 
 function runs(nodes = [], extra = {}) {
@@ -26,24 +27,35 @@ function runs(nodes = [], extra = {}) {
 
 // A picture in the document (a data: URL, as Studio holds them), at its own size up to the page's.
 // One with a caption (a meeting's picture of the screen) has a thin grey edge, so a white one doesn't
-// run into the page.
+// run into the page. Its format is read from its bytes, not from what its URL says: Word shows a
+// PNG, JPEG, GIF or BMP in line, and nothing else (a WebP, a HEIC), so anything else is left out
+// (null) rather than put in a file Word can't show it in. Each is named as Word names them (Picture
+// 1, 2…), with its alt text (its own, or its caption's words), which Word and screen readers show.
+const KINDS = [['png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], ['jpg', [0xff, 0xd8, 0xff]], ['gif', [0x47, 0x49, 0x46, 0x38]], ['bmp', [0x42, 0x4d]]]
+const pictureKind = (data) => KINDS.find(([, sig]) => sig.every((b, i) => data[i] === b))?.[0] || null
+let pictures = 0
 function image(n) {
-  const m = /^data:image\/(png|jpe?g|gif|bmp);base64,(.+)$/i.exec(n.attrs?.src || '')
+  const m = /^data:[^;,]*;base64,(.+)$/i.exec(n.attrs?.src || '')
   if (!m) return null
-  const bin = atob(m[2])
+  const bin = atob(m[1])
   const data = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i)
+  const type = pictureKind(data)
+  if (!type) return null
   const w = Math.min(600, Number(n.attrs?.width) || 480)
   const h = Number(n.attrs?.height) ? Math.round((Number(n.attrs.height) * w) / (Number(n.attrs.width) || w)) : Math.round(w * 0.6)
-  const edge = Array.isArray(n.attrs?.caption) ? { outline: { type: 'solidFill', solidFillType: 'rgb', value: 'D1D1D6', width: 9525 } } : {}
-  return new ImageRun({ type: m[1].toLowerCase().replace('jpeg', 'jpg'), data, transformation: { width: w, height: h }, ...edge })
+  if (!(w >= 1 && h >= 1)) return null
+  const caption = Array.isArray(n.attrs?.caption) ? n.attrs.caption : null
+  const edge = caption ? { outline: { type: 'solidFill', solidFillType: 'rgb', value: 'D1D1D6', width: 9525 } } : {}
+  const alt = String(n.attrs?.alt || (caption || []).map((x) => x.text || '').join('')).replace(/\s+/g, ' ').trim().slice(0, 300)
+  return new ImageRun({ type, data, transformation: { width: w, height: h }, altText: { name: `Picture ${++pictures}`, description: alt || undefined }, ...edge })
 }
 
 function blocks(nodes = [], ctx = { list: null, level: 0 }) {
   const out = []
   for (const n of nodes) {
     switch (n.type) {
-      case 'heading': out.push(new Paragraph({ heading: HEADINGS[(n.attrs?.level || 1) - 1], keepNext: true, children: runs(n.content) })); break
+      case 'heading': out.push(new Paragraph({ heading: HEADINGS[(n.attrs?.level || 1) - 1], keepNext: true, ...(n.attrs?.newPage ? { pageBreakBefore: true } : {}), children: runs(n.content) })); break
       case 'paragraph': out.push(new Paragraph({ children: runs(n.content), ...(n.attrs?.keep ? { keepLines: true } : {}) })); break
       // A list item's first paragraph carries its bullet or number; what follows in it is indented
       // under it, and a list inside it is a level down.
@@ -73,9 +85,12 @@ function blocks(nodes = [], ctx = { list: null, level: 0 }) {
       case 'blockquote': for (const p of n.content || []) { if (p.type === 'paragraph') out.push(new Paragraph({ style: 'Quote', children: runs(p.content) })); else out.push(...blocks([p], ctx)) } break
       case 'codeBlock': for (const line of (n.content?.map((t) => t.text).join('') || '').split('\n')) out.push(new Paragraph({ children: [new TextRun({ text: line, font: 'Menlo', size: 20 })] })); break
       case 'horizontalRule': out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'BBBBBB', space: 1 } }, children: [] })); break
+      // A picture on a line of its own (left out, with its caption, when Word couldn't show it).
       case 'image': {
+        const pic = image(n)
+        if (!pic) break
         const caption = Array.isArray(n.attrs?.caption) && n.attrs.caption.length ? n.attrs.caption : null
-        out.push(new Paragraph({ children: [image(n)].filter(Boolean), ...(caption ? { keepNext: true, spacing: { before: 120 } } : {}) }))
+        out.push(new Paragraph({ children: [pic], ...(caption ? { keepNext: true, spacing: { before: 120 } } : {}) }))
         if (caption) out.push(new Paragraph({ children: runs(caption, { size: 18 }), keepLines: true, spacing: { after: 200 } }))
         break
       }
@@ -97,6 +112,7 @@ function table(n) {
 const QUOTE = { id: 'Quote', name: 'Quote', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { italics: true, color: '595959' }, paragraph: { indent: { left: 720, right: 720 }, spacing: { before: 120, after: 120 } } }
 const levels = (format, text) => Array.from({ length: 6 }, (_, level) => ({ level, format, text: text(level), alignment: AlignmentType.START, style: { paragraph: { indent: { left: 720 * (level + 1), hanging: 360 } } } }))
 export async function docxOf(json, look = null) {
+  pictures = 0
   const doc = new Document({
     styles: { ...docxStyles(look), paragraphStyles: [QUOTE] },
     numbering: { config: [

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, lazy, Suspense } from 'react'
+import { useCallback, useEffect, useState, Suspense } from 'react'
+import { lazyRetry } from '../../lazyRetry.js'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
@@ -11,12 +12,9 @@ import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
 import './tools.css'
 
 // The phone's own tools (src/phonetools), through the relay: their forms, run on the phone. Their
-// code comes as Bridge AI opens there; when it can't (the link to the computer dropped on its way:
-// the computer moving to another relay, or starting again), it's asked for again a moment later,
-// until it comes. (React keeps a lazy part's failure for good: this one took all of Bridge AI down
-// with it, "Bridge AI hit an error", and Try again brought the same.)
-const loadPhoneHost = (wait = 1000) => import('../../phonetools/PhoneHost.jsx').catch(() => new Promise((r) => setTimeout(r, wait)).then(() => loadPhoneHost(Math.min(wait * 2, 30000))))
-const PhoneHost = viaRelay ? lazy(() => loadPhoneHost()) : null
+// code comes as Bridge AI opens there, and is asked for again until it comes (lazyRetry.js): a link
+// that dropped as it came took all of Bridge AI down ("Bridge AI hit an error").
+const PhoneHost = viaRelay ? lazyRetry(() => import('../../phonetools/PhoneHost.jsx')) : null
 
 // Mounted once (App.jsx), in every window with this computer's tools: a tool's form or the tools for
 // some files, from wherever they're asked for (toolsapi.js openTool, offerTools: a right-click,

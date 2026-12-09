@@ -9,7 +9,7 @@ import { usePersisted, Handle, PaneHeader, NextStep, useMedia, store } from '../
 import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
 import { byDay, day, timeOf, useSelection, BulkBar } from './bulk.jsx'
 import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, chiefSaid } from './actions.jsx'
-import { exportAndSay, saveTranscript } from './exporting.js'
+import { exportAndSay, saveTranscript, freshen } from './exporting.js'
 import ShareMeeting from './share.jsx'
 import { canShareOut } from '../../share/out.js'
 import { useMeeting } from './meetingpoll.js'
@@ -387,7 +387,10 @@ export function MeetingsHome({ onOpen }) {
   const groups = byDay(list)
   const selection = useSelection(list)
   const { sel, toggle } = selection
-  const menu = useMeetingMenu({ list: all, onOpen: (id) => onOpen?.(id), onGone: () => selection.clear() })
+  const menu = useMeetingMenu({ list: all, onOpen: (id) => onOpen?.(id), onGone: () => selection.clear(), selection })
+  // On a phone (or any touch screen) a row's box shows only while selecting (⋯ › Select), and a tap
+  // on the row then selects it rather than opening it.
+  const phoneList = narrow || touch
   const n = all.length - archivedN
   // Bring In From Granola (granola.jsx): opened from ⋯ here, the empty list or anywhere (openGranola).
   const [granola, setGranola] = useGranolaOpen()
@@ -421,10 +424,10 @@ export function MeetingsHome({ onOpen }) {
         {!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})} aria-label={t('Start recording')}><Icon name="mic" size={13} /> <span className="mt-rec-word">{t('Start recording')}</span></button>}
         <span className="menu-anchor">
           <button type="button" className="win-btn mt-home-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('More')}><Icon name="more" size={14} /></button>
-          {more && <Menu onClose={() => setMore(false)} items={[{ icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) }]} />}
+          {more && <Menu onClose={() => setMore(false)} items={[tab === 'list' && list.length > 0 && { icon: 'check', label: t('Select'), run: () => selection.start() }, { icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) }]} />}
         </span>
       </PaneHeader>
-    {tab === 'memory' ? <Memory from="meetings" /> : <div className="mt-home">
+    {tab === 'memory' ? <Memory from="meetings" /> : <div className={`mt-home${selection.selecting ? ' mt-selecting' : ''}${phoneList ? ' mt-touch' : ''}`}>
       {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => { setTab('insights'); setPerson(null) }} />}
       {tab === 'insights' && <InsightsView onPerson={(pid) => { setTab('people'); setPerson(pid) }} onOpen={onOpen} onPeople={() => { setTab('people'); setPerson(null) }} />}
       {tab === 'people' && <PeopleView onOpen={onOpen} person={person} setPerson={setPerson} />}
@@ -456,7 +459,7 @@ export function MeetingsHome({ onOpen }) {
       )}
       {n > 0 && (
         <AskPanel path="/meetings/ask" body={sel.size ? { ids: [...sel] } : null} onOpen={onOpen} className="mt-askall"
-          placeholder={sel.size ? t('Ask about the {n} picked', { n: sel.size }) : t('Ask about your meetings')} suggestions={ASK_ALL} />
+          placeholder={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} suggestions={ASK_ALL} />
       )}
       {(folders.length > 0 || archivedN > 0) && (
         <div className="mt-places" role="tablist" aria-label={t('Which meetings')}>
@@ -475,10 +478,15 @@ export function MeetingsHome({ onOpen }) {
         <NextStep inline className="mt-filter-empty" icon="tag" color="gray" title={t('No meetings with {name} here.', { name: tag })}
           actions={<button type="button" className="btn small" onClick={() => setTag(null)}>{t('Show all meetings')}</button>} />
       )}
-      {list.length > 1 && (
+      {/* The list's head: Select (on a phone, ⋯ › Select), then Select all while selecting. */}
+      {list.length > 0 && (selection.selecting || !phoneList) && (
         <div className="mt-pickbar muted small">
-          <button type="button" className="link-btn" onClick={sel.size === list.length ? selection.clear : selection.all}>{sel.size === list.length ? t('Unpick all') : t('Pick all')}</button>
-          {!sel.size && <span> · {t('or tick a few, to save, send, ask about or delete them together')}</span>}
+          {selection.selecting
+            ? <button type="button" className="link-btn mt-select-all" onClick={sel.size === list.length ? () => { selection.clear(); selection.start() } : selection.all}>{sel.size === list.length ? t('Select none') : t('Select all')}</button>
+            : <>
+              <button type="button" className="ghost-btn small mt-select" onClick={selection.start}><Icon name="check" size={12} /> {t('Select')}</button>
+              <span className="mt-select-hint">{t('Select a few to export them as one document or send them to Chief of Staff.')}</span>
+            </>}
         </div>
       )}
       {groups.map((g) => (
@@ -490,8 +498,8 @@ export function MeetingsHome({ onOpen }) {
             const whole = x.partOf ? all.find((y) => y.id === x.partOf && y.parts?.includes(x.id)) : null
             return (
               <div key={x.id} className={`mt-row${sel.has(x.id) ? ' picked' : ''}`}>
-                <label className="mt-tick-hit"><input type="checkbox" className="mt-pick" checked={sel.has(x.id)} onChange={(e) => toggle(x.id, { range: e.nativeEvent.shiftKey })} aria-label={t('Pick {title}', { title: x.title })} /></label>
-                <button type="button" className="mt-row-open" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) { toggle(x.id, { range: e.shiftKey }); return } onOpen?.(x.id) }} onContextMenu={(e) => menu.open(e, x)}>
+                <label className="mt-tick-hit"><input type="checkbox" className="mt-pick" checked={sel.has(x.id)} onChange={(e) => toggle(x.id, { range: e.nativeEvent.shiftKey })} aria-label={t('Select {title}', { title: x.title })} /></label>
+                <button type="button" className="mt-row-open" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || (phoneList && selection.selecting)) { toggle(x.id, { range: e.shiftKey }); return } onOpen?.(x.id) }} onContextMenu={(e) => menu.open(e, x)}>
                   {x.file && <span className="mt-row-file" title={t('Transcribed from {name}', { name: x.file.name })}><Icon name="wave" size={13} /></span>}
                   <span className="mt-row-main">
                     <b>{hit?.where === 'title' ? <Marked text={x.title} terms={hits.terms} /> : x.title}</b>
@@ -973,6 +981,25 @@ export function MeetingPage({ id, onBack }) {
   const reveal = () => act('reveal', () => api(`/meetings/${encodeURIComponent(id)}/reveal`, { method: 'POST' }))
   // As one file with its pictures in it, to share: Word or PDF (exporting.js).
   const exportAs = (format) => busy !== 'export' && act('export', () => exportAndSay(data, format, ({ text, error, act: a }) => setMsg({ text, error, act: a })))
+  // A Word file or PDF beside your notes made before the meeting last changed (a screenshot since,
+  // or made by an earlier version): made again by itself, or Save as Word again offered (exporting.js
+  // freshen). On this computer, once it's done: as it opens, and again as it changes; never over
+  // what something you asked for is saying. One look at a time, each after the last (one made
+  // again by itself takes a moment).
+  const busyNow = useRef(null)
+  busyNow.current = busy
+  const idNow = useRef(id)
+  idNow.current = id
+  const freshening = useRef(Promise.resolve())
+  const exportsAt = data && onThisComputer() && Object.keys(data.exported || {}).length && !['recording', 'paused', 'transcribing'].includes(data.status)
+    ? [id, data.status, data.title, data.summarizedAt, data.savedAt, (data.captures || []).map((c) => `${c.id}.${c.v || 0}`).join()].join('|') : null
+  useEffect(() => {
+    if (!exportsAt) return
+    const m = data
+    const here = () => idNow.current === m.id
+    const tm = setTimeout(() => { freshening.current = freshening.current.then(() => here() && freshen(m, (x) => { if (here() && !busyNow.current) setMsg(x) }, exportAs)).catch(() => {}) }, 1500)
+    return () => clearTimeout(tm)
+  }, [exportsAt]) // eslint-disable-line react-hooks/exhaustive-deps
   // Every way to save it, the same from the header's download button as from ⋯.
   // The transcript alone, as text or subtitles (server/meetings.js transcriptFile): saved beside the
   // note on this computer, or to this device through the relay (a phone).

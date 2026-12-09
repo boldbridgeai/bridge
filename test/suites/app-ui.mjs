@@ -197,13 +197,14 @@ try {
   // (A phone opened as its link to the computer drops a moment, or the computer starting again.) The
   // views' files can't be had as the page fetches them ahead; back, Settings opens with its look
   // (WebKit kept a file that had failed as failed until a reload, and Settings' styles were never
-  // asked for again). A view opened while they still can't be had says so, and Try again opens it
-  // once they can.
+  // asked for again). A view opened while they still can't be had waits, nothing broken, asking for
+  // its code again (src/lazyRetry.js: it said it hit an error, and only Try again brought it), and
+  // opens by itself once it can be had.
   {
     const html = fs.readFileSync(path.join(ROOT, 'dist', 'index.html'), 'utf8')
     const first = new Set([...html.matchAll(/assets\/([^"]+)"/g)].map((m) => m[1])) // what the page loads itself
     let cut = true
-    // Meetings' own file stays out of reach until Try again: the page fetches the views ahead again
+    // Meetings' own file stays out of reach until it's back: the page fetches the views ahead again
     // after a while (lazy.jsx preloadViews), and on a slow computer that could fall while Settings
     // was being opened, leaving Meetings nothing to fail on.
     let held = true
@@ -224,11 +225,11 @@ try {
     await p.keyboard.press('Escape')
     cut = true
     await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).first().click()
-    ok(!!(await until(async () => /hit an error/.test(await p.locator('.crash').innerText().catch(() => '')), 8000, 200)), 'out of reach again: a view not fetched yet says it hit an error, with Try again', await p.locator('.crash').innerText().catch(() => ''))
+    const asks = () => turned.filter((f) => /^Meetings-[\w-]+\.js$/.test(f)).length
+    ok(!!(await until(() => asks() >= 2, 10000, 200)) && !(await p.locator('.crash').count()), 'out of reach again: a view not fetched yet waits, nothing broken, and asks for its code again', { asks: asks(), crash: await p.locator('.crash').innerText().catch(() => null) })
     cut = false
     held = false
-    await p.locator('.crash button', { hasText: 'Try again' }).click()
-    ok(!!(await until(() => p.locator('.mt-view .pane-head').first().isVisible(), 8000, 200)), 'back: Try again opens it', await p.locator('.crash').innerText().catch(() => ''))
+    ok(!!(await until(() => p.locator('.mt-view .pane-head').first().isVisible(), 20000, 200)) && !(await p.locator('.crash').count()), 'back: it opens by itself', await p.locator('.crash').innerText().catch(() => ''))
     await shot(p, `${tag}views-back`)
     await ctx.close()
   }

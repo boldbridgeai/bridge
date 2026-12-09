@@ -1242,8 +1242,12 @@ console.log(JSON.stringify(out))
     const sha = flags.sha256(listText)
     const good = await run({ BRIDGE_ROOT_FD: '5', BRIDGE_ROOT_LIST_SHA256: sha }, { list: listText })
     ok(good.code === 0 && good.j?.listed === 1 && good.j.unlisted === 'ERR_BRIDGE_CHANGED' && good.j.fd === null && good.j.keptOk, 'the list on the server\'s own pipe (fd 5), with its hash: its files as listed load, others don\'t; the pipe\'s number gone from its environment; kept for what it starts in a file only you can open', good)
-    const none = await run({})
-    ok(none.code !== 0 && /wasn't handed over/.test(none.err) && !none.j, 'in the Mac app, a server with no list (a file it couldn\'t be written to, say) doesn\'t run at all', none)
+    // (Only in the Mac app: on Linux, an app's root in a folder named like one is still Linux's.)
+    if (!IS_MAC) skip('in the Mac app, a server with no list doesn\'t run at all', 'macOS only')
+    else {
+      const none = await run({})
+      ok(none.code !== 0 && /wasn't handed over/.test(none.err) && !none.j, 'in the Mac app, a server with no list (a file it couldn\'t be written to, say) doesn\'t run at all', none)
+    }
     const wrong = await run({ BRIDGE_ROOT_FD: '5', BRIDGE_ROOT_LIST_SHA256: sha }, { list: listText.replace('listed', 'lizted') })
     ok(wrong.code !== 0 && /isn't the one the app handed over/.test(wrong.err), 'a list that isn\'t the one whose hash the app gave: doesn\'t run', wrong.err)
     // lockdown.js changed before the check: refused; changed after it: the checked bytes run anyway.

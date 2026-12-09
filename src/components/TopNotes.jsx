@@ -13,9 +13,10 @@ import { t } from '../i18n/index.js'
 // line under it instead, the most pressing first: setup, then the restart, then the update. Each
 // is the same as the desktop's chip, one tap away. The update's line opens About & Updates, and can
 // be put away; until you've been there, Settings has a dot and opens there too.
-// Above them all: this page is out of date, the computer having updated while it was open (fresh,
-// from useFresh in src/fresh.js), with Reload; then the phone app itself being older than this page
-// needs (app, from oldApp there), with where to get the new one.
+// Above them all: this page is out of date, the computer having updated while it was open, or a part
+// of it didn't load and won't until it loads again (fresh, from useFresh in src/fresh.js), with
+// Reload; then the phone app itself being older than this page needs (app, from oldApp there), with
+// where to get the new one.
 
 // What's been done about an update on this device: "3.7.0:hidden" (put away) or "3.7.0:seen"
 // (About & Updates opened for it). A newer version shows again. One this Mac's macOS can't open
@@ -36,6 +37,9 @@ export function useUpdateNote(u) {
 
 // The computer's name, for saying which Bridge AI.
 const computerOf = (v) => v?.computer || null
+// What's out of date (useFresh's stale): the computer updated, or a part of Bridge AI didn't load
+// and won't until the page loads again (src/lazyRetry.js).
+const staleSays = (s) => (s.missing ? t('Part of Bridge AI didn\'t load') : s.computer ? t('Bridge AI on {computer} was updated', { computer: s.computer }) : t('Bridge AI on your computer was updated'))
 const APP_HIDE = 'cc-app-note' // the app version asked for when that line was put away
 
 export default function TopNotes({ update, onUpdate, onRelaunchDismiss, fleet, conf, fresh, app }) {
@@ -52,7 +56,7 @@ export default function TopNotes({ update, onUpdate, onRelaunchDismiss, fleet, c
       {fresh?.stale && (
         <button type="button" className="top-note fresh-note" onClick={fresh.reload}>
           <Icon name="refresh" size={14} />
-          <span className="top-note-text">{fresh.stale.computer ? t('Bridge AI on {computer} was updated', { computer: fresh.stale.computer }) : t('Bridge AI on your computer was updated')}</span>
+          <span className="top-note-text">{staleSays(fresh.stale)}</span>
           <span className="top-note-act">{t('Reload')}</span>
         </button>
       )}
@@ -97,15 +101,16 @@ export default function TopNotes({ update, onUpdate, onRelaunchDismiss, fleet, c
 // The same news on a wide screen: a chip in the top bar, with Reload (row: a row of the Status menu).
 export function FreshChip({ fresh, row = false }) {
   if (!fresh?.stale) return null
-  const what = fresh.stale.computer ? t('Bridge AI on {computer} was updated', { computer: fresh.stale.computer }) : t('Bridge AI on your computer was updated')
+  const what = staleSays(fresh.stale)
+  const why = fresh.stale.missing ? t('Reload to get it.') : t('Reload to use the new version.')
   if (row) return (
-    <button type="button" className="status-row fresh-row" onClick={fresh.reload} title={t('Reload to use the new version.')}>
+    <button type="button" className="status-row fresh-row" onClick={fresh.reload} title={why}>
       <Icon name="refresh" size={14} /><span className="status-row-text">{what}</span><span className="top-note-act">{t('Reload')}</span>
     </button>
   )
   return (
-    <button type="button" className="top-chip fresh-chip" onClick={fresh.reload} title={`${what}. ${t('Reload to use the new version.')}`}>
-      <Icon name="refresh" size={13} /><span className="pin-word">{t('Updated')}</span><b>{t('Reload')}</b>
+    <button type="button" className="top-chip fresh-chip" onClick={fresh.reload} title={`${what}. ${why}`}>
+      <Icon name="refresh" size={13} /><span className="pin-word">{fresh.stale.missing ? t('Didn\'t load') : t('Updated')}</span><b>{t('Reload')}</b>
     </button>
   )
 }

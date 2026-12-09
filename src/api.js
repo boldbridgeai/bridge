@@ -110,6 +110,10 @@ function shutOut(url, data) {
 }
 
 const SETTLE = 1500
+// An answer's JSON, {} for one with none (empty, or not JSON). One whose body didn't come whole (the
+// link to the computer dropped while it came: a phone's link through the relay) fails, as the request
+// would have with no answer at all: taken as {}, a view got that where its list should be, and broke.
+const jsonOf = (res) => res.json().catch((e) => { if (e instanceof SyntaxError) return {}; throw e })
 async function call(url, { asked = [], ...opts } = {}) {
   const later = LATER.test(url)
   if (later && machineId && apart && performance.now() < SETTLE) await new Promise((r) => setTimeout(r, SETTLE - performance.now()))
@@ -119,7 +123,7 @@ async function call(url, { asked = [], ...opts } = {}) {
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
-  const data = await res.json().catch(() => ({}))
+  const data = await jsonOf(res)
   // This browser isn't let in any more (its cookie was cleared, or Bridge AI's key changed): loaded
   // again, once, the server says how to get back in (server/apiauth.js).
   if (res.status === 401 && data.code === 'apiKey') signedOut()
@@ -141,7 +145,7 @@ async function call(url, { asked = [], ...opts } = {}) {
 // each one is (/m/<id>/ here).
 export async function hostApi(path, { asked = [], ...opts } = {}) {
   const res = await fetch(`/api${path}`, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined })
-  const data = await res.json().catch(() => ({}))
+  const data = await jsonOf(res)
   if (consentAsked(res.status, data, asked)) {
     await settleConsent(`/api${path}`, data)
     return hostApi(path, { ...opts, asked: [...asked, data.consent.provider.id] })
@@ -163,14 +167,29 @@ export const refetch = (path) => window.dispatchEvent(new CustomEvent('bridge-re
 // Polled GETs are shared across the app: components asking for the same path at the same time
 // share one request, and a view that mounts again starts from the last answer (then refreshes)
 // instead of an empty state.
-const lastData = new Map() // path -> { data, at }
-const inflight = new Map() // path -> Promise
+// A path said to have changed (bridge-settings, refetch) takes neither an answer kept from before
+// nor one asked for before and still on its way: that answer is from before the change (Enter Key
+// changed on another device, its look at /config already on its way, kept the old setting for the
+// 10 minutes until the next). Each request and change is numbered in one count; a change's number
+// is the event's, so every view hearing it shares the one request made after it.
+let count = 0
+const changed = new Map() // path -> the number of its last change
+const eventNumbers = new WeakMap() // event -> its number
+const changedNow = (path, e) => {
+  if (!eventNumbers.has(e)) eventNumbers.set(e, ++count)
+  changed.set(path, Math.max(changed.get(path) || 0, eventNumbers.get(e)))
+}
+const lastData = new Map() // path -> { data, at, n }
+const inflight = new Map() // path -> { p, n }
 function sharedGet(path, force) {
+  const since = changed.get(path) || 0
   const hit = lastData.get(path)
-  if (!force && hit && Date.now() - hit.at < 1500) return Promise.resolve(hit.data)
-  if (!force && inflight.has(path)) return inflight.get(path)
-  const p = api(path).then((data) => { lastData.set(path, { data, at: Date.now() }); return data }).finally(() => { if (inflight.get(path) === p) inflight.delete(path) })
-  inflight.set(path, p)
+  if (!force && hit && Date.now() - hit.at < 1500 && hit.n > since) return Promise.resolve(hit.data)
+  const going = inflight.get(path)
+  if (!force && going && going.n > since) return going.p
+  const n = ++count
+  const p = api(path).then((data) => { if (!(lastData.get(path)?.n > n)) lastData.set(path, { data, at: Date.now(), n }); return data }).finally(() => { if (inflight.get(path)?.p === p) inflight.delete(path) })
+  inflight.set(path, { p, n })
   return p
 }
 
@@ -201,15 +220,21 @@ export function usePoll(path, intervalMs, { enabled = true, quiet = 0 } = {}) {
   // Timed and on-mount loads share requests; a refresh you ask for (after a change, or with
   // ?refresh=1) always goes to the server.
   // An answer for a path this no longer shows (a slow week's, after a day's came) is dropped.
+  // (An answer to a look made before the last one shown is let go: it's older, and would put back
+  // what was there before.)
+  const looks = useRef(0)
+  const shownLook = useRef(0)
   const load = useCallback(async (suffix = '', shared = false) => {
     const asked = pathRef.current
     if (!asked) return
+    const look = ++looks.current
+    const newest = () => { if (look < shownLook.current) return false; shownLook.current = look; return true }
     try {
       const data = suffix ? await api(asked + suffix) : await sharedGet(asked, !shared)
-      if (asked === pathRef.current) setState({ data, of: asked, error: null, errorCode: null, loading: false })
+      if (asked === pathRef.current && newest()) setState({ data, of: asked, error: null, errorCode: null, loading: false })
       return data
     } catch (error) {
-      if (asked === pathRef.current) setState((s) => ({ ...s, error: error.message, errorCode: error.code || null, loading: false }))
+      if (asked === pathRef.current && newest()) setState((s) => ({ ...s, error: error.message, errorCode: error.code || null, loading: false }))
     }
   }, [])
   const refresh = useCallback((suffix = '') => load(suffix, false), [load])
@@ -240,8 +265,8 @@ export function usePoll(path, intervalMs, { enabled = true, quiet = 0 } = {}) {
     }
     const onVis = () => { if (document.hidden) return; if (quiet) { wait = intervalMs; next(0) } else load('', true) }
     // Settings changed: drop the cached answer, then reload (once, shared by every view using it).
-    const onSettings = () => { lastData.delete(path); load('', true) }
-    const onRefetch = (e) => { if (e.detail === path) onSettings() }
+    const onSettings = (e) => { changedNow(path, e); load('', true) }
+    const onRefetch = (e) => { if (e.detail === path) onSettings(e) }
     document.addEventListener('visibilitychange', onVis)
     window.addEventListener('bridge-settings', onSettings)
     window.addEventListener('bridge-refetch', onRefetch)

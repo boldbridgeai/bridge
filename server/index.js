@@ -3611,6 +3611,24 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
   }
   return out
 }))
+// Several meetings together, in the order they happened (meetings.js exportMany): what the page makes
+// a Word file or PDF of, then keeps here (beside your notes) or makes a Studio document of; Markdown,
+// saved here with its pictures beside it or to another device; the file saved last, for an iPhone
+// app and Show in Finder; and one file of them for an agent, in the uploads folder.
+const manyIds = (req) => [].concat(req.body?.ids ?? String(req.query.ids || '').split(',')).map(String).filter(Boolean)
+app.post('/api/meetings/many/export', wrap((req) => meetings.exportMany(manyIds(req))))
+app.post('/api/meetings/many/markdown', wrap((req) => (req.body?.save ? meetings.saveMarkdownMany(manyIds(req)) : meetings.markdownMany(manyIds(req)))))
+app.post('/api/meetings/many/keep', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.saveExportMany(manyIds(req), String(req.query.format || ''), req.body)))
+app.get('/api/meetings/many/kept/:format', (req, res) => {
+  try {
+    const file = meetings.exportedMany(req.params.format)
+    res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
+    res.download(file, path.basename(file), { dotfiles: 'allow' })
+  } catch (e) { res.status(404).json({ error: e.message }) }
+})
+app.post('/api/meetings/many/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealMany(String(req.body?.format || '')) }))
+app.post('/api/meetings/many/studio', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.studioMany(manyIds(req), req.body)))
+app.post('/api/meetings/many/for-agents', wrap((req) => meetings.forAgentsMany(manyIds(req), path.join(UPLOADS, new Date().toLocaleDateString('en-CA')))))
 // Voices in a room (voices.js): whether it's offered here, the model, what's remembered; Forget
 // voices; Download (Settings › Voice & Meetings).
 app.get('/api/meetings/voices', wrap(() => voices.status()))
@@ -4124,9 +4142,11 @@ app.post('/api/meetings/:id/summary', wrap(async (req) => {
 app.post('/api/meetings/:id/ask', wrap((req) => meetings.ask(req.params.id, req.body?.question, { model: req.body?.model })))
 app.post('/api/meetings/:id/save', wrap((req) => meetings.save(req.params.id)))
 // Save as Word or PDF (meetings.js exportOf): what goes in, then the file the page made, kept beside
-// the meeting's note; and that file, for the iPhone app to take to the phone.
+// the meeting's note (rev: what it was made from; auto: made again by itself); and that file, for
+// the iPhone app to take to the phone. exports: the ones older than the meeting now (exportsNow).
 app.get('/api/meetings/:id/export', wrap((req) => meetings.exportOf(req.params.id)))
-app.post('/api/meetings/:id/export', express.raw({ type: () => true, limit: '400mb' }), wrap((req) => meetings.saveExport(req.params.id, String(req.query.format || ''), req.body)))
+app.post('/api/meetings/:id/export', express.raw({ type: () => true, limit: '400mb' }), wrap((req) => meetings.saveExport(req.params.id, String(req.query.format || ''), req.body, { rev: req.query.rev ? String(req.query.rev) : null, auto: req.query.auto === '1' })))
+app.get('/api/meetings/:id/exports', wrap((req) => meetings.exportsNow(req.params.id)))
 app.get('/api/meetings/:id/export/:format', (req, res) => {
   try {
     const file = meetings.exported(req.params.id, req.params.format)
