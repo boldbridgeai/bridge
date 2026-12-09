@@ -102,8 +102,14 @@ try {
     const calcRow = p.locator('.pal-item[data-id^="c:mortgage"]')
     await calcRow.waitFor({ timeout: 5000 })
     ok(/Mortgage/.test(await calcRow.innerText()) && (await p.locator('.pal-group', { hasText: /Calculators/i }).count()) === 1, 'typed "mortgage": the Mortgage calculator, under Calculators')
+    await p.evaluate(() => { window.__toolAsked = []; window.addEventListener('bridge-tool', (e) => window.__toolAsked.push(e.detail)) })
     await calcRow.click()
     const dlg = p.locator('.tl-dialog[data-tool="calc"]')
+    const asked = await p.evaluate(() => window.__toolAsked)
+    // (Not kept aside for the dialog to take as it's drawn: React can draw it more than once before
+    // it shows, and the second found nothing, so the plain box opened. In WebKit on CI, and in
+    // Chromium with its processor slowed 20 times, about one pick in ten.)
+    ok(asked.length === 1 && asked[0].id === 'calc' && asked[0].start?.calc === 'mortgage', 'picked: what to open it at goes with the word that opens it', asked)
     await dlg.locator('.cc-form[data-calc="mortgage"]').waitFor({ timeout: 8000 })
     ok(/\/ month/.test(await dlg.locator('.cc-big').innerText()), 'picked: Calculate and Convert opens at the Mortgage form, already worked out', await dlg.locator('.cc-big').innerText())
     await p.keyboard.press('Escape')

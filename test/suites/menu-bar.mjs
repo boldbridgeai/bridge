@@ -242,14 +242,15 @@ try {
     for (let i = 0; i < ob.length; i += 4) if (ob[i + 3] > 200 && Math.abs(ob[i] - ob[i + 2]) > 40) tint++
     return { template: t.isTemplateImage(), size: t.getSize(), scales: t.getScaleFactors(), px2: bm.length / 4, ink, colour, orb: o.getSize(), orbScales: o.getScaleFactors(), orbTemplate: o.isTemplateImage(), tint }
   }, { template: path.join(ROOT, 'desktop', 'tray', 'menubarTemplate.png'), orb: path.join(ROOT, 'desktop', 'tray', 'orb.png') })
-  ok(pics.template && pics.size.width === 18 && pics.size.height === 18 && pics.scales.includes(1) && pics.scales.includes(2) && pics.px2 === 36 * 36 && pics.ink > 200 && pics.colour === 0, "a Mac's: a template image (macOS colours it for a light or dark menu bar), 18 points with its @2x, black and clear only", pics)
+  // (Template images are macOS's own: Electron elsewhere loads one as a plain image.)
+  ok((pics.template || !IS_MAC) && pics.size.width === 18 && pics.size.height === 18 && pics.scales.includes(1) && pics.scales.includes(2) && pics.px2 === 36 * 36 && pics.ink > 200 && pics.colour === 0, "a Mac's: a template image (macOS colours it for a light or dark menu bar), 18 points with its @2x, black and clear only", pics)
   ok(!pics.orbTemplate && pics.orb.width === 16 && pics.orbScales.includes(2) && pics.tint > 20, "Windows' and Linux's: the sphere in its colours, 16 pixels with its @2x", pics)
 
   // ---------- A Mac, all day ----------
   await E(() => globalThis.make('mac', { platform: 'darwin' }))
   await E(() => globalThis.look('mac'))
   const t0 = await trayIs('mac')
-  ok(!!t0 && t0.template && !t0.empty && t0.title === '' && t0.tip === 'Bridge AI', 'there once /api/calls answers, with its glyph, nothing beside it, and its name as its tooltip', t0)
+  ok(!!t0 && (t0.template || !IS_MAC) && !t0.empty && t0.title === '' && t0.tip === 'Bridge AI', 'there once /api/calls answers, with its glyph, nothing beside it, and its name as its tooltip', t0)
   const firstNeeds = await until(async () => (await asked()).filter(([, p]) => p === '/needs-you').length === 1 && (await items('mac')).some((i) => i.label === 'Nothing needs you'), 5000, 100)
   const m0 = labels(await items('mac'))
   if (IS_MAC) {

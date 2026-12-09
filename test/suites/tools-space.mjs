@@ -153,7 +153,9 @@ const env = (vars, fn) => async () => {
   for (const [k, v] of Object.entries(vars)) { if (v == null) delete process.env[k]; else process.env[k] = v }
   try { return await fn() } finally { for (const [k, v] of Object.entries(was)) { if (v == null) delete process.env[k]; else process.env[k] = v } }
 }
-const BASE = { BRIDGE_MDFIND: path.join(TEST, 'stand-ins', 'mdfind.cjs'), BRIDGE_TEST_MDFIND: path.join(DIR, 'mdfind.json'), BRIDGE_PS: path.join(TEST, 'stand-ins', 'battery-report.cjs'), BRIDGE_TEST_PS_ALL: PS_ALL, BRIDGE_SPACE_MIN: '100000', BRIDGE_APPLICATIONS: APPS, BRIDGE_MDLS: path.join(TEST, 'stand-ins', 'mdls.cjs'), BRIDGE_TEST_MDLS: MDLS, BRIDGE_DOCKER: path.join(TEST, 'stand-ins', 'docker.cjs'), BRIDGE_TEST_DOCKER: path.join(TEST, 'fixtures', 'machine', 'docker-df.txt'), BRIDGE_SPACE_OS: 'darwin' }
+// (Looked at as a Mac's on any computer. Off a Mac there's no /usr/bin/trash, which a phone's move
+// needs there, so the Trash is said to be the stand-in's.)
+const BASE = { BRIDGE_MDFIND: path.join(TEST, 'stand-ins', 'mdfind.cjs'), BRIDGE_TEST_MDFIND: path.join(DIR, 'mdfind.json'), BRIDGE_PS: path.join(TEST, 'stand-ins', 'battery-report.cjs'), BRIDGE_TEST_PS_ALL: PS_ALL, BRIDGE_SPACE_MIN: '100000', BRIDGE_APPLICATIONS: APPS, BRIDGE_MDLS: path.join(TEST, 'stand-ins', 'mdls.cjs'), BRIDGE_TEST_MDLS: MDLS, BRIDGE_DOCKER: path.join(TEST, 'stand-ins', 'docker.cjs'), BRIDGE_TEST_DOCKER: path.join(TEST, 'fixtures', 'machine', 'docker-df.txt'), BRIDGE_SPACE_OS: 'darwin', ...(process.platform === 'darwin' ? {} : { BRIDGE_TRASH: trashStandIn }) }
 function ctx(opts = {}, { here = true } = {}) {
   const ctl = new AbortController()
   const c = { opts, here, signal: ctl.signal, ctl, seen: [], out: null, said: null, progress: () => {}, data: (x) => { c.out = x; c.seen.push(x) }, text: (s) => { c.said = s } }
@@ -302,9 +304,11 @@ await part('to the Trash: anything else refused', async () => {
   // Docker's advice: nothing to move.
   m = await one([{ id: 'docker', paths: ['~'] }])
   ok(!m.moved.length && /isn't one of these/.test(m.failed[0]?.why), 'Docker\'s: nothing of it moves', m.failed)
-  // Replaced since the look (a new file at the same path).
+  // Replaced since the look (a new file at the same path). (The new one made while the old one is
+  // still there, set aside: Linux gives a folder just removed's number to the next one made, so there
+  // it was the same file by its number.)
   const rs = path.join(H, '.cargo/registry/src')
-  fs.rmSync(rs, { recursive: true }); W('.cargo/registry/src/index/other.rs', 10 * KB)
+  fs.renameSync(rs, `${rs}-was`); W('.cargo/registry/src/index/other.rs', 10 * KB); fs.rmSync(`${rs}-was`, { recursive: true })
   m = await one([{ id: 'cargo', paths: ['~/.cargo/registry/src'] }])
   ok(!m.moved.length && /Another file is there now/.test(m.failed[0]?.why) && exists('.cargo/registry/src/index/other.rs'), 'a folder replaced since the look: refused, left', m.failed)
   // A link put where a simulator was, to a folder of yours.

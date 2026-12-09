@@ -847,7 +847,13 @@ export async function space(c) {
   // clone shares are counted once by the disk but once for each by a walk: never more than used.)
   const shown = Math.min(m.size, disk.used)
   const scale = m.size > 0 ? shown / m.size : 0
-  const kinds = Object.fromEntries(Object.entries(m.kinds).map(([k, v]) => [k, Math.round(v * scale)]))
+  // Each kind scaled to fit and rounded down, then the bytes that leaves given to the kinds it cut
+  // most, so together they come to their share exactly (each rounded on its own could come to a byte
+  // or so over what's used).
+  const exact = Object.entries(m.kinds).map(([k, v]) => [k, v * scale])
+  const kinds = Object.fromEntries(exact.map(([k, v]) => [k, Math.floor(v)]))
+  let left = Math.min(shown, Math.round(exact.reduce((a, [, v]) => a + v, 0))) - Object.values(kinds).reduce((a, b) => a + b, 0)
+  for (const [k] of [...exact].sort((a, b) => (b[1] % 1) - (a[1] % 1))) { if (left-- <= 0) break; kinds[k]++ }
   const loc = await deps.locate?.(start).catch(() => null)
   const result = { folder: tilde(start), root: loc?.root || null, path: loc?.path ?? null, disk: { ...disk, name }, size: m.size, files: m.files, kinds, rest: Math.max(0, disk.used - shown), tree: m.tree, skipped: m.skipped, partial: m.partial, at: new Date().toISOString() }
   c.data(result)

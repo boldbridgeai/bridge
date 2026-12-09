@@ -21,6 +21,8 @@ const studio = await startKit('tools-space-across-studio', {
       BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_LINK_PING_MS: '1500', BRIDGE_REMOTE_ICE: 'none',
       BRIDGE_TRASH: path.join(TEST, 'stand-ins', 'trash.cjs'), BRIDGE_TEST_TRASH_DIR: path.join(home, '.Trash'), BRIDGE_TEST_TRASH_LOG: path.join(bin, 'trash.log'),
       BRIDGE_MDLS: path.join(TEST, 'stand-ins', 'mdls.cjs'), BRIDGE_MDFIND: 'none', BRIDGE_DOCKER: 'none', BRIDGE_SPACE_MIN: '0',
+      // (Its recommendations as a Mac's on any computer: Xcode's DerivedData is one only there.)
+      BRIDGE_SPACE_OS: 'darwin',
     }
   },
 })

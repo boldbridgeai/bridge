@@ -282,6 +282,10 @@ try {
     ok(!v.errors.length, 'no page errors', v.errors)
     await v.ctx.close()
   }
+} catch (e) {
+  // (Said as a failed check, with what the checks so far found: a machine with no browser, as Model
+  // Catalog Sync's had, ended this with no result at all.)
+  ok(false, `crashed: ${e.stack}`)
 } finally {
   await b?.close()
   kit.stop()
