@@ -43,7 +43,7 @@ import path from 'node:path'
 import http from 'node:http'
 import { spawn, execFileSync } from 'node:child_process'
 import WebSocket, { WebSocketServer } from 'ws'
-import { startKit, startRelay, startAccounts, startHostedRelay, checks, until, browser, page, sleep, shot, freePort, phoneFaults, TEST, IS_WIN, stopTree } from '../lib/harness.mjs'
+import { startKit, startRelay, startAccounts, startHostedRelay, checks, until, browser, page, sleep, shot, freePort, phoneFaults, TEST, IS_WIN, stopTree, listening } from '../lib/harness.mjs'
 import { viewAs } from '../lib/viewer.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, plainFrame } from '../../relay/web/link.js'
@@ -701,6 +701,7 @@ try {
     // Settings › Devices & Access › Share Links: the switch, off, and the links, each with Stop Sharing.
     const d = await page(b, kit.url)
     await d.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(d.p, 'bridge-open-settings')
     await d.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'sharing' } })))
     const row = d.p.locator(`.modal.settings .share-row[data-share="${s.id}"]`)
     await row.waitFor({ timeout: 10000 })
@@ -789,6 +790,7 @@ try {
     // Settings › Devices & Access › Share Links at a phone's width: the link, and Stop Sharing.
     const p2 = await page(b, kit.url, { phone: true })
     await p2.p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await listening(p2.p, 'bridge-open-settings')
     await p2.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'sharing' } })))
     const row = p2.p.locator(`.share-row[data-share="${id}"]`)
     await row.waitFor({ timeout: 10000 })
@@ -813,6 +815,7 @@ try {
     fs.writeFileSync(path.join(home, 'Notes.md'), '# Dialog doc\n')
     const d = await page(b, kit.url)
     await d.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(d.p, 'bridge-open-studio')
     await d.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root: 'home', path: 'Notes.md' } })))
     await d.p.locator('.sd-share-btn').waitFor({ timeout: 15000 })
     await until(async () => d.p.locator('.sd-share-btn').isEnabled(), 10000)
@@ -952,6 +955,7 @@ try {
     ok(caps?.window === 60000 && caps.week === 250000 && caps.linkWeek === 100000 && caps.perSecond === 50, 'Bridge AI\'s relay says what links may carry there, apart from the phones', caps)
     const d = await page(b, hk.url)
     await d.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(d.p, 'bridge-open-settings')
     await d.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'sharing' } })))
     const said = await until(async () => { const x = await d.p.locator('.share-relay-limits').innerText().catch(() => ''); return x || null }, 10000)
     ok(/60,000 messages in 8 hours and 250,000 a week/.test(said || ''), 'Settings › Devices & Access › Share Links says it', said)

@@ -32,7 +32,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startRelay, startModel, startLocalModel, checks, until, sleep, browser, page, shot, freePort, phoneNotes, phoneSaw, ROOT, TEST, withoutCutOff } from '../lib/harness.mjs'
+import { startKit, startRelay, startModel, startLocalModel, checks, until, sleep, browser, page, shot, freePort, phoneNotes, phoneSaw, ROOT, TEST, withoutCutOff, listening } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { pageGate } from '../../src/standalone/consent.js'
 
@@ -232,6 +232,7 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url)
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), ag.paneId)
     await p.locator('.composer textarea').waitFor({ timeout: 20000 })
     await p.locator('.composer textarea').fill('Desktop message')

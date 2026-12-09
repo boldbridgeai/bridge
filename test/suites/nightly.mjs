@@ -31,7 +31,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
-import { checks, startKit, freePort, browser, page, until, ROOT, OUT } from '../lib/harness.mjs'
+import { checks, startKit, freePort, browser, page, until, ROOT, OUT, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('nightly')
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -192,6 +192,7 @@ try {
   ;({ b } = await browser())
   const { p } = await page(b, k.url)
   await p.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
+  await listening(p, 'bridge-open-settings')
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } })))
   const sec = p.locator('.ab-channel')
   const on = (id) => sec.locator(`.ab-channel-pick.on[data-channel="${id}"]`)

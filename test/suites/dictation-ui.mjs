@@ -37,7 +37,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, IS_WIN, advanced } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, IS_WIN, advanced, listening } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('dictation-ui')
 const kit = await startKit('dictation-ui', { env: { CLAUDE_STAND_IN: 'fresh' } })
@@ -1263,6 +1263,7 @@ try {
   {
     const { ctx: pc, p: ph, errors: pe } = await page(b, kit.url, { phone: true, before })
     await ph.waitForSelector('.tabbar button', { timeout: 15000 })
+    await listening(ph, 'bridge-open-agent')
     await ph.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), one.paneId)
     const pbox = ph.locator('textarea[data-composer]').first()
     await pbox.waitFor({ timeout: 15000 })

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { locale, t } from './i18n/index.js'
 import { consentAsked, settleConsent } from './aiconsent.js'
 import { apply as applyList, applyObj } from '../shared/listdelta.js'
+import { askAgainNow } from './lazyRetry.js'
 
 // Opened on a phone through your own relay (relay/): the app runs inside the relay's page, which
 // carries its requests to your computer over an end-to-end encrypted link.
@@ -346,8 +347,11 @@ export function useFleet() {
       es.addEventListener('screen', (e) => { try { screensHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('sign', (e) => { try { signsHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('loading', (e) => { try { loadingHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
-      es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); loadingHeard([]); timer = setTimeout(connect, 3000) }
+      // Back after it dropped: a part of the app waiting for its code is asked for again now.
+      es.onopen = () => { if (dropped) askAgainNow(); dropped = false }
+      es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); loadingHeard([]); dropped = true; timer = setTimeout(connect, 3000) }
     }
+    let dropped = false
     connect()
     api('/fleet').then((f) => { if (!last) setFleet(f) }).catch(() => {})
     return () => { es?.close(); clearTimeout(timer); feedIs({ changed: [] }) }

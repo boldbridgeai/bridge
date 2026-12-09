@@ -16,7 +16,7 @@
 // deletes its folder; and the last account stays.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, solid, noServiceWorker, advanced, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, solid, noServiceWorker, advanced, TEST, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('accounts-ui')
 const kit = await startKit('accounts-ui')
@@ -438,6 +438,7 @@ try {
     const t = `settings ${look.theme}${look.phone ? ' phone' : ''}`
     const { ctx, p, errors } = await page(b, kit.url, { ...look, before: fake })
     const up = await p.locator('.topbar .status-btn, .tabbar button').first().waitFor({ timeout: 15000 }).then(() => true, () => false)
+    await listening(p, 'bridge-open-settings')
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'accounts' } })))
     const sec = p.locator('#pv-accounts')
     // (Once in CI it never showed: what the window had then.)
@@ -457,6 +458,7 @@ try {
     const failing = { on: true }
     const { ctx, p, errors } = await page(b, kit.url, { before: async (c) => { await fake(c); await c.route(/\/api\/(accounts|subscriptions|cloud)(\?|$)/, (r) => (failing.on ? r.fulfill({ status: 503, json: { error: 'Bridge AI is starting again' } }) : r.continue())) } })
     await p.locator('.topbar .status-btn').waitFor({ timeout: 15000 })
+    await listening(p, 'bridge-open-settings')
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'accounts' } })))
     const err = (what) => p.locator('.modal.settings .pv-err', { hasText: what })
     await advanced(p)

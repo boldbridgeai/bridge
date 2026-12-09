@@ -17,7 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { startKit, startModel, checks, until, browser, page, shot, noServiceWorker, IS_WIN, IS_MAC, TEST, devToolsStandIn } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, noServiceWorker, IS_WIN, IS_MAC, TEST, devToolsStandIn, listening } from '../lib/harness.mjs'
 import { signInScreen, firstRun, SIGN_IN_ENDED } from '../../server/firstrun.js'
 
 const { ok, skip, done } = checks('new-install')
@@ -512,7 +512,7 @@ try {
       const { ctx: c2, p: q, errors: errs } = await page(b, k.url, { ...LOOKS[1][1], phone, before: noSignInPages })
       try {
         await q.waitForSelector('.rail-nav-btn, .tabbar', { timeout: 30000 }).catch(() => {})
-        const show = (a) => q.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), a.paneId)
+        const show = async (a) => { await listening(q, 'bridge-open-agent'); return q.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), a.paneId) }
         const card = q.locator('.firstrun')
         // Claude Code: Sign in, the browser opens; the page that shows a code, and the code here.
         const c = await agent('claude')

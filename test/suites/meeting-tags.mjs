@@ -29,7 +29,7 @@
 // nothing wider than the screen, every target whole.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, noServiceWorker, OUT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, noServiceWorker, OUT, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('meeting-tags')
 const DAY = 864e5
@@ -204,7 +204,7 @@ try {
   ;({ b } = await browser())
   const tag = process.env.BRIDGE_TEST_BROWSER === 'webkit' ? 'webkit-' : ''
   const open = async (look) => { const pg = await page(b, kit.url, { ...look, before: noServiceWorker }); pages.push(pg); return pg }
-  const openMeeting = async (p, id) => { await p.waitForSelector('.rail, .tabbar button', { timeout: 15000 }); await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await p.waitForSelector('.mt-view .mt-title', { timeout: 15000 }) }
+  const openMeeting = async (p, id) => { await p.waitForSelector('.rail, .tabbar button', { timeout: 15000 }); await listening(p, 'bridge-open-meeting'); await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await p.waitForSelector('.mt-view .mt-title', { timeout: 15000 }) }
   {
     const { p, errors } = await open({ mode: 'light' })
     await openMeeting(p, Q.id)

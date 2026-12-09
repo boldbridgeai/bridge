@@ -9,7 +9,7 @@
 // opens New's form); and the phone's Agents filtered to a state no agent is in (Show all).
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('empty-states-ui')
 
@@ -58,6 +58,7 @@ try {
       if (!phone) {
         await part(`${look} Needs You inbox`, async () => {
           const { p } = await at('', '.hm')
+          await listening(p, 'bridge-needs-you')
           await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-needs-you', { detail: {} })))
           const seen = await p.locator('.ny-empty').waitFor({ timeout: 10000 }).then(() => true, () => false)
           if (checked) ok(seen && /Nothing needs you right now/.test(await text(p.locator('.ny-empty'))) && (await p.locator('.ny-empty .next-acts button', { hasText: 'Start an agent' }).count()) === 1, `${look}: the Needs You inbox with nothing in it says so, with Start an agent`)

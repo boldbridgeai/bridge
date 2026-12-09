@@ -12,7 +12,7 @@
 //   for that dictation, the words come when you let go, and Settings says so once.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSpeechModels, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, advanced } from '../lib/harness.mjs'
+import { startKit, startSpeechModels, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, advanced, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('live-words')
 const models = await startSpeechModels('live-words')
@@ -201,6 +201,7 @@ try {
     const { ctx, p } = await page(b, kit.url, { before })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
     // Straight to it, as ⌘K's Settings entry goes: it's under the Dictation tab's Advanced, opened to show it.
+    await listening(p, 'bridge-open-settings')
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'live-words' } })))
     const sec = p.locator('.modal.settings')
     await sec.locator('.st-dictation').waitFor({ timeout: 10000 })
@@ -234,6 +235,7 @@ try {
   {
     const { ctx, p } = await page(b, kit.url, { before })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+    await listening(p, 'bridge-open-settings')
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'dictation' } })))
     await p.locator('.st-dictation').waitFor({ timeout: 10000 })
     const sec = await advanced(p)

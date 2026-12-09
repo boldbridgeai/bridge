@@ -28,7 +28,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, TEST, ROOT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, TEST, ROOT, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('meeting-handoff')
 const model = await startModel('meeting-handoff')
@@ -311,6 +311,7 @@ try {
   await part('the meeting on a computer', async () => {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', height: 1200 })
     await p.waitForSelector('.app', { timeout: 15000 })
+    await listening(p, 'bridge-open-meeting')
     await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), M1.id)
     await p.locator('.mt-items .mt-item').first().waitFor({ timeout: 15000 })
     const line = await until(async () => (await p.locator('.mt-handon').first().innerText().catch(() => '')) || null, 10000)

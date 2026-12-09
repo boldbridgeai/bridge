@@ -23,7 +23,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { startKit, startRelay, checks, until, browser, page, shot, TEST, IS_MAC } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, TEST, IS_MAC, listening } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('move-folder')
@@ -256,6 +256,7 @@ try {
     const rent = await settled(h1.paneId)
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true })
     await p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), h1.paneId)
     await until(async () => (await p.locator('.composer textarea').getAttribute('placeholder').catch(() => '')) === 'Message Rent…', 15000)
     await p.locator('.console .win-btn[aria-label="More actions"]').first().click()

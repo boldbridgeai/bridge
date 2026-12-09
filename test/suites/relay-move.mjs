@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { K, json } from '../../relay/web/link.js'
-import { ROOT, TEST, startKit, startRelay, startHostedRelay, startAccounts, checks, until, browser, shot, withoutLinkDrop } from '../lib/harness.mjs'
+import { ROOT, TEST, startKit, startRelay, startHostedRelay, startAccounts, checks, until, browser, shot, withoutLinkDrop, listening } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('relay-move')
@@ -188,6 +188,7 @@ try {
   pages.push({ ctx: s, p: sp, errors: [] })
   await sp.goto(a.url)
   await sp.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+  await listening(sp, 'bridge-open-settings')
   await sp.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'phone' } })))
   const note = sp.locator('[data-setting="relay"] [data-moved]')
   ok(!!(await note.waitFor({ timeout: 10000 }).then(() => true, () => false)) && new RegExp(`Moved here from ${ra.url.replace(/^http:\/\//, '').replace(/\./g, '\\.')}\\. Phones paired there follow this computer here`).test(await note.innerText()), 'Settings › Phone says where Studio moved from, and that its phones follow it', await note.innerText().catch(() => ''))

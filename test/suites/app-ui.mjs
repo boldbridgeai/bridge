@@ -226,10 +226,14 @@ try {
     cut = true
     await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).first().click()
     const asks = () => turned.filter((f) => /^Meetings-[\w-]+\.js$/.test(f)).length
-    ok(!!(await until(() => asks() >= 2, 10000, 200)) && !(await p.locator('.crash').count()), 'out of reach again: a view not fetched yet waits, nothing broken, and asks for its code again', { asks: asks(), crash: await p.locator('.crash').innerText().catch(() => null) })
+    // (What a broken view says, read only if there is one: reading one that isn't there waits 30 s,
+    // which kept its code out of reach that long, and the view then asked for it only every 30 s.)
+    const crash = async () => ((await p.locator('.crash').count()) ? p.locator('.crash').first().innerText() : null)
+    ok(!!(await until(() => asks() >= 2, 10000, 200)) && !(await crash()), 'out of reach again: a view not fetched yet waits, nothing broken, and asks for its code again', { asks: asks(), crash: await crash() })
     cut = false
     held = false
-    ok(!!(await until(() => p.locator('.mt-view .pane-head').first().isVisible(), 20000, 200)) && !(await p.locator('.crash').count()), 'back: it opens by itself', await p.locator('.crash').innerText().catch(() => ''))
+    // On the screen, it asks at most 5 s apart (src/lazyRetry.js): 20 s is the longest wait and a slow load.
+    ok(!!(await until(() => p.locator('.mt-view .pane-head').first().isVisible(), 20000, 200)) && !(await crash()), 'back: it opens by itself', { asks: asks(), crash: await crash() })
     await shot(p, `${tag}views-back`)
     await ctx.close()
   }
