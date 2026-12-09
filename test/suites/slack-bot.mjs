@@ -312,15 +312,21 @@ try {
 
   // ---------- A busy thread it isn't in ----------
   // Where it got to is kept only for threads it answers in: replies in another leave it as it was,
-  // and nothing is written for them.
+  // and nothing is written for them. (Its file also says when Slack was last heard from, stamped
+  // every 30 s while Slack talks to it: slackbot.js lived. The replies begin just before the next
+  // stamp, so it's always among what's written meanwhile.)
   const lunch = await slack.ask({ user: 'U0SAM', text: 'Lunch at noon?' })
   await sleep(3000) // (where it got to in the channel, written)
-  const keptBefore = fs.readFileSync(tokens, 'utf8')
-  const keptAt = fs.statSync(tokens).mtimeMs
+  const stamped = Number(JSON.parse(fs.readFileSync(tokens, 'utf8')).alive) || 0
+  await sleep(Math.min(30000, Math.max(0, (stamped + 29.5) * 1000 - Date.now())))
+  // (All it keeps but that stamp: the threads it follows and where it got to in each conversation.)
+  const kept = () => { const { alive, ...rest } = JSON.parse(fs.readFileSync(tokens, 'utf8')); return rest }
+  const keptBefore = kept()
   for (let i = 0; i < 6; i++) await slack.ask({ user: i % 2 ? 'U0SAM' : 'U0EVE', thread: lunch.ts, text: `Pizza or tacos? ${i}` })
   await sleep(3000)
-  const keptAfter = JSON.parse(fs.readFileSync(tokens, 'utf8'))
-  ok(fs.readFileSync(tokens, 'utf8') === keptBefore && fs.statSync(tokens).mtimeMs === keptAt && !Object.keys(keptAfter.threads || {}).some((k) => k.endsWith(lunch.ts)), 'replies in a busy thread it isn\'t in: where it got to isn\'t written, nor that thread kept track of', Object.keys(keptAfter.threads || {}))
+  const keptAfter = kept()
+  const moved = Object.keys({ ...keptBefore, ...keptAfter }).filter((k) => JSON.stringify(keptBefore[k]) !== JSON.stringify(keptAfter[k]))
+  ok(!moved.length && !Object.keys(keptAfter.threads || {}).some((k) => k.endsWith(lunch.ts)), 'replies in a busy thread it isn\'t in: where it got to isn\'t written, nor that thread kept track of', { moved, threads: Object.keys(keptAfter.threads || {}) })
   ok(!keptAfter.threads?.['C0LAUNCH:1600000000.000100'] && Object.keys(keptAfter.threads || {}).every((k) => [q1.ts, q3.ts].some((t) => k.endsWith(t))), 'it keeps track only of the threads it answers in: one long quiet is let go of', keptAfter.threads)
   ok(!(await convs('b1', 'Pizza')).length, 'and nothing of it is in its record')
 
