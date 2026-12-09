@@ -87,6 +87,7 @@ await new Promise((res) => anthSrv.listen(anthPort, '127.0.0.1', res))
 const model = await startModel('model-jobs')
 const ollama = await startLocalModel('model-jobs', 'ollama', [{ name: 'gemma3:4b', context: 32768, loaded: 32768, thinks: false, params: '4B' }])
 const kit = await startKit('model-jobs', {
+  window: true, // (a meeting is deleted from the app's own window: server/index.js deletePerson)
   env: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1`, ANTHROPIC_API_KEY: 'sk-ant-test', BRIDGE_ANTHROPIC_URL: `http://127.0.0.1:${anthPort}`, OLLAMA_HOST: ollama.url, LM_STUDIO_BASE_URL: 'http://127.0.0.1:9/v1' },
   config: { meetings: { autoSummary: false, cleanup: false, nameSpeakers: false } },
 })
@@ -188,7 +189,7 @@ try {
   m = await notes('Over its limit')
   last = (await jobOf('notes')).last
   ok(/over your limit for now \(Rate limited\)\. Try again later, or pick another model\.$/.test(m.summaryError || '') && !/\/model/.test(`${m.summaryError} ${last?.error} ${last?.passed?.[0]?.why}`), 'notes over its limit: the meeting and the row say why, and no "/model"', { error: m.summaryError, last })
-  await kit.api(`/meetings/${m.id}`, null, 'DELETE') // (its summary isn't tried again)
+  await kit.app(`/meetings/${m.id}`, null, 'DELETE') // (its summary isn't tried again)
   await own('notes', ['ollama:gemma3:4b'])
   anth.busy = false
   // One whose provider has no key: passed over before it's tried.

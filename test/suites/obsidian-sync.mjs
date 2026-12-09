@@ -93,7 +93,8 @@ const seed = ({ data, home }) => {
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ keepAgents: false, home: { on: false }, name: 'Tester', setupDone: true, meetings: { folder: NOTES } }))
   return { BRIDGE_DICTATION_NOTES_MS: '300' }
 }
-const kit = await startKit('obsidian-sync', { env: seed })
+// (Meetings are deleted from the app's own window: server/index.js deletePerson.)
+const kit = await startKit('obsidian-sync', { window: true, env: seed })
 const api = kit.api
 const settings = (p) => api('/settings', p, 'PATCH')
 const [Y, M, D] = localDay('2026-11-30T12:00:00.000Z')
@@ -161,7 +162,7 @@ try {
 
   await part('a deleted meeting', async () => {
     const r = await api(`/meetings/${B}/save`, {})
-    await api(`/meetings/${B}`, null, 'DELETE')
+    await kit.app(`/meetings/${B}`, null, 'DELETE')
     const marked = await until(() => r.files.every((f) => prop(read(f), 'bridge_deleted')), 10000)
     ok(marked && r.files.every((f) => fs.existsSync(f)), 'deleted in Bridge AI: its notes stay, marked bridge_deleted', r.files.map(read))
   })
@@ -295,7 +296,7 @@ try {
   await part('deleted in Bridge AI', async () => {
     const r0 = await run()
     const c = notesIn(PLUGIN).filter((x) => prop(x.text, 'meeting_id') === C)
-    await api(`/meetings/${C}`, null, 'DELETE')
+    await kit.app(`/meetings/${C}`, null, 'DELETE')
     const r = await run()
     ok(c.length && r.marked >= 1 && c.every((x) => prop(read(x.file), 'bridge_deleted') && fs.existsSync(x.file)), 'a meeting deleted in Bridge AI: the plugin keeps its notes, marked bridge_deleted', { r0, r, c: c.map((x) => x.file) })
   })

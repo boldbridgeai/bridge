@@ -35,6 +35,7 @@ let kit = null
 try {
   let bin = null
   kit = await startKit('meet-sound', {
+    window: true, // (a meeting is deleted from the app's own window: server/index.js deletePerson)
     env: ({ bin: b }) => {
       bin = b
       fs.writeFileSync(path.join(b, 'ffmpeg-standin.cjs'), FFMPEG)
@@ -70,7 +71,7 @@ try {
   const A = await meeting('Deleted later')
   const a = await sound(A.id)
   ok(a.status === 200 && cachedOf(A.id).some((f) => f.endsWith('.m4a')), 'a meeting\'s sound is made into the cache', { a, cached: cachedOf(A.id) })
-  await api(`/meetings/${A.id}`, null, 'DELETE')
+  await kit.app(`/meetings/${A.id}`, null, 'DELETE')
   ok(!cachedOf(A.id).length, 'the meeting deleted: nothing of its sound stays in the cache', cachedOf(A.id))
 
   const B = await meeting('Earlier part')
@@ -86,7 +87,7 @@ try {
   const before = runs().length
   const asked = sound(D.id)
   ok(!!(await until(() => runs().slice(before).some((x) => x.start), 10000, 50)), 'its sound is being made')
-  await api(`/meetings/${D.id}`, null, 'DELETE')
+  await kit.app(`/meetings/${D.id}`, null, 'DELETE')
   const d = await asked
   await sleep(200)
   ok(!cachedOf(D.id).length, 'deleted while its sound was being made: nothing of it is kept once it\'s made', { d: d.status, cached: cachedOf(D.id) })

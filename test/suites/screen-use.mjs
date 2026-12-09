@@ -25,7 +25,8 @@
 //   everywhere it shows: the badge's list, the cards' list, a notification to the phone saying which
 //     agent, for what, with Stop;
 //   while an agent has the screen, what widens access from Studio's windows (Allow, the password,
-//     another @screen, Pass It's settings) waits for someone at Studio;
+//     another @screen, Pass It's settings) waits for someone at Studio, and so does deleting a
+//     meeting or its video;
 //   from the phone: control off at Studio, said; on, the password asked (a wrong one counted), Ask
 //     Here First (Deny, Allow), the nonce its ready gave carried by its message, good once (a wrong
 //     one refused), a session of its own that may control the screen enough only with that
@@ -215,7 +216,8 @@ try {
   for (const f of [inputs, `${inputs}.local`, pushed]) fs.rmSync(f, { force: true })
   let keys = null
   const studio = await startKit('screen-use-studio', {
-    config: { remoteScreen: { on: true } },
+    // (A meeting's video kept whatever this computer has free: a meeting deleted, below.)
+    config: { remoteScreen: { on: true }, meetings: { videoKeepFreeGB: 0 } },
     env: ({ bin, data }) => {
       keys = appKeysFor(bin)
       fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rs.relayFile))
@@ -480,6 +482,16 @@ try {
     // (Pass It's settings: Copy Here, Paste There could have what's copied on Studio sent on.)
     const pass = await appCall('/passit/settings', { phonesTake: true }, 'PUT').catch((e) => e)
     ok(pass.status === 403 && pass.j?.code === 'agentScreen' && (await studio.api('/passit')).settings.phonesTake === false, 'Pass It\'s settings changed from Studio\'s window, with nobody there lately: refused while an agent has the screen', pass.j)
+    // (Deleting a meeting, several from the list or a meeting's video: for good, server/index.js
+    // deletePerson. An agent could press Delete there.)
+    const M = await studio.api('/meetings', { title: 'Kept while an agent has the screen', call: false })
+    const mv = await studio.api(`/meetings/${M.id}/videos`, { type: 'video/mp4', sound: 'mic' })
+    await fetch(`${studio.url}/api/meetings/${M.id}/videos/${mv.id}?seq=0&s=2`, { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: Buffer.alloc(500, 1) })
+    await studio.api(`/meetings/${M.id}/videos/${mv.id}/end`, { seconds: 2 })
+    await studio.api(`/meetings/${M.id}/stop`, {})
+    const mFile = path.join(studio.data, 'meetings', M.id, `video-${mv.id}.mp4`)
+    const dels = [await asApp(`/meetings/${M.id}`, null, 'DELETE'), await asApp('/meetings/bulk', { ids: [M.id], action: 'delete' }), await asApp(`/meetings/${M.id}/videos/${mv.id}`, null, 'DELETE')]
+    ok(dels.every((r) => r.status === 403 && r.code === 'agentScreen' && /An agent is using Studio's screen, so this is done only by someone at Studio itself/.test(r.error || '')) && (await studio.api('/meetings')).meetings.some((x) => x.id === M.id) && fs.existsSync(mFile), "deleting a meeting, several from the list or a meeting's video, from Studio's window with nobody there lately: refused while an agent has the screen, and nothing goes", dels)
     const B = await launch('Second')
     const g2 = await asApp(`/agents/${enc(B.pane)}/prompt`, { text: '@screen look too' })
     ok(g2.status !== 200 && g2.code === 'screenUse' && /An agent is using this screen now: only someone at Studio gives another one the screen/.test(g2.error || ''), 'another @screen from Studio\'s window, with nobody there lately: refused, saying why (an agent could type it there)', g2)
@@ -498,6 +510,9 @@ try {
     ok(pw2.password === true, 'someone at Studio: the password is set', pw2)
     const pass2 = await appCall('/passit/settings', { phonesTake: true }, 'PUT')
     ok(pass2.phonesTake === true, 'and Pass It\'s settings change', pass2)
+    const delV = await asApp(`/meetings/${M.id}/videos/${mv.id}`, null, 'DELETE')
+    const delM = await asApp(`/meetings/${M.id}`, null, 'DELETE')
+    ok(delV.status === 200 && delM.status === 200 && !fs.existsSync(mFile) && !(await studio.api('/meetings')).meetings.some((x) => x.id === M.id), 'and the meeting\'s video and the meeting are deleted', [delV, delM])
     const tab = (await agentOf(B.pane))?.tabId
     if (tab) await studio.api(`/tabs/${enc(tab)}/close`, {}).catch(() => {})
   })

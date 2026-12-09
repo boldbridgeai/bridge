@@ -62,6 +62,7 @@ const DAY = 864e5
 const term = (o) => ({ id: Math.random().toString(16).slice(2, 10), heard: [], also: [], note: '', source: 'learned', seen: 1, meetings: [], updatedAt: new Date().toISOString(), ...o })
 const model = await startModel('meeting-tags')
 const kit = await startKit('meeting-tags', {
+  window: true, // (a meeting is deleted from the app's own window: server/index.js deletePerson)
   env: ({ data }) => {
     fs.mkdirSync(path.join(data, 'meetings'), { recursive: true })
     fs.writeFileSync(path.join(data, 'meetings', 'memory.json'), JSON.stringify({ terms: [
@@ -134,7 +135,7 @@ try {
   const untagged = (await kit.api(`/meetings/${U.id}`)).assistItems.find((x) => x.kind === 'answer' && /discount/.test(x.q))
   ok(!!untagged && untagged.sources[0]?.id === P2.id, '(a meeting with no tags answers from the meeting with the most of its words, Altura\'s)', untagged)
   await kit.api(`/meetings/${U.id}/stop`, {})
-  await kit.api(`/meetings/${U.id}`, null, 'DELETE')
+  await kit.app(`/meetings/${U.id}`, null, 'DELETE')
 
   // AI Assist: a look, then a question about what was agreed.
   await kit.api(`/meetings/${C.id}/assist`, { on: true })

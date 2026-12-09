@@ -3529,15 +3529,30 @@ app.post('/api/speech/models/:id', wrap(async (req) => { speech.fetchModel(req.p
 app.delete('/api/speech/models/:id', wrap(async (req) => { await speech.removeModel(req.params.id); return speech.status(cfg) }))
 // What earlier versions downloaded for whisper.cpp, which nothing uses now: removed when you say.
 app.delete('/api/speech/earlier', wrap(async () => { await speech.removeEarlier(); return speech.status(cfg) }))
-// The list without each meeting's pictures and files (counts only): they can be long.
-app.get('/api/meetings', wrap(() => {
+// Deleting a meeting, or a meeting's video (meetings.js remove, meetvideo.js remove), is for good:
+// a person's press only, as signing checks it (personOf: this computer's own app window, or a phone
+// of yours paired here, kept and let in; while an agent has this screen, with someone at it). Never
+// a program with the key (Chief of Staff's `bridge`, `bridge-ai mcp`, a bot's tools, Terminal), an
+// agent, a browser tab, a phone not kept yet, another of your computers or Tailscale. (Bridge AI's
+// own tidying, a file's transcript stopped before it's made: meetfiles.js, as it was.)
+// (A phone paired and not kept yet is told to keep it: keepFirst.)
+const keepFirst = (req) => { const d = relay.deviceOf(provenDevice(req)); return !!d && d.kind !== 'computer' && !!d.fresh }
+function deleteNo(req, what) {
+  if (keepFirst(req)) return `Keep this phone in Bridge AI on ${relay.thisName()} first: only you can delete ${what}, there or on a phone it keeps.`
+  return `Only you can delete ${what}: do it in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it. Not from a browser tab, a program or an agent.`
+}
+const deletePerson = (req, what) => { if (!personOf(req)) throw Object.assign(new Error(deleteNo(req, what)), { status: 403, code: 'person' }) }
+// The list without each meeting's pictures and files (counts only): they can be long. canDelete:
+// whether the one asking may delete (deletePerson), for the page to say where it's done instead
+// (and keepFirst, on a phone not kept yet).
+app.get('/api/meetings', wrap((req) => {
   const list = meetings.list()
   insightsByItself(list)
   const auto = featureOn('meeting-insights') && meetInsights.autoOn()
   // mergeHint: the meeting one is the rest of (recorded during the same event, or just after), to
   // offer merging them.
   const hints = meetings.mergeHints(list)
-  return { meetings: list.map(({ captures, links, ...m }) => ({ ...m, pictures: captures?.length || 0, files: links?.length || 0, ...(hints[m.id] ? { mergeHint: hints[m.id] } : {}) })), folder: meetings.folder(), kinds: Object.entries(meetings.KINDS).map(([id, k]) => ({ id, label: k.label })), ...(auto && !auto.said ? { insightsOn: { at: auto.at, meetings: auto.meetings } } : {}) }
+  return { meetings: list.map(({ captures, links, ...m }) => ({ ...m, pictures: captures?.length || 0, files: links?.length || 0, ...(hints[m.id] ? { mergeHint: hints[m.id] } : {}) })), folder: meetings.folder(), kinds: Object.entries(meetings.KINDS).map(([id, k]) => ({ id, label: k.label })), ...(auto && !auto.said ? { insightsOn: { at: auto.at, meetings: auto.meetings } } : {}), canDelete: !!personOf(req, { look: true }), ...(keepFirst(req) ? { keepFirst: true } : {}), computer: relay.thisName() }
 }))
 // The notes written before it from its calendar entry, and its template (picked then, or now, or the
 // one its name picks), come with it (meetnotes.js begin).
@@ -3572,7 +3587,7 @@ app.post('/api/meetings/screen-log', wrap((req) => { console.log(meetings.screen
 app.post('/api/meetings/combine', wrap((req) => meetings.combine([].concat(req.body?.ids || []).map(String).slice(0, 100), { title: req.body?.title })))
 // Several at once, from the list: delete, save as notes, write the summary again, archive, put in a
 // folder, or the action items of all of them to the chief in one go. A meeting still recording is
-// left alone.
+// left alone. Delete: a person's press only (deletePerson), or none of them goes.
 app.post('/api/meetings/bulk', wrap(async (req) => {
   const ids = [...new Set([].concat(req.body?.ids || []).map(String))].slice(0, 500)
   const action = String(req.body?.action || '')
@@ -3595,7 +3610,7 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
   // A combined meeting goes before the meetings in it: deleting those first would separate it, and
   // it would then be said not to be there.
   const whole = (id) => { try { return meetings.get(id).parts ? 1 : 0 } catch { return 0 } }
-  if (action === 'delete') ids.sort((a, b) => whole(b) - whole(a))
+  if (action === 'delete') { deletePerson(req, 'meetings'); ids.sort((a, b) => whole(b) - whole(a)) }
   for (const id of ids) {
     try {
       if (action === 'delete') { if (busy(id)) throw new Error('Still recording'); meetings.remove(id) }
@@ -4196,7 +4211,8 @@ app.get('/api/meetings/:id/videos/:vid', (req, res) => {
     res.sendFile(file, { dotfiles: 'allow' }) // in the data folder, ~/.bridge-ai
   } catch (e) { res.status(404).json({ error: e.message }) }
 })
-app.delete('/api/meetings/:id/videos/:vid', wrap((req) => meetVideo.remove(req.params.id, req.params.vid)))
+// Delete video, to make room (the rest of the meeting stays): a person's press only (deletePerson).
+app.delete('/api/meetings/:id/videos/:vid', wrap((req) => { deletePerson(req, "a meeting's video"); return meetVideo.remove(req.params.id, req.params.vid) }))
 app.post('/api/meetings/:id/videos/:vid/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetVideo.reveal(req.params.id, req.params.vid) }))
 // The call's sound as Bridge AI records it (a Mac), as it comes, for that video's sound: 16 kHz
 // mono 16-bit samples, until the page lets go.
@@ -4324,7 +4340,8 @@ app.post('/api/meetings/:id/handoff', wrap((req) => meetItems.run(req.params.id,
 app.get('/api/meetings/:id/since', wrap((req) => meetWork.since(meetings.get(req.params.id))))
 app.get('/api/meetings/:id/suggest', wrap((req) => meetings.suggest(req.params.id, { ask: req.query.ask === '1' })))
 app.post('/api/meetings/:id/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealSaved(req.params.id, req.body?.format || null) }))
-app.delete('/api/meetings/:id', wrap((req) => meetings.remove(req.params.id)))
+// Deleted for good: a person's press only (deletePerson).
+app.delete('/api/meetings/:id', wrap((req) => { deletePerson(req, 'meetings'); return meetings.remove(req.params.id) }))
 // The action items (all of them, or the ones given), on the chief of staff's task list, and the
 // chief told once about all of them. Each item keeps its task, to show what became of it.
 app.post('/api/meetings/:id/chief', wrap(async (req) => {

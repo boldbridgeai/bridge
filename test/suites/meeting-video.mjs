@@ -18,15 +18,19 @@
 // watched and recorded), the screen's size so far, a click stopping it (what was recorded kept, the
 // meeting's sound recording on), and Record screen again; a phone seeing it and stopping it; the
 // disk nearly full said on the card once, with the sound going on. Delete video takes the video
-// alone: the sound, transcript and pictures stay.
+// alone: the sound, transcript and pictures stay. Only you delete one: from the app's own window on
+// "Studio" or a phone paired with it and kept (through a relay stand-in); everyone else is refused
+// and the video stays (askers.mjs); in a browser tab the Video view says where it's done instead.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, IS_MAC } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, withoutCutOff, asWindow, IS_MAC } from '../lib/harness.mjs'
+import { askers } from '../lib/askers.mjs'
 
 const { ok, skip, done } = checks('meeting-video')
 // A disk with room enough whatever this computer has free; the tests set less room themselves.
 // (BRIDGE_STRAIN_LINGER_MS: how long the computer counts as strained after it eases; a minute in the app.)
-const kit = await startKit('meeting-video', { config: { meetings: { videoKeepFreeGB: 0 } }, env: { BRIDGE_STRAIN_LINGER_MS: '500' } })
+const relay = await startRelay('meeting-video')
+const kit = await startKit('meeting-video', { window: true, config: { meetings: { videoKeepFreeGB: 0 } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_STRAIN_LINGER_MS: '500' } } })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const api = kit.api
@@ -110,10 +114,25 @@ try {
     // meeting, stopped a moment ago, can still be saving meeting.json as the folder is read.
     const files = async () => (await until(() => { const l = fs.readdirSync(dirOf(A.id)).filter((f) => f !== 'videos.json').sort(); return l.some((f) => f.endsWith('.tmp')) ? null : l }, 5000, 50)) || fs.readdirSync(dirOf(A.id)).filter((f) => f !== 'videos.json').sort()
     const rest = (await files()).filter((f) => f !== 'video-1.webm')
-    await api(`/meetings/${A.id}/videos/${v.id}`, null, 'DELETE')
-    const left = await files()
-    ok(!fs.existsSync(file) && !(await api(`/meetings/${A.id}`)).videos.some((y) => y.id === v.id), 'Delete video takes its file and its entry')
-    ok(JSON.stringify(left) === JSON.stringify(rest) && rest.includes('audio-you.wav') && rest.includes('transcript.jsonl'), "and nothing else: the meeting's sound, transcript and pictures stay", { rest, left })
+    // Only you delete one (askers.mjs), as a meeting (meetings-api): everyone else is refused, saying
+    // where it's done, and the video stays.
+    const who = await askers(kit, relay)
+    try {
+      const kept = async (id) => fs.existsSync(path.join(dirOf(A.id), `video-${id}.${id === v.id ? 'webm' : 'mp4'}`)) && (await api(`/meetings/${A.id}`)).videos.some((y) => y.id === id)
+      for (const [name, ask] of Object.entries(who.refused)) {
+        const r = await ask('DELETE', `/api/meetings/${A.id}/videos/${v.id}`)
+        const said = name === 'a phone not kept yet' ? /^Keep this phone in Bridge AI on Studio first: only you can delete a meeting's video, there or on a phone it keeps\.$/ : /^Only you can delete a meeting's video: do it in the Bridge AI app on Studio, or on a phone paired with it\. Not from a browser tab, a program or an agent\.$/
+        // (The agents' key opens three routes of its own, not this one: turned away before it.)
+        const no = name === "an agent with the agents' key" ? r.status === 401 : r.status === 403 && r.json?.code === 'person' && said.test(r.json.error || '')
+        ok(no && await kept(v.id), `${name}: Delete video is refused, saying where it's done, and the video stays`, r)
+      }
+      const byWindow = await who.people["the computer's own window"]('DELETE', `/api/meetings/${A.id}/videos/${v.id}`)
+      const left = await files()
+      ok(byWindow.status === 200 && !fs.existsSync(file) && !(await api(`/meetings/${A.id}`)).videos.some((y) => y.id === v.id), "Delete video, from the computer's own app window: takes its file and its entry", byWindow)
+      ok(JSON.stringify(left) === JSON.stringify(rest) && rest.includes('audio-you.wav') && rest.includes('transcript.jsonl'), "and nothing else: the meeting's sound, transcript and pictures stay", { rest, left })
+      const byPhone = await who.people['a phone paired and kept']('DELETE', `/api/meetings/${A.id}/videos/${c.id}`)
+      ok(byPhone.status === 200 && !(await kept(c.id)), 'and from a phone paired with it and kept', byPhone)
+    } finally { who.close() }
   }
 
   // Its size, and stopped from somewhere other than the page making it (a phone): the page hears it
@@ -295,6 +314,10 @@ try {
   ok(back !== null, "and its time plays it from there", { at: await at() })
   ok(!!(await until(() => p.locator('.mt-transcript .mt-line.now', { hasText: 'Here is the first slide' }).count(), 5000)), 'the line being said as it plays is marked')
   ok(/MP4|WEBM/.test(await p.locator('.mt-video-meta').innerText()) && /Kept on this computer\./.test(await p.locator('.mt-video-meta').innerText()), 'what it is, how big and that it stays on this computer, under it', await p.locator('.mt-video-meta').innerText())
+  // In a browser tab (this page, not the app's own window), no Delete video: where that's done.
+  const whereSaid = () => p.locator('.mt-video-pane .mt-delete-where').innerText().then((x) => x.trim()).catch(() => '')
+  ok(!!(await until(async () => (await whereSaid()) === "Only you can delete a meeting's video: do it in the Bridge AI app on Studio, or on a phone paired with it.", 8000)) && !(await p.locator('.mt-video-pane button', { hasText: 'Delete video' }).count()), "in a browser tab: no Delete video, and it says where that's done", await whereSaid())
+  await shot(p, `${tag}video-delete-where`)
 
   // Remembered on this device.
   await p.reload()
@@ -319,6 +342,21 @@ try {
   // (In the header's line under its name, which a narrow window cuts short: there by its words.)
   const room = p.locator('.mt-video-room')
   ok(!!(await until(async () => /^[\d.]+ MB$/.test(((await room.count()) ? await room.first().textContent({ timeout: 1000 }).catch(() => '') : '').trim()), 10000, 200)), "the meeting's details say how big its video of the screen is", { chip: await room.first().textContent({ timeout: 1000 }).catch(() => ''), head: await p.locator('.mt-view').first().innerText().then((x) => x.slice(0, 400)).catch(() => ''), videos: (await api(`/meetings/${R2.id}`)).videos })
+  // In the app's own window: Delete video, asked first, takes it.
+  {
+    const w = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: (c) => asWindow(c, kit.windowSecret) })
+    await w.p.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
+    await until(async () => { await w.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), R2.id); return (await w.p.locator('.seg button[data-view="video"]').count()) > 0 }, 15000, 1000)
+    await w.p.locator('.seg button[data-view="video"]').click()
+    const del = w.p.locator('.mt-video-pane button', { hasText: 'Delete video' })
+    ok(!!(await until(() => del.isVisible(), 8000)) && !(await w.p.locator('.mt-video-pane .mt-delete-where').count()), "in the app's own window: Delete video, and nothing said about where", await w.p.locator('.mt-video-pane').innerText().catch(() => ''))
+    let asked = null
+    w.p.once('dialog', (d) => { asked = d.message(); d.accept() })
+    await del.click()
+    ok(!!(await until(async () => !(await api(`/meetings/${R2.id}`)).videos?.some((x) => x.bytes > 0), 8000)) && /^Delete this video of the screen\?/.test(asked || ''), 'Delete video, asked first, takes it', { asked, videos: (await api(`/meetings/${R2.id}`)).videos })
+    ok(!w.errors.length, 'no page errors in the window', w.errors)
+    await w.ctx.close()
+  }
 
   // ---------- Off ----------
   // (Settings changed on another device: this window looks again when they change here, and goes
@@ -479,5 +517,6 @@ try {
 } finally {
   await b.close()
   kit.stop()
+  relay.stop()
 }
 process.exit(done().fail ? 1 : 0)
