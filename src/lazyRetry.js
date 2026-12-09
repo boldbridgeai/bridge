@@ -4,10 +4,14 @@ import { lazy } from 'react'
 // drops (a phone's link through the relay, the computer starting again or moving to another relay).
 // React keeps a lazy part's failure for good, so that broke its view, or all of Bridge AI ("Bridge
 // AI hit an error"), with a Try again that brought the same. Now its code is asked for again a moment
-// later, 1 s and then twice as long each time, up to 30 s, until it comes, and its styles with it;
-// still not there after 4 tries (15 s), the page says a part of Bridge AI didn't load, with Reload,
-// and goes on asking (partMissing: 'waiting'; the line goes once it comes). The same error twice is
-// the browser's own answer, which it gives back each time:
+// later, 1 s and then twice as long each time, until it comes, and its styles with it: at most 5 s
+// apart while the page is on the screen (someone may be looking at it, waiting), up to 30 s while
+// it's not. And at once when the link may be back: the browser online again, the page shown again
+// or its window brought forward, the relay's link back (relay/web/shell.js says so with
+// bridge-settings) or the computer's live feed (src/api.js useFleet). Still not there after 4 tries
+// (7 s), the page says a part of Bridge AI didn't load, with Reload, and goes on asking (partMissing:
+// 'waiting'; the line goes once it comes). The same error twice is the browser's own answer, which
+// it gives back each time:
 //   - code that came and threw as it ran: said, as any error in a part is;
 //   - a download that failed, which WebKit keeps for as long as the page is open when the code is
 //     another part's too (Safari, the iPhone app): only loading the page again brings it. Nothing is
@@ -24,6 +28,16 @@ export const partMissing = {
   get: () => ([...waiting.values()].includes('kept') ? 'kept' : waiting.size ? 'waiting' : null),
   subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn) },
 }
+const SHOWN_MS = 5000 // the longest wait while the page is on the screen
+const AWAY_MS = 30000 // and while it isn't
+const shown = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+const asleep = new Set() // the waits of parts to be asked for again, each ended by calling it
+// Every part waiting for its code is asked for again now (the link may be back).
+export function askAgainNow() { for (const wake of [...asleep]) wake(true) }
+if (typeof window !== 'undefined') {
+  for (const name of ['online', 'focus', 'bridge-settings']) window.addEventListener(name, askAgainNow)
+  document.addEventListener('visibilitychange', () => { if (shown()) askAgainNow() })
+}
 export function untilLoaded(load, wait = 1000) {
   const part = {}
   const tryIt = (ms, was, tries) => restyle().then(load).then((m) => { mark(part, null); return m }, (e) => {
@@ -33,7 +47,13 @@ export function untilLoaded(load, wait = 1000) {
       return new Promise(() => {}) // until the page loads again
     }
     if (tries >= SAY_AFTER) mark(part, 'waiting')
-    return new Promise((r) => setTimeout(r, ms)).then(() => tryIt(Math.min(ms * 2, 30000), e, tries + 1))
+    return new Promise((resolve) => {
+      const wake = (now) => { clearTimeout(timer); asleep.delete(wake); resolve(now) }
+      const timer = setTimeout(wake, shown() ? Math.min(ms, SHOWN_MS) : ms)
+      asleep.add(wake)
+    }).then((now) => (now === true
+      ? tryIt(ms, e, tries) // asked for at once: not one of the 4 tries, nor a reason to wait longer
+      : tryIt(Math.min(ms * 2, AWAY_MS), e, tries + 1)))
   })
   return tryIt(wait, null, 1)
 }

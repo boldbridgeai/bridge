@@ -20,7 +20,7 @@
 //   too small to tap, off the screen or zooming.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, noServiceWorker, IS_MAC } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, noServiceWorker, IS_MAC, listening } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('meeting-notes')
 const DAY = 864e5
@@ -56,7 +56,7 @@ const settled = (id, test = (x) => x.summary && !x.summarizing && x.filled?.line
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const pages = []
 const open = async (look = {}) => { const pg = await page(b, kit.url, { ...look, before: async (c) => { await noServiceWorker(c); await look.before?.(c) } }); pages.push(pg); return pg }
-const openMeeting = async (p, id) => { await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await p.waitForSelector('.mt-view .mt-title', { timeout: 15000 }) }
+const openMeeting = async (p, id) => { await listening(p, 'bridge-open-meeting'); await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await p.waitForSelector('.mt-view .mt-title', { timeout: 15000 }) }
 let ONE_ID = null
 
 try {

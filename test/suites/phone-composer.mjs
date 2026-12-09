@@ -13,7 +13,7 @@
 // on the screen, a new line as before, the send button sending.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('phone-composer')
 const MODEL = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
@@ -149,6 +149,7 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', phone: true })
     await p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), idle.paneId)
     await until(async () => (await p.locator('.composer textarea').getAttribute('placeholder').catch(() => '')) === 'Message Billing idle…', 10000)
     const box = p.locator('.composer textarea')

@@ -52,7 +52,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import WebSocket from 'ws'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text as textOf } from '../../relay/web/link.js'
 import { captureSize, AGENT_SHOT } from '../../shared/remote.js'
@@ -847,6 +847,7 @@ try {
     await settle(A)
     const { ctx, p, errors } = await page(b, studio.url, { mode: 'light', theme: 'sky', before: (c) => asWindow(c, keys.window) })
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), A.pane)
     const box = p.locator(`textarea[data-composer="${A.pane}"]`)
     await box.waitFor({ timeout: 20000 })
@@ -922,6 +923,7 @@ try {
   await part('the message box, on a phone', async () => {
     const v = await page(b, studio.url, { mode: 'dark', theme: 'midnight', phone: true, before: (c) => asWindow(c, keys.window) })
     await v.p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await listening(v.p, 'bridge-open-agent')
     await v.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), A.pane)
     const box = v.p.locator(`textarea[data-composer="${A.pane}"]`)
     await box.waitFor({ timeout: 20000 })
@@ -955,6 +957,7 @@ try {
     ok(st.show === false, 'a Mac whose build has no input helper: no Screen row', st)
     const { ctx, p } = await page(b, bare.url, { mode: 'light', theme: 'sky', before: (c) => asWindow(c, bare.windowSecret) })
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), a.paneId)
     const box = p.locator(`textarea[data-composer="${a.paneId}"]`)
     await box.waitFor({ timeout: 20000 })

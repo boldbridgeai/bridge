@@ -32,7 +32,7 @@
 // opens it there; "More › Settings › x" is Settings from More, then its section x.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, browser, page, shot, phoneFaults, withoutCutOff, ROOT, IS_MAC } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, phoneFaults, withoutCutOff, ROOT, IS_MAC, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('phone-parity')
 
@@ -502,6 +502,7 @@ try {
     const ph = await page(b, kit.url, { phone: true })
     await ph.p.setViewportSize({ width: 375, height: 860 })
     await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
+    await listening(ph.p, 'bridge-open-settings')
     await ph.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'sharing' } })))
     const sw = ph.p.locator('.modal.settings .st-sections > .st-feature[data-setting="share-links-on"]:first-child')
     const there = await sw.waitFor({ timeout: 8000 }).then(() => true, () => false)

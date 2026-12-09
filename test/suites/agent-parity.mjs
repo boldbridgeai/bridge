@@ -22,7 +22,7 @@
 // In the browser named by BRIDGE_TEST_BROWSER (Chat and @screen); the rest through the API.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, TEST, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, TEST, IS_WIN, listening } from '../lib/harness.mjs'
 import { repliesFrom } from '../../server/termchat.js'
 
 const { ok, skip, done } = checks('agent-parity')
@@ -251,6 +251,7 @@ try {
     const a = ALL.find((x) => x.kind === 'opencode')
     const v = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true })
     await v.p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await listening(v.p, 'bridge-open-agent')
     await v.p.evaluate((paneId) => { localStorage.setItem('cc-agent-views', JSON.stringify({ [paneId]: 'chat' })); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })) }, a.paneId)
     const note = v.p.locator('.chat-term-note')
     const seen = await until(async () => /Replies show in the terminal/.test(await note.innerText().catch(() => '')) && (await v.p.locator('.chat .msg.assistant .term-reply').count()) > 0, 15000, 200)

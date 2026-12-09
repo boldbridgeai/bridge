@@ -17,7 +17,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, phoneFaults, TEST, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('mention-multi')
 const { b, which } = await browser()
@@ -61,6 +61,7 @@ try {
   // ---------- at a desk ----------
   const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
   await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+  await listening(p, 'bridge-open-agent')
   await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
   const box = p.locator(`textarea[data-composer="${pane}"]`)
   await box.waitFor({ timeout: 20000 })
@@ -249,6 +250,7 @@ try {
   {
     const dk = await page(b, kit.url, { mode: 'dark', theme: 'midnight' })
     await dk.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(dk.p, 'bridge-open-agent')
     await dk.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
     const dbox = dk.p.locator(`textarea[data-composer="${pane}"]`)
     await dbox.waitFor({ timeout: 20000 })
@@ -276,6 +278,7 @@ try {
   for (const look of [{ mode: 'dark', theme: 'midnight' }, { mode: 'light', theme: 'sky' }]) {
     const ph = await page(b, kit.url, { ...look, phone: true })
     await ph.p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await listening(ph.p, 'bridge-open-agent')
     await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
     const pbox = ph.p.locator(`textarea[data-composer="${pane}"]`)
     await pbox.waitFor({ timeout: 20000 })
@@ -335,6 +338,7 @@ try {
   {
     const { ctx: actx, p: ap, errors: aerrors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
     await ap.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(ap, 'bridge-open-agent')
     await ap.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
     const abox = ap.locator(`textarea[data-composer="${pane}"]`)
     await abox.waitFor({ timeout: 20000 })
@@ -364,6 +368,7 @@ try {
     {
       const ph = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true })
       await ph.p.waitForSelector('.tabbar button', { timeout: 20000 })
+      await listening(ph.p, 'bridge-open-agent')
       await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
       const pbox = ph.p.locator(`textarea[data-composer="${pane}"]`)
       await pbox.waitFor({ timeout: 20000 })
@@ -441,6 +446,7 @@ try {
     // The row for them all, and the end of Meetings, on a phone.
     const ph = await page(b, kit.url, { mode: 'light', theme: 'sky', phone: true })
     await ph.p.waitForSelector('.tabbar button', { timeout: 20000 })
+    await listening(ph.p, 'bridge-open-agent')
     await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
     const pbox = ph.p.locator(`textarea[data-composer="${pane}"]`)
     await pbox.waitFor({ timeout: 20000 })

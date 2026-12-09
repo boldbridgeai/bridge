@@ -34,7 +34,7 @@ import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { startKit, startModel, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, rawFetch, ROOT, OUT, appKeysFor, windowHeader, windowFetch, asWindow as windowPage } from '../lib/harness.mjs'
+import { startKit, startModel, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, rawFetch, ROOT, OUT, appKeysFor, windowHeader, windowFetch, asWindow as windowPage, listening } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
@@ -1023,6 +1023,7 @@ try {
   {
     const tab = await page(b, kit.url, { width: 1280, height: 800 })
     await tab.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+    await listening(tab.p, 'bridge-open-settings')
     await tab.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'studio' } })))
     const note = await until(async () => (await tab.p.locator('.modal.settings .sd-not-here').innerText().catch(() => '')).trim(), 8000)
     const addBtns = await tab.p.locator('.modal.settings button', { hasText: 'Add a signature' }).count()

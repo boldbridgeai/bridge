@@ -10,7 +10,7 @@
 // kept whole, scrolling sideways, not one letter a line).
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, browser, page, shot, solid, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, solid, TEST, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('chat-background')
 const kit = await startKit('chat-background')
@@ -140,6 +140,7 @@ try {
     const t = `phone ${look.theme}`
     const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true })
     await p.waitForSelector('.tabbar button', { timeout: 15000 })
+    await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), three.paneId)
     const table = p.locator('.md-table').first()
     ok(!!(await until(() => table.isVisible(), 20000)), `${t}: the reply's table is there`)

@@ -29,7 +29,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { ROOT, TEST, startKit, startHostedRelay, startAccounts, startRelay, checks, until, browser, page, shot, phoneFaults } from '../lib/harness.mjs'
+import { ROOT, TEST, startKit, startHostedRelay, startAccounts, startRelay, checks, until, browser, page, shot, phoneFaults, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('relay-hosted-ui')
 const kits = []
@@ -214,6 +214,7 @@ try {
   const a = await page(b, k.url, { mode: 'dark', theme: 'midnight' })
   pages.push(a)
   await a.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await listening(a.p, 'bridge-open-settings')
   await a.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'account' } })))
   const here = a.p.locator('.acct-here')
   await here.waitFor({ timeout: 10000 })
@@ -253,6 +254,7 @@ try {
   const u = await page(b, au.url, { mode: 'light', theme: 'sky' })
   pages.push(u)
   await u.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await listening(u.p, 'bridge-open-settings')
   await u.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'account-backup' } })))
   const urow = u.p.locator('.acct-relay')
   ok(!!(await until(async () => /starts using it by itself/.test(await urow.innerText().catch(() => '')), 10000)) && await onAccount(u.p), 'Account & Backup opens at its Account tab; asked for, the relay says this computer starts using it by itself', await urow.innerText().catch(() => ''))
@@ -269,6 +271,7 @@ try {
   const uph = await page(b, au.url, { phone: true, mode: 'dark', theme: 'midnight' })
   pages.push(uph)
   await uph.p.waitForSelector('.tabbar button', { timeout: 15000 })
+  await listening(uph.p, 'bridge-open-settings')
   await uph.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'account' } })))
   await uph.p.locator('.acct-here .ph-pair, .acct-here button:has-text("Pair")').first().waitFor({ timeout: 10000 })
   const uf = await phoneFaults(uph.p, '.st-scroll')
@@ -300,6 +303,7 @@ try {
   pages.push(d)
   d.p.on('dialog', (x) => x.accept())
   await d.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await listening(d.p, 'bridge-open-settings')
   await d.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'account' } })))
   const dhere = d.p.locator('.acct-here')
   await dhere.waitFor({ timeout: 10000 })

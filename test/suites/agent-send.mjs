@@ -17,7 +17,7 @@
 // with ↑ goes again with Enter, though ↑ leaves the caret at its start; the hint light and dark.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('agent-send')
 const kit = await startKit('agent-send')
@@ -101,6 +101,7 @@ try {
   // ---------- In the browser ----------
   const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', width: 1440, height: 900 })
   await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+  await listening(p, 'bridge-open-agent')
   await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), cx.paneId)
   const boxEl = p.locator(`textarea[data-composer="${cx.paneId}"]`)
   await boxEl.waitFor({ timeout: 20000 })
@@ -228,6 +229,7 @@ try {
       await c.route(/\/api\/config(\?|$)/, async (r) => { if (!hold.on) return r.fallback(); const res = await r.fetch(); const body = await res.text(); hold.held.push(() => r.fulfill({ status: res.status(), headers: res.headers(), body })) })
     } })
     await sw.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(sw.p, 'bridge-open-agent')
     await sw.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), cx.paneId)
     const box = sw.p.locator(`textarea[data-composer="${cx.paneId}"]`)
     await box.waitFor({ timeout: 20000 })
@@ -257,6 +259,7 @@ try {
   {
     const dk = await page(b, kit.url, { mode: 'dark', theme: 'midnight', width: 1440, height: 900 })
     await dk.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(dk.p, 'bridge-open-agent')
     await dk.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), cx.paneId)
     const box = dk.p.locator(`textarea[data-composer="${cx.paneId}"]`)
     await box.waitFor({ timeout: 20000 })

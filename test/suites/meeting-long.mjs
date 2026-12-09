@@ -25,7 +25,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
 import http from 'node:http'
-import { startKit, checks, until, sleep, browser, page, OUT, ROOT, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, OUT, ROOT, IS_WIN, listening } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('meeting-long')
 const WEBKIT = process.env.BRIDGE_TEST_BROWSER === 'webkit'
@@ -307,6 +307,7 @@ try {
       const other = await ctx.newPage()
       await other.goto(kit.url)
       await other.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
+      await listening(other, 'bridge-open-meeting')
       await other.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), B.id)
       const there = await until(() => text(other.locator('.mt-elsewhere .mt-strain')), 10000, 200)
       ok(there === hot, 'and on the meeting in another window, which has its Pause and Stop', there)

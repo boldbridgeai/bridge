@@ -30,7 +30,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, changeAnswer, IS_MAC, TEST } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, changeAnswer, IS_MAC, TEST, listening } from '../lib/harness.mjs'
 import { openStandIn } from '../stand-ins/mailbox.mjs'
 
 const { ok, skip, done } = checks('calendar')
@@ -219,7 +219,7 @@ const open = async (look = {}) => {
 }
 // Each page runs at the test's time, as the server does.
 const setUp = async (c) => { await noServiceWorker(c); if (CLOCK) await c.clock.install({ time: Date.now() + OFFSET }) }
-const openEvent = (p, e, { busy = 0 } = {}) => p.evaluate(({ d, busy }) => { window.dispatchEvent(new CustomEvent('bridge-open-event', { detail: d })); for (const t = Date.now(); Date.now() - t < busy;); }, { d: { date: ymd(e.start), id: `${e.title}|${e.start}` }, busy })
+const openEvent = async (p, e, { busy = 0 } = {}) => { await listening(p, 'bridge-open-event'); return p.evaluate(({ d, busy }) => { window.dispatchEvent(new CustomEvent('bridge-open-event', { detail: d })); for (const t = Date.now(); Date.now() - t < busy;); }, { d: { date: ymd(e.start), id: `${e.title}|${e.start}` }, busy }) }
 const keyColors = (p) => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.cal-key:not(.task)')].map((k) => [k.innerText.trim(), k.style.getPropertyValue('--c').trim()])))
 const asked = (re) => model.asked(re)
 

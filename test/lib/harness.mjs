@@ -622,16 +622,29 @@ export async function browser() {
   const pw = await import('playwright-core')
   const which = process.env.BRIDGE_TEST_BROWSER === 'webkit' ? 'webkit' : 'chromium'
   const b = await pw[which].launch(which === 'chromium' ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } : {})
-  // Each context it opens is let in to every kit (above).
+  // Each context it opens is let in to every kit (above), and its pages note what they listen for
+  // (listening, below).
   const open = b.newContext.bind(b)
   b.newContext = async (...a) => {
     const ctx = await open(...a)
     contexts.add(ctx)
     ctx.on('close', () => contexts.delete(ctx))
     await letIn(ctx)
+    await ctx.addInitScript(() => {
+      const heard = (window.__listening = new Set())
+      const add = window.addEventListener
+      window.addEventListener = function (type, ...rest) { heard.add(type); return add.call(this, type, ...rest) }
+    })
     return ctx
   }
   return { b, which }
+}
+// Once the page (or frame) listens for one of the app's window events (bridge-open-settings,
+// bridge-open-agent...): the app adds its listeners just after it first shows (its sidebar, its tab
+// bar), and one sent between the two is lost, which a slow computer leaves time for. A page whose
+// context didn't come from browser() isn't waited for.
+export async function listening(p, type, ms = 15000) {
+  await p.waitForFunction((t) => !window.__listening || window.__listening.has(t), type, { timeout: ms, polling: 100 }).catch(() => {})
 }
 // A ResizeObserver that couldn't hand over every change in one frame is reported as a page error
 // (by WebKit, now and then). It's the browser's notice, not a fault in the page.

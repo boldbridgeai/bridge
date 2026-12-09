@@ -42,7 +42,7 @@
 // native/callwatch (bin/callwatch.json says whether it's allowed) and tccutil (bin/tcc.log).
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, advanced, withoutCutOff, noServiceWorker, IS_MAC, ROOT, appKeysFor, asWindow as windowPage } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, advanced, withoutCutOff, noServiceWorker, IS_MAC, ROOT, appKeysFor, asWindow as windowPage, listening } from '../lib/harness.mjs'
 import { SECTIONS as PLACE_SECTIONS, TABS as PLACE_TABS, NO_ACCOUNTS, placeEn } from '../../shared/places.js'
 
 const { ok, done } = checks('settings-ui')
@@ -327,6 +327,7 @@ try {
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
     const at = () => p.evaluate(() => ({ nav: document.querySelector('.st-nav-item.on > span:not(.gi)')?.innerText.trim(), tab: document.querySelector('.st-tabs [role="tab"][aria-selected="true"]')?.innerText.trim() || null }))
     const lands = async (section, nav, tab, sel) => {
+      await listening(p, 'bridge-open-settings')
       await p.evaluate((s) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: s } })), section)
       return !!(await until(async () => { const a = await at(); return a.nav === nav && a.tab === tab && await p.locator(`.modal.settings .st-scroll ${sel}`).first().isVisible() }, 8000, 100))
     }
@@ -417,7 +418,7 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: asWindow })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
-    const open = async (section) => { await p.evaluate((s) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: s } })), section); await p.locator('.modal.settings .st-sections').first().waitFor({ timeout: 8000 }); await settled(p) }
+    const open = async (section) => { await listening(p, 'bridge-open-settings'); await p.evaluate((s) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: s } })), section); await p.locator('.modal.settings .st-sections').first().waitFor({ timeout: 8000 }); await settled(p) }
     await open('meetings')
     ok(await isOpen(p) === false && !(await p.locator('.st-voices, [data-setting="save-notes"]').first().isVisible()), 'Meetings: Advanced closed, what\'s in it out of sight')
     const what = await adv(p).locator('summary').innerText()
@@ -480,7 +481,7 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: asWindow })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
-    const at = async (section) => { await p.evaluate((s) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: s } })), section); await p.locator('.modal.settings .st-sections').first().waitFor({ timeout: 8000 }); await settled(p) }
+    const at = async (section) => { await listening(p, 'bridge-open-settings'); await p.evaluate((s) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: s } })), section); await p.locator('.modal.settings .st-sections').first().waitFor({ timeout: 8000 }); await settled(p) }
     const first = async (id) => (await p.locator(`.modal.settings [data-setting="${id}"]`).isVisible()) && !(await p.locator(`.modal.settings .st-adv [data-setting="${id}"]`).count())
     const where = () => p.locator('.modal.settings [data-notes-where]').innerText().catch(() => '')
     await at('meetings')
@@ -518,6 +519,7 @@ try {
     const held = []
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: async (c) => { await asWindow(c); await noServiceWorker(c); await c.route(/\/api\/(consult|subscriptions)(\?|$)/, (r) => held.push(r)) } })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+    await listening(p, 'bridge-open-settings')
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'keep-agents' } })))
     const tick = p.locator('.modal.settings [data-setting="keep-agents"] input')
     await tick.waitFor({ timeout: 8000 })
@@ -592,6 +594,7 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true, before: async (c) => { await asWindow(c); await c.route(/\/api\/(fleet|events)(\?|$)/, (r) => (letGo ? r.continue() : early.push(r))) } })
     await p.setViewportSize({ width: 375, height: 812 })
     await p.waitForSelector('.tabbar button', { timeout: 15000 })
+    await listening(p, 'bridge-open-settings')
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'meetings' } })))
     await p.locator('.modal.settings.phone .st-back').waitFor({ timeout: 8000 })
     const came = p.waitForResponse((r) => /\/api\/fleet(\?|$)/.test(r.url()), { timeout: 8000 }).then(() => true, () => false)
@@ -706,6 +709,7 @@ try {
         await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
         const states = {}
         for (const id of ['meeting-insights', 'mcp-server']) {
+          await listening(p, 'bridge-open-settings')
           await p.evaluate((s) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: s } })), id)
           await p.locator(`.modal.settings [data-setting="${id}"] input[type="checkbox"], .modal.settings [data-setting="${id}"] input[role="switch"]`).first().waitFor({ timeout: 10000 })
           await settled(p)

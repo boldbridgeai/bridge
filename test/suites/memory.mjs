@@ -39,7 +39,7 @@
 // phone left at the old More's Memory row lands there too.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, changeAnswer, noServiceWorker, OUT, ROOT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, changeAnswer, noServiceWorker, OUT, ROOT, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('memory')
 const DAY = 864e5
@@ -194,6 +194,7 @@ try {
   pages.push(deskPage)
   const p = deskPage.p
   await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await listening(p, 'bridge-open-settings')
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } })))
   const betas = p.locator('.modal.settings .st-sec', { has: p.locator('h4', { hasText: 'Beta Features' }) })
   await betas.locator('.st-check').first().waitFor({ timeout: 8000 })
