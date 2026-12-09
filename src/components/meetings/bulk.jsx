@@ -1,13 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, refetch } from '../../api.js'
+import { Menu } from '../FileExtras.jsx'
 import { TranscribeAgain } from './tools.jsx'
 import { ConfirmDelete, FolderPick, foldersOf, chiefSaid } from './actions.jsx'
+import { ExportMany, ChiefMany, toChief, chiefPut, AT_MAX } from './several.jsx'
 import { t, locale } from '../../i18n/index.js'
 
-// Lists of meetings, in the sidebar and on the Meetings page: grouped by day, and several picked at
-// once (⌘ or Ctrl-click, Shift-click for a run, or the boxes on the Meetings page) for what can be
-// done to all of them together.
+// Lists of meetings, in the sidebar and on the Meetings page: grouped by day, and several selected
+// at once (⌘ or Ctrl-click, Shift-click for a run, Select in a meeting's right-click menu, the list's
+// Select, or on a phone ⋯ › Select and the boxes) for what can be done to all of them together:
+// Export… and Send to Chief of Staff (several.jsx), and the rest under ⋯.
 
 export const day = (iso) => {
   const d = new Date(iso)
@@ -22,13 +25,16 @@ export function byDay(list) {
   return groups
 }
 
+// on: selecting (Select, or one picked), so every row shows its box, until Clear or Esc.
 export function useSelection(list) {
   const [picked, setPicked] = useState(() => new Set())
   const [anchor, setAnchor] = useState(null)
+  const [on, setOn] = useState(false)
   const ids = useMemo(() => list.map((x) => x.id), [list])
   // Only ones still in the list (one deleted elsewhere drops out).
   const sel = useMemo(() => new Set([...picked].filter((id) => ids.includes(id))), [picked, ids])
   const toggle = (id, { range = false } = {}) => {
+    setOn(true)
     setPicked((s) => {
       const n = new Set([...s].filter((x) => ids.includes(x)))
       if (range && anchor && ids.includes(anchor)) {
@@ -40,7 +46,26 @@ export function useSelection(list) {
     })
     setAnchor(id)
   }
-  return { sel, toggle, clear: () => setPicked(new Set()), all: () => setPicked(new Set(ids)) }
+  // Select (a meeting's menu): this one too, whatever's selected already.
+  const add = (id) => { setOn(true); setPicked((s) => new Set([...s].filter((x) => ids.includes(x)).concat(id))); setAnchor(id) }
+  return { sel, toggle, add, selecting: on || sel.size > 0, start: () => setOn(true), clear: () => { setPicked(new Set()); setOn(false) }, all: () => { setOn(true); setPicked(new Set(ids)) } }
+}
+// Esc clears what's selected, unless something over the list has it (a menu, a dialog, a sheet) or
+// you're typing. (The bar says it has Esc meanwhile, data-esc, so a pane made big stays big: App.jsx.)
+function useEscClears(selection) {
+  const clear = useRef(selection.clear)
+  clear.current = selection.clear
+  useEffect(() => {
+    if (!selection.selecting) return undefined
+    const k = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('.mt-dialog-back, .so-back, .ctx-menu, .menu, .modal-back, [role="dialog"]')) return
+      clear.current()
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [selection.selecting])
 }
 
 function said(action, r) {
@@ -58,15 +83,20 @@ function said(action, r) {
   return n ? `${ok}${bad}` : bad.trim()
 }
 
-// The actions for the picked meetings, in a bar under the list. list: every meeting (the picked
-// ones, and the folders in use).
+// The bar for the selected meetings, under the list: how many, Export… and Send to Chief of Staff,
+// the rest under ⋯ (save, send their action items, summarize again, combine, transcribe again, a
+// folder, archive, delete), and Clear. list: every meeting (the selected ones, and the folders in
+// use). compact: the sidebar's, its buttons by their icons.
 export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = [] }) {
-  const { sel, clear } = selection
+  const { sel, clear, selecting } = selection
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
   const [again, setAgain] = useState(false)
-  const [dialog, setDialog] = useState(null) // 'delete' | 'folder'
-  if (!sel.size && !msg) return null
+  const [dialog, setDialog] = useState(null) // 'delete' | 'folder' | 'export' | 'chief'
+  const [more, setMore] = useState(null) // where ⋯'s menu opens: { x, y }
+  const moreRef = useRef(null)
+  useEscClears(selection)
+  if (!selecting && !msg) return null
   const n = sel.size
   const picked = [...sel].map((id) => list.find((x) => x.id === id) || { id, title: t('Meeting') })
   const allArchived = picked.length > 0 && picked.every((x) => x.archived)
@@ -92,26 +122,49 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
       onOpen?.(r.id)
     } catch (e) { setMsg({ text: e.message, error: true }) } finally { setBusy(null) }
   }
-  const btn = (action, icon, label) => (
-    <button type="button" className={compact ? 'ghost-btn' : 'btn small'} onClick={() => run(action)} disabled={!!busy || !n} title={label} aria-label={label}>
-      <Icon name={busy === action ? 'refresh' : icon} size={12} className={busy === action ? 'spin' : ''} />{!compact && ` ${label}`}
-    </button>
-  )
+  // Into Chief of Staff's message box (several.jsx): more than AT_MAX are said first.
+  const chief = async (asOne = false) => {
+    if (n > AT_MAX && !asOne) { setDialog('chief'); return }
+    setBusy('send'); setMsg(null)
+    try { const r = await toChief(picked, { asOne }); clear(); setMsg({ text: chiefPut(r), error: false }) } catch (e) { setMsg({ text: e.message, error: true }) } finally { setBusy(null) }
+  }
+  const rest = [
+    { icon: 'download', label: t('Save as notes'), run: () => run('save') },
+    { icon: 'helm', label: t('Send action items to Chief of Staff'), run: () => run('chief') },
+    { icon: 'wand', label: t('Summarize again'), run: () => run('summarize') },
+    n > 1 && { icon: 'layers', label: t('Combine'), title: t('Combine them into one meeting with a summary across them. Each one stays as it is.'), run: combine },
+    { icon: 'refresh', label: t('Transcribe again'), run: () => setAgain(true) },
+    'sep',
+    { icon: 'folder', label: t('Move to a folder'), run: () => setDialog('folder') },
+    allArchived ? { icon: 'archive', label: t('Unarchive'), run: () => run('unarchive') } : { icon: 'archive', label: t('Archive'), run: () => run('archive') },
+    { icon: 'trash', label: t('Delete'), danger: true, run: () => setDialog('delete') },
+  ].filter(Boolean)
+  // ⋯ opens its menu above it, the bar being at the foot of the list (a row is 30 px, 44 on a phone).
+  const openMore = () => {
+    const r = moreRef.current?.getBoundingClientRect()
+    if (!r) return
+    const row = matchMedia('(max-width: 899px), (pointer: coarse)').matches ? 44 : 30
+    const h = rest.filter((x) => x !== 'sep').length * row + rest.filter((x) => x === 'sep').length * 9 + 10
+    setMore({ x: r.right - 230, y: r.top - h - 6 })
+  }
+  const busyIcon = (key, icon) => <Icon name={busy === key ? 'refresh' : icon} size={12} className={busy === key ? 'spin' : ''} />
+  const cls = compact ? 'ghost-btn' : 'btn small'
+  const label = (s) => !compact && <span className="mt-bulk-word">{s}</span>
   return (
-    <div className={`mt-bulk${compact ? ' compact' : ''}`} role="toolbar" aria-label={t('Picked meetings')}>
-      {n > 0 && <>
-        <b className="mt-bulk-n">{t('{n} picked', { n })}</b>
-        {btn('save', 'download', t('Save as notes'))}
-        {btn('chief', 'helm', t('Send action items to Chief of Staff'))}
-        {btn('summarize', 'wand', t('Summarize again'))}
-        {n > 1 && <button type="button" className={`${compact ? 'ghost-btn' : 'btn small'} mt-combine`} onClick={combine} disabled={!!busy} title={t('Combine them into one meeting with a summary across them. Each one stays as it is.')} aria-label={t('Combine')}><Icon name={busy === 'combine' ? 'refresh' : 'layers'} size={12} className={busy === 'combine' ? 'spin' : ''} />{!compact && ` ${t('Combine')}`}</button>}
-        <button type="button" className={compact ? 'ghost-btn' : 'btn small'} onClick={() => setAgain(true)} disabled={!!busy || !n} title={t('Transcribe again')} aria-label={t('Transcribe again')}><Icon name="refresh" size={12} />{!compact && ` ${t('Transcribe again')}`}</button>
-        <button type="button" className={compact ? 'ghost-btn' : 'btn small'} onClick={() => setDialog('folder')} disabled={!!busy || !n} title={t('Move to a folder')} aria-label={t('Move to a folder')}><Icon name="folder" size={12} />{!compact && ` ${t('Folder')}`}</button>
-        {allArchived ? btn('unarchive', 'archive', t('Unarchive')) : btn('archive', 'archive', t('Archive'))}
-        <button type="button" className={compact ? 'ghost-btn' : 'btn small'} onClick={() => setDialog('delete')} disabled={!!busy || !n} title={t('Delete')} aria-label={t('Delete')}><Icon name="trash" size={12} />{!compact && ` ${t('Delete')}`}</button>
-        <button type="button" className="ghost-btn mt-bulk-x" onClick={() => { clear(); setMsg(null) }} aria-label={t('Unpick all')} title={t('Unpick all')}><Icon name="x" size={12} /></button>
+    <div className={`mt-bulk${compact ? ' compact' : ''}`} role="toolbar" aria-label={t('Selected meetings')} data-esc={selecting ? '' : undefined}>
+      {selecting && <>
+        <b className="mt-bulk-n" aria-live="polite">{n === 0 ? t('Select meetings to export or send') : n === 1 ? t('1 meeting selected') : t('{n} meetings selected', { n })}</b>
+        <span className="mt-bulk-acts">
+          <button type="button" className={`${cls} mt-bulk-export`} onClick={() => setDialog('export')} disabled={!!busy || !n} title={t('Export…')} aria-label={t('Export…')}>{busyIcon('export', 'export')}{label(t('Export…'))}</button>
+          <button type="button" className={`${cls} mt-bulk-chief`} onClick={() => chief()} disabled={!!busy || !n} title={t('Send to Chief of Staff')} aria-label={t('Send to Chief of Staff')}>{busyIcon('send', 'helm')}{label(t('Send to Chief of Staff'))}</button>
+          <button type="button" ref={moreRef} className={`${cls} mt-bulk-more`} onClick={openMore} disabled={!!busy || !n} title={t('More')} aria-label={t('More')} aria-haspopup="menu" aria-expanded={!!more}>{busy && !['send', 'export'].includes(busy) ? busyIcon(busy, 'more') : <Icon name="more" size={12} />}</button>
+        </span>
+        <button type="button" className={`${compact ? 'ghost-btn' : 'ghost-btn small'} mt-bulk-x`} onClick={() => { clear(); setMsg(null) }} title={n ? t('Clear') : t('Done')} aria-label={n ? t('Clear') : t('Done')}>{compact ? <Icon name="x" size={12} /> : n ? t('Clear') : t('Done')}</button>
       </>}
+      {more && <Menu x={more.x} y={more.y} className="mt-bulk-menu" items={rest} onClose={() => setMore(null)} />}
       {again && <TranscribeAgain ids={[...sel]} onClose={() => setAgain(false)} onDone={(text) => setMsg({ text })} />}
+      {dialog === 'export' && <ExportMany items={picked} onClose={() => setDialog(null)} />}
+      {dialog === 'chief' && <ChiefMany items={picked} onClose={() => setDialog(null)} onSend={() => chief(true)} />}
       {dialog === 'delete' && <ConfirmDelete items={picked} onClose={() => setDialog(null)} onDone={(action, r) => { setMsg({ text: said(action, r), error: !r.done.length }); if (action === 'delete') onDeleted?.(r.done); clear() }} />}
       {dialog === 'folder' && <FolderPick items={picked} folders={foldersOf(list)} onClose={() => setDialog(null)} onDone={(text) => { setMsg({ text }); clear() }} />}
       {msg && <p className={`small mt-bulk-msg ${msg.error ? 'error-text' : 'muted'}`} role="status">{msg.text}{!n && <button type="button" className="link-btn" onClick={() => setMsg(null)}>{` ${t('OK')}`}</button>}</p>}

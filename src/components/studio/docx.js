@@ -7,7 +7,8 @@ import { docxStyles } from './look.js'
 // file that's already there is saved by ooxml.js, which keeps all of it. look: the fonts, sizes and
 // colours to give it (look.js). A heading stays on the page with what follows it. A meeting's export
 // (meetings/exporting.js) adds a few of its own: a muted mark (a time, in grey), a paragraph kept
-// whole on one page (keep), and a picture's caption under it, never a page apart.
+// whole on one page (keep), a picture's caption under it, never a page apart, and a heading on a new
+// page (newPage: each meeting of several exported together).
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6]
 
 function runs(nodes = [], extra = {}) {
@@ -54,7 +55,7 @@ function blocks(nodes = [], ctx = { list: null, level: 0 }) {
   const out = []
   for (const n of nodes) {
     switch (n.type) {
-      case 'heading': out.push(new Paragraph({ heading: HEADINGS[(n.attrs?.level || 1) - 1], keepNext: true, children: runs(n.content) })); break
+      case 'heading': out.push(new Paragraph({ heading: HEADINGS[(n.attrs?.level || 1) - 1], keepNext: true, ...(n.attrs?.newPage ? { pageBreakBefore: true } : {}), children: runs(n.content) })); break
       case 'paragraph': out.push(new Paragraph({ children: runs(n.content), ...(n.attrs?.keep ? { keepLines: true } : {}) })); break
       // A list item's first paragraph carries its bullet or number; what follows in it is indented
       // under it, and a list inside it is a level down.

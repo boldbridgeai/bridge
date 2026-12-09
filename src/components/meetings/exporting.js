@@ -16,8 +16,8 @@ import { iosApp, androidApp, download, toIphone, toPhone, canDownload } from '..
 import { t } from '../../i18n/index.js'
 
 const TYPES = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pdf: 'application/pdf' }
-const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
-const revealLabel = () => (/Mac/.test(navigator.userAgent) ? t('Show in Finder') : /Windows/.test(navigator.userAgent) ? t('Show in Explorer') : t('Show in file manager'))
+export const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
+export const revealLabel = () => (/Mac/.test(navigator.userAgent) ? t('Show in Finder') : /Windows/.test(navigator.userAgent) ? t('Show in Explorer') : t('Show in file manager'))
 
 // A picture in the file: a JPEG (as it is, when it is one) no bigger than 2,000 px a side, shown no
 // wider than the page (600 px: A4 less Word's margins) nor taller (860 px). wide: a picture of the
@@ -65,8 +65,9 @@ export async function picture(url, wide = false) {
 // turn under who spoke and when ("Priya Shah  0:12"), kept on one page with its first line; a
 // picture of the screen as wide as the page with its time and note under it, never a page apart
 // (caption); a note you wrote then, set apart as a quote. lost: pictures that couldn't be read,
-// left out with their caption.
-async function docOf(id, r) {
+// left out with their caption. shift: its headings that many levels down (one of several meetings
+// exported together, under the document's title); newPage: on a page of its own.
+async function docOf(id, r, { shift = 0, newPage = false } = {}) {
   const [{ generateJSON }, { default: StarterKit }, { default: ImageNode }, { TaskList, TaskItem }, { Table, TableRow, TableCell, TableHeader }, { marked }, { clean }] = await Promise.all([
     import('@tiptap/core'), import('@tiptap/starter-kit'), import('@tiptap/extension-image'), import('@tiptap/extension-list'), import('@tiptap/extension-table'), import('marked'), import('../../markdown.js'),
   ])
@@ -81,8 +82,10 @@ async function docOf(id, r) {
     box.remove()
   }
   const doc = generateJSON(clean(dom.body.innerHTML), [StarterKit, ImageNode, TaskList, TaskItem, Table, TableRow, TableCell, TableHeader])
+  if (shift) for (const n of doc.content) if (n.type === 'heading') n.attrs = { ...n.attrs, level: Math.min(6, (n.attrs?.level || 1) + shift) }
+  if (newPage && doc.content[0]?.type === 'heading') doc.content[0].attrs = { ...doc.content[0].attrs, newPage: true }
   for (const l of r.timeline || []) {
-    if (l.head != null) { doc.content.push({ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: l.head || ' ' }] }); continue }
+    if (l.head != null) { doc.content.push({ type: 'heading', attrs: { level: 3 + shift }, content: [{ type: 'text', text: l.head || ' ' }] }); continue }
     const label = [{ type: 'text', text: l.label, marks: [{ type: 'bold' }] }, { type: 'text', text: `  ${l.t}`, marks: [{ type: 'muted' }] }]
     if (l.kind === 'pic') { doc.content.push({ type: 'image', attrs: { src: l.pic, wide: true, caption: [...label, ...(l.text ? [{ type: 'text', text: `  ${l.text}` }] : [])] } }); continue }
     const p = { type: 'paragraph', attrs: { keep: true }, content: [...label, { type: 'hardBreak' }, { type: 'text', text: l.text }] }
@@ -116,6 +119,51 @@ export async function makeExport(id, format) {
   if (format === 'docx') data = await (await import('../studio/docx.js')).docxOf(doc)
   else ({ data, pictured } = await (await import('../studio/docpdf.js')).pdfOf(doc, { title: r.title }))
   return { data, name: `${r.name}.${format}`, type: TYPES[format], lost, pictured, rev: r.rev }
+}
+
+// Several meetings as one document (meetings.js exportMany; several.jsx asks for it): its title and
+// contents, then each meeting in the order they happened, on a page of its own, as its own export
+// has it. Made, here, and kept nowhere yet, as makeExport's. onProgress({ done, total, step }):
+// 'reading' (asking the computer), 'meeting' (done of total made, with their pictures), 'writing'
+// (the file itself); signal stops it between meetings.
+const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' })
+export async function makeExportMany(ids, format, { onProgress, signal } = {}) {
+  const say = (done, step, total = ids.length) => onProgress?.({ done, total, step })
+  say(0, 'reading')
+  const x = await api('/meetings/many/export', { method: 'POST', body: { ids } })
+  const total = x.meetings.length
+  const doc = { type: 'doc', content: [...(await docOf(null, { markdown: x.markdown })).doc.content] }
+  let lost = 0
+  for (const [i, r] of x.meetings.entries()) {
+    if (signal?.aborted) throw stopped()
+    say(i, 'meeting', total)
+    const one = await docOf(r.id, r, { shift: 1, newPage: true })
+    doc.content.push(...one.doc.content)
+    lost += one.lost
+  }
+  if (signal?.aborted) throw stopped()
+  say(total, 'writing', total)
+  let data
+  let pictured = 0
+  if (format === 'docx') data = await (await import('../studio/docx.js')).docxOf(doc)
+  else ({ data, pictured } = await (await import('../studio/docpdf.js')).pdfOf(doc, { title: x.title }))
+  if (signal?.aborted) throw stopped()
+  return { data, name: `${x.name}.${format}`, type: TYPES[format], lost, pictured, count: total }
+}
+const idsQuery = (ids) => ids.map(encodeURIComponent).join(',')
+// Kept on the computer, in the notes folder: { file }, and url, where a phone takes it from.
+export async function keepExportMany(ids, format, data) {
+  const res = await fetch(apiUrl(`/meetings/many/keep?format=${format}&ids=${idsQuery(ids)}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
+  const out = await res.json().catch(() => ({}))
+  if (!res.ok) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { saving: true })
+  return { file: out.file, url: apiUrl(`/meetings/many/kept/${format}`) }
+}
+// A Studio document of them, the Word file: { root, path } to open in Studio.
+export async function studioExportMany(ids, data) {
+  const res = await fetch(apiUrl(`/meetings/many/studio?ids=${idsQuery(ids)}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
+  const out = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`)
+  return out
 }
 
 // Make it and keep it: { file, kept } on the computer, or { name, phone } on this phone, with lost

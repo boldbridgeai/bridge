@@ -9,9 +9,10 @@ import { t, locale } from '../../i18n/index.js'
 
 // Your meetings in the sidebar, under Meetings, the way a space lists its tabs: newest first, the
 // open one marked, a dot on the one recording. Meetings in a folder are under it, and archived ones
-// under Archived, below the days; both start closed. Click opens one; ⌘ or Ctrl-click picks
-// several, Shift-click a run of them, for the actions under the list. Right-click one for the rest:
-// save, fix a word, merge it with another, a folder, archive, delete. One that's the rest of another
+// under Archived, below the days; both start closed. Click opens one; ⌘ or Ctrl-click selects
+// several, Shift-click a run of them, as Select in a meeting's right-click menu does, for the bar
+// under the list (bulk.jsx: Export…, Send to Chief of Staff and the rest). Right-click one for the
+// rest: save, fix a word, merge it with another, a folder, archive, delete. One that's the rest of another
 // (the same calendar event, or recorded just after: server meetings.js restOf) has a mark, and its
 // page offers to merge them.
 //
@@ -92,7 +93,7 @@ export default function RailMeetings({ selected, onOpen }) {
   ]
   const selection = useSelection(shown)
   const { sel, toggle, clear } = selection
-  const menu = useMeetingMenu({ list: all, onOpen, onGone: () => clear() })
+  const menu = useMeetingMenu({ list: all, onOpen, onGone: () => clear(), selection })
   if (!data) return <div className="rail-meetings"><div className="skeleton-rows pad"><div /><div /></div></div>
   const row = (x, when = timeOf(x.startedAt)) => {
     const on = selected === `view:meeting:${x.id}`
@@ -101,7 +102,7 @@ export default function RailMeetings({ selected, onOpen }) {
     const whole = x.partOf ? all.find((y) => y.id === x.partOf && y.parts?.includes(x.id)) : null
     return (
       <button type="button" key={x.id} className={`rm-row${on ? ' on' : ''}${sel.has(x.id) ? ' picked' : ''}`} aria-pressed={sel.has(x.id) || undefined}
-        title={`${x.title}\n${shortDate(x.startedAt)} ${timeOf(x.startedAt)}${x.seconds ? ` · ${length(x.seconds)}` : ''}${x.parts ? `\n${t('{n} meetings combined', { n: x.parts.length })}` : ''}${whole ? `\n${t('Part of {title}', { title: whole.title })}` : ''}${x.mergeHint ? `\n${t('The rest of {title}', { title: x.mergeHint.title })}: ${t('Open it to merge them into one meeting')}` : ''}\n${t('⌘-click to pick several, right-click for more')}`}
+        title={`${x.title}\n${shortDate(x.startedAt)} ${timeOf(x.startedAt)}${x.seconds ? ` · ${length(x.seconds)}` : ''}${x.parts ? `\n${t('{n} meetings combined', { n: x.parts.length })}` : ''}${whole ? `\n${t('Part of {title}', { title: whole.title })}` : ''}${x.mergeHint ? `\n${t('The rest of {title}', { title: x.mergeHint.title })}: ${t('Open it to merge them into one meeting')}` : ''}\n${t('⌘-click to select several, right-click for more')}`}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey) { e.preventDefault(); toggle(x.id, { range: e.shiftKey }); return }
           clear(); onOpen(x.id)

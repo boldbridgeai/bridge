@@ -3610,6 +3610,24 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
   }
   return out
 }))
+// Several meetings together, in the order they happened (meetings.js exportMany): what the page makes
+// a Word file or PDF of, then keeps here (beside your notes) or makes a Studio document of; Markdown,
+// saved here with its pictures beside it or to another device; the file saved last, for an iPhone
+// app and Show in Finder; and one file of them for an agent, in the uploads folder.
+const manyIds = (req) => [].concat(req.body?.ids ?? String(req.query.ids || '').split(',')).map(String).filter(Boolean)
+app.post('/api/meetings/many/export', wrap((req) => meetings.exportMany(manyIds(req))))
+app.post('/api/meetings/many/markdown', wrap((req) => (req.body?.save ? meetings.saveMarkdownMany(manyIds(req)) : meetings.markdownMany(manyIds(req)))))
+app.post('/api/meetings/many/keep', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.saveExportMany(manyIds(req), String(req.query.format || ''), req.body)))
+app.get('/api/meetings/many/kept/:format', (req, res) => {
+  try {
+    const file = meetings.exportedMany(req.params.format)
+    res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
+    res.download(file, path.basename(file), { dotfiles: 'allow' })
+  } catch (e) { res.status(404).json({ error: e.message }) }
+})
+app.post('/api/meetings/many/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealMany(String(req.body?.format || '')) }))
+app.post('/api/meetings/many/studio', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.studioMany(manyIds(req), req.body)))
+app.post('/api/meetings/many/for-agents', wrap((req) => meetings.forAgentsMany(manyIds(req), path.join(UPLOADS, new Date().toLocaleDateString('en-CA')))))
 // Voices in a room (voices.js): whether it's offered here, the model, what's remembered; Forget
 // voices; Download (Settings › Voice & Meetings).
 app.get('/api/meetings/voices', wrap(() => voices.status()))
