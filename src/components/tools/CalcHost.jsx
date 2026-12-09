@@ -8,13 +8,15 @@ import { lazyRetry } from '../../lazyRetry.js'
 const CalcDialog = lazyRetry(() => import('./Calculate.jsx').then((m) => ({ default: m.CalcDialog })))
 
 export default function CalcHost() {
-  const [open, setOpen] = useState(0) // a new number each time it's asked for, so it starts afresh
+  // { at, start }: at, a new number each time it's asked for, so it starts afresh; start, what to
+  // open it at, as the word to open it said (Calculate.jsx openCalc: a calculator, or a line).
+  const [open, setOpen] = useState(null)
   useEffect(() => {
     // (The phone's own, run on the phone, is PhoneHost's: src/phonetools.)
-    const on = (e) => { if (e.detail?.id === 'calc' && e.detail.where !== 'phone' && e.detail.where !== 'away') setOpen(Date.now()) }
+    const on = (e) => { if (e.detail?.id === 'calc' && e.detail.where !== 'phone' && e.detail.where !== 'away') setOpen({ at: Date.now(), start: e.detail.start || null }) }
     window.addEventListener('bridge-tool', on)
     return () => window.removeEventListener('bridge-tool', on)
   }, [])
   if (!open) return null
-  return <Suspense fallback={null}><CalcDialog key={open} onClose={() => setOpen(0)} /></Suspense>
+  return <Suspense fallback={null}><CalcDialog key={open.at} start={open.start} onClose={() => setOpen(null)} /></Suspense>
 }

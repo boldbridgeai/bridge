@@ -28,6 +28,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # model-lists checks Settings in a browser too (Chromium), and with none here it couldn't run.
+      # As test.yml does: with Ubuntu's packages when they can be fetched, else the browser alone.
+      - name: Chromium, for model-lists
+        run: |
+          if getent hosts azure.archive.ubuntu.com >/dev/null && timeout 300 npx playwright-core install --with-deps chromium; then exit 0; fi
+          echo "::warning::Ubuntu's packages couldn't be fetched, so Chromium runs without them"
+          npx playwright-core install chromium
       - name: Sync model catalog
         run: node scripts/sync-models.mjs --write
       - name: Run offline provider contract & model-list tests

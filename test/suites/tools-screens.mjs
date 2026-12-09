@@ -413,6 +413,16 @@ await part('What\'s Using Space, run', env({ BRIDGE_TOOLS_STATFS: JSON.stringify
   ok(r.tree.kids[0].name === 'Projects' && r.tree.kids[0].kids?.[0]?.name === 'app' && r.tree.kids[0].kids[0].kids?.length >= 2, 'its folders three deep, to open one inside another', r.tree.kids[0])
   ok(/holds [\d.]+ MB in \d+ files/.test(c.said) && /Not measured: .*macOS asks first/.test(c.said) && m.keptOf('space')[0]?.at === r.at, 'said in a line, with what wasn\'t measured, and kept', c.said)
   ok(c.seen.some((x) => x.phase === 'measuring'), 'how far it\'s got, as it goes')
+  // (Each kind scaled and rounded on its own came to a byte or so over, with Linux's sizes for the
+  // same files: a few more made-up disks, each a byte apart.)
+  const over = []
+  for (let used = 7_000_001; used <= 7_000_009; used++) {
+    const one = ctx({ folder: S })
+    await env({ BRIDGE_TOOLS_STATFS: JSON.stringify({ total: 20e6, free: 20e6 - used }) }, () => m.space(one))()
+    const k = Object.values(one.out.kinds).reduce((a, b) => a + b, 0)
+    if (!(k <= used && one.out.rest === used - k)) over.push({ used, kinds: k, rest: one.out.rest })
+  }
+  ok(!over.length, 'and scaled to any disk: what it holds by kind and the rest add up to what\'s used, never more', over)
   // Documents picked at the computer: macOS asks there, and it's measured.
   const d = ctx({ folder: path.join(S, 'Documents') })
   await m.space(d)
