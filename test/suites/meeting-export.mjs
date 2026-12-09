@@ -15,8 +15,17 @@
 // pictures by their shape among its words) and a PDF (its words in order, each picture on the page
 // with its caption); one with no pictures (a speaker's lines as one turn) and one with only pictures. The open meeting's download
 // button offers the same as ⋯ (and the transcript as text or subtitles), and saves each as ⋯ does.
-// On a phone, paired through the relay (stand-ins/relay.mjs), Save as PDF downloads it to the
-// phone, and so do subtitles. In the iPhone app (its bridgeNative and user agent stood in for), Save
+// Each Word file as Word reads one (test/lib/docxcheck.mjs: its package, its XML, each picture in
+// line in a run with a size, an id and a name, its alt text, and a PNG or JPEG under word/media),
+// with every kind of picture (Capture's, a watched screen's, one sent as WebP, a PNG pasted in the
+// notes) as a JPEG. Saved as two notes, the transcript's own note has each picture where it was
+// taken, beside it in a folder of its own too, and one changed by hand isn't written over. A Word
+// file older than its meeting (a screenshot since) is made again by itself as the meeting opens when
+// it's as it was written; changed since, or open in Word (its lock file), or made by an earlier
+// version (no mark of what it wrote, as before 3.27), it isn't: the meeting offers Save as Word
+// again, which writes "(updated)" beside it and leaves yours as it is.
+// On a phone, paired through the relay (stand-ins/relay.mjs), Save as PDF and Save as Word
+// download them to the phone (every picture in the Word file), and so do subtitles. In the iPhone app (its bridgeNative and user agent stood in for), Save
 // as Word and Save as PDF go to the app's own save instead, which takes the file kept on the
 // computer over the link, and nothing downloads in the page. A picture
 // that can't be read is left out and said; a folder that can't be written says why; Save as
@@ -28,6 +37,7 @@ import JSZip from 'jszip'
 import { PDFDocument, PDFName, PDFRawStream, PDFArray, decodePDFRawStream } from 'pdf-lib'
 import { startKit, startRelay, checks, until, browser, page, reload, shot, browserNotice, phoneNotes, phoneSaw, ROOT } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
+import { problems as wordProblems, pictures as wordPictures } from '../lib/docxcheck.mjs'
 
 const { ok, done } = checks('meeting-export')
 const relay = await startRelay('meeting-export')
@@ -111,6 +121,13 @@ try {
     const misplaced = between.map(([a, b], k) => ({ k, a: lineAt(a), pic: drawn[k + 1], b: lineAt(b) })).filter((x) => !(x.a >= 0 && x.a < x.pic && x.pic < x.b))
     ok(drawn.length === 3 + MORE && drawn[0] < xml.indexOf('Then the budget.') && !misplaced.length, `each of the ${2 + MORE} pictures of the screen where it was taken in the transcript (the one pasted in your notes, in your notes)`, misplaced.slice(0, 4))
     ok(xml.split('</w:p>').filter((x) => x.includes('<w:drawing>')).slice(1).every((x) => x.includes('<w:keepNext/>')), 'each picture kept on the page with its caption')
+    // As Word reads it (test/lib/docxcheck.mjs), and what Word shows of each picture.
+    const bytesW = fs.readFileSync(docx)
+    const strict = await wordProblems(bytesW)
+    ok(!strict.length, 'the Word file as Word reads one: its parts and their types, its XML well formed, each picture in line in a run in a paragraph, with a size, an id and a name of its own, pointing at its picture under word/media', strict.slice(0, 8))
+    const shown = await wordPictures(bytesW)
+    ok(shown.length === 3 + MORE && shown.every((x) => x.kind === 'jpeg' && x.w > 0 && x.h > 0), 'each picture a JPEG by its bytes, with its size', shown.slice(0, 4))
+    ok(shown.every((x, i) => x.name === `Picture ${i + 1}`) && shown[0].alt === 'whiteboard' && shown[1].alt === 'Screenshot 0:12 Pricing slide' && shown.slice(2).every((x) => /^Screenshot (\d+:)?\d+:\d\d$/.test(x.alt)), 'each named as Word names a picture, with its alt text: the one in your notes its own, a picture of the screen its caption', shown.slice(0, 3))
   }
   ok(wordGap < 1500, 'the page kept going while it was made', wordGap)
   // Show in Finder (BRIDGE_FIX_DRYRUN: what it would run).
@@ -182,7 +199,7 @@ try {
   ok(offered.join('|') === 'Save as Markdown|Save as Word (.docx)|Save as PDF|Save the transcript as text (.txt)|Save the transcript as Markdown (.md)|Save as subtitles (.srt)|Save as subtitles (.vtt)', "the open meeting's download button offers Markdown, Word (.docx) and PDF, and the transcript as text or subtitles, as ⋯ does", offered)
   await shot(p, `${tag}export-download-menu`)
   const wordBefore = docx && fs.existsSync(docx) ? fs.statSync(docx).mtimeMs : 0
-  const madeWord = p.waitForResponse((r) => r.request().method() === 'POST' && /\/export\?format=docx$/.test(r.url()), { timeout: 60000 }).catch(() => null)
+  const madeWord = p.waitForResponse((r) => r.request().method() === 'POST' && /\/export\?format=docx(&|$)/.test(r.url()), { timeout: 60000 }).catch(() => null)
   await dlMenu.filter({ hasText: 'Save as Word (.docx)' }).click()
   const said6 = await until(async () => { const x = await p.locator('.mt-msg').innerText().catch(() => ''); return /Saved to .+\.docx/.test(x) && x }, 60000, 200)
   const word6 = await madeWord
@@ -317,6 +334,28 @@ try {
   let atMd = -1
   const mdMiss = mdWant.find((w) => { const i = noteL.indexOf(w, atMd + 1); if (i < 0) return true; atMd = i; return false })
   ok(!!noteL && !mdMiss && !noteL.includes('## From the screen') && fs.existsSync(path.join(path.dirname(mdL.file), 'attachments', base(shotC))), 'Save as Markdown, as one note: the same order, each picture in its transcript where it was taken (beside it in attachments)', mdMiss ? { missing: mdMiss, note: noteL.slice(0, 1500) } : mdL)
+  // As two notes (as Settings has it unless changed): the transcript's own note with each picture in
+  // it where it was taken too, beside it in attachments; and in a folder of its own (Settings › Voice
+  // & Meetings › Transcripts), the pictures beside it there.
+  const inNote = (text, want) => { let at = -1; return want.find((w) => { const i = text.indexOf(w, at + 1); if (i < 0) return true; at = i; return false }) || null }
+  const trWant = ['# Transcript for: Launch walkthrough', '## Section 1', `(attachments/${base(shotE)})`, 'Alpha', 'Bravo', `(attachments/${base(shotA)})`, 'Launch checklist', `(attachments/${base(shotB)})`, 'Charlie', '## Pricing', 'Delta', `(attachments/${base(shotC)})`, 'Echo', 'Foxtrot', `(attachments/${base(shotD)})`, 'Golf', 'Hotel', `(attachments/${base(shotF)})`, 'Thanks slide']
+  const twoL = await api(`/meetings/${L.id}/save`, {}).catch((e) => ({ error: e.message }))
+  const trL = (twoL.files || []).find((f) => /-transcript\.md$/.test(f))
+  const trText = trL ? fs.readFileSync(trL, 'utf8') : ''
+  ok(!!trL && !inNote(trText, trWant) && fs.existsSync(path.join(path.dirname(trL), 'attachments', base(shotC))), "Save as Markdown, as two notes: the transcript's own note has each picture where it was taken, beside it in attachments", inNote(trText, trWant) ? { missing: inNote(trText, trWant), note: trText.slice(0, 1500) } : twoL)
+  const trDir = path.join(kit.home, 'Transcripts')
+  await api('/settings', { meetings: { transcriptFolder: trDir } }, 'PATCH')
+  const twoL2 = await api(`/meetings/${L.id}/save`, {}).catch((e) => ({ error: e.message }))
+  const trL2 = (twoL2.files || []).find((f) => /-transcript\.md$/.test(f))
+  const trText2 = trL2 ? fs.readFileSync(trL2, 'utf8') : ''
+  ok(!!trL2 && trL2.startsWith(trDir) && !inNote(trText2, trWant) && [shotA, shotC, shotF].every((c) => fs.existsSync(path.join(path.dirname(trL2), 'attachments', base(c)))), 'a transcript in a folder of its own: its pictures beside it there', { file: trL2, files: twoL2.files })
+  // Changed by hand since (in Obsidian, say): a screenshot after that doesn't write over it. Held, as
+  // a note changed by hand is (Keep saved notes up to date).
+  fs.appendFileSync(trL2, '\nMy own line about the launch.\n')
+  await pics(L.id, 1300, 300, { t: 24 })
+  const heldL = await until(async () => { const x = await api(`/meetings/${L.id}`); return (x.savedHeld || []).includes(trL2) && x }, 25000, 500)
+  ok(!!heldL && fs.readFileSync(trL2, 'utf8').includes('My own line about the launch.'), "a transcript's note changed by hand: a screenshot after that doesn't write over it, it's held", heldL?.savedHeld)
+  await api('/settings', { meetings: { transcriptFolder: '' } }, 'PATCH')
 
   // No pictures: the transcript and the note written at a moment, a turn while one speaker goes on.
   const N = await api('/meetings', { title: 'Standup', call: false })
@@ -342,6 +381,108 @@ try {
   const xmlO = docO ? await docXml(docO) : ''
   ok(!!docO && !inOrder(xmlO, ['Design crit', 'From the screen', { pic: 1 }, '0:05', 'First draft', { pic: 2 }, '0:30', 'Second draft', { pic: 0.5 }, '0:50']) && !xmlO.includes('Transcript'), 'and its Word file so', inOrder(xmlO, ['Design crit', 'From the screen', { pic: 1 }, '0:05', 'First draft', { pic: 2 }, '0:30', 'Second draft', { pic: 0.5 }, '0:50']))
   await shot(p, `${tag}export-in-order`)
+
+  // ---------- Every kind of picture, as Word shows them ----------
+  // A watched screen's picture (Watch a screen keeps one when its words are new: here, the words on
+  // it), Capture's (a JPEG), one sent as WebP (which Word can't show in line) and a PNG pasted in the
+  // notes: each a JPEG in the Word file, in line where it was taken, and the file as Word reads one.
+  const sharp = (await import('sharp')).default
+  const slide = (w, h, words) => p.evaluate(({ w, h, words }) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h
+    const x = c.getContext('2d')
+    x.fillStyle = '#f5f5f7'; x.fillRect(0, 0, w, h); x.fillStyle = '#2b6cde'; x.fillRect(w * 0.08, h * 0.2, w * 0.84, h * 0.5)
+    x.fillStyle = '#fff'; x.font = `${Math.round(h / 9)}px sans-serif`; x.fillText(words, w * 0.12, h * 0.5)
+    return c.toDataURL('image/jpeg', 0.86).split(',')[1]
+  }, { w, h, words }).then((x) => Buffer.from(x, 'base64'))
+  const send = async (id, buf, type, q) => (await fetch(`${kit.url}/api/meetings/${id}/captures?${new URLSearchParams(q)}`, { method: 'POST', headers: { 'content-type': type }, body: buf })).json()
+  const K = await api('/meetings', { title: 'Hiring plan', call: false })
+  await api(`/meetings/${K.id}/stop`, {})
+  await until(async () => (await api(`/meetings/${K.id}`)).status === 'done', 20000)
+  fs.appendFileSync(path.join(kit.data, 'meetings', K.id, 'transcript.jsonl'), `${[['you', 2, 3, 'Here is the roadmap.'], ['them', 7, 8, 'And the hiring plan.'], ['you', 12, 13, 'Then the budget.'], ['them', 17, 18, 'That is all.']].map(([src, t0, t1, text]) => JSON.stringify({ src, t0, t1, text, engine: 'test' })).join('\n')}\n`)
+  const k2 = await send(K.id, await slide(1920, 1200, 'Two engineers in March'), 'image/jpeg', { kind: 'auto', t: 9 })
+  const k1 = await send(K.id, await slide(1920, 1080, 'Roadmap'), 'image/jpeg', { kind: 'screen', t: 4, note: 'Roadmap' })
+  const k3 = await send(K.id, await sharp(chartPng(1600, 1000)).webp().toBuffer(), 'image/webp', { kind: 'screen', t: 14 })
+  const k4 = await send(K.id, chartPng(900, 600), 'image/png', { kind: 'paste' })
+  await api(`/meetings/${K.id}/notes`, { text: `Before the call.\n\n![chart](${k4.file})` }, 'PUT')
+  ok(k1.kind === 'screen' && k2.kind === 'auto' && /\.webp$/.test(k3.file || '') && /\.png$/.test(k4.file || ''), "a meeting with a watched screen's picture, Capture's, one sent as WebP and a PNG pasted in its notes", { k1, k2, k3, k4 })
+  const docK = await exportVia('Hiring plan', 'docx')
+  const bufK = docK ? fs.readFileSync(docK) : null
+  const strictK = bufK ? await wordProblems(bufK) : ['not made']
+  const shownK = bufK ? await wordPictures(bufK) : []
+  ok(!strictK.length && shownK.length === 4 && shownK.every((x) => x.kind === 'jpeg'), 'each of them in the Word file as a JPEG, which Word shows in line, and the file as Word reads one', { strict: strictK, shown: shownK })
+  ok(shownK.map((x) => x.alt).join(' | ') === 'chart | Screenshot 0:04 Roadmap | Screenshot 0:09 | Screenshot 0:14', 'the one pasted in your notes there, then each picture of the screen in the transcript where it was taken', shownK.map((x) => x.alt))
+
+  // ---------- A Word file older than its meeting ----------
+  // Made before a screenshot came (or a crop, a note): made again by itself as the meeting opens,
+  // over the same file, when that's exactly as it was written and Word hasn't got it open. Changed
+  // since, open in Word or made by an earlier version: never written over; the meeting says so, and
+  // Save as Word again puts the new one beside it, "(updated)".
+  const exportsOf = (id) => api(`/meetings/${id}/exports`).catch((e) => ({ error: e.message, stale: [] }))
+  const openOne = async (title) => {
+    await reload(p, errors)
+    const r = p.locator('.rail-meetings .rm-row', { hasText: title }).first()
+    await r.waitFor({ timeout: 15000 }).catch(() => {})
+    await r.click()
+  }
+  const meetingSays = (re, ms = 20000) => until(async () => { const x = await p.locator('.mt-msg').innerText().catch(() => ''); return re.test(x) && x }, ms, 200)
+  const nowSays = () => p.locator('.mt-msg').innerText().catch(() => '')
+  const sha = (f) => (f && fs.existsSync(f) ? crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex') : null)
+  const picsIn = async (f) => (f && fs.existsSync(f) ? (await wordPictures(fs.readFileSync(f))).length : 0)
+  const strictIn = async (f) => (f && fs.existsSync(f) ? wordProblems(fs.readFileSync(f)) : ['not there'])
+  await send(K.id, await slide(1600, 900, 'Offer letters'), 'image/jpeg', { kind: 'screen', t: 19 })
+  const st5 = await exportsOf(K.id)
+  ok(st5.stale?.length === 1 && st5.stale[0].format === 'docx' && st5.stale[0].ours && st5.stale[0].auto && !st5.stale[0].older && !st5.stale[0].open, 'a screenshot after the Word file was made: it\'s older than the meeting, as it was written and not open, so it\'s to be made again by itself', st5)
+  await openOne('Hiring plan')
+  const upd5 = await meetingSays(/^Updated the Word file beside your notes, Hiring plan-summary\.docx, with what has changed in the meeting\.$/)
+  ok(!!upd5 && (await picsIn(docK)) === 5 && !(await strictIn(docK)).length && !(await exportsOf(K.id)).stale.length, 'opened, the meeting makes it again over the same file, the new screenshot in it, and says so', { said: upd5 || await nowSays(), pictures: await picsIn(docK) })
+  await shot(p, `${tag}export-updated`)
+  // Changed in Word since: refused by itself, offered; Save as Word again goes beside it.
+  const zipK = await JSZip.loadAsync(fs.readFileSync(docK))
+  zipK.file('word/document.xml', (await zipK.file('word/document.xml').async('string')).replace('Before the call.', 'Before the call. Edited in Word.'))
+  fs.writeFileSync(docK, await zipK.generateAsync({ type: 'nodebuffer' }))
+  const edited = sha(docK)
+  await send(K.id, await slide(1600, 900, 'Start dates'), 'image/jpeg', { kind: 'screen', t: 21 })
+  const held = await fetch(`${kit.url}/api/meetings/${K.id}/export?format=docx&auto=1`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: fs.readFileSync(docK) })
+  const heldSaid = await held.json().catch(() => ({}))
+  ok(held.status === 409 && heldSaid.code === 'held' && sha(docK) === edited, 'made again by itself over a Word file changed since: refused, and the file left as it is', { status: held.status, said: heldSaid })
+  await openOne('Hiring plan')
+  const offer = await meetingSays(/^Hiring plan-summary\.docx beside your notes was made before the meeting last changed, so what's new isn't in it\. Yours stays as it is: the new one goes beside it\. Save as Word again$/)
+  ok(!!offer && sha(docK) === edited, 'changed since it was made: not made again by itself; the meeting says so and offers Save as Word again', offer || await nowSays())
+  await shot(p, `${tag}export-offer`)
+  await p.locator('.mt-msg .link-btn', { hasText: 'Save as Word again' }).click({ timeout: 10000 }).catch(() => {})
+  const besideK = docK.replace(/\.docx$/, ' (updated).docx')
+  const saidK = await meetingSays(/^Hiring plan-summary\.docx may have changed since it was made, so it's kept as it was\. Saved to .*Hiring plan-summary \(updated\)\.docx/, 60000)
+  ok(!!saidK && (await picsIn(besideK)) === 6 && !(await strictIn(besideK)).length && sha(docK) === edited, 'Save as Word again: a new file beside it, "(updated)", with everything in it; yours as you left it, and said', { said: saidK || await nowSays(), pictures: await picsIn(besideK) })
+  // Open in Word (its lock file beside it): not made again by itself, and said; once it's closed,
+  // made again by itself the next time the meeting opens.
+  const lock = path.join(path.dirname(besideK), `~$${path.basename(besideK).slice(2)}`)
+  fs.writeFileSync(lock, Buffer.alloc(165))
+  const was6 = sha(besideK)
+  await send(K.id, await slide(1600, 900, 'Onboarding'), 'image/jpeg', { kind: 'screen', t: 23 })
+  const st7 = await exportsOf(K.id)
+  await openOne('Hiring plan')
+  const openSaid = await meetingSays(/^Hiring plan-summary \(updated\)\.docx beside your notes was made before the meeting last changed, so what's new isn't in it\. It's open in Word now, so the new one goes beside it\. Save as Word again$/)
+  ok(st7.stale?.[0]?.open === true && !st7.stale[0].auto && !!openSaid && sha(besideK) === was6, 'open in Word: not made again by itself, and said', { state: st7, said: openSaid || await nowSays() })
+  fs.rmSync(lock, { force: true })
+  await openOne('Hiring plan')
+  const upd7 = await meetingSays(/^Updated the Word file beside your notes, Hiring plan-summary \(updated\)\.docx, with what has changed in the meeting\.$/)
+  ok(!!upd7 && (await picsIn(besideK)) === 7 && sha(docK) === edited, 'closed in Word: made again by itself, over the one it wrote; yours still as you left it', { said: upd7 || await nowSays(), pictures: await picsIn(besideK) })
+  // Made by an earlier version, before Bridge AI kept a mark of what it wrote (3.26 and before),
+  // as the Word file beside a meeting from before this is: offered, and written beside it.
+  const metaL = path.join(kit.data, 'meetings', L.id, 'meeting.json')
+  const jL = JSON.parse(fs.readFileSync(metaL, 'utf8'))
+  delete jL.exports
+  fs.writeFileSync(`${metaL}.tmp`, JSON.stringify(jL, null, 2))
+  fs.renameSync(`${metaL}.tmp`, metaL)
+  const shaL = sha(docL)
+  await openOne('Launch walkthrough')
+  const olderSaid = await meetingSays(/^Launch walkthrough-summary\.docx beside your notes was made by an earlier version of Bridge AI, so it may not show each screenshot in the transcript where it was taken\. Yours stays as it is: the new one goes beside it\. Save as Word again$/)
+  ok(!!olderSaid && sha(docL) === shaL, 'a Word file made by an earlier version: not written over; the meeting says so and offers Save as Word again', olderSaid || await nowSays())
+  await p.locator('.mt-msg .link-btn', { hasText: 'Save as Word again' }).click({ timeout: 10000 }).catch(() => {})
+  const newL = docL ? docL.replace(/\.docx$/, ' (updated).docx') : null
+  const savedL = await meetingSays(/Saved to .*Launch walkthrough-summary \(updated\)\.docx/, 60000)
+  const xmlNew = newL && fs.existsSync(newL) ? await docXml(newL) : ''
+  ok(!!savedL && sha(docL) === shaL && !inOrder(xmlNew, timeOrder) && !(await strictIn(newL)).length, 'Save as Word again: "(updated)" beside it, each screenshot in the transcript where it was taken; the earlier one as it was', { said: savedL || await nowSays(), order: inOrder(xmlNew, timeOrder) })
 
   // ---------- On a phone, through the relay: it comes to the phone ----------
   try {
@@ -369,6 +510,15 @@ try {
       const said5 = await until(async () => { const x = await f.locator('.mt-msg').innerText().catch(() => ''); return /Downloading /.test(x) && x }, 10000, 200)
       ok(d?.suggestedFilename() === 'Pricing review-summary.pdf' && got?.subarray(0, 5).toString('latin1') === '%PDF-' && (await PDFDocument.load(got)).getPageCount() >= 60, 'on the phone, Save as PDF downloads the whole PDF to the phone', { name: d?.suggestedFilename(), size: got?.length })
       ok(/Downloading Pricing review-summary\.pdf to this device\.$/.test(said5 || ''), 'and says so', said5)
+      // Save as Word: made on the phone, every picture fetched through the relay.
+      await f.locator('.pane-head button[aria-label="More actions"]').click({ timeout: 15000 })
+      const dlw = phone.waitForEvent('download', { timeout: 90000 }).catch(() => null)
+      await f.locator('.menu .menu-item', { hasText: 'Save as Word (.docx)' }).click()
+      const dw = await dlw
+      const gotW = dw && await dw.path().then((x) => fs.readFileSync(x), () => null)
+      const phoneStrict = gotW ? await wordProblems(gotW) : ['not downloaded']
+      const phoneShown = gotW ? await wordPictures(gotW) : []
+      ok(dw?.suggestedFilename() === 'Pricing review-summary.docx' && !phoneStrict.length && phoneShown.length === 3 + MORE && phoneShown.every((x) => x.kind === 'jpeg'), 'on the phone, Save as Word downloads the Word file with every picture in it, as Word reads one', { name: dw?.suggestedFilename(), strict: phoneStrict.slice(0, 4), pictures: phoneShown.length })
       await shot(phone, `${tag}export-phone`)
       // The transcript as subtitles: to the phone too, made by the computer.
       await f.locator('.pane-head button[aria-label="More actions"]').click({ timeout: 15000 })
@@ -450,6 +600,11 @@ try {
           && !!kept && asked.size === kept.length && asked.sha === crypto.createHash('sha256').update(kept).digest('hex') && String(asked.head).startsWith(magic)
         ok(right, `in the iPhone app, ${label}: the page asks the app to save it, and what the app takes over the link is the file kept on the computer`, { asked, file, size: kept?.length })
         ok(!!ready, `and says ${name} is ready to save or share`, ready || await f.locator('.mt-msg').innerText().catch(() => ''))
+        if (format === 'docx') {
+          const appStrict = kept ? await wordProblems(kept) : ['not kept']
+          const appShown = kept ? await wordPictures(kept) : []
+          ok(!appStrict.length && appShown.length === 3 + MORE && appShown.every((x) => x.kind === 'jpeg'), 'and the Word file it takes has every picture in it, as Word reads one', { strict: appStrict.slice(0, 4), pictures: appShown.length })
+        }
       }
       ok(downloads.length === 0, 'nothing downloads in the page: the app saves it', downloads)
       await shot(ip, `${tag}export-iphone-app`)

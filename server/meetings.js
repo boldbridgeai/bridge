@@ -2109,7 +2109,7 @@ export async function separate(id, bid) {
   // As it was, with what you changed since that's its own: its name, folder, kind, archive, where
   // it's saved, and the pictures that were its own.
   const old = readJSON(before('meeting.json'), null) || a
-  const own = ['title', 'renamed', 'folder', 'kind', 'kindPicked', 'archived', 'archivedAt', 'saved', 'savedFiles', 'savedHashes', 'savedKinds', 'savedPics', 'savedHeld', 'savedKept', 'savedAt', 'saveError', 'saveErrorAt', 'exported']
+  const own = ['title', 'renamed', 'folder', 'kind', 'kindPicked', 'archived', 'archivedAt', 'saved', 'savedFiles', 'savedHashes', 'savedKinds', 'savedPics', 'savedHeld', 'savedKept', 'savedAt', 'saveError', 'saveErrorAt', 'exported', 'exports']
   saveMeta({ ...old, ...Object.fromEntries(own.filter((k) => k in now).map((k) => [k, now[k]])), captures: (now.captures || []).filter((c) => !theirs.has(c.id)), status: 'done' })
   writeFileAtomic(path.join(was, 'meeting.json'), JSON.stringify({ ...b, captures: capsB, partOf: null, mergeDismissed: [...new Set([...(b.mergeDismissed || []), a.id])] }, null, 2))
   fs.renameSync(was, dirOf(rec.id))
@@ -4498,26 +4498,28 @@ function renderNotes(id, m, o, has) {
   // With front matter off, who it was with and what it was about go under its name instead.
   const about = !o.frontmatter && o.people && (people.length || projects.length || orgs.length)
     ? `${[people.length || orgs.length ? `With ${[...people.map(personLink), ...orgs.map((p) => `[[${p}]]`)].join(', ')}` : '', projects.length ? `About ${projects.map((p) => `[[${p}]]`).join(', ')}` : ''].filter(Boolean).join('. ')}.` : ''
-  const lines = (fmt) => bySection(said, m.sections).map(fmt).join('\n\n')
+  const lines = (fmt) => bySection(inTime, m.sections).map(fmt).join('\n\n')
+  // The transcript with each picture of the screen in it where it was taken, after a line said at
+  // the same moment, as an export has it: in the note (one note with everything) or in the
+  // transcript's own note.
+  const shots = said.length ? (m.captures || []).filter((c) => c.kind !== 'paste').map((c) => ({ t0: Number(c.t) || 0, pic: c })) : []
+  const inTime = [...said, ...shots].map((x, i) => [x, i]).sort(([a, i], [b, j]) => a.t0 - b.t0 || (a.pic ? 1 : 0) - (b.pic ? 1 : 0) || i - j).map(([x]) => x)
   const notes = []
   if (has.note) {
-    // The transcript in the note (one note with everything): each picture of the screen in it where
-    // it was taken, after a line said at the same moment, as an export has it.
     const placed = !has.transcript && o.what === 'one' && said.length > 0
-    const shots = placed ? (m.captures || []).filter((c) => c.kind !== 'paste').map((c) => ({ t0: Number(c.t) || 0, pic: c })) : []
-    const inTime = [...said, ...shots].map((x, i) => [x, i]).sort(([a, i], [b, j]) => a.t0 - b.t0 || (a.pic ? 1 : 0) - (b.pic ? 1 : 0) || i - j).map(([x]) => x)
-    const inOne = placed ? `## Transcript\n\n${bySection(inTime, m.sections).map((l) => (l.head ? `### ${l.head.title}` : l.pic ? picNote(l.pic, PIC_AT) : `[${clock(l.t0)}] ${speaker(l, label)}: ${l.text}`)).join('\n\n')}` : ''
+    const inOne = placed ? `## Transcript\n\n${lines((l) => (l.head ? `### ${l.head.title}` : l.pic ? picNote(l.pic, PIC_AT) : `[${clock(l.t0)}] ${speaker(l, label)}: ${l.text}`))}` : ''
     notes.push({
       type: 'note', front: front('note', has.transcript ? [['transcript', ' "[[bridge-ai:transcript]]"']] : []),
       block: ticked([`# ${m.title}`, about, ...noteParts(id, m, { at: PIC_AT, link: (p) => `[[bridge-ai:meeting/${p.id}]]`, placed }), has.transcript ? 'Transcript: [[bridge-ai:transcript]]' : inOne].filter(Boolean).join('\n\n'), m),
     })
   }
   // The transcript as Granola writes it: a heading per stretch, with who and the time of day (and
-  // one above each section).
+  // one above each section), and each picture of the screen between the stretches where it was
+  // taken (the note keeps them all under From the screen too, for whoever reads only that).
   if (has.transcript) {
     notes.push({
       type: 'transcript', front: front('transcript', has.note ? [['note', ' "[[bridge-ai:note]]"']] : []),
-      block: [`# Transcript for: ${m.title}`, lines((l) => (l.head ? `## ${l.head.title}` : `### ${speaker(l, label)} (${new Date(at.getTime() + l.t0 * 1000).toLocaleTimeString('en-GB')})\n\n${l.text}`)) || '_Nothing was transcribed._'].join('\n\n'),
+      block: [`# Transcript for: ${m.title}`, lines((l) => (l.head ? `## ${l.head.title}` : l.pic ? picNote(l.pic, PIC_AT) : `### ${speaker(l, label)} (${new Date(at.getTime() + l.t0 * 1000).toLocaleTimeString('en-GB')})\n\n${l.text}`)) || '_Nothing was transcribed._'].join('\n\n'),
     })
   }
   const h = notesync.hashOf(JSON.stringify(notes))
@@ -4573,17 +4575,22 @@ async function writeNotes(id, { auto = false } = {}) {
     try { const p = readMeta(k.slice(8)); return p?.saved ? rel(p.saved) : null } catch { return null }
   }
   const r = renderNotes(id, m, o, { note: !!t.note, transcript: !!t.transcript })
-  // Pictures go in an attachments folder beside the note; one it copied before that the meeting no
-  // longer has goes too, unless it's been changed since.
+  // Pictures go in an attachments folder beside the note, and beside the transcript's when that's
+  // elsewhere and has them in it; one it copied before that the meeting no longer has goes too,
+  // unless it's been changed since.
   let pics = { ...(m.savedPics || {}) }
-  if (t.note && !stay.note) {
+  const pictured = (type) => r.notes.some((n) => n.type === type && n.block.includes(`${PIC_AT}/`))
+  const besides = [...new Set([t.note && !stay.note ? t.note : null, t.transcript && !stay.transcript && pictured('transcript') ? t.transcript : null].filter(Boolean).map((f) => path.dirname(f)))]
+  if (t.note ? !stay.note : besides.length) {
     pics = {}
     if ((m.captures || []).length) {
-      const att = path.join(path.dirname(t.note), 'attachments')
-      await fs.promises.mkdir(att, { recursive: true })
-      for (const c of m.captures) {
-        const f = path.join(att, path.basename(c.file))
-        try { await fs.promises.copyFile(path.join(dirOf(id), c.file), f); pics[f] = (await fs.promises.stat(f)).size } catch { /* not in the meeting's folder */ }
+      for (const d of besides) {
+        const att = path.join(d, 'attachments')
+        await fs.promises.mkdir(att, { recursive: true })
+        for (const c of m.captures) {
+          const f = path.join(att, path.basename(c.file))
+          try { await fs.promises.copyFile(path.join(dirOf(id), c.file), f); pics[f] = (await fs.promises.stat(f)).size } catch { /* not in the meeting's folder */ }
+        }
       }
     }
     for (const [f, size] of Object.entries(m.savedPics || {})) {
@@ -4730,6 +4737,8 @@ export function picture(id, name) {
 //     notes you wrote at a time in it ("- [12:04] ...") where you wrote them; a heading where each
 //     section starts. { head }, or { kind: 'said' | 'pic' | 'note', t, label, text } (pic: its file).
 //   - pictures: each picture by its file, as markdown and timeline name it.
+//   - rev: a mark of all of it and of how it's made (EXPORT_V), kept with the file the page makes
+//     (saveExport), so a file made before the meeting last changed can be told (exportsNow).
 // One clock for all of it: a line's t0, a picture's t and a note's time are each seconds into the
 // recording, which stands still while it's paused (nowIn: the sound heard so far) and goes on from
 // where it got to when it's recorded again. A picture's at is the time of day it was taken, which a
@@ -4737,11 +4746,32 @@ export function picture(id, name) {
 const EXPORTS = { docx: (b) => b.subarray(0, 4).toString('latin1') === 'PK\x03\x04', pdf: (b) => b.subarray(0, 5).toString('latin1') === '%PDF-' }
 const exportName = { docx: 'Word file', pdf: 'PDF' }
 const exportable = (format) => Object.hasOwn(EXPORTS, String(format))
+// How an export is made: 2 since each screenshot went in the transcript where it was taken, named
+// and with its alt text (3.27). A file made another way is made again (exportsNow).
+const EXPORT_V = 2
 function exportFile(m, ext) {
   const o = saving()
   const t = target(m, o)
   const md = t.note || t.transcript || path.join(o.folder, fill(o.noteSub, m, { dir: true }), `${fill(o.noteName, m)}.md`)
   return md.replace(/\.md$/, `.${ext}`)
+}
+// Beside a file that may be yours: "Pricing review-summary (updated).docx", then (updated 2)….
+const updatedName = (file, n) => { const ext = path.extname(file); return `${file.slice(0, -ext.length)} (updated${n > 1 ? ` ${n}` : ''})${ext}` }
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex')
+// Whether a file is exactly as an export wrote it (mark: { file, sha }, kept on the meeting). One
+// changed since, or written before marks were kept (3.27), may be yours.
+async function exportAsWritten(file, mark) {
+  if (!mark?.sha || mark.file !== file) return false
+  try { return sha256(await fs.promises.readFile(file)) === mark.sha } catch { return false }
+}
+// Open in Word or LibreOffice now, as far as can be told: the lock file each keeps beside a document
+// it has open (shared/lockfile.js). Word's is "~$" over the start of its name (the first one or two
+// letters, by how long it is), or before a short one. A PDF's viewer keeps none.
+export function openNow(file) {
+  const base = path.basename(file)
+  let names = []
+  try { names = fs.readdirSync(path.dirname(file)) } catch { return false }
+  return names.some((n) => (n.startsWith('~$') && [base, base.slice(1), base.slice(2)].includes(n.slice(2))) || n === `.~lock.${base}#`)
 }
 // How long, for the export's heading: "40 s", "42 min", "1 h 5 min".
 const lengthOf = (s) => { const n = Math.round(s / 60); return s < 60 ? `${Math.round(s)} s` : n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}` }
@@ -4837,7 +4867,7 @@ export function exportOf(id) {
   if (s.lead[0]) s.lead[0] = s.lead[0].replace(/^# [^\n]*\n*/, '')
   const linkLine = (l) => (l.kind === 'url' ? `- [${mdText(l.name)}](<${l.url}>)` : l.kind === 'mail' ? `- Email: ${mdText(l.name)}${l.mail?.from ? `, from ${mdText(l.mail.from)}` : ''}` : `- ${mdText(l.name)}`)
   const timeline = placed ? timelineOf(m, said, notes, label) : []
-  return {
+  const out = {
     title: m.title,
     name: path.basename(exportFile(m, 'md'), '.md'),
     markdown: [
@@ -4849,19 +4879,59 @@ export function exportOf(id) {
     timeline,
     pictures: Object.fromEntries((m.captures || []).map((c) => [c.file, { id: c.id, v: c.v || 0 }])),
   }
+  return { ...out, rev: `${EXPORT_V}.${hash(JSON.stringify(out))}` }
 }
-// The file the page made, written whole beside the note (over the one exported before).
-export async function saveExport(id, format, buf) {
+// The file the page made, written whole beside the note: over the one exported before when it's
+// exactly as that wrote it and not open in Word, else beside it ("… (updated).docx"), so a file you
+// may have changed, or may yet save from Word over this, is never written over; { file, kept }
+// (kept: yours, left as it is). rev: what it was made from (exportOf), kept with the hash of what's
+// written (exports: { docx: { file, sha, rev, at } }).
+// auto: made again by itself (the page's freshen), written only over the file this last wrote,
+// unchanged and not open in Word or LibreOffice, else refused (code held) and nothing written.
+export async function saveExport(id, format, buf, { rev = null, auto = false } = {}) {
   const m = meta(id)
   if (!exportable(format)) throw new Error('A meeting is exported as a Word file (docx) or a PDF')
   if (!Buffer.isBuffer(buf) || !EXPORTS[format](buf)) throw new Error(`What came isn't a ${exportName[format]}`)
-  const file = exportFile(m, format)
+  const want = exportFile(m, format)
+  const mark = m.exports?.[format]
+  let file = null
+  for (let n = 0; n <= 20 && !file; n++) {
+    const f = n ? updatedName(want, n) : want
+    if (!(await exists(f)) || (await exportAsWritten(f, mark) && !openNow(f))) file = f
+  }
+  if (!file) throw new Error(`There are 20 updated copies of the ${exportName[format]} beside your notes already. Move some away, then save it again.`)
+  if (auto && !(file === mark?.file && await exportAsWritten(file, mark))) throw Object.assign(new Error(`The ${exportName[format]} may have changed since it was made, so it isn't made again by itself`), { status: 409, code: 'held' })
   try {
     await fs.promises.mkdir(path.dirname(file), { recursive: true })
     await writeWhole(file, buf)
   } catch (e) { throw new Error(savingError(e)) }
-  patchMeta(id, { exported: { ...(meta(id).exported || {}), [format]: file } })
-  return { file }
+  const now = meta(id)
+  const made = { file, sha: sha256(buf), rev: typeof rev === 'string' && /^\d+\.[0-9a-f]{16}$/.test(rev) ? rev : null, at: new Date().toISOString() }
+  patchMeta(id, { exported: { ...(now.exported || {}), [format]: file }, exports: { ...(now.exports || {}), [format]: made } })
+  return { file, kept: file === want ? null : want }
+}
+// The Word file and PDF beside the notes that are older than the meeting: made from an earlier
+// version of it (a screenshot or a note since, a picture cropped) or by an earlier version of Bridge
+// AI (no mark, or another EXPORT_V). Each: { format, name, older (no mark: made before 3.27), ours
+// (exactly as written), open (in Word or LibreOffice now), auto (to be made again by itself: ours,
+// not open, a Word file (a PDF's viewer can't be told to have it open), and Keep saved notes up to
+// date on) }. None while it records or is transcribed, nor for a file that's gone.
+export async function exportsNow(id) {
+  const m = meta(id)
+  const ready = !['recording', 'paused', 'transcribing'].includes(m.status)
+  const stale = []
+  let rev = null
+  for (const format of Object.keys(EXPORTS)) {
+    const file = m.exported?.[format]
+    if (!ready || !file || !(await exists(file))) continue
+    rev ??= exportOf(id).rev
+    const mark = m.exports?.[format]?.file === file ? m.exports[format] : null
+    if (mark?.rev === rev) continue
+    const ours = await exportAsWritten(file, mark)
+    const open = openNow(file)
+    stale.push({ format, name: path.basename(file), older: !mark?.rev || !mark.rev.startsWith(`${EXPORT_V}.`), ours, open, auto: ours && !open && format === 'docx' && saving().keep })
+  }
+  return { ready, stale }
 }
 // The file exported last, for the iPhone app to take (its share sheet) or Show in Finder.
 export function exported(id, format) {

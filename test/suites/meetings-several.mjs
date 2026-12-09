@@ -34,6 +34,7 @@ import path from 'node:path'
 import JSZip from 'jszip'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, TEST } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
+import { problems as wordProblems, pictures as wordPictures } from '../lib/docxcheck.mjs'
 
 const { ok, done } = checks('meetings-several')
 const { b, which } = await browser()
@@ -251,6 +252,12 @@ try {
     ok(!wrong.length, 'the Word file: the same order', { wrong, text: text.slice(0, 1500) })
     const media = Object.keys(zip.files).filter((f) => /^word\/media\//.test(f))
     ok((xml.match(/<w:pageBreakBefore\/>/g) || []).length === 3 && media.length === 2, 'each meeting from a new page, and a picture in it for each screenshot', { breaks: (xml.match(/<w:pageBreakBefore\/>/g) || []).length, media })
+    // As Word reads it (test/lib/docxcheck.mjs): its pictures named in turn across the meetings.
+    const bytes = fs.readFileSync(docxFile)
+    const strict = await wordProblems(bytes)
+    ok(!strict.length, 'the Word file as Word reads one', strict.slice(0, 8))
+    const shown = await wordPictures(bytes)
+    ok(shown.map((p) => `${p.name}|${p.alt}`).join() === 'Picture 1|Screenshot 0:12 Plan slide,Picture 2|Screenshot 0:15 Go board', 'its pictures named in turn, each with its caption as alt text', shown)
   }
   // Markdown, its pictures beside it.
   await dlg.locator('button[data-format="md"]').click()
