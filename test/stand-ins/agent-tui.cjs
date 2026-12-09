@@ -19,9 +19,14 @@
 //                CLI, Auggie): the turn goes on either way. The others ('interrupt') stop the turn
 //                and take the new one instead, losing the work: what Bridge AI must never cause
 //   its logs     the ones whose logs Bridge AI reads write them where and as each does (server/
-//                otherlogs.js): Gemini CLI's chats, Qwen Code's projects, Copilot CLI's
-//                session-state, Cursor Agent's agent-transcripts, and Antigravity CLI's transcript
-//                in brain/<conversation>/.system_generated/logs, made with its first message
+//                otherlogs.js), as their current versions do: Gemini CLI's chats (0.72: its folder's
+//                context first, as your words; what you typed beside what it sent; $set lines),
+//                Qwen Code's projects (0.29: what you typed in systemPayload, a snapshot of its own
+//                after each reply, last in the file but not in the conversation), Copilot CLI's
+//                session-state (1.0.124: event ids, a reply in two parts), Cursor Agent's
+//                agent-transcripts (2026.12: a turn_ended line after each turn), and Antigravity
+//                CLI's transcript in brain/<conversation>/.system_generated/logs, made with its
+//                first message
 //   its status   Antigravity CLI with AGY_CLI_OSC7501=on says it in OSC 7501 (working, blocked, done),
 //                unless ~/agy-no-osc is there
 // Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
@@ -80,7 +85,9 @@ function logStart() {
     const d = path.join(HOME, '.gemini', 'tmp', crypto.createHash('sha256').update(path.resolve(CWD)).digest('hex'), 'chats')
     fs.mkdirSync(d, { recursive: true })
     logFile = path.join(d, `session-${iso().slice(0, 16).replace(/:/g, '-')}-${sid.slice(0, 8)}.jsonl`)
-    fs.writeFileSync(logFile, `${JSON.stringify({ sessionId: sid, projectHash: 'stand-in', startTime: iso() })}\n`)
+    fs.writeFileSync(logFile, `${JSON.stringify({ sessionId: sid, projectHash: 'stand-in', startTime: iso(), lastUpdated: iso() })}\n`)
+    // (Its folder's context, as your words, which it doesn't show as yours.)
+    fs.appendFileSync(logFile, `${JSON.stringify({ id: crypto.randomUUID(), timestamp: iso(), type: 'user', content: [{ text: `<session_context>\nThe folder is ${CWD}.\n</session_context>` }] })}\n`)
   } else if (P.log === 'qwen') {
     const d = path.join(HOME, '.qwen', 'projects', path.resolve(CWD).replace(/[^a-zA-Z0-9]/g, '-'), 'chats')
     fs.mkdirSync(d, { recursive: true })
@@ -108,16 +115,32 @@ function logSaid(role, text) {
   if (!logFile) return
   const at = iso()
   let e = null
-  if (P.log === 'gemini') e = { id: crypto.randomUUID(), type: role === 'user' ? 'user' : 'gemini', content: text, timestamp: at }
-  else if (P.log === 'qwen') { const id = crypto.randomUUID(); e = { uuid: id, parentUuid: last, sessionId: sid, type: role, timestamp: at, message: { role: role === 'user' ? 'user' : 'model', parts: [{ text }] } }; last = id }
-  else if (P.log === 'copilot') e = { type: role === 'user' ? 'user.message' : 'assistant.message', data: { content: text, ...(role === 'user' ? {} : { toolRequests: [] }) }, timestamp: at }
-  else if (P.log === 'cursor') e = role === 'user' ? { role: 'user', message: { content: [{ type: 'text', text: `<user_query>\n${text}\n</user_query>` }] } } : { role: 'assistant', message: { content: [{ type: 'text', text }] } }
+  const more = [] // entries after it
+  if (P.log === 'gemini') {
+    e = role === 'user' ? { id: crypto.randomUUID(), type: 'user', content: [{ text }], displayContent: [{ text }], timestamp: at } : { id: crypto.randomUUID(), type: 'gemini', content: text, thoughts: [], model: 'gemini-3-pro', timestamp: at }
+    more.push({ $set: { lastUpdated: at } })
+  } else if (P.log === 'qwen') {
+    const id = crypto.randomUUID()
+    e = { uuid: id, parentUuid: last, sessionId: sid, type: role, timestamp: at, provenance: role === 'user' ? 'real_user' : 'assistant_output', cwd: CWD, version: '0.29.8', message: { role: role === 'user' ? 'user' : 'model', parts: [{ text }] }, ...(role === 'user' && { systemPayload: { displayText: text } }) }
+    last = id
+    if (role !== 'user') more.push({ uuid: crypto.randomUUID(), parentUuid: null, sessionId: sid, type: 'system', subtype: 'session_sources_snapshot', timestamp: at })
+  } else if (P.log === 'copilot') {
+    if (role === 'user') e = { id: crypto.randomUUID(), type: 'user.message', data: { content: text }, timestamp: at }
+    else {
+      const half = Math.ceil(text.length / 2)
+      e = { id: crypto.randomUUID(), type: 'assistant.message', data: { content: text.slice(0, half), toolRequests: [], chunkIndex: 0, chunkCount: 2 }, timestamp: at }
+      more.push({ id: crypto.randomUUID(), type: 'assistant.message', data: { content: text.slice(half), toolRequests: [], chunkIndex: 1, chunkCount: 2 }, timestamp: at })
+    }
+  } else if (P.log === 'cursor') {
+    e = role === 'user' ? { role: 'user', message: { content: [{ type: 'text', text: `<user_query>\n${text}\n</user_query>` }] } } : { role: 'assistant', message: { content: [{ type: 'text', text }] } }
+    if (role !== 'user') more.push({ type: 'turn_ended', status: 'success' })
+  }
   else if (P.log === 'agy') {
     e = role === 'user'
       ? { step_index: step++, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: at, content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is ${at}.\n</ADDITIONAL_METADATA>` }
       : { step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, content: text }
   }
-  fs.appendFileSync(logFile, `${JSON.stringify(e)}\n`)
+  fs.appendFileSync(logFile, [e, ...more].map((x) => `${JSON.stringify(x)}\n`).join(''))
 }
 logStart()
 

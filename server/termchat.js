@@ -11,10 +11,14 @@
 // says it's from the terminal (terminal: true), and none is ever made up.
 //   noteSent(paneId, text)      a message that went into the agent (promptsafe.js typeIn, the
 //                               first message at launch)
-//   transcript(agent, read)     { supported, terminal, messages } for Chat; read(paneId, lines): the
-//                               terminal's last lines (runtime read, ANSI)
+//   transcript(agent, read, { screen })  { supported, terminal, messages } for Chat; read(paneId,
+//                               lines): the terminal's last lines (runtime read, ANSI). screen: with
+//                               nothing sent through Bridge AI (all typed in its terminal), what its
+//                               terminal shows last, as one message (for an agent whose log can't be
+//                               read: index.js chatOf)
 //   preview(paneId)             its last message, as kept, for board tiles
 //   matches(paneId, messages)   whether a log found for it has what Bridge AI sent it
+//   lastSent(paneId)            when the last message went in (ms), 0 for none
 // Kept in cache/termchat.json, the latest PER_PANE messages of the latest PANES agents.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -53,12 +57,15 @@ export function chromeFrom(lines) {
   let bottom = lines.length
   while (bottom > 0 && !lines[bottom - 1].trim()) bottom--
   let at = bottom
+  let box = false
   for (let i = bottom - 1; i >= Math.max(0, bottom - 16); i--) {
     const l = lines[i]
     const w = unboxed(l).trim()
     if (!l.trim() || RULE.test(l) || PROMPT.test(l) || HINT.test(l) || WORKING.test(w) || /^[\s╭╮╰╯┌┐└┘│─━]+$/.test(l)) { at = i; continue }
-    // A prompt line with something typed in it, inside the box: still the box.
+    // A prompt line with something typed in it, inside the box: still the box. Codex's box has no
+    // edges: its "› " line with what's typed (or its placeholder) right over its hints.
     if (/^\s*[│┃|]?\s*[>›❯]\s+\S/.test(l) && i > 0 && (RULE.test(lines[i - 1]) || /^\s*[╭┌]/.test(lines[i - 1]))) { at = i; continue }
+    if (!box && /^\s*›\s+\S/.test(l) && lines.slice(i + 1, bottom).some((x) => HINT.test(x))) { box = true; at = i; continue }
     break
   }
   return at
@@ -93,9 +100,9 @@ function echoEnd(lines, at, text) {
   return i
 }
 // A reply's lines as words: borders, the working line and hints off, the mark an agent puts before
-// a reply (✦, ⏺, ●) off its first line and the indent under it off the rest; blank lines at its ends
-// and more than one together gone.
-const REPLY_MARK = /^(\s*)[✦⏺●◆](\s?)/
+// a reply (✦, ⏺, ●, Codex's •) off its first line and the indent under it off the rest; blank lines
+// at its ends and more than one together gone.
+const REPLY_MARK = /^(\s*)[✦⏺●◆•](\s?)/
 function cleanReply(lines) {
   const kept = []
   for (const l of lines) {
@@ -112,6 +119,13 @@ function cleanReply(lines) {
   const rest = kept.slice(m ? 1 : 0).filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length)
   const ind = rest.length ? Math.min(...rest) : 0
   return kept.map((l, i) => (i === 0 && m ? l : l.slice(Math.min(ind, l.match(/^ */)[0].length)))).join('\n').slice(0, REPLY_MAX).trim()
+}
+
+// What a terminal shows last, as words: its box, hints and working line left out (40 lines at most).
+export function screenEnd(screen) {
+  const lines = plain(screen).split('\n')
+  const end = chromeFrom(lines)
+  return cleanReply(lines.slice(Math.max(0, end - 40), end))
 }
 
 // The replies on screen, for messages sent in this order: { [id]: text } for each found. Looked for
@@ -164,9 +178,21 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     if (keys.length > PANES) for (const x of keys.sort((a, b) => Date.parse(all[a].at(-1)?.at || 0) - Date.parse(all[b].at(-1)?.at || 0)).slice(0, keys.length - PANES)) delete all[x]
     save()
   }
-  async function transcript(agent, read) {
+  const ends = new Map() // pane key -> { at, text }: what its terminal showed last (screen)
+  async function transcript(agent, read, { screen = false } = {}) {
     const k = paneKey(agent.paneId)
     const list = all[k] || []
+    if (!list.length && screen && read) {
+      let end = ends.get(k)
+      if (!end || Date.now() - end.at > 1500) {
+        let s = null
+        try { s = await read(agent.paneId, 200) } catch { /* gone */ }
+        end = { at: Date.now(), text: s == null ? end?.text || '' : screenEnd(s) }
+        ends.set(k, end)
+        if (ends.size > PANES) ends.delete(ends.keys().next().value)
+      }
+      return { supported: true, terminal: true, messages: end.text ? [{ id: 'tc-screen', role: 'assistant', text: end.text, ts: null, terminal: true, screen: true }] : [], more: null }
+    }
     // (The terminal looked at once a second and a half at most: Chat's live feed asks twice a second.)
     if (list.length && read && Date.now() - (looked.get(k) || 0) > 1500) {
       looked.set(k, Date.now())
@@ -204,5 +230,6 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     const theirs = new Set((messages || []).filter((m) => m.role === 'user').map((m) => startOf(m.text)))
     return sent.some((t) => theirs.has(startOf(t.text)))
   }
-  return { noteSent, transcript, preview, matches }
+  const lastSent = (paneId) => Date.parse((all[paneKey(paneId)] || []).at(-1)?.at || '') || 0
+  return { noteSent, transcript, preview, matches, lastSent }
 }

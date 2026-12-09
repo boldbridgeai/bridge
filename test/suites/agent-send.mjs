@@ -42,14 +42,17 @@ const idle = async (paneId) => {
 const send = (paneId, text) => kit.api(`/agents/${enc(paneId)}/prompt`, { text }).catch((e) => ({ error: e.message }))
 fs.mkdirSync(path.join(kit.home, '.codex'), { recursive: true })
 fs.writeFileSync(path.join(kit.home, '.codex', 'auth.json'), JSON.stringify({ tokens: { id_token: 'stand-in' } }))
-// Each in a folder of its own, so each finds its own conversation.
+// Each in a folder of its own. Its conversation as the stand-in says it started it: Codex 0.174 makes
+// its log, so Bridge AI knows it, only once a message goes in.
+const sessions = () => { try { return fs.readFileSync(path.join(kit.home, 'codex-sessions.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 const launch = async (label) => {
   const dir = path.join(kit.home, label.toLowerCase())
   fs.mkdirSync(dir, { recursive: true })
+  const real = fs.realpathSync(dir)
   const a = await kit.api('/agents/launch', { kind: 'codex', cwd: dir, label, newSpace: label })
-  const x = await until(async () => { const y = await agentOf(a.paneId); return y?.sessionId && y }, 40000, 300)
+  const sessionId = await until(() => sessions().find((x) => x.cwd === real)?.session, 40000, 300)
   await idle(a.paneId)
-  return { ...a, sessionId: x?.sessionId }
+  return { ...a, sessionId }
 }
 
 try {

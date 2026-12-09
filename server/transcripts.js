@@ -1,9 +1,11 @@
 // Turn an agent's on-disk transcript into chat messages.
 // Claude Code: ~/.claude/projects/<cwd slug>/<session>.jsonl
-// Codex:       ~/.codex/sessions/YYYY/MM/DD/rollout-*-<session>.jsonl
+// Codex:       $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<local time>-<thread id>[_<rollout id>].jsonl
+//              (~/.codex without CODEX_HOME), packed to .jsonl.zst once a week old
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import zlib from 'node:zlib'
 import { CLAUDE_EDITS, claudeEdit, codexPatch, codexFailed } from './edits.js'
 import { dataFile } from './paths.js'
 import { OTHER } from './otherlogs.js'
@@ -44,45 +46,133 @@ function claudeFile(sessionId, cwd) {
   return found?.p || null
 }
 
-// After you edit or rewind a message, Codex carries on in a new file named
-// rollout-<time>-<old id>_<new id>.jsonl. Follow those to the newest, so Chat shows the
-// conversation as it stands (also when you rewound in Codex's own terminal).
+// Codex's logs, as codex-rs/rollout/src (recorder.rs precompute_new_rollout_path, rollout_file_name.rs,
+// compression.rs) has them in 0.174: under $CODEX_HOME/sessions (~/.codex without it), a folder for
+// each day by the computer's own date, rollout-<local time>-<thread id>.jsonl. A thread rewound to an
+// earlier message (thread/revert) goes on in a new log, rollout-<time>-<thread id>_<rollout id>.jsonl
+// (older versions: <old id>_<new id>); follow those to the newest, so Chat shows the conversation as
+// it stands (also when you rewound in Codex's own terminal). A log a week old is packed, .jsonl.zst,
+// and unpacked again when the conversation is opened.
+export const codexRoot = () => path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'sessions')
+const codexDay = (root, d) => path.join(root, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'))
+const ROLLOUT_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/
 function codexFile(sessionId, depth = 0) {
-  const key = `codex-exact:${sessionId}`
-  let p = pathCache.get(key)
-  if (!p || !fs.existsSync(p)) { p = codexFileExact(sessionId); if (p) pathCache.set(key, p) }
+  const p = codexById(sessionId)
   if (!p || depth > 8) return p
   let next = null
-  for (const dir of new Set([path.dirname(p), ...[0, 1].map((n) => { const d = new Date(Date.now() - n * 864e5); return path.join(HOME, '.codex', 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')) })])) {
+  for (const dir of new Set([path.dirname(p), ...[0, 1].map((n) => codexDay(codexRoot(), new Date(Date.now() - n * 864e5)))])) {
     let names = []
     try { names = fs.readdirSync(dir) } catch { continue }
     for (const n of names) {
       if (!n.endsWith('.jsonl') || !n.includes(`${sessionId}_`)) continue
-      const t = fs.statSync(path.join(dir, n)).mtimeMs
+      let t
+      try { t = fs.statSync(path.join(dir, n)).mtimeMs } catch { continue }
       if (!next || t > next.t) next = { t, id: n.slice(n.indexOf(`${sessionId}_`) + sessionId.length + 1, -6) }
     }
   }
   return next?.id ? codexFile(next.id, depth + 1) || p : p
 }
-
+// The log named by a thread's or a rollout's id (kept once found; looked for again if it went, as
+// it does when Codex packs or unpacks it).
+function codexById(id) {
+  const key = `codex-exact:${id}`
+  let p = pathCache.get(key)
+  if (!p || !fs.existsSync(p)) { p = codexFileExact(id); if (p) pathCache.set(key, p); else pathCache.delete(key) }
+  return p
+}
 function codexFileExact(sessionId) {
-  const root = path.join(HOME, '.codex', 'sessions')
+  const root = codexRoot()
   if (!fs.existsSync(root)) return null
+  // (A file Codex moves while this looks, packing or unpacking it, is passed over.)
+  const isDir = (p) => { try { return fs.statSync(p).isDirectory() } catch { return false } }
   const walk = (dir, depth) => {
-    for (const name of fs.readdirSync(dir).sort().reverse()) {
+    let names = []
+    try { names = fs.readdirSync(dir).sort().reverse() } catch { return null }
+    for (const name of names) {
       const p = path.join(dir, name)
       if (depth < 3) {
-        if (fs.statSync(p).isDirectory()) {
+        if (isDir(p)) {
           const hit = walk(p, depth + 1)
           if (hit) return hit
         }
       } else if (name.endsWith(`${sessionId}.jsonl`)) {
         return p
+      } else if (name.endsWith(`${sessionId}.jsonl.zst`)) {
+        return fs.existsSync(p.slice(0, -4)) ? p.slice(0, -4) : p
       }
     }
     return null
   }
   return walk(root, 0)
+}
+
+// A Codex log's first line, its session_meta: { id (the thread's), timestamp (when it began), cwd,
+// source, thread_source, parent_thread_id, forked_from_id, history_base, history_mode, cli_version }.
+// Codex writes its base instructions in it too (since 0.90), 7 to 25 KB of them, so it's read to its
+// end (up to 4 MB). Kept by file: it never changes. null when it can't be read.
+const metas = new Map()
+export function codexMeta(file) {
+  let st
+  try { st = fs.statSync(file) } catch { return null }
+  const key = `${st.ino}:${st.birthtimeMs}`
+  const hit = metas.get(file)
+  if (hit?.key === key) return hit.meta
+  let line = null
+  if (file.endsWith('.zst')) line = unpacked(file).toString('utf8').split('\n', 1)[0]
+  else {
+    const fd = fs.openSync(file, 'r')
+    try {
+      const parts = []
+      for (let at = 0, n = 1; n > 0 && at < 4 * 1024 * 1024;) {
+        const buf = Buffer.alloc(64 * 1024)
+        n = fs.readSync(fd, buf, 0, buf.length, at)
+        const nl = buf.subarray(0, n).indexOf(10)
+        parts.push(buf.subarray(0, nl >= 0 ? nl : n))
+        at += n
+        if (nl >= 0) { line = Buffer.concat(parts).toString('utf8'); break }
+      }
+    } finally { fs.closeSync(fd) }
+  }
+  let meta = null
+  try { const e = JSON.parse(line); meta = e?.type === 'session_meta' && e.payload && typeof e.payload === 'object' ? e.payload : null } catch { /* still being written, or not Codex's */ }
+  if (meta || st.size > 4 * 1024 * 1024) { metas.set(file, { key, meta }); if (metas.size > 500) metas.delete(metas.keys().next().value) }
+  return meta
+}
+// A packed log (.jsonl.zst), unpacked. (Node.js 22.15 and later unpack Zstandard; before, it says so.)
+function unpacked(file) {
+  if (typeof zlib.zstdDecompressSync !== 'function') throw new Error('Codex packed this conversation away, and this version of Node.js can\'t unpack it')
+  return zlib.zstdDecompressSync(fs.readFileSync(file), { maxOutputLength: 512 * 1024 * 1024 })
+}
+// What a Codex log goes on from: a thread forked from another, or rewound to an earlier message,
+// starts a new log whose session_meta names the log before it and how much of that it keeps
+// (history_base: { thread_id: that log's rollout id, end_byte_offset }), and holds only what came
+// after (codex-rs/thread-store/src/local/rollout_lineage.rs). Those entries, oldest first, back
+// through up to 8 logs and 3 MB.
+function codexBefore(first, depth = 0, budget = TAIL_BYTES) {
+  const base = first?.type === 'session_meta' ? first.payload?.history_base : null
+  const end = Number(base?.end_byte_offset) || 0
+  if (!base?.thread_id || end <= 0 || depth > 8 || budget <= 0) return []
+  const file = codexById(String(base.thread_id))
+  if (!file) return []
+  let buf
+  let start = 0
+  if (file.endsWith('.zst')) {
+    const all = unpacked(file)
+    const upTo = Math.min(end, all.length)
+    start = Math.max(0, upTo - budget)
+    buf = all.subarray(start, upTo)
+  } else {
+    const upTo = Math.min(end, fs.statSync(file).size)
+    start = Math.max(0, upTo - budget)
+    buf = Buffer.alloc(upTo - start)
+    const fd = fs.openSync(file, 'r')
+    try { fs.readSync(fd, buf, 0, buf.length, start) } finally { fs.closeSync(fd) }
+  }
+  const lines = buf.toString('utf8').split('\n')
+  if (start > 0) lines.shift() // cut mid-line
+  const entries = parseLines(lines.filter(Boolean))
+  const before = start === 0 ? codexBefore(entries[0], depth + 1, budget - buf.length) : []
+  return [...before, ...entries.filter((e) => e.type !== 'session_meta')]
 }
 
 // A conversation that goes on in another folder now (movefolder.js): looked for again, where it is.
@@ -423,15 +513,27 @@ function answeredBy(p) {
   const instead = i?.name && ['limit', 'overload', 'offline', 'error'].includes(i.kind) ? { name: clip(i.name), kind: i.kind, resets: i.resets ? clip(i.resets, 60) : null } : null
   return { by, ...(p.auto && { auto: true }), ...(instead && { instead }), ...(p.auto && p.short && !instead && { short: true }) }
 }
+// What Codex puts in the conversation as your words but you didn't say: its context (the folder,
+// your AGENTS.md, a side conversation's start), each a block of its own between its tags
+// (codex-rs/context-fragments), or AGENTS.md's heading.
+const CODEX_CONTEXT = /^(?:<environment_context>|<user_instructions>|<([a-z][a-z0-9_]*)>[\s\S]*<\/\1>$|# AGENTS\.md instructions for )/
 function codexMessages(entries) {
   const out = []
   const calls = new Map() // apply_patch call id -> its message
   for (const e of entries) {
     const p = e.payload || {}
+    // Rolled back (thread/rollback): its last turns taken off, your message and what followed it.
+    if (e.type === 'event_msg' && p.type === 'thread_rolled_back' && p.num_turns > 0) {
+      let n = Number(p.num_turns)
+      let i = out.length
+      while (n > 0 && i > 0) if (out[--i].role === 'user') n--
+      if (!n) out.length = i
+      continue
+    }
     if (e.type === 'response_item' && p.type === 'message' && (p.role === 'user' || p.role === 'assistant')) {
       let text = (p.content || []).map((c) => c.text || '').join('').trim()
       if (p.role === 'user') text = replyText(text) || text
-      if (!text || text.startsWith('<environment_context>') || text.startsWith('<user_instructions>')) continue
+      if (!text || (p.role === 'user' && CODEX_CONTEXT.test(text))) continue
       out.push((p.role === 'user' && handover(text, e.timestamp)) || { role: p.role, text, ts: e.timestamp, ...(p.role === 'assistant' && answeredBy(p)) })
     } else if (e.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'AgentMessage' && p.item.delivery === 'async') {
       const text = asyncText(p.item)
@@ -534,30 +636,54 @@ function otherLimit(messages) {
 // that asks for the rest as it's scrolled to (Chat on a phone's slow link: a long one came whole the
 // first time); from: the first message that was sent before, so what's sent next starts there too.
 // (Kept while its log stays as it is: kept(), above. Each caller has its own copy of the messages.)
+// When none can be shown, why (why): 'no-session', no conversation found for it yet; 'not-found', its
+// log isn't where its conversation's id says; 'unreadable', its log is there but nothing in it can be
+// read (problem: what went wrong), a version that writes it some other way. Chat says so, and shows
+// what its terminal showed instead (index.js chatOf).
 const transcripts = kept(8)
 const own = (t) => ({ ...t, messages: t.messages.map((m) => ({ ...m })) })
 export function transcript({ kind, sessionId, cwd }, limit = 2000, { tail = 0, from = null } = {}) {
-  if (!sessionId) return { supported: false, messages: [] }
+  if (!sessionId) return { supported: false, messages: [], why: 'no-session' }
   const file = locate(kind, sessionId, cwd)
-  if (!file) return { supported: false, messages: [] }
+  if (!file) return { supported: false, messages: [], why: 'not-found' }
   const make = () => transcriptOf(kind, sessionId, file, limit, tail, from)
-  if (OTHER[kind]) { try { return own(transcripts(file, sessionId, `${kind}|${limit}`, make)) } catch { return { supported: false, messages: [] } } }
-  return own(transcripts(file, sessionId, `${kind}|${limit}|${tail}|${from}`, make))
+  try { return own(transcripts(file, sessionId, OTHER[kind] ? `${kind}|${limit}` : `${kind}|${limit}|${tail}|${from}`, make)) } catch (e) {
+    return { supported: false, messages: [], why: 'unreadable', problem: String(e?.message || e).slice(0, 200) }
+  }
 }
+// A log that has grown past its first few entries and still holds no message to show: written in a
+// way this version can't read.
+const UNREAD_AFTER = 10
 function transcriptOf(kind, sessionId, file, limit, tail, from) {
   if (OTHER[kind]) {
     const messages = withHandover(OTHER[kind].read(file)).slice(-limit)
-    return { supported: true, messages, more: null, limit: otherLimit(messages) }
+    return { supported: true, messages, more: null, limit: otherLimit(messages), ...(!messages.length && linesIn(file) >= UNREAD_AFTER && { why: 'unreadable' }) }
   }
   const cut = tail > 0 && kind === 'claude'
-  // (at: each entry's place in the file.)
+  // (at: each entry's place in the file. A Codex log packed away is read whole, unpacked; one that
+  // goes on from another, with what it keeps of that one first, when this one is read from its start.)
+  if (kind !== 'claude') {
+    let { entries, start } = file.endsWith('.zst') ? { entries: parseLines(unpacked(file).toString('utf8').split('\n')), start: 0 } : tailEntries(file, TAIL_BYTES)
+    if (kind === 'codex' && start === 0 && entries[0]?.payload?.history_base) entries = [entries[0], ...codexBefore(entries[0]), ...entries.slice(1)]
+    const messages = codexMessages(entries)
+    return { supported: true, messages: messages.slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' || kind === 'chat' ? codexLimit(entries) : null, ...(!messages.length && entries.length >= UNREAD_AFTER && { why: 'unreadable' }) }
+  }
   const { entries, start, at } = tailEntries(file, TAIL_BYTES)
-  if (kind !== 'claude') return { supported: true, messages: codexMessages(entries).slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' || kind === 'chat' ? codexLimit(entries) : null }
   const { kept, frontier } = activeBranch(entries, leafOf(sessionId, entries))
   const messages = claudeMessages(kept)
   // More before this: the file goes back further, and the conversation does too.
-  const t = { supported: true, messages: messages.slice(-limit), more: start > 0 && frontier ? { before: start, after: frontier.join(',') } : null, limit: claudeLimit(kept, entries) }
+  const t = { supported: true, messages: messages.slice(-limit), more: start > 0 && frontier ? { before: start, after: frontier.join(',') } : null, limit: claudeLimit(kept, entries), ...(!messages.length && entries.length >= UNREAD_AFTER && { why: 'unreadable' }) }
   return cut ? cutAt(t, kept, at, tail, from) : t
+}
+// How many lines a log has, counted in its last MB.
+function linesIn(file) {
+  const { size } = fs.statSync(file)
+  const buf = Buffer.alloc(Math.min(size, 1024 * 1024))
+  const fd = fs.openSync(file, 'r')
+  try { fs.readSync(fd, buf, 0, buf.length, size - buf.length) } finally { fs.closeSync(fd) }
+  let n = 0
+  for (let i = buf.indexOf(10); i >= 0; i = buf.indexOf(10, i + 1)) n++
+  return n
 }
 // The messages from the start of an entry on: `from` while it's still among them, else the entry
 // that leaves `tail` or a few more. more says where the rest is in the file, as it does for what's
@@ -861,7 +987,7 @@ function askStep(s, e) {
 // block said in a few words). Reads a small tail only. raw: with what it said as it said it, up to
 // 4,000 characters (said), for what reads its words rather than shows them (a file it names).
 // (Kept while its log stays as it is: kept(), above.)
-// An agent whose log isn't read or found (one but Claude Code, Codex and Bridge AI's own chat): its
+// An agent whose log isn't read or found (Claude Code's and Codex's too, while theirs isn't): its
 // Chat made from its terminal says it instead (termchat.js preview, given by index.js).
 const previews = kept(200)
 let elsewhere = null
@@ -869,7 +995,7 @@ export const previewFrom = (fn) => { elsewhere = fn }
 export function preview(a, { raw = false } = {}) {
   const { kind, sessionId, cwd } = a
   const own = kind === 'claude' || kind === 'codex' || kind === 'chat'
-  const other = () => { if (own || !elsewhere || !a.paneId) return null; const p = elsewhere(a); if (!p) return null; const { said, ...out } = p; return raw ? { ...out, said } : out }
+  const other = () => { if (kind === 'chat' || !elsewhere || !a.paneId) return null; const p = elsewhere(a); if (!p) return null; const { said, ...out } = p; return raw ? { ...out, said } : out }
   if (!sessionId || (!own && !OTHER[kind])) return other()
   const file = locate(kind, sessionId, cwd)
   if (!file) return other()
@@ -883,7 +1009,8 @@ export function preview(a, { raw = false } = {}) {
 function previewOf(kind, sessionId, file) {
   let msgs
   if (OTHER[kind]) { try { msgs = withHandover(OTHER[kind].read(file)) } catch { return null } } else {
-    const lines = tailLines(file, 256 * 1024)
+    let lines
+    try { lines = file.endsWith('.zst') ? unpacked(file).toString('utf8').split('\n').slice(-2000) : tailLines(file, 256 * 1024) } catch { return null }
     msgs = kind === 'claude' ? parseClaude(lines, sessionId) : parseCodex(lines)
   }
   const last = [...msgs].reverse().find((m) => m.role === 'assistant' || m.role === 'user')
@@ -904,16 +1031,19 @@ export function opening({ kind, sessionId, cwd }) {
   if (OTHER[kind]) { const f = sessionId && locate(kind, sessionId, cwd); try { return f ? withHandover(OTHER[kind].read(f)).slice(0, 40) : [] } catch { return [] } }
   const file = sessionId && (kind === 'claude' || kind === 'codex' || kind === 'chat') && locate(kind, sessionId, cwd)
   if (!file) return []
-  const fd = fs.openSync(file, 'r')
   let text
-  try {
-    const buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, 1024 * 1024))
-    fs.readSync(fd, buf, 0, buf.length, 0)
-    text = buf.toString('utf8')
-  } finally { fs.closeSync(fd) }
+  if (file.endsWith('.zst')) { try { text = unpacked(file).subarray(0, 1024 * 1024).toString('utf8') } catch { return [] } } else {
+    const fd = fs.openSync(file, 'r')
+    try {
+      const buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, 1024 * 1024))
+      fs.readSync(fd, buf, 0, buf.length, 0)
+      text = buf.toString('utf8')
+    } finally { fs.closeSync(fd) }
+  }
   const lines = text.split('\n')
   if (lines.length > 1) lines.pop() // likely cut short
-  const entries = parseLines(lines.filter(Boolean))
+  let entries = parseLines(lines.filter(Boolean))
+  if (kind === 'codex' && entries[0]?.payload?.history_base) entries = [...codexBefore(entries[0]), ...entries.slice(1)]
   return kind === 'claude' ? claudeMessages(entries.filter((e) => !e.isSidechain)) : codexMessages(entries)
 }
 
@@ -1034,31 +1164,64 @@ export function usedPaths({ kind, sessionId, cwd }) {
   return out
 }
 
-// The session an agent started after `since` in `cwd`, for agents that name their own session
-// (Codex writes ~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl, cwd in the first line).
+// The session an agent started after `since` in `cwd`, for agents that name their own session.
 // taken: the sessions other agents have already (one whose log can't say its folder: Antigravity CLI's).
+// Codex: a log in today's or yesterday's folder whose session_meta (codexMeta) says it began after
+// `since`, in `cwd`, and is a conversation of yours. Not by when the file was made: Codex makes it
+// only once the first message goes in (deferred, rollout/src/recorder.rs), and writes older logs
+// anew when it moves them to its newer format (thread-store rollout_migration, on its start) or
+// unpacks one; nor by its first 8 KB, which no longer hold the whole line (its base instructions are
+// in it): the folder went unchecked, and any log made meanwhile was taken (one of another Codex,
+// a review's, a one-off run's), so Chat showed another conversation, or none.
+const looks = new Map() // cwd -> what the last look for one there saw (whyNoSession)
+const realDir = (p) => { const r = path.resolve(String(p || '')); try { return fs.realpathSync.native(r) } catch { return r } }
 export function discoverSession(kind, cwd, since, taken = new Set()) {
   if (OTHER[kind]) { try { return OTHER[kind].discover(cwd, since, taken) } catch { return null } }
   if (kind !== 'codex') return null
-  const root = path.join(HOME, '.codex', 'sessions')
-  const days = [new Date(), new Date(Date.now() - 864e5)].map((d) => path.join(root, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')))
-  for (const dir of days) {
+  const root = codexRoot()
+  const here = realDir(cwd)
+  const seen = { root, logs: 0, older: 0, elsewhere: 0, notYours: 0, unreadable: 0, taken: 0 }
+  const found = []
+  for (const dir of new Set([0, 1].map((n) => codexDay(root, new Date(Date.now() - n * 864e5))))) {
     let names = []
-    try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl')) } catch { continue }
-    const fresh = names.map((n) => ({ n, f: path.join(dir, n) })).map((x) => ({ ...x, t: fs.statSync(x.f).birthtimeMs || fs.statSync(x.f).mtimeMs }))
-      .filter((x) => x.t >= since - 5000).sort((a, b) => a.t - b.t)
-    for (const x of fresh) {
-      let first = ''
-      try { const fd = fs.openSync(x.f, 'r'); const buf = Buffer.alloc(8192); const n = fs.readSync(fd, buf, 0, buf.length, 0); fs.closeSync(fd); first = buf.toString('utf8', 0, n).split('\n')[0] } catch { continue }
-      let meta = null
-      try { meta = JSON.parse(first) } catch { /* not json */ }
-      const fileCwd = meta?.payload?.cwd || meta?.cwd
-      if (fileCwd && path.resolve(fileCwd) !== path.resolve(cwd)) continue
-      const id = meta?.payload?.id || x.n.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/)?.[1]
-      if (id && !taken?.has(id)) return id
+    try { names = fs.readdirSync(dir) } catch { continue }
+    for (const n of names) {
+      if (!n.endsWith('.jsonl')) continue
+      const f = path.join(dir, n)
+      let st
+      try { st = fs.statSync(f) } catch { continue }
+      if (st.mtimeMs < since - 5000) continue // nothing written since it started
+      seen.logs++
+      const m = codexMeta(f)
+      if (!m) { seen.unreadable++; continue }
+      const began = Date.parse(m.timestamp || '') || st.birthtimeMs || st.mtimeMs
+      if (began < since - 5000) { seen.older++; continue }
+      if (m.cwd && realDir(m.cwd) !== here) { seen.elsewhere++; continue }
+      if (!codexYours(m)) { seen.notYours++; continue }
+      const id = typeof m.id === 'string' && m.id ? m.id : ROLLOUT_ID.exec(n)?.[1]
+      if (!id) { seen.unreadable++; continue }
+      if (taken?.has(id)) { seen.taken++; continue }
+      found.push({ id, began })
     }
   }
-  return null
+  looks.set(here, { at: Date.now(), ...seen })
+  if (looks.size > 50) looks.delete(looks.keys().next().value)
+  return found.sort((x, y) => x.began - y.began)[0]?.id || null
+}
+// A conversation of yours, from Codex's own screen: not a subagent's, a review's, a summary's or a
+// one-off run's (codex-rs/protocol/src/protocol.rs SessionMeta: source "cli", "vscode", "exec", "mcp"
+// or { subagent | internal | custom }; thread_source "user", "subagent", "guardian_review",
+// "memory_consolidation", or a feature's own, such as "tui_side_chat"). Older logs say neither.
+const codexYours = (m) => !m.parent_thread_id && (m.thread_source == null || m.thread_source === 'user')
+  && m.source !== 'exec' && m.source !== 'mcp' && !(m.source && typeof m.source === 'object' && (m.source.subagent || m.source.internal))
+// Why no conversation was found for an agent in `cwd`, as the last look saw it, in a few words for
+// server.log: where it looked and what it passed over. null for one it doesn't look for itself.
+export function whyNoSession(kind, cwd) {
+  if (kind !== 'codex') return null
+  const l = looks.get(realDir(cwd))
+  if (!l) return `not looked for yet in ${shortenHome(codexRoot())}`
+  const passed = [[l.older, 'begun before it started'], [l.elsewhere, 'in another folder'], [l.notYours, 'not a conversation of yours (a subagent\'s, a review\'s or a one-off run\'s)'], [l.unreadable, 'whose first line couldn\'t be read'], [l.taken, 'already another agent\'s']].filter(([n]) => n).map(([n, why]) => `${n} ${why}`)
+  return `${l.logs ? `${l.logs} log${l.logs === 1 ? '' : 's'} written in ${shortenHome(l.root)} since it started` : `no log written in ${shortenHome(l.root)} since it started`}${passed.length ? `: ${passed.join(', ')}` : ''}`
 }
 
 // One image from a Claude transcript (an image you pasted), by its entry and block: { type, data }.

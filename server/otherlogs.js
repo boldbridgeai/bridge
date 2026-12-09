@@ -2,11 +2,11 @@
 // Gemini CLI, Qwen Code, GitHub Copilot CLI, Cursor Agent and Antigravity CLI. For each: where its
 // log for a folder is, the session it started after a time (agents.js sessionId 'discover': no new flags, so an
 // older version still starts), and its messages in the shape Chat shows (transcripts.js).
-// Formats as of Gemini CLI 0.64, Qwen Code 0.25, Copilot CLI 1.0.63 and Cursor Agent 2026.10.01,
-// read from their published source; Antigravity CLI's as its docs and others' readers of it say.
-// OpenCode, Crush, Goose, Kiro CLI and Grok keep theirs in SQLite and Amp on its servers: their Chat
-// is made from their terminal (termchat.js), as is any of these whose log isn't found. A log this
-// can't read shows nothing, never an error.
+// Formats as of Gemini CLI 0.72, Qwen Code 0.29, Copilot CLI 1.0.124 and Cursor Agent 2026.12.04,
+// read from their published source; Antigravity CLI's (1.5.27) as its docs and others' readers of it
+// say. OpenCode, Crush, Goose, Kiro CLI and Grok keep theirs in SQLite and Amp on its servers: their
+// Chat is made from their terminal (termchat.js), as is any of these whose log isn't found. A log
+// that can't be read is said so in Chat, which shows what the terminal showed instead (index.js chatOf).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -78,18 +78,31 @@ const tool = (name, args, ts, edits) => {
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('') : '').trim()
 
 // ---------- Gemini CLI ----------
-// <home>/.gemini/tmp/<project>/chats/session-<time>-<id first 8>.jsonl: a metadata line, then
-// messages; a message is written again as its tools finish (the last one counts), and $rewindTo
-// drops a message and everything after it. Older versions: one JSON file per session.
+// <home>/.gemini/tmp/<project>/chats/session-<time>-<id first 8>.jsonl (session-<time>-<n>-<id first
+// 8> when two start in the same minute): a metadata line, then messages; a message is written again
+// as its tools finish (the last one counts, where it first was), $rewindTo drops a message and
+// everything after it, and $patch changes or removes some (packages/core/src/services/
+// chatRecordingService.ts, 0.72). Run in macOS's sandbox (sandbox-exec), all of it is under
+// ~/.cache/.gemini instead (config/storage.ts). Older versions: one JSON file per session.
 const geminiRoot = () => path.join(process.env.GEMINI_CLI_HOME || HOME, '.gemini')
+const geminiRoots = () => [geminiRoot(), path.join(process.env.GEMINI_CLI_HOME || HOME, '.cache', '.gemini')]
 function geminiDirs(cwd) {
-  const tmp = path.join(geminiRoot(), 'tmp')
-  let mapped = null
-  try { mapped = JSON.parse(fs.readFileSync(path.join(geminiRoot(), 'projects.json'), 'utf8')).projects?.[path.resolve(cwd)] } catch { /* none */ }
-  const hash = crypto.createHash('sha256').update(path.resolve(cwd)).digest('hex') // older versions
-  const named = [mapped, hash].filter(Boolean).map((d) => path.join(tmp, d, 'chats'))
-  return named.some((d) => fs.existsSync(d)) ? named : list(tmp).map((d) => path.join(tmp, d, 'chats'))
+  const out = []
+  for (const root of geminiRoots()) {
+    const tmp = path.join(root, 'tmp')
+    if (!fs.existsSync(tmp)) continue
+    let mapped = null
+    try { mapped = JSON.parse(fs.readFileSync(path.join(root, 'projects.json'), 'utf8')).projects?.[path.resolve(cwd)] } catch { /* none */ }
+    const hash = crypto.createHash('sha256').update(path.resolve(cwd)).digest('hex') // older versions
+    const named = [mapped, hash].filter(Boolean).map((d) => path.join(tmp, d, 'chats'))
+    out.push(...(named.some((d) => fs.existsSync(d)) ? named : list(tmp).map((d) => path.join(tmp, d, 'chats'))))
+  }
+  return out
 }
+// What Gemini CLI puts in as yours but you didn't type: the folder's context and a hook's, and a
+// / command (it hides them in its own history: packages/core/src/utils/sessionUtils.ts).
+const GEMINI_HIDDEN = /^(?:<session_context>|<hook_context>|\/[a-z][\w-]*(?:\s|$))/
+const partsText = (c) => (Array.isArray(c) ? c.filter((p) => !p?.thought).map((p) => (typeof p === 'string' ? p : p?.text || '')).join('').trim() : textOf(c))
 const geminiId = (f) => (f.endsWith('.json') ? (() => { try { return JSON.parse(fs.readFileSync(f, 'utf8')).sessionId } catch { return null } })() : firstLine(f)?.sessionId)
 function geminiRead(file) {
   let records
@@ -97,7 +110,19 @@ function geminiRead(file) {
   const order = []
   const byId = new Map()
   for (const r of records) {
-    if (r?.$rewindTo) { const i = order.indexOf(r.$rewindTo); if (i >= 0) for (const id of order.splice(i)) byId.delete(id); continue }
+    if (r?.$rewindTo) { const i = order.indexOf(r.$rewindTo); for (const id of order.splice(i >= 0 ? i : 0)) byId.delete(id); continue }
+    if (Array.isArray(r?.$set?.messages)) { order.length = 0; byId.clear(); for (const m of r.$set.messages) if (m?.id && m.type) { order.push(m.id); byId.set(m.id, m) } continue }
+    const patch = r?.$patch
+    if (patch && typeof patch === 'object') {
+      for (const id of Array.isArray(patch.removeIds) ? patch.removeIds : []) { byId.delete(id); const i = order.indexOf(id); if (i >= 0) order.splice(i, 1) }
+      const m = patch.id && byId.get(patch.id)
+      if (m) {
+        const next = { ...m, ...(patch.content !== undefined && { content: patch.content }) }
+        if (Array.isArray(patch.toolCalls) && Array.isArray(m.toolCalls)) next.toolCalls = m.toolCalls.map((c) => ({ ...c, ...(patch.toolCalls.find((x) => x?.id && x.id === c.id) || {}) }))
+        byId.set(patch.id, next)
+      }
+      continue
+    }
     if (!r?.id || !r.type) continue
     if (!byId.has(r.id)) order.push(r.id)
     byId.set(r.id, r)
@@ -105,9 +130,9 @@ function geminiRead(file) {
   const out = []
   for (const id of order) {
     const r = byId.get(id)
-    if (r.type === 'user') { const t = textOf(r.content); if (t) out.push({ role: 'user', text: t, ts: r.timestamp }) }
+    if (r.type === 'user') { const t = partsText(r.displayContent ?? r.content); if (t && !GEMINI_HIDDEN.test(t)) out.push({ role: 'user', text: t, ts: r.timestamp }) }
     else if (r.type === 'gemini') {
-      const t = textOf(r.content)
+      const t = partsText(r.content)
       if (t) out.push({ role: 'assistant', text: t, ts: r.timestamp })
       for (const c of r.toolCalls || []) {
         const a = c.args || {}
@@ -134,20 +159,31 @@ const gemini = {
 
 // ---------- Qwen Code ----------
 // ~/.qwen/projects/<cwd, every non-alphanumeric a "-">/chats/<session id>.jsonl: entries linked by
-// uuid and parentUuid, as Claude Code does; the conversation is the chain back from the last one.
+// uuid and parentUuid, as Claude Code does; the conversation is the chain back from the last one
+// that's part of it (not a snapshot it keeps beside: packages/core/src/utils/transcript-records.ts,
+// 0.29). Entries with the same uuid are parts of one. system entries (a compression, a rewind, a
+// / command) stay in the chain but aren't shown, nor user entries that aren't you (a notification,
+// a scheduled run: subtype); what you typed is systemPayload.displayText where it's given.
 const qwenRoot = () => path.join(process.env.QWEN_RUNTIME_DIR || process.env.QWEN_HOME || path.join(HOME, '.qwen'), 'projects')
 const qwenDir = (cwd) => path.join(qwenRoot(), path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'), 'chats')
+const QWEN_ASIDE = /^(?:session_sources_snapshot|generated_ui_state|managed_session_|session_artifact_)/
 function qwenRead(file) {
   const all = readLines(file)
-  const byUuid = new Map(all.filter((e) => e.uuid).map((e) => [e.uuid, e]))
+  const byUuid = new Map()
+  for (const e of all) {
+    if (!e?.uuid) continue
+    const had = byUuid.get(e.uuid)
+    byUuid.set(e.uuid, had && Array.isArray(had.message?.parts) && Array.isArray(e.message?.parts) ? { ...had, message: { ...had.message, parts: [...had.message.parts, ...e.message.parts] } } : had || e)
+  }
   const chain = []
-  for (let e = [...all].reverse().find((x) => x.uuid), n = 0; e && n < 100000; e = byUuid.get(e.parentUuid), n++) chain.push(e)
+  const leaf = [...all].reverse().find((x) => x?.uuid && !QWEN_ASIDE.test(String(x.subtype || '')) && !QWEN_ASIDE.test(String(x.type || '')))
+  for (let e = leaf && byUuid.get(leaf.uuid), n = 0; e && n < 100000; e = byUuid.get(e.parentUuid), n++) chain.push(e)
   chain.reverse()
   const failed = new Set(chain.filter((e) => e.type === 'tool_result' && e.toolCallResult && e.toolCallResult.status !== 'success').map((e) => e.toolCallResult.callId))
   const out = []
   for (const e of chain) {
     const parts = e.message?.parts || []
-    if (e.type === 'user') { const t = textOf(parts); if (t) out.push({ role: 'user', text: t, ts: e.timestamp }) }
+    if (e.type === 'user') { if (e.subtype) continue; const typed = e.systemPayload?.displayText; const t = typeof typed === 'string' && typed.trim() ? typed.trim() : textOf(parts.filter((p) => !/^<qwen:/.test(String(p?.text || '')))); if (t) out.push({ role: 'user', text: t, ts: e.timestamp }) }
     else if (e.type === 'assistant') {
       const t = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim()
       if (t) out.push({ role: 'assistant', text: t, ts: e.timestamp })
@@ -173,19 +209,26 @@ const qwen = {
 }
 
 // ---------- GitHub Copilot CLI ----------
-// ~/.copilot/session-state/<id>/events.jsonl: { type, data, timestamp } events; the first says
-// where it started (session.start, data.context.cwd).
+// ~/.copilot/session-state/<id>/events.jsonl: { id, type, data, timestamp } events; the first says
+// where it started (session.start, data.context.cwd). A long one is rotated (1.0.106): the older
+// events move to another file, and this one starts again with a link to it (session.journal_link)
+// and the earlier events it keeps, again (checkpoint), so each event counts once, by its id. A reply
+// can come in parts (chunkIndex); a subagent's events say whose (agentId) and aren't shown.
 const copilotDir = () => path.join(process.env.COPILOT_HOME || path.join(HOME, '.copilot'), 'session-state')
 function copilotRead(file) {
-  const events = readLines(file)
+  const seen = new Set()
+  const events = readLines(file).filter((e) => !e?.id || (!seen.has(e.id) && seen.add(e.id)))
   const failed = new Set(events.filter((e) => e.type === 'tool.execution_complete' && e.data?.success === false).map((e) => e.data.toolCallId))
   const out = []
   for (const e of events) {
     const d = e.data || {}
+    if (e.agentId || d.agentId) continue
     if (e.type === 'user.message') { const t = String(d.content || '').trim(); if (t) out.push({ role: 'user', text: t, ts: e.timestamp }) }
     else if (e.type === 'assistant.message') {
       const t = String(d.content || '').trim()
-      if (t) out.push({ role: 'assistant', text: t, ts: e.timestamp })
+      const last = out.at(-1)
+      if (t && Number(d.chunkIndex) > 0 && last?.role === 'assistant') last.text += String(d.content || '')
+      else if (t) out.push({ role: 'assistant', text: t, ts: e.timestamp })
       for (const c of d.toolRequests || []) {
         const a = c.arguments && typeof c.arguments === 'object' ? c.arguments : {}
         const ok = !failed.has(c.toolCallId)
@@ -204,6 +247,7 @@ const copilot = {
     const found = list(root).map((id) => ({ id, f: path.join(root, id, 'events.jsonl') })).filter((x) => born(x.f) >= since - 5000).sort((a, b) => born(a.f) - born(b.f))
     for (const x of found) {
       const first = firstLine(x.f)
+      if (first?.type && first.type !== 'session.start') continue // a log it rotated: not a new one
       const where = first?.data?.context?.cwd
       const id = first?.data?.sessionId || x.id
       if ((!where || path.resolve(where) === path.resolve(cwd)) && !taken?.has(id)) return id
