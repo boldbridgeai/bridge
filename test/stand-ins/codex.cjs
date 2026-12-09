@@ -160,8 +160,10 @@ console.log('codex-cli 0.160.0 (stand-in)')
 //     it for a second and a half; its first message can come with it as its argument
 //   ~/codex-enter-newline there: every Enter is a newline (as one among a paste's keys is), so what's
 //     typed stays in its box. ~/codex-slow: it reads what came in every 400 ms, as a busy Codex gets
-//     to it, so text and an Enter sent apart can be read together. ~/codex-no-bracketed: bracketed
-//     paste left off, as before a terminal has seen it asked for. Keys as they came in ~/codex-typed.log
+//     to it, so text and an Enter sent apart can be read together. ~/codex-late (a number of ms):
+//     each thing that comes in is read that long after, as a Codex short of the CPU on a busy
+//     computer gets to it. ~/codex-no-bracketed: bracketed paste left off, as before a terminal has
+//     seen it asked for. Keys as they came in ~/codex-typed.log
 function composer(session) {
   const flag = (n) => fs.existsSync(path.join(os.homedir(), n))
   const got = (text) => { fs.appendFileSync(path.join(os.homedir(), 'codex-got.log'), JSON.stringify({ session, text }) + '\n'); logged('user', text) }
@@ -242,9 +244,12 @@ function composer(session) {
   process.stdin.setEncoding('utf8')
   if (!flag('codex-no-bracketed')) process.stdout.write('\x1b[?2004h')
   let waiting = []
+  const lateBy = () => { try { return Number(fs.readFileSync(path.join(os.homedir(), 'codex-late'), 'utf8')) || 0 } catch { return 0 } }
   process.stdin.on('data', (chunk) => {
     fs.appendFileSync(path.join(os.homedir(), 'codex-typed.log'), JSON.stringify(chunk) + '\n')
     if (flag('codex-slow')) return waiting.push(chunk)
+    const late = lateBy()
+    if (late) return setTimeout(() => { take(chunk, Date.now()); draw() }, late)
     take(chunk, Date.now())
     draw()
   })
