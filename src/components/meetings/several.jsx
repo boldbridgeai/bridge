@@ -130,7 +130,8 @@ export function ExportMany({ items, onClose }) {
   const pct = (j) => (j.step === 'reading' ? 4 : j.step === 'meeting' ? Math.round(((j.done + 0.5) / (j.total + 1)) * 100) : j.step === 'writing' ? Math.round((j.total / (j.total + 1)) * 100) : 100)
 
   if (share) return <ShareOut title={n === 1 ? t('Share 1 meeting') : t('Share {n} meetings', { n })} items={[shareItem(share)]} auto note={made} onClose={() => { setShare(null); setMade(null) }} />
-  const FORMATS = [{ f: 'pdf', icon: 'file', label: t('PDF') }, { f: 'docx', icon: 'doc', label: t('Word') }, { f: 'md', icon: 'download', label: t('Markdown') }]
+  // The formats by their own names, the same in every language (t('Word') is Dictation's word for a word).
+  const FORMATS = [{ f: 'pdf', icon: 'file', label: 'PDF' }, { f: 'docx', icon: 'doc', label: 'Word' }, { f: 'md', icon: 'download', label: 'Markdown' }]
   return (
     <Dialog title={n === 1 ? t('Export 1 meeting') : t('Export {n} meetings', { n })} onClose={() => { stop.current?.abort(); onClose() }}>
       <div className="mt-fix mt-many">
