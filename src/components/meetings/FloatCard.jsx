@@ -327,8 +327,13 @@ export default function FloatCard() {
   const act = async (fn) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(false); refresh() } }
   // Pause, Resume, Stop and New section go to the main window when it's the one recording (it has the mic);
   // a meeting recorded somewhere else (a browser tab) is paused or stopped on the server, and that
-  // tab's mic stops when it sees so.
-  const op = (o) => (live?.rec?.id && live.rec.id === r?.id ? chan.current?.postMessage({ type: 'op', op: o }) : act(() => api(`/meetings/${encodeURIComponent(r.id)}/${o}`, { method: 'POST' })))
+  // tab's mic stops when it sees so. Stop is told to the main window too, by the meeting's id: one
+  // whose recorder there is still starting stops at once, rather than being taken up after.
+  const op = (o) => {
+    if (live?.rec?.id && live.rec.id === r?.id) return chan.current?.postMessage({ type: 'op', op: o })
+    if (o === 'stop') chan.current?.postMessage({ type: 'op', op: 'stop', id: r.id })
+    return act(() => api(`/meetings/${encodeURIComponent(r.id)}/${o}`, { method: 'POST' }))
+  }
   const hide = <button type="button" className="fc-x" onClick={() => app().floatHide?.()} aria-label={t('Hide the card')} title={t('Hide until the next call')}><Icon name="x" size={12} /></button>
   // On a Mac the card can go to the menu bar for the meeting, out of the way of a screen you share.
   const toBar = app().platform === 'darwin' && !!app().floatHide

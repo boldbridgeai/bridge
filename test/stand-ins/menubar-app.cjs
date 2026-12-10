@@ -145,7 +145,9 @@ app.whenReady().then(async () => {
     return bar.b.status()
   })
   // The page says when it's recording (as main.js hears it): when it's let go of the last one.
+  // pageRecorded: each meeting it said it was recording, by id.
   globalThis.pageRecording = false
-  ipcMain.handle('bridge:recording', (_e, on) => { globalThis.pageRecording = !!on; return true })
+  globalThis.pageRecorded = []
+  ipcMain.handle('bridge:recording', (_e, on, o) => { globalThis.pageRecording = !!on; if (on && o?.id && globalThis.pageRecorded.at(-1) !== o.id) globalThis.pageRecorded.push(o.id); return true })
   globalThis.ready = true
 })

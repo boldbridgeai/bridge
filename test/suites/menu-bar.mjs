@@ -15,7 +15,9 @@
 // asked on a timer while idle; what needs you looked at when an agent starts or stops waiting and as
 // the menu closes, never while it's open; Join (the link, and the server told), Take notes and Start
 // recording in the kit's page (a meeting recorded, from a made-up microphone, then Stop recording;
-// then into a main window opened again that's still drawing, kept until it listens),
+// Stop recording (or a phone's Stop) while the page's recorder is still starting winning, nothing
+// taken up or recorded after it, and Start recording straight after a meeting of its own; then into
+// a main window opened again that's still drawing, kept until it listens),
 // why it couldn't start said, Ask Chief of Staff, an item of Needs You at it, Bridge AI not ready
 // yet said; the meeting's time in the menu bar ticking only while it records there, paused held,
 // Show the card, the setting off with only the meeting there, a call started; Windows (a click opens
@@ -354,6 +356,72 @@ try {
     await E(() => globalThis.look('mac'))
     await pick('mac', 'Stop recording')
     await until(async () => !(await kit.api('/calls')).recording && !(await E(() => globalThis.pageRecording)), 20000, 300)
+    await E(() => globalThis.look('mac'))
+
+    // Stop recording while the page's recorder is still starting (its sound's worklet held back, as a
+    // slow computer's is): it wins. The meeting stops at once, the page never takes it up and nothing
+    // is recorded after; Start recording straight after is a meeting of its own, both while the
+    // stopped one is still being let go and once its recorder is up. (It went to the server alone,
+    // the page took the meeting up after, and a Start then was taken as that one: BR-139.)
+    await main.evaluate(() => {
+      const gum = navigator.mediaDevices.getUserMedia // the tone, above
+      window.__mics = []
+      navigator.mediaDevices.getUserMedia = async (k) => { const s = await gum(k); window.__mics.push(s); return s }
+      const add = AudioWorklet.prototype.addModule
+      AudioWorklet.prototype.addModule = async function (...a) { if (window.__recHold) { window.__waiting = true; await window.__recHold; window.__waiting = false } return add.apply(this, a) }
+    })
+    const hold = () => main.evaluate(() => { window.__recHold = new Promise((r) => { window.__recGo = r }) })
+    const letGo = () => main.evaluate(() => { window.__recHold = null; window.__recGo?.() })
+    // (The page's mic: the call's sound, audio-them, is the server's own, from before Stop.)
+    const sound = (id) => fs.readdirSync(path.join(kit.data, 'meetings', id)).filter((f) => /^audio-you/.test(f))
+    const micsLive = () => main.evaluate(() => window.__mics.filter((s) => s.getTracks().some((t) => t.readyState === 'live')).length)
+    // Start recording, held as it starts: the meeting the server made, once the menu says so.
+    const heldStart = async () => {
+      await hold()
+      await E(() => globalThis.look('mac'))
+      ok(await pick('mac', 'Start recording'), 'Start recording is there')
+      const c = await until(async () => { const x = await kit.api('/calls'); return x.recording?.status === 'recording' && await main.evaluate(() => !!window.__waiting) ? x.recording : null }, 20000, 200)
+      await E(() => globalThis.look('mac'))
+      return c
+    }
+    const d3 = (await E(() => globalThis.dialogs)).length
+    const r0 = (await E(() => globalThis.pageRecorded)).length
+    const s1 = await heldStart()
+    const stopThere = labels(await items('mac')).includes('Stop recording')
+    await pick('mac', 'Stop recording')
+    const off1 = await until(async () => !(await kit.api('/calls')).recording, 5000, 100)
+    await E(() => globalThis.look('mac'))
+    ok(!!s1 && stopThere && !!off1, 'Stop recording while the page\'s recorder is still starting: the meeting stops at once', { s1, stopThere })
+    ok(await pick('mac', 'Start recording'), 'Start recording is there again at once')
+    await sleep(500)
+    await letGo()
+    const s2 = await until(async () => { const c = await recording(); return c && c.recording.id !== s1?.id ? c.recording : null }, 20000, 300)
+    ok(!!s2 && /^Meeting, /.test(s2.title) && (await E(() => globalThis.pageRecorded)).slice(r0).join() === s2.id, 'Start recording straight after, the stopped one still being let go: a meeting of its own records in the page, and the stopped one was never taken up', { s2, recorded: (await E(() => globalThis.pageRecorded)).slice(r0), s1: s1?.id })
+    await E(() => globalThis.look('mac'))
+    await pick('mac', 'Stop recording')
+    await until(async () => !(await kit.api('/calls')).recording && !(await E(() => globalThis.pageRecording)), 20000, 300)
+    const s3 = await heldStart()
+    await pick('mac', 'Stop recording')
+    const off3 = await until(async () => !(await kit.api('/calls')).recording, 5000, 100)
+    await letGo()
+    await sleep(300)
+    await E(() => globalThis.look('mac'))
+    ok(await pick('mac', 'Start recording'), 'Start recording is there again, the recorder just up')
+    const s4 = await until(async () => { const c = await recording(); return c && c.recording.id !== s3?.id ? c.recording : null }, 20000, 300)
+    ok(!!s3 && !!off3 && !!s4 && (await E(() => globalThis.pageRecorded)).slice(r0).join() === [s2?.id, s4.id].join(), 'Start recording within a second of Stop, the recorder just up: a meeting of its own, not the stopped one', { s3: s3?.id, s4, recorded: (await E(() => globalThis.pageRecorded)).slice(r0) })
+    await E(() => globalThis.look('mac'))
+    await pick('mac', 'Stop recording')
+    await until(async () => !(await kit.api('/calls')).recording && !(await E(() => globalThis.pageRecording)), 20000, 300)
+    // A phone's Stop meanwhile (the meeting's page there stops it through the server).
+    const s5 = await heldStart()
+    if (s5) await kit.api(`/meetings/${s5.id}/stop`, {})
+    const off5 = await until(async () => !(await kit.api('/calls')).recording, 5000, 100)
+    await letGo()
+    await sleep(3000)
+    ok(!!s5 && !!off5 && !(await E(() => globalThis.pageRecording)) && (await E(() => globalThis.pageRecorded)).slice(r0).join() === [s2?.id, s4?.id].join(), 'a phone\'s Stop while the page\'s recorder is still starting: the page never takes it up', { s5: s5?.id, recorded: (await E(() => globalThis.pageRecorded)).slice(r0) })
+    await sleep(1000)
+    const left = { s1: s1 && sound(s1.id), s3: s3 && sound(s3.id), s5: s5 && sound(s5.id), live: await micsLive(), said: (await E(() => globalThis.dialogs)).slice(d3) }
+    ok(left.s1?.length === 0 && left.s3?.length === 0 && left.s5?.length === 0 && left.live === 0 && left.said.length === 0, 'nothing of the stopped ones was recorded, every mic it opened is let go, and nothing was said wrong', left)
     await E(() => globalThis.look('mac'))
 
     // The main window closed: Start recording opens it again and tells it once it's loaded (main.js
