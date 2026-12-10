@@ -298,18 +298,75 @@ export function MeetingsProvider({ children }) {
   }
   // m: the meeting as the server made it (or took up again). from: how far in it is already, in
   // seconds, so the time carries on. at: when this window took it up, whatever its time says.
-  const recordIt = async (m, mic, from = 0) => {
+  // run: the start it's for (once). True once it's recording here; false when it was stopped while
+  // its recorder started (taking), and so never taken up.
+  const recordIt = async (m, mic, from = 0, run = null) => {
     refetch('/meetings') // its name on its tab and in the sidebar now, not at the next look
-    handle.current = await record(m.id, { you: mic }, {
-      onLevel: heardLevel,
-      onTrouble: (t) => setRec((r) => (r ? { ...r, trouble: t } : r)),
-      reopen: { you: () => microphone(undefined, { room: room.current }) },
-      onGap: (ms) => setRec((r) => (r ? { ...r, missed: (r.missed || 0) + ms, missedAt: Date.now() } : r)),
-      onStream: (src, s) => { if (src === 'you') film.current?.mic(s) },
-    })
-    setRec({ id: m.id, title: m.title, startedAt: Date.now() - from * 1000, at: Date.now(), paused: false, pausedMs: 0, call: m.call === 'on' ? 'on' : m.callWhy || null })
+    const tk = { id: m.id, run, stop: null, gone: false }
+    tk.over = new Promise((r) => { tk.end = r })
+    taking.current = tk
+    let h = null
+    try {
+      h = await record(m.id, { you: mic }, {
+        onLevel: heardLevel,
+        onTrouble: (t) => setRec((r) => (r ? { ...r, trouble: t } : r)),
+        reopen: { you: () => microphone(undefined, { room: room.current }) },
+        onGap: (ms) => setRec((r) => (r ? { ...r, missed: (r.missed || 0) + ms, missedAt: Date.now() } : r)),
+        onStream: (src, s) => { if (src === 'you') film.current?.mic(s) },
+        // Stopped on the server (the menu bar, the floating card, a phone, or by itself after the
+        // call ended): stopped here too, at once, a phone as well (it doesn't look at /calls).
+        onEnded: () => { if (taking.current === tk) tk.gone = true; else if (handle.current && handle.current === h) fns.current.stop() },
+      })
+      // Stopped somewhere else while it started (a phone, a browser tab, the floating card or the
+      // menu bar through the server): the server says so now, and it isn't taken up. Paused there:
+      // taken up paused.
+      if (!tk.stop && !tk.gone) {
+        const c = await api('/calls').catch(() => null)
+        if (c && c.recording?.id !== m.id) tk.gone = true
+        else tk.paused = c?.recording?.status === 'paused'
+      }
+    } catch (e) { if (taking.current === tk) taking.current = null; tk.end(); mic.getTracks().forEach((x) => x.stop()); throw e }
+    if (taking.current === tk) taking.current = null
+    if (tk.stop || tk.gone) {
+      // The mic let go before anything is taken up here; the meeting opens, stopped.
+      if (run && !tk.stop) run.gone = true
+      await Promise.all([h.stop(), tk.stop])
+      tk.end()
+      setLevelsNow({})
+      refetch('/meetings')
+      refreshCalls()
+      openMeeting(m.id)
+      return false
+    }
+    tk.end()
+    handle.current = h
+    held.current = m.id
+    const at = Date.now()
+    if (tk.paused) h.pause()
+    setRec({ id: m.id, title: m.title, startedAt: at - from * 1000, at, paused: !!tk.paused, ...(tk.paused ? { pausedAt: at } : {}), pausedMs: 0, call: m.call === 'on' ? 'on' : m.callWhy || null })
     openMeeting(m.id)
-    return m.id
+    return true
+  }
+  // The meeting this window is taking up, from when the server has made it (or opened it again)
+  // until its recorder here is up (recordIt: the mic's sound set up, which takes a moment): { id,
+  // run, stop, gone, paused, over }. stop: a Stop asked for it meanwhile (here, from the menu bar or
+  // the floating card), which wins (stopTaking). gone: stopped somewhere else meanwhile, as the
+  // server said; paused: paused there. over: settles once it's recording here or let go.
+  const taking = useRef(null)
+  // The meeting this window records (with handle): its id, for what has no rec of its own yet.
+  const held = useRef(null)
+  // Stop while this window's recorder is still starting: it wins. The meeting stops on the server
+  // now (stopped everywhere, so nothing more is recorded), and the recorder is let go as soon as it's
+  // up, without taking the meeting up. A Start after it is a meeting of its own (once). Settles once
+  // it's let go.
+  const stopTaking = () => {
+    const tk = taking.current
+    if (!tk) return undefined
+    if (!tk.stop) {
+      tk.stop = api(`/meetings/${encodeURIComponent(tk.id)}/stop`, { method: 'POST' }).catch(() => {})
+      if (tk.run) tk.run.stopped = true
+    }
+    return tk.over
   }
   // A meeting that stopped when Bridge AI closed, which a recording starting now would carry on
   // (server meetings.js carryOn: its calendar event still on, or it stopped a moment ago): asked
@@ -324,27 +381,38 @@ export function MeetingsProvider({ children }) {
   // One start at a time: a second click while one is asking for the mic or making the meeting (a
   // double click, Start recording and the floating card at once) is that same start, not a second
   // meeting recording beside it, whose mic nothing here could stop. go runs at once, so a picker it
-  // opens still has the click's moment.
+  // opens still has the click's moment. Not once that start has been stopped (Stop, then Start again
+  // at once): this one waits for it to be let go, then starts a meeting of its own; and one that
+  // came before a Stop somewhere else (gone: the server said so as it started) starts its own too.
+  // go(run): run is the start it's for, { p, stopped, gone }.
   const starting = useRef(null)
   const once = (go) => {
-    if (starting.current) return starting.current
-    let p
-    try { p = Promise.resolve(go()) } catch (e) { p = Promise.reject(e) }
-    const mine = p.finally(() => { if (starting.current === mine) starting.current = null })
-    starting.current = mine
-    return mine
+    const was = starting.current
+    if (was && !was.stopped) return was.p.then((id) => (was.gone ? once(go) : id))
+    const run = { stopped: false, gone: false }
+    const now = () => { try { return Promise.resolve(go(run)) } catch (e) { return Promise.reject(e) } }
+    run.p = (was ? was.p.then(now, now) : now()).finally(() => { if (starting.current === run) starting.current = null })
+    starting.current = run
+    return run.p
   }
   // picking: the screen to record (Record the screen too), asked for already (startNow), or here
   // before anything is waited on: a browser shows its picker only straight after a click. fresh:
   // a new meeting, picked over carrying on one that stopped when Bridge AI closed.
-  const start = (o) => once(() => startOne(o))
-  const startOne = async ({ title, event, kind, picking, fresh = false } = {}) => {
-    if (handle.current) { letGo(picking); openMeeting(rec.id); return rec.id }
+  const start = (o) => once((run) => startOne({ ...o, run }))
+  const startOne = async ({ title, event, kind, picking, fresh = false, run = null } = {}) => {
+    if (handle.current) {
+      // Stopped somewhere else a moment ago, before this window noticed (the server says so): that
+      // one is let go here, and this is a meeting of its own. Otherwise it's the one recording.
+      const id = held.current
+      const c = await api('/calls').catch(() => null)
+      if (handle.current && held.current === id && (!c || c.recording?.id === id)) { letGo(picking); openMeeting(id); return id }
+      if (handle.current && held.current === id) await stop()
+    }
     if (picking === undefined) picking = pickFirst()
     if (!fresh && import.meta.env.MODE !== 'demo') {
       const c = await api('/meetings/carry-on', { method: 'POST', body: { event: event || null } }).then((r) => r.meeting, () => null)
       const how = c ? await askCarry(c) : 'new'
-      if (how === 'resume') return recordOneAgain(c.id, { picking })
+      if (how === 'resume') return recordOneAgain(c.id, { picking, run })
       if (how !== 'new') { letGo(picking); return null }
     }
     let mic, m
@@ -353,14 +421,14 @@ export function MeetingsProvider({ children }) {
       // The call's sound is recorded by the server (on a Mac); this page records your mic.
       m = await api('/meetings', { method: 'POST', body: { title: title || `Meeting, ${when()}`, event, kind } })
     } catch (e) { mic?.getTracks().forEach((x) => x.stop()); letGo(picking); throw e }
-    const id = await recordIt(m, mic)
-    screenFrom(m, picking)
-    return id
+    if (await recordIt(m, mic, 0, run)) screenFrom(m, picking)
+    else letGo(picking)
+    return m.id
   }
   // Resume recording: a meeting that ended (stopped by mistake, or by itself) records again, the
   // same meeting from where it had got to. Not while another one records.
-  const recordAgain = (id, o) => once(() => recordOneAgain(id, o))
-  const recordOneAgain = async (id, { picking } = {}) => {
+  const recordAgain = (id, o) => once((run) => recordOneAgain(id, { ...o, run }))
+  const recordOneAgain = async (id, { picking, run = null } = {}) => {
     if (handle.current && rec.id === id) { letGo(picking); return id }
     const c = callsNow.current
     const other = handle.current ? rec : c?.recording && c.recording.id !== id ? c.recording : null
@@ -371,9 +439,9 @@ export function MeetingsProvider({ children }) {
     let m
     try { m = await api(`/meetings/${encodeURIComponent(id)}/reopen`, { method: 'POST' }) } catch (e) { mic.getTracks().forEach((x) => x.stop()); letGo(picking); throw e }
     refreshCalls()
-    const mid = await recordIt(m, mic, m.seconds || 0)
-    screenFrom(m, picking)
-    return mid
+    if (await recordIt(m, mic, m.seconds || 0, run)) screenFrom(m, picking)
+    else letGo(picking)
+    return m.id
   }
   const changedAt = useRef(0) // when Pause or Resume was last pressed here
   const pauseHere = () => { handle.current.pause(); film.current?.pause(); setRec((r) => ({ ...r, paused: true, pausedAt: Date.now() })) }
@@ -682,17 +750,20 @@ export function MeetingsProvider({ children }) {
     await share.current.now()
   }
   const unwatch = () => share.current?.stop()
+  // (Its meeting from held, not rec: a Stop asked before this window has drawn the recording, or from
+  // a button drawn before it started.)
   const stop = async () => {
-    if (!handle.current) return
+    if (!handle.current) return stopTaking()
     // A screen still being picked is let go: its wait, ending later, would say on the next
     // recording that nothing was picked.
     if (tryNow.current) cancelPick()
     // The video's last pieces go before the meeting is stopped.
     const f = film.current
     share.current?.stop()
-    const id = rec.id
+    const id = held.current
     const h = handle.current
     handle.current = null
+    held.current = null
     setRec(null)
     setLevelsNow({})
     setScreenNote(null)
@@ -703,17 +774,17 @@ export function MeetingsProvider({ children }) {
   }
   // Notes for a call that just started: named after the calendar event on now, if there is one
   // (picked: the one chosen in its prompt, with more than one on).
-  const startForCall = (app, picked, { fresh = false } = {}) => once(async () => {
+  const startForCall = (app, picked, { fresh = false } = {}) => once(async (run) => {
     const picking = pickFirst()
     const event = picked?.title ? picked : await eventNow(app)
-    return startOne({ title: event?.title || `${app} call, ${when()}`, event, picking, fresh })
+    return startOne({ title: event?.title || `${app} call, ${when()}`, event, picking, fresh, run })
   })
   // Recording now, from the sidebar: for the calendar event on now (its name and people), if there
   // is one.
-  const startNow = () => once(async () => {
+  const startNow = () => once(async (run) => {
     const picking = pickFirst()
     const event = await eventNow()
-    return startOne(event ? { title: event.title, event, picking } : { picking })
+    return startOne(event ? { title: event.title, event, picking, run } : { picking, run })
   })
   // A new section from here (a lap).
   const section = async (title) => {
@@ -748,7 +819,7 @@ export function MeetingsProvider({ children }) {
   }, [calls, listed]) // eslint-disable-line react-hooks/exhaustive-deps
   // The floating card: what's recording, and Pause, Resume and Stop from it.
   const fns = useRef(null)
-  fns.current = { pause, resume, stop, start, recordAgain, startForCall, section, watchScreen, capture, unwatch, cancelPick, stopVideo: () => film.current?.stop(), recordScreen: () => watchScreen({ from: 'card', video: true }), noteScreen: setScreenNote, mine: (id) => !!handle.current && rec?.id === id }
+  fns.current = { pause, resume, stop, start, recordAgain, startForCall, section, watchScreen, capture, unwatch, cancelPick, stopVideo: () => film.current?.stop(), recordScreen: () => watchScreen({ from: 'card', video: true }), noteScreen: setScreenNote, mine: (id) => !!handle.current && held.current === id, starting: (id) => !handle.current && taking.current?.id === id }
   const chan = useRef(null)
   useEffect(() => {
     const ch = new BroadcastChannel(MEETINGS_CHANNEL)
@@ -757,7 +828,10 @@ export function MeetingsProvider({ children }) {
       const d = e.data || {}
       // (Watch a screen and its Cancel come from the floating card.)
       // (Record screen and its stop too: the screen being watched recorded from now, or no longer.)
-      if (d.type === 'op' && handle.current && fns.current[d.op] && ['pause', 'resume', 'stop', 'section', 'capture', 'watchScreen', 'recordScreen', 'stopVideo', 'unwatch', 'cancelPick'].includes(d.op)) Promise.resolve().then(() => (d.op === 'watchScreen' ? fns.current.watchScreen({ from: 'card' }) : fns.current[d.op]())).catch((err) => { if (d.op === 'watchScreen' || d.op === 'recordScreen') fns.current.noteScreen(err); ch.postMessage({ type: 'error', text: err.message }) })
+      // (Stop with its meeting's id: the card's, for one this window may still be starting, done
+      // here only when it's this window's.)
+      if (d.type === 'op' && d.op === 'stop' && d.id && fns.current.starting(d.id)) Promise.resolve().then(() => fns.current.stop()).catch((err) => ch.postMessage({ type: 'error', text: err.message }))
+      if (d.type === 'op' && handle.current && (!d.id || fns.current.mine(d.id)) && fns.current[d.op] && ['pause', 'resume', 'stop', 'section', 'capture', 'watchScreen', 'recordScreen', 'stopVideo', 'unwatch', 'cancelPick'].includes(d.op)) Promise.resolve().then(() => (d.op === 'watchScreen' ? fns.current.watchScreen({ from: 'card' }) : fns.current[d.op]())).catch((err) => { if (d.op === 'watchScreen' || d.op === 'recordScreen') fns.current.noteScreen(err); ch.postMessage({ type: 'error', text: err.message }) })
       if (d.type === 'hello') ch.postMessage({ type: 'hello-back' })
     }
     // resume: carry on the meeting that stopped when Bridge AI closed (the floating card asked);
@@ -786,12 +860,14 @@ export function MeetingsProvider({ children }) {
         done?.(click ? { focus: true } : null)
       })
     }
-    // From the menu bar: done here when this window is recording that meeting, otherwise on the
-    // server (a browser tab recording it stops its mic when it sees so).
+    // From the menu bar: done here when this window is recording that meeting (Stop: or still
+    // starting it, which it then never takes up), otherwise on the server (a browser tab recording
+    // it stops its mic when it sees so).
     const onOp = (e) => {
       const { op, id } = e.detail || {}
       const go = op === 'dismiss' ? () => api('/calls/dismiss', { method: 'POST' })
         : !id || !['pause', 'resume', 'stop', 'keep'].includes(op) ? null
+        : op === 'stop' && fns.current.starting(id) ? fns.current.stop
         : op !== 'keep' && fns.current.mine(id) ? fns.current[op]
         : () => api(`/meetings/${encodeURIComponent(id)}/${op}`, { method: 'POST' })
       if (go) Promise.resolve().then(go).catch((err) => ch.postMessage({ type: 'error', text: err.message }))

@@ -22,8 +22,10 @@ import { RATE, addWorklet, askMic } from '../../audio/pcm.js'
 // onTrouble(message | null) when pieces aren't getting through, and when they are again;
 // reopen: { you: () => a new MediaStream } for a source whose mic was let go; onGap(ms) after a
 // stretch when nothing could be heard; onStream(src, stream) when a source's stream is opened again
-// (the video of the screen hears the mic through it: videorec.js).
-export async function record(meetingId, streams, { onLevel, onTrouble, reopen = {}, onGap, onStream } = {}) {
+// (the video of the screen hears the mic through it: videorec.js); onEnded(status), once, when the
+// server answers a piece with the meeting no longer recording (stopped somewhere else: what's sent
+// then isn't kept).
+export async function record(meetingId, streams, { onLevel, onTrouble, reopen = {}, onGap, onStream, onEnded } = {}) {
   const ctx = new AudioContext({ sampleRate: RATE })
   await addWorklet(ctx) // src/audio/pcm.js
   const levels = {}
@@ -35,6 +37,7 @@ export async function record(meetingId, streams, { onLevel, onTrouble, reopen = 
   const last = {} // when each source's last piece came, to notice a stretch with none
   let sending = false
   let failing = 0
+  let ended = false
 
   const send = async () => {
     if (sending) return
@@ -46,6 +49,10 @@ export async function record(meetingId, streams, { onLevel, onTrouble, reopen = 
         if (!res.ok && res.status !== 409) throw new Error(`HTTP ${res.status}`)
         outbox.shift()
         if (failing) { failing = 0; onTrouble?.(null) }
+        if (res.ok && !ended && onEnded) {
+          const said = (await res.json().catch(() => null))?.status
+          if (said && said !== 'recording' && said !== 'paused') { ended = true; onEnded(said) }
+        }
       }
     } catch {
       failing++
