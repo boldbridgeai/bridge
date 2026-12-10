@@ -22,7 +22,7 @@ export function familyCss(name) {
 const css = () => getComputedStyle(document.documentElement)
 export const termFont = () => {
   const n = parseFloat(css().getPropertyValue('--term-font')) || 13
-  return window.innerWidth < 700 ? n - 2 : n
+  return window.innerWidth < 700 ? Math.max(12, n - 1) : n
 }
 export const termFamily = () => css().getPropertyValue('--term-family').trim() || css().getPropertyValue('--font-mono').trim() || 'monospace'
 

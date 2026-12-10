@@ -33,14 +33,52 @@ const { ok, done } = checks('antigravity')
 
   const agyAd = agents.adapter('agy')
   const gemAd = agents.adapter('gemini')
-  ok(agyAd.caps?.chat === true && agyAd.caps?.subagents === true && agyAd.caps?.questions === true && agyAd.caps?.typeAhead === true
-    && gemAd.caps?.subagents === true && gemAd.caps?.questions === true
+  ok(agyAd.caps?.chat === true && agyAd.caps?.subagents === true && agyAd.caps?.commands === true && agyAd.caps?.questions === true && agyAd.caps?.typeAhead === true
+    && gemAd.caps?.subagents === true && gemAd.caps?.commands === true && gemAd.caps?.questions === true
     && agyAd.sessionId === 'discover'
     && JSON.stringify(agyAd.resume?.('conv-1234')) === '["--conversation","conv-1234"]'
     && agyAd.status === 'osc7501'
     && agyAd.env?.AGY_CLI_OSC7501 === 'on'
     && agyAd.submit?.enterAfter >= 200,
-  'Antigravity CLI & Gemini CLI adapters enable Chat, subagents, questions, typeAhead, canonical --conversation, and osc7501', { agyAd, gemAd })
+  'Antigravity CLI & Gemini CLI adapters enable Chat, subagents, slash commands, questions, typeAhead, canonical --conversation, and osc7501', { agyAd, gemAd })
+
+  // Slash commands across every major provider (built-ins + project YAML skills + Gemini TOML commands).
+  const slash = await import('../../server/commands.js')
+  const majorKinds = ['claude', 'codex', 'agy', 'gemini', 'copilot', 'cursor', 'opencode', 'qwen', 'aider', 'amp', 'kiro', 'kimi', 'auggie', 'crush', 'goose', 'droid', 'vibe', 'grok', 'chat']
+  const missingCaps = majorKinds.filter((k) => !agents.adapter(k).caps?.commands)
+  ok(missingCaps.length === 0, 'Every major model/agent provider enables caps.commands for the Chat "/" menu', missingCaps)
+
+  const wsDir = path.join(OUT, 'kits', 'antigravity-rules', 'slash-ws')
+  fs.rmSync(wsDir, { recursive: true, force: true })
+  fs.mkdirSync(path.join(wsDir, '.agents', 'skills', 'release-check'), { recursive: true })
+  fs.writeFileSync(path.join(wsDir, '.agents', 'skills', 'release-check', 'SKILL.md'), '---\nname: release-check\ndescription: >-\n  Verify build outputs and\n  release checklists before shipping.\n---\nBody\n')
+  fs.mkdirSync(path.join(wsDir, '.gemini', 'commands', 'git'), { recursive: true })
+  fs.writeFileSync(path.join(wsDir, '.gemini', 'commands', 'git', 'standup.toml'), 'description = "Summarize recent commits for standup"\nprompt = "List recent commits"\n')
+  slash.clearCache()
+
+  const agyCmds = await slash.list('agy', wsDir)
+  const gemCmds = await slash.list('gemini', wsDir)
+  const copilotCmds = await slash.list('copilot', wsDir)
+  const cursorCmds = await slash.list('cursor', wsDir)
+  const opencodeCmds = await slash.list('opencode', wsDir)
+  const qwenCmds = await slash.list('qwen', wsDir)
+  const aiderCmds = await slash.list('aider', wsDir)
+  const chatCmds = await slash.list('chat', wsDir)
+  const swarm = agyCmds.commands.find((c) => c.name === 'swarm')
+  const relSkill = agyCmds.commands.find((c) => c.name === 'release-check')
+  const gemToml = gemCmds.commands.find((c) => c.name === 'git:standup')
+  ok(!!swarm && swarm.mode === 'fill' && /parallel/i.test(swarm.description)
+    && agyCmds.commands.some((c) => c.name === 'plan') && agyCmds.commands.some((c) => c.name === 'compact') && agyCmds.commands.some((c) => c.name === 'model' && c.mode === 'terminal')
+    && relSkill?.source === 'project' && relSkill.description === 'Verify build outputs and release checklists before shipping.'
+    && gemCmds.commands.some((c) => c.name === 'compress') && gemToml?.source === 'project' && /standup/i.test(gemToml.description)
+    && copilotCmds.commands.some((c) => c.name === 'delegate') && copilotCmds.commands.some((c) => c.name === 'diff')
+    && cursorCmds.commands.some((c) => c.name === 'rules')
+    && opencodeCmds.commands.some((c) => c.name === 'models')
+    && qwenCmds.commands.some((c) => c.name === 'summary')
+    && aiderCmds.commands.some((c) => c.name === 'add')
+    && chatCmds.commands.some((c) => c.name === 'model') && chatCmds.commands.some((c) => c.name === 'models'),
+  'server/commands.js returns accurate built-ins and project skills/TOML commands across agy, gemini, copilot, cursor, opencode, qwen, aider, and chat',
+  { swarm, relSkill, gemToml, counts: { agy: agyCmds.commands.length, gemini: gemCmds.commands.length, copilot: copilotCmds.commands.length, cursor: cursorCmds.commands.length, opencode: opencodeCmds.commands.length, qwen: qwenCmds.commands.length, aider: aiderCmds.commands.length, chat: chatCmds.commands.length } })
 
   // On-disk Antigravity transcript reading: full & compact logs, handover folding, edit diffs,
   // failed-edit filtering, model & plan detection, subagent exclusion, and token accounting.

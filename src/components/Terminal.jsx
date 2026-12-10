@@ -7,7 +7,7 @@ import { api } from '../api.js'
 import { apply as applyList } from '../../shared/listdelta.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
-import { READABLE } from '../termReadable.js'
+import { READABLE, termTheme } from '../termReadable.js'
 import { termFont, termFamily } from '../termFont.js'
 import altArrows from '../altArrows.js'
 import FindBar from './FindBar.jsx'
@@ -209,10 +209,7 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
   }
 
   useEffect(() => {
-    const theme = () => {
-      const c = getComputedStyle(document.documentElement)
-      return { background: c.getPropertyValue('--term-bg').trim(), foreground: c.getPropertyValue('--term-fg').trim(), cursor: c.getPropertyValue('--term-fg').trim(), selectionBackground: c.getPropertyValue('--accent-soft').trim() || 'rgba(80,130,240,.3)' }
-    }
+    const theme = () => termTheme()
     const term = new XTerm({
       convertEol: false,
       scrollback: MAX_LINES + 200,
