@@ -646,6 +646,24 @@ export async function browser() {
 export async function listening(p, type, ms = 15000) {
   await p.waitForFunction((t) => !window.__listening || window.__listening.has(t), type, { timeout: ms, polling: 100 }).catch(() => {})
 }
+// An open agent's view (chat, terminal, files, changes, preview, tasks) picked as the app's own links
+// pick it (cc-set-view, Console.jsx), sent again until its console shows it. Its console listens a
+// moment after it first shows (its message box), and one sent between the two is lost, so a test
+// that sent it once as the box appeared sometimes went on with the wrong view (agent-parity's own
+// agent, in WebKit). path: a file to open in Files, then also until the viewer shows it. pg: a page
+// or a frame. Truthy once it shows.
+const VIEW_TABS = { chat: 'Chat', tasks: 'Tasks', terminal: 'Terminal', files: 'Files', changes: 'Changes', preview: 'Preview' }
+export function showView(pg, paneId, view, { path: at = null, ms = 15000 } = {}) {
+  const file = at && !at.endsWith('/') ? at.split('/').pop() : null
+  return until(() => pg.evaluate(({ paneId, view, at, label, file }) => {
+    const pane = document.querySelector(`textarea[data-composer="${CSS.escape(paneId)}"]`)?.closest('section.console')
+    const on = pane?.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim() === label
+    const there = !file || [...(pane?.querySelectorAll('.viewer .crumbs b, .viewer .crumb b') || [])].some((b) => b.textContent.includes(file))
+    if (on && there) return true
+    window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId, view, ...(at ? { path: at } : {}) } }))
+    return false
+  }, { paneId, view, at, label: VIEW_TABS[view], file }), ms, 250)
+}
 // A ResizeObserver that couldn't hand over every change in one frame is reported as a page error
 // (by WebKit, now and then). It's the browser's notice, not a fault in the page.
 export const browserNotice = (message) => message === 'ResizeObserver loop completed with undelivered notifications.'
