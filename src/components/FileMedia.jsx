@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { t } from '../i18n/index.js'
+import { usePlace } from './mediaplace.js'
 
 const fmtSize = (n) => (n > 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n > 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`)
 const extOf = (name) => (/\.([^.]+)$/.exec(name)?.[1] || '').toUpperCase()
@@ -179,7 +180,8 @@ function CantShow({ f, src, text }) {
 }
 
 // A video or a sound, in the browser's own player (full screen, picture in picture and AirPlay where
-// the browser offers them). It asks the computer for the parts it needs as it plays.
+// the browser offers them). It asks the computer for the parts it needs as it plays. Shown again (its
+// view switched away and back, Quick Look opened again), it's where it was left (mediaplace.js).
 export function MediaView({ f, src }) {
   const video = f.kind === 'video'
   const [why, setWhy] = useState(null)
@@ -187,6 +189,7 @@ export function MediaView({ f, src }) {
   const [tries, setTries] = useState(0)
   const [noPicture, setNoPicture] = useState(false)
   const el = useRef(null)
+  const place = usePlace(src, `${f.size}:${f.mtime}`, el)
   useEffect(() => { setWhy(null); setLost(false); setNoPicture(false) }, [src])
   const cant = () => setWhy(t("This browser can't play {ext} files like this one.", { ext: extOf(f.name) || f.name }))
   if (why) return <CantShow f={f} src={src} text={why} />
@@ -195,7 +198,7 @@ export function MediaView({ f, src }) {
     <div className={`media-view ${video ? 'is-video' : 'is-audio'}`}>
       {noPicture && <p className="media-lost small" role="note"><Icon name="alert" size={12} /> {t("This browser can't show the picture of this video ({ext}).", { ext: extOf(f.name) })} {t('Download it to open it in another app.')}</p>}
       {lost && <p className="media-lost small" role="alert"><Icon name="alert" size={12} /> {t('It stopped loading: the connection to the computer dropped.')} <button className="link-btn" onClick={() => { setLost(false); setTries((n) => n + 1) }}>{t('Try again')}</button></p>}
-      <Tag ref={el} key={`${src}#${tries}`} src={src} controls playsInline preload="metadata" x-webkit-airplay="allow"
+      <Tag ref={place} key={`${src}#${tries}`} src={src} controls playsInline preload="metadata" x-webkit-airplay="allow"
         onError={() => { const c = el.current?.error?.code; if (c === 3 || c === 4) cant(); else if (c === 2) setLost(true) }}
         // A video whose picture this browser can't decode (HEVC in Chrome on Windows, say) loads with
         // its sound only: it says so over a black box, and the sound still plays.
