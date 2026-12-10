@@ -134,21 +134,35 @@ try {
   // with no wait for it here: the page held before it draws (its language's words held back, as a
   // slow computer's are) and told then. Settings opens at About & Updates and Meetings behind it,
   // each once; one something listened for as it was sent went then, and the app never gets it again.
+  // A signal that something changed (bridge-settings, bridge-machines) is never kept, before the
+  // draw or just after: one heard only by a listener added before the app's own code ran (as a part
+  // of the app loaded ahead of windowEvents.js adds them) gets it at once. Kept, devices-ui's Link
+  // them never looked again, and the banner saying it asked never came.
   {
     let free
     const held = new Promise((r) => { free = r })
-    const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-lang': 'es' }, waitUntil: 'domcontentloaded', before: (c) => c.route(/\/assets\/es-[^/]*\.js$/, async (r) => { await held; await r.continue() }) })
+    const before = async (c) => {
+      await c.addInitScript(() => { window.__signals = 0; for (const n of ['bridge-settings', 'bridge-machines']) window.addEventListener(n, () => { window.__signals++ }) })
+      await c.route(/\/assets\/es-[^/]*\.js$/, async (r) => { await held; await r.continue() })
+    }
+    const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-lang': 'es' }, waitUntil: 'domcontentloaded', before })
     await p.waitForTimeout(800)
     const blank = await p.evaluate(() => document.getElementById('root').childElementCount === 0)
-    await p.evaluate(() => {
+    const signalled = []
+    signalled.push(await p.evaluate(() => {
       window.__early = 0
       window.addEventListener('bridge-open-manual', () => { window.__early++ })
       window.dispatchEvent(new CustomEvent('bridge-open-manual', { detail: { at: null } }))
       window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } }))
       window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:meetings' } }))
-    })
+      const n = window.__signals
+      window.dispatchEvent(new Event('bridge-settings'))
+      return window.__signals - n
+    }))
     free()
     const opened = await until(async () => (await p.locator('.modal.settings [data-setting="version"]').count()) > 0 && (await p.locator('.mt-home').count()) > 0, 15000)
+    signalled.push(await p.evaluate(() => { const n = window.__signals; window.dispatchEvent(new Event('bridge-machines')); return window.__signals - n }))
+    ok(signalled.join() === '1,1', 'a signal that something changed goes at once to what listens, before the app draws and just after (never kept)', signalled)
     // (Anything handed over again from here, as the parts it opened start listening, is counted.)
     await p.evaluate(() => { window.__again = 0; for (const n of ['bridge-open-settings', 'bridge-open-agent', 'bridge-open-manual']) window.addEventListener(n, () => { window.__again++ }, true) })
     await p.waitForTimeout(2000)
