@@ -35,7 +35,8 @@
     "openai/gpt-oss-120b": "GPT-OSS 120B",
     "openai/gpt-oss-20b": "GPT-OSS 20B",
     "gpt-oss-120b": "GPT-OSS 120B",
-    "gpt-oss-20b": "GPT-OSS 20B"
+    "gpt-oss-20b": "GPT-OSS 20B",
+    "sonar-pro": "Sonar Pro"
   },
   "retired": {
     "anthropic": {
