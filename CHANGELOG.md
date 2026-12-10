@@ -2,6 +2,18 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.27.0-rc.3
+
+The release candidate of 3.27.0, for Early Access before it goes to everyone.
+
+Stop always stops a meeting, even one still starting, and Start right after makes a new one.
+
+### Fixes
+
+- **Stop while a meeting is still starting**: Stop from the menu bar, the window, the floating card or a phone stops it at once, and nothing more is recorded. Before, the meeting could carry on for a few seconds.
+- **Start right after Stop**: it makes a new meeting, never the one you just stopped.
+- **A meeting stopped elsewhere**: the computer or phone recording it stops within about a second. A phone no longer keeps its microphone open until you press Stop on it.
+
 ## 3.27.0-rc.2
 
 The release candidate of 3.27.0, for Early Access before it goes to everyone.
