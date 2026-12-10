@@ -14,7 +14,8 @@
 // Linux's sphere; the menu from /api/calls, made again only when what it shows changes, and nothing
 // asked on a timer while idle; what needs you looked at when an agent starts or stops waiting and as
 // the menu closes, never while it's open; Join (the link, and the server told), Take notes and Start
-// recording in the kit's page (a meeting recorded, from a made-up microphone, then Stop recording),
+// recording in the kit's page (a meeting recorded, from a made-up microphone, then Stop recording;
+// then into a main window opened again that's still drawing, kept until it listens),
 // why it couldn't start said, Ask Chief of Staff, an item of Needs You at it, Bridge AI not ready
 // yet said; the meeting's time in the menu bar ticking only while it records there, paused held,
 // Show the card, the setting off with only the meeting there, a call started; Windows (a click opens
@@ -216,16 +217,24 @@ try {
   const asked = () => E(() => globalThis.asked.map(([m, p, b]) => [m, p, b]))
   const trayIs = (id) => E((_e, id) => { const t = globalThis.trayOf(id); return t ? { title: t.title, titles: t.titles, tip: t.tip, menus: t.menus, popped: t.popped, empty: t.image.isEmpty(), template: t.image.isTemplateImage(), size: t.image.getSize(), scales: t.image.getScaleFactors() } : null }, id)
   // What the page heard (each event, its detail without its done), the ones that would start
-  // something heavy (Chief of Staff, a meeting) held there unless let through.
+  // something heavy (Chief of Staff, a meeting) held there unless let through. Taken as they're
+  // sent, before any of the page's listeners: Chromium calls a window's listeners in the order they
+  // were added, capturing or not, so one of the test's after the app's couldn't hold anything (a
+  // held Take notes went on to ask for the microphone). And no microphone of this computer's, ever:
+  // one asked for is refused, until the made-up one below.
   await main.evaluate(() => {
     window.__heard = []
     window.__hold = new Set(['bridge-open-agent', 'bridge-meeting-start'])
-    for (const n of ['bridge-open-agent', 'bridge-meeting-start', 'bridge-meeting-op', 'bridge-needs-you', 'bridge-open-meeting', 'bridge-open-event']) {
-      window.addEventListener(n, (e) => {
-        const { done: d, ...rest } = e.detail || {}
-        window.__heard.push({ n, detail: rest, done: typeof d === 'function' })
-        if (window.__hold.has(n)) { e.stopImmediatePropagation(); if (typeof d === 'function') (window.__dones ||= []).push(d) }
-      }, true)
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Not in the tests', 'NotAllowedError') }
+    const watched = new Set(['bridge-open-agent', 'bridge-meeting-start', 'bridge-meeting-op', 'bridge-needs-you', 'bridge-open-meeting', 'bridge-open-event'])
+    const send = window.dispatchEvent
+    window.dispatchEvent = function (e) {
+      if (!watched.has(e?.type)) return send.call(this, e)
+      const { done: d, ...rest } = e.detail || {}
+      window.__heard.push({ n: e.type, detail: rest, done: typeof d === 'function' })
+      if (!window.__hold.has(e.type)) return send.call(this, e)
+      if (typeof d === 'function') (window.__dones ||= []).push(d)
+      return true
     }
   })
   const heard = () => main.evaluate(() => window.__heard)
@@ -325,7 +334,11 @@ try {
     })
     const d0 = (await E(() => globalThis.dialogs)).length
     await pick('mac', 'Take notes')
-    const recNow = await until(async () => { const c = await kit.api('/calls'); return c.recording?.status === 'recording' ? c : null }, 20000, 300)
+    // (Recording on the server and in the page both: Stop recording while the page's recorder was
+    // still starting went to the server alone, and the page took it up after, still recording it
+    // when Start recording came, which it then took as that one: PR #488's macOS run.)
+    const recording = async () => { const c = await kit.api('/calls'); return c.recording?.status === 'recording' && await E(() => globalThis.pageRecording) ? c : null }
+    const recNow = await until(recording, 20000, 300)
     ok(recNow?.recording?.title === ON.title, 'Take notes for real: the meeting records in the page, named after its event', recNow?.recording)
     await E(() => globalThis.look('mac'))
     const mr = labels(await items('mac'))
@@ -336,11 +349,31 @@ try {
     await E(() => globalThis.look('mac'))
     const d1 = (await E(() => globalThis.dialogs)).length
     ok(await pick('mac', 'Start recording'), 'Start recording is there again')
-    const rec2 = await until(async () => { const c = await kit.api('/calls'); return c.recording?.status === 'recording' ? c : null }, 20000, 300)
+    const rec2 = await until(recording, 20000, 300)
     ok(!!rec2 && /^Meeting, /.test(rec2.recording.title), 'Start recording: a meeting of its own, named for when', { rec: rec2?.recording, said: (await E(() => globalThis.dialogs)).slice(d1), heard: (await heard()).slice(-3) })
     await E(() => globalThis.look('mac'))
     await pick('mac', 'Stop recording')
     await until(async () => !(await kit.api('/calls')).recording && !(await E(() => globalThis.pageRecording)), 20000, 300)
+    await E(() => globalThis.look('mac'))
+
+    // The main window closed: Start recording opens it again and tells it once it's loaded (main.js
+    // mainReady), while it's still drawing (its words held back 4 s, as a slow computer's are). It
+    // was lost there; now the window keeps it until it listens (src/windowEvents.js): the meeting
+    // records, the window shows it, and it started once.
+    const had = (await kit.api('/meetings')).meetings.length
+    const d2 = (await E(() => globalThis.dialogs)).length
+    await E(() => { globalThis.closed = { holdMs: 4000 } })
+    await pick('mac', 'Start recording')
+    const rec3 = await until(recording, 30000, 300)
+    const inOpened = (js) => E((_e, js) => globalThis.openedWin?.webContents.executeJavaScript(js), js).catch(() => null)
+    const shown = rec3 && await until(() => inOpened(`document.querySelector('.mt-view .mt-title')?.value || ''`), 15000, 300)
+    await sleep(1500)
+    const made = (await kit.api('/meetings')).meetings.length - had
+    ok(!!rec3 && /^Meeting, /.test(rec3.recording.title) && shown === rec3.recording.title && made === 1 && (await E(() => globalThis.dialogs)).length === d2, 'Start recording into a main window just opened, still drawing: kept until it listens, the meeting records and the window shows it, started once and nothing said wrong', { rec: rec3?.recording, shown, made, said: (await E(() => globalThis.dialogs)).slice(d2), drawn: await inOpened('document.getElementById(\'root\').childElementCount') })
+    await E(() => globalThis.look('mac'))
+    await pick('mac', 'Stop recording')
+    await until(async () => !(await kit.api('/calls')).recording && !(await E(() => globalThis.pageRecording)), 20000, 300)
+    await E(() => { globalThis.openedWin?.destroy(); globalThis.openedWin = null })
     await E(() => globalThis.look('mac'))
   }
 

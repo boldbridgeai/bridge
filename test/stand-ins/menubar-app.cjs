@@ -52,13 +52,31 @@ const api = async (p, { method = 'GET', body } = {}) => {
   return j
 }
 // What the main window was told, and whether it was to be shown; serverGone: as main.js's tellMain
-// when the server hasn't proved itself (null).
+// when the server hasn't proved itself (null). closed: the main window closed, so the next thing
+// told opens one first (opened), as main.js mainReady does.
 globalThis.told = []
 globalThis.serverGone = false
+globalThis.closed = null
 const tellMain = async (js, show) => {
   globalThis.told.push({ js, show })
   if (globalThis.serverGone) return null
-  return globalThis.mainWin.webContents.executeJavaScript(js).catch(() => {})
+  if (globalThis.closed) { const o = globalThis.closed; globalThis.closed = null; await opened(o) }
+  return (globalThis.openedWin || globalThis.mainWin).webContents.executeJavaScript(js).catch(() => {})
+}
+// A main window opened again (main.js mainReady: made, loaded, the same wait, then told), slow to
+// draw: its language's words (Spanish) held back for holdMs, as a slow computer's are. Its own
+// storage and session, so the window the rest uses keeps its own; its microphone a made-up one
+// (menubar-opened.cjs), and a real one refused before any is asked for.
+async function opened({ holdMs = 0 } = {}) {
+  const ses = session.fromPartition(`opened-${Date.now()}`)
+  await apiToken.letIn(ses, { port: new URL(URL_BASE).port, token: KEY })
+  ses.setPermissionRequestHandler((_wc, perm, ok) => ok(perm !== 'media'))
+  ses.setPermissionCheckHandler((_wc, perm) => perm !== 'media')
+  ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'menubar-opened.cjs') })
+  ses.webRequest.onBeforeRequest((d, go) => { if (/\/assets\/es-[^/]*\.js$/.test(d.url)) setTimeout(() => go({}), holdMs); else go({}) })
+  globalThis.openedWin = new BrowserWindow({ width: 1200, height: 800, show: false, webPreferences: { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false, session: ses } })
+  await globalThis.openedWin.loadURL(URL_BASE)
+  await new Promise((r) => setTimeout(r, 1500)) // (main.js: "the page sets itself up")
 }
 // Its questions and what went wrong, and the answers given (the next of answers, else its Cancel).
 globalThis.dialogs = []

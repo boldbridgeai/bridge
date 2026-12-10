@@ -2034,7 +2034,12 @@ async function mainReady() {
     await win.loadURL(URL_BASE).catch(() => {})
     await new Promise((r) => setTimeout(r, 1500))
   }
-  return win
+  // Still opening (nothing loaded yet, or the splash while the server starts): told once its page is
+  // there, which keeps what it's told until it listens (src/windowEvents.js), never the splash, where
+  // nothing would hear it. Not there in a while: null, which the menu bar says as not ready yet.
+  const own = () => !!win && !win.isDestroyed() && pages.of(win.webContents.getURL())?.kind === 'own'
+  for (let i = 0; i < 120 && win && !win.isDestroyed() && !own(); i++) await new Promise((r) => setTimeout(r, 250))
+  return own() ? win : null
 }
 // gesture: as if you'd clicked in the main window (watching a screen asks for one).
 const tellMain = async (js, show, gesture = false) => {

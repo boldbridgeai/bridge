@@ -640,9 +640,10 @@ export async function browser() {
   return { b, which }
 }
 // Once the page (or frame) listens for one of the app's window events (bridge-open-settings,
-// bridge-open-agent...): the app adds its listeners just after it first shows (its sidebar, its tab
-// bar), and one sent between the two is lost, which a slow computer leaves time for. A page whose
-// context didn't come from browser() isn't waited for.
+// bridge-open-agent...). The app adds its listeners just after it first shows (its sidebar, its tab
+// bar), and keeps one sent before then until they're on (src/windowEvents.js; app-ui and menu-bar
+// send with no wait), so this is only belt and braces now, and costs nothing once it listens. A page
+// whose context didn't come from browser() isn't waited for.
 export async function listening(p, type, ms = 15000) {
   await p.waitForFunction((t) => !window.__listening || window.__listening.has(t), type, { timeout: ms, polling: 100 }).catch(() => {})
 }
