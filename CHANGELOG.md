@@ -2,6 +2,17 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.27.0-rc.4
+
+The release candidate of 3.27.0, for Early Access before it goes to everyone.
+
+A video or sound you're playing keeps its place when you switch to another view and come back.
+
+### Fixes
+
+- **Videos and sounds keep their place**: in an agent's Files, Studio's Quick Look, Files on your other computers and the phone, a video or sound you leave for Chat, another file or another tab is at the same time when you come back, still playing if it was. A file that has changed since starts from the beginning.
+- **A meeting's Video view** keeps its place after Summary or Transcript, comes back to the video you were watching when a meeting has several, and plays from a transcript line's time only when you pick that line.
+
 ## 3.27.0-rc.3
 
 The release candidate of 3.27.0, for Early Access before it goes to everyone.
