@@ -25,7 +25,7 @@
 // In the browser named by BRIDGE_TEST_BROWSER (Chat and @screen); the rest through the API.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, TEST, IS_WIN, listening } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, TEST, IS_WIN, listening, showView } from '../lib/harness.mjs'
 import { repliesFrom } from '../../server/termchat.js'
 
 const { ok, skip, done } = checks('agent-parity')
@@ -219,7 +219,7 @@ try {
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), a.paneId)
     const box = p.locator(`textarea[data-composer="${a.paneId}"]`)
     await box.waitFor({ timeout: 20000 })
-    await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId, view: 'chat' } })), a.paneId)
+    await showView(p, a.paneId, 'chat')
     if (a.log) {
       const seen = await until(async () => { const t = await p.locator('.chat .msg.user .msg-text').allInnerTexts(); return t.some((x) => x.trim() === `hello ${short(a.kind)}`) && (await p.locator('.chat .msg.assistant').count()) > 0 }, 15000, 200)
       ok(!!seen, `${n}: its Chat shows your message and its reply`, await p.locator('.chat').innerText().catch(() => ''))

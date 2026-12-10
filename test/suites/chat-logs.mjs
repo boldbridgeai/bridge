@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import crypto from 'node:crypto'
-import { startKit, checks, until, sleep, browser, page, shot, listening, TEST, OUT, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, listening, showView, TEST, OUT, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('chat-logs')
 if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX terminal does'); process.exit(done().fail ? 1 : 0) }
@@ -204,7 +204,7 @@ try {
     const open = async (paneId) => {
       await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), paneId)
       await p.locator(`textarea[data-composer="${paneId}"]`).waitFor({ timeout: 20000 })
-      await p.evaluate((id) => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId: id, view: 'chat' } })), paneId)
+      await showView(p, paneId, 'chat')
     }
     await open(a.paneId)
     const mine = await until(async () => (await p.locator('.chat .msg.user .msg-text').allInnerTexts()).some((x) => x.trim() === 'hello codex') && (await p.locator('.chat .msg.assistant .msg-text').allInnerTexts()).some((x) => x.trim() === 'Done: hello codex'), 15000, 200)
@@ -217,7 +217,7 @@ try {
     await shot(p, `${tag}chat-logs-fallback-${mode}`)
     await note.locator('button', { hasText: 'Open Terminal' }).click()
     ok(!!(await until(async () => (await p.evaluate(() => document.querySelector('.console [role="tab"][aria-selected="true"]')?.innerText.trim() || '')) === 'Terminal', 5000, 100)), `${mode}: Open Terminal there switches to its terminal`)
-    await p.evaluate((id) => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId: id, view: 'chat' } })), lost.paneId)
+    await showView(p, lost.paneId, 'chat')
     await open(typed.paneId)
     const screenShown = await until(async () => /Below is what its terminal shows last\./.test(await p.locator('.chat-term-note.problem').innerText().catch(() => '')) && /Done: from the terminal/.test((await p.locator('.chat .term-reply').allInnerTexts()).join('\n')), 15000, 200)
     ok(!!screenShown, `${mode}: typed in its terminal, the fallback shows what its terminal shows last`, await p.locator('.chat').innerText().catch(() => ''))

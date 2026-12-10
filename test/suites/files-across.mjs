@@ -23,7 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { startKit, startRelay, checks, until, browser, sleep, shot, ROOT, TEST, IS_WIN, IS_MAC, browserNotice, phoneNotes, phoneSaw } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, sleep, shot, showView, ROOT, TEST, IS_WIN, IS_MAC, browserNotice, phoneNotes, phoneSaw } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('files-across')
 const { b, which } = await browser()
@@ -277,8 +277,7 @@ try {
     await pg.locator('.file-tab-name', { hasText: 'clip.mp4' }).click()
     ok(!!(await until(async () => (await front()) === 'clip.mp4' && await shows('clip.mp4'), 10000, 150)), 'a tab brings its file back to the front')
     // Out of Files and back: the same files open, the same one in front (it started from the top).
-    await pg.evaluate((p) => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId: p, view: 'chat' } })), pane)
-    await sleep(600)
+    await showView(pg, pane, 'chat')
     await filesAt(pg, pane, null)
     ok(!!(await until(async () => (await tabNames()).join() === 'clip.mp4,final.mp4' && (await front()) === 'clip.mp4' && await shows('clip.mp4'), 10000, 150)), 'out of Files and back: the same files open, the same one in front', await tabNames())
     await pg.reload()

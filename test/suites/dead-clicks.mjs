@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { startKit, checks, until, browser, page, sleep, shot, changeAnswer, noServiceWorker, withoutCutOff, TEST, ROOT } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, sleep, shot, changeAnswer, noServiceWorker, withoutCutOff, showView, TEST, ROOT } from '../lib/harness.mjs'
 
 // Settings' sections are pressed by a test of their own, dead-clicks-settings, which runs this file:
 // each half takes well under the five minutes a test is given, where the two together came close.
@@ -143,7 +143,7 @@ const studioAt = (where) => async (p) => {
 }
 const agentView = (v) => async (p) => {
   if (!(await p.locator(`.ws-tab[aria-selected="true"][data-pane="${pane}"]`).count())) { await send(p, { paneId: pane }); await sleep(200) }
-  await send(p, { paneId: pane, view: v }, 'cc-set-view')
+  await showView(p, pane, v)
 }
 // (A section's tabs are read as places too, each by its id: Meetings & Voice's Dictation and Speech
 // Models, Devices & Access's Remote Access and Share Links, and the rest. What marks one, accounts or
