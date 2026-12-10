@@ -28,7 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, noServiceWorker, ROOT, TEST } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, noServiceWorker, showView, ROOT, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('whiteboard')
 // AI Assist, at the right end of a board's header (or a diagram file's bar), and one of its verbs:
@@ -400,11 +400,11 @@ try {
   const agent = await api('/agents/launch', { kind: 'claude', cwd: proj, label: 'Shop', newSpace: 'Shop', prompt: 'diagram' })
   ok(!!agent.paneId, 'an agent works in the project (the stand-in Claude Code)', agent)
   const openFile = async (rel) => {
-    await p.evaluate(({ id, rel }) => {
+    await p.evaluate((id) => {
       localStorage.setItem('cc-agent-views', JSON.stringify({ [id]: 'files' }))
       window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } }))
-      setTimeout(() => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId: id, view: 'files', path: rel } })), 300)
-    }, { id: agent.paneId, rel })
+    }, agent.paneId)
+    await showView(p, agent.paneId, 'files', { path: rel, ms: 20000 })
     await p.waitForSelector(`.viewer .crumb b:has-text("${rel.split('/').pop()}")`, { timeout: 20000 })
   }
   await until(async () => (await api('/fleet')).agents.some((a) => a.paneId === agent.paneId), 20000)
@@ -443,13 +443,14 @@ try {
   ok(await until(() => texts(readBoard('notes')).includes('Shipped'), 20000), 'a Mermaid block in Markdown opens as a board of shapes', fs.readdirSync(BOARDS))
 
   // From the agent's chat: its Mermaid opens as a board, and the file it names opens drawn.
-  await p.evaluate((id) => { localStorage.setItem('cc-agent-views', JSON.stringify({ [id]: 'chat' })); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })); setTimeout(() => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId: id, view: 'chat' } })), 300) }, agent.paneId)
+  await p.evaluate((id) => { localStorage.setItem('cc-agent-views', JSON.stringify({ [id]: 'chat' })); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })) }, agent.paneId)
+  await showView(p, agent.paneId, 'chat', { ms: 20000 })
   const chatBtn = p.locator('.msg .wb-open-mermaid, .wb-open-mermaid').first()
   ok(await until(() => chatBtn.count(), 30000), 'a Mermaid diagram in an agent\'s chat has Open as a whiteboard')
   await chatBtn.click()
   ok(await until(() => texts(readBoard('Diagram from a chat')).includes('Payment'), 20000), 'which opens it as a board of shapes', fs.readdirSync(BOARDS))
   await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), agent.paneId)
-  await p.evaluate((id) => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId: id, view: 'chat' } })), agent.paneId)
+  await showView(p, agent.paneId, 'chat')
   const link = p.locator('button.path-link', { hasText: 'flow.mmd' }).first()
   if (await until(() => link.count(), 10000)) {
     await link.click()
