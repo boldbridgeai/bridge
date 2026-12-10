@@ -2,6 +2,20 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.27.0-rc.2
+
+The release candidate of 3.27.0, for Early Access before it goes to everyone.
+
+An agent's replies show in its Chat again with Codex 0.90 and later, and Qwen Code's Chat is no longer empty. When a Chat can't show an agent's replies, it says so and why, with Open Terminal.
+
+### Fixes
+
+- **Codex in Chat**: each Codex agent's Chat shows its own conversation again, not another one started nearby. Earlier messages stay after you edit one and fork, a conversation Codex has packed away still opens, and Codex's AGENTS.md and context no longer show as if you'd typed them.
+- **Qwen Code, Gemini CLI and Copilot CLI in Chat**: Qwen Code's Chat shows its replies; Gemini CLI's shows edits and removals as they are; Copilot CLI's joins a reply sent in parts. Their own start-up context and notifications stay out of Chat.
+- **When Chat can't show the replies**: it says "Codex's replies aren't showing here: open Terminal to see them", and why, with Open Terminal, then shows your messages with what the terminal showed after each. The agent's tile shows its last message.
+- **Export… for several meetings**: Cancel stops at once, even while the meetings are still being read. While the file is being written, Cancel waits and the dialog says Saving…, then says what was saved.
+- **While the window is opening**: what you pick from the menu bar, a notification, the floating card or the phone's lock screen card is no longer lost. Start recording opens its meeting, and Settings opens where it was asked. A window still starting up waits for the app instead of the splash, and the menu bar says so if it takes too long.
+
 ## 3.27.0-rc.1
 
 The release candidate of 3.27.0, for Early Access before it goes to everyone.
