@@ -174,6 +174,7 @@ const PATHS = {
   diff: <><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M12 4v16"/><path d="M5.5 12h3.5"/><path d="M15 12h3.5M16.75 10.25v3.5"/></>,
   regex: <><path d="M17 3v10"/><path d="m12.7 5.5 8.6 5"/><path d="m12.7 10.5 8.6-5"/><rect x="3" y="15" width="6" height="6" rx="2"/></>,
   pilcrow: <><path d="M13 4.5v15M16.5 4.5v15"/><path d="M18.5 4.5H10a4 4 0 0 0 0 8h3"/></>,
+  slash: <><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m14.5 7.5-5 9"/></>,
   globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14.5 14.5 0 0 0 0 18 14.5 14.5 0 0 0 0-18"/></>,
 }
 

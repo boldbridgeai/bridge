@@ -757,12 +757,54 @@ export function createDemo({ everything = true } = {}) {
     id: 'b1', kind: 'shell', description: 'Run the billing tests', command: 'pytest billing -q', status: 'done', startedAt: iso(Date.now() - 77 * 6e4), updatedAt: iso(Date.now() - 76 * 6e4),
     summary: 'Background command "Run the billing tests" completed (exit code 0)', output: ['............', '12 passed in 3.41s'],
   }] : [] }))
-  on('GET', '/agents/:pane/commands', ({ p }) => ({ kind: agent(p.pane).kind, commands: [
-    { name: 'compact', description: 'Summarize the conversation to free context', mode: 'fill', source: 'built-in' },
-    { name: 'clear', description: 'Start a fresh conversation (clears context)', mode: 'fill', source: 'built-in' },
-    { name: 'review', description: 'Review the changes on this branch', mode: 'fill', source: 'built-in' },
-    { name: 'btw', description: 'Ask a side question without interrupting', mode: 'fill', source: 'built-in' },
-  ] }))
+  on('GET', '/agents/:pane/commands', ({ p }) => {
+    const kind = agent(p.pane).kind
+    const byKind = {
+      codex: [
+        { name: 'model', description: 'Choose model and reasoning effort', mode: 'terminal', source: 'built-in' },
+        { name: 'approvals', description: 'What Codex may do without asking', mode: 'terminal', source: 'built-in' },
+        { name: 'plan', description: 'Plan changes before editing files', mode: 'fill', hint: 'what to plan', source: 'built-in' },
+        { name: 'compact', description: 'Summarize to free context', mode: 'fill', source: 'built-in' },
+        { name: 'diff', description: 'Show the git diff', mode: 'terminal', source: 'built-in' },
+        { name: 'review', description: 'Review current changes', mode: 'fill', source: 'built-in' },
+        { name: 'new', description: 'Start a new chat', mode: 'fill', source: 'built-in' },
+      ],
+      agy: [
+        { name: 'swarm', description: '(Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation', mode: 'fill', hint: 'describe the task for the swarm', source: 'built-in' },
+        { name: 'plan', description: 'Draft a structured, step-by-step plan before making changes', mode: 'fill', hint: 'what to plan', source: 'built-in' },
+        { name: 'goal', description: 'Run a long-running task thoroughly until the goal is fully achieved', mode: 'fill', hint: 'describe the goal', source: 'built-in' },
+        { name: 'boost', description: 'Deep thinking, strategic planning, multiple perspectives, and rigorous verification', mode: 'fill', hint: 'complex task', source: 'built-in' },
+        { name: 'compact', description: 'Summarize the conversation to free up context window space', mode: 'fill', hint: 'optional focus', source: 'built-in' },
+        { name: 'model', description: 'Switch the active model (e.g. Gemini 4 Neon, Carbon, Hydrogen)', mode: 'terminal', source: 'built-in' },
+        { name: 'effort', description: 'Set reasoning effort level (low, medium, high)', mode: 'terminal', source: 'built-in' },
+      ],
+      gemini: [
+        { name: 'model', description: 'Switch the active Gemini model', mode: 'terminal', source: 'built-in' },
+        { name: 'compress', description: 'Compress conversation history into a concise summary to save context', mode: 'fill', source: 'built-in' },
+        { name: 'memory', description: 'Show, add to, or reload hierarchical GEMINI.md memory', mode: 'fill', hint: 'show | refresh', source: 'built-in' },
+        { name: 'mcp', description: 'Inspect and manage connected MCP servers', mode: 'terminal', source: 'built-in' },
+        { name: 'stats', description: 'Show session token usage and performance stats', mode: 'terminal', source: 'built-in' },
+        { name: 'clear', description: 'Clear the terminal and start fresh', mode: 'fill', source: 'built-in' },
+      ],
+      opencode: [
+        { name: 'models', description: 'List and switch available models', mode: 'terminal', source: 'built-in' },
+        { name: 'compact', description: 'Compact and summarize session context', mode: 'fill', source: 'built-in' },
+        { name: 'undo', description: 'Undo the last message and its file edits', mode: 'fill', source: 'built-in' },
+        { name: 'sessions', description: 'List and switch between previous sessions', mode: 'terminal', source: 'built-in' },
+        { name: 'new', description: 'Start a new session', mode: 'fill', source: 'built-in' },
+      ],
+    }
+    return {
+      kind,
+      commands: byKind[kind] || [
+        { name: 'model', description: 'Switch model', mode: 'terminal', source: 'built-in' },
+        { name: 'compact', description: 'Summarize the conversation to free context', mode: 'fill', hint: 'optional focus', source: 'built-in' },
+        { name: 'clear', description: 'Start a fresh conversation (clears context)', mode: 'fill', source: 'built-in' },
+        { name: 'review', description: 'Review the changes on this branch', mode: 'fill', source: 'built-in' },
+        { name: 'btw', description: 'Ask a quick side question without interrupting the main task', mode: 'fill', hint: 'your side question', source: 'built-in' },
+      ],
+    }
+  })
   on('GET', '/agents/:pane/mentions', ({ p, query }) => {
     const a = agent(p.pane)
     const repo = repoOf(a.cwd)

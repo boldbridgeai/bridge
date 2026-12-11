@@ -6,13 +6,13 @@ import { usePersisted } from './layout.jsx'
 import { api, usePoll } from '../api.js'
 import disposeTerm from '../disposeTerm.js'
 import { termFont, termFamily } from '../termFont.js'
+import { READABLE, termTheme } from '../termReadable.js'
 import { useAppearance } from '../appearance.js'
 import { t } from '../i18n/index.js'
 
 // Phone terminal view. Reads and types into herdr panes through the CLI only,
 // so it never attaches a herdr client and never resizes your session.
 const enc = encodeURIComponent
-const ONE_DARK = { background: '#282c34', foreground: '#abb2bf', cursor: '#528bff', black: '#3f4451', red: '#e05561', green: '#8cc265', yellow: '#d18f52', blue: '#4aa5f0', magenta: '#c162de', cyan: '#42b3c2', white: '#d7dae0', brightBlack: '#4f5666', brightRed: '#ff616e', brightGreen: '#a5e075', brightYellow: '#f0a45d', brightBlue: '#4dc4ff', brightMagenta: '#de73ff', brightCyan: '#4cd1e0', brightWhite: '#e6e6e6' }
 const KEYS = [['Esc', 'esc'], ['⌃K', 'ctrl+k'], ['⌥J', 'alt+j'], ['Tab', 'tab'], ['⇧Tab', 'shift+tab'], ['↑', 'up'], ['↓', 'down'], ['←', 'left'], ['→', 'right'], ['⏎', 'enter'], ['⌃C', 'ctrl+c'], ['1', '1'], ['2', '2'], ['3', '3'], ['y', 'y'], ['n', 'n']]
 
 function PaneScreen({ pane, onBack, onChat }) {
@@ -27,7 +27,7 @@ function PaneScreen({ pane, onBack, onChat }) {
   const rows = pane.rows || 40
 
   useEffect(() => {
-    const term = new XTerm({ disableStdin: true, cols, rows, scrollback: 0, fontFamily: termFamily(), fontSize: termFont(), theme: ONE_DARK, cursorBlink: false })
+    const term = new XTerm({ disableStdin: true, cols, rows, scrollback: 0, fontFamily: termFamily(), fontSize: termFont(), theme: termTheme({ cursor: '#79b0ff' }), cursorBlink: false, ...READABLE })
     term.open(hostRef.current)
     termRef.current = term
     return () => { disposeTerm(term); termRef.current = null; last.current = '' }

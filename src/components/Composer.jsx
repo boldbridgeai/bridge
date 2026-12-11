@@ -586,29 +586,48 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     onDrop: (e) => { const files = filesFrom(e.dataTransfer); setDragging(false); if (files.length) { e.preventDefault(); upload(files) } },
   }
 
-  // Slash menu state: shown while the box holds just "/word", or while picking an argument.
+  // Slash menu state: shown while the box holds just "/word", while picking an argument, or when
+  // opened from the "/" toolbar button (even over an existing draft so you can prepend a command).
   const slash = useSlash(commandsUrl)
   const [slashSel, setSlashSel] = useState(0)
   const [argFor, setArgFor] = useState(null)
   const [slashOff, setSlashOff] = useState(false)
-  const typed = /^\/([\w:.-]*)$/.exec(draft.text)
-  useEffect(() => { if (typed) slash.load() }, [!!typed]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setSlashSel(0); if (!draft.text.startsWith('/')) { setSlashOff(false); setArgFor(null) } }, [draft.text])
+  const [slashForced, setSlashForced] = useState(false)
+  const typed = commandsUrl ? /^\/([\w:.-]*)$/.exec(draft.text) : null
+  const slashActive = !!commandsUrl && (!!argFor || (!!typed && !slashOff) || slashForced)
+  useEffect(() => { if (slashActive) slash.load() }, [slashActive]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSlashSel(0); setSlashForced(false); if (!draft.text.startsWith('/')) { setSlashOff(false); setArgFor(null) } }, [draft.text])
+  useEffect(() => { setSlashForced(false); setArgFor(null); setSlashOff(false) }, [commandsUrl])
   let slashItems = []
   let slashTitle = null
+  let slashEmpty = null
   if (argFor) {
     slashTitle = `/${argFor.name}`
     slashItems = argFor.args.map((a) => ({ key: a.value || 'all', label: a.label, description: a.description, arg: a }))
-  } else if (typed && !slashOff && slash.cmds) {
-    const q = typed[1].toLowerCase()
-    const rank = (c) => (c.name.startsWith(q) ? 0 : c.name.includes(q) ? 1 : q.length >= 3 && (c.description || '').toLowerCase().includes(q) ? 2 : 9)
-    slashItems = slash.cmds.map((c) => ({ c, r: rank(c) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r).slice(0, 40)
-      .map(({ c }) => ({ key: c.name, label: `/${c.name}`, description: c.hint ? `${c.description} · ${c.hint}` : c.description, badge: SOURCE_LABEL[c.source] && t(SOURCE_LABEL[c.source]), cmd: c }))
+  } else if (slashActive) {
+    if (slash.cmds == null) {
+      slashTitle = t('Commands')
+      slashEmpty = t('Loading commands…')
+    } else {
+      const q = (typed ? typed[1] : '').toLowerCase()
+      const rank = (c) => (c.name.startsWith(q) ? 0 : c.name.includes(q) ? 1 : q.length >= 3 && `${c.description || ''} ${c.hint || ''}`.toLowerCase().includes(q) ? 2 : 9)
+      slashItems = slash.cmds.map((c) => ({ c, r: rank(c) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r).slice(0, 40)
+        .map(({ c }) => ({
+          key: c.name,
+          label: `/${c.name}`,
+          description: c.hint ? `${c.description} · ${c.hint}` : c.description,
+          badge: SOURCE_LABEL[c.source] ? t(SOURCE_LABEL[c.source]) : c.mode === 'terminal' ? t('terminal') : null,
+          cmd: c,
+        }))
+      if (slashItems.length) slashTitle = t('Commands')
+      else if (slashForced) { slashTitle = t('Commands'); slashEmpty = t('No commands available') }
+    }
   }
   const sendRaw = async (text, interactive) => {
     pushHist(id, text)
     setDraft({ text: '', files: draft.files })
     setArgFor(null)
+    setSlashForced(false)
     const ok = await onSend(text)
     if (ok !== false && interactive) onInteractive?.()
   }
@@ -617,9 +636,38 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     const c = it.cmd
     if (c.mode === 'pick') { setArgFor(c); setSlashSel(0); return }
     if (c.mode === 'terminal') return sendRaw(`/${c.name}`, true)
-    setDraft((d) => ({ ...d, text: `/${c.name} ` }))
+    const existing = slashForced && !draft.text.startsWith('/') ? draft.text.trimStart() : ''
+    const next = existing ? `/${c.name} ${existing}` : `/${c.name} `
+    setDraft((d) => ({ ...d, text: next }))
+    setSlashForced(false)
     setSlashOff(true)
-    taRef.current?.focus()
+    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(next.length, next.length) } })
+  }
+  const toggleSlash = () => {
+    if (!commandsUrl) return
+    if (slashActive) {
+      setSlashForced(false)
+      setArgFor(null)
+      if (draft.text === '/') setDraft((d) => ({ ...d, text: '' }))
+      else setSlashOff(true)
+      taRef.current?.focus()
+      return
+    }
+    slash.load()
+    if (!draft.text.trim()) {
+      setDraft((d) => ({ ...d, text: '/' }))
+      setSlashOff(false)
+      setArgFor(null)
+      requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(1, 1) } })
+    } else if (typed) {
+      setSlashOff(false)
+      taRef.current?.focus()
+    } else {
+      setSlashForced(true)
+      setSlashOff(false)
+      setArgFor(null)
+      taRef.current?.focus()
+    }
   }
 
   // "@" menu state: the word at the caret starting with @ (quoted paths allowed while typing).
@@ -901,11 +949,11 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       if (((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') && atItems[mentionSel]) { e.preventDefault(); pickMention(atItems[mentionSel]); return }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMentionOff(menuStart); return }
     }
-    if (slashItems.length) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setSlashSel((i) => Math.min(i + 1, slashItems.length - 1)); return }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setSlashSel((i) => Math.max(i - 1, 0)); return }
-      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pickSlash(slashItems[slashSel]); return }
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlashOff(true); setArgFor(null); return }
+    if (slashItems.length || (slashActive && slashEmpty)) {
+      if (e.key === 'ArrowDown' && slashItems.length) { e.preventDefault(); setSlashSel((i) => Math.min(i + 1, slashItems.length - 1)); return }
+      if (e.key === 'ArrowUp' && slashItems.length) { e.preventDefault(); setSlashSel((i) => Math.max(i - 1, 0)); return }
+      if (((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') && slashItems[slashSel]) { e.preventDefault(); pickSlash(slashItems[slashSel]); return }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlashOff(true); setSlashForced(false); setArgFor(null); return }
     }
     if (e.key === 'Tab' && !e.shiftKey && nextBlank(e.currentTarget)) { e.preventDefault(); return }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.metaKey && recall(e)) { e.preventDefault(); return }
@@ -944,7 +992,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
           <button className="link-btn" onClick={() => endEdit(true)}>{t('Cancel')} <kbd>Esc</kbd></button>
         </div>
       )}
-      <SlashMenu items={slashItems} sel={slashSel} onHover={setSlashSel} onPick={pickSlash} title={slashTitle} />
+      <SlashMenu items={slashItems} sel={slashSel} onHover={setSlashSel} onPick={pickSlash} title={slashTitle} empty={slashEmpty} />
       {menuOpen && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={menuTitle} note={[warn, tickCap].filter(Boolean).join(' · ') || meetFrom || mailFrom} warn={!!warn} empty={listEmpty} end={meetEnd} back={onlyList}
         jumps={keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps} mention
         ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
@@ -1021,11 +1069,13 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
               <span className="comp-more comp-narrow">
                 <button className={`comp-btn ${more ? 'on' : ''}`} onClick={() => setMore((v) => !v)} aria-label={t('Attach, saved prompts and keys')} aria-haspopup="menu" aria-expanded={more} title={t('Attach, saved prompts, keys')}><Icon name="plus" size={17} /></button>
                 {more && <Menu align="left up" onClose={() => setMore(false)} items={[
+                  commandsUrl && { icon: 'slash', label: t('Slash commands'), run: toggleSlash },
                   { icon: 'paperclip', label: t('Attach a photo or file'), run: () => fileRef.current?.click() },
                   { icon: 'star', label: t('Saved prompts'), run: () => setSavedOpen(true) },
                   onToggleKeys && { icon: 'keyboard', label: keysOpen ? t('Hide the keys') : t('Keys: Esc, arrows, 1, 2, 3'), run: onToggleKeys },
                 ]} />}
               </span>
+              {commandsUrl && <button className={`comp-btn comp-wide slash-btn ${slashActive ? 'on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={toggleSlash} aria-label={t('Slash commands')} aria-expanded={slashActive} title={t('Slash commands (/)')}><Icon name="slash" size={16} /></button>}
               <button className={`comp-btn comp-wide ${keysOpen ? 'on' : ''}`} onClick={onToggleKeys} aria-label={t('Toggle keys')} title={t('Keys (Esc, arrows, 1/2/3…)')}><Icon name="keyboard" size={16} /></button>
               <button className="comp-btn comp-wide" onClick={() => fileRef.current?.click()} aria-label={t('Attach photo or file')} title={t('Attach a photo or file')}><Icon name="paperclip" size={16} /></button>
               <span className="saved-wrap">

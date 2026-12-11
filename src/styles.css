@@ -2076,9 +2076,11 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 /* ============ Live terminal ============ */
 .term-wrap { display: flex; flex-direction: column; padding: 0; }
 .live-term { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.live-term .terminal-host { flex: 1; min-height: 0; padding: 10px 12px 4px; cursor: text; box-shadow: inset 0 0 0 1.5px transparent; transition: box-shadow .12s; }
+.live-term .terminal-host { flex: 1; min-height: 0; padding: 10px 12px 6px; cursor: text; box-shadow: inset 0 0 0 1.5px transparent; transition: box-shadow .12s; }
 .live-term.focused .terminal-host { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
-.term-hint { flex: none; display: flex; align-items: center; gap: 7px; padding: 5px 14px 7px; font-size: 11.5px; color: var(--ink-3); background: var(--term-bg); }
+.live-term .xterm .xterm-dim, .term-wrap .xterm .xterm-dim { opacity: .78 !important; }
+.term-hint { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; padding: 6px 14px 8px; min-height: 28px; font-size: 12px; line-height: 1.4; color: color-mix(in srgb, var(--term-fg) 76%, var(--term-bg)); background: var(--term-bg); border-top: 1px solid color-mix(in srgb, var(--term-fg) 10%, transparent); }
+.term-hint .live-dot { flex: none; }
 .live-term.focused .term-hint .live-dot { background: var(--good); }
 .term-jump { position: absolute; right: 22px; bottom: 40px; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--accent-fill); color: var(--on-accent); font-size: 12px; font-weight: 600; box-shadow: var(--shadow-lg); z-index: 5; }
 /* The font is sized so the agent's columns fit; only a very narrow pane at the smallest size
@@ -2113,19 +2115,31 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 
 /* ============ Slash menu ============ */
 .composer-stack { position: relative; }
-.slash-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-height: min(360px, 50vh); display: flex; flex-direction: column; overflow: hidden; z-index: 30; background: var(--pane); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 4px; }
-.slash-title { font: 600 11px var(--font-mono); color: var(--ink-3); padding: 6px 10px 4px; }
+.slash-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-height: min(420px, 55vh); display: flex; flex-direction: column; overflow: hidden; z-index: 30; background: var(--pane); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 4px; }
+.slash-title { font: 600 11px var(--font-mono); color: var(--ink-2); padding: 6px 10px 4px; }
 .slash-item { width: 100%; display: grid; grid-template-columns: minmax(110px, auto) minmax(0, 1fr) auto; align-items: baseline; gap: 12px; padding: 7px 10px; border-radius: 8px; text-align: left; }
 .slash-item b { font: 600 12.5px var(--font-mono); color: var(--ink); white-space: nowrap; }
 .slash-desc { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.slash-badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); background: var(--pane-3); padding: 1px 6px; border-radius: 5px; }
+.slash-badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); background: var(--pane-3); padding: 1px 6px; border-radius: 5px; }
 .slash-item.on { background: var(--accent-soft); }
 .slash-item.on .slash-desc { color: var(--ink-2); }
+/* Slash commands (not @ mentions): wrap full descriptions at high contrast so long entries like
+   /swarm read whole on desktop and phone without mid-word clipping. */
+.slash-menu:not(.mention-menu) .slash-item { align-items: start; gap: 6px 14px; padding: 8px 11px; }
+.slash-menu:not(.mention-menu) .slash-item b { font: 650 13px/1.45 var(--font-mono); color: var(--ink); }
+.slash-menu:not(.mention-menu) .slash-item.on b { color: var(--accent); }
+.slash-menu:not(.mention-menu) .slash-desc { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.slash-menu:not(.mention-menu) .slash-item.on .slash-desc { color: var(--ink); }
+.slash-menu:not(.mention-menu) .slash-badge { align-self: start; margin-top: 2px; }
 .slash-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .slash-foot { flex: none; display: flex; gap: 4px; align-items: center; font-size: 11px; color: var(--ink-3); padding: 6px 10px 4px; background: var(--pane); border-top: 1px solid var(--line); margin-top: 2px; }
 .app.narrow .slash-foot { display: none; }
 .app.narrow .slash-item { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .app.narrow .slash-badge { display: none; }
+.app.narrow .slash-menu:not(.mention-menu) .slash-item { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 8px; min-height: 44px; padding: 10px 12px; }
+.app.narrow .slash-menu:not(.mention-menu) .slash-item b { grid-row: 1; grid-column: 1; font-size: 13.5px; }
+.app.narrow .slash-menu:not(.mention-menu) .slash-desc { grid-row: 2; grid-column: 1 / -1; font-size: 13px; line-height: 1.45; }
+.app.narrow .slash-menu:not(.mention-menu) .slash-badge { grid-row: 1; grid-column: 2; display: inline-block; align-self: center; justify-self: end; margin-top: 0; }
 
 /* ============ Inside the Bridge AI desktop app ============ */
 /* The title bar is hidden; the top bar becomes the drag area and makes room for the window buttons. */

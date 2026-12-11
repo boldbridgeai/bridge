@@ -6,7 +6,7 @@ import Terminal from './Terminal.jsx'
 import { openSocket, usePoll } from '../api.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
-import { READABLE } from '../termReadable.js'
+import { READABLE, termTheme } from '../termReadable.js'
 import { termFont, termFamily } from '../termFont.js'
 import altArrows from '../altArrows.js'
 import FindBar from './FindBar.jsx'
@@ -24,10 +24,7 @@ export default function LiveShell({ paneId }) {
   return conf.runtime?.attach ? <Attached paneId={paneId} /> : <Terminal paneId={paneId} active shell />
 }
 
-const theme = () => {
-  const c = getComputedStyle(document.documentElement)
-  return { background: c.getPropertyValue('--term-bg').trim(), foreground: c.getPropertyValue('--term-fg').trim(), cursor: c.getPropertyValue('--term-fg').trim(), selectionBackground: c.getPropertyValue('--accent-soft').trim() || 'rgba(80,130,240,.3)' }
-}
+const theme = () => termTheme()
 
 function Attached({ paneId }) {
   const hostRef = useRef(null)

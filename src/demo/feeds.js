@@ -15,8 +15,8 @@ const rand = (seed) => () => { seed = (seed * 16807) % 2147483647; return seed /
 export const CAPS = {
   claude: { chat: true, subagents: true, commands: true, questions: true, inputBox: true, typeAhead: true, rewind: true, undo: true, btw: true, fork: true },
   codex: { chat: true, commands: true, typeAhead: true, fork: true, rewind: true },
-  gemini: {},
-  opencode: {},
+  gemini: { commands: true },
+  opencode: { commands: true },
 }
 export const LABELS = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode' }
 export const MODELS = { claude: ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'], codex: ['gpt-6.2-sol', 'gpt-6-luna'] }
