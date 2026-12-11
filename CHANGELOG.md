@@ -4,7 +4,7 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 
 ## 3.27.0
 
-Meetings start with sound and notes only: the screen is recorded or watched only when you turn it on, and Reduce Size makes a video you already have smaller in place. Pick several meetings to export them as one document or hand them to Chief of Staff. Share a meeting, a file, a Studio page or a tool's result from the phone. Post-Quantum Check looks at this computer too. Only you can delete a meeting or its video. Codex's replies show in its Chat again, and a Chat that can't show an agent's replies says why. Stop always stops a meeting, even one still starting, and a video keeps its place when you switch views. Every language has the new words.
+Meetings start with sound and notes only: the screen is recorded or watched only when you turn it on, and Reduce Size makes a video you already have smaller in place. Pick several meetings to export them as one document or hand them to Chief of Staff. Share a meeting, a file, a Studio page or a tool's result from the phone. Post-Quantum Check looks at this computer too. Only you can delete a meeting or its video. Codex's replies show in its Chat again, and a Chat that can't show an agent's replies says why. Stop always stops a meeting, even one still starting, and a video keeps its place when you switch views. Settings, tasks and chats that used one of the OpenAI models retired on 11 December use its successor and say so. Every language has the new words.
 
 ### What's new
 
@@ -22,6 +22,7 @@ Meetings start with sound and notes only: the screen is recorded or watched only
 
 ### Fixes
 
+- **OpenAI models retired on 11 December** (GPT-5, GPT-5 mini, GPT-5 nano, GPT-5 pro, o3 and o3-pro): a setting, task or chat that used one now uses its successor of the same kind (GPT-5 pro and o3-pro → GPT-6.2 Astra, GPT-5 and o3 → GPT-6.2 Sol, GPT-5 mini → GPT-6.1 Terra, GPT-5 nano → GPT-6 Luna) and says so once where it was picked. A chat names the model that answered. A key or address whose models have all retired still offers the current ones.
 - **Codex in Chat**: each Codex agent's Chat shows its own conversation again, not another one started nearby. Earlier messages stay after you edit one and fork, a conversation Codex has packed away still opens, and Codex's AGENTS.md and context no longer show as if you'd typed them.
 - **Qwen Code, Gemini CLI and Copilot CLI in Chat**: Qwen Code's Chat shows its replies; Gemini CLI's shows edits and removals as they are; Copilot CLI's joins a reply sent in parts. Their own start-up context and notifications stay out of Chat.
 - **When Chat can't show the replies**: it says "Codex's replies aren't showing here: open Terminal to see them", and why, with Open Terminal, then shows your messages with what the terminal showed after each. The agent's tile shows its last message.
