@@ -183,6 +183,7 @@
 .sd-ask-own input { flex: 1; min-width: 0; height: 30px; padding: 0 9px; border: 1px solid var(--line-2, var(--line)); border-radius: 7px; background: var(--pane); color: var(--ink); font: 13px var(--font); }
 .sd-ask-model { display: flex; align-items: center; gap: 8px; padding: 6px 6px 2px; }
 .sd-ask-model select { flex: 1; min-width: 0; height: 28px; padding: 0 6px; border: 1px solid var(--line-2, var(--line)); border-radius: 7px; background: var(--pane); color: var(--ink); font: 12.5px var(--font); }
+.sd-ask-retired { margin: 2px 6px 4px; }
 .sd-ask-card { display: grid; gap: 10px; width: min(480px, calc(100vw - 16px)); padding: 12px 14px; border-radius: 12px; background: var(--pane); box-shadow: 0 0 0 1px var(--line), 0 14px 40px rgb(0 0 0 / .22); }
 .sd-ask-card-head { display: flex; align-items: center; gap: 7px; color: var(--ai); font-size: 12.5px; }
 .sd-ask-card-head b { color: var(--ink); font-weight: 600; }

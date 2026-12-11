@@ -10,6 +10,7 @@ import { TidyNeeds } from '../../dictation/Tidy.jsx'
 import { WordsAndSnippets, AppStyles } from './DictationWords.jsx'
 import { Advanced, More, Needs } from './Advanced.jsx'
 import { where } from './search.js'
+import RetiredNote, { retiredOption } from '../RetiredNote.jsx'
 import { t, tx, locale } from '../../i18n/index.js'
 import '../../dictation/dictation.css'
 
@@ -283,22 +284,27 @@ function DictationNotes({ on, set }) {
 
 // The model edit by voice rewrites with (dictation.editModel), from the ones you can use: one on this
 // computer (the local model built in, Ollama, LM Studio) keeps what you select here; any other is said
-// to send it out. None picked: the local model built in, once it's downloaded (server/index.js).
+// to send it out. None picked: the local model built in, once it's downloaded (server/index.js). One
+// its provider has retired stays picked, and its successor rewrites, said here (RetiredNote).
 function EditModel({ value, onPick }) {
   const [models, setModels] = useState(null)
-  useEffect(() => { api('/chat/models').then((r) => setModels(r.models || []), () => setModels([])) }, [])
+  const [retired, setRetired] = useState({})
+  useEffect(() => { api(`/chat/models${value ? `?pick=${encodeURIComponent(value)}` : ''}`).then((r) => { setModels(r.models || []); setRetired(r.retired || {}) }, () => setModels([])) }, [value])
   if (!models) return null
   if (!models.length) return <p className="muted small">{t('No model to rewrite with yet: download the local model, or add one, in {place}. The local model, Ollama and LM Studio keep the text on this computer.', { place: where('providers') })}</p>
   const builtin = models.find((m) => m.builtin)
-  const cur = models.find((m) => m.id === value) || (!value ? builtin : null)
+  const gone = value ? retired[value] || null : null
+  const cur = models.find((m) => m.id === value) || models.find((m) => m.id === gone?.instead) || (!value ? builtin : null)
   return (
     <>
       <div className="st-row dict-edit-model"><span>{t('Rewritten by')}</span>
         <select value={value || ''} onChange={(e) => onPick(e.target.value || null)} aria-label={t('Rewritten by')}>
           <option value="">{builtin ? t('{model}, on this computer (the default)', { model: builtin.label }) : t('Pick a model')}</option>
           {models.filter((m) => !(m.builtin && !value)).map((m) => <option key={m.id} value={m.id}>{`${m.label} · ${m.via === 'local' ? t('on this computer') : t('text leaves this computer')}`}</option>)}
+          {gone && !models.some((m) => m.id === value) && <option value={value}>{retiredOption(gone)}</option>}
         </select>
       </div>
+      <RetiredNote r={gone} />
       {cur && cur.via !== 'local' && <p className="st-note warn"><Icon name="alert" size={13} /> {t('What you select and what you say go to {provider}.', { provider: cur.provider })}</p>}
       {cur?.via === 'local' && <p className="muted small"><Icon name="laptop" size={12} /> {t('Rewritten on this computer. Nothing is sent anywhere.')}</p>}
     </>
@@ -330,16 +336,18 @@ function TidyModel({ value, st, onPick }) {
   const [models, setModels] = useState(null)
   useEffect(() => { api('/chat/models').then((r) => setModels((r.models || []).filter((m) => m.via !== 'sign-in')), () => setModels([])) }, [])
   if (!models) return null
-  const cur = models.find((m) => m.id === st.model.id) || null
+  const gone = st.model.retired || null
+  const cur = models.find((m) => m.id === st.model.id) || models.find((m) => m.id === gone?.instead) || null
   return (
     <>
       <div className="st-row dict-tidy-model"><span>{t('Tidied by')}</span>
         <select className="st-input" value={value || ''} onChange={(e) => onPick(e.target.value || null)} aria-label={t('Tidied by')}>
           <option value="">{st.auto ? t('{model}, on this computer (the default)', { model: st.auto.label }) : t('Pick a model')}</option>
           {models.filter((m) => !(m.id === st.auto?.id && !value)).map((m) => <option key={m.id} value={m.id}>{`${m.label} · ${m.via === 'local' ? t('on this computer') : t('text leaves this computer')}`}</option>)}
-          {value && !models.some((m) => m.id === value) && <option value={value}>{st.model.label}</option>}
+          {value && !models.some((m) => m.id === value) && <option value={value}>{gone ? retiredOption(gone) : st.model.label}</option>}
         </select>
       </div>
+      <RetiredNote r={gone} />
       {st.model.missing && <p className="st-note warn"><Icon name="alert" size={13} /> {t('{model} isn\'t there now, so what you say goes as you said it until it\'s back.', { model: st.model.label })}</p>}
       {cur && cur.via !== 'local' && <p className="st-note warn"><Icon name="alert" size={13} /> {t('What you say goes to {provider}.', { provider: cur.provider })}</p>}
       {cur?.via === 'local' && <p className="muted small"><Icon name="laptop" size={12} /> {t('Tidied on this computer. Nothing is sent anywhere.')}</p>}

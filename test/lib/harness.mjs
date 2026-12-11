@@ -20,6 +20,14 @@ export const OUT = path.join(TEST, '.out')
 export const IS_WIN = process.platform === 'win32'
 export const IS_MAC = process.platform === 'darwin'
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// The day the suites' servers (and the server's modules they load here) count model retirements
+// from (server/livemodels.js retired): fixed, so a model a stand-in serves (the stand-in OpenAI's
+// gpt-5, which its provider retired on 11 December 2026) doesn't retire under a suite when a
+// catalog date passes. The suites that check retirement say their own day: model-lists runs a
+// server on 11 December 2026, and provider-contracts walks the catalog a day past each date. Set
+// BRIDGE_TEST_RETIRED_ON to run the suites as on another day (one a retirement is coming on).
+export const RETIRED_ON = '2026-12-10'
+process.env.BRIDGE_TEST_RETIRED_ON ||= RETIRED_ON
 
 // Windows: PowerShell's module cache that every kit shares (startKit), made once as a suite starts,
 // so a kit's first process list doesn't build it while a test waits.
@@ -235,7 +243,7 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
   }
   const PATH = [bin, ...systemPath()].join(path.delimiter)
   const base = {
-    PATH, BRIDGE_PATH: PATH, HOME: home, BRIDGE_HOME: data, BRIDGE_PORT: String(port), BRIDGE_RUNTIME: 'builtin',
+    PATH, BRIDGE_PATH: PATH, HOME: home, BRIDGE_HOME: data, BRIDGE_PORT: String(port), BRIDGE_RUNTIME: 'builtin', BRIDGE_TEST_RETIRED_ON: process.env.BRIDGE_TEST_RETIRED_ON,
     // No usage stats or crash server unless a test gives one, so no test can reach the project's
     // (both are on unless turned off). Nor Bridge AI's hosted relay, nor Bold Bridge's accounts: a
     // test gives a stand-in in its config.json (relay.hostedUrl, account.url), or there's none.

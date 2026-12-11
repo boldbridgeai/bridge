@@ -33,7 +33,7 @@ import { installed, adapter, loginPath } from './agents.js'
 import { providerEnv, subscriptions, keysStamp } from './providers.js'
 import { moreOn, hiddenModel, OFF } from './labs.js'
 import { machine } from './machine.js'
-import { NOT_CHAT, SOURCES, listOf, listed, kept, allListed, cachedBedrock, keptBedrock, nameOf, retired, learnGone, unknownModel } from './livemodels.js'
+import { NOT_CHAT, SOURCES, listOf, listed, kept, allListed, cachedBedrock, keptBedrock, nameOf, retired, successorOf, learnGone, unknownModel } from './livemodels.js'
 import * as llm from './llm.js'
 import * as usagelog from './usagelog.js'
 import * as counts from './counts.js'
@@ -227,10 +227,18 @@ const listBase = (route) => (route === 'openai' ? trim(env().OPENAI_BASE_URL || 
 // A key's models, as the list shows them: its provider's own list, else its short one (consult.js
 // API's model and also; MORE's fixed or fallback). The usual one first; the rest more: true, so
 // what's picked for you (index.js ranked) still takes one from each provider before a second.
-// Never one the provider has retired.
+// Never one the provider has retired, and never none: a list whose models have all retired (as
+// OpenAI's gpt-5 ones did on 11 December 2026, for a server that lists only those) gives the short
+// list, whose models are current.
+export function offered(route, live, { first = null, short = [] } = {}) {
+  const fine = (l) => l.filter((m) => m.id && !NOT_CHAT.test(m.id) && !retired(route, m.id))
+  const own = fine([first, ...short].filter(Boolean).map((id) => ({ id })))
+  const l = live ? fine(live) : own
+  return l.length ? l : own
+}
 async function keyModels(route, key, { label, first = null, short = [], keep = false }) {
   const live = SOURCES[route] ? await listOf(route, { key, base: listBase(route), custom: route === 'openai' && !!env().OPENAI_BASE_URL, first }).catch(() => null) : null
-  let l = (live || [first, ...short].filter(Boolean).map((id) => ({ id }))).filter((m) => m.id && !NOT_CHAT.test(m.id) && !retired(route, m.id))
+  let l = offered(route, live, { first, short })
   if (keep && first && !l.some((m) => m.id === first)) l = [{ id: first }, ...l]
   return l.map((m, i) => ({ id: `${route}:${m.id}`, label: m.label || nameOf(m.id) || m.id, provider: label, via: 'key', ...(i ? { more: true } : {}) }))
 }
@@ -759,7 +767,7 @@ export async function reply(id, messages, { signal, tools, system = SYSTEM, json
   const failed = (e) => { if (!signal?.aborted) counts.modelFailed(counts.failReason(e)).catch(() => {}); return e }
   try { got = await ask(use) } catch (e) {
     const [route, ...rest] = String(id || '').split(':')
-    const other = !gone && unknownModel(e) && !signal?.aborted ? insteadOf(route, rest.join(':')) : null
+    const other = !gone && unknownModel(e) && !signal?.aborted ? successorFor(route, rest.join(':')) || insteadOf(route, rest.join(':')) : null
     if (!other || other === id) throw failed(e)
     try { got = await ask(other) } catch { throw failed(e) }
     learnGone(route, rest.join(':'), e.message)
@@ -807,23 +815,55 @@ export function insteadOf(route, skip = null) {
   }
   return null
 }
+// A retired model's successor in the catalog (livemodels.js successorOf: OpenAI's gpt-5-mini's is
+// its current mini), as "<route>:<model>", when that one hasn't retired too; else null.
+export function successorFor(route, model) {
+  const next = successorOf(route, model)
+  return next && next !== model && !retired(route, next) ? `${route}:${next}` : null
+}
 const nameIn = (id) => (cache.list || []).find((m) => m.id === id)?.label || nameOf(String(id).split(':').slice(1).join(':')) || String(id).split(':').slice(1).join(':')
 // Whether a model's provider has retired it, and what answers instead: { id, since ('YYYY-MM-DD' or
-// null), how, instead, provider, label, insteadLabel }, or null.
-export function retiredInfo(id) {
+// null), how, instead, successor (instead is its successor, not just the provider's default),
+// provider, label, insteadLabel }, or null. instead: its successor, else the provider's current
+// model; retiredState gives one with nothing to answer instead too (instead null).
+export function retiredState(id) {
   const [route, ...rest] = String(id || '').split(':')
   const model = rest.join(':')
-  const instead = insteadOf(route)
-  if (!model || !instead || instead === id) return null
+  if (!model) return null
   const r = retired(route, model)
-  return r ? { id, ...r, instead, provider: routeInfo(route).label, label: nameOf(model) || model, insteadLabel: nameIn(instead) } : null
+  if (!r) return null
+  const next = successorFor(route, model)
+  const other = insteadOf(route, model)
+  const instead = next || (other && other !== id ? other : null)
+  return { id, ...r, instead, successor: !!next, provider: routeInfo(route).label, label: nameOf(model) || model, insteadLabel: instead ? nameIn(instead) : null }
+}
+export function retiredInfo(id) {
+  const g = retiredState(id)
+  return g?.instead ? g : null
 }
 const longDay = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null)
 // In words: "Google retired gemini-2.5-pro on 1 December 2026, so Gemini 4 Neon, its current model,
-// answers in its place."
+// answers in its place." (Its successor, where the catalog names one: "OpenAI retired gpt-5-mini on
+// 11 December 2026, so GPT-6.1 Terra, its successor, answers in its place.")
 export function retiredWhy(g) {
   const on = g.how === 'refused' ? `doesn't know ${g.label}` : `retired ${g.label}${g.since ? ` on ${longDay(g.since)}` : ''}`
-  return `${g.provider} ${on}, so ${g.insteadLabel}, its current model, answers in its place`
+  return `${g.provider} ${on}, so ${g.insteadLabel}, its ${g.successor ? 'successor' : 'current model'}, answers in its place`
+}
+// The same, short, where it's picked and in a chat: "gpt-5-mini was retired on 11 Dec; using GPT-6.1
+// Terra." With nothing to use instead, what to do.
+const shortDay = (d) => { const at = new Date(`${d}T12:00:00`); return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(at.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }) }
+export function retiredLine(g) {
+  const was = g.how === 'refused' ? `${g.provider} no longer serves ${g.label}` : `${g.label} was retired${g.since ? ` on ${shortDay(g.since)}` : ''}`
+  return g.instead ? `${was}; using ${g.insteadLabel}.` : `${was}, and ${g.provider} has no current model here to use instead: pick another.`
+}
+// Those of these models that have retired, each with its short line: { id: { ...retiredState, line } }.
+export function retiredOf(ids) {
+  const out = {}
+  for (const id of new Set((ids || []).filter((x) => typeof x === 'string' && x.includes(':')))) {
+    const g = retiredState(id)
+    if (g) out[id] = { ...g, line: retiredLine(g) }
+  }
+  return out
 }
 async function answer(id, messages, o) {
   const { signal, system } = o

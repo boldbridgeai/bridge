@@ -14,6 +14,7 @@ import ProviderIcon, { AgentIcon } from './ProviderIcon.jsx'
 import { GROUPS, AGENT_LABEL, providerChip } from './providerCatalog.js'
 import CloudKeys from './CloudKeys.jsx'
 import ModelRouter from './ModelRouter.jsx'
+import { retiredText } from '../RetiredNote.jsx'
 import { Advanced, More } from './Advanced.jsx'
 import { useSettings, useSwitch } from './General.jsx'
 import { useFeature } from '../../trials.js'
@@ -711,7 +712,7 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
                             <span className="muted small">{i === 0 ? t('first choice') : t('fallback')}</span>
                             {leaves && <span className="muted small pv-job-full">{t('Leaves this computer only when the ones above can\'t run.')}</span>}
                             {e.why && <span className="small pv-local-warn pv-job-full" data-why>{nokey ? t('No {provider} key yet.', { provider: nokey.name }) : e.why}</span>}
-                            {!e.why && e.retired && <span className="small pv-local-warn pv-job-full" data-retired>{e.retired.how === 'refused' ? t('{provider} doesn\'t serve it any more: {model}, its current model, answers in its place.', { provider: e.retired.provider, model: e.retired.insteadLabel }) : t('Retired by {provider}: {model}, its current model, answers in its place.', { provider: e.retired.provider, model: e.retired.insteadLabel })}</span>}
+                            {!e.why && e.retired && <span className="small pv-local-warn pv-job-full" data-retired>{retiredText(e.retired)}</span>}
                           </span>
                           <span className="pv-job-entry-acts">
                             {nokey && <button type="button" className="ghost-btn strong" onClick={() => setKeyOf(keyOf?.job === j.id && keyOf.route === e.route ? null : { job: j.id, route: e.route })} aria-expanded={!!key && keyOf.route === e.route}>{t('Add a key')}</button>}

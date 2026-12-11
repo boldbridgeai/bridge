@@ -119,8 +119,8 @@ function readRun(kind, stdout, fromFile) {
 // retired, OpenAI's gpt-5 shuts down 11 December 2026 and Google's gemini-2.5-pro 1 December). also:
 // a few more of its current ones, listed where you pick a model when its own list can't be had
 // (livemodels.js). Change one with "consult": { "models": { "xai": "..." } } in your config, or pass
-// a model with the request; one the provider has retired answers with its default instead
-// (chatmodels.js retiredInfo).
+// a model with the request; one the provider has retired answers with its successor, else its
+// default, instead (chatmodels.js retiredInfo).
 // BRIDGE_PERPLEXITY_URL (tests): a stand-in for Perplexity's API.
 const defOf = (id) => catalog().defaults?.[id] || {}
 export const API = {
@@ -293,11 +293,12 @@ async function runApi(id, prompt, model, feature, ms = TIMEOUT) {
   const key = keyFor(a)
   const asked = model || a.model
   if (!asked) throw new Error(`No model to use for ${a.label}`)
-  // One its provider has retired asks the provider's default instead, and so does one it says it
-  // doesn't know when the default then answers (remembered: livemodels.js learnGone). retired: why.
+  // One its provider has retired asks its successor instead (the catalog's, by tier), else the
+  // provider's default, and so does one it says it doesn't know when the default then answers
+  // (remembered: livemodels.js learnGone). retired: why.
   const c = await chat()
   let gone = c.retiredInfo(`${id}:${asked}`)
-  let m = gone ? a.model : asked
+  let m = gone ? gone.instead.split(':').slice(1).join(':') : asked
   let out
   try { out = await once(m) } catch (e) {
     if (gone || !unknownModel(e) || !a.model || asked === a.model) throw e

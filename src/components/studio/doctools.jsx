@@ -7,6 +7,7 @@ import { withKeys } from './keys.js'
 import { find, findKey, patternOf } from './search.js'
 import { lineDiff } from './diff.js'
 import { assistKept } from '../../counts.js'
+import { retiredText, retiredOption } from '../RetiredNote.jsx'
 
 // What a document's editor is made of besides the page: its toolbar's pieces (a button, a menu, a
 // colour picker), find and replace, the outline, the word count, and asking for a change in place.
@@ -567,9 +568,11 @@ export function AskInPlace({ editor, file, selection, apply, scroller, hook, onC
                   <select value={writer.model?.id || ''} onChange={(e) => pickModel(e.target.value)}>
                     {!writer.model && <option value="">—</option>}
                     {writer.models.map((m) => <option key={m.id} value={m.id}>{m.label}{m.provider ? ` · ${m.provider}` : ''}</option>)}
+                    {writer.model?.retired && !writer.models.some((m) => m.id === writer.model.id) && <option value={writer.model.id}>{retiredOption(writer.model.retired)}</option>}
                   </select>
                 </label>
               )}
+              {writer?.model?.retired && <p className="muted small sd-ask-retired" data-retired-note={writer.model.id}>{retiredText(writer.model.retired)}</p>}
             </div>
           )}
         </div>

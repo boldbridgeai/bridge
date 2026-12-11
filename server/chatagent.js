@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { DATA, dataFile, ensureDir, loadConfig } from './paths.js'
-import { models, describe, reply, canUseTools, routeInfo, SYSTEM } from './chatmodels.js'
+import { models, describe, reply, canUseTools, routeInfo, retiredLine, SYSTEM } from './chatmodels.js'
 import { explain, whyNot } from './modellist.js'
 import * as llm from './llm.js'
 import { AUTO, autoOrder, autoWhy, autoLeftOut, autoShort, isShortPlainAsk, isLocalModel, normalizeModelRouter } from '../shared/router.js'
@@ -425,12 +425,18 @@ async function viaAuto(signal, ask = null) {
 
 // This step's answer, from the chat's model or Auto's pick: { text, calls, model, by, auto?, instead? }.
 // ask: the turn's message and the conversation before it, on its first step (a short question).
+// A chat's model its provider has retired: its successor answers (chatmodels.js reply), named under
+// each reply, and the chat says so once.
+const toldRetired = new Set()
 async function step(signal, ask = null) {
   settle()
   if (model === AUTO) return viaAuto(signal, ask)
   using = model
   const list = await models().catch(() => [])
-  return { ...(await answerOf(model, signal)), model, by: byOf(model, list) }
+  const r = await answerOf(model, signal)
+  if (r.retired && !toldRetired.has(model)) { toldRetired.add(model); say(dim(retiredLine(r.retired))) }
+  const by = r.retired?.instead || model
+  return { ...r, model: by, by: byOf(by, list) }
 }
 // While it waits: thinking, or, while the local model loads again (it lets go of its memory when it's
 // been idle: letgo.js), saying so, so Chat shows "Loading the model…" rather than a silent wait.

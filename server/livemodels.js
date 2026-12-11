@@ -157,13 +157,29 @@ export const NAMES = { ...catalog().names }
 export const nameOf = (model) => NAMES[model] || null
 
 export const RETIRED = structuredClone(catalog().retired)
+// What a retired model's picks move to, by tier (OpenAI's gpt-5-mini to its current mini): the
+// catalog's successors; one with none moves to its provider's default (chatmodels.js insteadOf).
+export const SUCCESSORS = structuredClone(catalog().successors || {})
 onCatalogChange((next) => {
   Object.assign(NAMES, next.names)
   for (const [route, map] of Object.entries(next.retired)) RETIRED[route] = { ...(RETIRED[route] || {}), ...map }
+  for (const [route, map] of Object.entries(next.successors || {})) SUCCESSORS[route] = { ...(SUCCESSORS[route] || {}), ...map }
 })
-const fits = (name, model) => model === name || (model.startsWith(`${name}-`) && /^\d{4}(\d{4})?$/.test(model.slice(name.length + 1)))
+// A model by its name, or a dated snapshot of it (claude-sonnet-4-20250514, grok-4-0709,
+// gpt-5-mini-2025-08-07).
+const fits = (name, model) => model === name || (model.startsWith(`${name}-`) && /^(\d{4}(\d{4})?|\d{4}-\d{2}-\d{2})$/.test(model.slice(name.length + 1)))
 // Today on this computer, as YYYY-MM-DD.
 const today = (now = new Date()) => now.toLocaleDateString('en-CA')
+// The day retirements are counted from: today, unless a test's server is told another
+// (BRIDGE_TEST_RETIRED_ON, test/lib/harness.mjs), so a stand-in's model doesn't retire under a
+// suite when the catalog's day comes.
+const retiredToday = () => (/^\d{4}-\d{2}-\d{2}$/.test(process.env.BRIDGE_TEST_RETIRED_ON || '') ? process.env.BRIDGE_TEST_RETIRED_ON : today())
+// A retired model's successor in the catalog (its id), or null.
+export function successorOf(route, model) {
+  const m = String(model || '')
+  for (const [name, next] of Object.entries(SUCCESSORS[route] || {})) if (m && fits(name, m)) return next
+  return null
+}
 
 // ---------- The lists, kept ----------
 const LISTS = () => cacheFile('model-lists.json')
@@ -365,11 +381,11 @@ const loadGone = () => {
 }
 // Whether a provider has retired a model: { since: 'YYYY-MM-DD' or null, how: 'known' (its
 // deprecation page), 'listed' (its list says it has shut down) or 'refused' (it said it doesn't know
-// it) }, else null.
-export function retired(route, model, now = new Date()) {
+// it) }, else null. now: the day to ask about (a Date), else today (retiredToday).
+export function retired(route, model, now = null) {
   const m = String(model || '')
   if (!m) return null
-  const t = today(now)
+  const t = now ? today(now) : retiredToday()
   for (const [name, d] of Object.entries(RETIRED[route] || {})) if (fits(name, m) && d <= t) return { since: d, how: 'known' }
   const l = listed(route, m)
   if (l?.ends && l.ends <= t) return { since: l.ends, how: 'listed' }

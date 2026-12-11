@@ -101,6 +101,46 @@ const bundled = catalogMod.BUNDLED_CATALOG
   ok(retiredHits.length === 0, 'no active default, speech, or CLI fallback model is retired today', retiredHits)
 }
 
+// ---------- 2b. A day past every retirement date: every task still has a model ----------
+// The catalog walked a day past each date it retires a model on (past and future), so a date that
+// comes leaves nothing empty (as OpenAI's gpt-5 models' 11 December 2026 did for a list with only
+// those in it): no default, short list, speech or CLI model retired by then, a successor that isn't,
+// each provider still offering a model even when its own list has only retired ones, and every
+// retired model's picks answering with another.
+{
+  const days = [...new Set(Object.values(bundled.retired).flatMap((m) => Object.values(m)))].sort()
+  const after = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+  const was = process.env.BRIDGE_TEST_RETIRED_ON
+  const empty = []
+  const catalogErrors = []
+  for (const d of days.map(after)) {
+    for (const e of syncMod.checkCatalog(bundled, new Date(`${d}T12:00:00Z`))) catalogErrors.push(`${d}: ${e}`)
+    process.env.BRIDGE_TEST_RETIRED_ON = d
+    const routes = [
+      ...Object.entries(consult.API).filter(([, a]) => !a.local).map(([route, a]) => [route, a.model, a.also || []]),
+      ...Object.entries(cm.MORE).filter(([, m]) => m.fixed || m.fallback).map(([route, m]) => [route, (m.fixed || m.fallback)[0], (m.fixed || m.fallback).slice(1)]),
+    ]
+    for (const [route, first, short] of routes) {
+      const gone = Object.keys(bundled.retired[route] || {}).map((id) => ({ id }))
+      const l = cm.offered(route, gone.length ? gone : null, { first, short })
+      if (!l.length) empty.push(`${d}: ${route} offers no model`)
+      for (const m of l) if (lm.retired(route, m.id)) empty.push(`${d}: ${route} offers ${m.id}, retired`)
+      if (first && !cm.insteadOf(route)) empty.push(`${d}: ${route} has no current model for a retired pick to answer with`)
+      for (const { id } of gone) {
+        if (!lm.retired(route, id)) continue
+        const g = cm.retiredInfo(`${route}:${id}`)
+        if (first && (!g?.instead || lm.retired(route, g.instead.split(':').slice(1).join(':')))) empty.push(`${d}: a pick of ${route}:${id} has nothing to answer with`)
+      }
+    }
+    if (!cm.insteadOf('vertex')) empty.push(`${d}: Vertex AI has no current model`)
+  }
+  process.env.BRIDGE_TEST_RETIRED_ON = was
+  ok(days.length > 0 && catalogErrors.length === 0, `a day past each of the catalog's ${days.length} retirement dates (the last ${days.at(-1)}): no default, short list, successor, speech or CLI model retired`, catalogErrors)
+  ok(empty.length === 0, 'and every provider still offers a model, even with only retired ones in its own list, and every retired pick answers with another', empty)
+  const succ = Object.entries(bundled.successors || {}).flatMap(([route, map]) => Object.entries(map).map(([from, to]) => ({ route, from, to })))
+  ok(succ.length > 0 && succ.every(({ route, from, to }) => bundled.retired[route]?.[from] && (bundled.names[to] || bundled.prices[route]?.[to])), 'each successor is for a model the catalog retires, and is one it knows (named or priced)', succ)
+}
+
 // ---------- 3. Cross-file registry parity ----------
 {
   const missingChat = providers.PROVIDERS.filter((p) => p.group !== 'speech' && !providers.CHAT.has(p.id)).map((p) => p.id)
