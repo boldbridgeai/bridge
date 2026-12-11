@@ -749,6 +749,23 @@ export function createDemo({ everything = true } = {}) {
   })
   on('GET', '/agents/:pane/screen', ({ p, query }) => screen(p.pane, Number(query.get('lines')) || ROWS))
   on('GET', '/agents/:pane/question', ({ p }) => ({ text: S.agents.get(p.pane)?.question?.text || null }))
+  const demoSubagentModels = new Map()
+  on('GET', '/subagents/providers', () => [
+    { kind: 'claude', label: 'Claude Code', signedIn: true, defaultModel: 'sonnet', models: ['opus', 'sonnet', 'haiku'], labels: {} },
+    { kind: 'codex', label: 'Codex', signedIn: true, defaultModel: 'gpt-6-luna', models: ['gpt-6-luna', 'gpt-5.4'], labels: {} },
+    { kind: 'agy', label: 'Antigravity CLI', signedIn: true, defaultModel: 'gemini-4-neon', models: ['gemini-4-neon', 'claude-sonnet-5'], labels: {} },
+    { kind: 'gemini', label: 'Gemini CLI', signedIn: true, defaultModel: 'gemini-3-pro', models: ['gemini-3-pro', 'gemini-3-flash'], labels: {} },
+  ])
+  on('GET', '/agents/:pane/subagent-models', ({ p }) => ({
+    workers: demoSubagentModels.get(p.pane) || [],
+    canHaveMcp: true,
+    attached: (demoSubagentModels.get(p.pane) || []).length > 0,
+  }))
+  on('PUT', '/agents/:pane/subagent-models', ({ p, body }) => {
+    const workers = Array.isArray(body?.workers) ? body.workers : []
+    demoSubagentModels.set(p.pane, workers)
+    return { workers, canHaveMcp: true, attached: true }
+  })
   on('GET', '/agents/:pane/subagents', ({ p }) => ({ items: p.pane === 'w3:p5' ? [{
     id: 'sa1', description: 'Find every place tax is rounded', status: 'done', tools: 6, startedAt: iso(Date.now() - 80 * 6e4), updatedAt: iso(Date.now() - 78 * 6e4),
     steps: [{ kind: 'tool', tool: 'Grep', hint: 'quantize', ts: iso(Date.now() - 80 * 6e4) }, { kind: 'tool', tool: 'Read', hint: 'billing/invoices.py', ts: iso(Date.now() - 79 * 6e4) }, { kind: 'say', text: 'Only tax() rounds; it uses the default, half to even.', ts: iso(Date.now() - 78 * 6e4) }],
