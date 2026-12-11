@@ -136,8 +136,10 @@ export async function search(cwd, query) {
     }
   }
   const lq = q.toLowerCase()
+  const depth = (p) => { const s = p.replace(/\/$/, ''); let n = 0; for (let i = 0; i < s.length; i++) if (s[i] === '/') n++; return n }
   const items = []
-  for (const e of all) { const r = rank(e.path, lq); if (r < 9) items.push({ ...e, r }) }
-  items.sort((a, b) => a.r - b.r || a.path.length - b.path.length || a.path.localeCompare(b.path))
-  return { items: items.slice(0, 50).map(({ r, ...e }) => e), total: all.length }
+  for (const e of all) { const r = rank(e.path, lq); if (r < 9) items.push({ ...e, r, d: depth(e.path) }) }
+  // Prefer shallower (current-folder) matches over deeply nested paths with the same match rank.
+  items.sort((a, b) => a.r - b.r || a.d - b.d || a.path.length - b.path.length || a.path.localeCompare(b.path))
+  return { items: items.slice(0, 50).map(({ r, d, ...e }) => e), total: all.length }
 }
