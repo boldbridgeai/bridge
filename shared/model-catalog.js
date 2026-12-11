@@ -34,6 +34,21 @@ export function validateCatalog(c) {
     }
   }
 
+  // successors (optional): what a retired model's picks move to, by tier (a mini's to the current
+  // mini), route -> { retired model: current model }. Without one, a retired model's picks move to
+  // its provider's default.
+  if (c.successors !== undefined) {
+    if (!isPlainObject(c.successors)) errors.push('successors must be an object')
+    else {
+      for (const [route, map] of Object.entries(c.successors)) {
+        if (!isPlainObject(map)) { errors.push(`successors.${route} must be an object`); continue }
+        for (const [model, next] of Object.entries(map)) {
+          if (!ID_RE.test(model) || !isNonEmptyStr(next) || !ID_RE.test(next) || next === model) errors.push(`successors.${route}.${model} must name another model`)
+        }
+      }
+    }
+  }
+
   if (!isPlainObject(c.defaults)) errors.push('defaults must be an object')
   else {
     for (const [route, d] of Object.entries(c.defaults)) {
@@ -99,8 +114,8 @@ const listeners = new Set()
 export const catalog = () => active
 export const onCatalogChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 
-// Merge a validated remote catalog over the bundled one (additive on names/retired/prices so an
-// older client never drops a known entry, replacing asOf/defaults/speech/cliFallbacks cleanly).
+// Merge a validated remote catalog over the bundled one (additive on names/retired/successors/prices
+// so an older client never drops a known entry, replacing asOf/defaults/speech/cliFallbacks cleanly).
 export function applyCatalog(next) {
   const check = validateCatalog(next)
   if (!check.ok) return check
@@ -108,6 +123,10 @@ export function applyCatalog(next) {
   Object.assign(active.names, next.names)
   for (const [route, map] of Object.entries(next.retired)) {
     active.retired[route] = { ...(active.retired[route] || {}), ...map }
+  }
+  active.successors ||= {}
+  for (const [route, map] of Object.entries(next.successors || {})) {
+    active.successors[route] = { ...(active.successors[route] || {}), ...map }
   }
   for (const [route, d] of Object.entries(next.defaults)) active.defaults[route] = structuredClone(d)
   for (const [route, map] of Object.entries(next.prices)) {
