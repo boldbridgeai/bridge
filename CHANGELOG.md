@@ -2,55 +2,16 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.27.0-rc.4
+## 3.27.0
 
-The release candidate of 3.27.0, for Early Access before it goes to everyone.
-
-A video or sound you're playing keeps its place when you switch to another view and come back.
-
-### Fixes
-
-- **Videos and sounds keep their place**: in an agent's Files, Studio's Quick Look, Files on your other computers and the phone, a video or sound you leave for Chat, another file or another tab is at the same time when you come back, still playing if it was. A file that has changed since starts from the beginning.
-- **A meeting's Video view** keeps its place after Summary or Transcript, comes back to the video you were watching when a meeting has several, and plays from a transcript line's time only when you pick that line.
-
-## 3.27.0-rc.3
-
-The release candidate of 3.27.0, for Early Access before it goes to everyone.
-
-Stop always stops a meeting, even one still starting, and Start right after makes a new one.
-
-### Fixes
-
-- **Stop while a meeting is still starting**: Stop from the menu bar, the window, the floating card or a phone stops it at once, and nothing more is recorded. Before, the meeting could carry on for a few seconds.
-- **Start right after Stop**: it makes a new meeting, never the one you just stopped.
-- **A meeting stopped elsewhere**: the computer or phone recording it stops within about a second. A phone no longer keeps its microphone open until you press Stop on it.
-
-## 3.27.0-rc.2
-
-The release candidate of 3.27.0, for Early Access before it goes to everyone.
-
-An agent's replies show in its Chat again with Codex 0.90 and later, and Qwen Code's Chat is no longer empty. When a Chat can't show an agent's replies, it says so and why, with Open Terminal.
-
-### Fixes
-
-- **Codex in Chat**: each Codex agent's Chat shows its own conversation again, not another one started nearby. Earlier messages stay after you edit one and fork, a conversation Codex has packed away still opens, and Codex's AGENTS.md and context no longer show as if you'd typed them.
-- **Qwen Code, Gemini CLI and Copilot CLI in Chat**: Qwen Code's Chat shows its replies; Gemini CLI's shows edits and removals as they are; Copilot CLI's joins a reply sent in parts. Their own start-up context and notifications stay out of Chat.
-- **When Chat can't show the replies**: it says "Codex's replies aren't showing here: open Terminal to see them", and why, with Open Terminal, then shows your messages with what the terminal showed after each. The agent's tile shows its last message.
-- **Export… for several meetings**: Cancel stops at once, even while the meetings are still being read. While the file is being written, Cancel waits and the dialog says Saving…, then says what was saved.
-- **While the window is opening**: what you pick from the menu bar, a notification, the floating card or the phone's lock screen card is no longer lost. Start recording opens its meeting, and Settings opens where it was asked. A window still starting up waits for the app instead of the splash, and the menu bar says so if it takes too long.
-
-## 3.27.0-rc.1
-
-The release candidate of 3.27.0, for Early Access before it goes to everyone.
-
-Meetings start with sound and notes only: the screen is recorded or watched only when you turn it on, and Reduce Size makes a video you already have smaller in place. Pick several meetings to export them as one document or hand them to Chief of Staff. Share a meeting, a file, a Studio page or a tool's result from the phone. Post-Quantum Check looks at this computer too. Only you can delete a meeting or its video, and every language has the new words.
+Meetings start with sound and notes only: the screen is recorded or watched only when you turn it on, and Reduce Size makes a video you already have smaller in place. Pick several meetings to export them as one document or hand them to Chief of Staff. Share a meeting, a file, a Studio page or a tool's result from the phone. Post-Quantum Check looks at this computer too. Only you can delete a meeting or its video. Codex's replies show in its Chat again, and a Chat that can't show an agent's replies says why. Stop always stops a meeting, even one still starting, and a video keeps its place when you switch views. Every language has the new words.
 
 ### What's new
 
 - **The screen only when you ask** (Settings › Meetings & Voice › Screen): a meeting started from Take notes, the calendar or by itself records sound and notes, and macOS doesn't ask about the screen. Screen recording is Off unless you pick a size, and **Watch the call's window by itself** is off unless you turn it on. A meeting's card has **Watch screen** and **Record screen** for that meeting. A size you picked before stays as it was; the old Record the screen too tick no longer starts a video.
 - **Reduce Size**: a meeting's video shows its size and about how small it would be ("41 MB now. At Small, about 14 MB."), then makes it smaller in place, with progress and Cancel. It uses ffmpeg where it's installed, or macOS's own converter for MP4. The smaller copy is checked (it opens, runs the same length, keeps its sound and plays to the end) before it replaces the original, and the original is kept if anything goes wrong. **Reduce all videos** in Settings does every video over a size you choose, after saying how much it would save.
 - **Pick several meetings**: right-click › Select, ⌘-click, Shift-click or Select over the list on the computer; ⋯ › Select on the phone. The bar has **Export…**, **Send to Chief of Staff** and ⋯ for the rest.
-  - **Export…** makes one PDF, Word or Markdown document in the order the meetings happened: a contents list, then each meeting with its summary, notes, action items, decisions and full transcript, its screenshots where they were taken. It can open in Studio, and on the phone it goes to the share sheet. Up to 20 meetings.
+  - **Export…** makes one PDF, Word or Markdown document in the order the meetings happened: a contents list, then each meeting with its summary, notes, action items, decisions and full transcript, its screenshots where they were taken. It can open in Studio, and on the phone it goes to the share sheet. Up to 20 meetings. Cancel stops at once; while the file is being written the dialog says Saving…, then says what was saved.
   - **Send to Chief of Staff** puts up to 10 meetings in Chief of Staff's message box, ready for your question; 11 to 20 go in as one document. Nothing is sent until you send it.
 - **Share from the phone**: a meeting's ⋯ › Share… sends its notes as PDF or Word, its sound or its screen video to the phone's share sheet, with progress and Cancel, and asks first for a video over 100 MB. Files, Studio documents and a tool's result have Share too.
 - **Post-Quantum Check › This Computer** (Mac; SSH on every computer): whether SSH, Terminal's curl, Git over HTTPS, this computer's SSH server, Apple's networking and your browsers start with quantum-safe key exchange. Two fixes, each shown whole first and undone the same way: SSH's key exchange order in `~/.ssh/config`, and Apple's fallback switch where you set it. After a macOS or SSH update it checks again, and says in Needs You if something is no longer quantum-safe.
@@ -61,9 +22,15 @@ Meetings start with sound and notes only: the screen is recorded or watched only
 
 ### Fixes
 
+- **Codex in Chat**: each Codex agent's Chat shows its own conversation again, not another one started nearby. Earlier messages stay after you edit one and fork, a conversation Codex has packed away still opens, and Codex's AGENTS.md and context no longer show as if you'd typed them.
+- **Qwen Code, Gemini CLI and Copilot CLI in Chat**: Qwen Code's Chat shows its replies; Gemini CLI's shows edits and removals as they are; Copilot CLI's joins a reply sent in parts. Their own start-up context and notifications stay out of Chat.
+- **When Chat can't show the replies**: it says "Codex's replies aren't showing here: open Terminal to see them", and why, with Open Terminal, then shows your messages with what the terminal showed after each. The agent's tile shows its last message.
+- **Stop while a meeting is still starting**: Stop from the menu bar, the window, the floating card or a phone stops it at once, and nothing more is recorded. Start right after makes a new meeting, never the one you just stopped. A meeting stopped elsewhere stops on the computer or phone recording it within about a second.
+- **Videos and sounds keep their place**: in an agent's Files, Studio's Quick Look, Files on your other computers, the phone and a meeting's Video view, a video or sound you leave for another view is at the same time when you come back, still playing if it was. A meeting's Video view comes back to the video you were watching.
+- **While the window is opening**: what you pick from the menu bar, a notification, the floating card or the phone's lock screen card is no longer lost. Start recording opens its meeting, and Settings opens where it was asked.
 - **Word exports show screenshots in the transcript**: a meeting's Word file says when the meeting has changed since it was made and offers Save as Word again, which writes a new copy beside the old one when you've changed it or have it open. Pictures in the Word file are named, carry their caption as alt text, and are always PNG or JPEG. A meeting's saved transcript note has its screenshots where they were taken.
 - **@ shows every matching meeting**: up to five, then "N more meetings" opens the full list with your word kept. The oldest match no longer drops off.
-- **If the connection drops while part of the app is loading**, it tries again instead of crashing. Where it can't (Safari and the iPhone app), a line says so with Reload, and it reloads by itself at a quiet moment.
+- **If the connection drops while part of the app is loading**, it tries again instead of crashing, within seconds once the link is back. Where it can't (Safari and the iPhone app), a line says so with Reload, and it reloads by itself at a quiet moment.
 - **A setting changed on another device or by an agent takes effect at once**: Enter to send no longer stays as it was for up to 10 minutes.
 - **Calculate from ⌘K** opens the calculator you picked, such as Mortgage, every time.
 - **What's Using Space**: the parts of the bar always add up to the disk's used space.
