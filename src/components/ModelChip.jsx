@@ -144,15 +144,14 @@ export default function ModelChip({ agent, onNote, onSent, account = null }) {
 
   const pick = async (model) => {
     close()
-    if (data.mode === 'restart' && !window.confirm(t('Restart {agent} on {name}?\n\nThe agent stops and starts again on it, with the same conversation. Anything typed in its terminal and not sent is lost.', { agent: data.label, name: model === 'default' ? t('its default model') : modelLabel(model) }))) return
     setSending(model)
-    if (data.mode === 'restart') onNote?.(t('Restarting on {name}…', { name: model === 'default' ? t('its default model') : modelLabel(model) }))
+    if (data.mode === 'restart') onNote?.(t('Switching to {name}…', { name: model === 'default' ? t('its default model') : modelLabel(model) }))
     try {
       const r = await api(`/agents/${pid}/model`, { method: 'POST', body: { model } })
-      // Restarted: it's a new pane now, which gets what was in the message box, and whose chip says so once it's open.
+      // Restarted: swap this tab/window in place to the resumed pane, carrying the draft and view.
       if (r.restarted) {
         carryDraft(agent.paneId, r.paneId)
-        setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId } })), 1200)
+        window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } }))
       } else {
         started.current = { model, t: Date.now() }
         if (!r.queued) onSent?.()
@@ -310,7 +309,7 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
       )}
       {other != null && typed && !okName && <p className="model-note">{t('Letters, numbers and . _ - : / @ [ ] only.')}</p>}
       <p className="model-note muted">{restart
-        ? t("{agent} can't switch while it runs, so it restarts on the model and picks up the same conversation.", { agent: data.label })
+        ? t("{agent} resumes this conversation on the new model right here in this window.", { agent: data.label })
         : data.kind === 'claude' ? t('Sent as /model, like typing it in the terminal. Claude Code also keeps it as your default for new sessions.')
         : data.kind === 'aider' ? t('Sent as /model, like typing it in the terminal.') : t('Sent as its switch command, like typing it in the terminal.')}</p>
       </>}

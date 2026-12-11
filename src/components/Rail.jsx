@@ -607,7 +607,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             const was = movingFolder.paneId
             setMovingFolder(null)
             // Open where it was, once the pane that takes its place is listed.
-            if (selected === was) setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: out.paneId, replace: was } })), 1200)
+            if (selected === was) window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: out.paneId, replace: was } }))
             setFlash(out.fresh ? t('Started fresh in {folder}', { folder: shortPath(to) }) : t('Moved to {folder}', { folder: shortPath(to) }))
           }} />
       )}

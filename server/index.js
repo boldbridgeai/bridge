@@ -634,9 +634,22 @@ function touched(paneId, a = null) {
 const NAMED_TABS = path.join(DATA, 'named-tabs.json')
 const namedTabs = new Set((() => { try { return JSON.parse(fs.readFileSync(NAMED_TABS, 'utf8')) } catch { return [] } })())
 const nameTab = (tabId) => { namedTabs.add(String(tabId)); try { writeFileAtomic(NAMED_TABS, JSON.stringify([...namedTabs].slice(-500))) } catch { /* named until a restart */ } }
+// Panes mid-restart (old paneId -> snapshot) so fleet keeps them visible during the ~800ms handoff,
+// and recently replaced panes (old paneId -> { to, at }) so every open tab, split pane, Solo window
+// and phone swaps old -> new atomically in place instead of closing the view.
+const restarting = new Map()
+const replaced = new Map()
+const pruneReplaced = () => { const cut = Date.now() - 120_000; for (const [k, v] of replaced) if (v.at < cut) replaced.delete(k) }
+
 async function fleetView() {
   const f = await rt.fleet()
   delete f.panes
+  // Keep any agent mid-restart in fleet so no client prunes its tab during the brief PTY handoff.
+  const liveIds = new Set(f.agents.map((x) => x.paneId))
+  for (const [id, entry] of restarting) {
+    if (Date.now() - entry.at > 30_000) { restarting.delete(id); continue }
+    if (!liveIds.has(id)) { f.agents.push({ ...entry.agent, status: 'working', restarting: true }); liveIds.add(id) }
+  }
   for (const a of f.agents) {
     asks.decorate(a) // a question Codex asked while working: it needs you
     a.chief = path.resolve(a.cwd || '') === path.resolve(CHIEF_DIR)
@@ -686,6 +699,8 @@ async function fleetView() {
   f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
   f.queue = queue.all()
   f.delivered = queue.delivered()
+  pruneReplaced()
+  if (replaced.size) f.replaced = Object.fromEntries([...replaced.entries()].map(([k, v]) => [k, v.to]))
   return f
 }
 
@@ -2427,19 +2442,30 @@ async function restartAgent(a, o = {}) {
   const env = rt.envOf?.(a.paneId) || null
   const access = 'access' in o ? o.access : rt.accessOf?.(a.paneId) || null
   const model = o.model || forLaunch(a.kind, a.sessionId) || a.model || undefined // on the same model
-  await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
-  await rt.closeTab(a.tabId)
-  await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
-  // Its space goes with its last tab; open a new one by the same name then.
-  const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-  const out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), account: o.account || a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
-  if (!o.fresh) archive.removeSession(a.sessionId)
-  // Back where its tab was, under the name you gave it.
-  const tab = ((await rt.fleet()).panes || []).find((p) => p.paneId === out.paneId)?.tabId
-  if (tab && still && place >= 0) await rt.moveTab(tab, place).catch(() => {})
-  if (tab && named) nameTab(tab)
+  const snap = { ...a, caps: caps(a.kind), kindLabel: adapter(a.kind).label, restarting: true }
+  restarting.set(a.paneId, { agent: snap, at: Date.now() })
+  let out
+  try {
+    await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
+    await rt.closeTab(a.tabId)
+    await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
+    // Its space goes with its last tab; open a new one by the same name then.
+    const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
+    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), account: o.account || a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
+    if (!o.fresh) archive.removeSession(a.sessionId)
+    // Back where its tab was, under the name you gave it.
+    const tab = ((await rt.fleet()).panes || []).find((p) => p.paneId === out.paneId)?.tabId
+    if (tab && still && place >= 0) await rt.moveTab(tab, place).catch(() => {})
+    if (tab && named) nameTab(tab)
+    if (out?.paneId && out.paneId !== a.paneId) {
+      replaced.set(a.paneId, { to: out.paneId, at: Date.now() })
+      pruneReplaced()
+    }
+  } finally {
+    restarting.delete(a.paneId)
+  }
   pushFleet()
-  return out
+  return { ...out, replaced: a.paneId }
 }
 
 // Continue on another account (when this one hits its limit, say): the same conversation,

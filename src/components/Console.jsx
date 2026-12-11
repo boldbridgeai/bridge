@@ -726,6 +726,17 @@ export function showView(paneId, view) {
   setTimeout(() => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId, view } })), 60)
 }
 export const showChat = (paneId) => showView(paneId, 'chat')
+// Carry Chat / Terminal / Files view selection when an agent restarts in place into a new paneId.
+export function carryAgentView(from, to) {
+  if (!from || !to || from === to) return
+  try {
+    const v = readViews()
+    if (!v[from]) return
+    const next = { ...v, [to]: v[from] }
+    delete next[from]
+    localStorage.setItem('cc-agent-views', JSON.stringify(next))
+  } catch { /* private mode */ }
+}
 
 // Cloud agents (Cursor, Copilot, Jules, Claude in their own cloud) have a view of their own.
 export default function Console(props) {
@@ -971,14 +982,17 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     try {
       const r = await api(`/agents/${pid}/continue`, { method: 'POST', body: { account: x.id, ...(nudge ? { nudge: true } : {}) } })
       carryDraft(agent.paneId, r.paneId)
-      setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId } })), 1200)
+      carryAgentView(agent.paneId, r.paneId)
+      window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } }))
     } catch (e) { setFlash(e.message) }
   }
 
-  // Moved to another folder: the pane that takes its place opens, where it was.
+  // Moved to another folder: the pane that takes its place opens right where it was.
   const moved = (r) => {
     setMoving(false)
-    setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } })), 1200)
+    carryDraft(agent.paneId, r.paneId)
+    carryAgentView(agent.paneId, r.paneId)
+    window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } }))
   }
 
   const title = agent.chief ? t('Chief of Staff') : ownTitle(agent) || agent.tab || agent.workspace
