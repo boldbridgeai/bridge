@@ -783,16 +783,18 @@ function App() {
     setW((w) => {
       // In the tab it replaces: where that one was, or, when that one was behind another (a meeting
       // opened from Home while Meetings waits in a tab), to the front as any tab opened is.
-      if (replace && w.tabs.includes(replace)) {
+      if (replace && replace !== paneId && w.tabs.includes(replace)) {
         if (!w.tabs.includes(paneId)) {
           const tabs = w.tabs.map((t) => (t === replace ? paneId : t))
           w = follow(w, replace, paneId)
           if (w.active === replace || w.side === replace) return { ...w, tabs, active: w.active === replace ? paneId : w.active, side: w.side === replace ? paneId : w.side }
           w = { ...w, tabs }
-        } else {
+        } else if (!isView(replace) && !isView(paneId)) {
           // Already swapped into place (e.g. via fleet.replaced): clean any stale `replace` entry.
           const tabs = w.tabs.filter((t) => t !== replace)
-          return { ...w, tabs, active: w.active === replace ? paneId : w.active, side: w.side === replace ? paneId : w.side }
+          const active = w.active === replace ? paneId : (w.side === paneId ? w.active : paneId)
+          const side = w.side === replace ? paneId : w.side
+          return { ...w, tabs, active, side }
         }
       }
       const tabs = w.tabs.includes(paneId) ? w.tabs : [...w.tabs, paneId]
