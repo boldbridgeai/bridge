@@ -759,7 +759,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   // one-tap access to Meetings and Mail, and non-file matches sit cleanly below files (or rise to
   // the top automatically when no files match). Typed "@scr"/"@screen" keeps Screen first.
   const withGroup = (list, label) => (list.length ? [{ ...list[0], group: label }, ...list.slice(1)] : [])
-  const otherJumps = [...(screenHit ? [screenAt] : []), ...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : [])]
+  const otherJumps = [...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : []), ...(screenHit ? [screenAt] : [])]
   const otherMatches = [...meetItems, ...meetMore, ...mailItems]
   const otherLabel = meetItems.length && mailItems.length ? t('Meetings and mail') : meetItems.length ? t('Meetings') : mailItems.length ? t('Mail') : t('Also mention')
   const atItems = meetsOnly ? meetItems : onlyMail ? mailItems
@@ -770,7 +770,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         : [...mentionItems, ...(mentionItems.length ? withGroup(otherMatches, otherLabel) : otherMatches)]
   const mentionScopes = !keyAt && (meetKey === '@' || hasMail) ? [
     { key: 'files', icon: 'folder', label: t('Files'), active: !onlyList, run: () => { setMeetAt(-1); setMailAt(-1); taRef.current?.focus() } },
-    ...(meetKey === '@' ? [{ key: 'meetings', icon: 'mic', label: t('Meetings'), active: onlyMeet, run: () => { setMailAt(-1); setMeetAt(atStart); taRef.current?.focus() } }] : []),
+    ...(meetKey === '@' ? [{ key: 'meetings', icon: 'mic', label: t('Meetings'), active: onlyMeet, run: () => { setMailAt(-1); setMeetAt(atStart); setArmed(true); taRef.current?.focus() } }] : []),
     ...(hasMail ? [{ key: 'mail', icon: 'mail', label: t('Mail'), active: onlyMail, run: () => { setMeetAt(-1); setMailAt(atStart); taRef.current?.focus() } }] : []),
   ] : []
   const menuOpen = keyAt ? meetQ != null : mentionQ != null
