@@ -1021,11 +1021,10 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         {needs.length > 0 ? grouped(needs, sort, devices, cards) : outside.length || slack.length || letIn.length || folders.length || security.length ? null
           : pinnedOf('needs') ? <p className="muted small hm-none">{t('Pinned, at the top.')}</p>
             : (
-              <div className="hm-empty hm-empty-calm">
-                <p className="hm-empty-title">{focus ? t('Nothing needs you on this computer right now.') : t('Nothing waits on you.')}</p>
-                <p className="muted small hm-empty-sub">{t('Questions, approvals and finished work appear here.')}</p>
-                <button type="button" className="btn small" onClick={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>
-              </div>
+              <NextStep inline className="hm-empty" icon="check" color="green" title={focus ? t('Nothing needs you on this computer right now.') : t('Nothing waits on you.')}
+                actions={<button type="button" className="btn small" onClick={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
+                {t('Questions, approvals and finished work appear here.')}
+              </NextStep>
             )}
         <QuietFold items={quiet} open={quietOpen} setOpen={setQuietOpen} {...quietProps} />
       </section>
@@ -1326,8 +1325,10 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
           {!phone && headActs}
         </header>
         {arranging && <p className="hm-hint" role="note">{phone ? t('Drag a tile to move it, or its corner to resize it; − takes it off Home.') : t('Drag a tile to move it, or its corner to resize it; it snaps to the grid. With the keyboard: arrows move, Shift and arrows resize, Delete takes it off.')}</p>}
+        {/* Categories on the left, sort & device controls aligned on the right inside one full-width bar. */}
+        {/* (On a phone See Everything is here too: the top has Add and Edit.) */}
         {data && !arranging && (!cloudOnly || (cat === 'all' && (all.length > 0 || multi || phone))) && (
-          <div className="hm-toolbar">
+          <div className="hm-bar">
             {!cloudOnly && (
               <div className="hm-cats" role="tablist" aria-label={t('Home categories')}>
                 {HOME_CATS.map((c) => (
@@ -1338,10 +1339,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
                 ))}
               </div>
             )}
-            {/* What to show (a computer) and in what order, once there's something to show. */}
-            {/* (On a phone See Everything is here, always: the top has Add and Edit.) */}
             {cat === 'all' && (all.length > 0 || multi || phone) && (
-              <div className="hm-bar">
+              <div className="hm-bar-right">
                 {phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')}</button>}
                 <div className="hm-tools">
                   {all.length > 0 && (
