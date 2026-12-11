@@ -94,6 +94,16 @@
     },
     "zai": {}
   },
+  "successors": {
+    "openai": {
+      "gpt-5-pro": "gpt-6.2-astra",
+      "gpt-5": "gpt-6.2-sol",
+      "gpt-5-mini": "gpt-6.1-terra",
+      "gpt-5-nano": "gpt-6-luna",
+      "o3-pro": "gpt-6.2-astra",
+      "o3": "gpt-6.2-sol"
+    }
+  },
   "defaults": {
     "anthropic": {
       "model": "claude-opus-5-5",

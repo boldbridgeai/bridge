@@ -32,6 +32,7 @@ import { useSheetThreads, commentKey } from '../sheetcomments.jsx'
 import { where } from '../../settings/search.js'
 import '../sheet.css'
 import { assistKept } from '../../../counts.js'
+import { retiredText, retiredOption } from '../../RetiredNote.jsx'
 
 // A sheet: Univer (Apache-2.0, what GenOffice's Sheets is built on too) with its ribbon, formula
 // bar, sheet tabs, number formats, freeze, sort, filter, conditional formatting, data validation,
@@ -586,6 +587,7 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
               ? <select className="sh-model" value={model?.id || ''} onChange={(e) => pickModel(e.target.value)} aria-label={t('Model')} title={t('The model AI Assist answers with')} disabled={busy}>
                   {!model && <option value="">—</option>}
                   {writer.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                  {model?.retired && !writer.models.some((m) => m.id === model.id) && <option value={model.id}>{retiredOption(model.retired)}</option>}
                 </select>
               : model && <span className="muted small sh-model-one">{model.label}</span>}
             <span className="sd-grow" />
@@ -597,6 +599,7 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
         {noModel
           ? <p className="small sh-goes" role="note">{t('No model to answer with yet: sign in to an agent (Claude Code, Codex…) or add a key in {place}. Hand to an agent works without one.', { place: where('providers') })} <button type="button" className="link-btn" onClick={openProviders}>{t('Model Providers')}</button></p>
           : goes && <p className="muted small sh-goes">{goes}</p>}
+        {model?.retired && <p className="muted small sh-goes" data-retired-note={model.id}>{retiredText(model.retired)}</p>}
         <div className={`sh-hand${hand ? ' open' : ''}`}>
           <button type="button" className="link-btn sh-hand-toggle" onClick={() => setHand(!hand)} aria-expanded={hand}><Icon name="chevron" size={11} /> {t('Hand to an agent, for a bigger job')}</button>
           {hand && (

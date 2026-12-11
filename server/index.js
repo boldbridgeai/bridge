@@ -1313,7 +1313,9 @@ app.get('/api/studio/writer', wrap(async () => {
   let why = null
   try { id = await studioModel() } catch (e) { why = e.message }
   const d = list.find((x) => x.id === id)
-  return { model: id ? { id, label: d?.label || String(id).split(':').slice(1).join(':') || id, provider: d?.provider || null, missing: !d } : null, why, picked: !!cfg.studio?.model, models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via })) }
+  // (One its provider has retired: its successor writes, and Studio says so where it's picked.)
+  const gone = id && !d ? chatModels.retiredOf([id])[id] || null : null
+  return { model: id ? { id, label: d?.label || String(id).split(':').slice(1).join(':') || id, provider: d?.provider || gone?.provider || null, missing: !d && !gone?.instead, ...(gone ? { retired: gone } : {}) } : null, why, picked: !!cfg.studio?.model, models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via })) }
 }))
 // Which model wrote it, by its name.
 const byName = async (id) => (await chatModels.models().catch(() => [])).find((x) => x.id === id)?.label || llm.labelOf(id) || id
@@ -3052,11 +3054,17 @@ const tidyAuto = async () => (await llm.current().catch(() => null)) || (await c
 const tidyModel = async () => cfg.dictation?.tidyModel || tidyAuto()
 const tidyLabel = (id) => llm.labelOf(id) || String(id).split(':').slice(1).join(':') || String(id)
 const tidyLocal = async () => { const s = await llm.status(); return { offered: s.offered, why: s.why, have: s.have, downloading: s.downloading, mb: s.model.mb, label: s.model.label } }
-// model: the one it uses now ({ id, label, provider, via, missing: not there now }), or null;
-// auto: the one it uses with none picked.
+// model: the one it uses now ({ id, label, provider, via, missing: not there now, retired: its
+// provider retired it, and what answers instead: chatmodels.js retiredOf }), or null; auto: the one
+// it uses with none picked.
 app.get('/api/dictation/tidy', wrap(async () => {
   const list = await chatModels.models().catch(() => [])
-  const about = (id) => { if (!id) return null; const d = list.find((x) => x.id === id); return { id, label: d?.label || tidyLabel(id), provider: d?.provider || null, via: d?.via || null, missing: !d } }
+  const about = (id) => {
+    if (!id) return null
+    const d = list.find((x) => x.id === id)
+    const gone = d ? null : chatModels.retiredOf([id])[id] || null
+    return { id, label: d?.label || tidyLabel(id), provider: d?.provider || gone?.provider || null, via: d?.via || null, missing: !d && !gone?.instead, ...(gone ? { retired: gone } : {}) }
+  }
   const auto = await tidyAuto()
   // on: as it is now; mine: set by you (else it's the default for this computer).
   return { on: featureOn('dictation-cleanup'), mine: typeof cfg.dictation?.tidy === 'boolean', model: about(cfg.dictation?.tidyModel || auto), auto: about(auto), local: await tidyLocal() }
@@ -3372,7 +3380,7 @@ app.get('/api/model-jobs', wrap(async () => {
   const limit = local ? await localLimit(local) : null
   const name = (m) => (m ? { id: m.id, label: m.label, provider: m.provider || null } : null)
   const anyHere = !!(await localFor(list, { any: true }))
-  const entry = (id) => { const m = list.find((x) => x.id === id); return { id, label: m?.label || modelList.labelOf(id), provider: m?.provider || providerName(id.split(':')[0]), route: id.split(':')[0], local: modelList.isLocal(id), why: modelList.whyNot(id, list, providerName), retired: chatModels.retiredInfo(id) } }
+  const entry = (id) => { const m = list.find((x) => x.id === id); return { id, label: m?.label || modelList.labelOf(id), provider: m?.provider || providerName(id.split(':')[0]), route: id.split(':')[0], local: modelList.isLocal(id), why: modelList.whyNot(id, list, providerName), retired: chatModels.retiredOf([id])[id] || null } }
   return {
     jobs: modelJobs.JOBS.filter((j) => j.id !== 'mail' || IS_MAC).map((j) => ({
       id: j.id, label: j.label, about: j.about, set: modelJobs.setting(cfg, j.id), cloudBetter: !!j.cloud, canLocal: j.id !== 'live' || !!st?.onGpu || !!(local && !local.builtin),
@@ -3450,6 +3458,7 @@ app.get('/api/router', wrap(async () => {
     },
     suggestedSteps,
     autoHandoffs: autoHandoff.recent(),
+    retired: retiredMap(),
   }
 }))
 
@@ -3464,19 +3473,35 @@ app.post('/api/router/test-handoff', wrap(async (req) => {
   if (b.paneId) return autoHandoff.previewNext(String(b.paneId), { offline })
   return autoHandoff.previewFor({ current: b.current || null, offline, tried: Array.isArray(b.tried) ? b.tried : [] })
 }))
-// The models you picked outside a job's own list (whose rows say it of each: retired) that their
-// providers have retired, each with where it was picked and what answers in its place
-// (chatmodels.js retiredInfo), for Settings to say: AI Assist in Studio and in a folder, Tidy what I
-// say, and the Chief of Staff's questions to a provider ("consult": { "models": … } in your config).
-function retiredPicks() {
+// The models you picked outside a job's own list, each with where: AI Assist in Studio and in a
+// folder, Edit by voice and Tidy what I say, the Chief of Staff's questions to a provider
+// ("consult": { "models": … } in your config), your Default Model Flow (its order, its model for
+// short work, a step's) and a bot's What Answers.
+function savedPicks() {
   const where = new Map()
   const add = (id, place) => { if (typeof id === 'string' && id.includes(':')) where.set(id, [...new Set([...(where.get(id) || []), place])]) }
   add(cfg.studio?.model, 'Studio')
   add(cfg.filesAssist?.model, 'AI Assist in a folder')
+  add(cfg.dictation?.editModel, 'Edit by voice')
   add(cfg.dictation?.tidyModel, 'Tidy what I say')
   for (const [api, m] of Object.entries(cfg.consult?.models || {})) if (typeof m === 'string' && m && api !== 'local' && api !== 'ollama') add(`${api}:${m}`, 'Chief of Staff')
-  return [...where].map(([id, places]) => { const r = chatModels.retiredInfo(id); return r && { ...r, where: places, why: chatModels.retiredWhy(r) } }).filter(Boolean)
+  const router = normalizeModelRouter(cfg.modelRouter)
+  for (const id of [...router.chain, router.fastModel]) add(id, 'Default Model Flow')
+  for (const st of normalizeHandoffFlow(cfg.handoffFlow).steps) if (st.kind === 'chat') add(st.model, 'Default Model Flow')
+  // (A bot's What Answers.)
+  for (const bot of (() => { try { return botsStore.list() } catch { return [] } })()) for (const a of bot.answerers || []) if (/^model:/.test(a)) add(a.slice(6), `${bot.name || 'A bot'} (a bot)`)
+  return where
 }
+// Those of them that their providers have retired, each with where it was picked and what answers in
+// its place (chatmodels.js retiredInfo), for Settings › Models for Each Task to say (a job's own list
+// says it in its row).
+function retiredPicks() {
+  return [...savedPicks()].map(([id, places]) => { const r = chatModels.retiredInfo(id); return r && { ...r, where: places, why: chatModels.retiredWhy(r) } }).filter(Boolean)
+}
+// Each saved pick that's retired, by its id, with its short line ("gpt-5-mini was retired on 11 Dec;
+// using GPT-6.1 Terra."), for the place it's picked to say: chatmodels.js retiredOf. more: other ids
+// to look at (a job's own list, a page's own pick).
+const retiredMap = (more = []) => chatModels.retiredOf([...savedPicks().keys(), ...more])
 meetings.setHelpers({
   reply: (id, msgs, o) => chatModels.reply(id, msgs, o), retiredWhy: (g) => chatModels.retiredWhy(g), pickModel: pickMeetingModel, pickFor, models: meetingModels, mailRelated: (o) => mail.related(o), mailMessage: (id) => mail.message(id),
   // A kind of job's own list, and each of its runs, for its row in Settings › Model Providers
@@ -7077,7 +7102,10 @@ app.get('/api/chat/models', wrap(async (req) => {
     if (local && limit) short = { id: local.id, label: local.label, minutes: Math.floor(limit.tokens / modelJobs.PER_MINUTE) }
   }
   const [plain, folder] = await Promise.all([chatAuto({ list: models }), chatAuto({ list: models, project: true })])
-  return { models, runtime: rt.name, automatic, short, auto: { chat: { first: plain.first, local: plain.local }, project: { first: folder.first, local: folder.local } } }
+  // retired: each of your picks (and the page's own, ?pick=) that its provider has retired, for the
+  // place it's picked to say what answers instead.
+  const retired = retiredMap([].concat(req.query.pick || []).map(String).slice(0, 20))
+  return { models, runtime: rt.name, automatic, short, auto: { chat: { first: plain.first, local: plain.local }, project: { first: folder.first, local: folder.local } }, retired }
 }))
 app.post('/api/chats', wrap(async (req) => {
   const kind = String(req.body?.kind || cfg.defaultAgent || 'claude')

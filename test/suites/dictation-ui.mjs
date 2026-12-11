@@ -554,7 +554,8 @@ try {
   // on or not; the models you can use stood in for (one on this computer, one with a key).
   const editApp = (st) => page(b, kit.url, { before: async (c) => {
     await before(c)
-    await c.route(/\/api\/chat\/models(\?|$)/, (r) => r.fulfill({ json: { models: [{ id: 'ollama:llama3', label: 'llama3', provider: 'Ollama', via: 'local' }, { id: 'openai:gpt-5', label: 'gpt-5', provider: 'OpenAI', via: 'key' }] } }))
+    // (gpt-5-mini, picked before its provider retired it: GPT-6.1 Terra rewrites in its place.)
+    await c.route(/\/api\/chat\/models(\?|$)/, (r) => r.fulfill({ json: { models: [{ id: 'ollama:llama3', label: 'llama3', provider: 'Ollama', via: 'local' }, { id: 'openai:gpt-5', label: 'gpt-5', provider: 'OpenAI', via: 'key' }, { id: 'openai:gpt-6.1-terra', label: 'GPT-6.1 Terra', provider: 'OpenAI', via: 'key' }], retired: { 'openai:gpt-5-mini': { id: 'openai:gpt-5-mini', label: 'gpt-5-mini', since: '2026-12-11', how: 'known', instead: 'openai:gpt-6.1-terra', insteadLabel: 'GPT-6.1 Terra', provider: 'OpenAI', successor: true } } } }))
     await c.route(/\/api\/fix(\?|$)/, (r) => r.fulfill({ json: { mac: st.platform === 'darwin', win: st.platform === 'win32', app: { name: 'Bridge AI', desktop: true }, panes: {}, restart: [], tools: {}, canReset: true, desktop: null, asked: null } }))
     await c.addInitScript((s0) => {
       window.__ed = { configured: [], asked: 0 }
@@ -584,6 +585,19 @@ try {
     ok(!!(await until(async () => /Rewritten on this computer\. Nothing is sent anywhere/.test(await s.innerText()), 4000, 100)) && !/go to OpenAI/.test(await s.innerText()), 'one on this computer: said so')
     await shot(d.p, `${tag}settings-edit-by-voice`)
     await d.ctx.close()
+    // A model picked here that its provider has since retired: still the one picked, and said
+    // once, here, with what rewrites in its place (its successor), which is where the text goes.
+    await kit.api('/settings', { dictation: { editModel: 'openai:gpt-5-mini' } }, 'PATCH')
+    const r = await editApp({ ...HELD, platform: 'darwin', background: true, paste: { can: true, via: 'bridgekeys', asks: 'accessibility', allowed: true }, edit: { can: true, via: 'bridgekeys', asks: 'accessibility', on: true } })
+    await voice(r.p)
+    const rs = await advanced(r.p)
+    const rsel = rs.locator('.dict-edit-model select')
+    const rnote = rs.locator('[data-retired-note="openai:gpt-5-mini"]')
+    ok(!!(await until(async () => /^gpt-5-mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(await rnote.innerText().catch(() => '')), 6000, 100)) && await rsel.evaluate((x) => x.options[x.selectedIndex]?.text) === 'gpt-5-mini (retired)' && /What you select and what you say go to OpenAI/.test(await rs.innerText()), 'a pick its provider retired: still shown as picked, and said once, with what rewrites in its place', await rs.locator('.dict-edit-model').evaluate((x) => x.parentElement.innerText).catch(() => ''))
+    await rnote.scrollIntoViewIfNeeded()
+    await shot(r.p, `${tag}settings-edit-by-voice-retired`)
+    await r.ctx.close()
+    await kit.api('/settings', { dictation: { editModel: null } }, 'PATCH')
     const w = await editApp({ mode: 'hold', via: 'uiohook', key: 'Control+Alt+Space', active: true, platform: 'win32', background: true, paste: { can: true, via: 'keytap', asks: null, allowed: true }, edit: { can: false, why: 'UI Automation' } })
     await voice(w.p)
     const ws = await advanced(w.p)

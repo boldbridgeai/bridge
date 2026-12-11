@@ -52,7 +52,7 @@ function isRetiredOn(retiredMap, route, id, now = new Date()) {
 export function checkCatalog(cat, now = new Date()) {
   const errors = []
   const check = validateCatalog(cat)
-  if (!check.ok) errors.push(`schema invalid: ${check.error}`)
+  if (!check.ok) errors.push(`schema invalid: ${check.errors.join('; ')}`)
   if (errors.length) return errors
 
   const checkNotRetired = (where, route, id) => {
@@ -102,6 +102,12 @@ export function checkCatalog(cat, now = new Date()) {
       if (['opus', 'sonnet', 'haiku', 'fable', 'best', 'default'].includes(id)) continue
       checkNotRetired(`cliFallbacks.${kind}`, r, id)
     }
+  }
+
+  // A retired model's successor must not be retired itself (its picks would move to the provider's
+  // default instead, silently a tier away).
+  for (const [route, map] of Object.entries(cat.successors || {})) {
+    for (const [from, to] of Object.entries(map || {})) checkNotRetired(`successors.${route}.${from}`, route, to)
   }
 
   // Price table must cover every primary direct-API default model.

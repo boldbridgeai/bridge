@@ -9,6 +9,7 @@ import { api, settingsChanged } from '../../api.js'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
 import { ago } from '../Machines.jsx'
+import RetiredNote, { retiredText, retiredOption } from '../RetiredNote.jsx'
 import { MAX_CHAIN, MAX_STEPS, isLocalModel, stepKey } from '../../../shared/router.js'
 
 const COOLDOWNS = [5, 10, 15, 30, 60]
@@ -63,6 +64,9 @@ export default function ModelRouter({ stamp = '' }) {
   }, [stepKind, data?.local?.readyId, models])
 
   const modelById = useMemo(() => new Map(models.map((m) => [m.id, m])), [models])
+  // A model in the flow that its provider has retired: its successor answers (server/chatmodels.js),
+  // said beside it.
+  const retired = data?.retired || {}
   const agentByKind = useMemo(() => new Map(agents.map((a) => [a.kind, a])), [agents])
 
   const modelLabel = (id) => {
@@ -71,7 +75,7 @@ export default function ModelRouter({ stamp = '' }) {
     const tail = String(id || '').split(':').slice(1).join(':')
     return tail || id
   }
-  const modelProvider = (id) => modelById.get(id)?.provider || String(id || '').split(':')[0] || ''
+  const modelProvider = (id) => modelById.get(id)?.provider || retired[id]?.provider || String(id || '').split(':')[0] || ''
 
   const stepLabel = (s) => {
     if (s.kind === 'chat') {
@@ -188,6 +192,7 @@ export default function ModelRouter({ stamp = '' }) {
                     <span className={`pv-chip ${local ? 'pv-chip-good' : 'pv-chip-off'}`}>
                       {local ? t('Local') : t('Cloud')}
                     </span>
+                    {retired[id] && <span className="small pv-local-warn pv-job-full" data-retired-note={id}>{retiredText(retired[id])}</span>}
                   </span>
                   <span className="pv-job-entry-acts">
                     <button type="button" className="ghost-btn" onClick={() => moveChain(i, -1)} disabled={busy || i === 0} aria-label={t('Move {name} up', { name: label })} title={t('Move up')}><Icon name="up" size={12} /></button>
@@ -248,8 +253,10 @@ export default function ModelRouter({ stamp = '' }) {
                   {m.label} ({m.provider}{m.local ? ` · ${t('Local')}` : ''})
                 </option>
               ))}
+              {retired[router.fastModel] && !modelById.has(router.fastModel) && <option value={router.fastModel}>{retiredOption(retired[router.fastModel])}</option>}
             </select>
           </div>
+          <RetiredNote r={retired[router.fastModel]} />
         </div>
 
         {localMissing && (
@@ -300,6 +307,7 @@ export default function ModelRouter({ stamp = '' }) {
                     <span className={`pv-chip ${local ? 'pv-chip-good' : 'pv-chip-off'}`}>
                       {local ? t('Local') : s.kind === 'chat' ? t('Model') : t('Agent')}
                     </span>
+                    {s.kind === 'chat' && retired[s.model] && <span className="small pv-local-warn pv-job-full" data-retired-note={s.model}>{retiredText(retired[s.model])}</span>}
                   </span>
                   <span className="pv-job-entry-acts">
                     <button type="button" className="ghost-btn" onClick={() => moveStep(i, -1)} disabled={busy || i === 0} aria-label={t('Move {name} up', { name: label })} title={t('Move up')}><Icon name="up" size={12} /></button>
