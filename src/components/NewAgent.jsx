@@ -12,6 +12,7 @@ import { autoSays } from './ModelFlyout.jsx'
 import NewCloudAgent from './NewCloudAgent.jsx'
 import { EffortChip, launchEffort } from './Recommended.jsx'
 import { ConductorScripts } from './Conductor.jsx'
+import { SubagentModelsMenu, useSubagentProviders, summarizeWorkers } from './SubagentModelsPicker.jsx'
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
 
@@ -36,6 +37,11 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   const [effort, setEffort] = useState(null) // the effort chip's pick (null: as suggested from the first message)
   // Compare: the same first message to a second agent, side by side.
   const [also, setAlso] = useState('')
+  // Cross-provider subagents: optional worker models the orchestrator can delegate subtasks to.
+  const [subWorkers, setSubWorkers] = useState([])
+  const [subOpen, setSubOpen] = useState(false)
+  const canSubagents = mode === 'project' && kind !== 'chat' && (kinds || []).length > 1
+  const subProviders = useSubagentProviders(canSubagents && (subOpen || subWorkers.length > 0))
   const [dirs, setDirs] = useState({ dirs: [], exists: true })
   const [dirsVer, setDirsVer] = useState(0) // look at the folder again (after Allow access)
   const [showDirs, setShowDirs] = useState(false)
@@ -165,6 +171,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
         workspaceId: space === '__new' ? null : space,
         newSpace: space === '__new' ? (spaceName || name || folderName) : null,
         alsoKind: also && prompt.trim() ? also : undefined,
+        ...(canSubagents && subWorkers.length ? { subagentModels: subWorkers } : {}),
         ...(repo ? { remember: true, ownBranch: own, ...(own ? { branch: branch.trim() || undefined, base: base || undefined, setup } : {}) } : {}),
       } })
       const clean = tildePath(dirs.path || cwd).replace(/\/$/, '')
@@ -365,6 +372,22 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) launch(e) }} />
         </label>
         {effortOn && <div className="na-effort"><EffortChip kind={kind} label={kindInfo.label} text={prompt} value={effort} onPick={setEffort} className="boxed" up /></div>}
+
+        {canSubagents && (
+          <div className="na-field na-subagents">
+            <button type="button" className="na-subagents-toggle" aria-expanded={subOpen} onClick={() => setSubOpen(!subOpen)}>
+              <Icon name="layers" size={13} />
+              <span className="na-label">{t('Subagent models')} <i>{t('optional')}</i></span>
+              {subWorkers.length > 0 && <span className="na-subagents-badge">{summarizeWorkers(subWorkers, subProviders || [])}</span>}
+              <Icon name="chevron" size={12} className={subOpen ? 'rot90' : ''} />
+            </button>
+            {subOpen && (
+              <div className="na-subagents-body">
+                <SubagentModelsMenu providers={subProviders} value={subWorkers} onChange={setSubWorkers} primaryKind={kind} />
+              </div>
+            )}
+          </div>
+        )}
 
         {mode === 'project' && (kinds || []).length > 1 && (
           <label className="na-field na-also">
