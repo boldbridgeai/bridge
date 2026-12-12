@@ -14,7 +14,8 @@ import { ConductorSpaces } from './components/Conductor.jsx'
 import Board from './components/Board.jsx'
 import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
-import Console, { MateEmpty, showChat, showView } from './components/Console.jsx'
+import Console, { MateEmpty, showChat, showView, carryAgentView } from './components/Console.jsx'
+import { carryDraft } from './components/Composer.jsx'
 import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, preloadViews } from './lazy.jsx'
 import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, isBotsPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
@@ -614,20 +615,69 @@ function App() {
     setW({ ...WS, ...wsBySession[s], session: s })
   }, [fleet]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Follow any in-place restart chain (oldPaneId -> newPaneId) reported by the server in fleet.replaced.
+  const pendingOpenRef = useRef(new Map()) // paneId -> expiresAt while an in-place replacement settles
+  const isPendingOpen = (id) => (pendingOpenRef.current.get(id) || 0) > Date.now()
+  const resolveReplaced = (id, map) => {
+    if (!id || !map) return null
+    let cur = id
+    const seen = new Set([cur])
+    while (map[cur] && !seen.has(map[cur])) { cur = map[cur]; seen.add(cur) }
+    return cur !== id && byId[cur] ? cur : null
+  }
+
   // The chief of staff is the first tab that loads, not a fixture: it's added only when no tabs are open.
-  // (Not while the herdr session is stopped: its tabs come back with it.) Only agents and shells that
-  // are gone are closed: a view or another device's agent is there as long as its tab is, and this
-  // render's byId can be a moment old (one opened just as the fleet came in isn't in it yet).
+  // (Not while the herdr session is stopped: its tabs come back with it.) When an agent restarted in
+  // place (model switch, account switch, move folder), swap its old paneId to the replacement right
+  // in its existing tab / split pane / mobile view so the window never closes or jumps away.
   useEffect(() => {
     if (!fleet || fleet.down) return
-    if (mobileAgent && !isView(mobileAgent) && !byId[mobileAgent]) setMobileAgent(null)
+    for (const [id, until] of pendingOpenRef.current) if (byId[id] || until <= Date.now()) pendingOpenRef.current.delete(id)
+    const rep = fleet.replaced || null
+    if (mobileAgent && !isView(mobileAgent) && !byId[mobileAgent] && !isPendingOpen(mobileAgent)) {
+      const next = resolveReplaced(mobileAgent, rep)
+      if (next) { carryDraft(mobileAgent, next); carryAgentView(mobileAgent, next); setMobileAgent(next) }
+      else setMobileAgent(null)
+    }
+    if (rep) {
+      setPopped((s) => {
+        let changed = false
+        const n = new Set()
+        for (const id of s) {
+          const next = !byId[id] ? resolveReplaced(id, rep) : null
+          if (next) { changed = true; n.add(next) } else n.add(id)
+        }
+        return changed ? n : s
+      })
+    }
     setW((w) => {
-      const open = (id) => isView(id) || isRemote(id) || !!byId[id]
-      const tabs = w.tabs.filter(open)
-      if (!tabs.length && mate) return tidyTabs({ ...w, tabs: [mate.paneId], active: mate.paneId, side: null, split: false })
-      const active = open(w.active) ? w.active : tabs[0] || null
-      const side = open(w.side) ? w.side : null
-      return tabs.length === w.tabs.length && active === w.active && side === w.side ? w : tidyTabs({ ...w, tabs, active, side })
+      let cur = w
+      if (rep) {
+        let swapped = false
+        let tabs = [...cur.tabs]
+        let active = cur.active
+        let side = cur.side
+        for (const id of [...cur.tabs]) {
+          if (isView(id) || isRemote(id) || byId[id]) continue
+          const next = resolveReplaced(id, rep)
+          if (!next) continue
+          swapped = true
+          carryDraft(id, next)
+          carryAgentView(id, next)
+          cur = follow(cur, id, next)
+          if (tabs.includes(next)) tabs = tabs.filter((t) => t !== id)
+          else tabs = tabs.map((t) => (t === id ? next : t))
+          if (active === id) active = next
+          if (side === id) side = next
+        }
+        if (swapped) cur = { ...cur, tabs, active, side }
+      }
+      const open = (id) => isView(id) || isRemote(id) || !!byId[id] || isPendingOpen(id)
+      const tabs = cur.tabs.filter(open)
+      if (!tabs.length && mate) return tidyTabs({ ...cur, tabs: [mate.paneId], active: mate.paneId, side: null, split: false })
+      const active = open(cur.active) ? cur.active : tabs[0] || null
+      const side = open(cur.side) ? cur.side : null
+      return cur === w && tabs.length === w.tabs.length && active === w.active && side === w.side ? w : tidyTabs({ ...cur, tabs, active, side })
     })
   }, [fleet]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -719,17 +769,33 @@ function App() {
     }
     // Bots is one tab, whichever of its tabs it shows: Bots at another tab takes its place.
     if (typeof paneId === 'string' && paneId.startsWith(BOTS_VIEW) && !replace) replace = wsRef.current.tabs.find((x) => x.startsWith(BOTS_VIEW) && x !== paneId) || null
+    // Carry draft & Chat/Terminal view when replacing an agent pane in place, and hold it in
+    // pendingOpenRef for 5s so an in-flight stale fleet event can't prune it before the fresh one arrives.
+    if (replace && replace !== paneId && !isView(replace) && !isView(paneId)) {
+      carryDraft(replace, paneId)
+      carryAgentView(replace, paneId)
+      pendingOpenRef.current.set(paneId, Date.now() + 5000)
+      refetch()
+    }
     // Back from it shows the one it replaced in that tab again (src/backForward.js); not Home's New,
     // which an agent started there takes for good.
     if (replace && replace !== 'view:new' && wsRef.current.tabs.includes(replace) && !wsRef.current.tabs.includes(paneId)) replacedWith(replace, paneId)
     setW((w) => {
       // In the tab it replaces: where that one was, or, when that one was behind another (a meeting
       // opened from Home while Meetings waits in a tab), to the front as any tab opened is.
-      if (replace && w.tabs.includes(replace) && !w.tabs.includes(paneId)) {
-        const tabs = w.tabs.map((t) => (t === replace ? paneId : t))
-        w = follow(w, replace, paneId)
-        if (w.active === replace || w.side === replace) return { ...w, tabs, active: w.active === replace ? paneId : w.active, side: w.side === replace ? paneId : w.side }
-        w = { ...w, tabs }
+      if (replace && replace !== paneId && w.tabs.includes(replace)) {
+        if (!w.tabs.includes(paneId)) {
+          const tabs = w.tabs.map((t) => (t === replace ? paneId : t))
+          w = follow(w, replace, paneId)
+          if (w.active === replace || w.side === replace) return { ...w, tabs, active: w.active === replace ? paneId : w.active, side: w.side === replace ? paneId : w.side }
+          w = { ...w, tabs }
+        } else if (!isView(replace) && !isView(paneId)) {
+          // Already swapped into place (e.g. via fleet.replaced): clean any stale `replace` entry.
+          const tabs = w.tabs.filter((t) => t !== replace)
+          const active = w.active === replace ? paneId : (w.side === paneId ? w.active : paneId)
+          const side = w.side === replace ? paneId : w.side
+          return { ...w, tabs, active, side }
+        }
       }
       const tabs = w.tabs.includes(paneId) ? w.tabs : [...w.tabs, paneId]
       if (toSide || (w.split && w.group === 'side')) return { ...w, tabs, side: paneId, split: true, group: 'side' }

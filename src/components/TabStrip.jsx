@@ -545,7 +545,7 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
       )}
       {/* (Opened in this tab's place once it's moved: the pane that takes over is new.) */}
       {moving && <MoveFolder agent={byId[moving.paneId] || moving} onClose={() => setMoving(null)}
-        onMoved={(out) => { const was = moving.paneId; setMoving(null); setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: out.paneId, replace: was } })), 1200) }} />}
+        onMoved={(out) => { const was = moving.paneId; setMoving(null); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: out.paneId, replace: was } })) }} />}
       {search && (
         <TabSearch anchor={searchBtn.current} active={[active, side].filter(Boolean)} onClose={() => setSearch(false)} onOpen={onOpen} onCloseTab={(id) => close(id)}
           rows={shown.flatMap((g) => g.ids)} byId={byId} name={tabName} tint={(id) => paint(tintOf(id))} />
