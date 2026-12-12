@@ -1325,43 +1325,47 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
           {!phone && headActs}
         </header>
         {arranging && <p className="hm-hint" role="note">{phone ? t('Drag a tile to move it, or its corner to resize it; − takes it off Home.') : t('Drag a tile to move it, or its corner to resize it; it snaps to the grid. With the keyboard: arrows move, Shift and arrows resize, Delete takes it off.')}</p>}
-        {data && !arranging && !cloudOnly && (
-          <div className="hm-cats" role="tablist" aria-label={t('Home categories')}>
-            {HOME_CATS.map((c) => (
-              <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} className={`hm-cat${cat === c.id ? ' on' : ''}`} data-cat={c.id} onClick={() => setCat(c.id)}>
-                <Icon name={c.icon} size={13} />
-                <span>{t(c.label)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        {/* What to show (a computer) and in what order, once there's something to show. */}
-        {/* (On a phone See Everything is here, always: the top has Add and Edit.) */}
-        {data && !arranging && cat === 'all' && (all.length > 0 || multi || phone) && (
+        {/* Categories on the left, sort & device controls aligned on the right inside one full-width bar. */}
+        {/* (On a phone See Everything is here too: the top has Add and Edit.) */}
+        {data && !arranging && (!cloudOnly || (cat === 'all' && (all.length > 0 || multi || phone))) && (
           <div className="hm-bar">
-            {phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')}</button>}
-            <div className="hm-tools">
-              {all.length > 0 && (
-                <label className="hm-pick" title={t('Sort')}>
-                  <Icon name="sort" size={13} />
-                  <select className="hm-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort')}>
-                    {SORTS.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}
-                  </select>
-                  <span className="pick-face" aria-hidden="true">{t(SORTS.find(([id]) => id === sort)?.[1] || '')}</span>
-                  <Icon name="down" size={12} />
-                </label>
-              )}
-              {multi && (
-                <label className="hm-pick" title={t('Device')}>
-                  <Icon name="laptop" size={13} />
-                  <select className="hm-device" value={device} onChange={(e) => setDevice(e.target.value)} aria-label={t('Device')}>
-                    {deviceChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                  </select>
-                  <span className="pick-face" aria-hidden="true">{deviceChoices.find(([id]) => id === device)?.[1]}</span>
-                  <Icon name="down" size={12} />
-                </label>
-              )}
-            </div>
+            {!cloudOnly && (
+              <div className="hm-cats" role="tablist" aria-label={t('Home categories')}>
+                {HOME_CATS.map((c) => (
+                  <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} className={`hm-cat${cat === c.id ? ' on' : ''}`} data-cat={c.id} onClick={() => setCat(c.id)}>
+                    <Icon name={c.icon} size={13} />
+                    <span>{t(c.label)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {cat === 'all' && (all.length > 0 || multi || phone) && (
+              <div className="hm-bar-right">
+                {phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')}</button>}
+                <div className="hm-tools">
+                  {all.length > 0 && (
+                    <label className="hm-pick" title={t('Sort')}>
+                      <Icon name="sort" size={13} />
+                      <select className="hm-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort')}>
+                        {SORTS.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}
+                      </select>
+                      <span className="pick-face" aria-hidden="true">{t(SORTS.find(([id]) => id === sort)?.[1] || '')}</span>
+                      <Icon name="down" size={12} />
+                    </label>
+                  )}
+                  {multi && (
+                    <label className="hm-pick" title={t('Device')}>
+                      <Icon name="laptop" size={13} />
+                      <select className="hm-device" value={device} onChange={(e) => setDevice(e.target.value)} aria-label={t('Device')}>
+                        {deviceChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                      </select>
+                      <span className="pick-face" aria-hidden="true">{deviceChoices.find(([id]) => id === device)?.[1]}</span>
+                      <Icon name="down" size={12} />
+                    </label>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
         {(error || (cat === 'all' && (partial.length > 0 || hiddenNotes.length > 0))) && (
