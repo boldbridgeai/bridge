@@ -5,6 +5,7 @@
     "claude-opus-5-5": "Claude Opus 5.5",
     "claude-sonnet-5-5": "Claude Sonnet 5.5",
     "claude-haiku-5-5": "Claude Haiku 5.5",
+    "gpt-6.3-astra": "GPT-6.3 Astra",
     "gpt-6.2-astra": "GPT-6.2 Astra",
     "gpt-6.2-sol": "GPT-6.2 Sol",
     "gpt-6.1-terra": "GPT-6.1 Terra",
@@ -96,11 +97,11 @@
   },
   "successors": {
     "openai": {
-      "gpt-5-pro": "gpt-6.2-astra",
+      "gpt-5-pro": "gpt-6.3-astra",
       "gpt-5": "gpt-6.2-sol",
       "gpt-5-mini": "gpt-6.1-terra",
       "gpt-5-nano": "gpt-6-luna",
-      "o3-pro": "gpt-6.2-astra",
+      "o3-pro": "gpt-6.3-astra",
       "o3": "gpt-6.2-sol"
     }
   },
@@ -116,6 +117,7 @@
     "openai": {
       "model": "gpt-6.2-sol",
       "also": [
+        "gpt-6.3-astra",
         "gpt-6.2-astra",
         "gpt-6.1-terra",
         "gpt-6-luna"
@@ -313,6 +315,11 @@
       ]
     },
     "openai": {
+      "gpt-6.3-astra": [
+        8,
+        40,
+        0.4
+      ],
       "gpt-6.2-astra": [
         8,
         40,
@@ -705,6 +712,7 @@
     ],
     "codex": [
       "gpt-6.2-sol",
+      "gpt-6.3-astra",
       "gpt-6.2-astra",
       "gpt-6.1-terra",
       "gpt-6-luna"

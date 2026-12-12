@@ -46,11 +46,11 @@ let l = read('gemini', { models: [
 ok(JSON.stringify(ids(l)) === '["gemini-4-neon","gemini-4-carbon"]' && l[0].label === 'Gemini 4 Neon', 'Google\'s list (models[], displayName): the Gemini models that write, by Google\'s names; no speech, live voice, embeddings or pictures', l)
 ok(lm.SOURCES.gemini.next({ nextPageToken: 'p2' }) === 'p2' && /pageSize=1000&pageToken=p2$/.test(lm.SOURCES.gemini.url({ page: 'p2' })) && lm.SOURCES.gemini.headers('k')['x-goog-api-key'] === 'k', 'and its pages, asked with the key in x-goog-api-key, not the address')
 l = read('openai', { object: 'list', data: [
-  { id: 'gpt-5', created: 1754500000, shutdown_date: '2026-12-11' }, { id: 'gpt-6.2-astra', created: 1790000000 }, { id: 'gpt-6.2-sol', created: 1790000001 },
+  { id: 'gpt-5', created: 1754500000, shutdown_date: '2026-12-11' }, { id: 'gpt-6.2-astra', created: 1790000000 }, { id: 'gpt-6.2-sol', created: 1790000001 }, { id: 'gpt-6.3-astra', created: 1796996550 },
   { id: 'gpt-6.2-sol-2026-11-17', created: 1790000002 }, { id: 'gpt-5-codex' }, { id: 'gpt-5-pro' }, { id: 'gpt-image-2.6-flare' }, { id: 'gpt-realtime-2.1' }, { id: 'gpt-live-1.1' },
   { id: 'gpt-transcribe' }, { id: 'whisper-1' }, { id: 'text-embedding-3-small' }, { id: 'omni-moderation-latest' }, { id: 'o3', created: 1744000000, shutdown_date: '2026-12-11' }, { id: 'davinci-002' },
 ] }, 'gpt-6.2-sol')
-ok(JSON.stringify(ids(l)) === '["gpt-6.2-sol","gpt-6.2-astra","gpt-5","o3"]' && l.find((m) => m.id === 'gpt-5').ends === '2026-12-11', 'OpenAI\'s list: the GPT and o-series models that chat, its usual one first, then newest first, each with the day it shuts down; no snapshots, Codex\'s or -pro (the Responses API\'s alone), pictures, voice or embeddings', l)
+ok(JSON.stringify(ids(l)) === '["gpt-6.2-sol","gpt-6.3-astra","gpt-6.2-astra","gpt-5","o3"]' && l.find((m) => m.id === 'gpt-5').ends === '2026-12-11', 'OpenAI\'s list: the GPT and o-series models that chat, its usual one first, then newest first, each with the day it shuts down; no snapshots, Codex\'s or -pro (the Responses API\'s alone), pictures, voice or embeddings', l)
 ok(JSON.stringify(ids(read('openai', { data: [{ id: 'llama3' }, { id: 'nomic-embed-text' }] }, 'gpt-6.2-sol', { custom: true }))) === '["llama3"]', 'another server at OPENAI_BASE_URL: its models whatever they\'re called, still only ones that chat')
 l = read('anthropic', { data: [
   { type: 'model', id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5', created_at: '2026-09-21T00:00:00Z', lifecycle: 'active', capabilities: { image_input: { supported: true } } },
@@ -107,10 +107,12 @@ ok(cm.insteadOf('gemini') === 'gemini:gemini-4-neon' && cm.insteadOf('vertex') =
   process.env.BRIDGE_TEST_RETIRED_ON = '2026-12-11'
   const next = (id) => cm.retiredInfo(id)?.instead || null
   const tiers = Object.fromEntries(['gpt-5-pro', 'gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'o3-pro', 'o3', 'gpt-5-mini-2025-08-07'].map((x) => [x, next(`openai:${x}`)]))
-  ok(JSON.stringify(tiers) === JSON.stringify({ 'gpt-5-pro': 'openai:gpt-6.2-astra', 'gpt-5': 'openai:gpt-6.2-sol', 'gpt-5-mini': 'openai:gpt-6.1-terra', 'gpt-5-nano': 'openai:gpt-6-luna', 'o3-pro': 'openai:gpt-6.2-astra', o3: 'openai:gpt-6.2-sol', 'gpt-5-mini-2025-08-07': 'openai:gpt-6.1-terra' }), 'OpenAI\'s gpt-5 and o3 models, retired on 11 December 2026: each to its successor by tier (a mini\'s to the current mini, a nano\'s to the smallest), a dated snapshot too', tiers)
+  ok(JSON.stringify(tiers) === JSON.stringify({ 'gpt-5-pro': 'openai:gpt-6.3-astra', 'gpt-5': 'openai:gpt-6.2-sol', 'gpt-5-mini': 'openai:gpt-6.1-terra', 'gpt-5-nano': 'openai:gpt-6-luna', 'o3-pro': 'openai:gpt-6.3-astra', o3: 'openai:gpt-6.2-sol', 'gpt-5-mini-2025-08-07': 'openai:gpt-6.1-terra' }), 'OpenAI\'s gpt-5 and o3 models, retired on 11 December 2026: each to its successor by tier (a pro\'s to the newest Astra, a mini\'s to the current mini, a nano\'s to the smallest), a dated snapshot too', tiers)
   const g = cm.retiredInfo('openai:gpt-5-mini')
   ok(g?.successor === true && /^gpt-5-mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(cm.retiredLine(g)) && cm.retiredWhy(g) === 'OpenAI retired gpt-5-mini on 11 December 2026, so GPT-6.1 Terra, its successor, answers in its place', 'said where it\'s picked, short, and in a job\'s last run', { line: g && cm.retiredLine(g), why: g && cm.retiredWhy(g) })
-  ok(!cm.retiredInfo('openai:gpt-6.2-sol') && !cm.retiredInfo('openai:gpt-6.1-terra') && !cm.retiredInfo('openai:gpt-5.1'), 'its current models, and one the catalog doesn\'t retire, aren\'t')
+  const pro = cm.retiredInfo('openai:o3-pro')
+  ok(pro?.successor === true && /^o3-pro was retired on 11 Dec( 2026)?; using GPT-6\.3 Astra\.$/.test(cm.retiredLine(pro)), 'o3-pro: GPT-6.3 Astra, by its name', pro && cm.retiredLine(pro))
+  ok(!cm.retiredInfo('openai:gpt-6.2-sol') && !cm.retiredInfo('openai:gpt-6.3-astra') && !cm.retiredInfo('openai:gpt-6.2-astra') && !cm.retiredInfo('openai:gpt-6.1-terra') && !cm.retiredInfo('openai:gpt-5.1'), 'its current models, and one the catalog doesn\'t retire, aren\'t')
   // A successor that has retired too: the provider's current model, not one a tier away retired.
   lm.RETIRED.openai['gpt-4.1-mini'] = '2026-06-01'
   lm.SUCCESSORS.openai['gpt-4.1-mini'] = 'gpt-5-mini'
@@ -123,7 +125,7 @@ ok(cm.insteadOf('gemini') === 'gemini:gemini-4-neon' && cm.insteadOf('vertex') =
   ok(/^m-old was retired on 11 Dec( 2026)?, and Together AI has no current model here to use instead: pick another\.$/.test(none), 'with nothing to use instead: said, and to pick another', none)
   const short = { first: consult.API.openai.model, short: consult.API.openai.also }
   const allGone = ids(cm.offered('openai', [{ id: 'gpt-5' }, { id: 'gpt-5-mini' }, { id: 'o3' }], short))
-  ok(JSON.stringify(allGone) === '["gpt-6.2-sol","gpt-6.2-astra","gpt-6.1-terra","gpt-6-luna"]', 'a list whose models have all retired (a server that lists only those): its current ones offered, never none', allGone)
+  ok(JSON.stringify(allGone) === '["gpt-6.2-sol","gpt-6.3-astra","gpt-6.2-astra","gpt-6.1-terra","gpt-6-luna"]', 'a list whose models have all retired (a server that lists only those): its current ones offered, never none', allGone)
   ok(JSON.stringify(ids(cm.offered('openai', [{ id: 'gpt-5' }, { id: 'gpt-6.2-astra' }], short))) === '["gpt-6.2-astra"]', 'one with a current model in it: that one, the retired ones left out')
   process.env.BRIDGE_TEST_RETIRED_ON = '2026-12-10'
   ok(!cm.retiredInfo('openai:gpt-5-mini') && JSON.stringify(ids(cm.offered('openai', [{ id: 'gpt-5' }], short))) === '["gpt-5"]', 'the day before: not retired, and offered')
@@ -133,8 +135,8 @@ const unk = cm.unkeyed()
 ok(unk.some((u) => u.model === 'gemini:gemini-4-neon' && u.name === 'Gemini 4 Neon') && unk.some((u) => u.model === 'openai:gpt-6.2-sol' && u.name === 'GPT-6.2 Sol') && unk.some((u) => u.model === 'xai:grok-4.7' && u.name === 'Grok 4.7'), 'with no key yet: each provider\'s current model, by its own name', unk)
 // Pictures, by name, for the new models.
 const sees = {}
-for (const id of ['openai:gpt-6.2-sol', 'openai:gpt-6-luna', 'gemini:gemini-4-neon', 'xai:grok-4.7', 'anthropic:claude-fable-5-2', 'meta:muse-spark-1.3', 'mistral:mistral-large-latest', 'deepseek:deepseek-flash', 'groq:openai/gpt-oss-120b', 'deepseek:deepseek-v4-pro', 'xai:grok-3', 'zai:glm-5.3']) sees[id] = await cm.canSee(id)
-ok(['openai:gpt-6.2-sol', 'openai:gpt-6-luna', 'gemini:gemini-4-neon', 'xai:grok-4.7', 'anthropic:claude-fable-5-2', 'meta:muse-spark-1.3', 'mistral:mistral-large-latest', 'deepseek:deepseek-flash'].every((id) => sees[id]) && ['groq:openai/gpt-oss-120b', 'deepseek:deepseek-v4-pro', 'xai:grok-3', 'zai:glm-5.3'].every((id) => !sees[id]), 'which take pictures: GPT-6, Gemini 4, Grok 4.7, Claude, Muse Spark, Mistral Large, DeepSeek Flash; not gpt-oss, DeepSeek V4 Pro, Grok 3 or GLM-5.3', sees)
+for (const id of ['openai:gpt-6.2-sol', 'openai:gpt-6.3-astra', 'openai:gpt-6-luna', 'gemini:gemini-4-neon', 'xai:grok-4.7', 'anthropic:claude-fable-5-2', 'meta:muse-spark-1.3', 'mistral:mistral-large-latest', 'deepseek:deepseek-flash', 'groq:openai/gpt-oss-120b', 'deepseek:deepseek-v4-pro', 'xai:grok-3', 'zai:glm-5.3']) sees[id] = await cm.canSee(id)
+ok(['openai:gpt-6.2-sol', 'openai:gpt-6.3-astra', 'openai:gpt-6-luna', 'gemini:gemini-4-neon', 'xai:grok-4.7', 'anthropic:claude-fable-5-2', 'meta:muse-spark-1.3', 'mistral:mistral-large-latest', 'deepseek:deepseek-flash'].every((id) => sees[id]) && ['groq:openai/gpt-oss-120b', 'deepseek:deepseek-v4-pro', 'xai:grok-3', 'zai:glm-5.3'].every((id) => !sees[id]), 'which take pictures: GPT-6, Gemini 4, Grok 4.7, Claude, Muse Spark, Mistral Large, DeepSeek Flash; not gpt-oss, DeepSeek V4 Pro, Grok 3 or GLM-5.3', sees)
 
 // ---------- The server, with stand-ins for OpenAI and Anthropic ----------
 const stand = (name, handle) => {
@@ -155,7 +157,7 @@ const stand = (name, handle) => {
 }
 const summary = (model) => `## Summary\n- Written by ${model}.`
 const OPENAI_LIST = { object: 'list', data: [
-  { id: 'gpt-6.2-sol', created: 1790000001 }, { id: 'gpt-6.2-astra', created: 1790000000 }, { id: 'gpt-later-test', created: 1700000000, shutdown_date: '2099-01-01' },
+  { id: 'gpt-6.2-sol', created: 1790000001 }, { id: 'gpt-6.2-astra', created: 1790000000 }, { id: 'gpt-6.3-astra', created: 1796996550 }, { id: 'gpt-later-test', created: 1700000000, shutdown_date: '2099-01-01' },
   { id: 'gpt-old-test', created: 1600000000, shutdown_date: '2026-01-01' }, { id: 'gpt-image-2.6-flare', created: 1790000002 }, { id: 'text-embedding-3-small' }, { id: 'whisper-1' },
 ] }
 const ANTH_LIST = { data: [
@@ -219,8 +221,8 @@ try {
   let d = await kit.api('/model-jobs')
   const by = (id) => d.models.find((m) => m.id === id)
   const openai = d.models.filter((m) => m.route === 'openai').map((m) => m.id)
-  ok(JSON.stringify(openai) === '["openai:gpt-6.2-sol","openai:gpt-6.2-astra","openai:gpt-later-test"]', 'OpenAI\'s models are its own list\'s: its current one first; not one that has shut down, nor pictures, embeddings or speech', openai)
-  ok(by('openai:gpt-6.2-sol')?.label === 'GPT-6.2 Sol' && by('openai:gpt-6.2-astra')?.label === 'GPT-6.2 Astra' && by('openai:gpt-later-test')?.label === 'gpt-later-test', 'by OpenAI\'s names for them (its list gives only ids), else the id', d.models.filter((m) => m.route === 'openai'))
+  ok(JSON.stringify(openai) === '["openai:gpt-6.2-sol","openai:gpt-6.3-astra","openai:gpt-6.2-astra","openai:gpt-later-test"]', 'OpenAI\'s models are its own list\'s: its current one first; not one that has shut down, nor pictures, embeddings or speech', openai)
+  ok(by('openai:gpt-6.2-sol')?.label === 'GPT-6.2 Sol' && by('openai:gpt-6.3-astra')?.label === 'GPT-6.3 Astra' && by('openai:gpt-6.2-astra')?.label === 'GPT-6.2 Astra' && by('openai:gpt-later-test')?.label === 'gpt-later-test', 'by OpenAI\'s names for them (its list gives only ids), else the id', d.models.filter((m) => m.route === 'openai'))
   ok(by('anthropic:claude-opus-5-5')?.label === 'Claude Opus 5.5' && by('anthropic:claude-test-blind')?.label === 'Claude Test Blind' && !by('anthropic:claude-sonnet-5-5'), 'Anthropic\'s, from its list, by its names (not the short list)', d.models.filter((m) => m.route === 'anthropic'))
   ok(oa.headers?.authorization === 'Bearer sk-test-lists' && an.headers?.['x-api-key'] === 'sk-ant-test-lists' && !!an.headers?.['anthropic-version'], 'each asked with its key, as its API takes it')
   await kit.api('/model-jobs')
@@ -304,7 +306,7 @@ try {
   const took = Date.now() - t0
   const o2 = d2.models.filter((x) => x.route === 'openai')
   const a2 = d2.models.filter((x) => x.route === 'anthropic')
-  ok(JSON.stringify(o2.map((x) => x.id)) === '["openai:gpt-6.2-sol","openai:gpt-6.2-astra","openai:gpt-6.1-terra","openai:gpt-6-luna"]' && o2[0].label === 'GPT-6.2 Sol', 'OpenAI\'s list an error: its short list, its current models by name', o2)
+  ok(JSON.stringify(o2.map((x) => x.id)) === '["openai:gpt-6.2-sol","openai:gpt-6.3-astra","openai:gpt-6.2-astra","openai:gpt-6.1-terra","openai:gpt-6-luna"]' && o2[0].label === 'GPT-6.2 Sol', 'OpenAI\'s list an error: its short list, its current models by name', o2)
   ok(JSON.stringify(a2.map((x) => x.label)) === '["Claude Opus 5.5","Claude Sonnet 5.5","Claude Haiku 5.5","Claude Fable 5.2"]', 'Anthropic\'s list never answering: its short list too', a2)
   ok(took < 9000, `and it waited only a little for them the first time (${took} ms)`, took)
   const cards = (await kit2.api('/providers')).providers
@@ -336,9 +338,9 @@ try {
   // one, wherever it was picked, answers with its successor by tier, said where it's picked.
   const day = await kit3.api('/chat/models')
   const o3 = day.models.filter((x) => x.id.startsWith('openai:')).map((x) => x.id)
-  ok(JSON.stringify(o3) === '["openai:gpt-6.2-sol","openai:gpt-6.2-astra","openai:gpt-6.1-terra","openai:gpt-6-luna"]', 'a key whose list has only retired models: its current ones offered, never none', o3)
+  ok(JSON.stringify(o3) === '["openai:gpt-6.2-sol","openai:gpt-6.3-astra","openai:gpt-6.2-astra","openai:gpt-6.1-terra","openai:gpt-6-luna"]', 'a key whose list has only retired models: its current ones offered, never none', o3)
   const r3 = day.retired || {}
-  ok(r3['openai:gpt-5-mini']?.instead === 'openai:gpt-6.1-terra' && /^gpt-5-mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(r3['openai:gpt-5-mini'].line) && r3['openai:gpt-5-nano']?.instead === 'openai:gpt-6-luna' && r3['openai:o3-pro']?.instead === 'openai:gpt-6.2-astra' && r3['openai:gpt-5']?.instead === 'openai:gpt-6.2-sol' && !r3['openai:gpt-6.2-sol'], 'each saved pick of a retired one: its successor by tier, with the line to say it', r3)
+  ok(r3['openai:gpt-5-mini']?.instead === 'openai:gpt-6.1-terra' && /^gpt-5-mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(r3['openai:gpt-5-mini'].line) && r3['openai:gpt-5-nano']?.instead === 'openai:gpt-6-luna' && r3['openai:o3-pro']?.instead === 'openai:gpt-6.3-astra' && r3['openai:gpt-5']?.instead === 'openai:gpt-6.2-sol' && !r3['openai:gpt-6.2-sol'], 'each saved pick of a retired one: its successor by tier, with the line to say it', r3)
   oaRetired.asked.length = 0
   const edited = await kit3.api('/dictation/edit', { text: 'teh draft', instruction: 'fix the spelling' })
   ok(edited.text === 'Rewritten by gpt-6.1-terra.' && JSON.stringify(oaRetired.asked) === '["gpt-6.1-terra"]', 'Edit by voice on gpt-5-mini: GPT-6.1 Terra rewrites it, the retired one never asked', { edited, asked: oaRetired.asked })
@@ -347,7 +349,7 @@ try {
   const w3 = await kit3.api('/studio/writer')
   ok(w3.model?.id === 'openai:gpt-5-nano' && !w3.model.missing && w3.model.retired?.instead === 'openai:gpt-6-luna', 'Studio\'s AI Assist on gpt-5-nano: GPT-6 Luna writes, and it says so', w3.model)
   const flow = await kit3.api('/router')
-  ok(flow.retired?.['openai:o3-pro']?.instead === 'openai:gpt-6.2-astra' && !flow.retired['openai:gpt-6.2-sol'], 'the Default Model Flow\'s o3-pro: GPT-6.2 Astra in its place', flow.retired)
+  ok(flow.retired?.['openai:o3-pro']?.instead === 'openai:gpt-6.3-astra' && !flow.retired['openai:gpt-6.2-sol'], 'the Default Model Flow\'s o3-pro: GPT-6.3 Astra in its place', flow.retired)
   const picks = (await kit3.api('/model-jobs')).retired || []
   const placed = Object.fromEntries(picks.map((x) => [x.id, x.where.join(', ')]))
   ok(placed['openai:gpt-5-mini'] === 'Edit by voice' && placed['openai:gpt-5-nano'] === 'Studio' && placed['openai:o3-pro'] === 'Default Model Flow' && placed['openai:gpt-5'] === 'Tidy what I say, Chief of Staff', 'Models for Each Task lists each, with where it was picked', placed)
@@ -359,7 +361,7 @@ try {
       if (!(await v.p.locator('[data-model-router]').count())) await v.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'model-router' } })))
       return (await v.p.locator('[data-router-model="openai:o3-pro"]').count()) === 1
     }, 45000, 1500)
-    const said = await until(async () => { const x = await v.p.locator('[data-router-model="openai:o3-pro"] [data-retired-note]').innerText().catch(() => ''); return /^o3-pro was retired on 11 Dec( 2026)?; using GPT-6\.2 Astra\.$/.test(x) && x }, 10000)
+    const said = await until(async () => { const x = await v.p.locator('[data-router-model="openai:o3-pro"] [data-retired-note]').innerText().catch(() => ''); return /^o3-pro was retired on 11 Dec( 2026)?; using GPT-6\.3 Astra\.$/.test(x) && x }, 10000)
     ok(!!said, `${phone ? 'phone' : 'computer'}: the Default Model Flow's o3-pro says it was retired, and what answers`, said || await v.p.locator('[data-model-router]').innerText().catch(() => ''))
     await v.p.locator('[data-router-model="openai:o3-pro"]').scrollIntoViewIfNeeded()
     await shot(v.p, `model-lists-${b.browserType().name()}-retired-flow${phone ? '-phone' : ''}`)

@@ -139,6 +139,24 @@ const bundled = catalogMod.BUNDLED_CATALOG
   ok(empty.length === 0, 'and every provider still offers a model, even with only retired ones in its own list, and every retired pick answers with another', empty)
   const succ = Object.entries(bundled.successors || {}).flatMap(([route, map]) => Object.entries(map).map(([from, to]) => ({ route, from, to })))
   ok(succ.length > 0 && succ.every(({ route, from, to }) => bundled.retired[route]?.[from] && (bundled.names[to] || bundled.prices[route]?.[to])), 'each successor is for a model the catalog retires, and is one it knows (named or priced)', succ)
+  // The tiers, by the catalog's prices: a successor is in its provider's short list, a pricier
+  // retired model's never cheaper than a cheaper one's, and it's the first there at its price (a new
+  // model at the same price, as GPT-6.3 Astra is GPT-6.2 Astra's, goes ahead of it and takes its
+  // successors).
+  const tiers = []
+  for (const [route, map] of Object.entries(bundled.successors || {})) {
+    const short = [consult.API[route]?.model, ...(consult.API[route]?.also || [])].filter(Boolean)
+    const pairs = Object.entries(map).map(([from, to]) => ({ from, to, was: prices.priceOf(route, from), now: prices.priceOf(route, to) }))
+    for (const { from, to, was, now } of pairs) {
+      if (!short.includes(to)) tiers.push(`${route}:${from} -> ${to}: not in its short list`)
+      if (!was || !now) { tiers.push(`${route}:${from} -> ${to}: not priced`); continue }
+      const ahead = short.slice(0, short.indexOf(to)).find((x) => { const p = prices.priceOf(route, x); return p && p.in === now.in && p.out === now.out })
+      if (ahead) tiers.push(`${route}:${from} -> ${to}: ${ahead} is ahead of it at the same price`)
+    }
+    const up = pairs.filter((x) => x.was && x.now).sort((a, b) => a.was.in - b.was.in || a.was.out - b.was.out)
+    for (let i = 1; i < up.length; i++) if (up[i].now.in < up[i - 1].now.in) tiers.push(`${route}:${up[i].from} -> ${up[i].to} is cheaper than ${up[i - 1].from} -> ${up[i - 1].to}`)
+  }
+  ok(tiers.length === 0, 'each successor is its tier\'s current model, by price: in the short list, the tiers in order, and the first there at its price', tiers)
 }
 
 // ---------- 3. Cross-file registry parity ----------
@@ -215,6 +233,19 @@ const bundled = catalogMod.BUNDLED_CATALOG
     if (!hit || !(hit.in > 0 && hit.out > 0)) unpriced.push(`${route}:${first}`)
   }
   ok(unpriced.length === 0, 'every active direct-API and static MORE default model has a valid price', unpriced)
+  // And every other model in a key's short list, so what one of them costs is never left out of Usage.
+  const shortUnpriced = []
+  for (const [route, spec] of Object.entries(consult.API)) {
+    if (route === 'openrouter' || route === 'local') continue
+    for (const m of spec.also || []) { const hit = prices.priceOf(route, m); if (!hit || !(hit.in > 0 && hit.out > 0)) shortUnpriced.push(`${route}:${m}`) }
+  }
+  for (const [route, spec] of Object.entries(cm.MORE)) {
+    for (const m of [...(spec.fixed || []), ...(spec.fallback || [])]) { const hit = prices.priceOf(route, m); if (!hit || !(hit.in > 0 && hit.out > 0)) shortUnpriced.push(`${route}:${m}`) }
+  }
+  ok(shortUnpriced.length === 0, 'every model in a key\'s short list has a price too', shortUnpriced)
+  const astra = prices.priceOf('openai', 'gpt-6.3-astra')
+  ok(astra?.in === 8 && astra.out === 40 && astra.cached === 0.4 && prices.costOf('openai', 'gpt-6.3-astra', { in: 1e6, cached: 5e5, out: 1e6 }) === 44.2,
+    'GPT-6.3 Astra at OpenAI\'s list prices ($8 in, $0.40 cached, $40 out per million tokens), and an answer\'s cost from them', astra)
 }
 
 // ---------- 6. chatmodels.insteadOf coverage & skip logic ----------
