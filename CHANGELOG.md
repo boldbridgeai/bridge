@@ -2,6 +2,19 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.27.1
+
+GPT-6.3 Astra, OpenAI's newest model, is in Bridge AI, and `/` in Chat lists each agent's own commands for every agent, not just Claude Code and Codex.
+
+### Changes
+
+- **GPT-6.3 Astra** (OpenAI): in Any model, Models for Each Task, the Default Model Flow and Codex's model menu, after GPT-6.2 Sol, with its prices in Usage. GPT-6.2 Sol stays OpenAI's default, and GPT-6.2 Astra stays listed. A setting or task that used GPT-5 pro or o3-pro, retired on 11 December, now uses GPT-6.3 Astra and says so.
+- **`/` in Chat for every agent**: Antigravity, Gemini CLI, Copilot, Cursor, OpenCode, Qwen Code and the other agents list their own commands in Chat, as Claude Code and Codex do, including custom commands you've made for them. Each command's description shows in full.
+
+### Fixes
+
+- **Terminal text is easier to read**: dim text from agents' terminal apps keeps enough contrast, the hint line under a terminal is readable in light mode and no longer cut off, and the phone's terminal text is at least 12 px.
+
 ## 3.27.0
 
 Meetings start with sound and notes only: the screen is recorded or watched only when you turn it on, and Reduce Size makes a video you already have smaller in place. Pick several meetings to export them as one document or hand them to Chief of Staff. Share a meeting, a file, a Studio page or a tool's result from the phone. Post-Quantum Check looks at this computer too. Only you can delete a meeting or its video. Codex's replies show in its Chat again, and a Chat that can't show an agent's replies says why. Stop always stops a meeting, even one still starting, and a video keeps its place when you switch views. Settings, tasks and chats that used one of the OpenAI models retired on 11 December use its successor and say so. Every language has the new words.
