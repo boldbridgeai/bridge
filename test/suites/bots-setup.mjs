@@ -571,7 +571,7 @@ try {
     await p.locator('.modal.settings [data-setting="bots-open"]').click()
     ok(await until(async () => !(await p.locator('.modal.settings').count()) && await p.locator('.bh[data-setting="bots-home"]').isVisible(), 8000), 'Settings › Bots: Open Bots opens Bots, Settings closed')
     await openSettings(p, 'bots', '.modal.settings [data-setting="bots-on"]')
-    await p.locator('.modal.settings [data-setting="bots-new"]').click()
+    await p.locator('.modal.settings button', { hasText: 'New bot' }).click()
     ok(await until(async () => !(await p.locator('.modal.settings').count()) && await p.locator('.bp-new [data-setting="bots-chat"]').isVisible(), 8000), 'and New bot opens the chat')
   })
   ok(errors.length === 0, 'no page errors', errors)

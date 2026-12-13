@@ -156,7 +156,6 @@ export const SETTINGS = [
   ...at('bots', [
     ['bots-on', tx('Bots'), 'bots slack discord teams bot turn off on'],
     ['bots-open', tx('Open Bots'), 'bots connections who can ask instructions reads from answers limits channels scheduled posts export activity memory pause tokens socket mode manifest'],
-    ['bots-new', tx('New bot'), 'new bot make a bot set up a bot first bot chat', { when: 'bots' }],
   ]),
   ...at('phone', [
     ['relay', tx('From anywhere'), 'relay phone cloudflare pair a device remote away'],

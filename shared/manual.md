@@ -742,7 +742,6 @@ Your bots in Slack, Discord and Teams: made and run in Bots, in the sidebar.
 
 - [Bots](#setting-bots-on): Settings › Bots. Found by: bots slack discord teams bot turn off on.
 - [Open Bots](#setting-bots-open): Settings › Bots › Open Bots. Found by: bots connections who can ask instructions reads from answers limits channels scheduled posts export activity memory pause tokens socket mode manifest.
-- [New bot](#setting-bots-new): Settings › Bots › New bot. Found by: new bot make a bot set up a bot first bot chat.
 
 ### Devices & Access
 

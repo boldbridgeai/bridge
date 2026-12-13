@@ -2468,7 +2468,8 @@ export function DeletedBot({ d, reload }) {
 // Settings › Bots: Bots' switch (on unless you turn it off: off, it's out of the sidebar, the
 // phone's More and ⌘K, and its bots don't answer; what they are and did stays), Open Bots, where
 // everything of theirs is (the sidebar's Bots: its connections, its bots, and every conversation
-// they're having), and New bot, a chat that asks what it's for.
+// they're having), and New bot, a chat that asks what it's for (⌘K's New bot, not a setting of its
+// own here).
 export default function Bots({ onClose }) {
   const sw = useFeatureSwitch('bots', (on) => ({ bots: { on } }))
   const open = () => { onClose?.(); openBots('bots') }
@@ -2481,7 +2482,7 @@ export default function Bots({ onClose }) {
       {sw.on && (
         <section className="st-sec">
           <div className="st-row">
-            <button type="button" className="btn small primary" onClick={make} data-setting="bots-new"><Icon name="plus" size={12} /> {t('New bot')}</button>
+            <button type="button" className="btn small primary" onClick={make}><Icon name="plus" size={12} /> {t('New bot')}</button>
             <button type="button" className="btn small" onClick={open} data-setting="bots-open"><Icon name="bot" size={12} /> {t('Open Bots')}</button>
           </div>
           <p className="muted small">{t('A new bot starts as a chat: say what it\'s for, and AI Assist sets the rest up for you to look over.')}</p>
