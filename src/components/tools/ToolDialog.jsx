@@ -97,7 +97,8 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
   const [typed, setTyped] = useState(() => starts(tool)) // a local tool's fields, with no file
   const [kept, setKept] = useState(null) // the work it was left with, once it's back
   const ready = useRef(false) // what was kept has been looked for (so an empty form doesn't write over it)
-  const touched = useRef(false)
+  const touched = useRef(false) // changed by you (then what was kept doesn't come back over it)
+  const opened = useRef({ files, v, typed }) // the form as it opened
   const fromKept = useRef(false) // its files came back with what was kept (not given, nor added)
   const [wide, setWide] = useState(() => { try { return localStorage.getItem(WIDE_KEY) === '1' } catch { return false } })
   const toggleWide = () => setWide((w) => { try { localStorage.setItem(WIDE_KEY, w ? '0' : '1') } catch { /* no storage: this time only */ } return !w })
@@ -131,7 +132,13 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
     return () => { dead = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // ...and kept as it changes, and at once as it closes (its Close, Cancel or Esc, a click outside it).
-  useEffect(() => { if (ready.current) keepWork(tool.id, { files, opts: v, typed }, machine) }, [files, v, typed]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A change made while what was kept is still being looked for (a slow link) is kept too: it's yours,
+  // and what was kept doesn't come back over it.
+  useEffect(() => {
+    const o = opened.current
+    if (!ready.current && (files !== o.files || v !== o.v || typed !== o.typed)) touched.current = true
+    if (ready.current || touched.current) keepWork(tool.id, { files, opts: v, typed }, machine)
+  }, [files, v, typed]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { keepNow(tool.id) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const afresh = () => {
     clearKept(tool.id, machine).catch(() => {})

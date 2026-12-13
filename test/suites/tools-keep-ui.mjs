@@ -97,17 +97,23 @@ try {
   // Kept at once as it closes, not a moment after the last change: the form's own Close, a window
   // closed straight after a change (a browser tab, the desktop app's window), the phone's app going
   // to the background. (Each PUT of a form's work as the page sends it: when, what, and whether it
-  // outlives the page.)
+  // outlives the page; and each look at what was kept, whether it has come back, slow: answered that
+  // many ms late, as on a slow link.)
   await part('kept at once as it closes', async () => {
-    const watch = (c) => c.addInitScript(() => {
+    const watch = (c, slow = 0) => c.addInitScript((slow) => {
       window.__kept = []
+      window.__looks = []
       const f = window.fetch
       window.fetch = function (url, o) {
         if (o?.method === 'PUT' && /\/api\/tools\/work\//.test(String(url))) window.__kept.push({ at: performance.now(), body: String(o.body || ''), keepalive: !!o.keepalive })
-        return f.apply(this, arguments)
+        const r = f.apply(this, arguments)
+        if (!/\/api\/tools\/work$/.test(String(url)) || o?.method) return r
+        const look = { done: false }
+        window.__looks.push(look)
+        return r.then((x) => new Promise((ok) => setTimeout(() => { look.done = true; ok(x) }, slow)))
       }
       document.addEventListener('click', (e) => { if (e.target.closest?.('.tl-dialog .win-btn[aria-label="Close"]')) window.__closed = performance.now() }, true)
-    })
+    }, slow)
     const forget = async (id) => { await kit.api(`/tools/work/${id}`, null, 'DELETE'); await until(async () => !(await kit.api('/tools/work')).items.some((w) => w.tool === id), 5000, 100) }
     const keptNow = async (id) => (await kit.api('/tools/work')).items.find((w) => w.tool === id) || null
     const openJson = async (p) => {
@@ -143,18 +149,22 @@ try {
     ok(!withoutCutOff(w.errors).length, 'no page errors', w.errors)
     await w.ctx.close()
     // The window closed straight after a change (as a browser tab or the desktop app's window closes:
-    // beforeunload, then pagehide): kept all the same.
-    for (const how of ['with beforeunload', 'without beforeunload']) {
+    // beforeunload, then pagehide): kept all the same. Also with the change made while what was kept
+    // is still being looked for (a slow link, a busy computer: its first look answered 3 s late).
+    for (const how of ['with beforeunload', 'without beforeunload', 'on a slow link, without beforeunload']) {
       await forget('json')
-      const x = await page(b, kit.url, { before: watch })
+      const x = await page(b, kit.url, { before: (c) => watch(c, /slow/.test(how) ? 3000 : 0) })
       await toTools(x.p)
       d = await openJson(x.p)
       const text = `{"window": "${how}"}`
       await d.locator('textarea').first().fill(text)
       await d.getByRole('radio', { name: '4 spaces' }).click().catch(() => d.locator('button', { hasText: '4 spaces' }).click())
+      // (Whether the form's own look, the latest, had come back as it closed: said, and on the slow
+      // link, not yet.)
+      const looked = await x.p.evaluate(() => window.__looks.length > 0 && window.__looks.at(-1).done)
       await x.p.close({ runBeforeUnload: how === 'with beforeunload' })
       const got = await until(async () => { const k = await keptNow('json'); return k?.typed.text === text && k.opts.indent === '4' && k }, 5000)
-      ok(!!got, `the window closed at once after a change (${how}): what was typed and picked is kept`, await keptNow('json'))
+      ok((!/slow/.test(how) || !looked) && !!got, `the window closed at once after a change (${how}): what was typed and picked is kept`, { looked, kept: await keptNow('json') })
       await x.ctx.close()
     }
     // The phone's app going to the background straight after a change: it goes then, as a request
