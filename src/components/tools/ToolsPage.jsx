@@ -3,7 +3,7 @@ import Icon from '../Icon.jsx'
 import { PaneHeader, NextStep } from '../layout.jsx'
 import { onThisComputer, viaRelay, usePoll } from '../../api.js'
 import { t } from '../../i18n/index.js'
-import { useTools, groupName, groupColor, openTool, openAsk, fits, filesLabel, GROUPS, useRunning, useKept, useJobs, keptLine, clearKept, fractionOf, stopJob } from './toolsapi.js'
+import { useTools, groupName, groupColor, openTool, openAsk, fits, filesLabel, GROUPS, offered, useRunning, useKept, useJobs, keptLine, clearKept, fractionOf, stopJob } from './toolsapi.js'
 import { JobView } from './ToolDialog.jsx'
 import { ago } from '../Machines.jsx'
 import { usePhoneTools, PHONE_GROUPS, deviceName } from '../../phonetools/catalog.js'
@@ -63,22 +63,18 @@ export function ToolsGrid({ cat, mine = null, away = null, phone = false }) {
   const { data: machines } = usePoll(mine && cat ? '/machines' : null, 10 * 60 * 1000)
   const computer = machines?.here?.name || t('your computer')
 
-  // Each place's groups: { place, g, items }. Only the computer's on a computer, as ever.
+  // Each place's groups: { place, g, items }, of what's offered here (src/tools.js offered: what
+  // every count of tools counts, Home's too). Only the computer's on a computer, as ever.
   const allGroups = useMemo(() => {
+    const list = offered(cat, { mine: mine?.tools, here, away })
     const out = []
-    const ids = new Set((mine?.tools || []).map((x) => x.id))
-    if (mine) {
-      const items = mine.tools.map((x) => ({ kind: 'tool', x, where: 'phone' }))
-      for (const id of ORDER) { const its = items.filter((r) => r.x.group === id); if (its.length) out.push({ place: 'phone', g: groupOf(cat, id), items: its }) }
+    const at = (place, groups) => {
+      const items = list.filter((r) => (r.where === 'phone' ? 'phone' : r.kind === 'away' ? 'away' : 'computer') === place)
+      for (const g of groups) { const its = items.filter((r) => r.x.group === g.id); if (its.length) out.push({ place, g, items: its }) }
     }
-    if (cat) {
-      const tools = cat.tools.filter((x) => (!(x.needs || []).includes('here') || here) && !ids.has(x.id)).map((x) => ({ kind: 'tool', x }))
-      const asks = cat.asks.map((x) => ({ kind: 'ask', x }))
-      for (const g of cat.groups) { const its = [...tools.filter((r) => r.x.group === g.id), ...asks.filter((r) => r.x.group === g.id)]; if (its.length) out.push({ place: 'computer', g, items: its }) }
-    } else if (away) {
-      const items = away.filter((x) => !ids.has(x.id)).map((x) => ({ kind: 'away', x }))
-      for (const id of ORDER) { const its = items.filter((r) => r.x.group === id); if (its.length) out.push({ place: 'away', g: groupOf(null, id), items: its }) }
-    }
+    at('phone', ORDER.map((id) => groupOf(cat, id)))
+    if (cat) at('computer', cat.groups)
+    else at('away', ORDER.map((id) => groupOf(null, id)))
     return out
   }, [cat, mine, away, here])
   // The categories at the top: each group once, across the places.

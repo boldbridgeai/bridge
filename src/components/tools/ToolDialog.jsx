@@ -5,7 +5,7 @@ import { api, apiOn, viaRelay, onThisComputer } from '../../api.js'
 import { t, currentLang } from '../../i18n/index.js'
 import { STUDIO_OPENS } from '../files/fsapi.js'
 import { toPhone, download as saveHere, canDownload } from '../../download.js'
-import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce, keptFor, keepWork, clearKept } from './toolsapi.js'
+import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce, keptFor, keepWork, keepNow, clearKept } from './toolsapi.js'
 import { ago } from '../Machines.jsx'
 import { defaults, shows, starts, PICTURES, TOOLS } from '../../tools.js'
 import { Field, FolderField, PathsField, pathsOk } from './fields.jsx'
@@ -22,10 +22,11 @@ import { tildePath } from '../Rail.jsx'
 // (Instant.jsx); with one, it runs as any tool does, and one that only reads it (Hash a File) runs
 // as the form opens. A job for Chief of Staff has a form of the same look (AskForm).
 // What you leave in it is kept (server/tools/kept.js: its files, options and typed text, never a
-// password, 7 days on the computer that runs it): opened again, from here or the phone, it's as you
-// left it, with Start Afresh. On a wide window the form is wider (tools.css), and wider still with
-// its Wider button (kept for next time, in this browser), its options then side by side. Files that
-// come back with what was kept don't start a tool that only reads them: you give it files, or Run.
+// password, 7 days on the computer that runs it), a moment after each change and at once as it or
+// the window closes: opened again, from here or the phone, it's as you left it, with Start Afresh.
+// On a wide window the form is wider (tools.css), and wider still with its Wider button (kept for
+// next time, in this browser), its options then side by side. Files that come back with what was
+// kept don't start a tool that only reads them: you give it files, or Run.
 
 const VISION = new Set(['pdf-searchable', 'pdf-redact', 'text-extract', 'text-capture', 'img-cutout', 'img-faces'])
 // The local tools that only read their files (Hash a File): Another starts afresh, without them.
@@ -96,7 +97,8 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
   const [typed, setTyped] = useState(() => starts(tool)) // a local tool's fields, with no file
   const [kept, setKept] = useState(null) // the work it was left with, once it's back
   const ready = useRef(false) // what was kept has been looked for (so an empty form doesn't write over it)
-  const touched = useRef(false)
+  const touched = useRef(false) // changed by you (then what was kept doesn't come back over it)
+  const opened = useRef({ files, v, typed }) // the form as it opened
   const fromKept = useRef(false) // its files came back with what was kept (not given, nor added)
   const [wide, setWide] = useState(() => { try { return localStorage.getItem(WIDE_KEY) === '1' } catch { return false } })
   const toggleWide = () => setWide((w) => { try { localStorage.setItem(WIDE_KEY, w ? '0' : '1') } catch { /* no storage: this time only */ } return !w })
@@ -129,8 +131,15 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
     })
     return () => { dead = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  // ...and kept as it changes.
-  useEffect(() => { if (ready.current) keepWork(tool.id, { files, opts: v, typed }, machine) }, [files, v, typed]) // eslint-disable-line react-hooks/exhaustive-deps
+  // ...and kept as it changes, and at once as it closes (its Close, Cancel or Esc, a click outside it).
+  // A change made while what was kept is still being looked for (a slow link) is kept too: it's yours,
+  // and what was kept doesn't come back over it.
+  useEffect(() => {
+    const o = opened.current
+    if (!ready.current && (files !== o.files || v !== o.v || typed !== o.typed)) touched.current = true
+    if (ready.current || touched.current) keepWork(tool.id, { files, opts: v, typed }, machine)
+  }, [files, v, typed]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { keepNow(tool.id) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const afresh = () => {
     clearKept(tool.id, machine).catch(() => {})
     setV(defaults(tool))

@@ -12,7 +12,11 @@
 //   keys         it turns bracketed paste on and takes a paste as one; an Enter that comes too soon
 //                after a paste is a new line (Gemini CLI's 40 ms, Antigravity CLI's 150 ms here) or
 //                is lost (Qwen Code's 500 ms, OpenCode's and Crush's 250 ms: a paste that hasn't
-//                landed); Alt+Enter a new line; Backspace; Esc stops a turn ("Request cancelled")
+//                landed); Alt+Enter a new line; Backspace; Esc stops a turn ("Request cancelled"),
+//                as most do; Copilot CLI, OpenCode, Amp and Crush stop it only on a second Esc within
+//                2 s ('esc2'), Cursor Agent, Droid, Aider and Goose only on Ctrl+C ('ctrlc'), and
+//                Goose's Ctrl+C on an empty line, not working, ends it (agents.js stop); Amp's
+//                Ctrl+S and Crush's Ctrl+L open its model list (pickModel)
 //   while it works  what's sent waits in its own queue and goes when the turn ends ('queue': Gemini
 //                CLI, Antigravity CLI ("▸ … (alt+m to send immediately)"), Kimi Code), or is taken
 //                in at its next step ('steer': Qwen Code, Copilot CLI, OpenCode, Amp, Crush, Kiro
@@ -35,7 +39,7 @@
 // takes one (-i, chat …, its last argument).
 // Logs, in its home: tui-started.log ({ kind, args, cwd }), tui-got.log ({ kind, cwd, text, how:
 // 'turn' | 'queued' | 'mid' }), tui-events.log ({ kind, ev: 'cancelled' | 'interrupted' |
-// 'answered', text }), tui-typed.log ({ kind, chunk, working }: what came in, as it came, and whether
+// 'answered' | 'quit' | 'models', text }), tui-typed.log ({ kind, chunk, working }: what came in, as it came, and whether
 // it was working then).
 const fs = require('node:fs')
 const os = require('node:os')
@@ -48,19 +52,19 @@ const P = {
   agy: { look: 'agy', paste: { newline: 150 }, busy: 'queue', log: 'agy', first: 'i' },
   gemini: { look: 'ink', paste: { newline: 40 }, busy: 'queue', log: 'gemini', first: 'i' },
   qwen: { look: 'ink', paste: { lost: 500 }, busy: 'steer', log: 'qwen', first: 'i' },
-  copilot: { look: 'plain', busy: 'steer', log: 'copilot' },
-  cursor: { look: 'plain', busy: 'interrupt', log: 'cursor' },
-  opencode: { look: 'plain', paste: { lost: 250 }, busy: 'steer' },
-  amp: { look: 'plain', busy: 'steer' },
-  crush: { look: 'plain', paste: { lost: 250 }, busy: 'steer' },
+  copilot: { look: 'plain', busy: 'steer', log: 'copilot', stop: 'esc2' },
+  cursor: { look: 'plain', busy: 'interrupt', log: 'cursor', stop: 'ctrlc' },
+  opencode: { look: 'plain', paste: { lost: 250 }, busy: 'steer', stop: 'esc2' },
+  amp: { look: 'plain', busy: 'steer', stop: 'esc2' },
+  crush: { look: 'plain', paste: { lost: 250 }, busy: 'steer', stop: 'esc2' },
   kiro: { look: 'plain', busy: 'steer', first: 'last' },
   kimi: { look: 'plain', busy: 'queue' },
   auggie: { look: 'plain', busy: 'steer', first: 'last' },
-  droid: { look: 'plain', busy: 'interrupt', first: 'last' },
+  droid: { look: 'plain', busy: 'interrupt', first: 'last', stop: 'ctrlc' },
   vibe: { look: 'plain', busy: 'interrupt', first: 'last' },
   grok: { look: 'plain', busy: 'interrupt' },
-  goose: { look: 'plain', busy: 'interrupt' },
-  aider: { look: 'plain', busy: 'interrupt' },
+  goose: { look: 'plain', busy: 'interrupt', stop: 'ctrlc' },
+  aider: { look: 'plain', busy: 'interrupt', stop: 'ctrlc' },
   muse: { look: 'plain', busy: 'interrupt' },
 }[KIND] || { look: 'plain', busy: 'interrupt', own: true }
 
@@ -249,6 +253,7 @@ function submit() {
 // ---------- keys ----------
 let pasting = null
 let pastedAt = 0
+let escAt = 0 // the first Esc of two, for one that stops on the second
 function key(k) {
   if (asking) {
     if (k === '1' || k === '2') { const a = asking; asking = null; note('tui-events.log', { ev: 'answered', text: a.command }); run(`ran ${a.command}`) } else if (k === '\x1b' || k === '4') { asking = null; note('tui-events.log', { ev: 'cancelled', text: 'permission' }); said.push('', 'Cancelled.'); tell('done') }
@@ -264,8 +269,16 @@ function key(k) {
   }
   if (k === '\x1b\r' || k === '\n') { box += '\n'; return }
   if (k === '\x7f' || k === '\b') { box = Array.from(box).slice(0, -1).join(''); return }
-  if (k === '\x1b') { if (working) cancel('cancelled'); return }
-  if (k === '\x03') { if (working) cancel('cancelled'); else box = ''; return }
+  if (k === '\x1b') {
+    if (!working || P.stop === 'ctrlc') return
+    if (P.stop === 'esc2' && Date.now() - escAt > 2000) { escAt = Date.now(); return } // (the first of two)
+    escAt = 0
+    cancel('cancelled')
+    return
+  }
+  if (k === '\x03') { if (working) cancel('cancelled'); else if (KIND === 'goose' && !box) { note('tui-events.log', { ev: 'quit', text: '' }); process.exit(0) } else box = ''; return }
+  // Its model list, where that's a key (Amp's Ctrl+S, Crush's Ctrl+L: agents.js pickModel).
+  if ((KIND === 'amp' && k === '\x13') || (KIND === 'crush' && k === '\x0c')) { note('tui-events.log', { ev: 'models', text: '' }); said.push('', 'Pick a model:', '  1. Default'); return }
   if (k.length === 1 && k >= ' ') box += k
 }
 function take(chunk) {

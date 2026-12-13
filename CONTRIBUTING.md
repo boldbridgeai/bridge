@@ -47,6 +47,8 @@ Add an entry to `AGENTS` in `server/agents.js`:
 - `herdr` (optional): herdr's name for it, when herdr can start it natively.
 - `caps.typeAhead`: set it when its docs or source say a message typed while it works is queued or taken in at its next step without stopping it. **Send now** then types the message in at once; without it, Send now holds it first in line until the agent is free.
 - `submit` (optional): how a message goes in, when its input needs more than a paste and Enter 120 ms later (see the comment at the top of `server/agents.js`).
+- `stop` (optional): the keys that stop a turn while it works, when one Esc doesn't (`['esc', 'esc']`, `['ctrl+c']`). Stop in the message box sends them.
+- `model` and, for one whose model list is a key rather than a `/model` command, `pickModel` (`{ keys: ['ctrl+s'], label: 'Ctrl+S' }`): the message box's model menu uses them, and says so when it has neither.
 
 Start it from the **+** button, give it a task, and check the sidebar shows working, then finished, and that a question or permission prompt shows as waiting on you. Then add it to `test/suites/agent-parity.mjs` (and `test/stand-ins/agent-tui.cjs`, as its screen looks and as it takes keys), which checks every agent the same way.
 

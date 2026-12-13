@@ -527,8 +527,12 @@ try {
     await shot(ph.p, `${tag}memory-phone-${w}-${mode}`)
     let faults = await phoneFaults(ph.p, '.m-meetings .mm-view')
     ok(!Object.keys(faults).length, `${w} px: it fits, every target whole, meetings with long names too`, faults)
+    // (All six of its views once they're in: Meetings, Dictations (there are some), To-dos, Insights
+    // and People (Meeting Insights on) and Memory. The sixth ran off a 375 px phone, Memory cut off,
+    // whenever both Dictations and Insights had come in by then.)
+    const six = await until(async () => (await ph.p.locator('.m-meetings .mt-view .pane-head .seg > button').count()) === 6, 10000, 100)
     faults = await phoneFaults(ph.p, '.m-meetings .mt-view .pane-head')
-    ok(!Object.keys(faults).length, `${w} px: and Meetings' header, with Memory a view of it`, faults)
+    ok(!!six && !Object.keys(faults).length, `${w} px: and Meetings' header, its six views in its row, with Memory a view of it`, { six: await ph.p.locator('.m-meetings .mt-view .pane-head .seg > button').evaluateAll((bs) => bs.map((x) => x.dataset.view)), faults })
     await pm.locator('.mm-item').first().scrollIntoViewIfNeeded()
     await pm.locator('.mm-item[data-term="Priya Shah"] .mm-from').click()
     faults = await phoneFaults(ph.p, '.m-meetings .mm-view')

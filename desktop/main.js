@@ -194,8 +194,10 @@ const bridgeScreen = screenHelper.create({
   verify: verifyScreen,
   onTrouble: (st) => screenTrouble(st),
   // (None in this build is trouble only once something's been handed to it; a second copy never is;
-  // nor macOS stopping it while you allow it (its Quit & Reopen): it's started again by itself.)
-  quiet: (why) => why === 'second' || (why === 'missing' && !anyHanded()) || (!!guide && ['stopped', 'crashed'].includes(why)),
+  // nor macOS stopping it while you allow it (its Quit & Reopen): it's started again by itself. Nor
+  // its stopping as the app closes: an update's installer stops the app and Bridge AI Screen together
+  // (install.sh), and the computer shutting down stops every app, often before the app hears.)
+  quiet: (why) => why === 'second' || (why === 'missing' && !anyHanded()) || (!!guide && ['stopped', 'crashed'].includes(why)) || (['stopped', 'crashed'].includes(why) && appClosing()),
   // Each start on record: who macOS counts as responsible for it (itself, once it's its own), how
   // it became so, and as what it runs (Diagnose Bridge AI Screen says the same, and more).
   onStart: (x) => { if (BUNDLED) desktopLog(`Bridge AI Screen started: pid ${x.pid}, responsible pid ${x.responsible ?? 'unknown'} (${x.responsible === x.pid ? 'its own' : 'not its own'}, ${x.how || 'unknown'}), ${x.id || 'no bundle id'}${x.team ? `, team ${x.team}` : ', signed ad hoc'}, ${x.bundle || 'unknown place'}.`) },
@@ -1459,6 +1461,9 @@ const toolProgress = toolProgressDesk.create({
     tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {})
   },
 })
+// A tool's form as a window left it, kept at once as that window closes (and each window's before
+// the app quits: before-quit), not a moment after its last change (toolprogress.js keepForms).
+app.on('browser-window-created', (_e, w) => w.on('close', () => { toolProgressDesk.keepForms([w]) }))
 
 // Files from one of your devices landed in Bridge AI Inbox (server/transfers.js): said once for each
 // batch, quietly; a click shows the file in Finder, where it landed (inboxnote.js).
@@ -2159,16 +2164,20 @@ function updateInProgress() {
     return !!t && !t.failed && t.from === app.getVersion() && Date.now() - Number(t.at || 0) < 10 * 60_000
   } catch { return false }
 }
+// The app on its way out: quitting, the computer shutting down, or an update's installer about to
+// stop it (whose signal can reach Bridge AI Screen before the app has heard).
+function appClosing() { return quitting || systemGoing || updateInProgress() }
 app.on('before-quit', (e) => {
   quitting = true
   if (quitTold || relaunching || systemGoing || updateInProgress()) return
   quitTold = true
   e.preventDefault()
-  // (Not said, the server down or slow: a mark in the data folder it takes as it starts.)
-  fetch(`${URL_BASE}/api/remote/app-quit`, { method: 'POST', signal: AbortSignal.timeout(800) })
+  // (Not said, the server down or slow: a mark in the data folder it takes as it starts.) In the
+  // same moment, each window's tool forms kept as they were left (toolprogress.js keepForms).
+  const said = fetch(`${URL_BASE}/api/remote/app-quit`, { method: 'POST', signal: AbortSignal.timeout(800) })
     .then((r) => { if (!r.ok) throw new Error(String(r.status)) })
     .catch(() => { try { fs.writeFileSync(path.join(DATA, 'remote-quit.json'), JSON.stringify({ at: new Date().toISOString() })) } catch { /* not this time */ } })
-    .finally(() => app.quit())
+  Promise.all([said, toolProgressDesk.keepForms(BrowserWindow.getAllWindows())]).finally(() => app.quit())
 })
 // The graphics process went away (Chromium starts it again): written down, to offer a report.
 app.on('child-process-gone', (_e, d) => { if (!quitting) crashes.note(crashes.fromChildGone(d), { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {}) })

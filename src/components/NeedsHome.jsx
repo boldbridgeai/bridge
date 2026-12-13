@@ -17,7 +17,7 @@ import Grid from './tiles/Grid.jsx'
 import StartBox from './Home.jsx'
 import { NAMES, OPENS, SWITCHES, canHave } from './tiles/tiles.js'
 import { Gi, TileHead, switchItems, NowBody, TodosBody, IssuesBody, WeekBody, AgentsBody, ToolsBody, ChiefAsk, AppLine, Loading as PartsLoading } from './tiles/parts.jsx'
-import { useTools, GROUPS, groupName, offerTools } from './tools/toolsapi.js'
+import { useTools, useOffered, GROUPS, groupName, offerTools } from './tools/toolsapi.js'
 import { useWidgets, WidgetBody, widgetMenu, AddDrawer } from './tiles/Widgets.jsx'
 import { whole, gist } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
@@ -776,6 +776,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const [dropOver, setDropOver] = useState(false)
   const [fromApps, setFromApps] = useState(false) // dictation from other apps here (Tidy What I Say's switch)
   const toolsCat = useTools()
+  const toolsOffered = useOffered() // what the Tools page offers here (each group's count is the page's)
   useEffect(() => { window.bridgeApp?.dictateStatus?.().then((st) => setFromApps(!!st?.mode), () => {}) }, [])
   // What other apps ask of you here (Bridge AI as an MCP Server), first in Needs You, and
   // the Slack Bot's answers to send or discard.
@@ -1166,10 +1167,9 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     const liveIds = ids.filter((id) => !TILE[id]?.app)
     const appIds = ids.filter((id) => !!TILE[id]?.app)
     const toolGroups = cat === 'tools' ? (toolsCat?.groups || GROUPS).map((g) => {
-      const toolsIn = (toolsCat?.tools || []).filter((x) => x.group === g.id && !x.link)
-      const asksIn = (toolsCat?.asks || []).filter((x) => x.group === g.id)
-      return { g, total: toolsIn.length + asksIn.length, samples: [...toolsIn, ...asksIn].slice(0, 3).map((x) => t(x.name)) }
-    }).filter(({ total }) => !toolsCat || total > 0) : []
+      const its = (toolsOffered || []).filter((r) => r.x.group === g.id)
+      return { g, total: its.length, samples: its.slice(0, 3).map((r) => t(r.x.name)) }
+    }).filter(({ total }) => !toolsOffered || total > 0) : []
     const studioCards = cat === 'studio' ? [
       { id: 'open-studio', icon: 'layers', color: 'orange', title: t('Open Studio'), desc: t('Browse files, documents, spreadsheets and decks across your computers'), run: () => onView('view:studio') },
       { id: 'whiteboards', icon: 'shapes', color: 'purple', title: t('Whiteboards'), desc: t('Draw diagrams, flowcharts and canvases with agents'), run: () => onView('view:whiteboards') },
@@ -1232,7 +1232,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
                   <span className="hm-tcat-body">
                     <span className="hm-tcat-top">
                       <b>{groupName(toolsCat, g.id)}</b>
-                      {toolsCat && <span className="hm-tcat-n">{total === 1 ? t('1 tool') : t('{n} tools', { n: total })}</span>}
+                      {toolsOffered && <span className="hm-tcat-n">{total === 1 ? t('1 tool') : t('{n} tools', { n: total })}</span>}
                     </span>
                     <small>{samples.length ? samples.join(' · ') : t(TOOL_ABOUT[g.id] || '')}</small>
                   </span>

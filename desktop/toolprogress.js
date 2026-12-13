@@ -14,7 +14,11 @@
 // test's stand-ins); open(): Tools in the main window, shown; repaint(): main.js sets the Dock's
 // badge again (badge() is part of it); focused(): a Bridge AI window is in front.
 // Returns { update(state), badge(), state(), stop() }.
+//
+// Also a tool's form as each window left it, kept at once as the app quits or a window closes
+// (keepForms), not a moment after its last change, when the page would keep it itself.
 const LONG_MS = 10_000
+const KEEP_MS = 800
 
 // The jobs running, as one fraction: each job's own (or its files done of all), or null when one
 // can't say.
@@ -88,4 +92,16 @@ function create(o = {}) {
   }
 }
 
-module.exports = { create, fractionOf, sayEnd, LONG_MS }
+// Each window's page asked to keep what its tools' forms were left with now (it does a moment after
+// each change: src/components/tools/toolsapi.js, window.bridgeKeepWork), and waited for until it
+// has, or ms at the most: a page that hangs, has gone, or isn't one of Bridge AI's holds nothing up.
+async function keepForms(windows = [], { ms = KEEP_MS } = {}) {
+  const asks = windows.filter((w) => w && !w.isDestroyed?.()).map((w) => Promise.resolve()
+    .then(() => w.webContents.executeJavaScript("typeof window.bridgeKeepWork === 'function' ? window.bridgeKeepWork() : false"))
+    .then((done) => done === true, () => false))
+  let timer
+  const late = new Promise((r) => { timer = setTimeout(() => r(null), ms) })
+  try { return await Promise.race([Promise.all(asks), late]) } finally { clearTimeout(timer) }
+}
+
+module.exports = { create, fractionOf, sayEnd, keepForms, LONG_MS }

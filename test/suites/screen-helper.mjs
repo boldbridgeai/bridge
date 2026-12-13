@@ -312,6 +312,20 @@ else {
     h.stop()
     await sleep(300)
     ok(said.length === 2, 'stopped by the app itself: nothing said')
+    // Stopped as the app closes (an update's installer signals the app and Bridge AI Screen together,
+    // and Bridge AI Screen can go first): the app's quiet() is asked as it stops, and says it's not
+    // trouble; main.js's says so while the app quits, the computer shuts down or an update stops it
+    // (said after every update in the owner's log through 3.27.1).
+    let closing = false
+    const leaving = []
+    const lv = lib.create({ bin: () => standInBin(), platform: 'darwin', onTrouble: (st) => leaving.push(st.trouble), quiet: (why) => ['stopped', 'crashed'].includes(why) && closing })
+    await lv.start()
+    closing = true
+    process.kill(lv.state().pid, 'SIGTERM')
+    await until(() => !lv.state().ready, 3000, 50)
+    await sleep(300)
+    const mainNow = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+    ok(!leaving.length && /\|\| \(\['stopped', 'crashed'\]\.includes\(why\) && appClosing\(\)\)/.test(mainNow) && /function appClosing\(\) \{ return quitting \|\| systemGoing \|\| updateInProgress\(\) \}/.test(mainNow), 'stopped as the app closes (quitting, the computer shutting down, an update stopping it): nothing said', { leaving })
     const crashing = []
     const c = lib.create({ bin: () => standInBin('parent'), platform: 'darwin', onTrouble: (st) => crashing.push(st.trouble.why) })
     await c.start()

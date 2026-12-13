@@ -169,7 +169,8 @@ const AMP_BUILTINS = [
   { name: 'new', description: 'Start a new thread', mode: 'fill' },
   { name: 'clear', description: 'Clear the current thread', mode: 'fill' },
   { name: 'compact', description: 'Summarize the thread to save context', mode: 'fill' },
-  { name: 'model', description: 'Switch model or mode', mode: 'terminal' },
+  // (Its model selector is a key, Ctrl+S, not a command: ampcode.com/docs/model-selector. The model
+  // menu presses it: agents.js pickModel.)
   { name: 'mcp', description: 'Inspect MCP servers', mode: 'terminal' },
   { name: 'help', description: 'Show all available commands', mode: 'terminal' },
 ]
@@ -203,8 +204,9 @@ const AUGGIE_BUILTINS = [
   { name: 'help', description: 'Show all available commands', mode: 'terminal' },
 ]
 
+// (Its model list is a key, Ctrl+L, not a command: internal/ui/model/keys.go. The model menu presses
+// it: agents.js pickModel.)
 const CRUSH_BUILTINS = [
-  { name: 'model', description: 'Switch the active model', mode: 'terminal' },
   { name: 'new', description: 'Start a new session', mode: 'fill' },
   { name: 'clear', description: 'Clear the current session', mode: 'fill' },
   { name: 'compact', description: 'Summarize session context', mode: 'fill' },

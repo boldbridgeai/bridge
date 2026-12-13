@@ -26,6 +26,10 @@
 //                               ~/codex-old-format: as 0.160 wrote it instead, made as it starts, with
 //                               a short first line and response_items only. ~/codex-no-log: no log at
 //                               all. ~/codex-odd-log: its turns as entries Bridge AI doesn't know.
+//                               ~/codex-log-stops: nothing more in its log from then on, as a Codex
+//                               writing its turns somewhere Bridge AI doesn't read. /new: a new
+//                               conversation in the same terminal, its own log made with its first
+//                               message
 //                               Each conversation it starts or goes on with in ~/codex-sessions.log
 //                               ({ session, cwd }), as Bridge AI can't know it before its log is made
 //   codex [--model <m>] resume <id> [-C <dir>], in a terminal: that conversation again, the same way,
@@ -65,7 +69,7 @@ function begin() {
 }
 const logged = (role, text) => {
   if (fresh && !flagged('codex-no-log')) begin()
-  if (!rollout) return
+  if (!rollout || flagged('codex-log-stops')) return
   // (A version that writes its turns some other way: entries of a kind Bridge AI doesn't know.)
   if (flagged('codex-odd-log')) { for (let i = 0; i < 6; i++) entry('turn_record', { role, part: i, words: text }); return }
   if (flagged('codex-old-format')) return entry('response_item', { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] })
@@ -81,6 +85,7 @@ const logged = (role, text) => {
   }
 }
 let session = null
+let here = process.cwd() // the folder it works in
 const auth = path.join(home, 'auth.json')
 const CODE = 'ABCD-12345'
 const DEVICE = 'https://auth.openai.com/codex/device'
@@ -157,7 +162,7 @@ if (process.stdin.isTTY) {
   fs.appendFileSync(path.join(os.homedir(), 'codex-started.log'), JSON.stringify(args) + '\n')
   session = args.includes('resume') ? args[args.indexOf('resume') + 1] : null
   const cd = args.includes('-C') ? args[args.indexOf('-C') + 1] : args.includes('--cd') ? args[args.indexOf('--cd') + 1] : null
-  const worksIn = (cwd) => fs.appendFileSync(path.join(os.homedir(), 'codex-cwd.log'), JSON.stringify({ session, cwd }) + '\n')
+  const worksIn = (cwd) => { here = cwd; fs.appendFileSync(path.join(os.homedir(), 'codex-cwd.log'), JSON.stringify({ session, cwd }) + '\n') }
   if (args.includes('resume')) {
     // The folder its log says it was in: its first line's, or a later turn's.
     let was = null
@@ -178,7 +183,7 @@ if (process.stdin.isTTY) {
         const k = String(d)
         if (k === '\x03') process.exit(1)
         worksIn(k === '2' || k === '4' ? process.cwd() : was)
-        composer(session)
+        composer()
       }
       process.stdin.on('data', pick)
       return
@@ -198,7 +203,7 @@ if (process.stdin.isTTY) {
     }
   }
   fs.appendFileSync(path.join(os.homedir(), 'codex-sessions.log'), JSON.stringify({ session, cwd: process.cwd() }) + '\n')
-  composer(session)
+  composer()
   return
 }
 console.log(`codex-cli ${VERSION} (stand-in)`)
@@ -223,7 +228,7 @@ console.log(`codex-cli ${VERSION} (stand-in)`)
 //     each thing that comes in is read that long after, as a Codex short of the CPU on a busy
 //     computer gets to it. ~/codex-no-bracketed: bracketed paste left off, as before a terminal has
 //     seen it asked for. Keys as they came in ~/codex-typed.log
-function composer(session) {
+function composer() {
   const flag = (n) => fs.existsSync(path.join(os.homedir(), n))
   const got = (text) => { fs.appendFileSync(path.join(os.homedir(), 'codex-got.log'), JSON.stringify({ session, text }) + '\n'); logged('user', text) }
   let box = '' // what's typed, with a placeholder for each long paste
@@ -251,6 +256,18 @@ function composer(session) {
     box = ''
     pastes.clear()
     if (!text) return
+    // /new: a new conversation in this terminal (its slash command New), its log made with its first
+    // message as any new one's is; the one before stays as it was.
+    if (text === '/new') {
+      session = require('node:crypto').randomUUID()
+      fresh = { id: session, began: new Date(), cwd: here }
+      rollout = null
+      ordinal = 0
+      fs.appendFileSync(path.join(os.homedir(), 'codex-sessions.log'), JSON.stringify({ session, cwd: here }) + '\n')
+      mine = []
+      said = 'New chat started.'
+      return
+    }
     got(text)
     const m = { text }
     mine.push(m)

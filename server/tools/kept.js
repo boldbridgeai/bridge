@@ -17,15 +17,13 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { TOOLS, KEPT_DAYS } from '../../src/tools.js'
+import { TOOLS, KEPT_DAYS, secret } from '../../src/tools.js'
 import { writeFileAtomic } from '../paths.js'
 
 const DAY = 24 * 3600 * 1000
 const MOST = 12
 const MAX_TYPED = 200_000
 const MAX_FILES = 50
-// (Never kept, whatever its kind: an option named like a key or a password.)
-const SECRET = /password|passphrase|secret|token|api[-_]?key|credential/i
 // file(): where it's kept; on(): Keep Your Work is on; and to check a kept file is still there
 // (index.js gives the tools engine's own): rootOf(root) its folder, safePath(dir, rel) where that is
 // really (refusing a kept-out folder), notFromAfar(abs, { here }), keptOut() the folders Bridge AI
@@ -137,7 +135,7 @@ const optsOf = (t, opts) => {
   const o = {}
   if (!opts || typeof opts !== 'object' || Array.isArray(opts)) return o
   for (const x of t.opts || []) {
-    if (x.type === 'password' || SECRET.test(x.id) || !Object.hasOwn(opts, x.id)) continue
+    if (secret(x) || !Object.hasOwn(opts, x.id)) continue
     const v = optOf(x, opts[x.id])
     if (v !== undefined) o[x.id] = v
   }
@@ -157,7 +155,7 @@ export function put(id, { files = [], opts = {}, typed = {} } = {}) {
   if (!t || t.screen || t.link) throw Object.assign(new Error('There\'s no tool by that name.'), { status: 404 })
   const o = optsOf(t, opts)
   const ty = {}
-  for (const x of t.fields || []) if (x.type !== 'password' && typeof typed?.[x.id] === 'string') ty[x.id] = str(typed[x.id], MAX_TYPED)
+  for (const x of t.fields || []) if (!secret(x) && typeof typed?.[x.id] === 'string') ty[x.id] = str(typed[x.id], MAX_TYPED)
   const fl = (Array.isArray(files) ? files : []).slice(0, MAX_FILES).map(fileOf).filter(Boolean)
   const d = read()
   // A form as it opens keeps nothing: nothing to come back to.
