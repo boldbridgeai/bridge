@@ -134,7 +134,7 @@ export function Menu({ x, y, items, onClose, className = '', heading = null }) {
     bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length]?.focus()
   }
   return createPortal(
-    <div className={`ctx-menu ${className}`} ref={ref} role="menu" style={pos} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
+    <div className={`ctx-menu ctx-items ${className}`} ref={ref} role="menu" style={pos} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
       {heading && <div className="ctx-heading" title={heading}>{heading}</div>}
       {items.filter(Boolean).map((it, i) => (it === 'sep' ? <div key={i} className="ctx-sep" role="separator" />
         : it.head ? <div key={i} className="ctx-section" role="presentation" title={it.head}>{it.head}</div>

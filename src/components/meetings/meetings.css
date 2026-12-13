@@ -233,7 +233,7 @@ span.rec-dot { animation: none; }
 .mt-bulk-msg { flex-basis: 100%; margin: 2px 0 0; }
 /* ⋯'s menu, opened above the bar: a whole row to tap on a touch screen. */
 @media (max-width: 899px), (pointer: coarse) {
-  .ctx-menu.mt-bulk-menu button { height: 44px; font-size: 15px; }
+  .ctx-menu.mt-bulk-menu button { min-height: 44px; font-size: 15px; }
 }
 /* In the sidebar: "2 picked" and its x on the first line, the actions under them, as many to a
    line as fit, so the bar is never wider than the sidebar. */
@@ -560,7 +560,8 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 .mt-reduce-all { display: grid; gap: 6px; margin-top: 8px; }
 .mt-reduce-all > b { font-weight: 550; font-size: 13px; }
 .mt-reduce-all > p { margin: 0; }
-.mt-reduce-all .mt-reduce-to { width: auto; height: 30px; padding: 0 8px; }
+/* (Its right padding keeps the words clear of the chevron select.st-input draws there.) */
+.mt-reduce-all .mt-reduce-to { width: auto; height: 30px; padding: 0 32px 0 8px; }
 .mt-reduce-done { color: var(--ink-2); }
 .path-chip.mt-video-reduce { color: var(--accent); }
 .path-chip.mt-video-reduce.on { font-variant-numeric: tabular-nums; }
@@ -1059,12 +1060,18 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-meta .mt-tag-add:hover { background: none; }
 .mt-meta .mt-tag-add:active::before { background: var(--pane-2); }
 .mt-meta .mt-tagrow .mt-tag-in { flex: 1 1 200px; width: auto; min-width: 0; height: 40px; margin: 2px 0; font-size: 16px; }
-.app.narrow .mt-view .pane-head .seg { order: 5; flex: 1 0 100%; display: flex; padding: 3px; border-radius: 11px; }
+/* (Never wider than its row: with all six views in, a name is cut short with "…" rather than the
+   last of them running off the screen.) */
+.app.narrow .mt-view .pane-head .seg { order: 5; flex: 1 0 100%; min-width: 0; display: flex; padding: 3px; border-radius: 11px; }
 .app.narrow .mt-view .pane-head .seg button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; height: 44px; padding: 0 2px; border-radius: 8px; }
 .app.narrow .mt-view .pane-head .seg button span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; }
-/* Five (Meetings, Dictations, Insights, People, Memory): each as wide as its name, the room left
-   shared, so Dictations isn't cut short beside People. */
+/* Five or six (Meetings, Dictations, To-dos, Insights, People, Memory): each as wide as its name, the
+   room left shared, so Dictations isn't cut short beside People; in the list's header, without the
+   room around each name a phone's seg gives (styles.css), so all six fit a 375 px phone whole, and
+   a short name (Japanese's 人, People) is still a whole 44 px target. */
 .app.narrow .mt-view .pane-head .seg:has(> button:nth-child(5)) button { flex: 1 1 auto; }
+.app.narrow .mt-view .pane-head:not(:has(.mt-title)) .seg:has(> button:nth-child(5)) button { min-width: 44px; }
+.app.narrow .mt-view .pane-head:not(:has(.mt-title)) .seg:has(> button:nth-child(5)) button span { padding: 0; }
 /* A meeting's header (its name a field): Back and ⋯ whole 44 px targets beside the name, which keeps
    to one line, cut short with "…"; AI Assist at the right end of the views' row, so the name keeps
    its room on the first. The views share what's left of their row, never wider than it, each as

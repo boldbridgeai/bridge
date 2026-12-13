@@ -13,9 +13,11 @@ import { useScreenAccess, useAllowCall, allowSteps } from './allowcall.jsx'
 // by itself. That one isn't read: the tick starts off again, offered once a size is picked.)
 export const RECORD_SCREEN = 'cc-record-screen-on'
 
-// A size in words: "48 MB", "1.2 GB".
+// A size in words: "48 MB", "1.2 GB", and under a megabyte "28 KB" (a video only seconds long,
+// or the first seconds of one being recorded, said as "0 MB" before).
 export const size = (n) => {
   const b = Math.max(0, Number(n) || 0)
+  if (b < 999.5e3) return t('{n} KB', { n: (b ? Math.max(1, Math.round(b / 1e3)) : 0).toLocaleString(locale()) })
   return b >= 1e9 ? t('{n} GB', { n: (b / 1e9).toLocaleString(locale(), { maximumFractionDigits: 1 }) }) : t('{n} MB', { n: (b / 1e6).toLocaleString(locale(), { maximumFractionDigits: b < 10e6 ? 1 : 0 }) })
 }
 // About how big an hour of it comes to, once there's enough of it to tell (half a minute).
