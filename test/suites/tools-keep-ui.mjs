@@ -2,7 +2,10 @@
 // (Chromium or WebKit), a Mac's Vision stood in for (slow, so a job takes a while):
 //   The form as you left it: Format JSON's pasted text and options, kept as you type; opened again
 //   from Recent's Resume (kept 7 days on this computer), as it was, with Start Afresh; a PDF tool's
-//   file kept by where it is, and its password never; Clear in one click.
+//   file kept by where it is, and its password never; Clear in one click. Kept at once as it
+//   closes: its own Close, the window closed straight after a change (with or without
+//   beforeunload), the phone's app going to the background; a password typed just before never
+//   sent.
 //   A long job that keeps going with the window closed: started in a window, seen running on Home's
 //   Tools tile and on the Tools page (with Keeps going with the window closed), every window
 //   closed, still running on the computer, the computer kept awake, then done, with what it made and
@@ -89,6 +92,88 @@ try {
     await pd.locator('.win-btn[aria-label="Close"]').click()
     ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await ctx.close()
+  })
+
+  // Kept at once as it closes, not a moment after the last change: the form's own Close, a window
+  // closed straight after a change (a browser tab, the desktop app's window), the phone's app going
+  // to the background. (Each PUT of a form's work as the page sends it: when, what, and whether it
+  // outlives the page.)
+  await part('kept at once as it closes', async () => {
+    const watch = (c) => c.addInitScript(() => {
+      window.__kept = []
+      const f = window.fetch
+      window.fetch = function (url, o) {
+        if (o?.method === 'PUT' && /\/api\/tools\/work\//.test(String(url))) window.__kept.push({ at: performance.now(), body: String(o.body || ''), keepalive: !!o.keepalive })
+        return f.apply(this, arguments)
+      }
+      document.addEventListener('click', (e) => { if (e.target.closest?.('.tl-dialog .win-btn[aria-label="Close"]')) window.__closed = performance.now() }, true)
+    })
+    const forget = async (id) => { await kit.api(`/tools/work/${id}`, null, 'DELETE'); await until(async () => !(await kit.api('/tools/work')).items.some((w) => w.tool === id), 5000, 100) }
+    const keptNow = async (id) => (await kit.api('/tools/work')).items.find((w) => w.tool === id) || null
+    const openJson = async (p) => {
+      await p.locator('.tl-tile[data-tool="json"]').click()
+      const d = p.locator('.tl-dialog[data-tool="json"]')
+      await d.waitFor({ timeout: 5000 })
+      return d
+    }
+    // The form's own Close, straight after a choice: it goes as the form closes.
+    await forget('json')
+    const w = await page(b, kit.url, { before: watch })
+    await toTools(w.p)
+    let d = await openJson(w.p)
+    await d.locator('textarea').first().fill('{"closed": "at once"}')
+    await d.getByRole('radio', { name: 'Tabs' }).click().catch(() => d.locator('button', { hasText: 'Tabs' }).click())
+    await d.locator('.win-btn[aria-label="Close"]').click()
+    const sent = await w.p.evaluate(() => ({ closed: window.__closed, kept: window.__kept.map((k) => ({ at: k.at, tabs: /"indent":"tab"/.test(k.body) && /at once/.test(k.body) })) }))
+    const asClosed = sent.kept.find((k) => k.tabs && k.at - sent.closed < 300)
+    ok(!!asClosed && !!(await until(async () => (await keptNow('json'))?.opts.indent === 'tab', 5000)), 'the form\'s own Close: what was picked just before goes as it closes, not a moment later', sent)
+    // A password typed just before Close never leaves the page (nor is it kept).
+    await kit.api('/tools/work/pdf-protect', { files: [{ root: 'home', path: 'Documents/Contract.pdf', name: 'Contract.pdf', size: 900 }] }, 'PUT')
+    await w.p.reload()
+    await toTools(w.p)
+    await w.p.locator('.tl-rr-row[data-kept="pdf-protect"]').getByRole('button', { name: 'Resume' }).click()
+    d = w.p.locator('.tl-dialog[data-tool="pdf-protect"]')
+    await until(async () => /Contract\.pdf/.test(await d.locator('.tl-file-list').innerText().catch(() => '')), 5000)
+    await d.locator('input[type="password"]').first().fill('hunter22')
+    await d.locator('input[type="password"]').nth(1).fill('hunter22')
+    await d.locator('.win-btn[aria-label="Close"]').click()
+    await sleep(1200)
+    const bodies = await w.p.evaluate(() => window.__kept.map((k) => k.body))
+    ok(bodies.some((x) => /Contract\.pdf/.test(x)) && !bodies.some((x) => x.includes('hunter22')) && !fs.readFileSync(path.join(kit.data, 'tools-work.json'), 'utf8').includes('hunter22'), 'a password typed just before Close: never sent to be kept, never kept', bodies)
+    ok(!withoutCutOff(w.errors).length, 'no page errors', w.errors)
+    await w.ctx.close()
+    // The window closed straight after a change (as a browser tab or the desktop app's window closes:
+    // beforeunload, then pagehide): kept all the same.
+    for (const how of ['with beforeunload', 'without beforeunload']) {
+      await forget('json')
+      const x = await page(b, kit.url, { before: watch })
+      await toTools(x.p)
+      d = await openJson(x.p)
+      const text = `{"window": "${how}"}`
+      await d.locator('textarea').first().fill(text)
+      await d.getByRole('radio', { name: '4 spaces' }).click().catch(() => d.locator('button', { hasText: '4 spaces' }).click())
+      await x.p.close({ runBeforeUnload: how === 'with beforeunload' })
+      const got = await until(async () => { const k = await keptNow('json'); return k?.typed.text === text && k.opts.indent === '4' && k }, 5000)
+      ok(!!got, `the window closed at once after a change (${how}): what was typed and picked is kept`, await keptNow('json'))
+      await x.ctx.close()
+    }
+    // The phone's app going to the background straight after a change: it goes then, as a request
+    // that outlives the page.
+    await forget('json')
+    const ph = await page(b, kit.url, { phone: true, before: watch })
+    await tapPlace(ph.p, 'tools', { timeout: 20000 })
+    await ph.p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 })
+    d = await openJson(ph.p)
+    await d.locator('textarea').first().fill('{"phone": "away"}')
+    const away = await ph.p.evaluate(() => {
+      const before = window.__kept.length
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+      return window.__kept.slice(before).map((k) => ({ phone: JSON.parse(k.body).typed?.text === '{"phone": "away"}', keepalive: k.keepalive }))
+    })
+    ok(away.some((k) => k.phone && k.keepalive) && !!(await until(async () => (await keptNow('json'))?.typed.text === '{"phone": "away"}', 5000)), 'the phone\'s app gone to the background: what was typed goes at once, as a request that outlives the page', away)
+    await ph.ctx.close()
+    await forget('json')
   })
 
   await part('the form widens on a wide window', async () => {

@@ -472,6 +472,24 @@ export const atOnce = (tool) => { if (tool.local || tool.screen || tool.optional
 // A local tool's fields as its form starts.
 export const starts = (tool) => Object.fromEntries((tool.fields || []).map((f) => [f.id, f.default ?? '']))
 
+// ---------- What's offered where you are ----------
+// What the Tools page offers where you are, and so what every count of tools counts (Home's Tools
+// tile and its groups, Home's Tools view, the Tools page's All and each category): cat, the
+// computer's tools as it has them (GET /api/tools: one it can't run isn't there), less what needs
+// someone at the computer when you aren't (here: Capture Text), then the jobs Chief of Staff does;
+// mine, a phone's own tools (src/phonetools/catalog.js), first, the computer's same tool then not
+// again; away, with no computer, what needs one. Only what's in a group the page shows. Each:
+// { kind: 'tool', 'ask' or 'away', x, where: 'phone' for the phone's own }.
+export function offered(cat, { mine = null, here = true, away = null } = {}) {
+  const shown = new Set((cat?.groups || GROUPS).map((g) => g.id))
+  const own = (mine || []).filter((x) => shown.has(x.group)).map((x) => ({ kind: 'tool', x, where: 'phone' }))
+  const ids = new Set(own.map((r) => r.x.id))
+  const fresh = (x) => shown.has(x.group) && !ids.has(x.id)
+  if (!cat) return [...own, ...(away || []).filter(fresh).map((x) => ({ kind: 'away', x }))]
+  const tools = (cat.tools || []).filter((x) => fresh(x) && (here || !(x.needs || []).includes('here')))
+  return [...own, ...tools.map((x) => ({ kind: 'tool', x })), ...(cat.asks || []).filter((x) => shown.has(x.group)).map((x) => ({ kind: 'ask', x }))]
+}
+
 // ---------- AI apps and Terminal ----------
 // Whether other AI apps (Bridge AI as an MCP Server's bridge_tool) and Terminal (`bridge-ai tool`)
 // may run a tool: as you set its switch (toolsForApps in the settings, by id), else on, but for one
@@ -482,6 +500,8 @@ export const appsMay = (tool, set = {}) => (typeof set?.[tool.id] === 'boolean' 
 // The tools you used last keep what you left in their forms (server/tools/kept.js): its files, its
 // options (never a password) and what you typed, for 7 days on the computer that runs them.
 export const KEPT_DAYS = 7
+// What's never kept, nor sent to be: a password, or an option named like a key or a password.
+export const secret = (o) => o?.type === 'password' || /password|passphrase|secret|token|api[-_]?key|credential/i.test(String(o?.id ?? ''))
 // What a tool's kept work is, for Recent on the Tools page (which words it): its first file and how
 // many more, else how many lines were typed, or the start of one.
 export function keptOf(w) {

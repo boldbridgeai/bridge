@@ -5,7 +5,7 @@ import { api, apiOn, viaRelay, onThisComputer } from '../../api.js'
 import { t, currentLang } from '../../i18n/index.js'
 import { STUDIO_OPENS } from '../files/fsapi.js'
 import { toPhone, download as saveHere, canDownload } from '../../download.js'
-import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce, keptFor, keepWork, clearKept } from './toolsapi.js'
+import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce, keptFor, keepWork, keepNow, clearKept } from './toolsapi.js'
 import { ago } from '../Machines.jsx'
 import { defaults, shows, starts, PICTURES, TOOLS } from '../../tools.js'
 import { Field, FolderField, PathsField, pathsOk } from './fields.jsx'
@@ -22,10 +22,11 @@ import { tildePath } from '../Rail.jsx'
 // (Instant.jsx); with one, it runs as any tool does, and one that only reads it (Hash a File) runs
 // as the form opens. A job for Chief of Staff has a form of the same look (AskForm).
 // What you leave in it is kept (server/tools/kept.js: its files, options and typed text, never a
-// password, 7 days on the computer that runs it): opened again, from here or the phone, it's as you
-// left it, with Start Afresh. On a wide window the form is wider (tools.css), and wider still with
-// its Wider button (kept for next time, in this browser), its options then side by side. Files that
-// come back with what was kept don't start a tool that only reads them: you give it files, or Run.
+// password, 7 days on the computer that runs it), a moment after each change and at once as it or
+// the window closes: opened again, from here or the phone, it's as you left it, with Start Afresh.
+// On a wide window the form is wider (tools.css), and wider still with its Wider button (kept for
+// next time, in this browser), its options then side by side. Files that come back with what was
+// kept don't start a tool that only reads them: you give it files, or Run.
 
 const VISION = new Set(['pdf-searchable', 'pdf-redact', 'text-extract', 'text-capture', 'img-cutout', 'img-faces'])
 // The local tools that only read their files (Hash a File): Another starts afresh, without them.
@@ -129,8 +130,9 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
     })
     return () => { dead = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  // ...and kept as it changes.
+  // ...and kept as it changes, and at once as it closes (its Close, Cancel or Esc, a click outside it).
   useEffect(() => { if (ready.current) keepWork(tool.id, { files, opts: v, typed }, machine) }, [files, v, typed]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { keepNow(tool.id) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const afresh = () => {
     clearKept(tool.id, machine).catch(() => {})
     setV(defaults(tool))
