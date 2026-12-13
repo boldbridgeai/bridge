@@ -233,7 +233,7 @@ span.rec-dot { animation: none; }
 .mt-bulk-msg { flex-basis: 100%; margin: 2px 0 0; }
 /* ⋯'s menu, opened above the bar: a whole row to tap on a touch screen. */
 @media (max-width: 899px), (pointer: coarse) {
-  .ctx-menu.mt-bulk-menu button { height: 44px; font-size: 15px; }
+  .ctx-menu.mt-bulk-menu button { min-height: 44px; font-size: 15px; }
 }
 /* In the sidebar: "2 picked" and its x on the first line, the actions under them, as many to a
    line as fit, so the bar is never wider than the sidebar. */

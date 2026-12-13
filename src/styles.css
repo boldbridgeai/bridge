@@ -3532,6 +3532,12 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .ctx-menu button { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: 6px; font-size: 13px; color: var(--ink); text-align: left; white-space: nowrap; }
 .ctx-menu button svg { color: var(--ink-3); flex: none; }
 .ctx-menu button span { flex: 1; }
+/* A menu of items (FileExtras.jsx Menu): as wide as its longest, never wider than the window. An item
+   longer than that (Japanese has no spaces to break at) wraps onto another line rather than running
+   off the screen. */
+.ctx-items { width: max-content; max-width: calc(100vw - 16px); }
+.ctx-items > button { height: auto; min-height: 30px; }
+.ctx-items > button > span { min-width: 0; margin: 4px 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
 .ctx-menu button:hover, .ctx-menu button:focus-visible { background: var(--accent-fill); color: var(--on-accent); outline: none; }
 .ctx-menu button:hover svg, .ctx-menu button:focus-visible svg { color: inherit; }
 .ctx-menu button.danger { color: var(--critical); }
