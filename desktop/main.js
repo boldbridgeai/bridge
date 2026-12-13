@@ -194,8 +194,10 @@ const bridgeScreen = screenHelper.create({
   verify: verifyScreen,
   onTrouble: (st) => screenTrouble(st),
   // (None in this build is trouble only once something's been handed to it; a second copy never is;
-  // nor macOS stopping it while you allow it (its Quit & Reopen): it's started again by itself.)
-  quiet: (why) => why === 'second' || (why === 'missing' && !anyHanded()) || (!!guide && ['stopped', 'crashed'].includes(why)),
+  // nor macOS stopping it while you allow it (its Quit & Reopen): it's started again by itself. Nor
+  // its stopping as the app closes: an update's installer stops the app and Bridge AI Screen together
+  // (install.sh), and the computer shutting down stops every app, often before the app hears.)
+  quiet: (why) => why === 'second' || (why === 'missing' && !anyHanded()) || (!!guide && ['stopped', 'crashed'].includes(why)) || (['stopped', 'crashed'].includes(why) && appClosing()),
   // Each start on record: who macOS counts as responsible for it (itself, once it's its own), how
   // it became so, and as what it runs (Diagnose Bridge AI Screen says the same, and more).
   onStart: (x) => { if (BUNDLED) desktopLog(`Bridge AI Screen started: pid ${x.pid}, responsible pid ${x.responsible ?? 'unknown'} (${x.responsible === x.pid ? 'its own' : 'not its own'}, ${x.how || 'unknown'}), ${x.id || 'no bundle id'}${x.team ? `, team ${x.team}` : ', signed ad hoc'}, ${x.bundle || 'unknown place'}.`) },
@@ -2159,6 +2161,9 @@ function updateInProgress() {
     return !!t && !t.failed && t.from === app.getVersion() && Date.now() - Number(t.at || 0) < 10 * 60_000
   } catch { return false }
 }
+// The app on its way out: quitting, the computer shutting down, or an update's installer about to
+// stop it (whose signal can reach Bridge AI Screen before the app has heard).
+function appClosing() { return quitting || systemGoing || updateInProgress() }
 app.on('before-quit', (e) => {
   quitting = true
   if (quitTold || relaunching || systemGoing || updateInProgress()) return
