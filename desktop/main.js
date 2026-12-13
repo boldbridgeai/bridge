@@ -1467,14 +1467,24 @@ const toolProgress = toolProgressDesk.create({
 // A tool's form as a window left it, kept at once as that window closes (and each window's before
 // the app quits: before-quit), not a moment after its last change (toolprogress.js keepForms).
 app.on('browser-window-created', (_e, w) => w.on('close', () => { toolProgressDesk.keepForms([w]) }))
-// A Quick Action in Finder (server/quickactions.js, event: finder): the tool's form in the main window
-// with the files picked there (Add Password…), or why it couldn't start, said in a notification
-// (a click opens Tools). What it ran says itself as it ends (toolProgress).
+// A Quick Action in Finder (server/quickactions.js, event: finder): the tool's form with the files
+// picked there (Add Password…, or a merge of files from more than one folder), waiting unseen in the
+// main window, with a notification that brings it forward (a note any program could leave never
+// takes the screen); or why it couldn't start, said in a notification (a click opens Tools). What it
+// ran says itself as it ends (toolProgress).
 const finderNotes = new Set()
 function onFinder(x) {
   if (typeof x?.tool === 'string' && Array.isArray(x.files)) {
     const files = x.files.filter((f) => typeof f?.file === 'string' && path.isAbsolute(f.file)).map((f) => ({ file: f.file, name: path.basename(f.file) }))
-    tellMain(`window.dispatchEvent(new CustomEvent('bridge-tool', { detail: ${JSON.stringify({ id: x.tool, files, door: 'finder' })} }))`, true).catch(() => {})
+    tellMain(`window.dispatchEvent(new CustomEvent('bridge-tool', { detail: ${JSON.stringify({ id: x.tool, files, door: 'finder' })} }))`, false).catch(() => {})
+    if (!Notification.isSupported()) return
+    const what = files.length === 1 ? files[0].name : `${files.length} files`
+    let n
+    try { n = new Notification({ title: String(x.name || APP_NAME).slice(0, 120), body: `Its form for ${what} is ready in Bridge AI. Click to fill it in.`.slice(0, 240) }) } catch { return }
+    n.on('click', () => { finderNotes.delete(n); if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } })
+    n.on('close', () => finderNotes.delete(n))
+    finderNotes.add(n)
+    n.show()
     return
   }
   if (!x?.said || !Notification.isSupported()) return

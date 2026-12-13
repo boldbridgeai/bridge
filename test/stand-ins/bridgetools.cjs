@@ -7,7 +7,8 @@
 //   each answers as the real one does.
 //   viewer get|set <app>: the app that opens PDFs, kept in the file BRIDGE_TEST_VIEWER names (never
 //   this computer's own), Preview until a test sets another; while the file BRIDGE_TEST_VIEWER_REFUSE
-//   names is there, a change is refused as macOS might refuse it.
+//   names is there, a change is refused as macOS might refuse it; an app whose Info.plist doesn't take
+//   PDFs (com.adobe.pdf) is refused as macOS would.
 const fs = require('node:fs')
 const path = require('node:path')
 const [cmd, input, output] = process.argv.slice(2)
@@ -26,8 +27,13 @@ function viewer() {
     const plist = (() => { try { return fs.readFileSync(path.join(app, 'Contents', 'Info.plist'), 'utf8') } catch { return '' } })()
     const id = plist.match(/<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/)?.[1]
     if (!/\.app$/.test(app || '') || !id) fail('That isn\'t an app this Mac can open PDFs with.')
+    if (!plist.includes('com.adobe.pdf')) fail('That app doesn\'t open PDFs.')
     if (process.env.BRIDGE_TEST_VIEWER_REFUSE && fs.existsSync(process.env.BRIDGE_TEST_VIEWER_REFUSE)) fail('macOS didn\'t change the app that opens PDFs: The operation couldn\'t be completed.')
-    fs.writeFileSync(file, JSON.stringify({ app, id, name: path.basename(app, '.app') }))
+    // (Slow, as macOS can be: the ms in BRIDGE_TEST_VIEWER_SLOW's file. Or saying yes and changing
+    // nothing, while BRIDGE_TEST_VIEWER_IGNORE's file is there.)
+    const slow = Number((() => { try { return fs.readFileSync(process.env.BRIDGE_TEST_VIEWER_SLOW || '', 'utf8') } catch { return 0 } })()) || 0
+    if (slow) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow)
+    if (!(process.env.BRIDGE_TEST_VIEWER_IGNORE && fs.existsSync(process.env.BRIDGE_TEST_VIEWER_IGNORE))) fs.writeFileSync(file, JSON.stringify({ app, id, name: path.basename(app, '.app') }))
   }
   console.log(JSON.stringify(said()))
 }

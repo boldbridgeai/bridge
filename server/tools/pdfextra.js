@@ -116,9 +116,12 @@ async function macPages(ctx, input, which, { dpi, format, quality, dir, nameOf }
       if (said.pages?.length !== part.length) throw new Error('not every page was drawn')
       for (const [n, p] of said.pages.entries()) {
         ctx.check()
-        let bytes = await fsp.readFile(p.file)
+        // (Only a picture it made in its own folder: a page it names anywhere else is never read.)
+        const file = path.resolve(String(p.file || ''))
+        if (!file.startsWith(path.resolve(tmp) + path.sep) || !(await fsp.lstat(file).catch(() => null))?.isFile()) throw new Error('a page outside its folder')
+        let bytes = await fsp.readFile(file)
         if (format === 'jpeg') bytes = await sharpMod(bytes).flatten({ background: '#ffffff' }).jpeg({ quality, mozjpeg: true }).toBuffer()
-        await fsp.rm(p.file, { force: true })
+        await fsp.rm(file, { force: true })
         await ctx.save(nameOf(p.page - 1), bytes, dir ? { dir } : { from: input })
         ctx.progress((k + n + 1) / which.length)
       }
@@ -204,7 +207,7 @@ async function detectWhitespaceMargins(pdf, pageNumber, paddingPt) {
 async function macTrims(ctx, input, which, paddingPt) {
   if (!ctx.mac) return null
   try {
-    const said = JSON.parse(await ctx.helper(['trim', input.abs], { input: JSON.stringify({ pages: which }) }))
+    const said = JSON.parse(await ctx.helper(['trim', input.abs], { input: JSON.stringify({ pages: which }), timeout: 2 * 60_000 }))
     const less = (v) => Math.max(0, Number(v) - paddingPt)
     return new Map(said.pages.map((p) => [p.page - 1, p.blank ? null : { left: less(p.left), top: less(p.top), right: less(p.right), bottom: less(p.bottom) }]))
   } catch { ctx.check(); return null }

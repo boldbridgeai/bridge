@@ -60,6 +60,7 @@ let lastError = null
 // { mac, pdf: { can, why, on, now: { name } | null, was: { name } | null, error } }: whether this
 // computer has it at all (a Mac), whether it can be turned on here and why not, whether Bridge AI
 // opens PDFs now, the app that does, the one to put back, and why the last change didn't happen.
+// Only a look: nothing is changed by it (what's kept is let go only by a change, below).
 export async function status() {
   if (!IS_MAC) return { mac: false, pdf: null }
   const app = deps.app?.()
@@ -67,16 +68,24 @@ export async function status() {
   if (why) return { mac: true, pdf: { can: false, why, on: false, now: null, was: null, error: null } }
   let now = null
   try { now = await ask(['viewer', 'get']) } catch (e) { return { mac: true, pdf: { can: false, why: e.message, on: false, now: null, was: null, error: null } } }
-  const mine = idOf(app)
-  const on = !!now?.app && (now.app === app || (!!mine && now.id === mine))
-  // Bridge AI isn't the one any more (another picked in Finder since): nothing to put back.
-  if (!on && kept()) keep(null)
+  const on = mineIs(now)
   return { mac: true, pdf: { can: true, why: null, on, now: named(now), was: on ? named(kept()) : null, error: lastError } }
 }
+// Whether the app macOS names is this Bridge AI (by its place, or its id).
+const mineIs = (v) => { const app = deps.app?.(); const mine = app ? idOf(app) : null; return !!v?.app && (v.app === app || (!!mine && v.id === mine)) }
 
 // Turned on: the app that opens PDFs now is kept, then Bridge AI made the one. Turned off: the one
-// kept put back (Preview when it's gone, or none was kept), only while Bridge AI is still the one.
-export async function setPdf(on) {
+// kept put back (Preview when it's gone, doesn't open PDFs, or none was kept), only while Bridge AI
+// is still the one; while a third app is (picked in Finder since), that one's left, and what was
+// kept let go. Each change waits for the one before it (one at a time, in the order asked), and
+// what macOS says it made the one is what's believed: a yes that kept another app is said.
+let changing = Promise.resolve()
+export function setPdf(on) {
+  const go = changing.then(() => change(on))
+  changing = go.catch(() => {})
+  return go
+}
+async function change(on) {
   const st = await status()
   if (!st.mac) throw Object.assign(new Error('Opening PDFs in Bridge AI is for a Mac.'), { status: 400 })
   if (!st.pdf.can) throw Object.assign(new Error(st.pdf.why), { status: 409 })
@@ -84,13 +93,18 @@ export async function setPdf(on) {
   try {
     if (on && !st.pdf.on) {
       const before = await ask(['viewer', 'get'])
-      if (before?.app) keep({ app: before.app, id: before.id || null, name: before.name || null })
-      await ask(['viewer', 'set', deps.app()])
+      if (before?.app && !mineIs(before)) keep({ app: before.app, id: before.id || null, name: before.name || null })
+      const made = await ask(['viewer', 'set', deps.app()])
+      if (!mineIs(made)) { keep(null); throw new Error(`macOS kept ${made?.name || 'another app'} as the app that opens PDFs.`) }
     } else if (!on && st.pdf.on) {
       const back = kept()?.app
-      await ask(['viewer', 'set', back && fs.existsSync(back) && back !== deps.app() ? back : PREVIEW])
+      let made = null
+      if (back && back !== deps.app() && fs.existsSync(back)) made = await ask(['viewer', 'set', back]).catch(() => null)
+      // (The app kept gone, or one that doesn't open PDFs, which macOS turns away: Preview.)
+      if (!made || mineIs(made)) made = await ask(['viewer', 'set', PREVIEW])
       keep(null)
-    }
+      if (mineIs(made)) throw new Error('macOS kept Bridge AI as the app that opens PDFs.')
+    } else if (!on && kept()) keep(null) // (a third app the one now: nothing to put back)
   } catch (e) {
     lastError = e.message
     if (on) keep(null)

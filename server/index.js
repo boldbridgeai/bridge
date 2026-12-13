@@ -4631,8 +4631,11 @@ app.post('/api/tools/run', toolsOff, async (req, res) => {
     const opts = b.tool === 'space-recs' && spacePerson(req)?.as !== 'window' ? { ...b.opts, downloads: false } : b.opts || {}
     // (Post-Quantum Check reaches other computers: only for a person, this computer's own window or
     // your phone, as Recommendations' Trash is: tools/index.js.)
-    const person = TOOLS_BY_ID.get(b.tool)?.person ? spacePerson(req)?.as || null : null
-    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts, door, here: atComputer(req), phone: isPhone(req), out, person }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
+    const who = spacePerson(req)?.as || null
+    const person = TOOLS_BY_ID.get(b.tool)?.person ? who : null
+    // (The door is what the asker says it is: only this computer's own window or a phone of yours is
+    // a person; anyone else, whatever door it names, runs only the tools AI apps and Terminal may.)
+    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts, door, here: atComputer(req), phone: isPhone(req), out, person, apps: !['window', 'phone'].includes(who) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
   } catch (e) { res.status(e.code === 'toolOff' || e.code === 'person' ? 403 : e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.code === 'toolOff' || e.code === 'person' ? { code: e.code } : {}), ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
 })
 // The jobs running here and the ones that ended lately, wherever they were started, and whether the
@@ -4791,16 +4794,20 @@ const quickSet = async (on) => {
   quickError = null
   try { if (on) await quick.install(); else await quick.uninstall() } catch (e) { quickError = e.code === 'EACCES' || e.code === 'EPERM' ? 'Bridge AI couldn\'t write in your Services folder (Library › Services in your home folder).' : e.message }
 }
+// (One at a time, as the setting is now: Settings' own routes and the switch's both come here.)
+let quickApplying = Promise.resolve()
+const quickApply = () => { quickApplying = quickApplying.then(() => quickSet(cfg.mac?.quickActions === true)); return quickApplying }
 if (IS_MAC) {
+  // (The notes left while it was closed, taken with the key they were made with, before a new one.)
   quick.watch()
-  if (cfg.mac?.quickActions === true) quickSet(true)
+  quick.sweep().then(() => { if (cfg.mac?.quickActions === true) quickApply() })
 }
 app.post('/api/mac/quick', wrap(async (req) => {
   const on = req.body?.on === true
   if ((on || req.body?.again === true) && !personOf(req)) throw Object.assign(new Error(`Bridge AI's Quick Actions are added to Finder from its own window on ${relay.thisName()}, or a phone paired with it.`), { status: 403, code: 'person' })
   if (!IS_MAC) throw Object.assign(new Error('Quick Actions are a Mac\'s, in Finder.'), { status: 400 })
   if (on !== (cfg.mac?.quickActions === true)) { afterChange(settings.patch({ mac: { quickActions: on } })); counts.add(on ? 'mac.quick.on' : 'mac.quick.off') }
-  await quickSet(on)
+  await quickApply()
   return macStatus()
 }))
 // The Tools key (one of TOOLS_KEYS, or none) and the menu bar only: picked by a person (as above),
@@ -6672,6 +6679,8 @@ const afterChange = (changed) => {
   syncCalls()
   tellCalls(true) // (the card's settings: the app looks again)
   if (changed.includes('letGo')) letGo.rearm() // each model's idle wait, with the new one
+  // Quick Actions in Finder, as the setting now says (however it was changed).
+  if (changed.includes('mac')) quickApply()
   // Keep Your Work turned off: what the tools kept is let go at once.
   if (changed.includes('tools') && cfg.tools?.keepWork === false) keptWork.clear()
   rt.setKeep?.(cfg.keepAgents !== false) // applies right away
@@ -6703,6 +6712,15 @@ const screenKept = (req, next) => {
   const on = (now.screenWatch === true && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
   if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
 }
+// On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder): turned on, or
+// changed, only by a person (personOf), by either way of changing the settings, as their own routes
+// are (/api/mac/*). Turned off by anyone.
+const MAC_PERSON = [['mac', 'quickActions']]
+const macKept = (req, next) => {
+  const was = outOfBeta(settings.readUser())
+  const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
+  if (on && !personOf(req)) throw Object.assign(new Error(`That's turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+}
 app.get('/api/settings', wrap(() => settingsView()))
 // Meeting notes' model as Meetings & Voice had it (meetings.model: saved before 3.22.0, sent by an
 // app that still has it, or typed into the file): first in Meeting notes' row in Models for Each
@@ -6725,7 +6743,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // [key, field, as it is when never set]. The MCP server's, the features out of beta in 3.23.1, as
 // their Beta Features switches did, and watching the call's window (Settings › Meetings & Voice ›
 // Screen).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
@@ -6738,6 +6756,7 @@ app.patch('/api/settings', async (req, res) => {
       mcpKept(req, next)
       syncKept(req, next)
       screenKept(req, next)
+      macKept(req, next)
       // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while
       // an agent has this screen: with someone at it.)
       const was = settings.readUser()
@@ -6766,7 +6785,7 @@ app.patch('/api/settings', async (req, res) => {
 app.put('/api/settings/raw', async (req, res) => {
   try {
     const text = String(req.body?.text ?? '')
-    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next) } catch (e) { if (e.status) throw e }
+    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next); macKept(req, next) } catch (e) { if (e.status) throw e }
     const changed = settings.replaceRaw(text)
     res.json(afterChange(plus(changed, await moveNotesModel())))
   } catch (e) { res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
