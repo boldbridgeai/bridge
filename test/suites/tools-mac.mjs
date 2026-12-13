@@ -163,6 +163,17 @@ try {
       const f = j.status === 0 ? JSON.parse(j.stdout).pages[0]?.file : null
       ok(!!f && (await dark(f)) > 0.005, 'a Japanese PDF\'s words drawn (pdf.js draws its pages blank here)', j.stderr)
     } else skip('a Japanese PDF', 'macOS\'s Japanese licence isn\'t on this Mac')
+    // A huge page: never drawn past the pixels a page may have (40 million), for pages and for trim.
+    const big = await PDFDocument.create()
+    big.addPage([14400, 14400]).drawRectangle({ x: 1000, y: 1000, width: 2000, height: 2000, color: rgb(0, 0, 0) })
+    big.addPage([4000, 4000]).drawRectangle({ x: 400, y: 400, width: 200, height: 200, color: rgb(0, 0, 0) })
+    fs.writeFileSync(D('Huge.pdf'), await big.save())
+    const hp = spawnSync(helper, ['pages', D('Huge.pdf'), path.join(OUT, 'tools-mac-huge')], { input: JSON.stringify({ dpi: 600, pages: [0] }), encoding: 'utf8', timeout: 60000 })
+    const hs = hp.status === 0 ? JSON.parse(hp.stdout).pages[0] : null
+    ok(hs && hs.width * hs.height <= 40e6 && hs.width >= 6000, 'a huge page at 600 DPI: scaled down to the pixels a page may have', { hs, err: hp.stderr })
+    const ht = spawnSync(helper, ['trim', D('Huge.pdf')], { input: JSON.stringify({ pages: [1] }), encoding: 'utf8', timeout: 60000 })
+    const hm = ht.status === 0 ? JSON.parse(ht.stdout).pages[0] : null
+    ok(hm && hm.scale > 0 && (4000 * hm.scale) ** 2 <= 40e6 && Math.abs(hm.left - 400) <= 3 && Math.abs(hm.bottom - 400) <= 3, 'trim on a big page: looked at within those pixels, what\'s on it still found', hm || ht.stderr)
     const v = spawnSync(helper, ['viewer', 'get'], { encoding: 'utf8', timeout: 10000 })
     const app = v.status === 0 ? JSON.parse(v.stdout) : null
     ok(app && (app.app === null || (/\.app$/.test(app.app) && typeof app.name === 'string')), 'viewer get: the app that opens PDFs here (only asked)', v.stdout + v.stderr)

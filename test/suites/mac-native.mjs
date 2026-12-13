@@ -40,26 +40,33 @@ fs.rmSync(DIR, { recursive: true, force: true })
 fs.mkdirSync(DIR, { recursive: true })
 
 // A made-up app: its Info.plist with its id, as macOS reads one.
-const fakeApp = (name, id) => {
+// pdf: it opens PDFs (its document types take com.adobe.pdf).
+const fakeApp = (name, id, { pdf = true } = {}) => {
   const app = path.join(DIR, 'Applications', `${name}.app`)
   fs.mkdirSync(path.join(app, 'Contents'), { recursive: true })
-  fs.writeFileSync(path.join(app, 'Contents', 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string><key>CFBundleName</key><string>${name}</string></dict></plist>\n`)
+  const types = pdf ? '<key>CFBundleDocumentTypes</key><array><dict><key>LSItemContentTypes</key><array><string>com.adobe.pdf</string></array></dict></array>' : ''
+  fs.writeFileSync(path.join(app, 'Contents', 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string><key>CFBundleName</key><string>${name}</string>${types}</dict></plist>\n`)
   return app
 }
 const BRIDGE = fakeApp('Bridge AI', 'dev.bridge-ai.app')
 const SKIM = fakeApp('Skim', 'net.sourceforge.skim-app.skim')
+const NOTES = fakeApp('Notes', 'com.example.notes', { pdf: false })
+const SLOW = path.join(DIR, 'viewer-slow')
+const IGNORE = path.join(DIR, 'viewer-ignore')
 const VIEWER = path.join(DIR, 'viewer.json')
 const REFUSE = path.join(DIR, 'refuse')
 const viewerNow = () => { try { return JSON.parse(fs.readFileSync(VIEWER, 'utf8')) } catch { return { app: '/System/Applications/Preview.app', name: 'Preview' } } }
-// The helper: the stand-in, or (with a mark file) one that can't draw pages, as a damaged one couldn't.
+// The helper: the stand-in, or (with a mark file) one that can't draw pages, as a damaged one couldn't,
+// or one that names a file outside its folder as a page it drew (EVIL: what it names).
 const NOPAGES = path.join(DIR, 'no-pages')
+const EVIL = path.join(DIR, 'evil-pages')
 const SERVICES = path.join(DIR, 'Services')
 const PBS = path.join(DIR, 'pbs')
 const PBS_LOG = path.join(DIR, 'pbs.log')
 fs.writeFileSync(PBS, `#!/bin/sh\necho "$@" >> "${PBS_LOG}"\n`, { mode: 0o755 })
 const helperFor = (bin) => {
   const h = path.join(bin, 'bridgetools')
-  fs.writeFileSync(h, `#!/bin/sh\nif [ "$1" = pages ] && [ -e "${NOPAGES}" ]; then echo "Page 1 couldn't be drawn." >&2; exit 1; fi\nexec "${process.execPath}" "${path.join(TEST, 'stand-ins', 'bridgetools.cjs')}" "$@"\n`, { mode: 0o755 })
+  fs.writeFileSync(h, `#!/bin/sh\nif [ "$1" = pages ] && [ -e "${NOPAGES}" ]; then echo "Page 1 couldn't be drawn." >&2; exit 1; fi\nif [ "$1" = pages ] && [ -e "${EVIL}" ]; then cat > /dev/null; f=$(cat "${EVIL}"); printf '{"pages":[{"page":1,"file":"%s","width":10,"height":10},{"page":2,"file":"%s","width":10,"height":10}]}' "$f" "$f"; exit 0; fi\nexec "${process.execPath}" "${path.join(TEST, 'stand-ins', 'bridgetools.cjs')}" "$@"\n`, { mode: 0o755 })
   return h
 }
 
@@ -80,7 +87,7 @@ const kit = await startKit('mac-native', {
   window: true,
   env: ({ bin, data }) => {
     fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile))
-    return { BRIDGE_TOOLS_HELPER: helperFor(bin), BRIDGE_TEST_VIEWER: VIEWER, BRIDGE_TEST_APP: BRIDGE, BRIDGE_COMPUTER_NAME: 'Studio Mac', BRIDGE_TEST_VIEWER_REFUSE: REFUSE, BRIDGE_SERVICES_DIR: SERVICES, BRIDGE_PBS: PBS }
+    return { BRIDGE_TOOLS_HELPER: helperFor(bin), BRIDGE_TEST_VIEWER: VIEWER, BRIDGE_TEST_APP: BRIDGE, BRIDGE_COMPUTER_NAME: 'Studio Mac', BRIDGE_TEST_VIEWER_REFUSE: REFUSE, BRIDGE_TEST_VIEWER_SLOW: SLOW, BRIDGE_TEST_VIEWER_IGNORE: IGNORE, BRIDGE_SERVICES_DIR: SERVICES, BRIDGE_PBS: PBS }
   },
 })
 const raw = async (p, body, headers = {}) => {
@@ -134,6 +141,40 @@ try {
       ok(/macOS didn't change/.test(still.pdf.error || '') && !fine.pdf.error && viewerNow().name === 'Preview', 'what went wrong stays said until the next change goes through', { still: still.pdf, fine: fine.pdf })
     })
 
+    // ---------- One change at a time, macOS's own word, nothing changed by a look ----------
+    await part('which app opens PDFs: one change at a time, as macOS says, a look changes nothing', async () => {
+      const kept = path.join(kit.data, 'pdf-app.json')
+      fs.writeFileSync(VIEWER, JSON.stringify({ app: SKIM, id: 'net.sourceforge.skim-app.skim', name: 'Skim' }))
+      await kit.app('/mac/pdf', { on: true })
+      // Another app picked in Finder meanwhile: a look at Settings changes nothing.
+      fs.writeFileSync(VIEWER, JSON.stringify({ app: '/System/Applications/Preview.app', id: 'com.apple.Preview', name: 'Preview' }))
+      await kit.api('/mac')
+      await kit.api('/mac')
+      ok(fs.existsSync(kept), 'a look at what opens PDFs changes nothing (what was kept to put back stays)')
+      // Turned off with a third app the one: that app left, and what was kept let go then.
+      const off = await kit.app('/mac/pdf', { on: false })
+      ok(viewerNow().name === 'Preview' && !fs.existsSync(kept) && !off.pdf.on, 'turned off while a third app opens them: that app left as it is, and only now what was kept let go', off.pdf)
+      // On then off, the second asked while macOS is still making the first: they go in turn.
+      fs.writeFileSync(VIEWER, JSON.stringify({ app: SKIM, id: 'net.sourceforge.skim-app.skim', name: 'Skim' }))
+      fs.writeFileSync(SLOW, '700')
+      const both = Promise.all([kit.app('/mac/pdf', { on: true }), sleep(150).then(() => kit.app('/mac/pdf', { on: false }))])
+      await both
+      fs.rmSync(SLOW)
+      ok(viewerNow().app === SKIM && !fs.existsSync(kept), 'on, then off while the first is still being made: one at a time, so off wins and Skim is back', viewerNow())
+      // macOS saying yes and changing nothing: its own word goes.
+      fs.writeFileSync(IGNORE, '')
+      const said = await kit.app('/mac/pdf', { on: true })
+      fs.rmSync(IGNORE)
+      ok(!said.pdf.on && /macOS kept Skim as the app that opens PDFs/.test(said.pdf.error || '') && !fs.existsSync(kept), 'macOS saying yes but keeping another: what it kept is said, nothing to put back', said.pdf)
+      // An app that doesn't open PDFs, kept: never made the one again; Preview instead.
+      fs.writeFileSync(VIEWER, JSON.stringify({ app: NOTES, id: 'com.example.notes', name: 'Notes' }))
+      await kit.app('/mac/pdf', { on: true })
+      const back = await kit.app('/mac/pdf', { on: false })
+      ok(viewerNow().name === 'Preview' && !back.pdf.error, 'the app kept doesn\'t open PDFs: Preview put back instead', { now: viewerNow(), back: back.pdf })
+      const studio = fs.readFileSync(path.join(ROOT, 'src', 'components', 'studio', 'pdf', 'pdfjs.js'), 'utf8')
+      ok((studio.match(/isEvalSupported: false/g) || []).length >= 2, 'Studio\'s pdf.js (a PDF opened from Finder opens there) never runs code a PDF carries: isEvalSupported off where it opens one')
+    })
+
     // ---------- A PDF opened from Finder or the Dock ----------
     await part('a PDF opened from Finder or the Dock', async () => {
       await textPdf(D('Contract.pdf'), [['A contract to read']])
@@ -165,6 +206,16 @@ try {
       const dir2 = D('Deck (pictures) 2')
       const files2 = fs.existsSync(dir2) ? fs.readdirSync(dir2).sort() : []
       ok(k.state === 'done' && files2.join() === 'Deck p1.png,Deck p2.png' && !(await white(path.join(dir2, files2[0]))), 'the helper can\'t draw them: pdf.js does, each page made once', { files2, k })
+      // A helper naming a file outside its own folder as a page: never copied out; pdf.js draws them.
+      const secret = path.join(kit.home, 'Private', 'secret.png')
+      fs.mkdirSync(path.dirname(secret), { recursive: true })
+      fs.writeFileSync(secret, 'not for the pictures folder')
+      fs.writeFileSync(EVIL, secret)
+      const e = await run('pdf-to-images', { format: 'png', dpi: '72' })
+      fs.rmSync(EVIL)
+      const dir3 = D('Deck (pictures) 3')
+      const files3 = fs.existsSync(dir3) ? fs.readdirSync(dir3).sort() : []
+      ok(e.state === 'done' && files3.length === 2 && files3.every((f) => !fs.readFileSync(path.join(dir3, f)).equals(fs.readFileSync(secret))), 'a page the helper says is outside its own folder: never copied out (pdf.js draws them instead)', { files3, e })
       fs.writeFileSync(D('Deck.pdf.trim'), JSON.stringify({ left: 50, top: 60, right: 70, bottom: 80, blank: [2] }))
       const c = await run('pdf-crop', { mode: 'auto', padding: 10 })
       const box = fs.existsSync(D('Deck (cropped).pdf')) ? (await PDFDocument.load(fs.readFileSync(D('Deck (cropped).pdf')))).getPage(0).getCropBox() : null
