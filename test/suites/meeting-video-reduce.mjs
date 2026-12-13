@@ -507,6 +507,11 @@ try {
     ok(!!(await until(async () => /Stopped\. The video is as it was\./.test(await panel.innerText().catch(() => '')), 10000)) && sha(U2.file) === u0, 'Cancel: stopped, the video as it was', await panel.innerText().catch(() => ''))
     await panel.locator('button', { hasText: 'Cancel' }).click()
     ok(!!(await until(async () => /Reduce size didn't make it smaller: ffmpeg couldn't make it smaller/.test(await p.locator('.mt-reduce-failed').innerText().catch(() => '')), 5000)), 'closed: how the last one went stays under the video', await p.locator('.mt-video-view').innerText().catch(() => ''))
+    // A video only seconds long: how much room it takes, in KB (it said "0 MB").
+    const Q = await kit.videoMeeting('Quick look', { bytes: 120e3, seconds: 5, size: 'small' })
+    const room = p.locator('.mt-video-room')
+    const roomSays = await until(async () => { await openMeeting(p, Q.id, '.mt-video-room'); const s = ((await room.first().textContent({ timeout: 1000 }).catch(() => '')) || '').trim(); return s === '120 KB' && s }, 10000, 500)
+    ok(!!roomSays, 'a video of 120 KB: its details say 120 KB, not 0.1 MB or 0 MB', await room.first().textContent({ timeout: 1000 }).catch(() => ''))
     ok(withoutCutOff(errors).length === 0, 'no page errors', errors)
     await ctx.close()
 

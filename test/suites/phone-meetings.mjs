@@ -469,7 +469,7 @@ try {
     // Recorded on the computer with its screen, seen here.
     await openMeeting(p, film.live)
     const bar = p.locator('.m-meetings .mt-elsewhere')
-    ok(!!(await until(async () => /^Screen · [\d.]+ MB$/.test((await bar.locator('.mt-elsewhere-video').innerText().catch(() => '')).trim()), 10000)), `${at}: a meeting the computer records with its screen: Screen and its size on the recording's bar`, await bar.innerText().catch(() => ''))
+    ok(!!(await until(async () => /^Screen · [\d.,]+ (KB|MB)$/.test((await bar.locator('.mt-elsewhere-video').innerText().catch(() => '')).trim()), 10000)), `${at}: a meeting the computer records with its screen: Screen and its size on the recording's bar`, await bar.innerText().catch(() => ''))
     headOk(`${at}, recording on the computer`, await header(p), rows)
     await bar.scrollIntoViewIfNeeded()
     await sleep(300)

@@ -328,7 +328,7 @@ try {
   }
   const gaps = pieces.map((x, i) => (i ? x - pieces[i - 1] : 0)).slice(1)
   ok(!!first && !!later && pieces.length >= 3, `saved as it goes, a piece every few seconds (these ${gaps.map((x) => (x / 1000).toFixed(1)).join(', ')} s apart, at most ${GAP / 1000}), while it records`, { first, now: await vOf(), file: file && fs.statSync(file).size, pieces: pieces.map((x) => x - pieces[0]) })
-  ok(/\d+ MB/.test(await chip.innerText()) && /as a video on this computer/.test(await chip.getAttribute('title')), 'its size on the recording bar, and that it stays on this computer', { text: await chip.innerText(), title: await chip.getAttribute('title') })
+  ok(/\d+ (KB|MB)/.test(await chip.innerText()) && /as a video on this computer/.test(await chip.getAttribute('title')), 'its size on the recording bar, and that it stays on this computer', { text: await chip.innerText(), title: await chip.getAttribute('title') })
   await shot(p, `${tag}video-recording`)
   // A hot computer: the screen's video lighter, said on the recording bar (with the meeting still
   // recording, and the video too); cooled down, as it was asked for again. (A browser whose screen
@@ -405,7 +405,7 @@ try {
   // Its details say how much room the video takes, a click from the Video view (Delete video there).
   // (In the header's line under its name, which a narrow window cuts short: there by its words.)
   const room = p.locator('.mt-video-room')
-  ok(!!(await until(async () => /^[\d.]+ MB$/.test(((await room.count()) ? await room.first().textContent({ timeout: 1000 }).catch(() => '') : '').trim()), 10000, 200)), "the meeting's details say how big its video of the screen is", { chip: await room.first().textContent({ timeout: 1000 }).catch(() => ''), head: await p.locator('.mt-view').first().innerText().then((x) => x.slice(0, 400)).catch(() => ''), videos: (await api(`/meetings/${R2.id}`)).videos })
+  ok(!!(await until(async () => /^[\d.,]+ (KB|MB)$/.test(((await room.count()) ? await room.first().textContent({ timeout: 1000 }).catch(() => '') : '').trim()), 10000, 200)), "the meeting's details say how big its video of the screen is", { chip: await room.first().textContent({ timeout: 1000 }).catch(() => ''), head: await p.locator('.mt-view').first().innerText().then((x) => x.slice(0, 400)).catch(() => ''), videos: (await api(`/meetings/${R2.id}`)).videos })
   // In the app's own window: Delete video, asked first, takes it.
   {
     const w = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: (c) => asWindow(c, kit.windowSecret) })
@@ -496,7 +496,7 @@ try {
   const med = await p.evaluate(() => ({ rec: window.__recs.at(-1), asked: window.__asked.filter((x) => x.c?.width?.max === 1920 && x.c?.frameRate?.max === 10).length }))
   ok(med.rec?.videoBitsPerSecond === 700_000 && med.rec?.audioBitsPerSecond === 96_000 && med.asked > 0, 'Medium reaches the encoder: 700 kbit/s for the picture and 96 for the sound, 10 frames a second, at most 1920 wide', med)
   const filming = card.locator('.fc-modes .fc-film.on')
-  ok(!!(await until(async () => /^Screen · [\d.]+ MB$/.test((await filming.innerText().catch(() => '')).trim()), 10000, 200)), 'the card says the screen is being recorded, and how big it is so far', await filming.innerText().catch(() => ''))
+  ok(!!(await until(async () => /^Screen · [\d.,]+ (KB|MB)$/.test((await filming.innerText().catch(() => '')).trim()), 10000, 200)), 'the card says the screen is being recorded, and how big it is so far', await filming.innerText().catch(() => ''))
   await card.hover('.float-card .fc-head')
   await shot(card, `${tag}video-card-recording`)
   if (which === 'chromium') {
@@ -533,7 +533,7 @@ try {
   await ph.p.waitForSelector('.phone-tabs, .app', { timeout: 15000 }).catch(() => {})
   const there = ph.p.locator('.mt-elsewhere .mt-elsewhere-video')
   await until(async () => { await ph.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), R0.id); return there.isVisible() }, 15000, 1000)
-  ok(/^Screen · [\d.]+ MB$/.test((await there.innerText().catch(() => '')).trim()), 'a phone sees the screen being recorded on the computer, and how big it is so far', await ph.p.locator('.mt-elsewhere').innerText().catch(() => ''))
+  ok(/^Screen · [\d.,]+ (KB|MB)$/.test((await there.innerText().catch(() => '')).trim()), 'a phone sees the screen being recorded on the computer, and how big it is so far', await ph.p.locator('.mt-elsewhere').innerText().catch(() => ''))
   await shot(ph.p, `${tag}video-phone`)
   await there.locator('button').click()
   const ended4 = await until(async () => { const v = (await api(`/meetings/${R0.id}`)).videos?.find((x) => x.id === v4.id); return v?.state === 'done' && v }, 20000)
