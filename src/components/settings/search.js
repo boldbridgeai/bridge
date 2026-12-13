@@ -154,9 +154,9 @@ export const SETTINGS = [
     ['ask-before-signing', tx('Ask Before Signing'), 'touch id password pin windows hello confirm sign signing signature security studio'],
   ]),
   ...at('bots', [
-    ['bots-beta', tx('Bots'), 'beta bots slack discord teams bot'],
+    ['bots-on', tx('Bots'), 'bots slack discord teams bot turn off on'],
     ['bots-open', tx('Open Bots'), 'bots connections who can ask instructions reads from answers limits channels scheduled posts export activity memory pause tokens socket mode manifest'],
-    ['beta-bots-start', tx('Set up a bot'), 'set up a bot first bot', { when: 'slack-bot' }],
+    ['bots-new', tx('New bot'), 'new bot make a bot set up a bot first bot chat', { when: 'bots' }],
   ]),
   ...at('phone', [
     ['relay', tx('From anywhere'), 'relay phone cloudflare pair a device remote away'],
@@ -216,7 +216,7 @@ export const SETTINGS = [
     ['what-uses', tx('What Bridge AI Uses'), 'memory ram processor cpu energy battery resources slow fan hot performance footprint'],
     ['let-go', tx('Let models go when idle'), 'unload free memory idle local model speech parakeet natural voice keep loaded', { near: 'what-uses' }],
     ['battery-lighter', tx('Do less on battery'), 'battery power saving low power background laptop', { near: 'what-uses' }],
-    ['beta', tx('Beta Features'), 'beta trials live meeting board slack bots ask any app'],
+    ['beta', tx('Beta Features'), 'beta trials live meeting board ask any app widgets'],
     ['usage-counts', tx('Usage Counts'), 'telemetry analytics anonymous share privacy', { near: 'privacy' }],
     ['crash-reports', tx('Crash Reports'), 'crash reports send privacy', { near: 'privacy' }],
     ['privacy', tx('Privacy'), 'privacy usage counts crash reports what is sent'],

@@ -22,7 +22,7 @@ export function accessParts(a, { start = false } = {}) {
   const mcp = count(a?.mcp)
   const who = a?.who === 'channels' ? t('anyone in its channels may ask')
     : start ? t('people you name may ask')
-      : askers === 0 ? t('nobody named may ask yet') : askers === 1 ? t('1 person may ask') : t('{n} people may ask', { n: askers })
+      : askers === 0 ? t('only you may ask') : askers === 1 ? t('1 person may ask') : t('{n} people may ask', { n: askers })
   const reads = !folders.length ? (start ? null : t('reads no folders')) : folders.length === 1 ? t('reads {folder}', { folder: folders[0] }) : t('reads {folder} and {n} more', { folder: folders[0], n: folders.length - 1 })
   const memory = a?.memory === 'off' ? t('no memory') : a?.memory === 'auto' ? t('own memory, kept straight away') : t('own memory')
   const changes = a?.changes === 'edit' ? editsSaid(a) : a?.changes === 'pr' ? t('opens draft pull requests') : a?.changes === 'suggest' ? t('suggests changes')

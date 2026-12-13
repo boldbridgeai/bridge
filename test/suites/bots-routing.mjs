@@ -246,7 +246,7 @@ try {
     // Settings › Bots: the switch, and Open Bots.
     await part('Settings › Bots opens Bots', async () => {
       const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
-      await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-beta"]')
+      await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-on"]')
       await p.locator('.modal.settings [data-setting="bots-open"]').click()
       ok(!!(await until(async () => !(await p.locator('.modal.settings').count()) && await p.locator('.bh[data-setting="bots-home"]').isVisible(), 8000)), 'Settings › Bots: Open Bots opens Bots')
       ok(!errors.length, 'no page errors', errors)
@@ -327,9 +327,8 @@ try {
     // A starting point from AI Assist's chat for a new bot: opened at Settings once it's made.
     await part('a starting point from the chat', async () => {
       const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
-      await p.locator('[data-setting="rail-bots"] .rail-tool[aria-label="New bot"]').click()
-      ok(await shown(p, '.bh [data-setting="bots-quick"]'), '+ in the sidebar: a new bot\'s three questions')
-      await p.locator('.bh [data-setting="bots-quick"] .ai-assist-link').click()
+      await p.locator('[data-setting="rail-bots"] .rail-bots-new').click()
+      ok(await shown(p, '.bp-new [data-setting="bots-chat"]'), '+ in the sidebar: a new bot\'s chat')
       await p.locator('.bc [data-setting="bots-use-cases"] [data-template="hiring"]').click()
       ok(await shown(p, '.bc [data-setting="bots-start"]'), 'Hiring, picked: what it starts with, and its folder')
       const start = await textOf(p, '.bc [data-setting="bots-start"]')

@@ -33,7 +33,7 @@ const conns = async () => (await kit.api('/connections')).connections
 // A bot's page, with AI Assist's chat beside it (as a bot not reached anywhere opens), at its Slack tab.
 async function openChat(p, id) {
   await p.evaluate((bid) => { try { localStorage.setItem(`cc-bot-assist-${bid}`, 'open') } catch { /* private window */ } window.dispatchEvent(new CustomEvent('bridge-open-bot', { detail: { id: bid } })) }, id)
-  await p.locator(`.bp:has(.bp-name:text-is("${id === S ? 'maya_bot' : id === H ? 'hiring_bot' : 'marketing_bot'}")) .bp-chat .bc-connect`).first().waitFor({ timeout: 15000 })
+  await p.locator(`.bp:has(.bp-name:text-is("${id === S ? 'maya_bot' : id === H ? 'hiring_bot' : 'marketing_bot'}")) .bp-chat [data-setting="bots-chat-connect"]`).first().waitFor({ timeout: 15000 })
 }
 // What's wrong on a phone's screen, but for what's only scrolled under the tab bar.
 const fits = async (p, ...scopes) => {
@@ -63,11 +63,11 @@ try {
     ok(/Add a Connection/.test(await textOf(p, '.bh [data-setting="connections-new"] h4')), 'Connections: with maya_bot\'s own app there, a shared one is Add a Connection, not your first', await textOf(p, '.bh [data-setting="connections-new"] h4'))
     ok((await botOf(H)).state !== 'connected', 'hiring_bot isn\'t reached anywhere')
     await openChat(p, H)
-    const reach = p.locator('.bp-chat .bc-connect [data-setting="bots-reach"]')
+    const reach = p.locator('.bp-chat [data-setting="bots-chat-connect"] [data-setting="bots-reach"]')
     await reach.waitFor({ timeout: 10000 })
     ok(/Not on Slack yet/.test(await reach.innerText()), 'its chat: not on Slack yet', await reach.innerText())
     const use = reach.locator('[data-setting="connection-share"]')
-    ok(await shown(p, '.bp-chat .bc-connect [data-setting="bots-reach"] [data-setting="connection-share"]'), 'and, first, maya_bot\'s own app for all your bots', await reach.innerText())
+    ok(await shown(p, '.bp-chat [data-setting="bots-chat-connect"] [data-setting="bots-reach"] [data-setting="connection-share"]'), 'and, first, maya_bot\'s own app for all your bots', await reach.innerText())
     ok(/Use @maya_bot for all your bots: each is reached through it by its name, with maya_bot as their Chief/.test(await use.innerText().catch(() => '')), 'saying what that does', await use.innerText().catch(() => ''))
     await reach.scrollIntoViewIfNeeded()
     await sleep(300)
@@ -82,16 +82,15 @@ try {
     shared = (await kit.api('/connections', { platform: 'slack', name: 'team_bot' })).id
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
     await p.locator('.rail').waitFor({ timeout: 20000 })
-    // New bot's questions: where it would answer isn't set up yet, said, with where to set it up.
+    // New bot's chat: Slack picked, and no tick on it, as team_bot isn't set up yet.
     await openBots(p, 'bots')
     await p.locator('.bh [data-setting="bots-new"]').click()
-    const unset = await textOf(p, '.bh [data-setting="bots-quick-unset"]')
-    ok(/@team_bot isn't set up yet, so it isn't reached until it is\./.test(unset) && /Set it up in Connections/.test(unset), 'New bot: @team_bot, where it would answer, isn\'t set up yet, said with where to set it up', unset)
-    await p.locator('.bh [data-setting="bots-quick-unset"] button').click()
-    ok(await shown(p, '.bh[data-tab="connections"]'), 'which opens Connections')
+    await p.locator('.bp-new [data-setting="bots-chat-picks"]').waitFor({ timeout: 10000 })
+    await sleep(800)
+    ok((await p.locator('.bp-new [data-setting="bots-chat-picks"] [data-platform="slack"]').getAttribute('aria-checked')) === 'true' && !(await p.locator('.bp-new [data-setting="bots-chat-picks"] .bc-pick-ok').count()), 'New bot: Slack picked, not ticked as set up (team_bot isn\'t yet)')
     // marketing_bot's chat: Give it its own connection asks first. Not now, then yes.
     await openChat(p, M)
-    const reach = p.locator('.bp-chat .bc-connect [data-setting="bots-reach"]')
+    const reach = p.locator('.bp-chat [data-setting="bots-chat-connect"] [data-setting="bots-chat-own"]')
     await reach.waitFor({ timeout: 10000 })
     let asked = null
     p.once('dialog', (d) => { asked = d.message(); d.dismiss() })
@@ -104,12 +103,11 @@ try {
     ok(!!(await until(async () => (await botOf(M)).connections.slack?.shared === false, 10000)), 'yes: an app of its own, to set up')
     // hiring_bot's chat: why it isn't reached, and maya_bot's own app instead.
     await openChat(p, H)
-    const card = p.locator(`.bp-chat .bc-connect .cn-card[data-connection="${shared}"]`)
-    ok(await shown(p, `.bp-chat .bc-connect .cn-card[data-connection="${shared}"]`, 10000), 'hiring_bot\'s chat: the shared connection\'s card')
-    ok(!!(await until(async () => /Not set up yet, so hiring_bot isn't reached/.test(await textOf(p, `.bp-chat .cn-card[data-connection="${shared}"] .cn-state`)), 10000)), 'why hiring_bot isn\'t reached', await textOf(p, `.bp-chat .cn-card[data-connection="${shared}"] .cn-state`))
+    const card = p.locator('.bp-chat [data-setting="bots-chat-connect"]')
+    ok(await shown(p, '.bp-chat [data-setting="bots-chat-connect"] .cf-head', 10000) && /Connect Slack/.test(await textOf(p, '.bp-chat [data-setting="bots-chat-connect"] .cf-head')), 'hiring_bot\'s chat: Slack to connect, as team_bot isn\'t set up')
     const use = card.locator('[data-setting="connection-share"]')
-    ok(/@maya_bot, maya_bot's own app, is connected: use it for all your bots instead/.test(await use.innerText().catch(() => '')), 'and maya_bot\'s own app, connected, to use instead, right there', await card.innerText())
-    ok(!(await card.locator('[data-setting="connection-setup"]').isVisible()) && await card.locator('[data-setting="connection-setup-folded"]').count() === 1, 'the steps to make team_bot\'s app folded away')
+    ok(!!(await until(async () => /@maya_bot, maya_bot's own app, is connected: use it for all your bots instead/.test(await use.innerText().catch(() => '')), 10000)), 'and, first, maya_bot\'s own app, connected, to use instead, right there', await card.innerText())
+    ok(!(await card.locator('.cf-steps').isVisible()) && await card.locator('[data-setting="connection-setup-folded"]').count() === 1, 'the steps to make team_bot\'s app folded away')
     await card.scrollIntoViewIfNeeded()
     await sleep(300)
     await shot(p, `${tag}bots-one-app-empty-shared`)

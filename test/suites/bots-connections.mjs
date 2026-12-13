@@ -22,8 +22,9 @@
 //   and in a direct message. Teams: its name first in bold.
 //   In the app: AI Assist's chat with a shared connection there (nothing to set up on the platform:
 //   the card says how people reach it, its command and a channel it's the default bot in; after
-//   Create, how to ask it, the people named found at once), and with none (it walks through making
-//   the shared one, once, named as you like); Bots › Connections (a card each, under its platform,
+//   Create, how to ask it, the people named found at once, the connection reused with no tokens to
+//   paste), and with none (Create makes the shared one, named after you, and the chat goes on to its
+//   app's steps); Bots › Connections (a card each, under its platform,
 //   a bot's own app among them, which bot answered and why under Advanced, no token in the page); a
 //   bot's Settings saying in one line how it's reached, with Open in Connections; light and dark, on
 //   a computer and at a phone's width.
@@ -423,21 +424,22 @@ try {
     // are found at once.
     await part('the chat, with a shared connection', async () => {
       const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
-      await p.locator('[data-setting="rail-bots"] .rail-tool[aria-label="New bot"]').click()
-      await p.locator('[data-setting="bots-quick"] .ai-assist-link').click()
+      await p.locator('[data-setting="rail-bots"] .rail-bots-new').click()
+      await p.locator('.bp-new [data-setting="bots-chat"]').waitFor({ timeout: 15000 })
       await p.locator('.bc-say textarea').fill('A bot called Policy Desk that answers HR policy questions for Dana, from my docs folder, in Slack.')
       await p.locator('.bc-say button[type="submit"]').click()
       if (!ok(await shown(p, '.bc-proposal', 30000), 'a draft, its card', `${await textOf(p, '.bc')} | ${JSON.stringify((await kit.api('/bots')).bots.map((x) => [x.id, x.name, x.draft]))}`)) await shot(p, `${tag}bots-connections-no-proposal`)
-      const via = await textOf(p, '[data-setting="bots-proposal-via"]')
-      ok(/Reached through tester_bot, your shared Slack connection: nothing to set up there/.test(via), 'the card: reached through the shared connection, nothing to set up there', via)
+      const via = await textOf(p, '.bc-proposal .bc-line[data-part="where"]')
+      ok(/Slack, through @tester_bot/.test(via), 'the card: answers in Slack, through the shared connection', via)
+      await p.locator('.bc-proposal [data-setting="bots-proposal-more"] > summary').click()
       const reach = await textOf(p, '[data-setting="bots-proposal-reach"]')
-      ok(/Policy Desk: …/.test(reach) && /\/tester_bot policy/.test(reach), 'how people reach it: its name first, the connection\'s command with its name', reach)
-      ok(await shown(p, '.bc li[data-kind="reach"]'), 'the chat asks how people should reach it', await textOf(p, '.bc'))
+      ok(/Policy Desk: …/.test(reach) && /\/tester_bot policy/.test(reach), 'how people reach it, under More Options: its name first, the connection\'s command with its name', reach)
+      ok(await shown(p, '.bc li[data-kind="reach"]') && /nothing to set up there/.test(await textOf(p, '.bc li[data-kind="reach"]')), 'the chat says there\'s nothing to set up there', await textOf(p, '.bc'))
       await p.locator('.bc-proposal form.sb-add input[aria-label="Add a channel it\'s the default bot in"]').fill('launch')
       await p.locator('.bc-proposal form.sb-add:has(input[aria-label="Add a channel it\'s the default bot in"]) button[type="submit"]').click()
       const id = (await kit.api('/bots')).bots.find((x) => x.draft && x.name === 'Policy Desk')?.id
       ok(!!(await until(async () => (await kit.api(`/bots/${id}/assist`)).proposal?.defaults?.includes('launch'), 8000)), 'a channel it\'s the default bot in, on the card')
-      await p.locator('[data-setting="bots-proposal-via"]').scrollIntoViewIfNeeded().catch(() => {})
+      await p.locator('.bc-proposal .bc-line[data-part="where"]').scrollIntoViewIfNeeded().catch(() => {})
       await p.waitForTimeout(300)
       await shot(p, `${tag}bots-connections-proposal`)
       await p.locator('.bc-proposal .bc-create .btn.primary').click()
@@ -447,7 +449,7 @@ try {
       ok((await conn(SHARED.id)).defaults.some((d) => d.id === 'C0LAUNCH' && d.bot === id), '#launch goes to it')
       const said = (await kit.api(`/bots/${id}/assist`)).messages.find((m) => m.kind === 'created')
       ok(said?.vars?.via?.shared && said.vars.via.name === 'tester_bot', 'the chat says it\'s reached through tester_bot', said?.vars)
-      ok(await shown(p, '.bc-connect [data-setting="bots-reach"]') && !(await p.locator('.bc-connect form.sb-tokens').count()), 'no tokens to paste: how it\'s reached instead', await textOf(p, '.bc-connect'))
+      ok(await shown(p, '[data-setting="bots-chat-connect"]', 15000) && !(await p.locator('[data-setting="bots-chat-secret"], [data-setting="bots-chat-connect"] [data-step="tokens"]').count()), 'no tokens to paste: the connection set up already is reused', await textOf(p, '[data-setting="bots-chat-connect"]'))
       await p.waitForTimeout(400)
       await shot(p, `${tag}bots-connections-created`)
       // (Put back: the rest of the suite's #launch is the router's.)
@@ -461,22 +463,20 @@ try {
       const teams = (await kit.api('/connections')).connections.find((c) => c.shared && c.platform === 'teams')
       if (teams) await kit.api(`/connections/${teams.id}`, null, 'DELETE')
       const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight' })
-      await p.locator('[data-setting="rail-bots"] .rail-tool[aria-label="New bot"]').click()
-      await p.locator('[data-setting="bots-quick"] .ai-assist-link').click()
+      await p.locator('[data-setting="rail-bots"] .rail-bots-new').click()
+      await p.locator('.bp-new [data-setting="bots-chat"]').waitFor({ timeout: 15000 })
       await p.locator('.bc-say textarea').fill('A bot called Leave Desk that answers leave questions for Dana in Teams.')
       await p.locator('.bc-say button[type="submit"]').click()
       ok(await shown(p, '.bc-proposal', 20000), 'a draft for Teams')
-      ok(/No Microsoft Teams connection yet: after Create, you make one, once, for all your bots/.test(await textOf(p, '[data-setting="bots-proposal-via"]')), 'the card: no Teams connection yet, made once after Create', await textOf(p, '[data-setting="bots-proposal-via"]'))
+      ok(/Microsoft Teams: you connect it next, once for all your bots/.test(await textOf(p, '.bc-proposal .bc-line[data-part="where"]')), 'the card: no Teams connection yet, connected next, once', await textOf(p, '.bc-proposal .bc-line[data-part="where"]'))
       await p.locator('.bc-proposal .bc-create .btn.primary').click()
-      ok(await shown(p, '.bc-connect [data-setting="teams-make-shared"]', 15000), 'Create: the chat walks through making the shared Teams connection', await textOf(p, '.bc-connect'))
+      // (No Teams connection: Create makes the shared one, named after you, and the chat goes on to
+      // its steps, with nothing more to name or make first.)
+      ok(await shown(p, '[data-setting="bots-chat-connect"][data-platform="teams"] .cn-card[data-platform="teams"]', 15000), 'Create: the shared Teams connection made, its card with its app\'s steps, in the chat', await textOf(p, '[data-setting="bots-chat-connect"]'))
       const id = (await kit.api('/bots')).bots.find((x) => x.name === 'Leave Desk')?.id
-      ok(/make your shared connection there: once, for all your bots/.test(await textOf(p, '.bc li[data-kind="created"]')), 'and says so', await textOf(p, '.bc li[data-kind="created"]'))
-      const input = p.locator('.bc-connect [data-setting="teams-make-shared"] input')
-      ok(!!(await until(async () => (await input.inputValue()) === 'tester_bot', 8000, 200)), 'its name to start from: your first name\'s (once it\'s come)', await input.inputValue())
+      ok(/Next, connect Microsoft Teams: a few steps below, once for all your bots/.test(await textOf(p, '.bc li[data-kind="created"]')), 'and says so', await textOf(p, '.bc li[data-kind="created"]'))
       await p.waitForTimeout(300)
       await shot(p, `${tag}bots-connections-make-shared`)
-      await p.locator('.bc-connect [data-setting="teams-make-shared"] button[type="submit"]').click()
-      ok(await shown(p, '.bc-connect .cn-card[data-platform="teams"]', 15000), 'made: its card, with its app\'s steps, in the chat', await textOf(p, '.bc-connect'))
       const v = await botOf(id)
       ok(v.connections?.teams?.shared && v.connections.teams.name === 'tester_bot', 'Leave Desk is reached through it', v.connections)
       ok((await kit.api('/connections')).connections.some((c) => c.shared && c.platform === 'teams' && c.bots.some((x) => x.id === id)), 'a shared Teams connection, reaching every bot without its own')

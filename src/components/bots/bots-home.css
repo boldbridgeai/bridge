@@ -21,13 +21,8 @@
 .bh-group-head { margin: 0; font: 600 12px var(--font); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
 .bh-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; min-width: 0; }
 .bh-chief-tag { color: var(--accent); background: var(--accent-soft); }
-.bh-quick { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: 12px; background: var(--pane-2); }
-.bh-quick textarea { width: 100%; height: auto; min-height: 52px; padding: 8px 11px; resize: vertical; font: 13px/1.45 var(--font); }
-.bh-quick .sb-add { display: flex; gap: 6px; min-width: 0; }
-.bh-quick .sb-add input { flex: 1; min-width: 0; }
-.bh-quick > p { margin: 0; }
-.bh-quick .st-row { flex-wrap: wrap; }
-.ai-assist-link { display: inline-flex; align-items: center; gap: 5px; color: var(--ai); }
+.bh-first { display: grid; gap: 8px; min-width: 0; max-width: 620px; padding: 18px 20px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--pane); }
+.bh-first > h4, .bh-first > p { margin: 0; }
 .bh-gone { min-width: 0; }
 .bh-gone-one { margin-left: 14px; }
 
@@ -162,7 +157,7 @@
 :is(.bh, .bp).phone .bh-sess-side { grid-column: 2; grid-row: 2; justify-items: start; text-align: left; }
 :is(.bh, .bp).phone .bh-sess .bh-go { grid-column: 3; grid-row: 1 / span 2; }
 .bh.phone .bh-tools select.st-input { flex: 1 1 140px; }
-.bh.phone :is(.bh-quick textarea, .bh-test-sess textarea, .ro-try-form textarea) { font-size: 16px; }
+.bh.phone :is(.bh-test-sess textarea, .ro-try-form textarea) { font-size: 16px; }
 .bh.phone .bh-sv-head { padding: 10px 12px 8px; }
 /* (A session's title, its first words as asked, wraps on a phone rather than being cut short.) */
 .bh.phone .bh-sv-title .bp-name { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; font-size: 16px; }
@@ -217,5 +212,4 @@
 .bh-status-words .link-btn { margin-left: 6px; }
 .bh-status-row > .btn { color: var(--ink); }
 .bh.phone .bh-tools .sb-grow { display: none; }
-.bh-quick-warn { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; margin: 0; color: var(--ink-2); }
-.bh-quick-warn > .icon { flex: none; align-self: center; color: var(--warning); }
+

@@ -454,7 +454,7 @@ export function AppLine({ id, conf, big = false }) {
   const run = useRunning({ enabled: id === 'tools' && !offOf.tools })
   const shares = usePoll(id === 'links' ? ask('/shares') : null, 5 * 60_000).data
   const remote = usePoll(id === 'remote' ? ask('/remote') : null, 5 * 60_000).data
-  const bots = usePoll(id === 'bots' ? ask('/bots', conf?.trials?.['slack-bot'] === true) : null, 5 * 60_000).data
+  const bots = usePoll(id === 'bots' ? ask('/bots', conf?.features?.bots === true) : null, 5 * 60_000).data
   const mcp = usePoll(id === 'mcp' ? ask('/mcp-server') : null, 10 * 60_000).data
   const routines = usePoll(id === 'routines' ? ask('/routines') : null, 5 * 60_000).data
   const meetings = usePoll(id === 'meetings' ? '/meetings' : null, 5 * 60_000).data

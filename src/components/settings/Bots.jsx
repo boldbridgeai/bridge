@@ -12,13 +12,13 @@ import { AnswerIn, ThreadReplies } from '../bots/Conversations.jsx'
 import BotFiles, { MadeFiles } from '../bots/BotFiles.jsx'
 import { useSettings } from './General.jsx'
 import { openBots, openConnection } from '../bots/bots.js'
-import { BetaSwitch } from './Beta.jsx'
+import { SwitchCard, useFeatureSwitch } from './Beta.jsx'
 import { where as placeIn } from './search.js'
 import { t } from '../../i18n/index.js'
 import './bots.css'
 
 // A bot's settings, as its page in Bots shows them (bots/BotPage.jsx: Overview, Settings, Memory,
-// Activity), and Settings › Bots, which is only the Bots beta feature's switch and Open Bots now.
+// Activity), and Settings › Bots, which is only Bots' switch, New bot and Open Bots now.
 // Its Settings tab has what most bots need on top: its name, what it's for (and its instructions),
 // its folder, who can ask, and whether it edits files there; the rest under Advanced: where it
 // answers (in a line, each set up in Bots › Connections), pausing it, changes in full,
@@ -1763,6 +1763,8 @@ function eventLine(e) {
     case 'forgotten': return t('{name} asked it to forget them: {memory} things it remembered deleted, their words blanked in {events} events', { name: who, memory: e.memory ?? 0, events: e.events ?? 0 })
     case 'status': return e.ok === false ? t('Couldn\'t set Slack\'s working status: {why}', { why: e.error || '' }) : e.on ? t('Showed Slack\'s working status') : t('Cleared Slack\'s working status')
     case 'trace.deleted': return e.all ? (e.device ? t('Its activity history was deleted, on {device}', { device: e.device }) : t('Its activity history was deleted')) : t('Months deleted for their age: {months}', { months: (e.months || []).join(', ') })
+    // (The test message at the end of setting it up: its own words, in a channel it's in.)
+    case 'hello': return e.device ? t('{name} had it say hello in {where}, from {device}', { name: by, where: e.channel?.name ? (e.platform === 'teams' ? e.channel.name : `#${e.channel.name}`) : t('a channel'), device: e.device }) : t('{name} had it say hello in {where}', { name: by, where: e.channel?.name ? (e.platform === 'teams' ? e.channel.name : `#${e.channel.name}`) : t('a channel') })
     case 'settings.changed': return e.device ? t('{name} changed {setting} on {device}: {before} → {after}', { name: by, setting: e.setting, device: e.device, before: valueOf(e.old), after: valueOf(e.new) }) : t('{name} changed {setting}: {before} → {after}', { name: by, setting: e.setting, before: valueOf(e.old), after: valueOf(e.new) })
     default: return e.type
   }
@@ -2463,18 +2465,28 @@ export function DeletedBot({ d, reload }) {
   )
 }
 
-// Settings › Bots: the beta feature's switch, and Open Bots. Everything else about your bots is in
-// Bots itself (the sidebar's Bots, the phone's Bots tab): its Connections, Bots and Sessions.
-// Settings › Bots: the beta feature's switch, marked Beta, and Open Bots, where everything of theirs
-// is (the sidebar's Bots: its connections, its bots, and every conversation they're having).
+// Settings › Bots: Bots' switch (on unless you turn it off: off, it's out of the sidebar, the
+// phone's More and ⌘K, and its bots don't answer; what they are and did stays), Open Bots, where
+// everything of theirs is (the sidebar's Bots: its connections, its bots, and every conversation
+// they're having), and New bot, a chat that asks what it's for.
 export default function Bots({ onClose }) {
+  const sw = useFeatureSwitch('bots', (on) => ({ bots: { on } }))
   const open = () => { onClose?.(); openBots('bots') }
+  const make = () => { onClose?.(); window.dispatchEvent(new CustomEvent('bridge-open-bot', { detail: { id: 'new' } })) }
   return (
     <div className="st-sections sb">
-      <BetaSwitch id="slack-bot" />
-      <section className="st-sec">
-        <div className="st-row"><button type="button" className="btn small primary" onClick={open} data-setting="bots-open"><Icon name="bot" size={12} /> {t('Open Bots')}</button><span className="muted small">{t('Its connections, its bots, and every conversation they\'re having.')}</span></div>
-      </section>
+      <SwitchCard setting="bots-on" label={t('Bots')} short={t('Your own bots in Slack, Discord and Microsoft Teams.')}
+        hint={t('Each answers the people you choose from a folder on this computer, as a Claude Code session that remembers each thread, with a Chief that hands each question to the right one. A push waits for your OK, and everything they do is kept in their record. From this computer, never through Bold Bridge. Turned off, Bots leaves the sidebar and its bots stop answering; they and their record stay.')}
+        on={sw.on} set={sw.set} known={sw.known} err={sw.err} />
+      {sw.on && (
+        <section className="st-sec">
+          <div className="st-row">
+            <button type="button" className="btn small primary" onClick={make} data-setting="bots-new"><Icon name="plus" size={12} /> {t('New bot')}</button>
+            <button type="button" className="btn small" onClick={open} data-setting="bots-open"><Icon name="bot" size={12} /> {t('Open Bots')}</button>
+          </div>
+          <p className="muted small">{t('A new bot starts as a chat: say what it\'s for, and AI Assist sets the rest up for you to look over.')}</p>
+        </section>
+      )}
     </div>
   )
 }

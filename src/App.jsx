@@ -228,9 +228,10 @@ const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everythi
 const BOARD = 'view:whiteboard:'
 // A Studio file's tab: its root (an agent's pane, or place:<id>) and path, each encoded. A
 // whiteboard in Studio's Preview is root board, its name the path.
-// A beta feature's tab (Bots'), or Home's, left open from before it was turned off (or opened on
+// A beta feature's tab, or Home's or Bots', left open from before it was turned off (or opened on
 // another computer where it's on): says so, with the way to turn it on. setting: its own switch, for
-// one that isn't a beta feature (Home's, in Settings › You). icon: its place's, as its squircle.
+// one that isn't a beta feature (Home's, in Settings › You; Bots', in Settings › Bots). icon: its
+// place's, as its squircle.
 function TrialOff({ name, icon = 'bot', setting = null }) {
   return (
     <div className="trial-off" role="status">
@@ -534,7 +535,7 @@ function App() {
   // Home and meetings in tabs too: always there while their tab is open.
   const meetingTabs = W.tabs.some((id) => id.startsWith('view:meeting:'))
   const meetingList = usePoll(meetingTabs ? '/meetings' : null, 20 * 1000).data?.meetings || []
-  // A bot's page (Bots, a beta feature): named as the sidebar names it.
+  // A bot's page: named as the sidebar names it.
   const bots = useBots()
   // Tools and Bots in the phone's More come and go with their settings: until those are in, as this
   // computer last had them, so none moves under a finger as they come.
@@ -1168,7 +1169,7 @@ function App() {
     // Pass It (Settings › Devices & Access › Pass It): what you copied, to one of your devices.
     !cloudOnly && { id: 'a:passit', label: t('Pass It'), sub: t('Copy on one of your devices, paste on another'), icon: 'send', keywords: 'pass it send to phone iphone android computer mac windows linux clipboard copy paste universal clipboard link picture photo file another device what i copied', run: () => setSettings('passit') },
     bots.on && { id: 'a:bots', label: t('Bots'), sub: t('Connections, bots and sessions'), icon: 'bot', keywords: 'bot bots slack discord teams sessions threads connections chief specialists', run: () => openAgent(botsView('bots')) },
-    bots.on && { id: 'a:new-bot', label: t('New bot'), sub: t('What it\'s for, its folder, where it answers'), icon: 'bot', keywords: 'bot bots slack discord teams answer questions people colleagues front desk assistant', run: () => openAgent(botsView('new')) },
+    bots.on && { id: 'a:new-bot', label: t('New bot'), sub: t('Say what it\'s for: AI Assist proposes the rest'), icon: 'bot', keywords: 'bot bots slack discord teams answer questions people colleagues front desk assistant', run: () => openAgent(botView('new')) },
     { id: 'a:config', label: t('Edit config file'), icon: 'braces', keywords: 'json config.json settings', run: () => setSettings('config') },
     // The chief of staff's one place in ⌘K (its Main thread isn't listed again among the agents).
     { id: 'a:mate', label: t('Chief of Staff'), sub: t('Hands work to the right agent'), status: mate?.status, icon: 'helm', keywords: 'chief staff dispatch route go to open start', run: () => (mate ? openAgent(mate.paneId) : mateLaunch.launch()) },
@@ -1351,9 +1352,9 @@ function App() {
         : id === 'view:tools' ? <section className="pane view-pane" data-area={viewArea(id)}>{toolsOn ? <Suspense fallback={null}><ToolsPage phone={!wide} /></Suspense> : conf && <TrialOff name={t('Tools')} icon="toolbox" setting="features" />}</section>
         : id === 'view:studio' && StudioHome ? <section className="pane view-pane" data-area={viewArea(id)}><StudioHome onOpen={(f) => openAgent(studioId(f), wide ? { replace: 'view:studio' } : {})} /></section>
         : id.startsWith(STUDIO) && StudioPage ? <section className="pane view-pane" data-area={viewArea(id)}><StudioPage {...studioOf(id)} onBack={() => openAgent('view:studio', { replace: id })} onOpen={(f, o) => openAgent(studioId(f), o?.replace ? { replace: id } : {})} /></section>
-        : id.startsWith(BOTS_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotsHome tab={id.slice(BOTS_VIEW.length)} phone={!wide} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} /> : conf && <TrialOff name={t('Bots')} />}</section>
-        : id.startsWith(SESSION_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <SessionView key={id} sid={id.slice(SESSION_VIEW.length)} phone={!wide} fleet={fleet} /> : conf && <TrialOff name={t('Bots')} />}</section>
-        : id.startsWith(BOT_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotPage id={id.slice(BOT_VIEW.length)} phone={!wide} onOpen={(bid, o) => openAgent(botView(bid), o?.replace ? { replace: id } : {})} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} onGone={() => { if (wide) closeTab(id); else { phoneBackward(); showIn('bots', botsView('bots')) } }} /> : conf && <TrialOff name={t('Bots')} />}</section>
+        : id.startsWith(BOTS_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotsHome tab={id.slice(BOTS_VIEW.length)} phone={!wide} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
+        : id.startsWith(SESSION_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <SessionView key={id} sid={id.slice(SESSION_VIEW.length)} phone={!wide} fleet={fleet} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
+        : id.startsWith(BOT_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotPage id={id.slice(BOT_VIEW.length)} phone={!wide} onOpen={(bid, o) => openAgent(botView(bid), o?.replace ? { replace: id } : {})} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} onGone={() => { if (wide) closeTab(id); else { phoneBackward(); showIn('bots', botsView('bots')) } }} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
         : <section className="pane view-pane" data-area={viewArea(id)}><MeetingPage id={id.slice(13)} onBack={onBack || (() => openAgent('view:meetings', { replace: id }))} /></section>}
     </ErrorBoundary>
   )
@@ -1517,7 +1518,7 @@ function App() {
       shownTabs.tools && { id: 'tools', icon: 'toolbox', label: t('Tools') },
       StudioHome && { id: 'studio', icon: 'layers', label: t('Studio') },
       { id: 'devices', icon: 'laptop', label: t('Devices') },
-      // Bots (a beta feature): its Connections, Bots and Sessions, as the computer's.
+      // Bots (on unless turned off in Settings › Bots): its Connections, Bots and Sessions, as the computer's.
       shownTabs.bots && { id: 'bots', icon: 'bot', color: 'purple', label: t('Bots'), count: needsCount(bots.list) },
       // Usage: what the desktop's usage chip and Today's usage show, a phone's top bar having no room.
       { id: 'usage', icon: 'gauge', label: t('Usage') },

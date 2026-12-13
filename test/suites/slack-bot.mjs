@@ -1,11 +1,11 @@
-// Bots (a beta feature, its id slack-bot), with a stand-in Slack holding two apps
+// Bots (on unless turned off in Settings › Bots; a beta feature, slack-bot, before), with a stand-in Slack holding two apps
 // (stand-ins/slack.mjs: its Web API and Socket Mode, on this computer) and a stand-in Claude Code
 // answering (stand-ins/helper-claude.cjs), in the browser named by BRIDGE_TEST_BROWSER.
 //   The Slack Bot as #216 left it (its settings in config.json, its tokens in slack-bot.json, a
 //   question waiting) is carried over as the first bot: named as before, its folders what it reads
 //   from, their topics lines in its instructions, its tokens in its own folder (yours only), the
-//   waiting question still waiting. Off, none of it is there but its switch in Settings, marked
-//   Beta. On: its app, made from the old manifest, lacks scopes, and its card in Bots › Connections
+//   waiting question still waiting. Turned off, none of it is there but its switch in Settings (not
+//   marked Beta any more). On: its app, made from the old manifest, lacks scopes, and its card in Bots › Connections
 //   says which and how to update it; renamed, its manifest carries the new name; its page says
 //   where it answers in a line. A second bot, made by name, given an app of its own in Connections,
 //   connects as its own app.
@@ -43,7 +43,7 @@ let HOME = null
 const legacy = { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], others: 'polite', folders: [{ path: '~/pricing', topics: 'pricing, enterprise plans' }, { path: '~/launch', topics: 'launch' }], throwaway: true, auto: false }
 // (Share Links turned off here, so a bot's session has no share_link: bots-full has it on.)
 const kit = await startKit('slack-bot', {
-  config: { name: 'Tester', slackBot: legacy, shareLinks: { on: false } },
+  config: { name: 'Tester', slackBot: legacy, shareLinks: { on: false }, bots: { on: false } },
   env: ({ data, home }) => {
     HOME = home
     // (With a thread it was once in, long quiet, as #216 kept every thread's place.)
@@ -108,18 +108,19 @@ try {
 
   // ---------- Off ----------
   const off = await kit.api('/bots').then(() => null, (e) => e)
-  ok(off?.status === 404 && /beta feature/.test(off.message), 'off: Bots aren\'t there', off?.message)
+  ok(off?.status === 404 && /Bots is turned off\. Turn it on in Settings › Bots/.test(off.message), 'turned off: Bots aren\'t there, saying where to turn it on', off?.message)
   ok(!(await kit.api('/needs-you')).slack?.length, 'and nothing of them in Needs You')
   await part('off, in Settings', async () => {
     const { ctx, p, errors } = await page(b, kit.url)
-    await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-beta"]')
+    await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-on"]')
     const nav = p.locator('.st-nav-item', { hasText: /^Bots/ })
-    ok(await nav.count() === 1 && await nav.locator('.st-chip.beta').count() === 1, 'in Settings, Bots is there, marked Beta (a beta feature isn\'t hidden there)')
-    ok(!(await p.locator('.modal.settings [data-setting="bots-beta"] input[role="switch"]').isChecked()) && !(await p.locator('.modal.settings [data-setting="slack-askers"], .modal.settings .sb-bots').count()), 'with its switch off, and nothing of the bots there')
+    ok(await nav.count() === 1 && await nav.locator('.st-chip.beta').count() === 0, 'in Settings, Bots is there, not marked Beta')
+    ok(!(await p.locator('.modal.settings [data-setting="bots-on"] input[role="switch"]').isChecked()) && !(await p.locator('.modal.settings [data-setting="slack-askers"], .modal.settings .sb-bots, .modal.settings [data-setting="bots-new"]').count()), 'with its switch off, and nothing of the bots there')
+    ok(!(await p.locator('[data-setting="rail-bots"]').count()), 'nor in the sidebar')
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
   })
-  await kit.api('/settings', { trials: { 'slack-bot': true } }, 'PATCH')
+  await kit.api('/settings', { bots: { on: true } }, 'PATCH')
 
   // ---------- The Slack Bot, carried over ----------
   const list = (await kit.api('/bots')).bots
@@ -515,10 +516,10 @@ try {
       await shot(p, `${tag}slack-bot-activity-${mode}${phone ? '-phone' : ''}`)
       await p.locator('.sb-tabs [role="tab"]', { hasText: 'Settings' }).click()
       if (phone) {
-        // Settings' list of sections has it, marked Beta, with what's in it.
+        // Settings' list of sections has it, with what's in it (not a beta feature any more).
         await openSettings(p, 'all', '.modal.settings .st-list')
         const row = p.locator('.st-list-row', { hasText: 'Bots' })
-        ok(/Turned on here, then made and run in Bots/.test(await row.innerText().catch(() => '')) && await row.locator('.st-chip.beta').count() === 1, 'on a phone, Settings\' list of sections has it, marked Beta', await p.locator('.st-list').innerText().catch(() => ''))
+        ok(/made and run in Bots, in the sidebar/.test(await row.innerText().catch(() => '')) && await row.locator('.st-chip.beta').count() === 0, 'on a phone, Settings\' list of sections has it, not marked Beta', await p.locator('.st-list').innerText().catch(() => ''))
       }
       ok(errors.length === 0, 'no page errors', errors)
       await ctx.close()

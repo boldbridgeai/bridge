@@ -77,15 +77,15 @@ export const OPENS = {
   away: { settings: 'machines' }, todos: { view: 'view:meetings' }, coming: { calendar: true }, ready: { everything: true },
 }
 // Pinned back to the sidebar from its tile's menu (shared/homelayout.js PINNABLE): its row there.
-export const SIDEBAR = { studio: tx('Studio'), tools: tx('Tools'), bots: tx('Bots'), away: tx('Your Other Computers') }
+export const SIDEBAR = { studio: tx('Studio'), tools: tx('Tools'), away: tx('Your Other Computers') }
 
 // Whether this computer can run what a tile is for (a tile it can't isn't offered): Dictation in the
-// desktop app; Mail & Calendar on a Mac; Bots once its beta is on; Tools, PDF, Pictures and Text
+// desktop app; Mail & Calendar on a Mac; Bots while it's on (Settings › Bots); Tools, PDF, Pictures and Text
 // where Tools can be (not the phone apps' Cloud agents).
 export function canHave(id, { conf, desktop, cloud }) {
   if (cloud) return ['now', 'needs'].includes(id)
   if (id === 'dictation') return !!desktop
   if (id === 'mail') return !!conf?.mail
-  if (id === 'bots') return conf?.trials?.['slack-bot'] === true
+  if (id === 'bots') return conf?.features?.bots === true
   return true
 }

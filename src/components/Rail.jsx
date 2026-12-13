@@ -143,12 +143,12 @@ function HoverCard({ row, rect, git, preview }) {
   )
 }
 
-// New (Home: start something) and Meetings sit above the spaces, and Bots (a beta feature) just over
+// New (Home: start something) and Meetings sit above the spaces, and Bots with your bots just over
 // them; a red dot while a meeting records.
 // With Home on (unless you turn it off), Home is the first row, with what needs you on every device (needs).
 // Dictations are a tab of Meetings (Meetings.jsx), so Meetings is marked while they show.
 // pinned: with Home on, the places pinned back to the sidebar from their tiles' menus (Studio, Tools,
-// Bots, Your Other Computers): the sidebar is Home, Chief of Staff, Meetings and your spaces, and the
+// Your Other Computers): the sidebar is Home, Chief of Staff, Meetings, Bots and your spaces, and the
 // rest are tiles on Home, in ⌘K, or pinned back. With Home off (null), every place has its row.
 export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpen, onOpenInHerdr, onOpenFiles, onNewAgent, onNewTerminal, onHistory, onMeetings, recording, needs = 0, pinned = null }) {
   const sideHas = (id) => !pinned || pinned.includes(id)
@@ -323,7 +323,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         {whiteboards && sideHas('studio') && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><NavIcon icon="layers" /></button>}
         {tools && sideHas('tools') && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><NavIcon icon="toolbox" /></button>}
         {!cloudOnly && sideHas('away') && <Quiet name="Devices"><MiniMachines selected={selected} /></Quiet>}
-        {sideHas('bots') && <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>}
+        <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-mini">
           {groups.filter((g) => rowsOf(g).length).map((g) => (
             <div key={g.id} className="mini-ws">
@@ -427,8 +427,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           )}
           {!cloudOnly && sideHas('away') && <Quiet name="Devices"><RailMachines /></Quiet>}
         </div>
-        {/* Bots (a beta feature): one row, opening its Connections, Bots and Sessions, and + for a new one. */}
-        {sideHas('bots') && <Quiet name="Bots"><RailBots selected={selected} onOpen={onOpen} /></Quiet>}
+        {/* Bots, always here as Meetings is (unless turned off in Settings › Bots): its row, opening its
+            Connections, Bots and Sessions, + for a new one, and your bots listed under it. */}
+        <Quiet name="Bots"><RailBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-head rail-spaces-head">
           <button type="button" className="rail-sec" onClick={() => setSpacesOpen(!spacesOpen)} {...fold(spacesOpen, t('Spaces'))}>
             <Icon name="chevron" size={10} className={`caret ${spacesOpen ? 'rot90' : ''}`} />

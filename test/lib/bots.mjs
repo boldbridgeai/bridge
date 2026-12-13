@@ -79,7 +79,7 @@ export async function openSettings(p, section = 'slack-bot', ready = '.modal.set
 }
 
 // Bots (the sidebar's Bots row; a phone's More › Bots) at one of its tabs: connections, bots or
-// sessions. (Settings › Bots is the beta feature's switch and Open Bots: everything else is here.)
+// sessions. (Settings › Bots is its switch, New bot and Open Bots: everything else is here.)
 export async function openBots(p, tab = 'bots') {
   await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
   if (await p.locator('.tabbar').count()) {
@@ -135,10 +135,9 @@ export async function newBotChat(p, { form = false } = {}) {
   await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
   if (await p.locator('.tabbar').count()) {
     await openBots(p, 'bots')
-    await p.locator('.bh [data-setting="bots-quick"], .bh [data-setting="bots-new"]').first().waitFor({ timeout: 10000 })
-    if (!(await p.locator('.bh [data-setting="bots-quick"]').count())) await p.locator('.bh [data-setting="bots-new"]').click()
-  } else await p.locator('[data-setting="rail-bots"] .rail-tool[aria-label="New bot"]').click({ timeout: 20000 })
-  await p.locator('.bh [data-setting="bots-quick"] .ai-assist-link').click()
+    await p.locator('.bh [data-setting="bots-new"]').first().click({ timeout: 10000 })
+  } else await p.locator('[data-setting="rail-bots"] .rail-bots-new').click({ timeout: 20000 })
+  await p.locator('.bp-new [data-setting="bots-chat"]').waitFor({ timeout: 15000 })
   if (!form) return
   await p.locator('.bc .sb-new, .bc button:has-text("Set it up with the form")').first().waitFor({ timeout: 15000 })
   if (!(await p.locator('.bc .sb-new').count())) await p.locator('.bc button', { hasText: 'Set it up with the form' }).click()
