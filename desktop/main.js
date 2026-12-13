@@ -2020,6 +2020,7 @@ function startMenuBar() {
     quiet: (i) => !!focusRules?.isQuiet(i),
     showCard: (forShare) => { floatHiddenFor = null; if (forShare) floatKeep = floatKey; floatMoved = false; showFloat() },
     showApp: () => { forward(); if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
+    look: () => floatLook?.(),
     quit: () => app.quit(),
     settingsAt: () => placeNames?.placeEn('you') || 'Settings › You',
     notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body, silent: true }).show() },
@@ -2303,7 +2304,8 @@ function transcribeOpened() {
     }
   })().catch((e) => console.error('transcribe:', e.message)).finally(() => { transcribing = null; if (toTranscribe.length) transcribeOpened() })
 }
-app.on('activate', () => { if (!win) createWindow(); else win.show() })
+// (With no Dock icon, opening Bridge AI again brings it forward with its window: forward.)
+app.on('activate', () => { forward(); if (!win) createWindow(); else win.show() })
 app.on('window-all-closed', () => { win = null })
 app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
 

@@ -446,6 +446,17 @@ try {
     const n = told.length
     m.apply({ menuBar: false, mac: { toolsKey: null, dockHidden: true, heard: false } })
     ok(told.length === n + 1, 'a server that hasn\'t heard (it restarted): told again', told.length - n)
+    // With no Dock icon: the menu bar's menu has Show in Dock, and opening Bridge AI again brings its window.
+    const mbm = createRequire(import.meta.url)(path.join(ROOT, 'desktop', 'menubar.js'))
+    const did2 = []
+    const act = new Proxy({}, { get: (_t, k) => (...a) => did2.push(k) })
+    const base = { allDay: true, bar: false, word: 'menu bar', needs: { count: 0, asks: [], more: 0, other: 0, review: 0 }, calls: { calendar: null, next: [], recording: null, prompt: null } }
+    const hiddenMenu = mbm.template({ ...base, calls: { ...base.calls, mac: { dockHidden: true }, menuBar: true } }, act)
+    const shownMenu = mbm.template({ ...base, calls: { ...base.calls, mac: { dockHidden: false }, menuBar: true } }, act)
+    hiddenMenu.find((i) => i.label === 'Show in Dock')?.click()
+    ok(!!hiddenMenu.find((i) => i.label === 'Show in Dock') && !shownMenu.find((i) => i.label === 'Show in Dock') && did2.includes('showDock'), 'no Dock icon: the menu bar\'s menu has Show in Dock (only then), which brings it back', hiddenMenu.map((i) => i.label))
+    const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+    ok(/app\.on\('activate', \(\) => \{ forward\(\);/.test(mainJs), 'opening Bridge AI again with no Dock icon brings the app forward with its window')
     const pc = create({ app: { dock }, globalShortcut: gs, platform: 'win32', report: (x) => told.push(x) })
     const before = did.length
     pc.apply({ menuBar: true, mac: { toolsKey: 'Control+Alt+T', dockHidden: true } })
@@ -463,12 +474,29 @@ try {
       const calls = await kit.api('/calls')
       ok(on.app.toolsKey === 'Control+Alt+T' && calls.mac?.toolsKey === 'Control+Alt+T' && calls.mac.heard === false, 'picked: the app takes it from what it asks every few seconds', calls.mac)
       const far = await raw('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false }, { 'x-bridge-relay': '1' })
-      await kit.api('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false, dockHidden: false })
+      await kit.app('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false, dockHidden: false })
       const said = await kit.api('/mac')
       ok(far.status === 403 && said.app.said?.toolsKeyOk === false && (await kit.api('/calls')).mac.heard === true, 'what the app made of it: from the app at this computer only, shown in Settings', { far, said: said.app.said })
       const dockKey = await raw('/mac/dock', { hidden: true })
       const dockOn = await kit.app('/mac/dock', { hidden: true })
       ok(dockKey.status === 403 && dockOn.app.dockHidden && (await kit.api('/calls')).mac.dockHidden === true, 'the menu bar only: turned on by a person, and the app told', dockOn.app)
+      // Only the app itself says what came of them: not a program with the key.
+      const byKey = await raw('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: true })
+      ok(byKey.status === 403, 'what the app made of them: from the app\'s own window only, not a program with the key', byKey)
+      // Through Settings' own routes too (PATCH, the whole file): a key, or no Dock icon, only by a person.
+      const rawM2 = async (method, p, body) => { const r = await fetch(`${kit.url}/api${p}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json().catch(() => ({}))) } }
+      await kit.app('/mac/dock', { hidden: false })
+      await kit.app('/mac/keys', { toolsKey: null })
+      const pk = await rawM2('PATCH', '/settings', { desktop: { toolsKey: 'Shift+Alt+Command+T' } })
+      const pd = await rawM2('PATCH', '/settings', { desktop: { dockHidden: true } })
+      const fileNow = JSON.parse(fs.readFileSync(path.join(kit.data, 'config.json'), 'utf8'))
+      const pr = await rawM2('PUT', '/settings/raw', { text: JSON.stringify({ ...fileNow, desktop: { ...(fileNow.desktop || {}), toolsKey: 'Control+Alt+T', dockHidden: true } }) })
+      const offK = await rawM2('PATCH', '/settings', { desktop: { toolsKey: null, dockHidden: null } })
+      const user = (await kit.api('/settings')).user
+      ok(pk.status === 403 && pk.code === 'person' && pd.status === 403 && pr.status === 403 && offK.status === 200 && !user.desktop?.toolsKey && !user.desktop?.dockHidden, 'a Tools key or no Dock icon through Settings\' own routes with the key (PATCH, the whole file): refused; turned off: fine', { pk, pd, pr })
+      const winK = await kit.app('/settings', { desktop: { toolsKey: 'Control+Alt+T' } }, 'PATCH')
+      ok(winK.settings?.user?.desktop?.toolsKey === 'Control+Alt+T', 'from the app\'s own window through Settings: fine')
+      await kit.app('/settings', { desktop: { toolsKey: null } }, 'PATCH')
       const off = await raw('/mac/dock', { hidden: false })
       const keyOff = await raw('/mac/keys', { toolsKey: null })
       ok(off.status === 200 && !off.app.dockHidden && keyOff.status === 200 && keyOff.app.toolsKey === null, 'turned off by anyone: that only gives back', { off: off.app, keyOff: keyOff.app })
@@ -530,11 +558,11 @@ try {
           ok(!!(await until(async () => !/isn't in Finder any more/.test(await q.innerText()) && fs.existsSync(bundle('Merge PDFs')), 8000)), 'Add Them Again: back in Finder')
           // The Tools Key and the Menu Bar Only.
           const tk = p.locator('.st-mac[data-setting="tools-key"]')
-          await kit.api('/mac/app', { toolsKey: null, dockHidden: false })
+          await kit.app('/mac/app', { toolsKey: null, dockHidden: false })
           await tk.scrollIntoViewIfNeeded()
           await tk.locator('button[role="radio"]', { hasText: '⌃⌥T' }).first().click()
           ok(!!(await until(async () => (await kit.api('/settings')).user.desktop?.toolsKey === 'Control+Alt+T' && /Bridge AI's app takes ⌃⌥T as it opens\./.test(await tk.innerText()), 8000)), 'Tools Key: ⌃⌥T picked, and that the app takes it', await tk.innerText())
-          await kit.api('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false })
+          await kit.app('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false })
           await p.keyboard.press('Escape')
           await openYou(p)
           await tk.scrollIntoViewIfNeeded()

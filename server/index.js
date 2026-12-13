@@ -4830,9 +4830,10 @@ app.post('/api/mac/dock', wrap(async (req) => {
   if (hidden) counts.add('mac.dock.hidden')
   return macStatus()
 }))
-// What the app made of them (desktop/macmode.js report): from the app at this computer only.
+// What the app made of them (desktop/macmode.js report): from the app itself only (its window's proof
+// over the request, as its own asks carry: windowkey.js), never a program with the key.
 app.post('/api/mac/app', wrap((req) => {
-  onComputer(req)
+  if (!signWindow(req)) throw Object.assign(new Error('Only the Bridge AI app says what came of its Tools key and Dock icon.'), { status: 403 })
   const b = req.body || {}
   macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
   return { ok: true }
@@ -6712,10 +6713,10 @@ const screenKept = (req, next) => {
   const on = (now.screenWatch === true && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
   if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
 }
-// On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder): turned on, or
-// changed, only by a person (personOf), by either way of changing the settings, as their own routes
-// are (/api/mac/*). Turned off by anyone.
-const MAC_PERSON = [['mac', 'quickActions']]
+// On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder, the Tools key, no
+// Dock icon): turned on, or changed, only by a person (personOf), by either way of changing the
+// settings, as their own routes are (/api/mac/*). Turned off by anyone.
+const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'dockHidden']]
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
@@ -6743,7 +6744,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // [key, field, as it is when never set]. The MCP server's, the features out of beta in 3.23.1, as
 // their Beta Features switches did, and watching the call's window (Settings › Meetings & Voice ›
 // Screen).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'dockHidden', false]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
@@ -6776,7 +6777,8 @@ app.patch('/api/settings', async (req, res) => {
           req.body.handoffFlow = normalizeHandoffFlow({ ...normalizeHandoffFlow(was.handoffFlow), ...req.body.handoffFlow })
         }
       }
-      if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => next?.[k]?.[f] === true && !(was[k]?.[f] ?? dflt))) agentHold(req)
+      // (A switch turned on, or a key picked or changed: the Tools key's is a key, not true.)
+      if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => { const v = next?.[k]?.[f]; return !!v && v !== (was[k]?.[f] ?? dflt) })) agentHold(req)
     }
     const changed = settings.patch(req.body || {})
     res.json(afterChange(plus(changed, await moveNotesModel())))
