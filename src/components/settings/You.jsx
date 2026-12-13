@@ -8,6 +8,8 @@ import { t, tx } from '../../i18n/index.js'
 import { enterKeyOf, modEnter } from '../../enter.js'
 import { BetaSwitch, useFeatureSwitch } from './Beta.jsx'
 import { useKept, clearKept } from '../tools/toolsapi.js'
+import { api } from '../../api.js'
+import Icon from '../Icon.jsx'
 
 // Settings › You: who you are and where (your name, your place, for the weather and the morning
 // brief), the layout and Home (home.on: on unless you turn it off; Bridge AI opens where you were
@@ -17,7 +19,8 @@ import { useKept, clearKept } from '../tools/toolsapi.js'
 // with a keyboard too), and how Bridge AI looks (Appearance: color mode, theme, text size, language;
 // under Advanced, density, the font, sharing a theme, the top bar). Under Advanced too: what Bridge AI
 // is allowed on this computer (Permissions). Beside Home: Tools (on unless you turn it off; its tile's
-// menu on Home has the same switch) and Widgets You Make, Home's beta.
+// menu on Home has the same switch) and Widgets You Make, Home's beta. After the menu bar: On This
+// Mac, Bridge AI beyond its own windows (OnThisMac below).
 export default function You() {
   const { s, save, note } = useSettings()
   const [name, setName] = useState('')
@@ -62,6 +65,7 @@ export default function You() {
       <BetaSwitch id="home-widgets" disabled={!homeOn ? t('Turn on Home first: widgets are tiles on it.') : null} />
 
       <MenuBar on={eff.desktop?.menuBar !== false} save={(on) => save({ desktop: { menuBar: on } })} />
+      <OnThisMac />
 
       <section className="st-sec" data-setting="enter-key">
         <Line label={t('Enter Key')} hint={t('Smart: Enter sends from the end, and makes a new line mid-message.')}
@@ -128,6 +132,43 @@ function MenuBar({ on, save }) {
     <section className="st-sec" data-setting="menu-bar">
       <label className="st-check"><input type="checkbox" checked={v} onChange={(e) => set(e.target.checked)} />
         <span><b>{mac ? t('Menu Bar') : t('System Tray')}</b> <span className="muted small">{mac ? t('Your next meeting with Join and Take notes, what needs you, and Ask, from the menu bar all day.') : window.bridgeApp?.platform === 'win32' ? t('Your next meeting, what needs you, and Ask, from the system tray all day. Windows may keep it under ^ by the clock until you drag it out.') : t('Your next meeting, what needs you, and Ask, from the system tray all day.')} <More>{t("Bridge AI's sphere stays there while Bridge AI runs. Its menu has the meeting on now and the next one from your calendar (on a Mac), each with Join and Take notes; what needs you, each opening where it waits; Ask Chief of Staff; Start or Stop recording; and Open Bridge AI. On a Mac, a number beside it says how many need you. It goes by what Bridge AI already knows, and asks for nothing more while you're away. Off: it's gone, but for a meeting's time while it records there (on a Mac, as Settings › Meetings & Voice › The floating card says).")}</More></span></span></label>
+    </section>
+  )
+}
+
+// On This Mac (server/macapp.js): Bridge AI beyond its own windows. Open PDFs in Bridge AI: Bridge AI
+// as the app that opens every PDF you double-click, only once you turn it on (here, or on your phone,
+// where it's this computer's setting), with the app before it back as you turn it off. Whether it's
+// on is macOS's own answer each time, so a change made in Finder's Get Info shows here too. What
+// can't be turned on here says why. A computer that isn't a Mac has one line saying it's a Mac's.
+function OnThisMac() {
+  const [st, setSt] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  useEffect(() => { api('/mac').then(setSt, () => setSt(null)) }, [])
+  if (!st) return null
+  if (!st.mac) {
+    return (
+      <section className="st-sec st-mac">
+        <p className="muted small">{t('Opening your PDFs in Bridge AI is for a Mac, with Finder. Not on Windows or Linux yet.')}</p>
+      </section>
+    )
+  }
+  const pdf = st.pdf
+  const set = async (on) => {
+    setBusy(true)
+    setErr(null)
+    try { setSt(await api('/mac/pdf', { method: 'POST', body: { on } })) } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  const said = err || pdf.error
+  return (
+    <section className="st-sec st-mac" data-setting="open-pdfs">
+      <p className="st-mac-head small"><b>{t('On This Mac')}</b></p>
+      <label className="st-check"><input type="checkbox" checked={!!pdf.on} disabled={!pdf.can || busy} onChange={(e) => set(e.target.checked)} />
+        <span><b>{t('Open PDFs in Bridge AI')}</b> <span className="muted small">{t('Double-click a PDF to read it here, find in it and sign it, with the PDF tools a click away.')} <More>{t("Bridge AI becomes the app that opens PDFs on this Mac, as if you'd picked it in Finder's Get Info. Turned off, the app that opened them before opens them again. Finder's Open With › Bridge AI, and a PDF dropped on Bridge AI in the Dock, open in Studio either way.")}</More></span></span></label>
+      {!pdf.can && pdf.why && <p className="st-mac-line muted small">{pdf.why}</p>}
+      {pdf.can && <p className="st-mac-line muted small">{pdf.on ? (pdf.was ? t('Bridge AI opens your PDFs. Turned off, {app} opens them again.', { app: pdf.was.name }) : t('Bridge AI opens your PDFs.')) : pdf.now ? t('{app} opens your PDFs now.', { app: pdf.now.name }) : t('No app opens your PDFs now.')}</p>}
+      {said && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {said}</p>}
     </section>
   )
 }

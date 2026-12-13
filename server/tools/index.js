@@ -86,7 +86,7 @@ export function configure(d) {
 // ---------- What this computer can run ----------
 // native/bridgetools: a Mac's Vision, PDFKit and Core Image (scripts/calltap.js builds it).
 export const helperBin = () => process.env.BRIDGE_TOOLS_HELPER || path.join(deps.root || '.', 'native', 'bin', 'bridgetools')
-const hasHelper = () => (IS_MAC || !!process.env.BRIDGE_TOOLS_HELPER) && fs.existsSync(helperBin())
+export const hasHelper = () => (IS_MAC || !!process.env.BRIDGE_TOOLS_HELPER) && fs.existsSync(helperBin())
 const darwin = () => (IS_MAC ? Number(os.release().split('.')[0]) || 0 : 0)
 const macOS14 = () => Number(process.env.BRIDGE_TOOLS_DARWIN || darwin()) >= 23
 // Whether this computer has a battery (Battery Health isn't offered without one), asked once.
@@ -509,7 +509,13 @@ function context(j, t, opts, tmpDir, here, into = null, person = null) {
     // What a local tool found, as the form shows it (its counts, hashes, a comparison).
     data: (x) => { j.data = x },
     save, folder, run,
+    // How many files it has made so far, and those after the first n taken back (a way that
+    // couldn't finish, before another is tried).
+    get saved() { return j.outputs.length },
+    unsave: async (n) => { for (const o of j.outputs.splice(n)) await fsp.rm(o.abs, { recursive: true, force: true }).catch(() => {}) },
     tmp: async () => tmpDir,
+    // The Mac's own Vision and PDFKit (native/bridgetools), when it's here.
+    mac: hasHelper(),
     helper: (args, o = {}) => run(helperBin(), args, o),
     pictures: { ok: pictures.ok, forPdf: (input) => pictures.forPdf(c, input), jpegFrom: pictures.jpegFrom },
     copy: (s) => (deps.copy ? deps.copy(s) : pbcopy(s)),

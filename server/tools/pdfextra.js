@@ -2,7 +2,20 @@
 // (pdf-page-numbers), and Layout-Preserving PDF Translation (pdf-translate). Pure Node using
 // pdfjs-dist + pdf-lib + sharp (zero network except pdf-translate's words to the user's AI Assist
 // model, matching text-translate's consent and model flow).
+//
+// On a Mac, PDF to Pictures and Crop PDF's Auto-trim draw the pages with the Mac's own PDFKit
+// (native/bridgetools pages and trim) instead: as Preview draws them, and faster. Measured on
+// 12 Dec 2026 (an M-series Mac, 150 and 300 DPI): macOS's English licence (15 pages) 0.9 s against
+// pdf.js's 2.6 s at 150 DPI, 3.2 s against 9.0 s at 300; ENERGY STAR's guide 0.11 s against 0.15 s;
+// a scan the same; and macOS's Japanese licence, whose pages pdf.js drew blank here (its fonts
+// aren't ones pdf.js can draw in Node), drawn whole. Its PNGs are no bigger on real documents (the
+// licence's a fifth smaller), though a page of a few lines comes out about twice pdf.js's; a JPEG is
+// made from the page as before (sharp's mozjpeg: half the size of macOS's own at the same quality).
+// Elsewhere, or when the helper can't draw one, pdf.js as before.
+// (Compress PDF stays pdf-lib and sharp: PDFKit's own picture options made none of three PDFs
+// smaller.)
 import fsp from 'node:fs/promises'
+import path from 'node:path'
 import { StandardFonts, degrees, rgb } from 'pdf-lib'
 import { load, pagesOf } from './pdf.js'
 import { getPdfjs, pdfjsCheck, winAnsiSafe } from './pdfforms.js'
@@ -46,11 +59,14 @@ export async function pdfToImages(ctx) {
       : Array.from({ length: count }, (_, i) => i)
     const buf = await fsp.readFile(input.abs)
     await pdfjsCheck(buf, input)
+    const multi = which.length > 1
+    const nameOf = (idx) => (multi || count > 1 ? `${input.base} p${idx + 1}.${ext}` : `${input.base}.${ext}`)
+    const said = () => ctx.note(`${input.name}: ${which.length} ${which.length === 1 ? 'page' : 'pages'} saved as ${format.toUpperCase()} at ${dpi} DPI${multi ? ', in a folder beside it' : ''}.`)
+    const dir = multi ? await ctx.folder(`${input.base} (pictures)`, { from: input }) : null
+    if (await macPages(ctx, input, which, { dpi, format, quality, dir, nameOf })) { said(); ctx.step(); continue }
     const task = pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0, isEvalSupported: false, useSystemFonts: true })
     try {
       const pdf = await task.promise
-      const multi = which.length > 1
-      const dir = multi ? await ctx.folder(`${input.base} (pictures)`, { from: input }) : null
       for (let k = 0; k < which.length; k++) {
         ctx.check()
         const idx = which[k]
@@ -74,17 +90,44 @@ export async function pdfToImages(ctx) {
         } else if (sharpMod) {
           outBuf = await sharpMod(pngBuf).png({ compressionLevel: 8 }).toBuffer()
         }
-        const outName = multi
-          ? `${input.base} p${idx + 1}.${ext}`
-          : count > 1 ? `${input.base} p${idx + 1}.${ext}` : `${input.base}.${ext}`
-        await ctx.save(outName, outBuf, multi ? { dir } : { from: input })
+        await ctx.save(nameOf(idx), outBuf, multi ? { dir } : { from: input })
         ctx.progress((k + 1) / which.length)
       }
-      ctx.note(`${input.name}: ${which.length} ${which.length === 1 ? 'page' : 'pages'} saved as ${format.toUpperCase()} at ${dpi} DPI${multi ? ', in a folder beside it' : ''}.`)
+      said()
     } finally {
       await task.destroy().catch(() => {})
     }
     ctx.step()
+  }
+}
+
+// The pages drawn by the Mac's own PDFKit (native/bridgetools pages), ten at a time so how far it's
+// got is said as it goes, each saved as pdf.js's would be. false: not here (not a Mac, or no
+// helper), or it couldn't draw them (pdf.js does, as on every computer); nothing made by then is
+// kept, so the folder has each page once.
+async function macPages(ctx, input, which, { dpi, format, quality, dir, nameOf }) {
+  if (!ctx.mac || (format === 'jpeg' && !sharpMod)) return false
+  const tmp = path.join(await ctx.tmp(), `pages-${ctx.done}`)
+  const made = ctx.saved
+  try {
+    for (let k = 0; k < which.length; k += 10) {
+      const part = which.slice(k, k + 10)
+      const said = JSON.parse(await ctx.helper(['pages', input.abs, tmp], { input: JSON.stringify({ pages: part, dpi }) }))
+      if (said.pages?.length !== part.length) throw new Error('not every page was drawn')
+      for (const [n, p] of said.pages.entries()) {
+        ctx.check()
+        let bytes = await fsp.readFile(p.file)
+        if (format === 'jpeg') bytes = await sharpMod(bytes).flatten({ background: '#ffffff' }).jpeg({ quality, mozjpeg: true }).toBuffer()
+        await fsp.rm(p.file, { force: true })
+        await ctx.save(nameOf(p.page - 1), bytes, dir ? { dir } : { from: input })
+        ctx.progress((k + n + 1) / which.length)
+      }
+    }
+    return true
+  } catch {
+    ctx.check()
+    await ctx.unsave(made)
+    return false
   }
 }
 
@@ -155,6 +198,18 @@ async function detectWhitespaceMargins(pdf, pageNumber, paddingPt) {
   }
 }
 
+// What's on each page as the Mac's own PDFKit draws it (native/bridgetools trim): the white around
+// it, less the padding kept, by page (from 0), null for a blank one. null: not here, or it couldn't
+// say (pdf.js looks, as on every computer).
+async function macTrims(ctx, input, which, paddingPt) {
+  if (!ctx.mac) return null
+  try {
+    const said = JSON.parse(await ctx.helper(['trim', input.abs], { input: JSON.stringify({ pages: which }) }))
+    const less = (v) => Math.max(0, Number(v) - paddingPt)
+    return new Map(said.pages.map((p) => [p.page - 1, p.blank ? null : { left: less(p.left), top: less(p.top), right: less(p.right), bottom: less(p.bottom) }]))
+  } catch { ctx.check(); return null }
+}
+
 export async function pdfCrop(ctx) {
   const mode = ctx.opts.mode === 'custom' ? 'custom' : 'auto'
   const unitFactor = UNIT_PT[ctx.opts.unit] || 1
@@ -178,13 +233,17 @@ export async function pdfCrop(ctx) {
       : Array.from({ length: count }, (_, i) => i)
     let task = null
     let pdf = null
+    let trims = null
     let croppedPages = 0
     try {
       if (mode === 'auto') {
         const buf = await fsp.readFile(input.abs)
         await pdfjsCheck(buf, input)
-        task = pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0, isEvalSupported: false, useSystemFonts: true })
-        pdf = await task.promise
+        trims = await macTrims(ctx, input, which, padding)
+        if (!trims) {
+          task = pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0, isEvalSupported: false, useSystemFonts: true })
+          pdf = await task.promise
+        }
       }
       for (let k = 0; k < which.length; k++) {
         ctx.check()
@@ -192,7 +251,7 @@ export async function pdfCrop(ctx) {
         const page = doc.getPage(idx)
         const box = pageBox(page)
         const rot = normRot(page.getRotation().angle)
-        const margins = mode === 'auto' ? await detectWhitespaceMargins(pdf, idx + 1, padding) : custom
+        const margins = mode === 'auto' ? (trims ? trims.get(idx) : await detectWhitespaceMargins(pdf, idx + 1, padding)) : custom
         if (!margins) continue
         if (margins.top + margins.right + margins.bottom + margins.left < 0.5) continue
         const next = applyVisualMargins(box, rot, margins)

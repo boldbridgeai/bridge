@@ -14,6 +14,22 @@
 //                                                  1,"boxes":3,"file":"…","width":612,"height":792}]}
 //   bridgetools cutout <in> <out.png>              the background taken out (macOS 14 or later)
 //   bridgetools faces <in> <out>                   every face blurred: JSON {"faces":2}
+//   bridgetools pages <in.pdf> <out-dir>           the pages asked for on stdin as JSON {"pages":[0,
+//                                                  2],"dpi":150} (from 0; none: every page), each drawn
+//                                                  as the Mac's own apps draw it, as a PNG at dpi (at
+//                                                  most 8000 pixels a side) on white: <out-dir>/page-
+//                                                  <n>.png; JSON {"pages":[{"page":1,"file":"…",
+//                                                  "width":1275,"height":1650}]}
+//   bridgetools trim <in.pdf>                      for the pages on stdin ({"pages":[…]}), the white
+//                                                  around what's on each, in points on the page as
+//                                                  shown: JSON {"pages":[{"page":1,"left":72,"top":
+//                                                  60,"right":72,"bottom":90}]}, {"page":2,"blank":
+//                                                  true} for one with nothing on it
+//   bridgetools viewer get                         the app that opens PDFs here: JSON {"app":"/System
+//                                                  /Applications/Preview.app","id":"com.apple.Preview",
+//                                                  "name":"Preview"}, or {"app":null}
+//   bridgetools viewer set <app>                   that app (its .app) made the one that opens PDFs,
+//                                                  then as get. Only when the person chose it.
 // Exits 1 with one plain sentence on stderr when it can't, which Bridge AI shows as it is.
 import AppKit
 import CoreImage
@@ -32,7 +48,35 @@ func json(_ obj: Any) {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 3 else { fail("usage: bridgetools text|overlay|redact|cutout|faces <file> [out]") }
+let USAGE = "usage: bridgetools text|overlay|redact|cutout|faces|pages|trim <file> [out], or viewer get|set <app>"
+
+// ---------- The app that opens PDFs ----------
+// LaunchServices' own answer, never a guess: what Finder opens a PDF with now.
+func viewer() -> [String: Any] {
+  guard let app = NSWorkspace.shared.urlForApplication(toOpen: UTType.pdf) else { return ["app": NSNull()] }
+  let b = Bundle(url: app)
+  var name: String = app.deletingPathExtension().lastPathComponent
+  if let n = b?.object(forInfoDictionaryKey: "CFBundleName") as? String { name = n }
+  if let n = b?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String { name = n }
+  var said: [String: Any] = ["app": app.path, "name": name]
+  if let id = b?.bundleIdentifier { said["id"] = id }
+  return said
+}
+if args.count >= 3 && args[1] == "viewer" {
+  if args[2] == "set" {
+    guard args.count >= 4 else { fail(USAGE) }
+    let app = URL(fileURLWithPath: args[3])
+    guard app.pathExtension == "app", Bundle(url: app)?.bundleIdentifier != nil else { fail("That isn't an app this Mac can open PDFs with.") }
+    var said: Error? = nil
+    let wait = DispatchSemaphore(value: 0)
+    NSWorkspace.shared.setDefaultApplication(at: app, toOpen: UTType.pdf) { e in said = e; wait.signal() }
+    if wait.wait(timeout: .now() + 20) == .timedOut { fail("macOS didn't answer in time. Try again in a moment.") }
+    if let said { fail("macOS didn't change the app that opens PDFs: \(said.localizedDescription)") }
+  }
+  json(viewer())
+  exit(0)
+}
+guard args.count >= 3 else { fail(USAGE) }
 let input = URL(fileURLWithPath: args[2])
 let output = args.count > 3 ? URL(fileURLWithPath: args[3]) : nil
 
@@ -305,6 +349,84 @@ case "faces":
   if !CGImageDestinationFinalize(dest) { fail("Couldn't write the picture.") }
   json(["faces": rects.count])
 
+case "pages", "trim":
+  let spec = (try? JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile())) as? [String: Any] ?? [:]
+  let doc = openPdf(input)
+  let listed: [Any] = (spec["pages"] as? [Any]) ?? []
+  let asked: [Int] = listed.compactMap { ($0 as? NSNumber)?.intValue }.filter { $0 >= 0 && $0 < doc.pageCount }
+  let which: [Int] = asked.isEmpty ? Array(0..<doc.pageCount) : asked
+  let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+  // A page as shown (its rotation and crop box) at scale pixels a point, on white, as Preview draws it.
+  func picture(_ page: PDFPage, _ scale: CGFloat) -> CGImage? {
+    guard let cg = page.pageRef else { return nil }
+    let s = shown(page)
+    // (Whole pixels, up, but not for a float's last digit: 792 points at 150 DPI is 1650, not 1651.)
+    let w = max(1, Int((s.width * scale - 1e-6).rounded(.up))), h = max(1, Int((s.height * scale - 1e-6).rounded(.up)))
+    guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    ctx.interpolationQuality = .high
+    ctx.setShouldSmoothFonts(false)
+    ctx.scaleBy(x: CGFloat(w) / s.width, y: CGFloat(h) / s.height)
+    ctx.concatenate(cg.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: s), rotate: 0, preserveAspectRatio: true))
+    ctx.drawPDFPage(cg)
+    return ctx.makeImage()
+  }
+  var out: [Any] = []
+  if args[1] == "pages" {
+    guard let output else { fail("usage: bridgetools pages <in.pdf> <out-dir>") }
+    let asks: Double = (spec["dpi"] as? NSNumber)?.doubleValue ?? 150
+    let dpi: Double = max(36, min(600, asks))
+    try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    for i in which {
+      guard let page = doc.page(at: i) else { continue }
+      let s = shown(page)
+      // At dpi, but never past 8000 pixels a side (as PDF to Pictures has it on every computer).
+      let side: CGFloat = max(1, s.width, s.height)
+      let scale: CGFloat = min(CGFloat(dpi) / 72, 8000 / side)
+      guard let img = picture(page, scale) else { fail("Page \(i + 1) couldn't be drawn.") }
+      let file = output.appendingPathComponent("page-\(i + 1).png")
+      guard let dest = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else { fail("Couldn't write the pictures.") }
+      CGImageDestinationAddImage(dest, img, nil)
+      if !CGImageDestinationFinalize(dest) { fail("Couldn't write the pictures.") }
+      let row: [String: Any] = ["page": i + 1, "file": file.path, "width": img.width, "height": img.height]
+      out.append(row)
+    }
+  } else {
+    // What's on it: anything darker than near-white, looked for at 2 pixels a point.
+    let scale: CGFloat = 2
+    for i in which {
+      guard let page = doc.page(at: i), let img = picture(page, scale), let data = img.dataProvider?.data, let p = CFDataGetBytePtr(data) else { out.append(["page": i + 1, "blank": true]); continue }
+      let w = img.width, h = img.height, row = img.bytesPerRow, step = img.bitsPerPixel / 8
+      var minX = w, minY = h, maxX = -1, maxY = -1
+      for y in 0..<h {
+        let r = p + y * row
+        for x in 0..<w {
+          let px = r + x * step
+          if px[0] < 245 || px[1] < 245 || px[2] < 245 {
+            if x < minX { minX = x }
+            if x > maxX { maxX = x }
+            if y < minY { minY = y }
+            if y > maxY { maxY = y }
+          }
+        }
+      }
+      if maxX < minX { out.append(["page": i + 1, "blank": true]); continue }
+      // (The picture's rows run from the top of the page as shown.)
+      let s = shown(page)
+      let kx: CGFloat = s.width / CGFloat(w)
+      let ky: CGFloat = s.height / CGFloat(h)
+      // (A key at a time: GitHub's runners' compiler can't type-check it as one literal in time.)
+      var margins: [String: Any] = ["page": i + 1]
+      margins["left"] = Double(CGFloat(minX) * kx)
+      margins["top"] = Double(CGFloat(minY) * ky)
+      margins["right"] = Double(CGFloat(w - 1 - maxX) * kx)
+      margins["bottom"] = Double(CGFloat(h - 1 - maxY) * ky)
+      out.append(margins)
+    }
+  }
+  json(["pages": out])
+
 default:
-  fail("usage: bridgetools text|overlay|redact|cutout|faces <file> [out]")
+  fail(USAGE)
 }
